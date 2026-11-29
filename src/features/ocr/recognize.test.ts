@@ -1059,7 +1059,7 @@ test("ocr recognize: an ineligible AI model falls through to the Baidu chain", a
   ]);
 });
 
-test("ocr recognize: Anthropic image model sends channel maxTokens instead of 1024", async () => {
+test("ocr recognize: Anthropic image model sends channel maxTokens instead of fallback default", async () => {
   const channel = makeChannel({
     id: "ch-ant",
     presetId: "anthropic",
@@ -1071,7 +1071,7 @@ test("ocr recognize: Anthropic image model sends channel maxTokens instead of 10
     providerId: "ch-ant",
     modelKey: "claude-sonnet-4",
     enabled: true,
-    maxTokens: 64_000,
+    maxTokens: 128_000,
     capabilities: { text: true, image: true, pdf: false, video: false },
   });
   const storage = makeSeedStorage({
@@ -1099,5 +1099,5 @@ test("ocr recognize: Anthropic image model sends channel maxTokens instead of 10
   const result = JSON.parse(app.texts()[1]!);
   expect(result.outcomes[0]).toEqual({ status: "recognized", text: "recognized line" });
   const sent = JSON.parse(app.requests()[0]!.body!) as { max_tokens?: number };
-  expect(sent.max_tokens).toBe(64_000);
+  expect(sent.max_tokens).toBe(128_000);
 });

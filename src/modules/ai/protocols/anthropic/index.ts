@@ -35,7 +35,7 @@ const ANTHROPIC_OFFICIAL_ORIGIN = "https://api.anthropic.com";
 /** Catalog pages fetched at most, so a broken cursor cannot loop forever. */
 export const ANTHROPIC_MAX_CATALOG_PAGES = 10;
 /** Fallback `max_tokens` sent when neither the channel model nor the request sets a limit. */
-export const ANTHROPIC_DEFAULT_MAX_TOKENS = 1024;
+export const ANTHROPIC_DEFAULT_MAX_TOKENS = 64_000;
 
 function resolvedAnthropicMaxTokens(maxOutputTokens: number | null | undefined): number {
   return maxOutputTokens !== null && maxOutputTokens !== undefined

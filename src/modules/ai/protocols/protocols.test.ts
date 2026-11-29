@@ -590,7 +590,7 @@ test("text generation: Responses omits text.format when structuredOutput is unde
   expect("text" in JSON.parse(log[0]!.body!)).toBe(false);
 });
 
-test("text generation: Messages sends system, user, and default max_tokens 1024", async () => {
+test("text generation: Messages sends system, user, and default max_tokens 64000", async () => {
   const log: RequestLog[] = [];
   const http = createJsonHttpClient({
     fetchImpl: fixedFetch(
@@ -629,7 +629,7 @@ test("text generation: Messages sends system, user, and default max_tokens 1024"
     model: "claude-sonnet-4",
     system: "Translate to French",
     messages: [{ role: "user", content: "Hello" }],
-    max_tokens: 1024,
+    max_tokens: 64_000,
     stream: false,
   });
 });
@@ -1519,7 +1519,7 @@ test("protocol image input: Messages sends a base64 image block", async () => {
         ],
       },
     ],
-    max_tokens: 1024,
+    max_tokens: 64_000,
     stream: false,
   });
 });

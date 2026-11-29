@@ -1274,7 +1274,7 @@ test("dictionary lookup: native output invalid response advances to next channel
   });
 });
 
-test("dictionary lookup: Anthropic channel model sends configured channel maxTokens instead of default 1024", async () => {
+test("dictionary lookup: Anthropic channel model sends configured channel maxTokens instead of fallback default", async () => {
   clearDictionaryCache();
   const registry = createIntegrationRegistry();
   registerAiIntegrations(registry);
