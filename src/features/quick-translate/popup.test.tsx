@@ -6075,6 +6075,7 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
         body: {
           choices: [
             {
+              finish_reason: "stop",
               message: {
                 content: JSON.stringify({
                   found: true,
@@ -6108,6 +6109,8 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
                     { label: "adverb", value: "ephemerally" },
                   ],
                   synonyms: ["fleeting", "transient"],
+                  contextSenseSummary: "",
+                  contextNote: "",
                 }),
               },
             },
@@ -6221,12 +6224,24 @@ test("dictionary inline: hides link until entry resolves, hides silently on erro
             body: {
               choices: [
                 {
+                  finish_reason: "stop",
                   message: {
                     content: JSON.stringify({
                       found: true,
                       term: "ephemeral",
                       phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
-                      senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
+                      senses: [
+                        {
+                          partOfSpeech: "adj.",
+                          glosses: ["短暂的"],
+                          example: "",
+                          exampleTranslation: "",
+                        },
+                      ],
+                      forms: [],
+                      synonyms: [],
+                      contextSenseSummary: "",
+                      contextNote: "",
                     }),
                   },
                 },
@@ -6237,7 +6252,23 @@ test("dictionary inline: hides link until entry resolves, hides silently on erro
         return {
           status: 200,
           body: {
-            choices: [{ message: { content: JSON.stringify({ found: false, term: "zzz" }) } }],
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: JSON.stringify({
+                    found: false,
+                    term: "zzz",
+                    phonetics: [],
+                    senses: [],
+                    forms: [],
+                    synonyms: [],
+                    contextSenseSummary: "",
+                    contextNote: "",
+                  }),
+                },
+              },
+            ],
           },
         };
       },
@@ -6338,12 +6369,24 @@ test("dictionary selection: shows 180ms pill for source, result, and back-transl
             body: {
               choices: [
                 {
+                  finish_reason: "stop",
                   message: {
                     content: JSON.stringify({
                       found: true,
                       term: "fleeting",
                       phonetics: [{ label: "US", ipa: "/ˈfliːtɪŋ/" }],
-                      senses: [{ partOfSpeech: "adj.", glosses: ["飞逝的", "短暂的"] }],
+                      senses: [
+                        {
+                          partOfSpeech: "adj.",
+                          glosses: ["飞逝的", "短暂的"],
+                          example: "",
+                          exampleTranslation: "",
+                        },
+                      ],
+                      forms: [],
+                      synonyms: [],
+                      contextSenseSummary: "",
+                      contextNote: "",
                     }),
                   },
                 },
@@ -6357,12 +6400,24 @@ test("dictionary selection: shows 180ms pill for source, result, and back-transl
             body: {
               choices: [
                 {
+                  finish_reason: "stop",
                   message: {
                     content: JSON.stringify({
                       found: true,
                       term: "beauty",
                       phonetics: [{ label: "US", ipa: "/ˈbjuːti/" }],
-                      senses: [{ partOfSpeech: "n.", glosses: ["美", "美人"] }],
+                      senses: [
+                        {
+                          partOfSpeech: "n.",
+                          glosses: ["美", "美人"],
+                          example: "",
+                          exampleTranslation: "",
+                        },
+                      ],
+                      forms: [],
+                      synonyms: [],
+                      contextSenseSummary: "",
+                      contextNote: "",
                     }),
                   },
                 },
@@ -6370,11 +6425,13 @@ test("dictionary selection: shows 180ms pill for source, result, and back-transl
             },
           };
         }
+        const hasContext = userMsg.includes("Context sentence:");
         return {
           status: 200,
           body: {
             choices: [
               {
+                finish_reason: "stop",
                 message: {
                   content: JSON.stringify({
                     found: true,
@@ -6384,11 +6441,14 @@ test("dictionary selection: shows 180ms pill for source, result, and back-transl
                       {
                         partOfSpeech: "adj.",
                         glosses: ["短暂的", "转瞬即逝的"],
+                        example: "",
+                        exampleTranslation: "",
                       },
                     ],
+                    forms: [],
                     synonyms: ["fleeting"],
-                    contextSenseSummary: "此处意为“短暂易逝的”。",
-                    contextNote: "修饰抽象事物（如美丽或名誉）。",
+                    contextSenseSummary: hasContext ? "此处意为“短暂易逝的”。" : "",
+                    contextNote: hasContext ? "修饰抽象事物（如美丽或名誉）。" : "",
                   }),
                 },
               },
@@ -6507,6 +6567,7 @@ test("dictionary drawer: localizes US/UK phonetic labels to zh-CN and renders sp
         body: {
           choices: [
             {
+              finish_reason: "stop",
               message: {
                 content: JSON.stringify({
                   found: true,
@@ -6516,11 +6577,21 @@ test("dictionary drawer: localizes US/UK phonetic labels to zh-CN and renders sp
                     { label: "US", ipa: "/həˈloʊ/" },
                     { label: "UK", ipa: "/həˈləʊ/" },
                   ],
-                  senses: [{ partOfSpeech: "int.", glosses: ["你好", "喂"] }],
+                  senses: [
+                    {
+                      partOfSpeech: "int.",
+                      glosses: ["你好", "喂"],
+                      example: "",
+                      exampleTranslation: "",
+                    },
+                  ],
                   forms: [
                     { label: "third-person singular", value: "produces" },
                     { label: "past", value: "produced" },
                   ],
+                  synonyms: [],
+                  contextSenseSummary: "",
+                  contextNote: "",
                 }),
               },
             },

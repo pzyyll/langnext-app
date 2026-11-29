@@ -4772,6 +4772,7 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
         body: {
           choices: [
             {
+              finish_reason: "stop",
               message: {
                 content: JSON.stringify({
                   found: true,
@@ -4806,6 +4807,7 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
                   ],
                   synonyms: ["fleeting", "transient"],
                   contextSenseSummary: "此处意为“转瞬即逝”。",
+                  contextNote: "常指持续时间极短。",
                 }),
               },
             },
@@ -4951,14 +4953,36 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
               found: true,
               term: "brief",
               phonetics: [{ label: "US", ipa: "/briːf/" }],
-              senses: [{ partOfSpeech: "adj.", glosses: ["简短的"] }],
+              senses: [
+                {
+                  partOfSpeech: "adj.",
+                  glosses: ["简短的"],
+                  example: "",
+                  exampleTranslation: "",
+                },
+              ],
+              forms: [],
+              synonyms: [],
+              contextSenseSummary: "",
+              contextNote: "",
             }
           : isYield
             ? {
                 found: true,
                 term: "yield",
                 phonetics: [{ label: "US", ipa: "/jiːld/" }],
-                senses: [{ partOfSpeech: "v.", glosses: ["出产"] }],
+                senses: [
+                  {
+                    partOfSpeech: "v.",
+                    glosses: ["出产"],
+                    example: "",
+                    exampleTranslation: "",
+                  },
+                ],
+                forms: [],
+                synonyms: [],
+                contextSenseSummary: "",
+                contextNote: "",
               }
             : {
                 found: true,
@@ -4983,6 +5007,8 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
                   {
                     partOfSpeech: "n.",
                     glosses: ["农产品", "出产物"],
+                    example: "",
+                    exampleTranslation: "",
                   },
                 ],
                 forms: [
@@ -4990,10 +5016,14 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
                   { label: "past", value: "produced" },
                 ],
                 synonyms: ["yield", "generate", "create"],
+                contextSenseSummary: "",
+                contextNote: "",
               };
         return {
           status: 200,
-          body: { choices: [{ message: { content: JSON.stringify(entry) } }] },
+          body: {
+            choices: [{ finish_reason: "stop", message: { content: JSON.stringify(entry) } }],
+          },
         };
       },
     },
@@ -5176,6 +5206,7 @@ test("quick anki dictionary: adds source dictionary entry via unified drawer, bl
         body: {
           choices: [
             {
+              finish_reason: "stop",
               message: {
                 content: JSON.stringify({
                   found: true,
@@ -5189,6 +5220,10 @@ test("quick anki dictionary: adds source dictionary entry via unified drawer, bl
                       exampleTranslation: "时尚本质上是转瞬即逝的。",
                     },
                   ],
+                  forms: [],
+                  synonyms: [],
+                  contextSenseSummary: "",
+                  contextNote: "",
                 }),
               },
             },
@@ -5252,12 +5287,24 @@ test("quick anki dictionary: adds drawer entry with context sentence, hides when
         body: {
           choices: [
             {
+              finish_reason: "stop",
               message: {
                 content: JSON.stringify({
                   found: true,
                   term: "ephemeral",
                   phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
-                  senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
+                  senses: [
+                    {
+                      partOfSpeech: "adj.",
+                      glosses: ["短暂的"],
+                      example: "",
+                      exampleTranslation: "",
+                    },
+                  ],
+                  forms: [],
+                  synonyms: [],
+                  contextSenseSummary: "",
+                  contextNote: "",
                 }),
               },
             },
@@ -5289,13 +5336,24 @@ test("quick anki dictionary: adds drawer entry with context sentence, hides when
         body: {
           choices: [
             {
+              finish_reason: "stop",
               message: {
                 content: JSON.stringify({
                   found: true,
                   term: "ephemeral",
                   phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
-                  senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
+                  senses: [
+                    {
+                      partOfSpeech: "adj.",
+                      glosses: ["短暂的"],
+                      example: "",
+                      exampleTranslation: "",
+                    },
+                  ],
+                  forms: [],
+                  synonyms: [],
                   contextSenseSummary: "此处意为“短暂的”。",
+                  contextNote: "",
                 }),
               },
             },
