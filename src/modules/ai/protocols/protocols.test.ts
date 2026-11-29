@@ -532,6 +532,64 @@ test("text generation: Responses sends instructions and input and returns Bonjou
   });
 });
 
+test("text generation: Responses sends a strict text.format", async () => {
+  const log: RequestLog[] = [];
+  const http = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      {
+        status: "completed",
+        output: [
+          {
+            type: "message",
+            role: "assistant",
+            content: [{ type: "output_text", text: '{"found":false,"term":"x"}' }],
+          },
+        ],
+      },
+      log,
+    ),
+  });
+
+  const text = await openAIResponsesProtocol.generateText!(
+    { baseUrl: "https://gateway.example.com/ai/v1", credential: "sk-dummy" },
+    {
+      modelId: "gpt-4.1",
+      system: "Lookup",
+      user: "x",
+      structuredOutput: TEST_STRUCTURED_OUTPUT,
+    },
+    { http },
+  );
+
+  expect(text).toBe('{"found":false,"term":"x"}');
+  expect(JSON.parse(log[0]!.body!).text).toEqual({
+    format: {
+      type: "json_schema",
+      name: "dictionary_entry",
+      schema: TEST_STRUCTURED_OUTPUT.schema,
+      strict: true,
+    },
+  });
+});
+
+test("text generation: Responses omits text.format when structuredOutput is undefined", async () => {
+  const log: RequestLog[] = [];
+  const http = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      { output: [{ type: "message", content: [{ type: "output_text", text: "Bonjour" }] }] },
+      log,
+    ),
+  });
+
+  await openAIResponsesProtocol.generateText!(
+    { baseUrl: "https://gateway.example.com/ai/v1", credential: "sk-dummy" },
+    { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
+    { http },
+  );
+
+  expect("text" in JSON.parse(log[0]!.body!)).toBe(false);
+});
+
 test("text generation: Messages sends system, user, and default max_tokens 1024", async () => {
   const log: RequestLog[] = [];
   const http = createJsonHttpClient({

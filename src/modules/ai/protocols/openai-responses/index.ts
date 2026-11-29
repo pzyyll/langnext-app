@@ -1,6 +1,7 @@
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
 import type {
+  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   ProtocolConnection,
   ProtocolContext,
@@ -51,7 +52,10 @@ function extractResponsesText(payload: Record<string, unknown>): string {
 }
 
 /** Builds the Responses request body; `stream` selects the delivery mode. */
-function responsesBody(request: TextGenerationRequest, stream: boolean): Record<string, unknown> {
+function responsesBody(
+  request: BufferedTextGenerationRequest,
+  stream: boolean,
+): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: requireModelId({ kind: "model", modelId: request.modelId }),
     input: request.user,
@@ -68,6 +72,16 @@ function responsesBody(request: TextGenerationRequest, stream: boolean): Record<
   }
   if (request.disableReasoning) {
     body.reasoning = { effort: "none" };
+  }
+  if (!stream && request.structuredOutput) {
+    body.text = {
+      format: {
+        type: "json_schema",
+        name: request.structuredOutput.name,
+        schema: request.structuredOutput.schema,
+        strict: true,
+      },
+    };
   }
   return body;
 }
@@ -130,7 +144,7 @@ export const openAIResponsesProtocol: ProtocolDefinition = {
 
   async generateText(
     connection: ProtocolConnection,
-    request: TextGenerationRequest,
+    request: BufferedTextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
     const target = openAIResponsesProtocol.resolveTarget(connection, {
