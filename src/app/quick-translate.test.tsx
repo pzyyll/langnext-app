@@ -4756,7 +4756,7 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
           ai: {
             enabled: true,
             configured: true,
-            config: { modelId: "m-dict" },
+            config: { modelIds: ["m-dict"] },
             credentialRef: null,
           },
         },
@@ -5183,7 +5183,12 @@ function dictionaryAnkiStorage(wordbookEnabled: boolean, dictBaseUrl: string) {
       version: 1,
       order: ["ai"],
       channels: {
-        ai: { enabled: true, configured: true, config: { modelId: "m-dict" }, credentialRef: null },
+        ai: {
+          enabled: true,
+          configured: true,
+          config: { modelIds: ["m-dict"] },
+          credentialRef: null,
+        },
       },
     }),
     "settings.language": "en",

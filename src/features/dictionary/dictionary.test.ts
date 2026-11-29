@@ -697,7 +697,7 @@ test("dictionary lookup: caches normalized queries and invalidates on context or
       version: 1,
       order: ["ai"],
       channels: {
-        ai: { enabled: true, configured: true, config: { modelId: "m1" }, credentialRef: null },
+        ai: { enabled: true, configured: true, config: { modelIds: ["m1"] }, credentialRef: null },
       },
     }),
   });
@@ -776,7 +776,7 @@ test("dictionary lookup: caches normalized queries and invalidates on context or
   expect(withContext.ok).toBe(true);
   expect(modelCalls).toBe(2);
 
-  await channels.save("ai", { modelId: "m2" }, { mode: "keep" });
+  await channels.save("ai", { modelIds: ["m2"] }, { mode: "keep" });
   const afterConfigChange = await lookupWord(
     { term: "ephemeral", explanationLanguage: "zh" },
     options,
@@ -799,7 +799,7 @@ test("dictionary lookup: deduplicates concurrent in-flight identical requests", 
       version: 1,
       order: ["ai"],
       channels: {
-        ai: { enabled: true, configured: true, config: { modelId: "m1" }, credentialRef: null },
+        ai: { enabled: true, configured: true, config: { modelIds: ["m1"] }, credentialRef: null },
       },
     }),
   });
@@ -965,7 +965,12 @@ test("dictionary lookup: prompt output succeeds in one HTTP call and returns not
       version: 1,
       order: ["ai"],
       channels: {
-        ai: { enabled: true, configured: true, config: { modelId: "m-oai" }, credentialRef: null },
+        ai: {
+          enabled: true,
+          configured: true,
+          config: { modelIds: ["m-oai"] },
+          credentialRef: null,
+        },
       },
     }),
   });
@@ -1053,7 +1058,7 @@ test("dictionary lookup: prompt-only request omits response_format on Chat Compl
       version: 1,
       order: ["ai"],
       channels: {
-        ai: { enabled: true, configured: true, config: { modelId: "m1" }, credentialRef: null },
+        ai: { enabled: true, configured: true, config: { modelIds: ["m1"] }, credentialRef: null },
       },
     }),
   });
@@ -1161,7 +1166,7 @@ test("dictionary lookup: invalid output advances to the next channel without a r
       version: 1,
       order: ["ai", "backup"],
       channels: {
-        ai: { enabled: true, configured: true, config: { modelId: "m1" }, credentialRef: null },
+        ai: { enabled: true, configured: true, config: { modelIds: ["m1"] }, credentialRef: null },
         backup: { enabled: true, configured: true, config: {}, credentialRef: null },
       },
     }),
@@ -1229,7 +1234,7 @@ test("dictionary lookup: Anthropic channel model sends configured channel maxTok
         ai: {
           enabled: true,
           configured: true,
-          config: { modelId: "m-ds-flash" },
+          config: { modelIds: ["m-ds-flash"] },
           credentialRef: null,
         },
       },

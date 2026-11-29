@@ -6011,7 +6011,7 @@ function dictionarySeed(
           ai: {
             enabled: true,
             configured: true,
-            config: { modelId: "m-dict" },
+            config: { modelIds: ["m-dict"] },
             credentialRef: null,
           },
         },

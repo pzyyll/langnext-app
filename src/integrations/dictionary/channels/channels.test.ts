@@ -21,12 +21,13 @@ const SAMPLE_CONNECTION = {
   credential: "sk-test",
 };
 
-function makeBinding(config: AiDictionaryConfig, enabled = true) {
+function makeBinding(config: Partial<AiDictionaryConfig>, enabled = true) {
+  const filled: AiDictionaryConfig = { modelIds: config.modelIds ?? [] };
   return {
     enabled,
-    configured: config.modelId.trim().length > 0,
+    configured: (filled.modelIds[0] ?? "").trim().length > 0,
     credentialRef: null,
-    config,
+    config: filled,
   };
 }
 
@@ -86,38 +87,207 @@ const SAMPLE_INPUT: DictionaryLookupInput = {
   explanationLanguage: "zh",
 };
 
-test("dictionary channel: config parse and defaults validate modelId", () => {
-  expect(aiDictionaryChannel.config.defaults()).toEqual({ modelId: "" });
-  expect(aiDictionaryChannel.config.parse({ modelId: "m-ready" })).toEqual({ modelId: "m-ready" });
+test("dictionary channel: config parse and defaults keep an ordered model chain", () => {
+  expect(aiDictionaryChannel.config.defaults()).toEqual({ modelIds: [] });
+  expect(aiDictionaryChannel.config.parse({ modelIds: ["m-ready", "m-backup"] })).toEqual({
+    modelIds: ["m-ready", "m-backup"],
+  });
+  expect(aiDictionaryChannel.config.parse({ modelIds: [] })).toEqual({ modelIds: [] });
   expect(aiDictionaryChannel.config.parse(null)).toBeNull();
-  expect(aiDictionaryChannel.config.parse({ modelId: 123 })).toBeNull();
+  expect(aiDictionaryChannel.config.parse({ modelId: "m-ready" })).toBeNull();
+  expect(aiDictionaryChannel.config.parse({ modelIds: ["m-ready", 123] })).toBeNull();
 });
 
 test("dictionary channel: describe and readiness reflect saved model state", async () => {
   const describeHost = makeDescribeHost();
   const host = makeHost();
 
-  expect(aiDictionaryChannel.describe(makeBinding({ modelId: "" }), describeHost)).toBe(
+  expect(aiDictionaryChannel.describe(makeBinding({ modelIds: [] }), describeHost)).toBe(
     "Not configured",
   );
-  expect(aiDictionaryChannel.describe(makeBinding({ modelId: "m-ready" }), describeHost)).toBe(
+  expect(aiDictionaryChannel.describe(makeBinding({ modelIds: ["m-ready"] }), describeHost)).toBe(
     "OpenAI / GPT-4o Mini",
   );
-  expect(aiDictionaryChannel.describe(makeBinding({ modelId: "m-gone" }), describeHost)).toBe(
+  expect(aiDictionaryChannel.describe(makeBinding({ modelIds: ["m-gone"] }), describeHost)).toBe(
     "Unavailable model",
   );
 
-  expect(await aiDictionaryChannel.readiness(makeBinding({ modelId: "" }), host)).toEqual({
+  expect(await aiDictionaryChannel.readiness(makeBinding({ modelIds: [] }), host)).toEqual({
     ready: false,
     reason: "failed",
   });
-  expect(await aiDictionaryChannel.readiness(makeBinding({ modelId: "m-gone" }), host)).toEqual({
+  expect(await aiDictionaryChannel.readiness(makeBinding({ modelIds: ["m-gone"] }), host)).toEqual({
     ready: false,
     reason: "no_eligible_model",
   });
-  expect(await aiDictionaryChannel.readiness(makeBinding({ modelId: "m-ready" }), host)).toEqual({
-    ready: true,
+  expect(await aiDictionaryChannel.readiness(makeBinding({ modelIds: ["m-ready"] }), host)).toEqual(
+    {
+      ready: true,
+    },
+  );
+  expect(
+    await aiDictionaryChannel.readiness(makeBinding({ modelIds: ["m-gone", "m-ready"] }), host),
+  ).toEqual({ ready: true });
+  expect(
+    await aiDictionaryChannel.readiness(makeBinding({ modelIds: ["m-gone", "m-gone-too"] }), host),
+  ).toEqual({ ready: false, reason: "no_eligible_model" });
+});
+
+test("dictionary channel: requires every saved model to resolve before saving", () => {
+  const resolveModelBinding = makeDescribeHost().resolveModelBinding!;
+  const draft = (modelIds: string[]) => ({
+    config: { modelIds },
+    credentialDraft: {},
+    savedBinding: makeBinding({ modelIds }),
+    credentialReadable: false,
+    resolveModelBinding,
   });
+
+  expect(aiDictionaryChannel.saveAvailable!(draft(["m-ready"]))).toBe(true);
+  expect(aiDictionaryChannel.saveAvailable!(draft(["m-ready", "m-gone"]))).toBe(false);
+  expect(aiDictionaryChannel.saveAvailable!(draft(["m-ready", ""]))).toBe(false);
+  expect(aiDictionaryChannel.saveAvailable!(draft([]))).toBe(false);
+});
+
+const VALID_ENTRY_TEXT = JSON.stringify({
+  found: true,
+  term: "ephemeral",
+  phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
+  senses: [
+    {
+      partOfSpeech: "adj.",
+      glosses: ["短暂的"],
+      example: "Fame is ephemeral.",
+      exampleTranslation: "名声是短暂的。",
+    },
+  ],
+  forms: [],
+  synonyms: [],
+  contextSenseSummary: "此处意为短暂的。",
+  contextNote: "常指持续时间很短。",
+});
+
+const FALLBACK_CONNECTION = {
+  providerTypeId: "deepseek" as const,
+  protocolId: "openai-chat-completions" as const,
+  baseUrl: "https://api.backup.example.com/v1",
+  credential: "sk-backup",
+};
+
+/** Resolves `m-ready` and `m-backup` to their routes and records each generated model key. */
+function makeFallbackHost(run: (modelKey: string) => Promise<string>): {
+  host: HostServices;
+  calls: string[];
+} {
+  const calls: string[] = [];
+  const host = makeHost({
+    resolveSaved: async (modelId) => {
+      if (modelId === "m-ready") {
+        return { ok: true, modelId, connection: SAMPLE_CONNECTION, modelKey: "gpt-4o-mini" };
+      }
+      if (modelId === "m-backup") {
+        return { ok: true, modelId, connection: FALLBACK_CONNECTION, modelKey: "deepseek-chat" };
+      }
+      return { ok: false, reason: "no_models" };
+    },
+    generateText: async (_connection, request) => {
+      calls.push(request.modelId);
+      return run(request.modelId);
+    },
+  });
+  return { host, calls };
+}
+
+test("dictionary channel: runs the next model after a retryable failure", async () => {
+  const { host, calls } = makeFallbackHost(async (modelKey) => {
+    if (modelKey === "gpt-4o-mini") throw new ProviderProtocolError("rate_limited", "429", 429);
+    return VALID_ENTRY_TEXT;
+  });
+
+  const result = await aiDictionaryChannel.execute(
+    makeBinding({ modelIds: ["m-ready", "m-backup"] }),
+    SAMPLE_INPUT,
+    host,
+  );
+
+  expect(calls).toEqual(["gpt-4o-mini", "deepseek-chat"]);
+  expect(result.kind).toBe("entry");
+});
+
+test("dictionary channel: leaves later models unused when an earlier one succeeds", async () => {
+  const { host, calls } = makeFallbackHost(async () => VALID_ENTRY_TEXT);
+
+  const result = await aiDictionaryChannel.execute(
+    makeBinding({ modelIds: ["m-ready", "m-backup"] }),
+    SAMPLE_INPUT,
+    host,
+  );
+
+  expect(calls).toEqual(["gpt-4o-mini"]);
+  expect(result.kind).toBe("entry");
+});
+
+test("dictionary channel: stops the chain on a failure another model would repeat", async () => {
+  const auth = makeFallbackHost(async () => {
+    throw new ProviderProtocolError("auth", "bad key", 401);
+  });
+  await expect(
+    aiDictionaryChannel.execute(
+      makeBinding({ modelIds: ["m-ready", "m-backup"] }),
+      SAMPLE_INPUT,
+      auth.host,
+    ),
+  ).rejects.toMatchObject({ failure: "auth" });
+  expect(auth.calls).toEqual(["gpt-4o-mini"]);
+
+  const invalid = makeFallbackHost(async () => "not json");
+  await expect(
+    aiDictionaryChannel.execute(
+      makeBinding({ modelIds: ["m-ready", "m-backup"] }),
+      SAMPLE_INPUT,
+      invalid.host,
+    ),
+  ).rejects.toMatchObject({ failure: "invalid_response" });
+  expect(invalid.calls).toEqual(["gpt-4o-mini"]);
+});
+
+test("dictionary channel: skips an unavailable model and runs the next one", async () => {
+  const { host, calls } = makeFallbackHost(async () => VALID_ENTRY_TEXT);
+
+  const result = await aiDictionaryChannel.execute(
+    makeBinding({ modelIds: ["m-gone", "m-backup"] }),
+    SAMPLE_INPUT,
+    host,
+  );
+
+  expect(calls).toEqual(["deepseek-chat"]);
+  expect(result.kind).toBe("entry");
+});
+
+test("dictionary channel: reports unconfigured when no saved model resolves", async () => {
+  await expect(
+    aiDictionaryChannel.execute(makeBinding({ modelIds: ["m-gone"] }), SAMPLE_INPUT, makeHost()),
+  ).rejects.toMatchObject({ failure: "unconfigured" });
+});
+
+test("dictionary channel: stops before the next model when the first is cancelled", async () => {
+  const controller = new AbortController();
+  const { host, calls } = makeFallbackHost(async (modelKey) => {
+    controller.abort();
+    if (modelKey === "gpt-4o-mini") {
+      throw new ProviderProtocolError("invalid_request", "bad request", 400);
+    }
+    return VALID_ENTRY_TEXT;
+  });
+
+  await expect(
+    aiDictionaryChannel.execute(
+      makeBinding({ modelIds: ["m-ready", "m-backup"] }),
+      { ...SAMPLE_INPUT, signal: controller.signal },
+      host,
+    ),
+  ).rejects.toMatchObject({ failure: "cancelled" });
+  expect(calls).toEqual(["gpt-4o-mini"]);
 });
 
 test("dictionary channel: AI sends a prompt-only request and parses the entry or not_found", async () => {
@@ -152,7 +322,7 @@ test("dictionary channel: AI sends a prompt-only request and parses the entry or
   });
 
   const entryResult = await aiDictionaryChannel.execute(
-    makeBinding({ modelId: "m-ready" }),
+    makeBinding({ modelIds: ["m-ready"] }),
     SAMPLE_INPUT,
     host,
   );
@@ -182,7 +352,7 @@ test("dictionary channel: AI sends a prompt-only request and parses the entry or
       }),
   });
   const notFound = await aiDictionaryChannel.execute(
-    makeBinding({ modelId: "m-ready" }),
+    makeBinding({ modelIds: ["m-ready"] }),
     { term: "asdfqwer", explanationLanguage: "en" },
     notFoundHost,
   );
@@ -238,7 +408,7 @@ test("dictionary channel: never retries a rejected request or invalid output", a
       },
     });
     await expect(
-      aiDictionaryChannel.execute(makeBinding({ modelId: "m-ready" }), SAMPLE_INPUT, host),
+      aiDictionaryChannel.execute(makeBinding({ modelIds: ["m-ready"] }), SAMPLE_INPUT, host),
     ).rejects.toMatchObject({ failure: item.expectedFailure });
     expect(calls).toBe(1);
   }
@@ -254,7 +424,7 @@ test("dictionary channel: never retries a rejected request or invalid output", a
   });
   await expect(
     aiDictionaryChannel.execute(
-      makeBinding({ modelId: "m-ready" }),
+      makeBinding({ modelIds: ["m-ready"] }),
       { ...SAMPLE_INPUT, signal: controller.signal },
       abortAfterErrorHost,
     ),
@@ -265,7 +435,7 @@ test("dictionary channel: never retries a rejected request or invalid output", a
 test("dictionary channel: maps malformed responses, protocol errors, and aborts to DictionaryChannelError", async () => {
   const badJsonHost = makeHost({ generateText: async () => "not json" });
   await expect(
-    aiDictionaryChannel.execute(makeBinding({ modelId: "m-ready" }), SAMPLE_INPUT, badJsonHost),
+    aiDictionaryChannel.execute(makeBinding({ modelIds: ["m-ready"] }), SAMPLE_INPUT, badJsonHost),
   ).rejects.toMatchObject({ failure: "invalid_response" });
 
   const authHost = makeHost({
@@ -274,7 +444,7 @@ test("dictionary channel: maps malformed responses, protocol errors, and aborts 
     },
   });
   await expect(
-    aiDictionaryChannel.execute(makeBinding({ modelId: "m-ready" }), SAMPLE_INPUT, authHost),
+    aiDictionaryChannel.execute(makeBinding({ modelIds: ["m-ready"] }), SAMPLE_INPUT, authHost),
   ).rejects.toMatchObject({ failure: "auth" });
 
   const rateHost = makeHost({
@@ -283,7 +453,7 @@ test("dictionary channel: maps malformed responses, protocol errors, and aborts 
     },
   });
   await expect(
-    aiDictionaryChannel.execute(makeBinding({ modelId: "m-ready" }), SAMPLE_INPUT, rateHost),
+    aiDictionaryChannel.execute(makeBinding({ modelIds: ["m-ready"] }), SAMPLE_INPUT, rateHost),
   ).rejects.toMatchObject({ failure: "rate_limit" });
 
   const controller = new AbortController();
@@ -298,7 +468,7 @@ test("dictionary channel: maps malformed responses, protocol errors, and aborts 
   let caught: unknown = null;
   try {
     await aiDictionaryChannel.execute(
-      makeBinding({ modelId: "m-ready" }),
+      makeBinding({ modelIds: ["m-ready"] }),
       { ...SAMPLE_INPUT, signal: controller.signal },
       abortHost,
     );
@@ -328,7 +498,11 @@ test("dictionary channel: logs specific invalid-response reasons at warn and raw
   });
 
   await expect(
-    aiDictionaryChannel.execute(makeBinding({ modelId: "m-ready" }), SAMPLE_INPUT, malformedHost),
+    aiDictionaryChannel.execute(
+      makeBinding({ modelIds: ["m-ready"] }),
+      SAMPLE_INPUT,
+      malformedHost,
+    ),
   ).rejects.toMatchObject({ failure: "invalid_response" });
 
   expect(warnCalls).toHaveLength(1);
@@ -361,7 +535,7 @@ test("dictionary channel: logs specific invalid-response reasons at warn and raw
 
   await expect(
     aiDictionaryChannel.execute(
-      makeBinding({ modelId: "m-ready" }),
+      makeBinding({ modelIds: ["m-ready"] }),
       SAMPLE_INPUT,
       truncatedProtocol,
     ),
@@ -407,7 +581,7 @@ test("dictionary channel: forwards the resolved channel maxTokens on the prompt 
   };
 
   const result = await aiDictionaryChannel.execute(
-    makeBinding({ modelId: "m-ds" }),
+    makeBinding({ modelIds: ["m-ds"] }),
     SAMPLE_INPUT,
     host,
   );

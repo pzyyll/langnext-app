@@ -4045,13 +4045,15 @@ test("font: applies the saved family to the window and saves a new choice", asyn
   expect(app.spanStyle("id:settings-font >> text:System font").fontFamily ?? null).toBeNull();
 });
 
-test("dictionary settings: adds AI Model channel, saves a text model, and persists across reopen", async () => {
+test("dictionary settings: adds AI Model channel, orders fallback models, and persists them across reopen", async () => {
   const seed = {
     "settings.language": "en",
     ...makeSeedStorage({
       channels: [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })],
       models: [
         makeModel({ id: "m-1", providerId: "ch-openai", modelKey: "gpt-4.1-mini", enabled: true }),
+        makeModel({ id: "m-2", providerId: "ch-openai", modelKey: "gpt-4.1", enabled: true }),
+        makeModel({ id: "m-3", providerId: "ch-openai", modelKey: "gpt-4.1-nano", enabled: true }),
       ],
     }),
   };
@@ -4072,11 +4074,29 @@ test("dictionary settings: adds AI Model channel, saves a text model, and persis
   await app.waitFor("id:settings-dictionary-save");
   expect(app.enabled("id:settings-dictionary-save")).toBe(true);
 
+  await app.press("id:settings-dictionary-add-fallback");
+  await app.waitFor("id:settings-dictionary-fallback-0");
+  await app.press("id:settings-dictionary-fallback-0");
+  await app.waitFor("role:option[OpenAI Main · gpt-4.1]");
+  await app.press("role:option[OpenAI Main · gpt-4.1]");
+
+  await app.press("id:settings-dictionary-add-fallback");
+  await app.waitFor("id:settings-dictionary-fallback-1");
+  await app.press("id:settings-dictionary-fallback-1");
+  await app.waitFor("role:option[OpenAI Main · gpt-4.1-nano]");
+  await app.press("role:option[OpenAI Main · gpt-4.1-nano]");
+  expect(app.enabled("id:settings-dictionary-add-fallback")).toBe(false);
+
+  await app.press("id:settings-dictionary-fallback-up-1");
+  await app.press("id:settings-dictionary-fallback-remove-1");
+  await app.waitFor("id:settings-dictionary-fallback-0");
+  expect(app.shows("id:settings-dictionary-fallback-1")).toBe(false);
+
   await app.press("id:settings-dictionary-save");
   await app.waitUntil(
     () =>
       JSON.parse(app.storage()[DICTIONARY_CHANNELS_STORAGE_KEY] ?? "{}").channels?.ai?.config
-        ?.modelId === "m-1",
+        ?.modelIds?.[1] === "m-3",
   );
 
   expect(JSON.parse(app.storage()[DICTIONARY_CHANNELS_STORAGE_KEY]!)).toEqual({
@@ -4086,7 +4106,7 @@ test("dictionary settings: adds AI Model channel, saves a text model, and persis
       ai: {
         enabled: true,
         configured: true,
-        config: { modelId: "m-1" },
+        config: { modelIds: ["m-1", "m-3"] },
         credentialRef: null,
       },
     },
@@ -4107,4 +4127,11 @@ test("dictionary settings: adds AI Model channel, saves a text model, and persis
     "OpenAI Main · gpt-4.1-mini",
   );
   expect(reopened.texts()).toContain("Primary");
+
+  await reopened.press("id:settings-dictionary-open-ai");
+  await reopened.waitFor("id:settings-dictionary-detail-card");
+  expect(
+    reopened.shows("id:settings-dictionary-fallback-0 >> text:OpenAI Main · gpt-4.1-nano"),
+  ).toBe(true);
+  expect(reopened.shows("id:settings-dictionary-fallback-1")).toBe(false);
 });
