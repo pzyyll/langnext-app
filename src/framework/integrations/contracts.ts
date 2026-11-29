@@ -1,6 +1,7 @@
 // ABOUTME: Integration contracts shared by the framework, integration implementations, and features.
 // ABOUTME: Framework code stays free of feature and app imports, so a runtime loader can reuse it.
 import type { ImageAsset, JSX } from "nsh";
+import type { StructuredOutputRequest } from "../../modules/ai/contracts/json-schema";
 import type { FetchLike } from "../../services/http";
 import type { Logger } from "../../services/log";
 
@@ -78,6 +79,7 @@ export interface HostTextRequest {
   system: string;
   user: string;
   disableReasoning?: boolean;
+  structuredOutput?: StructuredOutputRequest;
 }
 
 /** Image request a capability sends through a saved model. */

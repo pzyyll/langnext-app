@@ -16,7 +16,7 @@ import {
   type DictionaryLookupInput,
   type DictionaryLookupResult,
 } from "../../integrations/dictionary";
-import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { BufferedTextGenerationRequest } from "../../modules/ai/contracts/protocol";
 import type { AiClientCallOptions, AiClientInput } from "../../modules/ai/runtime/client";
 import type { FetchLike } from "../../services/http";
 import { createLogger } from "../../services/log";
@@ -44,7 +44,7 @@ export interface LookupWordOptions {
   resolveSavedModelRequest?: (modelId: string) => Promise<SavedModelRequestResolution>;
   generateText?: (
     connection: AiClientInput,
-    request: TextGenerationRequest,
+    request: BufferedTextGenerationRequest,
     options?: AiClientCallOptions,
   ) => Promise<string>;
   fetchImpl?: FetchLike;
