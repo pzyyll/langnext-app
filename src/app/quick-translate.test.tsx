@@ -4872,7 +4872,8 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
   const initialDrawerHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
   const initialScrollHeight = app.layout("id:quick-translate-scroll")!.height;
   const initialWinHeight = winState.contentBounds.size.height;
-  await app.drag("label:Resize dictionary panel", { y: -70 });
+  // Dragging bottom handle downward grows both drawer and window while keeping top/stream stationary.
+  await app.drag("label:Resize dictionary panel", { y: 70 });
   await app.waitUntil(
     () =>
       (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) >
@@ -4884,12 +4885,13 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
   const tallerScrollLayout = app.layout("id:quick-translate-scroll")!;
   const tallerDrawerLayout = app.layout("id:quick-translate-dictionary-drawer")!;
   const tallerWinHeight = app.window("quick-translate").state()!.contentBounds.size.height;
-  expect(tallerScrollLayout.height).toBeGreaterThanOrEqual(initialScrollHeight - 2);
+  expect(Math.abs(tallerScrollLayout.height - initialScrollHeight)).toBeLessThanOrEqual(2);
   expect(
     Math.abs(tallerDrawerLayout.y - (tallerScrollLayout.y + tallerScrollLayout.height)),
   ).toBeLessThanOrEqual(1);
 
-  await app.drag("label:Resize dictionary panel", { y: 110 });
+  // Dragging bottom handle upward shrinks both drawer and window without leaving blank gaps.
+  await app.drag("label:Resize dictionary panel", { y: -110 });
   await app.waitUntil(
     () =>
       (app.layout("id:quick-translate-dictionary-drawer")?.height ?? tallerDrawerHeight) <
@@ -4899,6 +4901,7 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
   );
   const shrunkScrollLayout = app.layout("id:quick-translate-scroll")!;
   const shrunkDrawerLayout = app.layout("id:quick-translate-dictionary-drawer")!;
+  expect(Math.abs(shrunkScrollLayout.height - initialScrollHeight)).toBeLessThanOrEqual(2);
   expect(
     Math.abs(shrunkDrawerLayout.y - (shrunkScrollLayout.y + shrunkScrollLayout.height)),
   ).toBeLessThanOrEqual(1);
@@ -5008,12 +5011,22 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
 
   await app.waitFor("label:Resize dictionary panel");
   const initialHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
-  await app.drag("label:Resize dictionary panel", { y: -70 });
+  const initialProduceScroll = app.layout("id:quick-translate-scroll")!.height;
+  await app.drag("label:Resize dictionary panel", { y: 70 });
   await app.waitUntil(
     () => (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) > initialHeight + 35,
   );
   const tallDrawerHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
   const tallWinHeight = app.window("quick-translate").state()!.contentBounds.size.height;
+  const handleLayout = app.layout("id:quick-translate-dictionary-resize-handle")!;
+  const footerLayout = app.layout("id:quick-translate-footer")!;
+  expect(
+    Math.abs(app.layout("id:quick-translate-scroll")!.height - initialProduceScroll),
+  ).toBeLessThanOrEqual(2);
+  expect(handleLayout.y).toBeGreaterThanOrEqual(
+    app.layout("id:quick-translate-dictionary-drawer")!.y + tallDrawerHeight - 1,
+  );
+  expect(Math.abs(footerLayout.y - (handleLayout.y + handleLayout.height))).toBeLessThanOrEqual(1);
 
   // Switching in-place via drill-down to a short entry converges height immediately, and Back restores preference.
   await app.waitFor("id:quick-translate-dictionary-drawer-synonym-yield");

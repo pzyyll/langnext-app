@@ -216,11 +216,16 @@ export function QuickTranslateAddPresetMenu(props: QuickTranslateAddPresetMenuPr
 }
 
 /** Persistent Quick Translate footer with the Add preset menu and keyboard shortcut hints. */
-export function QuickTranslateFooter(props: { session: QuickTranslateSession }) {
+export function QuickTranslateFooter(props: {
+  session: QuickTranslateSession;
+  hideTopBorder?: boolean;
+}) {
   return (
     <View
       testID="quick-translate-footer"
-      class="shrink-0 flex-row items-center justify-between gap-2 border-t border-border/70 bg-background px-4 py-2"
+      class={`shrink-0 flex-row items-center justify-between gap-2 bg-background px-4 py-2 ${
+        props.hideTopBorder ? "" : "border-t border-border/70"
+      }`}
     >
       {/* Align the + icon glyph with the px-4 body spine while preserving the button hit inset. */}
       <View class="-ml-1.5">

@@ -497,6 +497,8 @@ function QuickTranslateWindowBody(props: {
         drawerOpen={isDrawerOpen()}
         drawerSize={drawerBounds().size}
         maxDrawerHeight={drawerBounds().maxHeight}
+        preferredHeight={preferredDrawerHeight()}
+        windowOriginY={() => win.state()?.bounds.origin.y ?? 0}
         onDrawerResize={(height) => preferredDrawerHeight.set(height)}
         drawer={
           <DockedDictionaryDrawer
@@ -521,7 +523,7 @@ function QuickTranslateWindowBody(props: {
         }
       />
       <View class="shrink-0" onLayout={({ bounds }) => footerHeight.set(bounds.size.height)}>
-        <QuickTranslateFooter session={session} />
+        <QuickTranslateFooter session={session} hideTopBorder={isDrawerOpen()} />
       </View>
     </View>
   );

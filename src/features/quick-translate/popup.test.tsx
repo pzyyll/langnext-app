@@ -6187,14 +6187,14 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
 
   await app.waitFor("label:Resize dictionary panel");
   const initialDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
-  await app.drag("label:Resize dictionary panel", { y: 70 });
+  await app.drag("label:Resize dictionary panel", { y: -70 });
   await app.waitUntil(
     () =>
       (app.layout("id:quick-translate-dictionary-drawer")?.height ?? initialDrawer.height) <
       initialDrawer.height - 30,
   );
   const shrunkHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
-  await app.drag("label:Resize dictionary panel", { y: -70 });
+  await app.drag("label:Resize dictionary panel", { y: 70 });
   await app.waitUntil(
     () => (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) > shrunkHeight + 30,
   );

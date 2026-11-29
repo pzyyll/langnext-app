@@ -148,6 +148,7 @@ function PopupSessionView(
         drawerOpen={isDrawerOpen()}
         drawerSize={drawerBounds().size}
         maxDrawerHeight={drawerBounds().maxHeight}
+        preferredHeight={preferredDrawerHeight()}
         onDrawerResize={(height) => preferredDrawerHeight.set(height)}
         drawer={
           <DockedDictionaryDrawer
@@ -171,7 +172,7 @@ function PopupSessionView(
           />
         }
       />
-      <QuickTranslateFooter session={session} />
+      <QuickTranslateFooter session={session} hideTopBorder={isDrawerOpen()} />
     </Card>
   );
 }

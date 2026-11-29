@@ -15,10 +15,11 @@ import type {
 } from "./selection-types";
 import { SpeakerButton } from "./speaker-button";
 import type { QuickSpeechCoordinator } from "./speech";
-import { MIN_DICTIONARY_DRAWER_HEIGHT } from "./split-layout";
+import { BOTTOM_RESIZE_HANDLE_HEIGHT, MIN_DICTIONARY_DRAWER_HEIGHT } from "./split-layout";
 
 const INITIAL_DRAWER_TOP_HEIGHT = 34;
 const INITIAL_DRAWER_BODY_HEIGHT = 54;
+const DRAWER_TOP_BORDER_HEIGHT = 1;
 
 export interface DictionaryDrawerQuery {
   term: string;
@@ -93,7 +94,9 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     }
     const natural = Math.max(
       MIN_DICTIONARY_DRAWER_HEIGHT,
-      Math.ceil(topSectionHeight() + bodyContentHeight()),
+      Math.ceil(topSectionHeight() + bodyContentHeight()) +
+        BOTTOM_RESIZE_HANDLE_HEIGHT +
+        DRAWER_TOP_BORDER_HEIGHT,
     );
     props.onLayoutHeight?.(natural);
   });
@@ -104,8 +107,8 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
         testID="quick-translate-dictionary-drawer"
         class={
           props.streamOverflowing
-            ? "min-h-0 flex-1 border-t border-ring/20 bg-surface-subtle"
-            : "min-h-0 flex-1 bg-surface-subtle"
+            ? "min-h-0 flex-1 border-t border-ring/35 bg-surface-subtle"
+            : "min-h-0 flex-1 border-t border-border bg-surface-subtle"
         }
       >
         <View class="shrink-0" onLayout={({ bounds }) => topSectionHeight.set(bounds.size.height)}>
