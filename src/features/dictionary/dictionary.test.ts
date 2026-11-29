@@ -6,6 +6,7 @@ import {
   setIntegrationRegistry,
   type CapabilityChannelDefinition,
 } from "../../framework/integrations";
+import { registerAiIntegrations } from "../../integrations/ai";
 import {
   aiDictionaryChannel,
   buildDictionaryPrompt,
@@ -16,6 +17,8 @@ import {
   type DictionaryLookupInput,
   type DictionaryLookupResult,
 } from "../../integrations/dictionary";
+import { DICTIONARY_ENTRY_SCHEMA } from "../../integrations/dictionary/schema";
+import type { FetchLike } from "../../services/http";
 import { formatDictionaryAnkiNote } from "./anki-format";
 import {
   extractContextSentence,
@@ -650,7 +653,18 @@ test("dictionary lookup: caches normalized queries and invalidates on context or
         found: true,
         term: "ephemeral",
         phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
-        senses: [{ partOfSpeech: "adj.", glosses: [`gloss-${req.modelId}-${modelCalls}`] }],
+        senses: [
+          {
+            partOfSpeech: "adj.",
+            glosses: [`gloss-${req.modelId}-${modelCalls}`],
+            example: "",
+            exampleTranslation: "",
+          },
+        ],
+        forms: [],
+        synonyms: [],
+        contextSenseSummary: "",
+        contextNote: "",
       });
     },
   };
@@ -663,7 +677,29 @@ test("dictionary lookup: caches normalized queries and invalidates on context or
 
   const withContext = await lookupWord(
     { term: "ephemeral", contextSentence: "Youth is ephemeral.", explanationLanguage: "zh" },
-    options,
+    {
+      ...options,
+      generateText: async (_conn, req) => {
+        modelCalls += 1;
+        return JSON.stringify({
+          found: true,
+          term: "ephemeral",
+          phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
+          senses: [
+            {
+              partOfSpeech: "adj.",
+              glosses: [`gloss-${req.modelId}-${modelCalls}`],
+              example: "",
+              exampleTranslation: "",
+            },
+          ],
+          forms: [],
+          synonyms: [],
+          contextSenseSummary: "此处意为短暂的。",
+          contextNote: "",
+        });
+      },
+    },
   );
   expect(withContext.ok).toBe(true);
   expect(modelCalls).toBe(2);
@@ -729,7 +765,11 @@ test("dictionary lookup: deduplicates concurrent in-flight identical requests", 
       found: true,
       term: "resilience",
       phonetics: [],
-      senses: [{ partOfSpeech: "n.", glosses: ["韧性"] }],
+      senses: [{ partOfSpeech: "n.", glosses: ["韧性"], example: "", exampleTranslation: "" }],
+      forms: [],
+      synonyms: [],
+      contextSenseSummary: "",
+      contextNote: "",
     }),
   );
 
@@ -839,4 +879,324 @@ test("dictionary lookup: falls back along enabled channel priority and never cac
   // Retrying after failure must attempt again (failures are not cached).
   await lookupWord({ term: "cancel-me", explanationLanguage: "zh" }, { channels });
   expect(attempts).toEqual(["primary", "primary"]);
+});
+
+test("dictionary lookup: native output succeeds in one HTTP call and returns not_found as a result", async () => {
+  clearDictionaryCache();
+  const registry = createIntegrationRegistry();
+  registerAiIntegrations(registry);
+  registerDictionaryIntegrations(registry);
+  setIntegrationRegistry(registry);
+
+  const { storage } = memoryVaultStorage({
+    [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      order: ["ai"],
+      channels: {
+        ai: { enabled: true, configured: true, config: { modelId: "m-oai" }, credentialRef: null },
+      },
+    }),
+  });
+  const channels = createDictionaryChannels(storage);
+  await channels.load();
+
+  const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const fetchImpl: FetchLike = async (url, init) => {
+    const body = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
+    requests.push({ url, body });
+    const payload =
+      requests.length === 1
+        ? makeNativePayload({ contextSenseSummary: "", contextNote: "" })
+        : {
+            found: false,
+            term: "asdfqwer",
+            phonetics: [],
+            senses: [],
+            forms: [],
+            synonyms: [],
+            contextSenseSummary: "",
+            contextNote: "",
+          };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: "completed",
+        output: [
+          {
+            type: "message",
+            content: [{ type: "output_text", text: JSON.stringify(payload) }],
+          },
+        ],
+      }),
+    };
+  };
+
+  const resolveSavedModelRequest = async (modelId: string) => ({
+    ok: true as const,
+    modelId,
+    modelKey: "gpt-4.1-mini",
+    connection: {
+      providerTypeId: "openai",
+      protocolId: "openai-responses",
+      baseUrl: null,
+      credential: "sk-test",
+    },
+  });
+
+  const entryOutcome = await lookupWord(
+    { term: "ephemeral", explanationLanguage: "zh-CN" },
+    { channels, resolveSavedModelRequest, fetchImpl },
+  );
+  expect(requests).toHaveLength(1);
+  expect(requests[0]!.url).toBe("https://api.openai.com/v1/responses");
+  expect(requests[0]!.body.text).toEqual({
+    format: {
+      type: "json_schema",
+      name: "dictionary_entry",
+      schema: DICTIONARY_ENTRY_SCHEMA,
+      strict: true,
+    },
+  });
+  expect(entryOutcome.ok).toBe(true);
+
+  const notFoundOutcome = await lookupWord(
+    { term: "asdfqwer", explanationLanguage: "en" },
+    { channels, resolveSavedModelRequest, fetchImpl },
+  );
+  expect(requests).toHaveLength(2);
+  expect(notFoundOutcome).toEqual({
+    ok: true,
+    channelId: "ai",
+    result: { kind: "not_found", term: "asdfqwer" },
+  });
+});
+
+test("dictionary lookup: native output skips schema on known DeepSeek routes and falls back on explicit rejection", async () => {
+  clearDictionaryCache();
+  const registry = createIntegrationRegistry();
+  registerAiIntegrations(registry);
+  registerDictionaryIntegrations(registry);
+  setIntegrationRegistry(registry);
+
+  const { storage } = memoryVaultStorage({
+    [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      order: ["ai"],
+      channels: {
+        ai: { enabled: true, configured: true, config: { modelId: "m1" }, credentialRef: null },
+      },
+    }),
+  });
+  const channels = createDictionaryChannels(storage);
+  await channels.load();
+
+  // Known unsupported official DeepSeek route sends only the prompt-only request.
+  const deepseekRequests: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const deepseekOutcome = await lookupWord(
+    { term: "ephemeral", explanationLanguage: "zh" },
+    {
+      channels,
+      resolveSavedModelRequest: async (modelId) => ({
+        ok: true,
+        modelId,
+        modelKey: "deepseek-chat",
+        connection: {
+          providerTypeId: "deepseek",
+          protocolId: "openai-compatible",
+          baseUrl: null,
+          credential: "sk-ds",
+        },
+      }),
+      fetchImpl: async (url, init) => {
+        const body = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
+        deepseekRequests.push({ url, body });
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [
+              {
+                message: {
+                  content:
+                    "```json\n" +
+                    JSON.stringify({
+                      found: true,
+                      term: "ephemeral",
+                      phonetics: [],
+                      senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
+                    }) +
+                    "\n```",
+                },
+              },
+            ],
+          }),
+        };
+      },
+    },
+  );
+  expect(deepseekRequests).toHaveLength(1);
+  expect(deepseekRequests[0]!.url).toBe("https://api.deepseek.com/chat/completions");
+  expect(deepseekRequests[0]!.body.response_format).toBeUndefined();
+  expect(deepseekRequests[0]!.body.reasoning_effort).toBeUndefined();
+  expect(deepseekOutcome.ok).toBe(true);
+
+  clearDictionaryCache();
+
+  // Explicit provider rejection sends two requests: first native, second prompt-only.
+  const rejectedRequests: Array<Record<string, unknown>> = [];
+  const rejectedOutcome = await lookupWord(
+    { term: "ephemeral", explanationLanguage: "zh" },
+    {
+      channels,
+      resolveSavedModelRequest: async (modelId) => ({
+        ok: true,
+        modelId,
+        modelKey: "gpt-4-turbo",
+        connection: {
+          providerTypeId: "openai",
+          protocolId: "openai-compatible",
+          baseUrl: null,
+          credential: "sk-oai",
+        },
+      }),
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
+        rejectedRequests.push(body);
+        if (rejectedRequests.length === 1) {
+          const err = {
+            error: {
+              message:
+                "Invalid parameter: 'response_format' of type 'json_schema' is not supported with this model.",
+              param: "response_format",
+              code: "unsupported_parameter",
+            },
+          };
+          return {
+            ok: false,
+            status: 400,
+            json: async () => err,
+            text: async () => JSON.stringify(err),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [
+              { message: { content: JSON.stringify({ found: false, term: "ephemeral" }) } },
+            ],
+          }),
+        };
+      },
+    },
+  );
+  expect(rejectedRequests).toHaveLength(2);
+  expect(rejectedRequests[0]!.response_format).toBeDefined();
+  expect(rejectedRequests[1]!.response_format).toBeUndefined();
+  expect(rejectedRequests[1]!.reasoning_effort).toBeUndefined();
+  expect(rejectedOutcome).toEqual({
+    ok: true,
+    channelId: "ai",
+    result: { kind: "not_found", term: "ephemeral" },
+  });
+});
+
+test("dictionary lookup: native output invalid response advances to next channel without prompt retry", async () => {
+  clearDictionaryCache();
+  const registry = createIntegrationRegistry();
+  registerAiIntegrations(registry);
+  registerDictionaryIntegrations(registry);
+
+  const backupChannel: CapabilityChannelDefinition<
+    Record<string, never>,
+    DictionaryLookupInput,
+    DictionaryLookupResult
+  > = {
+    id: "backup",
+    capability: "dictionary",
+    labelKey: "settings.dictionary.ai",
+    icon: aiDictionaryChannel.icon,
+    configurable: false,
+    config: { parse: () => ({}), defaults: () => ({}) },
+    credential: null,
+    describe: () => "Backup",
+    readiness: async () => ({ ready: true }),
+    execute: async (_binding, input) => ({
+      kind: "entry",
+      entry: {
+        found: true,
+        term: input.term,
+        phonetics: [],
+        senses: [{ partOfSpeech: "n.", glosses: ["备用结果"] }],
+      },
+    }),
+    failureKey: dictionaryFailureKey,
+  };
+  registry.registerCapability(backupChannel);
+  setIntegrationRegistry(registry);
+
+  const { storage } = memoryVaultStorage({
+    [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      order: ["ai", "backup"],
+      channels: {
+        ai: { enabled: true, configured: true, config: { modelId: "m1" }, credentialRef: null },
+        backup: { enabled: true, configured: true, config: {}, credentialRef: null },
+      },
+    }),
+  });
+  const channels = createDictionaryChannels(storage);
+  await channels.load();
+
+  let httpCalls = 0;
+  const outcome = await lookupWord(
+    { term: "ephemeral", explanationLanguage: "zh" },
+    {
+      channels,
+      resolveSavedModelRequest: async (modelId) => ({
+        ok: true,
+        modelId,
+        modelKey: "gpt-4.1-mini",
+        connection: {
+          providerTypeId: "openai",
+          protocolId: "openai-compatible",
+          baseUrl: null,
+          credential: "sk-oai",
+        },
+      }),
+      fetchImpl: async () => {
+        httpCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: "```json\n" + JSON.stringify(makeNativePayload()) + "\n```",
+                },
+              },
+            ],
+          }),
+        };
+      },
+    },
+  );
+
+  expect(httpCalls).toBe(1);
+  expect(outcome).toEqual({
+    ok: true,
+    channelId: "backup",
+    result: {
+      kind: "entry",
+      entry: {
+        found: true,
+        term: "ephemeral",
+        phonetics: [],
+        senses: [{ partOfSpeech: "n.", glosses: ["备用结果"] }],
+      },
+    },
+  });
 });

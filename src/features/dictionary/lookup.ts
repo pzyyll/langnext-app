@@ -17,7 +17,13 @@ import {
   type DictionaryLookupResult,
 } from "../../integrations/dictionary";
 import type { BufferedTextGenerationRequest } from "../../modules/ai/contracts/protocol";
-import type { AiClientCallOptions, AiClientInput } from "../../modules/ai/runtime/client";
+import {
+  createAiClient,
+  type AiClientCallOptions,
+  type AiClientInput,
+} from "../../modules/ai/runtime/client";
+import { createJsonHttpClient } from "../../modules/ai/runtime/http";
+import { aiRegistry } from "../../modules/ai/runtime/registry";
 import type { FetchLike } from "../../services/http";
 import { createLogger } from "../../services/log";
 import { createTextHostModels } from "../models/host-models";
@@ -211,10 +217,19 @@ async function executeLookupChain(
   input: DictionaryLookupInput,
   options: LookupWordOptions,
 ): Promise<LookupWordOutcome> {
+  const generateText =
+    options.generateText ??
+    (options.fetchImpl
+      ? createAiClient({
+          registry: aiRegistry,
+          http: createJsonHttpClient({ fetchImpl: options.fetchImpl }),
+        }).generateText
+      : undefined);
+
   const models = createTextHostModels({
     purpose: "text",
     resolveSavedModelRequest: options.resolveSavedModelRequest,
-    generateText: options.generateText,
+    generateText,
   });
 
   log.debug("Running dictionary lookup", {

@@ -10,12 +10,15 @@ import type {
 } from "../../../framework/integrations";
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import { FormField } from "../../../modules/ai/ui/form-field";
+import { DICTIONARY_RESPONSE_FORMAT } from "../schema";
 import {
   buildDictionaryPrompt,
+  buildNativeDictionaryPrompt,
   DictionaryChannelError,
   dictionaryFailureKey,
   isDictionaryChannelFailure,
   parseDictionaryResponse,
+  parseNativeDictionaryResponse,
   type DictionaryChannelFailure,
   type DictionaryLookupInput,
   type DictionaryLookupResult,
@@ -166,28 +169,55 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
     if (!resolved.ok) throw new DictionaryChannelError("unconfigured");
     if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
 
-    const prompt = buildDictionaryPrompt(input);
-    let raw: string;
+    const nativePrompt = buildNativeDictionaryPrompt(input);
+    let rawNative: string;
     try {
-      raw = await host.models.generateText(
+      rawNative = await host.models.generateText(
         resolved.connection,
         {
           modelId: resolved.modelKey,
-          system: prompt.system,
-          user: prompt.user,
+          system: nativePrompt.system,
+          user: nativePrompt.user,
           disableReasoning: true,
+          structuredOutput: DICTIONARY_RESPONSE_FORMAT,
         },
         { signal: input.signal, timeoutMs: input.timeoutMs },
       );
     } catch (error) {
       if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
+      if (
+        error instanceof ProviderProtocolError &&
+        error.kind === "invalid_request" &&
+        error.reason === "structured_output_unsupported"
+      ) {
+        const fallbackPrompt = buildDictionaryPrompt(input);
+        let rawFallback: string;
+        try {
+          rawFallback = await host.models.generateText(
+            resolved.connection,
+            {
+              modelId: resolved.modelKey,
+              system: fallbackPrompt.system,
+              user: fallbackPrompt.user,
+            },
+            { signal: input.signal, timeoutMs: input.timeoutMs },
+          );
+        } catch (fallbackError) {
+          if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
+          throw new DictionaryChannelError(mapProtocolErrorToDictionaryFailure(fallbackError));
+        }
+        if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
+        const parsedFallback = parseDictionaryResponse(rawFallback, input.term);
+        if (!parsedFallback) throw new DictionaryChannelError("invalid_response");
+        return parsedFallback;
+      }
       throw new DictionaryChannelError(mapProtocolErrorToDictionaryFailure(error));
     }
 
     if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
-    const parsed = parseDictionaryResponse(raw, input.term);
-    if (!parsed) throw new DictionaryChannelError("invalid_response");
-    return parsed;
+    const parsedNative = parseNativeDictionaryResponse(rawNative, input);
+    if (!parsedNative) throw new DictionaryChannelError("invalid_response");
+    return parsedNative;
   },
   failureKey: (reason) =>
     isDictionaryChannelFailure(reason) ? dictionaryFailureKey(reason) : null,

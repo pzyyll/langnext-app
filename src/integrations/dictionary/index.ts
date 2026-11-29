@@ -3,6 +3,7 @@ import { aiDictionaryChannel } from "./channels/ai";
 
 export {
   buildDictionaryPrompt,
+  buildNativeDictionaryPrompt,
   DictionaryChannelError,
   dictionaryFailureKey,
   isDictionaryChannelFailure,
