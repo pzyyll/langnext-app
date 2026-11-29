@@ -2,6 +2,7 @@ import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
 import type { RemoteModelRecord } from "../../contracts/model";
 import type {
+  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   ProtocolConnection,
   ProtocolContext,
@@ -114,7 +115,10 @@ function geminiTextParts(payload: Record<string, unknown>): string[] {
 }
 
 /** Builds the Gemini request body; `stream` only changes how the caller reads it. */
-function geminiBody(request: TextGenerationRequest): Record<string, unknown> {
+function geminiBody(
+  request: BufferedTextGenerationRequest,
+  stream: boolean,
+): Record<string, unknown> {
   const body: Record<string, unknown> = {
     contents: [{ role: "user", parts: [{ text: request.user }] }],
   };
@@ -131,6 +135,14 @@ function geminiBody(request: TextGenerationRequest): Record<string, unknown> {
   if (request.disableReasoning) {
     // Models that cannot turn thinking off reject this budget; the client retries without it.
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+  if (!stream && request.structuredOutput) {
+    generationConfig.responseFormat = {
+      text: {
+        mimeType: "APPLICATION_JSON",
+        schema: request.structuredOutput.schema,
+      },
+    };
   }
   if (Object.keys(generationConfig).length > 0) {
     body.generationConfig = generationConfig;
@@ -218,14 +230,14 @@ export const geminiProtocol: ProtocolDefinition = {
 
   async generateText(
     connection: ProtocolConnection,
-    request: TextGenerationRequest,
+    request: BufferedTextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
     const target = geminiProtocol.resolveTarget(connection, {
       kind: "model",
       modelId: request.modelId,
     });
-    const payload = await context.http.postJson(target, geminiBody(request), {
+    const payload = await context.http.postJson(target, geminiBody(request, false), {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
       redirect: "error",
@@ -271,7 +283,7 @@ export const geminiProtocol: ProtocolDefinition = {
       stream: true,
     });
     let text = "";
-    await context.http.postEventStream(target, geminiBody(request), {
+    await context.http.postEventStream(target, geminiBody(request, true), {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
       redirect: "error",

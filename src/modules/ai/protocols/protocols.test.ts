@@ -752,6 +752,69 @@ test("text generation: Gemini sends systemInstruction and contents and excludes 
   });
 });
 
+test("Gemini native schema: sends generationConfig.responseFormat on generateContent", async () => {
+  const log: RequestLog[] = [];
+  const http = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      {
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: { parts: [{ text: '{"found":false,"term":"x"}' }] },
+          },
+        ],
+      },
+      log,
+    ),
+  });
+
+  const text = await geminiProtocol.generateText!(
+    { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
+    {
+      modelId: "gemini-2.5-flash",
+      system: "Lookup",
+      user: "x",
+      temperature: 0.4,
+      maxOutputTokens: 512,
+      disableReasoning: true,
+      structuredOutput: TEST_STRUCTURED_OUTPUT,
+    },
+    { http },
+  );
+
+  expect(text).toBe('{"found":false,"term":"x"}');
+  expect(log[0]!.url).toBe(
+    "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:generateContent?key=AIza-dummy",
+  );
+  expect(JSON.parse(log[0]!.body!).generationConfig).toEqual({
+    temperature: 0.4,
+    maxOutputTokens: 512,
+    thinkingConfig: { thinkingBudget: 0 },
+    responseFormat: {
+      text: {
+        mimeType: "APPLICATION_JSON",
+        schema: TEST_STRUCTURED_OUTPUT.schema,
+      },
+    },
+  });
+});
+
+test("Gemini native schema: omits responseFormat when structuredOutput is undefined", async () => {
+  const log: RequestLog[] = [];
+  const http = createJsonHttpClient({
+    fetchImpl: fixedFetch({ candidates: [{ content: { parts: [{ text: "Bonjour" }] } }] }, log),
+  });
+
+  await geminiProtocol.generateText!(
+    { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
+    { modelId: "gemini-2.5-flash", system: "Sys", user: "Hello", temperature: 0.4 },
+    { http },
+  );
+
+  const body = JSON.parse(log[0]!.body!) as { generationConfig?: Record<string, unknown> };
+  expect(body.generationConfig?.responseFormat).toBeUndefined();
+});
+
 /** Serves server-sent events from an in-memory stream and records the request. */
 function sseFetch(events: readonly string[], log?: RequestLog[]): FetchLike {
   return async (url, init) => {
