@@ -1,190 +1,109 @@
 # Implementation Plan
 
-**Goal:** Send every text capability request on each provider's current stable API version, and constrain the dictionary lookup with the provider's native JSON Output Format instead of a prompt-only contract.
+**Goal:** Use each provider's native JSON Schema output for AI dictionary lookups. Use the dictionary's prompt-based parser only when the selected endpoint or model does not support that format. Update provider API versions in a separate phase.
 
-**Inputs:** Mr. Julian's instruction to move all AI protocols onto the latest provider API versions and adopt native JSON output; the four provider documents researched on 2026-11-29 (see [Provider API Reference](#provider-api-reference)); the existing transport stack (`src/modules/ai/`), the capability host (`src/framework/integrations/`), and the AI dictionary channel (`src/integrations/dictionary/`).
+**Inputs:** Mr. Julian's requirements for native schema output, prompt fallback on unsupported routes, and current provider API versions; the [provider references](#provider-api-reference); the existing AI client, capability host, and dictionary channel.
 
 **Assumptions:**
 
-- Google serves `POST /v1/interactions`; every official REST sample still prints `/v1beta/interactions` while the version table marks the Interactions API GA in `v1`. Task 6 starts by proving which path answers with a live request, and the path lives in one constant so the flip is a one-line change.
-- `Api-Revision: 2026-05-20` is required or meaningful for the Interactions API. Official samples always send it, but no fetched page explains it; send it as a named constant and drop it only if a live call rejects it.
-- Anthropic accepts `output_config` on `anthropic-version: 2026-10-21`, as its own structured-output sample does.
-- `output_config` may accompany `stream: true`; the dictionary path is non-streaming, so the streaming combination is not exercised by this plan.
-- DeepSeek's Anthropic-compatible endpoint (`https://api.deepseek.com/anthropic`) and user-configured OpenAI-compatible roots may reject `output_config`/`response_format` or the new version header. The client fallback in Task 8 covers rejection; the prompt stays the fallback contract.
-- The app has no per-model structured-output flag (`CapabilityFlags` carries only text/image/pdf/video, and the models.dev snapshot carries only `tool_call`/`reasoning`/`temperature`/`attachment`), so the hint is attempted optimistically and remembered per model after a rejection.
-- The dictionary schema uses one all-required, non-nullable shape; absence is encoded as an empty string or empty array. The existing parser already reads empty values as absent (`src/integrations/dictionary/types.ts:208`, `src/integrations/dictionary/types.ts:233`).
-- Gemini's `generateContent` is documented as legacy but fully supported; this plan still migrates the text path to the Interactions API because that is the current interface. The Models catalog is a different endpoint and stays on `v1beta` here (see Out of Scope).
+- Phase A uses the current endpoints and version headers. Phase B moves first-party endpoints to current stable APIs without changing the dictionary contract. An API migration is not a prerequisite for Phase A.
+- Support depends on the endpoint, protocol, and model. An OpenAI-compatible protocol does not imply OpenAI feature support. The app does not have a reliable structured-output capability flag for all models.
+- The dictionary uses one closed schema. All fields are required. Use empty strings or empty arrays for absent data. JSON syntax alone, including provider JSON mode, does not satisfy this schema contract.
 
-**Architecture:** A protocol-agnostic `StructuredOutputRequest` travels from a capability channel through `HostTextRequest`, then `TextGenerationRequest`, and each of the four protocol adapters maps it onto that provider's own field. The AI client retries once without the hint when a provider rejects it with `invalid_request`, then remembers the rejection per provider, protocol, base URL, and model so later calls skip the doomed attempt. The dictionary channel supplies one shared `DICTIONARY_ENTRY_SCHEMA`; the tolerant parser stays, because every provider can still violate its own schema on truncation or refusal.
+**Architecture:** The dictionary channel passes a schema through the capability host to the buffered AI client. The protocol adapter sends the provider's native format and checks the response status before it returns text. The dictionary validates the whole native response against the same schema. Only a classified unsupported-format error lets the channel issue a prompt-only request and use the tolerant parser.
 
-**Tech Stack:** NSH 0.7.0, TypeScript and TSX, the existing AI client and protocol registry, `nsh test`, mise. No new runtime dependency.
+**Tech Stack:** NSH 0.7.0, TypeScript, `nsh test`, mise, and Ajv as a development-only validator generator. The app does not load Ajv at runtime.
 
 ---
 
 ## Provider API Reference
 
-Researched 2026-11-29 from primary sources only. Field names below are copied verbatim from the documents cited in each row.
+The following request fields and version details come from the provider references checked on 2026-11-29.
 
-| Provider | Current version knob | Structured-output field |
+| Endpoint | Phase A: native schema field | Phase B |
 | --- | --- | --- |
-| OpenAI Chat Completions | No request version header; `openai-version` is a response header | `response_format: { type: "json_schema", json_schema: { name, description?, schema, strict? } }` |
-| OpenAI Responses | Same | `text: { format: { type: "json_schema", name, schema, description?, strict? } }` (no `json_schema` wrapper) |
-| Anthropic Messages | `anthropic-version: 2026-10-21` | `output_config: { format: { type: "json_schema", schema } }` |
-| Gemini | `v1` (GA) with `Api-Revision`, or `generateContent` on `v1beta` | Interactions: `response_format: { type: "text", mime_type: "application/json", schema }` |
+| OpenAI Chat Completions | `response_format: { type: "json_schema", json_schema: { name, schema, strict: true } }` | No request version header. |
+| OpenAI Responses | `text: { format: { type: "json_schema", name, schema, strict: true } }` | No request version header. |
+| Anthropic Messages | `output_config: { format: { type: "json_schema", schema } }` on `2023-06-01` | Use `2026-10-21` on the official endpoint; omit sampling parameters there. |
+| Gemini `generateContent` | `generationConfig.responseFormat: { text: { mimeType: "APPLICATION_JSON", schema } }` on the existing `v1beta` route | Move the official route to Interactions after the REST check. The format becomes `response_format: { type: "text", mime_type: "application/json", schema }`. |
+| DeepSeek Chat Completions and Anthropic-compatible Messages | No documented native response-schema support. Use the prompt fallback on the known official routes. | Keep DeepSeek's own protocol rules. |
 
 ### OpenAI
 
-Chat Completions parameter, verbatim from the reference:
+Use `strict: true`. The root must be an object. Set `additionalProperties: false` on every object and list every property in `required`. Check model support before the live test. The older `json_object` setting is not a substitute for `json_schema`.
 
-```text
-response_format: optional ResponseFormatText or ResponseFormatJSONSchema or ResponseFormatJSONObject
-  Setting to { "type": "json_schema", "json_schema": {...} } enables Structured Outputs
-  ResponseFormatJSONSchema object { json_schema, type }
-    json_schema: object { name, description, schema, strict }
-      name: string  (a-z, A-Z, 0-9, underscores and dashes, max length 64)
-      schema: optional map[unknown]
-      strict: optional boolean or null (default: false)
-```
-
-Responses API parameter, verbatim:
-
-```text
-text: optional object { format }
-  format: ResponseFormatText or ResponseFormatTextJSONSchemaConfig
-    ResponseFormatTextJSONSchemaConfig object { name, schema, type, 2 more }
-      name, schema (required), type: "json_schema", description?, strict?
-```
-
-`strict` requirements, verbatim: every object needs `additionalProperties: false`; every property must appear in `required`; supported types are string, number, boolean, integer, object, array, enum, and `anyOf`; `allOf`, `not`, `dependentRequired`, `dependentSchemas`, `if`/`then`/`else` are unsupported; the root must be an object and not `anyOf`; limits are 5000 properties, 10 nesting levels, 120,000 characters.
-
-Model gate, verbatim: `json_schema` is "only supported with the `gpt-4o-mini`, `gpt-4o-mini-2024-07-18`, and `gpt-4o-2024-08-06` model snapshots and later"; the older `json_object` mode works on "`gpt-3.5-turbo`, `gpt-4-*`, `gpt-4o-*`, and compatible GPT-5 models" and the API errors when the string `JSON` does not appear somewhere in the context.
-
-Truncation: Chat reports `finish_reason: "length"`; Responses reports `status: "incomplete"` with `incomplete_details.reason` of `max_output_tokens` or `content_filter`.
+Completion checks: Chat exposes `message.refusal` and reports `finish_reason: "length"` or `"content_filter"`. Responses exposes content items with `type: "refusal"` and reports `status: "incomplete"` for token or filter limits. Check these fields before returning text.
 
 Sources: [Chat Completions create](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create), [Responses create](https://developers.openai.com/api/reference/resources/responses/methods/create), [Structured outputs guide](https://platform.openai.com/docs/guides/structured-outputs).
 
 ### Anthropic
 
-Request field, verbatim from the structured-output sample:
+Use `output_config.format` without a beta header. The older `output_format` field is deprecated.
 
-```json
-{ "model": "claude-opus-5-5", "max_tokens": 1024, "messages": [...],
-  "output_config": { "format": { "type": "json_schema", "schema": { "type": "object", "properties": {...}, "required": [...], "additionalProperties": false } } } }
-```
+The official Python SDK v0.86.0 sends [`anthropic-version: 2023-06-01`](https://github.com/anthropics/anthropic-sdk-python/blob/v0.86.0/src/anthropic/_client.py) and exposes [`output_config.format`](https://github.com/anthropics/anthropic-sdk-python/blob/v0.86.0/src/anthropic/types/output_config_param.py). Test Phase A on that header. The newer `2026-10-21` version removes `temperature`, `top_p`, and `top_k`; handle this in Phase B.
 
-Status: `featureMetadata.status: stable`; the migration page states beta headers are no longer required and `output_format` moved to `output_config.format`.
-
-Version history: `2026-10-21` is the newest, and it removes sampling parameters - "a request that sends `temperature`, `top_p`, or `top_k` returns a 400 error, even at the parameter's default value". Version `2023-06-01` is the one this repository sends today.
-
-Schema limits: `additionalProperties` must be `false` and every key must be listed; at most 24 optional parameters and 16 union-type parameters per request; first use of a schema pays grammar-compilation latency, cached 24 hours; changing `output_config.format` invalidates the prompt cache; an injected system prompt adds input tokens.
-
-Invalid output paths, verbatim: `stop_reason: "max_tokens"` ("the output might be incomplete and not match your schema") and `stop_reason: "refusal"` (HTTP 200, billed, may not match the schema).
-
-Model gate: `supportedModels` lists the 5.x families and 4.5-4.8 generations; older models are absent.
+Close all objects with `additionalProperties: false`. The first request with a new schema can take longer because the server compiles it. A response with `stop_reason: "max_tokens"` or `"refusal"` can return HTTP 200 without meeting the schema.
 
 Sources: [Structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs), [API versioning](https://platform.claude.com/docs/en/api/versioning), [Migrating to 2026-10-21](https://platform.claude.com/docs/en/api/migration-2026-10-21).
 
 ### Gemini
 
-The Interactions API is "Generally Available and the recommended interface for all new projects" as of June 2026, and `generateContent` is "now considered legacy" while remaining "fully supported".
+The existing `generateContent` route accepts JSON Schema without an endpoint migration. The [structured-output guide](https://ai.google.dev/gemini-api/docs/generate-content/structured-output.md) names `responseFormat.text.schema` for REST. The [REST reference](https://aistudio.google.com/api-reference/generate-content/generate-content.md) lists the enum value `APPLICATION_JSON` for `responseFormat.text.mimeType`. Use these fields, not MIME-only output or the older OpenAPI `responseSchema` dialect. Check the raw REST request with a supported model.
 
-Non-streaming request, verbatim:
+The [version table](https://ai.google.dev/gemini-api/docs/api-versions.md) lists Interactions in `v1`, but the [create reference](https://aistudio.google.com/api-reference/interactions-api/create-interaction.md) and [REST examples](https://ai.google.dev/gemini-api/docs/get-started.md?lang=rest) still show `v1beta` and the examples send `Api-Revision: 2026-05-20`. Check the actual route and revision before changing the adapter. Interactions returns answer text in `model_output` steps. The [streaming reference](https://ai.google.dev/gemini-api/docs/interactions/streaming.md) shows text deltas, terminal status, and error events. Set `store: false` for stateless requests.
 
-```bash
-curl -X POST "https://generativelanguage.googleapis.com/v1beta/interactions" \
-  -H "x-goog-api-key: $GEMINI_API_KEY" -H 'Content-Type: application/json' \
-  -H "Api-Revision: 2026-05-20" \
-  -d '{ "model": "gemini-4-hydrogen", "input": "...",
-        "response_format": { "type": "text", "mime_type": "application/json", "schema": { ... } } }'
-```
+### DeepSeek and compatible gateways
 
-Non-streaming response, verbatim:
-
-```json
-{ "id": "v1_ChdpQUFvYXI...", "status": "completed",
-  "usage": { "total_tokens": 197, "total_input_tokens": 8, "total_output_tokens": 12 },
-  "created": "2026-06-09T12:01:25Z",
-  "steps": [ { "type": "thought", "signature": "..." },
-             { "type": "model_output", "content": [ { "type": "text", "text": "..." } ] } ],
-  "object": "interaction", "model": "gemini-4-hydrogen" }
-```
-
-Streaming: `POST /interactions?alt=sse` with `"stream": true`; events are `interaction.created`, `step.start`, `step.delta`, `step.stop`, and every `data:` payload repeats the name as `event_type`. Text arrives as `{"index":1,"delta":{"text":"AI ","type":"text"},"event_type":"step.delta"}`. The transport already strips `event:` lines and hands only `data:` JSON to `onEvent` (`src/modules/ai/runtime/http.ts:286`).
-
-Truncation: `status` becomes `"incomplete"` and the output may be truncated or empty.
-
-Data retention: interactions are stored server-side by default (`store=true`, paid tier 55 days, free tier 1 day); `store=false` opts out and is incompatible with background execution.
-
-Version status: `Structured Output` is `Supported` in both `v1` and `v1beta`; "The latest SDKs default to `v1`" from the November 2026 releases.
-
-Unenforced schema keywords: `minLength`, `maxLength`, `minProperties`, `maxProperties`, `uniqueItems`, `contains`, `minContains`, `maxContains` are stripped and ignored; `minItems` and `maxItems` are enforced.
-
-Sources: [Interactions API](https://ai.google.dev/gemini-api/docs/interactions), [Migrating to the Interactions API](https://ai.google.dev/gemini-api/docs/migrate-to-interactions), [Getting started (REST)](https://ai.google.dev/gemini-api/docs/get-started?lang=rest), [Structured output](https://ai.google.dev/gemini-api/docs/structured-output), [API versions](https://ai.google.dev/gemini-api/docs/api-versions), [generateContent reference](https://ai.google.dev/api/generate-content).
+DeepSeek [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion) documents `text` and `json_object`, not `json_schema`. Its [Anthropic-compatible API](https://api-docs.deepseek.com/guides/anthropic_api) ignores `anthropic-version` and supports only `effort` in `output_config`. Do not send either schema field on these known routes. Do not apply this rule to custom roots. A custom gateway can ignore a field and return HTTP 200; neither a 200 nor a shape match proves that the gateway applied a server-side constraint.
 
 ---
 
 ## File Map
 
-### Create
-
-- `src/modules/ai/contracts/json-schema.ts` - `JsonSchema` and `StructuredOutputRequest` types shared by capabilities and protocols.
-- `src/integrations/dictionary/schema.ts` - `DICTIONARY_ENTRY_SCHEMA` and `DICTIONARY_RESPONSE_FORMAT` (the one schema all four providers receive).
-- `src/features/models/host-models.test.ts` - forwarding test for `createTextHostModels`.
-- `src/integrations/dictionary/schema.test.ts` - portability invariants of the dictionary schema.
-
-### Modify
-
-- `src/modules/ai/contracts/protocol.ts` - add `structuredOutput?: StructuredOutputRequest` to `TextGenerationRequest`.
-- `src/modules/ai/protocols/openai-chat/index.ts` - map the hint onto `response_format`.
-- `src/modules/ai/protocols/openai-responses/index.ts` - map the hint onto `text.format`.
-- `src/modules/ai/protocols/anthropic/index.ts` - bump `ANTHROPIC_API_VERSION`, stop sending sampling parameters, map the hint onto `output_config`.
-- `src/modules/ai/protocols/gemini/index.ts` - replace `generateContent` with the Interactions API end to end (target, headers, body, decode, stream, image, truncation).
-- `src/modules/ai/runtime/client.ts` - generalize the reasoning fallback into a hint-dropping retry with a per-model memo.
-- `src/framework/integrations/contracts.ts` - `HostTextRequest.structuredOutput`.
-- `src/features/models/host-models.ts` - forward `structuredOutput`.
-- `src/integrations/dictionary/channels/ai.tsx` - pass `DICTIONARY_RESPONSE_FORMAT`.
-- `src/integrations/dictionary/types.ts` - rewrite the prompt for the all-required shape.
-
-### Test
-
-- `src/modules/ai/protocols/protocols.test.ts` - request bodies per adapter, Anthropic version header, Gemini target and decode.
-- `src/modules/ai/runtime/client.test.ts` - hint rejection, retry, memo, existing `anthropic-version` assertions.
-- `src/features/models/models.test.tsx` - `anthropic-version` assertion at line 360.
-- `src/integrations/dictionary/channels/channels.test.ts` - the channel sends the schema.
-- `src/features/dictionary/dictionary.test.ts` - prompt assertions.
-
----
+| Files | Responsibility |
+| --- | --- |
+| `src/modules/ai/contracts/json-schema.ts` (new), `src/modules/ai/contracts/protocol.ts` | Define the shared schema request and the buffered text request. |
+| `src/integrations/dictionary/schema.ts` (new), `src/integrations/dictionary/schema.test.ts` (new) | Define the dictionary schema and test its portable shape. |
+| `src/modules/ai/protocols/{openai-chat,openai-responses,anthropic,gemini}/index.ts`, `src/modules/ai/protocols/protocols.test.ts` | Map the provider request fields. Reject incomplete or refused native responses. |
+| `src/modules/ai/contracts/{errors,protocol,provider}.ts`, `src/modules/ai/runtime/{http,client}.ts`, `src/modules/ai/providers/deepseek/definition.ts`, `src/modules/ai/runtime/client.test.ts`, `locales/{en,zh-CN}.yml` | Classify explicit format and reasoning rejections; identify the known unsupported routes. |
+| `src/framework/integrations/contracts.ts`, `src/features/models/host-models.ts`, `src/features/models/host-models.test.ts` (new), `src/features/dictionary/lookup.ts` | Carry the schema through the buffered host call and its injected generator. |
+| `src/integrations/dictionary/types.ts`, `src/integrations/dictionary/channels/ai.tsx`, `src/integrations/dictionary/channels/channels.test.ts`, `src/features/dictionary/dictionary.test.ts` | Use separate native and fallback prompts and parsers. Test both paths through the dictionary. |
+| `package.json`, `pnpm-lock.yaml`, `.mise/scripts/generate-dictionary-validator.mjs` (new), `.mise/tasks/verify`, `src/integrations/dictionary/schema-validator.js`, `src/integrations/dictionary/schema-validator.d.ts` (new) | Generate and check the runtime validator from the request schema. |
+| `src/features/models/models.test.tsx`, `src/modules/ai/{protocols/protocols,runtime/client}.test.ts` | Test the first-party API migrations and retained gateway behavior. |
 
 ## Seams
 
-1. **Seam: `DICTIONARY_ENTRY_SCHEMA`** (`src/integrations/dictionary/schema.ts`) - the schema is portable: every object closes `additionalProperties`, every property is required, no provider-specific keyword appears.
-2. **Seam: each protocol's request body** (`protocols.test.ts` request log) - one provider field per adapter, verbatim from its document.
-3. **Seam: `aiClient.generateText` / `streamText`** (`client.test.ts`) - a rejected hint costs one retry, then the memo prevents a second doomed attempt.
-4. **Seam: `createTextHostModels().generateText`** (`host-models.test.ts`) - the capability host forwards every request field unchanged.
-5. **Seam: `aiDictionaryChannel.execute`** (`channels.test.ts`) - the channel sends the shared schema and still parses entries and `not_found`.
-
----
+1. Dictionary schema export and native parser: portable shape, strict validation, and dictionary business rules.
+2. Each adapter's buffered `generateText` at the HTTP boundary: exact request fields and completion checks.
+3. `aiClient.generateText` at the HTTP boundary: classified errors, limited reasoning retry, and no schema downgrade inside the client.
+4. `createTextHostModels().generateText`: schema and options reach the injected client call.
+5. `aiDictionaryChannel.execute` and `lookupWord`: native result, prompt fallback, and next-channel behavior.
+6. `resolveTarget`, model listing, image generation, and `streamText`: Phase B regression tests for the endpoint migration.
 
 ## Tasks
+
+Use the TDD skill. Run each focused test before the change and again after it. For each listed case, add the test and its implementation before moving to the next case.
+
+## Phase A: Native dictionary output on existing APIs
 
 ### Task 1: Define the structured-output contract and the dictionary schema
 
 **Seam:** `DICTIONARY_ENTRY_SCHEMA` in `src/integrations/dictionary/schema.ts`.
 
-**Outcome:** One schema object satisfies every provider's portability rules, and the shared request type exists for later tasks.
+**Outcome:** The shared request type and the portable dictionary schema are available to all buffered adapters.
 
 **Files:**
 
 - Create: `src/modules/ai/contracts/json-schema.ts`
 - Create: `src/integrations/dictionary/schema.ts`
 - Create: `src/integrations/dictionary/schema.test.ts`
-- Modify: `src/modules/ai/contracts/protocol.ts`
+- Modify: `src/modules/ai/contracts/protocol.ts`, `src/modules/ai/runtime/client.ts`
 
 **Steps:**
 
-- [ ] **Red:** Add `dictionary schema:` tests in `schema.test.ts` asserting: the root `required` array lists exactly `found`, `term`, `phonetics`, `senses`, `forms`, `synonyms`, `contextSenseSummary`, `contextNote`; every object node in the document sets `additionalProperties: false` and lists all of its `properties` keys in `required`; every array node declares `items`; the document contains none of `anyOf`, `allOf`, `oneOf`, `$ref`, `$defs`, `minLength`, `maxLength`, `minProperties`, `maxProperties`, `uniqueItems`, `contains`, `if`, `then`, `else`; every leaf `type` is one of `string`, `boolean`, `array`.
-- [ ] **Green:** Write `DICTIONARY_ENTRY_SCHEMA` as the single all-required shape, `DICTIONARY_RESPONSE_FORMAT` as `{ name: "dictionary_entry", schema: DICTIONARY_ENTRY_SCHEMA, strict: true }`, and the two types in `json-schema.ts`.
-- [ ] Add `structuredOutput?: StructuredOutputRequest` to `TextGenerationRequest`.
+- [ ] **Red:** Assert that the root has exactly these required fields: `found` (boolean), `term` (string), `phonetics`, `senses`, `forms`, `synonyms` (arrays), `contextSenseSummary` and `contextNote` (strings). Assert the nested shape: `phonetics[]` has string `label` and `ipa`; `senses[]` has string `partOfSpeech`, `example`, and `exampleTranslation`, plus string array `glosses`; `forms[]` has string `label` and `value`; `synonyms[]` contains strings. Check that every object is closed and requires all its properties.
+- [ ] **Green:** Export `DICTIONARY_ENTRY_SCHEMA` and `DICTIONARY_RESPONSE_FORMAT` (`name: "dictionary_entry"` and the schema). Close all objects with `additionalProperties: false`, require all properties, and declare `items` for every array. Use only object, array, string, and boolean types. Do not duplicate the dictionary schema in a provider adapter.
+- [ ] Define `JsonSchema` as a read-only JSON object and `StructuredOutputRequest` with `name: string` and `schema: JsonSchema`. Add `BufferedTextGenerationRequest extends TextGenerationRequest` with an optional `structuredOutput`. Use the buffered type in `ProtocolDefinition.generateText` and `AiClient.generateText`. Streaming and image request types do not change. Adapters that expose a `strict` switch must set it to `true` when a schema is present.
 
 **Validation:**
 
@@ -207,7 +126,7 @@ Sources: [Interactions API](https://ai.google.dev/gemini-api/docs/interactions),
 **Steps:**
 
 - [ ] **Red:** Add `text generation: Chat Completions sends a strict json_schema response_format` asserting `JSON.parse(log[0].body).response_format` equals `{ type: "json_schema", json_schema: { name: "dictionary_entry", schema: {...}, strict: true } }`, and a companion case asserting the key is absent when `structuredOutput` is undefined.
-- [ ] **Green:** Extend `chatBody` with the mapping.
+- [ ] **Green:** Add the mapping to the buffered request. Do not add the field on ordinary text, stream, or image requests.
 
 **Validation:**
 
@@ -229,8 +148,8 @@ Sources: [Interactions API](https://ai.google.dev/gemini-api/docs/interactions),
 
 **Steps:**
 
-- [ ] **Red:** Add `text generation: Responses sends a strict text.format` asserting `body.text` equals `{ format: { type: "json_schema", name, schema, strict: true } }`.
-- [ ] **Green:** Extend `responsesBody`.
+- [ ] **Red:** Add `text generation: Responses sends a strict text.format` asserting `body.text` equals `{ format: { type: "json_schema", name, schema, strict: true } }`. Assert it is absent on an ordinary request.
+- [ ] **Green:** Add the mapping to the buffered request only.
 
 **Validation:**
 
@@ -238,247 +157,168 @@ Sources: [Interactions API](https://ai.google.dev/gemini-api/docs/interactions),
 - Expected: `body.text` is `undefined`.
 - Run (green): same command; expected: passes.
 
-### Task 4: Anthropic moves to API version 2026-10-21 and stops sending sampling parameters
+### Task 4: Anthropic sends `output_config.format` on the existing API
 
-**Seam:** `anthropicProtocol` request target and body.
+**Seam:** `anthropicProtocol.generateText` at the HTTP boundary.
 
-**Outcome:** Every Anthropic request carries the current version header and never sends `temperature`, `top_p`, or `top_k`.
+**Files:** `src/modules/ai/protocols/anthropic/index.ts`, `src/modules/ai/protocols/protocols.test.ts`.
 
-**Files:**
+- [ ] **Red:** Add `Anthropic native schema` tests. Assert `body.output_config` equals `{ format: { type: "json_schema", schema } }` when requested and is absent on an ordinary call. Assert that the version remains `2023-06-01`.
+- [ ] **Green:** Send `output_config.format` on buffered requests with a schema. Do not send `name`, `strict`, or a beta header. Do not change sampling in this task.
 
-- Modify: `src/modules/ai/protocols/anthropic/index.ts`
-- Test: `src/modules/ai/protocols/protocols.test.ts`, `src/modules/ai/runtime/client.test.ts`, `src/features/models/models.test.tsx`
+**Validation:** Run `nsh test src/modules/ai/protocols/protocols.test.ts --filter "Anthropic native schema"` before and after the change. Expect the missing field to fail first, then all selected tests to pass.
 
-**Steps:**
+### Task 5: Gemini `generateContent` sends `generationConfig.responseFormat`
 
-- [ ] **Red:** Change the seven literal `"2023-06-01"` assertions to `"2026-10-21"` (protocols.test.ts:156 and :506, client.test.ts:351, :717, :731, :794, models.test.tsx:360) and add `text generation: Anthropic drops sampling parameters` passing `temperature: 0.3` and asserting the body has no `temperature` key.
-- [ ] **Green:** Set `ANTHROPIC_API_VERSION = "2026-10-21"` and delete the `temperature` branch from `anthropicBody`.
-- [ ] Leave `TextGenerationRequest.temperature` in place: Chat Completions, Responses, and the Gemini `generation_config` still use it, and quick translate sets it (`src/features/quick-translate/translate.ts:478`).
+**Seam:** `geminiProtocol.generateText` at the HTTP boundary.
 
-**Validation:**
+**Files:** `src/modules/ai/protocols/gemini/index.ts`, `src/modules/ai/protocols/protocols.test.ts`.
 
-- Run (red): `nsh test src/modules/ai/protocols/protocols.test.ts`
-- Expected: `text generation: Messages sends system, user, and default max_tokens 1024` fails on the version header, and the new sampling test fails on a stray `temperature` key.
-- Run (green): `nsh test src/modules/ai/protocols/protocols.test.ts` then `nsh test src/modules/ai/runtime/client.test.ts` then `nsh test src/features/models/models.test.tsx`
-- Expected: all pass.
+- [ ] **Red:** Add `Gemini native schema` tests. Assert the existing `:generateContent` URL and `generationConfig.responseFormat.text` equal `{ mimeType: "APPLICATION_JSON", schema }` when requested. Assert the new field is absent on an ordinary call.
+- [ ] **Green:** Add the format to the existing generation config without replacing other options. Do not change the catalog, image path, SSE endpoint, or authentication in this task.
 
-### Task 5: Anthropic sends `output_config.format`
+**Validation:** Run `nsh test src/modules/ai/protocols/protocols.test.ts --filter "Gemini native schema"` before and after the change. Expect the missing field to fail first, then all selected tests to pass.
 
-**Seam:** `anthropicProtocol.generateText` request body.
+### Task 6: Reject unusable native responses before parsing
 
-**Outcome:** The hint produces Anthropic's documented field, with no `name` and no `strict`.
+**Seam:** Each adapter's buffered `generateText`.
 
-**Files:**
+**Files:** `src/modules/ai/protocols/{openai-chat,openai-responses,anthropic,gemini}/index.ts`, `src/modules/ai/protocols/protocols.test.ts`.
 
-- Modify: `src/modules/ai/protocols/anthropic/index.ts`
-- Test: `src/modules/ai/protocols/protocols.test.ts`
+- [ ] **Red:** Add `native response status` test cases for the failure markers below. Include valid-looking JSON text in refusal and truncation fixtures. Expect `invalid_response`, not a result. Add a normal completed response for each adapter.
+- [ ] **Green:** For requests with a schema, check provider completion before extracting the text. Reuse `requireCompleteOutput` for truncation and the existing localized error copy. Keep ordinary text behavior unchanged.
 
-**Steps:**
+| Adapter | Check before returning native response text |
+| --- | --- |
+| Chat Completions | Require `finish_reason: "stop"` and answer text. Reject a nonempty `message.refusal` even when the finish reason is `stop`. |
+| Responses | Require `status: "completed"` and answer text. Reject any refusal item in an output message. |
+| Anthropic | Require `stop_reason: "end_turn"` and answer text. Reject `max_tokens`, `refusal`, and unexpected nonterminal output. |
+| Gemini | Require a candidate with `finishReason: "STOP"` and answer text. Reject any blocked prompt, `MAX_TOKENS`, or safety stop. |
 
-- [ ] **Red:** Add `text generation: Anthropic sends output_config.format` asserting `body.output_config` equals `{ format: { type: "json_schema", schema } }`.
-- [ ] **Green:** Extend `anthropicBody`.
+**Validation:** Run `nsh test src/modules/ai/protocols/protocols.test.ts --filter "native response status"`. The failed responses return text or lack a status check before the change. All selected tests pass after the change.
 
-**Validation:**
+### Task 7: Classify unsupported format errors without dropping the schema
 
-- Run (red): `nsh test src/modules/ai/protocols/protocols.test.ts --filter "output_config"`
-- Expected: `output_config` is `undefined`.
-- Run (green): same command; expected: passes.
+**Seam:** `aiClient.generateText` at the HTTP boundary.
 
-### Task 6: Gemini moves to the Interactions API
+**Files:** `src/modules/ai/contracts/{errors,protocol,provider}.ts`, `src/modules/ai/runtime/{http,client}.ts`, the four protocol adapters, `src/modules/ai/providers/deepseek/definition.ts`, `src/modules/ai/runtime/client.test.ts`, `locales/{en,zh-CN}.yml`.
 
-**Seam:** `geminiProtocol.resolveTarget`, `generateText`, `generateTextFromImage`.
+- [ ] **Red:** Add `native text rejection` tests for an explicit format rejection, an explicit reasoning rejection, an invalid schema, an unrelated or unclassified 400, and a 404. Also cover auth, rate limits, cancellation, and a known unsupported DeepSeek route versus a custom root. Assert request count and format on each request.
+- [ ] **Green:** Keep `ProviderProtocolError.kind` and status. Add a typed invalid-request reason: `structured_output_unsupported` or `reasoning_unsupported`. Allow buffered `postJson` calls to pass a provider-specific classifier through `JsonHttpOptions`. Reuse the existing bounded error-body read in `runtime/http.ts`; retain the client-level classifier for existing callers and the default status mapping. Do not attach raw provider details to the returned error.
+- [ ] Classify only a verified provider error code or diagnostic that explicitly says the endpoint or model does not support the requested format or reasoning option. Pin each recognized case with a sanitized fixture. A bad schema, generic 400, 404, or unknown response is not evidence of missing support.
+- [ ] Add an optional provider policy that takes the resolved protocol ID and target URL. For DeepSeek, match only its documented first-party Chat Completions and Anthropic-compatible Messages routes, not every custom base URL with the DeepSeek preset. Return `structured_output_unsupported` for a schema request on those routes before sending it. Use a localized message for this preflight error, with no HTTP status. Leave unverified routes eligible for a native attempt.
+- [ ] If a request with a schema gets `reasoning_unsupported` while `disableReasoning` is set, retry once without that hint, preserving the full schema. Otherwise surface the error. Check cancellation before a retry. Keep the current reasoning fallback unchanged for ordinary text and streaming. Defer a learned capability cache; a known unsupported route already avoids an extra call.
 
-**Outcome:** Gemini text and image requests post to the Interactions endpoint with the documented headers and body, decode `model_output` steps, honour `store:false`, and reject `incomplete` answers.
+**Validation:** Run `nsh test src/modules/ai/runtime/client.test.ts` before and after the change. Expect the new classification and request-count cases to fail first. After the change, they and the existing reasoning tests pass.
 
-**Files:**
-
-- Modify: `src/modules/ai/protocols/gemini/index.ts`
-- Test: `src/modules/ai/protocols/protocols.test.ts`
-
-**Steps:**
-
-- [ ] **Red:** Replace the `v1beta` expectations at protocols.test.ts:221-231 and the Gemini loop at protocols.test.ts:368-380 with `gemini interactions: resolveTarget posts to the interactions endpoint`, asserting the URL ends with `/v1/interactions` (no `?key=`) for all three root forms, and both headers `x-goog-api-key: AIza-dummy` and `Api-Revision: 2026-05-20`.
-- [ ] **Green:** Add the constants `GEMINI_API_VERSION = "v1"` and `GEMINI_API_REVISION = "2026-05-20"`, move the key from the query string to the header, and point model operations at `${geminiRoot(baseUrl)}/${GEMINI_API_VERSION}/interactions`.
-- [ ] **Red:** Add `gemini interactions: generateText decodes the model_output step`, feeding the documented response with a `thought` step first and asserting the text, plus `gemini interactions: an incomplete answer is rejected`, feeding `status: "incomplete"` and expecting `invalid_response`.
-- [ ] **Green:** Build the body as `{ model, input, system_instruction?, generation_config?, response_format?, store: false }` and decode the last `model_output` step's `content` entries whose `type` is `text`.
-- [ ] **Red:** Add `gemini interactions: an image request carries the image input part` asserting the body input array holds `{ type: "image", mime_type, data }` followed by the text part.
-- [ ] **Green:** Implement `generateTextFromImage` on the same body builder.
-- [ ] Update the three existing Gemini tests that assert the legacy wire format: `text generation: Gemini sends systemInstruction and contents and excludes thought/tool blocks` (protocols.test.ts:517), `protocol image input: Gemini sends inlineData parts` (protocols.test.ts:966), and the pagination test at protocols.test.ts:161 if the catalog target changes.
-- [ ] Verify the route with a live request before merging: `curl -X POST "https://generativelanguage.googleapis.com/v1/interactions" -H "x-goog-api-key: $GEMINI_API_KEY" -H "Api-Revision: 2026-05-20" -H "Content-Type: application/json" -d '{"model":"<a model in the catalog>","input":"ping"}'`. If `v1` returns 404, set `GEMINI_API_VERSION = "v1beta"` and record why in the commit message.
-
-**Validation:**
-
-- Run (red): `nsh test src/modules/ai/protocols/protocols.test.ts`
-- Expected: the new Interaction tests fail against the legacy `:generateContent` request.
-- Run (green): `nsh test src/modules/ai/protocols/protocols.test.ts`
-- Expected: passes.
-
-### Task 7: Gemini streams Interactions events
-
-**Seam:** `geminiProtocol.streamText`.
-
-**Outcome:** Quick translate keeps streaming from Gemini using the new event payloads.
-
-**Files:**
-
-- Modify: `src/modules/ai/protocols/gemini/index.ts`
-- Test: `src/modules/ai/protocols/protocols.test.ts`
-
-**Steps:**
-
-- [ ] **Red:** Replace `text streaming: Gemini streams candidate parts from the SSE endpoint with thinking off` (protocols.test.ts:703) with `gemini interactions: streamText forwards text deltas`, feeding `event_type: "step.delta"` payloads that carry `delta.type === "text"`, expecting the accumulated text, and a case asserting a `thought` delta contributes nothing.
-- [ ] **Green:** Post to `${...}/interactions?alt=sse` with `stream: true`, and accumulate only `delta.type === "text"`.
-
-**Validation:**
-
-- Run (red): `nsh test src/modules/ai/protocols/protocols.test.ts`
-- Expected: no text received from the new event payloads.
-- Run (green): same command; expected: passes.
-
-### Task 8: The client drops and remembers a rejected structured-output hint
-
-**Seam:** `aiClient.generateText` over a stub HTTP boundary.
-
-**Outcome:** A provider that rejects the hint still answers, and later calls for the same provider, protocol, base URL, and model skip the hint instead of paying a second round trip.
-
-**Files:**
-
-- Modify: `src/modules/ai/runtime/client.ts`
-- Test: `src/modules/ai/runtime/client.test.ts`
-
-**Steps:**
-
-- [ ] **Red:** Add `text generation: a rejected structured-output hint is retried without it` (first response 400, second 200; expect two requests, the second without `response_format`), and `text generation: a remembered rejection skips the hint` (three calls, expect one request on the third).
-- [ ] **Green:** Replace `runWithReasoningFallback` with `runWithOptionalHints`, which builds the list of present hints in a fixed order (`structuredOutput`, then `disableReasoning`), retries on `invalid_request` while nothing was delivered, and records a structured-output rejection in a module-level `Set` keyed by `providerTypeId:protocolId:baseUrl:modelId`.
-- [ ] Keep the two existing reasoning-retry tests passing unchanged.
-
-**Validation:**
-
-- Run (red): `nsh test src/modules/ai/runtime/client.test.ts --filter "structured-output hint"`
-- Expected: one request, error surfaced.
-- Run (green): `nsh test src/modules/ai/runtime/client.test.ts --filter "hint"`
-- Expected: passes, including the two reasoning-retry tests.
-
-### Task 9: The capability host forwards the hint
+### Task 8: Forward the schema through the capability host
 
 **Seam:** `createTextHostModels().generateText`.
 
-**Outcome:** A capability can reach the protocols with the new field.
+**Files:** `src/framework/integrations/contracts.ts`, `src/features/models/host-models.ts`, `src/features/models/host-models.test.ts` (new), `src/features/dictionary/lookup.ts`.
 
-**Files:**
+- [ ] **Red:** Add `host models: buffered schema forwarding`. Inject a generator and assert it receives the schema, model ID, messages, reasoning hint, signal, and timeout.
+- [ ] **Green:** Add `structuredOutput?: StructuredOutputRequest` to `HostTextRequest`. Forward it in `host-models.ts` and use `BufferedTextGenerationRequest` for the injected generator types in the host and dictionary lookup. Keep the return type `Promise<string>`.
 
-- Modify: `src/framework/integrations/contracts.ts`
-- Modify: `src/features/models/host-models.ts`
-- Create: `src/features/models/host-models.test.ts`
+**Validation:** Run `nsh test src/features/models/host-models.test.ts` before and after the change. The schema is missing before the change; the request and options match after the change.
 
-**Steps:**
+### Task 9: Validate the whole dictionary response against the request schema
 
-- [ ] **Red:** Add `host models: generateText forwards the structured output request` capturing the request passed to the injected generator and asserting it equals the input request, including `structuredOutput`.
-- [ ] **Green:** Add `structuredOutput?: StructuredOutputRequest` to `HostTextRequest` (type-only import from `../../modules/ai/contracts/json-schema`, matching the precedent in `src/framework/integrations/registry.ts:4`) and forward it in `host-models.ts`.
+**Seam:** The native dictionary parser.
 
-**Validation:**
+**Files:** `src/integrations/dictionary/types.ts`, `src/features/dictionary/dictionary.test.ts`, `package.json`, `pnpm-lock.yaml`, `.mise/scripts/generate-dictionary-validator.mjs` (new), `.mise/tasks/verify`, `src/integrations/dictionary/schema-validator.js`, `src/integrations/dictionary/schema-validator.d.ts` (new).
 
-- Run (red): `nsh test src/features/models/host-models.test.ts`
-- Expected: `structuredOutput` is dropped.
-- Run (green): same command; expected: passes.
+- [ ] **Red:** Add `native dictionary parser` tests for a complete entry, a complete `found:false` result, and an entry without context. Reject a fence or prose around otherwise valid JSON, a missing root or nested property, a wrong type, and an extra root or nested property. Reject `found:true` with no usable sense, a blank `term`, nonempty entry fields on `found:false`, and populated context fields without a context sentence.
+- [ ] **Green:** Generate a standalone ESM validator from `DICTIONARY_ENTRY_SCHEMA` using [Ajv standalone](https://ajv.js.org/standalone.html). Add Ajv 8.20.0, the [verified stable release](https://registry.npmjs.org/ajv/latest), as a dev dependency with `pnpm add -D ajv@8.20.0`. Use `code: { source: true, esm: true }` and commit the generated `schema-validator.js` with a declaration exposing `(value: unknown) => boolean`. Do not coerce values, insert defaults, or remove properties. The generated module for this schema must have no bare imports, `require`, or dynamic code compilation. NSH does not load bare npm packages and its test runtime disables `new Function`.
+- [ ] Add `node .mise/scripts/generate-dictionary-validator.mjs` to regenerate the artifact and a `--check` mode to compare the formatted output without writing it. Run the check from `mise run verify`. Treat a change to the schema without a matching validator as a check failure.
+- [ ] In `parseNativeDictionaryResponse(rawText, input)`, apply `JSON.parse` to the full text, run the generated validator, then enforce the dictionary business rules from the tests. On `found:false`, require all arrays and context strings to be empty. With no context sentence, require empty context strings. Share entry normalization with the existing tolerant parser. Do not use JSON extraction on the native path.
 
-### Task 10: The dictionary channel sends the schema and the prompt matches it
+**Validation:** Run `nsh test src/features/dictionary/dictionary.test.ts --filter "native dictionary parser"` before and after the change. The strict parser is missing before the change; the selected cases pass in hardened NSH after the change. Run `node .mise/scripts/generate-dictionary-validator.mjs --check` and `mise run build`.
 
-**Seam:** `aiDictionaryChannel.execute` and `buildDictionaryPrompt`.
+### Task 10: Use native output first and fall back to the prompt only on unsupported routes
 
-**Outcome:** The dictionary request carries `DICTIONARY_RESPONSE_FORMAT`, the prompt states the all-required rule instead of repeating a JSON skeleton, and every existing parser case still passes.
+**Seam:** `aiDictionaryChannel.execute` and `lookupWord`.
 
-**Files:**
+**Files:** `src/integrations/dictionary/channels/ai.tsx`, `src/integrations/dictionary/types.ts`, `src/integrations/dictionary/channels/channels.test.ts`, `src/features/dictionary/dictionary.test.ts`.
 
-- Modify: `src/integrations/dictionary/channels/ai.tsx`
-- Modify: `src/integrations/dictionary/types.ts`
-- Test: `src/integrations/dictionary/channels/channels.test.ts`, `src/features/dictionary/dictionary.test.ts`
+- [ ] **Red:** At the channel seam, assert that the first call sends the shared schema and that native output is parsed strictly. On `structured_output_unsupported`, assert one prompt-only call and accept a legacy fenced entry or partial `found:false` result. For refusal, truncation, invalid native output, unrelated 400, or cancellation, assert that no prompt-only call occurs.
+- [ ] **Green:** Send `DICTIONARY_RESPONSE_FORMAT` on the first call. The native prompt gives lexical rules, explanation language, and empty-value conventions. For an unknown term, instruct the model to echo the input term, set `found: false`, and leave the other fields empty. Do not reproduce the schema in the prompt. Use the strict parser on success. On the typed unsupported error, check cancellation and issue one prompt-only call with the existing self-contained prompt and tolerant parser. Omit both the schema and the optional reasoning hint from that call. Do not replay any other failure or parse a failed native response with the tolerant parser.
+- [ ] **Red:** Add `dictionary lookup: native output` cases through `lookupWord`. Use the real host, client, registry, and HTTP transport with an injected `fetchImpl`. Assert that a supported route sends the native wire field and completes in one call. Assert that a known unsupported route sends only the prompt request. For an explicit provider rejection of native support, assert two requests: the first with the native field and the second without it. Invalid native output must advance to the next dictionary channel without a prompt-only retry. Test with a fresh lookup or clear the dictionary cache between scenarios.
+- [ ] **Green:** Keep the existing channel chain and failure mapping. A valid `not_found` in either mode remains a result, not a channel error.
 
-**Steps:**
+**Validation:** Run `nsh test src/integrations/dictionary/channels/channels.test.ts` and `nsh test src/features/dictionary/dictionary.test.ts --filter "native output"` before and after the change. Expect missing schema or wrong fallback behavior before the change and all selected tests to pass after it.
 
-- [ ] **Red:** Extend the recorded call type in `channels.test.ts:113` with `structuredOutput` and assert `calls[0].structuredOutput` deep-equals `DICTIONARY_RESPONSE_FORMAT`.
-- [ ] **Green:** Pass `structuredOutput: DICTIONARY_RESPONSE_FORMAT` in the `generateText` request at `src/integrations/dictionary/channels/ai.tsx:172`.
-- [ ] **Red:** Update the prompt test at `dictionary.test.ts:106-128` to assert the system message names every response key once, states that every key must be present, and contains no code fence.
-- [ ] **Green:** Rewrite `buildDictionaryPrompt`: keep the role, the JSON-only rule (the word "JSON" also satisfies OpenAI's `json_object` requirement if a dialect downgrade is added later), the language rules, the untrusted-data rule, and the `found:false` rule; replace the literal object skeleton with a flat key list plus "always include every key; use an empty string or an empty array when a value is unknown"; mention `contextSenseSummary` and `contextNote` only when a context sentence exists.
-- [ ] Keep `parseDictionaryResponse` unchanged; confirm the `not_found` branch still accepts a partial object (`src/integrations/dictionary/types.ts:306`).
+## Phase B: Update first-party API versions
 
-**Validation:**
+Phase A can ship independently. OpenAI has no request version header to update. Keep custom gateways on their current wire behavior unless the gateway documents and passes the new contract.
 
-- Run (red): `nsh test src/integrations/dictionary/channels/channels.test.ts --filter "structured prompt"`
-- Expected: `structuredOutput` is `undefined`.
-- Run (green): `nsh test src/integrations/dictionary/channels/channels.test.ts` and `nsh test src/features/dictionary/dictionary.test.ts`
-- Expected: both pass.
+### Task 11: Move the official Claude API to `2026-10-21`
 
-### Task 11: Reject truncated text on the remaining generateText paths
+**Seam:** Anthropic request targets and bodies for model listing, text, stream, and image.
 
-**Seam:** each protocol's `generateText`.
+**Files:** `src/modules/ai/protocols/anthropic/index.ts`, `src/modules/ai/protocols/protocols.test.ts`, `src/modules/ai/runtime/client.test.ts`, `src/features/models/models.test.tsx`.
 
-**Outcome:** A truncated answer becomes `invalid_response` instead of a silently unparsable JSON string.
+- [ ] **Red:** Assert `anthropic-version: 2026-10-21` for the official Claude API, including the native case from Task 4. An official text request with explicit temperature must omit it. Keep fixtures for DeepSeek Messages and a custom adapter root on their existing version and sampling behavior.
+- [ ] **Green:** Apply the current header and omit unsupported sampling keys on the official root. Retain `TextGenerationRequest.temperature` for other endpoints. Recheck native output with the new version and note that official Claude routes no longer honor the preset temperature. Do not change the preset UI in this plan.
 
-**Files:**
+**Validation:** Run `nsh test src/modules/ai/protocols/protocols.test.ts`, `nsh test src/modules/ai/runtime/client.test.ts`, and `nsh test src/features/models/models.test.tsx` before and after the change. Expect failures on the new official header and sampling conditions, then all three suites to pass.
 
-- Modify: `src/modules/ai/protocols/openai-chat/index.ts`, `src/modules/ai/protocols/openai-responses/index.ts`, `src/modules/ai/protocols/anthropic/index.ts`
-- Test: `src/modules/ai/protocols/protocols.test.ts`
+### Task 12: Verify and migrate official Gemini buffered calls to Interactions
 
-**Steps:**
+**Seam:** `geminiProtocol.resolveTarget`, `generateText`, and `generateTextFromImage`.
 
-- [ ] **Red:** Add `text generation: a truncated answer is rejected for every protocol` feeding a truncated response (`finish_reason: "length"`, `status: "incomplete"`, `stop_reason: "max_tokens"`) and expecting `invalid_response`; the existing truncation test at protocols.test.ts:1058-1099 only covers `generateTextFromImage`.
-- [ ] **Green:** Call `requireCompleteOutput` in each `generateText`, mirroring the image path (chat:177, responses:162, anthropic:215).
+**Files:** `src/modules/ai/protocols/gemini/index.ts`, `src/modules/ai/protocols/protocols.test.ts`, `src/modules/ai/runtime/client.test.ts`.
 
-**Validation:**
+- [ ] With approval to run live requests, check `POST /v1/interactions` on the official host first. Use a documented supported model and a synthetic structured request with `store: false`. Check `Api-Revision: 2026-05-20` against the official example. Do not assume a 404 proves that the route is absent: isolate the model, path, and revision using the same model and payload on the documented `v1beta` route. Record the verified route and revision. If only the beta route works, keep the existing adapter until the beta exception is approved.
+- [ ] **Red:** Add `Gemini Interactions buffered` tests for the verified path, `x-goog-api-key` in the header only, `store: false`, system/input fields, the native `response_format`, and inline image input. Assert that only text from the final `model_output` step is returned and that an incomplete, failed, or nonterminal interaction is rejected. Keep a custom-gateway `generateContent` fixture with the Task 5 schema field, and keep the Models catalog fixture.
+- [ ] **Green:** Use Interactions for official buffered requests only. Use the documented `generation_config` names, including `max_output_tokens`. For a model with a documented low-thinking setting, use `thinking_level` for that intent; otherwise omit the hint. Do not send `thinkingBudget` to Interactions. Keep gateway and catalog targets unchanged.
 
-- Run (red): `nsh test src/modules/ai/protocols/protocols.test.ts --filter "truncated answer"`
-- Expected: text returned instead of an error.
-- Run (green): same command; expected: passes.
+**Validation:** Run `nsh test src/modules/ai/protocols/protocols.test.ts` and `nsh test src/modules/ai/runtime/client.test.ts` before and after the change. The new official wire fixtures fail against `generateContent`, then both suites pass. Record the structured live result, not a prompt-only ping.
 
----
+### Task 13: Migrate official Gemini text streaming to Interactions
 
-## Out of Scope
+**Seam:** `geminiProtocol.streamText`.
 
-- **Gemini Models catalog** - `catalogTarget` keeps `v1beta` and the `key` query parameter. Listing semantics differ between versions and could hide preview models; the text path is what carries user data and JSON output.
-- **Per-dialect downgrade ladders** - one generic drop is shipped instead of `json_schema` then `json_object` then prompt-only. Tracked in Open Questions with DeepSeek as the motivating case.
-- **Anthropic temperature UI** - the adapter stops sending the parameter; the preset control stays as it is.
-- **Gemini `thinkingLevel`** - the adapter keeps `thinkingBudget: 0`; the existing 400 fallback drops it (`runWithOptionalHints`), so Gemini 3+ keeps working without a new field.
+**Files:** `src/modules/ai/protocols/gemini/index.ts`, `src/modules/ai/protocols/protocols.test.ts`, `src/modules/ai/runtime/client.test.ts`.
+
+- [ ] **Red:** Add `Gemini Interactions stream` cases for answer text in `step.start` and `step.delta`, thought and tool events, normal terminal completion, a terminal error after a text delta, and EOF without terminal completion. Keep the custom-gateway SSE fixture.
+- [ ] **Green:** Use the verified official path with `?alt=sse`, `stream: true`, and `store: false`. Use step indexes to emit accumulated answer text only from model output. Confirm `interaction.completed` with status `completed` before returning success. Reject an error event or premature EOF even if some text arrived. If the HTTP transport receives a complete buffered response instead, apply the same status and text checks as the buffered adapter. Keep custom gateway streaming unchanged.
+
+**Validation:** Run `nsh test src/modules/ai/protocols/protocols.test.ts` and `nsh test src/modules/ai/runtime/client.test.ts` before and after the change. Expect the new event fixtures to fail first, then both suites to pass. Do not merge the Gemini migration until both Gemini tasks pass.
 
 ## Final Validation
 
-- Run: `mise run format`
-- Expected: no source diff beyond formatting.
-- Run: `mise run verify`
-- Expected: format check, oxlint, Clippy, type checks, Rust and headless tests, and the release build all pass.
+- Run `mise run verify` after Phase A and again after Phase B. Expect the generated-validator check, formatting, lint, type checks, tests, and build to pass.
+- Before declaring native support, record a live result for each first-party route below. Select a specific model from the provider's documented supported list. Record endpoint, version or revision, model ID, and outcome. Run one schema-only probe with a required field and a single allowed value specified only in the request schema, not the prompt. Then send the real dictionary schema and test a complete entry and a complete `not_found`. One JSON-shaped answer from an unverified proxy does not certify server-side enforcement. Do not report a live check as passed if credentials or approval are missing.
+- Run all deterministic tests without live credentials. A passing HTTP fixture proves what the app sends and how it handles the response, not what a provider enforces.
+
+| Route | Expected outcome |
+| --- | --- |
+| Official OpenAI Chat Completions | Native schema, strict mode. |
+| Official OpenAI Responses | Native schema, strict mode. |
+| Official Anthropic Messages | Native schema on the Phase A header; confirm again on the Phase B header. |
+| Official Gemini | Native schema on `generateContent`; confirm again on the verified Interactions route if Phase B ships. |
+| Official DeepSeek Chat Completions and Anthropic-compatible Messages | Prompt fallback without sending an unsupported schema request. Cover this with HTTP fixtures. |
+| Custom compatible route | Native attempt unless the route is known unsupported. Prompt fallback only after an explicit support rejection. Verify only the routes claimed to support native output. |
 
 ## Failure Behavior
 
-- Provider rejects the hint with 400 - the client retries once without it; the dictionary falls back to prompt-only parsing and still answers.
-- Provider rejects the hint again after both attempts - the error surfaces as `DictionaryChannelError("unsupported")` and the dictionary chain moves to the next channel (`src/features/dictionary/lookup.ts:193`).
-- Provider ignores the hint and returns prose - the tolerant parser still extracts the object or reports `invalid_response`.
-- Provider truncates a structured answer - the adapter throws `invalid_response`, which the channel maps to a failure instead of a half-parsed entry.
-- Gemini `v1/interactions` returns 404 - the constant flips to `v1beta`, no other code changes.
-- Cancellation still wins: every new check runs after the existing `signal.aborted` guards, so a user-facing cancel maps to `cancelled`.
+| Condition | Result |
+| --- | --- |
+| The route is known not to support the format, or the provider explicitly reports it as unsupported | Send one prompt-only request, then use the tolerant parser on that response. |
+| Explicit reasoning rejection on a native request | Remove only the reasoning hint and retry once with the schema. |
+| Invalid schema, unknown 400 or 404, or auth, rate limit, timeout, or server error | Preserve the normal error. Do not infer that the model lacks schema support. |
+| Refusal, content block, truncation, or invalid native response | Report `invalid_response`. The dictionary chain can try the next channel. Do not retry with the prompt. |
+| Cancellation | Return `cancelled`. Do not submit another request or try another channel. |
 
 ## Privacy and Security
 
-- Gemini interactions set `store: false`; the default `store: true` would retain user text server-side for 55 days on the paid tier.
-- No new logging: request and response bodies stay on `debug` lines behind the existing transport (`privatePayloads`), and the API key moves from the query string into a header, which the existing sanitizer already masks.
-- The schema contains no user data; only the term, the context sentence, and the explanation language leave the device.
+- Use synthetic input for live checks. Obtain approval before requests that can spend money. Do not record credentials or raw payloads in the verification record.
+- Use the existing HTTP service and masking. Production AI transport does not set `privatePayloads`; request and response bodies can appear at debug level. Do not add new payload logs. Keep normalized error reasons free of provider text and credentials.
+- Set `store: false` on all new Interactions requests, including live checks. Do not change the retention settings of other endpoints in this plan.
 
-## Rollout Notes
+## Rollout and Scope
 
-- No stored-data migration: model records, presets, and credentials keep their shapes.
-- Commit after each task with a Conventional Commit message; a task that changes the Anthropic version or the Gemini endpoint is `feat(ai)` and not a breaking release marker.
-- Users on Anthropic models lose the temperature setting silently; that is Anthropic's removal, not a regression to hide in the UI.
-
-## Risks and Mitigations
-
-- **Gemini route unverified** - every official REST sample prints `/v1beta/interactions` while the version table says `v1` is GA; Task 6 proves the path with a live call before merge.
-- **Third-party Anthropic-compatible endpoints** - DeepSeek's shim may reject the new version header or `output_config`; the fallback plus prompt-only path keeps it working, and the failure stays visible in logs.
-- **Extra round trip on unsupported models** - the memo makes the cost pay once per model per session.
-- **Anthropic default `max_tokens` of 1024** - a rich entry can truncate; the new truncation checks turn that into a visible failure instead of a bad parse.
-- **OpenAI strict mode rejects the model** - only `gpt-4o-mini`/`gpt-4o-2024-08-06` and later accept `json_schema`; the fallback covers older models.
-- **Gemini schema rejection** - overly complex schemas return `400 INVALID_ARGUMENT`; the dictionary schema is shallow and closed, and Task 1 pins that shape.
-
-## Open Questions
-
-- Should quick translate presets hide the temperature field when the bound model uses the Anthropic protocol? The plan drops the parameter at the adapter; the UI still offers a control that no longer does anything for those models.
-- Is the Gemini Interactions migration in scope for this change, or would Mr. Julian rather land Tasks 1-5 and 8-11 first and treat Task 6-7 as a follow-up? The two are independent seams.
-- Should a later plan add a downgrade ladder (`json_schema` to `json_object` to prompt-only, and Gemini schema to mime-only) instead of the single drop? DeepSeek is the concrete case: it supports `json_object` but may reject `json_schema`.
+- No stored-data migration. Commit completed tasks locally with Conventional Commits.
+- Exclude a learned support cache, JSON-mode downgrade, streamed or image schema output, Gemini Models catalog migration, and changes to temperature controls. These are not prerequisites for native dictionary output.
+- The only Phase B decision left open is whether to use a verified beta Interactions route if stable REST is not available. Phase A does not wait for that decision.
