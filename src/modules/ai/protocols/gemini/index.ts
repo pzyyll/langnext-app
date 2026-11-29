@@ -210,6 +210,17 @@ function requireCompletedInteraction(payload: Record<string, unknown>): void {
   requireValidNativeStatus(payload.status === "completed");
 }
 
+function interactionStepTextParts(step: Record<string, unknown>): string[] {
+  if (!Array.isArray(step.content)) return [];
+  const parts: string[] = [];
+  for (const block of step.content) {
+    if (isPlainObject(block) && block.type === "text" && typeof block.text === "string") {
+      parts.push(block.text);
+    }
+  }
+  return parts;
+}
+
 /** Collects text blocks only from the final `model_output` step of an Interaction response. */
 function interactionModelOutputParts(payload: Record<string, unknown>): string[] {
   if (!Array.isArray(payload.steps)) return [];
@@ -219,16 +230,7 @@ function interactionModelOutputParts(payload: Record<string, unknown>): string[]
       finalOutputStep = step;
     }
   }
-  if (!finalOutputStep || !Array.isArray(finalOutputStep.content)) {
-    return [];
-  }
-  const parts: string[] = [];
-  for (const block of finalOutputStep.content) {
-    if (isPlainObject(block) && block.type === "text" && typeof block.text === "string") {
-      parts.push(block.text);
-    }
-  }
-  return parts;
+  return finalOutputStep ? interactionStepTextParts(finalOutputStep) : [];
 }
 
 function extractCompletedInteractionText(payload: Record<string, unknown>): string {
@@ -263,13 +265,19 @@ function interactionsGenerationConfig(
   return Object.keys(config).length > 0 ? config : undefined;
 }
 
-function geminiInteractionsBody(request: BufferedTextGenerationRequest): Record<string, unknown> {
+function geminiInteractionsBody(
+  request: BufferedTextGenerationRequest,
+  stream: boolean,
+): Record<string, unknown> {
   const modelId = normalizeGeminiModelId(request.modelId);
   const body: Record<string, unknown> = {
     model: modelId,
     input: request.user,
     store: false,
   };
+  if (stream) {
+    body.stream = true;
+  }
   if (request.system.trim().length > 0) {
     body.system_instruction = request.system;
   }
@@ -277,7 +285,7 @@ function geminiInteractionsBody(request: BufferedTextGenerationRequest): Record<
   if (generationConfig) {
     body.generation_config = generationConfig;
   }
-  if (request.structuredOutput) {
+  if (!stream && request.structuredOutput) {
     body.response_format = {
       type: "text",
       mime_type: "application/json",
@@ -310,6 +318,98 @@ function geminiInteractionsImageBody(request: ImageTextGenerationRequest): Recor
     body.system_instruction = request.system;
   }
   return body;
+}
+
+/** Streams text from the official Interactions SSE route and requires `interaction.completed`. */
+async function streamInteractionsText(
+  target: ResolvedRequestTarget,
+  request: TextGenerationRequest,
+  context: StreamContext,
+): Promise<string> {
+  const modelOutputSteps = new Set<number>();
+  let sawCompleted = false;
+  let text = "";
+
+  const appendText = (chunk: string) => {
+    if (chunk.length === 0) return;
+    text += chunk;
+    context.onText(text);
+  };
+
+  await context.http.postEventStream(target, geminiInteractionsBody(request, true), {
+    signal: context.signal,
+    timeoutMs: context.timeoutMs,
+    redirect: "error",
+    onEvent: (data) => {
+      const payload = parseEventPayload(data);
+      if (!payload) return;
+
+      const eventType = typeof payload.event_type === "string" ? payload.event_type : null;
+      if (!eventType) {
+        if (payload.type === "error" || isPlainObject(payload.error)) {
+          throw new ProviderProtocolError(
+            "invalid_response",
+            t("protocol.error.streamInterrupted"),
+          );
+        }
+        // A gateway or server returning a complete buffered Interaction still enforces status checks.
+        if (
+          payload.object === "interaction" ||
+          Array.isArray(payload.steps) ||
+          typeof payload.status === "string"
+        ) {
+          appendText(extractCompletedInteractionText(payload));
+          sawCompleted = true;
+        }
+        return;
+      }
+
+      if (eventType === "error") {
+        throw new ProviderProtocolError("invalid_response", t("protocol.error.streamInterrupted"));
+      }
+      if (eventType === "step.start" && isPlainObject(payload.step)) {
+        const index = typeof payload.index === "number" ? payload.index : null;
+        if (payload.step.type === "model_output") {
+          if (index !== null) modelOutputSteps.add(index);
+          appendText(interactionStepTextParts(payload.step).join(""));
+        } else if (index !== null) {
+          modelOutputSteps.delete(index);
+        }
+        return;
+      }
+      if (eventType === "step.stop" && typeof payload.index === "number") {
+        modelOutputSteps.delete(payload.index);
+        return;
+      }
+      if (
+        eventType === "step.delta" &&
+        typeof payload.index === "number" &&
+        modelOutputSteps.has(payload.index) &&
+        isPlainObject(payload.delta) &&
+        payload.delta.type === "text" &&
+        typeof payload.delta.text === "string"
+      ) {
+        appendText(payload.delta.text);
+        return;
+      }
+      if (eventType === "interaction.completed") {
+        if (!isPlainObject(payload.interaction)) {
+          requireValidNativeStatus(false);
+          return;
+        }
+        requireCompletedInteraction(payload.interaction);
+        if (text.length === 0 && Array.isArray(payload.interaction.steps)) {
+          appendText(interactionModelOutputParts(payload.interaction).join(""));
+        }
+        sawCompleted = true;
+      }
+    },
+  });
+
+  if (!sawCompleted) {
+    throw new ProviderProtocolError("invalid_response", t("protocol.error.streamInterrupted"));
+  }
+  return requireGeneratedText([text]);
 }
 
 /** Builds the Gemini request body; `stream` only changes how the caller reads it. */
@@ -392,9 +492,9 @@ export const geminiProtocol: ProtocolDefinition = {
     const modelId = requireModelId(operation).replace(/^models\//, "");
     const stream = operation.stream === true;
     const token = normalizeCredential(connection.credential);
-    if (!stream && isOfficialGeminiRoot(connection.baseUrl)) {
+    if (isOfficialGeminiRoot(connection.baseUrl)) {
       const headers: Record<string, string> = {
-        Accept: "application/json",
+        Accept: stream ? "text/event-stream" : "application/json",
         "Content-Type": "application/json",
         "Api-Revision": GEMINI_INTERACTIONS_API_REVISION,
       };
@@ -452,7 +552,9 @@ export const geminiProtocol: ProtocolDefinition = {
       kind: "model",
       modelId: request.modelId,
     });
-    const requestBody = official ? geminiInteractionsBody(request) : geminiBody(request, false);
+    const requestBody = official
+      ? geminiInteractionsBody(request, false)
+      : geminiBody(request, false);
     const payload = await context.http.postJson(target, requestBody, {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
@@ -510,6 +612,9 @@ export const geminiProtocol: ProtocolDefinition = {
       modelId: request.modelId,
       stream: true,
     });
+    if (isOfficialGeminiRoot(connection.baseUrl)) {
+      return streamInteractionsText(target, request, context);
+    }
     let text = "";
     await context.http.postEventStream(target, geminiBody(request, true), {
       signal: context.signal,

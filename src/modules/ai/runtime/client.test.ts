@@ -1823,3 +1823,80 @@ test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messa
   expect(gatewayHarness.requests[1]!.headers["anthropic-version"]).toBe("2023-06-01");
   expect(JSON.parse(gatewayHarness.requests[1]!.body!).temperature).toBe(0.4);
 });
+
+test("Gemini Interactions stream: routes official streaming to /v1/interactions while preserving custom gateway SSE", async () => {
+  const encoder = new TextEncoder();
+  const sseBody = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of [
+        'event: step.start\ndata: {"index":0,"step":{"type":"thought"},"event_type":"step.start"}\n\n',
+        'event: step.delta\ndata: {"index":0,"delta":{"type":"thought_signature","signature":"s"},"event_type":"step.delta"}\n\n',
+        'event: step.start\ndata: {"index":1,"step":{"type":"model_output"},"event_type":"step.start"}\n\n',
+        'event: step.delta\ndata: {"index":1,"delta":{"type":"text","text":"Hello"},"event_type":"step.delta"}\n\n',
+        'event: interaction.completed\ndata: {"event_type":"interaction.completed","interaction":{"status":"completed"}}\n\n',
+      ]) {
+        controller.enqueue(encoder.encode(chunk));
+      }
+      controller.close();
+    },
+  });
+
+  const officialHarness = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    json: async () => ({}),
+    body: sseBody,
+  }));
+  const partials: string[] = [];
+  const text = await officialHarness.client.streamText(
+    { providerTypeId: "gemini", protocolId: "gemini", baseUrl: null, credential: "AIza-gem" },
+    { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi", disableReasoning: true },
+    { onText: (next) => partials.push(next) },
+  );
+  expect(text).toBe("Hello");
+  expect(partials).toEqual(["Hello"]);
+  expect(officialHarness.requests[0]!.url).toBe(
+    "https://generativelanguage.googleapis.com/v1/interactions",
+  );
+  expect(officialHarness.requests[0]!.headers["x-goog-api-key"]).toBe("AIza-gem");
+  expect(officialHarness.requests[0]!.headers["Api-Revision"]).toBe("2026-05-20");
+  expect(JSON.parse(officialHarness.requests[0]!.body!)).toEqual({
+    model: "gemini-3.8-flash",
+    input: "Hi",
+    store: false,
+    stream: true,
+    system_instruction: "Sys",
+    generation_config: { thinking_level: "low" },
+  });
+
+  const gatewayStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(
+        encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"Hola"}]}}]}\n\n'),
+      );
+      controller.close();
+    },
+  });
+  const gatewayHarness = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    json: async () => ({}),
+    body: gatewayStream,
+  }));
+  const gatewayText = await gatewayHarness.client.streamText(
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini",
+      baseUrl: "https://proxy.example.com/gemini",
+      credential: "AIza-gw",
+    },
+    { modelId: "gemini-2.5-flash", system: "Sys", user: "Hi" },
+    { onText: () => {} },
+  );
+  expect(gatewayText).toBe("Hola");
+  expect(gatewayHarness.requests[0]!.url).toBe(
+    "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=AIza-gw",
+  );
+});

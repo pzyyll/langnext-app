@@ -1687,9 +1687,11 @@ test("Gemini Interactions buffered: routes official buffered models to v1/intera
       { baseUrl, credential: "AIza-dummy" },
       { kind: "model", modelId: "gemini-3.8-flash", stream: true },
     );
-    expect(streamed.url).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse&key=AIza-dummy",
-    );
+    expect(streamed.method).toBe("POST");
+    expect(streamed.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
+    expect(streamed.headers.Accept).toBe("text/event-stream");
+    expect(streamed.headers["x-goog-api-key"]).toBe("AIza-dummy");
+    expect(streamed.headers["Api-Revision"]).toBe("2026-05-20");
   }
 
   const gateway = geminiProtocol.resolveTarget(
@@ -1698,6 +1700,14 @@ test("Gemini Interactions buffered: routes official buffered models to v1/intera
   );
   expect(gateway.url).toBe(
     "https://proxy.example.com/gemini/v1beta/models/gemini-3.8-flash:generateContent?key=AIza-dummy",
+  );
+
+  const gatewayStream = geminiProtocol.resolveTarget(
+    { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
+    { kind: "model", modelId: "gemini-3.8-flash", stream: true },
+  );
+  expect(gatewayStream.url).toBe(
+    "https://proxy.example.com/gemini/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse&key=AIza-dummy",
   );
 });
 
@@ -1889,4 +1899,153 @@ test("Gemini Interactions buffered: sends user_input image content with store=fa
     kind: "invalid_response",
     message: t("protocol.error.outputTruncated"),
   });
+});
+
+test("Gemini Interactions stream: streams model_output step deltas, ignores thought/tool steps, and handles buffered fallback", async () => {
+  const log: RequestLog[] = [];
+  const partials: string[] = [];
+  const sseHttp = createJsonHttpClient({
+    fetchImpl: sseFetch(
+      [
+        'event: interaction.created\ndata: {"event_type":"interaction.created","interaction":{"object":"interaction","model":"gemini-3.8-flash"}}\n\n',
+        'event: step.start\ndata: {"index":0,"step":{"type":"thought"},"event_type":"step.start"}\n\n',
+        'event: step.delta\ndata: {"index":0,"delta":{"type":"thought_signature","signature":"sig"},"event_type":"step.delta"}\n\n',
+        'event: step.delta\ndata: {"index":0,"delta":{"type":"text","text":"internal note"},"event_type":"step.delta"}\n\n',
+        'event: step.stop\ndata: {"index":0,"event_type":"step.stop"}\n\n',
+        'event: step.start\ndata: {"index":1,"step":{"type":"google_search_call"},"event_type":"step.start"}\n\n',
+        'event: step.delta\ndata: {"index":1,"delta":{"type":"text","text":"tool text"},"event_type":"step.delta"}\n\n',
+        'event: step.stop\ndata: {"index":1,"event_type":"step.stop"}\n\n',
+        'event: step.start\ndata: {"index":2,"step":{"type":"model_output","content":[{"type":"text","text":"Bon"}]},"event_type":"step.start"}\n\n',
+        'event: step.delta\ndata: {"index":2,"delta":{"type":"text","text":"jour"},"event_type":"step.delta"}\n\n',
+        'event: step.stop\ndata: {"index":2,"event_type":"step.stop"}\n\n',
+        'event: interaction.completed\ndata: {"event_type":"interaction.completed","interaction":{"status":"completed","object":"interaction","model":"gemini-3.8-flash"}}\n\n',
+        "event: done\ndata: [DONE]\n\n",
+      ],
+      log,
+    ),
+  });
+
+  const text = await geminiProtocol.streamText!(
+    { baseUrl: "https://generativelanguage.googleapis.com/v1beta", credential: "AIza-dummy" },
+    {
+      modelId: "gemini-3.8-flash",
+      system: "Sys",
+      user: "Hello",
+      temperature: 0.3,
+      maxOutputTokens: 200,
+      disableReasoning: true,
+    },
+    { http: sseHttp, onText: (next) => partials.push(next) },
+  );
+
+  expect(text).toBe("Bonjour");
+  expect(partials).toEqual(["Bon", "Bonjour"]);
+  expect(log[0]!.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
+  expect(log[0]!.headers.Accept).toBe("text/event-stream");
+  expect(log[0]!.headers["x-goog-api-key"]).toBe("AIza-dummy");
+  expect(log[0]!.headers["Api-Revision"]).toBe("2026-05-20");
+  expect(JSON.parse(log[0]!.body!)).toEqual({
+    model: "gemini-3.8-flash",
+    input: "Hello",
+    store: false,
+    stream: true,
+    system_instruction: "Sys",
+    generation_config: {
+      temperature: 0.3,
+      max_output_tokens: 200,
+      thinking_level: "low",
+    },
+  });
+
+  const bufferedPartials: string[] = [];
+  const bufferedHttp = createJsonHttpClient({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+      text: async () =>
+        JSON.stringify({
+          object: "interaction",
+          status: "completed",
+          steps: [
+            { type: "thought", signature: "sig" },
+            { type: "model_output", content: [{ type: "text", text: "Salut" }] },
+          ],
+        }),
+    }),
+  });
+  const bufferedText = await geminiProtocol.streamText!(
+    { baseUrl: "https://generativelanguage.googleapis.com", credential: "AIza-dummy" },
+    { modelId: "gemini-3.8-flash", system: "Sys", user: "Hello" },
+    { http: bufferedHttp, onText: (next) => bufferedPartials.push(next) },
+  );
+  expect(bufferedText).toBe("Salut");
+  expect(bufferedPartials).toEqual(["Salut"]);
+});
+
+test("Gemini Interactions stream: rejects error events, premature EOF, and non-completed interactions even after partial text", async () => {
+  const cases = [
+    {
+      label: "error event after partial delta",
+      fetchImpl: sseFetch([
+        'data: {"index":0,"step":{"type":"model_output"},"event_type":"step.start"}\n\n',
+        'data: {"index":0,"delta":{"type":"text","text":"Bon"},"event_type":"step.delta"}\n\n',
+        'data: {"event_type":"error","error":{"code":"internal","message":"boom"}}\n\n',
+      ]),
+      message: t("protocol.error.streamInterrupted"),
+    },
+    {
+      label: "premature EOF without interaction.completed",
+      fetchImpl: sseFetch([
+        'data: {"index":0,"step":{"type":"model_output"},"event_type":"step.start"}\n\n',
+        'data: {"index":0,"delta":{"type":"text","text":"Bon"},"event_type":"step.delta"}\n\n',
+        "data: [DONE]\n\n",
+      ]),
+      message: t("protocol.error.streamInterrupted"),
+    },
+    {
+      label: "interaction.completed with incomplete status",
+      fetchImpl: sseFetch([
+        'data: {"index":0,"step":{"type":"model_output"},"event_type":"step.start"}\n\n',
+        'data: {"index":0,"delta":{"type":"text","text":"Bon"},"event_type":"step.delta"}\n\n',
+        'data: {"event_type":"interaction.completed","interaction":{"status":"incomplete"}}\n\n',
+      ]),
+      message: t("protocol.error.outputTruncated"),
+    },
+    {
+      label: "interaction.completed with failed status",
+      fetchImpl: sseFetch([
+        'data: {"index":0,"step":{"type":"model_output"},"event_type":"step.start"}\n\n',
+        'data: {"index":0,"delta":{"type":"text","text":"Bon"},"event_type":"step.delta"}\n\n',
+        'data: {"event_type":"interaction.completed","interaction":{"status":"failed"}}\n\n',
+      ]),
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      label: "buffered fallback with incomplete status",
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+        text: async () =>
+          JSON.stringify({
+            object: "interaction",
+            status: "incomplete",
+            steps: [{ type: "model_output", content: [{ type: "text", text: "partial" }] }],
+          }),
+      }),
+      message: t("protocol.error.outputTruncated"),
+    },
+  ];
+
+  for (const item of cases) {
+    const http = createJsonHttpClient({ fetchImpl: item.fetchImpl });
+    await expect(
+      geminiProtocol.streamText!(
+        { baseUrl: "https://generativelanguage.googleapis.com", credential: "AIza-dummy" },
+        { modelId: "gemini-3.8-flash", system: "s", user: "u" },
+        { http, onText: () => {} },
+      ),
+    ).rejects.toMatchObject({ kind: "invalid_response", message: item.message });
+  }
 });
