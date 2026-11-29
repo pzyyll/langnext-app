@@ -4776,8 +4776,35 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
                 content: JSON.stringify({
                   found: true,
                   term: "ephemeral",
-                  phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
-                  senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
+                  phonetics: [
+                    { label: "US", ipa: "/ɪˈfɛmərəl/" },
+                    { label: "UK", ipa: "/ɪˈfɛmərəl/" },
+                  ],
+                  senses: [
+                    {
+                      partOfSpeech: "adj.",
+                      glosses: ["短暂的", "转瞬即逝的"],
+                      example: "Fashion is by nature ephemeral.",
+                      exampleTranslation: "时尚本质上是转瞬即逝的。",
+                    },
+                    {
+                      partOfSpeech: "n.",
+                      glosses: ["短生植物"],
+                      example: "Desert ephemerals bloom briefly after rain.",
+                      exampleTranslation: "沙漠短生植物在雨后短暂绽放。",
+                    },
+                    {
+                      partOfSpeech: "adj.",
+                      glosses: ["朝生暮死的"],
+                      example: "Mayflies are classic ephemeral insects.",
+                      exampleTranslation: "蜉蝣是典型的朝生暮死昆虫。",
+                    },
+                  ],
+                  forms: [
+                    { label: "noun", value: "ephemerality" },
+                    { label: "adverb", value: "ephemerally" },
+                  ],
+                  synonyms: ["fleeting", "transient"],
                   contextSenseSummary: "此处意为“转瞬即逝”。",
                 }),
               },
@@ -4834,25 +4861,47 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
   expect(surfaceLayout).toBeTruthy();
   expect(drawerLayout).toBeTruthy();
   if (scrollLayout && drawerLayout) {
-    expect(drawerLayout.y).toBeGreaterThanOrEqual(scrollLayout.y + scrollLayout.height - 1);
+    expect(Math.abs(drawerLayout.y - (scrollLayout.y + scrollLayout.height))).toBeLessThanOrEqual(
+      1,
+    );
   }
   const winState = app.window("quick-translate").state()!;
   expect(winState.contentBounds.size.height).toBeLessThanOrEqual(760);
 
   await app.waitFor("label:Resize dictionary panel");
   const initialDrawerHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
+  const initialScrollHeight = app.layout("id:quick-translate-scroll")!.height;
+  const initialWinHeight = winState.contentBounds.size.height;
   await app.drag("label:Resize dictionary panel", { y: -70 });
   await app.waitUntil(
     () =>
-      (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) > initialDrawerHeight + 30,
+      (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) >
+        initialDrawerHeight + 30 &&
+      (app.window("quick-translate").state()?.contentBounds.size.height ?? 0) >
+        initialWinHeight + 30,
   );
   const tallerDrawerHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
+  const tallerScrollLayout = app.layout("id:quick-translate-scroll")!;
+  const tallerDrawerLayout = app.layout("id:quick-translate-dictionary-drawer")!;
+  const tallerWinHeight = app.window("quick-translate").state()!.contentBounds.size.height;
+  expect(tallerScrollLayout.height).toBeGreaterThanOrEqual(initialScrollHeight - 2);
+  expect(
+    Math.abs(tallerDrawerLayout.y - (tallerScrollLayout.y + tallerScrollLayout.height)),
+  ).toBeLessThanOrEqual(1);
+
   await app.drag("label:Resize dictionary panel", { y: 110 });
   await app.waitUntil(
     () =>
       (app.layout("id:quick-translate-dictionary-drawer")?.height ?? tallerDrawerHeight) <
-      tallerDrawerHeight - 30,
+        tallerDrawerHeight - 30 &&
+      (app.window("quick-translate").state()?.contentBounds.size.height ?? tallerWinHeight) <
+        tallerWinHeight - 30,
   );
+  const shrunkScrollLayout = app.layout("id:quick-translate-scroll")!;
+  const shrunkDrawerLayout = app.layout("id:quick-translate-dictionary-drawer")!;
+  expect(
+    Math.abs(shrunkDrawerLayout.y - (shrunkScrollLayout.y + shrunkScrollLayout.height)),
+  ).toBeLessThanOrEqual(1);
 
   // Layered Escape: closes drawer first while window remains visible, then next Escape closes window.
   await app.keyboard.press("escape");
@@ -4861,6 +4910,187 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
 
   await app.keyboard.press("escape");
   await app.waitUntil(() => app.window("quick-translate").state() === null);
+});
+
+test("dictionary window: converges tall preference on shorter entry and fits overflow scroll cleanly", async () => {
+  const dictBaseUrl = "https://dict-option-a.test/v1";
+  const dictUrl = `POST ${dictBaseUrl}/chat/completions`;
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    clock: {},
+    storage: dictionaryAnkiStorage(false, dictBaseUrl),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": (req) => {
+        const wantsLong = (req.body ?? "").includes("long-stream");
+        return {
+          status: 200,
+          body: {
+            choices: [
+              {
+                message: {
+                  content: wantsLong
+                    ? Array.from({ length: 50 }, (_, idx) => `Translated line ${idx + 1}`).join(
+                        "\n",
+                      )
+                    : "结果",
+                },
+              },
+            ],
+          },
+        };
+      },
+      [dictUrl]: (req) => {
+        const payload = req.body ?? "";
+        const isBrief = payload.includes("brief");
+        const isYield = !isBrief && payload.includes("yield");
+        const entry = isBrief
+          ? {
+              found: true,
+              term: "brief",
+              phonetics: [{ label: "US", ipa: "/briːf/" }],
+              senses: [{ partOfSpeech: "adj.", glosses: ["简短的"] }],
+            }
+          : isYield
+            ? {
+                found: true,
+                term: "yield",
+                phonetics: [{ label: "US", ipa: "/jiːld/" }],
+                senses: [{ partOfSpeech: "v.", glosses: ["出产"] }],
+              }
+            : {
+                found: true,
+                term: "produce",
+                phonetics: [
+                  { label: "US", ipa: "/prəˈduːs/" },
+                  { label: "UK", ipa: "/prəˈdjuːs/" },
+                ],
+                senses: [
+                  {
+                    partOfSpeech: "v.",
+                    glosses: ["产生", "引起", "带来"],
+                    example: "Actions can produce lasting results.",
+                    exampleTranslation: "行动能产生持久的成效。",
+                  },
+                  {
+                    partOfSpeech: "v.",
+                    glosses: ["生产", "制造"],
+                    example: "The factory produces electric cars.",
+                    exampleTranslation: "这家工厂生产电动汽车。",
+                  },
+                  {
+                    partOfSpeech: "n.",
+                    glosses: ["农产品", "出产物"],
+                  },
+                ],
+                forms: [
+                  { label: "thirdPerson", value: "produces" },
+                  { label: "past", value: "produced" },
+                ],
+                synonyms: ["yield", "generate", "create"],
+              };
+        return {
+          status: 200,
+          body: { choices: [{ message: { content: JSON.stringify(entry) } }] },
+        };
+      },
+    },
+  });
+
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "produce");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:link[See dictionary]");
+  await app.press("role:link[See dictionary]");
+  await app.waitFor(
+    "id:quick-translate-dictionary-drawer >> text:Actions can produce lasting results.",
+  );
+
+  await app.waitFor("label:Resize dictionary panel");
+  const initialHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
+  await app.drag("label:Resize dictionary panel", { y: -70 });
+  await app.waitUntil(
+    () => (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) > initialHeight + 35,
+  );
+  const tallDrawerHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
+  const tallWinHeight = app.window("quick-translate").state()!.contentBounds.size.height;
+
+  // Switching in-place via drill-down to a short entry converges height immediately, and Back restores preference.
+  await app.waitFor("id:quick-translate-dictionary-drawer-synonym-yield");
+  await app.press("id:quick-translate-dictionary-drawer-synonym-yield");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:出产");
+  await app.waitUntil(
+    () =>
+      (app.layout("id:quick-translate-dictionary-drawer")?.height ?? tallDrawerHeight) <
+        tallDrawerHeight - 60 &&
+      (app.window("quick-translate").state()?.contentBounds.size.height ?? tallWinHeight) <
+        tallWinHeight - 60,
+  );
+  const drillDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
+  const drillScroll = app.layout("id:quick-translate-scroll")!;
+  expect(Math.abs(drillDrawer.y - (drillScroll.y + drillScroll.height))).toBeLessThanOrEqual(1);
+
+  await app.press("id:quick-translate-dictionary-drawer-back");
+  await app.waitFor(
+    "id:quick-translate-dictionary-drawer >> text:Actions can produce lasting results.",
+  );
+  await app.waitUntil(
+    () => (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) > initialHeight + 35,
+  );
+
+  // Reopening on a short single-sense entry also converges down cleanly without blank gaps.
+  await app.press("id:quick-translate-clear");
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "brief");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:link[See dictionary]");
+  await app.press("role:link[See dictionary]");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:简短的");
+
+  await app.waitUntil(
+    () =>
+      (app.layout("id:quick-translate-dictionary-drawer")?.height ?? tallDrawerHeight) <
+        tallDrawerHeight - 60 &&
+      (app.window("quick-translate").state()?.contentBounds.size.height ?? tallWinHeight) <
+        tallWinHeight - 60,
+  );
+  const shortDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
+  const shortScroll = app.layout("id:quick-translate-scroll")!;
+  expect(Math.abs(shortDrawer.y - (shortScroll.y + shortScroll.height))).toBeLessThanOrEqual(1);
+
+  // When stream overflows display height, window caps cleanly and keeps docked drawer separated above footer.
+  await app.press("id:quick-translate-clear");
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "produce long-stream");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Translated line 50")));
+
+  await app.drag("id:quick-translate-source >> text:produce long-stream >> nth=0", {
+    x: -120,
+    y: 0,
+  });
+  await app.clock!.runFor(200);
+  await app.waitFor("id:quick-translate-dictionary-pill");
+  await app.press("id:quick-translate-dictionary-pill");
+  await app.waitFor(
+    "id:quick-translate-dictionary-drawer >> text:Actions can produce lasting results.",
+  );
+
+  const workHeight = Number(
+    app
+      .texts()
+      .find((value) => value.startsWith("quick-work-area:"))!
+      .split(":")[2],
+  );
+  const overflowWinHeight = app.window("quick-translate").state()!.contentBounds.size.height;
+  const overflowDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
+  const overflowScroll = app.layout("id:quick-translate-scroll")!;
+  const overflowCard = app.layout("id:quick-translate-card-card-1")!;
+  expect(overflowWinHeight).toBeLessThanOrEqual(workHeight);
+  expect(overflowCard.height).toBeGreaterThan(overflowScroll.height);
+  expect(
+    Math.abs(overflowDrawer.y - (overflowScroll.y + overflowScroll.height)),
+  ).toBeLessThanOrEqual(1);
 });
 
 function dictionaryAnkiStorage(wordbookEnabled: boolean, dictBaseUrl: string) {

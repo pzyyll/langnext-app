@@ -149,8 +149,8 @@ Quick Translate supports two dictionary entry points backed by **Settings → In
 
 ### Motion Inventory
 
-| Surface                    | Change                                                | Motion                                                                                    | Reduced Motion         |
-| -------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------- |
-| Selection `[Look up]` pill | Opens near highlighted text bounds                    | Shared `popup` / `popupHidden` opacity & scale                                            | Instant appear/dismiss |
-| Docked dictionary drawer   | Slides open above footer outside scroll area          | Smooth height/opacity settle (`160ms` `easeOut`) while stream viewport compresses cleanly | Instant dock/close     |
-| Drawer drill-down entry    | Replacing active entry from synonym/example selection | Immediate content swap in-frame (`120ms` fade) with back arrow active                     | Instant swap           |
+| Surface                    | Change                                                | Motion                                                                                                                                                                                      | Reduced Motion            |
+| -------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Selection `[Look up]` pill | Opens near highlighted text bounds                    | Shared `popup` / `popupHidden` opacity & scale                                                                                                                                              | Instant appear/dismiss    |
+| Docked dictionary drawer   | Opens or resizes vertically above footer              | Resizes smoothly frame-by-frame during split drag, re-fits window height on release, converges to `min(preferred, entryHeight)` on switch/reopen, and elevates top edge when stream scrolls | Instant dock/resize/close |
+| Drawer drill-down entry    | Replacing active entry from synonym/example selection | Immediate content swap in-frame (`120ms` fade) with back arrow active                                                                                                                       | Instant swap              |

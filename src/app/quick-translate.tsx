@@ -6,7 +6,6 @@ import {
   platform,
   signal,
   token,
-  untracked,
   View,
   type ViewRef,
 } from "nsh";
@@ -24,11 +23,11 @@ import { QuickTranslateFooter, QuickTranslatePopup } from "../features/quick-tra
 import { createDictionarySelectionCoordinator } from "../features/quick-translate/selection-coordinator";
 import { createQuickSpeechCoordinator } from "../features/quick-translate/speech";
 import {
-  DEFAULT_DICTIONARY_DRAWER_HEIGHT,
   MAX_DICTIONARY_DRAWER_HEIGHT,
   MIN_DICTIONARY_DRAWER_HEIGHT,
   MIN_STREAM_PANEL_HEIGHT,
   QuickTranslateSplitLayout,
+  resolveEffectiveDrawerBounds,
 } from "../features/quick-translate/split-layout";
 import {
   autoTranslatePreference,
@@ -200,7 +199,8 @@ function QuickTranslateWindowBody(props: {
   const headerHeight = signal(0);
   const contentHeight = signal(0);
   const naturalDrawerHeight = signal(MIN_DICTIONARY_DRAWER_HEIGHT);
-  const manualDrawerHeight = signal<number | null>(null);
+  const preferredDrawerHeight = signal<number | null>(null);
+  const streamOverflowing = signal(false);
   const footerHeight = signal(0);
   const scrollRevision = signal(0);
   const headerOverlays = signal<Readonly<Record<string, boolean>>>({});
@@ -220,18 +220,30 @@ function QuickTranslateWindowBody(props: {
     const drawer = session.dictionaryDrawer();
     return drawer.open && drawer.active !== null;
   };
-  const maxDrawerHeight = () => {
+  const screenMaxDrawerHeight = () => {
     const workHeight = win.state()?.display?.visibleBounds.size.height;
     if (!workHeight) return MAX_DICTIONARY_DRAWER_HEIGHT;
     return Math.max(
-      DEFAULT_DICTIONARY_DRAWER_HEIGHT,
+      MIN_DICTIONARY_DRAWER_HEIGHT,
       Math.min(
         MAX_DICTIONARY_DRAWER_HEIGHT,
-        Math.floor(workHeight - headerHeight() - footerHeight() - MIN_STREAM_PANEL_HEIGHT),
+        Math.floor(
+          workHeight -
+            headerHeight() -
+            footerHeight() -
+            MIN_STREAM_PANEL_HEIGHT -
+            ROOT_BORDER_HEIGHT,
+        ),
       ),
     );
   };
-  const activeDrawerSize = () => manualDrawerHeight() ?? naturalDrawerHeight();
+  const drawerBounds = computed(() =>
+    resolveEffectiveDrawerBounds({
+      naturalHeight: naturalDrawerHeight(),
+      preferredHeight: preferredDrawerHeight(),
+      screenMaxHeight: screenMaxDrawerHeight(),
+    }),
+  );
   let lastScrollOffset = { x: 0, y: 0 };
   let fitId = 0;
   const markdownActionLabel = () =>
@@ -280,7 +292,7 @@ function QuickTranslateWindowBody(props: {
     if (!isCurrentWindow()) return;
     const header = headerHeight();
     const content = contentHeight();
-    const drawer = isDrawerOpen() ? (untracked(manualDrawerHeight) ?? naturalDrawerHeight()) : 0;
+    const drawer = isDrawerOpen() ? drawerBounds().size : 0;
     const footer = footerHeight();
     const ready = readyToFit();
     if (!ready || header <= 0 || content <= 0 || footer <= 0) {
@@ -446,6 +458,7 @@ function QuickTranslateWindowBody(props: {
       </View>
       <QuickTranslateSplitLayout
         scrollTestID="quick-translate-scroll"
+        onStreamOverflowChange={(overflowing) => streamOverflowing.set(overflowing)}
         onScroll={({ offset }) => {
           if (offset.x === lastScrollOffset.x && offset.y === lastScrollOffset.y) return;
           lastScrollOffset = offset;
@@ -482,9 +495,9 @@ function QuickTranslateWindowBody(props: {
           />
         }
         drawerOpen={isDrawerOpen()}
-        drawerSize={activeDrawerSize()}
-        maxDrawerHeight={maxDrawerHeight()}
-        onDrawerResize={(height) => manualDrawerHeight.set(height)}
+        drawerSize={drawerBounds().size}
+        maxDrawerHeight={drawerBounds().maxHeight}
+        onDrawerResize={(height) => preferredDrawerHeight.set(height)}
         drawer={
           <DockedDictionaryDrawer
             state={session.dictionaryDrawer()}
@@ -502,6 +515,7 @@ function QuickTranslateWindowBody(props: {
               selection.handleSelection("drawer", event, { fullText })
             }
             selectionMenu={selection.selectionMenu()}
+            streamOverflowing={streamOverflowing()}
             onLayoutHeight={(height) => naturalDrawerHeight.set(height)}
           />
         }

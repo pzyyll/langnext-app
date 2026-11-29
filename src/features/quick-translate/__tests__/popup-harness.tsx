@@ -51,7 +51,11 @@ import { QuickTranslateFooter, QuickTranslatePopup, type QuickTranslateOcrStatus
 import { createDictionarySelectionCoordinator } from "../selection-coordinator";
 import { createQuickTranslateSession, type QuickTranslateSessionOptions } from "../session";
 import { createQuickSpeechCoordinator } from "../speech";
-import { MIN_DICTIONARY_DRAWER_HEIGHT, QuickTranslateSplitLayout } from "../split-layout";
+import {
+  MIN_DICTIONARY_DRAWER_HEIGHT,
+  QuickTranslateSplitLayout,
+  resolveEffectiveDrawerBounds,
+} from "../split-layout";
 
 export type HarnessMode =
   | "live"
@@ -95,12 +99,18 @@ function PopupSessionView(
   const selection = createDictionarySelectionCoordinator({ session });
   const scrollRevision = signal(0);
   const naturalDrawerHeight = signal(MIN_DICTIONARY_DRAWER_HEIGHT);
-  const manualDrawerHeight = signal<number | null>(null);
+  const preferredDrawerHeight = signal<number | null>(null);
+  const streamOverflowing = signal(false);
   let lastScrollOffset = { x: 0, y: 0 };
   const isDrawerOpen = () => {
     const drawer = session.dictionaryDrawer();
     return drawer.open && drawer.active !== null;
   };
+  const drawerBounds = () =>
+    resolveEffectiveDrawerBounds({
+      naturalHeight: naturalDrawerHeight(),
+      preferredHeight: preferredDrawerHeight(),
+    });
   return (
     <Card class="min-h-0 flex-1 gap-0 overflow-hidden p-0">
       <View class="shrink-0 flex-row items-center justify-between border-b border-border px-4 py-2">
@@ -118,6 +128,7 @@ function PopupSessionView(
       </View>
       <QuickTranslateSplitLayout
         scrollTestID="harness-popup-scroll"
+        onStreamOverflowChange={(overflowing) => streamOverflowing.set(overflowing)}
         onScroll={({ offset }) => {
           if (offset.x === lastScrollOffset.x && offset.y === lastScrollOffset.y) return;
           lastScrollOffset = offset;
@@ -135,8 +146,9 @@ function PopupSessionView(
           />
         }
         drawerOpen={isDrawerOpen()}
-        drawerSize={manualDrawerHeight() ?? naturalDrawerHeight()}
-        onDrawerResize={(height) => manualDrawerHeight.set(height)}
+        drawerSize={drawerBounds().size}
+        maxDrawerHeight={drawerBounds().maxHeight}
+        onDrawerResize={(height) => preferredDrawerHeight.set(height)}
         drawer={
           <DockedDictionaryDrawer
             state={session.dictionaryDrawer()}
@@ -154,6 +166,7 @@ function PopupSessionView(
               selection.handleSelection("drawer", event, { fullText })
             }
             selectionMenu={selection.selectionMenu()}
+            streamOverflowing={streamOverflowing()}
             onLayoutHeight={(height) => naturalDrawerHeight.set(height)}
           />
         }

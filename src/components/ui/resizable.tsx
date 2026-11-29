@@ -15,6 +15,8 @@ interface ResizablePanelGroupProps {
   testID?: string;
   handleAccessibilityLabel?: string;
   class?: string;
+  handleClass?: string;
+  handleThumbClass?: string;
   onResize?: BaseResizablePanelGroupProps["onResize"];
   children?: JSX.Element;
 }
@@ -32,8 +34,14 @@ export function ResizablePanelGroup(props: ResizablePanelGroupProps) {
       handleAccessibilityLabel={props.handleAccessibilityLabel ?? t("common.resizePanels")}
       onResize={props.onResize}
       class={`min-w-0 flex-1 ${props.class ?? ""}`}
-      handleClass={`bg-border group-hover:bg-ring group-active:bg-primary ${motion.navigationFeedback}`}
-      handleThumbClass={`h-6 w-1 rounded-full bg-muted-foreground opacity-0 group-hover:opacity-60 group-active:opacity-90 ${motion.tooltip}`}
+      handleClass={
+        props.handleClass ??
+        `bg-border group-hover:bg-ring group-active:bg-primary ${motion.navigationFeedback}`
+      }
+      handleThumbClass={
+        props.handleThumbClass ??
+        `h-6 w-1 rounded-full bg-muted-foreground opacity-0 group-hover:opacity-60 group-active:opacity-90 ${motion.tooltip}`
+      }
     >
       {props.children}
     </BaseResizablePanelGroup>

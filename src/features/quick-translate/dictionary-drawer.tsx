@@ -15,7 +15,7 @@ import type {
 } from "./selection-types";
 import { SpeakerButton } from "./speaker-button";
 import type { QuickSpeechCoordinator } from "./speech";
-import { DEFAULT_DICTIONARY_DRAWER_HEIGHT, MIN_DICTIONARY_DRAWER_HEIGHT } from "./split-layout";
+import { MIN_DICTIONARY_DRAWER_HEIGHT } from "./split-layout";
 
 const INITIAL_DRAWER_TOP_HEIGHT = 34;
 const INITIAL_DRAWER_BODY_HEIGHT = 54;
@@ -51,6 +51,7 @@ export interface DockedDictionaryDrawerProps {
   onSelectionChange?: (event: TextSelectionEventPayload, fullText: string) => void;
   selectionMenu?: QuickTranslateSelectionMenu;
   onLayoutHeight?: (height: number) => void;
+  streamOverflowing?: boolean;
   ankiEnabled?: boolean;
   onAddToAnki?: () => void;
 }
@@ -73,22 +74,40 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const displayTerm = () => entryState()?.entry.term ?? active()?.query.term ?? "";
   const topSectionHeight = signal(INITIAL_DRAWER_TOP_HEIGHT);
   const bodyContentHeight = signal(INITIAL_DRAWER_BODY_HEIGHT);
+  let hasResolvedOpenEntry = false;
 
   effect(() => {
-    if (!props.state.open || active() === null) return;
-    const clamped = Math.max(
+    const current = active();
+    if (!props.state.open || current === null) {
+      hasResolvedOpenEntry = false;
+      topSectionHeight.set(INITIAL_DRAWER_TOP_HEIGHT);
+      bodyContentHeight.set(INITIAL_DRAWER_BODY_HEIGHT);
+      props.onLayoutHeight?.(MIN_DICTIONARY_DRAWER_HEIGHT);
+      return;
+    }
+    if (current.status === "loading" && hasResolvedOpenEntry) {
+      return;
+    }
+    if (current.status !== "loading") {
+      hasResolvedOpenEntry = true;
+    }
+    const natural = Math.max(
       MIN_DICTIONARY_DRAWER_HEIGHT,
-      Math.min(
-        DEFAULT_DICTIONARY_DRAWER_HEIGHT,
-        Math.ceil(topSectionHeight() + bodyContentHeight()),
-      ),
+      Math.ceil(topSectionHeight() + bodyContentHeight()),
     );
-    props.onLayoutHeight?.(clamped);
+    props.onLayoutHeight?.(natural);
   });
 
   return (
     <If when={props.state.open && active() !== null}>
-      <View testID="quick-translate-dictionary-drawer" class="min-h-0 flex-1 bg-surface-subtle/80">
+      <View
+        testID="quick-translate-dictionary-drawer"
+        class={
+          props.streamOverflowing
+            ? "min-h-0 flex-1 border-t border-ring/20 bg-surface-subtle"
+            : "min-h-0 flex-1 bg-surface-subtle"
+        }
+      >
         <View class="shrink-0" onLayout={({ bounds }) => topSectionHeight.set(bounds.size.height)}>
           <View
             testID="quick-translate-dictionary-drawer-header"
@@ -179,7 +198,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
 
         <Scroll class="min-h-0 flex-1">
           <View
-            class="px-4 pt-1 pb-2.5"
+            class="shrink-0 px-4 pt-1 pb-2.5"
             onLayout={({ bounds }) => bodyContentHeight.set(bounds.size.height)}
           >
             <If when={active()?.status === "loading"}>

@@ -6093,9 +6093,20 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
                     {
                       partOfSpeech: "n.",
                       glosses: ["短生植物"],
+                      example: "Desert ephemerals bloom briefly after rain.",
+                      exampleTranslation: "沙漠短生植物在雨后短暂绽放。",
+                    },
+                    {
+                      partOfSpeech: "adj.",
+                      glosses: ["朝生暮死的", "只存在一天的"],
+                      example: "Mayflies are classic ephemeral insects.",
+                      exampleTranslation: "蜉蝣是典型的朝生暮死昆虫。",
                     },
                   ],
-                  forms: [{ label: "noun", value: "ephemerality" }],
+                  forms: [
+                    { label: "noun", value: "ephemerality" },
+                    { label: "adverb", value: "ephemerally" },
+                  ],
                   synonyms: ["fleeting", "transient"],
                 }),
               },
