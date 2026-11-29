@@ -2,6 +2,7 @@ import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
 import type { RemoteModelRecord } from "../../contracts/model";
 import type {
+  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   ProtocolConnection,
   ProtocolContext,
@@ -47,7 +48,10 @@ function anthropicTextParts(payload: Record<string, unknown>): string[] {
 }
 
 /** Builds the Messages request body; `stream` selects the delivery mode. */
-function anthropicBody(request: TextGenerationRequest, stream: boolean): Record<string, unknown> {
+function anthropicBody(
+  request: BufferedTextGenerationRequest,
+  stream: boolean,
+): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: requireModelId({ kind: "model", modelId: request.modelId }),
     messages: [{ role: "user", content: request.user }],
@@ -66,6 +70,14 @@ function anthropicBody(request: TextGenerationRequest, stream: boolean): Record<
   if (request.disableReasoning) {
     // Extended thinking is opt-in, but disabled states keep the intent explicit.
     body.thinking = { type: "disabled" };
+  }
+  if (!stream && request.structuredOutput) {
+    body.output_config = {
+      format: {
+        type: "json_schema",
+        schema: request.structuredOutput.schema,
+      },
+    };
   }
   return body;
 }
@@ -183,7 +195,7 @@ export const anthropicProtocol: ProtocolDefinition = {
 
   async generateText(
     connection: ProtocolConnection,
-    request: TextGenerationRequest,
+    request: BufferedTextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
     const target = anthropicProtocol.resolveTarget(connection, {

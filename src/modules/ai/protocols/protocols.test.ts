@@ -634,6 +634,58 @@ test("text generation: Messages sends system, user, and default max_tokens 1024"
   });
 });
 
+test("Anthropic native schema: sends output_config.format on 2023-06-01 without beta header", async () => {
+  const log: RequestLog[] = [];
+  const http = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      {
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
+      },
+      log,
+    ),
+  });
+
+  const text = await anthropicProtocol.generateText!(
+    { baseUrl: "https://proxy.example.com/claude", credential: "sk-ant-dummy" },
+    {
+      modelId: "claude-sonnet-4",
+      system: "Lookup",
+      user: "x",
+      temperature: 0.2,
+      structuredOutput: TEST_STRUCTURED_OUTPUT,
+    },
+    { http },
+  );
+
+  expect(text).toBe('{"found":false,"term":"x"}');
+  expect(log[0]!.headers["anthropic-version"]).toBe("2023-06-01");
+  expect(log[0]!.headers["anthropic-beta"]).toBeUndefined();
+  const body = JSON.parse(log[0]!.body!) as Record<string, unknown>;
+  expect(body.temperature).toBe(0.2);
+  expect(body.output_config).toEqual({
+    format: {
+      type: "json_schema",
+      schema: TEST_STRUCTURED_OUTPUT.schema,
+    },
+  });
+});
+
+test("Anthropic native schema: omits output_config when structuredOutput is undefined", async () => {
+  const log: RequestLog[] = [];
+  const http = createJsonHttpClient({
+    fetchImpl: fixedFetch({ content: [{ type: "text", text: "Bonjour" }] }, log),
+  });
+
+  await anthropicProtocol.generateText!(
+    { baseUrl: "https://proxy.example.com/claude", credential: "sk-ant-dummy" },
+    { modelId: "claude-sonnet-4", system: "Sys", user: "Hello" },
+    { http },
+  );
+
+  expect("output_config" in JSON.parse(log[0]!.body!)).toBe(false);
+});
+
 test("text generation: Gemini sends systemInstruction and contents and excludes thought/tool blocks", async () => {
   const log: RequestLog[] = [];
   const http = createJsonHttpClient({
