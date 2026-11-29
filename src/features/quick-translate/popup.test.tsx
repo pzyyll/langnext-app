@@ -6512,6 +6512,7 @@ test("dictionary drawer: localizes US/UK phonetic labels to zh-CN and renders sp
                   found: true,
                   term: "hello",
                   phonetics: [
+                    { label: "IPA", ipa: "/həˈloʊ/" },
                     { label: "US", ipa: "/həˈloʊ/" },
                     { label: "UK", ipa: "/həˈləʊ/" },
                   ],
@@ -6545,6 +6546,7 @@ test("dictionary drawer: localizes US/UK phonetic labels to zh-CN and renders sp
   ).toBe(true);
   expect(app.shows("id:quick-translate-dictionary-drawer-phonetics >> text:美")).toBe(true);
   expect(app.shows("id:quick-translate-dictionary-drawer-phonetics >> text:英")).toBe(true);
+  expect(app.shows("id:quick-translate-dictionary-drawer-phonetics >> text:IPA")).toBe(false);
   expect(app.shows("id:quick-translate-dictionary-drawer >> text:US")).toBe(false);
   expect(app.shows("id:quick-translate-dictionary-drawer >> text:UK")).toBe(false);
   expect(

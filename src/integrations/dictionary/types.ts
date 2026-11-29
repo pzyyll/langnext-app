@@ -1,6 +1,7 @@
 import type { LanguageId } from "../../framework/languages";
 
 export interface DictionaryPhonetic {
+  /** Regional label such as `US` or `UK`; empty when the transcription has no label. */
   label: string;
   ipa: string;
 }
@@ -150,13 +151,14 @@ export function buildDictionaryPrompt(input: DictionaryLookupInput): {
     "You are a precise bilingual/monolingual lexical dictionary engine.",
     "Respond with a single valid JSON object ONLY. Do not include prose outside JSON or code fences.",
     `Write all glosses, part-of-speech labels when localized, exampleTranslation, contextSenseSummary, and contextNote in ${explanationName}.`,
-    "Keep headwords (term), IPA phonetics, inflected forms, synonyms, and example sentences in the source term's own language.",
+    "Keep headwords (term), phonetics, inflected forms, synonyms, and example sentences in the source term's own language.",
+    "For English, give both a US and a UK transcription. Label a transcription only when it is Pinyin; otherwise leave the label empty.",
     'If the input is gibberish, not a real word/phrase, or cannot be identified as a lexical entry, respond with {"found":false,"term":"<input>"}.',
     "When found is true, return:",
     "{",
     '  "found": true,',
     '  "term": "canonical lemma or phrase",',
-    '  "phonetics": [{ "label": "US | UK | IPA | Pinyin", "ipa": "/.../" }],',
+    '  "phonetics": [{ "label": "US | UK | Pinyin", "ipa": "/.../" }],',
     '  "senses": [{ "partOfSpeech": "n.", "glosses": ["..."], "example": "...", "exampleTranslation": "..." }],',
     '  "forms": [{ "label": "plural | past", "value": "..." }],',
     '  "synonyms": ["..."]',
@@ -209,6 +211,14 @@ function nonEmptyString(value: unknown): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+const REGIONAL_PHONETIC_LABELS = new Set(["US", "UK"]);
+const GENERIC_PHONETIC_LABEL = "IPA";
+
+function normalizePhoneticLabel(label: string | undefined): string {
+  const trimmed = label?.trim() ?? "";
+  return trimmed.toUpperCase() === GENERIC_PHONETIC_LABEL ? "" : trimmed;
+}
+
 function parsePhonetics(raw: unknown): DictionaryPhonetic[] {
   if (!Array.isArray(raw)) return [];
   const items: DictionaryPhonetic[] = [];
@@ -217,11 +227,11 @@ function parsePhonetics(raw: unknown): DictionaryPhonetic[] {
     const record = item as Record<string, unknown>;
     const ipa = nonEmptyString(record.ipa);
     if (!ipa) continue;
-    const label = nonEmptyString(record.label) ?? "IPA";
-    items.push({ label, ipa });
+    items.push({ label: normalizePhoneticLabel(nonEmptyString(record.label)), ipa });
     if (items.length >= MAX_PHONETICS) break;
   }
-  return items;
+  const regional = items.filter((item) => REGIONAL_PHONETIC_LABELS.has(item.label.toUpperCase()));
+  return regional.length > 0 ? regional : items;
 }
 
 function parseSenses(raw: unknown): DictionarySense[] {

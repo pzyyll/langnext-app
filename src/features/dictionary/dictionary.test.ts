@@ -193,7 +193,7 @@ test("dictionary prompt and parser: parseDictionaryResponse parses valid JSON, m
     entry: {
       found: true,
       term: "run",
-      phonetics: [{ label: "IPA", ipa: "/rʌn/" }],
+      phonetics: [{ label: "", ipa: "/rʌn/" }],
       senses: [{ partOfSpeech: "v.", glosses: ["跑"] }],
     },
   });
@@ -203,6 +203,55 @@ test("dictionary prompt and parser: parseDictionaryResponse parses valid JSON, m
   ).toEqual({
     kind: "not_found",
     term: "asdfqwer",
+  });
+});
+
+test("dictionary phonetics: shows regional labels only and never a generic IPA label", () => {
+  const mixed = parseDictionaryResponse(
+    JSON.stringify({
+      found: true,
+      term: "give",
+      phonetics: [
+        { label: "IPA", ipa: "/ɡɪv/" },
+        { label: "US", ipa: "/ɡɪv/" },
+        { label: "UK", ipa: "/ɡɪv/" },
+      ],
+      senses: [{ partOfSpeech: "v.", glosses: ["给"] }],
+    }),
+    "give",
+  );
+
+  expect(mixed).toEqual({
+    kind: "entry",
+    entry: {
+      found: true,
+      term: "give",
+      phonetics: [
+        { label: "US", ipa: "/ɡɪv/" },
+        { label: "UK", ipa: "/ɡɪv/" },
+      ],
+      senses: [{ partOfSpeech: "v.", glosses: ["给"] }],
+    },
+  });
+
+  const genericOnly = parseDictionaryResponse(
+    JSON.stringify({
+      found: true,
+      term: "give",
+      phonetics: [{ label: "IPA", ipa: "/ɡɪv/" }],
+      senses: [{ partOfSpeech: "v.", glosses: ["给"] }],
+    }),
+    "give",
+  );
+
+  expect(genericOnly).toEqual({
+    kind: "entry",
+    entry: {
+      found: true,
+      term: "give",
+      phonetics: [{ label: "", ipa: "/ɡɪv/" }],
+      senses: [{ partOfSpeech: "v.", glosses: ["给"] }],
+    },
   });
 });
 
