@@ -60,4 +60,13 @@ test("dictionary selection native: emits selection text across source, output, a
   await app.waitFor("id:quick-translate-dictionary-pill");
   await app.press("id:quick-translate-dictionary-pill");
   await app.waitUntil(() => app.texts().some((line) => line.includes(",source:")));
+
+  // 7. A sentence popover open when a selection arrives gives way to it: the popover closes and
+  // the selection shows the pill, as a double click's word selection must (its first click opens
+  // the popover, its second selects the word).
+  await app.press("id:seam-open-sentence-popover");
+  await app.waitUntil(() => app.texts().includes("sentence:open|closes:0"));
+  await app.drag("id:seam-plain", { x: 90, y: 0 });
+  await app.waitFor("id:quick-translate-dictionary-pill");
+  await app.waitUntil(() => app.texts().includes("sentence:closed|closes:1"));
 });

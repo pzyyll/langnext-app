@@ -52,6 +52,11 @@ export interface DictionarySelectionCoordinator {
 export function createDictionarySelectionCoordinator(options: {
   session: QuickTranslateSession;
   isSuppressed?: Accessor<boolean>;
+  /**
+   * Drops what suppresses the pill (an open sentence popover) when a new selection arrives: the
+   * selection is the newer request, so it shows the pill instead of being ignored.
+   */
+  onSelectionTakesOver?: () => void;
   isConfigured?: Accessor<boolean>;
   onBeforeLookup?: () => void;
 }): DictionarySelectionCoordinator {
@@ -138,9 +143,16 @@ export function createDictionarySelectionCoordinator(options: {
       if (!pillPressed) scheduleEmptyClear();
       return;
     }
-    if (!isSelectionLookupCandidate(event.text) || options.isSuppressed?.()) {
+    if (!isSelectionLookupCandidate(event.text)) {
       clear();
       return;
+    }
+    if (options.isSuppressed?.()) {
+      options.onSelectionTakesOver?.();
+      if (options.isSuppressed()) {
+        clear();
+        return;
+      }
     }
 
     const term = normalizeLookupTerm(event.text);

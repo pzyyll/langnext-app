@@ -1812,6 +1812,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     createDictionarySelectionCoordinator({
       session: props.session,
       isSuppressed: () => sentencePopover() !== null,
+      onSelectionTakesOver: () => closeSentencePopover("selection"),
       onBeforeLookup: () => closeSentencePopover("cancel"),
     });
   const cardOverlays = signal<Readonly<Record<string, boolean>>>({});
@@ -2287,10 +2288,6 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                         }
                       }}
                       onTextSelectionChange={(sel) => {
-                        if (sentencePopover() !== null) {
-                          selection.clear();
-                          return;
-                        }
                         selection.handleSelection(
                           "source",
                           sel ? { text: sel.text, pageBounds: sel.pageBounds ?? undefined } : null,
@@ -2414,10 +2411,6 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
           snapshot={props.session.historySnapshot()}
           markdownEnabled={props.markdownEnabled ?? false}
           onSelectionChange={(event, result) => {
-            if (sentencePopover() !== null) {
-              selection.clear();
-              return;
-            }
             selection.handleSelection("history", event, {
               fullText: result.text,
               sourceLanguage: isLanguageId(result.targetLanguage)
@@ -2499,20 +2492,12 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                       toggleSpeech({ kind: "back-translation", cardId: card().id })
                     }
                     onResultSelectionChange={(event, fullText, lang) => {
-                      if (sentencePopover() !== null) {
-                        selection.clear();
-                        return;
-                      }
                       selection.handleSelection("result", event, {
                         fullText,
                         sourceLanguage: lang ?? props.session.targetLanguage(),
                       });
                     }}
                     onBackTranslationSelectionChange={(event, fullText, lang) => {
-                      if (sentencePopover() !== null) {
-                        selection.clear();
-                        return;
-                      }
                       selection.handleSelection("back-translation", event, {
                         fullText,
                         sourceLanguage: lang,

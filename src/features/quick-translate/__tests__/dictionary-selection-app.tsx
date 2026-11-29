@@ -18,6 +18,8 @@ function DictionarySelectionGateApp() {
   const menuEvents = signal(0);
   const pillLookups = signal<string[]>([]);
   const pressedSegments = signal<string[]>([]);
+  const sentencePopoverOpen = signal(false);
+  const sentencePopoverCloses = signal(0);
 
   const mockSession = {
     notifyOverlayOpenChange: () => {},
@@ -29,6 +31,13 @@ function DictionarySelectionGateApp() {
   const coordinator = createDictionarySelectionCoordinator({
     session: mockSession,
     isConfigured: () => true,
+    // A stand-in for Quick Translate's sentence popover: it covers the pill until a selection
+    // arrives, and a selection closes it instead of being ignored.
+    isSuppressed: () => sentencePopoverOpen(),
+    onSelectionTakesOver: () => {
+      sentencePopoverOpen.set(false);
+      sentencePopoverCloses.update((count) => count + 1);
+    },
   });
 
   const menuItems = [
@@ -65,6 +74,14 @@ function DictionarySelectionGateApp() {
         <Text testID="seam-press-log">{`pressed:${pressedSegments().join(",")}`}</Text>
         <Text testID="seam-pill-log">{`pill:${pillLookups().join(",")}`}</Text>
         <Text testID="seam-md-info">{`mdDoc:${Boolean(mdAligned)}:${mdSegments.map((s) => `${s.id}@${s.testID}`).join(",")}`}</Text>
+        <Text testID="seam-sentence-state">{`sentence:${sentencePopoverOpen() ? "open" : "closed"}|closes:${sentencePopoverCloses()}`}</Text>
+        <Text
+          testID="seam-open-sentence-popover"
+          role="button"
+          onPress={() => sentencePopoverOpen.set(true)}
+        >
+          open sentence popover
+        </Text>
 
         <QuickTranslateSourceEditor
           testID="seam-source"

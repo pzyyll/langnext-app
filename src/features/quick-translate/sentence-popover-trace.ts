@@ -7,6 +7,7 @@ export type SentencePopoverDismissal =
   | "outside-press"
   | "preview-blur"
   | "scroll"
+  | "selection"
   | "source-selection"
   | "toggle"
   | "unmatched"
