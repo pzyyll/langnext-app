@@ -361,7 +361,7 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
   registerBuiltIns(registry);
 
   expect(registry.getProvider("openai").defaultProtocolId).toBe("openai-responses");
-  expect(registry.getProvider("gemini").allowedProtocolIds).toEqual(["gemini"]);
+  expect(registry.getProvider("gemini").allowedProtocolIds).toEqual(["gemini", "gemini-v1beta"]);
   expect(registry.getProvider("anthropic").allowedProtocolIds).toEqual(["anthropic"]);
   expect(registry.getProvider("custom").defaultBaseUrl).toBeNull();
   expect(registry.getProvider("custom").allowedProtocolIds).toEqual([
@@ -398,6 +398,19 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
   );
   expect(geminiRelayModel.url).toBe("https://proxy.example.com/gemini/v1/interactions");
 
+  const geminiV1BetaModel = harness.client.resolveRequestTarget(
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: "https://proxy.example.com/gemini",
+      credential: "AIza",
+    },
+    { kind: "model", modelId: "gemini-2.5-flash" },
+  );
+  expect(geminiV1BetaModel.url).toBe(
+    "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:generateContent?key=AIza",
+  );
+
   const anthropicModel = harness.client.resolveRequestTarget(
     { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
     { kind: "model", modelId: "claude-sonnet-4" },
@@ -422,16 +435,6 @@ test("ai client: a disallowed protocol rejects even for fixed-catalog discovery"
         protocolId: "gemini",
         baseUrl: "https://proxy.example.com/deepseek",
         credential: "sk-ds-dummy",
-      }),
-    { kind: "invalid_request", message: t("models.error.unsupportedProtocol") },
-  );
-  await expectClientError(
-    () =>
-      harness.client.testConnection({
-        providerTypeId: "gemini",
-        protocolId: "gemini-v1beta",
-        baseUrl: "https://proxy.example.com/gemini",
-        credential: "AIza",
       }),
     { kind: "invalid_request", message: t("models.error.unsupportedProtocol") },
   );

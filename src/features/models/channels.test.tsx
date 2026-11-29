@@ -184,7 +184,7 @@ test("provider channels: same-channel updates retain pending connection edits", 
   expect(app.requests()).toHaveLength(0);
 });
 
-test("provider channels: Gemini has one fixed default API", async () => {
+test("provider channels: Gemini defaults to Gemini API and offers the v1beta protocol", async () => {
   const app = await open(APP_ENTRY, {
     ...viewport,
     storage: { "settings.language": "en" },
@@ -198,11 +198,19 @@ test("provider channels: Gemini has one fixed default API", async () => {
 
   expect(app.value("id:channel-name-input")).toBe("Google Gemini");
   expect(app.value("id:connection-url-input")).toBe("https://generativelanguage.googleapis.com");
-  expect(app.shows("id:connection-adapter-select")).toBe(false);
+  expect(app.shows("id:connection-fixed-api-type")).toBe(false);
+  expect(app.shows("id:connection-adapter-select")).toBe(true);
   expect(app.texts()).toContain("Gemini API");
   expect(app.texts()).not.toContain("OpenAI Chat Completions");
   expect(app.texts()).not.toContain("OpenAI Responses");
   expect(app.texts()).not.toContain("Anthropic Messages");
+
+  await app.press("id:connection-adapter-select");
+  await app.waitFor("role:option[Gemini V1 Beta]");
+  expect(app.shows("role:option[Gemini API]")).toBe(true);
+  expect(app.shows("role:option[OpenAI Chat Completions]")).toBe(false);
+  expect(app.shows("role:option[OpenAI Responses]")).toBe(false);
+  expect(app.shows("role:option[Anthropic Messages]")).toBe(false);
 });
 
 test("provider channels: Anthropic has one fixed default API", async () => {
@@ -274,7 +282,7 @@ test("provider channels: DeepSeek allows Chat, Responses, and Messages without D
   expect(app.shows("role:option[DeepSeek]")).toBe(false);
 });
 
-test("provider channels: Custom allows all four protocols with no preset URL", async () => {
+test("provider channels: Custom allows every protocol with no preset URL", async () => {
   const app = await open(APP_ENTRY, {
     ...viewport,
     storage: { "settings.language": "en" },
@@ -295,6 +303,7 @@ test("provider channels: Custom allows all four protocols with no preset URL", a
   expect(app.shows("role:option[OpenAI Responses]")).toBe(true);
   expect(app.shows("role:option[Anthropic Messages]")).toBe(true);
   expect(app.shows("role:option[Gemini API]")).toBe(true);
+  expect(app.shows("role:option[Gemini V1 Beta]")).toBe(true);
   expect(app.shows("role:option[DeepSeek]")).toBe(false);
 });
 
