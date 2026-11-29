@@ -4,6 +4,7 @@ import type { ProviderTypeId } from "../contracts/channel";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { DiscoveredRemoteModel, ModelFacts } from "../contracts/model";
 import type {
+  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   JsonHttpClient,
   ProtocolConnection,
@@ -60,7 +61,7 @@ export interface AiClient {
   }): Promise<ModelFacts | null>;
   generateText(
     input: AiClientInput,
-    request: TextGenerationRequest,
+    request: BufferedTextGenerationRequest,
     options?: AiClientCallOptions,
   ): Promise<string>;
   /**
@@ -161,9 +162,9 @@ function resolveOperation(
  * Runs one generation. When the provider rejects the reasoning hint with a bad-request status
  * before any text arrived, it retries once without the hint, so unsupported models still work.
  */
-async function runWithReasoningFallback(
-  request: TextGenerationRequest,
-  run: (request: TextGenerationRequest) => Promise<string>,
+async function runWithReasoningFallback<T extends TextGenerationRequest>(
+  request: T,
+  run: (request: T) => Promise<string>,
   delivered: () => boolean,
 ): Promise<string> {
   try {
