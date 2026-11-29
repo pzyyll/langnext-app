@@ -1,6 +1,7 @@
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
 import type {
+  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   ProtocolConnection,
   ProtocolContext,
@@ -61,7 +62,10 @@ function extractChatPart(payload: Record<string, unknown>): string {
 }
 
 /** Builds the Chat request body; `stream` selects the delivery mode, not the endpoint. */
-function chatBody(request: TextGenerationRequest, stream: boolean): Record<string, unknown> {
+function chatBody(
+  request: BufferedTextGenerationRequest,
+  stream: boolean,
+): Record<string, unknown> {
   const modelId = requireModelId({ kind: "model", modelId: request.modelId });
   const messages: Array<{ role: "system" | "user"; content: string }> = [];
   if (request.system.trim().length > 0) {
@@ -82,6 +86,16 @@ function chatBody(request: TextGenerationRequest, stream: boolean): Record<strin
   }
   if (request.disableReasoning) {
     body.reasoning_effort = "none";
+  }
+  if (!stream && request.structuredOutput) {
+    body.response_format = {
+      type: "json_schema",
+      json_schema: {
+        name: request.structuredOutput.name,
+        schema: request.structuredOutput.schema,
+        strict: true,
+      },
+    };
   }
   return body;
 }
@@ -144,7 +158,7 @@ export const openAIChatProtocol: ProtocolDefinition = {
 
   async generateText(
     connection: ProtocolConnection,
-    request: TextGenerationRequest,
+    request: BufferedTextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
     const target = openAIChatProtocol.resolveTarget(connection, {

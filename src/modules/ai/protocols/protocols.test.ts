@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
+import type { StructuredOutputRequest } from "../contracts/json-schema";
 import { createJsonHttpClient } from "../runtime/http";
 import type { FetchLike, HttpResponseLike } from "../../../services/http";
 import { anthropicProtocol } from "./anthropic";
@@ -417,6 +418,67 @@ test("text generation: Chat Completions sends messages and returns Bonjour", asy
     ],
     stream: false,
   });
+});
+
+const TEST_STRUCTURED_OUTPUT: StructuredOutputRequest = {
+  name: "dictionary_entry",
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["found", "term"],
+    properties: {
+      found: { type: "boolean" },
+      term: { type: "string" },
+    },
+  },
+};
+
+test("text generation: Chat Completions sends a strict json_schema response_format", async () => {
+  const log: RequestLog[] = [];
+  const http = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      {
+        choices: [{ message: { content: '{"found":false,"term":"x"}' }, finish_reason: "stop" }],
+      },
+      log,
+    ),
+  });
+
+  const text = await openAIChatProtocol.generateText!(
+    { baseUrl: "https://proxy.example.com/ai/v1", credential: "sk-dummy" },
+    {
+      modelId: "gpt-4.1",
+      system: "Lookup",
+      user: "x",
+      structuredOutput: TEST_STRUCTURED_OUTPUT,
+    },
+    { http },
+  );
+
+  expect(text).toBe('{"found":false,"term":"x"}');
+  expect(JSON.parse(log[0]!.body!).response_format).toEqual({
+    type: "json_schema",
+    json_schema: {
+      name: "dictionary_entry",
+      schema: TEST_STRUCTURED_OUTPUT.schema,
+      strict: true,
+    },
+  });
+});
+
+test("text generation: Chat Completions omits response_format when structuredOutput is undefined", async () => {
+  const log: RequestLog[] = [];
+  const http = createJsonHttpClient({
+    fetchImpl: fixedFetch({ choices: [{ message: { content: "Bonjour" } }] }, log),
+  });
+
+  await openAIChatProtocol.generateText!(
+    { baseUrl: "https://proxy.example.com/ai/v1", credential: "sk-dummy" },
+    { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
+    { http },
+  );
+
+  expect("response_format" in JSON.parse(log[0]!.body!)).toBe(false);
 });
 
 test("text generation: Responses sends instructions and input and returns Bonjour", async () => {
