@@ -84,6 +84,17 @@ export function imageDataUrl(image: ImageInput): string {
   return `data:${image.mimeType};base64,${image.base64}`;
 }
 
+/** Assigns an explicit output-token cap on `target[field]` when provided. */
+export function assignOptionalMaxTokens(
+  target: Record<string, unknown>,
+  field: string,
+  value: number | null | undefined,
+): void {
+  if (value !== null && value !== undefined) {
+    target[field] = value;
+  }
+}
+
 /**
  * Rejects an answer the provider stopped early, so a caller never imports partial text as a
  * complete transcription.

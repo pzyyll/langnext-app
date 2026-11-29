@@ -783,6 +783,7 @@ export type SavedModelRequestResolution =
       ok: true;
       modelId: string;
       modelKey: string;
+      maxTokens?: number | null;
       connection: AiClientInput;
     }
   | {
@@ -861,6 +862,7 @@ export async function resolveSavedModelRequest(
     ok: true,
     modelId: model.id,
     modelKey: model.modelKey,
+    maxTokens: model.maxTokens,
     connection: {
       providerTypeId: channel.presetId,
       protocolId: effectiveProtocol,

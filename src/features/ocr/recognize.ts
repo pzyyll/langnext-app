@@ -13,6 +13,7 @@ import {
 } from "../../framework/integrations";
 import { aiClient } from "../../modules/ai/runtime/client";
 import { createLogger } from "../../services/log";
+import { toResolvedModelRoute } from "../models/host-models";
 import { resolveSavedModelRequest } from "../models/store";
 import { ocrChannels } from "./store";
 
@@ -56,7 +57,8 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
 /** Saved-model access for one recognition call; the routes come from the models store. */
 const ocrHostModels: HostModels = {
-  resolveSaved: (modelId, purpose) => resolveSavedModelRequest(modelId, purpose),
+  resolveSaved: async (modelId, purpose) =>
+    toResolvedModelRoute(await resolveSavedModelRequest(modelId, purpose)),
   generateText: (connection, request, options) =>
     aiClient.generateText(connection, request, options),
   generateTextFromImage: (connection, request, options) =>

@@ -3,13 +3,14 @@ import { t } from "nsh/i18n";
 import cubeMark from "../../../../assets/icons/cube-outline.svg";
 import { Button } from "../../../components/ui/button";
 import { Select } from "../../../components/ui/select";
-import type {
-  CapabilityChannelDefinition,
-  ChannelSettingsProps,
-  ConfigSchema,
-  HostServices,
-  HostTextRequest,
-  ResolvedModelRoute,
+import {
+  modelMaxOutputTokensOption,
+  type CapabilityChannelDefinition,
+  type ChannelSettingsProps,
+  type ConfigSchema,
+  type HostServices,
+  type HostTextRequest,
+  type ResolvedModelRoute,
 } from "../../../framework/integrations";
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import { FormField } from "../../../modules/ai/ui/form-field";
@@ -242,6 +243,7 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
     if (!resolved.ok) throw new DictionaryChannelError("unconfigured");
     if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
 
+    const maxOutputTokensOption = modelMaxOutputTokensOption(resolved.maxTokens);
     const nativePrompt = buildNativeDictionaryPrompt(input);
     try {
       return await runDictionaryMode(
@@ -251,6 +253,7 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
           modelId: resolved.modelKey,
           system: nativePrompt.system,
           user: nativePrompt.user,
+          ...maxOutputTokensOption,
           disableReasoning: true,
           structuredOutput: DICTIONARY_RESPONSE_FORMAT,
         },
@@ -275,6 +278,7 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
               modelId: resolved.modelKey,
               system: fallbackPrompt.system,
               user: fallbackPrompt.user,
+              ...maxOutputTokensOption,
             },
             input,
             host,

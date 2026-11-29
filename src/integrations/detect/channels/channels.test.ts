@@ -569,3 +569,33 @@ test("detect channel: describe reports configured and unconfigured channels", ()
     }),
   ).toBe(t("presets.model.unavailableLabel"));
 });
+
+test("detect channel: forwards resolved channel maxTokens as maxOutputTokens", async () => {
+  const seenMaxTokens: Array<number | null | undefined> = [];
+  const host: HostServices = {
+    credential: null,
+    models: {
+      resolveSaved: async (modelId) => ({
+        ok: true,
+        modelId,
+        modelKey: "deepseek-flash",
+        maxTokens: 393_216,
+        connection: CONNECTION,
+      }),
+      generateText: async (_conn, req) => {
+        seenMaxTokens.push(req.maxOutputTokens);
+        return "en";
+      },
+      generateTextFromImage: async () => "",
+    },
+    log: LOG,
+  };
+
+  const result = await aiDetectionDefinition.execute(
+    binding({ modelId: "m-ds" }),
+    { sample: "Hello" },
+    host,
+  );
+  expect(result).toBe("en");
+  expect(seenMaxTokens).toEqual([393_216]);
+});

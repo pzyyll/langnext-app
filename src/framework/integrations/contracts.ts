@@ -70,7 +70,13 @@ export interface ModelConnectionRoute {
 
 /** A saved model resolved to a callable route, or the reason it is unavailable. */
 export type ResolvedModelRoute =
-  | { ok: true; modelId: string; modelKey: string; connection: ModelConnectionRoute }
+  | {
+      ok: true;
+      modelId: string;
+      modelKey: string;
+      maxTokens?: number | null;
+      connection: ModelConnectionRoute;
+    }
   | { ok: false; reason: string };
 
 /** Text request a capability sends through a saved model. */
@@ -78,6 +84,7 @@ export interface HostTextRequest {
   modelId: string;
   system: string;
   user: string;
+  maxOutputTokens?: number | null;
   disableReasoning?: boolean;
   structuredOutput?: StructuredOutputRequest;
 }
@@ -87,6 +94,7 @@ export interface HostImageRequest {
   modelId: string;
   system: string;
   user: string;
+  maxOutputTokens?: number | null;
   image: { mimeType: "image/png"; base64: string };
 }
 

@@ -22,6 +22,7 @@ import {
   type GoogleWebTranslateInput,
   type GoogleWebTranslateOptions,
 } from "../../modules/google-web-translation/client";
+import { positiveModelMaxTokens } from "../../framework/integrations";
 import { getLanguageLabel, type LanguageId } from "../../framework/languages";
 import { createLogger } from "../../services/log";
 import { countUsageCharacters, googleCloudUsageStore } from "../presets/google-cloud-usage";
@@ -476,7 +477,8 @@ export async function translateWithPreset(
           system,
           user,
           temperature: preset.engine.temperature,
-          maxOutputTokens: preset.engine.maxOutputTokens,
+          maxOutputTokens:
+            preset.engine.maxOutputTokens ?? positiveModelMaxTokens(resolved.maxTokens),
           disableReasoning: preset.engine.disableReasoning,
         },
         {

@@ -2101,3 +2101,96 @@ test("text generation: logs post-200 rejection diagnostics at warn without respo
     console.debug = origDebug;
   }
 });
+
+test("protocol image input: forwards maxOutputTokens on Chat, Responses, Anthropic, and Gemini", async () => {
+  const log: RequestLog[] = [];
+  const chatHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      { choices: [{ message: { content: "ok" }, finish_reason: "stop" }] },
+      log,
+    ),
+  });
+  await openAIChatProtocol.generateTextFromImage!(
+    { baseUrl: "https://proxy.example.com/v1", credential: "sk-1" },
+    { modelId: "gpt-4.1", system: "", user: "OCR", image: PNG_IMAGE, maxOutputTokens: 8192 },
+    { http: chatHttp },
+  );
+  expect(JSON.parse(log[0]!.body!).max_completion_tokens).toBe(8192);
+
+  const responsesHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      {
+        status: "completed",
+        output: [{ type: "message", content: [{ type: "output_text", text: "ok" }] }],
+      },
+      log,
+    ),
+  });
+  await openAIResponsesProtocol.generateTextFromImage!(
+    { baseUrl: "https://proxy.example.com/v1", credential: "sk-1" },
+    { modelId: "gpt-4.1", system: "", user: "OCR", image: PNG_IMAGE, maxOutputTokens: 8192 },
+    { http: responsesHttp },
+  );
+  expect(JSON.parse(log[1]!.body!).max_output_tokens).toBe(8192);
+
+  const anthropicHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] },
+      log,
+    ),
+  });
+  await anthropicProtocol.generateTextFromImage!(
+    { baseUrl: "https://proxy.example.com/claude", credential: "sk-ant" },
+    {
+      modelId: "claude-sonnet-4",
+      system: "",
+      user: "OCR",
+      image: PNG_IMAGE,
+      maxOutputTokens: 64_000,
+    },
+    { http: anthropicHttp },
+  );
+  expect(JSON.parse(log[2]!.body!).max_tokens).toBe(64_000);
+
+  const geminiCompatHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      { candidates: [{ finishReason: "STOP", content: { parts: [{ text: "ok" }] } }] },
+      log,
+    ),
+  });
+  await geminiProtocol.generateTextFromImage!(
+    { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-1" },
+    {
+      modelId: "gemini-2.5-flash",
+      system: "",
+      user: "OCR",
+      image: PNG_IMAGE,
+      maxOutputTokens: 65_536,
+    },
+    { http: geminiCompatHttp },
+  );
+  expect(JSON.parse(log[3]!.body!).generationConfig).toEqual({ maxOutputTokens: 65_536 });
+
+  const geminiOfficialHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      {
+        object: "interaction",
+        status: "completed",
+        steps: [{ type: "model_output", content: [{ type: "text", text: "ok" }] }],
+      },
+      log,
+    ),
+  });
+  await geminiProtocol.generateTextFromImage!(
+    { baseUrl: "https://generativelanguage.googleapis.com", credential: "AIza-1" },
+    {
+      modelId: "gemini-3.8-flash",
+      system: "",
+      user: "OCR",
+      image: PNG_IMAGE,
+      maxOutputTokens: 65_536,
+    },
+    { http: geminiOfficialHttp },
+  );
+  expect(JSON.parse(log[4]!.body!).generation_config).toEqual({ max_output_tokens: 65_536 });
+});

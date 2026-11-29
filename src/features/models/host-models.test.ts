@@ -69,3 +69,57 @@ test("host models: buffered schema forwarding", async () => {
     timeoutMs: 4321,
   });
 });
+
+test("host models: resolves and forwards channel maxTokens and request maxOutputTokens", async () => {
+  const received: BufferedTextGenerationRequest[] = [];
+  const hostModels = createTextHostModels({
+    resolveSavedModelRequest: async (modelId) => ({
+      ok: true,
+      modelId,
+      modelKey: "deepseek-flash",
+      maxTokens: 393_216,
+      connection: {
+        providerTypeId: "deepseek",
+        protocolId: "anthropic",
+        baseUrl: "https://api.deepseek.com/anthropic",
+        credential: "sk-ds",
+      },
+    }),
+    generateText: async (_connection, request) => {
+      received.push(request);
+      return "ok";
+    },
+  });
+
+  const route = await hostModels.resolveSaved("m-ds", "text");
+  expect(route).toEqual({
+    ok: true,
+    modelId: "m-ds",
+    modelKey: "deepseek-flash",
+    maxTokens: 393_216,
+    connection: {
+      providerTypeId: "deepseek",
+      protocolId: "anthropic",
+      baseUrl: "https://api.deepseek.com/anthropic",
+      credential: "sk-ds",
+    },
+  });
+
+  await hostModels.generateText(
+    {
+      providerTypeId: "deepseek",
+      protocolId: "anthropic",
+      baseUrl: "https://api.deepseek.com/anthropic",
+      credential: "sk-ds",
+    },
+    {
+      modelId: "deepseek-flash",
+      system: "Sys",
+      user: "User",
+      maxOutputTokens: 393_216,
+    },
+  );
+
+  expect(received).toHaveLength(1);
+  expect(received[0]!.maxOutputTokens).toBe(393_216);
+});

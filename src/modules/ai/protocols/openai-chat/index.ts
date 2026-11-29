@@ -19,6 +19,7 @@ import {
   withBearer,
 } from "../openai-common";
 import {
+  assignOptionalMaxTokens,
   imageDataUrl,
   isPlainObject,
   logProtocolRejection,
@@ -125,9 +126,7 @@ function chatBody(
   if (request.temperature !== null && request.temperature !== undefined) {
     body.temperature = request.temperature;
   }
-  if (request.maxOutputTokens !== null && request.maxOutputTokens !== undefined) {
-    body.max_completion_tokens = request.maxOutputTokens;
-  }
+  assignOptionalMaxTokens(body, "max_completion_tokens", request.maxOutputTokens);
   if (request.disableReasoning) {
     body.reasoning_effort = "none";
   }
@@ -158,11 +157,13 @@ function chatImageBody(request: ImageTextGenerationRequest): Record<string, unkn
     ],
   });
 
-  return {
+  const body: Record<string, unknown> = {
     model: requireModelId({ kind: "model", modelId: request.modelId }),
     messages,
     stream: false,
   };
+  assignOptionalMaxTokens(body, "max_completion_tokens", request.maxOutputTokens);
+  return body;
 }
 
 /**

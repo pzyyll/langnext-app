@@ -1058,3 +1058,46 @@ test("ocr recognize: an ineligible AI model falls through to the Baidu chain", a
     "https://aip.baidubce.com/rest/2.0/ocr/v1/accurate?access_token=fixture-token",
   ]);
 });
+
+test("ocr recognize: Anthropic image model sends channel maxTokens instead of 1024", async () => {
+  const channel = makeChannel({
+    id: "ch-ant",
+    presetId: "anthropic",
+    adapterId: "anthropic",
+    baseUrl: "https://vision.example.com/claude",
+  });
+  const model = makeModel({
+    id: VISION_MODEL_ID,
+    providerId: "ch-ant",
+    modelKey: "claude-sonnet-4",
+    enabled: true,
+    maxTokens: 64_000,
+    capabilities: { text: true, image: true, pdf: false, video: false },
+  });
+  const storage = makeSeedStorage({
+    channels: [channel],
+    models: [model],
+    credentials: { "ch-ant": "sk-ant-vision" },
+    extra: ocrSeed({ ai: { modelId: VISION_MODEL_ID } }),
+  });
+
+  const app = await open("./__tests__/recognize-app.tsx", {
+    storage,
+    host: { params: { pngBase64: PNG_BASE64 } },
+    network: {
+      "POST https://vision.example.com/claude/v1/messages": {
+        status: 200,
+        body: {
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: JSON.stringify({ text: "recognized line" }) }],
+        },
+      },
+    },
+  });
+
+  await app.waitUntil(() => app.texts()[0] !== "running");
+  const result = JSON.parse(app.texts()[1]!);
+  expect(result.outcomes[0]).toEqual({ status: "recognized", text: "recognized line" });
+  const sent = JSON.parse(app.requests()[0]!.body!) as { max_tokens?: number };
+  expect(sent.max_tokens).toBe(64_000);
+});

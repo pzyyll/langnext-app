@@ -1273,3 +1273,74 @@ test("dictionary lookup: native output invalid response advances to next channel
     },
   });
 });
+
+test("dictionary lookup: Anthropic channel model sends configured channel maxTokens instead of default 1024", async () => {
+  clearDictionaryCache();
+  const registry = createIntegrationRegistry();
+  registerAiIntegrations(registry);
+  registerDictionaryIntegrations(registry);
+  setIntegrationRegistry(registry);
+
+  const { storage } = memoryVaultStorage({
+    [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      order: ["ai"],
+      channels: {
+        ai: {
+          enabled: true,
+          configured: true,
+          config: { modelId: "m-ds-flash" },
+          credentialRef: null,
+        },
+      },
+    }),
+  });
+  const channels = createDictionaryChannels(storage);
+  await channels.load();
+
+  const sentBodies: Array<Record<string, unknown>> = [];
+  const outcome = await lookupWord(
+    { term: "upgrade", explanationLanguage: "zh" },
+    {
+      channels,
+      resolveSavedModelRequest: async (modelId) => ({
+        ok: true,
+        modelId,
+        modelKey: "deepseek-flash",
+        maxTokens: 393_216,
+        connection: {
+          providerTypeId: "deepseek",
+          protocolId: "anthropic",
+          baseUrl: "https://api.deepseek.com/anthropic",
+          credential: "sk-ds",
+        },
+      }),
+      fetchImpl: async (_url, init) => {
+        sentBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            stop_reason: "end_turn",
+            content: [
+              { type: "thinking", thinking: "long reasoning" },
+              {
+                type: "text",
+                text: JSON.stringify({
+                  found: true,
+                  term: "upgrade",
+                  phonetics: [],
+                  senses: [{ partOfSpeech: "v.", glosses: ["升级"] }],
+                }),
+              },
+            ],
+          }),
+        };
+      },
+    },
+  );
+
+  expect(outcome.ok).toBe(true);
+  expect(sentBodies).toHaveLength(1);
+  expect(sentBodies[0]!.max_tokens).toBe(393_216);
+});

@@ -7,10 +7,11 @@ import { Button } from "../../../components/ui/button";
 import { Select } from "../../../components/ui/select";
 import { FormField } from "../../../modules/ai/ui/form-field";
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
-import type {
-  CapabilityChannelDefinition,
-  ChannelSettingsProps,
-  ConfigSchema,
+import {
+  modelMaxOutputTokensOption,
+  type CapabilityChannelDefinition,
+  type ChannelSettingsProps,
+  type ConfigSchema,
 } from "../../../framework/integrations";
 import type { LanguageId } from "../../../framework/languages";
 import {
@@ -153,6 +154,7 @@ export const aiDetectionDefinition: CapabilityChannelDefinition<
           modelId: resolved.modelKey,
           system: DETECTION_SYSTEM_MESSAGE,
           user: input.sample,
+          ...modelMaxOutputTokensOption(resolved.maxTokens),
           // One literal ID needs no reasoning; providers that cannot turn it off ignore the hint.
           disableReasoning: true,
         },

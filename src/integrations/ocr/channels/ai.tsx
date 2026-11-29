@@ -5,9 +5,10 @@ import { t } from "nsh/i18n";
 import cubeIcon from "../../../../assets/icons/cube-outline.svg";
 import { Button } from "../../../components/ui/button";
 import { Select } from "../../../components/ui/select";
-import type {
-  CapabilityChannelDefinition,
-  ChannelSettingsProps,
+import {
+  modelMaxOutputTokensOption,
+  type CapabilityChannelDefinition,
+  type ChannelSettingsProps,
 } from "../../../framework/integrations";
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import { FormField } from "../../../modules/ai/ui/form-field";
@@ -194,6 +195,7 @@ export const aiOcrChannel: CapabilityChannelDefinition<
           modelId: resolved.modelKey,
           system: OCR_SYSTEM_MESSAGE,
           user: OCR_USER_MESSAGE,
+          ...modelMaxOutputTokensOption(resolved.maxTokens),
           image: { mimeType: "image/png", base64: Buffer.from(input.png).toString("base64") },
         },
         { signal: input.signal, timeoutMs: input.timeoutMs ?? OCR_TIMEOUT_MS },

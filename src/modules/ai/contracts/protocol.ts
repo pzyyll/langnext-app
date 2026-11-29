@@ -43,6 +43,7 @@ export interface ImageTextGenerationRequest {
   modelId: string;
   system: string;
   user: string;
+  maxOutputTokens?: number | null;
   image: ImageInput;
 }
 

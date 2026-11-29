@@ -474,3 +474,48 @@ test("dictionary channel: logs specific invalid-response reasons at warn and raw
     detail: "Provider stopped before the text was complete.",
   });
 });
+
+test("dictionary channel: forwards resolved channel maxTokens on native and fallback requests", async () => {
+  const seenMaxTokens: Array<number | null | undefined> = [];
+  const host: HostServices = {
+    ...makeHost({
+      resolveSaved: async (modelId) => ({
+        ok: true,
+        modelId,
+        modelKey: "deepseek-flash",
+        maxTokens: 393_216,
+        connection: {
+          providerTypeId: "deepseek",
+          protocolId: "anthropic",
+          baseUrl: "https://api.deepseek.com/anthropic",
+          credential: "sk-ds",
+        },
+      }),
+      generateText: async (_conn, req) => {
+        seenMaxTokens.push(req.maxOutputTokens);
+        if (req.structuredOutput) {
+          throw new ProviderProtocolError(
+            "invalid_request",
+            "unsupported",
+            400,
+            "structured_output_unsupported",
+          );
+        }
+        return JSON.stringify({
+          found: true,
+          term: "ephemeral",
+          phonetics: [],
+          senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
+        });
+      },
+    }),
+  };
+
+  const result = await aiDictionaryChannel.execute(
+    makeBinding({ modelId: "m-ds" }),
+    SAMPLE_INPUT,
+    host,
+  );
+  expect(result.kind).toBe("entry");
+  expect(seenMaxTokens).toEqual([393_216, 393_216]);
+});

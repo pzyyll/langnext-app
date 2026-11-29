@@ -371,3 +371,28 @@ test("ocr channel: describe names the saved configuration", () => {
   ).toBe(t("presets.model.unavailableLabel"));
   expect(aiOcrChannel.describe(bindingOf({ modelId: "  " }))).toBe(t("settings.ocr.notConfigured"));
 });
+
+test("ocr channel: forwards resolved channel maxTokens to image generation", async () => {
+  const seenMaxTokens: Array<number | null | undefined> = [];
+  const live = services({
+    models: {
+      resolveSaved: async () => ({
+        ...MODEL_ROUTE,
+        ok: true,
+        maxTokens: 65_536,
+      }),
+      generateTextFromImage: async (_connection, request) => {
+        seenMaxTokens.push(request.maxOutputTokens);
+        return JSON.stringify({ text: "hello" });
+      },
+    },
+  });
+
+  expect(
+    await aiOcrChannel.execute(bindingOf({ modelId: "m-vision" }), { png: PNG }, live),
+  ).toEqual({
+    status: "recognized",
+    text: "hello",
+  });
+  expect(seenMaxTokens).toEqual([65_536]);
+});

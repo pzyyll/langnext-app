@@ -14,6 +14,7 @@ import type {
 } from "../../contracts/protocol";
 import { normalizePositiveInt } from "../openai-common";
 import {
+  assignOptionalMaxTokens,
   classifyInvalidRequestError,
   hasUnsupportedDiagnostic,
   isPlainObject,
@@ -330,16 +331,18 @@ function normalizeGeminiModelId(rawModelId: string): string {
 }
 
 function interactionsGenerationConfig(
-  request: BufferedTextGenerationRequest,
+  request: {
+    temperature?: number | null;
+    maxOutputTokens?: number | null;
+    disableReasoning?: boolean;
+  },
   modelId: string,
 ): Record<string, unknown> | undefined {
   const config: Record<string, unknown> = {};
   if (request.temperature !== null && request.temperature !== undefined) {
     config.temperature = request.temperature;
   }
-  if (request.maxOutputTokens !== null && request.maxOutputTokens !== undefined) {
-    config.max_output_tokens = request.maxOutputTokens;
-  }
+  assignOptionalMaxTokens(config, "max_output_tokens", request.maxOutputTokens);
   if (request.disableReasoning) {
     const level = interactionThinkingLevel(modelId);
     if (level) {
@@ -400,6 +403,10 @@ function geminiInteractionsImageBody(request: ImageTextGenerationRequest): Recor
   };
   if (request.system.trim().length > 0) {
     body.system_instruction = request.system;
+  }
+  const generationConfig = interactionsGenerationConfig(request, modelId);
+  if (generationConfig) {
+    body.generation_config = generationConfig;
   }
   return body;
 }
@@ -515,9 +522,7 @@ function geminiBody(
   if (request.temperature !== null && request.temperature !== undefined) {
     generationConfig.temperature = request.temperature;
   }
-  if (request.maxOutputTokens !== null && request.maxOutputTokens !== undefined) {
-    generationConfig.maxOutputTokens = request.maxOutputTokens;
-  }
+  assignOptionalMaxTokens(generationConfig, "maxOutputTokens", request.maxOutputTokens);
   if (request.disableReasoning) {
     // Models that cannot turn thinking off reject this budget; the client retries without it.
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
@@ -551,6 +556,11 @@ function geminiImageBody(request: ImageTextGenerationRequest): Record<string, un
   };
   if (request.system.trim().length > 0) {
     body.systemInstruction = { parts: [{ text: request.system }] };
+  }
+  const generationConfig: Record<string, unknown> = {};
+  assignOptionalMaxTokens(generationConfig, "maxOutputTokens", request.maxOutputTokens);
+  if (Object.keys(generationConfig).length > 0) {
+    body.generationConfig = generationConfig;
   }
   return body;
 }

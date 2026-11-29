@@ -1014,3 +1014,65 @@ test("back-translation purpose: ignores preset templates, returns templateId nul
   expect(attempted[1]!.system).toContain(getLanguageLabel("en"));
   expect(attempted[1]!.user).toBe("Bonjour {{target_language}}");
 });
+
+test("preset translation: unset preset maxOutputTokens falls back to channel maxTokens", async () => {
+  const channel = makeChannel({
+    id: "ch-ds",
+    presetId: "deepseek",
+    adapterId: "anthropic",
+    baseUrl: "https://api.deepseek.com/anthropic",
+    hasCredential: true,
+    enabled: true,
+  });
+  const model = makeModel({
+    id: "uuid-ds-flash",
+    providerId: "ch-ds",
+    modelKey: "deepseek-flash",
+    maxTokens: 393_216,
+    enabled: true,
+  });
+  const preset = makePreset({
+    engine: {
+      kind: "ai",
+      modelIds: ["uuid-ds-flash"],
+      temperature: null,
+      maxOutputTokens: null,
+      disableReasoning: false,
+      templates: [
+        {
+          id: "tpl-default",
+          name: "Default",
+          systemTemplate: "From {{source_language}} to {{target_language}}",
+          userTemplate: "{{text}}",
+        },
+      ],
+      defaultTemplateId: "tpl-default",
+    },
+  });
+
+  const seed = makeSeedStorage({
+    channels: [channel],
+    models: [model],
+    credentials: { "ch-ds": "sk-ds-secret" },
+  });
+  seed[PRESETS_STORAGE_KEY] = JSON.stringify({ version: 1, items: [preset] });
+
+  const app = await open("./__tests__/translate-app.tsx", {
+    platform: "windows",
+    storage: seed,
+    network: {
+      "POST https://api.deepseek.com/anthropic/v1/messages": {
+        status: 200,
+        body: {
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: "你好" }],
+        },
+      },
+    },
+  });
+
+  await app.waitUntil(() => app.texts()[0] !== "running");
+  expect(app.texts()[0]).toBe("done");
+  const body = JSON.parse(app.requests()[0]!.body ?? "{}") as { max_tokens?: number };
+  expect(body.max_tokens).toBe(393_216);
+});

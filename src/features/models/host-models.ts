@@ -29,6 +29,7 @@ export function toResolvedModelRoute(resolved: SavedModelRequestResolution): Res
     ok: true,
     modelId: resolved.modelId,
     modelKey: resolved.modelKey,
+    ...(resolved.maxTokens !== undefined ? { maxTokens: resolved.maxTokens } : {}),
     connection: {
       providerTypeId: resolved.connection.providerTypeId,
       protocolId: resolved.connection.protocolId,
@@ -73,6 +74,9 @@ export function createTextHostModels(options: TextHostModelsOptions = {}): HostM
           modelId: request.modelId,
           system: request.system,
           user: request.user,
+          ...(request.maxOutputTokens !== undefined
+            ? { maxOutputTokens: request.maxOutputTokens }
+            : {}),
           disableReasoning: request.disableReasoning,
           ...(request.structuredOutput !== undefined
             ? { structuredOutput: request.structuredOutput }

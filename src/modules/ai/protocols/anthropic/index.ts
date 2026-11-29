@@ -34,8 +34,14 @@ export const ANTHROPIC_OFFICIAL_API_VERSION = "2026-10-21";
 const ANTHROPIC_OFFICIAL_ORIGIN = "https://api.anthropic.com";
 /** Catalog pages fetched at most, so a broken cursor cannot loop forever. */
 export const ANTHROPIC_MAX_CATALOG_PAGES = 10;
-/** Default `max_tokens` sent when the preset leaves max output tokens unset. */
+/** Fallback `max_tokens` sent when neither the channel model nor the request sets a limit. */
 export const ANTHROPIC_DEFAULT_MAX_TOKENS = 1024;
+
+function resolvedAnthropicMaxTokens(maxOutputTokens: number | null | undefined): number {
+  return maxOutputTokens !== null && maxOutputTokens !== undefined
+    ? maxOutputTokens
+    : ANTHROPIC_DEFAULT_MAX_TOKENS;
+}
 
 /** Strips one trailing `/v1` so the standard version segment is added once. */
 function anthropicRoot(baseUrl: string): string {
@@ -123,10 +129,7 @@ function anthropicBody(
   const body: Record<string, unknown> = {
     model: requireModelId({ kind: "model", modelId: request.modelId }),
     messages: [{ role: "user", content: request.user }],
-    max_tokens:
-      request.maxOutputTokens !== null && request.maxOutputTokens !== undefined
-        ? request.maxOutputTokens
-        : ANTHROPIC_DEFAULT_MAX_TOKENS,
+    max_tokens: resolvedAnthropicMaxTokens(request.maxOutputTokens),
     stream,
   };
   if (request.system.trim().length > 0) {
@@ -170,7 +173,7 @@ function anthropicImageBody(request: ImageTextGenerationRequest): Record<string,
         ],
       },
     ],
-    max_tokens: ANTHROPIC_DEFAULT_MAX_TOKENS,
+    max_tokens: resolvedAnthropicMaxTokens(request.maxOutputTokens),
     stream: false,
   };
   if (request.system.trim().length > 0) {
