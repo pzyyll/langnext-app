@@ -159,23 +159,26 @@ function resolveOperation(
 }
 
 /**
- * Runs one generation. When the provider rejects the reasoning hint with a bad-request status
- * before any text arrived, it retries once without the hint, so unsupported models still work.
+ * Runs one generation. When the provider rejects the reasoning hint before any text arrived,
+ * retries once without that hint; native schema requests retry only on explicit reasoning rejection.
  */
 async function runWithReasoningFallback<T extends TextGenerationRequest>(
   request: T,
   run: (request: T) => Promise<string>,
   delivered: () => boolean,
+  signal?: AbortSignal,
 ): Promise<string> {
   try {
     return await run(request);
   } catch (error) {
-    const retryable =
-      request.disableReasoning === true &&
+    const hasSchema = "structuredOutput" in request && request.structuredOutput !== undefined;
+    const reasoningRejected =
       error instanceof ProviderProtocolError &&
       error.kind === "invalid_request" &&
-      !delivered();
+      (!hasSchema || error.reason === "reasoning_unsupported");
+    const retryable = request.disableReasoning === true && reasoningRejected && !delivered();
     if (!retryable) throw error;
+    if (signal?.aborted) throw cancelledError();
     return run({ ...request, disableReasoning: false });
   }
 }
@@ -244,11 +247,31 @@ export function createAiClient(options: AiClientOptions): AiClient {
       if (!resolved.protocol.generateText) {
         throw unsupportedProtocol();
       }
+      if (callOptions.signal?.aborted) {
+        throw cancelledError();
+      }
+      if (request.structuredOutput && resolved.provider.supportsStructuredOutput) {
+        const target = resolved.protocol.resolveTarget(resolved.connection, resolved.operation);
+        if (
+          !resolved.provider.supportsStructuredOutput({
+            protocolId: resolved.protocol.id,
+            targetUrl: target.url,
+          })
+        ) {
+          throw new ProviderProtocolError(
+            "invalid_request",
+            t("protocol.error.structuredOutputUnsupported"),
+            undefined,
+            "structured_output_unsupported",
+          );
+        }
+      }
       return runWithReasoningFallback(
         request,
         (next) =>
           resolved.protocol.generateText!(resolved.connection, next, callContext(callOptions)),
         () => false,
+        callOptions.signal,
       );
     },
 
@@ -287,6 +310,7 @@ export function createAiClient(options: AiClientOptions): AiClient {
             },
           }),
         () => delivered,
+        callOptions.signal,
       );
     },
   };

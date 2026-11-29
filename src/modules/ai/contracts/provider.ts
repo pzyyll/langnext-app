@@ -8,6 +8,12 @@ export interface ProviderBaseUrlInput {
   operation: RequestOperation;
 }
 
+/** Input for checking whether a resolved route accepts buffered native JSON Schema requests. */
+export interface ProviderStructuredOutputSupportInput {
+  protocolId: ProtocolId;
+  targetUrl: string;
+}
+
 /**
  * Plain policy for one provider type. It owns no component, Store, Storage, or
  * credential access, and its optional root resolver may change the path only.
@@ -23,4 +29,5 @@ export interface ProviderDefinition {
   /** models.dev provider ID, or `null` for model-ID-only lookup. */
   catalogProviderId: string | null;
   resolveBaseUrl?: (input: ProviderBaseUrlInput) => string;
+  supportsStructuredOutput?: (input: ProviderStructuredOutputSupportInput) => boolean;
 }

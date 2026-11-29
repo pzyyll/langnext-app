@@ -14,6 +14,8 @@ import type {
 } from "../../contracts/protocol";
 import { normalizePositiveInt } from "../openai-common";
 import {
+  classifyInvalidRequestError,
+  hasUnsupportedDiagnostic,
   isPlainObject,
   normalizeCredential,
   normalizeRequestRoot,
@@ -113,6 +115,26 @@ function geminiTextParts(payload: Record<string, unknown>): string[] {
     }
   }
   return parts;
+}
+
+function classifyGeminiError(
+  status: number,
+  body: unknown,
+  request: BufferedTextGenerationRequest,
+): ProviderProtocolError | null {
+  return classifyInvalidRequestError(status, body, {
+    allowReasoningUnsupported: Boolean(request.disableReasoning),
+    allowStructuredOutputUnsupported: Boolean(request.structuredOutput),
+    matchesReasoningUnsupported: ({ message }) =>
+      /\b(?:thinking_?budget|thinking_?config|thinking_?level|thinking)\b/i.test(message) &&
+      (hasUnsupportedDiagnostic(message) ||
+        /\bonly\s+works\s+in\s+thinking\s+mode\b/i.test(message) ||
+        /\bbudget\s+0\s+is\s+invalid\b/i.test(message)),
+    matchesStructuredOutputUnsupported: ({ message }) =>
+      /\b(?:response_?format|response_?mime_?type|structured\s+outputs?|controlled\s+generation|json\s+mode|application\/json)\b/i.test(
+        message,
+      ) && hasUnsupportedDiagnostic(message),
+  });
 }
 
 function requireNativeGeminiCompletion(payload: Record<string, unknown>): void {
@@ -260,6 +282,7 @@ export const geminiProtocol: ProtocolDefinition = {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
       redirect: "error",
+      classifyErrorResponse: (status, body) => classifyGeminiError(status, body, request),
     });
     if (request.structuredOutput) {
       requireNativeGeminiCompletion(payload);

@@ -697,6 +697,8 @@ protocol:
     rateLimited: Rate limited by provider (HTTP %{status}). Try again shortly.
     server: Provider returned server error (HTTP %{status}).
     rejected: Request rejected by provider (HTTP %{status}).
+    structuredOutputUnsupported: This model or endpoint does not support structured output.
+    reasoningUnsupported: This model or endpoint does not support disabling reasoning.
     unreadable: Provider returned an unreadable JSON payload.
     unexpectedShape: Provider returned an unexpected response shape.
     missingModels: Expected a models array in provider response.

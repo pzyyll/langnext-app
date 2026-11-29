@@ -14,6 +14,8 @@ import type {
 } from "../../contracts/protocol";
 import { decodeOpenAICatalogPage } from "../openai-common";
 import {
+  classifyInvalidRequestError,
+  hasUnsupportedDiagnostic,
   isPlainObject,
   normalizeCredential,
   normalizeRequestRoot,
@@ -46,6 +48,23 @@ function anthropicTextParts(payload: Record<string, unknown>): string[] {
     }
   }
   return parts;
+}
+
+function classifyAnthropicError(
+  status: number,
+  body: unknown,
+  request: BufferedTextGenerationRequest,
+): ProviderProtocolError | null {
+  return classifyInvalidRequestError(status, body, {
+    allowReasoningUnsupported: Boolean(request.disableReasoning),
+    allowStructuredOutputUnsupported: Boolean(request.structuredOutput),
+    matchesReasoningUnsupported: ({ message }) =>
+      /\bthinking\b/i.test(message) &&
+      (hasUnsupportedDiagnostic(message) || /\bcannot\s+be\s+disabled\b/i.test(message)),
+    matchesStructuredOutputUnsupported: ({ message }) =>
+      /\b(?:output_config(?:\.format)?|structured\s+outputs?)\b/i.test(message) &&
+      hasUnsupportedDiagnostic(message),
+  });
 }
 
 function requireNativeAnthropicCompletion(payload: Record<string, unknown>): void {
@@ -212,6 +231,7 @@ export const anthropicProtocol: ProtocolDefinition = {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
       redirect: "error",
+      classifyErrorResponse: (status, body) => classifyAnthropicError(status, body, request),
     });
     if (request.structuredOutput) {
       requireNativeAnthropicCompletion(payload);

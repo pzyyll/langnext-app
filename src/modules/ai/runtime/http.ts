@@ -3,6 +3,7 @@ import { createHttpFetch, type FetchLike, type HttpResponseLike } from "../../..
 import { createHttpLog } from "../../../services/http-log";
 import { ProviderProtocolError } from "../contracts/errors";
 import type {
+  ErrorResponseClassifier,
   JsonEventStreamOptions,
   JsonHttpClient,
   JsonHttpOptions,
@@ -244,6 +245,15 @@ async function requestJson(
   }
 }
 
+function composeErrorClassifier(
+  clientClassifier?: ErrorResponseClassifier,
+  callClassifier?: ErrorResponseClassifier,
+): ErrorResponseClassifier | undefined {
+  if (!callClassifier) return clientClassifier;
+  if (!clientClassifier) return callClassifier;
+  return (status, body) => callClassifier(status, body) ?? clientClassifier(status, body);
+}
+
 /** Creates the shared JSON HTTP boundary; it performs no I/O until a call. */
 export function createJsonHttpClient(options: CreateJsonHttpClientOptions = {}): JsonHttpClient {
   const privatePayloads = options.privatePayloads === true;
@@ -260,7 +270,7 @@ export function createJsonHttpClient(options: CreateJsonHttpClientOptions = {}):
         target,
         undefined,
         callOptions ?? {},
-        options.classifyErrorResponse,
+        composeErrorClassifier(options.classifyErrorResponse, callOptions?.classifyErrorResponse),
         privatePayloads,
       ),
     postJson: (target, body, callOptions) =>
@@ -272,7 +282,7 @@ export function createJsonHttpClient(options: CreateJsonHttpClientOptions = {}):
           ...callOptions,
           redirect: callOptions?.redirect ?? "error",
         },
-        options.classifyErrorResponse,
+        composeErrorClassifier(options.classifyErrorResponse, callOptions?.classifyErrorResponse),
         privatePayloads,
       ),
     postEventStream: (target, body, callOptions) =>

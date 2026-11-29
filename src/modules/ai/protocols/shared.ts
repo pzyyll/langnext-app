@@ -72,3 +72,77 @@ export function requireValidNativeStatus(valid: boolean): void {
     throw new ProviderProtocolError("invalid_response", t("protocol.error.unexpectedShape"));
   }
 }
+
+export interface ErrorBodyFields {
+  code: string;
+  param: string;
+  type: string;
+  message: string;
+}
+
+export interface InvalidRequestRules {
+  allowReasoningUnsupported: boolean;
+  allowStructuredOutputUnsupported: boolean;
+  matchesReasoningUnsupported: (fields: ErrorBodyFields) => boolean;
+  matchesStructuredOutputUnsupported: (fields: ErrorBodyFields) => boolean;
+}
+
+const UNSUPPORTED_DIAGNOSTIC_RE =
+  /\b(?:not\s+supported|unsupported|does\s+not\s+support|unknown\s+parameter|unknown\s+name|unknown\s+field|cannot\s+find\s+field|unrecognized|extra\s+inputs\s+are\s+not\s+permitted|is\s+not\s+enabled)\b/i;
+
+const INVALID_SCHEMA_DIAGNOSTIC_RE =
+  /\binvalid\s+(?:json\s+)?schema\b|\bschema\b[^.]*\b(?:invalid|too\s+complex|too\s+deep|too\s+many|exceeds|must\s+have|missing|required|unsupported)\b|\bunsupported\s+(?:json\s+schema\s+)?keyword\b|\.schema\b/i;
+
+/** Returns true when a provider message explicitly says a parameter or feature is unsupported. */
+export function hasUnsupportedDiagnostic(message: string): boolean {
+  return UNSUPPORTED_DIAGNOSTIC_RE.test(message);
+}
+
+function readErrorFields(body: unknown): ErrorBodyFields | null {
+  if (!isPlainObject(body)) return null;
+  const source = isPlainObject(body.error) ? body.error : body;
+  const code = typeof source.code === "string" ? source.code.trim().toLowerCase() : "";
+  const param = typeof source.param === "string" ? source.param.trim().toLowerCase() : "";
+  const type = typeof source.type === "string" ? source.type.trim().toLowerCase() : "";
+  const message = typeof source.message === "string" ? source.message.trim() : "";
+  if (!code && !param && !type && !message) return null;
+  return { code, param, type, message };
+}
+
+/**
+ * Classifies explicit 400/422 rejections of reasoning or structured-output support without
+ * exposing raw provider text in the returned error.
+ */
+export function classifyInvalidRequestError(
+  status: number,
+  body: unknown,
+  rules: InvalidRequestRules,
+): ProviderProtocolError | null {
+  if (status !== 400 && status !== 422) return null;
+  const fields = readErrorFields(body);
+  if (!fields) return null;
+
+  if (rules.allowReasoningUnsupported && rules.matchesReasoningUnsupported(fields)) {
+    return new ProviderProtocolError(
+      "invalid_request",
+      t("protocol.error.reasoningUnsupported"),
+      status,
+      "reasoning_unsupported",
+    );
+  }
+
+  if (
+    rules.allowStructuredOutputUnsupported &&
+    !INVALID_SCHEMA_DIAGNOSTIC_RE.test(fields.message) &&
+    rules.matchesStructuredOutputUnsupported(fields)
+  ) {
+    return new ProviderProtocolError(
+      "invalid_request",
+      t("protocol.error.structuredOutputUnsupported"),
+      status,
+      "structured_output_unsupported",
+    );
+  }
+
+  return null;
+}

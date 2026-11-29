@@ -1,3 +1,4 @@
+import type { ProviderProtocolError } from "./errors";
 import type { StructuredOutputRequest } from "./json-schema";
 import type { RemoteModelRecord } from "./model";
 
@@ -52,10 +53,17 @@ export interface ResolvedRequestTarget {
   headers: Record<string, string>;
 }
 
+/** Optional classifier for buffered non-2xx responses; returning null falls back to defaults. */
+export type ErrorResponseClassifier = (
+  status: number,
+  body: unknown,
+) => ProviderProtocolError | null;
+
 export interface JsonHttpOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
   redirect?: "follow" | "manual" | "error";
+  classifyErrorResponse?: ErrorResponseClassifier;
 }
 
 /** Event-stream call options; `timeoutMs` bounds inactivity between events, not the whole run. */

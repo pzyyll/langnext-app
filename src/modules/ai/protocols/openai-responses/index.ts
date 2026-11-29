@@ -12,6 +12,7 @@ import type {
   TextGenerationRequest,
 } from "../../contracts/protocol";
 import {
+  createOpenAiErrorClassifier,
   decodeOpenAICatalogPage,
   dedupeRemoteModels,
   resolveOpenAICatalogTarget,
@@ -27,6 +28,13 @@ import {
   requireModelId,
   requireValidNativeStatus,
 } from "../shared";
+
+const RESPONSES_ERROR_SPEC = {
+  reasoningParams: ["reasoning", "reasoning.effort", "reasoning_effort"],
+  reasoningPattern: /\breasoning(?:\.effort|_effort)?\b/i,
+  formatParams: ["text.format", "text"],
+  formatPattern: /\b(?:text\.format|json_schema|structured\s+outputs?)\b/i,
+} as const;
 
 /** Collects `output_text` parts, ignoring reasoning, refusals, and tool items. */
 function responsesTextParts(payload: Record<string, unknown>): string[] {
@@ -180,6 +188,7 @@ export const openAIResponsesProtocol: ProtocolDefinition = {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
       redirect: "error",
+      classifyErrorResponse: createOpenAiErrorClassifier(request, RESPONSES_ERROR_SPEC),
     });
     if (request.structuredOutput) {
       requireNativeResponsesCompletion(payload);

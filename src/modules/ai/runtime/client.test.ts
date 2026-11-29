@@ -15,9 +15,10 @@ import {
   type CatalogIndex,
   type DownloadedCatalog,
 } from "../../../services/models-dev/catalog";
+import type { StructuredOutputRequest } from "../contracts/json-schema";
 import { createAiClient, type AiClientInput } from "./client";
 import { createJsonHttpClient } from "./http";
-import type { FetchLike } from "../../../services/http";
+import type { FetchLike, HttpResponseLike } from "../../../services/http";
 import { createAiRegistry } from "./registry";
 
 interface Harness {
@@ -1202,4 +1203,501 @@ test("text streaming: the timeout measures inactivity between chunks", async () 
       ),
     { kind: "timeout", message: t("protocol.error.timeout") },
   );
+});
+
+const NATIVE_SCHEMA_REQUEST: StructuredOutputRequest = {
+  name: "dictionary_entry",
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["found", "term"],
+    properties: {
+      found: { type: "boolean" },
+      term: { type: "string" },
+    },
+  },
+};
+
+function errorResponse(status: number, body: unknown): HttpResponseLike {
+  const raw = JSON.stringify(body);
+  return {
+    ok: false,
+    status,
+    json: async () => body,
+    text: async () => raw,
+  };
+}
+
+test("native text rejection: classifies explicit format rejections across adapters without retry or raw detail leak", async () => {
+  const cases = [
+    {
+      label: "openai chat",
+      conn: {
+        providerTypeId: "openai",
+        protocolId: "openai-compatible",
+        baseUrl: null,
+        credential: "sk-secret",
+      } satisfies AiClientInput,
+      modelId: "gpt-4-turbo",
+      errorBody: {
+        error: {
+          message:
+            "Invalid parameter: 'response_format' of type 'json_schema' is not supported with this model. secret-leak",
+          type: "invalid_request_error",
+          param: "response_format",
+          code: "unsupported_parameter",
+        },
+      },
+      assertFormat: (body: Record<string, unknown>) => {
+        expect(body.response_format).toBeDefined();
+      },
+    },
+    {
+      label: "openai responses",
+      conn: {
+        providerTypeId: "openai",
+        protocolId: "openai-responses",
+        baseUrl: null,
+        credential: "sk-secret",
+      } satisfies AiClientInput,
+      modelId: "gpt-4-turbo",
+      errorBody: {
+        error: {
+          message:
+            "Invalid parameter: 'text.format' of type 'json_schema' is not supported with this model. secret-leak",
+          type: "invalid_request_error",
+          param: "text.format",
+          code: "unsupported_parameter",
+        },
+      },
+      assertFormat: (body: Record<string, unknown>) => {
+        expect(body.text).toBeDefined();
+      },
+    },
+    {
+      label: "anthropic",
+      conn: {
+        providerTypeId: "anthropic",
+        protocolId: "anthropic",
+        baseUrl: null,
+        credential: "sk-ant",
+      } satisfies AiClientInput,
+      modelId: "claude-3-5-haiku",
+      errorBody: {
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "output_config.format: Extra inputs are not permitted secret-leak",
+        },
+      },
+      assertFormat: (body: Record<string, unknown>) => {
+        expect(body.output_config).toBeDefined();
+      },
+    },
+    {
+      label: "gemini",
+      conn: {
+        providerTypeId: "gemini",
+        protocolId: "gemini",
+        baseUrl: null,
+        credential: "AIza-gem",
+      } satisfies AiClientInput,
+      modelId: "gemini-2.0-flash-lite",
+      errorBody: {
+        error: {
+          code: 400,
+          message:
+            "Unknown name \"responseFormat\" at 'generation_config': Cannot find field. secret-leak",
+          status: "INVALID_ARGUMENT",
+        },
+      },
+      assertFormat: (body: Record<string, unknown>) => {
+        expect(
+          (body.generationConfig as Record<string, unknown> | undefined)?.responseFormat,
+        ).toBeDefined();
+      },
+    },
+  ];
+
+  for (const item of cases) {
+    const harness = createBuiltInHarness(async () => errorResponse(400, item.errorBody));
+    let caught: unknown = null;
+    try {
+      await harness.client.generateText(item.conn, {
+        modelId: item.modelId,
+        system: "Lookup",
+        user: "x",
+        disableReasoning: true,
+        structuredOutput: NATIVE_SCHEMA_REQUEST,
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(harness.requests).toHaveLength(1);
+    item.assertFormat(JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>);
+    expect(caught).toMatchObject({
+      name: "ProviderProtocolError",
+      kind: "invalid_request",
+      status: 400,
+      reason: "structured_output_unsupported",
+      message: t("protocol.error.structuredOutputUnsupported"),
+    });
+    expect((caught as Error).message).not.toContain("secret-leak");
+  }
+});
+
+test("native text rejection: retries once without reasoning hint on explicit reasoning rejection while preserving schema", async () => {
+  const cases = [
+    {
+      conn: {
+        providerTypeId: "openai",
+        protocolId: "openai-compatible",
+        baseUrl: null,
+        credential: "sk",
+      } satisfies AiClientInput,
+      errorBody: {
+        error: {
+          message: "Unsupported parameter: 'reasoning_effort' is not supported with this model.",
+          param: "reasoning_effort",
+          code: "unsupported_parameter",
+        },
+      },
+      reasoningKey: "reasoning_effort",
+      formatKey: "response_format",
+      okBody: {
+        choices: [{ message: { content: '{"found":false,"term":"x"}' }, finish_reason: "stop" }],
+      },
+    },
+    {
+      conn: {
+        providerTypeId: "openai",
+        protocolId: "openai-responses",
+        baseUrl: null,
+        credential: "sk",
+      } satisfies AiClientInput,
+      errorBody: {
+        error: {
+          message: "Unsupported value: 'reasoning.effort' does not support 'none' with this model.",
+          param: "reasoning.effort",
+          code: "unsupported_value",
+        },
+      },
+      reasoningKey: "reasoning",
+      formatKey: "text",
+      okBody: {
+        status: "completed",
+        output: [
+          {
+            type: "message",
+            content: [{ type: "output_text", text: '{"found":false,"term":"x"}' }],
+          },
+        ],
+      },
+    },
+    {
+      conn: {
+        providerTypeId: "anthropic",
+        protocolId: "anthropic",
+        baseUrl: null,
+        credential: "sk-ant",
+      } satisfies AiClientInput,
+      errorBody: {
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "thinking: Extra inputs are not permitted",
+        },
+      },
+      reasoningKey: "thinking",
+      formatKey: "output_config",
+      okBody: {
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
+      },
+    },
+    {
+      conn: {
+        providerTypeId: "gemini",
+        protocolId: "gemini",
+        baseUrl: null,
+        credential: "AIza",
+      } satisfies AiClientInput,
+      errorBody: {
+        error: {
+          code: 400,
+          message: "Budget 0 is invalid. This model only works in thinking mode.",
+          status: "INVALID_ARGUMENT",
+        },
+      },
+      reasoningKey: "thinkingConfig",
+      formatKey: "responseFormat",
+      okBody: {
+        candidates: [
+          { finishReason: "STOP", content: { parts: [{ text: '{"found":false,"term":"x"}' }] } },
+        ],
+      },
+    },
+  ];
+
+  for (const item of cases) {
+    let calls = 0;
+    const harness = createBuiltInHarness(async () => {
+      calls += 1;
+      if (calls === 1) return errorResponse(400, item.errorBody);
+      return { ok: true, status: 200, json: async () => item.okBody };
+    });
+
+    const text = await harness.client.generateText(item.conn, {
+      modelId: "m-1",
+      system: "Lookup",
+      user: "x",
+      disableReasoning: true,
+      structuredOutput: NATIVE_SCHEMA_REQUEST,
+    });
+
+    expect(text).toBe('{"found":false,"term":"x"}');
+    expect(harness.requests).toHaveLength(2);
+    const first = JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>;
+    const second = JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>;
+    if (item.conn.protocolId === "gemini") {
+      expect((first.generationConfig as Record<string, unknown>)[item.reasoningKey]).toBeDefined();
+      expect((first.generationConfig as Record<string, unknown>)[item.formatKey]).toBeDefined();
+      expect(
+        (second.generationConfig as Record<string, unknown>)[item.reasoningKey],
+      ).toBeUndefined();
+      expect((second.generationConfig as Record<string, unknown>)[item.formatKey]).toEqual({
+        text: { mimeType: "APPLICATION_JSON", schema: NATIVE_SCHEMA_REQUEST.schema },
+      });
+    } else {
+      expect(first[item.reasoningKey]).toBeDefined();
+      expect(first[item.formatKey]).toBeDefined();
+      expect(second[item.reasoningKey]).toBeUndefined();
+      expect(second[item.formatKey]).toEqual(first[item.formatKey]);
+    }
+  }
+});
+
+test("native text rejection: preserves invalid schema, unclassified 400, 404, auth, rate limit, and cancellation without retry", async () => {
+  const nonRetryCases = [
+    {
+      label: "invalid schema",
+      status: 400,
+      body: {
+        error: {
+          message:
+            "Invalid schema for response_format 'dictionary_entry': In context=(), 'required' must include all keys.",
+          param: "response_format",
+          code: "invalid_json_schema",
+        },
+      },
+      kind: "invalid_request",
+    },
+    {
+      label: "anthropic invalid schema keyword",
+      status: 400,
+      body: {
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "output_config.format.schema.minLength: Extra inputs are not permitted",
+        },
+      },
+      kind: "invalid_request",
+    },
+    {
+      label: "generic 400",
+      status: 400,
+      body: { error: { message: "bad request" } },
+      kind: "invalid_request",
+    },
+    {
+      label: "404 model not found",
+      status: 404,
+      body: { error: { message: "The model does not exist" } },
+      kind: "invalid_request",
+    },
+    {
+      label: "auth 401",
+      status: 401,
+      body: { error: { message: "Incorrect API key" } },
+      kind: "auth",
+    },
+    {
+      label: "rate limit 429",
+      status: 429,
+      body: { error: { message: "Rate limit exceeded" } },
+      kind: "rate_limited",
+    },
+  ];
+
+  for (const item of nonRetryCases) {
+    const harness = createBuiltInHarness(async () => errorResponse(item.status, item.body));
+    let caught: unknown = null;
+    try {
+      await harness.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-compatible",
+          baseUrl: null,
+          credential: "sk",
+        },
+        {
+          modelId: "gpt-4.1",
+          system: "Lookup",
+          user: "x",
+          disableReasoning: true,
+          structuredOutput: NATIVE_SCHEMA_REQUEST,
+        },
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(harness.requests).toHaveLength(1);
+    expect(JSON.parse(harness.requests[0]!.body!).response_format).toBeDefined();
+    expect(caught).toMatchObject({
+      name: "ProviderProtocolError",
+      kind: item.kind,
+      status: item.status,
+    });
+    expect((caught as { reason?: unknown }).reason).toBeUndefined();
+  }
+
+  const controller = new AbortController();
+  const cancelBeforeRetry = createBuiltInHarness(async () => {
+    controller.abort();
+    return errorResponse(400, {
+      error: {
+        message: "Unsupported parameter: 'reasoning_effort' is not supported with this model.",
+        param: "reasoning_effort",
+        code: "unsupported_parameter",
+      },
+    });
+  });
+
+  await expectClientError(
+    () =>
+      cancelBeforeRetry.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-compatible",
+          baseUrl: null,
+          credential: "sk",
+        },
+        {
+          modelId: "gpt-4.1",
+          system: "Lookup",
+          user: "x",
+          disableReasoning: true,
+          structuredOutput: NATIVE_SCHEMA_REQUEST,
+        },
+        { signal: controller.signal },
+      ),
+    { kind: "cancelled", message: t("protocol.error.cancelled") },
+  );
+  expect(cancelBeforeRetry.requests).toHaveLength(1);
+});
+
+test("native text rejection: preflights official DeepSeek routes without sending a request, while allowing custom roots", async () => {
+  const officialRoutes: AiClientInput[] = [
+    {
+      providerTypeId: "deepseek",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk-ds",
+    },
+    {
+      providerTypeId: "deepseek",
+      protocolId: "openai-compatible",
+      baseUrl: "https://api.deepseek.com/v1",
+      credential: "sk-ds",
+    },
+    {
+      providerTypeId: "deepseek",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ds",
+    },
+  ];
+
+  for (const conn of officialRoutes) {
+    const harness = createBuiltInHarness();
+    let caught: unknown = null;
+    try {
+      await harness.client.generateText(conn, {
+        modelId: "deepseek-chat",
+        system: "Lookup",
+        user: "x",
+        structuredOutput: NATIVE_SCHEMA_REQUEST,
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(harness.requests).toHaveLength(0);
+    expect(caught).toMatchObject({
+      name: "ProviderProtocolError",
+      kind: "invalid_request",
+      reason: "structured_output_unsupported",
+      message: t("protocol.error.structuredOutputUnsupported"),
+    });
+    expect((caught as { status?: unknown }).status).toBeUndefined();
+  }
+
+  const customRootChat = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      choices: [{ message: { content: '{"found":false,"term":"x"}' }, finish_reason: "stop" }],
+    }),
+  }));
+  const chatText = await customRootChat.client.generateText(
+    {
+      providerTypeId: "deepseek",
+      protocolId: "openai-compatible",
+      baseUrl: "https://proxy.example.com/deepseek/v1",
+      credential: "sk-ds",
+    },
+    {
+      modelId: "deepseek-chat",
+      system: "Lookup",
+      user: "x",
+      structuredOutput: NATIVE_SCHEMA_REQUEST,
+    },
+  );
+  expect(chatText).toBe('{"found":false,"term":"x"}');
+  expect(customRootChat.requests).toHaveLength(1);
+  expect(JSON.parse(customRootChat.requests[0]!.body!).response_format).toEqual({
+    type: "json_schema",
+    json_schema: { name: "dictionary_entry", schema: NATIVE_SCHEMA_REQUEST.schema, strict: true },
+  });
+
+  const customRootMessages = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
+    }),
+  }));
+  const messagesText = await customRootMessages.client.generateText(
+    {
+      providerTypeId: "deepseek",
+      protocolId: "anthropic",
+      baseUrl: "https://proxy.example.com/deepseek",
+      credential: "sk-ds",
+    },
+    {
+      modelId: "deepseek-chat",
+      system: "Lookup",
+      user: "x",
+      structuredOutput: NATIVE_SCHEMA_REQUEST,
+    },
+  );
+  expect(messagesText).toBe('{"found":false,"term":"x"}');
+  expect(customRootMessages.requests).toHaveLength(1);
+  expect(JSON.parse(customRootMessages.requests[0]!.body!).output_config).toEqual({
+    format: { type: "json_schema", schema: NATIVE_SCHEMA_REQUEST.schema },
+  });
 });

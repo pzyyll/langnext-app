@@ -12,6 +12,7 @@ import type {
   TextGenerationRequest,
 } from "../../contracts/protocol";
 import {
+  createOpenAiErrorClassifier,
   decodeOpenAICatalogPage,
   dedupeRemoteModels,
   resolveOpenAICatalogTarget,
@@ -27,6 +28,13 @@ import {
   requireModelId,
   requireValidNativeStatus,
 } from "../shared";
+
+const CHAT_ERROR_SPEC = {
+  reasoningParams: ["reasoning_effort"],
+  reasoningPattern: /\breasoning[._]effort\b/i,
+  formatParams: ["response_format"],
+  formatPattern: /\b(?:response_format|json_schema|structured\s+outputs?)\b/i,
+} as const;
 
 /** Collects text parts from Chat `content`, ignoring non-text parts such as reasoning. */
 function chatContentText(content: unknown): string {
@@ -184,6 +192,7 @@ export const openAIChatProtocol: ProtocolDefinition = {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
       redirect: "error",
+      classifyErrorResponse: createOpenAiErrorClassifier(request, CHAT_ERROR_SPEC),
     });
     if (request.structuredOutput) {
       requireNativeChatCompletion(payload);
