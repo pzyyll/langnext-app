@@ -373,11 +373,11 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
 
   const geminiModel = harness.client.resolveRequestTarget(
     { providerTypeId: "gemini", protocolId: "gemini", baseUrl: null, credential: "AIza" },
-    { kind: "model", modelId: "gemini-2.5-pro" },
+    { kind: "model", modelId: "gemini-3.8-flash" },
   );
-  expect(geminiModel.url).toBe(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent?key=AIza",
-  );
+  expect(geminiModel.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
+  expect(geminiModel.headers["x-goog-api-key"]).toBe("AIza");
+  expect(geminiModel.headers["Api-Revision"]).toBe("2026-05-20");
 
   const anthropicModel = harness.client.resolveRequestTarget(
     { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
@@ -877,7 +877,10 @@ test("text generation: preserves provider root policy, credential header, and mo
   const responses: Array<Record<string, unknown>> = [
     { output: [{ type: "message", content: [{ type: "output_text", text: "Bonjour" }] }] },
     { content: [{ type: "text", text: "Bonjour" }] },
-    { candidates: [{ content: { parts: [{ text: "Bonjour" }] } }] },
+    {
+      status: "completed",
+      steps: [{ type: "model_output", content: [{ type: "text", text: "Bonjour" }] }],
+    },
   ];
   let index = 0;
   const harness = createBuiltInHarness(async () => {
@@ -924,8 +927,10 @@ test("text generation: preserves provider root policy, credential header, and mo
   );
   expect(geminiText).toBe("Bonjour");
   expect(harness.requests[2]!.url).toBe(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=AIza-gem",
+    "https://generativelanguage.googleapis.com/v1/interactions",
   );
+  expect(harness.requests[2]!.headers["x-goog-api-key"]).toBe("AIza-gem");
+  expect(harness.requests[2]!.headers["Api-Revision"]).toBe("2026-05-20");
 });
 
 test("text generation: keeps abort and timeout active through slow response parsing", async () => {
@@ -1303,11 +1308,30 @@ test("native text rejection: classifies explicit format rejections across adapte
       },
     },
     {
-      label: "gemini",
+      label: "gemini official interactions",
       conn: {
         providerTypeId: "gemini",
         protocolId: "gemini",
         baseUrl: null,
+        credential: "AIza-gem",
+      } satisfies AiClientInput,
+      modelId: "gemini-3.8-flash",
+      errorBody: {
+        error: {
+          code: "invalid_request",
+          message: "Structured outputs are not supported for 'response_format'. secret-leak",
+        },
+      },
+      assertFormat: (body: Record<string, unknown>) => {
+        expect(body.response_format).toBeDefined();
+      },
+    },
+    {
+      label: "gemini gateway generateContent",
+      conn: {
+        providerTypeId: "gemini",
+        protocolId: "gemini",
+        baseUrl: "https://proxy.example.com/gemini",
         credential: "AIza-gem",
       } satisfies AiClientInput,
       modelId: "gemini-2.0-flash-lite",
@@ -1364,6 +1388,7 @@ test("native text rejection: retries once without reasoning hint on explicit rea
         baseUrl: null,
         credential: "sk",
       } satisfies AiClientInput,
+      modelId: "m-1",
       errorBody: {
         error: {
           message: "Unsupported parameter: 'reasoning_effort' is not supported with this model.",
@@ -1384,6 +1409,7 @@ test("native text rejection: retries once without reasoning hint on explicit rea
         baseUrl: null,
         credential: "sk",
       } satisfies AiClientInput,
+      modelId: "m-1",
       errorBody: {
         error: {
           message: "Unsupported value: 'reasoning.effort' does not support 'none' with this model.",
@@ -1410,6 +1436,7 @@ test("native text rejection: retries once without reasoning hint on explicit rea
         baseUrl: null,
         credential: "sk-ant",
       } satisfies AiClientInput,
+      modelId: "m-1",
       errorBody: {
         type: "error",
         error: {
@@ -1431,6 +1458,30 @@ test("native text rejection: retries once without reasoning hint on explicit rea
         baseUrl: null,
         credential: "AIza",
       } satisfies AiClientInput,
+      modelId: "gemini-3.8-flash",
+      errorBody: {
+        error: {
+          code: "invalid_request",
+          message: "Thinking level THINKING_LEVEL_LOW is not supported for this model.",
+        },
+      },
+      reasoningKey: "thinking_level",
+      formatKey: "response_format",
+      okBody: {
+        status: "completed",
+        steps: [
+          { type: "model_output", content: [{ type: "text", text: '{"found":false,"term":"x"}' }] },
+        ],
+      },
+    },
+    {
+      conn: {
+        providerTypeId: "gemini",
+        protocolId: "gemini",
+        baseUrl: "https://proxy.example.com/gemini",
+        credential: "AIza",
+      } satisfies AiClientInput,
+      modelId: "gemini-2.5-flash",
       errorBody: {
         error: {
           code: 400,
@@ -1457,7 +1508,7 @@ test("native text rejection: retries once without reasoning hint on explicit rea
     });
 
     const text = await harness.client.generateText(item.conn, {
-      modelId: "m-1",
+      modelId: item.modelId,
       system: "Lookup",
       user: "x",
       disableReasoning: true,
@@ -1468,7 +1519,16 @@ test("native text rejection: retries once without reasoning hint on explicit rea
     expect(harness.requests).toHaveLength(2);
     const first = JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>;
     const second = JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>;
-    if (item.conn.protocolId === "gemini") {
+    if (item.conn.protocolId === "gemini" && item.conn.baseUrl === null) {
+      expect((first.generation_config as Record<string, unknown>)[item.reasoningKey]).toBe("low");
+      expect(first[item.formatKey]).toBeDefined();
+      expect(second.generation_config).toBeUndefined();
+      expect(second[item.formatKey]).toEqual({
+        type: "text",
+        mime_type: "application/json",
+        schema: NATIVE_SCHEMA_REQUEST.schema,
+      });
+    } else if (item.conn.protocolId === "gemini") {
       expect((first.generationConfig as Record<string, unknown>)[item.reasoningKey]).toBeDefined();
       expect((first.generationConfig as Record<string, unknown>)[item.formatKey]).toBeDefined();
       expect(

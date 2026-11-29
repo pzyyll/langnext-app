@@ -1659,3 +1659,234 @@ test("protocol image input: rejects output the provider marks as truncated", asy
     });
   }
 });
+
+test("Gemini Interactions buffered: routes official buffered models to v1/interactions while preserving catalog, stream, and gateways", () => {
+  for (const baseUrl of [
+    "https://generativelanguage.googleapis.com",
+    "https://generativelanguage.googleapis.com/v1beta",
+    "https://generativelanguage.googleapis.com/v1",
+  ]) {
+    const buffered = geminiProtocol.resolveTarget(
+      { baseUrl, credential: "AIza-dummy" },
+      { kind: "model", modelId: "models/gemini-3.8-flash" },
+    );
+    expect(buffered.method).toBe("POST");
+    expect(buffered.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
+    expect(buffered.headers["x-goog-api-key"]).toBe("AIza-dummy");
+    expect(buffered.headers["Api-Revision"]).toBe("2026-05-20");
+
+    const catalog = geminiProtocol.resolveTarget(
+      { baseUrl, credential: "AIza-dummy" },
+      { kind: "catalog" },
+    );
+    expect(catalog.url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models?key=AIza-dummy",
+    );
+
+    const streamed = geminiProtocol.resolveTarget(
+      { baseUrl, credential: "AIza-dummy" },
+      { kind: "model", modelId: "gemini-3.8-flash", stream: true },
+    );
+    expect(streamed.url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse&key=AIza-dummy",
+    );
+  }
+
+  const gateway = geminiProtocol.resolveTarget(
+    { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
+    { kind: "model", modelId: "gemini-3.8-flash" },
+  );
+  expect(gateway.url).toBe(
+    "https://proxy.example.com/gemini/v1beta/models/gemini-3.8-flash:generateContent?key=AIza-dummy",
+  );
+});
+
+test("Gemini Interactions buffered: sends Interactions body, maps thinking_level cleanly, extracts final model_output step, and checks status", async () => {
+  const log: RequestLog[] = [];
+  const okHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      {
+        object: "interaction",
+        status: "completed",
+        steps: [
+          {
+            type: "thought",
+            signature: "sig",
+            summary: [{ type: "text", text: "ignore reasoning" }],
+          },
+          {
+            type: "model_output",
+            content: [{ type: "text", text: "intermediate draft" }],
+          },
+          { type: "google_search_call", id: "call-1" },
+          {
+            type: "model_output",
+            content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
+          },
+        ],
+      },
+      log,
+    ),
+  });
+
+  const text = await geminiProtocol.generateText!(
+    { baseUrl: "https://generativelanguage.googleapis.com/v1beta", credential: "AIza-dummy" },
+    {
+      modelId: "models/gemini-3.8-flash",
+      system: "Lookup",
+      user: "Define x",
+      temperature: 0.2,
+      maxOutputTokens: 256,
+      disableReasoning: true,
+      structuredOutput: TEST_STRUCTURED_OUTPUT,
+    },
+    { http: okHttp },
+  );
+
+  expect(text).toBe('{"found":false,"term":"x"}');
+  expect(log[0]!.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
+  expect(log[0]!.headers["x-goog-api-key"]).toBe("AIza-dummy");
+  expect(log[0]!.headers["Api-Revision"]).toBe("2026-05-20");
+  expect(JSON.parse(log[0]!.body!)).toEqual({
+    model: "gemini-3.8-flash",
+    input: "Define x",
+    store: false,
+    system_instruction: "Lookup",
+    generation_config: {
+      temperature: 0.2,
+      max_output_tokens: 256,
+      thinking_level: "low",
+    },
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: TEST_STRUCTURED_OUTPUT.schema,
+    },
+  });
+
+  await geminiProtocol.generateText!(
+    { baseUrl: "https://generativelanguage.googleapis.com", credential: "AIza-dummy" },
+    { modelId: "gemini-3.6-flash", system: "", user: "Hi", disableReasoning: true },
+    { http: okHttp },
+  );
+  expect(JSON.parse(log[1]!.body!).generation_config).toEqual({ thinking_level: "minimal" });
+
+  await geminiProtocol.generateText!(
+    { baseUrl: "https://generativelanguage.googleapis.com", credential: "AIza-dummy" },
+    { modelId: "gemma-4-31b-it", system: "", user: "Hi", disableReasoning: true },
+    { http: okHttp },
+  );
+  const gemmaBody = JSON.parse(log[2]!.body!) as Record<string, unknown>;
+  expect(gemmaBody.generation_config).toBeUndefined();
+  expect(JSON.stringify(gemmaBody)).not.toContain("thinkingConfig");
+  expect(JSON.stringify(gemmaBody)).not.toContain("thinkingBudget");
+
+  const rejected = [
+    {
+      body: {
+        status: "incomplete",
+        steps: [{ type: "model_output", content: [{ type: "text", text: '{"found":false' }] }],
+      },
+      message: t("protocol.error.outputTruncated"),
+    },
+    {
+      body: {
+        status: "failed",
+        steps: [{ type: "model_output", content: [{ type: "text", text: VALID_JSON_TEXT }] }],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: {
+        status: "in_progress",
+        steps: [{ type: "model_output", content: [{ type: "text", text: VALID_JSON_TEXT }] }],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: {
+        status: "completed",
+        errors: [{ code: "failed", message: "boom" }],
+        steps: [{ type: "model_output", content: [{ type: "text", text: VALID_JSON_TEXT }] }],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: { status: "completed", steps: [{ type: "thought", signature: "sig" }] },
+      message: t("protocol.error.missingGeneratedText"),
+    },
+  ];
+  for (const item of rejected) {
+    const http = createJsonHttpClient({ fetchImpl: fixedFetch(item.body) });
+    await expect(
+      geminiProtocol.generateText!(
+        { baseUrl: "https://generativelanguage.googleapis.com", credential: "AIza-dummy" },
+        { modelId: "gemini-3.8-flash", system: "s", user: "u" },
+        { http },
+      ),
+    ).rejects.toMatchObject({ kind: "invalid_response", message: item.message });
+  }
+});
+
+test("Gemini Interactions buffered: sends user_input image content with store=false and validates completed status", async () => {
+  const log: RequestLog[] = [];
+  const http = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      {
+        status: "completed",
+        steps: [
+          { type: "thought", signature: "sig" },
+          { type: "model_output", content: [{ type: "text", text: "第一行" }] },
+        ],
+      },
+      log,
+    ),
+  });
+
+  const text = await geminiProtocol.generateTextFromImage!(
+    { baseUrl: "https://generativelanguage.googleapis.com/v1beta", credential: "AIza-dummy" },
+    {
+      modelId: "gemini-3.8-flash",
+      system: "Transcribe.",
+      user: "Read the text in this image.",
+      image: PNG_IMAGE,
+    },
+    { http },
+  );
+
+  expect(text).toBe("第一行");
+  expect(log[0]!.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
+  expect(log[0]!.headers["x-goog-api-key"]).toBe("AIza-dummy");
+  expect(log[0]!.headers["Api-Revision"]).toBe("2026-05-20");
+  expect(JSON.parse(log[0]!.body!)).toEqual({
+    model: "gemini-3.8-flash",
+    system_instruction: "Transcribe.",
+    input: [
+      {
+        type: "user_input",
+        content: [
+          { type: "text", text: "Read the text in this image." },
+          { type: "image", data: PNG_BASE64, mime_type: "image/png" },
+        ],
+      },
+    ],
+    store: false,
+  });
+
+  const incompleteHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch({
+      status: "incomplete",
+      steps: [{ type: "model_output", content: [{ type: "text", text: "partial" }] }],
+    }),
+  });
+  await expect(
+    geminiProtocol.generateTextFromImage!(
+      { baseUrl: "https://generativelanguage.googleapis.com", credential: "AIza-dummy" },
+      { modelId: "gemini-3.8-flash", system: "", user: "u", image: PNG_IMAGE },
+      { http: incompleteHttp },
+    ),
+  ).rejects.toMatchObject({
+    kind: "invalid_response",
+    message: t("protocol.error.outputTruncated"),
+  });
+});

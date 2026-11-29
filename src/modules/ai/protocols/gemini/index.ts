@@ -28,12 +28,59 @@ import {
 
 /** Catalog pages fetched at most, so a broken page token cannot loop forever. */
 export const GEMINI_MAX_CATALOG_PAGES = 10;
+/** Current Gemini Interactions API revision pinned for `steps`-based payloads. */
+export const GEMINI_INTERACTIONS_API_REVISION = "2026-05-20";
+const GEMINI_OFFICIAL_ORIGIN = "https://generativelanguage.googleapis.com";
 
 /** Strips one trailing `/v1` or `/v1beta` so the version segment is added once. */
 function geminiRoot(baseUrl: string): string {
   return normalizeRequestRoot(baseUrl)
     .replace(/\/v1beta$/, "")
     .replace(/\/v1$/, "");
+}
+
+function isOfficialGeminiRoot(baseUrl: string): boolean {
+  try {
+    const parsed = new URL(geminiRoot(baseUrl));
+    return parsed.origin === GEMINI_OFFICIAL_ORIGIN && parsed.pathname === "/";
+  } catch {
+    return false;
+  }
+}
+
+const INTERACTION_MINIMAL_THINKING_PATTERNS = [
+  /^gemini-3\.6-flash(?:-|$)/,
+  /^gemini-3\.5-flash-lite(?:-|$)/,
+  /^gemini-3\.1-flash-lite(?:-|$)/,
+  /^gemini-3-flash(?:-|$)/,
+  /^gemini-robotics-er-2(?:-|$)/,
+];
+
+const INTERACTION_LOW_THINKING_PATTERNS = [
+  /^gemini-2\.5-(?:flash|pro|flash-lite)(?:-|$)/,
+  /^gemini-3(?:\.\d+)?-(?:flash|pro)(?:-|$)/,
+  /^gemini-4-(?:argon|carbon|hydrogen|neon)(?:-|$)/,
+];
+
+const INTERACTION_UNSUPPORTED_THINKING_SUFFIX_RE = /(?:^|-)(?:tts|live|image)(?:-|$)/;
+
+/** Maps `disableReasoning` onto the lowest documented `thinking_level` each model accepts. */
+function interactionThinkingLevel(modelId: string): "minimal" | "low" | undefined {
+  const normalized = modelId
+    .trim()
+    .replace(/^models\//, "")
+    .toLowerCase();
+  if (!normalized) return undefined;
+  if (INTERACTION_MINIMAL_THINKING_PATTERNS.some((pattern) => pattern.test(normalized))) {
+    return "minimal";
+  }
+  if (INTERACTION_UNSUPPORTED_THINKING_SUFFIX_RE.test(normalized)) {
+    return undefined;
+  }
+  if (INTERACTION_LOW_THINKING_PATTERNS.some((pattern) => pattern.test(normalized))) {
+    return "low";
+  }
+  return undefined;
 }
 
 function catalogTarget(
@@ -155,6 +202,116 @@ function requireNativeGeminiCompletion(payload: Record<string, unknown>): void {
   requireValidNativeStatus(isPlainObject(firstCandidate) && firstCandidate.finishReason === "STOP");
 }
 
+function requireCompletedInteraction(payload: Record<string, unknown>): void {
+  if (Array.isArray(payload.errors) && payload.errors.length > 0) {
+    requireValidNativeStatus(false);
+  }
+  requireCompleteOutput(payload.status === "incomplete");
+  requireValidNativeStatus(payload.status === "completed");
+}
+
+/** Collects text blocks only from the final `model_output` step of an Interaction response. */
+function interactionModelOutputParts(payload: Record<string, unknown>): string[] {
+  if (!Array.isArray(payload.steps)) return [];
+  let finalOutputStep: Record<string, unknown> | null = null;
+  for (const step of payload.steps) {
+    if (isPlainObject(step) && step.type === "model_output") {
+      finalOutputStep = step;
+    }
+  }
+  if (!finalOutputStep || !Array.isArray(finalOutputStep.content)) {
+    return [];
+  }
+  const parts: string[] = [];
+  for (const block of finalOutputStep.content) {
+    if (isPlainObject(block) && block.type === "text" && typeof block.text === "string") {
+      parts.push(block.text);
+    }
+  }
+  return parts;
+}
+
+function extractCompletedInteractionText(payload: Record<string, unknown>): string {
+  requireCompletedInteraction(payload);
+  if (!Array.isArray(payload.steps)) {
+    throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
+  }
+  return requireGeneratedText(interactionModelOutputParts(payload));
+}
+
+function normalizeGeminiModelId(rawModelId: string): string {
+  return requireModelId({ kind: "model", modelId: rawModelId }).replace(/^models\//, "");
+}
+
+function interactionsGenerationConfig(
+  request: BufferedTextGenerationRequest,
+  modelId: string,
+): Record<string, unknown> | undefined {
+  const config: Record<string, unknown> = {};
+  if (request.temperature !== null && request.temperature !== undefined) {
+    config.temperature = request.temperature;
+  }
+  if (request.maxOutputTokens !== null && request.maxOutputTokens !== undefined) {
+    config.max_output_tokens = request.maxOutputTokens;
+  }
+  if (request.disableReasoning) {
+    const level = interactionThinkingLevel(modelId);
+    if (level) {
+      config.thinking_level = level;
+    }
+  }
+  return Object.keys(config).length > 0 ? config : undefined;
+}
+
+function geminiInteractionsBody(request: BufferedTextGenerationRequest): Record<string, unknown> {
+  const modelId = normalizeGeminiModelId(request.modelId);
+  const body: Record<string, unknown> = {
+    model: modelId,
+    input: request.user,
+    store: false,
+  };
+  if (request.system.trim().length > 0) {
+    body.system_instruction = request.system;
+  }
+  const generationConfig = interactionsGenerationConfig(request, modelId);
+  if (generationConfig) {
+    body.generation_config = generationConfig;
+  }
+  if (request.structuredOutput) {
+    body.response_format = {
+      type: "text",
+      mime_type: "application/json",
+      schema: request.structuredOutput.schema,
+    };
+  }
+  return body;
+}
+
+function geminiInteractionsImageBody(request: ImageTextGenerationRequest): Record<string, unknown> {
+  const modelId = normalizeGeminiModelId(request.modelId);
+  const body: Record<string, unknown> = {
+    model: modelId,
+    input: [
+      {
+        type: "user_input",
+        content: [
+          { type: "text", text: request.user },
+          {
+            type: "image",
+            data: request.image.base64,
+            mime_type: request.image.mimeType,
+          },
+        ],
+      },
+    ],
+    store: false,
+  };
+  if (request.system.trim().length > 0) {
+    body.system_instruction = request.system;
+  }
+  return body;
+}
+
 /** Builds the Gemini request body; `stream` only changes how the caller reads it. */
 function geminiBody(
   request: BufferedTextGenerationRequest,
@@ -234,9 +391,25 @@ export const geminiProtocol: ProtocolDefinition = {
 
     const modelId = requireModelId(operation).replace(/^models\//, "");
     const stream = operation.stream === true;
+    const token = normalizeCredential(connection.credential);
+    if (!stream && isOfficialGeminiRoot(connection.baseUrl)) {
+      const headers: Record<string, string> = {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "Api-Revision": GEMINI_INTERACTIONS_API_REVISION,
+      };
+      if (token) {
+        headers["x-goog-api-key"] = token;
+      }
+      return {
+        method: "POST",
+        url: `${geminiRoot(connection.baseUrl)}/v1/interactions`,
+        headers,
+      };
+    }
+
     const query = new URLSearchParams();
     if (stream) query.set("alt", "sse");
-    const token = normalizeCredential(connection.credential);
     if (token) query.set("key", token);
     const qs = query.toString();
     const method = stream ? "streamGenerateContent" : "generateContent";
@@ -274,16 +447,21 @@ export const geminiProtocol: ProtocolDefinition = {
     request: BufferedTextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
+    const official = isOfficialGeminiRoot(connection.baseUrl);
     const target = geminiProtocol.resolveTarget(connection, {
       kind: "model",
       modelId: request.modelId,
     });
-    const payload = await context.http.postJson(target, geminiBody(request, false), {
+    const requestBody = official ? geminiInteractionsBody(request) : geminiBody(request, false);
+    const payload = await context.http.postJson(target, requestBody, {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
       redirect: "error",
       classifyErrorResponse: (status, body) => classifyGeminiError(status, body, request),
     });
+    if (official) {
+      return extractCompletedInteractionText(payload);
+    }
     if (request.structuredOutput) {
       requireNativeGeminiCompletion(payload);
     }
@@ -298,15 +476,20 @@ export const geminiProtocol: ProtocolDefinition = {
     request: ImageTextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
+    const official = isOfficialGeminiRoot(connection.baseUrl);
     const target = geminiProtocol.resolveTarget(connection, {
       kind: "model",
       modelId: request.modelId,
     });
-    const payload = await context.http.postJson(target, geminiImageBody(request), {
+    const requestBody = official ? geminiInteractionsImageBody(request) : geminiImageBody(request);
+    const payload = await context.http.postJson(target, requestBody, {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
       redirect: "error",
     });
+    if (official) {
+      return extractCompletedInteractionText(payload);
+    }
     if (!Array.isArray(payload.candidates)) {
       throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
     }
