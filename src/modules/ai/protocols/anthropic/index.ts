@@ -17,6 +17,7 @@ import {
   classifyInvalidRequestError,
   hasUnsupportedDiagnostic,
   isPlainObject,
+  logProtocolRejection,
   normalizeCredential,
   normalizeRequestRoot,
   parseEventPayload,
@@ -79,9 +80,38 @@ function classifyAnthropicError(
   });
 }
 
-function requireNativeAnthropicCompletion(payload: Record<string, unknown>): void {
-  requireCompleteOutput(payload.stop_reason === "max_tokens");
-  requireValidNativeStatus(payload.stop_reason === "end_turn");
+function anthropicBlockTypes(payload: Record<string, unknown>): string[] {
+  if (!Array.isArray(payload.content)) return [];
+  return payload.content.map((block) =>
+    isPlainObject(block) && typeof block.type === "string" ? block.type : "unknown",
+  );
+}
+
+function extractAnthropicText(
+  payload: Record<string, unknown>,
+  model: string,
+  options: { rejectMaxTokens: boolean; strictNativeStatus: boolean },
+): string {
+  const partTypes = anthropicBlockTypes(payload);
+  const meta = {
+    protocol: "anthropic",
+    model,
+    stopReason: payload.stop_reason,
+    partTypes,
+  };
+  if (options.rejectMaxTokens && payload.stop_reason === "max_tokens") {
+    logProtocolRejection({ ...meta, reason: "output_truncated" }, payload);
+    requireCompleteOutput(true);
+  }
+  if (options.strictNativeStatus && payload.stop_reason !== "end_turn") {
+    logProtocolRejection({ ...meta, reason: "unexpected_stop_reason" }, payload);
+    requireValidNativeStatus(false);
+  }
+  const parts = anthropicTextParts(payload);
+  if (parts.join("").trim().length === 0) {
+    logProtocolRejection({ ...meta, reason: "missing_generated_text" }, payload);
+  }
+  return requireGeneratedText(parts);
 }
 
 /** Builds the Messages request body; `stream` selects the delivery mode. */
@@ -252,10 +282,10 @@ export const anthropicProtocol: ProtocolDefinition = {
         classifyErrorResponse: (status, body) => classifyAnthropicError(status, body, request),
       },
     );
-    if (request.structuredOutput) {
-      requireNativeAnthropicCompletion(payload);
-    }
-    return requireGeneratedText(anthropicTextParts(payload));
+    return extractAnthropicText(payload, request.modelId, {
+      rejectMaxTokens: true,
+      strictNativeStatus: Boolean(request.structuredOutput),
+    });
   },
 
   async generateTextFromImage(
@@ -272,8 +302,10 @@ export const anthropicProtocol: ProtocolDefinition = {
       timeoutMs: context.timeoutMs,
       redirect: "error",
     });
-    requireCompleteOutput(payload.stop_reason === "max_tokens");
-    return requireGeneratedText(anthropicTextParts(payload));
+    return extractAnthropicText(payload, request.modelId, {
+      rejectMaxTokens: true,
+      strictNativeStatus: false,
+    });
   },
 
   async streamText(

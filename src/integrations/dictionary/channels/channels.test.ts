@@ -389,3 +389,88 @@ test("dictionary channel: maps malformed responses, protocol errors, and aborts 
   expect((caught as DictionaryChannelError).failure).toBe("cancelled");
   expect(called).toBe(false);
 });
+
+test("dictionary channel: logs specific invalid-response reasons at warn and raw output at debug", async () => {
+  const warnCalls: unknown[][] = [];
+  const debugCalls: unknown[][] = [];
+  const spyHost = (overrides: Partial<HostModels>): HostServices => ({
+    ...makeHost(overrides),
+    log: {
+      debug: (...args) => debugCalls.push(args),
+      info: () => {},
+      warn: (...args) => warnCalls.push(args),
+      error: () => {},
+    },
+  });
+
+  const malformedFallback = spyHost({
+    generateText: async (_conn, req) => {
+      if (req.structuredOutput) {
+        throw new ProviderProtocolError(
+          "invalid_request",
+          "unsupported",
+          400,
+          "structured_output_unsupported",
+        );
+      }
+      return '{"found":true,"term":"upgrade","senses":[]}';
+    },
+  });
+
+  await expect(
+    aiDictionaryChannel.execute(
+      makeBinding({ modelId: "m-ready" }),
+      SAMPLE_INPUT,
+      malformedFallback,
+    ),
+  ).rejects.toMatchObject({ failure: "invalid_response" });
+
+  expect(warnCalls).toHaveLength(1);
+  expect(warnCalls[0]![1]).toMatchObject({
+    mode: "fallback",
+    provider: "openai",
+    protocol: "openai-responses",
+    model: "gpt-4o-mini",
+    reason: "empty_senses",
+    rawLength: 43,
+  });
+  expect(JSON.stringify(warnCalls[0])).not.toContain('"senses":[]');
+  expect(debugCalls).toHaveLength(1);
+  expect(debugCalls[0]![1]).toMatchObject({
+    mode: "fallback",
+    model: "gpt-4o-mini",
+    reason: "empty_senses",
+    rawText: '{"found":true,"term":"upgrade","senses":[]}',
+  });
+
+  warnCalls.length = 0;
+  debugCalls.length = 0;
+
+  const truncatedProtocol = spyHost({
+    generateText: async () => {
+      throw new ProviderProtocolError(
+        "invalid_response",
+        "Provider stopped before the text was complete.",
+      );
+    },
+  });
+
+  await expect(
+    aiDictionaryChannel.execute(
+      makeBinding({ modelId: "m-ready" }),
+      SAMPLE_INPUT,
+      truncatedProtocol,
+    ),
+  ).rejects.toMatchObject({ failure: "invalid_response" });
+
+  expect(warnCalls).toHaveLength(1);
+  expect(warnCalls[0]![1]).toMatchObject({
+    mode: "native",
+    provider: "openai",
+    protocol: "openai-responses",
+    model: "gpt-4o-mini",
+    failure: "invalid_response",
+    kind: "invalid_response",
+    detail: "Provider stopped before the text was complete.",
+  });
+});

@@ -21,6 +21,7 @@ import {
 import {
   imageDataUrl,
   isPlainObject,
+  logProtocolRejection,
   normalizeRequestRoot,
   parseEventPayload,
   requireCompleteOutput,
@@ -53,11 +54,41 @@ function responsesTextParts(payload: Record<string, unknown>): string[] {
   return parts;
 }
 
-function extractResponsesText(payload: Record<string, unknown>): string {
+function responsesOutputTypes(payload: Record<string, unknown>): string[] {
+  if (!Array.isArray(payload.output)) return [];
+  return payload.output.map((item) =>
+    isPlainObject(item) && typeof item.type === "string" ? item.type : "unknown",
+  );
+}
+
+function extractResponsesText(
+  payload: Record<string, unknown>,
+  model: string,
+  options: { rejectIncomplete?: boolean; strictNativeStatus?: boolean } = {},
+): string {
+  const partTypes = responsesOutputTypes(payload);
+  const meta = { protocol: "openai-responses", model, status: payload.status, partTypes };
+  if (options.rejectIncomplete && payload.status === "incomplete") {
+    logProtocolRejection({ ...meta, reason: "output_truncated" }, payload);
+    requireCompleteOutput(true);
+  }
+  if (options.strictNativeStatus && payload.status !== "completed") {
+    logProtocolRejection({ ...meta, reason: "non_completed_status" }, payload);
+    requireValidNativeStatus(false);
+  }
   if (!Array.isArray(payload.output)) {
+    logProtocolRejection({ ...meta, reason: "missing_output" }, payload);
     throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
   }
-  return requireGeneratedText(responsesTextParts(payload));
+  if (options.strictNativeStatus && hasResponsesRefusal(payload)) {
+    logProtocolRejection({ ...meta, reason: "model_refusal" }, payload);
+    requireValidNativeStatus(false);
+  }
+  const parts = responsesTextParts(payload);
+  if (parts.join("").trim().length === 0) {
+    logProtocolRejection({ ...meta, reason: "missing_generated_text" }, payload);
+  }
+  return requireGeneratedText(parts);
 }
 
 function hasResponsesRefusal(payload: Record<string, unknown>): boolean {
@@ -73,15 +104,6 @@ function hasResponsesRefusal(payload: Record<string, unknown>): boolean {
     }
   }
   return false;
-}
-
-function requireNativeResponsesCompletion(payload: Record<string, unknown>): void {
-  requireCompleteOutput(payload.status === "incomplete");
-  requireValidNativeStatus(payload.status === "completed");
-  if (!Array.isArray(payload.output)) {
-    throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
-  }
-  requireValidNativeStatus(!hasResponsesRefusal(payload));
 }
 
 /** Builds the Responses request body; `stream` selects the delivery mode. */
@@ -190,10 +212,10 @@ export const openAIResponsesProtocol: ProtocolDefinition = {
       redirect: "error",
       classifyErrorResponse: createOpenAiErrorClassifier(request, RESPONSES_ERROR_SPEC),
     });
-    if (request.structuredOutput) {
-      requireNativeResponsesCompletion(payload);
-    }
-    return extractResponsesText(payload);
+    return extractResponsesText(payload, request.modelId, {
+      rejectIncomplete: Boolean(request.structuredOutput),
+      strictNativeStatus: Boolean(request.structuredOutput),
+    });
   },
 
   async generateTextFromImage(
@@ -210,8 +232,7 @@ export const openAIResponsesProtocol: ProtocolDefinition = {
       timeoutMs: context.timeoutMs,
       redirect: "error",
     });
-    requireCompleteOutput(payload.status === "incomplete");
-    return extractResponsesText(payload);
+    return extractResponsesText(payload, request.modelId, { rejectIncomplete: true });
   },
 
   async streamText(

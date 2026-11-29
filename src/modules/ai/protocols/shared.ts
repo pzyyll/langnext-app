@@ -1,6 +1,34 @@
 import { t } from "nsh/i18n";
+import { describeDebugValue } from "../../../services/http-log";
+import { createLogger } from "../../../services/log";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { ImageInput, RequestOperation } from "../contracts/protocol";
+
+const protocolLog = createLogger("ai/protocol");
+
+export interface ProtocolRejectionDetails {
+  protocol: string;
+  model?: string;
+  reason: string;
+  stopReason?: unknown;
+  finishReason?: unknown;
+  status?: unknown;
+  blockReason?: unknown;
+  partTypes?: readonly string[];
+}
+
+/** Logs post-200 rejection metadata at `warn` and the masked payload at `debug`. */
+export function logProtocolRejection(details: ProtocolRejectionDetails, payload?: unknown): void {
+  protocolLog.warn("Provider response rejected after HTTP 200", details);
+  if (payload !== undefined) {
+    protocolLog.debug("Rejected provider response payload", {
+      protocol: details.protocol,
+      ...(details.model ? { model: details.model } : {}),
+      reason: details.reason,
+      body: describeDebugValue(payload),
+    });
+  }
+}
 
 /** Trims a resolved connection root and any trailing slashes it still carries. */
 export function normalizeRequestRoot(baseUrl: string): string {

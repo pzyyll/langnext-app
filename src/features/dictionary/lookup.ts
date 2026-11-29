@@ -313,6 +313,9 @@ export async function lookupWord(
 
   const normalizedTerm = normalizeLookupTerm(request.term);
   if (!normalizedTerm) {
+    log.warn("Dictionary lookup skipped: normalized term was empty", {
+      rawLength: request.term.length,
+    });
     return { ok: false, failure: "invalid_response" };
   }
 

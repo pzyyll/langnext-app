@@ -17,6 +17,7 @@ import {
   classifyInvalidRequestError,
   hasUnsupportedDiagnostic,
   isPlainObject,
+  logProtocolRejection,
   normalizeCredential,
   normalizeRequestRoot,
   parseEventPayload,
@@ -184,30 +185,96 @@ function classifyGeminiError(
   });
 }
 
-function requireNativeGeminiCompletion(payload: Record<string, unknown>): void {
-  if (
+function geminiStepTypes(payload: Record<string, unknown>): string[] {
+  if (!Array.isArray(payload.steps)) return [];
+  return payload.steps.map((step) =>
+    isPlainObject(step) && typeof step.type === "string" ? step.type : "unknown",
+  );
+}
+
+function extractGeminiCandidateText(
+  payload: Record<string, unknown>,
+  model: string,
+  options: { rejectMaxTokens?: boolean; strictNativeStatus?: boolean } = {},
+): string {
+  const blockReason =
     isPlainObject(payload.promptFeedback) &&
     typeof payload.promptFeedback.blockReason === "string" &&
     payload.promptFeedback.blockReason.trim().length > 0
-  ) {
+      ? payload.promptFeedback.blockReason
+      : undefined;
+  if (options.strictNativeStatus && blockReason) {
+    logProtocolRejection(
+      { protocol: "gemini", model, blockReason, reason: "prompt_blocked" },
+      payload,
+    );
     requireValidNativeStatus(false);
   }
   if (!Array.isArray(payload.candidates) || payload.candidates.length === 0) {
+    logProtocolRejection({ protocol: "gemini", model, reason: "missing_candidates" }, payload);
     throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
   }
   const firstCandidate = payload.candidates[0];
-  requireCompleteOutput(
-    isPlainObject(firstCandidate) && firstCandidate.finishReason === "MAX_TOKENS",
-  );
-  requireValidNativeStatus(isPlainObject(firstCandidate) && firstCandidate.finishReason === "STOP");
-}
-
-function requireCompletedInteraction(payload: Record<string, unknown>): void {
-  if (Array.isArray(payload.errors) && payload.errors.length > 0) {
+  const finishReason = isPlainObject(firstCandidate) ? firstCandidate.finishReason : undefined;
+  if (options.rejectMaxTokens && finishReason === "MAX_TOKENS") {
+    logProtocolRejection(
+      { protocol: "gemini", model, finishReason, reason: "output_truncated" },
+      payload,
+    );
+    requireCompleteOutput(true);
+  }
+  if (options.strictNativeStatus && finishReason !== "STOP") {
+    logProtocolRejection(
+      { protocol: "gemini", model, finishReason, reason: "unexpected_finish_reason" },
+      payload,
+    );
     requireValidNativeStatus(false);
   }
-  requireCompleteOutput(payload.status === "incomplete");
-  requireValidNativeStatus(payload.status === "completed");
+  const parts = geminiTextParts(payload);
+  if (parts.join("").trim().length === 0) {
+    logProtocolRejection(
+      { protocol: "gemini", model, finishReason, reason: "missing_generated_text" },
+      payload,
+    );
+  }
+  return requireGeneratedText(parts);
+}
+
+function requireCompletedInteraction(payload: Record<string, unknown>, model?: string): void {
+  const partTypes = geminiStepTypes(payload);
+  if (Array.isArray(payload.errors) && payload.errors.length > 0) {
+    logProtocolRejection(
+      {
+        protocol: "gemini",
+        model,
+        status: payload.status,
+        partTypes,
+        reason: "interaction_errors",
+      },
+      payload,
+    );
+    requireValidNativeStatus(false);
+  }
+  if (payload.status === "incomplete") {
+    logProtocolRejection(
+      { protocol: "gemini", model, status: payload.status, partTypes, reason: "output_truncated" },
+      payload,
+    );
+    requireCompleteOutput(true);
+  }
+  if (payload.status !== "completed") {
+    logProtocolRejection(
+      {
+        protocol: "gemini",
+        model,
+        status: payload.status,
+        partTypes,
+        reason: "non_completed_status",
+      },
+      payload,
+    );
+    requireValidNativeStatus(false);
+  }
 }
 
 function interactionStepTextParts(step: Record<string, unknown>): string[] {
@@ -233,12 +300,29 @@ function interactionModelOutputParts(payload: Record<string, unknown>): string[]
   return finalOutputStep ? interactionStepTextParts(finalOutputStep) : [];
 }
 
-function extractCompletedInteractionText(payload: Record<string, unknown>): string {
-  requireCompletedInteraction(payload);
+function extractCompletedInteractionText(payload: Record<string, unknown>, model?: string): string {
+  requireCompletedInteraction(payload, model);
   if (!Array.isArray(payload.steps)) {
+    logProtocolRejection(
+      { protocol: "gemini", model, status: payload.status, reason: "missing_steps" },
+      payload,
+    );
     throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
   }
-  return requireGeneratedText(interactionModelOutputParts(payload));
+  const parts = interactionModelOutputParts(payload);
+  if (parts.join("").trim().length === 0) {
+    logProtocolRejection(
+      {
+        protocol: "gemini",
+        model,
+        status: payload.status,
+        partTypes: geminiStepTypes(payload),
+        reason: "missing_generated_text",
+      },
+      payload,
+    );
+  }
+  return requireGeneratedText(parts);
 }
 
 function normalizeGeminiModelId(rawModelId: string): string {
@@ -358,13 +442,17 @@ async function streamInteractionsText(
           Array.isArray(payload.steps) ||
           typeof payload.status === "string"
         ) {
-          appendText(extractCompletedInteractionText(payload));
+          appendText(extractCompletedInteractionText(payload, request.modelId));
           sawCompleted = true;
         }
         return;
       }
 
       if (eventType === "error") {
+        logProtocolRejection(
+          { protocol: "gemini", model: request.modelId, reason: "stream_error_event" },
+          payload,
+        );
         throw new ProviderProtocolError("invalid_response", t("protocol.error.streamInterrupted"));
       }
       if (eventType === "step.start" && isPlainObject(payload.step)) {
@@ -397,7 +485,7 @@ async function streamInteractionsText(
           requireValidNativeStatus(false);
           return;
         }
-        requireCompletedInteraction(payload.interaction);
+        requireCompletedInteraction(payload.interaction, request.modelId);
         if (text.length === 0 && Array.isArray(payload.interaction.steps)) {
           appendText(interactionModelOutputParts(payload.interaction).join(""));
         }
@@ -562,15 +650,12 @@ export const geminiProtocol: ProtocolDefinition = {
       classifyErrorResponse: (status, body) => classifyGeminiError(status, body, request),
     });
     if (official) {
-      return extractCompletedInteractionText(payload);
+      return extractCompletedInteractionText(payload, request.modelId);
     }
-    if (request.structuredOutput) {
-      requireNativeGeminiCompletion(payload);
-    }
-    if (!Array.isArray(payload.candidates)) {
-      throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
-    }
-    return requireGeneratedText(geminiTextParts(payload));
+    return extractGeminiCandidateText(payload, request.modelId, {
+      rejectMaxTokens: Boolean(request.structuredOutput),
+      strictNativeStatus: Boolean(request.structuredOutput),
+    });
   },
 
   async generateTextFromImage(
@@ -590,16 +675,9 @@ export const geminiProtocol: ProtocolDefinition = {
       redirect: "error",
     });
     if (official) {
-      return extractCompletedInteractionText(payload);
+      return extractCompletedInteractionText(payload, request.modelId);
     }
-    if (!Array.isArray(payload.candidates)) {
-      throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
-    }
-    const firstCandidate = payload.candidates[0];
-    requireCompleteOutput(
-      isPlainObject(firstCandidate) && firstCandidate.finishReason === "MAX_TOKENS",
-    );
-    return requireGeneratedText(geminiTextParts(payload));
+    return extractGeminiCandidateText(payload, request.modelId, { rejectMaxTokens: true });
   },
 
   async streamText(

@@ -2049,3 +2049,55 @@ test("Gemini Interactions stream: rejects error events, premature EOF, and non-c
     ).rejects.toMatchObject({ kind: "invalid_response", message: item.message });
   }
 });
+
+test("text generation: logs post-200 rejection diagnostics at warn without response text and payload at debug", async () => {
+  const warnCalls: unknown[][] = [];
+  const debugCalls: unknown[][] = [];
+  const origWarn = console.warn;
+  const origDebug = console.debug;
+  console.warn = (...args: unknown[]) => warnCalls.push(args);
+  console.debug = (...args: unknown[]) => debugCalls.push(args);
+
+  try {
+    const thinkingTruncated = createJsonHttpClient({
+      fetchImpl: fixedFetch({
+        id: "msg_1",
+        stop_reason: "max_tokens",
+        content: [{ type: "thinking", thinking: "secret internal reasoning text" }],
+      }),
+    });
+
+    await expect(
+      anthropicProtocol.generateText!(
+        { baseUrl: "https://api.deepseek.com/anthropic", credential: "sk-ds" },
+        { modelId: "deepseek-v4-pro", system: "Sys", user: "User" },
+        { http: thinkingTruncated },
+      ),
+    ).rejects.toMatchObject({
+      kind: "invalid_response",
+      message: t("protocol.error.outputTruncated"),
+    });
+
+    const protocolWarns = warnCalls.filter(
+      (entry) => typeof entry[0] === "string" && entry[0].includes("[ai/protocol]"),
+    );
+    expect(protocolWarns).toHaveLength(1);
+    expect(protocolWarns[0]![1]).toMatchObject({
+      protocol: "anthropic",
+      model: "deepseek-v4-pro",
+      reason: "output_truncated",
+      stopReason: "max_tokens",
+      partTypes: ["thinking"],
+    });
+    expect(JSON.stringify(protocolWarns[0])).not.toContain("secret internal reasoning text");
+
+    const protocolDebugs = debugCalls.filter(
+      (entry) => typeof entry[0] === "string" && entry[0].includes("[ai/protocol]"),
+    );
+    expect(protocolDebugs).toHaveLength(1);
+    expect(JSON.stringify(protocolDebugs[0])).toContain("secret internal reasoning text");
+  } finally {
+    console.warn = origWarn;
+    console.debug = origDebug;
+  }
+});

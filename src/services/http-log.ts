@@ -107,8 +107,8 @@ function describeBody(body: string): string {
   return oneLine(maskForm(body));
 }
 
-/** Serializes an answer body; a string is taken as it came off the wire. */
-function describeValue(value: unknown): string {
+/** Serializes an answer body into one masked, bounded line safe for debug logs. */
+export function describeDebugValue(value: unknown): string {
   if (typeof value === "string") return oneLine(value);
   try {
     return oneLine(JSON.stringify(maskFields(value)) ?? String(value));
@@ -119,7 +119,7 @@ function describeValue(value: unknown): string {
 
 /** Serializes a thrown value, keeping the error name, message, and provider category. */
 function describeError(error: unknown): string {
-  if (!(error instanceof Error)) return describeValue(error);
+  if (!(error instanceof Error)) return describeDebugValue(error);
   const kind = (error as { kind?: unknown }).kind;
   const status = (error as { status?: unknown }).status;
   const category = typeof kind === "string" ? ` kind=${kind}` : "";
@@ -152,7 +152,7 @@ export function createHttpLog(scope: string): HttpLog {
       else log.error(line);
     },
     responseBody: (method, url, status, body) => {
-      log.debug(`response body ${status} ${call(method, url)} body=${describeValue(body)}`);
+      log.debug(`response body ${status} ${call(method, url)} body=${describeDebugValue(body)}`);
     },
     aborted: (method, url) => {
       log.debug(`aborted ${call(method, url)}`);

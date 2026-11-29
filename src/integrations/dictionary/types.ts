@@ -85,6 +85,22 @@ export type DictionaryChannelOutcome =
   | { ok: true; result: DictionaryLookupResult }
   | { ok: false; failure: DictionaryChannelFailure };
 
+export type DictionaryParseFailureReason =
+  | "empty_output"
+  | "missing_json"
+  | "invalid_json"
+  | "not_object"
+  | "invalid_found_flag"
+  | "missing_term"
+  | "schema_invalid"
+  | "invalid_not_found_payload"
+  | "unexpected_context_fields"
+  | "empty_senses";
+
+export type DictionaryParseOutcome =
+  | { ok: true; result: DictionaryLookupResult }
+  | { ok: false; reason: DictionaryParseFailureReason; detail?: string };
+
 const LANGUAGE_ENGLISH_NAMES: Record<string, string> = {
   ar: "Arabic",
   bg: "Bulgarian",
@@ -363,56 +379,112 @@ function normalizeDictionaryEntry(
   return entry;
 }
 
+interface ValidatorError {
+  instancePath?: string;
+  keyword?: string;
+  message?: string;
+}
+
+function formatSchemaValidationDetail(): string | undefined {
+  const errors = (validateDictionaryEntry as { errors?: readonly ValidatorError[] | null }).errors;
+  if (!Array.isArray(errors) || errors.length === 0) return undefined;
+  const first = errors[0];
+  if (!first) return undefined;
+  const path = first.instancePath && first.instancePath.length > 0 ? first.instancePath : "/";
+  const detail = first.message ?? first.keyword ?? "invalid";
+  return `${path}: ${detail}`;
+}
+
+/**
+ * Parses an AI dictionary JSON payload into a validated DictionaryLookupResult or a structured
+ * failure reason explaining why the payload could not be accepted.
+ */
+export function parseDictionaryResponseDetailed(
+  rawText: string,
+  fallbackTerm: string,
+): DictionaryParseOutcome {
+  if (!rawText.trim()) {
+    return { ok: false, reason: "empty_output" };
+  }
+  const jsonText = extractJsonObjectText(rawText);
+  if (!jsonText) {
+    return { ok: false, reason: "missing_json" };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch (error) {
+    return {
+      ok: false,
+      reason: "invalid_json",
+      ...(error instanceof Error ? { detail: error.message } : {}),
+    };
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false, reason: "not_object" };
+  }
+  const record = parsed as Record<string, unknown>;
+
+  if (record.found === false) {
+    return {
+      ok: true,
+      result: {
+        kind: "not_found",
+        term: nonEmptyString(record.term) ?? fallbackTerm,
+      },
+    };
+  }
+
+  if (record.found !== true) {
+    return { ok: false, reason: "invalid_found_flag" };
+  }
+
+  const entry = normalizeDictionaryEntry(record, nonEmptyString(record.term) ?? fallbackTerm, {
+    includeContext: true,
+  });
+  if (!entry) {
+    return { ok: false, reason: "empty_senses" };
+  }
+  return { ok: true, result: { kind: "entry", entry } };
+}
+
 /** Parses an AI dictionary JSON payload into a validated DictionaryLookupResult, or null when malformed. */
 export function parseDictionaryResponse(
   rawText: string,
   fallbackTerm: string,
 ): DictionaryLookupResult | null {
-  const jsonText = extractJsonObjectText(rawText);
-  if (!jsonText) return null;
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(jsonText);
-  } catch {
-    return null;
-  }
-
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-  const record = parsed as Record<string, unknown>;
-
-  if (record.found === false) {
-    return {
-      kind: "not_found",
-      term: nonEmptyString(record.term) ?? fallbackTerm,
-    };
-  }
-
-  if (record.found !== true) return null;
-
-  const entry = normalizeDictionaryEntry(record, nonEmptyString(record.term) ?? fallbackTerm, {
-    includeContext: true,
-  });
-  if (!entry) return null;
-  return { kind: "entry", entry };
+  const parsed = parseDictionaryResponseDetailed(rawText, fallbackTerm);
+  return parsed.ok ? parsed.result : null;
 }
 
 /**
- * Parses and validates a native structured-output JSON payload against the request schema and
- * dictionary business rules, returning null on any syntax, schema, or invariant violation.
+ * Parses and validates a native structured-output JSON payload, returning a structured failure
+ * reason when syntax, schema, or business invariants are violated.
  */
-export function parseNativeDictionaryResponse(
+export function parseNativeDictionaryResponseDetailed(
   rawText: string,
   input: DictionaryLookupInput,
-): DictionaryLookupResult | null {
+): DictionaryParseOutcome {
+  if (!rawText.trim()) {
+    return { ok: false, reason: "empty_output" };
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
-  } catch {
-    return null;
+  } catch (error) {
+    return {
+      ok: false,
+      reason: "invalid_json",
+      ...(error instanceof Error ? { detail: error.message } : {}),
+    };
   }
 
-  if (!validateDictionaryEntry(parsed)) return null;
+  if (!validateDictionaryEntry(parsed)) {
+    const detail = formatSchemaValidationDetail();
+    return { ok: false, reason: "schema_invalid", ...(detail ? { detail } : {}) };
+  }
   const record = parsed as {
     found: boolean;
     term: string;
@@ -425,7 +497,9 @@ export function parseNativeDictionaryResponse(
   };
 
   const term = nonEmptyString(record.term);
-  if (!term) return null;
+  if (!term) {
+    return { ok: false, reason: "missing_term" };
+  }
 
   if (!record.found) {
     if (
@@ -436,9 +510,9 @@ export function parseNativeDictionaryResponse(
       nonEmptyString(record.contextSenseSummary) !== undefined ||
       nonEmptyString(record.contextNote) !== undefined
     ) {
-      return null;
+      return { ok: false, reason: "invalid_not_found_payload" };
     }
-    return { kind: "not_found", term };
+    return { ok: true, result: { kind: "not_found", term } };
   }
 
   const hasContext = nonEmptyString(input.contextSentence) !== undefined;
@@ -447,14 +521,28 @@ export function parseNativeDictionaryResponse(
     (nonEmptyString(record.contextSenseSummary) !== undefined ||
       nonEmptyString(record.contextNote) !== undefined)
   ) {
-    return null;
+    return { ok: false, reason: "unexpected_context_fields" };
   }
 
   const entry = normalizeDictionaryEntry(record as Record<string, unknown>, term, {
     includeContext: hasContext,
   });
-  if (!entry) return null;
-  return { kind: "entry", entry };
+  if (!entry) {
+    return { ok: false, reason: "empty_senses" };
+  }
+  return { ok: true, result: { kind: "entry", entry } };
+}
+
+/**
+ * Parses and validates a native structured-output JSON payload against the request schema and
+ * dictionary business rules, returning null on any syntax, schema, or invariant violation.
+ */
+export function parseNativeDictionaryResponse(
+  rawText: string,
+  input: DictionaryLookupInput,
+): DictionaryLookupResult | null {
+  const parsed = parseNativeDictionaryResponseDetailed(rawText, input);
+  return parsed.ok ? parsed.result : null;
 }
 
 /** Returns the localized i18n error key for a dictionary channel failure reason. */

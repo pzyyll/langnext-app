@@ -12,7 +12,9 @@ import {
   buildDictionaryPrompt,
   dictionaryFailureKey,
   parseDictionaryResponse,
+  parseDictionaryResponseDetailed,
   parseNativeDictionaryResponse,
+  parseNativeDictionaryResponseDetailed,
   registerDictionaryIntegrations,
   type DictionaryLookupInput,
   type DictionaryLookupResult,
@@ -523,6 +525,77 @@ test("native dictionary parser: rejects fences, prose, schema violations, and bu
       withoutContextInput,
     ),
   ).toBeNull();
+});
+
+test("dictionary parser diagnostics: reports specific parse, schema, and invariant reasons", () => {
+  const withContextInput: DictionaryLookupInput = {
+    term: "ephemeral",
+    contextSentence: "Fame is ephemeral.",
+    explanationLanguage: "zh-CN",
+  };
+  const withoutContextInput: DictionaryLookupInput = {
+    term: "ephemeral",
+    explanationLanguage: "zh-CN",
+  };
+
+  expect(parseDictionaryResponseDetailed("   ", "upgrade")).toEqual({
+    ok: false,
+    reason: "empty_output",
+  });
+  expect(parseDictionaryResponseDetailed("Sorry, cannot help.", "upgrade")).toEqual({
+    ok: false,
+    reason: "missing_json",
+  });
+  expect(parseDictionaryResponseDetailed('{"found":true,"term":"up', "upgrade")).toEqual({
+    ok: false,
+    reason: "missing_json",
+  });
+  const badJson = parseDictionaryResponseDetailed('{"found":true,"term":up}', "upgrade");
+  expect(badJson.ok).toBe(false);
+  if (!badJson.ok) {
+    expect(badJson.reason).toBe("invalid_json");
+    expect(typeof badJson.detail).toBe("string");
+  }
+  expect(parseDictionaryResponseDetailed('{"term":"upgrade"}', "upgrade")).toEqual({
+    ok: false,
+    reason: "invalid_found_flag",
+  });
+  expect(parseDictionaryResponseDetailed('{"found":true,"senses":[]}', "upgrade")).toEqual({
+    ok: false,
+    reason: "empty_senses",
+  });
+
+  const badNative = parseNativeDictionaryResponseDetailed('{"found":true}', withContextInput);
+  expect(badNative.ok).toBe(false);
+  if (!badNative.ok) {
+    expect(badNative.reason).toBe("schema_invalid");
+    expect(typeof badNative.detail).toBe("string");
+  }
+  expect(
+    parseNativeDictionaryResponseDetailed(
+      JSON.stringify(
+        makeNativePayload({
+          found: false,
+          phonetics: [],
+          senses: [],
+          forms: [],
+          synonyms: ["alias"],
+          contextSenseSummary: "",
+          contextNote: "",
+        }),
+      ),
+      withContextInput,
+    ),
+  ).toEqual({
+    ok: false,
+    reason: "invalid_not_found_payload",
+  });
+  expect(
+    parseNativeDictionaryResponseDetailed(JSON.stringify(makeNativePayload()), withoutContextInput),
+  ).toEqual({
+    ok: false,
+    reason: "unexpected_context_fields",
+  });
 });
 
 test("dictionary anki format: formats term, phonetics, senses, and context sentence cleanly", () => {
