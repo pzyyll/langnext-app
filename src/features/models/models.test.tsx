@@ -357,7 +357,7 @@ test("tests connection and syncs remote models while preserving overrides and ma
 
   const antRequests = app.requests().filter((r) => r.url.includes("anthropic.com/v1/models"));
   expect(antRequests.length).toBe(2);
-  expect(antRequests[0]!.headers["anthropic-version"]).toBe("2023-06-01");
+  expect(antRequests[0]!.headers["anthropic-version"]).toBe("2026-10-21");
   expect(antRequests[0]!.headers["x-api-key"]).toBe("sk-openai-secret");
   expect(app.count("id:model-row-gpt-4o")).toBe(1);
   expect(app.shows("id:model-row-gpt-4o >> text:Custom GPT-4o")).toBe(true);

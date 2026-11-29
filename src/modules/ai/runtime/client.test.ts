@@ -384,6 +384,14 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
     { kind: "model", modelId: "claude-sonnet-4" },
   );
   expect(anthropicModel.url).toBe("https://api.anthropic.com/v1/messages");
+  expect(anthropicModel.headers["anthropic-version"]).toBe("2026-10-21");
+
+  const anthropicCatalog = harness.client.resolveRequestTarget(
+    { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
+    { kind: "catalog" },
+  );
+  expect(anthropicCatalog.url).toBe("https://api.anthropic.com/v1/models");
+  expect(anthropicCatalog.headers["anthropic-version"]).toBe("2026-10-21");
 });
 
 test("ai client: a disallowed protocol rejects even for fixed-catalog discovery", async () => {
@@ -1700,4 +1708,58 @@ test("native text rejection: preflights official DeepSeek routes without sending
   expect(JSON.parse(customRootMessages.requests[0]!.body!).output_config).toEqual({
     format: { type: "json_schema", schema: NATIVE_SCHEMA_REQUEST.schema },
   });
+});
+
+test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messages and custom root keep 2023-06-01 and temperature", async () => {
+  const officialHarness = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
+    }),
+  }));
+  await officialHarness.client.generateText(
+    { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
+    {
+      modelId: "claude-sonnet-4",
+      system: "Lookup",
+      user: "x",
+      temperature: 0.4,
+      structuredOutput: NATIVE_SCHEMA_REQUEST,
+    },
+  );
+  expect(officialHarness.requests[0]!.headers["anthropic-version"]).toBe("2026-10-21");
+  const officialBody = JSON.parse(officialHarness.requests[0]!.body!) as Record<string, unknown>;
+  expect("temperature" in officialBody).toBe(false);
+  expect(officialBody.output_config).toBeDefined();
+
+  const gatewayHarness = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ content: [{ type: "text", text: "ok" }] }),
+  }));
+  await gatewayHarness.client.generateText(
+    {
+      providerTypeId: "deepseek",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ds",
+    },
+    { modelId: "deepseek-chat", system: "Sys", user: "Hello", temperature: 0.4 },
+  );
+  await gatewayHarness.client.generateText(
+    {
+      providerTypeId: "custom",
+      protocolId: "anthropic",
+      baseUrl: "https://proxy.example.com/claude",
+      credential: "sk-custom",
+    },
+    { modelId: "claude-sonnet-4", system: "Sys", user: "Hello", temperature: 0.4 },
+  );
+
+  expect(gatewayHarness.requests[0]!.headers["anthropic-version"]).toBe("2023-06-01");
+  expect(JSON.parse(gatewayHarness.requests[0]!.body!).temperature).toBe(0.4);
+  expect(gatewayHarness.requests[1]!.headers["anthropic-version"]).toBe("2023-06-01");
+  expect(JSON.parse(gatewayHarness.requests[1]!.body!).temperature).toBe(0.4);
 });

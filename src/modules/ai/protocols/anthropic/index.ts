@@ -26,8 +26,11 @@ import {
   requireValidNativeStatus,
 } from "../shared";
 
-/** Anthropic API version sent with every Messages and catalog request. */
+/** Anthropic API version sent with gateway and compatible Messages requests. */
 export const ANTHROPIC_API_VERSION = "2023-06-01";
+/** Current Anthropic API version sent to the official first-party root. */
+export const ANTHROPIC_OFFICIAL_API_VERSION = "2026-10-21";
+const ANTHROPIC_OFFICIAL_ORIGIN = "https://api.anthropic.com";
 /** Catalog pages fetched at most, so a broken cursor cannot loop forever. */
 export const ANTHROPIC_MAX_CATALOG_PAGES = 10;
 /** Default `max_tokens` sent when the preset leaves max output tokens unset. */
@@ -36,6 +39,15 @@ export const ANTHROPIC_DEFAULT_MAX_TOKENS = 1024;
 /** Strips one trailing `/v1` so the standard version segment is added once. */
 function anthropicRoot(baseUrl: string): string {
   return normalizeRequestRoot(baseUrl).replace(/\/v1$/, "");
+}
+
+function isOfficialAnthropicRoot(baseUrl: string): boolean {
+  try {
+    const parsed = new URL(anthropicRoot(baseUrl));
+    return parsed.origin === ANTHROPIC_OFFICIAL_ORIGIN && parsed.pathname === "/";
+  } catch {
+    return false;
+  }
 }
 
 /** Collects `text` blocks, ignoring `thinking` and tool blocks. */
@@ -76,6 +88,7 @@ function requireNativeAnthropicCompletion(payload: Record<string, unknown>): voi
 function anthropicBody(
   request: BufferedTextGenerationRequest,
   stream: boolean,
+  officialRoot: boolean,
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: requireModelId({ kind: "model", modelId: request.modelId }),
@@ -89,7 +102,7 @@ function anthropicBody(
   if (request.system.trim().length > 0) {
     body.system = request.system;
   }
-  if (request.temperature !== null && request.temperature !== undefined) {
+  if (!officialRoot && request.temperature !== null && request.temperature !== undefined) {
     body.temperature = request.temperature;
   }
   if (request.disableReasoning) {
@@ -139,7 +152,9 @@ function anthropicImageBody(request: ImageTextGenerationRequest): Record<string,
 function anthropicHeaders(connection: ProtocolConnection): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
-    "anthropic-version": ANTHROPIC_API_VERSION,
+    "anthropic-version": isOfficialAnthropicRoot(connection.baseUrl)
+      ? ANTHROPIC_OFFICIAL_API_VERSION
+      : ANTHROPIC_API_VERSION,
   };
   const token = normalizeCredential(connection.credential);
   if (token) {
@@ -227,12 +242,16 @@ export const anthropicProtocol: ProtocolDefinition = {
       kind: "model",
       modelId: request.modelId,
     });
-    const payload = await context.http.postJson(target, anthropicBody(request, false), {
-      signal: context.signal,
-      timeoutMs: context.timeoutMs,
-      redirect: "error",
-      classifyErrorResponse: (status, body) => classifyAnthropicError(status, body, request),
-    });
+    const payload = await context.http.postJson(
+      target,
+      anthropicBody(request, false, isOfficialAnthropicRoot(connection.baseUrl)),
+      {
+        signal: context.signal,
+        timeoutMs: context.timeoutMs,
+        redirect: "error",
+        classifyErrorResponse: (status, body) => classifyAnthropicError(status, body, request),
+      },
+    );
     if (request.structuredOutput) {
       requireNativeAnthropicCompletion(payload);
     }
@@ -268,34 +287,38 @@ export const anthropicProtocol: ProtocolDefinition = {
       stream: true,
     });
     let text = "";
-    await context.http.postEventStream(target, anthropicBody(request, true), {
-      signal: context.signal,
-      timeoutMs: context.timeoutMs,
-      redirect: "error",
-      onEvent: (data) => {
-        const payload = parseEventPayload(data);
-        if (!payload) return;
-        let part = "";
-        if (payload.type === "error") {
-          throw new ProviderProtocolError(
-            "invalid_response",
-            t("protocol.error.streamInterrupted"),
-          );
-        }
-        if (payload.type === "content_block_delta" && isPlainObject(payload.delta)) {
-          const delta = payload.delta;
-          if (delta.type === "text_delta" && typeof delta.text === "string") {
-            part = delta.text;
+    await context.http.postEventStream(
+      target,
+      anthropicBody(request, true, isOfficialAnthropicRoot(connection.baseUrl)),
+      {
+        signal: context.signal,
+        timeoutMs: context.timeoutMs,
+        redirect: "error",
+        onEvent: (data) => {
+          const payload = parseEventPayload(data);
+          if (!payload) return;
+          let part = "";
+          if (payload.type === "error") {
+            throw new ProviderProtocolError(
+              "invalid_response",
+              t("protocol.error.streamInterrupted"),
+            );
           }
-        } else if (Array.isArray(payload.content)) {
-          // A gateway that ignored the stream flag sends the complete message at once.
-          part = anthropicTextParts(payload).join("");
-        }
-        if (part.length === 0) return;
-        text += part;
-        context.onText(text);
+          if (payload.type === "content_block_delta" && isPlainObject(payload.delta)) {
+            const delta = payload.delta;
+            if (delta.type === "text_delta" && typeof delta.text === "string") {
+              part = delta.text;
+            }
+          } else if (Array.isArray(payload.content)) {
+            // A gateway that ignored the stream flag sends the complete message at once.
+            part = anthropicTextParts(payload).join("");
+          }
+          if (part.length === 0) return;
+          text += part;
+          context.onText(text);
+        },
       },
-    });
+    );
     return requireGeneratedText([text]);
   },
 };

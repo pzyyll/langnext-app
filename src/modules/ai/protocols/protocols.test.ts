@@ -671,6 +671,68 @@ test("Anthropic native schema: sends output_config.format on 2023-06-01 without 
   });
 });
 
+test("Anthropic 2026-10-21: official root updates version across list, text, stream, and image and omits temperature", async () => {
+  const log: RequestLog[] = [];
+  const http = createJsonHttpClient({
+    fetchImpl: fixedFetch(
+      {
+        data: [{ id: "claude-sonnet-4" }],
+        has_more: false,
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
+      },
+      log,
+    ),
+  });
+  const official = { baseUrl: "https://api.anthropic.com", credential: "sk-ant-dummy" };
+
+  await anthropicProtocol.listModels(official, { http });
+  expect(log[0]!.headers["anthropic-version"]).toBe("2026-10-21");
+
+  await anthropicProtocol.generateText!(
+    official,
+    {
+      modelId: "claude-sonnet-4",
+      system: "Lookup",
+      user: "x",
+      temperature: 0.2,
+      structuredOutput: TEST_STRUCTURED_OUTPUT,
+    },
+    { http },
+  );
+  expect(log[1]!.headers["anthropic-version"]).toBe("2026-10-21");
+  const bufferedBody = JSON.parse(log[1]!.body!) as Record<string, unknown>;
+  expect("temperature" in bufferedBody).toBe(false);
+  expect(bufferedBody.output_config).toEqual({
+    format: {
+      type: "json_schema",
+      schema: TEST_STRUCTURED_OUTPUT.schema,
+    },
+  });
+
+  await anthropicProtocol.generateTextFromImage!(
+    official,
+    { modelId: "claude-sonnet-4", system: "", user: "Read", image: PNG_IMAGE },
+    { http },
+  );
+  expect(log[2]!.headers["anthropic-version"]).toBe("2026-10-21");
+
+  const streamLog: RequestLog[] = [];
+  const streamHttp = createJsonHttpClient({
+    fetchImpl: sseFetch(
+      ['data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}\n\n'],
+      streamLog,
+    ),
+  });
+  await anthropicProtocol.streamText!(
+    official,
+    { modelId: "claude-sonnet-4", system: "Sys", user: "Hello", temperature: 0.3 },
+    { http: streamHttp, onText: () => {} },
+  );
+  expect(streamLog[0]!.headers["anthropic-version"]).toBe("2026-10-21");
+  expect("temperature" in JSON.parse(streamLog[0]!.body!)).toBe(false);
+});
+
 test("Anthropic native schema: omits output_config when structuredOutput is undefined", async () => {
   const log: RequestLog[] = [];
   const http = createJsonHttpClient({
