@@ -5,6 +5,7 @@ import { createJsonHttpClient } from "../runtime/http";
 import type { FetchLike, HttpResponseLike } from "../../../services/http";
 import { anthropicProtocol } from "./anthropic";
 import { geminiProtocol } from "./gemini";
+import { geminiV1BetaProtocol } from "./gemini-v1beta";
 import { openAIChatProtocol } from "./openai-chat";
 import { openAIResponsesProtocol } from "./openai-responses";
 import type { ProtocolDefinition } from "../contracts/protocol";
@@ -214,7 +215,7 @@ test("ai protocol: Gemini paginates with pageToken", async () => {
 test("ai protocol: Gemini model targets encode the model ID", () => {
   const connection = { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" };
 
-  const model = geminiProtocol.resolveTarget(connection, {
+  const model = geminiV1BetaProtocol.resolveTarget(connection, {
     kind: "model",
     modelId: "models/gemini-2.5-flash",
   });
@@ -223,7 +224,7 @@ test("ai protocol: Gemini model targets encode the model ID", () => {
     "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:generateContent?key=AIza-dummy",
   );
 
-  const nested = geminiProtocol.resolveTarget(connection, {
+  const nested = geminiV1BetaProtocol.resolveTarget(connection, {
     kind: "model",
     modelId: "publishers/google/models/gemini-2.5-pro",
   });
@@ -371,13 +372,25 @@ test("ai protocol: existing /v1 and /v1beta roots stay normalized", () => {
     "https://proxy.example.com/gemini/v1",
     "https://proxy.example.com/gemini/v1beta",
   ]) {
-    const target = geminiProtocol.resolveTarget(
+    const target = geminiV1BetaProtocol.resolveTarget(
       { baseUrl, credential: "AIza-dummy" },
       { kind: "model", modelId: "gemini-2.5-pro" },
     );
     expect(target.url).toBe(
       "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-pro:generateContent?key=AIza-dummy",
     );
+  }
+
+  for (const baseUrl of [
+    "https://generativelanguage.googleapis.com",
+    "https://generativelanguage.googleapis.com/v1",
+    "https://generativelanguage.googleapis.com/v1beta",
+  ]) {
+    const target = geminiProtocol.resolveTarget(
+      { baseUrl, credential: "AIza-dummy" },
+      { kind: "model", modelId: "gemini-3.8-flash" },
+    );
+    expect(target.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
   }
 });
 
@@ -770,7 +783,7 @@ test("text generation: Gemini sends systemInstruction and contents and excludes 
     ),
   });
 
-  const text = await geminiProtocol.generateText!(
+  const text = await geminiV1BetaProtocol.generateText!(
     { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
     {
       modelId: "gemini-2.5-flash",
@@ -794,7 +807,7 @@ test("text generation: Gemini sends systemInstruction and contents and excludes 
     contents: [{ role: "user", parts: [{ text: "Hello" }] }],
   });
 
-  await geminiProtocol.generateText!(
+  await geminiV1BetaProtocol.generateText!(
     { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
     {
       modelId: "gemini-2.5-flash",
@@ -830,7 +843,7 @@ test("Gemini native schema: sends generationConfig.responseFormat on generateCon
     ),
   });
 
-  const text = await geminiProtocol.generateText!(
+  const text = await geminiV1BetaProtocol.generateText!(
     { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
     {
       modelId: "gemini-2.5-flash",
@@ -867,7 +880,7 @@ test("Gemini native schema: omits responseFormat when structuredOutput is undefi
     fetchImpl: fixedFetch({ candidates: [{ content: { parts: [{ text: "Bonjour" }] } }] }, log),
   });
 
-  await geminiProtocol.generateText!(
+  await geminiV1BetaProtocol.generateText!(
     { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
     { modelId: "gemini-2.5-flash", system: "Sys", user: "Hello", temperature: 0.4 },
     { http },
@@ -1010,7 +1023,7 @@ test("text streaming: Gemini streams candidate parts from the SSE endpoint with 
     ),
   });
 
-  const text = await geminiProtocol.streamText!(
+  const text = await geminiV1BetaProtocol.streamText!(
     { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
     { modelId: "gemini-2.5-flash", system: "Sys", user: "Hello", disableReasoning: true },
     { http, onText: () => {} },
@@ -1081,10 +1094,10 @@ test("text generation: rejects missing or blank text output as invalid_response"
     { protocol: anthropicProtocol, body: { content: [{ type: "thinking", thinking: "think" }] } },
     { protocol: anthropicProtocol, body: { content: [{ type: "text", text: " \n " }] } },
     {
-      protocol: geminiProtocol,
+      protocol: geminiV1BetaProtocol,
       body: { candidates: [{ content: { parts: [{ thought: true, text: "x" }] } }] },
     },
-    { protocol: geminiProtocol, body: { candidates: [] } },
+    { protocol: geminiV1BetaProtocol, body: { candidates: [] } },
   ];
 
   for (const item of cases) {
@@ -1300,7 +1313,7 @@ test("native response status: Anthropic accepts end_turn and rejects max_tokens,
   }
 });
 
-test("native response status: Gemini accepts STOP and rejects prompt blocks, MAX_TOKENS, safety, and missing finishReason", async () => {
+test("native response status: Gemini v1beta accepts STOP and rejects prompt blocks, MAX_TOKENS, safety, and missing finishReason", async () => {
   const connection = { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" };
   const request = {
     modelId: "gemini-2.5-flash",
@@ -1314,7 +1327,7 @@ test("native response status: Gemini accepts STOP and rejects prompt blocks, MAX
       candidates: [{ finishReason: "STOP", content: { parts: [{ text: VALID_JSON_TEXT }] } }],
     }),
   });
-  expect(await geminiProtocol.generateText!(connection, request, { http: okHttp })).toBe(
+  expect(await geminiV1BetaProtocol.generateText!(connection, request, { http: okHttp })).toBe(
     VALID_JSON_TEXT,
   );
 
@@ -1350,12 +1363,12 @@ test("native response status: Gemini accepts STOP and rejects prompt blocks, MAX
 
   for (const item of rejectedCases) {
     const http = createJsonHttpClient({ fetchImpl: fixedFetch(item.body) });
-    await expect(geminiProtocol.generateText!(connection, request, { http })).rejects.toMatchObject(
-      {
-        kind: "invalid_response",
-        message: item.message,
-      },
-    );
+    await expect(
+      geminiV1BetaProtocol.generateText!(connection, request, { http }),
+    ).rejects.toMatchObject({
+      kind: "invalid_response",
+      message: item.message,
+    });
   }
 });
 
@@ -1524,7 +1537,7 @@ test("protocol image input: Messages sends a base64 image block", async () => {
   });
 });
 
-test("protocol image input: Gemini sends inlineData parts", async () => {
+test("protocol image input: Gemini v1beta sends inlineData parts", async () => {
   const log: RequestLog[] = [];
   const http = createJsonHttpClient({
     fetchImpl: fixedFetch(
@@ -1540,7 +1553,7 @@ test("protocol image input: Gemini sends inlineData parts", async () => {
     ),
   });
 
-  const text = await geminiProtocol.generateTextFromImage!(
+  const text = await geminiV1BetaProtocol.generateTextFromImage!(
     { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
     {
       modelId: "gemini-2.5-flash",
@@ -1642,7 +1655,7 @@ test("protocol image input: rejects output the provider marks as truncated", asy
       },
     },
     {
-      protocol: geminiProtocol,
+      protocol: geminiV1BetaProtocol,
       body: {
         candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "partial" }] } }],
       },
@@ -1660,7 +1673,7 @@ test("protocol image input: rejects output the provider marks as truncated", asy
   }
 });
 
-test("Gemini Interactions buffered: routes official buffered models to v1/interactions while preserving catalog, stream, and gateways", () => {
+test("Gemini Interactions: always targets v1/interactions, whatever root the connection uses", () => {
   for (const baseUrl of [
     "https://generativelanguage.googleapis.com",
     "https://generativelanguage.googleapis.com/v1beta",
@@ -1694,21 +1707,64 @@ test("Gemini Interactions buffered: routes official buffered models to v1/intera
     expect(streamed.headers["Api-Revision"]).toBe("2026-05-20");
   }
 
-  const gateway = geminiProtocol.resolveTarget(
-    { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
-    { kind: "model", modelId: "gemini-3.8-flash" },
-  );
-  expect(gateway.url).toBe(
-    "https://proxy.example.com/gemini/v1beta/models/gemini-3.8-flash:generateContent?key=AIza-dummy",
-  );
+  // A relay keeps the same wire surface: the channel never falls back to generateContent.
+  for (const baseUrl of [
+    "https://proxy.example.com/gemini",
+    "https://proxy.example.com/gemini/v1beta",
+  ]) {
+    const buffered = geminiProtocol.resolveTarget(
+      { baseUrl, credential: "AIza-dummy" },
+      { kind: "model", modelId: "gemini-3.8-flash" },
+    );
+    expect(buffered.method).toBe("POST");
+    expect(buffered.url).toBe("https://proxy.example.com/gemini/v1/interactions");
+    expect(buffered.headers["x-goog-api-key"]).toBe("AIza-dummy");
+    expect(buffered.headers["Api-Revision"]).toBe("2026-05-20");
 
-  const gatewayStream = geminiProtocol.resolveTarget(
-    { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
-    { kind: "model", modelId: "gemini-3.8-flash", stream: true },
-  );
-  expect(gatewayStream.url).toBe(
-    "https://proxy.example.com/gemini/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse&key=AIza-dummy",
-  );
+    const streamed = geminiProtocol.resolveTarget(
+      { baseUrl, credential: "AIza-dummy" },
+      { kind: "model", modelId: "gemini-3.8-flash", stream: true },
+    );
+    expect(streamed.url).toBe("https://proxy.example.com/gemini/v1/interactions");
+    expect(streamed.headers.Accept).toBe("text/event-stream");
+  }
+});
+
+test("Gemini v1beta: always targets generateContent, whatever root the connection uses", () => {
+  const cases = [
+    {
+      baseUrl: "https://proxy.example.com/gemini",
+      generate:
+        "https://proxy.example.com/gemini/v1beta/models/gemini-3.8-flash:generateContent?key=AIza-dummy",
+      stream:
+        "https://proxy.example.com/gemini/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse&key=AIza-dummy",
+    },
+    {
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      generate:
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=AIza-dummy",
+      stream:
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse&key=AIza-dummy",
+    },
+  ];
+
+  for (const item of cases) {
+    const connection = { baseUrl: item.baseUrl, credential: "AIza-dummy" };
+    const buffered = geminiV1BetaProtocol.resolveTarget(connection, {
+      kind: "model",
+      modelId: "gemini-3.8-flash",
+    });
+    expect(buffered.method).toBe("POST");
+    expect(buffered.url).toBe(item.generate);
+
+    const streamed = geminiV1BetaProtocol.resolveTarget(connection, {
+      kind: "model",
+      modelId: "gemini-3.8-flash",
+      stream: true,
+    });
+    expect(streamed.method).toBe("POST");
+    expect(streamed.url).toBe(item.stream);
+  }
 });
 
 test("Gemini Interactions buffered: sends Interactions body, maps thinking_level cleanly, extracts final model_output step, and checks status", async () => {
@@ -2158,7 +2214,7 @@ test("protocol image input: forwards maxOutputTokens on Chat, Responses, Anthrop
       log,
     ),
   });
-  await geminiProtocol.generateTextFromImage!(
+  await geminiV1BetaProtocol.generateTextFromImage!(
     { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-1" },
     {
       modelId: "gemini-2.5-flash",

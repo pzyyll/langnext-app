@@ -2,6 +2,7 @@ import { t } from "nsh/i18n";
 import { expect, open, test } from "nsh/test";
 import { anthropicProtocol } from "../protocols/anthropic";
 import { geminiProtocol } from "../protocols/gemini";
+import { geminiV1BetaProtocol } from "../protocols/gemini-v1beta";
 import { openAIChatProtocol } from "../protocols/openai-chat";
 import { openAIResponsesProtocol } from "../protocols/openai-responses";
 import { anthropicProvider } from "../providers/anthropic/definition";
@@ -274,6 +275,7 @@ function registerBuiltIns(registry: ReturnType<typeof createAiRegistry>): void {
   registry.registerProtocol(openAIResponsesProtocol);
   registry.registerProtocol(anthropicProtocol);
   registry.registerProtocol(geminiProtocol);
+  registry.registerProtocol(geminiV1BetaProtocol);
   registry.registerProvider(openaiProvider);
   registry.registerProvider(geminiProvider);
   registry.registerProvider(anthropicProvider);
@@ -362,7 +364,13 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
   expect(registry.getProvider("gemini").allowedProtocolIds).toEqual(["gemini"]);
   expect(registry.getProvider("anthropic").allowedProtocolIds).toEqual(["anthropic"]);
   expect(registry.getProvider("custom").defaultBaseUrl).toBeNull();
-  expect(registry.getProvider("custom").allowedProtocolIds).toHaveLength(4);
+  expect(registry.getProvider("custom").allowedProtocolIds).toEqual([
+    "openai-compatible",
+    "openai-responses",
+    "anthropic",
+    "gemini",
+    "gemini-v1beta",
+  ]);
   expect(registry.getProvider("gemini").catalogProviderId).toBe("google");
 
   const openaiModel = harness.client.resolveRequestTarget(
@@ -378,6 +386,17 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
   expect(geminiModel.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
   expect(geminiModel.headers["x-goog-api-key"]).toBe("AIza");
   expect(geminiModel.headers["Api-Revision"]).toBe("2026-05-20");
+
+  const geminiRelayModel = harness.client.resolveRequestTarget(
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini",
+      baseUrl: "https://proxy.example.com/gemini",
+      credential: "AIza",
+    },
+    { kind: "model", modelId: "gemini-3.8-flash" },
+  );
+  expect(geminiRelayModel.url).toBe("https://proxy.example.com/gemini/v1/interactions");
 
   const anthropicModel = harness.client.resolveRequestTarget(
     { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
@@ -403,6 +422,16 @@ test("ai client: a disallowed protocol rejects even for fixed-catalog discovery"
         protocolId: "gemini",
         baseUrl: "https://proxy.example.com/deepseek",
         credential: "sk-ds-dummy",
+      }),
+    { kind: "invalid_request", message: t("models.error.unsupportedProtocol") },
+  );
+  await expectClientError(
+    () =>
+      harness.client.testConnection({
+        providerTypeId: "gemini",
+        protocolId: "gemini-v1beta",
+        baseUrl: "https://proxy.example.com/gemini",
+        credential: "AIza",
       }),
     { kind: "invalid_request", message: t("models.error.unsupportedProtocol") },
   );
@@ -759,8 +788,8 @@ test("provider routing: Gemini API catalog and model targets preserve prefix", (
 
   const model = harness.client.resolveRequestTarget(
     {
-      providerTypeId: "gemini",
-      protocolId: "gemini",
+      providerTypeId: "custom",
+      protocolId: "gemini-v1beta",
       baseUrl: "https://proxy.example.com/gemini",
       credential: "AIza-dummy",
     },
@@ -1054,8 +1083,8 @@ test("text generation: surfaces JSON rejection, HTTP 401, and HTTP 429 without l
   try {
     await leakingNetwork.client.generateText(
       {
-        providerTypeId: "gemini",
-        protocolId: "gemini",
+        providerTypeId: "custom",
+        protocolId: "gemini-v1beta",
         baseUrl: "https://proxy.example.com/gemini",
         credential: "AIza-super-secret",
       },
@@ -1329,8 +1358,8 @@ test("native text rejection: classifies explicit format rejections across adapte
     {
       label: "gemini gateway generateContent",
       conn: {
-        providerTypeId: "gemini",
-        protocolId: "gemini",
+        providerTypeId: "custom",
+        protocolId: "gemini-v1beta",
         baseUrl: "https://proxy.example.com/gemini",
         credential: "AIza-gem",
       } satisfies AiClientInput,
@@ -1476,8 +1505,8 @@ test("native text rejection: retries once without reasoning hint on explicit rea
     },
     {
       conn: {
-        providerTypeId: "gemini",
-        protocolId: "gemini",
+        providerTypeId: "custom",
+        protocolId: "gemini-v1beta",
         baseUrl: "https://proxy.example.com/gemini",
         credential: "AIza",
       } satisfies AiClientInput,
@@ -1519,7 +1548,7 @@ test("native text rejection: retries once without reasoning hint on explicit rea
     expect(harness.requests).toHaveLength(2);
     const first = JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>;
     const second = JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>;
-    if (item.conn.protocolId === "gemini" && item.conn.baseUrl === null) {
+    if (item.conn.protocolId === "gemini") {
       expect((first.generation_config as Record<string, unknown>)[item.reasoningKey]).toBe("low");
       expect(first[item.formatKey]).toBeDefined();
       expect(second.generation_config).toBeUndefined();
@@ -1528,7 +1557,7 @@ test("native text rejection: retries once without reasoning hint on explicit rea
         mime_type: "application/json",
         schema: NATIVE_SCHEMA_REQUEST.schema,
       });
-    } else if (item.conn.protocolId === "gemini") {
+    } else if (item.conn.protocolId === "gemini-v1beta") {
       expect((first.generationConfig as Record<string, unknown>)[item.reasoningKey]).toBeDefined();
       expect((first.generationConfig as Record<string, unknown>)[item.formatKey]).toBeDefined();
       expect(
@@ -1887,8 +1916,8 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
   }));
   const gatewayText = await gatewayHarness.client.streamText(
     {
-      providerTypeId: "gemini",
-      protocolId: "gemini",
+      providerTypeId: "custom",
+      protocolId: "gemini-v1beta",
       baseUrl: "https://proxy.example.com/gemini",
       credential: "AIza-gw",
     },

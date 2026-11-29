@@ -21,6 +21,7 @@ test("ai setup: initializing twice keeps one ordered built-in set", () => {
     "openai-responses",
     "anthropic",
     "gemini",
+    "gemini-v1beta",
   ]);
   expect(aiRegistry.listProviders().map((provider) => provider.id)).toEqual([
     "openai",
@@ -46,6 +47,7 @@ test("ai setup: registers built-in protocols, providers, and presentations in a 
     "openai-responses",
     "anthropic",
     "gemini",
+    "gemini-v1beta",
   ]);
   expect(fresh.list("provider").map((provider) => provider.id)).toEqual([
     "openai",

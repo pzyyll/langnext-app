@@ -722,6 +722,7 @@ ai:
     openaiResponses: OpenAI Responses
     anthropic: Anthropic Messages
     gemini: Gemini API
+    geminiV1Beta: Gemini V1 Beta
   error:
     duplicateModule: "已注册 ID 为“%{id}”的模块。"
     unknownProvider: "未知或无效的服务商类型“%{id}”。"

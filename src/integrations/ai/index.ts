@@ -2,6 +2,7 @@
 // ABOUTME: The production assembly and isolated tests call this with one registry instance.
 import { anthropicProtocol } from "../../modules/ai/protocols/anthropic";
 import { geminiProtocol } from "../../modules/ai/protocols/gemini";
+import { geminiV1BetaProtocol } from "../../modules/ai/protocols/gemini-v1beta";
 import { openAIChatProtocol } from "../../modules/ai/protocols/openai-chat";
 import { openAIResponsesProtocol } from "../../modules/ai/protocols/openai-responses";
 import { anthropicPresentation } from "../../modules/ai/providers/anthropic/presentation";
@@ -22,6 +23,7 @@ export function registerAiIntegrations(registry: IntegrationRegistry): void {
   registry.registerProtocol(openAIResponsesProtocol);
   registry.registerProtocol(anthropicProtocol);
   registry.registerProtocol(geminiProtocol);
+  registry.registerProtocol(geminiV1BetaProtocol);
 
   registry.registerProvider(openaiProvider);
   registry.registerProvider(geminiProvider);

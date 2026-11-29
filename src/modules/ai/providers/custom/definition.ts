@@ -4,7 +4,13 @@ import type { ProviderDefinition } from "../../contracts/provider";
 export const customProvider: ProviderDefinition = {
   id: "custom",
   labelKey: "models.preset.custom",
-  allowedProtocolIds: ["openai-compatible", "openai-responses", "anthropic", "gemini"],
+  allowedProtocolIds: [
+    "openai-compatible",
+    "openai-responses",
+    "anthropic",
+    "gemini",
+    "gemini-v1beta",
+  ],
   defaultProtocolId: "openai-compatible",
   defaultBaseUrl: null,
   catalogProviderId: null,
