@@ -11,6 +11,7 @@ import {
   buildDictionaryPrompt,
   dictionaryFailureKey,
   parseDictionaryResponse,
+  parseNativeDictionaryResponse,
   registerDictionaryIntegrations,
   type DictionaryLookupInput,
   type DictionaryLookupResult,
@@ -266,6 +267,259 @@ test("dictionary prompt and parser: parseDictionaryResponse rejects malformed or
   ).toBeNull();
   expect(dictionaryFailureKey("invalid_response")).toBe("dictionary.error.invalid_response");
   expect(dictionaryFailureKey("auth")).toBe("dictionary.error.auth");
+});
+
+function makeNativePayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    found: true,
+    term: "ephemeral",
+    phonetics: [
+      { label: "US", ipa: "/ɪˈfɛmərəl/" },
+      { label: "UK", ipa: "/ɪˈfɛmərəl/" },
+    ],
+    senses: [
+      {
+        partOfSpeech: "adj.",
+        glosses: ["短暂的", "转瞬即逝的"],
+        example: "Fashion is by nature ephemeral.",
+        exampleTranslation: "时尚本质上是转瞬即逝的。",
+      },
+    ],
+    forms: [{ label: "noun", value: "ephemerality" }],
+    synonyms: ["fleeting", "transient"],
+    contextSenseSummary: "此处指“转瞬即逝的”。",
+    contextNote: "常形容流行或热度维持时间极短。",
+    ...overrides,
+  };
+}
+
+test("native dictionary parser: parses complete entry, complete not_found, and entry without context", () => {
+  const withContext = parseNativeDictionaryResponse(JSON.stringify(makeNativePayload()), {
+    term: "ephemeral",
+    contextSentence: "Fame is ephemeral.",
+    explanationLanguage: "zh-CN",
+  });
+  expect(withContext).toEqual({
+    kind: "entry",
+    entry: {
+      found: true,
+      term: "ephemeral",
+      phonetics: [
+        { label: "US", ipa: "/ɪˈfɛmərəl/" },
+        { label: "UK", ipa: "/ɪˈfɛmərəl/" },
+      ],
+      senses: [
+        {
+          partOfSpeech: "adj.",
+          glosses: ["短暂的", "转瞬即逝的"],
+          example: "Fashion is by nature ephemeral.",
+          exampleTranslation: "时尚本质上是转瞬即逝的。",
+        },
+      ],
+      forms: [{ label: "noun", value: "ephemerality" }],
+      synonyms: ["fleeting", "transient"],
+      contextSenseSummary: "此处指“转瞬即逝的”。",
+      contextNote: "常形容流行或热度维持时间极短。",
+    },
+  });
+
+  const notFound = parseNativeDictionaryResponse(
+    JSON.stringify({
+      found: false,
+      term: "asdfqwer",
+      phonetics: [],
+      senses: [],
+      forms: [],
+      synonyms: [],
+      contextSenseSummary: "",
+      contextNote: "",
+    }),
+    { term: "asdfqwer", explanationLanguage: "en" },
+  );
+  expect(notFound).toEqual({ kind: "not_found", term: "asdfqwer" });
+
+  const withoutContext = parseNativeDictionaryResponse(
+    JSON.stringify(
+      makeNativePayload({
+        forms: [],
+        synonyms: [],
+        contextSenseSummary: "",
+        contextNote: "",
+      }),
+    ),
+    { term: "ephemeral", explanationLanguage: "zh-CN" },
+  );
+  expect(withoutContext).toEqual({
+    kind: "entry",
+    entry: {
+      found: true,
+      term: "ephemeral",
+      phonetics: [
+        { label: "US", ipa: "/ɪˈfɛmərəl/" },
+        { label: "UK", ipa: "/ɪˈfɛmərəl/" },
+      ],
+      senses: [
+        {
+          partOfSpeech: "adj.",
+          glosses: ["短暂的", "转瞬即逝的"],
+          example: "Fashion is by nature ephemeral.",
+          exampleTranslation: "时尚本质上是转瞬即逝的。",
+        },
+      ],
+    },
+  });
+});
+
+test("native dictionary parser: rejects fences, prose, schema violations, and business rule violations", () => {
+  const withContextInput: DictionaryLookupInput = {
+    term: "ephemeral",
+    contextSentence: "Fame is ephemeral.",
+    explanationLanguage: "zh-CN",
+  };
+  const withoutContextInput: DictionaryLookupInput = {
+    term: "ephemeral",
+    explanationLanguage: "zh-CN",
+  };
+
+  const validJson = JSON.stringify(makeNativePayload());
+  expect(
+    parseNativeDictionaryResponse(`\`\`\`json\n${validJson}\n\`\`\``, withContextInput),
+  ).toBeNull();
+  expect(parseNativeDictionaryResponse(`Result: ${validJson}`, withContextInput)).toBeNull();
+
+  // Missing root property
+  const missingRoot = makeNativePayload();
+  delete missingRoot.contextNote;
+  expect(parseNativeDictionaryResponse(JSON.stringify(missingRoot), withContextInput)).toBeNull();
+
+  // Missing nested property
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(makeNativePayload({ phonetics: [{ label: "US" }] })),
+      withContextInput,
+    ),
+  ).toBeNull();
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(
+        makeNativePayload({
+          senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"], example: "x" }],
+        }),
+      ),
+      withContextInput,
+    ),
+  ).toBeNull();
+
+  // Wrong types
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(makeNativePayload({ found: "true" })),
+      withContextInput,
+    ),
+  ).toBeNull();
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(makeNativePayload({ synonyms: "fleeting" })),
+      withContextInput,
+    ),
+  ).toBeNull();
+
+  // Extra root and nested properties
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(makeNativePayload({ extra: 1 })),
+      withContextInput,
+    ),
+  ).toBeNull();
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(makeNativePayload({ forms: [{ label: "noun", value: "x", extra: 1 }] })),
+      withContextInput,
+    ),
+  ).toBeNull();
+
+  // found:true with no usable sense or blank term
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(makeNativePayload({ senses: [] })),
+      withContextInput,
+    ),
+  ).toBeNull();
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(
+        makeNativePayload({
+          senses: [{ partOfSpeech: "n.", glosses: ["   "], example: "", exampleTranslation: "" }],
+        }),
+      ),
+      withContextInput,
+    ),
+  ).toBeNull();
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(makeNativePayload({ term: "   " })),
+      withContextInput,
+    ),
+  ).toBeNull();
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(
+        makeNativePayload({
+          found: false,
+          term: "   ",
+          phonetics: [],
+          senses: [],
+          forms: [],
+          synonyms: [],
+          contextSenseSummary: "",
+          contextNote: "",
+        }),
+      ),
+      withoutContextInput,
+    ),
+  ).toBeNull();
+
+  // Nonempty entry fields on found:false
+  const notFoundViolations = [
+    { phonetics: [{ label: "US", ipa: "/x/" }] },
+    { senses: [{ partOfSpeech: "n.", glosses: ["x"], example: "", exampleTranslation: "" }] },
+    { forms: [{ label: "plural", value: "xs" }] },
+    { synonyms: ["other"] },
+    { contextSenseSummary: "summary" },
+    { contextNote: "note" },
+  ];
+  for (const patch of notFoundViolations) {
+    expect(
+      parseNativeDictionaryResponse(
+        JSON.stringify({
+          found: false,
+          term: "asdfqwer",
+          phonetics: [],
+          senses: [],
+          forms: [],
+          synonyms: [],
+          contextSenseSummary: "",
+          contextNote: "",
+          ...patch,
+        }),
+        withContextInput,
+      ),
+    ).toBeNull();
+  }
+
+  // Populated context fields without a context sentence
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(makeNativePayload({ contextNote: "" })),
+      withoutContextInput,
+    ),
+  ).toBeNull();
+  expect(
+    parseNativeDictionaryResponse(
+      JSON.stringify(makeNativePayload({ contextSenseSummary: "" })),
+      withoutContextInput,
+    ),
+  ).toBeNull();
 });
 
 test("dictionary anki format: formats term, phonetics, senses, and context sentence cleanly", () => {

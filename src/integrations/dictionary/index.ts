@@ -7,6 +7,7 @@ export {
   dictionaryFailureKey,
   isDictionaryChannelFailure,
   parseDictionaryResponse,
+  parseNativeDictionaryResponse,
   type DictionaryChannelFailure,
   type DictionaryChannelOutcome,
   type DictionaryEntry,

@@ -1,4 +1,5 @@
 import type { LanguageId } from "../../framework/languages";
+import validateDictionaryEntry from "./schema-validator.js";
 
 export interface DictionaryPhonetic {
   /** Regional label such as `US` or `UK`; empty when the transcription has no label. */
@@ -289,6 +290,38 @@ function parseSynonyms(raw: unknown): string[] | undefined {
   return synonyms.length > 0 ? synonyms : undefined;
 }
 
+function normalizeDictionaryEntry(
+  record: Record<string, unknown>,
+  term: string,
+  options: { includeContext: boolean },
+): DictionaryEntry | null {
+  const senses = parseSenses(record.senses);
+  if (senses.length === 0) return null;
+
+  const entry: DictionaryEntry = {
+    found: true,
+    term,
+    phonetics: parsePhonetics(record.phonetics),
+    senses,
+  };
+
+  const forms = parseForms(record.forms);
+  if (forms) entry.forms = forms;
+
+  const synonyms = parseSynonyms(record.synonyms);
+  if (synonyms) entry.synonyms = synonyms;
+
+  if (options.includeContext) {
+    const contextSenseSummary = nonEmptyString(record.contextSenseSummary);
+    if (contextSenseSummary) entry.contextSenseSummary = contextSenseSummary;
+
+    const contextNote = nonEmptyString(record.contextNote);
+    if (contextNote) entry.contextNote = contextNote;
+  }
+
+  return entry;
+}
+
 /** Parses an AI dictionary JSON payload into a validated DictionaryLookupResult, or null when malformed. */
 export function parseDictionaryResponse(
   rawText: string,
@@ -316,28 +349,70 @@ export function parseDictionaryResponse(
 
   if (record.found !== true) return null;
 
-  const senses = parseSenses(record.senses);
-  if (senses.length === 0) return null;
+  const entry = normalizeDictionaryEntry(record, nonEmptyString(record.term) ?? fallbackTerm, {
+    includeContext: true,
+  });
+  if (!entry) return null;
+  return { kind: "entry", entry };
+}
 
-  const entry: DictionaryEntry = {
-    found: true,
-    term: nonEmptyString(record.term) ?? fallbackTerm,
-    phonetics: parsePhonetics(record.phonetics),
-    senses,
+/**
+ * Parses and validates a native structured-output JSON payload against the request schema and
+ * dictionary business rules, returning null on any syntax, schema, or invariant violation.
+ */
+export function parseNativeDictionaryResponse(
+  rawText: string,
+  input: DictionaryLookupInput,
+): DictionaryLookupResult | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return null;
+  }
+
+  if (!validateDictionaryEntry(parsed)) return null;
+  const record = parsed as {
+    found: boolean;
+    term: string;
+    phonetics: unknown[];
+    senses: unknown[];
+    forms: unknown[];
+    synonyms: string[];
+    contextSenseSummary: string;
+    contextNote: string;
   };
 
-  const forms = parseForms(record.forms);
-  if (forms) entry.forms = forms;
+  const term = nonEmptyString(record.term);
+  if (!term) return null;
 
-  const synonyms = parseSynonyms(record.synonyms);
-  if (synonyms) entry.synonyms = synonyms;
+  if (!record.found) {
+    if (
+      record.phonetics.length > 0 ||
+      record.senses.length > 0 ||
+      record.forms.length > 0 ||
+      record.synonyms.length > 0 ||
+      nonEmptyString(record.contextSenseSummary) !== undefined ||
+      nonEmptyString(record.contextNote) !== undefined
+    ) {
+      return null;
+    }
+    return { kind: "not_found", term };
+  }
 
-  const contextSenseSummary = nonEmptyString(record.contextSenseSummary);
-  if (contextSenseSummary) entry.contextSenseSummary = contextSenseSummary;
+  const hasContext = nonEmptyString(input.contextSentence) !== undefined;
+  if (
+    !hasContext &&
+    (nonEmptyString(record.contextSenseSummary) !== undefined ||
+      nonEmptyString(record.contextNote) !== undefined)
+  ) {
+    return null;
+  }
 
-  const contextNote = nonEmptyString(record.contextNote);
-  if (contextNote) entry.contextNote = contextNote;
-
+  const entry = normalizeDictionaryEntry(record as Record<string, unknown>, term, {
+    includeContext: hasContext,
+  });
+  if (!entry) return null;
   return { kind: "entry", entry };
 }
 

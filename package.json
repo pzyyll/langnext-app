@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "devDependencies": {
+    "ajv": "8.20.0",
     "oxfmt": "0.78.0",
     "oxlint": "1.93.0",
     "typescript-language-server": "^6.1.0"
