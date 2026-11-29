@@ -7,7 +7,6 @@ import type {
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import { createLogger } from "../../../services/log";
 import { setLocale } from "nsh/i18n";
-import { DICTIONARY_RESPONSE_FORMAT } from "../schema";
 import { DictionaryChannelError, type DictionaryLookupInput } from "../types";
 import { aiDictionaryChannel, type AiDictionaryConfig } from "./ai";
 
@@ -121,7 +120,7 @@ test("dictionary channel: describe and readiness reflect saved model state", asy
   });
 });
 
-test("dictionary channel: AI sends shared schema on first call and parses strict native entry or not_found", async () => {
+test("dictionary channel: AI sends a prompt-only request and parses the entry or not_found", async () => {
   const calls: Array<{
     modelId: string;
     system: string;
@@ -160,8 +159,9 @@ test("dictionary channel: AI sends shared schema on first call and parses strict
   expect(calls.length).toBe(1);
   expect(calls[0]!.modelId).toBe("gpt-4o-mini");
   expect(calls[0]!.disableReasoning).toBe(true);
-  expect(calls[0]!.structuredOutput).toEqual(DICTIONARY_RESPONSE_FORMAT);
-  expect(calls[0]!.system).not.toContain('"phonetics": [{');
+  expect(calls[0]!.structuredOutput).toBeUndefined();
+  expect(calls[0]!.system).toContain("Respond with a single valid JSON object ONLY.");
+  expect(calls[0]!.system).toContain('"phonetics": [{');
   expect(calls[0]!.user).toContain("Fame is ephemeral.");
   expect(entryResult.kind).toBe("entry");
   if (entryResult.kind === "entry") {
@@ -189,103 +189,16 @@ test("dictionary channel: AI sends shared schema on first call and parses strict
   expect(notFound).toEqual({ kind: "not_found", term: "asdfqwer" });
 });
 
-test("dictionary channel: falls back once to prompt-only call on structured_output_unsupported", async () => {
-  const calls: Array<{
-    modelId: string;
-    system: string;
-    user: string;
-    disableReasoning?: boolean;
-    structuredOutput?: unknown;
-  }> = [];
-
-  const fencedHost = makeHost({
-    generateText: async (_conn, req) => {
-      calls.push(req);
-      if (calls.length === 1) {
-        throw new ProviderProtocolError(
-          "invalid_request",
-          "unsupported",
-          400,
-          "structured_output_unsupported",
-        );
-      }
-      return (
-        "```json\n" +
-        JSON.stringify({
-          found: true,
-          term: "ephemeral",
-          phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
-          senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
-        }) +
-        "\n```"
-      );
-    },
-  });
-
-  const entry = await aiDictionaryChannel.execute(
-    makeBinding({ modelId: "m-ready" }),
-    SAMPLE_INPUT,
-    fencedHost,
-  );
-  expect(calls).toHaveLength(2);
-  expect(calls[0]!.structuredOutput).toEqual(DICTIONARY_RESPONSE_FORMAT);
-  expect(calls[0]!.disableReasoning).toBe(true);
-  expect(calls[1]!.structuredOutput).toBeUndefined();
-  expect(calls[1]!.disableReasoning).toBeUndefined();
-  expect(calls[1]!.system).toContain("JSON");
-  expect(entry).toEqual({
-    kind: "entry",
-    entry: {
-      found: true,
-      term: "ephemeral",
-      phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
-      senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
-    },
-  });
-
-  let fallbackCalls = 0;
-  const partialNotFoundHost = makeHost({
-    generateText: async () => {
-      fallbackCalls += 1;
-      if (fallbackCalls === 1) {
-        throw new ProviderProtocolError(
-          "invalid_request",
-          "unsupported",
-          undefined,
-          "structured_output_unsupported",
-        );
-      }
-      return JSON.stringify({ found: false, term: "asdfqwer" });
-    },
-  });
-  const notFound = await aiDictionaryChannel.execute(
-    makeBinding({ modelId: "m-ready" }),
-    { term: "asdfqwer", explanationLanguage: "en" },
-    partialNotFoundHost,
-  );
-  expect(fallbackCalls).toBe(2);
-  expect(notFound).toEqual({ kind: "not_found", term: "asdfqwer" });
-});
-
-test("dictionary channel: never runs prompt fallback on invalid native output, refusal, truncation, unrelated 400, or cancellation", async () => {
-  const noRetryErrors = [
+test("dictionary channel: never retries a rejected request or invalid output", async () => {
+  const singleCallFailures = [
     {
-      label: "fenced native output",
-      run: async () =>
-        "```json\n" +
-        JSON.stringify({
-          found: true,
-          term: "ephemeral",
-          phonetics: [],
-          senses: [
-            { partOfSpeech: "adj.", glosses: ["短暂的"], example: "", exampleTranslation: "" },
-          ],
-          forms: [],
-          synonyms: [],
-          contextSenseSummary: "",
-          contextNote: "",
-        }) +
-        "\n```",
+      label: "malformed output",
+      run: async () => "not json",
+      expectedFailure: "invalid_response",
+    },
+    {
+      label: "empty sense list",
+      run: async () => '{"found":true,"term":"ephemeral","senses":[]}',
       expectedFailure: "invalid_response",
     },
     {
@@ -302,9 +215,21 @@ test("dictionary channel: never runs prompt fallback on invalid native output, r
       },
       expectedFailure: "unsupported",
     },
+    {
+      label: "structured output rejection from a relay",
+      run: async () => {
+        throw new ProviderProtocolError(
+          "invalid_request",
+          "unsupported",
+          400,
+          "structured_output_unsupported",
+        );
+      },
+      expectedFailure: "unsupported",
+    },
   ];
 
-  for (const item of noRetryErrors) {
+  for (const item of singleCallFailures) {
     let calls = 0;
     const host = makeHost({
       generateText: async () => {
@@ -320,23 +245,18 @@ test("dictionary channel: never runs prompt fallback on invalid native output, r
 
   const controller = new AbortController();
   let cancelCalls = 0;
-  const abortAfterUnsupportedHost = makeHost({
+  const abortAfterErrorHost = makeHost({
     generateText: async () => {
       cancelCalls += 1;
       controller.abort();
-      throw new ProviderProtocolError(
-        "invalid_request",
-        "unsupported",
-        400,
-        "structured_output_unsupported",
-      );
+      throw new ProviderProtocolError("invalid_request", "bad request", 400);
     },
   });
   await expect(
     aiDictionaryChannel.execute(
       makeBinding({ modelId: "m-ready" }),
       { ...SAMPLE_INPUT, signal: controller.signal },
-      abortAfterUnsupportedHost,
+      abortAfterErrorHost,
     ),
   ).rejects.toMatchObject({ failure: "cancelled" });
   expect(cancelCalls).toBe(1);
@@ -403,31 +323,16 @@ test("dictionary channel: logs specific invalid-response reasons at warn and raw
     },
   });
 
-  const malformedFallback = spyHost({
-    generateText: async (_conn, req) => {
-      if (req.structuredOutput) {
-        throw new ProviderProtocolError(
-          "invalid_request",
-          "unsupported",
-          400,
-          "structured_output_unsupported",
-        );
-      }
-      return '{"found":true,"term":"upgrade","senses":[]}';
-    },
+  const malformedHost = spyHost({
+    generateText: async () => '{"found":true,"term":"upgrade","senses":[]}',
   });
 
   await expect(
-    aiDictionaryChannel.execute(
-      makeBinding({ modelId: "m-ready" }),
-      SAMPLE_INPUT,
-      malformedFallback,
-    ),
+    aiDictionaryChannel.execute(makeBinding({ modelId: "m-ready" }), SAMPLE_INPUT, malformedHost),
   ).rejects.toMatchObject({ failure: "invalid_response" });
 
   expect(warnCalls).toHaveLength(1);
   expect(warnCalls[0]![1]).toMatchObject({
-    mode: "fallback",
     provider: "openai",
     protocol: "openai-responses",
     model: "gpt-4o-mini",
@@ -437,7 +342,6 @@ test("dictionary channel: logs specific invalid-response reasons at warn and raw
   expect(JSON.stringify(warnCalls[0])).not.toContain('"senses":[]');
   expect(debugCalls).toHaveLength(1);
   expect(debugCalls[0]![1]).toMatchObject({
-    mode: "fallback",
     model: "gpt-4o-mini",
     reason: "empty_senses",
     rawText: '{"found":true,"term":"upgrade","senses":[]}',
@@ -465,7 +369,6 @@ test("dictionary channel: logs specific invalid-response reasons at warn and raw
 
   expect(warnCalls).toHaveLength(1);
   expect(warnCalls[0]![1]).toMatchObject({
-    mode: "native",
     provider: "openai",
     protocol: "openai-responses",
     model: "gpt-4o-mini",
@@ -475,8 +378,8 @@ test("dictionary channel: logs specific invalid-response reasons at warn and raw
   });
 });
 
-test("dictionary channel: forwards resolved channel maxTokens on native and fallback requests", async () => {
-  const seenMaxTokens: Array<number | null | undefined> = [];
+test("dictionary channel: forwards the resolved channel maxTokens on the prompt request", async () => {
+  const seenRequests: Array<{ maxOutputTokens?: number | null; structuredOutput?: unknown }> = [];
   const host: HostServices = {
     ...makeHost({
       resolveSaved: async (modelId) => ({
@@ -492,15 +395,7 @@ test("dictionary channel: forwards resolved channel maxTokens on native and fall
         },
       }),
       generateText: async (_conn, req) => {
-        seenMaxTokens.push(req.maxOutputTokens);
-        if (req.structuredOutput) {
-          throw new ProviderProtocolError(
-            "invalid_request",
-            "unsupported",
-            400,
-            "structured_output_unsupported",
-          );
-        }
+        seenRequests.push(req);
         return JSON.stringify({
           found: true,
           term: "ephemeral",
@@ -517,5 +412,7 @@ test("dictionary channel: forwards resolved channel maxTokens on native and fall
     host,
   );
   expect(result.kind).toBe("entry");
-  expect(seenMaxTokens).toEqual([393_216, 393_216]);
+  expect(seenRequests).toHaveLength(1);
+  expect(seenRequests[0]!.maxOutputTokens).toBe(393_216);
+  expect(seenRequests[0]!.structuredOutput).toBeUndefined();
 });

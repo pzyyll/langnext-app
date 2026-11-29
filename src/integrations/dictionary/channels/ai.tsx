@@ -15,19 +15,15 @@ import {
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import { FormField } from "../../../modules/ai/ui/form-field";
 import { describeDebugValue } from "../../../services/http-log";
-import { DICTIONARY_RESPONSE_FORMAT } from "../schema";
 import {
   buildDictionaryPrompt,
-  buildNativeDictionaryPrompt,
   DictionaryChannelError,
   dictionaryFailureKey,
   isDictionaryChannelFailure,
   parseDictionaryResponseDetailed,
-  parseNativeDictionaryResponseDetailed,
   type DictionaryChannelFailure,
   type DictionaryLookupInput,
   type DictionaryLookupResult,
-  type DictionaryParseOutcome,
 } from "../types";
 
 export interface AiDictionaryConfig {
@@ -46,19 +42,15 @@ export const aiDictionaryConfig: ConfigSchema<AiDictionaryConfig> = {
   defaults: () => ({ modelId: "" }),
 };
 
-type DictionaryRequestMode = "native" | "fallback";
-
 type ValidatedModelRoute = Extract<ResolvedModelRoute, { ok: true }>;
 
 function logDictionaryRequestFailure(
   host: HostServices,
-  mode: DictionaryRequestMode,
   resolved: ValidatedModelRoute,
   error: unknown,
 ): DictionaryChannelFailure {
   const failure = mapProtocolErrorToDictionaryFailure(error);
   const routeContext = {
-    mode,
     provider: resolved.connection.providerTypeId,
     protocol: resolved.connection.protocolId,
     model: resolved.modelKey,
@@ -78,13 +70,11 @@ function logDictionaryRequestFailure(
   return failure;
 }
 
-async function runDictionaryMode(
-  mode: DictionaryRequestMode,
+async function runDictionaryRequest(
   resolved: ValidatedModelRoute,
   request: HostTextRequest,
   input: DictionaryLookupInput,
   host: HostServices,
-  parse: (rawText: string) => DictionaryParseOutcome,
 ): Promise<DictionaryLookupResult> {
   const rawText = await host.models.generateText(resolved.connection, request, {
     signal: input.signal,
@@ -92,11 +82,10 @@ async function runDictionaryMode(
   });
   if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
 
-  const parsed = parse(rawText);
+  const parsed = parseDictionaryResponseDetailed(rawText, input.term);
   if (parsed.ok) return parsed.result;
 
   const routeMeta = {
-    mode,
     provider: resolved.connection.providerTypeId,
     protocol: resolved.connection.protocolId,
     model: resolved.modelKey,
@@ -243,58 +232,24 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
     if (!resolved.ok) throw new DictionaryChannelError("unconfigured");
     if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
 
-    const maxOutputTokensOption = modelMaxOutputTokensOption(resolved.maxTokens);
-    const nativePrompt = buildNativeDictionaryPrompt(input);
+    const prompt = buildDictionaryPrompt(input);
     try {
-      return await runDictionaryMode(
-        "native",
+      return await runDictionaryRequest(
         resolved,
         {
           modelId: resolved.modelKey,
-          system: nativePrompt.system,
-          user: nativePrompt.user,
-          ...maxOutputTokensOption,
+          system: prompt.system,
+          user: prompt.user,
+          ...modelMaxOutputTokensOption(resolved.maxTokens),
           disableReasoning: true,
-          structuredOutput: DICTIONARY_RESPONSE_FORMAT,
         },
         input,
         host,
-        (rawText) => parseNativeDictionaryResponseDetailed(rawText, input),
       );
     } catch (error) {
       if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
       if (error instanceof DictionaryChannelError) throw error;
-      if (
-        error instanceof ProviderProtocolError &&
-        error.kind === "invalid_request" &&
-        error.reason === "structured_output_unsupported"
-      ) {
-        const fallbackPrompt = buildDictionaryPrompt(input);
-        try {
-          return await runDictionaryMode(
-            "fallback",
-            resolved,
-            {
-              modelId: resolved.modelKey,
-              system: fallbackPrompt.system,
-              user: fallbackPrompt.user,
-              ...maxOutputTokensOption,
-            },
-            input,
-            host,
-            (rawText) => parseDictionaryResponseDetailed(rawText, input.term),
-          );
-        } catch (fallbackError) {
-          if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
-          if (fallbackError instanceof DictionaryChannelError) throw fallbackError;
-          throw new DictionaryChannelError(
-            logDictionaryRequestFailure(host, "fallback", resolved, fallbackError),
-          );
-        }
-      }
-      throw new DictionaryChannelError(
-        logDictionaryRequestFailure(host, "native", resolved, error),
-      );
+      throw new DictionaryChannelError(logDictionaryRequestFailure(host, resolved, error));
     }
   },
   failureKey: (reason) =>

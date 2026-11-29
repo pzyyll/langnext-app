@@ -19,7 +19,6 @@ import {
   type DictionaryLookupInput,
   type DictionaryLookupResult,
 } from "../../integrations/dictionary";
-import { DICTIONARY_ENTRY_SCHEMA } from "../../integrations/dictionary/schema";
 import type { FetchLike } from "../../services/http";
 import { formatDictionaryAnkiNote } from "./anki-format";
 import {
@@ -954,7 +953,7 @@ test("dictionary lookup: falls back along enabled channel priority and never cac
   expect(attempts).toEqual(["primary", "primary"]);
 });
 
-test("dictionary lookup: native output succeeds in one HTTP call and returns not_found as a result", async () => {
+test("dictionary lookup: prompt output succeeds in one HTTP call and returns not_found as a result", async () => {
   clearDictionaryCache();
   const registry = createIntegrationRegistry();
   registerAiIntegrations(registry);
@@ -1023,14 +1022,11 @@ test("dictionary lookup: native output succeeds in one HTTP call and returns not
   );
   expect(requests).toHaveLength(1);
   expect(requests[0]!.url).toBe("https://api.openai.com/v1/responses");
-  expect(requests[0]!.body.text).toEqual({
-    format: {
-      type: "json_schema",
-      name: "dictionary_entry",
-      schema: DICTIONARY_ENTRY_SCHEMA,
-      strict: true,
-    },
-  });
+  expect("text" in requests[0]!.body).toBe(false);
+  expect(String(requests[0]!.body.instructions)).toContain(
+    "Respond with a single valid JSON object ONLY.",
+  );
+  expect(requests[0]!.body.reasoning).toEqual({ effort: "none" });
   expect(entryOutcome.ok).toBe(true);
 
   const notFoundOutcome = await lookupWord(
@@ -1045,7 +1041,7 @@ test("dictionary lookup: native output succeeds in one HTTP call and returns not
   });
 });
 
-test("dictionary lookup: native output skips schema on known DeepSeek routes and falls back on explicit rejection", async () => {
+test("dictionary lookup: prompt-only request omits response_format on Chat Completions routes", async () => {
   clearDictionaryCache();
   const registry = createIntegrationRegistry();
   registerAiIntegrations(registry);
@@ -1064,7 +1060,6 @@ test("dictionary lookup: native output skips schema on known DeepSeek routes and
   const channels = createDictionaryChannels(storage);
   await channels.load();
 
-  // Known unsupported official DeepSeek route sends only the prompt-only request.
   const deepseekRequests: Array<{ url: string; body: Record<string, unknown> }> = [];
   const deepseekOutcome = await lookupWord(
     { term: "ephemeral", explanationLanguage: "zh" },
@@ -1111,71 +1106,23 @@ test("dictionary lookup: native output skips schema on known DeepSeek routes and
   expect(deepseekRequests).toHaveLength(1);
   expect(deepseekRequests[0]!.url).toBe("https://api.deepseek.com/chat/completions");
   expect(deepseekRequests[0]!.body.response_format).toBeUndefined();
-  expect(deepseekRequests[0]!.body.reasoning_effort).toBeUndefined();
-  expect(deepseekOutcome.ok).toBe(true);
-
-  clearDictionaryCache();
-
-  // Explicit provider rejection sends two requests: first native, second prompt-only.
-  const rejectedRequests: Array<Record<string, unknown>> = [];
-  const rejectedOutcome = await lookupWord(
-    { term: "ephemeral", explanationLanguage: "zh" },
-    {
-      channels,
-      resolveSavedModelRequest: async (modelId) => ({
-        ok: true,
-        modelId,
-        modelKey: "gpt-4-turbo",
-        connection: {
-          providerTypeId: "openai",
-          protocolId: "openai-compatible",
-          baseUrl: null,
-          credential: "sk-oai",
-        },
-      }),
-      fetchImpl: async (_url, init) => {
-        const body = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
-        rejectedRequests.push(body);
-        if (rejectedRequests.length === 1) {
-          const err = {
-            error: {
-              message:
-                "Invalid parameter: 'response_format' of type 'json_schema' is not supported with this model.",
-              param: "response_format",
-              code: "unsupported_parameter",
-            },
-          };
-          return {
-            ok: false,
-            status: 400,
-            json: async () => err,
-            text: async () => JSON.stringify(err),
-          };
-        }
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            choices: [
-              { message: { content: JSON.stringify({ found: false, term: "ephemeral" }) } },
-            ],
-          }),
-        };
-      },
-    },
-  );
-  expect(rejectedRequests).toHaveLength(2);
-  expect(rejectedRequests[0]!.response_format).toBeDefined();
-  expect(rejectedRequests[1]!.response_format).toBeUndefined();
-  expect(rejectedRequests[1]!.reasoning_effort).toBeUndefined();
-  expect(rejectedOutcome).toEqual({
+  expect(deepseekRequests[0]!.body.reasoning_effort).toBe("none");
+  expect(deepseekOutcome).toEqual({
     ok: true,
     channelId: "ai",
-    result: { kind: "not_found", term: "ephemeral" },
+    result: {
+      kind: "entry",
+      entry: {
+        found: true,
+        term: "ephemeral",
+        phonetics: [],
+        senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
+      },
+    },
   });
 });
 
-test("dictionary lookup: native output invalid response advances to next channel without prompt retry", async () => {
+test("dictionary lookup: invalid output advances to the next channel without a retry", async () => {
   clearDictionaryCache();
   const registry = createIntegrationRegistry();
   registerAiIntegrations(registry);
@@ -1244,14 +1191,7 @@ test("dictionary lookup: native output invalid response advances to next channel
           ok: true,
           status: 200,
           json: async () => ({
-            choices: [
-              {
-                finish_reason: "stop",
-                message: {
-                  content: "```json\n" + JSON.stringify(makeNativePayload()) + "\n```",
-                },
-              },
-            ],
+            choices: [{ finish_reason: "stop", message: { content: "not a dictionary entry" } }],
           }),
         };
       },
