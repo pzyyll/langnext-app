@@ -21,6 +21,7 @@ import {
   requireCompleteOutput,
   requireGeneratedText,
   requireModelId,
+  requireValidNativeStatus,
 } from "../shared";
 
 /** Anthropic API version sent with every Messages and catalog request. */
@@ -45,6 +46,11 @@ function anthropicTextParts(payload: Record<string, unknown>): string[] {
     }
   }
   return parts;
+}
+
+function requireNativeAnthropicCompletion(payload: Record<string, unknown>): void {
+  requireCompleteOutput(payload.stop_reason === "max_tokens");
+  requireValidNativeStatus(payload.stop_reason === "end_turn");
 }
 
 /** Builds the Messages request body; `stream` selects the delivery mode. */
@@ -207,6 +213,9 @@ export const anthropicProtocol: ProtocolDefinition = {
       timeoutMs: context.timeoutMs,
       redirect: "error",
     });
+    if (request.structuredOutput) {
+      requireNativeAnthropicCompletion(payload);
+    }
     return requireGeneratedText(anthropicTextParts(payload));
   },
 

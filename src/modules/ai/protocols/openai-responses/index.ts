@@ -25,6 +25,7 @@ import {
   requireCompleteOutput,
   requireGeneratedText,
   requireModelId,
+  requireValidNativeStatus,
 } from "../shared";
 
 /** Collects `output_text` parts, ignoring reasoning, refusals, and tool items. */
@@ -49,6 +50,30 @@ function extractResponsesText(payload: Record<string, unknown>): string {
     throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
   }
   return requireGeneratedText(responsesTextParts(payload));
+}
+
+function hasResponsesRefusal(payload: Record<string, unknown>): boolean {
+  if (!Array.isArray(payload.output)) return false;
+  for (const item of payload.output) {
+    if (!isPlainObject(item) || item.type !== "message" || !Array.isArray(item.content)) {
+      continue;
+    }
+    for (const part of item.content) {
+      if (isPlainObject(part) && part.type === "refusal") {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function requireNativeResponsesCompletion(payload: Record<string, unknown>): void {
+  requireCompleteOutput(payload.status === "incomplete");
+  requireValidNativeStatus(payload.status === "completed");
+  if (!Array.isArray(payload.output)) {
+    throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
+  }
+  requireValidNativeStatus(!hasResponsesRefusal(payload));
 }
 
 /** Builds the Responses request body; `stream` selects the delivery mode. */
@@ -156,6 +181,9 @@ export const openAIResponsesProtocol: ProtocolDefinition = {
       timeoutMs: context.timeoutMs,
       redirect: "error",
     });
+    if (request.structuredOutput) {
+      requireNativeResponsesCompletion(payload);
+    }
     return extractResponsesText(payload);
   },
 

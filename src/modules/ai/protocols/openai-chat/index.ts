@@ -25,6 +25,7 @@ import {
   requireCompleteOutput,
   requireGeneratedText,
   requireModelId,
+  requireValidNativeStatus,
 } from "../shared";
 
 /** Collects text parts from Chat `content`, ignoring non-text parts such as reasoning. */
@@ -49,6 +50,20 @@ function extractChatText(payload: Record<string, unknown>): string {
     throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
   }
   return requireGeneratedText([chatContentText(firstChoice.message.content)]);
+}
+
+function requireNativeChatCompletion(payload: Record<string, unknown>): void {
+  if (!Array.isArray(payload.choices) || payload.choices.length === 0) {
+    throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
+  }
+  const firstChoice = payload.choices[0];
+  if (!isPlainObject(firstChoice) || !isPlainObject(firstChoice.message)) {
+    throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
+  }
+  requireCompleteOutput(firstChoice.finish_reason === "length");
+  const refusal = firstChoice.message.refusal;
+  const hasRefusal = typeof refusal === "string" && refusal.trim().length > 0;
+  requireValidNativeStatus(firstChoice.finish_reason === "stop" && !hasRefusal);
 }
 
 /** Reads one streamed or buffered Chat payload; events without text contribute nothing. */
@@ -170,6 +185,9 @@ export const openAIChatProtocol: ProtocolDefinition = {
       timeoutMs: context.timeoutMs,
       redirect: "error",
     });
+    if (request.structuredOutput) {
+      requireNativeChatCompletion(payload);
+    }
     return extractChatText(payload);
   },
 

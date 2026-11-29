@@ -21,6 +21,7 @@ import {
   requireCompleteOutput,
   requireGeneratedText,
   requireModelId,
+  requireValidNativeStatus,
 } from "../shared";
 
 /** Catalog pages fetched at most, so a broken page token cannot loop forever. */
@@ -112,6 +113,24 @@ function geminiTextParts(payload: Record<string, unknown>): string[] {
     }
   }
   return parts;
+}
+
+function requireNativeGeminiCompletion(payload: Record<string, unknown>): void {
+  if (
+    isPlainObject(payload.promptFeedback) &&
+    typeof payload.promptFeedback.blockReason === "string" &&
+    payload.promptFeedback.blockReason.trim().length > 0
+  ) {
+    requireValidNativeStatus(false);
+  }
+  if (!Array.isArray(payload.candidates) || payload.candidates.length === 0) {
+    throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
+  }
+  const firstCandidate = payload.candidates[0];
+  requireCompleteOutput(
+    isPlainObject(firstCandidate) && firstCandidate.finishReason === "MAX_TOKENS",
+  );
+  requireValidNativeStatus(isPlainObject(firstCandidate) && firstCandidate.finishReason === "STOP");
 }
 
 /** Builds the Gemini request body; `stream` only changes how the caller reads it. */
@@ -242,6 +261,9 @@ export const geminiProtocol: ProtocolDefinition = {
       timeoutMs: context.timeoutMs,
       redirect: "error",
     });
+    if (request.structuredOutput) {
+      requireNativeGeminiCompletion(payload);
+    }
     if (!Array.isArray(payload.candidates)) {
       throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
     }

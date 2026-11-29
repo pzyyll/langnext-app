@@ -65,3 +65,10 @@ export function requireCompleteOutput(truncated: boolean): void {
     throw new ProviderProtocolError("invalid_response", t("protocol.error.outputTruncated"));
   }
 }
+
+/** Rejects a native structured response when the provider marks it refused, blocked, or incomplete. */
+export function requireValidNativeStatus(valid: boolean): void {
+  if (!valid) {
+    throw new ProviderProtocolError("invalid_response", t("protocol.error.unexpectedShape"));
+  }
+}

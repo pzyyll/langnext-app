@@ -1033,6 +1033,270 @@ test("text generation: rejects missing or blank text output as invalid_response"
   }
 });
 
+const VALID_JSON_TEXT = '{"found":false,"term":"x"}';
+
+test("native response status: Chat Completions accepts stop and rejects refusal, truncation, and non-stop", async () => {
+  const connection = { baseUrl: "https://proxy.example.com/v1", credential: "sk-dummy" };
+  const request = {
+    modelId: "gpt-4.1",
+    system: "Lookup",
+    user: "x",
+    structuredOutput: TEST_STRUCTURED_OUTPUT,
+  };
+
+  const okHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch({
+      choices: [{ message: { content: VALID_JSON_TEXT, refusal: null }, finish_reason: "stop" }],
+    }),
+  });
+  expect(await openAIChatProtocol.generateText!(connection, request, { http: okHttp })).toBe(
+    VALID_JSON_TEXT,
+  );
+
+  const rejectedCases = [
+    {
+      body: {
+        choices: [
+          {
+            message: { content: VALID_JSON_TEXT, refusal: "Cannot answer" },
+            finish_reason: "stop",
+          },
+        ],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: {
+        choices: [{ message: { content: VALID_JSON_TEXT }, finish_reason: "length" }],
+      },
+      message: t("protocol.error.outputTruncated"),
+    },
+    {
+      body: {
+        choices: [{ message: { content: VALID_JSON_TEXT }, finish_reason: "content_filter" }],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: {
+        choices: [{ message: { content: VALID_JSON_TEXT } }],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+  ];
+
+  for (const item of rejectedCases) {
+    const http = createJsonHttpClient({ fetchImpl: fixedFetch(item.body) });
+    await expect(
+      openAIChatProtocol.generateText!(connection, request, { http }),
+    ).rejects.toMatchObject({
+      kind: "invalid_response",
+      message: item.message,
+    });
+  }
+});
+
+test("native response status: Responses accepts completed and rejects refusal, incomplete, and nonterminal status", async () => {
+  const connection = { baseUrl: "https://gateway.example.com/v1", credential: "sk-dummy" };
+  const request = {
+    modelId: "gpt-4.1",
+    system: "Lookup",
+    user: "x",
+    structuredOutput: TEST_STRUCTURED_OUTPUT,
+  };
+
+  const okHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch({
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: VALID_JSON_TEXT }],
+        },
+      ],
+    }),
+  });
+  expect(await openAIResponsesProtocol.generateText!(connection, request, { http: okHttp })).toBe(
+    VALID_JSON_TEXT,
+  );
+
+  const rejectedCases = [
+    {
+      body: {
+        status: "completed",
+        output: [
+          {
+            type: "message",
+            role: "assistant",
+            content: [
+              { type: "output_text", text: VALID_JSON_TEXT },
+              { type: "refusal", refusal: "Refused" },
+            ],
+          },
+        ],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: {
+        status: "incomplete",
+        output: [
+          {
+            type: "message",
+            role: "assistant",
+            content: [{ type: "output_text", text: VALID_JSON_TEXT }],
+          },
+        ],
+      },
+      message: t("protocol.error.outputTruncated"),
+    },
+    {
+      body: {
+        status: "in_progress",
+        output: [
+          {
+            type: "message",
+            role: "assistant",
+            content: [{ type: "output_text", text: VALID_JSON_TEXT }],
+          },
+        ],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: {
+        output: [
+          {
+            type: "message",
+            role: "assistant",
+            content: [{ type: "output_text", text: VALID_JSON_TEXT }],
+          },
+        ],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+  ];
+
+  for (const item of rejectedCases) {
+    const http = createJsonHttpClient({ fetchImpl: fixedFetch(item.body) });
+    await expect(
+      openAIResponsesProtocol.generateText!(connection, request, { http }),
+    ).rejects.toMatchObject({
+      kind: "invalid_response",
+      message: item.message,
+    });
+  }
+});
+
+test("native response status: Anthropic accepts end_turn and rejects max_tokens, refusal, and nonterminal output", async () => {
+  const connection = { baseUrl: "https://proxy.example.com/claude", credential: "sk-ant-dummy" };
+  const request = {
+    modelId: "claude-sonnet-4",
+    system: "Lookup",
+    user: "x",
+    structuredOutput: TEST_STRUCTURED_OUTPUT,
+  };
+
+  const okHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch({
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: VALID_JSON_TEXT }],
+    }),
+  });
+  expect(await anthropicProtocol.generateText!(connection, request, { http: okHttp })).toBe(
+    VALID_JSON_TEXT,
+  );
+
+  const rejectedCases = [
+    {
+      body: { stop_reason: "max_tokens", content: [{ type: "text", text: VALID_JSON_TEXT }] },
+      message: t("protocol.error.outputTruncated"),
+    },
+    {
+      body: { stop_reason: "refusal", content: [{ type: "text", text: VALID_JSON_TEXT }] },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: { stop_reason: "pause_turn", content: [{ type: "text", text: VALID_JSON_TEXT }] },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: { content: [{ type: "text", text: VALID_JSON_TEXT }] },
+      message: t("protocol.error.unexpectedShape"),
+    },
+  ];
+
+  for (const item of rejectedCases) {
+    const http = createJsonHttpClient({ fetchImpl: fixedFetch(item.body) });
+    await expect(
+      anthropicProtocol.generateText!(connection, request, { http }),
+    ).rejects.toMatchObject({
+      kind: "invalid_response",
+      message: item.message,
+    });
+  }
+});
+
+test("native response status: Gemini accepts STOP and rejects prompt blocks, MAX_TOKENS, safety, and missing finishReason", async () => {
+  const connection = { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" };
+  const request = {
+    modelId: "gemini-2.5-flash",
+    system: "Lookup",
+    user: "x",
+    structuredOutput: TEST_STRUCTURED_OUTPUT,
+  };
+
+  const okHttp = createJsonHttpClient({
+    fetchImpl: fixedFetch({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: VALID_JSON_TEXT }] } }],
+    }),
+  });
+  expect(await geminiProtocol.generateText!(connection, request, { http: okHttp })).toBe(
+    VALID_JSON_TEXT,
+  );
+
+  const rejectedCases = [
+    {
+      body: {
+        promptFeedback: { blockReason: "SAFETY" },
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: VALID_JSON_TEXT }] } }],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: {
+        candidates: [
+          { finishReason: "MAX_TOKENS", content: { parts: [{ text: VALID_JSON_TEXT }] } },
+        ],
+      },
+      message: t("protocol.error.outputTruncated"),
+    },
+    {
+      body: {
+        candidates: [{ finishReason: "SAFETY", content: { parts: [{ text: VALID_JSON_TEXT }] } }],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+    {
+      body: {
+        candidates: [{ content: { parts: [{ text: VALID_JSON_TEXT }] } }],
+      },
+      message: t("protocol.error.unexpectedShape"),
+    },
+  ];
+
+  for (const item of rejectedCases) {
+    const http = createJsonHttpClient({ fetchImpl: fixedFetch(item.body) });
+    await expect(geminiProtocol.generateText!(connection, request, { http })).rejects.toMatchObject(
+      {
+        kind: "invalid_response",
+        message: item.message,
+      },
+    );
+  }
+});
+
 /** Smallest valid PNG payload; the protocols treat the bytes as opaque. */
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
