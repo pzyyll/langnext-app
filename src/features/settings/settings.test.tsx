@@ -4045,7 +4045,7 @@ test("font: applies the saved family to the window and saves a new choice", asyn
   expect(app.spanStyle("id:settings-font >> text:System font").fontFamily ?? null).toBeNull();
 });
 
-test("dictionary settings: adds AI Model channel, orders fallback models, and persists them across reopen", async () => {
+test("dictionary settings: adds LLM channel, orders fallback models, and persists them across reopen", async () => {
   const seed = {
     "settings.language": "en",
     ...makeSeedStorage({

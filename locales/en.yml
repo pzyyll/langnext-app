@@ -408,7 +408,7 @@ settings:
   dictionary:
     title: Dictionary
     addChannel: Add Channel
-    ai: AI Model
+    ai: LLM
     model: Model
     notConfigured: Not configured
     saved: Dictionary channel saved
