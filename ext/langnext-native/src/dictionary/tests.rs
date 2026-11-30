@@ -74,6 +74,28 @@ fn corrupt_mdx() -> Vec<u8> {
 }
 
 #[test]
+fn summary_strips_markers_and_extracts_ipa_and_part_of_speech() {
+    let raw = "`1`hello`2``2`
+`3`[hә'lәu] `4`-K3`2``2`
+interj. 喂, 嘿 </br>
+`2``4`(中高 2238/2319)";
+    let summary = super::extract::summarize("hello", raw.as_bytes());
+    assert_eq!(summary.phonetics.len(), 1);
+    assert_eq!(summary.phonetics[0].ipa, "[hә'lәu]");
+    assert_eq!(summary.senses.len(), 1);
+    assert_eq!(summary.senses[0].part_of_speech, "interj.");
+    assert_eq!(summary.senses[0].glosses, vec!["喂, 嘿".to_owned()]);
+
+    let styled = "<b style=\"font-size:180%;\">hello</b></br></br><font color=dodgerblue>[hә'lәu] </font><font color=gray>-K3</font></br></br>interj. 喂, 嘿 </br></br><font color=gray>(中高 2238/2319)</font>";
+    let summary = super::extract::summarize("hello", styled.as_bytes());
+    assert_eq!(summary.phonetics.len(), 1);
+    assert_eq!(summary.phonetics[0].ipa, "[hә'lәu]");
+    assert_eq!(summary.senses.len(), 1);
+    assert_eq!(summary.senses[0].part_of_speech, "interj.");
+    assert_eq!(summary.senses[0].glosses, vec!["喂, 嘿".to_owned()]);
+}
+
+#[test]
 fn index_reader_key_spans_match_records() {
     let v2 = Mdx::try_new(v2_mdx(), None, false, None).expect("open v2 fixture");
     let v3 = Mdx::try_new(v3_mdx(), None, false, None).expect("open v3 fixture");
@@ -123,7 +145,8 @@ fn index_reader_key_spans_match_records() {
 #[test]
 fn index_reader_record_only_skips_key_index() {
     for path in [v2_mdx(), v3_mdx()] {
-        let full = Mdx::try_new(&path, None, false, None).expect("open full reader");
+        let full = Mdx::try_new_with_limits(&path, None, true, None, Limits::default())
+            .expect("open full reader");
         let records = Mdx::try_new_for_records_with_limits(&path, Limits::default())
             .expect("open record-only reader");
         assert!(!records.has_key_index());

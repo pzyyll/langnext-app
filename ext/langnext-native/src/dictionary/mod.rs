@@ -411,7 +411,7 @@ fn scan_one(path: &Path, result: &mut LocalScanResult) {
 fn read_scan_source(path: &str) -> Result<LocalScanSource, String> {
     let path = Path::new(path);
     let permit = OpenPermits::acquire();
-    let mdx = Mdx::try_new_with_limits(path, None, false, None, reader_limits())
+    let mdx = Mdx::try_new_with_limits(path, None, true, None, reader_limits())
         .map_err(|error| reader_code(&error).to_owned())?;
     drop(permit);
     let bytes = fs::metadata(path)
@@ -856,7 +856,7 @@ fn index_local_at(
                 continue;
             }
         }
-        let mdx = match Mdx::try_new_with_limits(path, None, false, None, reader_limits()) {
+        let mdx = match Mdx::try_new_with_limits(path, None, true, None, reader_limits()) {
             Ok(mdx) => mdx,
             Err(_) => {
                 report.failed += 1;
@@ -1217,7 +1217,7 @@ fn detach_mdd_locked(cache: &mut Cache, index: usize) {
 
 fn open_mdx(path: &Path, expected: FileStamp) -> Result<Arc<Mdx>, String> {
     let permit = OpenPermits::acquire();
-    let mdx = Mdx::try_new_with_limits(path, None, false, None, reader_limits())
+    let mdx = Mdx::try_new_with_limits(path, None, true, None, reader_limits())
         .map_err(|error| reader_code(&error).to_owned())?;
     drop(permit);
     if stamp(path).map_err(|_| code::OPEN_FAILED.to_owned())? != expected {

@@ -436,7 +436,7 @@ impl Mdx {
     }
 
     /// Opens an MDX file for reads by record offset, without decoding its keys.
-    /// Uses the file's encoding and leaves stylesheet markers as stored.
+    /// Uses the file's encoding and applies its stylesheet markers.
     pub fn try_new_for_records_with_limits(path: &Path, limits: Limits) -> Result<Self> {
         Ok(Self(MDict::open_records_as(
             path,
@@ -538,7 +538,7 @@ impl MDict {
     }
 
     fn open_records_as(path: &Path, kind: FileKind, limits: Limits) -> Result<Self> {
-        let mut mdict = Self::open_header(path, kind, None, None, false, limits)?;
+        let mut mdict = Self::open_header(path, kind, None, None, true, limits)?;
         let mut f = File::open(path)?;
         let blocks = if mdict.version >= 3.0 {
             let section_end = mdict.read_sections_v3(&mut f)?;

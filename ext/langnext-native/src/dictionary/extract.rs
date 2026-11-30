@@ -58,20 +58,13 @@ pub(crate) fn summarize(term: &str, record: &[u8]) -> LocalSummary {
     let mut phonetics = Vec::new();
     collect_phonetics(root, &mut phonetics);
 
-    let mut glosses = Vec::new();
-    collect_glosses(root, &mut glosses);
-    if glosses.is_empty() {
-        push_lines(&collect_text(root), &mut glosses);
+    let mut raw_lines = Vec::new();
+    collect_glosses(root, &mut raw_lines);
+    if raw_lines.is_empty() {
+        push_lines(&collect_text(root), &mut raw_lines);
     }
-
-    let senses = if glosses.is_empty() {
-        Vec::new()
-    } else {
-        vec![LocalSense {
-            part_of_speech: String::new(),
-            glosses,
-        }]
-    };
+    let lines = clean_summary_lines(term, raw_lines, &mut phonetics);
+    let senses = build_senses(lines);
     LocalSummary {
         term: term.to_owned(),
         phonetics,
@@ -203,4 +196,217 @@ fn push_lines(text: &str, glosses: &mut Vec<String>) {
             glosses.push(line);
         }
     }
+}
+const IPA_MARKERS: &[char] = &[
+    'ˈ', 'ˌ', 'ə', 'ɪ', 'ʊ', 'ɛ', 'ɔ', 'æ', 'ɑ', 'ɒ', 'ʌ', 'ɜ', 'θ', 'ð', 'ʃ', 'ʒ', 'ŋ', 'ɚ', 'ɝ',
+    'ː', 'ʰ', 'ә', '\'',
+];
+
+const POS_TAGS: &[&str] = &[
+    "interj.", "abbr.", "adj.", "adv.", "prep.", "pron.", "conj.", "phr.", "aux.", "num.", "art.",
+    "vt.", "vi.", "n.", "v.",
+];
+
+/// Removes style markers such as `1` from raw record text.
+fn strip_style_markers(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index] == '`' {
+            let mut end = index + 1;
+            while end < chars.len() && chars[end].is_ascii_digit() {
+                end += 1;
+            }
+            if end > index + 1 && end < chars.len() && chars[end] == '`' {
+                index = end + 1;
+                continue;
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    out
+}
+
+fn clean_summary_lines(
+    term: &str,
+    raw_lines: Vec<String>,
+    phonetics: &mut Vec<LocalPhonetic>,
+) -> Vec<(String, String)> {
+    let mut lines = Vec::new();
+    for raw in raw_lines {
+        let text = strip_style_markers(&raw);
+        let text = extract_line_phonetics(&text, phonetics);
+        let text = normalize_inline(&text);
+        if text.is_empty() {
+            continue;
+        }
+        let (part_of_speech, text) = split_pos(&text);
+        let text = strip_frequency_suffix(text.trim());
+        let text = normalize_inline(&text);
+        if text.is_empty() && part_of_speech.is_empty() {
+            continue;
+        }
+        if is_frequency_note(&text) || text.eq_ignore_ascii_case(term) {
+            continue;
+        }
+        let text = text.chars().take(MAX_GLOSS_CHARS).collect::<String>();
+        if lines
+            .iter()
+            .any(|(_, existing): &(String, String)| existing == &text)
+        {
+            continue;
+        }
+        lines.push((part_of_speech, text));
+        if lines.len() >= MAX_GLOSSES {
+            break;
+        }
+    }
+    lines
+}
+
+fn phonetic_score(text: &str) -> usize {
+    text.chars().filter(|ch| IPA_MARKERS.contains(ch)).count()
+}
+
+fn phonetic_label(prefix: &[char]) -> &'static str {
+    let prefix: String = prefix.iter().collect();
+    if prefix.contains('美') {
+        "美"
+    } else if prefix.contains('英') {
+        "英"
+    } else {
+        "IPA"
+    }
+}
+
+fn metadata_only(text: &str) -> bool {
+    text.trim().chars().all(|ch| {
+        ch.is_ascii_digit()
+            || ch.is_ascii_whitespace()
+            || matches!(ch, '-' | '/' | '(' | ')' | 'K' | 'k' | '英' | '美')
+    })
+}
+
+fn extract_line_phonetics(line: &str, phonetics: &mut Vec<LocalPhonetic>) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut ranges = Vec::new();
+    let mut index = 0;
+    while index < chars.len() {
+        let close = match chars[index] {
+            '[' => ']',
+            '/' => '/',
+            _ => {
+                index += 1;
+                continue;
+            }
+        };
+        let Some(relative_end) = chars[index + 1..].iter().position(|ch| *ch == close) else {
+            index += 1;
+            continue;
+        };
+        let end = index + 1 + relative_end;
+        let content: String = chars[index + 1..end].iter().collect();
+        let content = content.trim();
+        let outside: String = chars[..index]
+            .iter()
+            .chain(chars[end + 1..].iter())
+            .collect();
+        let looks_phonetic = phonetic_score(content) > 0
+            || (content.chars().any(|ch| ch.is_ascii_alphabetic()) && metadata_only(&outside));
+        if !content.is_empty() && content.chars().count() <= 64 && looks_phonetic {
+            let label = phonetic_label(&chars[..index]);
+            let ipa = if chars[index] == '[' {
+                format!("[{content}]")
+            } else {
+                format!("/{content}/")
+            };
+            if phonetics.len() < MAX_PHONETICS
+                && !phonetics.iter().any(|existing| existing.ipa == ipa)
+            {
+                phonetics.push(LocalPhonetic {
+                    label: label.to_owned(),
+                    ipa,
+                });
+            }
+            ranges.push((index, end));
+        }
+        index = end + 1;
+    }
+    if ranges.is_empty() {
+        return line.to_owned();
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut cursor = 0;
+    for (start, end) in ranges {
+        out.extend(chars[cursor..start].iter());
+        cursor = end + 1;
+    }
+    out.extend(chars[cursor..].iter());
+    out
+}
+
+fn split_pos(text: &str) -> (String, String) {
+    let lower = text.to_ascii_lowercase();
+    for tag in POS_TAGS {
+        if lower.starts_with(tag) {
+            let rest = &text[tag.len()..];
+            if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+                return (text[..tag.len()].to_owned(), rest.trim_start().to_owned());
+            }
+        }
+    }
+    (String::new(), text.to_owned())
+}
+
+fn strip_frequency_suffix(text: &str) -> String {
+    let mut text = text.trim().to_owned();
+    loop {
+        let trimmed = text.trim_end();
+        let Some(position) = trimmed.rfind("-K") else {
+            break;
+        };
+        let suffix = &trimmed[position + 2..];
+        if !suffix.is_empty() && suffix.chars().all(|ch| ch.is_ascii_digit()) {
+            text = trimmed[..position].trim_end().to_owned();
+        } else {
+            break;
+        }
+    }
+    text
+}
+
+fn is_frequency_note(text: &str) -> bool {
+    let text = text.trim();
+    text.starts_with('(')
+        && text.ends_with(')')
+        && (text.contains('中') || text.contains("COCA") || text.contains("BNC"))
+}
+
+fn build_senses(lines: Vec<(String, String)>) -> Vec<LocalSense> {
+    let mut senses = Vec::new();
+    let mut gloss_count = 0;
+    for (part_of_speech, text) in lines {
+        if !part_of_speech.is_empty() {
+            senses.push(LocalSense {
+                part_of_speech,
+                glosses: Vec::new(),
+            });
+        } else if senses.is_empty() {
+            senses.push(LocalSense {
+                part_of_speech: String::new(),
+                glosses: Vec::new(),
+            });
+        }
+        if text.is_empty() || gloss_count >= MAX_GLOSSES {
+            continue;
+        }
+        if let Some(sense) = senses.last_mut() {
+            sense.glosses.push(text);
+            gloss_count += 1;
+        }
+    }
+    senses.retain(|sense| !sense.glosses.is_empty());
+    senses
 }
