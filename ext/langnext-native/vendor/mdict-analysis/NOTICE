@@ -1,0 +1,25 @@
+mdict-analysis (vendored)
+==========================
+
+Source: https://github.com/pzyyll/mdict-analysis-rs
+Revision: 3bf852296b9e9500ef97c353c027f092501db144
+License: MIT, Copyright (c) 2024 pzyyll (see LICENSE in this directory).
+
+This directory is a modified copy used by Langnext. Changes from that revision:
+
+- Removed the command-line front end, file dialog, and the panicking iterator
+  API. The CLI-only dependencies are gone.
+- Removed the regular-expression dependency. Header attributes and numeric
+  style markers are parsed by small checked loops.
+- Added Limits and applied them before allocation: header, key index,
+  compressed block, decompressed block, record, entry count, and file size.
+- All header, key-block, record-block, and MDD resource reads use checked
+  ranges. Truncated or inconsistent files return Error instead of panicking.
+- zlib output is read through a take limit; LZO output is bounded by the
+  declared size after checking that size against the limit. Output that grows
+  past the limit fails with Error::Limit.
+- flate2 uses the pure-Rust backend. Unused dependencies were removed.
+- The panicking constructors new were removed. Use try_new or
+  try_new_with_limits.
+
+The original MIT license text is retained in LICENSE.

@@ -1,0 +1,738 @@
+//! Sanitized full-entry rendering with bounded MDD assets.
+//!
+//! The renderer builds the output itself instead of serializing the parsed
+//! tree: only allowlisted elements and attributes can reach the WebView, and
+//! only this module adds the typed bridge action attributes.
+
+use base64::Engine;
+use ego_tree::NodeRef;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
+use scraper::{Html, Node};
+
+use super::{LocalRenderedEntry, MAX_ASSET_BYTES, MAX_FRAGMENT_BYTES, MddResources};
+
+const ENTRY_SCHEME: &str = "entry://";
+const SOUND_SCHEME: &str = "sound://";
+
+const KEY_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
+const ALLOWED_TAGS: &[&str] = &[
+    "abbr",
+    "b",
+    "bdi",
+    "bdo",
+    "blockquote",
+    "br",
+    "caption",
+    "center",
+    "cite",
+    "code",
+    "col",
+    "colgroup",
+    "dd",
+    "del",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "figcaption",
+    "figure",
+    "font",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+    "i",
+    "ins",
+    "kbd",
+    "li",
+    "mark",
+    "ol",
+    "p",
+    "pre",
+    "q",
+    "rb",
+    "rp",
+    "rt",
+    "ruby",
+    "s",
+    "samp",
+    "small",
+    "span",
+    "strike",
+    "strong",
+    "sub",
+    "sup",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "tr",
+    "u",
+    "ul",
+    "var",
+    "wbr",
+];
+
+const VOID_TAGS: &[&str] = &["br", "col", "hr", "wbr"];
+
+const ALLOWED_ATTRIBUTES: &[&str] = &[
+    "class", "id", "title", "lang", "dir", "name", "alt", "colspan", "rowspan", "scope", "align",
+    "valign", "width", "height",
+];
+
+const SKIP_TAGS: &[&str] = &[
+    "applet", "audio", "base", "button", "canvas", "dialog", "embed", "form", "frame", "frameset",
+    "iframe", "input", "link", "math", "meta", "noframes", "noscript", "object", "optgroup",
+    "option", "param", "script", "select", "slot", "source", "style", "svg", "template",
+    "textarea", "title", "track", "video",
+];
+
+const PASSTHROUGH_TAGS: &[&str] = &["body", "head", "html"];
+
+const BITMAP_DATA_PREFIXES: &[&str] = &[
+    "data:image/png",
+    "data:image/jpeg",
+    "data:image/jpg",
+    "data:image/gif",
+    "data:image/webp",
+    "data:image/bmp",
+];
+
+/// Renders one record into the document fragment budget.
+pub(crate) fn render(
+    record: &[u8],
+    include_assets: bool,
+    assets: &mut MddResources<'_>,
+) -> Result<LocalRenderedEntry, String> {
+    let text = String::from_utf8_lossy(record);
+    let (html, skipped_assets) = render_once(&text, include_assets, assets);
+    if html.len() <= MAX_FRAGMENT_BYTES {
+        return Ok(LocalRenderedEntry {
+            html,
+            oversize: false,
+            skipped_assets,
+        });
+    }
+    let (plain, _) = render_once(&text, false, assets);
+    if plain.len() <= MAX_FRAGMENT_BYTES {
+        return Ok(LocalRenderedEntry {
+            html: plain,
+            oversize: false,
+            skipped_assets: 0,
+        });
+    }
+    Ok(LocalRenderedEntry {
+        html: String::new(),
+        oversize: true,
+        skipped_assets,
+    })
+}
+
+fn render_once(text: &str, include_assets: bool, assets: &mut MddResources<'_>) -> (String, u32) {
+    let html = Html::parse_fragment(text);
+    let root = html.tree.root();
+    let mut context = RenderContext {
+        out: String::new(),
+        include_assets,
+        assets,
+        skipped: 0,
+    };
+    render_children(root, &mut context);
+    (context.out, context.skipped)
+}
+
+struct RenderContext<'a, 'b> {
+    out: String,
+    include_assets: bool,
+    assets: &'a mut MddResources<'b>,
+    skipped: u32,
+}
+
+impl RenderContext<'_, '_> {
+    fn reserve(&self, len: usize) -> bool {
+        self.out.len().saturating_add(len) <= MAX_FRAGMENT_BYTES
+    }
+
+    fn skip_asset(&mut self) {
+        self.skipped = self.skipped.saturating_add(1);
+    }
+}
+
+fn render_children(node: NodeRef<'_, Node>, context: &mut RenderContext<'_, '_>) {
+    for child in node.children() {
+        render_node(child, context);
+    }
+}
+
+fn render_node(node: NodeRef<'_, Node>, context: &mut RenderContext<'_, '_>) {
+    match node.value() {
+        Node::Text(text) => escape_text(&text.text, &mut context.out),
+        Node::Element(element) => render_element(node, element, context),
+        _ => {}
+    }
+}
+
+fn render_element(
+    node: NodeRef<'_, Node>,
+    element: &scraper::node::Element,
+    context: &mut RenderContext<'_, '_>,
+) {
+    let name = element.name();
+    match name {
+        "link" => {
+            render_stylesheet(element, context);
+            return;
+        }
+        "img" => {
+            render_image(element, context);
+            return;
+        }
+        "a" => {
+            render_anchor(node, element, context);
+            return;
+        }
+        _ => {}
+    }
+    if SKIP_TAGS.contains(&name) {
+        return;
+    }
+    if PASSTHROUGH_TAGS.contains(&name) {
+        render_children(node, context);
+        return;
+    }
+    if VOID_TAGS.contains(&name) {
+        context.out.push('<');
+        context.out.push_str(name);
+        write_global_attributes(element, context);
+        context.out.push('>');
+        return;
+    }
+    if !ALLOWED_TAGS.contains(&name) {
+        render_children(node, context);
+        return;
+    }
+    context.out.push('<');
+    context.out.push_str(name);
+    write_global_attributes(element, context);
+    context.out.push('>');
+    render_children(node, context);
+    context.out.push_str("</");
+    context.out.push_str(name);
+    context.out.push('>');
+}
+
+fn render_anchor(
+    node: NodeRef<'_, Node>,
+    element: &scraper::node::Element,
+    context: &mut RenderContext<'_, '_>,
+) {
+    let href = element
+        .attr("href")
+        .map(str::trim)
+        .filter(|href| !href.is_empty());
+    let action = href.and_then(|href| classify_link(href, context));
+    context.out.push_str("<a");
+    write_global_attributes(element, context);
+    match action {
+        Some(LinkAction::Anchor(anchor)) => write_attribute(&mut context.out, "href", &anchor),
+        Some(LinkAction::Entry { key, anchor }) => {
+            let mut href = format!("nsh-entry:{key}");
+            if let Some(anchor) = &anchor {
+                href.push('#');
+                href.push_str(anchor);
+            }
+            write_attribute(&mut context.out, "href", &href);
+            write_attribute(&mut context.out, "data-nsh-action", "entry");
+            write_attribute(&mut context.out, "data-nsh-key", &key);
+            if let Some(anchor) = anchor {
+                write_attribute(&mut context.out, "data-nsh-anchor", &anchor);
+            }
+        }
+        Some(LinkAction::Sound(key)) => {
+            write_attribute(&mut context.out, "data-nsh-action", "sound");
+            write_attribute(&mut context.out, "data-nsh-key", &key);
+        }
+        None => {}
+    }
+    context.out.push('>');
+    render_children(node, context);
+    context.out.push_str("</a>");
+}
+
+enum LinkAction {
+    Anchor(String),
+    Entry { key: String, anchor: Option<String> },
+    Sound(String),
+}
+
+fn classify_link(href: &str, context: &mut RenderContext<'_, '_>) -> Option<LinkAction> {
+    if href.starts_with('#') {
+        return Some(LinkAction::Anchor(href.to_owned()));
+    }
+    if let Some((key, anchor)) = parse_entry_link(href) {
+        return Some(LinkAction::Entry { key, anchor });
+    }
+    sound_key(href, context).map(LinkAction::Sound)
+}
+
+fn parse_entry_link(href: &str) -> Option<(String, Option<String>)> {
+    let rest = strip_scheme(href, ENTRY_SCHEME)?;
+    let (key, anchor) = match rest.split_once('#') {
+        Some((key, anchor)) => (key, Some(anchor)),
+        None => (rest, None),
+    };
+    let key = decode_component(key);
+    if key.is_empty() {
+        return None;
+    }
+    let anchor = anchor
+        .filter(|anchor| !anchor.is_empty())
+        .map(|anchor| encode_component(&decode_component(anchor)));
+    Some((encode_component(&key), anchor))
+}
+
+fn sound_key(href: &str, context: &mut RenderContext<'_, '_>) -> Option<String> {
+    let rest = strip_scheme(href, SOUND_SCHEME)?;
+    let key = rest.split('#').next().unwrap_or(rest);
+    let key = decode_component(key);
+    if key.is_empty() {
+        return None;
+    }
+    let canonical = context.assets.resolve(&key).unwrap_or(key);
+    Some(encode_component(&canonical))
+}
+
+fn render_stylesheet(element: &scraper::node::Element, context: &mut RenderContext<'_, '_>) {
+    if !context.include_assets {
+        return;
+    }
+    let Some(rel) = element.attr("rel") else {
+        return;
+    };
+    if !rel
+        .split_whitespace()
+        .any(|value| value.eq_ignore_ascii_case("stylesheet"))
+    {
+        return;
+    }
+    let Some(href) = element.attr("href") else {
+        return;
+    };
+    let href = decode_component(href.trim());
+    if href.is_empty() {
+        return;
+    }
+    let Some(bytes) = context.assets.read(&href) else {
+        context.skip_asset();
+        return;
+    };
+    if bytes.len() as u64 > MAX_ASSET_BYTES {
+        context.skip_asset();
+        return;
+    }
+    let css = String::from_utf8_lossy(&bytes).into_owned();
+    let css = sanitize_css(&css, &href, context);
+    if css.trim().is_empty() {
+        return;
+    }
+    if !context.reserve(css.len().saturating_add(15)) {
+        context.skip_asset();
+        return;
+    }
+    context.out.push_str("<style>");
+    context.out.push_str(&css);
+    context.out.push_str("</style>");
+}
+
+fn render_image(element: &scraper::node::Element, context: &mut RenderContext<'_, '_>) {
+    if !context.include_assets {
+        return;
+    }
+    let Some(raw_src) = element.attr("src") else {
+        return;
+    };
+    let src = decode_component(raw_src.trim());
+    if src.is_empty() {
+        return;
+    }
+    if is_bitmap_data_uri(&src) {
+        if !context.reserve(src.len()) {
+            context.skip_asset();
+            return;
+        }
+        push_image_start(&mut context.out, &src);
+        write_global_attributes(element, context);
+        context.out.push('>');
+        return;
+    }
+    if has_scheme(&src) || src.starts_with("//") {
+        context.skip_asset();
+        return;
+    }
+    let Some(bytes) = context.assets.read(&src) else {
+        context.skip_asset();
+        return;
+    };
+    if bytes.len() as u64 > MAX_ASSET_BYTES {
+        context.skip_asset();
+        return;
+    }
+    let Some(mime) = image_mime(&src, &bytes) else {
+        context.skip_asset();
+        return;
+    };
+    let encoded_len = base64_len(bytes.len())
+        .saturating_add(mime.len())
+        .saturating_add(32);
+    if !context.reserve(encoded_len) {
+        context.skip_asset();
+        return;
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let data_uri = format!("data:{mime};base64,{encoded}");
+    push_image_start(&mut context.out, &data_uri);
+    write_global_attributes(element, context);
+    context.out.push('>');
+}
+
+fn push_image_start(out: &mut String, src: &str) {
+    out.push_str("<img");
+    write_attribute(out, "src", src);
+}
+
+fn write_global_attributes(element: &scraper::node::Element, context: &mut RenderContext<'_, '_>) {
+    for (name, value) in element.attrs() {
+        if !ALLOWED_ATTRIBUTES.contains(&name) {
+            continue;
+        }
+        write_attribute(&mut context.out, name, value);
+    }
+}
+
+fn write_attribute(out: &mut String, name: &str, value: &str) {
+    out.push(' ');
+    out.push_str(name);
+    out.push_str("=\"");
+    escape_attribute(value, out);
+    out.push('"');
+}
+
+fn escape_text(value: &str, out: &mut String) {
+    for character in value.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(character),
+        }
+    }
+}
+
+fn escape_attribute(value: &str, out: &mut String) {
+    for character in value.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(character),
+        }
+    }
+}
+
+fn strip_scheme<'a>(value: &'a str, scheme: &str) -> Option<&'a str> {
+    let head = value.get(..scheme.len())?;
+    if head.eq_ignore_ascii_case(scheme) {
+        value.get(scheme.len()..)
+    } else {
+        None
+    }
+}
+
+fn has_scheme(value: &str) -> bool {
+    let Some(colon) = value.find(':') else {
+        return false;
+    };
+    let head = &value[..colon];
+    !head.is_empty()
+        && head.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
+        })
+}
+
+fn decode_component(value: &str) -> String {
+    percent_decode_str(value).decode_utf8_lossy().into_owned()
+}
+
+fn encode_component(value: &str) -> String {
+    utf8_percent_encode(value, KEY_ENCODE_SET).to_string()
+}
+
+fn is_bitmap_data_uri(value: &str) -> bool {
+    BITMAP_DATA_PREFIXES.iter().any(|prefix| {
+        value
+            .get(..prefix.len())
+            .map(|head| head.eq_ignore_ascii_case(prefix))
+            .unwrap_or(false)
+    })
+}
+
+fn base64_len(len: usize) -> usize {
+    len.div_ceil(3).saturating_mul(4)
+}
+
+fn image_mime(key: &str, bytes: &[u8]) -> Option<&'static str> {
+    match extension(key).as_deref() {
+        Some("png") => Some("image/png"),
+        Some("jpg") | Some("jpeg") => Some("image/jpeg"),
+        Some("gif") => Some("image/gif"),
+        Some("webp") => Some("image/webp"),
+        Some("bmp") => Some("image/bmp"),
+        _ => sniff_image(bytes),
+    }
+}
+
+fn asset_mime(key: &str, bytes: &[u8]) -> Option<&'static str> {
+    match extension(key).as_deref() {
+        Some("png") => Some("image/png"),
+        Some("jpg") | Some("jpeg") => Some("image/jpeg"),
+        Some("gif") => Some("image/gif"),
+        Some("webp") => Some("image/webp"),
+        Some("bmp") => Some("image/bmp"),
+        Some("woff") => Some("font/woff"),
+        Some("woff2") => Some("font/woff2"),
+        Some("ttf") => Some("font/ttf"),
+        Some("otf") => Some("font/otf"),
+        _ => sniff_image(bytes),
+    }
+}
+
+fn extension(key: &str) -> Option<String> {
+    key.rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+}
+
+fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if bytes.starts_with(b"BM") {
+        Some("image/bmp")
+    } else {
+        None
+    }
+}
+
+// --- CSS sanitizing ----------------------------------------------------------
+
+fn sanitize_css(css: &str, css_key: &str, context: &mut RenderContext<'_, '_>) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while !rest.is_empty() {
+        if starts_with_ignore_case(rest, "@import") {
+            match rest.find(';') {
+                Some(end) => rest = &rest[end + 1..],
+                None => rest = "",
+            }
+            continue;
+        }
+        if let Some(end) = skip_function(rest, "expression(") {
+            rest = &rest[end..];
+            continue;
+        }
+        if starts_with_ignore_case(rest, "javascript:") {
+            rest = &rest["javascript:".len()..];
+            continue;
+        }
+        if starts_with_ignore_case(rest, "behavior:")
+            || starts_with_ignore_case(rest, "-moz-binding:")
+        {
+            match rest.find(';') {
+                Some(end) => rest = &rest[end + 1..],
+                None => rest = "",
+            }
+            continue;
+        }
+        if starts_with_ignore_case(rest, "url(")
+            && let Some((value, end)) = take_url(rest)
+        {
+            let replacement = resolve_css_url(value, css_key, context);
+            out.push_str(&replacement);
+            rest = &rest[end..];
+            continue;
+        }
+        let Some(character) = rest.chars().next() else {
+            break;
+        };
+        out.push(character);
+        rest = &rest[character.len_utf8()..];
+    }
+    out.replace('<', "")
+}
+
+fn starts_with_ignore_case(value: &str, prefix: &str) -> bool {
+    value
+        .get(..prefix.len())
+        .map(|head| head.eq_ignore_ascii_case(prefix))
+        .unwrap_or(false)
+}
+
+fn skip_function(value: &str, prefix: &str) -> Option<usize> {
+    if !starts_with_ignore_case(value, prefix) {
+        return None;
+    }
+    let end = value.find(')')?;
+    Some(end + 1)
+}
+
+fn take_url(input: &str) -> Option<(&str, usize)> {
+    let bytes = input.as_bytes();
+    let mut index = 4;
+    if index >= bytes.len() {
+        return None;
+    }
+    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+        index += 1;
+    }
+    if index >= bytes.len() {
+        return None;
+    }
+    if bytes[index] == b'"' || bytes[index] == b'\'' {
+        let quote = bytes[index];
+        let content_start = index + 1;
+        let mut cursor = content_start;
+        while cursor < bytes.len() && bytes[cursor] != quote {
+            cursor += 1;
+        }
+        if cursor >= bytes.len() {
+            return None;
+        }
+        let content = &input[content_start..cursor];
+        cursor += 1;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if bytes.get(cursor) != Some(&b')') {
+            return None;
+        }
+        Some((content, cursor + 1))
+    } else {
+        let content_start = index;
+        while index < bytes.len() && bytes[index] != b')' {
+            index += 1;
+        }
+        if index >= bytes.len() {
+            return None;
+        }
+        Some((&input[content_start..index], index + 1))
+    }
+}
+
+fn resolve_css_url(value: &str, css_key: &str, context: &mut RenderContext<'_, '_>) -> String {
+    let value = unquote(value.trim());
+    if value.is_empty() {
+        return inert_url();
+    }
+    let lower = value.to_ascii_lowercase();
+    if is_bitmap_data_uri(&lower) || lower.starts_with("data:font/") {
+        return format!("url(\"{}\")", escape_css_string(value));
+    }
+    if has_scheme(value)
+        || value.starts_with("//")
+        || lower.starts_with("data:")
+        || lower.starts_with("javascript:")
+    {
+        context.skip_asset();
+        return inert_url();
+    }
+    let decoded = decode_component(value);
+    let candidate = resolve_relative_key(css_key, &decoded);
+    let Some(bytes) = context.assets.read(&candidate) else {
+        context.skip_asset();
+        return inert_url();
+    };
+    if bytes.len() as u64 > MAX_ASSET_BYTES {
+        context.skip_asset();
+        return inert_url();
+    }
+    let Some(mime) = asset_mime(&candidate, &bytes) else {
+        context.skip_asset();
+        return inert_url();
+    };
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let replacement = format!("url(\"data:{mime};base64,{encoded}\")");
+    if !context.reserve(replacement.len()) {
+        context.skip_asset();
+        return inert_url();
+    }
+    replacement
+}
+
+fn inert_url() -> String {
+    "url(\"data:,\")".to_owned()
+}
+
+fn unquote(value: &str) -> &str {
+    let bytes = value.as_bytes();
+    if bytes.len() >= 2
+        && ((bytes[0] == b'"' && bytes[bytes.len() - 1] == b'"')
+            || (bytes[0] == b'\'' && bytes[bytes.len() - 1] == b'\''))
+    {
+        &value[1..value.len() - 1]
+    } else {
+        value
+    }
+}
+
+fn escape_css_string(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn resolve_relative_key(css_key: &str, value: &str) -> String {
+    let value = value.split(['?', '#']).next().unwrap_or(value);
+    let path = value.replace('\\', "/");
+    if path.starts_with('/') {
+        return normalize_segments(&path);
+    }
+    let base = super::normalize_mdd_key(css_key);
+    let directory = match base.rfind('/') {
+        Some(index) => &base[..index],
+        None => "",
+    };
+    let joined = if directory.is_empty() {
+        path
+    } else {
+        format!("{directory}/{path}")
+    };
+    normalize_segments(&joined)
+}
+
+fn normalize_segments(path: &str) -> String {
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            other => segments.push(other),
+        }
+    }
+    segments.join("/")
+}

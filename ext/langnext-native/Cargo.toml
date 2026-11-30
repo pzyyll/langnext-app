@@ -7,12 +7,19 @@ publish = false
 keywords = ["nshm"]
 
 [dependencies]
+base64 = "0.22"
+ego-tree = "0.11"
 log = "0.4"
+mdict-analysis = { path = "vendor/mdict-analysis" }
 nsh-core = "=0.7.0"
+percent-encoding = "2.3"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+scraper = { version = "0.29", default-features = false }
 unicode-segmentation = "1.13.3"
 
 [target.'cfg(windows)'.dependencies]
+file-id = "0.2"
+rfd = { version = "0.18", default-features = false }
 fastembed = { version = "7.8.0", default-features = false, features = [
   "ort-download-binaries-native-tls",
   "fancy-regex",
@@ -41,3 +48,6 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 png = "0.18"
+
+[dev-dependencies]
+tempfile = "3"

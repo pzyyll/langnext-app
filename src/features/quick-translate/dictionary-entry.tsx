@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import type { DictionaryEntry } from "../../integrations/dictionary";
@@ -9,6 +9,10 @@ export interface DictionaryEntryViewProps {
   entry: DictionaryEntry;
   contextSentence?: string;
   onLookupSynonym?: (term: string) => void;
+  /** Opens the native full-entry view; offered only when the entry carries a local reference. */
+  onOpenFullEntry?: () => void;
+  /** Receives the opener so closing the full view can return focus to it. */
+  fullEntryOpenerRef?: (node: ViewRef) => void;
   onSelectionChange?: (event: TextSelectionEventPayload, fullText: string) => void;
   selectionMenu?: QuickTranslateSelectionMenu;
 }
@@ -177,6 +181,19 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
               </View>
             ))}
           </View>
+        </View>
+      </If>
+
+      <If when={Boolean(props.entry.fullEntry && props.onOpenFullEntry)}>
+        <View>
+          <Button
+            testID={`${props.testIdPrefix}-open-full-entry`}
+            ref={(node) => props.fullEntryOpenerRef?.(node)}
+            variant="secondary"
+            size="xs"
+            label={t("dictionary.openFullEntry")}
+            onPress={() => props.onOpenFullEntry?.()}
+          />
         </View>
       </If>
 

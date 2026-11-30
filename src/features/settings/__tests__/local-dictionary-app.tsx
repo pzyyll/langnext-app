@@ -1,0 +1,115 @@
+// ABOUTME: Test app for the local dictionary channel in the shared capability settings host.
+// ABOUTME: It registers a stub native runtime so the flow runs headless.
+import { mount, signal, Storage, Text, View } from "nsh";
+import { t } from "nsh/i18n";
+import { Button } from "../../../components/ui/button";
+import { createChannelCollection } from "../../../framework/integrations/channel-collection";
+import { createCredentialVault } from "../../../framework/integrations/credential-vault";
+import { createIntegrationRegistry } from "../../../framework/integrations/registry";
+import { createLocalDictionaryChannel } from "../../../integrations/dictionary/channels/local";
+import type { LocalDictionaryRuntime } from "../../../platform/dictionary-native";
+import { CapabilitySection } from "../capability-section";
+import { loadLanguage } from "../language";
+
+/** The collection key the local dictionary settings tests seed and read. */
+export const LOCAL_DICTIONARY_TEST_STORAGE_KEY = "integrations.dictionary.local-test.v1";
+
+const stubRuntime: LocalDictionaryRuntime = {
+  scanLocal: async (directory) => {
+    if (directory.includes("bad")) {
+      return { sources: [], errors: [{ path: directory, code: "corrupt" }] };
+    }
+    if (directory.includes("slow")) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return {
+        sources: [
+          {
+            path: directory,
+            title: "Slow dictionary",
+            entries: 2,
+            bytes: 100,
+            hasResources: false,
+          },
+        ],
+        errors: [],
+      };
+    }
+    return {
+      sources: [
+        {
+          path: directory,
+          title: "Demo dictionary",
+          entries: 7,
+          bytes: 2048,
+          hasResources: true,
+        },
+      ],
+      errors: [],
+    };
+  },
+  sourcesAvailable: async (files, directories) => files.length + directories.length > 0,
+  lookupLocal: async () => ({ hit: null, failure: null }),
+  lookupInDictionary: async () => ({ hit: null, failure: null }),
+  renderEntry: async () => ({ html: "<p>entry</p>", oversize: false, skippedAssets: 0 }),
+  readResource: async () => new Uint8Array(),
+  pickLocalDirectory: async () => "/picked/folder",
+  pickLocalFiles: async () => ["/picked/one.mdx"],
+};
+
+const registry = createIntegrationRegistry();
+registry.registerCapability(createLocalDictionaryChannel(stubRuntime));
+
+const collection = createChannelCollection({
+  capability: "dictionary",
+  storage: Storage,
+  storageKey: LOCAL_DICTIONARY_TEST_STORAGE_KEY,
+  vault: createCredentialVault({ storage: Storage, namespace: "secret.dictionary.local-test" }),
+  definitions: () => registry.capabilities("dictionary"),
+  policy: { enableOnFirstSave: true, requireReadableCredentialOnEnable: true },
+});
+
+function HarnessApp() {
+  const selected = signal<string | null>(null);
+  let openAdd: (() => void) | null = null;
+
+  return (
+    <View class="flex-1 gap-3 p-4">
+      <Text testID="settings-local-order">{collection.order().join(",")}</Text>
+      <Button
+        testID="settings-local-add"
+        size="sm"
+        variant="outline"
+        label={t("settings.capabilities.addChannel")}
+        onPress={() => openAdd?.()}
+      />
+      <CapabilitySection
+        capability="dictionary"
+        testIdPrefix="settings-local"
+        registry={registry}
+        collection={collection}
+        labels={{
+          titleKey: "settings.dictionary.title",
+          addKey: "settings.capabilities.addChannel",
+          emptyKey: "settings.dictionary.emptyTitle",
+          priorityHintKey: "settings.dictionary.priorityHint",
+        }}
+        compact={false}
+        selected={selected()}
+        onSelect={(id) => selected.set(id)}
+        hostServices={{}}
+        onRegisterAddTrigger={(open) => {
+          openAdd = open;
+          return () => {
+            if (openAdd === open) openAdd = null;
+          };
+        }}
+      />
+    </View>
+  );
+}
+
+void (async () => {
+  await loadLanguage();
+  await collection.load();
+  mount(HarnessApp);
+})();

@@ -29,7 +29,7 @@
       "hosts": ["*"]
     },
     "webview": {
-      "hosts": ["*"]
+      "hosts": []
     },
     "statusBar": true,
     "clipboard": true,

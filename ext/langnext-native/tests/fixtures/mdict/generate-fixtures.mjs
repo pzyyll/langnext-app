@@ -1,0 +1,242 @@
+// Generates the Langnext MDict v2 fixtures.
+//
+// Usage: node ext/langnext-native/tests/fixtures/mdict/generate-fixtures.mjs
+//
+// The writer is intentionally local: the fixtures must not depend on a demo
+// dictionary whose redistribution terms are unclear. It uses only Node's zlib.
+
+import { deflateSync } from "node:zlib";
+import { writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+function adler32(bytes) {
+  let a = 1;
+  let b = 0;
+  for (const byte of bytes) {
+    a = (a + byte) % 65521;
+    b = (b + a) % 65521;
+  }
+  return ((b << 16) | a) >>> 0;
+}
+
+function u16be(value) {
+  const out = Buffer.alloc(2);
+  out.writeUInt16BE(value);
+  return out;
+}
+
+function u32be(value) {
+  const out = Buffer.alloc(4);
+  out.writeUInt32BE(value >>> 0);
+  return out;
+}
+
+function u32le(value) {
+  const out = Buffer.alloc(4);
+  out.writeUInt32LE(value >>> 0);
+  return out;
+}
+
+function u64be(value) {
+  const out = Buffer.alloc(8);
+  out.writeBigUInt64BE(BigInt(value));
+  return out;
+}
+
+function concat(parts) {
+  return Buffer.concat(parts);
+}
+
+function dictionaryHeader(title, encoding) {
+  const text =
+    '<Dictionary GeneratedByEngineVersion="2.0" RequiredEngineVersion="2.0"' +
+    ' Encrypted="No" Encoding="' + encoding + '" Format="Html"' +
+    ' KeyCaseSensitive="Yes" Title="' + title + '"' +
+    ' Description="Langnext dictionary fixture" />' + "\0";
+  const bytes = Buffer.from("\uFEFF" + text, "utf16le");
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32LE(adler32(bytes));
+  return concat([u32be(bytes.length), bytes, checksum]);
+}
+
+// One MDict v2 block: compression marker, checksum, zlib payload.
+function block(decompressed) {
+  // The compression marker is little-endian; the checksum is big-endian.
+  return concat([u32le(2), u32be(adler32(decompressed)), deflateSync(decompressed)]);
+}
+
+function keySection(keys, keyData, utf16) {
+  const compressed = block(keyData);
+  const terminator = utf16 ? Buffer.alloc(2) : Buffer.alloc(1);
+  const info = concat([
+    u64be(keys.length),
+    u16be(0),
+    terminator,
+    u16be(0),
+    terminator,
+    u64be(compressed.length),
+    u64be(keyData.length),
+  ]);
+  const infoBlock = concat([Buffer.from([2, 0, 0, 0]), u32be(adler32(info)), deflateSync(info)]);
+  const header = concat([
+    u64be(1),
+    u64be(keys.length),
+    u64be(info.length),
+    u64be(infoBlock.length),
+    u64be(compressed.length),
+  ]);
+  return concat([header, u32be(adler32(header)), infoBlock, compressed]);
+}
+
+function recordSection(records) {
+  const split = Math.ceil(records.length / 2);
+  const groups = [records.slice(0, split), records.slice(split)].filter((group) => group.length > 0);
+  const blocks = groups.map((group) => block(concat(group)));
+  const header = concat([
+    u64be(blocks.length),
+    u64be(records.length),
+    u64be(blocks.length * 16),
+    u64be(blocks.reduce((total, bytes) => total + bytes.length, 0)),
+  ]);
+  const sizes = concat(
+    blocks.flatMap((bytes, index) => [
+      u64be(bytes.length),
+      u64be(groups[index].reduce((total, record) => total + record.length, 0)),
+    ]),
+  );
+  return concat([header, sizes, ...blocks]);
+}
+
+function buildMdx(entries) {
+  const header = dictionaryHeader("Langnext Test Dictionary", "UTF-8");
+  const records = entries.map((entry) => Buffer.from(entry.record, "utf8"));
+  const keyData = [];
+  let offset = 0;
+  entries.forEach((entry, index) => {
+    keyData.push(u64be(offset), Buffer.from(entry.key, "utf8"), Buffer.from([0]));
+    offset += records[index].length;
+  });
+  const keys = entries.map((entry) => entry.key);
+  return concat([
+    header,
+    keySection(keys, concat(keyData), false),
+    recordSection(records),
+  ]);
+}
+
+function buildMdd(resources) {
+  const header = dictionaryHeader("Langnext Test Resources", "UTF-16");
+  const records = resources.map((resource) => resource.data);
+  const keyData = [];
+  let offset = 0;
+  resources.forEach((resource, index) => {
+    keyData.push(
+      u64be(offset),
+      Buffer.from(resource.key, "utf16le"),
+      Buffer.from([0, 0]),
+    );
+    offset += records[index].length;
+  });
+  const keys = resources.map((resource) => resource.key);
+  return concat([
+    header,
+    keySection(keys, concat(keyData), true),
+    recordSection(records),
+  ]);
+}
+
+const pixelPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+const largePng = Buffer.concat([pixelPng, Buffer.alloc(520 * 1024, 0x5a)]);
+const wav = (() => {
+  const bytes = Buffer.alloc(44);
+  bytes.write("RIFF", 0, "ascii");
+  bytes.writeUInt32LE(36, 4);
+  bytes.write("WAVE", 8, "ascii");
+  bytes.write("fmt ", 12, "ascii");
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(8000, 24);
+  bytes.writeUInt32LE(16000, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write("data", 36, "ascii");
+  bytes.writeUInt32LE(0, 40);
+  return bytes;
+})();
+
+const stylesheet = [
+  '@import url("https://example.com/imported.css");',
+  ".entry { color: green; background-image: url(../img/bg.png); }",
+  ".pic { border: 0; background: url(/img/pixel.png); }",
+  ".bad { width: expression(alert(1)); background: url(javascript:alert(1)); }",
+  "",
+].join("\n");
+
+const cssRecord = [
+  '<link rel="stylesheet" type="text/css" href="/css/style.css">',
+  '<div class="entry" onclick="alert(1)">',
+  '<span class="phonetic">/siː ɛs ɛs/</span>',
+  '<div class="sense"><span class="pos">n.</span> a style sheet language used to set text green or red</div>',
+  '<div class="sense">a language that describes the presentation of documents</div>',
+  '<p id="usage">Usage: <a href="entry://graphic">graphic</a>, <a href="entry://css#usage">usage</a>, <a href="#local">local</a>, <a href="https://example.com">external</a>, <a href="relative.html">relative</a>, <a href="sound://audio/hello.wav">sound</a>.</p>',
+  '<div id="local">Local anchor target.</div>',
+  "<script>alert('no')</script><style>.injected{color:blue}</style>",
+  "</div>",
+].join("\n");
+
+const graphicRecord = [
+  '<div class="entry">',
+  "<p>A graphic entry.</p>",
+  '<img class="pic" src="img/pixel.png" alt="pixel">',
+  '<img src="/img/pixel.png">',
+  '<img src="\\img\\pixel.png">',
+  '<img src="img/large.png">',
+  '<img src="img/missing.png">',
+  "</div>",
+].join("\n");
+
+const entries = [
+  { key: "css", record: cssRecord },
+  { key: "graphic", record: graphicRecord },
+  { key: "redirect", record: "@@@LINK=css" },
+  { key: "dup", record: "<p>first duplicate definition</p>" },
+  { key: "dup", record: "<p>second duplicate definition</p>" },
+  {
+    key: "Case",
+    record: '<div class="entry"><img src="img/pixel.png" alt="case only"></div>',
+  },
+  { key: "case", record: "<p>lower case entry</p>" },
+];
+
+const redirectEntries = [
+  { key: "target", record: "<p>redirect target</p>" },
+  { key: "h1", record: "@@@LINK=target" },
+  { key: "h2", record: "@@@LINK=h1" },
+  { key: "h3", record: "@@@LINK=h2" },
+  { key: "h4", record: "@@@LINK=h3" },
+  { key: "h5", record: "@@@LINK=h4" },
+  { key: "h6", record: "@@@LINK=h5" },
+  { key: "loop-a", record: "@@@LINK=loop-b" },
+  { key: "loop-b", record: "@@@LINK=loop-a" },
+  { key: "dangling", record: "@@@LINK=nowhere" },
+];
+
+const resources = [
+  { key: "\\css\\style.css", data: Buffer.from(stylesheet, "utf8") },
+  { key: "\\img\\pixel.png", data: pixelPng },
+  { key: "\\img\\bg.png", data: pixelPng },
+  { key: "\\img\\large.png", data: largePng },
+  { key: "\\audio\\hello.wav", data: wav },
+];
+
+writeFileSync(join(here, "langnext-v2.mdx"), buildMdx(entries));
+writeFileSync(join(here, "langnext-v2.mdd"), buildMdd(resources));
+writeFileSync(join(here, "redirects-v2.mdx"), buildMdx(redirectEntries));
+console.log("wrote langnext-v2.mdx, langnext-v2.mdd, redirects-v2.mdx");

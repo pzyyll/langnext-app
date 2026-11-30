@@ -4066,6 +4066,7 @@ test("dictionary settings: adds LLM channel, orders fallback models, and persist
   await app.press("id:settings-nav-dictionary");
   await app.waitFor("id:settings-dictionary-empty");
   expect(app.shows("id:settings-dictionary-empty-channel-ai")).toBe(true);
+  expect(app.shows("id:settings-dictionary-empty-channel-local")).toBe(true);
 
   await app.press("id:settings-dictionary-empty-channel-ai");
   await app.waitFor("id:settings-dictionary-detail-card");

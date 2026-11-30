@@ -10,6 +10,7 @@ import { registerAiIntegrations } from "../../integrations/ai";
 import {
   aiDictionaryChannel,
   buildDictionaryPrompt,
+  DictionaryChannelError,
   dictionaryFailureKey,
   parseDictionaryResponse,
   parseDictionaryResponseDetailed,
@@ -675,6 +676,71 @@ function fakeDeferred<T>() {
   return { promise, resolve, reject };
 }
 
+type TestDictionaryChannel = CapabilityChannelDefinition<
+  Record<string, never>,
+  DictionaryLookupInput,
+  DictionaryLookupResult
+>;
+
+function fakeDictionaryChannel(
+  id: string,
+  execute: (input: DictionaryLookupInput) => Promise<DictionaryLookupResult>,
+  readiness: { ready: true } | { ready: false; reason: string } = { ready: true },
+): TestDictionaryChannel {
+  return {
+    id,
+    capability: "dictionary",
+    labelKey: "settings.dictionary.ai",
+    icon: aiDictionaryChannel.icon,
+    configurable: false,
+    config: { parse: () => ({}), defaults: () => ({}) },
+    credential: null,
+    describe: () => id,
+    readiness: async () => readiness,
+    execute: async (_binding, input) => execute(input),
+    failureKey: dictionaryFailureKey,
+  };
+}
+
+function testDictionaryEntry(term: string, gloss: string): DictionaryLookupResult {
+  return {
+    kind: "entry",
+    entry: {
+      found: true,
+      term,
+      phonetics: [],
+      senses: [{ partOfSpeech: "n.", glosses: [gloss] }],
+    },
+  };
+}
+
+function dictionaryChannelsFor(
+  order: readonly string[],
+  definitions: readonly TestDictionaryChannel[],
+) {
+  const { storage } = memoryVaultStorage({
+    [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      order,
+      channels: Object.fromEntries(
+        order.map((id) => [
+          id,
+          { enabled: true, configured: true, config: {}, credentialRef: null },
+        ]),
+      ),
+    }),
+  });
+  return createChannelCollection({
+    capability: "dictionary",
+    storage,
+    storageKey: DICTIONARY_CHANNELS_STORAGE_KEY,
+    vault: createCredentialVault({ storage, namespace: "secret.dict.chain.test" }),
+    definitions: () =>
+      definitions as unknown as readonly CapabilityChannelDefinition<unknown, unknown, unknown>[],
+    policy: { enableOnFirstSave: true },
+  });
+}
+
 test("dictionary lookup: reports unconfigured when no dictionary channel is enabled", async () => {
   clearDictionaryCache();
   const { storage } = memoryVaultStorage();
@@ -1288,4 +1354,219 @@ test("dictionary lookup: Anthropic channel model sends configured channel maxTok
   expect(outcome.ok).toBe(true);
   expect(sentBodies).toHaveLength(1);
   expect(sentBodies[0]!.max_tokens).toBe(393_216);
+});
+
+test("dictionary lookup: a local miss falls through to a later AI hit", async () => {
+  clearDictionaryCache();
+  const calls: string[] = [];
+  const local = fakeDictionaryChannel("local", async (input) => {
+    calls.push("local");
+    return { kind: "not_found", term: input.term };
+  });
+  const ai = fakeDictionaryChannel("ai", async (input) => {
+    calls.push("ai");
+    return testDictionaryEntry(input.term, "AI 释义");
+  });
+  const channels = dictionaryChannelsFor(["local", "ai"], [local, ai]);
+  await channels.load();
+
+  const outcome = await lookupWord({ term: "ephemeral", explanationLanguage: "zh" }, { channels });
+
+  expect(calls).toEqual(["local", "ai"]);
+  expect(outcome).toEqual({
+    ok: true,
+    channelId: "ai",
+    result: testDictionaryEntry("ephemeral", "AI 释义"),
+  });
+});
+
+test("dictionary lookup: when every channel misses the first miss is reported", async () => {
+  clearDictionaryCache();
+  const local = fakeDictionaryChannel("local", async () => ({
+    kind: "not_found",
+    term: "local-miss",
+  }));
+  const ai = fakeDictionaryChannel("ai", async () => ({ kind: "not_found", term: "ai-miss" }));
+  const channels = dictionaryChannelsFor(["local", "ai"], [local, ai]);
+  await channels.load();
+
+  const outcome = await lookupWord({ term: "asdfqwer", explanationLanguage: "en" }, { channels });
+
+  expect(outcome).toEqual({
+    ok: true,
+    channelId: "local",
+    result: { kind: "not_found", term: "local-miss" },
+  });
+});
+
+test("dictionary lookup: a local miss followed by an AI failure returns the failure, not the miss", async () => {
+  clearDictionaryCache();
+  const local = fakeDictionaryChannel("local", async (input) => ({
+    kind: "not_found",
+    term: input.term,
+  }));
+  const ai = fakeDictionaryChannel("ai", async () => {
+    throw new DictionaryChannelError("network");
+  });
+  const channels = dictionaryChannelsFor(["local", "ai"], [local, ai]);
+  await channels.load();
+
+  const outcome = await lookupWord({ term: "ephemeral", explanationLanguage: "zh" }, { channels });
+
+  expect(outcome).toEqual({ ok: false, failure: "network" });
+});
+
+test("dictionary lookup: local cancellation does not start a later channel", async () => {
+  clearDictionaryCache();
+  const calls: string[] = [];
+  const local = fakeDictionaryChannel("local", async () => {
+    calls.push("local");
+    throw new DictionaryChannelError("cancelled");
+  });
+  const ai = fakeDictionaryChannel("ai", async (input) => {
+    calls.push("ai");
+    return testDictionaryEntry(input.term, "AI 释义");
+  });
+  const channels = dictionaryChannelsFor(["local", "ai"], [local, ai]);
+  await channels.load();
+
+  const outcome = await lookupWord({ term: "ephemeral", explanationLanguage: "zh" }, { channels });
+
+  expect(calls).toEqual(["local"]);
+  expect(outcome).toEqual({ ok: false, failure: "cancelled" });
+});
+
+test("dictionary lookup: an unconfigured local channel maps to the unconfigured outcome", async () => {
+  clearDictionaryCache();
+  const calls: string[] = [];
+  const local = fakeDictionaryChannel(
+    "local",
+    async (input) => {
+      calls.push("local");
+      return { kind: "not_found", term: input.term };
+    },
+    { ready: false, reason: "unconfigured" },
+  );
+  const channels = dictionaryChannelsFor(["local"], [local]);
+  await channels.load();
+
+  const outcome = await lookupWord({ term: "ephemeral", explanationLanguage: "zh" }, { channels });
+
+  expect(calls).toEqual([]);
+  expect(outcome).toEqual({ ok: false, failure: "unconfigured" });
+});
+
+test("dictionary lookup: a replaced local source is visible on the next query", async () => {
+  clearDictionaryCache();
+  const calls: string[] = [];
+  let fixture: DictionaryLookupResult = { kind: "not_found", term: "ephemeral" };
+  const local = fakeDictionaryChannel("local", async () => {
+    calls.push("local");
+    return fixture;
+  });
+  const ai = fakeDictionaryChannel("ai", async (input) => {
+    calls.push("ai");
+    return testDictionaryEntry(input.term, "AI 释义");
+  });
+  const channels = dictionaryChannelsFor(["local", "ai"], [local, ai]);
+  await channels.load();
+
+  const before = await lookupWord({ term: "ephemeral", explanationLanguage: "zh" }, { channels });
+  expect(before).toEqual({
+    ok: true,
+    channelId: "ai",
+    result: testDictionaryEntry("ephemeral", "AI 释义"),
+  });
+
+  fixture = testDictionaryEntry("ephemeral", "替换后的本地释义");
+  const after = await lookupWord({ term: "ephemeral", explanationLanguage: "zh" }, { channels });
+
+  expect(calls).toEqual(["local", "ai", "local"]);
+  expect(after).toEqual({
+    ok: true,
+    channelId: "local",
+    result: testDictionaryEntry("ephemeral", "替换后的本地释义"),
+  });
+});
+
+test("dictionary lookup: a participating local channel bypasses the completed-result cache with AI first", async () => {
+  clearDictionaryCache();
+  const calls: string[] = [];
+  const ai = fakeDictionaryChannel("ai", async (input) => {
+    calls.push("ai");
+    return testDictionaryEntry(input.term, "AI 释义");
+  });
+  const local = fakeDictionaryChannel("local", async (input) => {
+    calls.push("local");
+    return { kind: "not_found", term: input.term };
+  });
+  const channels = dictionaryChannelsFor(["ai", "local"], [ai, local]);
+  await channels.load();
+
+  const first = await lookupWord({ term: "ephemeral", explanationLanguage: "zh" }, { channels });
+  const second = await lookupWord({ term: "ephemeral", explanationLanguage: "zh" }, { channels });
+
+  expect(calls).toEqual(["ai", "ai"]);
+  expect(second).toEqual(first);
+  expect(first).toEqual({
+    ok: true,
+    channelId: "ai",
+    result: testDictionaryEntry("ephemeral", "AI 释义"),
+  });
+});
+
+test("dictionary lookup: AI-only not_found results stay cached", async () => {
+  clearDictionaryCache();
+  let calls = 0;
+  const ai = fakeDictionaryChannel("ai", async (input) => {
+    calls += 1;
+    return { kind: "not_found", term: input.term };
+  });
+  const channels = dictionaryChannelsFor(["ai"], [ai]);
+  await channels.load();
+
+  const first = await lookupWord({ term: "asdfqwer", explanationLanguage: "en" }, { channels });
+  const second = await lookupWord({ term: "asdfqwer", explanationLanguage: "en" }, { channels });
+
+  expect(calls).toBe(1);
+  expect(second).toEqual(first);
+  expect(first).toEqual({
+    ok: true,
+    channelId: "ai",
+    result: { kind: "not_found", term: "asdfqwer" },
+  });
+});
+
+test("dictionary lookup: a local chain shares in-flight work per case-preserving term", async () => {
+  clearDictionaryCache();
+  let calls = 0;
+  const pending: Array<(result: DictionaryLookupResult) => void> = [];
+  const local = fakeDictionaryChannel("local", async () => {
+    calls += 1;
+    return new Promise<DictionaryLookupResult>((resolve) => {
+      pending.push(resolve);
+    });
+  });
+  const channels = dictionaryChannelsFor(["local"], [local]);
+  await channels.load();
+
+  const usMiss: DictionaryLookupResult = { kind: "not_found", term: "US" };
+  const first = lookupWord({ term: "US", explanationLanguage: "zh" }, { channels });
+  const shared = lookupWord({ term: "  US  ", explanationLanguage: "zh" }, { channels });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(calls).toBe(1);
+
+  pending[0]!(usMiss);
+  const [firstOutcome, sharedOutcome] = await Promise.all([first, shared]);
+  expect(sharedOutcome).toEqual(firstOutcome);
+  expect(firstOutcome).toEqual({ ok: true, channelId: "local", result: usMiss });
+
+  const lower = lookupWord({ term: "us", explanationLanguage: "zh" }, { channels });
+  const repeat = lookupWord({ term: "US", explanationLanguage: "zh" }, { channels });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(calls).toBe(3);
+
+  pending[1]!({ kind: "not_found", term: "us" });
+  pending[2]!(usMiss);
+  await Promise.all([lower, repeat]);
 });

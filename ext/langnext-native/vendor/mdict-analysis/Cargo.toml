@@ -1,0 +1,19 @@
+[package]
+name = "mdict-analysis"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Bounded MDict (.mdx/.mdd) reader derived from pzyyll/mdict-analysis-rs."
+
+[lib]
+name = "mdict_analysis"
+path = "src/lib.rs"
+
+[dependencies]
+adler2 = "2.0"
+byteorder = "1.5"
+encoding_rs = "0.8"
+flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }
+rust-lzo = "0.6"
+xxhash-rust = { version = "0.8", features = ["xxh64"] }

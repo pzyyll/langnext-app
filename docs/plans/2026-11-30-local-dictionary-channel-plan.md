@@ -73,6 +73,15 @@ Complete both gates in Task 0 before connecting the channel to settings or user 
 
 **Validation:** `nsh test .mise/tests/dictionary-webview.test.ts --target windows` — red: a required bridge or isolation assertion fails; green: all checks pass on WebView2. Record the exact reader test command and result once the candidate is selected.
 
+**Record (2026-11-30):**
+
+- **Windows WebView2:** With `javaScriptEnabled={false}` the inline document loads but `window.nsh` does not exist: no `ready` message arrives and links cannot activate. With JavaScript on, the CSP `script-src 'none'`, and the host-injected bridge, the page reports `ready`, an inline `<script>` inside the dictionary fragment does not run, and a top-level navigation to `https://example.com/` is refused with `ERR_ACCESS_DENIED`. The JavaScript-off requirement cannot deliver the bridge; the implementation uses JavaScript on with the CSP and host injection, pending Mr. Julian's approval. `nsh.json` narrows `webview.hosts` to `[]`.
+- **Document size:** the shared builder rejects documents over 1.5 MiB; a document just under the limit loads in WebView2.
+- **Reader:** `mdictlib` (MIT) reads MDX v1/v2 only, so it fails the v3 requirement. Selected `pzyyll/mdict-analysis-rs` at `3bf8522` (MIT; v1/v2/v3 and MDD, with a ZDB v3 fixture), vendored at `ext/langnext-native/vendor/mdict-analysis` with checked ranges, bounded zlib/LZO output, and errors instead of panics. Limits: header 16 MiB, key index 64 MiB, compressed block 32 MiB, decompressed block 64 MiB, record or resource 8 MiB, 2,000,000 entries, 2 GiB file.
+- **Fixture:** `engine-v3.mdx`/`engine-v3.mdd` come from the MIT reader repository (provenance recorded in the fixture README); the v2 dictionary and its MDD are generated locally so redistribution stays clear.
+- **Parser tests:** `cargo test --manifest-path ext/langnext-native/Cargo.toml dictionary::tests` passes: 33 tests cover scan, lookup and redirects, rendering, audio resources, availability, and the hardening cases (truncated file, checked key block, oversized declared block, bad header).
+
+
 ### Task 1: Scan dictionary sources off the UI thread
 
 **Seam:** `DictionaryNative.scanLocal`.
@@ -190,3 +199,10 @@ Complete both gates in Task 0 before connecting the channel to settings or user 
 - Existing dictionary collections stay valid. Commit the native `Cargo.lock`; do not commit generated `.nsh` types.
 - Phase 1 does not include split MDD archives, per-dictionary rules, script execution, fuzzy lookup, export, or non-MDict formats.
 - The decisions that block implementation are in Task 0. Record the Windows result, any approved change to the JS setting, and the qualified reader and limits before continuing.
+
+## Verification record (2026-11-30)
+
+- `mise run format-check`, `mise run lint`, `mise run check`, and `mise run build` pass.
+- `mise run test`: 1061 passed, 1 failed, 12 skipped. The failure is `quick window fits cards and translation content within the display work area`; the compact window measures 224 px against its `< 220` assertion. The same test fails at base commit `3d8758f` in a detached worktree on this machine, so it predates this change.
+- Windows WebView gate: `nsh test .mise/tests/dictionary-webview.test.ts --target windows` passes 2/2 (ready, CSP block, refused navigation, 1.5 MiB document).
+- Task 10's manual checks (real pickers, audio device, Narrator and focus, light and dark, in-place source replacement) still need a desktop session with a licensed dictionary.

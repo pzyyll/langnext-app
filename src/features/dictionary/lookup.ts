@@ -36,6 +36,9 @@ const log = createLogger("dictionary/lookup");
 const DEFAULT_DICTIONARY_TIMEOUT_MS = 12_000;
 const MAX_CACHE_ENTRIES = 50;
 
+/** Channel id reserved for the on-device MDict channel; its sources can change between queries. */
+const LOCAL_DICTIONARY_CHANNEL_ID = "local";
+
 export interface LookupWordRequest {
   term: string;
   contextSentence?: string;
@@ -189,9 +192,11 @@ async function runDictionaryAttempt(
 
   if (input.signal?.aborted) return { kind: "cancelled" };
   if (!readiness.ready) {
+    const unconfigured =
+      readiness.reason === "no_eligible_model" || readiness.reason === "unconfigured";
     return {
       kind: "unavailable",
-      reason: readiness.reason === "no_eligible_model" ? "unconfigured" : "unknown",
+      reason: unconfigured ? "unconfigured" : "unknown",
     };
   }
 
@@ -216,6 +221,7 @@ async function executeLookupChain(
   attempts: readonly DictionaryAttempt[],
   input: DictionaryLookupInput,
   options: LookupWordOptions,
+  cacheCompleted: boolean,
 ): Promise<LookupWordOutcome> {
   const generateText =
     options.generateText ??
@@ -241,12 +247,15 @@ async function executeLookupChain(
   const outcome = await runChain(
     attempts,
     (attempt) => runDictionaryAttempt(attempt, input, channels, options, models),
-    { continueOn: (failure) => failure !== "cancelled" },
+    {
+      continueOn: (failure) => failure !== "cancelled",
+      continueOnValue: (value) => value.result.kind === "entry",
+    },
     input.signal,
   );
 
-  if (outcome.kind === "done") {
-    writeCached(cacheKey, outcome.value);
+  if (outcome.kind === "done" || outcome.kind === "miss") {
+    if (cacheCompleted) writeCached(cacheKey, outcome.value);
     return { ok: true, ...outcome.value };
   }
   if (outcome.kind === "cancelled") {
@@ -301,7 +310,9 @@ function awaitWithCallerSignal(
 
 /**
  * Looks up a lexical term using enabled dictionary channels in priority order,
- * sharing in-flight requests and caching successful lookups per normalized query and channel config.
+ * sharing in-flight requests and caching successful AI-only lookups per normalized
+ * query and channel config. A chain that includes a local channel stays uncached so
+ * a replaced source is visible on the next query.
  */
 export async function lookupWord(
   request: LookupWordRequest,
@@ -329,19 +340,25 @@ export async function lookupWord(
   const fingerprint = attempts
     .map((attempt) => `${attempt.id}:${JSON.stringify(attempt.binding.config)}`)
     .join("|");
+  // A local source can be replaced between queries, so a chain that includes one
+  // never serves a completed result; identical live requests still share.
+  const localParticipates = attempts.some((attempt) => attempt.id === LOCAL_DICTIONARY_CHANNEL_ID);
+  const cacheTerm = localParticipates ? normalizedTerm : normalizedTerm.toLowerCase();
   const cacheKey = [
     collectionTag(channels),
     request.explanationLanguage,
     request.sourceLanguage ?? "auto",
-    normalizedTerm.toLowerCase(),
+    cacheTerm,
     trimmedContext ?? "",
     fingerprint,
   ].join("\u0000");
 
-  const cached = readCached(cacheKey);
-  if (cached) {
-    log.debug("Dictionary cache hit", { term: normalizedTerm, channelId: cached.channelId });
-    return { ok: true, ...cached };
+  if (!localParticipates) {
+    const cached = readCached(cacheKey);
+    if (cached) {
+      log.debug("Dictionary cache hit", { term: normalizedTerm, channelId: cached.channelId });
+      return { ok: true, ...cached };
+    }
   }
 
   let pending = IN_FLIGHT.get(cacheKey);
@@ -358,7 +375,14 @@ export async function lookupWord(
     pending = {
       waiters: 0,
       controller,
-      promise: executeLookupChain(cacheKey, channels, attempts, input, options).finally(() => {
+      promise: executeLookupChain(
+        cacheKey,
+        channels,
+        attempts,
+        input,
+        options,
+        !localParticipates,
+      ).finally(() => {
         if (IN_FLIGHT.get(cacheKey) === pending) {
           IN_FLIGHT.delete(cacheKey);
         }

@@ -414,6 +414,37 @@ settings:
     saved: 词典渠道已保存
     breadcrumbLabel: 词典导航
     priorityHint: 已启用的词典渠道按从上到下顺序执行，后续渠道作为备用。
+    local:
+      title: 本地词典
+      sources: "%{count} 个来源"
+      folders: 文件夹
+      files: 词典文件
+      folderPath: 文件夹路径
+      filePath: MDX 文件路径
+      add: 添加
+      browse: 浏览
+      remove: 移除
+      removePath: 移除 %{path}
+      error:
+        empty: 至少添加一个词典来源。
+        emptyPath: 请输入路径。
+        duplicate: 该来源已添加。
+        tooMany: 最多允许 32 个来源。
+        pickFailed: 无法打开文件选择器。
+      preview:
+        title: 来源
+        empty: 尚未添加来源。
+        loading: 正在检查来源…
+        failed: 无法检查来源。
+        source: "%{entries} 个词条 · %{size}%{resources}"
+        resources: " · 含资源"
+        untitled: 未命名词典
+        openFailed: 无法打开文件。
+        corrupt: 文件已损坏。
+        unsupported: 不支持该词典格式。
+        limit: 词典超出大小限制。
+        missing: 文件已不存在。
+        unknown: 无法读取该文件。
     configureBeforeEnable: 请先配置此渠道再启用。
     configureLabel: 配置 %{name}
     enableLabel: 启用 %{name}
@@ -501,6 +532,14 @@ dictionary:
   seeDictionary: 查询词典
   loading: 正在查词…
   lookUp: 查词
+  openFullEntry: 查看完整词条
+  fullEntry:
+    loading: 正在加载词条…
+    back: 返回
+    unavailable: 无法显示该词条。
+    oversize: 该词条过大，无法显示。
+    audioFailed: 无法播放该发音。
+    linkFailed: 无法打开该词条。
   phonetic:
     us: 美
     uk: 英

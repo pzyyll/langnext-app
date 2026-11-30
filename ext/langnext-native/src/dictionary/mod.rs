@@ -1,0 +1,1070 @@
+//! Local MDict (.mdx/.mdd) dictionary channel.
+//!
+//! The native module owns all file access. It accepts configured paths,
+//! opens one bounded reader per source, and returns structured data to TSX.
+//! File paths never cross the module boundary: a hit issues an opaque
+//! reference token bound to the opened file's identity.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs;
+use std::hash::{BuildHasher, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use mdict_analysis::{Error as MdictError, Limits, Mdd, Mdx};
+use nsh_core::prelude::*;
+
+mod extract;
+mod render;
+#[cfg(test)]
+mod tests;
+
+// --- Reader limits ----------------------------------------------------------
+//
+// These bound every allocation in the vendored reader. They are deliberately
+// conservative: a real dictionary key index is far smaller, and a hostile or
+// damaged file must fail before it can reserve desktop-sized memory.
+
+/// Largest header text block accepted.
+const MAX_HEADER_BYTES: u64 = 16 * 1024 * 1024;
+/// Largest decompressed key index (key text plus offsets).
+const MAX_KEY_INDEX_BYTES: u64 = 64 * 1024 * 1024;
+/// Largest stored (compressed or encrypted) block.
+const MAX_COMPRESSED_BLOCK_BYTES: u64 = 32 * 1024 * 1024;
+/// Largest decompressed block.
+const MAX_DECOMPRESSED_BLOCK_BYTES: u64 = 64 * 1024 * 1024;
+/// Largest single decoded record.
+const MAX_RECORD_BYTES: u64 = 8 * 1024 * 1024;
+/// Largest single MDD resource returned to TSX.
+const MAX_RESOURCE_BYTES: u64 = 8 * 1024 * 1024;
+/// Largest number of keys accepted in one file.
+const MAX_ENTRIES: u64 = 2_000_000;
+/// Largest MDX or MDD file opened.
+const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Maximum configured sources used by one lookup.
+const MAX_SOURCES: usize = 32;
+/// Maximum dictionaries kept open at once.
+const MAX_OPEN_DICTIONARIES: usize = 4;
+/// Maximum estimated key-index memory kept open.
+const MAX_INDEX_MEMORY_BYTES: u64 = 128 * 1024 * 1024;
+/// Maximum issued reference tokens kept in memory.
+const MAX_REFERENCES: usize = 64;
+/// Maximum concurrent open and parse jobs.
+const MAX_PARALLEL_OPENS: usize = 2;
+/// Maximum @@@LINK= hops followed inside one dictionary.
+const MAX_REDIRECT_HOPS: usize = 5;
+
+/// Largest raw asset inlined into an entry fragment.
+const MAX_ASSET_BYTES: u64 = 512 * 1024;
+/// Final document budget for the WebView, matching the TSX document builder.
+const MAX_DOCUMENT_BYTES: usize = 1_572_864;
+/// Bytes reserved for the wrapper the TSX document builder adds.
+const DOCUMENT_RESERVE_BYTES: usize = 32 * 1024;
+/// Largest fragment this module may return.
+const MAX_FRAGMENT_BYTES: usize = MAX_DOCUMENT_BYTES - DOCUMENT_RESERVE_BYTES;
+
+/// At most two phonetic lines are shown on the summary card.
+const MAX_PHONETICS: usize = 2;
+/// At most eight gloss lines are shown on the summary card.
+const MAX_GLOSSES: usize = 8;
+/// Longest gloss line shown on the summary card, in characters.
+const MAX_GLOSS_CHARS: usize = 400;
+
+/// Stable error codes shared with TSX.
+pub(crate) mod code {
+    pub(crate) const OPEN_FAILED: &str = "open_failed";
+    pub(crate) const CORRUPT: &str = "corrupt";
+    pub(crate) const UNSUPPORTED: &str = "unsupported";
+    pub(crate) const LIMIT: &str = "limit";
+    pub(crate) const STALE_REFERENCE: &str = "stale_reference";
+    pub(crate) const MISSING: &str = "missing";
+    pub(crate) const TOO_LARGE: &str = "too_large";
+    pub(crate) const CHANGED: &str = "changed";
+    pub(crate) const INVALID_INPUT: &str = "invalid_input";
+    pub(crate) const UNKNOWN: &str = "unknown";
+}
+
+/// One scanned dictionary file.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalScanSource {
+    /// Canonical path of the dictionary file.
+    pub path: String,
+    /// Dictionary title from its header, or the file name.
+    pub title: String,
+    /// Number of key entries.
+    pub entries: u64,
+    /// Size of the MDX file in bytes.
+    pub bytes: u64,
+    /// Whether a companion MDD file exists.
+    pub has_resources: bool,
+}
+
+/// One file that could not be scanned.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalScanError {
+    /// Path that failed to open.
+    pub path: String,
+    /// Stable error code.
+    pub code: String,
+}
+
+/// Result of scanning one directory or one file.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalScanResult {
+    /// Dictionaries that opened.
+    pub sources: Vec<LocalScanSource>,
+    /// Files that did not open.
+    pub errors: Vec<LocalScanError>,
+}
+
+/// One pronunciation line of a summary.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalPhonetic {
+    /// Source label, such as IPA.
+    pub label: String,
+    /// Pronunciation text.
+    pub ipa: String,
+}
+
+/// One sense of a summary.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalSense {
+    /// Part of speech, or an empty string when the source has none.
+    pub part_of_speech: String,
+    /// Up to eight definition lines.
+    pub glosses: Vec<String>,
+}
+
+/// Compact dictionary entry for the summary card.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalSummary {
+    /// Resolved key of the entry.
+    pub term: String,
+    /// At most two pronunciation lines.
+    pub phonetics: Vec<LocalPhonetic>,
+    /// Extracted senses; empty when the record has no readable text.
+    pub senses: Vec<LocalSense>,
+}
+
+/// Opaque reference to a rendered entry.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalFullEntry {
+    /// Reference token issued for the dictionary source.
+    pub dictionary: String,
+    /// Resolved key of the entry.
+    pub term: String,
+}
+
+/// A hit and its optional full-entry reference.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalLookupHit {
+    /// Summary shown on the card.
+    pub entry: LocalSummary,
+    /// Full-entry reference, present when the record is renderable.
+    pub full_entry: Option<LocalFullEntry>,
+}
+
+/// Result of one local lookup.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalLookup {
+    /// The first hit, if any.
+    pub hit: Option<LocalLookupHit>,
+    /// Stable code of a read failure that did not produce a hit.
+    pub failure: Option<String>,
+}
+
+/// Sanitized full-entry document fragment.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalRenderedEntry {
+    /// Sanitized HTML fragment, empty when the record is oversize.
+    pub html: String,
+    /// Whether even the asset-free fragment exceeds the document budget.
+    pub oversize: bool,
+    /// Number of assets skipped because they were missing or too large.
+    pub skipped_assets: u32,
+}
+
+/// Native operations for the local dictionary channel.
+#[module]
+pub struct DictionaryNative;
+
+#[module]
+impl DictionaryNative {
+    /// Scans one directory, or one MDX file, off the UI thread.
+    pub async fn scan_local(directory: String) -> Result<LocalScanResult, String> {
+        let target = directory.trim().to_owned();
+        if target.is_empty() {
+            return Err(code::INVALID_INPUT.to_owned());
+        }
+        blocking(move || scan_sync(&target))
+            .await
+            .map_err(|_| code::UNKNOWN.to_owned())?
+    }
+
+    /// Reports whether the configured paths currently contain a dictionary.
+    pub async fn sources_available(
+        files: Vec<String>,
+        directories: Vec<String>,
+    ) -> Result<bool, String> {
+        blocking(move || sources_available_sync(&files, &directories))
+            .await
+            .map_err(|_| code::UNKNOWN.to_owned())
+    }
+
+    /// Looks up a term in configured files, then in configured directories.
+    pub async fn lookup_local(
+        term: String,
+        files: Vec<String>,
+        directories: Vec<String>,
+    ) -> Result<LocalLookup, String> {
+        blocking(move || lookup_local_sync(&term, &files, &directories))
+            .await
+            .map_err(|_| code::UNKNOWN.to_owned())?
+    }
+
+    /// Looks up a term in one referenced dictionary.
+    pub async fn lookup_in_dictionary(
+        dictionary: String,
+        term: String,
+    ) -> Result<LocalLookup, String> {
+        blocking(move || lookup_in_dictionary_sync(&dictionary, &term))
+            .await
+            .map_err(|_| code::UNKNOWN.to_owned())?
+    }
+
+    /// Renders one entry, optionally inlining its MDD assets.
+    pub async fn render_entry(
+        dictionary: String,
+        term: String,
+        include_assets: bool,
+    ) -> Result<LocalRenderedEntry, String> {
+        blocking(move || render_entry_sync(&dictionary, &term, include_assets))
+            .await
+            .map_err(|_| code::UNKNOWN.to_owned())?
+    }
+
+    /// Reads one resource from the referenced dictionary's companion MDD.
+    pub async fn read_resource(dictionary: String, key: String) -> Result<Vec<u8>, String> {
+        blocking(move || read_resource_sync(&dictionary, &key))
+            .await
+            .map_err(|_| code::UNKNOWN.to_owned())?
+    }
+
+    /// Opens the platform directory picker, or returns null when cancelled.
+    pub async fn pick_local_directory() -> Result<Option<String>, String> {
+        pick_directory().await
+    }
+
+    /// Opens the platform file picker, or returns null when cancelled.
+    pub async fn pick_local_files() -> Result<Option<Vec<String>>, String> {
+        pick_files().await
+    }
+}
+
+#[cfg(windows)]
+async fn pick_directory() -> Result<Option<String>, String> {
+    let selected = rfd::AsyncFileDialog::new().pick_folder().await;
+    Ok(selected.map(|folder| folder.path().to_string_lossy().into_owned()))
+}
+
+#[cfg(not(windows))]
+async fn pick_directory() -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+#[cfg(windows)]
+async fn pick_files() -> Result<Option<Vec<String>>, String> {
+    let selected = rfd::AsyncFileDialog::new()
+        .add_filter("MDict dictionary", &["mdx"])
+        .pick_files()
+        .await;
+    Ok(selected.map(|files| {
+        files
+            .into_iter()
+            .map(|file| file.path().to_string_lossy().into_owned())
+            .collect()
+    }))
+}
+
+#[cfg(not(windows))]
+async fn pick_files() -> Result<Option<Vec<String>>, String> {
+    Ok(None)
+}
+
+// --- Scanning ----------------------------------------------------------------
+
+fn ensure_resource_size(len: u64) -> Result<(), String> {
+    if len > MAX_RESOURCE_BYTES {
+        return Err(code::TOO_LARGE.to_owned());
+    }
+    Ok(())
+}
+
+fn reader_limits() -> Limits {
+    Limits {
+        max_header_bytes: MAX_HEADER_BYTES,
+        max_key_index_bytes: MAX_KEY_INDEX_BYTES,
+        max_compressed_block_bytes: MAX_COMPRESSED_BLOCK_BYTES,
+        max_decompressed_block_bytes: MAX_DECOMPRESSED_BLOCK_BYTES,
+        max_record_bytes: MAX_RECORD_BYTES,
+        max_entries: MAX_ENTRIES,
+        max_file_bytes: MAX_FILE_BYTES,
+    }
+}
+
+fn scan_sync(target: &str) -> Result<LocalScanResult, String> {
+    let path = Path::new(target);
+    let metadata = fs::metadata(path).map_err(|_| code::OPEN_FAILED.to_owned())?;
+    let mut result = LocalScanResult {
+        sources: Vec::new(),
+        errors: Vec::new(),
+    };
+    if metadata.is_file() {
+        scan_one(path, &mut result);
+        return Ok(result);
+    }
+    if !metadata.is_dir() {
+        return Err(code::INVALID_INPUT.to_owned());
+    }
+    let files = list_mdx_files(path).map_err(|_| code::OPEN_FAILED.to_owned())?;
+    for file in files.into_iter().take(MAX_SOURCES) {
+        scan_one(&file, &mut result);
+    }
+    Ok(result)
+}
+
+fn scan_one(path: &Path, result: &mut LocalScanResult) {
+    let display = canonical_or_original(path).to_string_lossy().into_owned();
+    match read_scan_source(&display) {
+        Ok(source) => result.sources.push(source),
+        Err(code) => result.errors.push(LocalScanError {
+            path: display,
+            code,
+        }),
+    }
+}
+
+fn read_scan_source(path: &str) -> Result<LocalScanSource, String> {
+    let path = Path::new(path);
+    let permit = OpenPermits::acquire();
+    let mdx = Mdx::try_new_with_limits(path, None, false, None, reader_limits())
+        .map_err(|error| reader_code(&error).to_owned())?;
+    drop(permit);
+    let bytes = fs::metadata(path)
+        .map_err(|error| io_code(&error).to_owned())?
+        .len();
+    let title = mdx
+        .header()
+        .get("Title")
+        .or_else(|| mdx.header().get("title"))
+        .filter(|title| !title.trim().is_empty())
+        .cloned()
+        .or_else(|| {
+            path.file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+        })
+        .unwrap_or_default();
+    Ok(LocalScanSource {
+        path: path.to_string_lossy().into_owned(),
+        title,
+        entries: mdx.len(),
+        bytes,
+        has_resources: companion_mdd(path).is_some(),
+    })
+}
+
+// --- Availability ------------------------------------------------------------
+
+fn sources_available_sync(files: &[String], directories: &[String]) -> bool {
+    let file_ready = files.iter().any(|file| {
+        let file = file.trim();
+        !file.is_empty() && has_mdx_extension(Path::new(file)) && Path::new(file).is_file()
+    });
+    if file_ready {
+        return true;
+    }
+    directories.iter().any(|directory| {
+        let directory = directory.trim();
+        !directory.is_empty()
+            && list_mdx_files(Path::new(directory))
+                .map(|files| !files.is_empty())
+                .unwrap_or(false)
+    })
+}
+
+// --- Lookup ------------------------------------------------------------------
+
+struct ResolvedEntry {
+    key: String,
+    record: Vec<u8>,
+}
+
+fn resolve_entry(mdx: &Mdx, term: &str) -> Result<Option<ResolvedEntry>, String> {
+    let mut key = term.to_owned();
+    let mut seen = HashSet::new();
+    for hop in 0..=MAX_REDIRECT_HOPS {
+        if !seen.insert(key.clone()) {
+            return Ok(None);
+        }
+        let Some((found_key, record)) = mdx
+            .lookup(&key)
+            .map_err(|error| reader_code(&error).to_owned())?
+        else {
+            return Ok(None);
+        };
+        let text = String::from_utf8_lossy(&record);
+        match text.trim_start().strip_prefix("@@@LINK=") {
+            Some(target) if hop < MAX_REDIRECT_HOPS => {
+                let target = target.trim();
+                if target.is_empty() {
+                    return Ok(None);
+                }
+                key = target.to_owned();
+            }
+            Some(_) => return Ok(None),
+            None => {
+                return Ok(Some(ResolvedEntry {
+                    key: String::from_utf8_lossy(&found_key).into_owned(),
+                    record,
+                }));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn lookup_local_sync(
+    term: &str,
+    files: &[String],
+    directories: &[String],
+) -> Result<LocalLookup, String> {
+    if term.is_empty() {
+        return Err(code::INVALID_INPUT.to_owned());
+    }
+    let sources = resolve_sources(files, directories);
+    if sources.paths.is_empty() && sources.failures.is_empty() {
+        return Ok(LocalLookup {
+            hit: None,
+            failure: None,
+        });
+    }
+    let mut failure = None;
+    for path in &sources.paths {
+        let outcome = with_open_dictionary(path, |mdx, _| resolve_entry(mdx, term));
+        match outcome {
+            Err(code) => {
+                if failure.is_none() {
+                    failure = Some(code);
+                }
+            }
+            Ok(None) => {}
+            Ok(Some(entry)) => {
+                let token = match issue_reference(path) {
+                    Ok(token) => token,
+                    Err(code) => {
+                        if failure.is_none() {
+                            failure = Some(code);
+                        }
+                        continue;
+                    }
+                };
+                let summary = extract::summarize(&entry.key, &entry.record);
+                return Ok(LocalLookup {
+                    hit: Some(LocalLookupHit {
+                        entry: summary,
+                        full_entry: Some(LocalFullEntry {
+                            dictionary: token,
+                            term: entry.key,
+                        }),
+                    }),
+                    failure: None,
+                });
+            }
+        }
+    }
+    if failure.is_none() {
+        failure = sources.failures.first().map(|code| (*code).to_owned());
+    }
+    Ok(LocalLookup { hit: None, failure })
+}
+
+fn lookup_in_dictionary_sync(dictionary: &str, term: &str) -> Result<LocalLookup, String> {
+    if dictionary.is_empty() || term.is_empty() {
+        return Err(code::INVALID_INPUT.to_owned());
+    }
+    let reference = read_reference(dictionary)?;
+    with_open_dictionary(&reference.path, |mdx, _| {
+        let Some(entry) = resolve_entry(mdx, term)? else {
+            return Ok(LocalLookup {
+                hit: None,
+                failure: None,
+            });
+        };
+        let summary = extract::summarize(&entry.key, &entry.record);
+        Ok(LocalLookup {
+            hit: Some(LocalLookupHit {
+                entry: summary,
+                full_entry: Some(LocalFullEntry {
+                    dictionary: dictionary.to_owned(),
+                    term: entry.key,
+                }),
+            }),
+            failure: None,
+        })
+    })
+}
+
+fn render_entry_sync(
+    dictionary: &str,
+    term: &str,
+    include_assets: bool,
+) -> Result<LocalRenderedEntry, String> {
+    if dictionary.is_empty() || term.is_empty() {
+        return Err(code::INVALID_INPUT.to_owned());
+    }
+    let reference = read_reference(dictionary)?;
+    with_open_dictionary(&reference.path, |mdx, mdd| {
+        let entry = resolve_entry(mdx, term)?.ok_or_else(|| code::MISSING.to_owned())?;
+        let mut assets = MddResources::new(mdd);
+        render::render(&entry.record, include_assets, &mut assets)
+    })
+}
+
+fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
+    if dictionary.is_empty() || key.is_empty() {
+        return Err(code::MISSING.to_owned());
+    }
+    let reference = read_reference(dictionary)?;
+    with_open_dictionary(&reference.path, |_mdx, mdd| {
+        let mdd = mdd.ok_or_else(|| code::MISSING.to_owned())?;
+        let (_, bytes) = mdd
+            .lookup(key)
+            .map_err(|error| {
+                // The reader applies the record limit before decoding, so an
+                // oversized resource surfaces as a generic limit there.
+                let mapped = reader_code(&error);
+                if mapped == code::LIMIT {
+                    code::TOO_LARGE
+                } else {
+                    mapped
+                }
+                .to_owned()
+            })?
+            .ok_or_else(|| code::MISSING.to_owned())?;
+        ensure_resource_size(bytes.len() as u64)?;
+        Ok(bytes)
+    })
+}
+
+struct SourceSet {
+    paths: Vec<PathBuf>,
+    failures: Vec<&'static str>,
+}
+
+fn resolve_sources(files: &[String], directories: &[String]) -> SourceSet {
+    let mut paths = Vec::new();
+    let mut seen = HashSet::new();
+    let mut failures = Vec::new();
+    for file in files {
+        let file = file.trim();
+        if file.is_empty() {
+            continue;
+        }
+        let path = PathBuf::from(file);
+        if !has_mdx_extension(&path) {
+            failures.push(code::INVALID_INPUT);
+            continue;
+        }
+        push_unique(&mut paths, &mut seen, &path);
+    }
+    for directory in directories {
+        let directory = directory.trim();
+        if directory.is_empty() {
+            continue;
+        }
+        match list_mdx_files(Path::new(directory)) {
+            Ok(files) => {
+                for file in files {
+                    push_unique(&mut paths, &mut seen, &file);
+                }
+            }
+            Err(_) => failures.push(code::OPEN_FAILED),
+        }
+    }
+    paths.truncate(MAX_SOURCES);
+    SourceSet { paths, failures }
+}
+
+fn push_unique(paths: &mut Vec<PathBuf>, seen: &mut HashSet<PathBuf>, path: &Path) {
+    let path = canonical_or_original(path);
+    if seen.insert(path.clone()) {
+        paths.push(path);
+    }
+}
+
+fn list_mdx_files(directory: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut files = fs::read_dir(directory)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && has_mdx_extension(path))
+        .collect::<Vec<_>>();
+    files.sort_by(|left, right| {
+        let left_name = left
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let right_name = right
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        left_name.cmp(&right_name).then_with(|| left.cmp(right))
+    });
+    Ok(files)
+}
+
+fn has_mdx_extension(path: &Path) -> bool {
+    path.extension()
+        .map(|extension| extension.eq_ignore_ascii_case("mdx"))
+        .unwrap_or(false)
+}
+
+fn canonical_or_original(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+// --- MDD resource access -----------------------------------------------------
+
+pub(crate) struct MddResources<'a> {
+    mdd: Option<&'a Mdd>,
+}
+
+impl<'a> MddResources<'a> {
+    fn new(mdd: Option<&'a Mdd>) -> Self {
+        Self { mdd }
+    }
+
+    /// Resolves a link or CSS URL to the exact key stored in the MDD.
+    fn resolve(&self, key: &str) -> Option<String> {
+        let mdd = self.mdd?;
+        let normalized = normalize_mdd_key(key);
+        if normalized.is_empty() {
+            return None;
+        }
+        let escaped = normalized.replace('/', "\\");
+        let candidates = [
+            key.to_owned(),
+            normalized.clone(),
+            format!("/{normalized}"),
+            escaped.clone(),
+            format!("\\{escaped}"),
+        ];
+        for candidate in candidates {
+            if candidate.is_empty() {
+                continue;
+            }
+            if mdd.contains_key(&candidate) {
+                return Some(candidate);
+            }
+        }
+        let target = normalized.to_lowercase();
+        for stored in mdd.keys() {
+            let stored = String::from_utf8_lossy(&stored).into_owned();
+            if normalize_mdd_key(&stored).to_lowercase() == target {
+                return Some(stored);
+            }
+        }
+        None
+    }
+
+    /// Reads one asset after resolving its key.
+    fn read(&self, key: &str) -> Option<Vec<u8>> {
+        let key = self.resolve(key)?;
+        let mdd = self.mdd?;
+        mdd.lookup(&key).ok().flatten().map(|(_, bytes)| bytes)
+    }
+}
+
+fn normalize_mdd_key(key: &str) -> String {
+    key.replace('\\', "/").trim_start_matches('/').to_owned()
+}
+
+// --- Open cache --------------------------------------------------------------
+
+struct OpenDictionary {
+    path: PathBuf,
+    mdx: Arc<Mdx>,
+    mdd: Option<Arc<Mdd>>,
+    mdx_stamp: FileStamp,
+    mdd_stamp: Option<FileStamp>,
+    index_bytes: u64,
+    last_used: u64,
+}
+
+#[derive(Default)]
+struct Cache {
+    entries: Vec<OpenDictionary>,
+    clock: u64,
+}
+
+static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(|| Mutex::new(Cache::default()));
+
+fn with_open_dictionary<T>(
+    path: &Path,
+    operation: impl FnOnce(&Mdx, Option<&Mdd>) -> Result<T, String>,
+) -> Result<T, String> {
+    let (mdx, mdd) = open_pair(path)?;
+    operation(&mdx, mdd.as_deref())
+}
+
+fn open_pair(path: &Path) -> Result<(Arc<Mdx>, Option<Arc<Mdd>>), String> {
+    let mdx_stamp = stamp(path).map_err(|_| code::OPEN_FAILED.to_owned())?;
+    let companion = companion_mdd(path);
+    let companion_stamp = companion.as_deref().and_then(stamp_optional);
+
+    let mut mdx = cached_mdx(path, mdx_stamp);
+    if mdx.is_none() {
+        mdx = Some(open_mdx(path, mdx_stamp)?);
+    }
+    let mdx = mdx.ok_or_else(|| code::OPEN_FAILED.to_owned())?;
+
+    let mut cached_mdd = None;
+    {
+        let mut cache = lock(&CACHE);
+        if let Some(index) = cache.entries.iter().position(|entry| entry.path == path) {
+            if cache.entries[index].mdd_stamp != companion_stamp {
+                cache.entries[index].mdd = None;
+                cache.entries[index].mdd_stamp = None;
+            }
+            cached_mdd = cache.entries[index].mdd.clone();
+            cache.entries[index].index_bytes = index_bytes(&cache.entries[index]);
+            let clock = next_clock(&mut cache);
+            cache.entries[index].last_used = clock;
+        }
+    }
+
+    let mdd = match (companion, companion_stamp) {
+        (Some(companion), Some(expected)) if cached_mdd.is_none() => {
+            let (mdd, actual) = open_mdd(&companion, expected)?;
+            attach_mdd(path, mdx_stamp, Some(actual), mdd.clone());
+            Some(mdd)
+        }
+        _ => cached_mdd,
+    };
+    evict();
+    Ok((mdx, mdd))
+}
+
+fn cached_mdx(path: &Path, stamp: FileStamp) -> Option<Arc<Mdx>> {
+    let mut cache = lock(&CACHE);
+    let index = cache.entries.iter().position(|entry| entry.path == path)?;
+    if cache.entries[index].mdx_stamp != stamp {
+        cache.entries.remove(index);
+        return None;
+    }
+    let clock = next_clock(&mut cache);
+    cache.entries[index].last_used = clock;
+    Some(cache.entries[index].mdx.clone())
+}
+
+fn open_mdx(path: &Path, expected: FileStamp) -> Result<Arc<Mdx>, String> {
+    let permit = OpenPermits::acquire();
+    let mdx = Mdx::try_new_with_limits(path, None, false, None, reader_limits())
+        .map_err(|error| reader_code(&error).to_owned())?;
+    drop(permit);
+    if stamp(path).map_err(|_| code::OPEN_FAILED.to_owned())? != expected {
+        return Err(code::CHANGED.to_owned());
+    }
+    let index_bytes = mdx.index_bytes();
+    let mdx = Arc::new(mdx);
+    let mut cache = lock(&CACHE);
+    if let Some(index) = cache.entries.iter().position(|entry| entry.path == path) {
+        if cache.entries[index].mdx_stamp == expected {
+            return Ok(cache.entries[index].mdx.clone());
+        }
+        cache.entries.remove(index);
+    }
+    let clock = next_clock(&mut cache);
+    cache.entries.push(OpenDictionary {
+        path: path.to_path_buf(),
+        mdx: mdx.clone(),
+        mdd: None,
+        mdx_stamp: expected,
+        mdd_stamp: None,
+        index_bytes,
+        last_used: clock,
+    });
+    evict_locked(&mut cache);
+    Ok(mdx)
+}
+
+fn open_mdd(path: &Path, expected: FileStamp) -> Result<(Arc<Mdd>, FileStamp), String> {
+    let permit = OpenPermits::acquire();
+    let mdd = Mdd::try_new_with_limits(path, None, reader_limits())
+        .map_err(|error| reader_code(&error).to_owned())?;
+    drop(permit);
+    let actual = stamp(path).map_err(|_| code::OPEN_FAILED.to_owned())?;
+    if actual != expected {
+        return Err(code::CHANGED.to_owned());
+    }
+    Ok((Arc::new(mdd), actual))
+}
+
+fn attach_mdd(path: &Path, mdx_stamp: FileStamp, stamp: Option<FileStamp>, mdd: Arc<Mdd>) {
+    let mut cache = lock(&CACHE);
+    if let Some(index) = cache.entries.iter().position(|entry| entry.path == path)
+        && cache.entries[index].mdx_stamp == mdx_stamp
+    {
+        cache.entries[index].mdd = Some(mdd);
+        cache.entries[index].mdd_stamp = stamp;
+        cache.entries[index].index_bytes = index_bytes(&cache.entries[index]);
+    }
+    evict_locked(&mut cache);
+}
+
+fn index_bytes(entry: &OpenDictionary) -> u64 {
+    entry.mdx.index_bytes() + entry.mdd.as_ref().map(|mdd| mdd.index_bytes()).unwrap_or(0)
+}
+
+fn evict() {
+    let mut cache = lock(&CACHE);
+    evict_locked(&mut cache);
+}
+
+fn evict_locked(cache: &mut Cache) {
+    loop {
+        let total: u64 = cache.entries.iter().map(|entry| entry.index_bytes).sum();
+        if cache.entries.len() <= MAX_OPEN_DICTIONARIES && total <= MAX_INDEX_MEMORY_BYTES {
+            break;
+        }
+        if cache.entries.len() <= 1 {
+            break;
+        }
+        let oldest = cache
+            .entries
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, entry)| entry.last_used)
+            .map(|(index, _)| index);
+        match oldest {
+            Some(index) => {
+                cache.entries.remove(index);
+            }
+            None => break,
+        }
+    }
+}
+
+fn next_clock(cache: &mut Cache) -> u64 {
+    cache.clock = cache.clock.wrapping_add(1);
+    cache.clock
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One slot of the open and parse concurrency limit.
+struct OpenPermit;
+
+struct OpenPermits {
+    active: Mutex<usize>,
+    released: Condvar,
+}
+
+impl OpenPermits {
+    fn acquire() -> OpenPermit {
+        let permits = &*OPEN_PERMITS;
+        let mut active = lock(&permits.active);
+        while *active >= MAX_PARALLEL_OPENS {
+            active = permits
+                .released
+                .wait(active)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        *active += 1;
+        OpenPermit
+    }
+}
+
+static OPEN_PERMITS: LazyLock<OpenPermits> = LazyLock::new(|| OpenPermits {
+    active: Mutex::new(0),
+    released: Condvar::new(),
+});
+
+impl Drop for OpenPermit {
+    fn drop(&mut self) {
+        // The static permits outlive every permit, so this access is safe.
+        let mut active = lock(&OPEN_PERMITS.active);
+        *active = active.saturating_sub(1);
+        OPEN_PERMITS.released.notify_one();
+    }
+}
+
+// --- File identity -----------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    /// Volume serial and file index, read through the file-id crate. Windows
+    /// keeps the same identity across in-place edits, so size and modification
+    /// time are compared as well.
+    #[cfg(windows)]
+    file_id: Option<file_id::FileId>,
+}
+
+fn stamp(path: &Path) -> Result<FileStamp, std::io::Error> {
+    let metadata = fs::metadata(path)?;
+    Ok(stamp_for(path, &metadata))
+}
+
+fn stamp_optional(path: &Path) -> Option<FileStamp> {
+    let metadata = fs::metadata(path).ok()?;
+    Some(stamp_for(path, &metadata))
+}
+
+#[cfg(windows)]
+fn stamp_for(path: &Path, metadata: &fs::Metadata) -> FileStamp {
+    FileStamp {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+        file_id: file_id::get_file_id(path).ok(),
+    }
+}
+
+#[cfg(not(windows))]
+fn stamp_for(_path: &Path, metadata: &fs::Metadata) -> FileStamp {
+    FileStamp {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+    }
+}
+
+fn companion_mdd(mdx_path: &Path) -> Option<PathBuf> {
+    let desired = mdx_path.with_extension("mdd");
+    if desired.is_file() {
+        return Some(desired);
+    }
+    let parent = mdx_path.parent()?;
+    let stem = mdx_path.file_stem()?.to_string_lossy().to_lowercase();
+    for entry in fs::read_dir(parent).ok()?.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let is_mdd = path
+            .extension()
+            .map(|extension| extension.eq_ignore_ascii_case("mdd"))
+            .unwrap_or(false);
+        if !is_mdd {
+            continue;
+        }
+        let matches_stem = path
+            .file_stem()
+            .map(|candidate| candidate.to_string_lossy().to_lowercase() == stem)
+            .unwrap_or(false);
+        if matches_stem {
+            return Some(path);
+        }
+    }
+    None
+}
+
+// --- Opaque references -------------------------------------------------------
+
+#[derive(Clone)]
+struct Reference {
+    path: PathBuf,
+    stamp: FileStamp,
+}
+
+#[derive(Default)]
+struct References {
+    entries: HashMap<String, Reference>,
+    order: VecDeque<String>,
+}
+
+static REFERENCES: LazyLock<Mutex<References>> =
+    LazyLock::new(|| Mutex::new(References::default()));
+
+fn issue_reference(path: &Path) -> Result<String, String> {
+    // Tokens bind the canonical path, never the caller's spelling of it.
+    let path = canonical_or_original(path);
+    let stamp = stamp(&path).map_err(|_| code::OPEN_FAILED.to_owned())?;
+    let mut references = lock(&REFERENCES);
+    let token = loop {
+        let candidate = random_token();
+        if !references.entries.contains_key(&candidate) {
+            break candidate;
+        }
+    };
+    if references.entries.len() >= MAX_REFERENCES
+        && let Some(oldest) = references.order.pop_front()
+    {
+        references.entries.remove(&oldest);
+    }
+    references
+        .entries
+        .insert(token.clone(), Reference { path, stamp });
+    references.order.push_back(token.clone());
+    Ok(token)
+}
+
+fn read_reference(token: &str) -> Result<Reference, String> {
+    let reference = {
+        let mut references = lock(&REFERENCES);
+        let Some(reference) = references.entries.get(token).cloned() else {
+            return Err(code::MISSING.to_owned());
+        };
+        references.order.retain(|existing| existing != token);
+        references.order.push_back(token.to_owned());
+        reference
+    };
+    match stamp(&reference.path) {
+        Ok(current) if current == reference.stamp => Ok(reference),
+        _ => {
+            let mut references = lock(&REFERENCES);
+            references.entries.remove(token);
+            references.order.retain(|existing| existing != token);
+            Err(code::STALE_REFERENCE.to_owned())
+        }
+    }
+}
+
+fn random_token() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let mut token = String::with_capacity(32);
+    for round in 0..2 {
+        let state = std::collections::hash_map::RandomState::new();
+        let mut hasher = state.build_hasher();
+        hasher.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+        hasher.write_u128(nanos);
+        hasher.write_u32(round);
+        token.push_str(&format!("{:016x}", hasher.finish()));
+    }
+    token
+}
+
+// --- Error mapping -----------------------------------------------------------
+
+fn reader_code(error: &MdictError) -> &'static str {
+    match error {
+        MdictError::Limit(_) => code::LIMIT,
+        MdictError::Unsupported(_) => code::UNSUPPORTED,
+        MdictError::MissingField(_) | MdictError::Format(_) => code::CORRUPT,
+        MdictError::Io(error) => io_code(error),
+    }
+}
+
+fn io_code(_error: &std::io::Error) -> &'static str {
+    // The stable code set has one code for "could not open a configured
+    // source"; the concrete OS error stays in debug logs, not in TSX.
+    code::OPEN_FAILED
+}

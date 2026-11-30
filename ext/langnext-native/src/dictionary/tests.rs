@@ -1,0 +1,599 @@
+use super::*;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use crate::dictionary::render as renderer;
+use mdict_analysis::Mdx;
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mdict")
+}
+
+fn v2_mdx() -> PathBuf {
+    fixtures().join("langnext-v2.mdx")
+}
+
+fn v2_mdd() -> PathBuf {
+    fixtures().join("langnext-v2.mdd")
+}
+
+fn v3_mdx() -> PathBuf {
+    fixtures().join("engine-v3.mdx")
+}
+
+fn redirects_mdx() -> PathBuf {
+    fixtures().join("redirects-v2.mdx")
+}
+
+fn path_string(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+fn file_list(paths: &[PathBuf]) -> Vec<String> {
+    paths.iter().map(|path| path_string(path)).collect()
+}
+
+fn temp_dir() -> tempfile::TempDir {
+    tempfile::tempdir().expect("temporary directory")
+}
+
+fn copy_fixture(source: &Path, directory: &Path, name: &str) -> PathBuf {
+    let destination = directory.join(name);
+    fs::copy(source, &destination).expect("copy fixture");
+    destination
+}
+
+fn copy_v2(directory: &Path) -> PathBuf {
+    let mdx = copy_fixture(&v2_mdx(), directory, "langnext-v2.mdx");
+    copy_fixture(&v2_mdd(), directory, "langnext-v2.mdd");
+    mdx
+}
+
+fn lookup(term: &str, paths: &[PathBuf]) -> LocalLookup {
+    lookup_local_sync(term, &file_list(paths), &[]).expect("lookup")
+}
+
+fn lookup_in_directory(term: &str, directory: &Path) -> LocalLookup {
+    lookup_local_sync(term, &[], &[path_string(directory)]).expect("lookup")
+}
+
+fn token_for(term: &str, paths: &[PathBuf]) -> String {
+    lookup(term, paths)
+        .hit
+        .and_then(|hit| hit.full_entry)
+        .map(|full| full.dictionary)
+        .expect("full-entry reference")
+}
+
+fn corrupt_mdx() -> Vec<u8> {
+    // A plausible header size with a checksum that cannot match.
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&8u32.to_be_bytes());
+    bytes.extend_from_slice(&[0u8; 8]);
+    bytes.extend_from_slice(&[0u8; 4]);
+    bytes
+}
+
+mod scan {
+    use super::*;
+
+    #[test]
+    fn reports_a_valid_v2_row_with_title_entries_bytes_and_resources() {
+        let directory = temp_dir();
+        let mdx = copy_v2(directory.path());
+        let result = scan_sync(&path_string(directory.path())).expect("scan");
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        assert_eq!(result.sources.len(), 1);
+        let source = &result.sources[0];
+        assert_eq!(source.title, "Langnext Test Dictionary");
+        assert_eq!(source.entries, 7);
+        assert_eq!(source.bytes, fs::metadata(&mdx).expect("metadata").len());
+        assert!(source.has_resources);
+        assert_eq!(
+            source.path,
+            fs::canonicalize(&mdx)
+                .expect("canonical path")
+                .to_string_lossy()
+        );
+    }
+
+    #[test]
+    fn keeps_valid_rows_when_one_file_is_invalid() {
+        let directory = temp_dir();
+        copy_v2(directory.path());
+        fs::write(directory.path().join("broken.mdx"), corrupt_mdx()).expect("write broken file");
+        let result = scan_sync(&path_string(directory.path())).expect("scan");
+        assert_eq!(result.sources.len(), 1);
+        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.errors[0].code, "corrupt");
+        assert!(result.errors[0].path.ends_with("broken.mdx"));
+    }
+
+    #[test]
+    fn scans_a_single_mdx_file_path() {
+        let result = scan_sync(&path_string(&v2_mdx())).expect("scan");
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        assert_eq!(result.sources.len(), 1);
+        assert_eq!(result.sources[0].entries, 7);
+    }
+
+    #[test]
+    fn reports_a_single_invalid_file_as_an_error_row() {
+        let directory = temp_dir();
+        let path = directory.path().join("broken.mdx");
+        fs::write(&path, corrupt_mdx()).expect("write broken file");
+        let result = scan_sync(&path_string(&path)).expect("scan");
+        assert!(result.sources.is_empty());
+        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.errors[0].code, "corrupt");
+    }
+}
+
+mod lookup {
+    use super::*;
+    use crate::dictionary::extract;
+
+    #[test]
+    fn css_hit_has_green_red_two_senses_and_an_ipa_line() {
+        let result = lookup("css", &[v2_mdx()]);
+        assert!(result.failure.is_none());
+        let hit = result.hit.expect("css hit");
+        assert_eq!(hit.entry.term, "css");
+        assert_eq!(hit.entry.phonetics.len(), 1);
+        assert!(hit.entry.phonetics[0].ipa.contains("siː"));
+        assert_eq!(hit.entry.senses.len(), 1);
+        let glosses = &hit.entry.senses[0].glosses;
+        assert!(glosses.iter().any(|gloss| {
+            gloss.contains("green") && gloss.contains("red") && gloss.contains("style sheet")
+        }));
+        assert!(glosses.iter().any(|gloss| gloss.contains("presentation")));
+        assert!(hit.full_entry.is_some());
+    }
+
+    #[test]
+    fn a_missing_key_is_a_miss_without_failure() {
+        let result = lookup("absent", &[v2_mdx()]);
+        assert!(result.hit.is_none());
+        assert!(result.failure.is_none());
+    }
+
+    #[test]
+    fn duplicate_terms_resolve_to_the_first_record() {
+        let result = lookup("dup", &[v2_mdx()]);
+        let hit = result.hit.expect("dup hit");
+        let glosses = &hit.entry.senses[0].glosses;
+        assert!(
+            glosses
+                .iter()
+                .any(|gloss| gloss.contains("first duplicate"))
+        );
+        assert!(
+            !glosses
+                .iter()
+                .any(|gloss| gloss.contains("second duplicate"))
+        );
+    }
+
+    #[test]
+    fn keys_are_matched_exactly_including_case() {
+        let upper = lookup("Case", &[v2_mdx()]);
+        let upper_hit = upper.hit.expect("Case hit");
+        assert_eq!(upper_hit.entry.term, "Case");
+        assert!(upper_hit.entry.senses.is_empty());
+        assert!(upper_hit.full_entry.is_some());
+
+        let lower = lookup("case", &[v2_mdx()]);
+        let lower_hit = lower.hit.expect("case hit");
+        assert_eq!(lower_hit.entry.term, "case");
+        assert!(lower_hit.entry.senses[0].glosses[0].contains("lower case"));
+
+        assert!(lookup("CASE", &[v2_mdx()]).hit.is_none());
+    }
+
+    #[test]
+    fn a_bad_source_does_not_hide_a_later_hit() {
+        let missing = temp_dir().path().join("missing.mdx");
+        let result = lookup("css", &[missing, v2_mdx()]);
+        assert!(result.failure.is_none());
+        assert_eq!(result.hit.expect("hit").entry.term, "css");
+    }
+
+    #[test]
+    fn all_failed_sources_report_the_failure_instead_of_a_miss() {
+        let directory = temp_dir();
+        let first = directory.path().join("first.mdx");
+        let second = directory.path().join("second.mdx");
+        let result = lookup("css", &[first, second]);
+        assert!(result.hit.is_none());
+        assert_eq!(result.failure.as_deref(), Some("open_failed"));
+    }
+
+    #[test]
+    fn a_missing_configured_directory_is_a_read_failure() {
+        let missing = temp_dir().path().join("no-such-directory");
+        let result = lookup_local_sync("css", &[], &[path_string(&missing)]).expect("lookup");
+        assert!(result.hit.is_none());
+        assert_eq!(result.failure.as_deref(), Some("open_failed"));
+    }
+
+    #[test]
+    fn redirects_are_followed_inside_one_dictionary() {
+        let result = lookup("redirect", &[v2_mdx()]);
+        let hit = result.hit.expect("redirect hit");
+        assert_eq!(hit.entry.term, "css");
+        assert!(
+            hit.entry.senses[0]
+                .glosses
+                .iter()
+                .any(|gloss| gloss.contains("green"))
+        );
+    }
+
+    #[test]
+    fn loops_missing_targets_and_too_many_hops_are_misses() {
+        for term in ["loop-a", "loop-b", "dangling", "h6"] {
+            let result = lookup(term, &[redirects_mdx()]);
+            assert!(result.hit.is_none(), "{term} should miss");
+            assert!(result.failure.is_none(), "{term}");
+        }
+        for (term, target) in [("h1", "target"), ("h5", "target")] {
+            let hit = lookup(term, &[redirects_mdx()]).hit.expect("redirect hit");
+            assert_eq!(hit.entry.term, target);
+        }
+    }
+
+    #[test]
+    fn source_files_are_tried_in_order_before_directories() {
+        let directory = temp_dir();
+        copy_fixture(&v3_mdx(), directory.path(), "a.mdx");
+        copy_fixture(&fixtures().join("engine-v3.mdd"), directory.path(), "a.mdd");
+        copy_fixture(&v2_mdx(), directory.path(), "b.mdx");
+        copy_fixture(&v2_mdd(), directory.path(), "b.mdd");
+
+        let v3_first = lookup("graphic", &[v3_mdx(), v2_mdx()]);
+        assert!(v3_first.hit.expect("hit").entry.senses[0].glosses[0].contains("show a graphic"));
+
+        let v2_first = lookup("graphic", &[v2_mdx(), v3_mdx()]);
+        assert_eq!(
+            v2_first.hit.expect("hit").entry.senses[0].glosses[0],
+            "A graphic entry."
+        );
+
+        let directory_hit = lookup_in_directory("graphic", directory.path());
+        assert!(
+            directory_hit.hit.expect("hit").entry.senses[0].glosses[0].contains("show a graphic")
+        );
+
+        let explicit_first = lookup_local_sync(
+            "graphic",
+            &file_list(&[v2_mdx()]),
+            &[path_string(directory.path())],
+        )
+        .expect("lookup");
+        assert_eq!(
+            explicit_first.hit.expect("hit").entry.senses[0].glosses[0],
+            "A graphic entry."
+        );
+    }
+
+    #[test]
+    fn extracts_at_most_eight_unique_lines_of_four_hundred_characters() {
+        let mut html = String::new();
+        for index in 0..12 {
+            html.push_str(&format!("<p>line {index}</p>"));
+        }
+        let summary = extract::summarize("term", html.as_bytes());
+        let glosses = &summary.senses[0].glosses;
+        assert_eq!(glosses.len(), 8);
+        assert_eq!(glosses[0], "line 0");
+        assert_eq!(glosses[7], "line 7");
+
+        let long = format!("<p>{}</p>", "a".repeat(500));
+        let summary = extract::summarize("term", long.as_bytes());
+        assert_eq!(summary.senses[0].glosses[0].chars().count(), 400);
+
+        let script = "<p>good</p><script>bad script</script><style>bad style</style>";
+        let summary = extract::summarize("term", script.as_bytes());
+        assert_eq!(summary.senses[0].glosses, vec!["good".to_owned()]);
+    }
+
+    #[test]
+    fn a_record_without_readable_text_still_returns_a_full_entry() {
+        let result = lookup("Case", &[v2_mdx()]);
+        let hit = result.hit.expect("Case hit");
+        assert!(hit.entry.senses.is_empty());
+        assert!(hit.entry.phonetics.is_empty());
+        assert!(hit.full_entry.is_some());
+    }
+}
+
+mod render {
+    use super::*;
+
+    fn rendered(term: &str, include_assets: bool) -> LocalRenderedEntry {
+        let token = token_for(term, &[v2_mdx()]);
+        render_entry_sync(&token, term, include_assets).expect("render")
+    }
+
+    #[test]
+    fn css_entry_inlines_the_mdd_stylesheet_and_keeps_safe_markup() {
+        let result = rendered("css", true);
+        assert!(!result.oversize);
+        let html = &result.html;
+        assert!(html.contains("<style>"));
+        assert!(html.contains("color: green"));
+        assert!(html.contains("data:image/png;base64,"));
+        assert!(html.contains("data-nsh-action=\"entry\""));
+        assert!(html.contains("data-nsh-key=\"graphic\""));
+        assert!(html.contains("data-nsh-anchor=\"usage\""));
+        assert!(html.contains("data-nsh-action=\"sound\""));
+        assert!(html.contains("href=\"#local\""));
+        assert!(html.contains("nsh-entry:css"));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("alert("));
+        assert!(!html.contains("onclick"));
+        assert!(!html.contains("example.com"));
+        assert!(!html.contains("@import"));
+        assert!(!html.contains("expression("));
+        assert!(!html.contains("javascript:"));
+        assert!(!html.contains("injected"));
+        assert!(html.contains("Local anchor target."));
+    }
+
+    #[test]
+    fn graphic_entry_inlines_images_and_counts_missing_or_oversized_assets() {
+        let result = rendered("graphic", true);
+        assert!(!result.oversize);
+        assert!(result.skipped_assets >= 2);
+        assert!(result.html.matches("data:image/png;base64,").count() >= 3);
+        assert!(result.html.contains("A graphic entry."));
+    }
+
+    #[test]
+    fn engine_v3_real_resource_keys_are_inlined() {
+        let token = token_for("graphic", &[v3_mdx()]);
+        let result = render_entry_sync(&token, "graphic", true).expect("render v3");
+        assert!(result.html.contains("data:image/gif"));
+        assert!(result.html.contains("data:image/jpeg"));
+
+        let audio = read_resource_sync(&token, "/test.mp3").expect("v3 resource");
+        assert!(!audio.is_empty());
+    }
+
+    #[test]
+    fn asset_free_mode_omits_mdd_styles_and_images() {
+        let result = rendered("css", false);
+        let html = &result.html;
+        assert!(!html.contains("<style>"));
+        assert!(!html.contains("data:image/"));
+        assert!(html.contains("nsh-entry:css"));
+        assert!(html.contains("Local anchor target."));
+        assert_eq!(result.skipped_assets, 0);
+    }
+
+    #[test]
+    fn an_oversized_record_returns_an_explicit_empty_result() {
+        let record = vec![b'x'; MAX_FRAGMENT_BYTES + 1024];
+        let mut assets = MddResources::new(None);
+        let result = renderer::render(&record, false, &mut assets).expect("render");
+        assert!(result.oversize);
+        assert!(result.html.is_empty());
+    }
+
+    #[test]
+    fn unknown_and_stale_references_are_rejected() {
+        assert_eq!(
+            render_entry_sync("not-a-token", "css", false).unwrap_err(),
+            "missing"
+        );
+
+        let directory = temp_dir();
+        let path = copy_v2(directory.path());
+        let token = issue_reference(&path).expect("reference");
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .expect("open fixture");
+        std::io::Write::write_all(&mut file, b" ").expect("change fixture");
+        drop(file);
+        assert_eq!(
+            lookup_in_dictionary_sync(&token, "css").unwrap_err(),
+            "stale_reference"
+        );
+
+        // A stale token is discarded on first rejection; a token issued after
+        // the change must also be rejected once the file changes again.
+        let token = issue_reference(&path).expect("reference");
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .expect("open fixture");
+        std::io::Write::write_all(&mut file, b" ").expect("change fixture");
+        drop(file);
+        assert_eq!(
+            render_entry_sync(&token, "css", false).unwrap_err(),
+            "stale_reference"
+        );
+    }
+
+    #[test]
+    fn a_companion_mdd_added_after_the_first_lookup_is_used() {
+        let directory = temp_dir();
+        let mdx = copy_fixture(&v2_mdx(), directory.path(), "langnext-v2.mdx");
+        let token = issue_reference(&mdx).expect("reference");
+        let without = render_entry_sync(&token, "css", true).expect("render without mdd");
+        assert!(!without.html.contains("<style>"));
+        // The stylesheet link is a missing asset until the MDD appears.
+        assert_eq!(without.skipped_assets, 1);
+
+        copy_fixture(&v2_mdd(), directory.path(), "langnext-v2.mdd");
+        let with = render_entry_sync(&token, "css", true).expect("render with mdd");
+        assert!(with.html.contains("<style>"));
+        assert!(with.html.contains("data:image/png;base64,"));
+    }
+}
+
+mod reads_mdd_audio_bytes {
+    use super::*;
+
+    #[test]
+    fn reads_the_wav_fixture_as_encoded_bytes() {
+        let token = token_for("css", &[v2_mdx()]);
+        let bytes = read_resource_sync(&token, "\\audio\\hello.wav").expect("wav");
+        assert_eq!(bytes.len(), 44);
+        assert!(bytes.starts_with(b"RIFF"));
+    }
+
+    #[test]
+    fn unknown_sources_and_missing_keys_are_rejected() {
+        assert_eq!(
+            read_resource_sync("not-a-token", "\\audio\\hello.wav").unwrap_err(),
+            "missing"
+        );
+        let token = token_for("css", &[v2_mdx()]);
+        assert_eq!(
+            read_resource_sync(&token, "\\audio\\missing.wav").unwrap_err(),
+            "missing"
+        );
+    }
+
+    #[test]
+    fn the_eight_mib_resource_guard_rejects_an_oversized_length() {
+        assert!(ensure_resource_size(MAX_RESOURCE_BYTES).is_ok());
+        assert_eq!(
+            ensure_resource_size(MAX_RESOURCE_BYTES + 1).unwrap_err(),
+            "too_large"
+        );
+    }
+}
+
+mod sources_available {
+    use super::*;
+
+    #[test]
+    fn reports_availability_without_reopening_a_parser() {
+        let empty = temp_dir();
+        assert!(!sources_available_sync(&[], &[]));
+        assert!(!sources_available_sync(
+            &[path_string(&temp_dir().path().join("missing.mdx"))],
+            &[]
+        ));
+        assert!(sources_available_sync(&[path_string(&v2_mdx())], &[]));
+        assert!(sources_available_sync(&[], &[path_string(&fixtures())]));
+
+        let directory = temp_dir();
+        fs::write(directory.path().join("notes.txt"), b"not a dictionary").expect("write");
+        assert!(!sources_available_sync(
+            &[],
+            &[path_string(directory.path())]
+        ));
+        assert!(!sources_available_sync(&[], &[path_string(empty.path())]));
+    }
+}
+
+mod hardening {
+    use super::*;
+
+    fn read_file(path: &Path) -> Vec<u8> {
+        fs::read(path).expect("read fixture")
+    }
+
+    fn write_file(path: &Path, bytes: &[u8]) {
+        fs::write(path, bytes).expect("write fixture");
+    }
+
+    fn key_section_offset(bytes: &[u8]) -> usize {
+        let header_size = u32::from_be_bytes(bytes[..4].try_into().expect("header size"));
+        4 + header_size as usize + 4
+    }
+
+    fn record_section_offset(bytes: &[u8]) -> usize {
+        let key_offset = key_section_offset(bytes);
+        let info_size = u64::from_be_bytes(
+            bytes[key_offset + 24..key_offset + 32]
+                .try_into()
+                .expect("info size"),
+        ) as usize;
+        let key_size = u64::from_be_bytes(
+            bytes[key_offset + 32..key_offset + 40]
+                .try_into()
+                .expect("key size"),
+        ) as usize;
+        key_offset + 40 + 4 + info_size + key_size
+    }
+
+    fn expect_lookup_error(path: &Path) {
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            Mdx::try_new_with_limits(path, None, false, None, reader_limits())
+                .and_then(|mdx| mdx.lookup("css"))
+        }));
+        assert!(
+            matches!(outcome, Ok(Err(_))),
+            "a damaged file must return an error without panicking"
+        );
+    }
+
+    #[test]
+    fn a_truncated_file_returns_an_error() {
+        let directory = temp_dir();
+        let path = copy_v2(directory.path());
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("open fixture");
+        file.set_len(64).expect("truncate fixture");
+        expect_lookup_error(&path);
+    }
+
+    #[test]
+    fn an_oversized_declared_header_returns_a_limit_error() {
+        let directory = temp_dir();
+        let path = directory.path().join("huge-header.mdx");
+        let mut bytes = (u32::try_from(MAX_HEADER_BYTES + 1).expect("fits"))
+            .to_be_bytes()
+            .to_vec();
+        bytes.extend_from_slice(&[0u8; 16]);
+        write_file(&path, &bytes);
+        expect_lookup_error(&path);
+    }
+
+    #[test]
+    fn a_bad_header_returns_an_error() {
+        let directory = temp_dir();
+        let path = directory.path().join("bad-header.mdx");
+        write_file(&path, &corrupt_mdx());
+        expect_lookup_error(&path);
+    }
+
+    #[test]
+    fn an_out_of_bounds_key_block_returns_a_limit_error() {
+        let directory = temp_dir();
+        let path = copy_v2(directory.path());
+        let mut bytes = read_file(&path);
+        let key_offset = key_section_offset(&bytes);
+        bytes[key_offset + 32..key_offset + 40].copy_from_slice(&u64::MAX.to_be_bytes());
+        write_file(&path, &bytes);
+        expect_lookup_error(&path);
+    }
+
+    #[test]
+    fn an_oversized_declared_record_block_returns_a_limit_error() {
+        let directory = temp_dir();
+        let path = copy_v2(directory.path());
+        let mut bytes = read_file(&path);
+        let record_offset = record_section_offset(&bytes);
+        bytes[record_offset + 32..record_offset + 40].copy_from_slice(&u64::MAX.to_be_bytes());
+        write_file(&path, &bytes);
+        expect_lookup_error(&path);
+    }
+
+    #[test]
+    fn an_oversized_declared_decompressed_block_returns_a_limit_error() {
+        let directory = temp_dir();
+        let path = copy_v2(directory.path());
+        let mut bytes = read_file(&path);
+        let record_offset = record_section_offset(&bytes);
+        bytes[record_offset + 40..record_offset + 48].copy_from_slice(&u64::MAX.to_be_bytes());
+        write_file(&path, &bytes);
+        expect_lookup_error(&path);
+    }
+}

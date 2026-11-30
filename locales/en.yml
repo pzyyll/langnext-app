@@ -414,6 +414,37 @@ settings:
     saved: Dictionary channel saved
     breadcrumbLabel: Dictionary navigation
     priorityHint: Enabled dictionary channels run in order from top to bottom. Later ones act as backups.
+    local:
+      title: Local dictionary
+      sources: "%{count} sources"
+      folders: Folders
+      files: Dictionary files
+      folderPath: Folder path
+      filePath: MDX file path
+      add: Add
+      browse: Browse
+      remove: Remove
+      removePath: Remove %{path}
+      error:
+        empty: Add at least one dictionary source.
+        emptyPath: Enter a path.
+        duplicate: This source is already added.
+        tooMany: A maximum of 32 sources is allowed.
+        pickFailed: Could not open the file picker.
+      preview:
+        title: Sources
+        empty: No sources yet.
+        loading: Checking sources…
+        failed: Could not check the sources.
+        source: "%{entries} entries · %{size}%{resources}"
+        resources: " · resources"
+        untitled: Untitled dictionary
+        openFailed: Could not open the file.
+        corrupt: The file is damaged.
+        unsupported: This dictionary format is not supported.
+        limit: The dictionary exceeds the size limits.
+        missing: The file no longer exists.
+        unknown: The file could not be read.
     configureBeforeEnable: Configure this channel before enabling it.
     configureLabel: Configure %{name}
     enableLabel: Enable %{name}
@@ -501,6 +532,14 @@ dictionary:
   seeDictionary: See dictionary
   loading: Looking up word…
   lookUp: Look up
+  openFullEntry: Open full entry
+  fullEntry:
+    loading: Loading entry…
+    back: Back
+    unavailable: This entry cannot be shown.
+    oversize: This entry is too large to display.
+    audioFailed: Could not play this sound.
+    linkFailed: Could not open that entry.
   phonetic:
     us: US
     uk: UK

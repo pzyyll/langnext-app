@@ -19,6 +19,14 @@ export interface DictionaryForm {
   value: string;
 }
 
+/** Native reference to the source record behind a local dictionary hit. */
+export interface DictionaryFullEntryReference {
+  /** Opaque native source reference; never a filesystem path. */
+  dictionary: string;
+  /** Exact stored key the reference resolves to. */
+  term: string;
+}
+
 export interface DictionaryEntry {
   found: true;
   term: string;
@@ -28,6 +36,8 @@ export interface DictionaryEntry {
   synonyms?: string[];
   contextSenseSummary?: string;
   contextNote?: string;
+  /** Present only for a local hit whose record can be rendered in the full-entry view. */
+  fullEntry?: DictionaryFullEntryReference;
 }
 
 export type DictionaryLookupResult =

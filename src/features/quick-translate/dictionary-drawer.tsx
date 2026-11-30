@@ -1,13 +1,18 @@
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
 import { Skeleton } from "../../components/ui/skeleton";
 import type { LanguageId } from "../../framework/languages";
-import type { DictionaryEntry } from "../../integrations/dictionary";
+import type { DictionaryEntry, DictionaryFullEntryReference } from "../../integrations/dictionary";
 import { AnkiAddButton, AnkiStatusText, type CardAnkiState } from "./anki-control";
 import { DictionaryEntryView } from "./dictionary-entry";
+import {
+  DictionaryFullEntry,
+  dictionaryEntryTheme,
+  type DictionaryFullEntryFallback,
+} from "./dictionary-full-entry";
 import type {
   QuickTranslateSelectionMenu,
   QuickTranslateSelectionRegion,
@@ -75,7 +80,48 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const displayTerm = () => entryState()?.entry.term ?? active()?.query.term ?? "";
   const topSectionHeight = signal(INITIAL_DRAWER_TOP_HEIGHT);
   const bodyContentHeight = signal(INITIAL_DRAWER_BODY_HEIGHT);
+  const bodyHeight = signal(0);
+  const fullEntry = signal<DictionaryFullEntryReference | null>(null);
+  const fullEntryFallback = signal<DictionaryFullEntryFallback | null>(null);
+  const isFullEntry = () => fullEntry() !== null;
+  let fullEntryOpener: ViewRef | null = null;
   let hasResolvedOpenEntry = false;
+  let summaryKey = "";
+
+  const openFullEntry = () => {
+    const entry = entryState()?.entry;
+    if (!entry?.fullEntry) return;
+    fullEntryFallback.set(null);
+    fullEntry.set(entry.fullEntry);
+  };
+
+  const closeFullEntry = () => {
+    fullEntry.set(null);
+    requestAnimationFrame(() => fullEntryOpener?.focus());
+  };
+
+  const fallbackFullEntry = (reason: DictionaryFullEntryFallback) => {
+    fullEntry.set(null);
+    fullEntryFallback.set(reason);
+    requestAnimationFrame(() => fullEntryOpener?.focus());
+  };
+
+  // A new summary entry starts at the summary again; the old full view is stale.
+  effect(() => {
+    const current = active();
+    const key = current === null ? "" : `${current.status}\u0000${current.query.term}`;
+    if (key === summaryKey) return;
+    summaryKey = key;
+    if (fullEntry() !== null) fullEntry.set(null);
+    fullEntryFallback.set(null);
+  });
+
+  effect(() => {
+    if (props.state.open) return;
+    summaryKey = "";
+    if (fullEntry() !== null) fullEntry.set(null);
+    fullEntryFallback.set(null);
+  });
 
   effect(() => {
     const current = active();
@@ -86,6 +132,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       props.onLayoutHeight?.(MIN_DICTIONARY_DRAWER_HEIGHT);
       return;
     }
+    if (fullEntry() !== null) return;
     if (current.status === "loading" && hasResolvedOpenEntry) {
       return;
     }
@@ -117,7 +164,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
             class="flex-row items-center justify-between gap-2 px-4 pt-2 pb-1"
           >
             <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-              <If when={props.state.canGoBack}>
+              <If when={props.state.canGoBack && !isFullEntry()}>
                 <Button
                   testID="quick-translate-dictionary-drawer-back"
                   variant="ghost"
@@ -140,7 +187,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               >
                 {displayTerm()}
               </Text>
-              <If when={entryState() !== null}>
+              <If when={entryState() !== null && !isFullEntry()}>
                 <SpeakerButton
                   testID="quick-translate-dictionary-drawer-speak"
                   control={props.speech.control("drawer-dictionary")}
@@ -150,17 +197,23 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
             </View>
 
             <View class="shrink-0 flex-row items-center gap-0.5">
-              <Button
-                testID="quick-translate-dictionary-drawer-promote"
-                variant="ghost"
-                size="icon-xs"
-                accessibilityLabel={t("dictionary.promoteToSource")}
-                tooltip={t("dictionary.promoteToSource")}
-                onPress={props.onPromote}
+              <If when={!isFullEntry()}>
+                <Button
+                  testID="quick-translate-dictionary-drawer-promote"
+                  variant="ghost"
+                  size="icon-xs"
+                  accessibilityLabel={t("dictionary.promoteToSource")}
+                  tooltip={t("dictionary.promoteToSource")}
+                  onPress={props.onPromote}
+                >
+                  <Icon name="mdi:arrow-top-left" tone="muted-foreground" class="size-3.5" />
+                </Button>
+              </If>
+              <If
+                when={Boolean(
+                  props.ankiEnabled && props.onAddToAnki && entryState() !== null && !isFullEntry(),
+                )}
               >
-                <Icon name="mdi:arrow-top-left" tone="muted-foreground" class="size-3.5" />
-              </Button>
-              <If when={Boolean(props.ankiEnabled && props.onAddToAnki && entryState() !== null)}>
                 <AnkiAddButton
                   testID="quick-translate-dictionary-drawer-add-anki"
                   anki={entryState()!.anki}
@@ -180,7 +233,9 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
             </View>
           </View>
 
-          <If when={entryState() !== null && entryState()!.anki.status === "error"}>
+          <If
+            when={entryState() !== null && entryState()!.anki.status === "error" && !isFullEntry()}
+          >
             <AnkiStatusText
               testID="quick-translate-dictionary-drawer-anki-status"
               anki={entryState()!.anki}
@@ -199,61 +254,93 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
           </If>
         </View>
 
-        <Scroll class="min-h-0 flex-1">
-          <View
-            class="shrink-0 px-4 pt-1 pb-2.5"
-            onLayout={({ bounds }) => bodyContentHeight.set(bounds.size.height)}
-          >
-            <If when={active()?.status === "loading"}>
+        <View class="min-h-0 flex-1" onLayout={({ bounds }) => bodyHeight.set(bounds.size.height)}>
+          <If when={isFullEntry()}>
+            <DictionaryFullEntry
+              reference={fullEntry()!}
+              theme={dictionaryEntryTheme()}
+              maxHeight={bodyHeight()}
+              onFallback={fallbackFullEntry}
+              onClose={closeFullEntry}
+            />
+          </If>
+
+          <If when={!isFullEntry()}>
+            <Scroll class="min-h-0 flex-1">
               <View
-                testID="quick-translate-dictionary-drawer-loading"
-                accessibilityLabel={t("dictionary.loading")}
-                class="gap-2 py-1"
+                class="shrink-0 px-4 pt-1 pb-2.5"
+                onLayout={({ bounds }) => bodyContentHeight.set(bounds.size.height)}
               >
-                <Skeleton class="h-3.5 w-28" />
-                <Skeleton class="h-3.5 w-52" delay={motion.skeletonStaggerMs} />
+                <If when={fullEntryFallback() !== null}>
+                  <Text
+                    testID="quick-translate-dictionary-full-entry-notice"
+                    role="alert"
+                    class="py-1 text-xs text-muted-foreground"
+                  >
+                    {t(
+                      fullEntryFallback() === "oversize"
+                        ? "dictionary.fullEntry.oversize"
+                        : "dictionary.fullEntry.unavailable",
+                    )}
+                  </Text>
+                </If>
+
+                <If when={active()?.status === "loading"}>
+                  <View
+                    testID="quick-translate-dictionary-drawer-loading"
+                    accessibilityLabel={t("dictionary.loading")}
+                    class="gap-2 py-1"
+                  >
+                    <Skeleton class="h-3.5 w-28" />
+                    <Skeleton class="h-3.5 w-52" delay={motion.skeletonStaggerMs} />
+                  </View>
+                </If>
+
+                <If when={errorState() !== null}>
+                  <View
+                    testID="quick-translate-dictionary-drawer-error"
+                    class="flex-row items-center justify-between gap-2 py-1"
+                  >
+                    <Text role="alert" class="min-w-0 flex-1 text-xs text-muted-foreground">
+                      {errorState()?.message ?? ""}
+                    </Text>
+                    <Button
+                      testID="quick-translate-dictionary-drawer-retry"
+                      variant="ghost"
+                      size="xs"
+                      label={t("common.retry")}
+                      onPress={props.onRetry}
+                    />
+                  </View>
+                </If>
+
+                <If when={notFoundState() !== null}>
+                  <Text
+                    testID="quick-translate-dictionary-drawer-not-found"
+                    class="py-1 text-xs text-muted-foreground"
+                  >
+                    {t("dictionary.notFound", { term: notFoundState()?.query.term ?? "" })}
+                  </Text>
+                </If>
+
+                <If when={entryState() !== null}>
+                  <DictionaryEntryView
+                    testIdPrefix="quick-translate-dictionary-drawer"
+                    entry={entryState()!.entry}
+                    contextSentence={entryState()!.query.contextSentence}
+                    onLookupSynonym={props.onDrillDown}
+                    onOpenFullEntry={entryState()?.entry.fullEntry ? openFullEntry : undefined}
+                    fullEntryOpenerRef={(node) => {
+                      fullEntryOpener = node;
+                    }}
+                    onSelectionChange={props.onSelectionChange}
+                    selectionMenu={props.selectionMenu}
+                  />
+                </If>
               </View>
-            </If>
-
-            <If when={errorState() !== null}>
-              <View
-                testID="quick-translate-dictionary-drawer-error"
-                class="flex-row items-center justify-between gap-2 py-1"
-              >
-                <Text role="alert" class="min-w-0 flex-1 text-xs text-muted-foreground">
-                  {errorState()?.message ?? ""}
-                </Text>
-                <Button
-                  testID="quick-translate-dictionary-drawer-retry"
-                  variant="ghost"
-                  size="xs"
-                  label={t("common.retry")}
-                  onPress={props.onRetry}
-                />
-              </View>
-            </If>
-
-            <If when={notFoundState() !== null}>
-              <Text
-                testID="quick-translate-dictionary-drawer-not-found"
-                class="py-1 text-xs text-muted-foreground"
-              >
-                {t("dictionary.notFound", { term: notFoundState()?.query.term ?? "" })}
-              </Text>
-            </If>
-
-            <If when={entryState() !== null}>
-              <DictionaryEntryView
-                testIdPrefix="quick-translate-dictionary-drawer"
-                entry={entryState()!.entry}
-                contextSentence={entryState()!.query.contextSentence}
-                onLookupSynonym={props.onDrillDown}
-                onSelectionChange={props.onSelectionChange}
-                selectionMenu={props.selectionMenu}
-              />
-            </If>
-          </View>
-        </Scroll>
+            </Scroll>
+          </If>
+        </View>
       </View>
     </If>
   );

@@ -1,0 +1,255 @@
+import { beforeEach, expect, test } from "nsh/test";
+import { setLocale } from "nsh/i18n";
+import type { HostServices } from "../../../framework/integrations";
+import { createLogger } from "../../../services/log";
+import type { LocalDictionaryRuntime, LocalLookup } from "../../../platform/dictionary-native";
+import { createLocalDictionaryChannel, type LocalDictionaryConfig } from "./local";
+import { DictionaryChannelError, type DictionaryLookupInput } from "../types";
+
+beforeEach(() => {
+  setLocale("en");
+});
+
+function makeRuntime(overrides: Partial<LocalDictionaryRuntime> = {}): LocalDictionaryRuntime {
+  return {
+    scanLocal: async () => ({ sources: [], errors: [] }),
+    sourcesAvailable: async () => true,
+    lookupLocal: async () => ({ hit: null, failure: null }),
+    lookupInDictionary: async () => ({ hit: null, failure: null }),
+    renderEntry: async () => ({ html: "<p>entry</p>", oversize: false, skippedAssets: 0 }),
+    readResource: async () => new Uint8Array(),
+    pickLocalDirectory: async () => null,
+    pickLocalFiles: async () => null,
+    ...overrides,
+  };
+}
+
+function makeBinding(config: LocalDictionaryConfig) {
+  return {
+    enabled: true,
+    configured: config.files.length + config.directories.length > 0,
+    credentialRef: null,
+    config,
+  };
+}
+
+function makeHost(): HostServices {
+  return {
+    credential: null,
+    models: {
+      resolveSaved: async (modelId) => ({ ok: false, reason: `unused:${modelId}` }),
+      generateText: async () => "",
+      generateTextFromImage: async () => "",
+    },
+    log: createLogger("test/local-dictionary"),
+  };
+}
+
+const INPUT: DictionaryLookupInput = { term: "css", explanationLanguage: "zh" };
+
+function hit(value: LocalLookup): LocalLookup {
+  return value;
+}
+
+test("local dictionary: config trims, deduplicates, and rejects malformed sources", () => {
+  const channel = createLocalDictionaryChannel(makeRuntime());
+  expect(channel.config.defaults()).toEqual({ directories: [], files: [] });
+  expect(channel.config.parse(channel.config.defaults())).toEqual({ directories: [], files: [] });
+  expect(
+    channel.config.parse({
+      files: ["  /a.mdx ", "/a.mdx"],
+      directories: [" /dicts "],
+      ignored: true,
+    }),
+  ).toEqual({ directories: ["/dicts"], files: ["/a.mdx"] });
+  expect(channel.config.parse({ files: [1] })).toBeNull();
+  expect(channel.config.parse({ files: ["   "] })).toBeNull();
+  expect(channel.config.parse({ directories: [{ path: "/d" }] })).toBeNull();
+  expect(channel.config.parse(null)).toBeNull();
+  expect(channel.config.parse("sources")).toBeNull();
+
+  const many = Array.from({ length: 33 }, (_, index) => `/d${index}.mdx`);
+  expect(channel.config.parse({ files: many.slice(0, 32) })).not.toBeNull();
+  expect(channel.config.parse({ files: many })).toBeNull();
+  expect(channel.credential).toBeNull();
+  expect(channel.id).toBe("local");
+});
+
+test("local dictionary: describe and readiness follow the configured sources", async () => {
+  let available = true;
+  const channel = createLocalDictionaryChannel(
+    makeRuntime({
+      sourcesAvailable: async () => available,
+    }),
+  );
+  const host = makeHost();
+
+  expect(channel.describe(makeBinding({ directories: [], files: [] }))).toBe("Not configured");
+  expect(channel.describe(makeBinding({ directories: ["/dicts"], files: ["/a.mdx"] }))).toBe(
+    "2 sources",
+  );
+  expect(await channel.readiness(makeBinding({ directories: [], files: [] }), host)).toEqual({
+    ready: false,
+    reason: "unconfigured",
+  });
+
+  available = false;
+  expect(
+    await channel.readiness(makeBinding({ directories: ["/dicts"], files: [] }), host),
+  ).toEqual({ ready: false, reason: "unconfigured" });
+
+  available = true;
+  expect(
+    await channel.readiness(makeBinding({ directories: ["/dicts"], files: [] }), host),
+  ).toEqual({ ready: true });
+
+  const failing = createLocalDictionaryChannel(
+    makeRuntime({
+      sourcesAvailable: async () => {
+        throw new Error("io");
+      },
+    }),
+  );
+  expect(
+    await failing.readiness(makeBinding({ directories: ["/dicts"], files: [] }), host),
+  ).toEqual({ ready: false, reason: "unconfigured" });
+});
+
+test("local dictionary: an empty draft cannot be saved", () => {
+  const channel = createLocalDictionaryChannel(makeRuntime());
+  expect(
+    channel.validate!({
+      config: { directories: [], files: [] },
+      credentialDraft: {},
+      savedCredential: false,
+    }),
+  ).toEqual({ ok: false, key: "settings.dictionary.local.error.empty" });
+  expect(
+    channel.validate!({
+      config: { directories: [], files: ["/a.mdx"] },
+      credentialDraft: {},
+      savedCredential: false,
+    }),
+  ).toEqual({ ok: true });
+  expect(
+    channel.saveAvailable!({
+      config: { directories: [], files: [] },
+      credentialDraft: {},
+      savedBinding: makeBinding({ directories: [], files: [] }),
+      credentialReadable: false,
+    }),
+  ).toBe(false);
+  expect(
+    channel.saveAvailable!({
+      config: { directories: ["/dicts"], files: [] },
+      credentialDraft: {},
+      savedBinding: makeBinding({ directories: [], files: [] }),
+      credentialReadable: false,
+    }),
+  ).toBe(true);
+});
+
+test("local dictionary: maps native hits, misses, and reader failures", async () => {
+  const host = makeHost();
+  const hitChannel = createLocalDictionaryChannel(
+    makeRuntime({
+      lookupLocal: async () =>
+        hit({
+          hit: {
+            entry: {
+              term: "css",
+              phonetics: [{ label: "", ipa: "/ˌsiː ɛs ˈɛs/" }],
+              senses: [{ partOfSpeech: "n.", glosses: ["green", "red"] }],
+            },
+            fullEntry: { dictionary: "source-1", term: "css" },
+          },
+          failure: null,
+        }),
+    }),
+  );
+  expect(
+    await hitChannel.execute(makeBinding({ directories: ["/d"], files: [] }), INPUT, host),
+  ).toEqual({
+    kind: "entry",
+    entry: {
+      found: true,
+      term: "css",
+      phonetics: [{ label: "", ipa: "/ˌsiː ɛs ˈɛs/" }],
+      senses: [{ partOfSpeech: "n.", glosses: ["green", "red"] }],
+      fullEntry: { dictionary: "source-1", term: "css" },
+    },
+  });
+
+  const missChannel = createLocalDictionaryChannel(makeRuntime());
+  expect(
+    await missChannel.execute(makeBinding({ directories: ["/d"], files: [] }), INPUT, host),
+  ).toEqual({ kind: "not_found", term: "css" });
+
+  const failed = await createLocalDictionaryChannel(
+    makeRuntime({ lookupLocal: async () => ({ hit: null, failure: "corrupt" }) }),
+  )
+    .execute(makeBinding({ directories: ["/d"], files: [] }), INPUT, host)
+    .catch((error) => error);
+  expect(failed instanceof DictionaryChannelError).toBe(true);
+  expect((failed as DictionaryChannelError).failure).toBe("invalid_response");
+
+  const unconfigured = await createLocalDictionaryChannel(
+    makeRuntime({ lookupLocal: async () => ({ hit: null, failure: "unconfigured" }) }),
+  )
+    .execute(makeBinding({ directories: ["/d"], files: [] }), INPUT, host)
+    .catch((error) => error);
+  expect((unconfigured as DictionaryChannelError).failure).toBe("unconfigured");
+
+  const thrown = await createLocalDictionaryChannel(
+    makeRuntime({
+      lookupLocal: async () => {
+        throw new Error("native failed");
+      },
+    }),
+  )
+    .execute(makeBinding({ directories: ["/d"], files: [] }), INPUT, host)
+    .catch((error) => error);
+  expect((thrown as DictionaryChannelError).failure).toBe("invalid_response");
+});
+
+test("local dictionary: cancellation is not a miss and skips the native result", async () => {
+  const host = makeHost();
+  const controller = new AbortController();
+  controller.abort();
+  let called = false;
+  const channel = createLocalDictionaryChannel(
+    makeRuntime({
+      lookupLocal: async () => {
+        called = true;
+        return { hit: null, failure: null };
+      },
+    }),
+  );
+  const before = await channel
+    .execute(
+      makeBinding({ directories: ["/d"], files: [] }),
+      { ...INPUT, signal: controller.signal },
+      host,
+    )
+    .catch((error) => error);
+  expect((before as DictionaryChannelError).failure).toBe("cancelled");
+  expect(called).toBe(false);
+
+  const during = new AbortController();
+  const late = createLocalDictionaryChannel(
+    makeRuntime({
+      lookupLocal: async () => {
+        during.abort();
+        return { hit: null, failure: null };
+      },
+    }),
+  );
+  const result = await late
+    .execute(
+      makeBinding({ directories: ["/d"], files: [] }),
+      { ...INPUT, signal: during.signal },
+      host,
+    )
+    .catch((error) => error);
+  expect((result as DictionaryChannelError).failure).toBe("cancelled");
+});

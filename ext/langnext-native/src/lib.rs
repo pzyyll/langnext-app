@@ -4,6 +4,7 @@ use nsh_core::prelude::*;
 
 pub mod app_paths;
 mod database;
+pub mod dictionary;
 pub mod quick_translate;
 pub mod screen_capture;
 pub mod selection_text;
@@ -16,6 +17,7 @@ mod translation_history;
 #[native_module("langnext-native")]
 fn native(registry: &mut Registry) {
     registry.module::<app_paths::AppPathsNative>();
+    registry.module::<dictionary::DictionaryNative>();
     registry.module::<quick_translate::QuickTranslateNative>();
     registry.module::<screen_capture::ScreenCaptureNative>();
     registry.module::<selection_text::SelectionTextNative>();

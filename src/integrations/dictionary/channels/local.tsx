@@ -1,0 +1,466 @@
+// ABOUTME: Local MDict dictionary channel: file and folder sources read by the native module.
+// ABOUTME: Its settings preview scans the draft sources and never runs AI.
+import { effect, platform, signal, Text, View } from "nsh";
+import { t } from "nsh/i18n";
+import localMark from "../../../../assets/icons/icon-park-outline--document-folder.svg";
+import { Button } from "../../../components/ui/button";
+import { Input } from "../../../components/ui/input";
+import type {
+  CapabilityChannelDefinition,
+  ChannelSettingsProps,
+} from "../../../framework/integrations";
+import { FormField } from "../../../modules/ai/ui/form-field";
+import {
+  nativeDictionaryRuntime,
+  type LocalDictionaryRuntime,
+  type LocalLookup,
+  type LocalScanError,
+  type LocalScanResult,
+  type LocalScanSource,
+} from "../../../platform/dictionary-native";
+import {
+  DictionaryChannelError,
+  dictionaryFailureKey,
+  isDictionaryChannelFailure,
+  type DictionaryEntry,
+  type DictionaryLookupInput,
+  type DictionaryLookupResult,
+} from "../types";
+
+export interface LocalDictionaryConfig {
+  directories: string[];
+  files: string[];
+}
+
+const MAX_LOCAL_SOURCES = 32;
+
+function readPathList(value: unknown): string[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return null;
+  const paths: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") return null;
+    const trimmed = item.trim();
+    if (!trimmed) return null;
+    if (!paths.includes(trimmed)) paths.push(trimmed);
+  }
+  return paths;
+}
+
+function parseLocalConfig(raw: unknown): LocalDictionaryConfig | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const directories = readPathList(record.directories);
+  const files = readPathList(record.files);
+  if (directories === null || files === null) return null;
+  if (directories.length + files.length > MAX_LOCAL_SOURCES) return null;
+  return { directories, files };
+}
+
+function sourceCount(config: LocalDictionaryConfig): number {
+  return config.directories.length + config.files.length;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
+type LocalPreviewRow =
+  | { kind: "source"; source: LocalScanSource }
+  | { kind: "error"; error: LocalScanError };
+
+type LocalPreviewState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ready"; rows: LocalPreviewRow[] }
+  | { status: "failed" };
+
+const PREVIEW_ERROR_KEYS: Readonly<Record<string, string>> = {
+  open_failed: "settings.dictionary.local.preview.openFailed",
+  corrupt: "settings.dictionary.local.preview.corrupt",
+  unsupported: "settings.dictionary.local.preview.unsupported",
+  limit: "settings.dictionary.local.preview.limit",
+  missing: "settings.dictionary.local.preview.missing",
+};
+
+function previewErrorKey(code: string): string {
+  return PREVIEW_ERROR_KEYS[code] ?? "settings.dictionary.local.preview.unknown";
+}
+
+async function scanConfiguredSources(
+  runtime: LocalDictionaryRuntime,
+  config: LocalDictionaryConfig,
+): Promise<LocalPreviewRow[]> {
+  const rows: LocalPreviewRow[] = [];
+  for (const directory of config.directories) {
+    const result: LocalScanResult = await runtime.scanLocal(directory);
+    rows.push(
+      ...result.sources.map((source) => ({ kind: "source" as const, source })),
+      ...result.errors.map((error) => ({ kind: "error" as const, error })),
+    );
+  }
+  for (const file of config.files) {
+    const result: LocalScanResult = await runtime.scanLocal(file);
+    rows.push(
+      ...result.sources.map((source) => ({ kind: "source" as const, source })),
+      ...result.errors.map((error) => ({ kind: "error" as const, error })),
+    );
+  }
+  return rows;
+}
+
+function mapFailure(failure: string): DictionaryChannelError {
+  switch (failure) {
+    case "unconfigured":
+      return new DictionaryChannelError("unconfigured");
+    case "cancelled":
+      return new DictionaryChannelError("cancelled");
+    default:
+      return new DictionaryChannelError("invalid_response");
+  }
+}
+
+function mapHit(hit: NonNullable<LocalLookup["hit"]>): DictionaryEntry {
+  const entry: DictionaryEntry = {
+    found: true,
+    term: hit.entry.term,
+    phonetics: hit.entry.phonetics.map((phonetic) => ({
+      label: phonetic.label,
+      ipa: phonetic.ipa,
+    })),
+    senses: hit.entry.senses.map((sense) => ({
+      partOfSpeech: sense.partOfSpeech,
+      glosses: sense.glosses,
+    })),
+  };
+  if (hit.fullEntry) entry.fullEntry = hit.fullEntry;
+  return entry;
+}
+
+function LocalDictionarySettings(
+  props: ChannelSettingsProps<LocalDictionaryConfig>,
+  runtime: LocalDictionaryRuntime,
+) {
+  const folderDraft = signal("");
+  const fileDraft = signal("");
+  const draftError = signal<string | null>(null);
+  const preview = signal<LocalPreviewState>({ status: "idle" });
+  let previewRevision = 0;
+
+  const config = () => props.binding.config;
+  const total = () => sourceCount(config());
+  const canBrowse = () => platform.os === "windows";
+  const previewRows = () => {
+    const state = preview();
+    return state.status === "ready" ? state.rows : [];
+  };
+
+  effect(() => {
+    const current = config();
+    const revision = ++previewRevision;
+    if (sourceCount(current) === 0) {
+      preview.set({ status: "idle" });
+      props.host.onPreviewBusyChange?.(false);
+      return;
+    }
+    preview.set({ status: "loading" });
+    props.host.onPreviewBusyChange?.(true);
+    void scanConfiguredSources(runtime, current)
+      .then((rows) => {
+        if (revision !== previewRevision) return;
+        preview.set({ status: "ready", rows });
+        props.host.onPreviewBusyChange?.(false);
+      })
+      .catch(() => {
+        if (revision !== previewRevision) return;
+        preview.set({ status: "failed" });
+        props.host.onPreviewBusyChange?.(false);
+      });
+  });
+
+  const addPath = (kind: "folder" | "file", raw: string) => {
+    const value = raw.trim();
+    if (!value) {
+      draftError.set(t("settings.dictionary.local.error.emptyPath"));
+      return;
+    }
+    if (total() >= MAX_LOCAL_SOURCES) {
+      draftError.set(t("settings.dictionary.local.error.tooMany"));
+      return;
+    }
+    const current = config();
+    const list = kind === "folder" ? current.directories : current.files;
+    if (list.includes(value)) {
+      draftError.set(t("settings.dictionary.local.error.duplicate"));
+      return;
+    }
+    draftError.set(null);
+    props.onChange(
+      kind === "folder"
+        ? { directories: [...current.directories, value] }
+        : { files: [...current.files, value] },
+    );
+    if (kind === "folder") folderDraft.set("");
+    else fileDraft.set("");
+  };
+
+  const browse = async (kind: "folder" | "file") => {
+    try {
+      if (kind === "folder") {
+        const picked = await runtime.pickLocalDirectory();
+        if (picked) addPath("folder", picked);
+      } else {
+        const picked = await runtime.pickLocalFiles();
+        for (const file of picked ?? []) addPath("file", file);
+      }
+    } catch {
+      draftError.set(t("settings.dictionary.local.error.pickFailed"));
+    }
+  };
+
+  const removePath = (kind: "folder" | "file", value: string) => {
+    const current = config();
+    draftError.set(null);
+    props.onChange(
+      kind === "folder"
+        ? { directories: current.directories.filter((item) => item !== value) }
+        : { files: current.files.filter((item) => item !== value) },
+    );
+  };
+
+  return (
+    <View class="gap-4">
+      <FormField label={t("settings.dictionary.local.folders")}>
+        <View class="gap-2">
+          <View class="flex-row items-center gap-2">
+            <View class="min-w-0 flex-1">
+              <Input
+                testID="settings-dictionary-local-folder-input"
+                value={folderDraft()}
+                placeholder={t("settings.dictionary.local.folderPath")}
+                disabled={props.disabled}
+                accessibilityLabel={t("settings.dictionary.local.folderPath")}
+                onChange={(value) => folderDraft.set(value)}
+              />
+            </View>
+            <Button
+              testID="settings-dictionary-local-add-folder"
+              variant="secondary"
+              size="sm"
+              label={t("settings.dictionary.local.add")}
+              disabled={props.disabled}
+              onPress={() => addPath("folder", folderDraft())}
+            />
+            <If when={canBrowse()}>
+              <Button
+                testID="settings-dictionary-local-browse-folder"
+                variant="ghost"
+                size="sm"
+                label={t("settings.dictionary.local.browse")}
+                disabled={props.disabled}
+                onPress={() => void browse("folder")}
+              />
+            </If>
+          </View>
+          {config().directories.map((directory) => (
+            <View class="flex-row items-center justify-between gap-2 rounded-md bg-surface-control px-2 py-1">
+              <Text class="min-w-0 flex-1 truncate text-xs text-foreground">{directory}</Text>
+              <Button
+                testID={`settings-dictionary-local-remove-folder-${directory}`}
+                variant="ghost"
+                size="xs"
+                label={t("settings.dictionary.local.remove")}
+                accessibilityLabel={t("settings.dictionary.local.removePath", { path: directory })}
+                disabled={props.disabled}
+                onPress={() => removePath("folder", directory)}
+              />
+            </View>
+          ))}
+        </View>
+      </FormField>
+
+      <FormField label={t("settings.dictionary.local.files")}>
+        <View class="gap-2">
+          <View class="flex-row items-center gap-2">
+            <View class="min-w-0 flex-1">
+              <Input
+                testID="settings-dictionary-local-file-input"
+                value={fileDraft()}
+                placeholder={t("settings.dictionary.local.filePath")}
+                disabled={props.disabled}
+                accessibilityLabel={t("settings.dictionary.local.filePath")}
+                onChange={(value) => fileDraft.set(value)}
+              />
+            </View>
+            <Button
+              testID="settings-dictionary-local-add-file"
+              variant="secondary"
+              size="sm"
+              label={t("settings.dictionary.local.add")}
+              disabled={props.disabled}
+              onPress={() => addPath("file", fileDraft())}
+            />
+            <If when={canBrowse()}>
+              <Button
+                testID="settings-dictionary-local-browse-file"
+                variant="ghost"
+                size="sm"
+                label={t("settings.dictionary.local.browse")}
+                disabled={props.disabled}
+                onPress={() => void browse("file")}
+              />
+            </If>
+          </View>
+          {config().files.map((file) => (
+            <View class="flex-row items-center justify-between gap-2 rounded-md bg-surface-control px-2 py-1">
+              <Text class="min-w-0 flex-1 truncate text-xs text-foreground">{file}</Text>
+              <Button
+                testID={`settings-dictionary-local-remove-file-${file}`}
+                variant="ghost"
+                size="xs"
+                label={t("settings.dictionary.local.remove")}
+                accessibilityLabel={t("settings.dictionary.local.removePath", { path: file })}
+                disabled={props.disabled}
+                onPress={() => removePath("file", file)}
+              />
+            </View>
+          ))}
+        </View>
+      </FormField>
+
+      <If when={draftError() !== null}>
+        <Text
+          testID="settings-dictionary-local-error"
+          role="alert"
+          class="text-xs text-destructive"
+        >
+          {draftError() ?? ""}
+        </Text>
+      </If>
+
+      <View testID="settings-dictionary-local-preview" class="gap-1.5">
+        <Text class="text-xs font-medium text-muted-foreground">
+          {t("settings.dictionary.local.preview.title")}
+        </Text>
+        <If when={preview().status === "idle"}>
+          <Text class="text-xs text-muted-foreground">
+            {t("settings.dictionary.local.preview.empty")}
+          </Text>
+        </If>
+        <If when={preview().status === "loading"}>
+          <Text class="text-xs text-muted-foreground">
+            {t("settings.dictionary.local.preview.loading")}
+          </Text>
+        </If>
+        <If when={preview().status === "failed"}>
+          <Text class="text-xs text-destructive">
+            {t("settings.dictionary.local.preview.failed")}
+          </Text>
+        </If>
+        <If when={preview().status === "ready"}>
+          <View class="gap-1">
+            {previewRows().map((row, index) =>
+              row.kind === "source" ? (
+                <View
+                  testID={`settings-dictionary-local-source-${index}`}
+                  class="gap-0.5 rounded-md border border-border px-2 py-1.5"
+                >
+                  <Text class="truncate text-xs font-medium text-foreground">
+                    {row.source.title || t("settings.dictionary.local.preview.untitled")}
+                  </Text>
+                  <Text class="text-xs text-muted-foreground">
+                    {t("settings.dictionary.local.preview.source", {
+                      entries: row.source.entries,
+                      size: formatBytes(row.source.bytes),
+                      resources: row.source.hasResources
+                        ? t("settings.dictionary.local.preview.resources")
+                        : "",
+                    })}
+                  </Text>
+                </View>
+              ) : (
+                <View
+                  testID={`settings-dictionary-local-error-${index}`}
+                  class="gap-0.5 rounded-md border border-destructive/40 px-2 py-1.5"
+                >
+                  <Text class="truncate text-xs text-foreground">{row.error.path}</Text>
+                  <Text class="text-xs text-destructive">{t(previewErrorKey(row.error.code))}</Text>
+                </View>
+              ),
+            )}
+          </View>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+/** Creates the local MDict channel over a native runtime, so tests can substitute one. */
+export function createLocalDictionaryChannel(
+  runtime: LocalDictionaryRuntime,
+): CapabilityChannelDefinition<
+  LocalDictionaryConfig,
+  DictionaryLookupInput,
+  DictionaryLookupResult
+> {
+  return {
+    id: "local",
+    capability: "dictionary",
+    labelKey: "settings.dictionary.local.title",
+    icon: localMark,
+    configurable: true,
+    config: {
+      parse: parseLocalConfig,
+      defaults: () => ({ directories: [], files: [] }),
+    },
+    credential: null,
+    describe: (binding) => {
+      const count = sourceCount(binding.config);
+      return count > 0
+        ? t("settings.dictionary.local.sources", { count })
+        : t("settings.dictionary.notConfigured");
+    },
+    validate: ({ config }) =>
+      sourceCount(config) > 0
+        ? { ok: true }
+        : { ok: false, key: "settings.dictionary.local.error.empty" },
+    saveAvailable: ({ config }) =>
+      sourceCount(config) > 0 && sourceCount(config) <= MAX_LOCAL_SOURCES,
+    readiness: async (binding) => {
+      if (sourceCount(binding.config) === 0) return { ready: false, reason: "unconfigured" };
+      try {
+        const available = await runtime.sourcesAvailable(
+          binding.config.files,
+          binding.config.directories,
+        );
+        return available ? { ready: true } : { ready: false, reason: "unconfigured" };
+      } catch {
+        return { ready: false, reason: "unconfigured" };
+      }
+    },
+    execute: async (binding, input) => {
+      if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
+      let lookup: LocalLookup;
+      try {
+        lookup = await runtime.lookupLocal(
+          input.term,
+          binding.config.files,
+          binding.config.directories,
+        );
+      } catch {
+        throw new DictionaryChannelError("invalid_response");
+      }
+      if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
+      if (lookup.hit) return { kind: "entry", entry: mapHit(lookup.hit) };
+      if (lookup.failure) throw mapFailure(lookup.failure);
+      return { kind: "not_found", term: input.term };
+    },
+    failureKey: (reason) =>
+      isDictionaryChannelFailure(reason) ? dictionaryFailureKey(reason) : null,
+    Settings: (props) => LocalDictionarySettings(props, runtime),
+  };
+}
+
+export const localDictionaryChannel = createLocalDictionaryChannel(nativeDictionaryRuntime);
