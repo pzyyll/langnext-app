@@ -85,7 +85,10 @@ interj. 喂, 嘿 </br>
     assert_eq!(summary.senses.len(), 1);
     assert_eq!(summary.senses[0].part_of_speech, "interj.");
     assert_eq!(summary.senses[0].glosses, vec!["喂, 嘿".to_owned()]);
-    assert_eq!(summary.notes, vec!["(中高 2238/2319)".to_owned()]);
+    assert_eq!(
+        summary.notes,
+        vec!["-K3".to_owned(), "(中高 2238/2319)".to_owned()]
+    );
 
     let styled = "<b style=\"font-size:180%;\">hello</b></br></br><font color=dodgerblue>[hә'lәu] </font><font color=gray>-K3</font></br></br>interj. 喂, 嘿 </br></br><font color=gray>(中高 2238/2319)</font>";
     let summary = super::extract::summarize("hello", styled.as_bytes());
@@ -94,7 +97,10 @@ interj. 喂, 嘿 </br>
     assert_eq!(summary.senses.len(), 1);
     assert_eq!(summary.senses[0].part_of_speech, "interj.");
     assert_eq!(summary.senses[0].glosses, vec!["喂, 嘿".to_owned()]);
-    assert_eq!(summary.notes, vec!["(中高 2238/2319)".to_owned()]);
+    assert_eq!(
+        summary.notes,
+        vec!["-K3".to_owned(), "(中高 2238/2319)".to_owned()]
+    );
 }
 
 #[test]
@@ -392,20 +398,22 @@ mod lookup {
     }
 
     #[test]
-    fn extracts_at_most_eight_unique_lines_of_four_hundred_characters() {
+    fn extracts_at_most_twenty_four_unique_lines_of_thousand_characters() {
         let mut html = String::new();
-        for index in 0..12 {
+        for index in 0..30 {
             html.push_str(&format!("<p>line {index}</p>"));
         }
+        html.push_str("<p>(中高 1/2)</p>");
         let summary = extract::summarize("term", html.as_bytes());
         let glosses = &summary.senses[0].glosses;
-        assert_eq!(glosses.len(), 8);
+        assert_eq!(glosses.len(), 24);
         assert_eq!(glosses[0], "line 0");
-        assert_eq!(glosses[7], "line 7");
+        assert_eq!(glosses[23], "line 23");
+        assert_eq!(summary.notes, vec!["(中高 1/2)".to_owned()]);
 
-        let long = format!("<p>{}</p>", "a".repeat(500));
+        let long = format!("<p>{}</p>", "a".repeat(1200));
         let summary = extract::summarize("term", long.as_bytes());
-        assert_eq!(summary.senses[0].glosses[0].chars().count(), 400);
+        assert_eq!(summary.senses[0].glosses[0].chars().count(), 1000);
 
         let script = "<p>good</p><script>bad script</script><style>bad style</style>";
         let summary = extract::summarize("term", script.as_bytes());

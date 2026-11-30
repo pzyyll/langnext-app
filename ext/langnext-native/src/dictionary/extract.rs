@@ -6,7 +6,9 @@
 use ego_tree::NodeRef;
 use scraper::{Html, Node};
 
-use super::{LocalPhonetic, LocalSense, LocalSummary, MAX_GLOSS_CHARS, MAX_GLOSSES, MAX_PHONETICS};
+use super::{
+    LocalPhonetic, LocalSense, LocalSummary, MAX_GLOSS_CHARS, MAX_GLOSSES, MAX_NOTES, MAX_PHONETICS,
+};
 
 const SKIP_TAGS: &[&str] = &[
     "script", "style", "noscript", "template", "title", "textarea",
@@ -130,7 +132,7 @@ fn collect_glosses(node: NodeRef<'_, Node>, glosses: &mut Vec<String>) {
         } else {
             collect_glosses(child, glosses);
         }
-        if glosses.len() >= MAX_GLOSSES {
+        if glosses.len() >= MAX_RAW_LINES {
             return;
         }
     }
@@ -186,7 +188,7 @@ fn normalize_inline(text: &str) -> String {
 
 fn push_lines(text: &str, glosses: &mut Vec<String>) {
     for line in text.lines() {
-        if glosses.len() >= MAX_GLOSSES {
+        if glosses.len() >= MAX_RAW_LINES {
             return;
         }
         let line = normalize_inline(line);
@@ -203,6 +205,10 @@ const IPA_MARKERS: &[char] = &[
     'ˈ', 'ˌ', 'ə', 'ɪ', 'ʊ', 'ɛ', 'ɔ', 'æ', 'ɑ', 'ɒ', 'ʌ', 'ɜ', 'θ', 'ð', 'ʃ', 'ʒ', 'ŋ', 'ɚ', 'ɝ',
     'ː', 'ʰ', 'ә', '\'',
 ];
+
+/// Raw lines are bounded before display filtering so metadata after visible
+/// glosses is still available.
+const MAX_RAW_LINES: usize = 64;
 
 const POS_TAGS: &[&str] = &[
     "interj.", "abbr.", "adj.", "adv.", "prep.", "pron.", "conj.", "phr.", "aux.", "num.", "art.",
@@ -246,13 +252,13 @@ fn clean_summary_lines(
             continue;
         }
         let (part_of_speech, text) = split_pos(&text);
-        let text = strip_frequency_suffix(text.trim());
+        let text = collect_frequency_suffix(text.trim(), notes);
         let text = normalize_inline(&text);
         if text.is_empty() && part_of_speech.is_empty() {
             continue;
         }
         if is_frequency_note(&text) {
-            if notes.len() < MAX_GLOSSES && !notes.iter().any(|note| note == &text) {
+            if notes.len() < MAX_NOTES && !notes.iter().any(|note| note == &text) {
                 notes.push(text);
             }
             continue;
@@ -267,9 +273,8 @@ fn clean_summary_lines(
         {
             continue;
         }
-        lines.push((part_of_speech, text));
-        if lines.len() >= MAX_GLOSSES {
-            break;
+        if lines.len() < MAX_GLOSSES {
+            lines.push((part_of_speech, text));
         }
     }
     lines
@@ -369,7 +374,7 @@ fn split_pos(text: &str) -> (String, String) {
     (String::new(), text.to_owned())
 }
 
-fn strip_frequency_suffix(text: &str) -> String {
+fn collect_frequency_suffix(text: &str, notes: &mut Vec<String>) -> String {
     let mut text = text.trim().to_owned();
     loop {
         let trimmed = text.trim_end();
@@ -378,6 +383,10 @@ fn strip_frequency_suffix(text: &str) -> String {
         };
         let suffix = &trimmed[position + 2..];
         if !suffix.is_empty() && suffix.chars().all(|ch| ch.is_ascii_digit()) {
+            let marker = &trimmed[position..];
+            if notes.len() < MAX_NOTES && !notes.iter().any(|note| note == marker) {
+                notes.push(marker.to_owned());
+            }
             text = trimmed[..position].trim_end().to_owned();
         } else {
             break;

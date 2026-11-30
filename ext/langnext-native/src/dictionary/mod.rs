@@ -68,12 +68,14 @@ const DOCUMENT_RESERVE_BYTES: usize = 32 * 1024;
 /// Largest fragment this module may return.
 const MAX_FRAGMENT_BYTES: usize = MAX_DOCUMENT_BYTES - DOCUMENT_RESERVE_BYTES;
 
-/// At most two phonetic lines are shown on the summary card.
-const MAX_PHONETICS: usize = 2;
-/// At most eight gloss lines are shown on the summary card.
-const MAX_GLOSSES: usize = 8;
+/// At most four phonetic lines are shown on the summary card.
+const MAX_PHONETICS: usize = 4;
+/// At most 24 gloss lines are shown on the summary card.
+const MAX_GLOSSES: usize = 24;
 /// Longest gloss line shown on the summary card, in characters.
-const MAX_GLOSS_CHARS: usize = 400;
+const MAX_GLOSS_CHARS: usize = 1000;
+/// At most eight metadata notes are shown on the summary card.
+const MAX_NOTES: usize = 8;
 
 /// Stable error codes shared with TSX.
 pub(crate) mod code {
@@ -137,7 +139,7 @@ pub struct LocalPhonetic {
 pub struct LocalSense {
     /// Part of speech, or an empty string when the source has none.
     pub part_of_speech: String,
-    /// Up to eight definition lines.
+    /// Up to 24 definition lines.
     pub glosses: Vec<String>,
 }
 
@@ -146,7 +148,7 @@ pub struct LocalSense {
 pub struct LocalSummary {
     /// Resolved key of the entry.
     pub term: String,
-    /// At most two pronunciation lines.
+    /// At most four pronunciation lines.
     pub phonetics: Vec<LocalPhonetic>,
     /// Extracted senses; empty when the record has no readable text.
     pub senses: Vec<LocalSense>,
