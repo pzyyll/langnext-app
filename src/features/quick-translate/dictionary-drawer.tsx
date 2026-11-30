@@ -1,4 +1,4 @@
-import { effect, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { effect, platform, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Button } from "../../components/ui/button";
@@ -8,6 +8,7 @@ import type { LanguageId } from "../../framework/languages";
 import type { DictionaryEntry, DictionaryFullEntryReference } from "../../integrations/dictionary";
 import { AnkiAddButton, AnkiStatusText, type CardAnkiState } from "./anki-control";
 import { DictionaryEntryView } from "./dictionary-entry";
+import { resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
 import {
   DictionaryFullEntry,
   dictionaryEntryTheme,
@@ -92,9 +93,11 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   let hasResolvedOpenEntry = false;
   let summaryKey = "";
 
+  const fullEntryOffered = () => resolveFullEntryAvailability(platform.os) === "available";
+
   const openFullEntry = () => {
     const entry = entryState()?.entry;
-    if (!entry?.fullEntry) return;
+    if (!entry?.fullEntry || !fullEntryOffered()) return;
     fullEntryFallback.set(null);
     fullEntryContentHeight.set(null);
     fullEntry.set(entry.fullEntry);
@@ -281,7 +284,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                 class="shrink-0 px-4 pt-1 pb-2.5"
                 onLayout={({ bounds }) => bodyContentHeight.set(bounds.size.height)}
               >
-                <If when={fullEntryFallback() !== null}>
+                <If when={fullEntryOffered() && fullEntryFallback() !== null}>
                   <Text
                     testID="quick-translate-dictionary-full-entry-notice"
                     role="alert"
@@ -339,7 +342,11 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                     entry={entryState()!.entry}
                     contextSentence={entryState()!.query.contextSentence}
                     onLookupSynonym={props.onDrillDown}
-                    onOpenFullEntry={entryState()?.entry.fullEntry ? openFullEntry : undefined}
+                    onOpenFullEntry={
+                      fullEntryOffered() && entryState()?.entry.fullEntry
+                        ? openFullEntry
+                        : undefined
+                    }
                     fullEntryOpenerRef={(node) => {
                       fullEntryOpener = node;
                     }}

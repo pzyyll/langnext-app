@@ -19,6 +19,7 @@ import {
   type LocalDictionaryRuntime,
 } from "../../platform/dictionary-native";
 import { appFontStyle } from "../settings/font";
+import { resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
 import { createDictionaryAudio, type DictionaryAudio } from "./dictionary-audio";
 import {
   buildEntryDocument,
@@ -29,22 +30,11 @@ import {
 
 const READY_TIMEOUT_MS = 2_000;
 
-/** JavaScript stays off until Mr. Julian approves the host-only bridge. */
-export const FULL_ENTRY_JAVASCRIPT_APPROVED = false;
-
-export type FullEntryAvailability = "available" | "platform" | "unapproved";
-
-/**
- * The platform decision comes before any runtime WebView check: a platform that
- * happens to embed a WebView is not qualified unless this build supports it.
- */
-export function resolveFullEntryAvailability(
-  platformOs: string,
-  javascriptApproved: boolean = FULL_ENTRY_JAVASCRIPT_APPROVED,
-): FullEntryAvailability {
-  if (platformOs !== "windows") return "platform";
-  return javascriptApproved ? "available" : "unapproved";
-}
+export {
+  FULL_ENTRY_JAVASCRIPT_APPROVED,
+  resolveFullEntryAvailability,
+  type FullEntryAvailability,
+} from "./dictionary-full-entry-policy";
 
 export type DictionaryFullEntryFallback = "oversize" | "unavailable";
 
