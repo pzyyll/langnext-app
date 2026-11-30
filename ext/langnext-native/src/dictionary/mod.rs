@@ -453,7 +453,7 @@ fn lookup_local_sync(
     }
     let mut failure = None;
     for path in &sources.paths {
-        let outcome = with_open_dictionary(path, |mdx, _| resolve_entry(mdx, term));
+        let outcome = with_open_mdx(path, |mdx| resolve_entry(mdx, term));
         match outcome {
             Err(code) => {
                 if failure.is_none() {
@@ -496,7 +496,7 @@ fn lookup_in_dictionary_sync(dictionary: &str, term: &str) -> Result<LocalLookup
         return Err(code::INVALID_INPUT.to_owned());
     }
     let reference = read_reference(dictionary)?;
-    with_open_dictionary(&reference.path, |mdx, _| {
+    with_open_mdx(&reference.path, |mdx| {
         let Some(entry) = resolve_entry(mdx, term)? else {
             return Ok(LocalLookup {
                 hit: None,
@@ -526,11 +526,27 @@ fn render_entry_sync(
         return Err(code::INVALID_INPUT.to_owned());
     }
     let reference = read_reference(dictionary)?;
-    with_open_dictionary(&reference.path, |mdx, mdd| {
-        let entry = resolve_entry(mdx, term)?.ok_or_else(|| code::MISSING.to_owned())?;
-        let mut assets = MddResources::new(mdd);
-        render::render(&entry.record, include_assets, &mut assets)
-    })
+    if include_assets {
+        with_open_assets(&reference.path, |mdx, mdd| {
+            render_entry_with(mdx, mdd, term, true)
+        })
+    } else {
+        // Asset-free rendering never opens the MDD, even when one exists.
+        with_open_mdx(&reference.path, |mdx| {
+            render_entry_with(mdx, None, term, false)
+        })
+    }
+}
+
+fn render_entry_with(
+    mdx: &Mdx,
+    mdd: Option<&Mdd>,
+    term: &str,
+    include_assets: bool,
+) -> Result<LocalRenderedEntry, String> {
+    let entry = resolve_entry(mdx, term)?.ok_or_else(|| code::MISSING.to_owned())?;
+    let mut assets = MddResources::new(mdd);
+    render::render(&entry.record, include_assets, &mut assets)
 }
 
 fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
@@ -538,25 +554,27 @@ fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
         return Err(code::MISSING.to_owned());
     }
     let reference = read_reference(dictionary)?;
-    with_open_dictionary(&reference.path, |_mdx, mdd| {
-        let mdd = mdd.ok_or_else(|| code::MISSING.to_owned())?;
-        let (_, bytes) = mdd
-            .lookup(key)
-            .map_err(|error| {
-                // The reader applies the record limit before decoding, so an
-                // oversized resource surfaces as a generic limit there.
-                let mapped = reader_code(&error);
-                if mapped == code::LIMIT {
-                    code::TOO_LARGE
-                } else {
-                    mapped
-                }
-                .to_owned()
-            })?
-            .ok_or_else(|| code::MISSING.to_owned())?;
-        ensure_resource_size(bytes.len() as u64)?;
-        Ok(bytes)
-    })
+    let (_mdx, mdx_stamp) = open_mdx_arc(&reference.path)?;
+    let mdd = mdd_arc(&reference.path, mdx_stamp)
+        .map_err(resource_error)?
+        .ok_or_else(|| code::MISSING.to_owned())?;
+    let (_, bytes) = mdd
+        .lookup(key)
+        .map_err(|error| resource_error(reader_code(&error).to_owned()))?
+        .ok_or_else(|| code::MISSING.to_owned())?;
+    ensure_resource_size(bytes.len() as u64)?;
+    Ok(bytes)
+}
+
+/// Maps an MDD reader error to the stable resource error codes shared with TSX.
+fn resource_error(error: String) -> String {
+    // The reader applies the record limit before decoding, so an oversized
+    // resource surfaces as a generic limit there.
+    if error == code::LIMIT {
+        code::TOO_LARGE.to_owned()
+    } else {
+        error
+    }
 }
 
 struct SourceSet {
@@ -711,50 +729,65 @@ struct Cache {
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(|| Mutex::new(Cache::default()));
 
-fn with_open_dictionary<T>(
+/// Runs one operation with only the MDX open.
+///
+/// Lookup and summary extraction must not depend on the companion MDD: a
+/// damaged archive is a missing asset source, not a broken dictionary.
+fn with_open_mdx<T>(
+    path: &Path,
+    operation: impl FnOnce(&Mdx) -> Result<T, String>,
+) -> Result<T, String> {
+    let (mdx, _) = open_mdx_arc(path)?;
+    operation(&mdx)
+}
+
+/// Runs one asset-rendering operation with the MDX and, when it opens, its MDD.
+///
+/// An MDD that fails to open or validate degrades to asset-free rendering.
+fn with_open_assets<T>(
     path: &Path,
     operation: impl FnOnce(&Mdx, Option<&Mdd>) -> Result<T, String>,
 ) -> Result<T, String> {
-    let (mdx, mdd) = open_pair(path)?;
+    let (mdx, mdx_stamp) = open_mdx_arc(path)?;
+    let mdd = match mdd_arc(path, mdx_stamp) {
+        Ok(mdd) => mdd,
+        Err(error) => {
+            log::debug!("dictionary MDD unavailable, rendering without assets: {error}");
+            None
+        }
+    };
     operation(&mdx, mdd.as_deref())
 }
 
-fn open_pair(path: &Path) -> Result<(Arc<Mdx>, Option<Arc<Mdd>>), String> {
+fn open_mdx_arc(path: &Path) -> Result<(Arc<Mdx>, FileStamp), String> {
     let mdx_stamp = stamp(path).map_err(|_| code::OPEN_FAILED.to_owned())?;
-    let companion = companion_mdd(path);
-    let companion_stamp = companion.as_deref().and_then(stamp_optional);
-
-    let mut mdx = cached_mdx(path, mdx_stamp);
-    if mdx.is_none() {
-        mdx = Some(open_mdx(path, mdx_stamp)?);
-    }
-    let mdx = mdx.ok_or_else(|| code::OPEN_FAILED.to_owned())?;
-
-    let mut cached_mdd = None;
-    {
-        let mut cache = lock(&CACHE);
-        if let Some(index) = cache.entries.iter().position(|entry| entry.path == path) {
-            if cache.entries[index].mdd_stamp != companion_stamp {
-                cache.entries[index].mdd = None;
-                cache.entries[index].mdd_stamp = None;
-            }
-            cached_mdd = cache.entries[index].mdd.clone();
-            cache.entries[index].index_bytes = index_bytes(&cache.entries[index]);
-            let clock = next_clock(&mut cache);
-            cache.entries[index].last_used = clock;
-        }
-    }
-
-    let mdd = match (companion, companion_stamp) {
-        (Some(companion), Some(expected)) if cached_mdd.is_none() => {
-            let (mdd, actual) = open_mdd(&companion, expected)?;
-            attach_mdd(path, mdx_stamp, Some(actual), mdd.clone());
-            Some(mdd)
-        }
-        _ => cached_mdd,
+    let mdx = match cached_mdx(path, mdx_stamp) {
+        Some(mdx) => mdx,
+        None => open_mdx(path, mdx_stamp)?,
     };
     evict();
-    Ok((mdx, mdd))
+    Ok((mdx, mdx_stamp))
+}
+
+/// Returns the companion MDD, opening and caching it on first use.
+///
+/// A missing companion or a stale cache entry yields `None`.
+fn mdd_arc(path: &Path, mdx_stamp: FileStamp) -> Result<Option<Arc<Mdd>>, String> {
+    let Some(companion) = companion_mdd(path) else {
+        detach_mdd(path);
+        return Ok(None);
+    };
+    let Some(expected) = stamp_optional(&companion) else {
+        detach_mdd(path);
+        return Ok(None);
+    };
+    if let Some(mdd) = cached_mdd(path, expected) {
+        return Ok(Some(mdd));
+    }
+    let (mdd, actual) = open_mdd(&companion, expected)?;
+    attach_mdd(path, mdx_stamp, Some(actual), mdd.clone());
+    evict();
+    Ok(Some(mdd))
 }
 
 fn cached_mdx(path: &Path, stamp: FileStamp) -> Option<Arc<Mdx>> {
@@ -767,6 +800,32 @@ fn cached_mdx(path: &Path, stamp: FileStamp) -> Option<Arc<Mdx>> {
     let clock = next_clock(&mut cache);
     cache.entries[index].last_used = clock;
     Some(cache.entries[index].mdx.clone())
+}
+
+fn cached_mdd(path: &Path, stamp: FileStamp) -> Option<Arc<Mdd>> {
+    let mut cache = lock(&CACHE);
+    let index = cache.entries.iter().position(|entry| entry.path == path)?;
+    if cache.entries[index].mdd_stamp != Some(stamp) {
+        detach_mdd_locked(&mut cache, index);
+        return None;
+    }
+    let clock = next_clock(&mut cache);
+    cache.entries[index].last_used = clock;
+    cache.entries[index].mdd.clone()
+}
+
+fn detach_mdd(path: &Path) {
+    let mut cache = lock(&CACHE);
+    if let Some(index) = cache.entries.iter().position(|entry| entry.path == path) {
+        detach_mdd_locked(&mut cache, index);
+    }
+}
+
+fn detach_mdd_locked(cache: &mut Cache, index: usize) {
+    cache.entries[index].mdd = None;
+    cache.entries[index].mdd_stamp = None;
+    let mdx_bytes = cache.entries[index].mdx.index_bytes();
+    cache.entries[index].index_bytes = mdx_bytes;
 }
 
 fn open_mdx(path: &Path, expected: FileStamp) -> Result<Arc<Mdx>, String> {

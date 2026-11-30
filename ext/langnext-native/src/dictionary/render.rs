@@ -236,16 +236,35 @@ fn render_anchor(
     element: &scraper::node::Element,
     context: &mut RenderContext<'_, '_>,
 ) {
-    let href = element
+    let action = element
         .attr("href")
         .map(str::trim)
-        .filter(|href| !href.is_empty());
-    let action = href.and_then(|href| classify_link(href, context));
-    context.out.push_str("<a");
-    write_global_attributes(element, context);
+        .filter(|href| !href.is_empty())
+        .and_then(|href| classify_link(href, context));
     match action {
-        Some(LinkAction::Anchor(anchor)) => write_attribute(&mut context.out, "href", &anchor),
+        Some(LinkAction::Sound(key)) => {
+            // A real button receives Tab focus, and Enter or Space activates
+            // the existing bridge action. The source element's type is ignored.
+            context.out.push_str("<button");
+            write_attribute(&mut context.out, "type", "button");
+            write_global_attributes(element, context);
+            write_attribute(&mut context.out, "data-nsh-action", "sound");
+            write_attribute(&mut context.out, "data-nsh-key", &key);
+            context.out.push('>');
+            render_children(node, context);
+            context.out.push_str("</button>");
+        }
+        Some(LinkAction::Anchor(anchor)) => {
+            context.out.push_str("<a");
+            write_global_attributes(element, context);
+            write_attribute(&mut context.out, "href", &anchor);
+            context.out.push('>');
+            render_children(node, context);
+            context.out.push_str("</a>");
+        }
         Some(LinkAction::Entry { key, anchor }) => {
+            context.out.push_str("<a");
+            write_global_attributes(element, context);
             let mut href = format!("nsh-entry:{key}");
             if let Some(anchor) = &anchor {
                 href.push('#');
@@ -257,16 +276,18 @@ fn render_anchor(
             if let Some(anchor) = anchor {
                 write_attribute(&mut context.out, "data-nsh-anchor", &anchor);
             }
+            context.out.push('>');
+            render_children(node, context);
+            context.out.push_str("</a>");
         }
-        Some(LinkAction::Sound(key)) => {
-            write_attribute(&mut context.out, "data-nsh-action", "sound");
-            write_attribute(&mut context.out, "data-nsh-key", &key);
+        None => {
+            context.out.push_str("<a");
+            write_global_attributes(element, context);
+            context.out.push('>');
+            render_children(node, context);
+            context.out.push_str("</a>");
         }
-        None => {}
     }
-    context.out.push('>');
-    render_children(node, context);
-    context.out.push_str("</a>");
 }
 
 enum LinkAction {

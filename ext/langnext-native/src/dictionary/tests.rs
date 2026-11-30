@@ -325,8 +325,14 @@ mod render {
         assert!(html.contains("data-nsh-action=\"entry\""));
         assert!(html.contains("data-nsh-key=\"graphic\""));
         assert!(html.contains("data-nsh-anchor=\"usage\""));
+        assert!(html.contains("<button type=\"button\""));
         assert!(html.contains("data-nsh-action=\"sound\""));
+        assert!(html.contains("data-nsh-key=\"%5Caudio%5Chello.wav\""));
+        assert!(html.contains(">sound</button>"));
+        assert!(!html.contains("sound</a>"));
+        assert!(!html.contains("type=\"text/css\""));
         assert!(html.contains("href=\"#local\""));
+        assert!(html.contains("<a href=\"nsh-entry:graphic\""));
         assert!(html.contains("nsh-entry:css"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("alert("));
@@ -339,6 +345,38 @@ mod render {
         assert!(html.contains("Local anchor target."));
     }
 
+    #[test]
+    fn a_sound_link_renders_as_a_keyboard_operable_button_with_its_label() {
+        let record = br#"<a href="sound://audio/hello.wav" class="pron" id="say" title="Play" type="text/html">sound</a>"#;
+        let mut assets = MddResources::new(None);
+        let html = renderer::render(record, false, &mut assets)
+            .expect("render")
+            .html;
+        assert!(html.starts_with("<button type=\"button\""));
+        assert!(html.contains("class=\"pron\""));
+        assert!(html.contains("id=\"say\""));
+        assert!(html.contains("title=\"Play\""));
+        assert!(html.contains("data-nsh-action=\"sound\""));
+        assert!(html.contains("data-nsh-key=\"audio%2Fhello.wav\""));
+        assert!(html.ends_with("</button>"));
+        assert!(!html.contains("href="));
+        assert!(!html.contains("type=\"text/html\""));
+    }
+
+    #[test]
+    fn entry_and_anchor_links_remain_anchors() {
+        let record = br##"<a href="entry://css#usage">entry</a><a href="#local">anchor</a>"##;
+        let mut assets = MddResources::new(None);
+        let html = renderer::render(record, false, &mut assets)
+            .expect("render")
+            .html;
+        assert!(html.contains("<a href=\"nsh-entry:css#usage\""));
+        assert!(html.contains("data-nsh-action=\"entry\""));
+        assert!(html.contains("data-nsh-key=\"css\""));
+        assert!(html.contains("data-nsh-anchor=\"usage\""));
+        assert!(html.contains("<a href=\"#local\">anchor</a>"));
+        assert!(!html.contains("<button"));
+    }
     #[test]
     fn graphic_entry_inlines_images_and_counts_missing_or_oversized_assets() {
         let result = rendered("graphic", true);
@@ -439,8 +477,29 @@ mod reads_mdd_audio_bytes {
     fn reads_the_wav_fixture_as_encoded_bytes() {
         let token = token_for("css", &[v2_mdx()]);
         let bytes = read_resource_sync(&token, "\\audio\\hello.wav").expect("wav");
-        assert_eq!(bytes.len(), 44);
+        assert!(bytes.len() > 44);
         assert!(bytes.starts_with(b"RIFF"));
+        assert_eq!(&bytes[8..12], b"WAVE");
+        assert_eq!(u16::from_le_bytes([bytes[20], bytes[21]]), 1, "PCM");
+        assert_eq!(u16::from_le_bytes([bytes[22], bytes[23]]), 1, "mono");
+        assert_eq!(
+            u32::from_le_bytes(bytes[24..28].try_into().expect("sample rate")),
+            8000
+        );
+        assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 16, "16-bit");
+        let data_len = u32::from_le_bytes(bytes[40..44].try_into().expect("data size")) as usize;
+        assert_eq!(data_len, bytes.len() - 44);
+        assert!(
+            (800..=1600).contains(&data_len),
+            "0.05-0.1 s of mono 16-bit audio at 8 kHz"
+        );
+        let (samples, _) = bytes[44..].as_chunks::<2>();
+        assert!(
+            samples
+                .iter()
+                .any(|sample| i16::from_le_bytes(*sample) != 0),
+            "the fixture must contain non-zero samples"
+        );
     }
 
     #[test]
@@ -466,6 +525,109 @@ mod reads_mdd_audio_bytes {
     }
 }
 
+mod companion_mdd_failure {
+    use super::*;
+
+    fn invalid_mdd_bytes() -> Vec<u8> {
+        // A plausible header size with a checksum that cannot match.
+        corrupt_mdx()
+    }
+
+    fn copy_v2_with_mdd(directory: &Path, mdd: &[u8]) -> PathBuf {
+        let mdx = copy_fixture(&v2_mdx(), directory, "langnext-v2.mdx");
+        fs::write(directory.join("langnext-v2.mdd"), mdd).expect("write companion mdd");
+        mdx
+    }
+
+    #[test]
+    fn a_corrupt_companion_mdd_does_not_block_lookup_or_text_rendering() {
+        let directory = temp_dir();
+        let mdx = copy_v2_with_mdd(directory.path(), &invalid_mdd_bytes());
+
+        let result = lookup("css", &[mdx]);
+        assert!(result.failure.is_none());
+        let hit = result.hit.expect("css hit");
+        assert!(hit.full_entry.is_some());
+        let token = hit.full_entry.expect("full entry").dictionary;
+
+        let with_assets = render_entry_sync(&token, "css", true).expect("asset render");
+        assert!(!with_assets.oversize);
+        assert!(
+            with_assets
+                .html
+                .contains("a style sheet language used to set text green or red")
+        );
+        assert!(!with_assets.html.contains("<style>"));
+        assert!(!with_assets.html.contains("data:image/"));
+        assert!(with_assets.skipped_assets >= 1);
+
+        let without_assets = render_entry_sync(&token, "css", false).expect("plain render");
+        assert!(
+            without_assets
+                .html
+                .contains("a style sheet language used to set text green or red")
+        );
+        assert_eq!(without_assets.skipped_assets, 0);
+
+        assert_eq!(
+            read_resource_sync(&token, "\\audio\\hello.wav").unwrap_err(),
+            "corrupt"
+        );
+    }
+
+    #[test]
+    fn an_mdd_that_fails_to_open_is_a_resource_error_not_a_miss() {
+        let directory = temp_dir();
+        let mut oversized_header = u32::try_from(MAX_HEADER_BYTES + 1)
+            .expect("fits")
+            .to_be_bytes()
+            .to_vec();
+        oversized_header.extend_from_slice(&[0u8; 16]);
+        let mdx = copy_v2_with_mdd(directory.path(), &oversized_header);
+
+        let token = token_for("css", &[mdx]);
+        let rendered = render_entry_sync(&token, "css", true).expect("asset render");
+        assert!(rendered.html.contains("style sheet language"));
+        assert!(!rendered.html.contains("<style>"));
+        assert_eq!(
+            read_resource_sync(&token, "\\audio\\hello.wav").unwrap_err(),
+            "too_large"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_companion_mdd_is_an_open_failure() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let directory = temp_dir();
+        let mdx = copy_fixture(&v2_mdx(), directory.path(), "langnext-v2.mdx");
+        copy_fixture(&v2_mdd(), directory.path(), "langnext-v2.mdd");
+        // No sharing: the parser cannot open the MDD while the lock is held.
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(directory.path().join("langnext-v2.mdd"))
+            .expect("lock mdd");
+
+        let result = lookup("css", &[mdx]);
+        assert!(result.failure.is_none());
+        let token = result
+            .hit
+            .expect("css hit")
+            .full_entry
+            .expect("full entry")
+            .dictionary;
+        let rendered = render_entry_sync(&token, "css", true).expect("asset render");
+        assert!(rendered.html.contains("style sheet language"));
+        assert!(!rendered.html.contains("<style>"));
+        assert_eq!(
+            read_resource_sync(&token, "\\audio\\hello.wav").unwrap_err(),
+            "open_failed"
+        );
+        drop(lock);
+    }
+}
 mod sources_available {
     use super::*;
 

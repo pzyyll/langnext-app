@@ -44,6 +44,32 @@ export function resolveEffectiveDrawerBounds(options: EffectiveDrawerBoundsOptio
   return { size, maxHeight };
 }
 
+/** Which body the drawer currently shows. */
+export type DrawerBodyMode = "summary" | "full";
+
+export interface DrawerNaturalHeightOptions {
+  mode: DrawerBodyMode;
+  /** Measured body height of the summary entry. */
+  summaryBodyHeight: number;
+  /** Measured content height of the active full entry, or null before its first report. */
+  fullEntryBodyHeight: number | null;
+  /** Drawer header, handle, and border that surround the body. */
+  controlsHeight: number;
+}
+
+/**
+ * Natural drawer height for the active body. A full entry uses its own measured
+ * content height once reported; until then it keeps the summary's height, so the
+ * drawer does not jump before the document is ready.
+ */
+export function resolveDrawerNaturalHeight(options: DrawerNaturalHeightOptions): number {
+  const body =
+    options.mode === "full"
+      ? (options.fullEntryBodyHeight ?? options.summaryBodyHeight)
+      : options.summaryBodyHeight;
+  return Math.max(MIN_DICTIONARY_DRAWER_HEIGHT, Math.ceil(options.controlsHeight + body));
+}
+
 export interface QuickTranslateSplitLayoutProps {
   scrollTestID: string;
   onScroll?: ScrollProps["onScroll"];

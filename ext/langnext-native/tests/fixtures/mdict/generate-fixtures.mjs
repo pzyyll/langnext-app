@@ -153,21 +153,31 @@ const pixelPng = Buffer.from(
   "base64",
 );
 const largePng = Buffer.concat([pixelPng, Buffer.alloc(520 * 1024, 0x5a)]);
+// A short, playable PCM WAV: 8 kHz mono 16-bit, 60 ms of a 440 Hz tone.
 const wav = (() => {
-  const bytes = Buffer.alloc(44);
+  const sampleRate = 8000;
+  const sampleCount = Math.round(sampleRate * 0.06);
+  const dataBytes = sampleCount * 2;
+  const bytes = Buffer.alloc(44 + dataBytes);
   bytes.write("RIFF", 0, "ascii");
-  bytes.writeUInt32LE(36, 4);
+  bytes.writeUInt32LE(36 + dataBytes, 4);
   bytes.write("WAVE", 8, "ascii");
   bytes.write("fmt ", 12, "ascii");
   bytes.writeUInt32LE(16, 16);
   bytes.writeUInt16LE(1, 20);
   bytes.writeUInt16LE(1, 22);
-  bytes.writeUInt32LE(8000, 24);
-  bytes.writeUInt32LE(16000, 28);
+  bytes.writeUInt32LE(sampleRate, 24);
+  bytes.writeUInt32LE(sampleRate * 2, 28);
   bytes.writeUInt16LE(2, 32);
   bytes.writeUInt16LE(16, 34);
   bytes.write("data", 36, "ascii");
-  bytes.writeUInt32LE(0, 40);
+  bytes.writeUInt32LE(dataBytes, 40);
+  for (let index = 0; index < sampleCount; index += 1) {
+    const sample = Math.round(
+      Math.sin((2 * Math.PI * 440 * index) / sampleRate) * 0.5 * 32767,
+    );
+    bytes.writeInt16LE(sample, 44 + index * 2);
+  }
   return bytes;
 })();
 

@@ -21,7 +21,6 @@ const CSP =
   "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'none'; base-uri 'none'; form-action 'none'";
 
 const ACTIVE_DOCUMENT = "doc-active";
-const MAX_HEIGHT = 400;
 
 function documentOf(fragment: string, documentId?: string): EntryDocument {
   const built = buildEntryDocument(fragment, THEME, documentId);
@@ -33,8 +32,8 @@ function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
-function parse(value: unknown, active = ACTIVE_DOCUMENT, maxHeight = MAX_HEIGHT) {
-  return parseEntryBridgeMessage(JSON.stringify(value), active, { maxHeight });
+function parse(value: unknown, active = ACTIVE_DOCUMENT) {
+  return parseEntryBridgeMessage(JSON.stringify(value), active);
 }
 
 test("dictionary document: puts the CSP first and carries the theme, root, and document id", () => {
@@ -51,7 +50,7 @@ test("dictionary document: puts the CSP first and carries the theme, root, and d
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
   );
   expect(built.html).toContain("html,body{margin:0;padding:0}");
-  expect(built.html).toContain(":root{--nsh-entry-background:#ffffff;");
+  expect(built.html).toContain("#nsh-entry-root button:focus-visible{outline:2px solid ");
   expect(built.html).toContain("--nsh-entry-foreground:#1a1a1a;");
   expect(built.html).toContain("--nsh-entry-muted-foreground:#666666;");
   expect(built.html).toContain("--nsh-entry-border:#dddddd;");
@@ -159,18 +158,13 @@ test("dictionary document: accepts ready, height, entry, and sound for the activ
     documentId: ACTIVE_DOCUMENT,
     height: 12.5,
   });
+  // The reported height is the document content height, not the viewport: keep it whole.
   expect(parse({ type: "height", documentId: ACTIVE_DOCUMENT, height: 999 })).toEqual({
     type: "height",
     documentId: ACTIVE_DOCUMENT,
-    height: MAX_HEIGHT,
+    height: 999,
   });
-  expect(
-    parseEntryBridgeMessage(
-      JSON.stringify({ type: "height", documentId: ACTIVE_DOCUMENT, height: 12 }),
-      ACTIVE_DOCUMENT,
-      { maxHeight: 0 },
-    ),
-  ).toEqual({ type: "height", documentId: ACTIVE_DOCUMENT, height: 0 });
+  expect(parseEntryBridgeMessage('"height"', ACTIVE_DOCUMENT)).toBeNull();
 
   expect(
     parse({
@@ -275,7 +269,7 @@ test("dictionary document: rejects malformed, stale, and untyped bridge messages
     JSON.stringify({ type: "entry", documentId: ACTIVE_DOCUMENT, key: "%ZZ" }),
   ];
   for (const raw of invalidRaw) {
-    expect(parseEntryBridgeMessage(raw, ACTIVE_DOCUMENT, { maxHeight: MAX_HEIGHT })).toBeNull();
+    expect(parseEntryBridgeMessage(raw, ACTIVE_DOCUMENT)).toBeNull();
   }
 
   // JSON cannot carry NaN; its wire form is a null height, which is not a number.

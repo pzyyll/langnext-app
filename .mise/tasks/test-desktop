@@ -13,7 +13,7 @@ esac
 if [[ "$target" == windows ]]; then
   nsh test .mise/tests/cursor-match.test.ts --target "$target" "$@"
   nsh test .mise/tests/shortcut-registration.test.ts --target "$target" "$@"
-  nsh test .mise/tests/dictionary-webview.test.ts --target "$target" "$@"
+  node .mise/tests/run-dictionary-webview.mjs "$@"
 fi
 
 shopt -s globstar nullglob

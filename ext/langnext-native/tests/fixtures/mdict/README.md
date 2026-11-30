@@ -33,7 +33,8 @@ on purpose; the tests use only the cases listed here.
 - `\img\pixel.png` - 1x1 PNG.
 - `\img\bg.png` - 1x1 PNG used by the stylesheet.
 - `\img\large.png` - 520 KiB PNG used by the inline size limit test.
-- `\audio\hello.wav` - 44-byte PCM WAV header.
+- `\audio\hello.wav` - playable PCM WAV: 8 kHz, mono, 16-bit, 60 ms of a
+  440 Hz tone (1004 bytes total, non-zero samples).
 
 `redirects-v2.mdx` entries: `target`, `h1`-`h6` (one to six redirect hops),
 `loop-a`/`loop-b` (cycle), and `dangling` (missing target).

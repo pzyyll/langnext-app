@@ -75,3 +75,11 @@
 ## Scope
 
 Do not change the parser, supported dictionary formats, configured channel order, or AI cache rules. Do not add a user preference for JavaScript. The only open decision is whether to enable JavaScript on qualified Windows builds with the current host-only bridge and isolation controls.
+
+## Record (2026-11-30)
+
+- **Task 1:** `resolveDrawerNaturalHeight` selects the summary or the measured full-entry body; the bridge height is no longer clamped to the viewport. `split-layout.test.ts` 6/6, `dictionary-document.test.ts` 6/6, `dictionary-full-entry.test.tsx` 4/4.
+- **Task 2:** the MDX opens and caches independently; lookup and summaries never open the MDD. A corrupt, locked, or oversized MDD degrades rich rendering to no assets and reports a resource error on `readResource`. `cargo test --manifest-path ext/langnext-native/Cargo.toml`: 88 passed, 0 failed, 12 ignored; `dictionary::tests`: 38 passed.
+- **Task 3:** supported `sound://` links render as `<button type="button">` with the bridge action and the visible label; the document gives the button and its focus ring theme colors. `langnext-v2.mdd` carries a playable 8 kHz mono 16-bit PCM WAV (60 ms, nonzero samples).
+- **Task 4:** the platform decision runs before `WebView.available()`. JavaScript is not approved, so `FULL_ENTRY_JAVASCRIPT_APPROVED` stays false and the full-entry view keeps the summary with its notice. The Windows wrapper starts the loopback listener, self-checks it, runs the gate (2/2), and confirms `/navigation-probe=0` and `/subresource-probe=0`.
+- **Verification:** `mise run verify` reaches 1071 passed, 1 failed, 12 skipped; the failure is the pre-existing `quick window fits cards and translation content within the display work area` (compact 224 px against `< 220`), reproduced at `3d8758f`. `mise run build` passes separately. The manual Windows full-entry flow (drag, link, keyboard sound) remains blocked by the JavaScript decision.

@@ -1,6 +1,16 @@
 // ABOUTME: The local dictionary full-entry view: offline WebView, scoped history, and audio.
 // ABOUTME: Only renderer-issued actions arrive here; a miss keeps the current page.
-import { cleanup, effect, signal, Text, token, View, WebView, type WebViewRef } from "nsh";
+import {
+  cleanup,
+  effect,
+  platform,
+  signal,
+  Text,
+  token,
+  View,
+  WebView,
+  type WebViewRef,
+} from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import type { DictionaryFullEntryReference } from "../../integrations/dictionary";
@@ -19,6 +29,23 @@ import {
 
 const READY_TIMEOUT_MS = 2_000;
 
+/** JavaScript stays off until Mr. Julian approves the host-only bridge. */
+export const FULL_ENTRY_JAVASCRIPT_APPROVED = false;
+
+export type FullEntryAvailability = "available" | "platform" | "unapproved";
+
+/**
+ * The platform decision comes before any runtime WebView check: a platform that
+ * happens to embed a WebView is not qualified unless this build supports it.
+ */
+export function resolveFullEntryAvailability(
+  platformOs: string,
+  javascriptApproved: boolean = FULL_ENTRY_JAVASCRIPT_APPROVED,
+): FullEntryAvailability {
+  if (platformOs !== "windows") return "platform";
+  return javascriptApproved ? "available" : "unapproved";
+}
+
 export type DictionaryFullEntryFallback = "oversize" | "unavailable";
 
 interface FullEntryStep {
@@ -29,8 +56,8 @@ interface FullEntryStep {
 export interface DictionaryFullEntryProps {
   reference: DictionaryFullEntryReference;
   theme: EntryDocumentTheme;
-  /** Height of the drawer body; the bridge clamps reported content heights to it. */
-  maxHeight: number;
+  /** Reports the active document's own content height; null before or after a document. */
+  onContentHeight?: (height: number | null) => void;
   runtime?: LocalDictionaryRuntime;
   audio?: DictionaryAudio;
   /** The entry cannot be shown at all; the drawer returns to the summary and explains. */
@@ -81,6 +108,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     generation++;
     clearReadyTimer();
     pendingAnchor = null;
+    props.onContentHeight?.(null);
     audio.dispose();
     props.onClose();
   };
@@ -89,6 +117,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     generation++;
     clearReadyTimer();
     pendingAnchor = null;
+    props.onContentHeight?.(null);
     audio.dispose();
     props.onFallback(reason);
   };
@@ -107,6 +136,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     audio.stop();
     clearReadyTimer();
     readyDocumentId = null;
+    props.onContentHeight?.(null);
     phase.set("loading");
     inlineError.set(null);
     try {
@@ -143,6 +173,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     audio.stop();
     pendingAnchor = null;
     readyDocumentId = null;
+    props.onContentHeight?.(null);
     inlineError.set(null);
     steps.set(list.slice(0, -1));
     phase.set("ready");
@@ -198,9 +229,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const onMessage = (event: { data: string }) => {
     const current = activeStep();
     if (!current) return;
-    const message = parseEntryBridgeMessage(event.data, current.document.documentId, {
-      maxHeight: props.maxHeight,
-    });
+    const message = parseEntryBridgeMessage(event.data, current.document.documentId);
     if (!message) return;
     switch (message.type) {
       case "ready": {
@@ -212,6 +241,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         return;
       }
       case "height":
+        props.onContentHeight?.(message.height);
         return;
       case "entry":
         void navigate(message.key, message.anchor);
@@ -224,6 +254,10 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   effect(() => {
     const reference = props.reference;
+    if (resolveFullEntryAvailability(platform.os) !== "available") {
+      fallback("unavailable");
+      return;
+    }
     void WebView.available().then((available) => {
       if (!available) {
         fallback("unavailable");

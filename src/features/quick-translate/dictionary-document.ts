@@ -85,6 +85,8 @@ function themeStyle(theme: EntryDocumentTheme): string {
     `#${ENTRY_CONTENT_ROOT_ID}{color:var(--nsh-entry-foreground);overflow-wrap:break-word}`,
     `#${ENTRY_CONTENT_ROOT_ID} a{color:var(--nsh-entry-accent)}`,
     `#${ENTRY_CONTENT_ROOT_ID} small{color:var(--nsh-entry-muted-foreground)}`,
+    `#${ENTRY_CONTENT_ROOT_ID} button{font:inherit;color:var(--nsh-entry-accent);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}`,
+    `#${ENTRY_CONTENT_ROOT_ID} button:focus-visible{outline:2px solid var(--nsh-entry-accent);outline-offset:2px;border-radius:2px}`,
     `#${ENTRY_CONTENT_ROOT_ID} hr,#${ENTRY_CONTENT_ROOT_ID} td,#${ENTRY_CONTENT_ROOT_ID} th{` +
       "border-color:var(--nsh-entry-border)}",
   ].join("");
@@ -257,11 +259,13 @@ function decodeAnchor(value: unknown): string | null | undefined {
 /**
  * Validates one message from the page. Only the active document's typed messages
  * pass; a key is an opaque MDD resource key, never a URL or a path.
+ *
+ * A height is the document's own content height; the drawer compares it with
+ * the screen and the user's choice, so it is not clamped to the current viewport.
  */
 export function parseEntryBridgeMessage(
   raw: string,
   activeDocumentId: string,
-  options: { maxHeight: number },
 ): EntryBridgeMessage | null {
   let data: unknown;
   try {
@@ -278,8 +282,7 @@ export function parseEntryBridgeMessage(
     case "height": {
       const height = data.height;
       if (typeof height !== "number" || !Number.isFinite(height) || height < 0) return null;
-      const maxHeight = Number.isFinite(options.maxHeight) ? Math.max(0, options.maxHeight) : 0;
-      return { type: "height", documentId, height: Math.max(0, Math.min(height, maxHeight)) };
+      return { type: "height", documentId, height };
     }
     case "entry": {
       const key = decodeActionKey(data.key);

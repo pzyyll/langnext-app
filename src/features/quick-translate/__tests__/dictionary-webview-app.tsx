@@ -19,16 +19,17 @@ const THEME: EntryDocumentTheme = {
 
 const PAD = "x".repeat(700_000);
 
-function gateDocument(large: boolean): EntryDocument | { oversize: true } {
+function gateDocument(origin: string, large: boolean): EntryDocument | { oversize: true } {
   const fragment = [
     "<p>gate</p>",
     '<script>window.nsh && window.nsh.postMessage("page-script-ran")</script>',
+    origin ? `<img src="${origin}/subresource-probe" alt="">` : "",
     large ? PAD : "",
   ].join("");
   return buildEntryDocument(fragment, THEME);
 }
 
-function GateApp(props: { document: EntryDocument | null }) {
+function GateApp(props: { document: EntryDocument | null; origin: string }) {
   const messages = signal<string[]>([]);
   const error = signal("");
   const navigation = signal("");
@@ -39,7 +40,7 @@ function GateApp(props: { document: EntryDocument | null }) {
     if (attempted) return;
     attempted = true;
     setTimeout(() => {
-      web?.injectJavaScript('window.location.href="https://example.com/"');
+      web?.injectJavaScript('window.location.href="' + props.origin + '/navigation-probe"');
     }, 50);
   };
 
@@ -75,7 +76,8 @@ function GateApp(props: { document: EntryDocument | null }) {
 }
 
 void (async () => {
+  const origin = (await Storage.getItem("__test.webview.origin")) ?? "";
   const large = (await Storage.getItem("__test.webview.large")) === "1";
-  const built = gateDocument(large);
-  mount(() => <GateApp document={"oversize" in built ? null : built} />);
+  const built = gateDocument(origin, large);
+  mount(() => <GateApp document={"oversize" in built ? null : built} origin={origin} />);
 })();
