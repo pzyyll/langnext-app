@@ -4135,3 +4135,40 @@ test("dictionary settings: adds AI Model channel, orders fallback models, and pe
   ).toBe(true);
   expect(reopened.shows("id:settings-dictionary-fallback-1")).toBe(false);
 });
+
+test("dictionary settings: an incompatible saved config is dropped without blocking the channel", async () => {
+  const seed = makeSeedStorage({
+    channels: [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })],
+    models: [
+      makeModel({ id: "m-1", providerId: "ch-openai", modelKey: "gpt-4.1-mini", enabled: true }),
+    ],
+    extra: {
+      [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        order: ["ai"],
+        channels: {
+          ai: {
+            enabled: true,
+            configured: true,
+            config: { modelId: "m-1" },
+            credentialRef: null,
+          },
+        },
+      }),
+    },
+  });
+  const app = await open(APP_ENTRY, { ...viewport, storage: seed });
+
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-dictionary");
+  await app.waitFor("id:settings-dictionary-empty");
+  expect(app.shows("id:settings-dictionary-load-error")).toBe(false);
+  expect(app.texts()).toContain(t("settings.capabilities.skippedOne"));
+
+  await app.press("id:settings-dictionary-empty-channel-ai");
+  await app.waitFor("id:settings-dictionary-detail-card");
+  await app.press("id:settings-dictionary-breadcrumb-root");
+  await app.waitFor("id:settings-dictionary-card");
+  expect(app.shows("id:settings-dictionary-skipped")).toBe(false);
+  expect(app.shows("id:settings-dictionary-row-ai")).toBe(true);
+});

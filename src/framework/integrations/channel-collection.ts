@@ -299,18 +299,26 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
         errorSignal.set(failure(parsed.key));
         return;
       }
+      // A channel an older config schema wrote is dropped instead of failing the
+      // whole collection: its siblings and new channels must stay usable.
+      const record: StoredCollection = {
+        version: CHANNEL_COLLECTION_VERSION,
+        order: [],
+        channels: {},
+      };
+      let dropped = 0;
       for (const id of parsed.record.order) {
+        const stored = parsed.record.channels[id]!;
         const definition = definitionOf(id);
-        if (definition === null) continue;
-        if (definition.config.parse(parsed.record.channels[id]?.config) === null) {
-          stateSignal.set(emptyCollection());
-          skippedSignal.set(0);
-          errorSignal.set(failure("storage_malformed"));
-          return;
+        if (definition !== null && definition.config.parse(stored.config) === null) {
+          dropped += 1;
+          continue;
         }
+        record.order.push(id);
+        record.channels[id] = stored;
       }
-      stateSignal.set(clone(parsed.record));
-      skippedSignal.set(countSkipped(parsed.record));
+      stateSignal.set(record);
+      skippedSignal.set(countSkipped(record) + dropped);
       errorSignal.set(null);
     },
     loadError: () => errorSignal(),

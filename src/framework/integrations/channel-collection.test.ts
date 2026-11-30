@@ -264,6 +264,36 @@ test("channel collection: skips stored channels this build does not know", async
   });
 });
 
+test("channel collection: a channel whose saved config no longer parses is dropped", async () => {
+  const seed = JSON.stringify({
+    version: 1,
+    order: ["alpha", "beta"],
+    channels: {
+      alpha: { enabled: true, configured: true, config: { legacy: true }, credentialRef: null },
+      beta: { enabled: false, configured: true, config: { mode: "basic" }, credentialRef: null },
+    },
+  });
+  const { backing, collection } = makeCollection({ initial: { [STORAGE_KEY]: seed } });
+
+  await collection.load();
+
+  expect(collection.loadError()).toBeNull();
+  expect(collection.order()).toEqual(["beta"]);
+  expect(collection.binding("alpha")).toBeNull();
+  expect(collection.skippedCount()).toBe(1);
+
+  // The next write replaces the record without the stale channel.
+  expect(await collection.add("alpha")).toEqual({ ok: true });
+  const record = storedRecord(backing);
+  expect(record.order).toEqual(["beta", "alpha"]);
+  expect(record.channels.alpha).toEqual({
+    enabled: false,
+    configured: false,
+    config: { mode: "default" },
+    credentialRef: null,
+  });
+});
+
 test("channel collection: a malformed record fails the load without overwriting it", async () => {
   const seed = JSON.stringify({
     version: 1,
