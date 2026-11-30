@@ -142,10 +142,14 @@ function mapHit(hit: NonNullable<LocalLookup["hit"]>): DictionaryEntry {
   return entry;
 }
 
-function LocalDictionarySettings(
-  props: ChannelSettingsProps<LocalDictionaryConfig>,
-  runtime: LocalDictionaryRuntime,
-) {
+interface LocalDictionarySettingsProps {
+  settings: ChannelSettingsProps<LocalDictionaryConfig>;
+  runtime: LocalDictionaryRuntime;
+}
+
+function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
+  // Keep the controlled settings props and their live getters together.
+  const props = view.settings;
   const folderDraft = signal("");
   const fileDraft = signal("");
   const draftError = signal<string | null>(null);
@@ -171,7 +175,7 @@ function LocalDictionarySettings(
     }
     preview.set({ status: "loading" });
     props.host.onPreviewBusyChange?.(true);
-    void scanConfiguredSources(runtime, current)
+    void scanConfiguredSources(view.runtime, current)
       .then((rows) => {
         if (revision !== previewRevision) return;
         preview.set({ status: "ready", rows });
@@ -216,10 +220,10 @@ function LocalDictionarySettings(
     draftError.set(null);
     try {
       if (kind === "folder") {
-        const picked = await runtime.pickLocalDirectory();
+        const picked = await view.runtime.pickLocalDirectory();
         if (picked) addPath("folder", picked);
       } else {
-        const picked = await runtime.pickLocalFiles();
+        const picked = await view.runtime.pickLocalFiles();
         for (const file of picked ?? []) addPath("file", file);
       }
     } catch (error) {
@@ -477,7 +481,7 @@ export function createLocalDictionaryChannel(
     },
     failureKey: (reason) =>
       isDictionaryChannelFailure(reason) ? dictionaryFailureKey(reason) : null,
-    Settings: (props) => LocalDictionarySettings(props, runtime),
+    Settings: (props) => <LocalDictionarySettings settings={props} runtime={runtime} />,
   };
 }
 
