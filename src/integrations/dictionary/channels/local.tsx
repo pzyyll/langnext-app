@@ -85,6 +85,7 @@ const PREVIEW_ERROR_KEYS: Readonly<Record<string, string>> = {
   corrupt: "settings.dictionary.local.preview.corrupt",
   unsupported: "settings.dictionary.local.preview.unsupported",
   limit: "settings.dictionary.local.preview.limit",
+  too_many_entries: "settings.dictionary.local.preview.tooManyEntries",
   missing: "settings.dictionary.local.preview.missing",
 };
 

@@ -19,6 +19,9 @@ const stubRuntime: LocalDictionaryRuntime = {
     if (directory.includes("bad")) {
       return { sources: [], errors: [{ path: directory, code: "corrupt" }] };
     }
+    if (directory.includes("toomany")) {
+      return { sources: [], errors: [{ path: directory, code: "too_many_entries" }] };
+    }
     if (directory.includes("slow")) {
       await new Promise((resolve) => setTimeout(resolve, 300));
       return {

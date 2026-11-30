@@ -39,8 +39,9 @@ const MAX_DECOMPRESSED_BLOCK_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_RECORD_BYTES: u64 = 8 * 1024 * 1024;
 /// Largest single MDD resource returned to TSX.
 const MAX_RESOURCE_BYTES: u64 = 8 * 1024 * 1024;
-/// Largest number of keys accepted in one file.
-const MAX_ENTRIES: u64 = 2_000_000;
+/// Largest number of keys accepted in one file. Large real dictionaries
+/// (for example the enhanced ECDICT) carry more than three million entries.
+const MAX_ENTRIES: u64 = 5_000_000;
 /// Largest MDX or MDD file opened.
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
@@ -79,6 +80,7 @@ pub(crate) mod code {
     pub(crate) const CORRUPT: &str = "corrupt";
     pub(crate) const UNSUPPORTED: &str = "unsupported";
     pub(crate) const LIMIT: &str = "limit";
+    pub(crate) const TOO_MANY_ENTRIES: &str = "too_many_entries";
     pub(crate) const STALE_REFERENCE: &str = "stale_reference";
     pub(crate) const MISSING: &str = "missing";
     pub(crate) const TOO_LARGE: &str = "too_large";
@@ -1115,6 +1117,9 @@ fn random_token() -> String {
 
 fn reader_code(error: &MdictError) -> &'static str {
     match error {
+        MdictError::Limit(message) if message.contains("too many entries") => {
+            code::TOO_MANY_ENTRIES
+        }
         MdictError::Limit(_) => code::LIMIT,
         MdictError::Unsupported(_) => code::UNSUPPORTED,
         MdictError::MissingField(_) | MdictError::Format(_) => code::CORRUPT,

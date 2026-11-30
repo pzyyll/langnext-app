@@ -443,7 +443,8 @@ settings:
         openFailed: 无法打开文件。
         corrupt: 文件已损坏。
         unsupported: 不支持该词典格式。
-        limit: 词典超出大小限制。
+        limit: 词典超出支持的大小限制。
+        tooManyEntries: 词典条目过多，超出当前版本支持范围。
         missing: 文件已不存在。
         unknown: 无法读取该文件。
     configureBeforeEnable: 请先配置此渠道再启用。

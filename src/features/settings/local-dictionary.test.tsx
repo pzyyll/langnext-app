@@ -118,3 +118,23 @@ test("local dictionary settings: Browse is disabled and labelled while its picke
   expect(app.texts()).toContain("/picked/one.mdx");
   expect(app.shows("id:settings-dictionary-local-error")).toBe(false);
 });
+
+test("local dictionary settings: a dictionary with too many entries explains the entry limit", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: { "settings.language": "en" },
+  });
+
+  await app.press("id:settings-local-add");
+  await app.waitFor("id:settings-local-add-dialog");
+  await app.press("id:settings-local-option-local");
+  await app.waitFor("id:settings-local-detail-card");
+
+  await app.type("id:settings-dictionary-local-folder-input", "/toomany");
+  await app.press("id:settings-dictionary-local-add-folder");
+  await app.waitUntil(
+    () => app.texts().includes("The dictionary has too many entries for this version."),
+    { timeout: 3000 },
+  );
+});

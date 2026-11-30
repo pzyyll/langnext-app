@@ -759,3 +759,17 @@ mod hardening {
         expect_lookup_error(&path);
     }
 }
+
+#[test]
+fn limit_messages_map_to_stable_codes() {
+    use mdict_analysis::Error as MdictError;
+
+    assert_eq!(
+        reader_code(&MdictError::Limit("too many entries".to_owned())),
+        code::TOO_MANY_ENTRIES
+    );
+    assert_eq!(
+        reader_code(&MdictError::Limit("key index is too large".to_owned())),
+        code::LIMIT
+    );
+}

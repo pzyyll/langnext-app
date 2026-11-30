@@ -443,7 +443,8 @@ settings:
         openFailed: Could not open the file.
         corrupt: The file is damaged.
         unsupported: This dictionary format is not supported.
-        limit: The dictionary exceeds the size limits.
+        limit: The dictionary exceeds the supported size limit.
+        tooManyEntries: The dictionary has too many entries for this version.
         missing: The file no longer exists.
         unknown: The file could not be read.
     configureBeforeEnable: Configure this channel before enabling it.
