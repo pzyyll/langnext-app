@@ -510,6 +510,7 @@ function QuickTranslateWindowBody(props: {
             onRetry={session.handleRetryDictionaryDrawer}
             ankiEnabled={session.ankiEnabled()}
             onAddToAnki={session.handleAddDrawerDictionaryToAnki}
+            preferHtmlEntry
             onDrillDown={(term) =>
               session.handleLookupSelection({ term, region: "drawer" }, { drillDown: true })
             }

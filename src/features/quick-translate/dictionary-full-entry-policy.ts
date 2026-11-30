@@ -1,7 +1,7 @@
 // ABOUTME: The platform and JavaScript policy for the local dictionary full-entry view.
 // ABOUTME: Both decisions gate the action before any WebView is constructed.
 
-/** JavaScript stays off until Mr. Julian approves the host-only bridge. */
+/** JavaScript stays off until Mr. Julian approves the host-only bridge. Read-only HTML display does not use it. */
 export const FULL_ENTRY_JAVASCRIPT_APPROVED = false;
 
 export type FullEntryAvailability = "available" | "platform" | "unapproved";

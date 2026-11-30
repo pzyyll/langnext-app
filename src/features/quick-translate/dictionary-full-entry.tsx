@@ -46,6 +46,8 @@ interface FullEntryStep {
 export interface DictionaryFullEntryProps {
   reference: DictionaryFullEntryReference;
   theme: EntryDocumentTheme;
+  /** Read-only HTML/CSS rendering: no JavaScript, bridge, links, or audio. */
+  readOnly?: boolean;
   /** Reports the active document's own content height; null before or after a document. */
   onContentHeight?: (height: number | null) => void;
   runtime?: LocalDictionaryRuntime;
@@ -94,12 +96,16 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     }
   };
 
+  const reportHeight = (height: number | null) => {
+    if (!props.readOnly) props.onContentHeight?.(height);
+  };
+
   const close = () => {
     generation++;
     phase.set("inactive");
     clearReadyTimer();
     pendingAnchor = null;
-    props.onContentHeight?.(null);
+    reportHeight(null);
     audio.dispose();
     props.onClose();
   };
@@ -109,7 +115,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     phase.set("inactive");
     clearReadyTimer();
     pendingAnchor = null;
-    props.onContentHeight?.(null);
+    reportHeight(null);
     audio.dispose();
     props.onFallback(reason);
   };
@@ -129,7 +135,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     audio.stop();
     clearReadyTimer();
     readyDocumentId = null;
-    props.onContentHeight?.(null);
+    reportHeight(null);
     inlineError.set(null);
     try {
       const rich = await runtime().renderEntry(reference.dictionary, reference.term, true);
@@ -147,7 +153,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         push ? [...list, { reference, document }] : [{ reference, document }],
       );
       phase.set("ready");
-      scheduleReadyTimeout(stepGeneration, document.documentId);
+      if (!props.readOnly) scheduleReadyTimeout(stepGeneration, document.documentId);
     } catch {
       if (stepGeneration !== generation) return;
       fallback("unavailable");
@@ -165,7 +171,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     audio.stop();
     pendingAnchor = null;
     readyDocumentId = null;
-    props.onContentHeight?.(null);
+    reportHeight(null);
     inlineError.set(null);
     steps.set(list.slice(0, -1));
     phase.set("ready");
@@ -249,6 +255,20 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   effect(() => {
     const reference = props.reference;
+    if (props.readOnly) {
+      if (platform.os !== "windows") {
+        fallback("unavailable");
+        return;
+      }
+      void WebView.available().then((available) => {
+        if (!available) {
+          fallback("unavailable");
+          return;
+        }
+        void load(reference, false);
+      });
+      return;
+    }
     if (resolveFullEntryAvailability(platform.os) !== "available") {
       fallback("unavailable");
       return;
@@ -270,18 +290,20 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   return (
     <View testID="quick-translate-dictionary-full-entry" class="min-h-0 flex-1 flex-col">
-      <View class="flex-row items-center gap-1 px-1 pb-1">
-        <Button
-          testID="quick-translate-dictionary-full-entry-back"
-          variant="ghost"
-          size="xs"
-          label={t("dictionary.fullEntry.back")}
-          onPress={back}
-        />
-        <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          {activeStep()?.reference.term ?? props.reference.term}
-        </Text>
-      </View>
+      <If when={!props.readOnly}>
+        <View class="flex-row items-center gap-1 px-1 pb-1">
+          <Button
+            testID="quick-translate-dictionary-full-entry-back"
+            variant="ghost"
+            size="xs"
+            label={t("dictionary.fullEntry.back")}
+            onPress={back}
+          />
+          <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {activeStep()?.reference.term ?? props.reference.term}
+          </Text>
+        </View>
+      </If>
 
       <If when={inlineError() !== null}>
         <Text
@@ -304,16 +326,17 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
       <If when={phase() === "ready" && activeStep() !== null}>
         <WebView
+          testID="quick-translate-dictionary-full-entry-webview"
           ref={(node) => {
             web = node;
           }}
           html={activeStep()?.document.html ?? ""}
-          injectedJavaScript={activeStep()?.document.bridgeScript ?? ""}
-          javaScriptEnabled={true}
+          injectedJavaScript={props.readOnly ? "" : (activeStep()?.document.bridgeScript ?? "")}
+          javaScriptEnabled={!props.readOnly}
           class="min-h-0 flex-1"
           onLoad={() => {
             const current = activeStep();
-            if (phase() === "ready" && current) {
+            if (!props.readOnly && phase() === "ready" && current) {
               scheduleReadyTimeout(generation, current.document.documentId);
             }
           }}

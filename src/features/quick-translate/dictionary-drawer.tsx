@@ -1,4 +1,4 @@
-import { effect, platform, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { effect, platform, Scroll, signal, Text, View, WebView, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Button } from "../../components/ui/button";
@@ -29,6 +29,7 @@ import {
 
 const INITIAL_DRAWER_TOP_HEIGHT = 34;
 const INITIAL_DRAWER_BODY_HEIGHT = 54;
+const READ_ONLY_ENTRY_BODY_HEIGHT = 360;
 const DRAWER_TOP_BORDER_HEIGHT = 1;
 
 export interface DictionaryDrawerQuery {
@@ -65,6 +66,8 @@ export interface DockedDictionaryDrawerProps {
   streamOverflowing?: boolean;
   ankiEnabled?: boolean;
   onAddToAnki?: () => void;
+  /** Show the dictionary's sanitized HTML/CSS entry instead of the summary when possible. */
+  preferHtmlEntry?: boolean;
 }
 
 /** Non-modal docked lexical dictionary drawer mounted between the translation scroll view and footer. */
@@ -86,12 +89,16 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const topSectionHeight = signal(INITIAL_DRAWER_TOP_HEIGHT);
   const bodyContentHeight = signal(INITIAL_DRAWER_BODY_HEIGHT);
   const fullEntry = signal<DictionaryFullEntryReference | null>(null);
+  const fullEntryReadOnly = signal(false);
   const fullEntryFallback = signal<DictionaryFullEntryFallback | null>(null);
   const fullEntryContentHeight = signal<number | null>(null);
   const isFullEntry = () => fullEntry() !== null;
+  // Read-only HTML still describes the same lookup, so speak, Anki, and history stay.
+  const keepsDrawerActions = () => !isFullEntry() || fullEntryReadOnly();
   let fullEntryOpener: ViewRef | null = null;
   let hasResolvedOpenEntry = false;
   let summaryKey = "";
+  let autoEntryRevision = 0;
 
   const fullEntryOffered = () => resolveFullEntryAvailability(platform.os) === "available";
 
@@ -99,36 +106,66 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     const entry = entryState()?.entry;
     if (!entry?.fullEntry || !fullEntryOffered()) return;
     fullEntryFallback.set(null);
+    fullEntryReadOnly.set(false);
     fullEntryContentHeight.set(null);
     fullEntry.set(entry.fullEntry);
   };
 
   const closeFullEntry = () => {
+    fullEntryReadOnly.set(false);
     fullEntryContentHeight.set(null);
     fullEntry.set(null);
     requestAnimationFrame(() => fullEntryOpener?.focus());
   };
 
   const fallbackFullEntry = (reason: DictionaryFullEntryFallback) => {
+    fullEntryReadOnly.set(false);
     fullEntryContentHeight.set(null);
     fullEntry.set(null);
     fullEntryFallback.set(reason);
     requestAnimationFrame(() => fullEntryOpener?.focus());
   };
 
-  // A new summary entry starts at the summary again; the old full view is stale.
+  // A local hit opens its sanitized HTML/CSS entry read-only. If WebView is not
+  // available, the structured summary stays in place.
   effect(() => {
     const current = active();
-    const key = current === null ? "" : `${current.status}\u0000${current.query.term}`;
+    const reference = current?.status === "entry" ? current.entry.fullEntry : null;
+    const key =
+      current === null
+        ? ""
+        : `${current.status}\u0000${current.query.term}\u0000${reference?.dictionary ?? ""}\u0000${reference?.term ?? ""}`;
     if (key === summaryKey) return;
     summaryKey = key;
+    autoEntryRevision++;
+    fullEntryReadOnly.set(false);
+    fullEntryContentHeight.set(null);
     if (fullEntry() !== null) fullEntry.set(null);
     fullEntryFallback.set(null);
+    if (!reference || !props.preferHtmlEntry || platform.os !== "windows") return;
+    const revision = autoEntryRevision;
+    void WebView.available().then((available) => {
+      if (!available || revision !== autoEntryRevision) return;
+      const latest = active();
+      if (
+        latest?.status !== "entry" ||
+        latest.entry.fullEntry?.dictionary !== reference.dictionary ||
+        latest.entry.fullEntry.term !== reference.term
+      ) {
+        return;
+      }
+      const readOnly = !fullEntryOffered();
+      fullEntryReadOnly.set(readOnly);
+      fullEntryContentHeight.set(readOnly ? READ_ONLY_ENTRY_BODY_HEIGHT : null);
+      fullEntry.set(reference);
+    });
   });
 
   effect(() => {
     if (props.state.open) return;
     summaryKey = "";
+    autoEntryRevision++;
+    fullEntryReadOnly.set(false);
     if (fullEntry() !== null) fullEntry.set(null);
     fullEntryFallback.set(null);
   });
@@ -175,7 +212,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
             class="flex-row items-center justify-between gap-2 px-4 pt-2 pb-1"
           >
             <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-              <If when={props.state.canGoBack && !isFullEntry()}>
+              <If when={props.state.canGoBack && keepsDrawerActions()}>
                 <Button
                   testID="quick-translate-dictionary-drawer-back"
                   variant="ghost"
@@ -198,7 +235,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               >
                 {displayTerm()}
               </Text>
-              <If when={entryState() !== null && !isFullEntry()}>
+              <If when={entryState() !== null && keepsDrawerActions()}>
                 <SpeakerButton
                   testID="quick-translate-dictionary-drawer-speak"
                   control={props.speech.control("drawer-dictionary")}
@@ -208,7 +245,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
             </View>
 
             <View class="shrink-0 flex-row items-center gap-0.5">
-              <If when={!isFullEntry()}>
+              <If when={keepsDrawerActions()}>
                 <Button
                   testID="quick-translate-dictionary-drawer-promote"
                   variant="ghost"
@@ -222,7 +259,10 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               </If>
               <If
                 when={Boolean(
-                  props.ankiEnabled && props.onAddToAnki && entryState() !== null && !isFullEntry(),
+                  props.ankiEnabled &&
+                  props.onAddToAnki &&
+                  entryState() !== null &&
+                  keepsDrawerActions(),
                 )}
               >
                 <AnkiAddButton
@@ -245,7 +285,9 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
           </View>
 
           <If
-            when={entryState() !== null && entryState()!.anki.status === "error" && !isFullEntry()}
+            when={
+              entryState() !== null && entryState()!.anki.status === "error" && keepsDrawerActions()
+            }
           >
             <AnkiStatusText
               testID="quick-translate-dictionary-drawer-anki-status"
@@ -269,9 +311,10 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
           <If when={isFullEntry()}>
             <DictionaryFullEntry
               reference={fullEntry()!}
+              readOnly={fullEntryReadOnly()}
               theme={dictionaryEntryTheme()}
               onContentHeight={(height) => {
-                if (isFullEntry()) fullEntryContentHeight.set(height);
+                if (isFullEntry() && !fullEntryReadOnly()) fullEntryContentHeight.set(height);
               }}
               onFallback={fallbackFullEntry}
               onClose={closeFullEntry}
@@ -284,7 +327,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                 class="shrink-0 px-4 pt-1 pb-2.5"
                 onLayout={({ bounds }) => bodyContentHeight.set(bounds.size.height)}
               >
-                <If when={fullEntryOffered() && fullEntryFallback() !== null}>
+                <If when={fullEntryFallback() !== null}>
                   <Text
                     testID="quick-translate-dictionary-full-entry-notice"
                     role="alert"
