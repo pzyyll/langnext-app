@@ -10,6 +10,7 @@ import type {
   ChannelSettingsProps,
 } from "../../../framework/integrations";
 import { FormField } from "../../../modules/ai/ui/form-field";
+import { createLogger } from "../../../services/log";
 import {
   nativeDictionaryRuntime,
   type LocalDictionaryRuntime,
@@ -33,6 +34,8 @@ export interface LocalDictionaryConfig {
 }
 
 const MAX_LOCAL_SOURCES = 32;
+
+const log = createLogger("dictionary/local");
 
 function readPathList(value: unknown): string[] | null {
   if (value === undefined) return [];
@@ -147,6 +150,7 @@ function LocalDictionarySettings(
   const fileDraft = signal("");
   const draftError = signal<string | null>(null);
   const preview = signal<LocalPreviewState>({ status: "idle" });
+  const picking = signal<"folder" | "file" | null>(null);
   let previewRevision = 0;
 
   const config = () => props.binding.config;
@@ -207,6 +211,9 @@ function LocalDictionarySettings(
   };
 
   const browse = async (kind: "folder" | "file") => {
+    if (picking() !== null) return;
+    picking.set(kind);
+    draftError.set(null);
     try {
       if (kind === "folder") {
         const picked = await runtime.pickLocalDirectory();
@@ -215,8 +222,11 @@ function LocalDictionarySettings(
         const picked = await runtime.pickLocalFiles();
         for (const file of picked ?? []) addPath("file", file);
       }
-    } catch {
+    } catch (error) {
+      log.warn("Could not open the local dictionary picker.", error);
       draftError.set(t("settings.dictionary.local.error.pickFailed"));
+    } finally {
+      picking.set(null);
     }
   };
 
@@ -258,8 +268,12 @@ function LocalDictionarySettings(
                 testID="settings-dictionary-local-browse-folder"
                 variant="ghost"
                 size="sm"
-                label={t("settings.dictionary.local.browse")}
-                disabled={props.disabled}
+                label={
+                  picking() === "folder"
+                    ? t("settings.dictionary.local.opening")
+                    : t("settings.dictionary.local.browse")
+                }
+                disabled={props.disabled || picking() !== null}
                 onPress={() => void browse("folder")}
               />
             </If>
@@ -307,8 +321,12 @@ function LocalDictionarySettings(
                 testID="settings-dictionary-local-browse-file"
                 variant="ghost"
                 size="sm"
-                label={t("settings.dictionary.local.browse")}
-                disabled={props.disabled}
+                label={
+                  picking() === "file"
+                    ? t("settings.dictionary.local.opening")
+                    : t("settings.dictionary.local.browse")
+                }
+                disabled={props.disabled || picking() !== null}
                 onPress={() => void browse("file")}
               />
             </If>

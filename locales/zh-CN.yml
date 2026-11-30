@@ -423,6 +423,7 @@ settings:
       filePath: MDX 文件路径
       add: 添加
       browse: 浏览
+      opening: 正在打开…
       remove: 移除
       removePath: 移除 %{path}
       error:

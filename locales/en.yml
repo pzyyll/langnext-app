@@ -423,6 +423,7 @@ settings:
       filePath: MDX file path
       add: Add
       browse: Browse
+      opening: Opening…
       remove: Remove
       removePath: Remove %{path}
       error:

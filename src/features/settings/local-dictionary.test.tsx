@@ -93,3 +93,28 @@ test("local dictionary settings: an empty draft cannot be saved", async () => {
   expect(app.texts()).toContain("Enter a path.");
   expect(app.enabled("id:settings-local-save")).toBe(false);
 });
+
+test("local dictionary settings: Browse is disabled and labelled while its picker is open", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: { "settings.language": "en" },
+  });
+
+  await app.press("id:settings-local-add");
+  await app.waitFor("id:settings-local-add-dialog");
+  await app.press("id:settings-local-option-local");
+  await app.waitFor("id:settings-local-detail-card");
+
+  await app.press("id:settings-dictionary-local-browse-file");
+  await app.waitUntil(() => !app.enabled("id:settings-dictionary-local-browse-file"), {
+    timeout: 1000,
+  });
+  expect(app.texts()).toContain("Opening…");
+
+  await app.waitUntil(() => app.enabled("id:settings-dictionary-local-browse-file"), {
+    timeout: 3000,
+  });
+  expect(app.texts()).toContain("/picked/one.mdx");
+  expect(app.shows("id:settings-dictionary-local-error")).toBe(false);
+});

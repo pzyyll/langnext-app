@@ -53,7 +53,11 @@ const stubRuntime: LocalDictionaryRuntime = {
   renderEntry: async () => ({ html: "<p>entry</p>", oversize: false, skippedAssets: 0 }),
   readResource: async () => new Uint8Array(),
   pickLocalDirectory: async () => "/picked/folder",
-  pickLocalFiles: async () => ["/picked/one.mdx"],
+  // Delay the picker so the pending state is observable in tests.
+  pickLocalFiles: async () => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return ["/picked/one.mdx"];
+  },
 };
 
 const registry = createIntegrationRegistry();
