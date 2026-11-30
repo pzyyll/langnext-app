@@ -160,6 +160,8 @@ function mapHit(hit: NonNullable<LocalLookup["hit"]>): DictionaryEntry {
     senses: hit.entry.senses.map((sense) => ({
       partOfSpeech: sense.partOfSpeech,
       glosses: sense.glosses,
+      ...(sense.example ? { example: sense.example } : {}),
+      ...(sense.exampleTranslation ? { exampleTranslation: sense.exampleTranslation } : {}),
     })),
   };
   if (hit.entry.notes && hit.entry.notes.length > 0) entry.notes = hit.entry.notes;

@@ -65,9 +65,18 @@ pub(crate) fn summarize(term: &str, record: &[u8]) -> LocalSummary {
     if raw_lines.is_empty() {
         push_lines(&collect_text(root), &mut raw_lines);
     }
+    let examples = collect_examples(root);
+    let mut skip_lines = Vec::new();
+    for (source, translation) in &examples {
+        skip_lines.push(normalize_inline(source));
+        if let Some(translation) = translation {
+            skip_lines.push(normalize_inline(translation));
+            skip_lines.push(normalize_inline(&format!("{source} {translation}")));
+        }
+    }
     let mut notes = Vec::new();
-    let lines = clean_summary_lines(term, raw_lines, &mut phonetics, &mut notes);
-    let senses = build_senses(lines);
+    let lines = clean_summary_lines(term, raw_lines, &mut phonetics, &mut notes, &skip_lines);
+    let senses = build_senses(lines, &examples);
     LocalSummary {
         term: term.to_owned(),
         phonetics,
@@ -87,11 +96,11 @@ fn collect_phonetics(node: NodeRef<'_, Node>, phonetics: &mut Vec<LocalPhonetic>
         if SKIP_TAGS.contains(&element.name()) {
             continue;
         }
-        if is_phonetic(element) {
+        if let Some(label) = phonetic_element_label(element) {
             let text = normalize_inline(&collect_text(child));
             if !text.is_empty() && !phonetics.iter().any(|line| line.ipa == text) {
                 phonetics.push(LocalPhonetic {
-                    label: "IPA".to_owned(),
+                    label: label.to_owned(),
                     ipa: text,
                 });
                 if phonetics.len() >= MAX_PHONETICS {
@@ -103,16 +112,64 @@ fn collect_phonetics(node: NodeRef<'_, Node>, phonetics: &mut Vec<LocalPhonetic>
     }
 }
 
-fn is_phonetic(element: &scraper::node::Element) -> bool {
-    ["class", "id"].iter().any(|attribute| {
-        element
-            .attr(attribute)
-            .map(|value| {
-                let value = value.to_ascii_lowercase();
-                value.contains("phonetic") || value.contains("ipa") || value.contains("pron")
-            })
-            .unwrap_or(false)
-    })
+fn phonetic_element_label(element: &scraper::node::Element) -> Option<&'static str> {
+    for value in ["class", "id"]
+        .iter()
+        .filter_map(|attribute| element.attr(attribute))
+    {
+        let value = value.to_ascii_lowercase();
+        if value.contains("pinyin") {
+            return Some("拼音");
+        }
+        if value.contains("phonetic") || value.contains("ipa") || value.contains("pron") {
+            return Some("IPA");
+        }
+    }
+    None
+}
+
+fn collect_examples(root: NodeRef<'_, Node>) -> Vec<(String, Option<String>)> {
+    let mut sources = Vec::new();
+    let mut translations = Vec::new();
+    collect_example_text(root, &mut sources, &mut translations);
+    sources
+        .into_iter()
+        .enumerate()
+        .map(|(index, source)| (source, translations.get(index).cloned()))
+        .collect()
+}
+
+fn collect_example_text(
+    node: NodeRef<'_, Node>,
+    sources: &mut Vec<String>,
+    translations: &mut Vec<String>,
+) {
+    for child in node.children() {
+        let Node::Element(element) = child.value() else {
+            continue;
+        };
+        if SKIP_TAGS.contains(&element.name()) {
+            continue;
+        }
+        let class = element
+            .attr("class")
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let is_source = class.ends_with("_zh") || class.contains("example-zh");
+        let is_translation = class.ends_with("_en") || class.contains("example-en");
+        if is_source || is_translation {
+            let text = normalize_inline(&collect_text(child));
+            if !text.is_empty() {
+                if is_source {
+                    sources.push(text);
+                } else {
+                    translations.push(text);
+                }
+            }
+            continue;
+        }
+        collect_example_text(child, sources, translations);
+    }
 }
 
 fn collect_glosses(node: NodeRef<'_, Node>, glosses: &mut Vec<String>) {
@@ -211,8 +268,50 @@ const IPA_MARKERS: &[char] = &[
 const MAX_RAW_LINES: usize = 64;
 
 const POS_TAGS: &[&str] = &[
-    "interj.", "abbr.", "adj.", "adv.", "prep.", "pron.", "conj.", "phr.", "aux.", "num.", "art.",
-    "vt.", "vi.", "n.", "v.",
+    "interj.",
+    "abbr.",
+    "adj.",
+    "adv.",
+    "prep.",
+    "pron.",
+    "conj.",
+    "phr.",
+    "aux.",
+    "num.",
+    "art.",
+    "vt.",
+    "vi.",
+    "n.",
+    "v.",
+    "拟声词",
+    "形容词",
+    "副词",
+    "介词",
+    "连词",
+    "代词",
+    "数词",
+    "量词",
+    "助词",
+    "叹词",
+    "动词",
+    "名词",
+    "成语",
+    "短语",
+    "前缀",
+    "后缀",
+    "缩略语",
+    "拟声",
+    "动",
+    "名",
+    "形",
+    "副",
+    "介",
+    "连",
+    "代",
+    "数",
+    "量",
+    "助",
+    "叹",
 ];
 
 /// Removes style markers such as `1` from raw record text.
@@ -242,6 +341,7 @@ fn clean_summary_lines(
     raw_lines: Vec<String>,
     phonetics: &mut Vec<LocalPhonetic>,
     notes: &mut Vec<String>,
+    skip_lines: &[String],
 ) -> Vec<(String, String)> {
     let mut lines = Vec::new();
     for raw in raw_lines {
@@ -249,6 +349,15 @@ fn clean_summary_lines(
         let text = extract_line_phonetics(&text, phonetics);
         let text = normalize_inline(&text);
         if text.is_empty() {
+            continue;
+        }
+        if phonetics
+            .iter()
+            .any(|line| normalize_inline(&line.ipa) == text)
+        {
+            continue;
+        }
+        if skip_lines.iter().any(|line| line == &text) {
             continue;
         }
         let (part_of_speech, text) = split_pos(&text);
@@ -402,7 +511,10 @@ fn is_frequency_note(text: &str) -> bool {
         && (text.contains('中') || text.contains("COCA") || text.contains("BNC"))
 }
 
-fn build_senses(lines: Vec<(String, String)>) -> Vec<LocalSense> {
+fn build_senses(
+    lines: Vec<(String, String)>,
+    examples: &[(String, Option<String>)],
+) -> Vec<LocalSense> {
     let mut senses = Vec::new();
     let mut gloss_count = 0;
     for (part_of_speech, text) in lines {
@@ -410,11 +522,15 @@ fn build_senses(lines: Vec<(String, String)>) -> Vec<LocalSense> {
             senses.push(LocalSense {
                 part_of_speech,
                 glosses: Vec::new(),
+                example: None,
+                example_translation: None,
             });
         } else if senses.is_empty() {
             senses.push(LocalSense {
                 part_of_speech: String::new(),
                 glosses: Vec::new(),
+                example: None,
+                example_translation: None,
             });
         }
         if text.is_empty() || gloss_count >= MAX_GLOSSES {
@@ -426,5 +542,21 @@ fn build_senses(lines: Vec<(String, String)>) -> Vec<LocalSense> {
         }
     }
     senses.retain(|sense| !sense.glosses.is_empty());
+    if let Some(sense) = senses.last_mut() {
+        if let Some((source, translation)) = examples.first() {
+            sense.example = Some(source.clone());
+            sense.example_translation = translation.clone();
+        }
+        for (source, translation) in examples.iter().skip(1) {
+            if sense.glosses.len() >= MAX_GLOSSES {
+                break;
+            }
+            let text = translation.as_ref().map_or_else(
+                || source.clone(),
+                |translation| format!("{source} {translation}"),
+            );
+            sense.glosses.push(text);
+        }
+    }
     senses
 }

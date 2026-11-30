@@ -104,6 +104,36 @@ interj. 喂, 嘿 </br>
 }
 
 #[test]
+fn summarizes_chinese_dictionary_pinyin_pos_and_example() {
+    let html = r#"<div class="hycd_3rd">
+        <div class="hycd_3rd_cixing"><div class="hycd_3rd_cixing_part"><a href="part">动</a></div></div>
+        <div class="hycd_3rd_pinyin"><div class="hycd_3rd_pinyin_part"><a href="part">yànzhèng</a></div></div>
+        <div class="hycd_3rd_part">
+            <table><tbody>
+                <tr><td class="citouci">验证</td><td><font class="pinyin">yànzhèng</font></td><td><font class="chixing">动</font></td></tr>
+                <tr><td><table><tbody>
+                    <tr><td><font class="chixing">动</font> verify; prove:</td></tr>
+                    <tr><td><span class="hycd_3rd_zh">验证理论 </span><span class="hycd_3rd_en">verify a theory</span></td></tr>
+                </tbody></table></td></tr>
+            </tbody></table>
+        </div>
+    </div>"#;
+    let summary = super::extract::summarize("验证", html.as_bytes());
+    assert_eq!(summary.phonetics.len(), 1);
+    assert_eq!(summary.phonetics[0].label, "拼音");
+    assert_eq!(summary.phonetics[0].ipa, "yànzhèng");
+    assert_eq!(summary.senses.len(), 1);
+    let sense = &summary.senses[0];
+    assert_eq!(sense.part_of_speech, "动");
+    assert_eq!(sense.glosses, vec!["verify; prove:".to_owned()]);
+    assert_eq!(sense.example.as_deref(), Some("验证理论"));
+    assert_eq!(
+        sense.example_translation.as_deref(),
+        Some("verify a theory")
+    );
+}
+
+#[test]
 fn index_reader_key_spans_match_records() {
     let v2 = Mdx::try_new(v2_mdx(), None, false, None).expect("open v2 fixture");
     let v3 = Mdx::try_new(v3_mdx(), None, false, None).expect("open v3 fixture");

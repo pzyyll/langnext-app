@@ -28,6 +28,8 @@ export interface LocalPhonetic {
 export interface LocalSense {
   partOfSpeech: string;
   glosses: string[];
+  example?: string | null;
+  exampleTranslation?: string | null;
 }
 
 export interface LocalSummary {

@@ -141,6 +141,10 @@ pub struct LocalSense {
     pub part_of_speech: String,
     /// Up to 24 definition lines.
     pub glosses: Vec<String>,
+    /// Example sentence when the source provides one.
+    pub example: Option<String>,
+    /// Translation of the example when the source provides one.
+    pub example_translation: Option<String>,
 }
 
 /// Compact dictionary entry for the summary card.

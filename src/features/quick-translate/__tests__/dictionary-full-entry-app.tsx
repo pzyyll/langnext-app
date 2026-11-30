@@ -17,7 +17,14 @@ function buildEntry(fullEntry: boolean): DictionaryEntry {
     found: true,
     term: "css",
     phonetics: [{ label: "", ipa: "/ˌsiː ɛs ˈɛs/" }],
-    senses: [{ partOfSpeech: "n.", glosses: ["a style sheet language"] }],
+    senses: [
+      {
+        partOfSpeech: "n.",
+        glosses: ["a style sheet language"],
+        example: "CSS defines the presentation.",
+        exampleTranslation: "CSS 定义呈现方式。",
+      },
+    ],
     notes: ["-K3", "(中高 2238/2319)"],
   };
   if (fullEntry) entry.fullEntry = { dictionary: "source-1", term: "css" };

@@ -24,6 +24,8 @@ test("full entry: the action stays hidden while JavaScript is unapproved", async
   const texts = local.texts().join(" ");
   expect(texts).toContain("-K3");
   expect(texts).toContain("(中高 2238/2319)");
+  expect(texts).toContain("CSS defines the presentation.");
+  expect(texts).toContain("CSS 定义呈现方式。");
 
   const remote = await openDrawer(false);
   expect(remote.shows("id:quick-translate-dictionary-drawer-open-full-entry")).toBe(false);
