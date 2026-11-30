@@ -44,8 +44,8 @@
 - Modify: `ext/langnext-native/src/database/mod.rs` - expose a generic `open_file(directory, file, migrations)` and migration helper for the second database.
 - Modify: `ext/langnext-native/src/dictionary/mod.rs` - declare the module, add `index_pending`, index-first lookup/render, index APIs, test-only `_at` helpers.
 - Modify: `ext/langnext-native/src/dictionary/tests.rs` - reader, lookup, render, and API integration tests.
-- Modify: `ext/langnext-native/vendor/mdict-analysis/src/readmdict.rs` - key spans, record-only constructor, record-at API, key-index presence flag.
-- Modify: `ext/langnext-native/vendor/mdict-analysis/NOTICE` - document the added bounded APIs.
+- Modify: `ext/mdict-analysis/src/readmdict.rs` - key spans, record-only constructor, record-at API, key-index presence flag.
+- Modify: `ext/mdict-analysis/NOTICE` - document the added bounded APIs.
 - Modify: `src/platform/dictionary-native.ts` - runtime types and native bridge methods for indexing and status.
 - Modify: `src/integrations/dictionary/channels/local.tsx` - background index trigger, in-flight dedupe, settings status/polling.
 - Modify: `src/integrations/dictionary/channels/local.test.ts` - trigger, dedupe, and fallback tests.
@@ -75,8 +75,8 @@
 
 **Files:**
 
-- Modify: `ext/langnext-native/vendor/mdict-analysis/src/readmdict.rs`
-- Modify: `ext/langnext-native/vendor/mdict-analysis/NOTICE`
+- Modify: `ext/mdict-analysis/src/readmdict.rs`
+- Modify: `ext/mdict-analysis/NOTICE`
 - Test: `ext/langnext-native/src/dictionary/tests.rs`
 
 **Steps:**

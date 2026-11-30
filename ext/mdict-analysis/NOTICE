@@ -1,5 +1,5 @@
-mdict-analysis (vendored)
-==========================
+mdict-analysis (hardened fork)
+================================
 
 Source: https://github.com/pzyyll/mdict-analysis-rs
 Revision: 3bf852296b9e9500ef97c353c027f092501db144

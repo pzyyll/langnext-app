@@ -23,7 +23,7 @@ mod tests;
 
 // --- Reader limits ----------------------------------------------------------
 //
-// These bound every allocation in the vendored reader. They are deliberately
+// These bound every allocation in the MDict reader. They are deliberately
 // conservative: a real dictionary key index is far smaller, and a hostile or
 // damaged file must fail before it can reserve desktop-sized memory.
 

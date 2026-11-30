@@ -10,6 +10,6 @@
     "pnpm-lock.yaml",
     "docs/**",
     "ext/langnext-native/tests/fixtures/**",
-    "ext/langnext-native/vendor/**"
+    "ext/mdict-analysis/**"
   ]
 }
