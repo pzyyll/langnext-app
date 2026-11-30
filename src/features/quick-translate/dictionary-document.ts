@@ -25,6 +25,8 @@ export interface EntryDocumentTheme {
   accent: string;
   fontFamily: string;
   fontSize: number;
+  /** Matches the app appearance so the page scrollbar is not the opposite scheme. */
+  colorScheme: "light" | "dark";
 }
 
 export interface EntryDocument {
@@ -69,6 +71,7 @@ function htmlAttribute(value: string): string {
 function themeStyle(theme: EntryDocumentTheme): string {
   const fontSize =
     Number.isFinite(theme.fontSize) && theme.fontSize > 0 ? theme.fontSize : DEFAULT_FONT_SIZE;
+  const scheme = theme.colorScheme === "dark" ? "dark" : "light";
   return [
     ":root{",
     `--nsh-entry-background:${cssValue(theme.background)};`,
@@ -79,7 +82,12 @@ function themeStyle(theme: EntryDocumentTheme): string {
     `--nsh-entry-font-family:${cssValue(theme.fontFamily)};`,
     `--nsh-entry-font-size:${fontSize}px`,
     "}",
+    `html{color-scheme:${scheme};scrollbar-width:thin;scrollbar-color:var(--nsh-entry-muted-foreground) transparent}`,
     "html,body{margin:0;padding:0}",
+    "::-webkit-scrollbar{width:8px;height:8px}",
+    "::-webkit-scrollbar-track{background:transparent}",
+    "::-webkit-scrollbar-thumb{background:var(--nsh-entry-muted-foreground);border:2px solid transparent;border-radius:999px;background-clip:padding-box}",
+    "::-webkit-scrollbar-button{display:none;width:0;height:0}",
     "body{background-color:var(--nsh-entry-background);color:var(--nsh-entry-foreground);" +
       "font-family:var(--nsh-entry-font-family);font-size:var(--nsh-entry-font-size);line-height:1.5}",
     `#${ENTRY_CONTENT_ROOT_ID}{color:var(--nsh-entry-foreground);overflow-wrap:break-word}`,

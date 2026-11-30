@@ -19,6 +19,7 @@ const THEME: EntryDocumentTheme = {
   accent: "#0a66ff",
   fontFamily: "system-ui, sans-serif",
   fontSize: 16,
+  colorScheme: "light",
 };
 
 const PAD = "x".repeat(700_000);

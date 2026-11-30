@@ -15,6 +15,7 @@ const THEME: EntryDocumentTheme = {
   accent: "#0a66ff",
   fontFamily: "system-ui, sans-serif",
   fontSize: 16,
+  colorScheme: "light",
 };
 
 const CSP =
@@ -50,6 +51,12 @@ test("dictionary document: puts the CSP first and carries the theme, root, and d
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
   );
   expect(built.html).toContain("html,body{margin:0;padding:0}");
+  expect(built.html).toContain("html{color-scheme:light;");
+  expect(built.html).toContain("::-webkit-scrollbar{width:8px;height:8px}");
+  expect(built.html).toContain("::-webkit-scrollbar-button{display:none;width:0;height:0}");
+  const dark = buildEntryDocument(fragment, { ...THEME, colorScheme: "dark" }, "doc-dark");
+  if ("oversize" in dark) throw new Error("unexpected oversize document");
+  expect(dark.html).toContain("html{color-scheme:dark;");
   expect(built.html).toContain("#nsh-entry-root button:focus-visible{outline:2px solid ");
   expect(built.html).toContain("--nsh-entry-foreground:#1a1a1a;");
   expect(built.html).toContain("--nsh-entry-muted-foreground:#666666;");

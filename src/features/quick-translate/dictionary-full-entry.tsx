@@ -2,6 +2,7 @@
 // ABOUTME: Only renderer-issued actions arrive here; a miss keeps the current page.
 import {
   cleanup,
+  colorScheme,
   effect,
   platform,
   signal,
@@ -68,6 +69,7 @@ export function dictionaryEntryTheme(): EntryDocumentTheme {
     accent: token("brand"),
     fontFamily: appFontStyle()?.fontFamily ?? "system-ui, sans-serif",
     fontSize: 14,
+    colorScheme: colorScheme(),
   };
 }
 
