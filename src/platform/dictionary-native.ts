@@ -42,6 +42,8 @@ export interface LocalSummary {
 export interface LocalFullEntryReference {
   dictionary: string;
   term: string;
+  /** Dictionary title from its header, index, or file name. */
+  title?: string;
 }
 
 export interface LocalLookupHit {

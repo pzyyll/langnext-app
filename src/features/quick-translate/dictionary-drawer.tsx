@@ -29,7 +29,6 @@ import {
 
 const INITIAL_DRAWER_TOP_HEIGHT = 34;
 const INITIAL_DRAWER_BODY_HEIGHT = 54;
-const READ_ONLY_ENTRY_BODY_HEIGHT = 360;
 const DRAWER_TOP_BORDER_HEIGHT = 1;
 
 export interface DictionaryDrawerQuery {
@@ -93,6 +92,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const fullEntryFallback = signal<DictionaryFullEntryFallback | null>(null);
   const fullEntryContentHeight = signal<number | null>(null);
   const isFullEntry = () => fullEntry() !== null;
+  const interactiveFullEntry = () => isFullEntry() && !fullEntryReadOnly();
   // Read-only HTML still describes the same lookup, so speak, Anki, and history stay.
   const keepsDrawerActions = () => !isFullEntry() || fullEntryReadOnly();
   let fullEntryOpener: ViewRef | null = null;
@@ -154,9 +154,8 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       ) {
         return;
       }
-      const readOnly = !fullEntryOffered();
-      fullEntryReadOnly.set(readOnly);
-      fullEntryContentHeight.set(readOnly ? READ_ONLY_ENTRY_BODY_HEIGHT : null);
+      fullEntryReadOnly.set(!fullEntryOffered());
+      fullEntryContentHeight.set(null);
       fullEntry.set(reference);
     });
   });
@@ -180,7 +179,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       props.onLayoutHeight?.(MIN_DICTIONARY_DRAWER_HEIGHT);
       return;
     }
-    const full = isFullEntry();
+    const full = interactiveFullEntry();
     if (!full && current.status === "loading" && hasResolvedOpenEntry) {
       return;
     }
@@ -308,20 +307,19 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
         </View>
 
         <View class="min-h-0 flex-1">
-          <If when={isFullEntry()}>
+          <If when={interactiveFullEntry()}>
             <DictionaryFullEntry
               reference={fullEntry()!}
-              readOnly={fullEntryReadOnly()}
               theme={dictionaryEntryTheme()}
               onContentHeight={(height) => {
-                if (isFullEntry() && !fullEntryReadOnly()) fullEntryContentHeight.set(height);
+                if (interactiveFullEntry()) fullEntryContentHeight.set(height);
               }}
               onFallback={fallbackFullEntry}
               onClose={closeFullEntry}
             />
           </If>
 
-          <If when={!isFullEntry()}>
+          <If when={!interactiveFullEntry()}>
             <Scroll class="min-h-0 flex-1">
               <View
                 class="shrink-0 px-4 pt-1 pb-2.5"
@@ -379,7 +377,34 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                   </Text>
                 </If>
 
-                <If when={entryState() !== null}>
+                <If when={isFullEntry() && fullEntryReadOnly()}>
+                  <View class="gap-2">
+                    <If when={(fullEntry()?.title ?? "") !== ""}>
+                      <View class="flex-row items-center gap-1.5">
+                        <Icon
+                          name="mdi:book-open-variant-outline"
+                          tone="muted-foreground"
+                          class="size-3.5 shrink-0"
+                        />
+                        <Text
+                          testID="quick-translate-dictionary-drawer-source"
+                          class="min-w-0 truncate text-sm font-medium text-foreground"
+                        >
+                          {fullEntry()?.title ?? ""}
+                        </Text>
+                      </View>
+                    </If>
+                    <DictionaryFullEntry
+                      reference={fullEntry()!}
+                      readOnly
+                      theme={dictionaryEntryTheme("drawer")}
+                      onFallback={fallbackFullEntry}
+                      onClose={closeFullEntry}
+                    />
+                  </View>
+                </If>
+
+                <If when={entryState() !== null && !isFullEntry()}>
                   <DictionaryEntryView
                     testIdPrefix="quick-translate-dictionary-drawer"
                     entry={entryState()!.entry}

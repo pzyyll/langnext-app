@@ -136,6 +136,48 @@ export function buildEntryDocument(
   return { html, documentId, bridgeScript: buildEntryBridgeScript(documentId) };
 }
 
+/** Reports content height only. It does not handle links, sound, or page actions. */
+export function buildEntryMeasureScript(documentId: string): string {
+  return `(function () {
+  "use strict";
+  var documentId = ${JSON.stringify(documentId)};
+  var rootId = "${ENTRY_CONTENT_ROOT_ID}";
+  var lastHeight = -1;
+
+  function post(height) {
+    try {
+      if (window.nsh && typeof window.nsh.postMessage === "function") {
+        window.nsh.postMessage(JSON.stringify({ type: "height", documentId: documentId, height: height }));
+      }
+    } catch (error) {
+      // The host went away; there is no one left to report to.
+    }
+  }
+
+  function measure() {
+    var root = document.getElementById(rootId);
+    var height = root ? root.scrollHeight : 0;
+    var page = document.documentElement ? document.documentElement.scrollHeight : 0;
+    if (isFinite(page) && page > height) height = page;
+    if (!isFinite(height) || height < 0) return;
+    height = Math.round(height);
+    if (height === lastHeight) return;
+    lastHeight = height;
+    post(height);
+  }
+
+  function start() {
+    var root = document.getElementById(rootId);
+    if (root && typeof ResizeObserver === "function") new ResizeObserver(measure).observe(root);
+    measure();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+  window.addEventListener("load", measure);
+})();`;
+}
+
 /**
  * The page bridge, injected by the host. It observes the content root rather than
  * the viewport, so the host can size the WebView to the entry, and it forwards

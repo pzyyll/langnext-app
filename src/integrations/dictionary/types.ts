@@ -25,6 +25,8 @@ export interface DictionaryFullEntryReference {
   dictionary: string;
   /** Exact stored key the reference resolves to. */
   term: string;
+  /** Dictionary title shown above the rendered entry. */
+  title?: string;
 }
 
 export interface DictionaryEntry {

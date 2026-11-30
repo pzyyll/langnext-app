@@ -237,6 +237,19 @@ impl DictionaryIndex {
         Ok(Some(RecordSpan { start, end }))
     }
 
+    /// Stored dictionary title for a source path, when the index has one.
+    pub(crate) fn title(&self, path: &Path) -> Result<Option<String>, String> {
+        let path = source_path(path)?;
+        self.db
+            .query_row(
+                "SELECT title FROM dictionary_sources WHERE path = ?1",
+                [path],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| "Could not read dictionary title.".to_owned())
+    }
+
     pub(crate) fn prune(&self, paths: &[PathBuf]) -> Result<(), String> {
         let paths = paths
             .iter()

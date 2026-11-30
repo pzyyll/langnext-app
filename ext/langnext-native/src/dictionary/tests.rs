@@ -298,7 +298,10 @@ mod lookup {
             gloss.contains("green") && gloss.contains("red") && gloss.contains("style sheet")
         }));
         assert!(glosses.iter().any(|gloss| gloss.contains("presentation")));
-        assert!(hit.full_entry.is_some());
+        assert_eq!(
+            hit.full_entry.expect("full entry").title,
+            "Langnext Test Dictionary"
+        );
     }
 
     #[test]

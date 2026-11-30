@@ -167,6 +167,8 @@ pub struct LocalFullEntry {
     pub dictionary: String,
     /// Resolved key of the entry.
     pub term: String,
+    /// Dictionary title from its header, index, or file name.
+    pub title: String,
 }
 
 /// A hit and its optional full-entry reference.
@@ -523,15 +525,18 @@ fn lookup_local_sync(
     }
     let mut failure = None;
     for path in &sources.paths {
-        let outcome = with_open_mdx(path, |mdx| resolve_entry(mdx, term));
+        let outcome = with_open_mdx(path, |mdx| {
+            let title = dictionary_title(mdx.header(), path);
+            Ok((resolve_entry(mdx, term)?, title))
+        });
         match outcome {
             Err(code) => {
                 if failure.is_none() {
                     failure = Some(code);
                 }
             }
-            Ok(None) => {}
-            Ok(Some(entry)) => {
+            Ok((None, _)) => {}
+            Ok((Some(entry), title)) => {
                 let token = match issue_reference(path) {
                     Ok(token) => token,
                     Err(code) => {
@@ -548,6 +553,7 @@ fn lookup_local_sync(
                         full_entry: Some(LocalFullEntry {
                             dictionary: token,
                             term: entry.key,
+                            title,
                         }),
                     }),
                     failure: None,
@@ -580,12 +586,14 @@ fn lookup_in_dictionary_sync(dictionary: &str, term: &str) -> Result<LocalLookup
             });
         };
         let summary = extract::summarize(&entry.key, &entry.record);
+        let title = dictionary_title(mdx.header(), &reference.path);
         Ok(LocalLookup {
             hit: Some(LocalLookupHit {
                 entry: summary,
                 full_entry: Some(LocalFullEntry {
                     dictionary: dictionary.to_owned(),
                     term: entry.key,
+                    title,
                 }),
             }),
             failure: None,
@@ -679,7 +687,40 @@ fn resolve_indexed_entry(
     Ok(None)
 }
 
-fn local_hit(path: &Path, entry: ResolvedEntry, pending: bool) -> Result<LocalLookup, String> {
+fn dictionary_title(header: &HashMap<String, String>, path: &Path) -> String {
+    header
+        .get("Title")
+        .or_else(|| header.get("title"))
+        .map(|title| title.trim())
+        .filter(|title| !title.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| file_title(path))
+}
+
+fn indexed_title(index: Option<&index::DictionaryIndex>, path: &Path) -> String {
+    if let Some(index) = index
+        && let Ok(Some(title)) = index.title(path)
+    {
+        let trimmed = title.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_owned();
+        }
+    }
+    file_title(path)
+}
+
+fn file_title(path: &Path) -> String {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn local_hit(
+    path: &Path,
+    entry: ResolvedEntry,
+    pending: bool,
+    title: &str,
+) -> Result<LocalLookup, String> {
     let token = issue_reference(path)?;
     let summary = extract::summarize(&entry.key, &entry.record);
     Ok(LocalLookup {
@@ -688,6 +729,7 @@ fn local_hit(path: &Path, entry: ResolvedEntry, pending: bool) -> Result<LocalLo
             full_entry: Some(LocalFullEntry {
                 dictionary: token,
                 term: entry.key,
+                title: title.to_owned(),
             }),
         }),
         failure: None,
@@ -724,13 +766,15 @@ fn lookup_local_at(
         let state = states.get(position).and_then(|state| state.as_ref());
         if let (Some(index), Some(index::SourceState::Ready { id, .. })) = (index.as_ref(), state) {
             match resolve_indexed_entry(index, *id, path, term) {
-                Ok(Some(entry)) => match local_hit(path, entry, pending) {
-                    Ok(hit) => return Ok(hit),
-                    Err(code) => {
-                        failure.get_or_insert(code);
-                        continue;
+                Ok(Some(entry)) => {
+                    match local_hit(path, entry, pending, &indexed_title(Some(index), path)) {
+                        Ok(hit) => return Ok(hit),
+                        Err(code) => {
+                            failure.get_or_insert(code);
+                            continue;
+                        }
                     }
-                },
+                }
                 Ok(None) => continue,
                 Err(code) => {
                     failure.get_or_insert(code);
@@ -743,12 +787,14 @@ fn lookup_local_at(
                 failure.get_or_insert(code);
             }
             Ok(None) => {}
-            Ok(Some(entry)) => match local_hit(path, entry, pending) {
-                Ok(hit) => return Ok(hit),
-                Err(code) => {
-                    failure.get_or_insert(code);
+            Ok(Some(entry)) => {
+                match local_hit(path, entry, pending, &indexed_title(index.as_ref(), path)) {
+                    Ok(hit) => return Ok(hit),
+                    Err(code) => {
+                        failure.get_or_insert(code);
+                    }
                 }
-            },
+            }
         }
     }
 
@@ -776,7 +822,8 @@ fn lookup_in_dictionary_at(
         && let Ok(index::SourceState::Ready { id, .. }) = index.state(&reference.path, stamp)
         && let Ok(Some(entry)) = resolve_indexed_entry(&index, id, &reference.path, term)
     {
-        return local_hit(&reference.path, entry, false);
+        let title = indexed_title(Some(&index), &reference.path);
+        return local_hit(&reference.path, entry, false, &title);
     }
     lookup_in_dictionary_sync(dictionary, term)
 }

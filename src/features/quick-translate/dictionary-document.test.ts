@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import {
   buildEntryDocument,
+  buildEntryMeasureScript,
   ENTRY_DOCUMENT_MAX_BYTES,
   parseEntryBridgeMessage,
   type EntryDocument,
@@ -86,6 +87,15 @@ test("dictionary document: puts the CSP first and carries the theme, root, and d
   const quoted = documentOf("", 'doc-"quoted"');
   expect(quoted.html).toContain('data-nsh-document-id="doc-&quot;quoted&quot;"');
   expect(quoted.bridgeScript).toContain(`var documentId = ${JSON.stringify('doc-"quoted"')};`);
+});
+
+test("dictionary document: the measure script reports height and no entry actions", () => {
+  const script = buildEntryMeasureScript("doc-measure");
+  expect(script).toContain('type: "height"');
+  expect(script).toContain("doc-measure");
+  expect(script).toContain("scrollHeight");
+  expect(script).not.toContain("data-nsh-action");
+  expect(script).not.toContain("nsh-sound:");
 });
 
 test("dictionary document: the bridge observes the content root and forwards only renderer actions", () => {

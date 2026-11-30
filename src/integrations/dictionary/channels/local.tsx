@@ -165,7 +165,13 @@ function mapHit(hit: NonNullable<LocalLookup["hit"]>): DictionaryEntry {
     })),
   };
   if (hit.entry.notes && hit.entry.notes.length > 0) entry.notes = hit.entry.notes;
-  if (hit.fullEntry) entry.fullEntry = hit.fullEntry;
+  if (hit.fullEntry) {
+    entry.fullEntry = {
+      dictionary: hit.fullEntry.dictionary,
+      term: hit.fullEntry.term,
+      ...(hit.fullEntry.title ? { title: hit.fullEntry.title } : {}),
+    };
+  }
   return entry;
 }
 

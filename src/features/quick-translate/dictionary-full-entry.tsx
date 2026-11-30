@@ -24,6 +24,7 @@ import { resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
 import { createDictionaryAudio, type DictionaryAudio } from "./dictionary-audio";
 import {
   buildEntryDocument,
+  buildEntryMeasureScript,
   parseEntryBridgeMessage,
   type EntryDocument,
   type EntryDocumentTheme,
@@ -60,9 +61,9 @@ export interface DictionaryFullEntryProps {
 }
 
 /** The entry document theme from the app tokens, for both light and dark appearance. */
-export function dictionaryEntryTheme(): EntryDocumentTheme {
+export function dictionaryEntryTheme(canvas: "page" | "drawer" = "page"): EntryDocumentTheme {
   return {
-    background: token("background"),
+    background: canvas === "drawer" ? token("surface-subtle") : token("background"),
     foreground: token("foreground"),
     mutedForeground: token("muted-foreground"),
     border: token("border"),
@@ -77,6 +78,7 @@ export function dictionaryEntryTheme(): EntryDocumentTheme {
 export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const steps = signal<FullEntryStep[]>([]);
   const phase = signal<"loading" | "ready" | "inactive">("loading");
+  const contentHeight = signal(0);
   const inlineError = signal<string | null>(null);
   const audio = props.audio ?? createDictionaryAudio();
   const runtime = () => props.runtime ?? nativeDictionaryRuntime;
@@ -134,6 +136,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const load = async (reference: DictionaryFullEntryReference, push: boolean) => {
     const stepGeneration = ++generation;
     phase.set("loading");
+    contentHeight.set(0);
     audio.stop();
     clearReadyTimer();
     readyDocumentId = null;
@@ -244,6 +247,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         return;
       }
       case "height":
+        if (props.readOnly) contentHeight.set(message.height);
         props.onContentHeight?.(message.height);
         return;
       case "entry":
@@ -291,7 +295,10 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   });
 
   return (
-    <View testID="quick-translate-dictionary-full-entry" class="min-h-0 flex-1 flex-col">
+    <View
+      testID="quick-translate-dictionary-full-entry"
+      class={props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1 flex-col"}
+    >
       <If when={!props.readOnly}>
         <View class="flex-row items-center gap-1 px-1 pb-1">
           <Button
@@ -333,9 +340,22 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
             web = node;
           }}
           html={activeStep()?.document.html ?? ""}
-          injectedJavaScript={props.readOnly ? "" : (activeStep()?.document.bridgeScript ?? "")}
-          javaScriptEnabled={!props.readOnly}
-          class="min-h-0 flex-1"
+          injectedJavaScript={
+            props.readOnly
+              ? buildEntryMeasureScript(activeStep()?.document.documentId ?? "")
+              : (activeStep()?.document.bridgeScript ?? "")
+          }
+          javaScriptEnabled={true}
+          scrollable={!(props.readOnly && contentHeight() > 0)}
+          class={props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1"}
+          style={
+            props.readOnly
+              ? {
+                  backgroundColor: token("surface-subtle"),
+                  ...(contentHeight() > 0 ? { height: contentHeight() } : {}),
+                }
+              : undefined
+          }
           onLoad={() => {
             const current = activeStep();
             if (!props.readOnly && phase() === "ready" && current) {
