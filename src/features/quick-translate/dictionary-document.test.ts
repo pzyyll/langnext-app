@@ -241,6 +241,27 @@ test("dictionary document: accepts ready, height, entry, and sound for the activ
   });
 });
 
+test("dictionary document: ignores queued messages from the outgoing document during a switch", () => {
+  const outgoing = [
+    { type: "ready", documentId: ACTIVE_DOCUMENT },
+    { type: "height", documentId: ACTIVE_DOCUMENT, height: 180 },
+    { type: "entry", documentId: ACTIVE_DOCUMENT, key: "another" },
+    { type: "sound", documentId: ACTIVE_DOCUMENT, key: "sound.wav" },
+  ];
+  const nextDocumentId = "doc-next";
+
+  for (const message of outgoing) {
+    const raw = JSON.stringify(message);
+    expect(parseEntryBridgeMessage(raw, ACTIVE_DOCUMENT, { documentVisible: false })).toBeNull();
+    expect(parseEntryBridgeMessage(raw, nextDocumentId, { documentVisible: true })).toBeNull();
+  }
+
+  const nextHeight = { type: "height", documentId: nextDocumentId, height: 400 };
+  expect(
+    parseEntryBridgeMessage(JSON.stringify(nextHeight), nextDocumentId, { documentVisible: true }),
+  ).toEqual(nextHeight);
+});
+
 test("dictionary document: rejects malformed, stale, and untyped bridge messages", () => {
   const invalidRaw = [
     "",

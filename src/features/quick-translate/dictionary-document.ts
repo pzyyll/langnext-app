@@ -257,8 +257,8 @@ function decodeAnchor(value: unknown): string | null | undefined {
 }
 
 /**
- * Validates one message from the page. Only the active document's typed messages
- * pass; a key is an opaque MDD resource key, never a URL or a path.
+ * Validates one message from the page. Only the visible, active document's typed
+ * messages pass; a key is an opaque MDD resource key, never a URL or a path.
  *
  * A height is the document's own content height; the drawer compares it with
  * the screen and the user's choice, so it is not clamped to the current viewport.
@@ -266,7 +266,9 @@ function decodeAnchor(value: unknown): string | null | undefined {
 export function parseEntryBridgeMessage(
   raw: string,
   activeDocumentId: string,
+  { documentVisible }: { documentVisible: boolean } = { documentVisible: true },
 ): EntryBridgeMessage | null {
+  if (!documentVisible) return null;
   let data: unknown;
   try {
     data = JSON.parse(raw);

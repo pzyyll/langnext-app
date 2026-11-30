@@ -2,6 +2,10 @@
 // ABOUTME: It runs the shared document builder and bridge, then tries a refused navigation.
 import { mount, signal, Storage, Text, View, WebView, type WebViewRef } from "nsh";
 import {
+  DICTIONARY_WEBVIEW_LOOPBACK,
+  DICTIONARY_WEBVIEW_ORIGIN,
+} from "../../../../.mise/tests/dictionary-webview-loopback";
+import {
   buildEntryDocument,
   type EntryDocument,
   type EntryDocumentTheme,
@@ -22,8 +26,8 @@ const PAD = "x".repeat(700_000);
 function gateDocument(origin: string, large: boolean): EntryDocument | { oversize: true } {
   const fragment = [
     "<p>gate</p>",
-    '<script>window.nsh && window.nsh.postMessage("page-script-ran")</script>',
-    origin ? `<img src="${origin}/subresource-probe" alt="">` : "",
+    "<script>window.dictionaryGatePageScriptRan = true</script>",
+    origin ? `<img src="${origin}${DICTIONARY_WEBVIEW_LOOPBACK.subresourcePath}" alt="">` : "",
     large ? PAD : "",
   ].join("");
   return buildEntryDocument(fragment, THEME);
@@ -36,12 +40,15 @@ function GateApp(props: { document: EntryDocument | null; origin: string }) {
   let web: WebViewRef | null = null;
   let attempted = false;
 
-  const attemptNavigation = () => {
-    if (attempted) return;
+  const runProbes = () => {
+    const origin = props.origin;
+    if (attempted || !origin) return;
     attempted = true;
-    setTimeout(() => {
-      web?.injectJavaScript('window.location.href="' + props.origin + '/navigation-probe"');
-    }, 50);
+
+    const navigationUrl = `${origin}${DICTIONARY_WEBVIEW_LOOPBACK.navigationPath}`;
+    web?.injectJavaScript(
+      `window.nsh.postMessage(window.dictionaryGatePageScriptRan ? "page-script-ran" : "page-script-blocked");\nwindow.location.href = ${JSON.stringify(navigationUrl)};`,
+    );
   };
 
   return (
@@ -63,7 +70,7 @@ function GateApp(props: { document: EntryDocument | null; origin: string }) {
           class="min-h-0 flex-1"
           onMessage={(event) => {
             messages.update((items) => [...items, event.data]);
-            if (!attempted && event.data.includes('"type":"ready"')) attemptNavigation();
+            if (event.data.includes('"type":"ready"')) runProbes();
           }}
           onNavigationStateChange={(event) => navigation.set(event.url)}
           onError={(event) =>
@@ -76,7 +83,10 @@ function GateApp(props: { document: EntryDocument | null; origin: string }) {
 }
 
 void (async () => {
-  const origin = (await Storage.getItem("__test.webview.origin")) ?? "";
+  const origin =
+    (await Storage.getItem("__test.webview.origin")) === DICTIONARY_WEBVIEW_ORIGIN
+      ? DICTIONARY_WEBVIEW_ORIGIN
+      : "";
   const large = (await Storage.getItem("__test.webview.large")) === "1";
   const built = gateDocument(origin, large);
   mount(() => <GateApp document={"oversize" in built ? null : built} origin={origin} />);

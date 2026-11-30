@@ -1,20 +1,40 @@
 // ABOUTME: Runs the Windows WebView gate with a loopback listener.
-// ABOUTME: The listener self-check proves it is up before zero probe hits are trusted.
-import { spawnSync } from "node:child_process";
+// ABOUTME: Control requests prove that it processes HTTP before and during the test run.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createServer } from "node:http";
-import { DICTIONARY_WEBVIEW_LOOPBACK as LOOPBACK } from "./dictionary-webview-loopback.ts";
+import {
+  DICTIONARY_WEBVIEW_LOOPBACK as LOOPBACK,
+  DICTIONARY_WEBVIEW_ORIGIN as ORIGIN,
+} from "./dictionary-webview-loopback.ts";
 
+const CONTROL_PATHS = [LOOPBACK.selfCheckPath, LOOPBACK.controlPath];
 const PROBE_PATHS = [LOOPBACK.navigationPath, LOOPBACK.subresourcePath];
-const counts = new Map([[LOOPBACK.selfCheckPath, 0], ...PROBE_PATHS.map((path) => [path, 0])]);
+const CONTROL_TIMEOUT_MS = 5_000;
+const counts = new Map([...CONTROL_PATHS, ...PROBE_PATHS].map((path) => [path, 0]));
 
 const server = createServer((request, response) => {
-  const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+  const path = new URL(request.url ?? "/", ORIGIN).pathname;
   if (counts.has(path)) counts.set(path, counts.get(path) + 1);
-  response.writeHead(path === LOOPBACK.selfCheckPath ? 200 : 204, {
-    "content-type": "text/plain",
-  });
-  response.end(path === LOOPBACK.selfCheckPath ? "listener-ok" : "");
+  if (PROBE_PATHS.includes(path)) {
+    console.error(
+      `dictionary WebView gate: received ${request.method} ${path} (${request.headers["sec-fetch-dest"] ?? "unknown destination"})`,
+    );
+  }
+  const isControl = CONTROL_PATHS.includes(path);
+  response.writeHead(isControl ? 200 : 204, { "content-type": "text/plain" });
+  response.end(isControl ? "listener-ok" : "");
 });
+
+async function checkListener(path) {
+  const response = await fetch(`${ORIGIN}${path}`, {
+    signal: AbortSignal.timeout(CONTROL_TIMEOUT_MS),
+  });
+  const result = await response.text();
+  if (!response.ok || result !== "listener-ok" || counts.get(path) !== 1) {
+    throw new Error(`listener check failed: ${path}`);
+  }
+}
 
 function fail(message) {
   console.error(`dictionary WebView gate: ${message}`);
@@ -34,19 +54,9 @@ try {
 }
 
 try {
-  const selfCheck = await fetch(
-    `http://${LOOPBACK.host}:${LOOPBACK.port}${LOOPBACK.selfCheckPath}`,
-  );
-  const selfCheckText = await selfCheck.text();
-  if (
-    !selfCheck.ok ||
-    selfCheckText !== "listener-ok" ||
-    counts.get(LOOPBACK.selfCheckPath) !== 1
-  ) {
-    fail("the listener self-check failed; probe counts would be meaningless");
-  }
+  await checkListener(LOOPBACK.selfCheckPath);
 
-  const run = spawnSync(
+  const run = spawn(
     process.platform === "win32" ? "nsh.exe" : "nsh",
     [
       "test",
@@ -57,19 +67,28 @@ try {
     ],
     { stdio: "inherit" },
   );
-  if (run.error) {
-    fail(`could not run nsh test: ${run.error.message}`);
-  } else if (run.status !== 0) {
-    fail(`nsh test exited with ${run.status}`);
-  }
-
-  const probes = PROBE_PATHS.map((path) => `${path}=${counts.get(path)}`).join(", ");
-  console.log(`dictionary WebView gate: listener self-check ok; ${probes}`);
-  for (const path of PROBE_PATHS) {
-    if (counts.get(path) !== 0) {
-      fail(`a blocked probe reached the listener: ${path} (${counts.get(path)})`);
+  const duringTest = once(run, "spawn").then(async () => {
+    await checkListener(LOOPBACK.controlPath);
+    if (run.exitCode !== null || run.signalCode !== null) {
+      throw new Error("the listener control did not complete while nsh test was running");
     }
-  }
+  });
+  const [test, control] = await Promise.allSettled([once(run, "exit"), duringTest]);
+  if (test.status === "rejected") throw test.reason;
+  const [status, signal] = test.value;
+  if (status !== 0) fail(`nsh test exited with ${status ?? signal}`);
+  if (control.status === "rejected") throw control.reason;
+  console.log("dictionary WebView gate: listener controls passed before and during nsh test");
+} catch (error) {
+  fail(error.message);
 } finally {
   await new Promise((resolve) => server.close(resolve));
+}
+
+const probes = PROBE_PATHS.map((path) => `${path}=${counts.get(path)}`).join(", ");
+console.log(`dictionary WebView gate: ${probes}`);
+for (const path of PROBE_PATHS) {
+  if (counts.get(path) !== 0) {
+    fail(`a blocked probe reached the listener: ${path} (${counts.get(path)})`);
+  }
 }

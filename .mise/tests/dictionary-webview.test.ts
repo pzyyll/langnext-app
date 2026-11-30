@@ -1,7 +1,10 @@
 import { expect, open, test } from "nsh/test";
-import { DICTIONARY_WEBVIEW_ORIGIN } from "./dictionary-webview-loopback";
+import {
+  DICTIONARY_WEBVIEW_LOOPBACK,
+  DICTIONARY_WEBVIEW_ORIGIN,
+} from "./dictionary-webview-loopback";
 
-// Run with --target windows: the gate needs a real WebView2 engine.
+// Run through run-dictionary-webview.mjs: the gate needs WebView2 and a live listener.
 test("the inline document reports ready, blocks page scripts, and refuses remote navigation", async () => {
   const app = await open(
     "../../src/features/quick-translate/__tests__/dictionary-webview-app.tsx",
@@ -16,6 +19,9 @@ test("the inline document reports ready, blocks page scripts, and refuses remote
     timeout: 15_000,
   });
   expect(app.shows("id:gate-build")).toBe(false);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("page-script-blocked")), {
+    timeout: 8000,
+  });
   expect(app.texts().some((text) => text.includes("page-script-ran"))).toBe(false);
 
   // The host-injected script navigates to a host the empty grant forbids; the CSP
@@ -24,7 +30,9 @@ test("the inline document reports ready, blocks page scripts, and refuses remote
     timeout: 8000,
   });
   expect(
-    app.shows(`id:gate-navigation >> text:${DICTIONARY_WEBVIEW_ORIGIN}/navigation-probe`),
+    app.shows(
+      `id:gate-navigation >> text:${DICTIONARY_WEBVIEW_ORIGIN}${DICTIONARY_WEBVIEW_LOOPBACK.navigationPath}`,
+    ),
   ).toBe(false);
 });
 

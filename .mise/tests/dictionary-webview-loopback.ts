@@ -8,6 +8,7 @@ export const DICTIONARY_WEBVIEW_LOOPBACK = {
   navigationPath: "/navigation-probe",
   subresourcePath: "/subresource-probe",
   selfCheckPath: "/listener-self-check",
+  controlPath: "/listener-test-control",
 } as const;
 
 export const DICTIONARY_WEBVIEW_ORIGIN = `http://${DICTIONARY_WEBVIEW_LOOPBACK.host}:${DICTIONARY_WEBVIEW_LOOPBACK.port}`;

@@ -82,7 +82,7 @@ export function dictionaryEntryTheme(): EntryDocumentTheme {
 /** The full-entry WebView with a scoped same-dictionary history. */
 export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const steps = signal<FullEntryStep[]>([]);
-  const phase = signal<"loading" | "ready">("loading");
+  const phase = signal<"loading" | "ready" | "inactive">("loading");
   const inlineError = signal<string | null>(null);
   const audio = props.audio ?? createDictionaryAudio();
   const runtime = () => props.runtime ?? nativeDictionaryRuntime;
@@ -106,6 +106,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   const close = () => {
     generation++;
+    phase.set("inactive");
     clearReadyTimer();
     pendingAnchor = null;
     props.onContentHeight?.(null);
@@ -115,6 +116,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   const fallback = (reason: DictionaryFullEntryFallback) => {
     generation++;
+    phase.set("inactive");
     clearReadyTimer();
     pendingAnchor = null;
     props.onContentHeight?.(null);
@@ -133,11 +135,11 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   const load = async (reference: DictionaryFullEntryReference, push: boolean) => {
     const stepGeneration = ++generation;
+    phase.set("loading");
     audio.stop();
     clearReadyTimer();
     readyDocumentId = null;
     props.onContentHeight?.(null);
-    phase.set("loading");
     inlineError.set(null);
     try {
       const rich = await runtime().renderEntry(reference.dictionary, reference.term, true);
@@ -229,7 +231,10 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const onMessage = (event: { data: string }) => {
     const current = activeStep();
     if (!current) return;
-    const message = parseEntryBridgeMessage(event.data, current.document.documentId);
+    // History still holds the outgoing document until its replacement is available.
+    const message = parseEntryBridgeMessage(event.data, current.document.documentId, {
+      documentVisible: phase() === "ready",
+    });
     if (!message) return;
     switch (message.type) {
       case "ready": {
@@ -318,10 +323,14 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
           class="min-h-0 flex-1"
           onLoad={() => {
             const current = activeStep();
-            if (current) scheduleReadyTimeout(generation, current.document.documentId);
+            if (phase() === "ready" && current) {
+              scheduleReadyTimeout(generation, current.document.documentId);
+            }
           }}
           onMessage={onMessage}
-          onError={() => fallback("unavailable")}
+          onError={() => {
+            if (phase() === "ready") fallback("unavailable");
+          }}
         />
       </If>
     </View>
