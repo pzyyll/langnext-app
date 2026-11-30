@@ -58,7 +58,7 @@ function RecognizeHarnessApp() {
       if (params.modelIds && params.modelIds.length > 0) {
         await ocrChannels.add("ai");
         for (const modelId of params.modelIds) {
-          await ocrChannels.save("ai", { modelId }, { mode: "keep" });
+          await ocrChannels.save("ai", { modelIds: [modelId] }, { mode: "keep" });
           outcomes.push(await recognizeScreenshot(enabledOcrEntries(), bytes, options));
         }
         outcomesJson.set(JSON.stringify({ outcomes }));

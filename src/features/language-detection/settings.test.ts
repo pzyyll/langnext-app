@@ -136,11 +136,11 @@ test("detection settings: adds google enabled and enables ai and google-cloud on
   expect((await channels.add("ai")).ok).toBe(true);
   expect(channels.isEnabled("ai")).toBe(false);
   expect(channels.binding("ai")?.configured).toBe(false);
-  expect(await channels.save("ai", { modelId: "m-1" }, { mode: "keep" })).toEqual({
+  expect(await channels.save("ai", { modelIds: ["m-1"] }, { mode: "keep" })).toEqual({
     ok: true,
   });
   expect(channels.isEnabled("ai")).toBe(true);
-  expect(channels.binding("ai")?.config).toEqual({ modelId: "m-1" });
+  expect(channels.binding("ai")?.config).toEqual({ modelIds: ["m-1"] });
 
   expect((await channels.add("google-cloud")).ok).toBe(true);
   expect(channels.isEnabled("google-cloud")).toBe(false);
@@ -166,7 +166,7 @@ test("detection settings: adds google enabled and enables ai and google-cloud on
   expect(collection.channels.ai).toEqual({
     enabled: true,
     configured: true,
-    config: { modelId: "m-1" },
+    config: { modelIds: ["m-1"] },
     credentialRef: null,
   });
   expect(collection.channels["google-cloud"].credentialRef).toBe(credentialRef);
@@ -180,20 +180,20 @@ test("detection settings: adds google enabled and enables ai and google-cloud on
   await reopened.load();
   expect(reopened.order()).toEqual(["google", "ai", "google-cloud"]);
   expect(reopened.isEnabled("google")).toBe(true);
-  expect(reopened.binding("ai")?.config).toEqual({ modelId: "m-1" });
+  expect(reopened.binding("ai")?.config).toEqual({ modelIds: ["m-1"] });
 });
 
 test("detection settings: saving a disabled detector keeps it disabled", async () => {
   const { mem, channels } = createStores();
   await channels.load();
 
-  expect((await channels.save("ai", { modelId: "m-1" }, { mode: "keep" })).ok).toBe(true);
+  expect((await channels.save("ai", { modelIds: ["m-1"] }, { mode: "keep" })).ok).toBe(true);
   expect(channels.isEnabled("ai")).toBe(true);
   expect((await channels.setEnabled("ai", false)).ok).toBe(true);
 
   // enableOnFirstSave applies to the first save only; editing keeps the user's switch.
-  expect((await channels.save("ai", { modelId: "m-2" }, { mode: "keep" })).ok).toBe(true);
-  expect(channels.binding("ai")?.config).toEqual({ modelId: "m-2" });
+  expect((await channels.save("ai", { modelIds: ["m-2"] }, { mode: "keep" })).ok).toBe(true);
+  expect(channels.binding("ai")?.config).toEqual({ modelIds: ["m-2"] });
   expect(channels.isEnabled("ai")).toBe(false);
   expect(JSON.parse(mem.backing[DETECT_COLLECTION_STORAGE_KEY]!).channels.ai.enabled).toBe(false);
 });
@@ -224,7 +224,7 @@ test("detection settings: reorders detectors, clamps targets, and keeps same-slo
   const { mem, channels } = createStores();
   await channels.load();
   await channels.add("google");
-  await channels.save("ai", { modelId: "m-1" }, { mode: "keep" });
+  await channels.save("ai", { modelIds: ["m-1"] }, { mode: "keep" });
   await channels.save("google-cloud", {}, { mode: "replace", value: { apiKey: "cloud-key" } });
 
   expect(channels.order()).toEqual(["google", "ai", "google-cloud"]);
@@ -292,7 +292,7 @@ test("detection settings: rejects malformed configs and unsupported channel acti
   const { mem, channels } = createStores();
   await channels.load();
 
-  const invalid = await channels.save("ai", { modelId: 42 }, { mode: "keep" });
+  const invalid = await channels.save("ai", { modelIds: [42] }, { mode: "keep" });
   expect(invalid.ok).toBe(false);
   if (!invalid.ok) expect(invalid.key).toBe("invalid_config");
 

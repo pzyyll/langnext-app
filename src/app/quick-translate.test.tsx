@@ -2439,7 +2439,7 @@ function ocrSeed(extra: Record<string, string> = {}) {
         ai: {
           enabled: true,
           configured: true,
-          config: { modelId: "m-vision" },
+          config: { modelIds: ["m-vision"] },
           credentialRef: null,
         },
         baidu: {
@@ -3647,7 +3647,7 @@ function baiduOcrSeed(extra: Record<string, string> = {}) {
           config: { operation: "accurate" },
           credentialRef: BAIDU_REF,
         },
-        ai: { enabled: false, configured: false, config: { modelId: "" }, credentialRef: null },
+        ai: { enabled: false, configured: false, config: { modelIds: [] }, credentialRef: null },
       },
     }),
     [ocrCredentialStorageKey(BAIDU_REF)]: JSON.stringify({
@@ -3785,7 +3785,7 @@ test("quick ocr: falls back from primary Baidu quota failure to backup AI and tr
           ai: {
             enabled: true,
             configured: true,
-            config: { modelId: "m-vision" },
+            config: { modelIds: ["m-vision"] },
             credentialRef: null,
           },
         },
@@ -4420,7 +4420,7 @@ function failingBaiduOcrSeed(): Record<string, string> {
         ai: {
           enabled: true,
           configured: true,
-          config: { modelId: "m-vision" },
+          config: { modelIds: ["m-vision"] },
           credentialRef: null,
         },
       },

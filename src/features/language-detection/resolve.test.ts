@@ -4,7 +4,7 @@ import type { EnabledDetectionChannel, LanguageDetectionSnapshot } from "./prefe
 
 const AI_DETECTOR: EnabledDetectionChannel = {
   id: "ai",
-  binding: { enabled: true, configured: true, credentialRef: null, config: { modelId: "m1" } },
+  binding: { enabled: true, configured: true, credentialRef: null, config: { modelIds: ["m1"] } },
 };
 
 function detection(overrides: Partial<LanguageDetectionSnapshot> = {}): LanguageDetectionSnapshot {

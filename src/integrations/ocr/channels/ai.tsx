@@ -1,17 +1,21 @@
-// ABOUTME: The OCR channel that transcribes one screenshot with a saved image-capable AI model.
-// ABOUTME: It resolves the model per call, so an ineligible or removed model reports why instead of running.
-import { Text, View } from "nsh";
+// ABOUTME: The OCR channel that transcribes one screenshot across an ordered saved image-model chain.
+// ABOUTME: The shared chain skips removed models and retries only transient request failures.
 import { t } from "nsh/i18n";
 import cubeIcon from "../../../../assets/icons/cube-outline.svg";
-import { Button } from "../../../components/ui/button";
-import { Select } from "../../../components/ui/select";
 import {
+  aiModelChainConfig,
+  aiModelChainIds,
+  describeAiModelChain,
+  isAiModelChainSavable,
   modelMaxOutputTokensOption,
+  probeAiModelChain,
+  runAiModelChain,
+  validateAiModelChain,
+  type AiModelChainConfig,
   type CapabilityChannelDefinition,
   type ChannelSettingsProps,
 } from "../../../framework/integrations";
-import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
-import { FormField } from "../../../modules/ai/ui/form-field";
+import { AiModelChannelSettings } from "../../../modules/ai/ui/model-chain";
 import {
   isJsonObject,
   OCR_TIMEOUT_MS,
@@ -19,9 +23,7 @@ import {
   type OcrRecognizeInput,
 } from "../recognition";
 
-export interface OcrAiConfig {
-  modelId: string;
-}
+export type OcrAiConfig = AiModelChainConfig;
 
 /**
  * Fixed model instruction: transcribe only. The user message has no room for instructions, so
@@ -56,87 +58,7 @@ function parseRecognitionAnswer(raw: string): ParsedAnswer {
   return { kind: "text", text };
 }
 
-function failureOutcome(error: unknown, signal: AbortSignal | undefined): OcrChannelOutcome {
-  if (signal?.aborted) return { status: "cancelled" };
-  if (error instanceof ProviderProtocolError) {
-    if (error.kind === "cancelled") return { status: "cancelled" };
-    if (error.kind === "timeout") return { status: "failed", failure: "timeout" };
-  }
-  return { status: "failed", failure: "failed" };
-}
-
-function OcrAiSettings(props: ChannelSettingsProps<OcrAiConfig>) {
-  const choices = () => props.host.modelChoices?.() ?? [];
-  const modelId = () => props.binding.config.modelId.trim();
-  const selectedId = () => choices().find((choice) => choice.id === modelId())?.id ?? null;
-  const unavailableReason = () => {
-    if (modelId().length === 0) return null;
-    const status = props.host.resolveModelBinding?.(modelId(), "image");
-    return status !== undefined && !status.ok ? status.reason : null;
-  };
-  const needsModels = () => choices().length === 0;
-  const manageModels = () => props.host.onManageModels?.();
-
-  return (
-    <View class="gap-3">
-      <If when={needsModels()}>
-        <View
-          testID="settings-ocr-models-recovery"
-          class="gap-2 rounded-xl border border-border bg-surface-subtle p-3"
-        >
-          <Text class="text-xs text-muted-foreground">
-            {t("presets.model.noEligibleImageModel")}
-          </Text>
-          <View class="flex-row">
-            <Button
-              testID="settings-ocr-manage-models"
-              variant="outline"
-              size="sm"
-              label={t("presets.action.manageModels")}
-              disabled={props.disabled}
-              onPress={manageModels}
-            />
-          </View>
-        </View>
-      </If>
-
-      <FormField label={t("settings.ocr.model")}>
-        <Select
-          testID="settings-ocr-model"
-          items={choices().map((choice) => ({ value: choice.id, title: choice.label }))}
-          value={selectedId()}
-          placeholder={t("presets.model.selectPlaceholder")}
-          disabled={props.disabled || needsModels()}
-          accessibilityLabel={t("settings.ocr.model")}
-          onChange={(value) => {
-            if (value === null) return;
-            props.onChange({ modelId: value });
-          }}
-        />
-        <If when={unavailableReason() !== null}>
-          <Text testID="settings-ocr-model-unavailable" class="text-xs text-warning">
-            {unavailableReason()}
-          </Text>
-        </If>
-      </FormField>
-
-      <If when={!needsModels() && unavailableReason() !== null}>
-        <View class="flex-row">
-          <Button
-            testID="settings-ocr-manage-models"
-            variant="outline"
-            size="sm"
-            label={t("presets.action.manageModels")}
-            disabled={props.disabled}
-            onPress={manageModels}
-          />
-        </View>
-      </If>
-    </View>
-  );
-}
-
-/** The OCR channel that reads images with one saved model. */
+/** The OCR channel that reads images with an ordered list of saved models. */
 export const aiOcrChannel: CapabilityChannelDefinition<
   OcrAiConfig,
   OcrRecognizeInput,
@@ -147,68 +69,67 @@ export const aiOcrChannel: CapabilityChannelDefinition<
   labelKey: "settings.ocr.ai",
   icon: cubeIcon,
   configurable: true,
-  config: {
-    parse: (raw) => {
-      if (!isJsonObject(raw)) return null;
-      return typeof raw.modelId === "string" ? { modelId: raw.modelId } : null;
-    },
-    defaults: () => ({ modelId: "" }),
-  },
+  config: aiModelChainConfig,
   credential: null,
-  describe: (binding, host) => {
-    const modelId = binding.config.modelId.trim();
-    if (modelId.length === 0) return t("settings.ocr.notConfigured");
-    const resolved = host?.resolveModelBinding?.(modelId, "image");
-    if (resolved === undefined) return modelId;
-    return resolved.ok ? resolved.label : (resolved.label ?? t("presets.model.unavailableLabel"));
-  },
-  validate: ({ config }) =>
-    config.modelId.trim().length > 0
-      ? { ok: true }
-      : { ok: false, key: "settings.ocr.error.modelIdBlank" },
-  saveAvailable: ({ config, resolveModelBinding }) => {
-    const modelId = config.modelId.trim();
-    if (modelId.length === 0) return false;
-    return resolveModelBinding?.(modelId, "image")?.ok === true;
-  },
+  describe: (binding, host) =>
+    describeAiModelChain(
+      binding.config,
+      host?.resolveModelBinding,
+      "image",
+      "settings.ocr.notConfigured",
+    ),
+  validate: ({ config }) => validateAiModelChain(config, "settings.ocr.error.modelIdBlank"),
+  saveAvailable: ({ config, resolveModelBinding }) =>
+    isAiModelChainSavable(config, resolveModelBinding, "image"),
   readiness: async (binding, host) => {
-    const modelId = binding.config.modelId.trim();
-    if (modelId.length === 0) {
+    const modelIds = aiModelChainIds(binding.config);
+    if (modelIds.length === 0) {
       return { ready: false, reason: t("settings.ocr.error.modelIdBlank") };
     }
-    const resolved = await host.models.resolveSaved(modelId, "image");
-    return resolved.ok ? { ready: true } : { ready: false, reason: resolved.reason };
+    const probe = await probeAiModelChain(modelIds, host, "image");
+    return probe.ready
+      ? { ready: true }
+      : { ready: false, reason: probe.reason ?? t("settings.ocr.error.modelIdBlank") };
   },
   execute: async (binding, input, host) => {
     if (input.signal?.aborted) return { status: "cancelled" };
 
     // Revalidated before encoding so an ineligible or removed model receives nothing.
-    const resolved = await host.models.resolveSaved(binding.config.modelId.trim(), "image");
-    if (input.signal?.aborted) return { status: "cancelled" };
-    if (!resolved.ok) return { status: "unavailable", reason: resolved.reason };
+    const outcome = await runAiModelChain({
+      config: binding.config,
+      host,
+      purpose: "image",
+      signal: input.signal,
+      run: async (route) => {
+        const raw = await host.models.generateTextFromImage(
+          route.connection,
+          {
+            modelId: route.modelKey,
+            system: OCR_SYSTEM_MESSAGE,
+            user: OCR_USER_MESSAGE,
+            ...modelMaxOutputTokensOption(route.maxTokens),
+            image: { mimeType: "image/png", base64: Buffer.from(input.png).toString("base64") },
+          },
+          { signal: input.signal, timeoutMs: input.timeoutMs ?? OCR_TIMEOUT_MS },
+        );
+        return parseRecognitionAnswer(raw);
+      },
+    });
 
-    let raw: string;
-    try {
-      raw = await host.models.generateTextFromImage(
-        resolved.connection,
-        {
-          modelId: resolved.modelKey,
-          system: OCR_SYSTEM_MESSAGE,
-          user: OCR_USER_MESSAGE,
-          ...modelMaxOutputTokensOption(resolved.maxTokens),
-          image: { mimeType: "image/png", base64: Buffer.from(input.png).toString("base64") },
-        },
-        { signal: input.signal, timeoutMs: input.timeoutMs ?? OCR_TIMEOUT_MS },
-      );
-    } catch (error) {
-      return failureOutcome(error, input.signal);
+    if (outcome.kind === "done") {
+      const answer = outcome.value;
+      if (answer.kind === "text") return { status: "recognized", text: answer.text };
+      if (answer.kind === "no_text") return { status: "no_text" };
+      return { status: "failed", failure: "malformed_answer" };
     }
-    if (input.signal?.aborted) return { status: "cancelled" };
-
-    const answer = parseRecognitionAnswer(raw);
-    if (answer.kind === "text") return { status: "recognized", text: answer.text };
-    if (answer.kind === "no_text") return { status: "no_text" };
-    return { status: "failed", failure: "malformed_answer" };
+    if (outcome.kind === "cancelled") return { status: "cancelled" };
+    if (outcome.kind === "unavailable") {
+      return {
+        status: "unavailable",
+        reason: outcome.reason ?? t("settings.ocr.error.modelIdBlank"),
+      };
+    }
+    return { status: "failed", failure: outcome.failure === "timeout" ? "timeout" : "failed" };
   },
   failureKey: (failure) => {
     if (failure === "malformed_answer") return "ocr.failure.malformedAnswer";
@@ -218,3 +139,18 @@ export const aiOcrChannel: CapabilityChannelDefinition<
   },
   Settings: OcrAiSettings,
 };
+
+function OcrAiSettings(props: ChannelSettingsProps<OcrAiConfig>) {
+  return (
+    <AiModelChannelSettings
+      testIDPrefix="settings-ocr"
+      primaryLabel={t("settings.ocr.model")}
+      purpose="image"
+      emptyCatalogLabel={t("presets.model.noEligibleImageModel")}
+      modelIds={props.binding.config.modelIds}
+      host={props.host}
+      disabled={props.disabled}
+      onChange={(modelIds) => props.onChange({ modelIds })}
+    />
+  );
+}

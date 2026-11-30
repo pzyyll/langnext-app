@@ -959,7 +959,7 @@ test("presets ui: retains unavailable bindings", async () => {
   await app.press("id:preset-primary-model");
   await app.waitFor("role:option[OpenAI Ready · gpt-4.1]");
   await app.press("role:option[OpenAI Ready · gpt-4.1]");
-  expect(app.shows("id:preset-primary-unavailable")).toBe(false);
+  expect(app.shows("id:preset-primary-model-unavailable")).toBe(false);
 
   await app.press("id:preset-fallback-remove-0");
   await app.waitUntil(() => !app.shows("id:preset-fallback-0"));

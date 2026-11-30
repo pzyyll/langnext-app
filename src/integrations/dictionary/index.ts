@@ -22,7 +22,7 @@ export {
   type DictionaryPhonetic,
   type DictionarySense,
 } from "./types";
-export { aiDictionaryChannel, aiDictionaryConfig, type AiDictionaryConfig } from "./channels/ai";
+export { aiDictionaryChannel, type AiDictionaryConfig } from "./channels/ai";
 
 export const dictionaryChannelDefinitions = [aiDictionaryChannel] as const;
 

@@ -1,12 +1,12 @@
-import { cleanup, effect, signal, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
+import { signal, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
 import { Icon } from "../../components/ui/icon";
 import { Input } from "../../components/ui/input";
-import { Select, type SelectItem } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { FormField } from "../../modules/ai/ui/form-field";
+import { ModelChainFields } from "../../modules/ai/ui/model-chain";
 import { resolveModelBindingInfo } from "./model-choices";
 import {
   formatTemperature,
@@ -28,11 +28,7 @@ interface ModelsSectionProps {
   errorMessage: string | null;
   errorField: PresetValidationField | null;
   errorFallbackIndex: number | null;
-  onChangePrimary: (modelId: string | null) => void;
-  onAddFallback: () => void;
-  onChangeFallback: (index: number, modelId: string) => void;
-  onMoveFallback: (index: number, direction: "up" | "down") => void;
-  onRemoveFallback: (index: number) => void;
+  onChangeModelIds: (modelIds: string[]) => void;
   onChangeTemperature: (value: string) => void;
   onChangeMaxOutputTokens: (value: string) => void;
   onChangeDisableReasoning: (value: boolean) => void;
@@ -76,76 +72,11 @@ export function ModelsSection(props: ModelsSectionProps) {
     }
   };
 
-  const primaryBinding = () =>
-    props.primaryModelId ? resolveModelBindingInfo(props.primaryModelId) : null;
-
-  const fallbackError = (index: number): string | null =>
-    props.errorField === "fallbackModel" && props.errorFallbackIndex === index
-      ? props.errorMessage
-      : null;
-
-  const primaryItems = (): SelectItem[] => {
-    const usedByFallbacks = new Set(props.fallbackModelIds.filter((id) => id.length > 0));
-    const items: SelectItem[] = props.modelChoices
-      .filter((choice) => !usedByFallbacks.has(choice.id))
-      .map((choice) => ({
-        value: choice.id,
-        title: choice.label,
-      }));
-    const currentId = props.primaryModelId;
-    if (currentId && !props.modelChoices.some((choice) => choice.id === currentId)) {
-      const resolved = resolveModelBindingInfo(currentId);
-      items.unshift({ value: currentId, title: resolved.label });
-    }
-    return items;
-  };
-
-  const fallbackItems = (rowIndex: number): SelectItem[] => {
-    const usedElsewhere = new Set<string>();
-    if (props.primaryModelId) {
-      usedElsewhere.add(props.primaryModelId);
-    }
-    for (let i = 0; i < props.fallbackModelIds.length; i++) {
-      if (i === rowIndex) continue;
-      const other = props.fallbackModelIds[i];
-      if (other) usedElsewhere.add(other);
-    }
-
-    const items: SelectItem[] = props.modelChoices
-      .filter((choice) => !usedElsewhere.has(choice.id))
-      .map((choice) => ({
-        value: choice.id,
-        title: choice.label,
-      }));
-    const currentId = props.fallbackModelIds[rowIndex] ?? "";
-    if (currentId && !props.modelChoices.some((choice) => choice.id === currentId)) {
-      const resolved = resolveModelBindingInfo(currentId);
-      items.unshift({ value: currentId, title: resolved.label });
-    }
-    return items;
-  };
-
-  const canAddFallback = () => {
-    if (props.saving) return false;
-    const assigned = new Set<string>();
-    if (props.primaryModelId) {
-      assigned.add(props.primaryModelId);
-    }
-    let emptySlots = 0;
-    for (const id of props.fallbackModelIds) {
-      if (id.length > 0) {
-        assigned.add(id);
-      } else {
-        emptySlots += 1;
-      }
-    }
-    const remainingCount = props.modelChoices.filter((choice) => !assigned.has(choice.id)).length;
-    return remainingCount > emptySlots;
-  };
+  const modelIds = (): string[] => [props.primaryModelId ?? "", ...props.fallbackModelIds];
 
   const hasUnavailableBinding = () => {
-    const primary = primaryBinding();
-    if (primary !== null && !primary.available) return true;
+    const primary = props.primaryModelId;
+    if (primary !== null && !resolveModelBindingInfo(primary).available) return true;
     return props.fallbackModelIds.some(
       (id) => id.length > 0 && !resolveModelBindingInfo(id).available,
     );
@@ -199,133 +130,27 @@ export function ModelsSection(props: ModelsSectionProps) {
         </View>
       </If>
 
-      <FormField label={t("presets.model.primary")} error={fieldError("primaryModel")}>
-        <Select
-          testID="preset-primary-model"
-          ref={(node) => props.onPrimaryModelRef(node)}
-          items={primaryItems()}
-          value={props.primaryModelId}
-          placeholder={t("presets.model.selectPlaceholder")}
-          disabled={props.saving || primaryItems().length === 0}
-          accessibilityLabel={t("presets.model.primary")}
-          onChange={(value) => props.onChangePrimary(value)}
-        />
-        <If when={primaryBinding() !== null && !primaryBinding()!.available}>
-          <Text testID="preset-primary-unavailable" class="text-xs text-warning">
-            {primaryBinding()!.reason}
-          </Text>
-        </If>
-      </FormField>
-
-      <View class="gap-2">
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs font-medium text-foreground">{t("presets.model.fallbacks")}</Text>
-          <Button
-            testID="preset-add-fallback"
-            variant="outline"
-            size="xs"
-            label={t("presets.model.addFallback")}
-            disabled={!canAddFallback()}
-            onPress={() => props.onAddFallback()}
-          />
-        </View>
-
-        <If when={props.fallbackModelIds.length > 0}>
-          <View class="gap-2">
-            <Each of={props.fallbackModelIds} key="index">
-              {(modelId, index) => {
-                let selectNode: ViewRef | null = null;
-                effect(() => {
-                  const rowIndex = index();
-                  if (selectNode) {
-                    props.onFallbackRef(rowIndex, selectNode);
-                  }
-                  cleanup(() => props.onFallbackRef(rowIndex, null));
-                });
-
-                const binding = () => (modelId() ? resolveModelBindingInfo(modelId()) : null);
-                const err = () => fallbackError(index());
-
-                return (
-                  <View testID={`preset-fallback-row-${index()}`} class="gap-1">
-                    <View class="flex-row items-center gap-2">
-                      <View class="min-w-0 flex-1">
-                        <Select
-                          testID={`preset-fallback-${index()}`}
-                          ref={(node) => {
-                            selectNode = node;
-                          }}
-                          items={fallbackItems(index())}
-                          value={modelId() || null}
-                          placeholder={t("presets.model.selectPlaceholder")}
-                          disabled={props.saving || fallbackItems(index()).length === 0}
-                          accessibilityLabel={t("presets.model.fallbackItemLabel", {
-                            index: index() + 1,
-                          })}
-                          onChange={(value) => {
-                            if (value) {
-                              props.onChangeFallback(index(), value);
-                            }
-                          }}
-                        />
-                      </View>
-                      <Button
-                        testID={`preset-fallback-up-${index()}`}
-                        variant="ghost"
-                        size="icon-sm"
-                        tooltip={t("presets.model.moveUp", { index: index() + 1 })}
-                        accessibilityLabel={t("presets.model.moveUp", { index: index() + 1 })}
-                        disabled={props.saving || index() === 0}
-                        onPress={() => props.onMoveFallback(index(), "up")}
-                      >
-                        <Icon name="arrow-up" tone="muted-foreground" class="size-3.5" />
-                      </Button>
-                      <Button
-                        testID={`preset-fallback-down-${index()}`}
-                        variant="ghost"
-                        size="icon-sm"
-                        tooltip={t("presets.model.moveDown", { index: index() + 1 })}
-                        accessibilityLabel={t("presets.model.moveDown", { index: index() + 1 })}
-                        disabled={props.saving || index() === props.fallbackModelIds.length - 1}
-                        onPress={() => props.onMoveFallback(index(), "down")}
-                      >
-                        <Icon name="arrow-down" tone="muted-foreground" class="size-3.5" />
-                      </Button>
-                      <Button
-                        testID={`preset-fallback-remove-${index()}`}
-                        variant="ghost"
-                        size="icon-sm"
-                        tooltip={t("presets.model.removeFallback", { index: index() + 1 })}
-                        accessibilityLabel={t("presets.model.removeFallback", {
-                          index: index() + 1,
-                        })}
-                        disabled={props.saving}
-                        onPress={() => props.onRemoveFallback(index())}
-                      >
-                        <Icon name="close" tone="muted-foreground" class="size-3.5" />
-                      </Button>
-                    </View>
-
-                    <If when={err() !== null}>
-                      <Text role="alert" class="text-xs text-destructive">
-                        {err()}
-                      </Text>
-                    </If>
-                    <If when={err() === null && binding() !== null && !binding()!.available}>
-                      <Text
-                        testID={`preset-fallback-unavailable-${index()}`}
-                        class="text-xs text-warning"
-                      >
-                        {binding()!.reason}
-                      </Text>
-                    </If>
-                  </View>
-                );
-              }}
-            </Each>
-          </View>
-        </If>
-      </View>
+      <ModelChainFields
+        testID="preset"
+        primaryTestID="preset-primary-model"
+        primaryLabel={t("presets.model.primary")}
+        modelIds={modelIds()}
+        choices={props.modelChoices}
+        disabled={props.saving}
+        resolveBinding={(modelId) => {
+          const info = resolveModelBindingInfo(modelId);
+          return { label: info.label, reason: info.available ? null : info.reason };
+        }}
+        onChange={props.onChangeModelIds}
+        primaryError={fieldError("primaryModel")}
+        fallbackError={(index) =>
+          props.errorField === "fallbackModel" && props.errorFallbackIndex === index
+            ? props.errorMessage
+            : null
+        }
+        onPrimaryRef={props.onPrimaryModelRef}
+        onFallbackRef={props.onFallbackRef}
+      />
 
       <View class={compact() ? "gap-4" : "flex-row gap-4"}>
         <FormField

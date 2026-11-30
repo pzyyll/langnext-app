@@ -42,6 +42,7 @@ interface GenerationCall {
 function hostWithModels(
   options: {
     unavailable?: boolean;
+    unavailableIds?: readonly string[];
     respond?: () => string;
     responseError?: Error;
     generateText?: HostModels["generateText"];
@@ -54,7 +55,9 @@ function hostWithModels(
     models: {
       resolveSaved: async (modelId): Promise<ResolvedModelRoute> => {
         resolveCalls.push(modelId);
-        if (options.unavailable === true) return { ok: false, reason: "Model unavailable" };
+        if (options.unavailable === true || options.unavailableIds?.includes(modelId) === true) {
+          return { ok: false, reason: "Model unavailable" };
+        }
         return { ok: true, modelId, modelKey: `key-${modelId}`, connection: CONNECTION };
       },
       generateText:
@@ -168,15 +171,16 @@ test("detect channel: lists ai, google, then google-cloud and keeps google uncon
   expect(googleCloudDetectionDefinition.Settings).toBeDefined();
 });
 
-test("detect channel: parses a saved AI model and rejects non-string configs", () => {
-  expect(aiDetectionDefinition.config.parse({ modelId: "m-1" })).toEqual({ modelId: "m-1" });
-  // The unsaved default must parse; validation rejects the blank model at save time.
-  expect(aiDetectionDefinition.config.parse({ modelId: "" })).toEqual({ modelId: "" });
-  expect(aiDetectionDefinition.config.parse({ modelId: "   " })).toEqual({ modelId: "   " });
-  for (const raw of [null, undefined, "m-1", [], {}, { modelId: 42 }]) {
+test("detect channel: parses an ordered AI model chain and rejects other shapes", () => {
+  expect(aiDetectionDefinition.config.parse({ modelIds: ["m-1", "m-2"] })).toEqual({
+    modelIds: ["m-1", "m-2"],
+  });
+  // The unsaved default must parse; validation rejects the blank primary at save time.
+  expect(aiDetectionDefinition.config.parse({ modelIds: [] })).toEqual({ modelIds: [] });
+  for (const raw of [null, undefined, "m-1", [], {}, { modelId: "m-1" }, { modelIds: [1] }]) {
     expect(aiDetectionDefinition.config.parse(raw)).toBeNull();
   }
-  expect(aiDetectionDefinition.config.defaults()).toEqual({ modelId: "" });
+  expect(aiDetectionDefinition.config.defaults()).toEqual({ modelIds: [] });
 
   expect(googleDetectionDefinition.config.parse({})).toEqual({});
   expect(googleDetectionDefinition.config.parse(null)).toBeNull();
@@ -187,18 +191,27 @@ test("detect channel: parses a saved AI model and rejects non-string configs", (
 test("detect channel: AI readiness resolves the saved text model", async () => {
   const unavailable = hostWithModels({ unavailable: true });
   expect(
-    await aiDetectionDefinition.readiness(binding({ modelId: "m-1" }), unavailable.host),
+    await aiDetectionDefinition.readiness(binding({ modelIds: ["m-1"] }), unavailable.host),
   ).toEqual({ ready: false, reason: "no_eligible_model" });
   expect(unavailable.resolveCalls).toEqual(["m-1"]);
 
   const ready = hostWithModels();
-  expect(await aiDetectionDefinition.readiness(binding({ modelId: "m-1" }), ready.host)).toEqual({
-    ready: true,
-  });
+  expect(await aiDetectionDefinition.readiness(binding({ modelIds: ["m-1"] }), ready.host)).toEqual(
+    {
+      ready: true,
+    },
+  );
   expect(ready.resolveCalls).toEqual(["m-1"]);
 
+  // A fallback that still resolves keeps the channel ready.
+  const fallback = hostWithModels({ unavailableIds: ["m-gone"] });
+  expect(
+    await aiDetectionDefinition.readiness(binding({ modelIds: ["m-gone", "m-2"] }), fallback.host),
+  ).toEqual({ ready: true });
+  expect(fallback.resolveCalls).toEqual(["m-gone", "m-2"]);
+
   const blank = hostWithModels();
-  expect(await aiDetectionDefinition.readiness(binding({ modelId: "  " }), blank.host)).toEqual({
+  expect(await aiDetectionDefinition.readiness(binding({ modelIds: [] }), blank.host)).toEqual({
     ready: false,
     reason: "failed",
   });
@@ -209,7 +222,7 @@ test("detect channel: AI executes the literal-ID prompt through the host model",
   const h = hostWithModels({ respond: () => " FR\n" });
 
   const language = await aiDetectionDefinition.execute(
-    binding({ modelId: "m-1" }),
+    binding({ modelIds: ["m-1"] }),
     { sample: "Bonjour le monde" },
     h.host,
   );
@@ -227,35 +240,86 @@ test("detect channel: AI executes the literal-ID prompt through the host model",
   expect(h.generations[0]!.request.system).not.toContain("Bonjour");
 });
 
+test("detect channel: AI runs the next model only after a transient failure", async () => {
+  const attempts: string[] = [];
+  const rateLimited = hostWithModels({
+    generateText: async (_connection, request) => {
+      attempts.push(request.modelId);
+      if (request.modelId === "key-m-1") {
+        throw new ProviderProtocolError("rate_limited", "429", 429);
+      }
+      return "fr";
+    },
+  });
+  expect(
+    await aiDetectionDefinition.execute(
+      binding({ modelIds: ["m-1", "m-2"] }),
+      { sample: "Bonjour" },
+      rateLimited.host,
+    ),
+  ).toBe("fr");
+  expect(attempts).toEqual(["key-m-1", "key-m-2"]);
+
+  attempts.length = 0;
+  const denied = hostWithModels({
+    generateText: async (_connection, request) => {
+      attempts.push(request.modelId);
+      throw new ProviderProtocolError("auth", "bad key", 401);
+    },
+  });
+  await expect(
+    aiDetectionDefinition.execute(
+      binding({ modelIds: ["m-1", "m-2"] }),
+      { sample: "Bonjour" },
+      denied.host,
+    ),
+  ).rejects.toMatchObject({ code: "failed" });
+  expect(attempts).toEqual(["key-m-1"]);
+
+  const skipped = hostWithModels({ unavailableIds: ["m-gone"] });
+  expect(
+    await aiDetectionDefinition.execute(
+      binding({ modelIds: ["m-gone", "m-1"] }),
+      { sample: "Bonjour" },
+      skipped.host,
+    ),
+  ).toBe("fr");
+  expect(skipped.generations.map((generation) => generation.request.modelId)).toEqual(["key-m-1"]);
+});
+
 test("detect channel: AI maps und, prose, and transport failures to failure codes", async () => {
   const und = hostWithModels({ respond: () => " UND " });
   await expect(
-    aiDetectionDefinition.execute(binding({ modelId: "m-1" }), { sample: "Texte" }, und.host),
+    aiDetectionDefinition.execute(binding({ modelIds: ["m-1"] }), { sample: "Texte" }, und.host),
   ).rejects.toMatchObject({ code: "unknown_language" });
 
   const prose = hostWithModels({ respond: () => "The text is French." });
   await expect(
-    aiDetectionDefinition.execute(binding({ modelId: "m-1" }), { sample: "Texte" }, prose.host),
+    aiDetectionDefinition.execute(binding({ modelIds: ["m-1"] }), { sample: "Texte" }, prose.host),
   ).rejects.toMatchObject({ code: "failed" });
 
   const server = hostWithModels({
     responseError: new ProviderProtocolError("server", "Upstream failed", 500),
   });
   await expect(
-    aiDetectionDefinition.execute(binding({ modelId: "m-1" }), { sample: "Texte" }, server.host),
+    aiDetectionDefinition.execute(binding({ modelIds: ["m-1"] }), { sample: "Texte" }, server.host),
   ).rejects.toMatchObject({ code: "failed" });
 
   const cancelled = hostWithModels({
     responseError: new ProviderProtocolError("cancelled", "Request cancelled"),
   });
   await expect(
-    aiDetectionDefinition.execute(binding({ modelId: "m-1" }), { sample: "Texte" }, cancelled.host),
+    aiDetectionDefinition.execute(
+      binding({ modelIds: ["m-1"] }),
+      { sample: "Texte" },
+      cancelled.host,
+    ),
   ).rejects.toMatchObject({ code: "cancelled" });
 
   const unavailable = hostWithModels({ unavailable: true });
   await expect(
     aiDetectionDefinition.execute(
-      binding({ modelId: "m-1" }),
+      binding({ modelIds: ["m-1"] }),
       { sample: "Texte" },
       unavailable.host,
     ),
@@ -553,14 +617,14 @@ test("detect channel: describe reports configured and unconfigured channels", ()
   expect(
     googleCloudDetectionDefinition.describe(binding<GoogleCloudDetectionConfig>({}, "ref-1")),
   ).toBeTruthy();
-  expect(aiDetectionDefinition.describe(binding({ modelId: "m-1" }))).toBe("m-1");
+  expect(aiDetectionDefinition.describe(binding({ modelIds: ["m-1"] }))).toBe("m-1");
   expect(
-    aiDetectionDefinition.describe(binding({ modelId: "m-1" }), {
+    aiDetectionDefinition.describe(binding({ modelIds: ["m-1"] }), {
       resolveModelBinding: () => ({ ok: true, label: "OpenAI Main · gpt-4.1-mini" }),
     }),
   ).toBe("OpenAI Main · gpt-4.1-mini");
   expect(
-    aiDetectionDefinition.describe(binding({ modelId: "m-removed" }), {
+    aiDetectionDefinition.describe(binding({ modelIds: ["m-removed"] }), {
       resolveModelBinding: () => ({
         ok: false,
         reason: "deleted",
@@ -592,7 +656,7 @@ test("detect channel: forwards resolved channel maxTokens as maxOutputTokens", a
   };
 
   const result = await aiDetectionDefinition.execute(
-    binding({ modelId: "m-ds" }),
+    binding({ modelIds: ["m-ds"] }),
     { sample: "Hello" },
     host,
   );

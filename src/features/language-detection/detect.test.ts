@@ -33,7 +33,7 @@ const GOOGLE_DETECTOR = detector("google", {});
 const GOOGLE_CLOUD_DETECTOR = detector("google-cloud", {}, "ref-1");
 
 function aiDetector(modelId: string): EnabledDetectionChannel {
-  return detector("ai", { modelId });
+  return detector("ai", { modelIds: [modelId] });
 }
 
 function aiDetectors(modelIds: readonly string[]): EnabledDetectionChannel[] {

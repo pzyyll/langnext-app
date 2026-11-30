@@ -140,31 +140,6 @@ export function PresetEditor(props: PresetEditorProps) {
     }
   };
 
-  const addFallback = () => {
-    props.onChange({ fallbackModelIds: [...props.draft.fallbackModelIds, ""] });
-  };
-
-  const changeFallback = (index: number, modelId: string) => {
-    const next = [...props.draft.fallbackModelIds];
-    next[index] = modelId;
-    props.onChange({ fallbackModelIds: next });
-  };
-
-  const moveFallback = (index: number, direction: "up" | "down") => {
-    const targetIndex = direction === "up" ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= props.draft.fallbackModelIds.length) return;
-    const next = [...props.draft.fallbackModelIds];
-    const moving = next[index]!;
-    next[index] = next[targetIndex]!;
-    next[targetIndex] = moving;
-    props.onChange({ fallbackModelIds: next });
-  };
-
-  const removeFallback = (index: number) => {
-    const next = props.draft.fallbackModelIds.filter((_, i) => i !== index);
-    props.onChange({ fallbackModelIds: next });
-  };
-
   const addTemplate = () => {
     const usedNames = new Set(props.draft.templates.map((tpl) => tpl.name.trim()));
     let num = props.draft.templates.length + 1;
@@ -373,11 +348,12 @@ export function PresetEditor(props: PresetEditorProps) {
               errorMessage={props.errorMessage}
               errorField={props.errorField}
               errorFallbackIndex={props.errorFallbackIndex}
-              onChangePrimary={(primaryModelId) => props.onChange({ primaryModelId })}
-              onAddFallback={() => addFallback()}
-              onChangeFallback={(index, id) => changeFallback(index, id)}
-              onMoveFallback={(index, direction) => moveFallback(index, direction)}
-              onRemoveFallback={(index) => removeFallback(index)}
+              onChangeModelIds={(modelIds) =>
+                props.onChange({
+                  primaryModelId: modelIds[0] || null,
+                  fallbackModelIds: modelIds.slice(1),
+                })
+              }
               onChangeTemperature={(temperatureText) => props.onChange({ temperatureText })}
               onChangeMaxOutputTokens={(maxOutputTokensText) =>
                 props.onChange({ maxOutputTokensText })

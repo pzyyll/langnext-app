@@ -10,6 +10,7 @@ import type {
 } from "../../../framework/integrations";
 import type { FetchLike, HttpResponseLike } from "../../../services/http";
 import { createLogger } from "../../../services/log";
+import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import { aiOcrChannel } from "./ai";
 import { baiduOcrChannel } from "./baidu";
 import { googleCloudOcrChannel } from "./google-cloud";
@@ -138,11 +139,15 @@ test("ocr channel: registers the three channels in catalog order", () => {
   expect(googleCloudOcrChannel.credential?.map((field) => field.key)).toEqual(["apiKey"]);
 });
 
-test("ocr channel: parses saved config and rejects an unknown Baidu operation", () => {
-  expect(aiOcrChannel.config.parse({ modelId: "m-vision" })).toEqual({ modelId: "m-vision" });
-  expect(aiOcrChannel.config.parse({ modelId: 7 })).toBeNull();
+test("ocr channel: parses an ordered AI image-model chain and rejects other shapes", () => {
+  expect(aiOcrChannel.config.parse({ modelIds: ["m-vision", "m-extra"] })).toEqual({
+    modelIds: ["m-vision", "m-extra"],
+  });
+  expect(aiOcrChannel.config.parse({ modelIds: [] })).toEqual({ modelIds: [] });
+  expect(aiOcrChannel.config.parse({ modelId: "m-vision" })).toBeNull();
+  expect(aiOcrChannel.config.parse({ modelIds: [7] })).toBeNull();
   expect(aiOcrChannel.config.parse(null)).toBeNull();
-  expect(aiOcrChannel.config.defaults()).toEqual({ modelId: "" });
+  expect(aiOcrChannel.config.defaults()).toEqual({ modelIds: [] });
 
   expect(baiduOcrChannel.config.parse({ operation: "accurate_basic" })).toEqual({
     operation: "accurate_basic",
@@ -159,14 +164,14 @@ test("ocr channel: parses saved config and rejects an unknown Baidu operation", 
 test("ocr channel: validate returns the legacy error keys for missing input", () => {
   expect(
     aiOcrChannel.validate!({
-      config: { modelId: "   " },
+      config: { modelIds: [] },
       credentialDraft: {},
       savedCredential: false,
     }),
   ).toEqual({ ok: false, key: "settings.ocr.error.modelIdBlank" });
   expect(
     aiOcrChannel.validate!({
-      config: { modelId: "m-vision" },
+      config: { modelIds: ["m-vision"] },
       credentialDraft: {},
       savedCredential: false,
     }),
@@ -262,7 +267,7 @@ test("ocr channel: AI resolves the saved image model and transcribes its answer"
       return JSON.stringify({ text: "first line" });
     },
   };
-  const binding = bindingOf({ modelId: "m-vision" });
+  const binding = bindingOf({ modelIds: ["m-vision"] });
   const live = services({ models });
 
   expect(await aiOcrChannel.readiness(binding, live)).toEqual({ ready: true });
@@ -285,7 +290,7 @@ test("ocr channel: AI reports an ineligible model, an unreadable answer, and a t
   const ineligible = services({
     models: { resolveSaved: async () => ({ ok: false, reason: "not image-capable" }) },
   });
-  const binding = bindingOf({ modelId: "m-vision" });
+  const binding = bindingOf({ modelIds: ["m-vision"] });
   expect(await aiOcrChannel.readiness(binding, ineligible)).toEqual({
     ready: false,
     reason: "not image-capable",
@@ -306,11 +311,83 @@ test("ocr channel: AI reports an ineligible model, an unreadable answer, and a t
     failure: "malformed_answer",
   });
 
-  const blankModel = bindingOf({ modelId: "  " });
+  const blankModel = bindingOf({ modelIds: [] });
   expect(await aiOcrChannel.readiness(blankModel, prose)).toEqual({
     ready: false,
     reason: t("settings.ocr.error.modelIdBlank"),
   });
+
+  const timedOut = services({
+    models: {
+      resolveSaved: async () => MODEL_ROUTE,
+      generateTextFromImage: async () => {
+        throw new ProviderProtocolError("timeout", "slow");
+      },
+    },
+  });
+  expect(await aiOcrChannel.execute(binding, { png: PNG }, timedOut)).toEqual({
+    status: "failed",
+    failure: "timeout",
+  });
+});
+
+test("ocr channel: AI skips an unavailable model and retries only transient failures", async () => {
+  const attempts: string[] = [];
+  const routeFor = async (modelId: string) => {
+    if (modelId === "m-gone") return { ok: false as const, reason: "deleted" };
+    return { ...MODEL_ROUTE, modelId, modelKey: `key-${modelId}` };
+  };
+
+  const skipped = services({
+    models: {
+      resolveSaved: routeFor,
+      generateTextFromImage: async (_connection, request) => {
+        attempts.push(request.modelId);
+        return JSON.stringify({ text: "first line" });
+      },
+    },
+  });
+  expect(
+    await aiOcrChannel.execute(
+      bindingOf({ modelIds: ["m-gone", "m-vision"] }),
+      { png: PNG },
+      skipped,
+    ),
+  ).toEqual({ status: "recognized", text: "first line" });
+  expect(attempts).toEqual(["key-m-vision"]);
+
+  attempts.length = 0;
+  const rateLimited = services({
+    models: {
+      resolveSaved: routeFor,
+      generateTextFromImage: async (_connection, request) => {
+        attempts.push(request.modelId);
+        if (request.modelId === "key-m-1") {
+          throw new ProviderProtocolError("rate_limited", "429", 429);
+        }
+        return JSON.stringify({ text: "second model" });
+      },
+    },
+  });
+  expect(
+    await aiOcrChannel.execute(bindingOf({ modelIds: ["m-1", "m-2"] }), { png: PNG }, rateLimited),
+  ).toEqual({ status: "recognized", text: "second model" });
+  expect(attempts).toEqual(["key-m-1", "key-m-2"]);
+
+  attempts.length = 0;
+  const denied = services({
+    models: {
+      resolveSaved: routeFor,
+      generateTextFromImage: async (_connection, request) => {
+        attempts.push(request.modelId);
+        throw new ProviderProtocolError("auth", "bad key", 401);
+      },
+    },
+  });
+  expect(
+    await aiOcrChannel.execute(bindingOf({ modelIds: ["m-1", "m-2"] }), { png: PNG }, denied),
+  ).toEqual({ status: "failed", failure: "failed" });
+  expect(attempts).toEqual(["key-m-1"]);
 });
 
 test("ocr channel: failureKey maps every vendor failure code", () => {
@@ -354,14 +431,14 @@ test("ocr channel: describe names the saved configuration", () => {
     t("settings.ocr.operation.accurate_basic"),
   );
   expect(googleCloudOcrChannel.describe(bindingOf({}))).toBe(t("settings.ocr.configured"));
-  expect(aiOcrChannel.describe(bindingOf({ modelId: "m-vision" }))).toBe("m-vision");
+  expect(aiOcrChannel.describe(bindingOf({ modelIds: ["m-vision"] }))).toBe("m-vision");
   expect(
-    aiOcrChannel.describe(bindingOf({ modelId: "m-vision" }), {
+    aiOcrChannel.describe(bindingOf({ modelIds: ["m-vision"] }), {
       resolveModelBinding: () => ({ ok: true, label: "OpenAI Main · gpt-4.1" }),
     }),
   ).toBe("OpenAI Main · gpt-4.1");
   expect(
-    aiOcrChannel.describe(bindingOf({ modelId: "m-removed" }), {
+    aiOcrChannel.describe(bindingOf({ modelIds: ["m-removed"] }), {
       resolveModelBinding: () => ({
         ok: false,
         reason: "deleted",
@@ -369,7 +446,7 @@ test("ocr channel: describe names the saved configuration", () => {
       }),
     }),
   ).toBe(t("presets.model.unavailableLabel"));
-  expect(aiOcrChannel.describe(bindingOf({ modelId: "  " }))).toBe(t("settings.ocr.notConfigured"));
+  expect(aiOcrChannel.describe(bindingOf({ modelIds: [] }))).toBe(t("settings.ocr.notConfigured"));
 });
 
 test("ocr channel: forwards resolved channel maxTokens to image generation", async () => {
@@ -389,7 +466,7 @@ test("ocr channel: forwards resolved channel maxTokens to image generation", asy
   });
 
   expect(
-    await aiOcrChannel.execute(bindingOf({ modelId: "m-vision" }), { png: PNG }, live),
+    await aiOcrChannel.execute(bindingOf({ modelIds: ["m-vision"] }), { png: PNG }, live),
   ).toEqual({
     status: "recognized",
     text: "hello",

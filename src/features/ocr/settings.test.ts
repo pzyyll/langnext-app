@@ -101,7 +101,7 @@ test("ocr store: add appends a channel that stays off until it is configured", a
   expect(record.channels.ai).toEqual({
     enabled: false,
     configured: false,
-    config: { modelId: "" },
+    config: { modelIds: [] },
     credentialRef: null,
   });
 
@@ -116,20 +116,20 @@ test("ocr store: the first save enables a channel and the toggle persists", asyn
   const collection = createOcrChannelCollection(memory.storage);
   await collection.load();
 
-  expect(await collection.save("ai", { modelId: "m-vision" }, { mode: "keep" })).toEqual({
+  expect(await collection.save("ai", { modelIds: ["m-vision"] }, { mode: "keep" })).toEqual({
     ok: true,
   });
   expect(collection.isEnabled("ai")).toBe(true);
   expect(collection.binding("ai")).toEqual({
     enabled: true,
     configured: true,
-    config: { modelId: "m-vision" },
+    config: { modelIds: ["m-vision"] },
     credentialRef: null,
   });
   expect(storedRecord(memory.backing).channels.ai).toEqual({
     enabled: true,
     configured: true,
-    config: { modelId: "m-vision" },
+    config: { modelIds: ["m-vision"] },
     credentialRef: null,
   });
 
@@ -142,7 +142,7 @@ test("ocr store: the first save enables a channel and the toggle persists", asyn
   const again = createOcrChannelCollection(memory.storage);
   await again.load();
   expect(again.isEnabled("ai")).toBe(false);
-  expect(again.binding("ai")?.config).toEqual({ modelId: "m-vision" });
+  expect(again.binding("ai")?.config).toEqual({ modelIds: ["m-vision"] });
 });
 
 test("ocr store: a saved Baidu pair lives in the vault, not in the collection record", async () => {
@@ -241,7 +241,7 @@ test("ocr store: a stored channel this build does not know is counted and left o
     version: 1,
     order: ["ai", "legacy"],
     channels: {
-      ai: { enabled: false, configured: false, config: { modelId: "" }, credentialRef: null },
+      ai: { enabled: false, configured: false, config: { modelIds: [] }, credentialRef: null },
       legacy: { enabled: true, configured: true, config: {}, credentialRef: null },
     },
   });

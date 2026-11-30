@@ -156,7 +156,7 @@ function detectionRecord(
       channels[id] = {
         enabled: options.enabled?.ai ?? modelId !== null,
         configured: modelId !== null,
-        config: { modelId: modelId ?? "" },
+        config: { modelIds: modelId === null ? [] : [modelId] },
         credentialRef: null,
       };
     } else if (id === "google") {
@@ -206,7 +206,7 @@ function ocrRecord(
       channels[id] = {
         enabled: options.enabled?.ai ?? modelId !== null,
         configured: modelId !== null,
-        config: { modelId: modelId ?? "" },
+        config: { modelIds: modelId === null ? [] : [modelId] },
         credentialRef: null,
       };
     } else if (id === "baidu") {
@@ -762,8 +762,8 @@ test("language detection: starts with the header add button, adds channels via p
   await app.press("id:settings-detection-save");
   await app.waitUntil(
     () =>
-      JSON.parse(app.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).channels?.ai?.config?.modelId ===
-      "m-1",
+      JSON.parse(app.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).channels?.ai?.config
+        ?.modelIds?.[0] === "m-1",
   );
   expect(JSON.parse(app.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!)).toEqual({
     version: 1,
@@ -772,7 +772,7 @@ test("language detection: starts with the header add button, adds channels via p
       ai: {
         enabled: true,
         configured: true,
-        config: { modelId: "m-1" },
+        config: { modelIds: ["m-1"] },
         credentialRef: null,
       },
     },
@@ -1209,7 +1209,7 @@ test("language detection: reorders detectors and toggles enable state while pres
   await app.press("id:settings-detection-save");
   await app.waitUntil(
     () =>
-      JSON.parse(app.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).channels.ai.config.modelId ===
+      JSON.parse(app.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).channels.ai.config.modelIds[0] ===
       "m-2",
   );
   expect(JSON.parse(app.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).channels.ai.enabled).toBe(
@@ -1495,7 +1495,7 @@ test("ocr settings: starts empty, adds AI from the empty state, and configures i
       ai: {
         enabled: true,
         configured: true,
-        config: { modelId: "m-vision" },
+        config: { modelIds: ["m-vision"] },
         credentialRef: null,
       },
     },
@@ -1669,7 +1669,9 @@ test("ocr settings: keeps an unavailable saved model and offers Models recovery"
   await app.waitFor("id:settings-ocr-model-unavailable");
   expect(app.texts()).toContain("Model no longer exists in Models.");
   expect(app.shows("id:settings-ocr-manage-models")).toBe(true);
-  expect(app.texts()).not.toContain("Deleted model");
+  // The saved choice stays visible without exposing its raw id.
+  expect(app.texts()).toContain("Deleted model");
+  expect(app.texts().join("\n")).not.toContain("m-removed");
 
   await app.press("id:settings-ocr-manage-models");
   await app.waitFor("id:models-page");
@@ -1724,7 +1726,8 @@ test("ocr settings: an empty catalog or a failed write keeps the active binding"
   await app.press("id:settings-ocr-channel-ai");
   await app.waitFor("id:settings-ocr-models-recovery");
   expect(app.shows("id:settings-ocr-model")).toBe(true);
-  expect(app.enabled("id:settings-ocr-model")).toBe(false);
+  expect(app.enabled("id:settings-ocr-model")).toBe(true);
+  expect(app.texts()).toContain("Deleted model");
   expect(app.enabled("id:settings-ocr-save")).toBe(false);
   await app.press("id:settings-ocr-manage-models");
   await app.waitFor("id:models-page");
@@ -1774,7 +1777,7 @@ test("ocr settings: an empty catalog or a failed write keeps the active binding"
     "Could not save the settings. Check storage and try again.",
   );
   expect(failingWrite.texts()).toContain("OpenAI Main · gpt-4o");
-  expect(JSON.parse(failingWrite.storage()[OCR_STORAGE_KEY]!).channels.ai.config.modelId).toBe(
+  expect(JSON.parse(failingWrite.storage()[OCR_STORAGE_KEY]!).channels.ai.config.modelIds[0]).toBe(
     "m-vision",
   );
 });
@@ -3589,7 +3592,7 @@ test("pre-acceptance: Save availability", async () => {
   await ocr.waitUntil(() => ocr.enabled("id:settings-ocr-save"));
   await ocr.press("id:settings-ocr-save");
   await ocr.waitUntil(
-    () => JSON.parse(ocr.storage()[OCR_STORAGE_KEY]!).channels.ai.config.modelId === "m-vision",
+    () => JSON.parse(ocr.storage()[OCR_STORAGE_KEY]!).channels.ai.config.modelIds[0] === "m-vision",
   );
 
   const detection = await open(APP_ENTRY, {
@@ -3618,7 +3621,7 @@ test("pre-acceptance: Save availability", async () => {
   await detection.waitUntil(
     () =>
       JSON.parse(detection.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).channels.ai.config
-        .modelId === "m-text",
+        .modelIds[0] === "m-text",
   );
 });
 test("pre-acceptance: TTS preview requires a readable saved key and region", async () => {

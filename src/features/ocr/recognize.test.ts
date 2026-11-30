@@ -47,7 +47,7 @@ function ocrSeed(spec: SeedSpec, order?: readonly string[]): Record<string, stri
     channels.ai = {
       enabled: spec.ai.enabled ?? true,
       configured: true,
-      config: { modelId: spec.ai.modelId },
+      config: { modelIds: [spec.ai.modelId] },
       credentialRef: null,
     };
   }
@@ -88,7 +88,12 @@ function ocrSeed(spec: SeedSpec, order?: readonly string[]): Record<string, stri
 function aiEntry(modelId: string): OcrChannelEntry {
   return {
     id: "ai",
-    binding: { enabled: true, configured: true, config: { modelId }, credentialRef: null },
+    binding: {
+      enabled: true,
+      configured: true,
+      config: { modelIds: [modelId] },
+      credentialRef: null,
+    },
   };
 }
 

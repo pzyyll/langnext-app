@@ -505,15 +505,17 @@ test("dictionary channel: logs specific invalid-response reasons at warn and raw
     ),
   ).rejects.toMatchObject({ failure: "invalid_response" });
 
-  expect(warnCalls).toHaveLength(1);
-  expect(warnCalls[0]![1]).toMatchObject({
+  // The channel logs the rejection detail, then the chain logs the failed request.
+  const rejection = warnCalls.find((call) => call[0] === "Dictionary AI response rejected")!;
+  expect(warnCalls).toHaveLength(2);
+  expect(rejection[1]).toMatchObject({
     provider: "openai",
     protocol: "openai-responses",
     model: "gpt-4o-mini",
     reason: "empty_senses",
     rawLength: 43,
   });
-  expect(JSON.stringify(warnCalls[0])).not.toContain('"senses":[]');
+  expect(JSON.stringify(rejection)).not.toContain('"senses":[]');
   expect(debugCalls).toHaveLength(1);
   expect(debugCalls[0]![1]).toMatchObject({
     model: "gpt-4o-mini",

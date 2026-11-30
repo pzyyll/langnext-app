@@ -203,7 +203,7 @@ test("tts store: removing a channel clears its vault record", async () => {
   expect(backing[`${VAULT_NAMESPACE}.${ref}`]).toBeUndefined();
 });
 
-test("tts store: malformed stored config fails the load without overwriting it", async () => {
+test("tts store: an incompatible stored config is dropped on load", async () => {
   const seed = JSON.stringify({
     version: 1,
     order: ["google-cloud"],
@@ -220,9 +220,11 @@ test("tts store: malformed stored config fails the load without overwriting it",
 
   await collection.load();
 
-  expect(collection.loadError()).toMatchObject({ key: "storage_malformed" });
+  expect(collection.loadError()).toBeNull();
   expect(collection.order()).toEqual([]);
+  expect(collection.skippedCount()).toBe(1);
   expect(collection.activeChannel()).toBeNull();
+  // The stale record stays on disk until the next write replaces it.
   expect(backing[STORAGE_KEY]).toBe(seed);
 });
 

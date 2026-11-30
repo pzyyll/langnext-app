@@ -70,7 +70,7 @@ function detectionSeed(options: { aiEnabled: boolean }): Record<string, string> 
         ai: {
           enabled: options.aiEnabled,
           configured: true,
-          config: { modelId: "det-1" },
+          config: { modelIds: ["det-1"] },
           credentialRef: null,
         },
         google: { enabled: false, configured: true, config: {}, credentialRef: null },
