@@ -150,6 +150,8 @@ pub struct LocalSummary {
     pub phonetics: Vec<LocalPhonetic>,
     /// Extracted senses; empty when the record has no readable text.
     pub senses: Vec<LocalSense>,
+    /// Source notes such as frequency bands.
+    pub notes: Vec<String>,
 }
 
 /// Opaque reference to a rendered entry.

@@ -32,6 +32,8 @@ export interface DictionaryEntry {
   term: string;
   phonetics: DictionaryPhonetic[];
   senses: DictionarySense[];
+  /** Source notes such as frequency bands; not part of the definition. */
+  notes?: string[];
   forms?: DictionaryForm[];
   synonyms?: string[];
   contextSenseSummary?: string;

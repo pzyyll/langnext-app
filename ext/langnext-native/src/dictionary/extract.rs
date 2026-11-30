@@ -63,12 +63,14 @@ pub(crate) fn summarize(term: &str, record: &[u8]) -> LocalSummary {
     if raw_lines.is_empty() {
         push_lines(&collect_text(root), &mut raw_lines);
     }
-    let lines = clean_summary_lines(term, raw_lines, &mut phonetics);
+    let mut notes = Vec::new();
+    let lines = clean_summary_lines(term, raw_lines, &mut phonetics, &mut notes);
     let senses = build_senses(lines);
     LocalSummary {
         term: term.to_owned(),
         phonetics,
         senses,
+        notes,
     }
 }
 
@@ -233,6 +235,7 @@ fn clean_summary_lines(
     term: &str,
     raw_lines: Vec<String>,
     phonetics: &mut Vec<LocalPhonetic>,
+    notes: &mut Vec<String>,
 ) -> Vec<(String, String)> {
     let mut lines = Vec::new();
     for raw in raw_lines {
@@ -248,7 +251,13 @@ fn clean_summary_lines(
         if text.is_empty() && part_of_speech.is_empty() {
             continue;
         }
-        if is_frequency_note(&text) || text.eq_ignore_ascii_case(term) {
+        if is_frequency_note(&text) {
+            if notes.len() < MAX_GLOSSES && !notes.iter().any(|note| note == &text) {
+                notes.push(text);
+            }
+            continue;
+        }
+        if text.eq_ignore_ascii_case(term) {
             continue;
         }
         let text = text.chars().take(MAX_GLOSS_CHARS).collect::<String>();

@@ -18,6 +18,7 @@ function buildEntry(fullEntry: boolean): DictionaryEntry {
     term: "css",
     phonetics: [{ label: "", ipa: "/ˌsiː ɛs ˈɛs/" }],
     senses: [{ partOfSpeech: "n.", glosses: ["a style sheet language"] }],
+    notes: ["(中高 2238/2319)"],
   };
   if (fullEntry) entry.fullEntry = { dictionary: "source-1", term: "css" };
   return entry;

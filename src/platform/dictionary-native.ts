@@ -34,6 +34,7 @@ export interface LocalSummary {
   term: string;
   phonetics: LocalPhonetic[];
   senses: LocalSense[];
+  notes?: string[];
 }
 
 export interface LocalFullEntryReference {

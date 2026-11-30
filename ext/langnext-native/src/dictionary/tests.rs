@@ -85,6 +85,7 @@ interj. 喂, 嘿 </br>
     assert_eq!(summary.senses.len(), 1);
     assert_eq!(summary.senses[0].part_of_speech, "interj.");
     assert_eq!(summary.senses[0].glosses, vec!["喂, 嘿".to_owned()]);
+    assert_eq!(summary.notes, vec!["(中高 2238/2319)".to_owned()]);
 
     let styled = "<b style=\"font-size:180%;\">hello</b></br></br><font color=dodgerblue>[hә'lәu] </font><font color=gray>-K3</font></br></br>interj. 喂, 嘿 </br></br><font color=gray>(中高 2238/2319)</font>";
     let summary = super::extract::summarize("hello", styled.as_bytes());
@@ -93,6 +94,7 @@ interj. 喂, 嘿 </br>
     assert_eq!(summary.senses.len(), 1);
     assert_eq!(summary.senses[0].part_of_speech, "interj.");
     assert_eq!(summary.senses[0].glosses, vec!["喂, 嘿".to_owned()]);
+    assert_eq!(summary.notes, vec!["(中高 2238/2319)".to_owned()]);
 }
 
 #[test]

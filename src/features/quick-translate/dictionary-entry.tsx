@@ -161,6 +161,12 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
         ))}
       </View>
 
+      <If when={(props.entry.notes?.length ?? 0) > 0}>
+        <Text testID={`${props.testIdPrefix}-notes`} class="text-xs text-muted-foreground">
+          {(props.entry.notes ?? []).join(" · ")}
+        </Text>
+      </If>
+
       <If when={forms().length > 0}>
         <View testID={`${props.testIdPrefix}-forms`} class="gap-1">
           <Text class="text-xs font-medium text-muted-foreground">{t("dictionary.forms")}</Text>

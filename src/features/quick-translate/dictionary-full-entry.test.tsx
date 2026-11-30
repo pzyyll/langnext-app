@@ -20,6 +20,8 @@ test("full entry: the action stays hidden while JavaScript is unapproved", async
   expect(local.shows("id:quick-translate-dictionary-drawer-open-full-entry")).toBe(false);
   expect(local.shows("id:quick-translate-dictionary-full-entry-notice")).toBe(false);
   expect(local.shows("id:quick-translate-dictionary-drawer-entry")).toBe(true);
+  expect(local.shows("id:quick-translate-dictionary-drawer-notes")).toBe(true);
+  expect(local.texts()).toContain("(中高 2238/2319)");
 
   const remote = await openDrawer(false);
   expect(remote.shows("id:quick-translate-dictionary-drawer-open-full-entry")).toBe(false);
