@@ -2,319 +2,191 @@
 
 **Goal:** Add a local MDict (.mdx/.mdd) dictionary channel to Langnext: a structured summary for the existing dictionary card, plus a full-entry view that renders the dictionary's own HTML in a WebView with MDD assets inlined and links routed back to the app.
 
-**Inputs:** Mr. Julian's 2026-11-30 decisions (lightweight extraction for term, phonetics, and top senses; a "Open full entry" action that renders the original HTML in NSH WebView; MDD CSS and images inlined; `entry://` re-query, `sound://` native playback, `@@@LINK=` resolved natively); the existing Dictionary capability (`src/features/dictionary/`, `src/integrations/dictionary/`); the shared capability settings host; NSH WebView and Sound APIs; `mdict-analysis-rs` rev 3bf852296b9e9500ef97c353c027f092501db144.
+**Inputs:** Mr. Julian's 2026-11-30 decisions (a summary with the term, phonetics, and top senses; an "Open full entry" action; inline MDD CSS and images; `entry://` and `sound://` actions; native `@@@LINK=` resolution; JavaScript off in WebView). Reuse the existing Dictionary capability, the shared settings host, and NSH WebView and Sound.
 
 **Assumptions:**
 
-- The summary stays heuristic. It fills the existing card and the Anki flow; it is allowed to be plain text and to degrade on rich dictionaries.
-- The full-entry view is the fidelity path. It renders the record HTML as a document, not a parsed structure.
-- MDD is read for CSS, images, fonts, and audio bytes; files are never copied into app storage.
-- `@@@LINK=` redirects are followed natively, up to 5 hops, before summary or full rendering.
-- One WebView sits inside the docked drawer with a clamped height (120-600 pt) and its own scroll. The bridge reports content height; the drawer stays resizable.
-- NSH has no directory picker and `Picker.pickFiles` returns bytes without paths, so folder and file selection use `rfd` dialogs in the native crate on Windows. Other platforms accept a typed path in Phase 1.
-- No `nsh.json` capability change is needed; native code reads configured paths directly, like the existing Win32 modules.
-- Demo-stage app: no compatibility shims for earlier local-channel configs.
+- The summary is heuristic and uses the current card and Anki flow. The full-entry view preserves the supported HTML and style inside the existing docked drawer.
+- Windows is the reference platform for dialogs, WebView, and audio. On other platforms, users can type a source path; the full-entry view is available only if its platform passes the same WebView checks.
+- The app reads user-selected files in place. The first release reads the same-basename companion MDD. It does not support split MDD archives or dictionary scripts. Audio support requires a clip the platform can decode; Speex is not required.
+- No data migration is needed.
 
-**Architecture:** Two layers share one native dictionary library. `DictionaryNative.lookupLocal` returns a `LocalDictionaryHit` built by a heuristic extractor: term, phonetics, gloss lines, and a reference to the dictionary file and term for later rendering. The `local` channel maps that to `DictionaryEntry` and adds `fullEntry: { dictionary, term }`. When the user chooses "Open full entry", a second native call, `DictionaryNative.renderEntry`, resolves the record HTML, follows redirects, inlines MDD CSS and images as `<style>` and `data:` URIs, sanitizes untrusted markup, and returns an HTML fragment. The TSX side wraps that fragment in a document with theme CSS, a strict CSP, and one host-injected bridge script that reports height and forwards `entry://` and `sound://` clicks.
+**Architecture:** Native code scans and looks up files through one bounded reader and returns a structured summary with a full-entry reference. A separate native call reads and sanitizes the full record and inlines allowed MDD assets. A restricted WebView shows the result; its bridge handles only local entry navigation, audio, and height.
 
-**Tech Stack:** NSH 0.7.0 Mixed (TSX plus `ext/langnext-native`), NSH `WebView`, NSH `Sound`, `mdict-analysis-rs`, `scraper`, `rfd` on Windows, `nsh/test`, `cargo test`, and mise.
+**Tech Stack:** NSH 0.7.0 Mixed (TSX and `ext/langnext-native`), NSH WebView and Sound, a qualified MDX/MDD reader, `scraper`, `rfd` on Windows, `nsh/test`, Cargo, and mise.
 
 ---
 
-## Current Architecture Findings
+## Before Implementation
 
-| Fact | Evidence |
-| --- | --- |
-| Dictionary is a capability with channels | `CapabilityId` includes `"dictionary"`; one channel (`ai`) in `src/integrations/dictionary/index.ts` |
-| The drawer renders structured entries only | `src/features/quick-translate/dictionary-drawer.tsx` line 246 renders `DictionaryEntryView` inside a measured `Scroll` |
-| Channel results are typed | `DictionaryLookupResult` = `{ kind: "entry"; entry } | { kind: "not_found"; term }` in `src/integrations/dictionary/types.ts` |
-| `not_found` currently stops the chain | `executeLookupChain` wraps every `execute` result as `done` in `src/features/dictionary/lookup.ts` |
-| NSH WebView takes an HTML string and a base URL | `WebViewHostProps`: `html`, `baseUrl`, `injectedJavaScript`, `onMessage`, `javaScriptEnabled`, `scrollable` |
-| WebView navigation cannot be cancelled | `WebViewRef` exposes `load`, `stopLoading`, `evaluate`, `injectJavaScript`; navigation events carry no cancel hook |
-| Short sounds load from bytes | `Sound.load(src: string | Uint8Array)` accepts encoded bytes; limit 5 s and 8 MB encoded |
-| MDD keys are root-relative, but the separator varies | v2 demo keys: `\1.jpg`, `\inline0.css`, `\mdict.gif`, `\test.spx`; v3 demo keys: `/inline1.css`, `/test.spx` |
-| Native modules are not capability-gated | `screen_capture.rs` uses Win32 APIs while `nsh.json` declares no screen capability |
+Complete both gates in Task 0 before connecting the channel to settings or user files.
 
-## Full-Entry Rendering Decision
+- **Windows WebView:** NSH 0.7.0 uses `NavigateToString` for inline HTML with no `baseUrl`. [WebView2 limits this string to 2 MB](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/working-with-local-content#navigatetostring). Use no `src`, `baseUrl`, or `allowOrigin`. Measure the final HTML after Base64 encoding, CSP, and theme CSS. Set a conservative limit of 1.5 MiB in both UTF-8 and UTF-16 bytes.
+- **Navigation:** `nsh.json` currently grants `webview.hosts: ["*"]`. No application screen currently uses `WebView`. Narrow the grant to `webview: { "hosts": [] }`: NSH 0.7.0 grants inline `about:blank` when this object exists, and checks remote top-level navigations against its host list. Keep the network grant unchanged for existing AI providers. A CSP restricts resource loads; it does not replace native navigation checks.
+- **Parser:** The original `mdict-analysis-rs` revision is not approved as-is. It has an [unchecked key-block slice](https://github.com/pzyyll/mdict-analysis-rs/blob/3bf852296b9e9500ef97c353c027f092501db144/src/readmdict.rs#L1205-L1218) and [unbounded zlib output](https://github.com/pzyyll/mdict-analysis-rs/blob/3bf852296b9e9500ef97c353c027f092501db144/src/readmdict.rs#L224-L241). Limits applied after a record is decoded do not protect opening, key indexing, or decompressing an MDD block.
 
-The requested `javaScriptEnabled={false}` and the requested link routing cannot both hold: with page JavaScript off, `window.nsh.postMessage` and `injectedJavaScript` do not run, so `entry://` clicks and height reports cannot reach the app. The plan therefore keeps the web view's JavaScript engine on for **one host-injected bridge** and makes dictionary scripts inert:
+## Lookup and Rendering Rules
 
-- The native sanitizer removes `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, `<base>`, every `on*` attribute, and every `javascript:` URL.
-- The composed document carries a CSP meta tag: `default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; media-src data:; script-src 'none'`. The page cannot load the network, run a page script, or fetch a file.
-- The bridge is injected through `injectedJavaScript` and is the only script that runs. Task 8 verifies on Windows that the injected script executes under this CSP. If the platform blocks it, fall back to JavaScript off, a fixed height, and inert links.
-
-## Data Flow
-
-1. The user adds `local`, configures folders and/or imports .mdx files; `LocalDictionaryConfig` is saved in the dictionary collection.
-2. `lookupWord` runs enabled channels in order. The local channel checks `sourcesAvailable`, then calls `lookupLocal(term, files, directories)`.
-3. Native resolves sources (files first, then directory entries), follows `@@@LINK=`, and extracts a summary from the first hit. The channel returns `{ kind: "entry", entry }` with `fullEntry` set.
-4. The card shows the summary and an "Open full entry" action.
-5. The action calls `renderEntry(dictionary, term)`. Native returns a sanitized fragment with assets inlined. TSX composes the document and shows the WebView.
-6. Bridge messages: `height` resizes the view, `entry` runs a new lookup, `sound` calls `readResource` and plays the bytes through `Sound`.
+1. For ordinary queries, run enabled dictionary channels in the configured order. A miss lets the next channel run. For native sources, search explicit files in list order, then configured folders in list order, with files sorted by name within each folder. Skip duplicate canonical files. Follow up to five `@@@LINK=` hops in the same dictionary; a missing target or a loop is a miss for that dictionary.
+2. Use the exact stored key for native lookup. The summary card retains the same `DictionaryEntry` contract and adds `fullEntry: { dictionary, term }` only for local hits with a renderable record. `dictionary` is a native-issued reference to a selected source, not a path from WebView content. `term` is the resolved key.
+3. The full view renders that reference. For a valid `entry://` action, look up the decoded exact key **only in the current dictionary**. Apply its optional fragment after rendering; for the current key, scroll to the anchor without a new lookup. A miss keeps the current page. Never send a term from this view to AI.
+4. Convert supported dictionary links to inert page URLs with typed action metadata. The host bridge reads that metadata and prevents browser navigation on activation. Plain `#` links stay in the document. Sound actions read only an MDD key from the current source and pass bytes to NSH Sound.
 
 ## File Map
 
-- Create: `ext/langnext-native/src/dictionary/mod.rs` — DTOs, library cache (MDX + lazy MDD), source resolution, scan/lookup/availability/resource/picker methods.
-- Create: `ext/langnext-native/src/dictionary/extract.rs` — summary extraction from HTML (text blocks, part of speech, phonetics) and unit tests.
-- Create: `ext/langnext-native/src/dictionary/render.rs` — redirect resolution, resource lookup, CSS and image inlining, sanitizer, link preservation, and unit tests.
-- Create: `ext/langnext-native/tests/fixtures/mdict/demov2.mdx` and `demov2.mdd` — MIT fixture from `mdict-analysis-rs` rev 3bf8522.
-- Modify: `ext/langnext-native/Cargo.toml`, `ext/langnext-native/src/lib.rs`.
-- Modify: `src/integrations/dictionary/types.ts` — add `DictionaryEntry.fullEntry?: { dictionary: string; term: string }`.
-- Create: `src/integrations/dictionary/channels/local.tsx` — config schema, runtime interface, channel factory, native adapter.
-- Create: `src/integrations/dictionary/channels/local.test.ts` — channel tests with a fake runtime.
-- Modify: `src/integrations/dictionary/index.ts` — export and register the local channel.
-- Create: `src/features/quick-translate/dictionary-document.ts` — `buildEntryDocument`, bridge script, bridge message parser, theme CSS.
-- Create: `src/features/quick-translate/dictionary-document.test.ts` — document and parser tests.
-- Create: `src/features/quick-translate/dictionary-full-entry.tsx` — WebView view, loading and fallback states, bridge handling.
-- Create: `src/features/quick-translate/dictionary-audio.ts` — `sound://` playback through `readResource` and `Sound`.
-- Modify: `src/features/quick-translate/dictionary-entry.tsx` — "Open full entry" action when `fullEntry` is present.
-- Modify: `src/features/quick-translate/dictionary-drawer.tsx` — full-entry mode, fallback height, back control.
-- Create: `src/features/quick-translate/__tests__/dictionary-full-entry-app.tsx` and `src/features/quick-translate/dictionary-full-entry.test.tsx` — headless component and drawer tests.
-- Modify: `src/framework/integrations/chain.ts`, `chain.test.ts`, `src/features/dictionary/lookup.ts`, `dictionary.test.ts` — not-found fallthrough.
-- Create: `src/features/settings/__tests__/local-dictionary-app.tsx` and `src/features/settings/local-dictionary.test.tsx`.
-- Modify: `src/features/settings/settings.test.tsx` (only assertions that count dictionary channels), `locales/en.yml`, `locales/zh-CN.yml`.
+- Modify: `nsh.json` — allow inline WebView documents without granting remote hosts.
+- Create: `.mise/tests/dictionary-webview.test.ts` and `src/features/quick-translate/__tests__/dictionary-webview-app.tsx` — real WebView, navigation isolation, bridge, and document budget.
+- Modify: `.mise/tasks/test-desktop` — run the WebView test in the Windows branch, outside the headless suite.
+- Modify: `ext/langnext-native/Cargo.toml`, `ext/langnext-native/Cargo.lock`, and `ext/langnext-native/src/lib.rs` — pin and register the native dictionary module.
+- Create: `ext/langnext-native/src/dictionary/mod.rs` — source resolution, worker, reader limits, cache, and native exports.
+- Create: `ext/langnext-native/src/dictionary/extract.rs` and `ext/langnext-native/src/dictionary/render.rs` — extract summaries; sanitize and render full entries with MDD assets.
+- Create: `ext/langnext-native/tests/fixtures/mdict/` — v2 and v3 MDX/MDD samples and a small WAV resource. Record provenance in `README.md` and include the original notices. If redistribution is not clear, generate equivalent fixtures for the stated cases.
+- Modify: `src/framework/integrations/chain.ts`, `src/framework/integrations/chain.test.ts`, `src/features/dictionary/lookup.ts`, and `src/features/dictionary/dictionary.test.ts` — typed fallthrough and local-query cache policy.
+- Modify: `src/integrations/dictionary/types.ts` and `src/integrations/dictionary/index.ts` — full-entry reference and channel registration.
+- Create: `src/integrations/dictionary/channels/local.tsx` and `src/integrations/dictionary/channels/local.test.ts` — channel schema, settings, native adapter, and channel behavior.
+- Create: `src/features/quick-translate/dictionary-document.ts` and `src/features/quick-translate/dictionary-document.test.ts` — document and bridge protocol.
+- Create: `src/features/quick-translate/dictionary-full-entry.tsx`, `src/features/quick-translate/dictionary-audio.ts`, `src/features/quick-translate/__tests__/dictionary-full-entry-app.tsx`, and `src/features/quick-translate/dictionary-full-entry.test.tsx` — render, navigate, play audio, and verify drawer behavior.
+- Modify: `src/features/quick-translate/dictionary-entry.tsx`, `src/features/quick-translate/dictionary-drawer.tsx`, and `src/app/quick-translate.tsx` — open and close full entry without reusing the general lookup callback.
+- Create: `src/features/settings/__tests__/local-dictionary-app.tsx` and `src/features/settings/local-dictionary.test.tsx` — test the channel in the shared settings host.
+- Modify: `src/features/settings/settings.test.tsx`, `locales/en.yml`, `locales/zh-CN.yml`, and `DESIGN.md` — channel list assertions, interface strings, and motion inventory.
 
 ## Seams
 
-- **Seam:** `DictionaryNative.scanLocal(directory)` — .mdx files with title, entries, bytes, companion-MDD flag, or error.
-- **Seam:** `DictionaryNative.lookupLocal(term, files, directories)` — first summary hit, with `@@@LINK=` resolved.
-- **Seam:** `DictionaryNative.renderEntry(dictionary, term)` — sanitized HTML fragment with inlined assets, or `null`.
-- **Seam:** `DictionaryNative.readResource(dictionary, path)` — MDD bytes for audio.
-- **Seam:** `createLocalDictionaryChannel(runtime)` — config, describe, readiness, validate, saveAvailable, execute.
-- **Seam:** `buildEntryDocument(fragment, theme)` and `parseEntryBridgeMessage(raw)` — pure document and bridge contracts.
-- **Seam:** `runChain` with `policy.continueOnValue` — a miss does not stop later channels.
-- **Seam:** `DictionaryFullEntry` and the drawer's full-entry toggle — summary-to-full and back transitions.
+- `WebView` on Windows — inline rendering, bridge delivery, document size, and native navigation refusal.
+- `DictionaryNative.scanLocal(directory)` and `sourcesAvailable(files, directories)` — source metadata, skipped errors, and source presence.
+- `DictionaryNative.lookupLocal(term, files, directories)` and `lookupInDictionary(dictionary, term)` — ordered summary lookup and exact same-dictionary lookup.
+- `DictionaryNative.renderEntry(dictionary, term, includeAssets)` and `readResource(dictionary, key)` — bounded sanitized HTML and bounded MDD bytes.
+- `DictionaryNative.pickLocalDirectory()` and `pickLocalFiles()` — OS selection and cancellation.
+- `runChain` and `lookupWord` — typed fallthrough, cancellation, and local freshness.
+- `createLocalDictionaryChannel(runtime)` and the shared capability settings host — config, readiness, save, and result mapping.
+- `buildEntryDocument(fragment, theme)`, `parseEntryBridgeMessage(raw)`, and `DictionaryFullEntry` — final document budget, actions, and drawer lifecycle.
 
 ## Tasks
 
-### Task 1: Native scan of a dictionary folder
+### Task 0: Qualify Windows rendering and the native reader
 
-**Seam:** `DictionaryNative.scanLocal`
+**Seams:** Real Windows WebView and the candidate reader's public open and lookup calls.
 
-**Outcome:** Scanning the fixture folder returns one entry with title, 7 entries, size, and a companion MDD flag.
+- [ ] **WebView red:** In the Windows test, mount an inline document and assert that the host receives a ready message. Use a loopback listener to verify that the native navigation policy refuses an HTTP navigation and that a document cannot load remote resources. Assert that page scripts do not run and that a document at the plan's size limit loads. Use synthetic, local documents; no external service is required.
+- [ ] **WebView green:** Apply the empty host list in `nsh.json` and add the test to `.mise/tasks/test-desktop`. Use the CSP defined in Task 7 in the test harness and try the host bridge with `javaScriptEnabled={false}` first. If that fails, record the result and ask for approval before changing the JS-off requirement. If approved, repeat with JS on and the same script and navigation restrictions. Do not accept a static view with inactive links as a pass.
+- [ ] **Parser qualification:** Select and pin a reader only after verifying v2/v3 MDX and MDD coverage and license. Require checked header and block ranges, limits **before** allocation and during decompression, and errors instead of panics. Exercise the public API with a normal file, inconsistent metadata, a truncated block, and an over-budget block. Record the selected version, file/index/block/record limits, and fixture results here before Task 1. If no candidate meets the gate, stop and propose a bounded reader change; do not ship the original revision unchanged.
 
-**Files:** `ext/langnext-native/src/dictionary/mod.rs`, fixtures, `Cargo.toml`, `lib.rs`.
+**Validation:** `nsh test .mise/tests/dictionary-webview.test.ts --target windows` — red: a required bridge or isolation assertion fails; green: all checks pass on WebView2. Record the exact reader test command and result once the candidate is selected.
 
-**Steps:**
+### Task 1: Scan dictionary sources off the UI thread
 
-- [ ] **Red:** Copy `demov2.mdx` and `demov2.mdd` from `mdict-analysis-rs` and add `dictionary::tests::scan_lists_the_fixture_dictionary`: temp folder, one .mdx and one .mdd, expect `title` non-empty, `entries` 7, `bytes` > 1000, `hasResources` true.
-- [ ] **Green:** Add `mdict_analysis` (git rev, `default-features = false`), `scraper = "0.29"`, Windows `rfd = { version = "0.18", default-features = false }`. Define `LocalDictionaryInfo` with `#[derive(JsObject)]`, register `DictionaryNative` in `lib.rs`, implement `scan_local` with `read_dir`, `MDX::try_new`, `header().get("Title")`.
-- [ ] **Green:** Cache scan metadata by `(path, modified, len)` and record fixture provenance (MIT, commit 3bf8522) in a comment.
+**Seam:** `DictionaryNative.scanLocal`.
 
-**Validation:** `cargo test --manifest-path ext/langnext-native/Cargo.toml dictionary::tests::scan_lists_the_fixture_dictionary` — red: missing method; green: 1 passed.
+- [ ] **Red:** Scan a folder with the licensed demo v2 MDX and its MDD; expect one valid result with a title, seven entries, byte size, and resource flag. Add an invalid MDX and expect a separate error row while the valid row remains.
+- [ ] **Green:** Register `DictionaryNative` in `ext/langnext-native/src/lib.rs`; add the qualified reader with its unused features disabled. Use the NSH `blocking` pattern in `ext/langnext-native/src/database/mod.rs` for file I/O, parsing, and decompression. Bound worker concurrency and cached index memory using the limits from Task 0. Recheck file identity, last modification time, and size before serving a cached index. Check MDX and MDD separately, including a companion added after the first lookup. A cancelled caller ignores native results; the reader limits still apply to work in progress.
 
-### Task 2: Native summary lookup and redirects
+**Validation:** `cargo test --manifest-path ext/langnext-native/Cargo.toml dictionary::tests::scan` — red: scan does not return the expected rows; green: valid and invalid rows pass.
 
-**Seam:** `DictionaryNative.lookupLocal`
+### Task 2: Look up summaries and resolve redirects
 
-**Outcome:** `css` returns two glosses; a missing term returns `null`; `@@@LINK=graphic` resolves to the graphic entry.
+**Seams:** `DictionaryNative.lookupLocal` and `lookupInDictionary`.
 
-**Files:** `ext/langnext-native/src/dictionary/extract.rs`, `mod.rs`.
+- [ ] **Red → Green:** A demo `css` lookup returns glosses containing `green` and `red`; a missing key returns no hit. Apply the defined source order and exact-key matching. Verify duplicate terms, distinct case-sensitive keys, and a failed source followed by a hit. If all other sources miss after a read failure, report the failure.
+- [ ] **Red → Green:** Verify a redirect hit returns the target key; a loop or missing target counts as a miss. Share the resolver with full rendering and keep redirects in the current dictionary.
+- [ ] **Red → Green:** Test a term with two senses and an IPA label, then a record that has no summary text but has HTML. Extract at most eight unique gloss lines of up to 400 characters each. Ignore script and style text. Return a full-entry reference even when a nonempty record has no extractable senses. Issue the source reference only after a hit, bind it to the opened file identity, and reject it if the source has changed.
 
-**Steps:**
+**Validation:** `cargo test --manifest-path ext/langnext-native/Cargo.toml dictionary::tests::lookup` — red: the new lookup behavior is missing; green: all lookup cases pass.
 
-- [ ] **Red:** Extractor tests: `<p>n. a fruit</p><p>v. to pick</p>` yields two senses with parts of speech; `<span class="phon">/ˈæpəl/</span>` yields a phonetic; `<script>` text is ignored; empty HTML yields `None`.
-- [ ] **Red:** `dictionary::tests::lookup_returns_summary`: `css` hit has two glosses containing `green` and `red`; `missing-term` returns `None`; `internal redirect to "graphic"` returns term `graphic`.
-- [ ] **Green:** Implement the walker (emit a line at `br` and block boundaries, collapse whitespace, drop blanks and duplicates, cap 8 lines at 400 chars), part-of-speech stripping, IPA collection, and `@@@LINK=` following (max 5 hops).
-- [ ] **Green:** Implement the cache as `Mutex<Library>` with a 4-entry LRU keyed by path and invalidated by modification time and size; skip unreadable files with a warn log.
+### Task 3: Render bounded, offline entries
 
-**Validation:** `cargo test --manifest-path ext/langnext-native/Cargo.toml dictionary::tests::lookup` — red: fails; green: passes.
+**Seam:** `DictionaryNative.renderEntry`.
 
-### Task 3: Native full-entry rendering with inlined MDD assets
+- [ ] **Red → Green:** The v2 `css` entry includes the local MDD stylesheet; `graphic` includes its image as a data URI. Also verify a real v3 resource key. Normalize root-relative and CSS-relative MDD keys without accessing the filesystem; handle both separator styles. Inline only supported CSS and image/font types. Cap each raw inlined asset at 512 KiB. Report skipped assets without failing the entry.
+- [ ] **Red → Green:** Test that only supported inert markup, CSS, and dictionary actions survive and that local anchors still work. Use a parser and an allowlist for elements, attributes, and URLs; remove active content and unsupported URLs. Sanitize the **output** after inserting resources, including CSS. Do not reinsert archive text as unchecked HTML. Only the renderer can add bridge action metadata.
+- [ ] **Red → Green:** The asset-free mode omits MDD styles and images and preserves sanitized text and links. Stop adding assets when the serialized fragment reaches the document budget; return an explicit oversize result when the body alone cannot fit. Task 7 checks the final wrapped document. An unknown or stale reference returns an error without opening an arbitrary file.
 
-**Seam:** `DictionaryNative.renderEntry`
+**Validation:** `cargo test --manifest-path ext/langnext-native/Cargo.toml dictionary::tests::render` — red: expected rendering or refusal is missing; green: fixtures and boundary cases pass.
 
-**Outcome:** `css` renders with the MDD stylesheet inlined and no `<link>`; `graphic` has a `data:image/gif` source; `@script` and handlers are removed; link schemes survive.
+### Task 4: Read audio bytes and select sources
 
-**Files:** `ext/langnext-native/src/dictionary/render.rs`, `mod.rs`.
+**Seams:** `DictionaryNative.readResource`, `sourcesAvailable`, `pickLocalDirectory`, and `pickLocalFiles`.
 
-**Steps:**
+- [ ] **Red → Green:** Read the WAV fixture as encoded bytes. Reject an unknown source, a missing key, or an audio record over NSH's 8 MB encoded limit before passing bytes to TSX. Use the same bounded reader for this path. A Speex sample can verify MDD key normalization but does not test playback.
+- [ ] **Red → Green:** Empty config, missing paths, and a folder containing no MDX are unavailable. A present MDX candidate makes the source available; corrupt records are reported at scan or lookup, not by reopening the parser in the presence check.
+- [ ] Add Windows `rfd::AsyncFileDialog` with an MDX filter for file selection. Return cancellation as no selection, not an error. On other platforms, hide Browse and keep typed paths.
 
-- [ ] **Red:** Tests against the fixture:
-  - `render_entry(demov2.mdx, "css")` contains `<style` and no `<link`; keeps `This line should appear green.`
-  - `render_entry(demov2.mdx, "graphic")` contains `src="data:image/gif;base64,`.
-  - `render_entry(demov2.mdx, "index")` keeps `href="entry://index#section name"` and `href="source://#"` is rewritten to `#`.
-  - Synthetic sanitizer test: `<script>`, `onclick=`, `javascript:`, `<iframe>`, `<object>` are removed.
-- [ ] **Green:** Resolve resources by normalizing the reference: strip `#` and query, treat a relative path as root-relative, then try `/path`, `\path`, and `path` against the MDD. The v2 fixture stores `\inline0.css` and `\mdict.gif`; v3 demo files store `/inline1.css`. Look up MDD with `MDD::try_new` and `lookup`.
-- [ ] **Green:** Replace `<link rel="stylesheet">` with `<style>`; rewrite CSS `url()` references against the CSS path; replace `<img src>` with a data URI from a small MIME table (png, gif, jpeg, webp, svg, woff2); cap 512 KB per asset and 4 MB per entry; count skipped assets in `missingAssets`.
-- [ ] **Green:** Sanitize: drop `script/iframe/object/embed/form/base` and `meta[http-equiv=refresh]`, drop `on*` attributes, keep only `entry://`, `sound://`, and `#` hrefs, add `rel="noopener"` to anchors.
-- [ ] **Green:** Follow `@@@LINK=` before rendering and return the target term.
+**Validation:** `cargo test --manifest-path ext/langnext-native/Cargo.toml dictionary::tests::reads_mdd_audio_bytes` and `cargo test --manifest-path ext/langnext-native/Cargo.toml dictionary::tests::sources_available` — red: assertions fail without resource and availability support; green: pass. Check real pickers in Task 10.
 
-**Validation:** `cargo test --manifest-path ext/langnext-native/Cargo.toml dictionary::tests::render` — red: fails; green: passes.
+### Task 5: Fall through misses without hiding failures or stale results
 
-### Task 4: Native resource bytes, availability, and pickers
+**Seams:** `runChain` and `lookupWord`.
 
-**Seam:** `DictionaryNative.readResource`, `sourcesAvailable`, `pickLocalDirectory`, `pickLocalFiles`
+- [ ] **Red → Green:** Add `continueOnValue` with the chain's result type, not `unknown`. A later hit wins. Without a hit, cancellation wins over all results; a failure that stops the chain returns immediately; the last retryable failure wins over a remembered miss; otherwise return the first miss before considering unavailable entries. Keep current behavior for consumers that do not supply the predicate.
+- [ ] **Red → Green:** Verify local miss → AI hit, both miss → first miss, local miss → AI failure → error, and cancellation → no later attempt. Map the local channel's `unconfigured` readiness reason to the existing `unconfigured` dictionary outcome.
+- [ ] **Red → Green:** Replace a local fixture at the same configured path, and test a new hit after an earlier AI fallback. If an enabled, configured local channel participates, bypass the completed-result cache for the chain even when AI is first. Keep in-flight sharing, but use the case-preserving normalized term for those keys. Leave AI-only caching unchanged.
 
-**Outcome:** Audio bytes can be read from MDD; availability is a cheap stat check; Windows users can pick a folder or .mdx files.
+**Validation:** `nsh test src/framework/integrations/chain.test.ts` and `nsh test src/features/dictionary/dictionary.test.ts` — red: new fallback or freshness cases fail; green: old and new cases pass.
 
-**Files:** `ext/langnext-native/src/dictionary/mod.rs`, `Cargo.toml`.
+### Task 6: Map native hits to the local channel
 
-**Steps:**
+**Seam:** `createLocalDictionaryChannel(runtime)`.
 
-- [ ] **Red:** `dictionary::tests::reads_mdd_audio_bytes`: `read_resource(demov2.mdx, "/test.spx")` returns bytes starting with `OggS` (the demo stores `\test.spx`). `dictionary::tests::sources_available`: empty config false, missing path false, fixture true.
-- [ ] **Green:** Implement `read_resource` through the cached lazy MDD; implement `sources_available` with `Path::is_file` plus one `read_dir` per directory.
-- [ ] **Green:** Implement `pick_local_directory` and `pick_local_files` with `rfd::AsyncFileDialog` (not the blocking dialog) under `#[cfg(windows)]`; off Windows return `Err("unsupported")`.
+- [ ] **Red → Green:** Default to `{ directories: [], files: [] }`; trim paths, reject empty or non-string values, and cap the combined list at 32. The channel has no credentials. Its description shows the source count or the localized unconfigured label.
+- [ ] **Red → Green:** Return unconfigured readiness for no candidates. Map a native hit to `DictionaryEntry` and a miss to `not_found`. Keep the AI response schema unchanged. Check the abort signal before and after the native call; a cancelled request is not a miss, and a reader error is a failure, not a miss. Reuse the native adapter for settings, lookup, and full-entry calls.
 
-**Validation:** `cargo test --manifest-path ext/langnext-native/Cargo.toml dictionary::tests::reads_mdd_audio_bytes` and `...::sources_available` — red: fails; green: passes. Manual dialog check in Task 10.
+**Validation:** `nsh test src/integrations/dictionary/channels/local.test.ts` — red: config, readiness, or error mapping fails; green: all cases pass.
 
-### Task 5: Dictionary chain continues past not-found
+### Task 7: Compose the document and validate bridge actions
 
-**Seam:** `runChain` with `policy.continueOnValue`
+**Seams:** `buildEntryDocument` and `parseEntryBridgeMessage`.
 
-**Outcome:** A local miss falls through to AI; when both miss, the first miss wins.
+- [ ] **Red → Green:** Build a document with the CSP first in the head, theme tokens, and the sanitized fragment. Use `default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'none'; base-uri 'none'; form-action 'none'`. The builder returns HTML or an oversize result. Test a document just within and just over the final limit, including Base64 and the wrapper and counting both UTF-8 and UTF-16 bytes.
+- [ ] **Red → Green:** Accept only the typed `ready`, `height`, `entry`, and `sound` messages for the active document ID. Reject malformed messages, nonfinite heights, and invalid action values. Decode the entry key and optional anchor once, retaining case and punctuation. Decode MDD keys as resource keys, not URLs or file paths. Clamp height to the drawer's available body height.
+- [ ] Replace the gate harness's initial document and bridge with the shared builder and bridge. The bridge observes the content root, not the viewport; it reports ready and activates only renderer-issued actions. The Windows test checks received messages and behavior, not script contents.
 
-**Files:** `src/framework/integrations/chain.ts`, `chain.test.ts`, `src/features/dictionary/lookup.ts`, `dictionary.test.ts`.
+**Validation:** `nsh test src/features/quick-translate/dictionary-document.test.ts` — red: budget or protocol assertions fail; green: pass. Run the Task 0 Windows test again with the shared code.
 
-**Steps:**
+### Task 8: Open, navigate, and close the full entry
 
-- [ ] **Red:** Chain test: values 1, 2, 3 with `continueOnValue: () => true` returns 1; a false predicate returns the first value at once.
-- [ ] **Green:** Add `continueOnValue?(value: unknown): boolean`; remember the first continued value and return it as `done` when nothing later succeeds.
-- [ ] **Red:** Dictionary test: local returns `not_found`, AI returns an entry, expect the AI entry and `channelId "ai"`; both miss returns the local result.
-- [ ] **Green:** Pass the policy from `executeLookupChain` with `value.result.kind === "not_found"`.
+**Seam:** `DictionaryFullEntry` inside the docked drawer.
 
-**Validation:** `nsh test src/framework/integrations/chain.test.ts` and `nsh test src/features/dictionary/dictionary.test.ts` — red: new case fails; green: pass.
+- [ ] Update the dictionary motion inventory in `DESIGN.md` before changing the UI. Define summary ↔ full, loading ↔ ready, and scoped navigation transitions using current motion tokens and reduced-motion behavior.
+- [ ] **Red → Green:** Offer **Open full entry** only for a local reference. Open the full view, then return to the summary. If rich HTML exceeds the final budget, retry once without optional assets. If neither version fits, the WebView is unavailable, or the bridge does not report ready within 2 s after load, show a localized notice and keep the summary. Do not replace the summary with a blank or unusable WebView.
+- [ ] **Red → Green:** With AI first, an `entry://` action still opens a same-dictionary record without calling `lookupWord` or AI. Verify anchor-only navigation does not reread the record. Use full-view history: Back from a linked entry restores the previous full entry; Back from the initial full view restores the summary. Use one visible Back control for the current mode. Keep focus visible and return it to the opener. Discard earlier resolves and messages after changing content, going back, or closing the drawer.
+- [ ] **Red → Green:** Use the existing split-layout bounds for the drawer; in full mode, let the WebView own body scrolling instead of nesting it in the summary `Scroll`. The WebView viewport must fit within the body at the user's chosen height. Keep the Anki action on the summary, and do not offer an empty note.
+- [ ] **Red → Green:** Verify a sound action loads the current source's bytes and calls `play()` on the loaded `Sound`. Keep at most one clip per view. Stop and dispose it on replacement, a document change, or close. Suppress late playback for inactive documents. Show a localized error for an unsupported or oversized clip; keep the entry open. Add all full-entry strings to both locale files.
 
-### Task 6: Local channel returns summary plus a full-entry reference
+**Validation:** `nsh test src/features/quick-translate/dictionary-full-entry.test.tsx` — red: the new transitions, routing, or audio calls fail; green: the drawer and fallback cases pass in headless mode. Verify actual WebView behavior and audio in Task 10.
 
-**Seam:** `createLocalDictionaryChannel(runtime)`
+### Task 9: Register the channel and configure sources
 
-**Outcome:** A hit maps to `DictionaryEntry` with `fullEntry: { dictionary, term }`; misses, cancellation, and native failures map as specified.
+**Seams:** Local channel settings in the shared host and `dictionaryChannelDefinitions`.
 
-**Files:** `src/integrations/dictionary/types.ts`, `channels/local.tsx`, `channels/local.test.ts`.
+- [ ] **Red → Green:** In the real settings host with a test runtime, verify an empty draft cannot save, a selected folder updates the draft, scan metadata and errors appear, and removing the last source disables Save. Add separate folder and MDX file actions for typed paths, Windows Browse controls, lists with remove, and a scan preview that ignores stale results. Use the shared dialog and busy hooks.
+- [ ] **Red → Green:** Persist only a nonempty, structurally valid source list through `validate` and `saveAvailable`. The preview reports file access and parse errors; it does not guarantee the files remain available later. Keep runtime readiness independent of preview state.
+- [ ] Register `local`. Add both locale sets. Update existing settings and integration assertions that assumed a single dictionary channel; do not change AI settings.
 
-**Steps:**
+**Validation:** `nsh test src/features/settings/local-dictionary.test.tsx`, `nsh test src/features/settings/settings.test.tsx`, and `nsh test src/integrations/integrations.test.ts` — red: local settings or registration assertions fail; green: tests pass.
 
-- [ ] **Red:** Extend `DictionaryEntry` with `fullEntry?: { dictionary: string; term: string }`; channel tests cover:
-  - config defaults `{ directories: [], files: [] }`; parse trims strings, rejects non-strings, caps 32 sources;
-  - `describe` reports the source count or "Not configured";
-  - `readiness` `unconfigured` without sources or when `sourcesAvailable` is false;
-  - `execute` maps a hit to `{ kind: "entry", entry }` with phonetics, senses, and `fullEntry`; `null` to `not_found`;
-  - aborted signal throws `cancelled`; a rejected runtime throws `unknown`.
-- [ ] **Green:** Implement the runtime interface, native adapter (`scanLocal`, `lookupLocal`, `renderEntry`, `readResource`, `sourcesAvailable`, pickers), config schema, and definition; export `localDictionaryChannel`.
+### Task 10: Verify the real Windows flow
 
-**Validation:** `nsh test src/integrations/dictionary/channels/local.test.ts` — red: module missing; green: pass.
+- [ ] Run the Task 0 WebView test via `mise run test-desktop`. Check actual rendering and link delivery, blocked script and network activity, and no stale messages after a document switch.
+- [ ] Run `mise run dev`. Add a licensed local dictionary with the Windows folder and file dialogs. Save, enable, and put it before AI. Check the summary, full HTML, local CSS and images, same-dictionary links with anchors, and a miss that falls through to AI. Put AI first and verify that a link from an already-open local entry still stays local.
+- [ ] Play the WAV fixture through the real audio backend. Check the unsupported-audio notice. With the keyboard and Narrator, open, navigate, resize, and close the full view. Check focus, a single body scroll, and the summary fallback in light and dark.
+- [ ] Replace a dictionary in place and add one to a configured folder. Confirm that the next ordinary query uses the changed sources without an app restart.
 
-### Task 7: Document builder and bridge protocol
-
-**Seam:** `buildEntryDocument`, `parseEntryBridgeMessage`, `ENTRY_BRIDGE_SCRIPT`
-
-**Outcome:** The composed document carries a strict CSP, theme CSS, and the fragment; the parser accepts height, entry, and sound messages and rejects malformed input.
-
-**Files:** `src/features/quick-translate/dictionary-document.ts`, `dictionary-document.test.ts`.
-
-**Steps:**
-
-- [ ] **Red:** `buildEntryDocument(fragment, theme)` test: output starts with `<!doctype html>`, contains the CSP meta, uses the theme's background and foreground values, and embeds the fragment unchanged. The component builds `theme` from `token("background")`, `token("foreground")`, and `token("primary")`.
-- [ ] **Red:** `parseEntryBridgeMessage` tests: `{"type":"height","height":480}` returns 480 and clamps to 120-600; `NaN` and missing fields return `null`; `entry://ask` and `sound://test.mp3` parse; unknown types return `null`.
-- [ ] **Red:** `ENTRY_BRIDGE_SCRIPT` contains `postMessage`, `entry://`, `sound://`, and a `ResizeObserver`.
-- [ ] **Green:** Implement the constants and functions; export the theme parameter type.
-
-**Validation:** `nsh test src/features/quick-translate/dictionary-document.test.ts` — red: module missing; green: pass.
-
-### Task 8: Full-entry WebView and drawer integration
-
-**Seam:** `DictionaryFullEntry` and the drawer's full-entry toggle
-
-**Outcome:** The card shows "Open full entry" when `fullEntry` exists; the drawer swaps to the WebView with a back action; headless (no WebView) shows the fallback notice; `sound://` plays bytes through `Sound`.
-
-**Files:** `src/features/quick-translate/dictionary-full-entry.tsx`, `dictionary-entry.tsx`, `dictionary-drawer.tsx`, `dictionary-audio.ts`, `__tests__/dictionary-full-entry-app.tsx`, `dictionary-full-entry.test.tsx`.
-
-**Steps:**
-
-- [ ] **Red:** Entry view test: with a `fullEntry` entry and an `onOpenFullEntry` callback the button `quick-translate-dictionary-drawer-full-entry` appears; without `fullEntry` it does not.
-- [ ] **Red:** Drawer test app: mocked `DictionaryNative.renderEntry` returns a fragment; pressing the button shows `quick-translate-dictionary-drawer-full-entry-back`; pressing back restores the summary. Headless runs report no WebView (`WebView.available()`), so the component shows `dictionary.fullEntry.unavailable` and keeps the summary.
-- [ ] **Red:** `parseSoundHref` (or equivalent) maps `sound://test.spx` to `/test.spx`; a mocked `readResource` returns bytes and the audio helper calls `Sound.load`.
-- [ ] **Green:** Implement `DictionaryFullEntry`: load via an effect with a request counter; compose with `buildEntryDocument`; render `WebView` with `injectedJavaScript={ENTRY_BRIDGE_SCRIPT}`, `onMessage`, `scrollable`, `style={{ height }}`, and `javaScriptEnabled` on; on `onError` or unavailable show the notice; route `entry` messages to `onDrillDown` and `sound` messages to `playDictionarySound`.
-- [ ] **Green:** Add the entry-view action, drawer `fullEntryOpen` signal, back control, and height clamp; add `dictionary.fullEntry.*` keys to both locales.
-
-**Validation:** `nsh test src/features/quick-translate/dictionary-full-entry.test.tsx` — red: modules missing; green: pass. Manual WebView check in Task 10.
-
-### Task 9: Settings UI, registration, and localization
-
-**Seam:** `LocalDictionarySettings`, `dictionaryChannelDefinitions`
-
-**Outcome:** The dictionary settings page offers `local`, lists folders and imported files, previews scan results, and saves only a valid config.
-
-**Files:** `channels/local.tsx`, `index.ts`, `src/features/settings/__tests__/local-dictionary-app.tsx`, `local-dictionary.test.tsx`, `locales/en.yml`, `locales/zh-CN.yml`, `settings.test.tsx` (channel-count assertions only).
-
-**Steps:**
-
-- [ ] **Red:** Settings test app with the real channel and a fake runtime: empty hint; add folder calls `pickDirectory` and updates the draft; two seeded scan results render titles and counts; removing a folder disables Save.
-- [ ] **Green:** Implement the Settings component: path input with `Add`, `Browse…` buttons, folder and file lists with remove, scan preview with `effect` and a stale-result counter, inline errors, `disabled` handling.
-- [ ] **Green:** Append the local channel to `dictionaryChannelDefinitions`; add `settings.dictionary.local.*` keys in both locales.
-- [ ] **Green:** Update only the settings assertions that assume one dictionary channel.
-
-**Validation:** `nsh test src/features/settings/local-dictionary.test.tsx` and `nsh test src/integrations/integrations.test.ts` — red: failing; green: pass.
-
-### Task 10: Desktop verification
-
-**Outcome:** A real dictionary renders in the drawer, the bridge works, and AI behavior is unchanged.
-
-**Steps:**
-
-- [ ] Run `mise run check`, `mise run lint`, `mise run test`.
-- [ ] `mise run dev`: add `local`, add a licensed .mdx folder, save and enable, put `local` above `ai`.
-- [ ] Look up a word, open the full entry, confirm CSS and images from MDD, click an `entry://` link, press play on a `sound://` sample, and check the height clamp/resize.
-- [ ] Confirm the CSP blocks a synthetic dictionary script (test fixture) and the console reports no network request.
-- [ ] Move `ai` above `local` and confirm AI entries still fill the same card.
-
-**Validation:** `mise run verify` — expected: formatting, lint, type checks, Rust and headless UI tests, and the build pass.
-
-## Final Validation
-
-- `mise run check` — no TypeScript or Rust errors; `.nsh/types` regenerated.
-- `mise run lint` — oxlint and clippy with `-D warnings` pass.
-- `mise run test` — native tests plus all `*.test.ts(x)` pass.
-- `mise run verify` — full gate before delivery.
+**Validation:** `mise run verify` runs formatting, lint, type checks, native and headless tests, and the build. It does not replace the real Windows checks.
 
 ## Failure Behavior
 
-- Missing folder or file: skipped; readiness false only when no source remains.
-- Corrupt .mdx: scan marks it invalid; lookup and render skip it.
-- Summary extraction empty: the entry still offers the full view if the record has HTML; otherwise it counts as a miss.
-- Redirect loop: stop after 5 hops and treat it as a miss.
-- Missing or oversized asset: leave the reference out, count it, log at debug; the text still renders.
-- WebView unavailable: show `dictionary.fullEntry.unavailable` and keep the summary.
-- Bridge message malformed: ignore it.
-- Cancelled lookup: native cannot cancel, so the channel checks the signal before and after and throws `cancelled`.
+- Skip an unreadable source if another source has a hit. If no source has a hit and a read fails, return a failure, not a miss. A bad redirect is a miss in that source.
+- Skip missing and oversized assets. If even the asset-free document cannot fit, keep the summary and show a notice.
+- Do not load the WebView on a platform that has not passed the gate. Keep the summary if the runtime or bridge is unavailable.
+- Ignore malformed or stale bridge messages. Cancellation does not start a later channel or apply an outdated result.
 
 ## Privacy and Security
 
-- Reads only configured paths; no writes; the web view cannot reach the network because of its CSP, and assets are inlined as data URIs.
-- Dictionary HTML is untrusted: sanitizer plus CSP; no page scripts; `javascript:` URLs removed; no file URLs exposed.
-- Logs record paths and terms, not definitions, above debug.
-- Native dialogs are the operating system's; no new `nsh.json` capability.
+- The reader opens only configured sources and their companion MDDs. It does not extract or copy archives to app storage. Bridge actions never carry filesystem paths.
+- The native host list, markup allowlist, and CSP are separate controls. Inlined assets do not grant a network origin. Dictionary content never runs its own script and cannot invoke the AI fallback.
+- Ordinary searches still follow the configured channel order, including AI when enabled. Use the existing HTTP boundary for AI. Above debug, log error categories and counts only; keep terms, definitions, and source paths out of those lines.
 
-## Rollout Notes
+## Rollout and Scope
 
-- New channel id `local`; existing collections stay valid.
-- Git dependency pinned by commit; `Cargo.lock` committed.
-- `nsh check` regenerates types; do not commit `.nsh`.
-- Windows is the verified dialog and WebView platform (WebView2 runtime required).
-
-## Risks and Mitigations
-
-- CSP versus injected bridge behavior differs per platform — Task 8 verifies; fallback is JS off, fixed height, inert links.
-- Heuristic summary quality varies — the full view is the fidelity path; keep the extractor isolated and fixture-tested.
-- WebView inside a resizable drawer: nested scrolling and height jitter — clamp heights and measure via bridge; fall back to a fixed height.
-- Large entries or images tax memory — caps per asset and entry; drop oversized assets.
-- Sanitizer bypass — CSP is the backstop; script and network are both denied.
-- `Sound` rejects `.spx` or long clips — catch and log; MP3/OGG/WAV work.
-- MDD key separators differ between dictionaries (`\` in v2, `/` in v3) — the resolver tries both forms; fixtures cover v2 and a synthetic test covers v3 keys.
-- Adding a channel breaks channel-count assertions — update those tests in Task 9.
-
-## Out of Scope
-
-- Per-dictionary profiles or CSS-selector mappings.
-- Editing or exporting dictionaries.
-- Word-by-word selection menus inside the WebView beyond link clicks.
-- Prefix, fuzzy, or inflected-form lookup.
-- Copying dictionary files into app storage.
-- Non-MDict formats.
-
-## Open Questions
-
-- Confirm the bridge design: page JavaScript stays on for one host script, dictionary scripts are stripped and blocked by CSP. Literal JS-off would mean a fixed height and inert links.
-- Should `sound://` playback ship in the first release, given `.spx` may not decode?
-- Should the full entry replace the drawer body or open a separate window?
+- Existing dictionary collections stay valid. Commit the native `Cargo.lock`; do not commit generated `.nsh` types.
+- Phase 1 does not include split MDD archives, per-dictionary rules, script execution, fuzzy lookup, export, or non-MDict formats.
+- The decisions that block implementation are in Task 0. Record the Windows result, any approved change to the JS setting, and the qualified reader and limits before continuing.
