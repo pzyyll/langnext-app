@@ -2,7 +2,7 @@ use super::*;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::dictionary::render as renderer;
-use mdict_analysis::Mdx;
+use mdict_analysis::{Limits, Mdx};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mdict")
@@ -71,6 +71,97 @@ fn corrupt_mdx() -> Vec<u8> {
     bytes.extend_from_slice(&[0u8; 8]);
     bytes.extend_from_slice(&[0u8; 4]);
     bytes
+}
+
+#[test]
+fn index_reader_key_spans_match_records() {
+    let v2 = Mdx::try_new(v2_mdx(), None, false, None).expect("open v2 fixture");
+    let v3 = Mdx::try_new(v3_mdx(), None, false, None).expect("open v3 fixture");
+    for mdx in [&v2, &v3] {
+        assert!(mdx.has_key_index());
+        assert_eq!(mdx.key_spans().count() as u64, mdx.len());
+
+        let (_, start, end) = mdx
+            .key_spans()
+            .find(|(key, _, _)| *key == b"css")
+            .expect("css span");
+        let (_, expected) = mdx.lookup("css").expect("lookup css").expect("css entry");
+        assert_eq!(mdx.record_at(start, end).expect("css record"), expected);
+
+        let (key, start, end) = mdx.key_spans().last().expect("last span");
+        assert_eq!(key, mdx.keys().last().expect("last key"));
+        assert_eq!(end, None);
+        let (_, expected) = mdx
+            .lookup_bytes(key)
+            .expect("look up last key")
+            .expect("last entry");
+        assert_eq!(mdx.record_at(start, end).expect("last record"), expected);
+    }
+
+    let duplicates: Vec<_> = v2
+        .key_spans()
+        .filter(|(key, _, _)| *key == b"dup")
+        .collect();
+    let [(_, first_start, first_end), (_, second_start, second_end)] = duplicates.as_slice() else {
+        panic!("expected two duplicate spans");
+    };
+    assert!(first_start < second_start);
+    assert_eq!(*first_end, Some(*second_start));
+    let (_, expected) = v2.lookup("dup").expect("lookup dup").expect("dup entry");
+    assert_eq!(
+        v2.record_at(*first_start, *first_end)
+            .expect("first duplicate"),
+        expected
+    );
+    assert_eq!(
+        v2.record_at(*second_start, *second_end)
+            .expect("second duplicate"),
+        b"<p>second duplicate definition</p>"
+    );
+}
+
+#[test]
+fn index_reader_record_only_skips_key_index() {
+    for path in [v2_mdx(), v3_mdx()] {
+        let full = Mdx::try_new(&path, None, false, None).expect("open full reader");
+        let records = Mdx::try_new_for_records_with_limits(&path, Limits::default())
+            .expect("open record-only reader");
+        assert!(!records.has_key_index());
+        assert_eq!(records.index_bytes(), 0);
+        assert_eq!(records.key_spans().count(), 0);
+
+        let css = full
+            .key_spans()
+            .find(|(key, _, _)| *key == b"css")
+            .expect("css span");
+        let last = full.key_spans().last().expect("last span");
+        for (_, start, end) in [css, last] {
+            assert_eq!(
+                records.record_at(start, end).expect("record-only record"),
+                full.record_at(start, end).expect("full reader record")
+            );
+        }
+
+        let limits = Limits {
+            max_record_bytes: 1,
+            ..Limits::default()
+        };
+        let limited = Mdx::try_new_for_records_with_limits(&path, limits)
+            .expect("open record-only reader with a record limit");
+        let (_, start, end) = css;
+        assert!(matches!(
+            records.record_at(u64::MAX, None),
+            Err(MdictError::Format(_))
+        ));
+        assert!(matches!(
+            records.record_at(start + 1, Some(start)),
+            Err(MdictError::Format(_))
+        ));
+        assert!(matches!(
+            limited.record_at(start, end),
+            Err(MdictError::Limit(_))
+        ));
+    }
 }
 
 mod scan {
@@ -772,4 +863,123 @@ fn limit_messages_map_to_stable_codes() {
         reader_code(&MdictError::Limit("key index is too large".to_owned())),
         code::LIMIT
     );
+}
+
+mod index_lookup {
+    use super::*;
+
+    fn baseline(term: &str, paths: &[PathBuf], directory: &Path) -> LocalLookup {
+        lookup_local_at(directory, term, &file_list(paths), &[]).expect("baseline lookup")
+    }
+
+    #[test]
+    fn index_lookup_matches_mdx_and_reports_ready() {
+        let empty = temp_dir();
+        let index = temp_dir();
+        let paths = [v2_mdx()];
+        let from_mdx = baseline("css", &paths, empty.path());
+        assert!(from_mdx.index_pending);
+        let summary = from_mdx.hit.as_ref().expect("baseline hit").entry.clone();
+
+        let report = index_local_at(index.path(), &file_list(&paths), &[]).expect("import");
+        assert_eq!(report.indexed, 1);
+        assert_eq!(report.failed, 0);
+        let indexed =
+            lookup_local_at(index.path(), "css", &file_list(&paths), &[]).expect("indexed lookup");
+        assert!(!indexed.index_pending);
+        assert_eq!(indexed.hit.as_ref().expect("indexed hit").entry, summary);
+
+        let statuses = index_status_at(index.path(), &file_list(&paths), &[]).expect("status");
+        assert_eq!(statuses.len(), 1);
+        assert_eq!(statuses[0].state, "ready");
+        assert!(statuses[0].entries > 0);
+    }
+
+    #[test]
+    fn index_lookup_falls_back_and_reports_pending() {
+        let empty = temp_dir();
+        let result = baseline("css", &[v2_mdx()], empty.path());
+        assert!(result.index_pending);
+        assert_eq!(result.hit.as_ref().expect("hit").entry.term, "css");
+        let statuses = index_status_at(empty.path(), &file_list(&[v2_mdx()]), &[]).expect("status");
+        assert_eq!(statuses[0].state, "missing");
+    }
+
+    #[test]
+    fn index_render_matches_mdx() {
+        let empty = temp_dir();
+        let index = temp_dir();
+        let paths = [v2_mdx()];
+        let from_mdx = baseline("css", &paths, empty.path());
+        let baseline_token = from_mdx
+            .hit
+            .as_ref()
+            .and_then(|hit| hit.full_entry.as_ref())
+            .expect("baseline token")
+            .dictionary
+            .clone();
+        let baseline_render =
+            render_entry_at(empty.path(), &baseline_token, "css", false).expect("baseline render");
+
+        index_local_at(index.path(), &file_list(&paths), &[]).expect("import");
+        let indexed =
+            lookup_local_at(index.path(), "css", &file_list(&paths), &[]).expect("indexed lookup");
+        let token = indexed
+            .hit
+            .and_then(|hit| hit.full_entry)
+            .expect("indexed token")
+            .dictionary;
+        let indexed_render =
+            render_entry_at(index.path(), &token, "css", false).expect("indexed render");
+        assert_eq!(indexed_render.html, baseline_render.html);
+        assert_eq!(indexed_render.oversize, baseline_render.oversize);
+        assert_eq!(
+            indexed_render.skipped_assets,
+            baseline_render.skipped_assets
+        );
+    }
+
+    #[test]
+    fn index_lookup_in_dictionary_and_redirect() {
+        let empty = temp_dir();
+        let index = temp_dir();
+        let paths = [v2_mdx()];
+        let redirect = baseline("redirect", &paths, empty.path());
+        let redirect_summary = redirect.hit.as_ref().expect("redirect hit").entry.clone();
+        index_local_at(index.path(), &file_list(&paths), &[]).expect("import");
+        let indexed = lookup_local_at(index.path(), "redirect", &file_list(&paths), &[])
+            .expect("indexed redirect");
+        assert_eq!(
+            indexed.hit.as_ref().expect("redirect").entry,
+            redirect_summary
+        );
+
+        let token = indexed
+            .hit
+            .and_then(|hit| hit.full_entry)
+            .expect("redirect token")
+            .dictionary;
+        let linked = lookup_in_dictionary_at(index.path(), &token, "css").expect("linked lookup");
+        assert_eq!(linked.hit.as_ref().expect("linked hit").entry.term, "css");
+        let rendered =
+            render_entry_at(index.path(), &token, "graphic", true).expect("linked render");
+        assert!(rendered.html.contains("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn index_api_skips_ready_and_reports_bad_sources() {
+        let index = temp_dir();
+        let paths = [v2_mdx()];
+        let first = index_local_at(index.path(), &file_list(&paths), &[]).expect("first import");
+        assert_eq!(first.indexed, 1);
+        assert_eq!(first.skipped, 0);
+        let second = index_local_at(index.path(), &file_list(&paths), &[]).expect("second import");
+        assert_eq!(second.indexed, 0);
+        assert_eq!(second.skipped, 1);
+
+        let bad = index.path().join("bad.mdx");
+        fs::write(&bad, corrupt_mdx()).expect("write bad mdx");
+        let report = index_local_at(index.path(), &file_list(&[bad]), &[]).expect("bad import");
+        assert_eq!(report.failed, 1);
+    }
 }

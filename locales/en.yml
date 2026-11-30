@@ -424,6 +424,8 @@ settings:
       add: Add
       browse: Browse
       opening: Opening…
+      indexing: Building the index…
+      indexFailed: Some sources could not be indexed. The dictionaries still work.
       remove: Remove
       removePath: Remove %{path}
       error:

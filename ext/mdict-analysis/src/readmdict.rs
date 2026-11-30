@@ -311,6 +311,16 @@ enum FileKind {
     Resource,
 }
 
+impl FileKind {
+    fn from_path(path: &Path) -> Result<Self> {
+        match path.extension() {
+            Some(ext) if ext.eq_ignore_ascii_case("mdx") => Ok(Self::Dictionary),
+            Some(ext) if ext.eq_ignore_ascii_case("mdd") => Ok(Self::Resource),
+            _ => Err(Error::unsupported("unknown file type")),
+        }
+    }
+}
+
 /// An MDX dictionary or MDD resource file.
 pub struct MDict {
     fname: PathBuf,
@@ -322,7 +332,8 @@ pub struct MDict {
     header_bytes: HashMap<Vec<u8>, Vec<u8>>,
     substyle: bool,
     stylesheet: HashMap<Vec<u8>, (Vec<u8>, Vec<u8>)>,
-    key_list: Vec<(u64, Vec<u8>)>,
+    key_list: Option<Vec<(u64, Vec<u8>)>>,
+    cached_record_blocks: Option<Vec<RecordBlock>>,
     version: f64,
     key_block_offset: u64,
     number_format: NumberFormat,
@@ -334,11 +345,12 @@ pub struct MDict {
     limits: Limits,
 }
 
-/// Where one record block starts in the file and in the decoded record stream.
+/// The file range and cumulative decoded end of one record block.
 struct RecordBlock {
     data_offset: u64,
     compressed_size: u64,
     decompressed_size: u64,
+    stream_end: u64,
 }
 
 /// An iterator over keys in dictionary order.
@@ -423,6 +435,16 @@ impl Mdx {
         Self::try_new_with_encoding(path.as_ref(), encoding, substyle, passcode, limits)
     }
 
+    /// Opens an MDX file for reads by record offset, without decoding its keys.
+    /// Uses the file's encoding and leaves stylesheet markers as stored.
+    pub fn try_new_for_records_with_limits(path: &Path, limits: Limits) -> Result<Self> {
+        Ok(Self(MDict::open_records_as(
+            path,
+            FileKind::Dictionary,
+            limits,
+        )?))
+    }
+
     fn try_new_with_encoding(
         path: &Path,
         encoding: Option<&str>,
@@ -493,15 +515,51 @@ impl MDict {
         substyle: bool,
         limits: Limits,
     ) -> Result<Self> {
-        let kind = match fname.extension() {
-            Some(ext) if ext.eq_ignore_ascii_case("mdx") => FileKind::Dictionary,
-            Some(ext) if ext.eq_ignore_ascii_case("mdd") => FileKind::Resource,
-            _ => return Err(Error::unsupported("unknown file type")),
-        };
+        let kind = FileKind::from_path(fname)?;
         Self::open_as(fname, kind, encoding, passcode, substyle, limits)
     }
 
+    /// Opens an MDX or MDD file for reads by record offset, using its extension.
+    pub fn try_new_for_records_with_limits(path: &Path, limits: Limits) -> Result<Self> {
+        Self::open_records_as(path, FileKind::from_path(path)?, limits)
+    }
+
     fn open_as(
+        path: &Path,
+        kind: FileKind,
+        encoding: Option<&str>,
+        passcode: Option<Passcode<'_>>,
+        substyle: bool,
+        limits: Limits,
+    ) -> Result<Self> {
+        let mut mdict = Self::open_header(path, kind, encoding, passcode, substyle, limits)?;
+        mdict.key_list = Some(mdict.read_keys()?);
+        Ok(mdict)
+    }
+
+    fn open_records_as(path: &Path, kind: FileKind, limits: Limits) -> Result<Self> {
+        let mut mdict = Self::open_header(path, kind, None, None, false, limits)?;
+        let mut f = File::open(path)?;
+        let blocks = if mdict.version >= 3.0 {
+            let section_end = mdict.read_sections_v3(&mut f)?;
+            mdict.record_blocks_v3(&mut f, Some(section_end))?
+        } else {
+            let (_, info_size, key_size) = mdict.read_key_header_v1v2(&mut f)?;
+            mdict.record_block_offset = f
+                .stream_position()?
+                .checked_add(info_size)
+                .and_then(|offset| offset.checked_add(key_size))
+                .ok_or_else(|| Error::format("key section offset overflow"))?;
+            if mdict.record_block_offset > f.metadata()?.len() {
+                return Err(Error::format("key section is truncated"));
+            }
+            mdict.record_blocks_v1v2(&mut f)?
+        };
+        mdict.cached_record_blocks = Some(blocks);
+        Ok(mdict)
+    }
+
+    fn open_header(
         path: &Path,
         kind: FileKind,
         encoding: Option<&str>,
@@ -529,7 +587,8 @@ impl MDict {
             header_bytes: HashMap::new(),
             substyle,
             stylesheet: HashMap::new(),
-            key_list: Vec::new(),
+            key_list: None,
+            cached_record_blocks: None,
             version: 0.0,
             key_block_offset: 0,
             number_format: NumberFormat::BQ,
@@ -540,11 +599,11 @@ impl MDict {
             num_entries: 0,
             limits,
         };
-        mdict.init(passcode)?;
+        mdict.init_header(passcode)?;
         Ok(mdict)
     }
 
-    /// Returns the dictionary entry count.
+    /// Returns the dictionary entry count, or zero in v3 record-only mode.
     pub fn len(&self) -> u64 {
         self.num_entries
     }
@@ -553,16 +612,39 @@ impl MDict {
         self.len() == 0
     }
 
+    /// Returns whether this reader loaded a key index, including an empty index.
+    pub fn has_key_index(&self) -> bool {
+        self.key_list.is_some()
+    }
+
+    fn key_entries(&self) -> &[(u64, Vec<u8>)] {
+        self.key_list.as_deref().unwrap_or_default()
+    }
+
     /// Approximate memory held by the decoded key index.
     pub fn index_bytes(&self) -> u64 {
-        self.key_list
+        self.key_entries()
             .iter()
             .map(|(_, key)| key.len() as u64 + 16)
             .sum()
     }
 
     pub fn keys(&self) -> Keys<'_> {
-        Keys(self.key_list.iter())
+        Keys(self.key_entries().iter())
+    }
+
+    /// Borrows key bytes and record spans in dictionary order, including duplicates.
+    /// Offsets refer to the decoded record stream. The last span has no end.
+    /// A record-only reader yields no spans.
+    pub fn key_spans(&self) -> impl Iterator<Item = (&[u8], u64, Option<u64>)> {
+        let entries = self.key_entries();
+        entries
+            .iter()
+            .enumerate()
+            .map(move |(index, (start, key))| {
+                let end = entries.get(index + 1).map(|(offset, _)| *offset);
+                (key.as_slice(), *start, end)
+            })
     }
 
     /// Looks up one entry by its exact key.
@@ -579,7 +661,7 @@ impl MDict {
     ///
     /// The search scans the key list, as [`MDict::lookup`] does.
     pub fn contains_key(&self, key: &str) -> bool {
-        self.key_list
+        self.key_entries()
             .iter()
             .any(|(_, entry)| entry.as_slice() == key.as_bytes())
     }
@@ -589,20 +671,22 @@ impl MDict {
     /// The key is compared byte for byte with the decoded keys. See
     /// [`MDict::lookup`] for the cost of a lookup.
     pub fn lookup_bytes(&self, key: &[u8]) -> Result<Option<Item>> {
-        let index = match self
-            .key_list
+        let entries = self.key_entries();
+        let Some(index) = entries
             .iter()
             .position(|(_, entry)| entry.as_slice() == key)
-        {
-            Some(index) => index,
-            None => return Ok(None),
+        else {
+            return Ok(None);
         };
-        let start = self.key_list[index].0;
-        let end = self
-            .key_list
-            .get(index + 1)
-            .map_or(u64::MAX, |(offset, _)| *offset);
-        Ok(Some((key.to_vec(), self.record_range(start, end)?)))
+        let start = entries[index].0;
+        let end = entries.get(index + 1).map(|(offset, _)| *offset);
+        Ok(Some((key.to_vec(), self.record_at(start, end)?)))
+    }
+
+    /// Reads a record by its decoded-stream offsets, using the reader's limits.
+    /// A missing end reads through the end of the containing block, as for the last record.
+    pub fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>> {
+        self.record_range(start, end.unwrap_or(u64::MAX))
     }
 
     /// Decodes the record between `start` and `end`.
@@ -610,38 +694,34 @@ impl MDict {
         if end != u64::MAX && end < start {
             return Err(Error::format("record range is reversed"));
         }
-        let mut stream_start = 0u64;
-        for block in self.record_blocks()? {
-            let stream_end = stream_start
-                .checked_add(block.decompressed_size)
-                .ok_or_else(|| Error::format("record block offset overflow"))?;
-            if start < stream_end {
-                if start < stream_start {
-                    return Err(Error::format("record offset is outside the record block"));
-                }
-                let record_end = if end == u64::MAX { stream_end } else { end };
-                if record_end > stream_end || record_end < start {
-                    return Err(Error::format("record spans record blocks"));
-                }
-                if record_end - start > self.limits.max_record_bytes {
-                    return Err(Error::limit("record is too large"));
-                }
-                let data = self.read_record_block(&block)?;
-                let slice_start = record_slice_index(start, stream_start, stream_end)?;
-                let slice_end =
-                    record_slice_index(record_end, stream_start, stream_end)?.max(slice_start);
-                let record = data.get(slice_start..slice_end).ok_or_else(|| {
-                    Error::format("record range is outside the decoded record block")
-                })?;
-                let record = self.treat_record_data(record)?;
-                if record.len() as u64 > self.limits.max_record_bytes {
-                    return Err(Error::limit("decoded record is too large"));
-                }
-                return Ok(record);
+        let uncached_blocks;
+        let blocks = match &self.cached_record_blocks {
+            Some(blocks) => blocks,
+            None => {
+                uncached_blocks = self.record_blocks()?;
+                &uncached_blocks
             }
-            stream_start = stream_end;
+        };
+        let index = blocks.partition_point(|block| block.stream_end <= start);
+        let block = blocks
+            .get(index)
+            .ok_or_else(|| Error::format("record offset is outside the record blocks"))?;
+        let stream_end = block.stream_end;
+        let stream_start = stream_end - block.decompressed_size;
+        let record_end = if end == u64::MAX { stream_end } else { end };
+        if record_end > stream_end {
+            return Err(Error::format("record spans record blocks"));
         }
-        Err(Error::format("record offset is outside the record blocks"))
+        if record_end - start > self.limits.max_record_bytes {
+            return Err(Error::limit("record is too large"));
+        }
+        let data = self.read_record_block(block)?;
+        let slice_start = record_slice_index(start, stream_start, stream_end)?;
+        let slice_end = record_slice_index(record_end, stream_start, stream_end)?;
+        let record = data
+            .get(slice_start..slice_end)
+            .ok_or_else(|| Error::format("record range is outside the decoded record block"))?;
+        self.treat_record_data(record)
     }
 
     fn read_record_block(&self, block: &RecordBlock) -> Result<Vec<u8>> {
@@ -669,7 +749,7 @@ impl MDict {
     fn record_blocks(&self) -> Result<Vec<RecordBlock>> {
         let mut f = File::open(&self.fname)?;
         if self.version >= 3.0 {
-            self.record_blocks_v3(&mut f)
+            self.record_blocks_v3(&mut f, None)
         } else {
             self.record_blocks_v1v2(&mut f)
         }
@@ -705,6 +785,7 @@ impl MDict {
         }
 
         let mut data_offset = f.stream_position()?;
+        let mut stream_end = 0u64;
         let mut blocks = Vec::with_capacity(count);
         for (compressed_size, decompressed_size) in sizes {
             let end = data_offset
@@ -713,28 +794,45 @@ impl MDict {
             if end > file_len {
                 return Err(Error::format("record block is truncated"));
             }
+            stream_end = stream_end
+                .checked_add(decompressed_size)
+                .ok_or_else(|| Error::format("record block offset overflow"))?;
             blocks.push(RecordBlock {
                 data_offset,
                 compressed_size,
                 decompressed_size,
+                stream_end,
             });
             data_offset = end;
         }
         Ok(blocks)
     }
 
-    fn record_blocks_v3(&self, f: &mut File) -> Result<Vec<RecordBlock>> {
+    fn record_blocks_v3(&self, f: &mut File, section_end: Option<u64>) -> Result<Vec<RecordBlock>> {
         let file_len = f.metadata()?.len();
+        let section_end = section_end.unwrap_or(u64::MAX);
         f.seek(SeekFrom::Start(self.record_block_offset))?;
         let num_blocks = self.read_u32(f)?;
         let _num_bytes = self.read_number(f)?;
+        let mut block_offset = f.stream_position()?;
+        if block_offset > section_end {
+            return Err(Error::format("record block is truncated"));
+        }
         let count =
             usize::try_from(num_blocks).map_err(|_| Error::format("too many record blocks"))?;
         if count > MAX_RECORD_BLOCKS {
             return Err(Error::format("too many record blocks"));
         }
         let mut blocks = Vec::with_capacity(count);
+        let mut stream_end = 0u64;
         for _ in 0..count {
+            // Each block starts with two 32-bit sizes inside the record section.
+            let data_offset = block_offset
+                .checked_add(8)
+                .ok_or_else(|| Error::format("record block offset overflow"))?;
+            if data_offset > section_end {
+                return Err(Error::format("record block is truncated"));
+            }
             let decompressed_size = u64::from(self.read_u32(f)?);
             let compressed_size = u64::from(self.read_u32(f)?);
             if compressed_size > self.limits.max_compressed_block_bytes {
@@ -743,19 +841,23 @@ impl MDict {
             if decompressed_size > self.limits.max_decompressed_block_bytes {
                 return Err(Error::limit("decompressed block is too large"));
             }
-            let data_offset = f.stream_position()?;
             let end = data_offset
                 .checked_add(compressed_size)
                 .ok_or_else(|| Error::format("record block offset overflow"))?;
-            if end > file_len {
+            if end > section_end.min(file_len) {
                 return Err(Error::format("record block is truncated"));
             }
+            stream_end = stream_end
+                .checked_add(decompressed_size)
+                .ok_or_else(|| Error::format("record block offset overflow"))?;
             blocks.push(RecordBlock {
                 data_offset,
                 compressed_size,
                 decompressed_size,
+                stream_end,
             });
             f.seek(SeekFrom::Start(end))?;
+            block_offset = end;
         }
         Ok(blocks)
     }
@@ -779,7 +881,7 @@ impl MDict {
         split_lines(style)
     }
 
-    fn init(&mut self, passcode: Option<Passcode<'_>>) -> Result<()> {
+    fn init_header(&mut self, passcode: Option<Passcode<'_>>) -> Result<()> {
         self.header_bytes = self.read_header()?;
         self.header = self
             .header_bytes
@@ -803,7 +905,6 @@ impl MDict {
             }
         }
 
-        self.key_list = self.read_keys()?;
         Ok(())
     }
 
@@ -894,10 +995,6 @@ impl MDict {
     fn read_keys(&mut self) -> Result<Vec<(u64, Vec<u8>)>> {
         if self.version >= 3.0 {
             self.read_keys_v3()
-        } else if (self.encrypt & 0x01) != 0 && self.encrypted_key.is_none() {
-            Err(Error::unsupported(
-                "encrypted dictionary requires a registration code",
-            ))
         } else {
             self.read_keys_v1v2()
         }
@@ -911,14 +1008,14 @@ impl MDict {
         f.read_u32::<BigEndian>()
     }
 
-    fn read_keys_v3(&mut self) -> Result<Vec<(u64, Vec<u8>)>> {
-        let mut f = File::open(&self.fname)?;
+    fn read_sections_v3(&mut self, f: &mut File) -> Result<u64> {
         let file_len = f.metadata()?.len();
         f.seek(SeekFrom::Start(self.key_block_offset))?;
+        let mut record_section_end = 0;
 
         loop {
-            let block_type = self.read_u32(&mut f)?;
-            let block_size = self.read_number(&mut f)?;
+            let block_type = self.read_u32(f)?;
+            let block_size = self.read_number(f)?;
             let block_offset = f.stream_position()?;
             let block_end = block_offset
                 .checked_add(block_size)
@@ -928,7 +1025,10 @@ impl MDict {
             }
 
             match block_type {
-                0x0100_0000 => self.record_block_offset = block_offset,
+                0x0100_0000 => {
+                    self.record_block_offset = block_offset;
+                    record_section_end = block_end;
+                }
                 0x0200_0000 => self.record_index_offset = block_offset,
                 0x0300_0000 => self.key_data_offset = block_offset,
                 0x0400_0000 => self.key_index_offset = block_offset,
@@ -961,7 +1061,12 @@ impl MDict {
         {
             return Err(Error::format("missing key section"));
         }
+        Ok(record_section_end)
+    }
 
+    fn read_keys_v3(&mut self) -> Result<Vec<(u64, Vec<u8>)>> {
+        let mut f = File::open(&self.fname)?;
+        self.read_sections_v3(&mut f)?;
         f.seek(SeekFrom::Start(self.key_data_offset))?;
         let num = self.read_u32(&mut f)?;
         if u64::from(num) > self.limits.max_entries {
@@ -996,8 +1101,12 @@ impl MDict {
         Ok(key_list)
     }
 
-    fn read_keys_v1v2(&mut self) -> Result<Vec<(u64, Vec<u8>)>> {
-        let mut f = File::open(&self.fname)?;
+    fn read_key_header_v1v2(&mut self, f: &mut File) -> Result<(u64, u64, u64)> {
+        if (self.encrypt & 0x01) != 0 && self.encrypted_key.is_none() {
+            return Err(Error::unsupported(
+                "encrypted dictionary requires a registration code",
+            ));
+        }
         f.seek(SeekFrom::Start(self.key_block_offset))?;
 
         let num_bytes = if self.version >= 2.0 { 8 * 5 } else { 4 * 4 };
@@ -1037,7 +1146,13 @@ impl MDict {
                 return Err(Error::format("key section checksum mismatch"));
             }
         }
+        Ok((num_key_blocks, key_block_info_size, key_block_size))
+    }
 
+    fn read_keys_v1v2(&mut self) -> Result<Vec<(u64, Vec<u8>)>> {
+        let mut f = File::open(&self.fname)?;
+        let (num_key_blocks, key_block_info_size, key_block_size) =
+            self.read_key_header_v1v2(&mut f)?;
         let mut key_block_info = vec![0u8; to_usize(key_block_info_size)?];
         f.read_exact(&mut key_block_info)?;
         let key_block_info_list = self.decode_key_block_info(&key_block_info)?;

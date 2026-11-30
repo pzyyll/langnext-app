@@ -17,6 +17,7 @@ use mdict_analysis::{Error as MdictError, Limits, Mdd, Mdx};
 use nsh_core::prelude::*;
 
 mod extract;
+pub(crate) mod index;
 mod render;
 #[cfg(test)]
 mod tests;
@@ -176,6 +177,30 @@ pub struct LocalLookup {
     pub hit: Option<LocalLookupHit>,
     /// Stable code of a read failure that did not produce a hit.
     pub failure: Option<String>,
+    /// True when at least one configured source has no usable index yet.
+    pub index_pending: bool,
+}
+
+/// Result of one index build pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, JsObject)]
+pub struct LocalIndexReport {
+    /// Sources imported or reimported in this pass.
+    pub indexed: u32,
+    /// Sources already ready with the current stamp.
+    pub skipped: u32,
+    /// Sources that could not be opened or imported.
+    pub failed: u32,
+}
+
+/// Index state of one configured source.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct LocalIndexStatus {
+    /// Canonical path of the source file.
+    pub path: String,
+    /// One of ready, importing, stale, failed, missing.
+    pub state: String,
+    /// Number of indexed keys for a ready source.
+    pub entries: u64,
 }
 
 /// Sanitized full-entry document fragment.
@@ -222,9 +247,13 @@ impl DictionaryNative {
         files: Vec<String>,
         directories: Vec<String>,
     ) -> Result<LocalLookup, String> {
-        blocking(move || lookup_local_sync(&term, &files, &directories))
-            .await
-            .map_err(|_| code::UNKNOWN.to_owned())?
+        let directory = data_dir();
+        blocking(move || match directory {
+            Some(directory) => lookup_local_at(&directory, &term, &files, &directories),
+            None => lookup_local_sync(&term, &files, &directories),
+        })
+        .await
+        .map_err(|_| code::UNKNOWN.to_owned())?
     }
 
     /// Looks up a term in one referenced dictionary.
@@ -232,9 +261,13 @@ impl DictionaryNative {
         dictionary: String,
         term: String,
     ) -> Result<LocalLookup, String> {
-        blocking(move || lookup_in_dictionary_sync(&dictionary, &term))
-            .await
-            .map_err(|_| code::UNKNOWN.to_owned())?
+        let directory = data_dir();
+        blocking(move || match directory {
+            Some(directory) => lookup_in_dictionary_at(&directory, &dictionary, &term),
+            None => lookup_in_dictionary_sync(&dictionary, &term),
+        })
+        .await
+        .map_err(|_| code::UNKNOWN.to_owned())?
     }
 
     /// Renders one entry, optionally inlining its MDD assets.
@@ -243,14 +276,40 @@ impl DictionaryNative {
         term: String,
         include_assets: bool,
     ) -> Result<LocalRenderedEntry, String> {
-        blocking(move || render_entry_sync(&dictionary, &term, include_assets))
-            .await
-            .map_err(|_| code::UNKNOWN.to_owned())?
+        let directory = data_dir();
+        blocking(move || match directory {
+            Some(directory) => render_entry_at(&directory, &dictionary, &term, include_assets),
+            None => render_entry_sync(&dictionary, &term, include_assets),
+        })
+        .await
+        .map_err(|_| code::UNKNOWN.to_owned())?
     }
 
     /// Reads one resource from the referenced dictionary's companion MDD.
     pub async fn read_resource(dictionary: String, key: String) -> Result<Vec<u8>, String> {
         blocking(move || read_resource_sync(&dictionary, &key))
+            .await
+            .map_err(|_| code::UNKNOWN.to_owned())?
+    }
+
+    /// Builds or refreshes the SQLite index for the configured sources.
+    pub async fn index_local(
+        files: Vec<String>,
+        directories: Vec<String>,
+    ) -> Result<LocalIndexReport, String> {
+        let directory = data_dir().ok_or_else(|| code::OPEN_FAILED.to_owned())?;
+        blocking(move || index_local_at(&directory, &files, &directories))
+            .await
+            .map_err(|_| code::UNKNOWN.to_owned())?
+    }
+
+    /// Reports the index state of each configured source.
+    pub async fn index_status(
+        files: Vec<String>,
+        directories: Vec<String>,
+    ) -> Result<Vec<LocalIndexStatus>, String> {
+        let directory = data_dir().ok_or_else(|| code::OPEN_FAILED.to_owned())?;
+        blocking(move || index_status_at(&directory, &files, &directories))
             .await
             .map_err(|_| code::UNKNOWN.to_owned())?
     }
@@ -451,6 +510,7 @@ fn lookup_local_sync(
         return Ok(LocalLookup {
             hit: None,
             failure: None,
+            index_pending: false,
         });
     }
     let mut failure = None;
@@ -483,6 +543,7 @@ fn lookup_local_sync(
                         }),
                     }),
                     failure: None,
+                    index_pending: false,
                 });
             }
         }
@@ -490,7 +551,11 @@ fn lookup_local_sync(
     if failure.is_none() {
         failure = sources.failures.first().map(|code| (*code).to_owned());
     }
-    Ok(LocalLookup { hit: None, failure })
+    Ok(LocalLookup {
+        hit: None,
+        failure,
+        index_pending: false,
+    })
 }
 
 fn lookup_in_dictionary_sync(dictionary: &str, term: &str) -> Result<LocalLookup, String> {
@@ -503,6 +568,7 @@ fn lookup_in_dictionary_sync(dictionary: &str, term: &str) -> Result<LocalLookup
             return Ok(LocalLookup {
                 hit: None,
                 failure: None,
+                index_pending: false,
             });
         };
         let summary = extract::summarize(&entry.key, &entry.record);
@@ -515,8 +581,327 @@ fn lookup_in_dictionary_sync(dictionary: &str, term: &str) -> Result<LocalLookup
                 }),
             }),
             failure: None,
+            index_pending: false,
         })
     })
+}
+
+// --- Index-backed lookup -----------------------------------------------------
+
+static IMPORT_LOCK: Mutex<()> = Mutex::new(());
+static INDEX_WARNING: std::sync::Once = std::sync::Once::new();
+
+fn open_index_at(directory: &Path) -> Option<index::DictionaryIndex> {
+    match index::DictionaryIndex::open_at(directory) {
+        Ok(index) => Some(index),
+        Err(error) => {
+            INDEX_WARNING.call_once(|| {
+                log::warn!("Dictionary index unavailable; using the MDX fallback: {error}");
+            });
+            None
+        }
+    }
+}
+
+fn source_states(
+    index: &index::DictionaryIndex,
+    paths: &[PathBuf],
+) -> Vec<Option<index::SourceState>> {
+    paths
+        .iter()
+        .map(|path| {
+            let stamp = stamp(path).ok()?;
+            index.state(path, stamp).ok()
+        })
+        .collect()
+}
+
+fn state_pending(state: Option<&index::SourceState>) -> bool {
+    matches!(
+        state,
+        Some(index::SourceState::Missing)
+            | Some(index::SourceState::Stale)
+            | Some(index::SourceState::Importing)
+    )
+}
+
+fn open_record_reader(path: &Path) -> Result<Mdx, String> {
+    let permit = OpenPermits::acquire();
+    let reader = Mdx::try_new_for_records_with_limits(path, reader_limits())
+        .map_err(|error| reader_code(&error).to_owned())?;
+    drop(permit);
+    Ok(reader)
+}
+
+fn resolve_indexed_entry(
+    index: &index::DictionaryIndex,
+    source_id: i64,
+    path: &Path,
+    term: &str,
+) -> Result<Option<ResolvedEntry>, String> {
+    let reader = open_record_reader(path)?;
+    let mut key = term.to_owned();
+    let mut seen = HashSet::new();
+    for hop in 0..=MAX_REDIRECT_HOPS {
+        if !seen.insert(key.clone()) {
+            return Ok(None);
+        }
+        let Some(span) = index
+            .lookup(source_id, key.as_bytes())
+            .map_err(|_| code::UNKNOWN.to_owned())?
+        else {
+            return Ok(None);
+        };
+        let record = reader
+            .record_at(span.start, span.end)
+            .map_err(|error| reader_code(&error).to_owned())?;
+        let text = String::from_utf8_lossy(&record);
+        match text.trim_start().strip_prefix("@@@LINK=") {
+            Some(target) if hop < MAX_REDIRECT_HOPS => {
+                let target = target.trim();
+                if target.is_empty() {
+                    return Ok(None);
+                }
+                key = target.to_owned();
+            }
+            Some(_) => return Ok(None),
+            None => return Ok(Some(ResolvedEntry { key, record })),
+        }
+    }
+    Ok(None)
+}
+
+fn local_hit(path: &Path, entry: ResolvedEntry, pending: bool) -> Result<LocalLookup, String> {
+    let token = issue_reference(path)?;
+    let summary = extract::summarize(&entry.key, &entry.record);
+    Ok(LocalLookup {
+        hit: Some(LocalLookupHit {
+            entry: summary,
+            full_entry: Some(LocalFullEntry {
+                dictionary: token,
+                term: entry.key,
+            }),
+        }),
+        failure: None,
+        index_pending: pending,
+    })
+}
+
+fn lookup_local_at(
+    directory: &Path,
+    term: &str,
+    files: &[String],
+    directories: &[String],
+) -> Result<LocalLookup, String> {
+    if term.is_empty() {
+        return Err(code::INVALID_INPUT.to_owned());
+    }
+    let sources = resolve_sources(files, directories);
+    if sources.paths.is_empty() && sources.failures.is_empty() {
+        return Ok(LocalLookup {
+            hit: None,
+            failure: None,
+            index_pending: false,
+        });
+    }
+    let index = open_index_at(directory);
+    let states = index
+        .as_ref()
+        .map(|index| source_states(index, &sources.paths))
+        .unwrap_or_default();
+    let pending = states.iter().any(|state| state_pending(state.as_ref()));
+    let mut failure = None;
+
+    for (position, path) in sources.paths.iter().enumerate() {
+        let state = states.get(position).and_then(|state| state.as_ref());
+        if let (Some(index), Some(index::SourceState::Ready { id, .. })) = (index.as_ref(), state) {
+            match resolve_indexed_entry(index, *id, path, term) {
+                Ok(Some(entry)) => match local_hit(path, entry, pending) {
+                    Ok(hit) => return Ok(hit),
+                    Err(code) => {
+                        failure.get_or_insert(code);
+                        continue;
+                    }
+                },
+                Ok(None) => continue,
+                Err(code) => {
+                    failure.get_or_insert(code);
+                }
+            }
+        }
+        let outcome = with_open_mdx(path, |mdx| resolve_entry(mdx, term));
+        match outcome {
+            Err(code) => {
+                failure.get_or_insert(code);
+            }
+            Ok(None) => {}
+            Ok(Some(entry)) => match local_hit(path, entry, pending) {
+                Ok(hit) => return Ok(hit),
+                Err(code) => {
+                    failure.get_or_insert(code);
+                }
+            },
+        }
+    }
+
+    if failure.is_none() {
+        failure = sources.failures.first().map(|code| (*code).to_owned());
+    }
+    Ok(LocalLookup {
+        hit: None,
+        failure,
+        index_pending: pending,
+    })
+}
+
+fn lookup_in_dictionary_at(
+    directory: &Path,
+    dictionary: &str,
+    term: &str,
+) -> Result<LocalLookup, String> {
+    if dictionary.is_empty() || term.is_empty() {
+        return Err(code::INVALID_INPUT.to_owned());
+    }
+    let reference = read_reference(dictionary)?;
+    if let Some(index) = open_index_at(directory)
+        && let Ok(stamp) = stamp(&reference.path)
+        && let Ok(index::SourceState::Ready { id, .. }) = index.state(&reference.path, stamp)
+        && let Ok(Some(entry)) = resolve_indexed_entry(&index, id, &reference.path, term)
+    {
+        return local_hit(&reference.path, entry, false);
+    }
+    lookup_in_dictionary_sync(dictionary, term)
+}
+
+fn with_mdd_only<T>(
+    path: &Path,
+    operation: impl FnOnce(Option<&Mdd>) -> Result<T, String>,
+) -> Result<T, String> {
+    let stamp = stamp(path).map_err(|_| code::OPEN_FAILED.to_owned())?;
+    let mdd = match mdd_arc(path, stamp) {
+        Ok(mdd) => mdd,
+        Err(error) => {
+            log::debug!("dictionary MDD unavailable, rendering without assets: {error}");
+            None
+        }
+    };
+    operation(mdd.as_deref())
+}
+
+fn render_record(
+    record: &[u8],
+    mdd: Option<&Mdd>,
+    include_assets: bool,
+) -> Result<LocalRenderedEntry, String> {
+    let mut assets = MddResources::new(mdd);
+    render::render(record, include_assets, &mut assets)
+}
+
+fn render_entry_at(
+    directory: &Path,
+    dictionary: &str,
+    term: &str,
+    include_assets: bool,
+) -> Result<LocalRenderedEntry, String> {
+    if dictionary.is_empty() || term.is_empty() {
+        return Err(code::INVALID_INPUT.to_owned());
+    }
+    let reference = read_reference(dictionary)?;
+    if let Some(index) = open_index_at(directory)
+        && let Ok(stamp) = stamp(&reference.path)
+        && let Ok(index::SourceState::Ready { id, .. }) = index.state(&reference.path, stamp)
+        && let Ok(Some(entry)) = resolve_indexed_entry(&index, id, &reference.path, term)
+    {
+        if include_assets {
+            return with_mdd_only(&reference.path, |mdd| {
+                render_record(&entry.record, mdd, true)
+            });
+        }
+        return render_record(&entry.record, None, false);
+    }
+    render_entry_sync(dictionary, term, include_assets)
+}
+
+fn index_local_at(
+    directory: &Path,
+    files: &[String],
+    directories: &[String],
+) -> Result<LocalIndexReport, String> {
+    let sources = resolve_sources(files, directories);
+    let mut index = index::DictionaryIndex::open_at(directory)?;
+    let _guard = lock(&IMPORT_LOCK);
+    index.reset_interrupted_imports()?;
+    let mut report = LocalIndexReport {
+        indexed: 0,
+        skipped: 0,
+        failed: sources.failures.len() as u32,
+    };
+
+    for path in &sources.paths {
+        let stamp = match stamp(path) {
+            Ok(stamp) => stamp,
+            Err(_) => {
+                report.failed += 1;
+                continue;
+            }
+        };
+        match index.state(path, stamp) {
+            Ok(index::SourceState::Ready { .. }) => {
+                report.skipped += 1;
+                continue;
+            }
+            Ok(_) => {}
+            Err(_) => {
+                report.failed += 1;
+                continue;
+            }
+        }
+        let mdx = match Mdx::try_new_with_limits(path, None, false, None, reader_limits()) {
+            Ok(mdx) => mdx,
+            Err(_) => {
+                report.failed += 1;
+                continue;
+            }
+        };
+        match index::import_mdx(&mut index, path, &mdx) {
+            Ok(_) => {
+                report.indexed += 1;
+                evict_open_dictionary(path);
+            }
+            Err(_) => report.failed += 1,
+        }
+    }
+
+    index.prune(&sources.paths)?;
+    Ok(report)
+}
+
+fn index_status_at(
+    directory: &Path,
+    files: &[String],
+    directories: &[String],
+) -> Result<Vec<LocalIndexStatus>, String> {
+    let sources = resolve_sources(files, directories);
+    let index = index::DictionaryIndex::open_at(directory)?;
+    let mut statuses = Vec::with_capacity(sources.paths.len());
+    for path in &sources.paths {
+        let state = stamp(path)
+            .ok()
+            .and_then(|stamp| index.state(path, stamp).ok());
+        let (state, entries) = match state {
+            Some(index::SourceState::Ready { entries, .. }) => ("ready", entries),
+            Some(index::SourceState::Importing) => ("importing", 0),
+            Some(index::SourceState::Stale) => ("stale", 0),
+            Some(index::SourceState::Failed) => ("failed", 0),
+            Some(index::SourceState::Missing) | None => ("missing", 0),
+        };
+        statuses.push(LocalIndexStatus {
+            path: canonical_or_original(path).to_string_lossy().into_owned(),
+            state: state.to_owned(),
+            entries,
+        });
+    }
+    Ok(statuses)
 }
 
 fn render_entry_sync(
@@ -556,7 +941,7 @@ fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
         return Err(code::MISSING.to_owned());
     }
     let reference = read_reference(dictionary)?;
-    let (_mdx, mdx_stamp) = open_mdx_arc(&reference.path)?;
+    let mdx_stamp = stamp(&reference.path).map_err(|_| code::OPEN_FAILED.to_owned())?;
     let mdd = mdd_arc(&reference.path, mdx_stamp)
         .map_err(resource_error)?
         .ok_or_else(|| code::MISSING.to_owned())?;
@@ -894,6 +1279,14 @@ fn evict() {
     evict_locked(&mut cache);
 }
 
+/// Drops the full-reader cache entry for one source after its index is ready.
+/// The index path no longer needs the key list, so keeping it would waste memory.
+fn evict_open_dictionary(path: &Path) {
+    let path = canonical_or_original(path);
+    let mut cache = lock(&CACHE);
+    cache.entries.retain(|entry| entry.path != path);
+}
+
 fn evict_locked(cache: &mut Cache) {
     loop {
         let total: u64 = cache.entries.iter().map(|entry| entry.index_bytes).sum();
@@ -967,7 +1360,7 @@ impl Drop for OpenPermit {
 // --- File identity -----------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileStamp {
+pub(crate) struct FileStamp {
     len: u64,
     modified: Option<SystemTime>,
     /// Volume serial and file index, read through the file-id crate. Windows

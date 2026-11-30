@@ -188,3 +188,14 @@ CREATE TABLE dictionary_entries (
 ## Open Question
 
 Gate A must confirm the build time, memory reduction, disk use, and lookup latency on the reference dictionary. If it fails, revise the native design before implementing settings status or background integration.
+
+## Record (2026-12-01)
+
+- **Reader:** `ext/mdict-analysis` now provides `key_spans()`, `record_at()`, `has_key_index()`, and a record-only constructor that skips key decoding. The full-reader path remains the oracle.
+- **Index store:** `dictionaries.sqlite3` uses schema version 1, WAL, a 5 s busy timeout, and two tables. Imports replace entries in one transaction; interrupted imports are reset and retried under a single import lock.
+- **Lookup and render:** index hits read only the matching record block; misses in a ready index do not open the full MDX key list. Missing, stale, importing, or failed sources fall back to the current reader and report `index_pending` where a build can help. Full entry and linked entries use the same spans; MDD assets stay on demand. The full-reader cache entry is dropped after its index becomes ready.
+- **TSX:** index-pending lookups start one background build per configuration; settings starts a build for a saved enabled configuration after the preview settles, shows indexing/failure copy, and polls until ready.
+- **Measured with the 3.4M-entry ECDICT enhanced dictionary:** both dictionaries imported in 7.6-8.6 s through the Windows app probe (18.2 s in the isolated Rust test); 20 warm exact lookups averaged 23.9 ms; the index file was 135,467,008 bytes (about 129 MiB) for 3,402,564 entries. The current file is indexed and reports `ready`, and `hello` resolves with `indexPending=false`.
+- **Validation:** `cargo test` passes 86 library tests, 12 integration tests, and 5 additional integration tests. Local dictionary tests pass 6/6; settings tests 7/7; full-entry 4/4; dictionary drawer 2/2; the Windows native index gate passes 1/1. `mise run test` reports 1092 passed, 2 failed, 12 skipped: the known window-fit failure and one OCR capability timing failure that passes when rerun alone. `format-check`, `lint`, `check`, and `build` pass.
+- **Not captured:** the test host's data directory is ephemeral, so the index size above came from an isolated temporary database; no packaged app data was measured.
+- **Open follow-up:** the settings preview still opens the full MDX to scan a source; index-aware scanning is not part of this change. The ECDICT summary text also contains raw style markers, which is an extraction issue rather than an index issue.

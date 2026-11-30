@@ -21,5 +21,6 @@ This directory is a modified copy used by Langnext. Changes from that revision:
 - flate2 uses the pure-Rust backend. Unused dependencies were removed.
 - The panicking constructors new were removed. Use try_new or
   try_new_with_limits.
+- Added bounded key-span enumeration and record-only reading APIs.
 
 The original MIT license text is retained in LICENSE.

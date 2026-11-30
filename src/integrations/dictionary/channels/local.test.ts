@@ -20,6 +20,8 @@ function makeRuntime(overrides: Partial<LocalDictionaryRuntime> = {}): LocalDict
     readResource: async () => new Uint8Array(),
     pickLocalDirectory: async () => null,
     pickLocalFiles: async () => null,
+    indexLocal: async () => ({ indexed: 0, skipped: 0, failed: 0 }),
+    indexStatus: async () => [],
     ...overrides,
   };
 }
@@ -252,4 +254,41 @@ test("local dictionary: cancellation is not a miss and skips the native result",
     )
     .catch((error) => error);
   expect((result as DictionaryChannelError).failure).toBe("cancelled");
+});
+
+test("local dictionary: an index-pending lookup starts one background build", async () => {
+  const host = makeHost();
+  let pending = true;
+  let builds = 0;
+  let release: (() => void) | undefined;
+  const channel = createLocalDictionaryChannel(
+    makeRuntime({
+      lookupLocal: async () => ({
+        hit: {
+          entry: { term: "css", phonetics: [], senses: [{ partOfSpeech: "", glosses: ["green"] }] },
+          fullEntry: { dictionary: "source-1", term: "css" },
+        },
+        failure: null,
+        indexPending: pending,
+      }),
+      indexLocal: async () => {
+        builds += 1;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { indexed: 1, skipped: 0, failed: 0 };
+      },
+    }),
+  );
+  const binding = makeBinding({ directories: ["/d"], files: [] });
+
+  expect((await channel.execute(binding, INPUT, host)).kind).toBe("entry");
+  expect((await channel.execute(binding, INPUT, host)).kind).toBe("entry");
+  expect(builds).toBe(1);
+  release?.();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  pending = false;
+  await channel.execute(binding, INPUT, host);
+  expect(builds).toBe(1);
 });

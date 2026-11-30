@@ -1,6 +1,6 @@
 // ABOUTME: Local MDict dictionary channel: file and folder sources read by the native module.
 // ABOUTME: Its settings preview scans the draft sources and never runs AI.
-import { effect, platform, signal, Text, View } from "nsh";
+import { cleanup, effect, platform, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import localMark from "../../../../assets/icons/icon-park-outline--document-folder.svg";
 import { Button } from "../../../components/ui/button";
@@ -14,6 +14,7 @@ import { createLogger } from "../../../services/log";
 import {
   nativeDictionaryRuntime,
   type LocalDictionaryRuntime,
+  type LocalIndexStatus,
   type LocalLookup,
   type LocalScanError,
   type LocalScanResult,
@@ -36,6 +37,28 @@ export interface LocalDictionaryConfig {
 const MAX_LOCAL_SOURCES = 32;
 
 const log = createLogger("dictionary/local");
+const INDEX_STATUS_POLL_MS = 1_000;
+const indexRequests = new Map<string, Promise<void>>();
+
+function ensureIndex(runtime: LocalDictionaryRuntime, config: LocalDictionaryConfig): void {
+  if (config.files.length + config.directories.length === 0) return;
+  const key = [...config.files, ...config.directories].sort().join("\u0000");
+  if (indexRequests.has(key)) return;
+  const request = runtime
+    .indexLocal(config.files, config.directories)
+    .then((report) => {
+      if (report.failed > 0) {
+        log.warn("Some local dictionary sources could not be indexed.", {
+          indexed: report.indexed,
+          skipped: report.skipped,
+          failed: report.failed,
+        });
+      }
+    })
+    .catch((error) => log.warn("Could not build the local dictionary index.", error))
+    .finally(() => indexRequests.delete(key));
+  indexRequests.set(key, request);
+}
 
 function readPathList(value: unknown): string[] | null {
   if (value === undefined) return [];
@@ -156,7 +179,10 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   const draftError = signal<string | null>(null);
   const preview = signal<LocalPreviewState>({ status: "idle" });
   const picking = signal<"folder" | "file" | null>(null);
+  const indexState = signal<LocalIndexStatus[] | null>(null);
   let previewRevision = 0;
+  let indexGeneration = 0;
+  let indexTimer: ReturnType<typeof setTimeout> | undefined;
 
   const config = () => props.binding.config;
   const total = () => sourceCount(config());
@@ -187,6 +213,45 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
         preview.set({ status: "failed" });
         props.host.onPreviewBusyChange?.(false);
       });
+  });
+
+  effect(() => {
+    const saved = props.savedBinding;
+    const previewStatus = preview().status;
+    const generation = ++indexGeneration;
+    if (indexTimer !== undefined) {
+      clearTimeout(indexTimer);
+      indexTimer = undefined;
+    }
+    if (!saved.enabled || sourceCount(saved.config) === 0 || previewStatus === "loading") {
+      indexState.set(null);
+      return;
+    }
+    ensureIndex(view.runtime, saved.config);
+    const poll = async () => {
+      if (generation !== indexGeneration) return;
+      try {
+        const statuses = await view.runtime.indexStatus(
+          saved.config.files,
+          saved.config.directories,
+        );
+        if (generation !== indexGeneration) return;
+        indexState.set(statuses);
+        if (statuses.some((status) => status.state === "importing" || status.state === "stale")) {
+          indexTimer = setTimeout(() => void poll(), INDEX_STATUS_POLL_MS);
+        }
+      } catch (error) {
+        if (generation !== indexGeneration) return;
+        indexState.set(null);
+        log.warn("Could not read the local dictionary index status.", error);
+      }
+    };
+    void poll();
+  });
+
+  cleanup(() => {
+    indexGeneration++;
+    if (indexTimer !== undefined) clearTimeout(indexTimer);
   });
 
   const addPath = (kind: "folder" | "file", raw: string) => {
@@ -416,6 +481,31 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
           </View>
         </If>
       </View>
+
+      <If
+        when={(indexState() ?? []).some(
+          (status) => status.state === "importing" || status.state === "stale",
+        )}
+      >
+        <Text testID="settings-dictionary-local-index-status" class="text-xs text-muted-foreground">
+          {t("settings.dictionary.local.indexing")}
+        </Text>
+      </If>
+      <If
+        when={
+          !(indexState() ?? []).some(
+            (status) => status.state === "importing" || status.state === "stale",
+          ) && (indexState() ?? []).some((status) => status.state === "failed")
+        }
+      >
+        <Text
+          testID="settings-dictionary-local-index-failed"
+          role="alert"
+          class="text-xs text-destructive"
+        >
+          {t("settings.dictionary.local.indexFailed")}
+        </Text>
+      </If>
     </View>
   );
 }
@@ -476,6 +566,7 @@ export function createLocalDictionaryChannel(
         throw new DictionaryChannelError("invalid_response");
       }
       if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
+      if (lookup.indexPending) ensureIndex(runtime, binding.config);
       if (lookup.hit) return { kind: "entry", entry: mapHit(lookup.hit) };
       if (lookup.failure) throw mapFailure(lookup.failure);
       return { kind: "not_found", term: input.term };

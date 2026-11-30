@@ -23,12 +23,20 @@ pub(crate) async fn run<T: Send + 'static>(
 }
 
 pub(crate) fn open_at(directory: &Path) -> Result<Connection, String> {
+    open_file(directory, DATABASE_FILE, MIGRATIONS)
+}
+
+pub(crate) fn open_file(
+    directory: &Path,
+    file: &str,
+    migrations: &[&str],
+) -> Result<Connection, String> {
     std::fs::create_dir_all(directory).map_err(|_| "Could not create the app data directory.")?;
-    let mut db = Connection::open(directory.join(DATABASE_FILE))
-        .map_err(|_| "Could not open the app database.")?;
+    let mut db =
+        Connection::open(directory.join(file)).map_err(|_| "Could not open the app database.")?;
     db.pragma_update(None, "foreign_keys", true)
         .map_err(|_| "Could not enable app database foreign keys.")?;
-    migrate(&mut db, MIGRATIONS)?;
+    migrate(&mut db, migrations)?;
     Ok(db)
 }
 

@@ -49,6 +49,22 @@ export interface LocalLookupHit {
 export interface LocalLookup {
   hit?: LocalLookupHit | null;
   failure?: string | null;
+  /** True when at least one configured source has no usable SQLite index yet. */
+  indexPending?: boolean;
+}
+
+/** Result of one native index build pass. */
+export interface LocalIndexReport {
+  indexed: number;
+  skipped: number;
+  failed: number;
+}
+
+/** Index state of one configured source. */
+export interface LocalIndexStatus {
+  path: string;
+  state: string;
+  entries: number;
 }
 
 export interface LocalRenderedEntry {
@@ -71,6 +87,8 @@ export interface LocalDictionaryRuntime {
   readResource(dictionary: string, key: string): Promise<Uint8Array>;
   pickLocalDirectory(): Promise<string | null>;
   pickLocalFiles(): Promise<string[] | null>;
+  indexLocal(files: string[], directories: string[]): Promise<LocalIndexReport>;
+  indexStatus(files: string[], directories: string[]): Promise<LocalIndexStatus[]>;
 }
 
 /** The production runtime backed by the native dictionary module. */
@@ -84,4 +102,6 @@ export const nativeDictionaryRuntime: LocalDictionaryRuntime = {
   readResource: (dictionary, key) => DictionaryNative.readResource(dictionary, key),
   pickLocalDirectory: () => DictionaryNative.pickLocalDirectory(),
   pickLocalFiles: () => DictionaryNative.pickLocalFiles(),
+  indexLocal: (files, directories) => DictionaryNative.indexLocal(files, directories),
+  indexStatus: (files, directories) => DictionaryNative.indexStatus(files, directories),
 };

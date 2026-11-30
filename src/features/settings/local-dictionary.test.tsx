@@ -138,3 +138,68 @@ test("local dictionary settings: a dictionary with too many entries explains the
     { timeout: 3000 },
   );
 });
+
+function seededLocalStorage(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    "settings.language": "en",
+    [LOCAL_DICTIONARY_TEST_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      order: ["local"],
+      channels: {
+        local: {
+          enabled: true,
+          configured: true,
+          credentialRef: null,
+          config: { directories: ["/dicts"], files: [] },
+        },
+      },
+    }),
+    ...extra,
+  };
+}
+
+test("local dictionary settings: shows and clears the index status", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage({ "__test.indexStatus": "importing" }),
+  });
+
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("id:settings-local-detail-card");
+  await app.waitFor("id:settings-dictionary-local-index-status");
+  await app.waitUntil(() => !app.shows("id:settings-dictionary-local-index-status"), {
+    timeout: 4000,
+  });
+});
+
+test("local dictionary settings: a failed index explains the fallback", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage({ "__test.indexStatus": "failed" }),
+  });
+
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("id:settings-local-detail-card");
+  await app.waitFor("id:settings-dictionary-local-index-failed");
+  expect(app.texts()).toContain("Some sources could not be indexed. The dictionaries still work.");
+  expect(app.shows("id:settings-local-save")).toBe(true);
+});
+
+test("local dictionary settings: indexing waits for the source preview", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage({
+      "__test.indexStatus": "importing",
+      "__test.scanDelay": "2000",
+    }),
+  });
+
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("id:settings-local-detail-card");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(app.storage()["__test.indexCalls"]).toBeUndefined();
+  await app.waitUntil(() => app.storage()["__test.indexCalls"] === "1", { timeout: 5000 });
+});

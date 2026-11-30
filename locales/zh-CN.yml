@@ -424,6 +424,8 @@ settings:
       add: 添加
       browse: 浏览
       opening: 正在打开…
+      indexing: 正在建立索引…
+      indexFailed: 部分词典索引建立失败，仍可使用。
       remove: 移除
       removePath: 移除 %{path}
       error:

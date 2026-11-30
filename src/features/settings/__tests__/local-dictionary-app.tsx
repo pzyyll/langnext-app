@@ -14,8 +14,12 @@ import { loadLanguage } from "../language";
 /** The collection key the local dictionary settings tests seed and read. */
 export const LOCAL_DICTIONARY_TEST_STORAGE_KEY = "integrations.dictionary.local-test.v1";
 
+let indexStatusReads = 0;
+
 const stubRuntime: LocalDictionaryRuntime = {
   scanLocal: async (directory) => {
+    const scanDelay = Number((await Storage.getItem("__test.scanDelay")) ?? "0");
+    if (scanDelay > 0) await new Promise((resolve) => setTimeout(resolve, scanDelay));
     if (directory.includes("bad")) {
       return { sources: [], errors: [{ path: directory, code: "corrupt" }] };
     }
@@ -60,6 +64,19 @@ const stubRuntime: LocalDictionaryRuntime = {
   pickLocalFiles: async () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     return ["/picked/one.mdx"];
+  },
+  indexLocal: async () => {
+    const calls = Number((await Storage.getItem("__test.indexCalls")) ?? "0");
+    await Storage.setItem("__test.indexCalls", String(calls + 1));
+    return { indexed: 1, skipped: 0, failed: 0 };
+  },
+  indexStatus: async () => {
+    const state = (await Storage.getItem("__test.indexStatus")) ?? "ready";
+    if (state === "missing") return [];
+    if (state === "importing" && indexStatusReads++ > 0) {
+      return [{ path: "/dicts", state: "ready", entries: 7 }];
+    }
+    return [{ path: "/dicts", state, entries: 7 }];
   },
 };
 
