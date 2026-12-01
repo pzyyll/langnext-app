@@ -11,7 +11,7 @@ base64 = "0.22"
 ego-tree = "0.11"
 log = "0.4"
 mdict-analysis = { path = "../mdict-analysis" }
-nsh-core = "=0.7.0"
+nsh-core = "=0.7.2"
 percent-encoding = "2.3"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 scraper = { version = "0.29", default-features = false }
