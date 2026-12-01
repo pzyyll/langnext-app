@@ -535,6 +535,7 @@ languageDetection:
 dictionary:
   seeDictionary: 查询词典
   untitled: 词典
+  sources: 词典
   loading: 正在查词…
   lookUp: 查词
   openFullEntry: 查看完整词条

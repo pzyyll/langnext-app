@@ -97,7 +97,11 @@ function DictionaryHitTabs(props: {
   return (
     <View class="gap-2">
       <If when={count > 1}>
-        <Tabs class="flex-row flex-wrap items-center gap-1">
+        <Tabs
+          accessibilityLabel={t("dictionary.sources")}
+          class="flex-row flex-wrap items-end gap-4"
+          indicatorClass="bottom-0 h-0.5 bg-brand"
+        >
           {props.entries.map((item, tabIndex) => (
             <Tab
               testID={
@@ -107,9 +111,9 @@ function DictionaryHitTabs(props: {
               }
               selected={tabIndex === index}
               onPress={() => props.onSelect(tabIndex)}
-              class="group max-w-full rounded-lg px-2 py-1 selected:bg-brand-soft"
+              class="group max-w-full pb-1.5"
             >
-              <Text class="truncate text-xs text-muted-foreground group-selected:font-medium group-selected:text-brand">
+              <Text class="pointer-events-none truncate text-sm text-muted-foreground group-selected:font-medium group-selected:text-foreground">
                 {dictionaryTitle(item)}
               </Text>
             </Tab>

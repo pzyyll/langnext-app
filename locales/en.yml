@@ -535,6 +535,7 @@ languageDetection:
 dictionary:
   seeDictionary: See dictionary
   untitled: Dictionary
+  sources: Dictionaries
   loading: Looking up word…
   lookUp: Look up
   openFullEntry: Open full entry
