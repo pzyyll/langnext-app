@@ -417,12 +417,17 @@ settings:
     local:
       title: 本地词典
       sources: "%{count} 个来源"
-      folders: 文件夹
-      files: 词典文件
+      importTitle: 导入词典
+      importFormats: 自动加载配套的 MDD 资源文件。
+      folders: 扫描文件夹
+      files: 独立 MDX 文件
       folderPath: 文件夹路径
       filePath: MDX 文件路径
       add: 添加
-      browse: 浏览
+      addFolder: 添加文件夹…
+      addFiles: 添加文件…
+      addFolderPath: 添加文件夹路径
+      addFilePath: 添加文件路径
       opening: 正在打开…
       indexing: 正在建立索引…
       indexFailed: 部分词典索引建立失败，仍可使用。
@@ -435,13 +440,24 @@ settings:
         tooMany: 最多允许 32 个来源。
         pickFailed: 无法打开文件选择器。
       preview:
-        title: 来源
-        empty: 尚未添加来源。
+        title: 已识别词典
+        search: 搜索词典
+        noMatches: 未找到匹配的词典。
+        sort: 词典排序
+        scanOrder: 按扫描顺序
+        entryOrder: 按词条数
+        empty: 请添加文件夹或 MDX 文件。
+        noDictionaries: 未在这些来源中找到词典。
+        dictionaryOne: 1 部词典
+        dictionaryCount: "%{count} 部词典"
         loading: 正在检查来源…
         failed: 无法检查来源。
-        source: "%{entries} 个词条 · %{size}%{resources}"
-        resources: " · 含资源"
-        scripts: " · 含脚本"
+        entryOne: "1 个词条 · %{size}"
+        entryCount: "%{entries} 个词条 · %{size}"
+        format: MDX
+        indexed: 已索引
+        resources: 含资源
+        scripts: 含脚本
         untitled: 未命名词典
         openFailed: 无法打开文件。
         corrupt: 文件已损坏。

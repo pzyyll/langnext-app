@@ -39,8 +39,10 @@ import mdiCloseCircleIcon from "../../../assets/icons/mdi--close-circle.svg";
 import mdiCloseIcon from "../../../assets/icons/mdi--close.svg";
 import mdiContentCopyIcon from "../../../assets/icons/mdi--content-copy.svg";
 import mdiDeleteOutlineIcon from "../../../assets/icons/mdi--delete-outline.svg";
+import mdiFileOutlineIcon from "../../../assets/icons/mdi--file-outline.svg";
 import mdiFlashIcon from "../../../assets/icons/mdi--flash.svg";
 import mdiFlashOutlineIcon from "../../../assets/icons/mdi--flash-outline.svg";
+import mdiFolderOutlineIcon from "../../../assets/icons/mdi--folder-outline.svg";
 import mdiHistoryIcon from "../../../assets/icons/mdi--history.svg";
 import mdiLanguageMarkdownIcon from "../../../assets/icons/mdi--language-markdown.svg";
 import mdiLanguageMarkdownOutlineIcon from "../../../assets/icons/mdi--language-markdown-outline.svg";
@@ -114,8 +116,10 @@ const ICONS = {
   "mdi:close-circle": mdiCloseCircleIcon,
   "mdi:content-copy": mdiContentCopyIcon,
   "mdi:delete-outline": mdiDeleteOutlineIcon,
+  "mdi:file-outline": mdiFileOutlineIcon,
   "mdi:flash": mdiFlashIcon,
   "mdi:flash-outline": mdiFlashOutlineIcon,
+  "mdi:folder-outline": mdiFolderOutlineIcon,
   "mdi:history": mdiHistoryIcon,
   "mdi:language-markdown": mdiLanguageMarkdownIcon,
   "mdi:language-markdown-outline": mdiLanguageMarkdownOutlineIcon,

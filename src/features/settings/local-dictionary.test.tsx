@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { LOCAL_DICTIONARY_TEST_STORAGE_KEY } from "./__tests__/local-dictionary-app";
 
 const APP_ENTRY = "./__tests__/local-dictionary-app.tsx";
-const VIEWPORT = { width: 900, height: 760 };
+const VIEWPORT = { width: 900, height: 1000 };
 
 function storageChannels(app: { storage: () => Record<string, string> }) {
   const raw = app.storage()[LOCAL_DICTIONARY_TEST_STORAGE_KEY];
@@ -144,6 +144,7 @@ test("local dictionary settings: Browse is disabled and labelled while its picke
   await app.waitUntil(() => app.enabled("id:settings-dictionary-local-browse-file"), {
     timeout: 3000,
   });
+  expect(app.texts()).toContain("one.mdx");
   expect(app.texts()).toContain("/picked/one.mdx");
   expect(app.shows("id:settings-dictionary-local-error")).toBe(false);
 });
@@ -187,6 +188,71 @@ function seededLocalStorage(extra: Record<string, string> = {}): Record<string, 
   };
 }
 
+test("local dictionary settings: filters scanned dictionaries by path without changing the draft", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage(),
+  });
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("Demo dictionary");
+  const saved = storageChannels(app);
+
+  await app.type("id:settings-dictionary-local-search", "no match");
+  await app.waitFor("No matching dictionaries.");
+  expect(app.texts()).not.toContain("Demo dictionary");
+  expect(app.texts()).toContain("/dicts");
+
+  await app.press("role:button[Clear input]");
+  await app.waitFor("Demo dictionary");
+  await app.type("id:settings-dictionary-local-search", "/DICTS");
+  expect(app.texts()).toContain("Demo dictionary");
+  expect(storageChannels(app)).toEqual(saved);
+});
+
+test("local dictionary settings: sorts by entry count and restores scan order", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage(),
+  });
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("Demo dictionary");
+  await app.press("id:settings-dictionary-local-browse-file");
+  await app.waitFor("Bilingual dictionary");
+
+  const titles = () =>
+    app.texts().filter((text) => text === "Demo dictionary" || text === "Bilingual dictionary");
+  expect(titles()).toEqual(["Demo dictionary", "Bilingual dictionary"]);
+
+  await app.press("id:settings-dictionary-local-sort");
+  await app.press("role:option[By entry count]");
+  expect(titles()).toEqual(["Bilingual dictionary", "Demo dictionary"]);
+
+  await app.press("id:settings-dictionary-local-sort");
+  await app.press("role:option[Scan order]");
+  expect(titles()).toEqual(["Demo dictionary", "Bilingual dictionary"]);
+});
+
+test("local dictionary settings: separates import folders and files on wide and narrow panes", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage(),
+  });
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("Demo dictionary");
+  const folders = () => app.layout("id:settings-dictionary-local-import-folder")!;
+  const files = () => app.layout("id:settings-dictionary-local-import-file")!;
+  expect(folders().y).toBe(files().y);
+  expect(files().x).toBeGreaterThan(folders().x + folders().width);
+  expect(app.texts()).toContain("1 dictionary");
+
+  await app.setViewport(460, VIEWPORT.height);
+  await app.waitUntil(() => folders().x === files().x);
+  expect(files().y).toBeGreaterThan(folders().y + folders().height);
+});
+
 test("local dictionary settings: a source switch disables that dictionary", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,
@@ -217,6 +283,32 @@ test("local dictionary settings: shows and clears the index status", async () =>
   await app.waitUntil(() => !app.shows("id:settings-dictionary-local-index-status"), {
     timeout: 4000,
   });
+});
+
+test("local dictionary settings: shows Indexed after a new source finishes indexing", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage({ "__test.indexStatus": "pending" }),
+  });
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("Demo dictionary");
+  expect(app.texts()).not.toContain("Indexed");
+  await app.waitFor("Indexed", { timeout: 3000 });
+});
+
+test("local dictionary settings: an unreadable folder does not hide other dictionaries", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage(),
+  });
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("Demo dictionary");
+  await app.type("id:settings-dictionary-local-folder-input", "/missing");
+  await app.press("id:settings-dictionary-local-add-folder");
+  await app.waitFor("Could not open the file.");
+  expect(app.texts()).toContain("Demo dictionary");
 });
 
 test("local dictionary settings: a failed index explains the fallback", async () => {

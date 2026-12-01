@@ -417,12 +417,17 @@ settings:
     local:
       title: Local dictionary
       sources: "%{count} sources"
-      folders: Folders
-      files: Dictionary files
+      importTitle: Import dictionaries
+      importFormats: Companion MDD files load automatically.
+      folders: Scan folders
+      files: Standalone MDX files
       folderPath: Folder path
       filePath: MDX file path
       add: Add
-      browse: Browse
+      addFolder: Add folder…
+      addFiles: Add files…
+      addFolderPath: Add folder path
+      addFilePath: Add file path
       opening: Opening…
       indexing: Building the index…
       indexFailed: Some sources could not be indexed. The dictionaries still work.
@@ -435,13 +440,24 @@ settings:
         tooMany: A maximum of 32 sources is allowed.
         pickFailed: Could not open the file picker.
       preview:
-        title: Sources
-        empty: No sources yet.
+        title: Discovered dictionaries
+        search: Search dictionaries
+        noMatches: No matching dictionaries.
+        sort: Sort dictionaries
+        scanOrder: Scan order
+        entryOrder: By entry count
+        empty: Add a folder or an MDX file.
+        noDictionaries: No dictionaries found in these sources.
+        dictionaryOne: 1 dictionary
+        dictionaryCount: "%{count} dictionaries"
         loading: Checking sources…
         failed: Could not check the sources.
-        source: "%{entries} entries · %{size}%{resources}"
-        resources: " · resources"
-        scripts: " · scripts"
+        entryOne: "1 entry · %{size}"
+        entryCount: "%{entries} entries · %{size}"
+        format: MDX
+        indexed: Indexed
+        resources: Has resources
+        scripts: Runs scripts
         untitled: Untitled dictionary
         openFailed: Could not open the file.
         corrupt: The file is damaged.

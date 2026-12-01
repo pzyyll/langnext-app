@@ -20,6 +20,7 @@ const stubRuntime: LocalDictionaryRuntime = {
   scanLocal: async (directory) => {
     const scanDelay = Number((await Storage.getItem("__test.scanDelay")) ?? "0");
     if (scanDelay > 0) await new Promise((resolve) => setTimeout(resolve, scanDelay));
+    if (directory.includes("missing")) throw new Error("open_failed");
     if (directory.includes("bad")) {
       return { sources: [], errors: [{ path: directory, code: "corrupt" }] };
     }
@@ -46,10 +47,10 @@ const stubRuntime: LocalDictionaryRuntime = {
       sources: [
         {
           path: directory,
-          title: "Demo dictionary",
-          entries: 7,
+          title: directory === "/picked/one.mdx" ? "Bilingual dictionary" : "Demo dictionary",
+          entries: directory === "/picked/one.mdx" ? 120 : 7,
           bytes: 2048,
-          hasResources: true,
+          hasResources: directory !== "/picked/one.mdx",
           hasScript: directory.includes("scripted"),
         },
       ],
@@ -70,11 +71,19 @@ const stubRuntime: LocalDictionaryRuntime = {
   indexLocal: async () => {
     const calls = Number((await Storage.getItem("__test.indexCalls")) ?? "0");
     await Storage.setItem("__test.indexCalls", String(calls + 1));
+    if ((await Storage.getItem("__test.indexStatus")) === "pending") {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await Storage.setItem("__test.indexCompleted", "yes");
+    }
     return { indexed: 1, skipped: 0, failed: 0 };
   },
   indexStatus: async () => {
     const state = (await Storage.getItem("__test.indexStatus")) ?? "ready";
     if (state === "missing") return [];
+    if (state === "pending") {
+      const completed = (await Storage.getItem("__test.indexCompleted")) === "yes";
+      return [{ path: "/dicts", state: completed ? "ready" : "missing", entries: 7 }];
+    }
     if (state === "importing" && indexStatusReads++ > 0) {
       return [{ path: "/dicts", state: "ready", entries: 7 }];
     }

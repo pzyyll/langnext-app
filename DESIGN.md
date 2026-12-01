@@ -1,5 +1,21 @@
 # Langnext Design
 
+## Local Dictionary Settings
+
+The import panel separates scan folders from standalone MDX files. It stacks the two cards when the settings pane is narrow. The list below shows the dictionaries found in the draft. Search matches the name or path, and sorting affects the list only. The page keeps the shared Save action and the script consent dialog. The file picker imports MDX files and the scanner finds companion MDD files.
+
+### Motion Inventory
+
+| Change                                                             | Motion                                                                           | Reduced motion         |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ---------------------- |
+| Import, clear, remove, and Save hover and press                    | Shared `pressScale` feedback                                                     | No transition or scale |
+| Path and search field focus; sort selection                        | Shared `navigationFeedback` and focus ring                                       | Immediate change       |
+| Dictionary enabled state                                           | Shared switch track and thumb transitions                                        | Immediate change       |
+| Script consent opens or closes                                     | Shared `dialogAnimation` and focus handling                                      | Instant open or close  |
+| Counts, scan and index status, filtering, sorting, and pane resize | Update in place; do not animate rows away from the search field or during resize | Same                   |
+
+The settings pane owns scrolling. The page adds no drag or live folder monitoring.
+
 ## Quick Translate History
 
 The History button opens a recent-action menu in the Quick Translate window. Each item shows one line of source text. Selecting a record restores its original text and shows its saved translations as read-only cards. Editing the text or starting a translation returns to the current presets. The menu scrolls inside the window and does not resize it.
