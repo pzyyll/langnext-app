@@ -55,15 +55,19 @@ function hit(value: LocalLookup): LocalLookup {
 
 test("local dictionary: config trims, deduplicates, and rejects malformed sources", () => {
   const channel = createLocalDictionaryChannel(makeRuntime());
-  expect(channel.config.defaults()).toEqual({ directories: [], files: [] });
-  expect(channel.config.parse(channel.config.defaults())).toEqual({ directories: [], files: [] });
+  expect(channel.config.defaults()).toEqual({ directories: [], files: [], disabled: [] });
+  expect(channel.config.parse(channel.config.defaults())).toEqual({
+    directories: [],
+    files: [],
+    disabled: [],
+  });
   expect(
     channel.config.parse({
       files: ["  /a.mdx ", "/a.mdx"],
       directories: [" /dicts "],
       ignored: true,
     }),
-  ).toEqual({ directories: ["/dicts"], files: ["/a.mdx"] });
+  ).toEqual({ directories: ["/dicts"], files: ["/a.mdx"], disabled: [] });
   expect(channel.config.parse({ files: [1] })).toBeNull();
   expect(channel.config.parse({ files: ["   "] })).toBeNull();
   expect(channel.config.parse({ directories: [{ path: "/d" }] })).toBeNull();
@@ -151,6 +155,49 @@ test("local dictionary: an empty draft cannot be saved", () => {
   ).toBe(true);
 });
 
+test("local dictionary: returns every hit and forwards disabled sources", async () => {
+  const host = makeHost();
+  let skipped: string[] = [];
+  const channel = createLocalDictionaryChannel(
+    makeRuntime({
+      lookupLocal: async (_term, _files, _directories, disabled) => {
+        skipped = disabled;
+        return {
+          hits: [
+            {
+              entry: {
+                term: "css",
+                phonetics: [],
+                senses: [{ partOfSpeech: "", glosses: ["one"] }],
+              },
+              fullEntry: { dictionary: "a", term: "css", title: "A" },
+            },
+            {
+              entry: {
+                term: "css",
+                phonetics: [],
+                senses: [{ partOfSpeech: "", glosses: ["two"] }],
+              },
+              fullEntry: { dictionary: "b", term: "css", title: "B" },
+            },
+          ],
+          failure: null,
+        };
+      },
+    }),
+  );
+  const result = await channel.execute(
+    makeBinding({ directories: ["/d"], files: [], disabled: ["/off.mdx"] }),
+    INPUT,
+    host,
+  );
+  expect(skipped).toEqual(["/off.mdx"]);
+  expect(result).toMatchObject({
+    kind: "entry",
+    entries: [{ fullEntry: { title: "A" } }, { fullEntry: { title: "B" } }],
+  });
+});
+
 test("local dictionary: maps native hits, misses, and reader failures", async () => {
   const host = makeHost();
   const hitChannel = createLocalDictionaryChannel(
@@ -180,6 +227,15 @@ test("local dictionary: maps native hits, misses, and reader failures", async ()
       senses: [{ partOfSpeech: "n.", glosses: ["green", "red"] }],
       fullEntry: { dictionary: "source-1", term: "css" },
     },
+    entries: [
+      {
+        found: true,
+        term: "css",
+        phonetics: [{ label: "", ipa: "/ˌsiː ɛs ˈɛs/" }],
+        senses: [{ partOfSpeech: "n.", glosses: ["green", "red"] }],
+        fullEntry: { dictionary: "source-1", term: "css" },
+      },
+    ],
   });
 
   const missChannel = createLocalDictionaryChannel(makeRuntime());

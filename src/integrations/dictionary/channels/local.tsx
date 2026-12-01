@@ -1,6 +1,7 @@
 // ABOUTME: Local MDict dictionary channel: file and folder sources read by the native module.
 // ABOUTME: Its settings preview scans the draft sources and never runs AI.
 import { cleanup, effect, platform, signal, Text, View } from "nsh";
+import { Switch } from "../../../components/ui/switch";
 import { t } from "nsh/i18n";
 import localMark from "../../../../assets/icons/icon-park-outline--document-folder.svg";
 import { Button } from "../../../components/ui/button";
@@ -32,6 +33,8 @@ import {
 export interface LocalDictionaryConfig {
   directories: string[];
   files: string[];
+  /** Source paths left out of lookup. Omitted means every source is on. */
+  disabled?: string[];
 }
 
 const MAX_LOCAL_SOURCES = 32;
@@ -78,9 +81,10 @@ function parseLocalConfig(raw: unknown): LocalDictionaryConfig | null {
   const record = raw as Record<string, unknown>;
   const directories = readPathList(record.directories);
   const files = readPathList(record.files);
-  if (directories === null || files === null) return null;
+  const disabled = readPathList(record.disabled);
+  if (directories === null || files === null || disabled === null) return null;
   if (directories.length + files.length > MAX_LOCAL_SOURCES) return null;
-  return { directories, files };
+  return { directories, files, disabled };
 }
 
 function sourceCount(config: LocalDictionaryConfig): number {
@@ -319,6 +323,16 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     );
   };
 
+  const setSourceEnabled = (path: string, enabled: boolean) => {
+    const current = config().disabled ?? [];
+    const disabled = enabled
+      ? current.filter((item) => item !== path)
+      : current.includes(path)
+        ? current
+        : [...current, path];
+    props.onChange({ disabled });
+  };
+
   return (
     <View class="gap-4">
       <FormField label={t("settings.dictionary.local.folders")}>
@@ -462,20 +476,32 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
               row.kind === "source" ? (
                 <View
                   testID={`settings-dictionary-local-source-${index}`}
-                  class="gap-0.5 rounded-md border border-border px-2 py-1.5"
+                  class="flex-row items-center gap-2 rounded-md border border-border px-2 py-1.5"
                 >
-                  <Text class="truncate text-xs font-medium text-foreground">
-                    {row.source.title || t("settings.dictionary.local.preview.untitled")}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("settings.dictionary.local.preview.source", {
-                      entries: row.source.entries,
-                      size: formatBytes(row.source.bytes),
-                      resources: row.source.hasResources
-                        ? t("settings.dictionary.local.preview.resources")
-                        : "",
+                  <View class="min-w-0 flex-1 gap-0.5">
+                    <Text class="truncate text-xs font-medium text-foreground">
+                      {row.source.title || t("settings.dictionary.local.preview.untitled")}
+                    </Text>
+                    <Text class="text-xs text-muted-foreground">
+                      {t("settings.dictionary.local.preview.source", {
+                        entries: row.source.entries,
+                        size: formatBytes(row.source.bytes),
+                        resources: row.source.hasResources
+                          ? t("settings.dictionary.local.preview.resources")
+                          : "",
+                      })}
+                    </Text>
+                  </View>
+                  <Switch
+                    testID={`settings-dictionary-local-enabled-${index}`}
+                    size="sm"
+                    checked={!(config().disabled ?? []).includes(row.source.path)}
+                    disabled={props.disabled}
+                    accessibilityLabel={t("settings.dictionary.enableLabel", {
+                      name: row.source.title || t("settings.dictionary.local.preview.untitled"),
                     })}
-                  </Text>
+                    onChange={(checked) => setSourceEnabled(row.source.path, checked)}
+                  />
                 </View>
               ) : (
                 <View
@@ -535,7 +561,7 @@ export function createLocalDictionaryChannel(
     configurable: true,
     config: {
       parse: parseLocalConfig,
-      defaults: () => ({ directories: [], files: [] }),
+      defaults: () => ({ directories: [], files: [], disabled: [] }),
     },
     credential: null,
     describe: (binding) => {
@@ -570,13 +596,20 @@ export function createLocalDictionaryChannel(
           input.term,
           binding.config.files,
           binding.config.directories,
+          binding.config.disabled ?? [],
         );
       } catch {
         throw new DictionaryChannelError("invalid_response");
       }
       if (input.signal?.aborted) throw new DictionaryChannelError("cancelled");
       if (lookup.indexPending) ensureIndex(runtime, binding.config);
-      if (lookup.hit) return { kind: "entry", entry: mapHit(lookup.hit) };
+      const hits = lookup.hits?.length ? lookup.hits : lookup.hit ? [lookup.hit] : [];
+      if (hits.length > 0) {
+        const entries = hits.map((hit) => mapHit(hit));
+        const entry = entries[0];
+        if (!entry) return { kind: "not_found", term: input.term };
+        return { kind: "entry", entry, entries };
+      }
       if (lookup.failure) throw mapFailure(lookup.failure);
       return { kind: "not_found", term: input.term };
     },

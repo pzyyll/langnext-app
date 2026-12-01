@@ -11,7 +11,7 @@ function IndexApp() {
     try {
       const report = await DictionaryNative.indexLocal([FIXTURE], []);
       const status = await DictionaryNative.indexStatus([FIXTURE], []);
-      const lookup = await DictionaryNative.lookupLocal("css", [FIXTURE], []);
+      const lookup = await DictionaryNative.lookupLocal("css", [FIXTURE], [], []);
       const token = lookup.hit?.fullEntry?.dictionary;
       const render = token ? await DictionaryNative.renderEntry(token, "css", false) : null;
       result.set(JSON.stringify({ report, status, lookup, html: render?.html ?? "" }));

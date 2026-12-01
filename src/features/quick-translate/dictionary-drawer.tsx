@@ -41,7 +41,14 @@ export interface DictionaryDrawerQuery {
 
 export type DictionaryDrawerEntryState =
   | { status: "loading"; query: DictionaryDrawerQuery }
-  | { status: "entry"; query: DictionaryDrawerQuery; entry: DictionaryEntry; anki: CardAnkiState }
+  | {
+      status: "entry";
+      query: DictionaryDrawerQuery;
+      entry: DictionaryEntry;
+      /** Every dictionary that matched. Absent means just `entry`. */
+      entries?: DictionaryEntry[];
+      anki: CardAnkiState;
+    }
   | { status: "not_found"; query: DictionaryDrawerQuery }
   | { status: "error"; query: DictionaryDrawerQuery; message: string };
 
@@ -91,7 +98,13 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const fullEntryReadOnly = signal(false);
   const fullEntryFallback = signal<DictionaryFullEntryFallback | null>(null);
   const fullEntryContentHeight = signal<number | null>(null);
+  const htmlList = signal(false);
   const isFullEntry = () => fullEntry() !== null;
+  const listedEntries = () => {
+    const current = entryState();
+    if (!current) return [];
+    return current.entries && current.entries.length > 0 ? current.entries : [current.entry];
+  };
   const interactiveFullEntry = () => isFullEntry() && !fullEntryReadOnly();
   // Read-only HTML still describes the same lookup, so speak, Anki, and history stay.
   const keepsDrawerActions = () => !isFullEntry() || fullEntryReadOnly();
@@ -140,6 +153,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     autoEntryRevision++;
     fullEntryReadOnly.set(false);
     fullEntryContentHeight.set(null);
+    htmlList.set(false);
     if (fullEntry() !== null) fullEntry.set(null);
     fullEntryFallback.set(null);
     if (!reference || !props.preferHtmlEntry || platform.os !== "windows") return;
@@ -154,7 +168,11 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       ) {
         return;
       }
-      fullEntryReadOnly.set(!fullEntryOffered());
+      if (!fullEntryOffered()) {
+        htmlList.set(true);
+        return;
+      }
+      fullEntryReadOnly.set(false);
       fullEntryContentHeight.set(null);
       fullEntry.set(reference);
     });
@@ -165,6 +183,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     summaryKey = "";
     autoEntryRevision++;
     fullEntryReadOnly.set(false);
+    htmlList.set(false);
     if (fullEntry() !== null) fullEntry.set(null);
     fullEntryFallback.set(null);
   });
@@ -377,27 +396,45 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                   </Text>
                 </If>
 
-                <If when={isFullEntry() && fullEntryReadOnly()}>
-                  <View class="gap-1">
-                    <If when={(fullEntry()?.title ?? "") !== ""}>
-                      <Text
-                        testID="quick-translate-dictionary-drawer-source"
-                        class="truncate text-xs text-muted-foreground"
-                      >
-                        {fullEntry()?.title ?? ""}
-                      </Text>
-                    </If>
-                    <DictionaryFullEntry
-                      reference={fullEntry()!}
-                      readOnly
-                      theme={dictionaryEntryTheme("drawer")}
-                      onFallback={fallbackFullEntry}
-                      onClose={closeFullEntry}
-                    />
+                <If when={htmlList()}>
+                  <View class="gap-3">
+                    {listedEntries().map((entry, index) => (
+                      <View class="gap-1">
+                        <If when={(entry.fullEntry?.title ?? "") !== ""}>
+                          <Text
+                            testID={
+                              index === 0
+                                ? "quick-translate-dictionary-drawer-source"
+                                : `quick-translate-dictionary-drawer-source-${index}`
+                            }
+                            class="truncate text-xs text-muted-foreground"
+                          >
+                            {entry.fullEntry?.title ?? ""}
+                          </Text>
+                        </If>
+                        <If when={entry.fullEntry !== undefined}>
+                          <DictionaryFullEntry
+                            reference={entry.fullEntry!}
+                            readOnly
+                            theme={dictionaryEntryTheme("drawer")}
+                            onFallback={fallbackFullEntry}
+                            onClose={closeFullEntry}
+                          />
+                        </If>
+                        <If when={entry.fullEntry === undefined}>
+                          <DictionaryEntryView
+                            testIdPrefix="quick-translate-dictionary-drawer"
+                            entry={entry}
+                            contextSentence={entryState()?.query.contextSentence}
+                            onLookupSynonym={props.onDrillDown}
+                          />
+                        </If>
+                      </View>
+                    ))}
                   </View>
                 </If>
 
-                <If when={entryState() !== null && !isFullEntry()}>
+                <If when={entryState() !== null && !isFullEntry() && !htmlList()}>
                   <DictionaryEntryView
                     testIdPrefix="quick-translate-dictionary-drawer"
                     entry={entryState()!.entry}

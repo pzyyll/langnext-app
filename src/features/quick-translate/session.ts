@@ -218,6 +218,7 @@ export type SourceDictionaryState =
       status: "entry";
       term: string;
       entry: DictionaryEntry;
+      entries?: DictionaryEntry[];
       explanationLanguage: string;
     }
   | { status: "not_found"; term: string }
@@ -446,7 +447,13 @@ export function createQuickTranslateSession(
       return;
     }
 
-    drawerActiveSignal.set({ status: "entry", query, entry: outcome.result.entry, anki: idleAnki });
+    drawerActiveSignal.set({
+      status: "entry",
+      query,
+      entry: outcome.result.entry,
+      ...(outcome.result.entries ? { entries: outcome.result.entries } : {}),
+      anki: idleAnki,
+    });
     if (
       query.region === "source" &&
       !query.contextSentence &&
@@ -457,6 +464,7 @@ export function createQuickTranslateSession(
         status: "entry",
         term: query.term,
         entry: outcome.result.entry,
+        ...(outcome.result.entries ? { entries: outcome.result.entries } : {}),
         explanationLanguage: query.explanationLanguage,
       });
     }
@@ -662,6 +670,7 @@ export function createQuickTranslateSession(
       status: "entry",
       term,
       entry: outcome.result.entry,
+      ...(outcome.result.entries ? { entries: outcome.result.entries } : {}),
       explanationLanguage,
     });
   };
@@ -686,6 +695,7 @@ export function createQuickTranslateSession(
           region: "source",
         },
         entry: current.entry,
+        ...(current.entries ? { entries: current.entries } : {}),
         anki: idleAnki,
       });
       options.onOverlayOpenChange?.("dictionary-drawer", true);

@@ -49,11 +49,11 @@ fn copy_v2(directory: &Path) -> PathBuf {
 }
 
 fn lookup(term: &str, paths: &[PathBuf]) -> LocalLookup {
-    lookup_local_sync(term, &file_list(paths), &[]).expect("lookup")
+    lookup_local_sync(term, &file_list(paths), &[], &[]).expect("lookup")
 }
 
 fn lookup_in_directory(term: &str, directory: &Path) -> LocalLookup {
-    lookup_local_sync(term, &[], &[path_string(directory)]).expect("lookup")
+    lookup_local_sync(term, &[], &[path_string(directory)], &[]).expect("lookup")
 }
 
 fn token_for(term: &str, paths: &[PathBuf]) -> String {
@@ -302,6 +302,37 @@ mod lookup {
             hit.full_entry.expect("full entry").title,
             "Langnext Test Dictionary"
         );
+        assert_eq!(result.hits.len(), 1);
+    }
+
+    #[test]
+    fn every_enabled_dictionary_that_matches_is_returned() {
+        let directory = temp_dir();
+        let first = copy_fixture(&v2_mdx(), directory.path(), "one.mdx");
+        let second = copy_fixture(&v2_mdx(), directory.path(), "two.mdx");
+        let result = lookup_in_directory("css", directory.path());
+        assert_eq!(result.hits.len(), 2);
+        assert_eq!(
+            result.hit.as_ref().map(|hit| hit.entry.term.as_str()),
+            Some("css")
+        );
+
+        let disabled = lookup_local_sync(
+            "css",
+            &[],
+            &[path_string(directory.path())],
+            &[path_string(&second)],
+        )
+        .expect("lookup");
+        assert_eq!(disabled.hits.len(), 1);
+        assert_eq!(
+            disabled.hits[0]
+                .full_entry
+                .as_ref()
+                .map(|entry| entry.title.as_str()),
+            Some("Langnext Test Dictionary")
+        );
+        assert!(first.exists());
     }
 
     #[test]
@@ -365,7 +396,7 @@ mod lookup {
     #[test]
     fn a_missing_configured_directory_is_a_read_failure() {
         let missing = temp_dir().path().join("no-such-directory");
-        let result = lookup_local_sync("css", &[], &[path_string(&missing)]).expect("lookup");
+        let result = lookup_local_sync("css", &[], &[path_string(&missing)], &[]).expect("lookup");
         assert!(result.hit.is_none());
         assert_eq!(result.failure.as_deref(), Some("open_failed"));
     }
@@ -422,6 +453,7 @@ mod lookup {
             "graphic",
             &file_list(&[v2_mdx()]),
             &[path_string(directory.path())],
+            &[],
         )
         .expect("lookup");
         assert_eq!(
@@ -935,7 +967,7 @@ mod index_lookup {
     use super::*;
 
     fn baseline(term: &str, paths: &[PathBuf], directory: &Path) -> LocalLookup {
-        lookup_local_at(directory, term, &file_list(paths), &[]).expect("baseline lookup")
+        lookup_local_at(directory, term, &file_list(paths), &[], &[]).expect("baseline lookup")
     }
 
     #[test]
@@ -950,8 +982,8 @@ mod index_lookup {
         let report = index_local_at(index.path(), &file_list(&paths), &[]).expect("import");
         assert_eq!(report.indexed, 1);
         assert_eq!(report.failed, 0);
-        let indexed =
-            lookup_local_at(index.path(), "css", &file_list(&paths), &[]).expect("indexed lookup");
+        let indexed = lookup_local_at(index.path(), "css", &file_list(&paths), &[], &[])
+            .expect("indexed lookup");
         assert!(!indexed.index_pending);
         assert_eq!(indexed.hit.as_ref().expect("indexed hit").entry, summary);
 
@@ -988,8 +1020,8 @@ mod index_lookup {
             render_entry_at(empty.path(), &baseline_token, "css", false).expect("baseline render");
 
         index_local_at(index.path(), &file_list(&paths), &[]).expect("import");
-        let indexed =
-            lookup_local_at(index.path(), "css", &file_list(&paths), &[]).expect("indexed lookup");
+        let indexed = lookup_local_at(index.path(), "css", &file_list(&paths), &[], &[])
+            .expect("indexed lookup");
         let token = indexed
             .hit
             .and_then(|hit| hit.full_entry)
@@ -1013,7 +1045,7 @@ mod index_lookup {
         let redirect = baseline("redirect", &paths, empty.path());
         let redirect_summary = redirect.hit.as_ref().expect("redirect hit").entry.clone();
         index_local_at(index.path(), &file_list(&paths), &[]).expect("import");
-        let indexed = lookup_local_at(index.path(), "redirect", &file_list(&paths), &[])
+        let indexed = lookup_local_at(index.path(), "redirect", &file_list(&paths), &[], &[])
             .expect("indexed redirect");
         assert_eq!(
             indexed.hit.as_ref().expect("redirect").entry,

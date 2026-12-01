@@ -53,6 +53,8 @@ export interface LocalLookupHit {
 
 export interface LocalLookup {
   hit?: LocalLookupHit | null;
+  /** Every enabled dictionary that matched, in source order. */
+  hits?: LocalLookupHit[] | null;
   failure?: string | null;
   /** True when at least one configured source has no usable SQLite index yet. */
   indexPending?: boolean;
@@ -82,7 +84,12 @@ export interface LocalRenderedEntry {
 export interface LocalDictionaryRuntime {
   scanLocal(directory: string): Promise<LocalScanResult>;
   sourcesAvailable(files: string[], directories: string[]): Promise<boolean>;
-  lookupLocal(term: string, files: string[], directories: string[]): Promise<LocalLookup>;
+  lookupLocal(
+    term: string,
+    files: string[],
+    directories: string[],
+    disabled: string[],
+  ): Promise<LocalLookup>;
   lookupInDictionary(dictionary: string, term: string): Promise<LocalLookup>;
   renderEntry(
     dictionary: string,
@@ -100,7 +107,8 @@ export interface LocalDictionaryRuntime {
 export const nativeDictionaryRuntime: LocalDictionaryRuntime = {
   scanLocal: (directory) => DictionaryNative.scanLocal(directory),
   sourcesAvailable: (files, directories) => DictionaryNative.sourcesAvailable(files, directories),
-  lookupLocal: (term, files, directories) => DictionaryNative.lookupLocal(term, files, directories),
+  lookupLocal: (term, files, directories, disabled) =>
+    DictionaryNative.lookupLocal(term, files, directories, disabled),
   lookupInDictionary: (dictionary, term) => DictionaryNative.lookupInDictionary(dictionary, term),
   renderEntry: (dictionary, term, includeAssets) =>
     DictionaryNative.renderEntry(dictionary, term, includeAssets),

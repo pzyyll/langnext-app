@@ -158,6 +158,23 @@ function seededLocalStorage(extra: Record<string, string> = {}): Record<string, 
   };
 }
 
+test("local dictionary settings: a source switch disables that dictionary", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage(),
+  });
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("id:settings-dictionary-local-enabled-0");
+  await app.press("id:settings-dictionary-local-enabled-0");
+  await app.waitUntil(() => app.enabled("id:settings-local-save"), { timeout: 3000 });
+  await app.press("id:settings-local-save");
+  await app.waitUntil(
+    () => storageChannels(app)?.channels?.local?.config?.disabled?.includes("/dicts") === true,
+    { timeout: 3000 },
+  );
+});
+
 test("local dictionary settings: shows and clears the index status", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,

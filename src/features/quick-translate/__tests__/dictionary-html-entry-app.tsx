@@ -12,7 +12,7 @@ function HtmlEntryApp() {
   const status = signal("loading");
   void (async () => {
     try {
-      const lookup = await DictionaryNative.lookupLocal("css", [FIXTURE], []);
+      const lookup = await DictionaryNative.lookupLocal("css", [FIXTURE], [], []);
       const full = lookup.hit?.fullEntry;
       if (!full) {
         status.set("missing");

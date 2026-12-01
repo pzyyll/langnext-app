@@ -45,7 +45,7 @@ export interface DictionaryEntry {
 }
 
 export type DictionaryLookupResult =
-  | { kind: "entry"; entry: DictionaryEntry }
+  | { kind: "entry"; entry: DictionaryEntry; entries?: DictionaryEntry[] }
   | { kind: "not_found"; term: string };
 
 export interface DictionaryLookupInput {
