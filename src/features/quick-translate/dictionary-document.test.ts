@@ -51,7 +51,7 @@ test("dictionary document: puts the CSP first and carries the theme, root, and d
   expect(built.html).toContain(
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
   );
-  expect(built.html).toContain("html,body{margin:0;padding:0}");
+  expect(built.html).toContain("html,body{margin:0;padding:0;height:auto;min-height:0}");
   expect(built.html).toContain("html{color-scheme:light;");
   expect(built.html).toContain("::-webkit-scrollbar{width:8px;height:8px}");
   expect(built.html).toContain("::-webkit-scrollbar-button{display:none;width:0;height:0}");
@@ -93,7 +93,8 @@ test("dictionary document: the measure script reports height and no entry action
   const script = buildEntryMeasureScript("doc-measure");
   expect(script).toContain('type: "height"');
   expect(script).toContain("doc-measure");
-  expect(script).toContain("scrollHeight");
+  expect(script).toContain("offsetHeight");
+  expect(script).not.toContain("documentElement");
   expect(script).not.toContain("data-nsh-action");
   expect(script).not.toContain("nsh-sound:");
 });

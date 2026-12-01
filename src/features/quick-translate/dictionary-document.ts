@@ -83,7 +83,7 @@ function themeStyle(theme: EntryDocumentTheme): string {
     `--nsh-entry-font-size:${fontSize}px`,
     "}",
     `html{color-scheme:${scheme};scrollbar-width:thin;scrollbar-color:var(--nsh-entry-muted-foreground) transparent}`,
-    "html,body{margin:0;padding:0}",
+    "html,body{margin:0;padding:0;height:auto;min-height:0}",
     "::-webkit-scrollbar{width:8px;height:8px}",
     "::-webkit-scrollbar-track{background:transparent}",
     "::-webkit-scrollbar-thumb{background:var(--nsh-entry-muted-foreground);border:2px solid transparent;border-radius:999px;background-clip:padding-box}",
@@ -156,9 +156,9 @@ export function buildEntryMeasureScript(documentId: string): string {
 
   function measure() {
     var root = document.getElementById(rootId);
-    var height = root ? root.scrollHeight : 0;
-    var page = document.documentElement ? document.documentElement.scrollHeight : 0;
-    if (isFinite(page) && page > height) height = page;
+    if (!root) return;
+    var box = root.getBoundingClientRect();
+    var height = Math.max(root.offsetHeight, box.height);
     if (!isFinite(height) || height < 0) return;
     height = Math.round(height);
     if (height === lastHeight) return;

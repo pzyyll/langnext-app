@@ -378,21 +378,14 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                 </If>
 
                 <If when={isFullEntry() && fullEntryReadOnly()}>
-                  <View class="gap-2">
+                  <View class="gap-1">
                     <If when={(fullEntry()?.title ?? "") !== ""}>
-                      <View class="flex-row items-center gap-1.5">
-                        <Icon
-                          name="mdi:book-open-variant-outline"
-                          tone="muted-foreground"
-                          class="size-3.5 shrink-0"
-                        />
-                        <Text
-                          testID="quick-translate-dictionary-drawer-source"
-                          class="min-w-0 truncate text-sm font-medium text-foreground"
-                        >
-                          {fullEntry()?.title ?? ""}
-                        </Text>
-                      </View>
+                      <Text
+                        testID="quick-translate-dictionary-drawer-source"
+                        class="truncate text-xs text-muted-foreground"
+                      >
+                        {fullEntry()?.title ?? ""}
+                      </Text>
                     </If>
                     <DictionaryFullEntry
                       reference={fullEntry()!}
