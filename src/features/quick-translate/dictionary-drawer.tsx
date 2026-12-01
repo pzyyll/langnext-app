@@ -95,29 +95,23 @@ function DictionaryHitTabs(props: {
   const hit = () => props.entries[props.selected];
   return (
     <View class="gap-2">
-      <Each of={[hit()]} key={(entry) => entry?.fullEntry?.dictionary ?? entry?.term ?? ""}>
-        {(entry) => (
-          <View class="gap-2">
-            <If when={entry()?.fullEntry !== undefined}>
-              <DictionaryFullEntry
-                reference={entry()!.fullEntry!}
-                readOnly
-                theme={dictionaryEntryTheme("drawer")}
-                onFallback={props.onFallback}
-                onClose={props.onClose}
-              />
-            </If>
-            <If when={entry() !== undefined && entry()!.fullEntry === undefined}>
-              <DictionaryEntryView
-                testIdPrefix="quick-translate-dictionary-drawer"
-                entry={entry()!}
-                contextSentence={props.contextSentence}
-                onLookupSynonym={props.onDrillDown}
-              />
-            </If>
-          </View>
-        )}
-      </Each>
+      <If when={hit()?.fullEntry !== undefined}>
+        <DictionaryFullEntry
+          reference={hit()!.fullEntry!}
+          readOnly
+          theme={dictionaryEntryTheme("drawer")}
+          onFallback={props.onFallback}
+          onClose={props.onClose}
+        />
+      </If>
+      <If when={hit() !== undefined && hit()!.fullEntry === undefined}>
+        <DictionaryEntryView
+          testIdPrefix="quick-translate-dictionary-drawer"
+          entry={hit()!}
+          contextSentence={props.contextSentence}
+          onLookupSynonym={props.onDrillDown}
+        />
+      </If>
     </View>
   );
 }

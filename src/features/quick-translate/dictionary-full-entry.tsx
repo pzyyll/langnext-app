@@ -135,12 +135,17 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   const load = async (reference: DictionaryFullEntryReference, push: boolean) => {
     const stepGeneration = ++generation;
-    phase.set("loading");
-    contentHeight.set(0);
+    // A read-only page that is already shown keeps its frame and height until the
+    // next document is ready, so switching dictionaries does not blank the drawer.
+    const keepShown = props.readOnly && !push && activeStep() !== null;
+    if (!keepShown) {
+      phase.set("loading");
+      contentHeight.set(0);
+      reportHeight(null);
+    }
     audio.stop();
     clearReadyTimer();
     readyDocumentId = null;
-    reportHeight(null);
     inlineError.set(null);
     try {
       const rich = await runtime().renderEntry(reference.dictionary, reference.term, true);
