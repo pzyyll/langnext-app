@@ -471,7 +471,9 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                   </Text>
                 </If>
 
-                <If when={listedEntries().length > 1}>
+                {/* One hit goes through the same view as many: with the HTML list on,
+                    the entry is the page, and the summary is only the fallback. */}
+                <If when={htmlList() || listedEntries().length > 1}>
                   <DictionaryHitTabs
                     entries={listedEntries()}
                     selected={dictionaryTab()}
@@ -482,12 +484,13 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                   />
                 </If>
 
+                {/* The exact complement of the branch above: one of them always shows. */}
                 <If
                   when={
                     entryState() !== null &&
                     !isFullEntry() &&
-                    listedEntries().length <= 1 &&
-                    !htmlList()
+                    !htmlList() &&
+                    listedEntries().length <= 1
                   }
                 >
                   <DictionaryEntryView
