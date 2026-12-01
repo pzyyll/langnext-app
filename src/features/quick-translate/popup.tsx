@@ -59,6 +59,7 @@ import {
 } from "./alignment-document";
 import { QuickTranslateHistoryResults } from "./history-results";
 import { DictionarySelectionPill } from "./dictionary-pill";
+import { preferredPhonetic } from "./phonetic";
 import {
   createSentencePopoverTrace,
   type SentencePopoverDismissal,
@@ -2026,7 +2027,8 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   const sourceDictionaryPhonetic = () => {
     const state = props.session.sourceDictionary();
     if (state.status !== "entry") return "";
-    return state.entry.phonetics[0]?.ipa ?? "";
+    const hits = state.entries && state.entries.length > 0 ? state.entries : [state.entry];
+    return preferredPhonetic(hits);
   };
   const showSourceDictionaryAction = () =>
     hasSourceText() &&
