@@ -86,15 +86,79 @@ const ALLOWED_TAGS: &[&str] = &[
 const VOID_TAGS: &[&str] = &["br", "col", "hr", "wbr"];
 
 const ALLOWED_ATTRIBUTES: &[&str] = &[
-    "class", "id", "title", "lang", "dir", "name", "alt", "colspan", "rowspan", "scope", "align",
-    "valign", "width", "height",
+    "class",
+    "id",
+    "title",
+    "lang",
+    "dir",
+    "name",
+    "alt",
+    // Table and legacy layout attributes: a dictionary that lays its entry out
+    // with them loses the layout without them.
+    "colspan",
+    "rowspan",
+    "scope",
+    "headers",
+    "summary",
+    "align",
+    "valign",
+    "width",
+    "height",
+    "border",
+    "cellpadding",
+    "cellspacing",
+    "rules",
+    "frame",
+    "bgcolor",
+    "nowrap",
+    "hspace",
+    "vspace",
+    "clear",
+    "start",
+    "value",
+    "label",
+    "color",
+    "face",
+    "size",
 ];
 
 const SKIP_TAGS: &[&str] = &[
-    "applet", "audio", "base", "button", "canvas", "dialog", "embed", "form", "frame", "frameset",
-    "iframe", "input", "link", "math", "meta", "noframes", "noscript", "object", "optgroup",
-    "option", "param", "script", "select", "slot", "source", "style", "svg", "template",
-    "textarea", "title", "track", "video",
+    "applet",
+    "audio",
+    "base",
+    "button",
+    "canvas",
+    "dialog",
+    "embed",
+    "form",
+    "frame",
+    "frameset",
+    "iframe",
+    "input",
+    "link",
+    "listing",
+    "marquee",
+    "math",
+    "meta",
+    "noframes",
+    "noscript",
+    "object",
+    "optgroup",
+    "option",
+    "param",
+    "script",
+    "select",
+    "slot",
+    "source",
+    "style",
+    "svg",
+    "template",
+    "plaintext",
+    "textarea",
+    "title",
+    "track",
+    "video",
+    "xmp",
 ];
 
 const PASSTHROUGH_TAGS: &[&str] = &["body", "head", "html"];
@@ -225,7 +289,10 @@ fn render_element(
         context.out.push('>');
         return;
     }
-    if !ALLOWED_TAGS.contains(&name) {
+    // A dictionary may build its layout from its own tags (`<ct>`, `<dct>`),
+    // which its stylesheet turns into tables. Unwrap only a name that cannot be
+    // an element, so those blocks keep their structure.
+    if !ALLOWED_TAGS.contains(&name) && !is_plain_tag_name(name) {
         render_children(node, context);
         return;
     }
@@ -237,6 +304,16 @@ fn render_element(
     context.out.push_str("</");
     context.out.push_str(name);
     context.out.push('>');
+}
+
+fn is_plain_tag_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 32
+        && bytes[0].is_ascii_alphabetic()
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
 }
 
 fn render_anchor(

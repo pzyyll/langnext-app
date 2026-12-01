@@ -683,6 +683,35 @@ mod render {
     }
 
     #[test]
+    fn a_dictionary_defined_tag_keeps_its_structure() {
+        let record = b"<div class=\"n_c\"><dct><span class=\"en\">hello</span><span class=\"cn\">\xe4\xbd\xa0\xe5\xa5\xbd</span></dct><ct><span class=\"en\">hi</span></ct></div>";
+        let mut assets = MddResources::new(None);
+        let html = renderer::render(record, false, &mut assets)
+            .expect("render")
+            .html;
+        assert!(html.contains("<dct>"));
+        assert!(html.contains("</dct>"));
+        assert!(html.contains("<ct>"));
+        assert!(html.contains("class=\"en\""));
+
+        let legacy = b"<font color=\"#ff0000\" size=\"2\"><table border=\"1\" cellpadding=\"2\"><tr><td width=\"40\">x</td></tr></table></font>";
+        let mut assets = MddResources::new(None);
+        let kept = renderer::render(legacy, false, &mut assets)
+            .expect("render")
+            .html;
+        assert!(kept.contains("color=\"#ff0000\""));
+        assert!(kept.contains("cellpadding=\"2\""));
+        assert!(kept.contains("width=\"40\""));
+
+        let broken = b"<plaintext><b>gone</b>";
+        let mut assets = MddResources::new(None);
+        let dropped = renderer::render(broken, false, &mut assets)
+            .expect("render")
+            .html;
+        assert!(!dropped.contains("<plaintext"));
+    }
+
+    #[test]
     fn a_script_beside_the_dictionary_is_inlined_and_handlers_stay() {
         let directory = temp_dir();
         fs::write(
