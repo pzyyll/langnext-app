@@ -2,9 +2,19 @@ import { expect, test } from "nsh/test";
 import {
   DEFAULT_DICTIONARY_DRAWER_HEIGHT,
   MIN_DICTIONARY_DRAWER_HEIGHT,
+  heightChanged,
   resolveDrawerNaturalHeight,
   resolveEffectiveDrawerBounds,
 } from "./split-layout";
+
+test("heightChanged: ignores the pixel of jitter the fit and the drawer trade", () => {
+  expect(heightChanged(null, 180)).toBe(true);
+  expect(heightChanged(180, 181)).toBe(false);
+  expect(heightChanged(181, 180)).toBe(false);
+  expect(heightChanged(180, 182)).toBe(true);
+  expect(heightChanged(575, 574)).toBe(false);
+  expect(heightChanged(575, 573)).toBe(true);
+});
 
 test("resolveEffectiveDrawerBounds: defaults to min(default, natural) before user resize", () => {
   expect(

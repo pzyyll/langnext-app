@@ -27,6 +27,7 @@ import {
   MIN_DICTIONARY_DRAWER_HEIGHT,
   MIN_STREAM_PANEL_HEIGHT,
   QuickTranslateSplitLayout,
+  heightChanged,
   resolveEffectiveDrawerBounds,
 } from "../features/quick-translate/split-layout";
 import {
@@ -246,6 +247,7 @@ function QuickTranslateWindowBody(props: {
   );
   let lastScrollOffset = { x: 0, y: 0 };
   let fitId = 0;
+  let lastFitHeight: number | null = null;
   const markdownActionLabel = () =>
     t(markdownEnabledPreference() ? "quickTranslate.showPlainText" : "quickTranslate.showMarkdown");
   const ocrRecognizing = () => props.controller.ocrState().phase === "recognizing";
@@ -299,8 +301,12 @@ function QuickTranslateWindowBody(props: {
       props.controller.traceHeightFit("fit-waiting", { ready, header, content, footer });
       return;
     }
-    const id = ++fitId;
     const height = header + content + drawer + footer + ROOT_BORDER_HEIGHT;
+    // The fit resizes the window, and the drawer re-reports the height it fits to:
+    // a height that moves by a pixel re-schedules forever. Only a real change fits.
+    if (!heightChanged(lastFitHeight, Math.round(height))) return;
+    lastFitHeight = Math.round(height);
+    const id = ++fitId;
     props.controller.traceHeightFit("fit-scheduled", {
       fitId: id,
       header,
