@@ -11,35 +11,34 @@ export interface DictionarySourceTabsProps {
   testIdPrefix: string;
 }
 
-/** One tab per dictionary that matched. The selected name carries the underline. */
 export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
-  const count = props.titles.length;
-  const index = count === 0 ? 0 : Math.min(Math.max(props.selected, 0), count - 1);
+  // Read inside the JSX: a component body runs once, so a value read here
+  // would keep the first selection.
+  const chosen = (index: number) => index === props.selected;
   return (
     <Tabs
       accessibilityLabel={t("dictionary.sources")}
       class="flex-row flex-wrap items-end gap-4"
       indicatorClass="bottom-0 h-0.5 bg-brand"
     >
-      {props.titles.map((title, tabIndex) => {
-        const chosen = tabIndex === index;
-        return (
-          <Tab
-            testID={tabIndex === 0 ? props.testIdPrefix : `${props.testIdPrefix}-${tabIndex}`}
-            selected={chosen}
-            onPress={() => props.onSelect(tabIndex)}
-            class="pb-1.5"
+      {props.titles.map((title, index) => (
+        <Tab
+          testID={index === 0 ? props.testIdPrefix : `${props.testIdPrefix}-${index}`}
+          selected={chosen(index)}
+          onPress={() => props.onSelect(index)}
+          class="pb-1.5"
+        >
+          <Text
+            class={
+              chosen(index)
+                ? "text-sm font-medium text-foreground"
+                : "text-sm text-muted-foreground"
+            }
           >
-            <Text
-              class={
-                chosen ? "text-sm font-medium text-foreground" : "text-sm text-muted-foreground"
-              }
-            >
-              {title}
-            </Text>
-          </Tab>
-        );
-      })}
+            {title}
+          </Text>
+        </Tab>
+      ))}
     </Tabs>
   );
 }

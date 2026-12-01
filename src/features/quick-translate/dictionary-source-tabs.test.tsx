@@ -21,6 +21,8 @@ test("dictionary source tabs: a press selects that dictionary", async () => {
 
   await app.press("id:dictionary-source-tab-1");
   expect(app.texts()).toContain("选中:简明英汉字典增强版");
+  const moved = app.accessibility("id:dictionary-source-tab-1");
+  expect(moved?.selected).toBe(true);
   expect(app.texts()).toContain("简明英汉字典增强版的词条");
 
   await app.press("id:dictionary-source-tab-2");

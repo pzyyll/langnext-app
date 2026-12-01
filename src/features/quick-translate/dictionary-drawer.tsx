@@ -90,41 +90,34 @@ function DictionaryHitTabs(props: {
   onFallback: (reason: DictionaryFullEntryFallback) => void;
   onClose: () => void;
 }) {
-  const count = props.entries.length;
-  const index = count === 0 ? 0 : Math.min(Math.max(props.selected, 0), count - 1);
-  const entry = props.entries[index];
+  // A component body runs once, so the selected hit is read where it changes: in
+  // the JSX, and as the key that rebuilds the page for another dictionary.
+  const hit = () => props.entries[props.selected];
   return (
     <View class="gap-2">
-      <If when={count === 1 && (entry?.fullEntry?.title ?? "") !== ""}>
-        <Text
-          testID="quick-translate-dictionary-drawer-source"
-          class="truncate text-xs text-muted-foreground"
-        >
-          {entry?.fullEntry?.title ?? ""}
-        </Text>
-      </If>
-      <If when={entry?.fullEntry !== undefined}>
-        {/* The page is rebuilt per dictionary: a WebView keeps the document it loaded. */}
-        <Each of={[entry!]} key={(hit) => hit.fullEntry?.dictionary ?? hit.term}>
-          {(hit) => (
-            <DictionaryFullEntry
-              reference={hit().fullEntry!}
-              readOnly
-              theme={dictionaryEntryTheme("drawer")}
-              onFallback={props.onFallback}
-              onClose={props.onClose}
-            />
-          )}
-        </Each>
-      </If>
-      <If when={entry !== undefined && entry.fullEntry === undefined}>
-        <DictionaryEntryView
-          testIdPrefix="quick-translate-dictionary-drawer"
-          entry={entry!}
-          contextSentence={props.contextSentence}
-          onLookupSynonym={props.onDrillDown}
-        />
-      </If>
+      <Each of={[hit()]} key={(entry) => entry?.fullEntry?.dictionary ?? entry?.term ?? ""}>
+        {(entry) => (
+          <View class="gap-2">
+            <If when={entry()?.fullEntry !== undefined}>
+              <DictionaryFullEntry
+                reference={entry()!.fullEntry!}
+                readOnly
+                theme={dictionaryEntryTheme("drawer")}
+                onFallback={props.onFallback}
+                onClose={props.onClose}
+              />
+            </If>
+            <If when={entry() !== undefined && entry()!.fullEntry === undefined}>
+              <DictionaryEntryView
+                testIdPrefix="quick-translate-dictionary-drawer"
+                entry={entry()!}
+                contextSentence={props.contextSentence}
+                onLookupSynonym={props.onDrillDown}
+              />
+            </If>
+          </View>
+        )}
+      </Each>
     </View>
   );
 }
@@ -385,6 +378,19 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
             </Text>
           </If>
         </View>
+
+        <If
+          when={listedEntries().length === 1 && (listedEntries()[0]?.fullEntry?.title ?? "") !== ""}
+        >
+          <View class="shrink-0 px-4 pt-1">
+            <Text
+              testID="quick-translate-dictionary-drawer-source"
+              class="truncate text-xs text-muted-foreground"
+            >
+              {listedEntries()[0]?.fullEntry?.title ?? ""}
+            </Text>
+          </View>
+        </If>
 
         <If when={listedEntries().length > 1}>
           <View

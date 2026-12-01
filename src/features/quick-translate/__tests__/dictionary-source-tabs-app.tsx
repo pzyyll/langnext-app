@@ -32,14 +32,17 @@ function EntryBody(props: { title: string }) {
 
 function App() {
   const selected = signal(0);
+  const show = signal(true);
   return (
     <View class="w-[480px] flex-col gap-2 bg-background p-4">
-      <DictionarySourceTabs
-        titles={TITLES}
-        selected={selected()}
-        testIdPrefix="dictionary-source-tab"
-        onSelect={(index) => selected.set(index)}
-      />
+      <If when={show()}>
+        <DictionarySourceTabs
+          titles={TITLES}
+          selected={selected()}
+          testIdPrefix="dictionary-source-tab"
+          onSelect={(index) => selected.set(index)}
+        />
+      </If>
       <Text testID="dictionary-source-chosen">{`选中:${TITLES[selected()]}`}</Text>
       <EntryBody title={TITLES[selected()]} />
       <Each of={[TITLES[selected()]]} key={(title) => title}>
