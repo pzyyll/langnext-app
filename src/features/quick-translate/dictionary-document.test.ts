@@ -58,7 +58,10 @@ test("dictionary document: puts the CSP first and carries the theme, root, and d
   const dark = buildEntryDocument(fragment, { ...THEME, colorScheme: "dark" }, "doc-dark");
   if ("oversize" in dark) throw new Error("unexpected oversize document");
   expect(dark.html).toContain("html{color-scheme:dark;");
-  expect(built.html).toContain("#nsh-entry-root button:focus-visible{outline:2px solid ");
+  expect(built.html).toContain(
+    "#nsh-entry-root button[data-nsh-action]:focus-visible{outline:2px solid ",
+  );
+  expect(built.html).not.toContain("#nsh-entry-root a{color");
   expect(built.html).toContain("--nsh-entry-foreground:#1a1a1a;");
   expect(built.html).toContain("--nsh-entry-muted-foreground:#666666;");
   expect(built.html).toContain("--nsh-entry-border:#dddddd;");

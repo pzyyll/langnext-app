@@ -193,6 +193,10 @@ fn render_element(
             render_stylesheet(element, context);
             return;
         }
+        "style" => {
+            render_style_element(node, context);
+            return;
+        }
         "img" => {
             render_image(element, context);
             return;
@@ -375,6 +379,29 @@ fn render_stylesheet(element: &scraper::node::Element, context: &mut RenderConte
     context.out.push_str("</style>");
 }
 
+fn render_style_element(node: NodeRef<'_, Node>, context: &mut RenderContext<'_, '_>) {
+    if !context.include_assets {
+        return;
+    }
+    let mut css = String::new();
+    for child in node.children() {
+        if let Node::Text(text) = child.value() {
+            css.push_str(&text.text);
+        }
+    }
+    let css = sanitize_css(&css, "", context);
+    if css.trim().is_empty() {
+        return;
+    }
+    if !context.reserve(css.len().saturating_add(15)) {
+        context.skip_asset();
+        return;
+    }
+    context.out.push_str("<style>");
+    context.out.push_str(&css);
+    context.out.push_str("</style>");
+}
+
 fn render_image(element: &scraper::node::Element, context: &mut RenderContext<'_, '_>) {
     if !context.include_assets {
         return;
@@ -433,6 +460,13 @@ fn push_image_start(out: &mut String, src: &str) {
 
 fn write_global_attributes(element: &scraper::node::Element, context: &mut RenderContext<'_, '_>) {
     for (name, value) in element.attrs() {
+        if name.eq_ignore_ascii_case("style") {
+            let css = sanitize_css(value, "", context);
+            if !css.trim().is_empty() {
+                write_attribute(&mut context.out, "style", &css);
+            }
+            continue;
+        }
         if !ALLOWED_ATTRIBUTES.contains(&name) {
             continue;
         }

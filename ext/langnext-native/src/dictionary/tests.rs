@@ -530,7 +530,7 @@ mod render {
         assert!(!html.contains("@import"));
         assert!(!html.contains("expression("));
         assert!(!html.contains("javascript:"));
-        assert!(!html.contains("injected"));
+        assert!(html.contains(".injected{color:blue}"));
         assert!(html.contains("Local anchor target."));
     }
 
@@ -648,7 +648,8 @@ mod render {
         let mdx = copy_fixture(&v2_mdx(), directory.path(), "langnext-v2.mdx");
         let token = issue_reference(&mdx).expect("reference");
         let without = render_entry_sync(&token, "css", true).expect("render without mdd");
-        assert!(!without.html.contains("<style>"));
+        assert!(without.html.contains(".injected{color:blue}"));
+        assert!(!without.html.contains("color: green"));
         // The stylesheet link is a missing asset until the MDD appears.
         assert_eq!(without.skipped_assets, 1);
 
@@ -656,6 +657,30 @@ mod render {
         let with = render_entry_sync(&token, "css", true).expect("render with mdd");
         assert!(with.html.contains("<style>"));
         assert!(with.html.contains("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn a_stylesheet_beside_the_dictionary_and_inline_style_are_kept() {
+        let directory = temp_dir();
+        fs::write(
+            directory.path().join("nlwk.css"),
+            b".each_first{color:#ffffff;background:#0072c6}",
+        )
+        .expect("css");
+        let record = b"<link rel=\"stylesheet\" href=\"nlwk.css\"><div class=\"each_first\" style=\"display:block\">tab</div><div style=\"display:none\">hidden</div><div style=\"background:url(javascript:alert(1))\">x</div><style>body{font-family:Georgia}</style>";
+        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let result = renderer::render(record, true, &mut assets).expect("render");
+        assert!(result.html.contains(".each_first{color:#ffffff"));
+        assert!(result.html.contains("style=\"display:block\""));
+        assert!(result.html.contains("style=\"display:none\""));
+        assert!(result.html.contains("font-family:Georgia"));
+        assert!(!result.html.contains("javascript:"));
+        assert!(!result.html.contains("<script"));
+
+        let escape = b"<link rel=\"stylesheet\" href=\"../nlwk.css\">";
+        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let escaped = renderer::render(escape, true, &mut assets).expect("render");
+        assert!(!escaped.html.contains(".each_first"));
     }
 }
 

@@ -837,9 +837,13 @@ fn with_mdd_only<T>(
 fn render_record(
     record: &[u8],
     mdd: Option<&Mdd>,
+    directory: Option<&Path>,
     include_assets: bool,
 ) -> Result<LocalRenderedEntry, String> {
     let mut assets = MddResources::new(mdd);
+    if let Some(directory) = directory {
+        assets = assets.in_directory(directory);
+    }
     render::render(record, include_assets, &mut assets)
 }
 
@@ -858,12 +862,13 @@ fn render_entry_at(
         && let Ok(index::SourceState::Ready { id, .. }) = index.state(&reference.path, stamp)
         && let Ok(Some(entry)) = resolve_indexed_entry(&index, id, &reference.path, term)
     {
+        let folder = reference.path.parent();
         if include_assets {
             return with_mdd_only(&reference.path, |mdd| {
-                render_record(&entry.record, mdd, true)
+                render_record(&entry.record, mdd, folder, true)
             });
         }
-        return render_record(&entry.record, None, false);
+        return render_record(&entry.record, None, folder, false);
     }
     render_entry_sync(dictionary, term, include_assets)
 }
@@ -961,12 +966,12 @@ fn render_entry_sync(
     let reference = read_reference(dictionary)?;
     if include_assets {
         with_open_assets(&reference.path, |mdx, mdd| {
-            render_entry_with(mdx, mdd, term, true)
+            render_entry_with(mdx, mdd, &reference.path, term, true)
         })
     } else {
         // Asset-free rendering never opens the MDD, even when one exists.
         with_open_mdx(&reference.path, |mdx| {
-            render_entry_with(mdx, None, term, false)
+            render_entry_with(mdx, None, &reference.path, term, false)
         })
     }
 }
@@ -974,12 +979,12 @@ fn render_entry_sync(
 fn render_entry_with(
     mdx: &Mdx,
     mdd: Option<&Mdd>,
+    path: &Path,
     term: &str,
     include_assets: bool,
 ) -> Result<LocalRenderedEntry, String> {
     let entry = resolve_entry(mdx, term)?.ok_or_else(|| code::MISSING.to_owned())?;
-    let mut assets = MddResources::new(mdd);
-    render::render(&entry.record, include_assets, &mut assets)
+    render_record(&entry.record, mdd, path.parent(), include_assets)
 }
 
 fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
@@ -1090,11 +1095,21 @@ fn canonical_or_original(path: &Path) -> PathBuf {
 
 pub(crate) struct MddResources<'a> {
     mdd: Option<&'a Mdd>,
+    /// Directory that holds the MDX. Stylesheets may live here instead of an MDD.
+    directory: Option<PathBuf>,
 }
 
 impl<'a> MddResources<'a> {
     fn new(mdd: Option<&'a Mdd>) -> Self {
-        Self { mdd }
+        Self {
+            mdd,
+            directory: None,
+        }
+    }
+
+    fn in_directory(mut self, directory: &Path) -> Self {
+        self.directory = Some(directory.to_path_buf());
+        self
     }
 
     /// Resolves a link or CSS URL to the exact key stored in the MDD.
@@ -1132,10 +1147,55 @@ impl<'a> MddResources<'a> {
 
     /// Reads one asset after resolving its key.
     fn read(&self, key: &str) -> Option<Vec<u8>> {
+        if let Some(bytes) = self.read_mdd(key) {
+            return Some(bytes);
+        }
+        self.read_companion(key)
+    }
+
+    fn read_mdd(&self, key: &str) -> Option<Vec<u8>> {
         let key = self.resolve(key)?;
         let mdd = self.mdd?;
         mdd.lookup(&key).ok().flatten().map(|(_, bytes)| bytes)
     }
+
+    /// Reads a stylesheet or image that sits next to the MDX, not inside an MDD.
+    fn read_companion(&self, href: &str) -> Option<Vec<u8>> {
+        let directory = self.directory.as_ref()?;
+        let path = companion_path(directory, href)?;
+        let bytes = fs::read(path).ok()?;
+        if bytes.len() as u64 > MAX_ASSET_BYTES {
+            return None;
+        }
+        Some(bytes)
+    }
+}
+
+/// A relative path that stays inside the dictionary directory.
+fn companion_path(directory: &Path, href: &str) -> Option<PathBuf> {
+    let href = href.split(['?', '#']).next().unwrap_or(href).trim();
+    if href.is_empty() || href.contains(':') || href.starts_with("//") {
+        return None;
+    }
+    let relative = href.trim_start_matches(['/', '\\']).replace('\\', "/");
+    let mut path = directory.to_path_buf();
+    let mut pushed = false;
+    for part in relative.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => return None,
+            other => {
+                path.push(other);
+                pushed = true;
+            }
+        }
+    }
+    if !pushed {
+        return None;
+    }
+    let root = directory.canonicalize().ok()?;
+    let full = path.canonicalize().ok()?;
+    full.starts_with(&root).then_some(full)
 }
 
 fn normalize_mdd_key(key: &str) -> String {
