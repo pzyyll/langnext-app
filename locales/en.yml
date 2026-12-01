@@ -534,6 +534,7 @@ languageDetection:
     missingPreferredLanguage: Set the target language for your native language, or choose a concrete target language.
 dictionary:
   seeDictionary: See dictionary
+  untitled: Dictionary
   loading: Looking up word…
   lookUp: Look up
   openFullEntry: Open full entry

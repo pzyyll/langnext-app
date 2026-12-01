@@ -534,6 +534,7 @@ languageDetection:
     missingPreferredLanguage: 请设置母语对应的目标语言，或选择具体的目标语言。
 dictionary:
   seeDictionary: 查询词典
+  untitled: 词典
   loading: 正在查词…
   lookUp: 查词
   openFullEntry: 查看完整词条

@@ -1,4 +1,5 @@
 import { effect, platform, Scroll, signal, Text, View, WebView, type ViewRef } from "nsh";
+import { Tab, Tabs } from "nsh/base";
 import { t } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Button } from "../../components/ui/button";
@@ -76,6 +77,74 @@ export interface DockedDictionaryDrawerProps {
   preferHtmlEntry?: boolean;
 }
 
+function dictionaryTitle(entry: DictionaryEntry): string {
+  const title = entry.fullEntry?.title?.trim() ?? "";
+  return title === "" ? t("dictionary.untitled") : title;
+}
+
+function DictionaryHitTabs(props: {
+  entries: DictionaryEntry[];
+  selected: number;
+  onSelect: (index: number) => void;
+  contextSentence: string | undefined;
+  onDrillDown: (term: string) => void;
+  onFallback: (reason: DictionaryFullEntryFallback) => void;
+  onClose: () => void;
+}) {
+  const count = props.entries.length;
+  const index = count === 0 ? 0 : Math.min(Math.max(props.selected, 0), count - 1);
+  const entry = props.entries[index];
+  return (
+    <View class="gap-2">
+      <If when={count > 1}>
+        <Tabs class="flex-row flex-wrap items-center gap-1">
+          {props.entries.map((item, tabIndex) => (
+            <Tab
+              testID={
+                tabIndex === 0
+                  ? "quick-translate-dictionary-drawer-source"
+                  : `quick-translate-dictionary-drawer-source-${tabIndex}`
+              }
+              selected={tabIndex === index}
+              onPress={() => props.onSelect(tabIndex)}
+              class="group max-w-full rounded-lg px-2 py-1 selected:bg-brand-soft"
+            >
+              <Text class="truncate text-xs text-muted-foreground group-selected:font-medium group-selected:text-brand">
+                {dictionaryTitle(item)}
+              </Text>
+            </Tab>
+          ))}
+        </Tabs>
+      </If>
+      <If when={count === 1 && (entry?.fullEntry?.title ?? "") !== ""}>
+        <Text
+          testID="quick-translate-dictionary-drawer-source"
+          class="truncate text-xs text-muted-foreground"
+        >
+          {entry?.fullEntry?.title ?? ""}
+        </Text>
+      </If>
+      <If when={entry?.fullEntry !== undefined}>
+        <DictionaryFullEntry
+          reference={entry!.fullEntry!}
+          readOnly
+          theme={dictionaryEntryTheme("drawer")}
+          onFallback={props.onFallback}
+          onClose={props.onClose}
+        />
+      </If>
+      <If when={entry !== undefined && entry.fullEntry === undefined}>
+        <DictionaryEntryView
+          testIdPrefix="quick-translate-dictionary-drawer"
+          entry={entry!}
+          contextSentence={props.contextSentence}
+          onLookupSynonym={props.onDrillDown}
+        />
+      </If>
+    </View>
+  );
+}
+
 /** Non-modal docked lexical dictionary drawer mounted between the translation scroll view and footer. */
 export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const active = () => props.state.active;
@@ -99,6 +168,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const fullEntryFallback = signal<DictionaryFullEntryFallback | null>(null);
   const fullEntryContentHeight = signal<number | null>(null);
   const htmlList = signal(false);
+  const dictionaryTab = signal(0);
   const isFullEntry = () => fullEntry() !== null;
   const listedEntries = () => {
     const current = entryState();
@@ -154,6 +224,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     fullEntryReadOnly.set(false);
     fullEntryContentHeight.set(null);
     htmlList.set(false);
+    dictionaryTab.set(0);
     if (fullEntry() !== null) fullEntry.set(null);
     fullEntryFallback.set(null);
     if (!reference || !props.preferHtmlEntry || platform.os !== "windows") return;
@@ -184,6 +255,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     autoEntryRevision++;
     fullEntryReadOnly.set(false);
     htmlList.set(false);
+    dictionaryTab.set(0);
     if (fullEntry() !== null) fullEntry.set(null);
     fullEntryFallback.set(null);
   });
@@ -397,41 +469,15 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                 </If>
 
                 <If when={htmlList()}>
-                  <View class="gap-3">
-                    {listedEntries().map((entry, index) => (
-                      <View class="gap-1">
-                        <If when={(entry.fullEntry?.title ?? "") !== ""}>
-                          <Text
-                            testID={
-                              index === 0
-                                ? "quick-translate-dictionary-drawer-source"
-                                : `quick-translate-dictionary-drawer-source-${index}`
-                            }
-                            class="truncate text-xs text-muted-foreground"
-                          >
-                            {entry.fullEntry?.title ?? ""}
-                          </Text>
-                        </If>
-                        <If when={entry.fullEntry !== undefined}>
-                          <DictionaryFullEntry
-                            reference={entry.fullEntry!}
-                            readOnly
-                            theme={dictionaryEntryTheme("drawer")}
-                            onFallback={fallbackFullEntry}
-                            onClose={closeFullEntry}
-                          />
-                        </If>
-                        <If when={entry.fullEntry === undefined}>
-                          <DictionaryEntryView
-                            testIdPrefix="quick-translate-dictionary-drawer"
-                            entry={entry}
-                            contextSentence={entryState()?.query.contextSentence}
-                            onLookupSynonym={props.onDrillDown}
-                          />
-                        </If>
-                      </View>
-                    ))}
-                  </View>
+                  <DictionaryHitTabs
+                    entries={listedEntries()}
+                    selected={dictionaryTab()}
+                    onSelect={(index) => dictionaryTab.set(index)}
+                    contextSentence={entryState()?.query.contextSentence}
+                    onDrillDown={props.onDrillDown}
+                    onFallback={fallbackFullEntry}
+                    onClose={closeFullEntry}
+                  />
                 </If>
 
                 <If when={entryState() !== null && !isFullEntry() && !htmlList()}>
