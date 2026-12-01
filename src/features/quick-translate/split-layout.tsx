@@ -22,18 +22,6 @@ export const BOTTOM_RESIZE_HANDLE_HEIGHT = 8;
 const STREAM_OVERFLOW_TOLERANCE = 2;
 const KEYBOARD_RESIZE_STEP = 24;
 
-/**
- * A height that moved by less than this is layout jitter, not a size the user
- * asked for. The drawer reports its natural height and the popup fits to it, so
- * an unguarded 1px wobble makes both chase each other every frame.
- */
-export const HEIGHT_JITTER_PX = 2;
-
-/** Whether `next` is a real change from `previous`, rather than jitter. */
-export function heightChanged(previous: number | null, next: number): boolean {
-  return previous === null || Math.abs(next - previous) >= HEIGHT_JITTER_PX;
-}
-
 export interface EffectiveDrawerBoundsOptions {
   naturalHeight: number;
   preferredHeight: number | null;

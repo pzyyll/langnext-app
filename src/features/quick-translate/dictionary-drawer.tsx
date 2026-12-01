@@ -25,7 +25,6 @@ import type { QuickSpeechCoordinator } from "./speech";
 import {
   BOTTOM_RESIZE_HANDLE_HEIGHT,
   MIN_DICTIONARY_DRAWER_HEIGHT,
-  heightChanged,
   resolveDrawerNaturalHeight,
 } from "./split-layout";
 
@@ -153,7 +152,6 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const keepsDrawerActions = () => !isFullEntry() || fullEntryReadOnly();
   let fullEntryOpener: ViewRef | null = null;
   let hasResolvedOpenEntry = false;
-  let reportedNaturalHeight: number | null = null;
   let summaryKey = "";
   let autoEntryRevision = 0;
 
@@ -241,10 +239,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       topSectionHeight.set(INITIAL_DRAWER_TOP_HEIGHT);
       bodyContentHeight.set(INITIAL_DRAWER_BODY_HEIGHT);
       fullEntryContentHeight.set(null);
-      if (heightChanged(reportedNaturalHeight, MIN_DICTIONARY_DRAWER_HEIGHT)) {
-        reportedNaturalHeight = MIN_DICTIONARY_DRAWER_HEIGHT;
-        props.onLayoutHeight?.(MIN_DICTIONARY_DRAWER_HEIGHT);
-      }
+      props.onLayoutHeight?.(MIN_DICTIONARY_DRAWER_HEIGHT);
       return;
     }
     const full = interactiveFullEntry();
@@ -264,12 +259,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
         BOTTOM_RESIZE_HANDLE_HEIGHT +
         DRAWER_TOP_BORDER_HEIGHT,
     });
-    // The popup fits its window to this height, and the fit re-measures the body:
-    // a 1px wobble here would keep both running.
-    if (heightChanged(reportedNaturalHeight, natural)) {
-      reportedNaturalHeight = natural;
-      props.onLayoutHeight?.(natural);
-    }
+    props.onLayoutHeight?.(natural);
   });
 
   return (
