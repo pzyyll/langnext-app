@@ -523,13 +523,12 @@ mod render {
         assert!(html.contains("href=\"#local\""));
         assert!(html.contains("<a href=\"nsh-entry:graphic\""));
         assert!(html.contains("nsh-entry:css"));
-        assert!(!html.contains("<script"));
-        assert!(!html.contains("alert("));
-        assert!(!html.contains("onclick"));
+        assert!(html.contains("<script>alert('no')</script>"));
+        assert!(html.contains("onclick=\"alert(1)\""));
+        assert!(!html.contains("javascript:"));
         assert!(!html.contains("example.com"));
         assert!(!html.contains("@import"));
         assert!(!html.contains("expression("));
-        assert!(!html.contains("javascript:"));
         assert!(html.contains(".injected{color:blue}"));
         assert!(html.contains("Local anchor target."));
     }
@@ -681,6 +680,29 @@ mod render {
         let mut assets = MddResources::new(None).in_directory(directory.path());
         let escaped = renderer::render(escape, true, &mut assets).expect("render");
         assert!(!escaped.html.contains(".each_first"));
+    }
+
+    #[test]
+    fn a_script_beside_the_dictionary_is_inlined_and_handlers_stay() {
+        let directory = temp_dir();
+        fs::write(
+            directory.path().join("tabs.js"),
+            b"function js_display(s,num){return num;}",
+        )
+        .expect("script");
+        fs::write(directory.path().join("bad.js"), b"a</script><b>").expect("bad script");
+        let record = b"<script src=\"tabs.js\"></script><div onclick=\"js_display(this,0)\">tab</div><script src=\"https://example.com/x.js\"></script>";
+        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let result = renderer::render(record, true, &mut assets).expect("render");
+        assert!(result.html.contains("function js_display"));
+        assert!(result.html.contains("onclick=\"js_display(this,0)\""));
+        assert!(!result.html.contains("example.com"));
+
+        let breakout = b"<script src=\"bad.js\"></script>";
+        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let broken = renderer::render(breakout, true, &mut assets).expect("render");
+        assert!(!broken.html.contains("<b>"));
+        assert!(!broken.html.contains("function js_display"));
     }
 }
 

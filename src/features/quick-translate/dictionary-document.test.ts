@@ -20,7 +20,7 @@ const THEME: EntryDocumentTheme = {
 };
 
 const CSP =
-  "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'none'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'";
 
 const ACTIVE_DOCUMENT = "doc-active";
 

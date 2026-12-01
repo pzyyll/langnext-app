@@ -251,10 +251,10 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         props.onContentHeight?.(message.height);
         return;
       case "entry":
-        void navigate(message.key, message.anchor);
+        if (!props.readOnly) void navigate(message.key, message.anchor);
         return;
       case "sound":
-        void playSound(message.key, message.documentId);
+        if (!props.readOnly) void playSound(message.key, message.documentId);
         return;
     }
   };

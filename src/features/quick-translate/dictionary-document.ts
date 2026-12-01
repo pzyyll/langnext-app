@@ -13,7 +13,7 @@ export const ENTRY_DOCUMENT_MAX_BYTES = 1_572_864;
 const ENTRY_CONTENT_ROOT_ID = "nsh-entry-root";
 const DEFAULT_FONT_SIZE = 16;
 const CSP =
-  "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'none'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'";
 
 const PERCENT_ESCAPE = /%(?:[0-9A-Fa-f]{2})/;
 

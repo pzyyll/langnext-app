@@ -197,6 +197,10 @@ fn render_element(
             render_style_element(node, context);
             return;
         }
+        "script" => {
+            render_script_element(node, element, context);
+            return;
+        }
         "img" => {
             render_image(element, context);
             return;
@@ -402,6 +406,51 @@ fn render_style_element(node: NodeRef<'_, Node>, context: &mut RenderContext<'_,
     context.out.push_str("</style>");
 }
 
+fn render_script_element(
+    node: NodeRef<'_, Node>,
+    element: &scraper::node::Element,
+    context: &mut RenderContext<'_, '_>,
+) {
+    if !context.include_assets {
+        return;
+    }
+    let code = if let Some(src) = element.attr("src") {
+        let src = decode_component(src.trim());
+        if src.is_empty() || has_scheme(&src) || src.starts_with("//") {
+            context.skip_asset();
+            return;
+        }
+        let Some(bytes) = context.assets.read(&src) else {
+            context.skip_asset();
+            return;
+        };
+        String::from_utf8_lossy(&bytes).into_owned()
+    } else {
+        let mut code = String::new();
+        for child in node.children() {
+            if let Node::Text(text) = child.value() {
+                code.push_str(&text.text);
+            }
+        }
+        code
+    };
+    if code.trim().is_empty() || script_breaks_out(&code) {
+        context.skip_asset();
+        return;
+    }
+    if !context.reserve(code.len().saturating_add(17)) {
+        context.skip_asset();
+        return;
+    }
+    context.out.push_str("<script>");
+    context.out.push_str(&code);
+    context.out.push_str("</script>");
+}
+
+fn script_breaks_out(code: &str) -> bool {
+    code.to_ascii_lowercase().contains("</script")
+}
+
 fn render_image(element: &scraper::node::Element, context: &mut RenderContext<'_, '_>) {
     if !context.include_assets {
         return;
@@ -460,6 +509,12 @@ fn push_image_start(out: &mut String, src: &str) {
 
 fn write_global_attributes(element: &scraper::node::Element, context: &mut RenderContext<'_, '_>) {
     for (name, value) in element.attrs() {
+        if is_event_handler(name) {
+            if !value.contains('<') {
+                write_attribute(&mut context.out, name, value);
+            }
+            continue;
+        }
         if name.eq_ignore_ascii_case("style") {
             let css = sanitize_css(value, "", context);
             if !css.trim().is_empty() {
@@ -472,6 +527,27 @@ fn write_global_attributes(element: &scraper::node::Element, context: &mut Rende
         }
         write_attribute(&mut context.out, name, value);
     }
+}
+
+fn is_event_handler(name: &str) -> bool {
+    const HANDLERS: &[&str] = &[
+        "onclick",
+        "ondblclick",
+        "onmousedown",
+        "onmouseup",
+        "onmouseover",
+        "onmouseout",
+        "onmousemove",
+        "onkeydown",
+        "onkeyup",
+        "onkeypress",
+        "onchange",
+        "onfocus",
+        "onblur",
+    ];
+    HANDLERS
+        .iter()
+        .any(|handler| name.eq_ignore_ascii_case(handler))
 }
 
 fn write_attribute(out: &mut String, name: &str, value: &str) {
