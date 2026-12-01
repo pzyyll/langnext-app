@@ -197,7 +197,7 @@ export function buildEntryMeasureScript(documentId: string): string {
     if (!target || typeof target.closest !== "function") return;
     var link = target.closest("a[href]");
     if (!link) return;
-    var href = (link.getAttribute("href") || "").replace(/^\s+/, "").toLowerCase();
+    var href = (link.getAttribute("href") || "").replace(/^\\s+/, "").toLowerCase();
     if (href.indexOf("nsh-entry:") === 0 || href.indexOf("nsh-sound:") === 0) {
       event.preventDefault();
     }
