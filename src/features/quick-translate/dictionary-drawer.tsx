@@ -82,10 +82,58 @@ function dictionaryTitle(entry: DictionaryEntry): string {
   return title === "" ? t("dictionary.untitled") : title;
 }
 
-function DictionaryHitTabs(props: {
+function DictionaryTabStrip(props: {
   entries: DictionaryEntry[];
   selected: number;
   onSelect: (index: number) => void;
+}) {
+  const count = props.entries.length;
+  const index = count === 0 ? 0 : Math.min(Math.max(props.selected, 0), count - 1);
+  return (
+    <Tabs
+      accessibilityLabel={t("dictionary.sources")}
+      class="flex-row flex-wrap items-end gap-3"
+      indicatorClass="bottom-0 h-0.5 bg-brand"
+    >
+      {props.entries.map((item, tabIndex) => {
+        const title = dictionaryTitle(item);
+        const chosen = tabIndex === index;
+        return (
+          <Tab
+            testID={
+              tabIndex === 0
+                ? "quick-translate-dictionary-drawer-source"
+                : `quick-translate-dictionary-drawer-source-${tabIndex}`
+            }
+            selected={chosen}
+            onPress={() => props.onSelect(tabIndex)}
+            class="pb-1"
+          >
+            <Button
+              variant="ghost"
+              size="xs"
+              class="h-auto rounded-md px-1"
+              accessibilityLabel={title}
+              onPress={() => props.onSelect(tabIndex)}
+            >
+              <Text
+                class={
+                  chosen ? "text-sm font-medium text-foreground" : "text-sm text-muted-foreground"
+                }
+              >
+                {title}
+              </Text>
+            </Button>
+          </Tab>
+        );
+      })}
+    </Tabs>
+  );
+}
+
+function DictionaryHitTabs(props: {
+  entries: DictionaryEntry[];
+  selected: number;
   contextSentence: string | undefined;
   onDrillDown: (term: string) => void;
   onFallback: (reason: DictionaryFullEntryFallback) => void;
@@ -96,30 +144,6 @@ function DictionaryHitTabs(props: {
   const entry = props.entries[index];
   return (
     <View class="gap-2">
-      <If when={count > 1}>
-        <Tabs
-          accessibilityLabel={t("dictionary.sources")}
-          class="flex-row flex-wrap items-end gap-4"
-          indicatorClass="bottom-0 h-0.5 bg-brand"
-        >
-          {props.entries.map((item, tabIndex) => (
-            <Tab
-              testID={
-                tabIndex === 0
-                  ? "quick-translate-dictionary-drawer-source"
-                  : `quick-translate-dictionary-drawer-source-${tabIndex}`
-              }
-              selected={tabIndex === index}
-              onPress={() => props.onSelect(tabIndex)}
-              class="group max-w-full pb-1.5"
-            >
-              <Text class="pointer-events-none truncate text-sm text-muted-foreground group-selected:font-medium group-selected:text-foreground">
-                {dictionaryTitle(item)}
-              </Text>
-            </Tab>
-          ))}
-        </Tabs>
-      </If>
       <If when={count === 1 && (entry?.fullEntry?.title ?? "") !== ""}>
         <Text
           testID="quick-translate-dictionary-drawer-source"
@@ -399,6 +423,15 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               {props.speech.drawerDictionaryError() ?? ""}
             </Text>
           </If>
+          <If when={htmlList() && listedEntries().length > 1}>
+            <View class="px-4 pt-1">
+              <DictionaryTabStrip
+                entries={listedEntries()}
+                selected={dictionaryTab()}
+                onSelect={(index) => dictionaryTab.set(index)}
+              />
+            </View>
+          </If>
         </View>
 
         <View class="min-h-0 flex-1">
@@ -476,7 +509,6 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                   <DictionaryHitTabs
                     entries={listedEntries()}
                     selected={dictionaryTab()}
-                    onSelect={(index) => dictionaryTab.set(index)}
                     contextSentence={entryState()?.query.contextSentence}
                     onDrillDown={props.onDrillDown}
                     onFallback={fallbackFullEntry}
