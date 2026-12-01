@@ -1,5 +1,4 @@
 import { effect, platform, Scroll, signal, Text, View, WebView, type ViewRef } from "nsh";
-import { Tab, Tabs } from "nsh/base";
 import { t } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Button } from "../../components/ui/button";
@@ -9,6 +8,7 @@ import type { LanguageId } from "../../framework/languages";
 import type { DictionaryEntry, DictionaryFullEntryReference } from "../../integrations/dictionary";
 import { AnkiAddButton, AnkiStatusText, type CardAnkiState } from "./anki-control";
 import { DictionaryEntryView } from "./dictionary-entry";
+import { DictionarySourceTabs } from "./dictionary-source-tabs";
 import { resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
 import {
   DictionaryFullEntry,
@@ -82,55 +82,6 @@ function dictionaryTitle(entry: DictionaryEntry): string {
   return title === "" ? t("dictionary.untitled") : title;
 }
 
-function DictionaryTabStrip(props: {
-  entries: DictionaryEntry[];
-  selected: number;
-  onSelect: (index: number) => void;
-}) {
-  const count = props.entries.length;
-  const index = count === 0 ? 0 : Math.min(Math.max(props.selected, 0), count - 1);
-  return (
-    <Tabs
-      accessibilityLabel={t("dictionary.sources")}
-      class="flex-row flex-wrap items-end gap-3"
-      indicatorClass="bottom-0 h-0.5 bg-brand"
-    >
-      {props.entries.map((item, tabIndex) => {
-        const title = dictionaryTitle(item);
-        const chosen = tabIndex === index;
-        return (
-          <Tab
-            testID={
-              tabIndex === 0
-                ? "quick-translate-dictionary-drawer-source"
-                : `quick-translate-dictionary-drawer-source-${tabIndex}`
-            }
-            selected={chosen}
-            onPress={() => props.onSelect(tabIndex)}
-            class="pb-1"
-          >
-            <Button
-              variant="ghost"
-              size="xs"
-              class="h-auto rounded-md px-1"
-              accessibilityLabel={title}
-              onPress={() => props.onSelect(tabIndex)}
-            >
-              <Text
-                class={
-                  chosen ? "text-sm font-medium text-foreground" : "text-sm text-muted-foreground"
-                }
-              >
-                {title}
-              </Text>
-            </Button>
-          </Tab>
-        );
-      })}
-    </Tabs>
-  );
-}
-
 function DictionaryHitTabs(props: {
   entries: DictionaryEntry[];
   selected: number;
@@ -153,13 +104,18 @@ function DictionaryHitTabs(props: {
         </Text>
       </If>
       <If when={entry?.fullEntry !== undefined}>
-        <DictionaryFullEntry
-          reference={entry!.fullEntry!}
-          readOnly
-          theme={dictionaryEntryTheme("drawer")}
-          onFallback={props.onFallback}
-          onClose={props.onClose}
-        />
+        {/* The page is rebuilt per dictionary: a WebView keeps the document it loaded. */}
+        <Each of={[entry!]} key={(hit) => hit.fullEntry?.dictionary ?? hit.term}>
+          {(hit) => (
+            <DictionaryFullEntry
+              reference={hit().fullEntry!}
+              readOnly
+              theme={dictionaryEntryTheme("drawer")}
+              onFallback={props.onFallback}
+              onClose={props.onClose}
+            />
+          )}
+        </Each>
       </If>
       <If when={entry !== undefined && entry.fullEntry === undefined}>
         <DictionaryEntryView
@@ -190,6 +146,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   };
   const displayTerm = () => entryState()?.entry.term ?? active()?.query.term ?? "";
   const topSectionHeight = signal(INITIAL_DRAWER_TOP_HEIGHT);
+  const tabRowHeight = signal(0);
   const bodyContentHeight = signal(INITIAL_DRAWER_BODY_HEIGHT);
   const fullEntry = signal<DictionaryFullEntryReference | null>(null);
   const fullEntryReadOnly = signal(false);
@@ -309,7 +266,11 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       mode: full ? "full" : "summary",
       summaryBodyHeight: bodyContentHeight(),
       fullEntryBodyHeight: fullEntryContentHeight(),
-      controlsHeight: topSectionHeight() + BOTTOM_RESIZE_HANDLE_HEIGHT + DRAWER_TOP_BORDER_HEIGHT,
+      controlsHeight:
+        topSectionHeight() +
+        tabRowHeight() +
+        BOTTOM_RESIZE_HANDLE_HEIGHT +
+        DRAWER_TOP_BORDER_HEIGHT,
     });
     props.onLayoutHeight?.(natural);
   });
@@ -423,16 +384,21 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               {props.speech.drawerDictionaryError() ?? ""}
             </Text>
           </If>
-          <If when={htmlList() && listedEntries().length > 1}>
-            <View class="px-4 pt-1">
-              <DictionaryTabStrip
-                entries={listedEntries()}
-                selected={dictionaryTab()}
-                onSelect={(index) => dictionaryTab.set(index)}
-              />
-            </View>
-          </If>
         </View>
+
+        <If when={listedEntries().length > 1}>
+          <View
+            class="shrink-0 px-4 pt-1"
+            onLayout={({ bounds }) => tabRowHeight.set(bounds.size.height)}
+          >
+            <DictionarySourceTabs
+              titles={listedEntries().map(dictionaryTitle)}
+              selected={dictionaryTab()}
+              testIdPrefix="quick-translate-dictionary-drawer-source"
+              onSelect={(index) => dictionaryTab.set(index)}
+            />
+          </View>
+        </If>
 
         <View class="min-h-0 flex-1">
           <If when={interactiveFullEntry()}>
@@ -505,7 +471,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                   </Text>
                 </If>
 
-                <If when={htmlList()}>
+                <If when={listedEntries().length > 1}>
                   <DictionaryHitTabs
                     entries={listedEntries()}
                     selected={dictionaryTab()}
@@ -516,7 +482,14 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                   />
                 </If>
 
-                <If when={entryState() !== null && !isFullEntry() && !htmlList()}>
+                <If
+                  when={
+                    entryState() !== null &&
+                    !isFullEntry() &&
+                    listedEntries().length <= 1 &&
+                    !htmlList()
+                  }
+                >
                   <DictionaryEntryView
                     testIdPrefix="quick-translate-dictionary-drawer"
                     entry={entryState()!.entry}
