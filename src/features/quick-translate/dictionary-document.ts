@@ -15,6 +15,9 @@ const DEFAULT_FONT_SIZE = 16;
 const CSP =
   "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'";
 
+/** A height that moved by less than this is layout jitter, not new content. */
+const HEIGHT_JITTER_PX = 2;
+
 const PERCENT_ESCAPE = /%(?:[0-9A-Fa-f]{2})/;
 
 export interface EntryDocumentTheme {
@@ -160,7 +163,9 @@ export function buildEntryMeasureScript(documentId: string): string {
     var height = Math.max(root.offsetHeight, box.height);
     if (!isFinite(height) || height < 0) return;
     height = Math.round(height);
-    if (height === lastHeight) return;
+    // The host sizes the view to this height, and the page can lay out against
+    // its viewport: a one-pixel reply would make both resize forever.
+    if (Math.abs(height - lastHeight) < ${HEIGHT_JITTER_PX}) return;
     lastHeight = height;
     post({ type: "height", documentId: documentId, height: height });
   }
@@ -248,7 +253,8 @@ export function buildEntryBridgeScript(documentId: string): string {
     if (!isFinite(height) || height < 0) height = root.offsetHeight;
     if (!isFinite(height) || height < 0) return;
     height = Math.round(height);
-    if (height === lastHeight) return;
+    // The host sizes the view to this height; a one-pixel reply loops.
+    if (Math.abs(height - lastHeight) < ${HEIGHT_JITTER_PX}) return;
     lastHeight = height;
     post({ type: "height", documentId: documentId, height: height });
   }

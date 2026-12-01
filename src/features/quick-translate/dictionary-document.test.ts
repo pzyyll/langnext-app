@@ -99,6 +99,8 @@ test("dictionary document: the measure script reports height and forwards entry 
   expect(script).toContain("offsetHeight");
   expect(script).not.toContain("documentElement");
   expect(script).not.toContain("scrollHeight");
+  // The host sizes the view to the reported height, so a reply within 2 px is jitter.
+  expect(script).toContain("Math.abs(height - lastHeight) < 2");
   expect(script).toContain("data-nsh-action");
   expect(script).toContain('type: "entry"');
   expect(script).toContain('type: "sound"');
