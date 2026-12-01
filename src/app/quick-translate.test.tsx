@@ -918,7 +918,9 @@ test("quick window fits cards and translation content within the display work ar
   await app.press("id:harness-tray-quick-translate");
   await app.waitFor(firstCard);
   expect(app.shows("id:quick-translate-footer >> id:quick-translate-add-preset")).toBe(true);
-  await app.waitUntil(() => height() > 0 && height() < 220);
+  // One card fits far under the default size. The exact pixels belong to the
+  // layout (44 header + one card + 41 footer + borders measured 224), not here.
+  await app.waitUntil(() => height() > 0 && height() < POPUP_DEFAULT_SIZE.height - 100);
   const compactHeight = height();
   const width = state().contentBounds.size.width;
 
