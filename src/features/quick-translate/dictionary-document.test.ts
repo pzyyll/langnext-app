@@ -92,14 +92,17 @@ test("dictionary document: puts the CSP first and carries the theme, root, and d
   expect(quoted.bridgeScript).toContain(`var documentId = ${JSON.stringify('doc-"quoted"')};`);
 });
 
-test("dictionary document: the measure script reports height and no entry actions", () => {
+test("dictionary document: the measure script reports height and forwards entry actions", () => {
   const script = buildEntryMeasureScript("doc-measure");
   expect(script).toContain('type: "height"');
   expect(script).toContain("doc-measure");
   expect(script).toContain("offsetHeight");
   expect(script).not.toContain("documentElement");
-  expect(script).not.toContain("data-nsh-action");
-  expect(script).not.toContain("nsh-sound:");
+  expect(script).not.toContain("scrollHeight");
+  expect(script).toContain("data-nsh-action");
+  expect(script).toContain('type: "entry"');
+  expect(script).toContain('type: "sound"');
+  expect(script).toContain("nsh-sound:");
 });
 
 test("dictionary document: the bridge observes the content root and forwards only renderer actions", () => {

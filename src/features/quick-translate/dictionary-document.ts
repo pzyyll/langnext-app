@@ -132,7 +132,10 @@ export function buildEntryDocument(
   return { html, documentId, bridgeScript: buildEntryBridgeScript(documentId) };
 }
 
-/** Reports content height only. It does not handle links, sound, or page actions. */
+/**
+ * Sizes the read-only page to its content and forwards the two renderer actions.
+ * Entry links and sound buttons are host messages. The script does not write HTML.
+ */
 export function buildEntryMeasureScript(documentId: string): string {
   return `(function () {
   "use strict";
@@ -140,10 +143,10 @@ export function buildEntryMeasureScript(documentId: string): string {
   var rootId = "${ENTRY_CONTENT_ROOT_ID}";
   var lastHeight = -1;
 
-  function post(height) {
+  function post(message) {
     try {
       if (window.nsh && typeof window.nsh.postMessage === "function") {
-        window.nsh.postMessage(JSON.stringify({ type: "height", documentId: documentId, height: height }));
+        window.nsh.postMessage(JSON.stringify(message));
       }
     } catch (error) {
       // The host went away; there is no one left to report to.
@@ -159,15 +162,56 @@ export function buildEntryMeasureScript(documentId: string): string {
     height = Math.round(height);
     if (height === lastHeight) return;
     lastHeight = height;
-    post(height);
+    post({ type: "height", documentId: documentId, height: height });
+  }
+
+  function actionElement(target) {
+    if (!target || typeof target.closest !== "function") return null;
+    return target.closest("[data-nsh-action]");
+  }
+
+  function onActionClick(event) {
+    var element = actionElement(event.target);
+    if (!element) return;
+    var action = element.getAttribute("data-nsh-action");
+    if (action === "entry") {
+      event.preventDefault();
+      post({
+        type: "entry",
+        documentId: documentId,
+        key: element.getAttribute("data-nsh-key") || "",
+        anchor: element.getAttribute("data-nsh-anchor") || null
+      });
+    } else if (action === "sound") {
+      event.preventDefault();
+      post({
+        type: "sound",
+        documentId: documentId,
+        key: element.getAttribute("data-nsh-key") || ""
+      });
+    }
+  }
+
+  function onSchemeClick(event) {
+    var target = event.target;
+    if (!target || typeof target.closest !== "function") return;
+    var link = target.closest("a[href]");
+    if (!link) return;
+    var href = (link.getAttribute("href") || "").replace(/^\s+/, "").toLowerCase();
+    if (href.indexOf("nsh-entry:") === 0 || href.indexOf("nsh-sound:") === 0) {
+      event.preventDefault();
+    }
   }
 
   function start() {
+    post({ type: "ready", documentId: documentId });
     var root = document.getElementById(rootId);
     if (root && typeof ResizeObserver === "function") new ResizeObserver(measure).observe(root);
     measure();
   }
 
+  document.addEventListener("click", onActionClick, true);
+  document.addEventListener("click", onSchemeClick, true);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
   window.addEventListener("load", measure);
