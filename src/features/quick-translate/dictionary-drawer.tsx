@@ -22,15 +22,10 @@ import type {
 } from "./selection-types";
 import { SpeakerButton } from "./speaker-button";
 import type { QuickSpeechCoordinator } from "./speech";
-import {
-  BOTTOM_RESIZE_HANDLE_HEIGHT,
-  MIN_DICTIONARY_DRAWER_HEIGHT,
-  resolveDrawerNaturalHeight,
-} from "./split-layout";
+import { MIN_DICTIONARY_ASIDE_HEIGHT, resolveDrawerNaturalHeight } from "./split-layout";
 
 const INITIAL_DRAWER_TOP_HEIGHT = 34;
 const INITIAL_DRAWER_BODY_HEIGHT = 54;
-const DRAWER_TOP_BORDER_HEIGHT = 1;
 
 export interface DictionaryDrawerQuery {
   term: string;
@@ -70,7 +65,6 @@ export interface DockedDictionaryDrawerProps {
   onSelectionChange?: (event: TextSelectionEventPayload, fullText: string) => void;
   selectionMenu?: QuickTranslateSelectionMenu;
   onLayoutHeight?: (height: number) => void;
-  streamOverflowing?: boolean;
   ankiEnabled?: boolean;
   onAddToAnki?: () => void;
   /** Show the dictionary's sanitized HTML/CSS entry instead of the summary when possible. */
@@ -133,6 +127,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   };
   const displayTerm = () => entryState()?.entry.term ?? active()?.query.term ?? "";
   const topSectionHeight = signal(INITIAL_DRAWER_TOP_HEIGHT);
+  const sourceRowHeight = signal(0);
   const tabRowHeight = signal(0);
   const bodyContentHeight = signal(INITIAL_DRAWER_BODY_HEIGHT);
   const fullEntry = signal<DictionaryFullEntryReference | null>(null);
@@ -233,13 +228,25 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   });
 
   effect(() => {
+    const entries = listedEntries();
+    if (entries.length !== 1 || (entries[0]?.fullEntry?.title ?? "") === "") {
+      sourceRowHeight.set(0);
+    }
+    if (entries.length <= 1) {
+      tabRowHeight.set(0);
+    }
+  });
+
+  effect(() => {
     const current = active();
     if (!props.state.open || current === null) {
       hasResolvedOpenEntry = false;
       topSectionHeight.set(INITIAL_DRAWER_TOP_HEIGHT);
+      sourceRowHeight.set(0);
+      tabRowHeight.set(0);
       bodyContentHeight.set(INITIAL_DRAWER_BODY_HEIGHT);
       fullEntryContentHeight.set(null);
-      props.onLayoutHeight?.(MIN_DICTIONARY_DRAWER_HEIGHT);
+      props.onLayoutHeight?.(MIN_DICTIONARY_ASIDE_HEIGHT);
       return;
     }
     const full = interactiveFullEntry();
@@ -253,11 +260,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       mode: full ? "full" : "summary",
       summaryBodyHeight: bodyContentHeight(),
       fullEntryBodyHeight: fullEntryContentHeight(),
-      controlsHeight:
-        topSectionHeight() +
-        tabRowHeight() +
-        BOTTOM_RESIZE_HANDLE_HEIGHT +
-        DRAWER_TOP_BORDER_HEIGHT,
+      controlsHeight: topSectionHeight() + sourceRowHeight() + tabRowHeight(),
     });
     props.onLayoutHeight?.(natural);
   });
@@ -266,16 +269,14 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     <If when={props.state.open && active() !== null}>
       <View
         testID="quick-translate-dictionary-drawer"
-        class={
-          props.streamOverflowing
-            ? "min-h-0 flex-1 border-t border-ring/35 bg-surface-subtle"
-            : "min-h-0 flex-1 border-t border-border bg-surface-subtle"
-        }
+        role="region"
+        accessibilityLabel={t("dictionary.untitled")}
+        class="min-h-0 min-w-0 flex-1 bg-surface-subtle"
       >
         <View class="shrink-0" onLayout={({ bounds }) => topSectionHeight.set(bounds.size.height)}>
           <View
             testID="quick-translate-dictionary-drawer-header"
-            class="flex-row items-center justify-between gap-2 px-4 pt-2 pb-1"
+            class="flex-row items-center justify-between gap-2 px-4 pt-3 pb-1.5"
           >
             <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
               <If when={props.state.canGoBack && keepsDrawerActions()}>
@@ -376,7 +377,10 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
         <If
           when={listedEntries().length === 1 && (listedEntries()[0]?.fullEntry?.title ?? "") !== ""}
         >
-          <View class="shrink-0 px-4 pt-1">
+          <View
+            class="shrink-0 px-4 pt-1"
+            onLayout={({ bounds }) => sourceRowHeight.set(bounds.size.height)}
+          >
             <Text
               testID="quick-translate-dictionary-drawer-source"
               class="truncate text-xs text-muted-foreground"
@@ -416,7 +420,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
           <If when={!interactiveFullEntry()}>
             <Scroll class="min-h-0 flex-1">
               <View
-                class="shrink-0 px-4 pt-1 pb-2.5"
+                class="shrink-0 px-4 pt-1 pb-3"
                 onLayout={({ bounds }) => bodyContentHeight.set(bounds.size.height)}
               >
                 <If when={fullEntryFallback() !== null}>

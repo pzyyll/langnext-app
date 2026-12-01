@@ -6,6 +6,7 @@ import {
   platform,
   signal,
   token,
+  untracked,
   View,
   type ViewRef,
 } from "nsh";
@@ -23,11 +24,14 @@ import { QuickTranslateFooter, QuickTranslatePopup } from "../features/quick-tra
 import { createDictionarySelectionCoordinator } from "../features/quick-translate/selection-coordinator";
 import { createQuickSpeechCoordinator } from "../features/quick-translate/speech";
 import {
-  MAX_DICTIONARY_DRAWER_HEIGHT,
-  MIN_DICTIONARY_DRAWER_HEIGHT,
-  MIN_STREAM_PANEL_HEIGHT,
+  MAX_DICTIONARY_ASIDE_HEIGHT,
+  MAX_DICTIONARY_ASIDE_WIDTH,
+  MIN_DICTIONARY_ASIDE_HEIGHT,
+  MIN_DICTIONARY_ASIDE_WIDTH,
+  MIN_STREAM_PANEL_WIDTH,
   QuickTranslateSplitLayout,
-  resolveEffectiveDrawerBounds,
+  resolveAsideFitHeight,
+  resolveEffectiveAsideWidth,
 } from "../features/quick-translate/split-layout";
 import {
   autoTranslatePreference,
@@ -182,7 +186,8 @@ export function registerQuickTranslateDoubleCopy(
   return release;
 }
 
-/** Top + bottom border width (1 pt each) of the rounded frameless root container. */
+/** Left + right and top + bottom border widths (1 pt each) of the rounded frameless root container. */
+const ROOT_BORDER_WIDTH = 2;
 const ROOT_BORDER_HEIGHT = 2;
 
 /** Renders the popup contents and measures them for window height fitting. */
@@ -198,9 +203,8 @@ function QuickTranslateWindowBody(props: {
   const isCurrentWindow = computed(() => props.controller.attachedWindow() === win);
   const headerHeight = signal(0);
   const contentHeight = signal(0);
-  const naturalDrawerHeight = signal(MIN_DICTIONARY_DRAWER_HEIGHT);
-  const preferredDrawerHeight = signal<number | null>(null);
-  const streamOverflowing = signal(false);
+  const naturalDrawerHeight = signal(MIN_DICTIONARY_ASIDE_HEIGHT);
+  const preferredAsideWidth = signal<number | null>(null);
   const footerHeight = signal(0);
   const scrollRevision = signal(0);
   const headerOverlays = signal<Readonly<Record<string, boolean>>>({});
@@ -220,31 +224,46 @@ function QuickTranslateWindowBody(props: {
     const drawer = session.dictionaryDrawer();
     return drawer.open && drawer.active !== null;
   };
-  const screenMaxDrawerHeight = () => {
+  const screenMaxAsideHeight = () => {
     const workHeight = win.state()?.display?.visibleBounds.size.height;
-    if (!workHeight) return MAX_DICTIONARY_DRAWER_HEIGHT;
+    if (!workHeight) return MAX_DICTIONARY_ASIDE_HEIGHT;
     return Math.max(
-      MIN_DICTIONARY_DRAWER_HEIGHT,
+      MIN_DICTIONARY_ASIDE_HEIGHT,
       Math.min(
-        MAX_DICTIONARY_DRAWER_HEIGHT,
-        Math.floor(
-          workHeight -
-            headerHeight() -
-            footerHeight() -
-            MIN_STREAM_PANEL_HEIGHT -
-            ROOT_BORDER_HEIGHT,
-        ),
+        MAX_DICTIONARY_ASIDE_HEIGHT,
+        Math.floor(workHeight - headerHeight() - footerHeight() - ROOT_BORDER_HEIGHT),
       ),
     );
   };
-  const drawerBounds = computed(() =>
-    resolveEffectiveDrawerBounds({
-      naturalHeight: naturalDrawerHeight(),
-      preferredHeight: preferredDrawerHeight(),
-      screenMaxHeight: screenMaxDrawerHeight(),
+  const screenMaxAsideWidth = () => {
+    const workWidth = win.state()?.display?.visibleBounds.size.width;
+    if (!workWidth) return MAX_DICTIONARY_ASIDE_WIDTH;
+    return Math.max(
+      MIN_DICTIONARY_ASIDE_WIDTH,
+      Math.min(
+        MAX_DICTIONARY_ASIDE_WIDTH,
+        Math.floor(workWidth - MIN_STREAM_PANEL_WIDTH - ROOT_BORDER_WIDTH),
+      ),
+    );
+  };
+  const asideWidthBounds = computed(() =>
+    resolveEffectiveAsideWidth({
+      preferredWidth: preferredAsideWidth(),
+      screenMaxWidth: screenMaxAsideWidth(),
     }),
   );
+  const asideFitHeight = computed(() =>
+    isDrawerOpen()
+      ? resolveAsideFitHeight({
+          naturalHeight: naturalDrawerHeight(),
+          screenMaxHeight: screenMaxAsideHeight(),
+        })
+      : 0,
+  );
   let lastScrollOffset = { x: 0, y: 0 };
+  let lastDrawerOpen = false;
+  let baseContentWidth = props.controller.openingSize().width;
+  let pendingTargetContentWidth: number | null = null;
   let fitId = 0;
   const markdownActionLabel = () =>
     t(markdownEnabledPreference() ? "quickTranslate.showPlainText" : "quickTranslate.showMarkdown");
@@ -292,27 +311,42 @@ function QuickTranslateWindowBody(props: {
     if (!isCurrentWindow()) return;
     const header = headerHeight();
     const content = contentHeight();
-    const drawer = isDrawerOpen() ? drawerBounds().size : 0;
+    const drawerOpen = isDrawerOpen();
+    const asideHeight = asideFitHeight();
     const footer = footerHeight();
     const ready = readyToFit();
     if (!ready || header <= 0 || content <= 0 || footer <= 0) {
       props.controller.traceHeightFit("fit-waiting", { ready, header, content, footer });
       return;
     }
+    if (drawerOpen !== lastDrawerOpen) {
+      lastDrawerOpen = drawerOpen;
+      if (drawerOpen) {
+        const currentContentWidth = untracked(() => win.state()?.contentBounds.size.width ?? 0);
+        if (currentContentWidth > 0) baseContentWidth = currentContentWidth;
+        pendingTargetContentWidth = baseContentWidth + untracked(() => asideWidthBounds().width);
+      } else {
+        pendingTargetContentWidth = baseContentWidth;
+      }
+    }
     const id = ++fitId;
-    const height = header + content + drawer + footer + ROOT_BORDER_HEIGHT;
+    const height = header + Math.max(content, asideHeight) + footer + ROOT_BORDER_HEIGHT;
     props.controller.traceHeightFit("fit-scheduled", {
       fitId: id,
       header,
       content,
+      asideHeight,
       footer,
       height,
+      targetContentWidth: pendingTargetContentWidth,
     });
     // Coalesce layout events and resize outside the native layout pass.
     let pending = true;
     const frame = requestAnimationFrame(() => {
       pending = false;
-      props.controller.fitContentHeight(win, height, id);
+      const widthTarget = pendingTargetContentWidth;
+      pendingTargetContentWidth = null;
+      props.controller.fitContentHeight(win, height, id, widthTarget ?? undefined);
     });
     cleanup(() => {
       cancelAnimationFrame(frame);
@@ -458,7 +492,6 @@ function QuickTranslateWindowBody(props: {
       </View>
       <QuickTranslateSplitLayout
         scrollTestID="quick-translate-scroll"
-        onStreamOverflowChange={(overflowing) => streamOverflowing.set(overflowing)}
         onScroll={({ offset }) => {
           if (offset.x === lastScrollOffset.x && offset.y === lastScrollOffset.y) return;
           lastScrollOffset = offset;
@@ -495,11 +528,9 @@ function QuickTranslateWindowBody(props: {
           />
         }
         drawerOpen={isDrawerOpen()}
-        drawerSize={drawerBounds().size}
-        maxDrawerHeight={drawerBounds().maxHeight}
-        preferredHeight={preferredDrawerHeight()}
-        windowOriginY={() => win.state()?.bounds.origin.y ?? 0}
-        onDrawerResize={(height) => preferredDrawerHeight.set(height)}
+        drawerWidth={asideWidthBounds().width}
+        maxDrawerWidth={asideWidthBounds().maxWidth}
+        onDrawerResize={(width) => preferredAsideWidth.set(width)}
         drawer={
           <DockedDictionaryDrawer
             state={session.dictionaryDrawer()}
@@ -518,13 +549,12 @@ function QuickTranslateWindowBody(props: {
               selection.handleSelection("drawer", event, { fullText })
             }
             selectionMenu={selection.selectionMenu()}
-            streamOverflowing={streamOverflowing()}
             onLayoutHeight={(height) => naturalDrawerHeight.set(height)}
           />
         }
       />
       <View class="shrink-0" onLayout={({ bounds }) => footerHeight.set(bounds.size.height)}>
-        <QuickTranslateFooter session={session} hideTopBorder={isDrawerOpen()} />
+        <QuickTranslateFooter session={session} />
       </View>
     </View>
   );

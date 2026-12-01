@@ -171,30 +171,62 @@ export function boundsContainPoint(bounds: Bounds, point: Point): boolean {
   );
 }
 
-/** Fits the measured content without changing width. Move up only when the work area requires it. */
+/**
+ * Fits the measured content height and, when `widthFit` is provided, content width.
+ * Clamps origin inside the display work area when expanding past its bottom or right edge.
+ */
 export function resolvePopupContentFit(
   state: Pick<WindowState, "bounds" | "contentBounds" | "display" | "scaleFactor">,
   contentHeight: number,
   minContentHeight: number,
+  widthFit?: { contentWidth: number; minContentWidth: number },
 ): Parameters<WindowRef["setBounds"]>[0] | null {
   if (!Number.isFinite(contentHeight) || contentHeight <= 0) return null;
   const { bounds, contentBounds, display } = state;
   const scale = state.scaleFactor > 0 ? state.scaleFactor : 1;
+  const work = display?.visibleBounds;
+  const tolerance = 0.5 / scale;
+
   const frameHeight = Math.max(0, bounds.size.height - contentBounds.size.height);
   let height = Math.ceil((Math.max(minContentHeight, contentHeight) + frameHeight) * scale) / scale;
   let y = bounds.origin.y;
-  const work = display?.visibleBounds;
   if (work && work.size.height > 0) {
     height = Math.min(height, work.size.height);
     y = clamp(y, work.origin.y, work.origin.y + work.size.height - height);
   }
+  const heightResized = Math.abs(height - bounds.size.height) >= tolerance;
+  const yMoved = Math.abs(y - bounds.origin.y) >= tolerance;
 
-  // Ignore differences the native frame cannot represent at its current scale.
-  const tolerance = 0.5 / scale;
-  const resized = Math.abs(height - bounds.size.height) >= tolerance;
-  const moved = Math.abs(y - bounds.origin.y) >= tolerance;
-  if (!resized && !moved) return null;
-  return { ...(resized ? { size: { height } } : {}), ...(moved ? { origin: { y } } : {}) };
+  let widthResized = false;
+  let xMoved = false;
+  let width = bounds.size.width;
+  let x = bounds.origin.x;
+  if (widthFit && Number.isFinite(widthFit.contentWidth) && widthFit.contentWidth > 0) {
+    const frameWidth = Math.max(0, bounds.size.width - contentBounds.size.width);
+    width =
+      Math.ceil((Math.max(widthFit.minContentWidth, widthFit.contentWidth) + frameWidth) * scale) /
+      scale;
+    if (work && work.size.width > 0) {
+      width = Math.min(width, work.size.width);
+      x = clamp(x, work.origin.x, work.origin.x + work.size.width - width);
+    }
+    widthResized = Math.abs(width - bounds.size.width) >= tolerance;
+    xMoved = Math.abs(x - bounds.origin.x) >= tolerance;
+  }
+
+  if (!heightResized && !yMoved && !widthResized && !xMoved) return null;
+  const size = {
+    ...(widthResized ? { width } : {}),
+    ...(heightResized ? { height } : {}),
+  };
+  const origin = {
+    ...(xMoved ? { x } : {}),
+    ...(yMoved ? { y } : {}),
+  };
+  return {
+    ...(widthResized || heightResized ? { size } : {}),
+    ...(xMoved || yMoved ? { origin } : {}),
+  };
 }
 
 /**

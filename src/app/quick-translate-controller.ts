@@ -120,7 +120,7 @@ export interface QuickTranslateController {
   attachWindow: (win: WindowRef | null) => void;
   attachSourceInput: (input: SourceInputHandle | null) => void;
   verifyInitialBounds: (state: WindowState | null) => void;
-  fitContentHeight: (win: WindowRef, height: number, fitId: number) => void;
+  fitContentHeight: (win: WindowRef, height: number, fitId: number, contentWidth?: number) => void;
   handleBoundsChange: (bounds: Bounds) => void;
   traceHeightFit: (event: string, details?: Record<string, unknown>) => void;
   setOnCloseCleanup: (callback: (() => void) | null) => void;
@@ -193,9 +193,11 @@ export function createQuickTranslateController(
   let pendingHeightFit: {
     win: WindowRef;
     contentHeight: number;
+    contentWidth?: number;
     fitId: number;
     beforeBounds: Bounds;
-    targetHeight: number;
+    targetHeight?: number;
+    targetWidth?: number;
     tolerance: number;
     retriesLeft: number;
   } | null = null;
@@ -771,6 +773,7 @@ export function createQuickTranslateController(
     height: number,
     fitId: number,
     retriesLeft: number,
+    contentWidth?: number,
   ) => {
     if (!openSignal() || win !== windowRef) {
       traceHeightFit("fit-skipped", { fitId, reason: "inactive-window" });
@@ -787,10 +790,15 @@ export function createQuickTranslateController(
       return;
     }
     const minHeight = Math.min(POPUP_MIN_SIZE.height, openingSize().height);
-    const fit = resolvePopupContentFit(state, height, minHeight);
+    const widthFit =
+      contentWidth !== undefined
+        ? { contentWidth, minContentWidth: Math.min(POPUP_MIN_SIZE.width, openingSize().width) }
+        : undefined;
+    const fit = resolvePopupContentFit(state, height, minHeight, widthFit);
     traceHeightFit(fit ? "fit-request" : "fit-no-change", {
       fitId,
       height,
+      contentWidth,
       minHeight,
       state: heightFitWindowState(state),
       request: fit,
@@ -799,14 +807,16 @@ export function createQuickTranslateController(
       pendingHeightFit = null;
       return;
     }
-    if (fit.size?.height !== undefined) {
+    if (fit.size?.height !== undefined || fit.size?.width !== undefined) {
       const scale = state.scaleFactor > 0 ? state.scaleFactor : 1;
       pendingHeightFit = {
         win,
         contentHeight: height,
+        contentWidth,
         fitId,
         beforeBounds: state.bounds,
         targetHeight: fit.size.height,
+        targetWidth: fit.size.width,
         tolerance: 0.5 / scale,
         retriesLeft,
       };
@@ -816,8 +826,13 @@ export function createQuickTranslateController(
     win.setBounds(fit);
   };
 
-  const fitContentHeight = (win: WindowRef, height: number, fitId: number) => {
-    applyContentHeightFit(win, height, fitId, MAX_HEIGHT_FIT_RETRIES);
+  const fitContentHeight = (
+    win: WindowRef,
+    height: number,
+    fitId: number,
+    contentWidth?: number,
+  ) => {
+    applyContentHeightFit(win, height, fitId, MAX_HEIGHT_FIT_RETRIES, contentWidth);
   };
 
   const reconcilePendingHeightFit = (bounds: Bounds) => {
@@ -827,7 +842,13 @@ export function createQuickTranslateController(
       pendingHeightFit = null;
       return;
     }
-    if (Math.abs(bounds.size.height - pending.targetHeight) < pending.tolerance) {
+    const heightSettled =
+      pending.targetHeight === undefined ||
+      Math.abs(bounds.size.height - pending.targetHeight) < pending.tolerance;
+    const widthSettled =
+      pending.targetWidth === undefined ||
+      Math.abs(bounds.size.width - pending.targetWidth) < pending.tolerance;
+    if (heightSettled && widthSettled) {
       pendingHeightFit = null;
       return;
     }
@@ -845,9 +866,16 @@ export function createQuickTranslateController(
         fitId: pending.fitId,
         retriesLeft: nextRetries,
         height: pending.contentHeight,
+        contentWidth: pending.contentWidth,
         bounds,
       });
-      applyContentHeightFit(pending.win, pending.contentHeight, pending.fitId, nextRetries);
+      applyContentHeightFit(
+        pending.win,
+        pending.contentHeight,
+        pending.fitId,
+        nextRetries,
+        pending.contentWidth,
+      );
       return;
     }
     pendingHeightFit = null;

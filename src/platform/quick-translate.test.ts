@@ -46,6 +46,59 @@ test("quick height: preserves width and fits content within an offset display wo
   });
 });
 
+test("quick width fit: widens in place, clamps x at right edge, caps to work area, and shrinks back", () => {
+  const display = makeDisplay({
+    visibleBounds: { origin: { x: -1280, y: -120 }, size: { width: 1000, height: 760 } },
+    scaleFactor: 2,
+  });
+  const state = {
+    bounds: { origin: { x: -1000, y: 100 }, size: { width: 424, height: 365 } },
+    contentBounds: { origin: { x: -998, y: 102 }, size: { width: 420, height: 360 } },
+    display,
+    scaleFactor: display.scaleFactor,
+  };
+
+  // Frame adds 4pt width. Widening by 200pt fits inside [-1280, -280] without shifting x.
+  expect(
+    resolvePopupContentFit(state, 360, 280, { contentWidth: 620, minContentWidth: 340 }),
+  ).toEqual({
+    size: { width: 624 },
+  });
+
+  // Widening further pushes past the right edge (-280), so x shifts left.
+  expect(
+    resolvePopupContentFit(state, 360, 280, { contentWidth: 760, minContentWidth: 340 }),
+  ).toEqual({
+    size: { width: 764 },
+    origin: { x: -1044 },
+  });
+
+  // Exceeding the work area width caps to 1000pt and aligns to the work area origin.
+  expect(
+    resolvePopupContentFit(state, 360, 280, { contentWidth: 1400, minContentWidth: 340 }),
+  ).toEqual({
+    size: { width: 1000 },
+    origin: { x: -1280 },
+  });
+
+  // Closing the aside restores the smaller width (clamped to minContentWidth).
+  const widenedState = {
+    ...state,
+    bounds: { origin: { x: -1000, y: 100 }, size: { width: 764, height: 365 } },
+    contentBounds: { origin: { x: -998, y: 102 }, size: { width: 760, height: 360 } },
+  };
+  expect(
+    resolvePopupContentFit(widenedState, 360, 280, { contentWidth: 420, minContentWidth: 340 }),
+  ).toEqual({
+    size: { width: 424 },
+  });
+  expect(
+    resolvePopupContentFit(widenedState, 360, 280, { contentWidth: 200, minContentWidth: 340 }),
+  ).toEqual({
+    size: { width: 344 },
+  });
+});
+
 test("quick placement: right/bottom clamp on negative-origin display yields (-420, 504)", () => {
   const negDisplay = makeDisplay({
     id: "disp-left",

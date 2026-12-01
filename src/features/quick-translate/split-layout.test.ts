@@ -1,75 +1,93 @@
 import { expect, test } from "nsh/test";
 import {
-  DEFAULT_DICTIONARY_DRAWER_HEIGHT,
-  MIN_DICTIONARY_DRAWER_HEIGHT,
+  DEFAULT_DICTIONARY_ASIDE_WIDTH,
+  MAX_DICTIONARY_ASIDE_HEIGHT,
+  MAX_DICTIONARY_ASIDE_WIDTH,
+  MIN_DICTIONARY_ASIDE_HEIGHT,
+  MIN_DICTIONARY_ASIDE_WIDTH,
+  resolveAsideFitHeight,
   resolveDrawerNaturalHeight,
-  resolveEffectiveDrawerBounds,
+  resolveEffectiveAsideWidth,
 } from "./split-layout";
 
-test("resolveEffectiveDrawerBounds: defaults to min(default, natural) before user resize", () => {
+test("resolveEffectiveAsideWidth: uses default width before user resize and respects preference", () => {
   expect(
-    resolveEffectiveDrawerBounds({
-      naturalHeight: 132,
-      preferredHeight: null,
-      screenMaxHeight: 520,
+    resolveEffectiveAsideWidth({
+      preferredWidth: null,
+      screenMaxWidth: 520,
     }),
-  ).toEqual({ size: 132, maxHeight: 132 });
+  ).toEqual({ width: DEFAULT_DICTIONARY_ASIDE_WIDTH, maxWidth: 520 });
 
   expect(
-    resolveEffectiveDrawerBounds({
-      naturalHeight: 360,
-      preferredHeight: null,
-      screenMaxHeight: 520,
+    resolveEffectiveAsideWidth({
+      preferredWidth: 420,
+      screenMaxWidth: 520,
     }),
-  ).toEqual({ size: DEFAULT_DICTIONARY_DRAWER_HEIGHT, maxHeight: 360 });
+  ).toEqual({ width: 420, maxWidth: 520 });
 });
 
-test("resolveEffectiveDrawerBounds: converges preferred height down on short entries and up on tall entries", () => {
+test("resolveEffectiveAsideWidth: clamps width to screen budget, minimum floor, and max cap", () => {
   expect(
-    resolveEffectiveDrawerBounds({
-      naturalHeight: 124,
-      preferredHeight: 340,
-      screenMaxHeight: 520,
+    resolveEffectiveAsideWidth({
+      preferredWidth: 460,
+      screenMaxWidth: 300,
     }),
-  ).toEqual({ size: 124, maxHeight: 124 });
+  ).toEqual({ width: 300, maxWidth: 300 });
 
   expect(
-    resolveEffectiveDrawerBounds({
-      naturalHeight: 380,
-      preferredHeight: 340,
-      screenMaxHeight: 520,
+    resolveEffectiveAsideWidth({
+      preferredWidth: 120,
+      screenMaxWidth: 520,
     }),
-  ).toEqual({ size: 340, maxHeight: 380 });
+  ).toEqual({ width: MIN_DICTIONARY_ASIDE_WIDTH, maxWidth: 520 });
 
   expect(
-    resolveEffectiveDrawerBounds({
-      naturalHeight: 380,
-      preferredHeight: 140,
-      screenMaxHeight: 520,
+    resolveEffectiveAsideWidth({
+      preferredWidth: 700,
+      screenMaxWidth: 900,
     }),
-  ).toEqual({ size: 140, maxHeight: 380 });
+  ).toEqual({ width: MAX_DICTIONARY_ASIDE_WIDTH, maxWidth: MAX_DICTIONARY_ASIDE_WIDTH });
+
+  expect(
+    resolveEffectiveAsideWidth({
+      preferredWidth: null,
+      screenMaxWidth: 180,
+    }),
+  ).toEqual({ width: MIN_DICTIONARY_ASIDE_WIDTH, maxWidth: MIN_DICTIONARY_ASIDE_WIDTH });
 });
 
-test("resolveEffectiveDrawerBounds: clamps to screen budget and minimum floor", () => {
+test("resolveAsideFitHeight: fits natural entry height within min floor, max cap, and screen budget", () => {
   expect(
-    resolveEffectiveDrawerBounds({
-      naturalHeight: 420,
-      preferredHeight: 400,
-      screenMaxHeight: 260,
+    resolveAsideFitHeight({
+      naturalHeight: 148,
+      screenMaxHeight: 600,
     }),
-  ).toEqual({ size: 260, maxHeight: 260 });
+  ).toBe(148);
 
   expect(
-    resolveEffectiveDrawerBounds({
+    resolveAsideFitHeight({
       naturalHeight: 48,
-      preferredHeight: 40,
-      screenMaxHeight: 520,
+      screenMaxHeight: 600,
     }),
-  ).toEqual({ size: MIN_DICTIONARY_DRAWER_HEIGHT, maxHeight: MIN_DICTIONARY_DRAWER_HEIGHT });
+  ).toBe(MIN_DICTIONARY_ASIDE_HEIGHT);
+
+  expect(
+    resolveAsideFitHeight({
+      naturalHeight: 720,
+      screenMaxHeight: 600,
+    }),
+  ).toBe(MAX_DICTIONARY_ASIDE_HEIGHT);
+
+  expect(
+    resolveAsideFitHeight({
+      naturalHeight: 420,
+      screenMaxHeight: 320,
+    }),
+  ).toBe(320);
 });
 
 test("resolveDrawerNaturalHeight: the active body selects the natural height", () => {
-  const controls = 34;
+  const controls = 38;
   expect(
     resolveDrawerNaturalHeight({
       mode: "summary",
@@ -90,7 +108,7 @@ test("resolveDrawerNaturalHeight: the active body selects the natural height", (
 });
 
 test("resolveDrawerNaturalHeight: a full entry keeps the summary height until it measures", () => {
-  const controls = 34;
+  const controls = 38;
   expect(
     resolveDrawerNaturalHeight({
       mode: "full",
@@ -107,37 +125,5 @@ test("resolveDrawerNaturalHeight: a full entry keeps the summary height until it
       fullEntryBodyHeight: null,
       controlsHeight: 20,
     }),
-  ).toBe(MIN_DICTIONARY_DRAWER_HEIGHT);
-});
-
-test("resolveEffectiveDrawerBounds: a long full entry is reachable and the summary restores its bounds", () => {
-  const controls = 34;
-  const summaryNatural = resolveDrawerNaturalHeight({
-    mode: "summary",
-    summaryBodyHeight: 98,
-    fullEntryBodyHeight: null,
-    controlsHeight: controls,
-  });
-  const fullNatural = resolveDrawerNaturalHeight({
-    mode: "full",
-    summaryBodyHeight: 98,
-    fullEntryBodyHeight: 520,
-    controlsHeight: controls,
-  });
-
-  expect(
-    resolveEffectiveDrawerBounds({
-      naturalHeight: fullNatural,
-      preferredHeight: 420,
-      screenMaxHeight: 900,
-    }),
-  ).toEqual({ size: 420, maxHeight: fullNatural });
-
-  expect(
-    resolveEffectiveDrawerBounds({
-      naturalHeight: summaryNatural,
-      preferredHeight: 420,
-      screenMaxHeight: 900,
-    }),
-  ).toEqual({ size: summaryNatural, maxHeight: summaryNatural });
+  ).toBe(MIN_DICTIONARY_ASIDE_HEIGHT);
 });

@@ -51,11 +51,7 @@ import { QuickTranslateFooter, QuickTranslatePopup, type QuickTranslateOcrStatus
 import { createDictionarySelectionCoordinator } from "../selection-coordinator";
 import { createQuickTranslateSession, type QuickTranslateSessionOptions } from "../session";
 import { createQuickSpeechCoordinator } from "../speech";
-import {
-  MIN_DICTIONARY_DRAWER_HEIGHT,
-  QuickTranslateSplitLayout,
-  resolveEffectiveDrawerBounds,
-} from "../split-layout";
+import { QuickTranslateSplitLayout, resolveEffectiveAsideWidth } from "../split-layout";
 
 export type HarnessMode =
   | "live"
@@ -98,18 +94,15 @@ function PopupSessionView(
   const speech = createQuickSpeechCoordinator({ session });
   const selection = createDictionarySelectionCoordinator({ session });
   const scrollRevision = signal(0);
-  const naturalDrawerHeight = signal(MIN_DICTIONARY_DRAWER_HEIGHT);
-  const preferredDrawerHeight = signal<number | null>(null);
-  const streamOverflowing = signal(false);
+  const preferredAsideWidth = signal<number | null>(null);
   let lastScrollOffset = { x: 0, y: 0 };
   const isDrawerOpen = () => {
     const drawer = session.dictionaryDrawer();
     return drawer.open && drawer.active !== null;
   };
-  const drawerBounds = () =>
-    resolveEffectiveDrawerBounds({
-      naturalHeight: naturalDrawerHeight(),
-      preferredHeight: preferredDrawerHeight(),
+  const asideWidthBounds = () =>
+    resolveEffectiveAsideWidth({
+      preferredWidth: preferredAsideWidth(),
     });
   return (
     <Card class="min-h-0 flex-1 gap-0 overflow-hidden p-0">
@@ -128,7 +121,6 @@ function PopupSessionView(
       </View>
       <QuickTranslateSplitLayout
         scrollTestID="harness-popup-scroll"
-        onStreamOverflowChange={(overflowing) => streamOverflowing.set(overflowing)}
         onScroll={({ offset }) => {
           if (offset.x === lastScrollOffset.x && offset.y === lastScrollOffset.y) return;
           lastScrollOffset = offset;
@@ -146,10 +138,9 @@ function PopupSessionView(
           />
         }
         drawerOpen={isDrawerOpen()}
-        drawerSize={drawerBounds().size}
-        maxDrawerHeight={drawerBounds().maxHeight}
-        preferredHeight={preferredDrawerHeight()}
-        onDrawerResize={(height) => preferredDrawerHeight.set(height)}
+        drawerWidth={asideWidthBounds().width}
+        maxDrawerWidth={asideWidthBounds().maxWidth}
+        onDrawerResize={(width) => preferredAsideWidth.set(width)}
         drawer={
           <DockedDictionaryDrawer
             state={session.dictionaryDrawer()}
@@ -167,12 +158,10 @@ function PopupSessionView(
               selection.handleSelection("drawer", event, { fullText })
             }
             selectionMenu={selection.selectionMenu()}
-            streamOverflowing={streamOverflowing()}
-            onLayoutHeight={(height) => naturalDrawerHeight.set(height)}
           />
         }
       />
-      <QuickTranslateFooter session={session} hideTopBorder={isDrawerOpen()} />
+      <QuickTranslateFooter session={session} />
     </Card>
   );
 }

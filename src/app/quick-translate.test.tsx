@@ -1657,6 +1657,66 @@ test("quick height fit: caps retries and clears pending fit on close", () => {
   expect(setBoundsCalls).toHaveLength(4);
 });
 
+test("quick height fit: combines contentWidth with height and retries if a move-only drag clobbers width", () => {
+  const display = {
+    id: "disp-1",
+    bounds: { origin: { x: 0, y: 0 }, size: { width: 2560, height: 1440 } },
+    visibleBounds: { origin: { x: 0, y: 0 }, size: { width: 2560, height: 1392 } },
+    primary: true,
+    name: "Primary",
+    scaleFactor: 1.5,
+    cutouts: [],
+  };
+  const setBoundsCalls: Array<{
+    origin?: { x?: number; y?: number };
+    size?: { width?: number; height?: number };
+  }> = [];
+  const makeState = (x: number, y: number, width: number, height: number): WindowState => ({
+    mode: "normal",
+    minimized: false,
+    visible: true,
+    focused: true,
+    bounds: { origin: { x, y }, size: { width, height } },
+    contentBounds: { origin: { x, y }, size: { width, height } },
+    placement: { bounds: { origin: { x, y }, size: { width, height } } },
+    display,
+    scaleFactor: 1.5,
+  });
+  let currentState = makeState(1007.33, 799.33, 420, 346);
+  const fakeWindow: Pick<WindowRef, "focus" | "setBounds" | "state"> = {
+    focus: () => {},
+    setBounds: (bounds) => {
+      setBoundsCalls.push(bounds);
+    },
+    state: () => currentState,
+  };
+
+  const controller = createQuickTranslateController({
+    readCursorAnchor: () => ({ displayId: "disp-1", offsetX: 1600, offsetY: 1200 }),
+    getDisplays: () => [display],
+  });
+  controller.open();
+  controller.attachWindow(fakeWindow as WindowRef);
+
+  controller.fitContentHeight(fakeWindow as WindowRef, 494, 2, 760);
+  expect(setBoundsCalls).toEqual([{ size: { width: 760, height: 494 } }]);
+
+  // Move-only drag clobbered size -> retries with both width and height.
+  currentState = makeState(988.67, 748, 420, 346);
+  controller.handleBoundsChange(currentState.bounds);
+  expect(setBoundsCalls).toEqual([
+    { size: { width: 760, height: 494 } },
+    { size: { width: 760, height: 494 } },
+  ]);
+
+  // Retry lands -> clears pending fit; subsequent user drag does not re-fit.
+  currentState = makeState(988.67, 748, 760, 494);
+  controller.handleBoundsChange(currentState.bounds);
+  currentState = makeState(1100, 800, 760, 494);
+  controller.handleBoundsChange(currentState.bounds);
+  expect(setBoundsCalls).toHaveLength(2);
+});
+
 test("quick overlays: reporting a popover change does not subscribe to the overlay registry", () => {
   const controller = createQuickTranslateController();
   const popoverOpen = signal(false);
@@ -4849,7 +4909,12 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
   await app.waitUntil(() => !app.shows("id:quick-translate-dictionary-pill"));
   expect(app.window("quick-translate").state()?.visible).toBe(true);
 
-  // Open pill again -> press pill -> opens docked drawer outside scroll above footer.
+  // Open pill again -> press pill -> opens right-side docked aside while keeping left stream width stationary.
+  const closedWinState = app.window("quick-translate").state()!;
+  const closedScrollLayout = app.layout("id:quick-translate-scroll")!;
+  const closedWinWidth = closedWinState.contentBounds.size.width;
+  const closedScrollWidth = closedScrollLayout.width;
+
   await app.drag(
     "id:quick-translate-source >> text:Fame and beauty feel ephemeral right now >> nth=0",
     { x: -80, y: 0 },
@@ -4858,61 +4923,77 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
   await app.waitFor("id:quick-translate-dictionary-pill");
   await app.press("id:quick-translate-dictionary-pill");
   await app.waitFor("id:quick-translate-dictionary-drawer");
+  await app.waitUntil(
+    () =>
+      (app.window("quick-translate").state()?.contentBounds.size.width ?? 0) > closedWinWidth + 200,
+  );
 
   const surfaceLayout = app.layout("id:quick-translate-surface");
   const drawerLayout = app.layout("id:quick-translate-dictionary-drawer");
   const scrollLayout = app.layout("id:quick-translate-scroll");
+  const footerLayout = app.layout("id:quick-translate-footer");
   expect(surfaceLayout).toBeTruthy();
   expect(drawerLayout).toBeTruthy();
-  if (scrollLayout && drawerLayout) {
-    expect(Math.abs(drawerLayout.y - (scrollLayout.y + scrollLayout.height))).toBeLessThanOrEqual(
-      1,
-    );
+  expect(scrollLayout).toBeTruthy();
+  expect(footerLayout).toBeTruthy();
+  if (scrollLayout && drawerLayout && footerLayout) {
+    expect(Math.abs(scrollLayout.width - closedScrollWidth)).toBeLessThanOrEqual(4);
+    expect(Math.abs(drawerLayout.y - scrollLayout.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(drawerLayout.height - scrollLayout.height)).toBeLessThanOrEqual(2);
+    expect(drawerLayout.x).toBeGreaterThanOrEqual(scrollLayout.x + scrollLayout.width - 1);
+    expect(footerLayout.y).toBeGreaterThanOrEqual(drawerLayout.y + drawerLayout.height - 1);
   }
   const winState = app.window("quick-translate").state()!;
   expect(winState.contentBounds.size.height).toBeLessThanOrEqual(760);
 
   await app.waitFor("label:Resize dictionary panel");
-  const initialDrawerHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
-  const initialScrollHeight = app.layout("id:quick-translate-scroll")!.height;
-  const initialWinHeight = winState.contentBounds.size.height;
-  // Dragging bottom handle downward grows both drawer and window while keeping top/stream stationary.
-  await app.drag("label:Resize dictionary panel", { y: 70 });
+  const initialDrawerWidth = app.layout("id:quick-translate-dictionary-drawer")!.width;
+  const initialScrollWidth = app.layout("id:quick-translate-scroll")!.width;
+  const openWinWidth = winState.contentBounds.size.width;
+  // Dragging vertical divider left grows aside and shrinks stream while keeping window width constant.
+  await app.drag("label:Resize dictionary panel", { x: -70 });
   await app.waitUntil(
     () =>
-      (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) >
-        initialDrawerHeight + 30 &&
-      (app.window("quick-translate").state()?.contentBounds.size.height ?? 0) >
-        initialWinHeight + 30,
+      (app.layout("id:quick-translate-dictionary-drawer")?.width ?? 0) > initialDrawerWidth + 30 &&
+      (app.layout("id:quick-translate-scroll")?.width ?? initialScrollWidth) <
+        initialScrollWidth - 30,
   );
-  const tallerDrawerHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
-  const tallerScrollLayout = app.layout("id:quick-translate-scroll")!;
-  const tallerDrawerLayout = app.layout("id:quick-translate-dictionary-drawer")!;
-  const tallerWinHeight = app.window("quick-translate").state()!.contentBounds.size.height;
-  expect(Math.abs(tallerScrollLayout.height - initialScrollHeight)).toBeLessThanOrEqual(2);
+  const widerDrawerWidth = app.layout("id:quick-translate-dictionary-drawer")!.width;
+  const widerScrollLayout = app.layout("id:quick-translate-scroll")!;
+  const widerDrawerLayout = app.layout("id:quick-translate-dictionary-drawer")!;
   expect(
-    Math.abs(tallerDrawerLayout.y - (tallerScrollLayout.y + tallerScrollLayout.height)),
-  ).toBeLessThanOrEqual(1);
+    Math.abs(app.window("quick-translate").state()!.contentBounds.size.width - openWinWidth),
+  ).toBeLessThanOrEqual(2);
+  expect(widerDrawerLayout.x).toBeGreaterThanOrEqual(
+    widerScrollLayout.x + widerScrollLayout.width - 1,
+  );
 
-  // Dragging bottom handle upward shrinks both drawer and window without leaving blank gaps.
-  await app.drag("label:Resize dictionary panel", { y: -110 });
+  // Dragging vertical divider right shrinks aside and grows stream while keeping window width constant.
+  await app.drag("label:Resize dictionary panel", { x: 110 });
   await app.waitUntil(
     () =>
-      (app.layout("id:quick-translate-dictionary-drawer")?.height ?? tallerDrawerHeight) <
-        tallerDrawerHeight - 30 &&
-      (app.window("quick-translate").state()?.contentBounds.size.height ?? tallerWinHeight) <
-        tallerWinHeight - 30,
+      (app.layout("id:quick-translate-dictionary-drawer")?.width ?? widerDrawerWidth) <
+        widerDrawerWidth - 30 &&
+      (app.layout("id:quick-translate-scroll")?.width ?? 0) > widerScrollLayout.width + 30,
   );
   const shrunkScrollLayout = app.layout("id:quick-translate-scroll")!;
   const shrunkDrawerLayout = app.layout("id:quick-translate-dictionary-drawer")!;
-  expect(Math.abs(shrunkScrollLayout.height - initialScrollHeight)).toBeLessThanOrEqual(2);
   expect(
-    Math.abs(shrunkDrawerLayout.y - (shrunkScrollLayout.y + shrunkScrollLayout.height)),
-  ).toBeLessThanOrEqual(1);
+    Math.abs(app.window("quick-translate").state()!.contentBounds.size.width - openWinWidth),
+  ).toBeLessThanOrEqual(2);
+  expect(shrunkDrawerLayout.x).toBeGreaterThanOrEqual(
+    shrunkScrollLayout.x + shrunkScrollLayout.width - 1,
+  );
 
-  // Layered Escape: closes drawer first while window remains visible, then next Escape closes window.
+  // Layered Escape: closes aside first and restores window width, then next Escape closes window.
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:quick-translate-dictionary-drawer"));
+  await app.waitUntil(
+    () =>
+      Math.abs(
+        (app.window("quick-translate").state()?.contentBounds.size.width ?? 0) - closedWinWidth,
+      ) <= 2,
+  );
   expect(app.window("quick-translate").state()?.visible).toBe(true);
 
   await app.keyboard.press("escape");
@@ -5036,31 +5117,33 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
   await app.type("id:quick-translate-source", "produce");
   await app.keyboard.press("enter");
   await app.waitFor("role:link[See dictionary]");
+  const closedWinHeight = app.window("quick-translate").state()!.contentBounds.size.height;
   await app.press("role:link[See dictionary]");
   await app.waitFor(
     "id:quick-translate-dictionary-drawer >> text:Actions can produce lasting results.",
   );
 
-  await app.waitFor("label:Resize dictionary panel");
-  const initialHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
-  const initialProduceScroll = app.layout("id:quick-translate-scroll")!.height;
-  await app.drag("label:Resize dictionary panel", { y: 70 });
+  // Tall dictionary entry expands window height cleanly for the aside.
   await app.waitUntil(
-    () => (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) > initialHeight + 35,
+    () =>
+      (app.window("quick-translate").state()?.contentBounds.size.height ?? 0) >
+      closedWinHeight + 60,
   );
+  await app.waitFor("label:Resize dictionary panel");
+  await app.drag("label:Resize dictionary panel", { x: -50 });
+  await app.waitUntil(() => (app.layout("id:quick-translate-dictionary-drawer")?.width ?? 0) > 360);
+  const resizedAsideWidth = app.layout("id:quick-translate-dictionary-drawer")!.width;
   const tallDrawerHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
   const tallWinHeight = app.window("quick-translate").state()!.contentBounds.size.height;
-  const handleLayout = app.layout("id:quick-translate-dictionary-resize-handle")!;
   const footerLayout = app.layout("id:quick-translate-footer")!;
-  expect(
-    Math.abs(app.layout("id:quick-translate-scroll")!.height - initialProduceScroll),
-  ).toBeLessThanOrEqual(2);
-  expect(handleLayout.y).toBeGreaterThanOrEqual(
-    app.layout("id:quick-translate-dictionary-drawer")!.y + tallDrawerHeight - 1,
-  );
-  expect(Math.abs(footerLayout.y - (handleLayout.y + handleLayout.height))).toBeLessThanOrEqual(1);
+  const tallScroll = app.layout("id:quick-translate-scroll")!;
+  const tallDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
+  expect(Math.abs(tallDrawer.y - tallScroll.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(tallDrawer.height - tallScroll.height)).toBeLessThanOrEqual(2);
+  expect(tallDrawer.x).toBeGreaterThanOrEqual(tallScroll.x + tallScroll.width - 1);
+  expect(Math.abs(footerLayout.y - (tallDrawer.y + tallDrawer.height))).toBeLessThanOrEqual(1);
 
-  // Switching in-place via drill-down to a short entry converges height immediately, and Back restores preference.
+  // Switching in-place via drill-down to a short entry converges height immediately, and Back restores tall height.
   await app.waitFor("id:quick-translate-dictionary-drawer-synonym-yield");
   await app.press("id:quick-translate-dictionary-drawer-synonym-yield");
   await app.waitFor("id:quick-translate-dictionary-drawer >> text:出产");
@@ -5073,17 +5156,21 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
   );
   const drillDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
   const drillScroll = app.layout("id:quick-translate-scroll")!;
-  expect(Math.abs(drillDrawer.y - (drillScroll.y + drillScroll.height))).toBeLessThanOrEqual(1);
+  expect(Math.abs(drillDrawer.y - drillScroll.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(drillDrawer.height - drillScroll.height)).toBeLessThanOrEqual(2);
+  expect(drillDrawer.x).toBeGreaterThanOrEqual(drillScroll.x + drillScroll.width - 1);
 
   await app.press("id:quick-translate-dictionary-drawer-back");
   await app.waitFor(
     "id:quick-translate-dictionary-drawer >> text:Actions can produce lasting results.",
   );
   await app.waitUntil(
-    () => (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) > initialHeight + 35,
+    () =>
+      (app.window("quick-translate").state()?.contentBounds.size.height ?? 0) >
+      closedWinHeight + 60,
   );
 
-  // Reopening on a short single-sense entry also converges down cleanly without blank gaps.
+  // Reopening on a short single-sense entry stays compact while preserving the user's aside width preference.
   await app.press("id:quick-translate-clear");
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "brief");
@@ -5101,9 +5188,12 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
   );
   const shortDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
   const shortScroll = app.layout("id:quick-translate-scroll")!;
-  expect(Math.abs(shortDrawer.y - (shortScroll.y + shortScroll.height))).toBeLessThanOrEqual(1);
+  expect(Math.abs(shortDrawer.y - shortScroll.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(shortDrawer.height - shortScroll.height)).toBeLessThanOrEqual(2);
+  expect(shortDrawer.x).toBeGreaterThanOrEqual(shortScroll.x + shortScroll.width - 1);
+  expect(Math.abs(shortDrawer.width - resizedAsideWidth)).toBeLessThanOrEqual(4);
 
-  // When stream overflows display height, window caps cleanly and keeps docked drawer separated above footer.
+  // When stream overflows display height, window caps cleanly and keeps the right aside aligned beside the stream.
   await app.press("id:quick-translate-clear");
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "produce long-stream");
@@ -5133,9 +5223,9 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
   const overflowCard = app.layout("id:quick-translate-card-card-1")!;
   expect(overflowWinHeight).toBeLessThanOrEqual(workHeight);
   expect(overflowCard.height).toBeGreaterThan(overflowScroll.height);
-  expect(
-    Math.abs(overflowDrawer.y - (overflowScroll.y + overflowScroll.height)),
-  ).toBeLessThanOrEqual(1);
+  expect(Math.abs(overflowDrawer.y - overflowScroll.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(overflowDrawer.height - overflowScroll.height)).toBeLessThanOrEqual(2);
+  expect(overflowDrawer.x).toBeGreaterThanOrEqual(overflowScroll.x + overflowScroll.width - 1);
 });
 
 function dictionaryAnkiStorage(wordbookEnabled: boolean, dictBaseUrl: string) {

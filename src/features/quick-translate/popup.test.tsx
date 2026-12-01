@@ -6064,6 +6064,7 @@ test("dictionary inline: stays hidden and makes zero dictionary requests when un
 test("dictionary inline: shows phonetic and See dictionary in source toolbar and opens full entry in drawer", async () => {
   const app = await open(POPUP_HARNESS, {
     ...viewport,
+    width: 780,
     storage: dictionarySeed({}, { autoTranslate: false, withTts: true }),
     network: {
       "POST https://api.openai.com/v1/chat/completions": {
@@ -6190,16 +6191,21 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
 
   await app.waitFor("label:Resize dictionary panel");
   const initialDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
-  await app.drag("label:Resize dictionary panel", { y: -70 });
+  const initialScroll = app.layout("id:harness-popup-scroll")!;
+  expect(Math.abs(initialDrawer.y - initialScroll.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(initialDrawer.height - initialScroll.height)).toBeLessThanOrEqual(2);
+  expect(initialDrawer.x).toBeGreaterThanOrEqual(initialScroll.x + initialScroll.width - 1);
+
+  await app.drag("label:Resize dictionary panel", { x: 70 });
   await app.waitUntil(
     () =>
-      (app.layout("id:quick-translate-dictionary-drawer")?.height ?? initialDrawer.height) <
-      initialDrawer.height - 30,
+      (app.layout("id:quick-translate-dictionary-drawer")?.width ?? initialDrawer.width) <
+      initialDrawer.width - 30,
   );
-  const shrunkHeight = app.layout("id:quick-translate-dictionary-drawer")!.height;
-  await app.drag("label:Resize dictionary panel", { y: 70 });
+  const shrunkWidth = app.layout("id:quick-translate-dictionary-drawer")!.width;
+  await app.drag("label:Resize dictionary panel", { x: -70 });
   await app.waitUntil(
-    () => (app.layout("id:quick-translate-dictionary-drawer")?.height ?? 0) > shrunkHeight + 30,
+    () => (app.layout("id:quick-translate-dictionary-drawer")?.width ?? 0) > shrunkWidth + 30,
   );
 });
 
