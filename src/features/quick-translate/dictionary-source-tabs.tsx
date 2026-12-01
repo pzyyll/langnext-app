@@ -16,17 +16,19 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
   // would keep the first selection.
   const chosen = (index: number) => index === props.selected;
   return (
-    <Tabs
-      accessibilityLabel={t("dictionary.sources")}
-      class="flex-row flex-wrap items-end gap-4"
-      indicatorClass="bottom-0 h-0.5 bg-brand"
-    >
+    <Tabs accessibilityLabel={t("dictionary.sources")} class="flex-row flex-wrap items-end gap-4">
       {props.titles.map((title, index) => (
         <Tab
           testID={index === 0 ? props.testIdPrefix : `${props.testIdPrefix}-${index}`}
           selected={chosen(index)}
           onPress={() => props.onSelect(index)}
-          class="pb-1.5"
+          // The underline belongs to the chosen tab: the list's own indicator is
+          // one bar that stretches across both names while it travels.
+          class={
+            chosen(index)
+              ? "border-b-2 border-brand pb-1.5"
+              : "border-b-2 border-transparent pb-1.5"
+          }
         >
           <Text
             class={
