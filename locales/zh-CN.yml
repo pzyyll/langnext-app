@@ -441,6 +441,7 @@ settings:
         failed: 无法检查来源。
         source: "%{entries} 个词条 · %{size}%{resources}"
         resources: " · 含资源"
+        scripts: " · 含脚本"
         untitled: 未命名词典
         openFailed: 无法打开文件。
         corrupt: 文件已损坏。
@@ -449,6 +450,11 @@ settings:
         tooManyEntries: 词典条目过多，超出当前版本支持范围。
         missing: 文件已不存在。
         unknown: 无法读取该文件。
+      script:
+        title: 该词典包含脚本
+        description: 这些词条带有 JavaScript 或内联事件。脚本可以改动页面、读取你在词条里的输入，并从你的电脑发出请求。请只导入你信任来源的词典。
+        list: 含脚本的词典
+        confirm: 我已了解风险，继续导入
     configureBeforeEnable: 请先配置此渠道再启用。
     configureLabel: 配置 %{name}
     enableLabel: 启用 %{name}

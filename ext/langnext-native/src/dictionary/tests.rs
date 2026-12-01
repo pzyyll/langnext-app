@@ -240,6 +240,8 @@ mod scan {
         assert_eq!(source.entries, 7);
         assert_eq!(source.bytes, fs::metadata(&mdx).expect("metadata").len());
         assert!(source.has_resources);
+        // The fixture's `css` record carries a script and an onclick handler.
+        assert!(source.has_script);
         assert_eq!(
             source.path,
             fs::canonicalize(&mdx)
@@ -258,6 +260,13 @@ mod scan {
         assert_eq!(result.errors.len(), 1);
         assert_eq!(result.errors[0].code, "corrupt");
         assert!(result.errors[0].path.ends_with("broken.mdx"));
+    }
+
+    #[test]
+    fn a_dictionary_without_scripts_says_so() {
+        let result = scan_sync(&path_string(&redirects_mdx())).expect("scan");
+        assert_eq!(result.sources.len(), 1);
+        assert!(!result.sources[0].has_script);
     }
 
     #[test]
@@ -730,8 +739,9 @@ mod render {
         let breakout = b"<script src=\"bad.js\"></script>";
         let mut assets = MddResources::new(None).in_directory(directory.path());
         let broken = renderer::render(breakout, true, &mut assets).expect("render");
-        assert!(!broken.html.contains("<b>"));
-        assert!(!broken.html.contains("function js_display"));
+        // The closer is escaped, so the element the script builds stays text.
+        assert!(broken.html.contains("<\\/script>"));
+        assert_eq!(broken.html.matches("</script>").count(), 1);
     }
 }
 
@@ -822,7 +832,9 @@ mod companion_mdd_failure {
                 .html
                 .contains("a style sheet language used to set text green or red")
         );
-        assert!(!with_assets.html.contains("<style>"));
+        // The broken MDD contributes no stylesheet; the record's own style stays.
+        assert!(!with_assets.html.contains("color: green"));
+        assert!(with_assets.html.contains(".injected{color:blue}"));
         assert!(!with_assets.html.contains("data:image/"));
         assert!(with_assets.skipped_assets >= 1);
 
@@ -853,7 +865,7 @@ mod companion_mdd_failure {
         let token = token_for("css", &[mdx]);
         let rendered = render_entry_sync(&token, "css", true).expect("asset render");
         assert!(rendered.html.contains("style sheet language"));
-        assert!(!rendered.html.contains("<style>"));
+        assert!(!rendered.html.contains("color: green"));
         assert_eq!(
             read_resource_sync(&token, "\\audio\\hello.wav").unwrap_err(),
             "too_large"
@@ -885,7 +897,7 @@ mod companion_mdd_failure {
             .dictionary;
         let rendered = render_entry_sync(&token, "css", true).expect("asset render");
         assert!(rendered.html.contains("style sheet language"));
-        assert!(!rendered.html.contains("<style>"));
+        assert!(!rendered.html.contains("color: green"));
         assert_eq!(
             read_resource_sync(&token, "\\audio\\hello.wav").unwrap_err(),
             "open_failed"

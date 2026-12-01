@@ -105,6 +105,8 @@ pub struct LocalScanSource {
     pub bytes: u64,
     /// Whether a companion MDD file exists.
     pub has_resources: bool,
+    /// Whether sampled records carry a script or an inline event handler.
+    pub has_script: bool,
 }
 
 /// One file that could not be scanned.
@@ -421,6 +423,43 @@ fn scan_one(path: &Path, result: &mut LocalScanResult) {
     }
 }
 
+/// How many records a scan reads when it looks for scripts. A dictionary that
+/// runs one script runs it from a template shared by its entries.
+const SCRIPT_PROBE_RECORDS: usize = 128;
+
+/// Whether the sampled records carry a `<script>` element or an inline handler.
+fn records_include_script(mdx: &Mdx) -> bool {
+    let total = mdx.len() as usize;
+    if total == 0 {
+        return false;
+    }
+    let stride = (total / SCRIPT_PROBE_RECORDS).max(1);
+    for (index, (_, start, end)) in mdx.key_spans().enumerate() {
+        if index % stride != 0 {
+            continue;
+        }
+        let Ok(record) = mdx.record_at(start, end) else {
+            continue;
+        };
+        if record_carries_script(&record) {
+            return true;
+        }
+    }
+    false
+}
+
+fn record_carries_script(record: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(record).to_ascii_lowercase();
+    if text.contains("<script") {
+        return true;
+    }
+    // An inline handler is the other way a record runs code.
+    text.contains(" onclick=")
+        || text.contains(" onload=")
+        || text.contains(" onmouseover=")
+        || text.contains(" onmouseout=")
+}
+
 fn read_scan_source(path: &str) -> Result<LocalScanSource, String> {
     let path = Path::new(path);
     let permit = OpenPermits::acquire();
@@ -447,6 +486,7 @@ fn read_scan_source(path: &str) -> Result<LocalScanSource, String> {
         entries: mdx.len(),
         bytes,
         has_resources: companion_mdd(path).is_some(),
+        has_script: records_include_script(&mdx),
     })
 }
 

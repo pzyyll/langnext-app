@@ -5,6 +5,7 @@ import { Switch } from "../../../components/ui/switch";
 import { t } from "nsh/i18n";
 import localMark from "../../../../assets/icons/icon-park-outline--document-folder.svg";
 import { Button } from "../../../components/ui/button";
+import { AppDialog } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import type {
   CapabilityChannelDefinition,
@@ -191,6 +192,12 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   const fileDraft = signal("");
   const draftError = signal<string | null>(null);
   const preview = signal<LocalPreviewState>({ status: "idle" });
+  const scriptPrompt = signal<{
+    kind: "folder" | "file";
+    path: string;
+    titles: string[];
+  } | null>(null);
+  const scriptCheck = signal(false);
   const picking = signal<"folder" | "file" | null>(null);
   const indexState = signal<LocalIndexStatus[] | null>(null);
   let previewRevision = 0;
@@ -267,7 +274,30 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     if (indexTimer !== undefined) clearTimeout(indexTimer);
   });
 
-  const addPath = (kind: "folder" | "file", raw: string) => {
+  const commitPath = (kind: "folder" | "file", value: string) => {
+    const current = config();
+    props.onChange(
+      kind === "folder"
+        ? { directories: [...current.directories, value] }
+        : { files: [...current.files, value] },
+    );
+    if (kind === "folder") folderDraft.set("");
+    else fileDraft.set("");
+  };
+
+  /** The titles of the dictionaries in `path` whose entries carry scripts. */
+  const scriptedTitles = async (path: string): Promise<string[]> => {
+    try {
+      const scanned = await view.runtime.scanLocal(path);
+      return scanned.sources.filter((source) => source.hasScript).map((source) => source.title);
+    } catch (error) {
+      // A dictionary that cannot be read now is not a reason to block adding it.
+      log.warn("Could not check a local dictionary for scripts.", error);
+      return [];
+    }
+  };
+
+  const addPath = async (kind: "folder" | "file", raw: string) => {
     const value = raw.trim();
     if (!value) {
       draftError.set(t("settings.dictionary.local.error.emptyPath"));
@@ -284,13 +314,15 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
       return;
     }
     draftError.set(null);
-    props.onChange(
-      kind === "folder"
-        ? { directories: [...current.directories, value] }
-        : { files: [...current.files, value] },
-    );
-    if (kind === "folder") folderDraft.set("");
-    else fileDraft.set("");
+    scriptCheck.set(true);
+    const titles = await scriptedTitles(value);
+    scriptCheck.set(false);
+    if (titles.length > 0) {
+      // The entries run code; the user says they trust where it came from.
+      scriptPrompt.set({ kind, path: value, titles });
+      return;
+    }
+    commitPath(kind, value);
   };
 
   const browse = async (kind: "folder" | "file") => {
@@ -300,10 +332,10 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     try {
       if (kind === "folder") {
         const picked = await view.runtime.pickLocalDirectory();
-        if (picked) addPath("folder", picked);
+        if (picked) await addPath("folder", picked);
       } else {
         const picked = await view.runtime.pickLocalFiles();
-        for (const file of picked ?? []) addPath("file", file);
+        for (const file of picked ?? []) await addPath("file", file);
       }
     } catch (error) {
       log.warn("Could not open the local dictionary picker.", error);
@@ -486,9 +518,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
                       {t("settings.dictionary.local.preview.source", {
                         entries: row.source.entries,
                         size: formatBytes(row.source.bytes),
-                        resources: row.source.hasResources
-                          ? t("settings.dictionary.local.preview.resources")
-                          : "",
+                        resources: `${row.source.hasResources ? t("settings.dictionary.local.preview.resources") : ""}${row.source.hasScript ? t("settings.dictionary.local.preview.scripts") : ""}`,
                       })}
                     </Text>
                   </View>
@@ -541,6 +571,48 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
           {t("settings.dictionary.local.indexFailed")}
         </Text>
       </If>
+
+      <AppDialog
+        testID="settings-dictionary-local-script-dialog"
+        open={scriptPrompt() !== null}
+        onOpenChange={(open) => {
+          if (!open) scriptPrompt.set(null);
+        }}
+        title={t("settings.dictionary.local.script.title")}
+        description={t("settings.dictionary.local.script.description")}
+        size="md"
+        footer={
+          <View class="flex-row justify-end gap-2">
+            <Button
+              testID="settings-dictionary-local-script-cancel"
+              variant="outline"
+              size="sm"
+              label={t("common.cancel")}
+              onPress={() => scriptPrompt.set(null)}
+            />
+            <Button
+              testID="settings-dictionary-local-script-continue"
+              variant="primary"
+              size="sm"
+              label={t("settings.dictionary.local.script.confirm")}
+              onPress={() => {
+                const pending = scriptPrompt();
+                scriptPrompt.set(null);
+                if (pending) commitPath(pending.kind, pending.path);
+              }}
+            />
+          </View>
+        }
+      >
+        <View class="gap-1">
+          <Text class="text-xs text-muted-foreground">
+            {t("settings.dictionary.local.script.list")}
+          </Text>
+          <Each of={scriptPrompt()?.titles ?? []}>
+            {(title) => <Text class="text-sm text-foreground">{title()}</Text>}
+          </Each>
+        </View>
+      </AppDialog>
     </View>
   );
 }

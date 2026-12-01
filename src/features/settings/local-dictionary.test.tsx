@@ -78,6 +78,35 @@ test("local dictionary settings: adds, previews, removes, and persists sources",
   });
 });
 
+test("local dictionary settings: a dictionary with scripts asks before it is imported", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: { "settings.language": "en" },
+  });
+  await app.press("id:settings-local-add");
+  await app.waitFor("id:settings-local-add-dialog");
+  await app.press("id:settings-local-option-local");
+  await app.waitFor("id:settings-local-detail-card");
+
+  await app.type("id:settings-dictionary-local-folder-input", "/scripted/dicts");
+  await app.press("id:settings-dictionary-local-add-folder");
+  await app.waitFor("id:settings-dictionary-local-script-dialog");
+  expect(app.texts()).toContain("This dictionary runs scripts");
+  expect(app.texts()).toContain("Demo dictionary");
+  // Nothing is added until the risk is acknowledged.
+  expect(app.shows("id:settings-dictionary-local-source-0")).toBe(false);
+
+  await app.press("id:settings-dictionary-local-script-cancel");
+  await app.waitUntil(() => !app.shows("id:settings-dictionary-local-script-dialog"));
+  expect(app.shows("id:settings-dictionary-local-source-0")).toBe(false);
+
+  await app.press("id:settings-dictionary-local-add-folder");
+  await app.waitFor("id:settings-dictionary-local-script-dialog");
+  await app.press("id:settings-dictionary-local-script-continue");
+  await app.waitUntil(() => app.shows("id:settings-dictionary-local-source-0"), { timeout: 3000 });
+});
+
 test("local dictionary settings: an empty draft cannot be saved", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,

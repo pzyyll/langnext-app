@@ -441,6 +441,7 @@ settings:
         failed: Could not check the sources.
         source: "%{entries} entries · %{size}%{resources}"
         resources: " · resources"
+        scripts: " · scripts"
         untitled: Untitled dictionary
         openFailed: Could not open the file.
         corrupt: The file is damaged.
@@ -449,6 +450,11 @@ settings:
         tooManyEntries: The dictionary has too many entries for this version.
         missing: The file no longer exists.
         unknown: The file could not be read.
+      script:
+        title: This dictionary runs scripts
+        description: These entries carry JavaScript or inline event handlers. A script can change the page, read what you type into an entry, and send requests from this computer. Only import dictionaries from a source you trust.
+        list: Dictionaries with scripts
+        confirm: I understand the risk, import anyway
     configureBeforeEnable: Configure this channel before enabling it.
     configureLabel: Configure %{name}
     enableLabel: Enable %{name}

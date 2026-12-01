@@ -8,6 +8,8 @@ export interface LocalScanSource {
   entries: number;
   bytes: number;
   hasResources: boolean;
+  /** Sampled records carry a script or an inline handler. */
+  hasScript: boolean;
 }
 
 export interface LocalScanError {

@@ -70,6 +70,16 @@ const ALLOWED_TAGS: &[&str] = &[
     "strong",
     "sub",
     "sup",
+    "button",
+    "details",
+    "fieldset",
+    "input",
+    "label",
+    "legend",
+    "optgroup",
+    "option",
+    "select",
+    "summary",
     "table",
     "tbody",
     "td",
@@ -83,7 +93,7 @@ const ALLOWED_TAGS: &[&str] = &[
     "wbr",
 ];
 
-const VOID_TAGS: &[&str] = &["br", "col", "hr", "wbr"];
+const VOID_TAGS: &[&str] = &["br", "col", "hr", "input", "wbr"];
 
 const ALLOWED_ATTRIBUTES: &[&str] = &[
     "class",
@@ -126,7 +136,6 @@ const SKIP_TAGS: &[&str] = &[
     "applet",
     "audio",
     "base",
-    "button",
     "canvas",
     "dialog",
     "embed",
@@ -134,7 +143,6 @@ const SKIP_TAGS: &[&str] = &[
     "frame",
     "frameset",
     "iframe",
-    "input",
     "link",
     "listing",
     "marquee",
@@ -143,11 +151,8 @@ const SKIP_TAGS: &[&str] = &[
     "noframes",
     "noscript",
     "object",
-    "optgroup",
-    "option",
     "param",
     "script",
-    "select",
     "slot",
     "source",
     "style",
@@ -511,10 +516,11 @@ fn render_script_element(
         }
         code
     };
-    if code.trim().is_empty() || script_breaks_out(&code) {
+    if code.trim().is_empty() {
         context.skip_asset();
         return;
     }
+    let code = escape_script_end(&code);
     if !context.reserve(code.len().saturating_add(17)) {
         context.skip_asset();
         return;
@@ -524,8 +530,26 @@ fn render_script_element(
     context.out.push_str("</script>");
 }
 
-fn script_breaks_out(code: &str) -> bool {
-    code.to_ascii_lowercase().contains("</script")
+/// Keeps a script from closing its own element. `</script` only appears inside a
+/// string built as HTML, where `\/` reads the same.
+fn escape_script_end(code: &str) -> String {
+    let lower = code.to_ascii_lowercase();
+    if !lower.contains("</script") {
+        return code.to_owned();
+    }
+    let mut out = String::with_capacity(code.len() + 8);
+    let mut rest = code;
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let Some(index) = lower.find("</script") else {
+            out.push_str(rest);
+            return out;
+        };
+        out.push_str(&rest[..index]);
+        out.push_str("<\\/");
+        out.push_str(&rest[index + 2..index + 8]);
+        rest = &rest[index + 8..];
+    }
 }
 
 fn render_image(element: &scraper::node::Element, context: &mut RenderContext<'_, '_>) {
@@ -599,7 +623,8 @@ fn write_global_attributes(element: &scraper::node::Element, context: &mut Rende
             }
             continue;
         }
-        if !ALLOWED_ATTRIBUTES.contains(&name) {
+        // A dictionary's own script reads the data attributes it wrote.
+        if !ALLOWED_ATTRIBUTES.contains(&name) && !name.starts_with("data-") {
             continue;
         }
         write_attribute(&mut context.out, name, value);
@@ -749,15 +774,36 @@ fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
 
 // --- CSS sanitizing ----------------------------------------------------------
 
+/// How deep an `@import` chain may go; a cycle stops here too.
+const MAX_CSS_IMPORT_DEPTH: usize = 4;
+
 fn sanitize_css(css: &str, css_key: &str, context: &mut RenderContext<'_, '_>) -> String {
+    sanitize_css_at(css, css_key, context, 0)
+}
+
+/// An `@import` of a stylesheet that ships with the dictionary is inlined, the
+/// way the dictionary itself would load it; a remote one is dropped with the
+/// network off.
+fn sanitize_css_at(
+    css: &str,
+    css_key: &str,
+    context: &mut RenderContext<'_, '_>,
+    depth: usize,
+) -> String {
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
     while !rest.is_empty() {
         if starts_with_ignore_case(rest, "@import") {
-            match rest.find(';') {
-                Some(end) => rest = &rest[end + 1..],
-                None => rest = "",
+            let end = rest.find(';').map_or(rest.len(), |end| end + 1);
+            if depth < MAX_CSS_IMPORT_DEPTH
+                && let Some(target) = import_target(&rest[..end])
+                && let Some(bytes) = context.assets.read(&target)
+                && bytes.len() as u64 <= MAX_ASSET_BYTES
+            {
+                let nested = String::from_utf8_lossy(&bytes).into_owned();
+                out.push_str(&sanitize_css_at(&nested, &target, context, depth + 1));
             }
+            rest = &rest[end..];
             continue;
         }
         if let Some(end) = skip_function(rest, "expression(") {
@@ -890,6 +936,20 @@ fn resolve_css_url(value: &str, css_key: &str, context: &mut RenderContext<'_, '
         return inert_url();
     }
     replacement
+}
+
+/// The stylesheet an `@import` statement names, as `url(..)` or a quoted string.
+fn import_target(statement: &str) -> Option<String> {
+    if let Some(index) = statement.to_ascii_lowercase().find("url(") {
+        let (value, _) = take_url(&statement[index..])?;
+        let value = unquote(value.trim());
+        return (!value.is_empty()).then(|| value.to_owned());
+    }
+    let quote = statement.find(['"', '\''])?;
+    let rest = &statement[quote + 1..];
+    let end = rest.find(statement.as_bytes()[quote] as char)?;
+    let value = rest[..end].trim();
+    (!value.is_empty()).then(|| value.to_owned())
 }
 
 fn inert_url() -> String {
