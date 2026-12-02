@@ -241,9 +241,13 @@ impl DictionaryNative {
         if target.is_empty() {
             return Err(code::INVALID_INPUT.to_owned());
         }
-        blocking(move || scan_sync(&target, recursive))
-            .await
-            .map_err(|_| code::UNKNOWN.to_owned())?
+        let directory = data_dir();
+        blocking(move || {
+            let cache = directory.as_deref().and_then(open_index_at);
+            scan_sync(&target, recursive, cache.as_ref())
+        })
+        .await
+        .map_err(|_| code::UNKNOWN.to_owned())?
     }
 
     /// Reports whether the configured paths currently contain a dictionary.
@@ -405,7 +409,11 @@ fn reader_limits() -> Limits {
     }
 }
 
-fn scan_sync(target: &str, recursive: bool) -> Result<LocalScanResult, String> {
+fn scan_sync(
+    target: &str,
+    recursive: bool,
+    cache: Option<&index::DictionaryIndex>,
+) -> Result<LocalScanResult, String> {
     let path = Path::new(target);
     let metadata = fs::metadata(path).map_err(|_| code::OPEN_FAILED.to_owned())?;
     let mut result = LocalScanResult {
@@ -413,7 +421,7 @@ fn scan_sync(target: &str, recursive: bool) -> Result<LocalScanResult, String> {
         errors: Vec::new(),
     };
     if metadata.is_file() {
-        scan_one(path, &mut result);
+        scan_one(path, cache, &mut result);
         return Ok(result);
     }
     if !metadata.is_dir() {
@@ -422,17 +430,17 @@ fn scan_sync(target: &str, recursive: bool) -> Result<LocalScanResult, String> {
     let files =
         list_mdx_files(path, recursive, MAX_SOURCES).map_err(|_| code::OPEN_FAILED.to_owned())?;
     for file in files {
-        scan_one(&file, &mut result);
+        scan_one(&file, cache, &mut result);
     }
     Ok(result)
 }
 
-fn scan_one(path: &Path, result: &mut LocalScanResult) {
-    let display = canonical_or_original(path).to_string_lossy().into_owned();
-    match read_scan_source(&display) {
+fn scan_one(path: &Path, cache: Option<&index::DictionaryIndex>, result: &mut LocalScanResult) {
+    let path = canonical_or_original(path);
+    match read_scan_source(&path, cache) {
         Ok(source) => result.sources.push(source),
         Err(code) => result.errors.push(LocalScanError {
-            path: display,
+            path: path.to_string_lossy().into_owned(),
             code,
         }),
     }
@@ -475,32 +483,83 @@ fn record_carries_script(record: &[u8]) -> bool {
         || text.contains(" onmouseout=")
 }
 
-fn read_scan_source(path: &str) -> Result<LocalScanSource, String> {
-    let path = Path::new(path);
+pub(crate) struct ScanMetadata {
+    title: String,
+    entries: u64,
+    has_script: bool,
+}
+
+fn scan_version(path: &Path) -> std::io::Result<(FileStamp, Option<String>)> {
+    let metadata = fs::metadata(path)?;
+    let stamp = stamp_for(path, &metadata);
+    if stamp.modified.is_none() {
+        return Ok((stamp, None));
+    }
+    #[cfg(windows)]
+    let identity = stamp.file_id.map(|id| match id {
+        file_id::FileId::LowRes {
+            volume_serial_number,
+            file_index,
+        } => format!("win-low:{volume_serial_number}:{file_index}"),
+        file_id::FileId::HighRes {
+            volume_serial_number,
+            file_id,
+        } => format!("win-high:{volume_serial_number}:{file_id}"),
+        file_id::FileId::Inode {
+            device_id,
+            inode_number,
+        } => format!("inode:{device_id}:{inode_number}"),
+    });
+    #[cfg(unix)]
+    let identity = {
+        use std::os::unix::fs::MetadataExt;
+        Some(format!("inode:{}:{}", metadata.dev(), metadata.ino()))
+    };
+    #[cfg(not(any(windows, unix)))]
+    let identity = None;
+    Ok((stamp, identity))
+}
+
+fn read_scan_source(
+    path: &Path,
+    cache: Option<&index::DictionaryIndex>,
+) -> Result<LocalScanSource, String> {
+    let (stamp, identity) = scan_version(path).map_err(|error| io_code(&error).to_owned())?;
+    let cache_key = cache.zip(identity.as_deref());
+    let cached = cache_key
+        .and_then(|(cache, identity)| cache.scan_metadata(path, stamp, identity).ok().flatten());
+    let metadata = match cached {
+        Some(metadata) => metadata,
+        None => {
+            let fresh = parse_scan_metadata(path)?;
+            // Do not persist metadata if the file changed while the reader was open.
+            if let Some((cache, identity)) = cache_key
+                && scan_version(path)
+                    .is_ok_and(|(current, id)| current == stamp && id.as_deref() == Some(identity))
+            {
+                let _ = cache.save_scan_metadata(path, stamp, identity, &fresh);
+            }
+            fresh
+        }
+    };
+    Ok(LocalScanSource {
+        path: path.to_string_lossy().into_owned(),
+        title: metadata.title,
+        entries: metadata.entries,
+        bytes: stamp.len,
+        has_resources: companion_mdd(path).is_some(),
+        has_script: metadata.has_script,
+    })
+}
+
+fn parse_scan_metadata(path: &Path) -> Result<ScanMetadata, String> {
     let permit = OpenPermits::acquire();
     let mdx = Mdx::try_new_with_limits(path, None, true, None, reader_limits())
         .map_err(|error| reader_code(&error).to_owned())?;
     drop(permit);
-    let bytes = fs::metadata(path)
-        .map_err(|error| io_code(&error).to_owned())?
-        .len();
-    let title = mdx
-        .header()
-        .get("Title")
-        .or_else(|| mdx.header().get("title"))
-        .filter(|title| !title.trim().is_empty())
-        .cloned()
-        .or_else(|| {
-            path.file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-        })
-        .unwrap_or_default();
-    Ok(LocalScanSource {
-        path: path.to_string_lossy().into_owned(),
-        title,
+    Ok(ScanMetadata {
+        title: dictionary_title(mdx.header(), path),
         entries: mdx.len(),
-        bytes,
-        has_resources: companion_mdd(path).is_some(),
         has_script: records_include_script(&mdx),
     })
 }

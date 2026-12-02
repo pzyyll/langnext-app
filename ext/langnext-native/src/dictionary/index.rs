@@ -6,11 +6,17 @@ use std::time::{Duration, UNIX_EPOCH};
 use mdict_analysis::Mdx;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, params_from_iter};
 
-use super::{FileStamp, canonical_or_original};
+use super::{FileStamp, ScanMetadata, canonical_or_original};
 use crate::database;
 
 const DATABASE_FILE: &str = "dictionaries.sqlite3";
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_dictionary_index.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_dictionary_index.sql"),
+    include_str!("migrations/0002_dictionary_scan_metadata.sql"),
+];
+/// Bump when a stored scan field or its probe changes.
+const SCAN_METADATA_VERSION: i64 = 1;
+const MAX_SCAN_METADATA_ROWS: i64 = 1024;
 const END_OF_FILE: i64 = -1;
 
 pub(crate) struct DictionaryIndex {
@@ -47,6 +53,85 @@ impl DictionaryIndex {
         db.pragma_update(None, "synchronous", "NORMAL")
             .map_err(configure_failed)?;
         Ok(Self { db })
+    }
+
+    pub(crate) fn scan_metadata(
+        &self,
+        path: &Path,
+        stamp: FileStamp,
+        identity: &str,
+    ) -> Result<Option<ScanMetadata>, String> {
+        let path = path
+            .to_str()
+            .ok_or("Scan metadata path is not valid UTF-8.")?;
+        let (modified, size) = source_version(stamp)?;
+        self.db
+            .query_row(
+                "SELECT title, entries, has_script FROM dictionary_scan_metadata
+                 WHERE path = ?1 AND file_identity = ?2 AND modified_ns = ?3
+                     AND size_bytes = ?4 AND scan_version = ?5",
+                params![path, identity, modified, size, SCAN_METADATA_VERSION],
+                |row| Ok((row.get(0)?, row.get::<_, i64>(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(|_| "Could not read dictionary scan metadata.".to_owned())?
+            .map(|(title, entries, has_script)| {
+                Ok(ScanMetadata {
+                    title,
+                    entries: u64::try_from(entries)
+                        .map_err(|_| "Invalid dictionary entry count.")?,
+                    has_script,
+                })
+            })
+            .transpose()
+    }
+
+    pub(crate) fn save_scan_metadata(
+        &self,
+        path: &Path,
+        stamp: FileStamp,
+        identity: &str,
+        metadata: &ScanMetadata,
+    ) -> Result<(), String> {
+        let path = path
+            .to_str()
+            .ok_or("Scan metadata path is not valid UTF-8.")?;
+        let (modified, size) = source_version(stamp)?;
+        let entries =
+            i64::try_from(metadata.entries).map_err(|_| "Too many dictionary entries.")?;
+        self.db
+            .execute(
+                "INSERT INTO dictionary_scan_metadata
+                     (path, file_identity, modified_ns, size_bytes, scan_version,
+                      title, entries, has_script, cached_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())
+                 ON CONFLICT(path) DO UPDATE SET
+                     file_identity = excluded.file_identity, modified_ns = excluded.modified_ns,
+                     size_bytes = excluded.size_bytes, scan_version = excluded.scan_version,
+                     title = excluded.title, entries = excluded.entries,
+                     has_script = excluded.has_script, cached_at = excluded.cached_at",
+                params![
+                    path,
+                    identity,
+                    modified,
+                    size,
+                    SCAN_METADATA_VERSION,
+                    metadata.title,
+                    entries,
+                    metadata.has_script,
+                ],
+            )
+            .map_err(|_| "Could not save dictionary scan metadata.")?;
+        self.db
+            .execute(
+                "DELETE FROM dictionary_scan_metadata WHERE rowid IN (
+                     SELECT rowid FROM dictionary_scan_metadata
+                     ORDER BY cached_at DESC, rowid DESC LIMIT -1 OFFSET ?1
+                 )",
+                [MAX_SCAN_METADATA_ROWS],
+            )
+            .map_err(|_| "Could not prune dictionary scan metadata.")?;
+        Ok(())
     }
 
     pub(crate) fn state(&self, path: &Path, stamp: FileStamp) -> Result<SourceState, String> {
@@ -509,14 +594,33 @@ mod tests {
     }
 
     #[test]
-    fn index_store_migrates() {
+    fn index_store_migrates_and_keeps_existing_lookup_rows() {
         let directory = tempdir().unwrap();
-        let mut index = DictionaryIndex::open_at(directory.path()).unwrap();
+        let path = Path::new("example.mdx");
+        let version = FileStamp {
+            modified: None,
+            ..stamp(128, 0)
+        };
+        let mut previous = DictionaryIndex {
+            db: super::database::open_file(
+                directory.path(),
+                super::DATABASE_FILE,
+                &super::MIGRATIONS[..1],
+            )
+            .unwrap(),
+        };
+        let id = previous.begin_import(path, version, "Example").unwrap();
+        previous
+            .write_import(id, [(b"key".as_slice(), 1, None)].into_iter())
+            .unwrap();
+        drop(previous);
+
+        let index = DictionaryIndex::open_at(directory.path()).unwrap();
         assert!(directory.path().join("dictionaries.sqlite3").is_file());
         assert!(!directory.path().join("langnext.sqlite3").exists());
 
         for (pragma, expected) in [
-            ("user_version", 1),
+            ("user_version", 2),
             ("foreign_keys", 1),
             ("synchronous", 1),
             ("busy_timeout", 5000),
@@ -533,17 +637,16 @@ mod tests {
             .unwrap();
         assert_eq!(journal, "wal");
 
-        let path = Path::new("example.mdx");
-        let version = FileStamp {
-            modified: None,
-            ..stamp(128, 0)
-        };
-        index.begin_import(path, version, "Example").unwrap();
-        drop(index);
-        let reopened = DictionaryIndex::open_at(directory.path()).unwrap();
         assert_eq!(
-            reopened.state(path, stamp(128, 0)).unwrap(),
-            SourceState::Importing,
+            index.state(path, stamp(128, 0)).unwrap(),
+            SourceState::Ready { id, entries: 1 },
+        );
+        assert_eq!(
+            index.lookup(id, b"key").unwrap(),
+            Some(RecordSpan {
+                start: 1,
+                end: None
+            }),
         );
     }
 

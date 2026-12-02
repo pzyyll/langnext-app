@@ -15,6 +15,7 @@ import { loadLanguage } from "../language";
 export const LOCAL_DICTIONARY_TEST_STORAGE_KEY = "integrations.dictionary.local-test.v1";
 
 let indexStatusReads = 0;
+let scanCount = 0;
 
 const stubRuntime: LocalDictionaryRuntime = {
   scanLocal: async (directory, recursive) => {
@@ -43,10 +44,15 @@ const stubRuntime: LocalDictionaryRuntime = {
         errors: [],
       };
     }
+    const changed = ++scanCount > 1 && (await Storage.getItem("__test.changeOnRescan")) === "yes";
     const sources = [
       {
         path: directory,
-        title: directory === "/picked/one.mdx" ? "Bilingual dictionary" : "Demo dictionary",
+        title: changed
+          ? "Updated dictionary"
+          : directory === "/picked/one.mdx"
+            ? "Bilingual dictionary"
+            : "Demo dictionary",
         entries: directory === "/picked/one.mdx" ? 2 : 7,
         bytes: 2048,
         hasResources: directory !== "/picked/one.mdx",
@@ -125,6 +131,13 @@ function HarnessApp() {
         label={t("settings.capabilities.addChannel")}
         onPress={() => openAdd?.()}
       />
+      <If when={selected() !== null}>
+        <Button
+          testID="settings-local-back"
+          label={t("settings.sections.dictionary")}
+          onPress={() => selected.set(null)}
+        />
+      </If>
       <CapabilitySection
         capability="dictionary"
         testIdPrefix="settings-local"

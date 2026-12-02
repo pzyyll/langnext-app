@@ -2,7 +2,7 @@
 
 ## Local Dictionary Settings
 
-The import panel separates scan folders from standalone MDX files. It stacks the two cards when the settings pane is narrow. Changes save as the user makes them. Failed writes keep the previous setting and show an error. The file picker imports MDX files and the scanner finds companion MDD files.
+The import panel separates scan folders from standalone MDX files. It stacks the two cards when the settings pane is narrow. Changes save as the user makes them. Failed writes keep the previous setting and show an error. The file picker imports MDX files and the scanner finds companion MDD files. On return, the page keeps the last list visible while it checks for changes. It parses only new or changed MDX files.
 
 The default list order is lookup priority. Drag a dictionary row, or focus its grip and press Up or Down, to move it. The new order also applies to lookup. Search matches the name or path. While the list is filtered or sorted by entry count, it does not accept reordering.
 

@@ -152,6 +152,14 @@ type ReadyPreview = {
 
 type LocalPreviewState = ReadyPreview | { status: "idle" | "loading" | "failed" };
 
+interface PreviewSnapshot {
+  key: string;
+  result: ReadyPreview;
+}
+
+// One ready view per runtime. Native scans revalidate every cached file independently.
+const previewSnapshots = new WeakMap<LocalDictionaryRuntime, PreviewSnapshot>();
+
 const PREVIEW_ERROR_KEYS: Readonly<Record<string, string>> = {
   open_failed: "settings.dictionary.local.preview.openFailed",
   corrupt: "settings.dictionary.local.preview.corrupt",
@@ -256,7 +264,13 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   const sortBy = signal<"priority" | "entries">("priority");
   const wide = signal(false);
   const draftError = signal<string | null>(null);
-  const preview = signal<LocalPreviewState>({ status: "idle" });
+  const initialPreview = previewSnapshots.get(view.runtime);
+  const preview = signal<LocalPreviewState>(
+    initialPreview?.key === scanKey(props.binding.config)
+      ? initialPreview.result
+      : { status: "idle" },
+  );
+  const checkingPreview = signal(false);
   const scriptPrompt = signal<{
     titles: string[];
     apply: () => void;
@@ -264,7 +278,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   const scriptCheck = signal(false);
   const picking = signal<LocalPathKind | null>(null);
   const indexState = signal<LocalIndexStatus[] | null>(null);
-  let preparedPreview: { key: string; result: ReadyPreview } | undefined;
+  let preparedPreview: PreviewSnapshot | undefined;
   let previewRevision = 0;
   let indexGeneration = 0;
   let indexTimer: ReturnType<typeof setTimeout> | undefined;
@@ -273,7 +287,6 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
 
   const config = () => props.binding.config;
   const previewKey = computed(() => scanKey(config()));
-  const previewPhase = computed(() => preview().status);
   const savedScanKey = computed(() => {
     const saved = props.savedBinding;
     return saved.enabled ? scanKey(saved.config) : null;
@@ -339,6 +352,11 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     return source ? formatBytes(source.bytes) : undefined;
   };
 
+  const publishPreview = (key: string, result: ReadyPreview) => {
+    previewSnapshots.set(view.runtime, { key, result });
+    preview.set(result);
+  };
+
   effect(() => {
     const key = previewKey();
     const current = untracked(config);
@@ -346,42 +364,54 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     const prepared = preparedPreview;
     preparedPreview = undefined;
     if (prepared?.key === key) {
-      preview.set(prepared.result);
+      publishPreview(key, prepared.result);
+      checkingPreview.set(false);
       return;
     }
     if (sourceCount(current) === 0) {
+      previewSnapshots.delete(view.runtime);
       preview.set({ status: "idle" });
+      checkingPreview.set(false);
       props.host.onPreviewBusyChange?.(false);
       return;
     }
-    preview.set({ status: "loading" });
-    props.host.onPreviewBusyChange?.(true);
+    const cached = previewSnapshots.get(view.runtime);
+    const cold = cached?.key !== key;
+    checkingPreview.set(true);
+    if (cold) {
+      preview.set({ status: "loading" });
+      props.host.onPreviewBusyChange?.(true);
+    } else {
+      preview.set(cached.result);
+    }
     void scanConfiguredSources(view.runtime, current)
       .then((result) => {
-        if (revision !== previewRevision) return;
-        preview.set(result);
-        props.host.onPreviewBusyChange?.(false);
+        if (revision === previewRevision) publishPreview(key, result);
       })
       .catch(() => {
+        if (revision === previewRevision && cold) preview.set({ status: "failed" });
+      })
+      .finally(() => {
         if (revision !== previewRevision) return;
-        preview.set({ status: "failed" });
-        props.host.onPreviewBusyChange?.(false);
+        checkingPreview.set(false);
+        if (cold) props.host.onPreviewBusyChange?.(false);
       });
   });
 
   effect(() => {
     const key = savedScanKey();
     const saved = untracked(() => props.savedBinding);
-    const previewStatus = previewPhase();
+    const checking = checkingPreview();
     const generation = ++indexGeneration;
     if (indexTimer !== undefined) {
       clearTimeout(indexTimer);
       indexTimer = undefined;
     }
-    if (key === null || sourceCount(saved.config) === 0 || previewStatus === "loading") {
+    if (key === null || sourceCount(saved.config) === 0) {
       indexState.set(null);
       return;
     }
+    if (checking) return;
     const request = ensureIndex(view.runtime, saved.config);
     let indexing = request !== undefined;
     void request?.then(() => {

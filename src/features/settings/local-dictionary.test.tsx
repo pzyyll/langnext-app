@@ -386,6 +386,26 @@ test("local dictionary settings: a source switch disables that dictionary", asyn
   );
 });
 
+test("local dictionary settings: reopening keeps the list visible while checking for changes", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage({
+      "__test.scanDelay": "550",
+      "__test.changeOnRescan": "yes",
+    }),
+  });
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("Checking sources…");
+  await app.waitFor("Demo dictionary");
+  await app.press("id:settings-local-back");
+  await app.press("id:settings-local-open-local");
+  expect(app.texts()).toContain("Demo dictionary");
+  expect(app.texts()).not.toContain("Checking sources…");
+  expect(app.enabled("id:settings-dictionary-local-enabled-0")).toBe(true);
+  await app.waitFor("Updated dictionary");
+});
+
 test("local dictionary settings: shows and clears the index status", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,

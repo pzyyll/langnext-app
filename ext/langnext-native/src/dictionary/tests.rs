@@ -232,7 +232,7 @@ mod scan {
     fn reports_a_valid_v2_row_with_title_entries_bytes_and_resources() {
         let directory = temp_dir();
         let mdx = copy_v2(directory.path());
-        let result = scan_sync(&path_string(directory.path()), false).expect("scan");
+        let result = scan_sync(&path_string(directory.path()), false, None).expect("scan");
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         assert_eq!(result.sources.len(), 1);
         let source = &result.sources[0];
@@ -255,7 +255,7 @@ mod scan {
         let directory = temp_dir();
         copy_v2(directory.path());
         fs::write(directory.path().join("broken.mdx"), corrupt_mdx()).expect("write broken file");
-        let result = scan_sync(&path_string(directory.path()), false).expect("scan");
+        let result = scan_sync(&path_string(directory.path()), false, None).expect("scan");
         assert_eq!(result.sources.len(), 1);
         assert_eq!(result.errors.len(), 1);
         assert_eq!(result.errors[0].code, "corrupt");
@@ -272,14 +272,14 @@ mod scan {
         let nested = copy_fixture(&v2_mdx(), &child, "a-nested.MDX");
         copy_fixture(&v2_mdd(), &child, "a-nested.mdd");
 
-        let shallow = scan_sync(&path_string(root), false).expect("scan folder");
+        let shallow = scan_sync(&path_string(root), false, None).expect("scan folder");
         assert_eq!(shallow.sources.len(), 1);
         assert_eq!(
             shallow.sources[0].path,
             path_string(&canonical_or_original(&direct))
         );
 
-        let deep = scan_sync(&path_string(root), true).expect("scan subfolders");
+        let deep = scan_sync(&path_string(root), true, None).expect("scan subfolders");
         assert!(deep.errors.is_empty());
         assert_eq!(deep.sources.len(), 2);
         assert_eq!(deep.sources[0].path, shallow.sources[0].path);
@@ -324,15 +324,55 @@ mod scan {
     }
 
     #[test]
+    fn reuses_saved_preview_and_checks_the_current_companion() {
+        let directory = temp_dir();
+        let data = temp_dir();
+        let mdx = copy_fixture(&v2_mdx(), directory.path(), "cached.mdx");
+        let key = canonical_or_original(&mdx);
+        let (stamp, identity) = scan_version(&key).expect("file version");
+        let identity = identity.expect("file identity");
+        let metadata = ScanMetadata {
+            title: "Saved metadata".to_owned(),
+            entries: 7,
+            has_script: true,
+        };
+
+        let cache = index::DictionaryIndex::open_at(data.path()).expect("index");
+        cache
+            .save_scan_metadata(&key, stamp, &identity, &metadata)
+            .expect("store preview");
+        drop(cache);
+
+        copy_fixture(&v2_mdd(), directory.path(), "cached.mdd");
+        let reopened = index::DictionaryIndex::open_at(data.path()).expect("reopen");
+        let saved = scan_sync(&path_string(&mdx), false, Some(&reopened)).expect("cached scan");
+        assert_eq!(saved.sources[0].title, "Saved metadata");
+        assert!(saved.sources[0].has_resources);
+        assert!(saved.sources[0].has_script);
+
+        fs::copy(redirects_mdx(), &mdx).expect("replace dictionary");
+        let refreshed = scan_sync(&path_string(&mdx), false, Some(&reopened)).expect("fresh scan");
+        assert_ne!(refreshed.sources[0].title, "Saved metadata");
+        assert!(!refreshed.sources[0].has_script);
+        let (stamp, identity) = scan_version(&key).expect("updated version");
+        let cached = reopened
+            .scan_metadata(&key, stamp, &identity.expect("file identity"))
+            .expect("read updated preview")
+            .expect("updated preview is cached");
+        assert_eq!(cached.title, refreshed.sources[0].title);
+        assert_eq!(cached.entries, refreshed.sources[0].entries);
+    }
+
+    #[test]
     fn a_dictionary_without_scripts_says_so() {
-        let result = scan_sync(&path_string(&redirects_mdx()), false).expect("scan");
+        let result = scan_sync(&path_string(&redirects_mdx()), false, None).expect("scan");
         assert_eq!(result.sources.len(), 1);
         assert!(!result.sources[0].has_script);
     }
 
     #[test]
     fn scans_a_single_mdx_file_path() {
-        let result = scan_sync(&path_string(&v2_mdx()), false).expect("scan");
+        let result = scan_sync(&path_string(&v2_mdx()), false, None).expect("scan");
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         assert_eq!(result.sources.len(), 1);
         assert_eq!(result.sources[0].entries, 7);
@@ -343,7 +383,7 @@ mod scan {
         let directory = temp_dir();
         let path = directory.path().join("broken.mdx");
         fs::write(&path, corrupt_mdx()).expect("write broken file");
-        let result = scan_sync(&path_string(&path), false).expect("scan");
+        let result = scan_sync(&path_string(&path), false, None).expect("scan");
         assert!(result.sources.is_empty());
         assert_eq!(result.errors.len(), 1);
         assert_eq!(result.errors[0].code, "corrupt");
