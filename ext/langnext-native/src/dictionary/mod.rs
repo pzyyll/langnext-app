@@ -629,43 +629,122 @@ fn sources_available_sync(files: &[String], directories: &[String], recursive: b
 
 // --- Lookup ------------------------------------------------------------------
 
+/// Every distinct record one lookup returns for a source.
 struct ResolvedEntry {
+    /// The headword shown for the entry: the query term when it stores a
+    /// record, otherwise the first resolved record's key.
     key: String,
-    record: Vec<u8>,
+    records: Vec<Vec<u8>>,
 }
 
-fn resolve_entry(mdx: &Mdx, term: &str) -> Result<Option<ResolvedEntry>, String> {
-    let mut key = term.to_owned();
-    let mut seen = HashSet::new();
-    for hop in 0..=MAX_REDIRECT_HOPS {
-        if !seen.insert(key.clone()) {
-            return Ok(None);
-        }
-        let Some((found_key, record)) = mdx
-            .lookup(&key)
-            .map_err(|error| reader_code(&error).to_owned())?
-        else {
-            return Ok(None);
-        };
-        let text = String::from_utf8_lossy(&record);
-        match text.trim_start().strip_prefix("@@@LINK=") {
-            Some(target) if hop < MAX_REDIRECT_HOPS => {
-                let target = target.trim();
-                if target.is_empty() {
-                    return Ok(None);
-                }
-                key = target.to_owned();
+/// Key spans and record reads for one source, indexed or not.
+trait EntryRecords {
+    fn key_spans(&self, key: &str) -> Result<Vec<(u64, Option<u64>)>, String>;
+    fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>, String>;
+}
+
+struct MdxRecords<'a> {
+    mdx: &'a Mdx,
+}
+
+impl EntryRecords for MdxRecords<'_> {
+    fn key_spans(&self, key: &str) -> Result<Vec<(u64, Option<u64>)>, String> {
+        Ok(self.mdx.spans_for_key(key.as_bytes()))
+    }
+
+    fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>, String> {
+        self.mdx
+            .record_at(start, end)
+            .map_err(|error| reader_code(&error).to_owned())
+    }
+}
+
+struct IndexedRecords<'a> {
+    index: &'a index::DictionaryIndex,
+    source_id: i64,
+    reader: &'a Mdx,
+}
+
+impl EntryRecords for IndexedRecords<'_> {
+    fn key_spans(&self, key: &str) -> Result<Vec<(u64, Option<u64>)>, String> {
+        let spans = self.index.lookup_all(self.source_id, key.as_bytes())?;
+        Ok(spans
+            .into_iter()
+            .map(|span| (span.start, span.end))
+            .collect())
+    }
+
+    fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>, String> {
+        self.reader
+            .record_at(start, end)
+            .map_err(|error| reader_code(&error).to_owned())
+    }
+}
+
+/// Resolves every record reachable from `term` inside one source.
+///
+/// A headword can store several records. Redirect records are followed in the
+/// same source; their targets are appended in record order and a record reached
+/// twice appears once. A record that fails to read does not hide the records
+/// that do read; a lookup with no readable record reports the failure.
+fn resolve_entry(records: &impl EntryRecords, term: &str) -> Result<Option<ResolvedEntry>, String> {
+    let mut pending = VecDeque::new();
+    let mut visited = HashSet::new();
+    visited.insert(term.to_owned());
+    pending.push_back((term.to_owned(), 0_usize, visited));
+    let mut resolved: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut seen_records = HashSet::new();
+    let mut failure = None;
+
+    while let Some((key, hops, mut seen_keys)) = pending.pop_front() {
+        let spans = match records.key_spans(&key) {
+            Ok(spans) => spans,
+            Err(code) => {
+                failure.get_or_insert(code);
+                continue;
             }
-            Some(_) => return Ok(None),
-            None => {
-                return Ok(Some(ResolvedEntry {
-                    key: String::from_utf8_lossy(&found_key).into_owned(),
-                    record,
-                }));
+        };
+        for (start, end) in spans {
+            let record = match records.record_at(start, end) {
+                Ok(record) => record,
+                Err(code) => {
+                    failure.get_or_insert(code);
+                    continue;
+                }
+            };
+            let text = String::from_utf8_lossy(&record);
+            if let Some(target) = text.trim_start().strip_prefix("@@@LINK=") {
+                let target = target.trim();
+                if target.is_empty() || hops >= MAX_REDIRECT_HOPS {
+                    continue;
+                }
+                if !seen_keys.insert(target.to_owned()) {
+                    continue;
+                }
+                pending.push_back((target.to_owned(), hops + 1, seen_keys.clone()));
+                continue;
+            }
+            if seen_records.insert(start) {
+                resolved.push((key.clone(), record));
             }
         }
     }
-    Ok(None)
+
+    if resolved.is_empty() {
+        return match failure {
+            Some(code) => Err(code),
+            None => Ok(None),
+        };
+    }
+    let key = if resolved.iter().any(|(record_key, _)| record_key == term) {
+        term.to_owned()
+    } else {
+        resolved[0].0.clone()
+    };
+    Ok(Some(ResolvedEntry {
+        key,
+        records: resolved.into_iter().map(|(_, record)| record).collect(),
+    }))
 }
 
 fn lookup_local_sync(
@@ -692,7 +771,7 @@ fn lookup_local_sync(
         }
         let outcome = with_open_mdx(path, |mdx| {
             let title = dictionary_title(mdx.header(), path);
-            Ok((resolve_entry(mdx, term)?, title))
+            Ok((resolve_entry(&MdxRecords { mdx }, term)?, title))
         });
         match outcome {
             Err(code) => {
@@ -719,10 +798,10 @@ fn lookup_in_dictionary_sync(dictionary: &str, term: &str) -> Result<LocalLookup
     }
     let reference = read_reference(dictionary)?;
     with_open_mdx(&reference.path, |mdx| {
-        let Some(entry) = resolve_entry(mdx, term)? else {
+        let Some(entry) = resolve_entry(&MdxRecords { mdx }, term)? else {
             return Ok(finished_lookup(Vec::new(), None, false));
         };
-        let summary = extract::summarize(&entry.key, &entry.record);
+        let summary = extract::summarize_records(&entry.key, &entry.records);
         let title = dictionary_title(mdx.header(), &reference.path);
         Ok(finished_lookup(
             vec![LocalLookupHit {
@@ -793,35 +872,14 @@ fn resolve_indexed_entry(
     term: &str,
 ) -> Result<Option<ResolvedEntry>, String> {
     let reader = open_record_reader(path)?;
-    let mut key = term.to_owned();
-    let mut seen = HashSet::new();
-    for hop in 0..=MAX_REDIRECT_HOPS {
-        if !seen.insert(key.clone()) {
-            return Ok(None);
-        }
-        let Some(span) = index
-            .lookup(source_id, key.as_bytes())
-            .map_err(|_| code::UNKNOWN.to_owned())?
-        else {
-            return Ok(None);
-        };
-        let record = reader
-            .record_at(span.start, span.end)
-            .map_err(|error| reader_code(&error).to_owned())?;
-        let text = String::from_utf8_lossy(&record);
-        match text.trim_start().strip_prefix("@@@LINK=") {
-            Some(target) if hop < MAX_REDIRECT_HOPS => {
-                let target = target.trim();
-                if target.is_empty() {
-                    return Ok(None);
-                }
-                key = target.to_owned();
-            }
-            Some(_) => return Ok(None),
-            None => return Ok(Some(ResolvedEntry { key, record })),
-        }
-    }
-    Ok(None)
+    resolve_entry(
+        &IndexedRecords {
+            index,
+            source_id,
+            reader: &reader,
+        },
+        term,
+    )
 }
 
 fn dictionary_title(header: &HashMap<String, String>, path: &Path) -> String {
@@ -854,7 +912,7 @@ fn file_title(path: &Path) -> String {
 
 fn local_hit(path: &Path, entry: ResolvedEntry, title: &str) -> Result<LocalLookupHit, String> {
     let token = issue_reference(path)?;
-    let summary = extract::summarize(&entry.key, &entry.record);
+    let summary = extract::summarize_records(&entry.key, &entry.records);
     Ok(LocalLookupHit {
         entry: summary,
         full_entry: Some(LocalFullEntry {
@@ -938,7 +996,7 @@ fn lookup_local_at(
         }
         let outcome = with_open_mdx(path, |mdx| {
             let title = dictionary_title(mdx.header(), path);
-            Ok((resolve_entry(mdx, term)?, title))
+            Ok((resolve_entry(&MdxRecords { mdx }, term)?, title))
         });
         match outcome {
             Err(code) => {
@@ -997,7 +1055,7 @@ fn with_mdd_only<T>(
 }
 
 fn render_record(
-    record: &[u8],
+    records: &[Vec<u8>],
     mdd: Option<&Mdd>,
     directory: Option<&Path>,
     include_assets: bool,
@@ -1006,7 +1064,7 @@ fn render_record(
     if let Some(directory) = directory {
         assets = assets.in_directory(directory);
     }
-    render::render(record, include_assets, &mut assets)
+    render::render_records(records, include_assets, &mut assets)
 }
 
 fn render_entry_at(
@@ -1027,10 +1085,10 @@ fn render_entry_at(
         let folder = reference.path.parent();
         if include_assets {
             return with_mdd_only(&reference.path, |mdd| {
-                render_record(&entry.record, mdd, folder, true)
+                render_record(&entry.records, mdd, folder, true)
             });
         }
-        return render_record(&entry.record, None, folder, false);
+        return render_record(&entry.records, None, folder, false);
     }
     render_entry_sync(dictionary, term, include_assets)
 }
@@ -1147,8 +1205,9 @@ fn render_entry_with(
     term: &str,
     include_assets: bool,
 ) -> Result<LocalRenderedEntry, String> {
-    let entry = resolve_entry(mdx, term)?.ok_or_else(|| code::MISSING.to_owned())?;
-    render_record(&entry.record, mdd, path.parent(), include_assets)
+    let entry =
+        resolve_entry(&MdxRecords { mdx }, term)?.ok_or_else(|| code::MISSING.to_owned())?;
+    render_record(&entry.records, mdd, path.parent(), include_assets)
 }
 
 fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {

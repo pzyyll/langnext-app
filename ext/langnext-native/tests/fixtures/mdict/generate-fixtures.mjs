@@ -218,6 +218,12 @@ const entries = [
   { key: "redirect", record: "@@@LINK=css" },
   { key: "dup", record: "<p>first duplicate definition</p>" },
   { key: "dup", record: "<p>second duplicate definition</p>" },
+  { key: "twice", record: "@@@LINK=via-a" },
+  { key: "twice", record: "@@@LINK=via-b" },
+  { key: "via-a", record: "@@@LINK=dup" },
+  { key: "via-b", record: "@@@LINK=dup" },
+  { key: "mixed", record: "<p>mixed first definition</p>" },
+  { key: "mixed", record: "@@@LINK=css" },
   {
     key: "Case",
     record: '<div class="entry"><img src="img/pixel.png" alt="case only"></div>',

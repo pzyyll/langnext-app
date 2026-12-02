@@ -85,6 +85,54 @@ pub(crate) fn summarize(term: &str, record: &[u8]) -> LocalSummary {
     }
 }
 
+/// Builds one summary from every record a headword stores, in record order.
+///
+/// Each record is parsed on its own. Phonetics and notes are unique; glosses
+/// keep the current summary caps.
+pub(crate) fn summarize_records(term: &str, records: &[Vec<u8>]) -> LocalSummary {
+    let mut merged = LocalSummary {
+        term: term.to_owned(),
+        phonetics: Vec::new(),
+        senses: Vec::new(),
+        notes: Vec::new(),
+    };
+    let mut glosses = 0;
+    for record in records {
+        let summary = summarize(term, record);
+        for phonetic in summary.phonetics {
+            if merged.phonetics.len() >= MAX_PHONETICS {
+                break;
+            }
+            if !merged
+                .phonetics
+                .iter()
+                .any(|existing| existing.ipa == phonetic.ipa)
+            {
+                merged.phonetics.push(phonetic);
+            }
+        }
+        for mut sense in summary.senses {
+            if glosses >= MAX_GLOSSES {
+                break;
+            }
+            sense.glosses.truncate(MAX_GLOSSES - glosses);
+            glosses += sense.glosses.len();
+            if !sense.glosses.is_empty() {
+                merged.senses.push(sense);
+            }
+        }
+        for note in summary.notes {
+            if merged.notes.len() >= MAX_NOTES {
+                break;
+            }
+            if !merged.notes.iter().any(|existing| existing == &note) {
+                merged.notes.push(note);
+            }
+        }
+    }
+    merged
+}
+
 fn collect_phonetics(node: NodeRef<'_, Node>, phonetics: &mut Vec<LocalPhonetic>) {
     if phonetics.len() >= MAX_PHONETICS {
         return;

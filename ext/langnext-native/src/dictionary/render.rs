@@ -207,6 +207,49 @@ pub(crate) fn render(
     })
 }
 
+/// Renders every record of one headword, in record order, into one fragment.
+///
+/// Each record is parsed on its own so malformed markup in one record cannot
+/// absorb the next. The combined fragment keeps the same document budget.
+pub(crate) fn render_records(
+    records: &[Vec<u8>],
+    include_assets: bool,
+    assets: &mut MddResources<'_>,
+) -> Result<LocalRenderedEntry, String> {
+    let mut html = String::new();
+    let mut skipped_assets: u32 = 0;
+    for record in records {
+        let rendered = render(record, include_assets, assets)?;
+        skipped_assets = skipped_assets.saturating_add(rendered.skipped_assets);
+        if rendered.oversize {
+            return Ok(LocalRenderedEntry {
+                html: String::new(),
+                oversize: true,
+                skipped_assets,
+            });
+        }
+        if rendered.html.is_empty() {
+            continue;
+        }
+        if !html.is_empty() {
+            html.push('\n');
+        }
+        html.push_str(&rendered.html);
+        if html.len() > MAX_FRAGMENT_BYTES {
+            return Ok(LocalRenderedEntry {
+                html: String::new(),
+                oversize: true,
+                skipped_assets,
+            });
+        }
+    }
+    Ok(LocalRenderedEntry {
+        html,
+        oversize: false,
+        skipped_assets,
+    })
+}
+
 fn render_once(text: &str, include_assets: bool, assets: &mut MddResources<'_>) -> (String, u32) {
     let html = Html::parse_fragment(text);
     let root = html.tree.root();

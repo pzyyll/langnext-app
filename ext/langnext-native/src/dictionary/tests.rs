@@ -246,7 +246,7 @@ mod scan {
         assert_eq!(result.sources.len(), 1);
         let source = &result.sources[0];
         assert_eq!(source.title, "Langnext Test Dictionary");
-        assert_eq!(source.entries, 7);
+        assert_eq!(source.entries, 13);
         assert_eq!(source.bytes, fs::metadata(&mdx).expect("metadata").len());
         assert!(source.has_resources);
         // The fixture's `css` record carries a script and an onclick handler.
@@ -381,7 +381,7 @@ mod scan {
         let identity = identity.expect("file identity");
         let metadata = ScanMetadata {
             title: "Saved metadata".to_owned(),
-            entries: 7,
+            entries: 13,
             has_script: true,
         };
 
@@ -423,7 +423,7 @@ mod scan {
         let result = scan_sync(&path_string(&v2_mdx()), false, None).expect("scan");
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         assert_eq!(result.sources.len(), 1);
-        assert_eq!(result.sources[0].entries, 7);
+        assert_eq!(result.sources[0].entries, 13);
     }
 
     #[test]
@@ -502,20 +502,134 @@ mod lookup {
         assert!(result.failure.is_none());
     }
 
+    fn summary_glosses(entry: &LocalSummary) -> Vec<String> {
+        entry
+            .senses
+            .iter()
+            .flat_map(|sense| sense.glosses.iter().cloned())
+            .collect()
+    }
+
     #[test]
-    fn duplicate_terms_resolve_to_the_first_record() {
+    fn mdx_parity_duplicate_records() {
+        let empty = temp_dir();
         let result = lookup("dup", &[v2_mdx()]);
         let hit = result.hit.expect("dup hit");
-        let glosses = &hit.entry.senses[0].glosses;
-        assert!(
-            glosses
-                .iter()
-                .any(|gloss| gloss.contains("first duplicate"))
+        assert_eq!(hit.entry.term, "dup");
+        assert_eq!(
+            summary_glosses(&hit.entry),
+            ["first duplicate definition", "second duplicate definition"]
+        );
+        let entry = hit.entry;
+        let token = hit.full_entry.expect("dup full entry").dictionary;
+        let rendered = render_entry_at(empty.path(), &token, "dup", false).expect("render");
+        let first = rendered
+            .html
+            .find("first duplicate definition")
+            .expect("first definition");
+        let second = rendered
+            .html
+            .find("second duplicate definition")
+            .expect("second definition");
+        assert!(first < second, "record order must be preserved");
+
+        // The indexed path must return the same records in the same order.
+        let index = temp_dir();
+        index_local_at(index.path(), &file_list(&[v2_mdx()]), &[], false).expect("import");
+        let indexed = lookup_local_at(
+            index.path(),
+            "dup",
+            &file_list(&[v2_mdx()]),
+            &[],
+            &[],
+            false,
+            &[],
+        )
+        .expect("indexed lookup");
+        let indexed_hit = indexed.hit.expect("indexed dup hit");
+        assert_eq!(indexed_hit.entry, entry);
+        let indexed_token = indexed_hit
+            .full_entry
+            .expect("indexed full entry")
+            .dictionary;
+        let indexed_render =
+            render_entry_at(index.path(), &indexed_token, "dup", false).expect("indexed render");
+        assert_eq!(indexed_render.html, rendered.html);
+    }
+
+    #[test]
+    fn mdx_parity_duplicate_records_keep_readable_records() {
+        let index_directory = temp_dir();
+        let mdx_path = v2_mdx();
+        let mdx = Mdx::try_new_with_limits(&mdx_path, None, true, None, Limits::default())
+            .expect("open fixture");
+        let spans: Vec<_> = mdx
+            .key_spans()
+            .filter(|(key, _, _)| *key == b"dup")
+            .collect();
+        let [(_, first_start, first_end), (_, second_start, second_end)] = spans.as_slice() else {
+            panic!("expected two duplicate spans");
+        };
+
+        let mut index = index::DictionaryIndex::open_at(index_directory.path()).expect("index");
+        let id = index
+            .begin_import(
+                &mdx_path,
+                stamp(&mdx_path).expect("stamp"),
+                "Langnext Test Dictionary",
+            )
+            .expect("begin import");
+        // The third span points outside every record block, so it cannot read.
+        index
+            .write_import(
+                id,
+                [
+                    (&b"dup"[..], *first_start, *first_end),
+                    (&b"dup"[..], *second_start, *second_end),
+                    (&b"dup"[..], 1_000_000_000_000, None),
+                ]
+                .into_iter(),
+            )
+            .expect("write spans");
+
+        let result = lookup_local_at(
+            index_directory.path(),
+            "dup",
+            &file_list(&[v2_mdx()]),
+            &[],
+            &[],
+            false,
+            &[],
+        )
+        .expect("lookup");
+        let hit = result.hit.expect("hit");
+        assert_eq!(
+            summary_glosses(&hit.entry),
+            ["first duplicate definition", "second duplicate definition"]
+        );
+    }
+
+    #[test]
+    fn mdx_parity_duplicate_records_redirects() {
+        let mixed = lookup("mixed", &[v2_mdx()]).hit.expect("mixed hit");
+        assert_eq!(mixed.entry.term, "mixed");
+        let mixed_glosses = summary_glosses(&mixed.entry);
+        assert_eq!(
+            mixed_glosses.first().map(String::as_str),
+            Some("mixed first definition")
         );
         assert!(
-            !glosses
+            mixed_glosses
                 .iter()
-                .any(|gloss| gloss.contains("second duplicate"))
+                .any(|gloss| gloss.contains("presentation"))
+        );
+
+        // Two redirect records reach the same target records; each record appears once.
+        let twice = lookup("twice", &[v2_mdx()]).hit.expect("twice hit");
+        assert_eq!(twice.entry.term, "dup");
+        assert_eq!(
+            summary_glosses(&twice.entry),
+            ["first duplicate definition", "second duplicate definition"]
         );
     }
 

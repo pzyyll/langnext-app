@@ -683,6 +683,46 @@ impl MDict {
         Ok(Some((key.to_vec(), self.record_at(start, end)?)))
     }
 
+    /// Returns every decoded-stream span stored under the exact key, in
+    /// dictionary order. A key that appears more than once yields one span each.
+    pub fn spans_for_key(&self, key: &[u8]) -> Vec<(u64, Option<u64>)> {
+        let entries = self.key_entries();
+        entries
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, entry))| entry.as_slice() == key)
+            .map(|(index, (start, _))| {
+                let end = entries.get(index + 1).map(|(offset, _)| *offset);
+                (*start, end)
+            })
+            .collect()
+    }
+
+    /// Returns every record stored under the exact key, in dictionary order.
+    ///
+    /// A reader without a key index returns an empty list. Duplicate keys keep
+    /// the record order the file stores.
+    pub fn records_for_key(&self, key: &[u8]) -> Result<Vec<(u64, Vec<u8>)>> {
+        self.spans_for_key(key)
+            .into_iter()
+            .map(|(start, end)| Ok((start, self.record_at(start, end)?)))
+            .collect()
+    }
+
+    /// Looks up every entry stored under the exact key, in dictionary order.
+    pub fn lookup_all(&self, key: &str) -> Result<Vec<Item>> {
+        self.lookup_all_bytes(key.as_bytes())
+    }
+
+    /// Looks up every entry stored under the raw key bytes.
+    pub fn lookup_all_bytes(&self, key: &[u8]) -> Result<Vec<Item>> {
+        let mut items = Vec::new();
+        for (_, record) in self.records_for_key(key)? {
+            items.push((key.to_vec(), record));
+        }
+        Ok(items)
+    }
+
     /// Reads a record by its decoded-stream offsets, using the reader's limits.
     /// A missing end reads through the end of the containing block, as for the last record.
     pub fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>> {

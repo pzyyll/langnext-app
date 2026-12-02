@@ -299,27 +299,38 @@ impl DictionaryIndex {
         Ok(())
     }
 
-    /// Looks up a raw span. Callers check the source state before using the span.
-    pub(crate) fn lookup(&self, source_id: i64, key: &[u8]) -> Result<Option<RecordSpan>, String> {
-        let span = self
+    /// Looks up every raw span for a key, in stored position order.
+    /// Callers check the source state before using a span.
+    pub(crate) fn lookup_all(&self, source_id: i64, key: &[u8]) -> Result<Vec<RecordSpan>, String> {
+        let mut statement = self
             .db
-            .query_row(
+            .prepare(
                 "SELECT record_start, record_end FROM dictionary_entries
-                 WHERE source_id = ?1 AND key = ?2 ORDER BY position LIMIT 1",
-                params![source_id, key],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+                 WHERE source_id = ?1 AND key = ?2 ORDER BY position",
             )
-            .optional()
-            .map_err(|_| "Could not look up dictionary index entry.")?;
-        let Some((start, end)) = span else {
-            return Ok(None);
-        };
-        let start = u64::try_from(start).map_err(|_| "Invalid dictionary record start.")?;
-        let end = match end {
-            END_OF_FILE => None,
-            value => Some(u64::try_from(value).map_err(|_| "Invalid dictionary record end.")?),
-        };
-        Ok(Some(RecordSpan { start, end }))
+            .map_err(|_| "Could not prepare a dictionary index lookup.")?;
+        let rows = statement
+            .query_map(params![source_id, key], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(|_| "Could not look up dictionary index entries.")?;
+        let mut spans = Vec::new();
+        for row in rows {
+            let (start, end) = row.map_err(|_| "Could not read a dictionary index entry.")?;
+            let start = u64::try_from(start).map_err(|_| "Invalid dictionary record start.")?;
+            let end = match end {
+                END_OF_FILE => None,
+                value => Some(u64::try_from(value).map_err(|_| "Invalid dictionary record end.")?),
+            };
+            spans.push(RecordSpan { start, end });
+        }
+        Ok(spans)
+    }
+
+    /// Looks up the first raw span for a key.
+    #[cfg(test)]
+    pub(crate) fn lookup(&self, source_id: i64, key: &[u8]) -> Result<Option<RecordSpan>, String> {
+        Ok(self.lookup_all(source_id, key)?.into_iter().next())
     }
 
     /// Stored dictionary title for a source path, when the index has one.
