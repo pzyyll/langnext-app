@@ -62,16 +62,15 @@ function App(props: { scenario: ScenarioName }) {
   const selected = signal(0);
   const menuOpen = signal(false);
   return (
-    <View class={config.containerClass}>
-      <View class={config.drawerStyle ? "border-b border-border/70 px-4" : undefined}>
-        <DictionarySourceTabs
-          titles={[...titles]}
-          selected={selected()}
-          testIdPrefix="dictionary-source-tab"
-          onSelect={(index) => selected.set(index)}
-          onMenuOpenChange={(open) => menuOpen.set(open)}
-        />
-      </View>
+    <View testID="dictionary-source-root" class={config.containerClass}>
+      <DictionarySourceTabs
+        titles={[...titles]}
+        selected={selected()}
+        testIdPrefix="dictionary-source-tab"
+        class={config.drawerStyle ? "px-4" : undefined}
+        onSelect={(index) => selected.set(index)}
+        onMenuOpenChange={(open) => menuOpen.set(open)}
+      />
       <View class={config.drawerStyle ? "gap-1 px-4 pb-3" : "gap-1"}>
         <Text testID="dictionary-source-chosen">{`选中:${titles[selected()]}`}</Text>
         <Text testID="dictionary-source-menu-open">{`菜单:${menuOpen() ? "开" : "关"}`}</Text>

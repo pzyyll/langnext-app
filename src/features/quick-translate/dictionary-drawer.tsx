@@ -392,14 +392,12 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
         </If>
 
         <If when={listedEntries().length > 1}>
-          <View
-            class="shrink-0 border-b border-border/70 px-4"
-            onLayout={({ bounds }) => tabRowHeight.set(bounds.size.height)}
-          >
+          <View class="shrink-0" onLayout={({ bounds }) => tabRowHeight.set(bounds.size.height)}>
             <DictionarySourceTabs
               titles={listedEntries().map(dictionaryTitle)}
               selected={dictionaryTab()}
               testIdPrefix="quick-translate-dictionary-drawer-source"
+              class="px-4"
               onSelect={(index) => dictionaryTab.set(index)}
               onMenuOpenChange={props.onOverlayOpenChange}
             />

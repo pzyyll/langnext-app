@@ -156,10 +156,21 @@ test("dictionary source tabs: overflowing tabs stay on one line with right fade 
   await app.waitFor("id:dictionary-source-tab-5");
 
   const firstTab = app.layout("id:dictionary-source-tab");
+  const secondTab = app.layout("id:dictionary-source-tab-1");
   const lastTab = app.layout("id:dictionary-source-tab-5");
+  const rootLayout = app.layout("id:dictionary-source-root");
+  const ruleLayout = app.layout("id:dictionary-source-tab-rule");
   expect(firstTab).not.toBeNull();
+  expect(secondTab).not.toBeNull();
   expect(lastTab).not.toBeNull();
+  expect(rootLayout).not.toBeNull();
+  expect(ruleLayout).not.toBeNull();
   expect(lastTab!.y).toBe(firstTab!.y);
+  // Adjacent tabs abut with zero uncovered gap so the indicator spans the full strip.
+  expect(Math.abs(secondTab!.x - (firstTab!.x + firstTab!.width))).toBeLessThanOrEqual(1);
+  // Bottom hairline rule spans edge-to-edge across the entire tab bar container.
+  expect(ruleLayout!.x).toBe(rootLayout!.x);
+  expect(ruleLayout!.width).toBe(rootLayout!.width);
 
   // Right fade is visible while tabs overflow to the right.
   expect(app.viewStyle("id:dictionary-source-tab-fade-right")?.opacity).toBe(1);

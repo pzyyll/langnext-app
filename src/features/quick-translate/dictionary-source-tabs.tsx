@@ -93,6 +93,7 @@ export interface DictionarySourceTabsProps {
   selected: number;
   onSelect: (index: number) => void;
   testIdPrefix: string;
+  class?: string;
   onMenuOpenChange?: (open: boolean) => void;
 }
 
@@ -177,8 +178,13 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
   });
 
   return (
-    <View class="flex-row items-center gap-2">
-      <View class="relative min-w-0 flex-1 overflow-hidden">
+    <View class={`relative flex-row items-center gap-2 ${props.class ?? ""}`}>
+      <View
+        testID={`${props.testIdPrefix}-rule`}
+        accessibilityElementsHidden={true}
+        class="pointer-events-none absolute right-0 bottom-0 left-0 h-px bg-border/70"
+      />
+      <View class="relative -ml-2 min-w-0 flex-1 overflow-hidden">
         <Scroll
           testID={`${props.testIdPrefix}-scroll`}
           ref={(node) => {
@@ -198,8 +204,9 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
           <Tabs
             orientation="horizontal"
             accessibilityLabel={t("dictionary.sources")}
+            indicatorClass="bottom-0 h-0.5 rounded-full bg-brand"
             onLayout={({ bounds }) => contentWidth.set(bounds.size.width)}
-            class="flex-row flex-nowrap items-end gap-4"
+            class="flex-row flex-nowrap items-end"
           >
             <Each of={indexedTitles()} key={(item) => `${item.index}:${item.title}`}>
               {(item) => (
@@ -217,13 +224,7 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
                       layoutVersion.update((version) => version + 1);
                     }
                   }}
-                  // The underline belongs to the chosen tab: the list's own indicator is
-                  // one bar that stretches across both names while it travels.
-                  class={`group shrink-0 pt-1.5 pb-1.5 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback} ${
-                    chosen(item().index)
-                      ? "border-b-2 border-brand"
-                      : "border-b-2 border-transparent"
-                  }`}
+                  class={`group shrink-0 rounded-t-sm px-2 pt-1.5 pb-2 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
                 >
                   <Text
                     class={`line-clamp-1 text-sm ${motion.navigationFeedback} ${
@@ -242,7 +243,7 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
         <View
           testID={`${props.testIdPrefix}-fade-right`}
           accessibilityElementsHidden={true}
-          class={`pointer-events-none absolute top-0 right-0 bottom-0 w-8 bg-linear-to-r from-surface-subtle/0 to-surface-subtle ${motion.tooltip} ${
+          class={`pointer-events-none absolute top-0 right-0 bottom-px w-8 bg-linear-to-r from-surface-subtle/0 to-surface-subtle ${motion.tooltip} ${
             showRightFade() ? "opacity-100" : "opacity-0"
           }`}
         />
