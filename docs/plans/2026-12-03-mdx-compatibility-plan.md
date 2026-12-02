@@ -1,0 +1,162 @@
+# Implementation Plan: MDX Compatibility
+
+**Goal:** Match GoldenDict-ng for local dictionary results, resources, and entry interactions without giving dictionary content access to the network or unrelated files.
+
+**Inputs:** The Langnext MDX audit, baseline `da5dfeb`, the pronunciation fix `e9fc0e8`, and [GoldenDict-ng v26.11.1](https://github.com/xiaoyifang/goldendict-ng/releases/tag/v26.11.1). The audit checked the reference source and four installed dictionaries. It did not run a side-by-side comparison in the two apps.
+
+**Assumptions:** Windows is the first full-entry target. Compare the same dictionary files at similar widths and zoom. Require equivalent content and behavior, not pixel equality. Keep Langnext's tabs, channel priority, and summary fallback. For lookup, prefer the author's explicit case setting over GoldenDict-ng behavior when the two differ. Do not strip accents or internal punctuation by default.
+
+**Architecture:** The native dictionary runtime resolves ordered MDX records and dictionary-scoped resources. The WebView renders the entry and sends typed actions to the host; the host owns lookup, history, and drawer scrolling. Keep inline rendering until a separate gate proves that WebView2 can load large local resources on demand without sending requests outside its approved origin.
+
+**Tech stack:** Rust, SQLite, TSX, NSH 0.8.0, WebView2, Node, and mise.
+
+## File Map
+
+| Path | Action and responsibility |
+| --- | --- |
+| `ext/mdict-analysis/src/readmdict.rs` | Extend the reader to return all exact-key records. Keep block and record limits. |
+| `ext/langnext-native/src/dictionary/mod.rs` | Resolve records in indexed and non-indexed lookup. Connect the resource resolver and, after approval, the document session. |
+| `ext/langnext-native/src/dictionary/index.rs` and `ext/langnext-native/src/dictionary/migrations/0003_dictionary_lookup_keys.sql` | Query all matching spans. Add folded keys and a way to detect sources that need a rebuild. |
+| `ext/langnext-native/src/dictionary/resources.rs` | Create one resolver for loose files, MDD volumes, and resource redirects. |
+| `ext/langnext-native/src/dictionary/resource_origin.rs` | Create the scoped local resource service after the approval gate. |
+| `ext/langnext-native/src/dictionary/render.rs` | Preserve supported entry markup. Rewrite resource addresses in the correct document or stylesheet context. |
+| `ext/langnext-native/src/dictionary/tests.rs` and `ext/langnext-native/tests/fixtures/mdict/` | Extend native contract tests, `generate-fixtures.mjs`, and `README.md`. Use small distributable fixtures. |
+| `src/platform/dictionary-native.ts` | Extend the native runtime contract when the document session is needed. |
+| `src/features/quick-translate/dictionary-document.ts`, `dictionary-full-entry.tsx`, `dictionary-drawer.tsx`, `session.ts` | Classify link actions, show the active document, and maintain drawer history and anchor position. |
+| `src/features/quick-translate/dictionary-audio.ts` | Keep short pronunciation working. Add playback for long local audio. |
+| `.mise/tests/dictionary-webview.test.ts`, `.mise/tests/run-dictionary-webview.mjs`, `src/features/quick-translate/__tests__/dictionary-webview-app.tsx` | Extend the real Windows WebView isolation check. |
+| `.mise/tests/dictionary-mdx-parity.test.ts` and `src/features/quick-translate/__tests__/dictionary-mdx-parity-app.tsx` | Create Windows interaction tests that use real native reads and WebView rendering. Add the test file to `.mise/tasks/test-desktop`. |
+| `nsh.json`, `DESIGN.md`, `locales/en.yml`, `locales/zh-CN.yml` | Edit the capability manifest only after approval. Keep the design notes current. Reuse existing notices unless a new user-facing state needs a new key. |
+
+## Test Seams
+
+- **Lookup:** `DictionaryNative.lookupLocal`, `lookupInDictionary`, and `renderEntry`. Verify which definitions the caller receives, with and without an index. Native tests may call the synchronous entry points that back these operations. Do not assert SQL rows or private helper calls.
+- **Resource:** `DictionaryNative.readResource` and `renderEntry`. Verify returned bytes or rendered output when the same logical key is found through different sources.
+- **Entry:** `DockedDictionaryDrawer` with the real Windows WebView. Verify visible content, playback, scroll position, and Back behavior from user actions.
+- **Isolation:** A real Windows WebView and controlled HTTP listeners. Verify requests received, not only whether NSH reports a navigation error.
+
+For each task, confirm the seam before writing tests. Complete one case at a time: **Red** — run the test and record the expected failure; **Green** — make the smallest change and run the same command; **Refactor** — remove duplication only if the change introduced it, then rerun the same test. A compile error, missing fixture, or failed test setup is not a valid Red. Add the next case only after the current one is green.
+
+## Phase A: Complete Lookup and Resource Reads
+
+Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
+
+### Task 1: Return All Records for a Headword
+
+**Seam:** Lookup. **Files:** `readmdict.rs`, `dictionary/mod.rs`, `dictionary/index.rs`, `dictionary/tests.rs`, and the fixture generator.
+
+- [ ] **Red:** Generate an MDX with two different same-key records. Look up the headword and open its complete entry. Expect both definitions in record order. Start with the indexed path, then repeat with no index. Add a separate case for a redirect that reaches a record already included in the result.
+- [ ] **Green:** Read all matching spans, not `LIMIT 1`. Resolve redirects within the same source. Deduplicate the same resolved record, not records that have the same headword. Keep existing cycle and hop guards. Render all distinct records in the source tab. Keep the current summary cap and the ordering between sources. Keep working records visible if another matching record fails to read.
+- [ ] **Refactor:** Share record assembly between the indexed and non-indexed paths. Keep each record's parsing independent so malformed HTML in one does not consume the next record.
+
+**Red and Green command:** `mise exec -- cargo test --manifest-path ext/langnext-native/Cargo.toml mdx_parity_duplicate_records`. Red: the second definition is missing. Green: both definitions appear once, in order, by both lookup paths. Real check: ODE `close up` must contain both the closure and near-distance senses.
+
+### Task 2: Match Normalized Headwords
+
+**Seam:** Lookup. **Depends on:** Task 1. **Files:** `dictionary/{index,mod,tests}.rs`, `dictionary/migrations/0003_dictionary_lookup_keys.sql`, and `ext/langnext-native/Cargo.toml` if needed for Unicode support.
+
+- [ ] **Red:** On an indexed source, `HELLO` must find `hello` when `KeyCaseSensitive=No`. Add separate cases for composed and decomposed Unicode, distinct case-sensitive keys, and an index that predates this change. Verify that a `cafe` query does not match `café` solely by stripping its accent.
+- [ ] **Green:** Leave the raw key in place. Add a SQLite lookup key built from NFC and Unicode simple case folding where the source permits it. Use exact results first, then other matches in source order, with no duplicate records. Use the same ordered matches for lookup and full-entry rendering. When `KeyCaseSensitive` is absent, use case-insensitive matching for parity with the reference app. For explicit `Yes`, preserve case. Use maintained Unicode libraries rather than deriving case folding from ASCII lowercase.
+- [ ] **Green, rebuild case:** Version the derived keys. Report `indexPending` for an old index so the existing background flow rebuilds it. While it is pending, keep exact lookup available. Do not scan all headwords on each miss. Preserve dictionary settings, source priority, and the original files.
+
+**Red and Green command:** `mise exec -- cargo test --manifest-path ext/langnext-native/Cargo.toml mdx_parity_normalized_lookup`. Red: a folded lookup misses despite the source containing the headword. Green: the folded key matches, case-sensitive entries stay distinct, and existing sources still support exact lookup before the rebuild.
+
+### Task 3: Resolve All Local Resources the Same Way
+
+**Seam:** Resource. **Files:** Create `dictionary/resources.rs`; modify `dictionary/{mod,render,tests}.rs` and the fixture generator.
+
+- [ ] **Red:** Put a stylesheet in `demo.2.mdd` and an image in `demo.1.mdd`. Verify that the entry uses them. Add one case at a time for a loose file with the same key, a corrupt primary archive with a readable later volume, and a source with only a numbered volume. Verify that another dictionary's same-named resource is never returned.
+- [ ] **Green:** Route `renderEntry` and `readResource` through the shared resolver. Try a loose file under the dictionary directory, then the primary MDD, then numbered volumes in numeric order. Keep the existing key normalization, file identity checks, and reader limits. Use the same discovery when reporting whether a source has resources. Do not make MDX lookup depend on MDD availability.
+- [ ] **Refactor:** Replace the separate pronunciation and asset discovery paths. Keep resolution separate from the inline size policy so the current limit stays in effect until Phase C.
+
+**Red and Green command:** `mise exec -- cargo test --manifest-path ext/langnext-native/Cargo.toml mdx_parity_resource_resolution`. Red: the rendered entry lacks an asset in a numbered archive. Green: rendering and direct resource reads share the expected bytes and precedence. Recheck the existing numbered-volume pronunciation regression.
+
+### Task 4: Follow MDD Resource Redirects
+
+**Seam:** Resource. **Depends on:** Task 3. **Files:** `dictionary/{resources,tests}.rs` and the fixture generator.
+
+- [ ] **Red:** Store a UTF-16LE `@@@LINK=` resource in the primary archive and its target in a numbered archive. `readResource` must return the target bytes. Then add separate cases for a missing target and a loop.
+- [ ] **Green:** Recognize the MDD redirect form and resolve it through the same source scope and precedence. Stop on a repeated key or the existing hop limit. Return a stable resource failure for a broken redirect. Do not change MDX entry redirect semantics.
+
+**Red and Green command:** `mise exec -- cargo test --manifest-path ext/langnext-native/Cargo.toml mdx_parity_resource_redirects`. Red: the caller receives the redirect record instead of the content. Green: the target resolves, broken redirects terminate, and unrelated resources still display.
+
+## Phase B: Match Entry Navigation
+
+### Task 5: Route Links to the Right Entry and Sense
+
+**Seam:** Entry. **Depends on:** Tasks 1 and 2. **Files:** `dictionary-document.ts`, `dictionary-full-entry.tsx`, `dictionary-drawer.tsx`, `session.ts`, and the new Windows parity test and app.
+
+- [ ] **Red:** At a known starting scroll position, activate `entry://#sense` and assert that the target is visible. Extend in separate cycles to plain `#sense`, `entry://word#sense`, a script-created `entry://` link, and `bword:`. Use a target below the viewport, so unchanged scroll cannot pass. Add a case in which only another enabled local source contains the target. Verify Back restores the prior source tab and position.
+- [ ] **Green:** Map supported static and dynamic links to one typed host action. A fragment-only action does not issue a lookup. For cross-entry links, query enabled local sources only, retain their ordering, and prefer the source tab that issued the link if it has a match. Never call AI or an online dictionary from these links. Leave the current entry and history unchanged on a miss.
+- [ ] **Green, positioning case:** Keep one scroll owner: the drawer's outer `Scroll`. After the current WebView reports readiness and layout, resolve the anchor position and use `ScrollRef.scrollTo`. Account for drawer content above the WebView. Ignore messages from inactive documents. Restore the recorded position on Back instead of issuing a new lookup.
+
+**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter entry-navigation`. Red: the visible target or saved position does not change as expected. Green: each link reaches its target, and Back and a failed lookup leave the drawer in the correct state. Real checks: ODE `set` and the entry `委` in the third edition Chinese-English dictionary.
+
+## Phase C: Load Assets on Demand and Retain Entry Fidelity
+
+### Task 6: Qualify a Private WebView Resource Origin
+
+**Seam:** Isolation. **Depends on:** Tasks 3 and 4, and approval to add the WebView runtime-origin capability. **Files:** `dictionary/resource_origin.rs`, `dictionary/mod.rs`, `src/platform/dictionary-native.ts`, `dictionary-full-entry.tsx`, `dictionary-document.ts`, `nsh.json`, and the existing Windows WebView gate files.
+
+- [ ] **Red:** Load a fixture entry with a valid image larger than the current 512 KiB inline asset limit. Verify that WebView2 decodes the image. Add separate cases for a relative local resource, a cross-session request, an expired session, and requests to a second listener that is not allowed. Assert listener counts for top-level navigation and subresources. A failed listener self-check or port conflict invalidates the run.
+- [ ] **Green:** Add proposed native `openEntryDocument` and `closeEntryDocument` operations. Open takes the existing opaque dictionary reference and term and returns a session ID, entry URL, and origin. Bind the service to `127.0.0.1` on an ephemeral port. Serve only the entry and authorized local resources under an opaque, revocable session path, using the Phase A resolver. Use an established HTTP server library. Keep resource size, type, and request limits. Do not provide directory listing, remote forwarding, public bind addresses, or permissive CORS.
+- [ ] **Green, WebView case:** Use NSH 0.8.0 `WebView.allowOrigin` with the exact origin and keep `webview.hosts` empty. Restrict page resources by CSP. Resolve relative paths within the session. Keep remote scripts, remote media, remote navigation, and script network APIs disabled. Revoke a session when its entry is replaced or closed. Reopen Back entries with a fresh session if necessary. On service failure, use the existing inline entry or the summary.
+- [ ] **Gate:** Zero requests may reach the disallowed listener during the probes. An `ERR_ACCESS_DENIED` callback alone is not proof. If NSH cannot enforce this on Windows, do not ship the runtime-origin path. Phases A and B remain valid.
+
+**Red and Green command:** `mise exec -- node .mise/tests/run-dictionary-webview.mjs --filter dictionary-resource-origin-isolation`. Red: the large local image does not load through the current inline path. Green: the image loads, allowed requests arrive, and the negative probes reach no disallowed endpoint. Repeat the same check after changes to the policy.
+
+### Task 7: Retain Styles and Interactive Markup
+
+**Seam:** Entry. **Depends on:** Task 6 for large resources. **Files:** `dictionary/render.rs`, `dictionary/resource_origin.rs`, `dictionary-document.ts`, and the Windows parity test and app.
+
+- [ ] **Red:** Start with a stylesheet in a subdirectory whose `@import` and image URL are relative to that file. Check computed style, not just the presence of a tag. In separate cycles add a conditional import, a font, `srcset`, a local image map, and a checkbox that expands an entry section.
+- [ ] **Green:** Keep the CSS import condition and the base path of each stylesheet. Rewrite dictionary-local URLs to scoped resource addresses. Retain the attributes each supported element needs (`srcset`, `usemap`, `type`, `checked`, and label associations). Use a maintained parser where URL rewriting needs CSS syntax. Do not enable arbitrary HTML tags, forms, plug-ins, or external frames.
+- [ ] **Regression:** The `hello` entry in the concise English-Chinese dictionary must retain the style markers from its MDX header. Long entries must keep a single scroll owner. Check light and dark at the same width as the reference app.
+
+**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter entry-style`. Red: the nested stylesheet does not affect the visible entry. Green: each supported asset or control works and a missing optional asset leaves the text visible.
+
+### Task 8: Play Long Dictionary Audio
+
+**Seam:** Entry. **Depends on:** Task 6. **Files:** `dictionary-audio.ts`, `dictionary-full-entry.tsx`, `dictionary/resource_origin.rs`, and the Windows parity test and app.
+
+- [ ] **Red:** Activate a dictionary link for a valid local clip over five seconds. Require a real playback start and end without navigation. In separate cases, switch entries before playback settles and select a missing or invalid clip.
+- [ ] **Green:** Use `AudioPlayer` for pronunciation in hosted entries. It must load a URL issued by the current resource session, not one supplied directly by a page script. Keep the tested short-clip path for inline entries. Dispose of the player and ignore stale results on replacement or close. On missing media or decode failure, show the localized audio notice and keep the current entry and scroll position.
+
+**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter long-dictionary-audio`. Red: the short-sound path rejects the fixture. Green: the real clip plays, stale requests do not play, and failures do not navigate. Real check: ODE `hello` still plays its original MP3 from the numbered archive without using TTS.
+
+### Task 9: Render Local Inline Media
+
+**Seam:** Entry. **Depends on:** Task 6. **Files:** `dictionary/{render,resource_origin}.rs`, `dictionary-document.ts`, and the Windows parity test and app.
+
+- [ ] **Red:** Use a known playable local `<audio>` entry. Verify the media element can play by user action without navigation. Repeat for `<video>` and `<source>` in separate cycles. Verify that a switch to another entry stops playback.
+- [ ] **Green:** Preserve the supported media elements and controls. Serve approved local resources through the same service with correct MIME types. Implement byte-range responses only as needed by a playback or seek test. Keep playback within the entry; do not enable autoplay, external media sources, or shell launch.
+
+**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter inline-dictionary-media`. Red: the renderer omits the media control. Green: supported media plays within the entry and releases its session on close.
+
+### Task 10: Qualify Additional Local Resource Types
+
+**Seam:** Entry. **Depends on:** Tasks 7–9. **Files:** `dictionary/{resources,render,resource_origin}.rs`, `dictionary-audio.ts`, and the Windows parity test and app.
+
+- [ ] **Red:** Add one distributable SVG image, TIFF image, or Speex (`.spx`) clip at a time. Verify that the reference app displays or plays it before asserting the same behavior in Langnext. For images, check decoded pixels or a visible image; for audio, require playback, not only readable bytes.
+- [ ] **Green:** Support the format through a verified runtime codec or a bounded conversion with a maintained library. Treat SVG images as images, not executable documents. Cover inline static SVG separately if a fixture requires it. Do not widen the script or file policy. If no safe path is approved for a type, leave that type unsupported and record the missing proof.
+
+**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter additional-dictionary-resources`. Red: the resource does not display or play. Green: the current case displays or plays on Windows, with the same resource failure behavior as other media. Do not claim support for an untested type.
+
+## Failure Behavior and Isolation
+
+- Keep the current entry on a failed in-entry link or pronunciation. Only a document failure may fall back to the structured summary.
+- Retain the native reader's file, block, record, and redirect limits. Reject absolute and escaping paths, including symlink or junction escapes from the loose-file root. A dictionary may not name resources in another dictionary or in arbitrary user files.
+- Keep dictionary HTML, URLs with session tokens, and file contents out of ordinary logs. Do not ship customer dictionaries as fixtures. Keep the current script acknowledgment. It does not substitute for origin and resource isolation.
+- When the new service is not permitted, keep the current inline budget and report that large or unsupported assets are not covered by that mode.
+
+## Final Validation and Rollout
+
+1. Run `mise run verify` at each phase boundary. If the pre-existing OCR removal race recurs under default test concurrency, run that test alone, run `mise run test -- --jobs 4`, and run `mise run build` separately if `verify` did not reach it. Record both the original failure and the retry, without changing OCR.
+2. Run `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows` once the parity suite exists. Run the full Windows WebView gate before Phase C release. Keep real-data acceptance separate from synthetic automated fixtures.
+3. Compare GoldenDict-ng with Langnext on the same data: ODE `close up` (both senses), `HELLO` (case), `hello` (original pronunciation), and `set` (cross-entry anchor); `委` (same-page anchor); concise English-Chinese `hello` (header styles). Record pass, fail, or not tested for each. Test each permission or resource failure without leaving the current entry.
+4. Release Phases A and B without the new WebView origin. Rebuild only derived lookup indexes, not imported settings or dictionary files. Release Phase C only after approval and a passing Windows isolation gate. Commit each completed task locally; do not push without a request.
+
+## Deferred Compatibility and Open Decision
+
+- Follow-up cases: optional accent and punctuation matching, legacy engine and resource encodings, files over the reader limit, registration-protected dictionaries, and full entries on other platforms. Qualify each with a specific legal fixture and a reference-app result before claiming support. An existing parser branch or MDD file read is not proof of rendering or playback.
+- **Approval needed before Task 6:** Add a narrowly scoped local runtime origin to the Windows dictionary WebView. If the gate fails, choose another verified transport in a separate plan. Do not widen network permissions to make the test pass.
