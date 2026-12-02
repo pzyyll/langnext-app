@@ -1,5 +1,5 @@
 // ABOUTME: The local dictionary full-entry view: offline WebView, scoped history, and audio.
-// ABOUTME: Only renderer-issued actions arrive here; a miss keeps the current page.
+// ABOUTME: Missing links and audio leave the current entry in place.
 import {
   cleanup,
   colorScheme,
@@ -48,7 +48,7 @@ interface FullEntryStep {
 export interface DictionaryFullEntryProps {
   reference: DictionaryFullEntryReference;
   theme: EntryDocumentTheme;
-  /** Read-only HTML/CSS rendering: no JavaScript, bridge, links, or audio. */
+  /** Fit the entry in the drawer without a separate full-entry view. */
   readOnly?: boolean;
   /** Reports the active document's own content height; null before or after a document. */
   onContentHeight?: (height: number | null) => void;
@@ -368,8 +368,16 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
             }
           }}
           onMessage={onMessage}
-          onError={() => {
-            if (phase() === "ready") fallback("unavailable");
+          onError={(event) => {
+            if (phase() !== "ready") return;
+            // A refused link does not replace an entry that has already loaded.
+            if (
+              event.code === "ERR_ACCESS_DENIED" &&
+              activeStep()?.document.documentId === readyDocumentId
+            ) {
+              return;
+            }
+            fallback("unavailable");
           }}
         />
       </If>

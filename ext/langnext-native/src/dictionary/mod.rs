@@ -1147,15 +1147,46 @@ fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
     }
     let reference = read_reference(dictionary)?;
     let mdx_stamp = stamp(&reference.path).map_err(|_| code::OPEN_FAILED.to_owned())?;
-    let mdd = mdd_arc(&reference.path, mdx_stamp)
-        .map_err(resource_error)?
-        .ok_or_else(|| code::MISSING.to_owned())?;
-    let (_, bytes) = mdd
-        .lookup(key)
-        .map_err(|error| resource_error(reader_code(&error).to_owned()))?
-        .ok_or_else(|| code::MISSING.to_owned())?;
+    let primary = mdd_arc(&reference.path, mdx_stamp).and_then(|mdd| match mdd {
+        Some(mdd) => read_mdd_resource(&mdd, key),
+        None => Ok(None),
+    });
+    let mut failure = match primary {
+        Ok(Some(bytes)) => return Ok(bytes),
+        Ok(None) => None,
+        Err(error) => Some(resource_error(error)),
+    };
+
+    for archive in numbered_mdds(&reference.path) {
+        let result = (|| {
+            let expected = stamp(&archive).map_err(|_| code::OPEN_FAILED.to_owned())?;
+            let (mdd, _) = open_mdd(&archive, expected)?;
+            read_mdd_resource(&mdd, key)
+        })();
+        match result {
+            Ok(Some(bytes)) => return Ok(bytes),
+            Ok(None) => {}
+            Err(error) => {
+                failure.get_or_insert_with(|| resource_error(error));
+            }
+        }
+    }
+    Err(failure.unwrap_or_else(|| code::MISSING.to_owned()))
+}
+
+/// Resolves either a canonical MDD key or the relative key in a sound link.
+fn read_mdd_resource(mdd: &Mdd, key: &str) -> Result<Option<Vec<u8>>, String> {
+    let Some(key) = MddResources::new(Some(mdd)).resolve(key) else {
+        return Ok(None);
+    };
+    let Some((_, bytes)) = mdd
+        .lookup(&key)
+        .map_err(|error| reader_code(&error).to_owned())?
+    else {
+        return Ok(None);
+    };
     ensure_resource_size(bytes.len() as u64)?;
-    Ok(bytes)
+    Ok(Some(bytes))
 }
 
 /// Maps an MDD reader error to the stable resource error codes shared with TSX.
@@ -1725,6 +1756,34 @@ fn companion_mdd(mdx_path: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Resource packs may be split into `name.1.mdd`, `name.2.mdd`, and so on.
+fn numbered_mdds(mdx_path: &Path) -> Vec<PathBuf> {
+    let (Some(folder), Some(stem)) = (mdx_path.parent(), mdx_path.file_stem()) else {
+        return Vec::new();
+    };
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let stem = stem.to_string_lossy().to_lowercase();
+    let mut archives: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.extension()?.eq_ignore_ascii_case("mdd") {
+                return None;
+            }
+            let (base, part) = path.file_stem()?.to_str()?.rsplit_once('.')?;
+            if base.to_lowercase() != stem || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            let part: u32 = part.parse().ok()?;
+            path.is_file().then_some((part, path))
+        })
+        .collect();
+    archives.sort_unstable();
+    archives.into_iter().map(|(_, path)| path).collect()
 }
 
 // --- Opaque references -------------------------------------------------------

@@ -20,6 +20,8 @@ const HEIGHT_JITTER_PX = 2;
 
 const PERCENT_ESCAPE = /%(?:[0-9A-Fa-f]{2})/;
 
+const SOUND_LINK_SCHEME = "sound://";
+
 export interface EntryDocumentTheme {
   background: string;
   foreground: string;
@@ -135,15 +137,24 @@ export function buildEntryDocument(
   return { html, documentId, bridgeScript: buildEntryBridgeScript(documentId) };
 }
 
-/**
- * Sizes the read-only page to its content and forwards the two renderer actions.
- * Entry links and sound buttons are host messages. The script does not write HTML.
- */
+/** Sizes the dictionary HTML in the drawer and forwards local actions. */
 export function buildEntryMeasureScript(documentId: string): string {
+  return buildEntryScript(documentId, "drawer");
+}
+
+/** Observes the full-entry content root and forwards local actions. */
+export function buildEntryBridgeScript(documentId: string): string {
+  return buildEntryScript(documentId, "full");
+}
+
+function buildEntryScript(documentId: string, mode: "drawer" | "full"): string {
+  const measurement =
+    mode === "drawer" ? "Math.max(root.offsetHeight, box.height)" : "root.scrollHeight";
   return `(function () {
   "use strict";
   var documentId = ${JSON.stringify(documentId)};
   var rootId = "${ENTRY_CONTENT_ROOT_ID}";
+  var soundScheme = "${SOUND_LINK_SCHEME}";
   var lastHeight = -1;
 
   function post(message) {
@@ -159,26 +170,37 @@ export function buildEntryMeasureScript(documentId: string): string {
   function measure() {
     var root = document.getElementById(rootId);
     if (!root) return;
-    var box = root.getBoundingClientRect();
-    var height = Math.max(root.offsetHeight, box.height);
+    ${mode === "drawer" ? "var box = root.getBoundingClientRect();" : ""}
+    var height = ${measurement};
+    if (!isFinite(height) || height < 0) height = root.offsetHeight;
     if (!isFinite(height) || height < 0) return;
     height = Math.round(height);
-    // The host sizes the view to this height, and the page can lay out against
-    // its viewport: a one-pixel reply would make both resize forever.
+    // The host sizes the view to this height; a one-pixel reply loops.
     if (Math.abs(height - lastHeight) < ${HEIGHT_JITTER_PX}) return;
     lastHeight = height;
     post({ type: "height", documentId: documentId, height: height });
   }
 
-  function actionElement(target) {
-    if (!target || typeof target.closest !== "function") return null;
-    return target.closest("[data-nsh-action]");
+  function playSound(event, key) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (key) post({ type: "sound", documentId: documentId, key: key });
   }
 
-  function onActionClick(event) {
-    var element = actionElement(event.target);
-    if (!element) return;
-    var action = element.getAttribute("data-nsh-action");
+  function onClick(event) {
+    var target = event.target;
+    if (!target || typeof target.closest !== "function") return;
+    var link = target.closest("a[href]");
+    var href = link ? (link.getAttribute("href") || "").trim() : "";
+    var address = href.toLowerCase();
+    // A dictionary script can create this link after the Rust renderer has run.
+    if (address.indexOf(soundScheme) === 0) {
+      playSound(event, href.slice(soundScheme.length).split("#")[0]);
+      return;
+    }
+
+    var element = target.closest("[data-nsh-action]");
+    var action = element && element.getAttribute("data-nsh-action");
     if (action === "entry") {
       event.preventDefault();
       post({
@@ -188,22 +210,8 @@ export function buildEntryMeasureScript(documentId: string): string {
         anchor: element.getAttribute("data-nsh-anchor") || null
       });
     } else if (action === "sound") {
-      event.preventDefault();
-      post({
-        type: "sound",
-        documentId: documentId,
-        key: element.getAttribute("data-nsh-key") || ""
-      });
-    }
-  }
-
-  function onSchemeClick(event) {
-    var target = event.target;
-    if (!target || typeof target.closest !== "function") return;
-    var link = target.closest("a[href]");
-    if (!link) return;
-    var href = (link.getAttribute("href") || "").replace(/^\\s+/, "").toLowerCase();
-    if (href.indexOf("nsh-entry:") === 0 || href.indexOf("nsh-sound:") === 0) {
+      playSound(event, element.getAttribute("data-nsh-key"));
+    } else if (address.indexOf("nsh-entry:") === 0 || address.indexOf("nsh-sound:") === 0) {
       event.preventDefault();
     }
   }
@@ -215,106 +223,9 @@ export function buildEntryMeasureScript(documentId: string): string {
     measure();
   }
 
-  document.addEventListener("click", onActionClick, true);
-  document.addEventListener("click", onSchemeClick, true);
+  document.addEventListener("click", onClick, true);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
-  window.addEventListener("load", measure);
-})();`;
-}
-
-/**
- * The page bridge, injected by the host. It observes the content root rather than
- * the viewport, so the host can size the WebView to the entry, and it forwards
- * only the two renderer-issued actions. It reads attributes and never writes HTML.
- */
-export function buildEntryBridgeScript(documentId: string): string {
-  return `(function () {
-  "use strict";
-
-  var documentId = ${JSON.stringify(documentId)};
-  var rootId = "${ENTRY_CONTENT_ROOT_ID}";
-  var lastHeight = -1;
-
-  function post(message) {
-    try {
-      if (window.nsh && typeof window.nsh.postMessage === "function") {
-        window.nsh.postMessage(JSON.stringify(message));
-      }
-    } catch (error) {
-      // The host went away; there is no one left to report to.
-    }
-  }
-
-  function measure() {
-    var root = document.getElementById(rootId);
-    if (!root) return;
-    var height = root.scrollHeight;
-    if (!isFinite(height) || height < 0) height = root.offsetHeight;
-    if (!isFinite(height) || height < 0) return;
-    height = Math.round(height);
-    // The host sizes the view to this height; a one-pixel reply loops.
-    if (Math.abs(height - lastHeight) < ${HEIGHT_JITTER_PX}) return;
-    lastHeight = height;
-    post({ type: "height", documentId: documentId, height: height });
-  }
-
-  function actionElement(target) {
-    if (!target || typeof target.closest !== "function") return null;
-    return target.closest("[data-nsh-action]");
-  }
-
-  function onActionClick(event) {
-    var element = actionElement(event.target);
-    if (!element) return;
-    var action = element.getAttribute("data-nsh-action");
-    if (action === "entry") {
-      event.preventDefault();
-      post({
-        type: "entry",
-        documentId: documentId,
-        key: element.getAttribute("data-nsh-key") || "",
-        anchor: element.getAttribute("data-nsh-anchor") || null
-      });
-    } else if (action === "sound") {
-      event.preventDefault();
-      post({
-        type: "sound",
-        documentId: documentId,
-        key: element.getAttribute("data-nsh-key") || ""
-      });
-    }
-  }
-
-  function onSchemeClick(event) {
-    var target = event.target;
-    if (!target || typeof target.closest !== "function") return;
-    var link = target.closest("a[href]");
-    if (!link) return;
-    var href = (link.getAttribute("href") || "").replace(/^\\s+/, "").toLowerCase();
-    if (href.indexOf("nsh-entry:") === 0 || href.indexOf("nsh-sound:") === 0) {
-      event.preventDefault();
-    }
-  }
-
-  function start() {
-    post({ type: "ready", documentId: documentId });
-    var root = document.getElementById(rootId);
-    if (!root) return;
-    if (typeof ResizeObserver === "function") {
-      new ResizeObserver(measure).observe(root);
-    }
-    measure();
-  }
-
-  document.addEventListener("click", onActionClick, true);
-  document.addEventListener("click", onSchemeClick, true);
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", start);
-  } else {
-    start();
-  }
   window.addEventListener("load", measure);
 })();`;
 }

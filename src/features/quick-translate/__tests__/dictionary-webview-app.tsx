@@ -7,6 +7,7 @@ import {
 } from "../../../../.mise/tests/dictionary-webview-loopback";
 import {
   buildEntryDocument,
+  buildEntryMeasureScript,
   type EntryDocument,
   type EntryDocumentTheme,
 } from "../dictionary-document";
@@ -34,7 +35,7 @@ function gateDocument(origin: string, large: boolean): EntryDocument | { oversiz
   return buildEntryDocument(fragment, THEME);
 }
 
-function GateApp(props: { document: EntryDocument | null; origin: string }) {
+function GateApp(props: { document: EntryDocument | null; origin: string; sound: boolean }) {
   const messages = signal<string[]>([]);
   const error = signal("");
   const navigation = signal("");
@@ -43,7 +44,24 @@ function GateApp(props: { document: EntryDocument | null; origin: string }) {
 
   const runProbes = () => {
     const origin = props.origin;
-    if (attempted || !origin) return;
+    if (attempted) return;
+    if (props.sound) {
+      attempted = true;
+      // Like ODE, create the link around an icon after the renderer has run.
+      web?.injectJavaScript(`(function () {
+        var link = document.createElement("a");
+        link.setAttribute("href", "SoUnD://mp3/hello%20world.mp3#unused");
+        var icon = document.createElement("span");
+        icon.textContent = "Play";
+        link.appendChild(icon);
+        document.body.appendChild(link);
+        var click = new MouseEvent("click", { bubbles: true, cancelable: true });
+        icon.dispatchEvent(click);
+        window.nsh.postMessage(click.defaultPrevented ? "sound-cancelled" : "sound-not-cancelled");
+      })()`);
+      return;
+    }
+    if (!origin) return;
     attempted = true;
 
     const navigationUrl = `${origin}${DICTIONARY_WEBVIEW_LOOPBACK.navigationPath}`;
@@ -66,7 +84,11 @@ function GateApp(props: { document: EntryDocument | null; origin: string }) {
             web = node;
           }}
           html={props.document?.html ?? ""}
-          injectedJavaScript={props.document?.bridgeScript ?? ""}
+          injectedJavaScript={
+            props.sound
+              ? buildEntryMeasureScript(props.document?.documentId ?? "")
+              : (props.document?.bridgeScript ?? "")
+          }
           javaScriptEnabled={true}
           class="min-h-0 flex-1"
           onMessage={(event) => {
@@ -89,6 +111,9 @@ void (async () => {
       ? DICTIONARY_WEBVIEW_ORIGIN
       : "";
   const large = (await Storage.getItem("__test.webview.large")) === "1";
+  const sound = (await Storage.getItem("__test.webview.sound")) === "1";
   const built = gateDocument(origin, large);
-  mount(() => <GateApp document={"oversize" in built ? null : built} origin={origin} />);
+  mount(() => (
+    <GateApp document={"oversize" in built ? null : built} origin={origin} sound={sound} />
+  ));
 })();

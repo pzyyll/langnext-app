@@ -884,6 +884,26 @@ mod reads_mdd_audio_bytes {
     }
 
     #[test]
+    fn reads_audio_from_a_numbered_mdd_when_the_primary_archive_lacks_it() {
+        let directory = temp_dir();
+        let mdx = copy_fixture(&v2_mdx(), directory.path(), "split.mdx");
+        copy_fixture(
+            &v3_mdx().with_extension("mdd"),
+            directory.path(),
+            "split.mdd",
+        );
+        copy_fixture(&v2_mdd(), directory.path(), "split.2.mdd");
+        let token = token_for("css", &[mdx]);
+
+        let bytes = read_resource_sync(&token, "audio/hello.wav").expect("audio in split.2.mdd");
+        assert!(bytes.starts_with(b"RIFF"));
+        assert_eq!(
+            read_resource_sync(&token, "audio/missing.wav").unwrap_err(),
+            "missing"
+        );
+    }
+
+    #[test]
     fn unknown_sources_and_missing_keys_are_rejected() {
         assert_eq!(
             read_resource_sync("not-a-token", "\\audio\\hello.wav").unwrap_err(),

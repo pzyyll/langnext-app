@@ -36,6 +36,26 @@ test("the inline document reports ready, blocks page scripts, and refuses remote
   ).toBe(false);
 });
 
+test("a script-created pronunciation link sends audio instead of navigating", async () => {
+  const app = await open(
+    "../../src/features/quick-translate/__tests__/dictionary-webview-app.tsx",
+    {
+      width: 900,
+      height: 640,
+      platform: "windows",
+      storage: { "__test.webview.sound": "1" },
+    },
+  );
+  await app.waitUntil(() => app.texts().some((text) => /sound-(?:not-)?cancelled/.test(text)), {
+    timeout: 15_000,
+  });
+  const messages = app.texts().join(" ");
+  expect(messages).toContain("sound-cancelled");
+  expect(messages).toContain('"type":"sound"');
+  expect(messages).toContain('"key":"mp3/hello%20world.mp3"');
+  expect(app.texts()).toContain("none");
+});
+
 test("a document at the 1.5 MiB budget still loads", async () => {
   const app = await open(
     "../../src/features/quick-translate/__tests__/dictionary-webview-app.tsx",

@@ -107,7 +107,7 @@ test("dictionary document: the measure script reports height and forwards entry 
   expect(script).toContain("nsh-sound:");
 });
 
-test("dictionary document: the bridge observes the content root and forwards only renderer actions", () => {
+test("dictionary document: the bridge observes the content root and forwards local actions", () => {
   const built = documentOf("", "doc-2");
   const script = built.bridgeScript;
   for (const marker of [
