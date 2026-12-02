@@ -39,7 +39,7 @@ function HtmlDrawerApp() {
   const state = signal<DictionaryDrawerState>({ open: true, canGoBack: false, active: null });
   void (async () => {
     try {
-      const lookup = await DictionaryNative.lookupLocal("css", [FIXTURE], [], [], false, []);
+      const lookup = await DictionaryNative.lookupLocal("graphic", [FIXTURE], [], [], false, []);
       if (!lookup.hit) {
         status.set("missing");
         return;
@@ -50,7 +50,7 @@ function HtmlDrawerApp() {
         canGoBack: false,
         active: {
           status: "entry",
-          query: { term: "css", explanationLanguage: "zh", region: "drawer" },
+          query: { term: "graphic", explanationLanguage: "zh", region: "drawer" },
           entry,
           anki: { status: "idle" },
         },
