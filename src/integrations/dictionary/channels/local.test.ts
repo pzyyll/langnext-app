@@ -150,47 +150,22 @@ test("local dictionary: finds a nested hit only when the saved option includes s
   });
 });
 
-test("local dictionary: an empty draft cannot be saved", () => {
+test("local dictionary: removing the last source leaves a valid empty configuration", async () => {
   const channel = createLocalDictionaryChannel(makeRuntime());
-  expect(
-    channel.validate!({
-      config: { directories: [], files: [] },
-      credentialDraft: {},
-      savedCredential: false,
-    }),
-  ).toEqual({ ok: false, key: "settings.dictionary.local.error.empty" });
-  expect(
-    channel.validate!({
-      config: { directories: [], files: ["/a.mdx"] },
-      credentialDraft: {},
-      savedCredential: false,
-    }),
-  ).toEqual({ ok: true });
-  expect(
-    channel.saveAvailable!({
-      config: { directories: [], files: [] },
-      credentialDraft: {},
-      savedBinding: makeBinding({ directories: [], files: [] }),
-      credentialReadable: false,
-    }),
-  ).toBe(false);
-  expect(
-    channel.saveAvailable!({
-      config: { directories: ["/dicts"], files: [] },
-      credentialDraft: {},
-      savedBinding: makeBinding({ directories: [], files: [] }),
-      credentialReadable: false,
-    }),
-  ).toBe(true);
+  const config = channel.config.parse({ directories: [], files: [], recursive: true });
+  expect(config).toMatchObject({ directories: [], files: [], recursive: true });
+  expect(await channel.readiness(makeBinding(config!), makeHost())).toMatchObject({ ready: false });
 });
 
-test("local dictionary: returns every hit and forwards disabled sources", async () => {
+test("local dictionary: forwards lookup priority and disabled sources", async () => {
   const host = makeHost();
   let skipped: string[] = [];
+  let ranked: string[] = [];
   const channel = createLocalDictionaryChannel(
     makeRuntime({
-      lookupLocal: async (_term, _files, _directories, disabled) => {
+      lookupLocal: async (_term, _files, _directories, disabled, _recursive, priority) => {
         skipped = disabled;
+        ranked = priority;
         return {
           hits: [
             {
@@ -216,11 +191,17 @@ test("local dictionary: returns every hit and forwards disabled sources", async 
     }),
   );
   const result = await channel.execute(
-    makeBinding({ directories: ["/d"], files: [], disabled: ["/off.mdx"] }),
+    makeBinding({
+      directories: ["/d"],
+      files: [],
+      disabled: ["/off.mdx"],
+      priority: ["/d/first.mdx"],
+    }),
     INPUT,
     host,
   );
   expect(skipped).toEqual(["/off.mdx"]);
+  expect(ranked).toEqual(["/d/first.mdx"]);
   expect(result).toMatchObject({
     kind: "entry",
     entries: [{ fullEntry: { title: "A" } }, { fullEntry: { title: "B" } }],

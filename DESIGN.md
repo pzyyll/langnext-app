@@ -2,21 +2,22 @@
 
 ## Local Dictionary Settings
 
-The import panel separates scan folders from standalone MDX files. It stacks the two cards when the settings pane is narrow. The list below shows the dictionaries found in the draft. Search matches the name or path, and sorting affects the list only. The page keeps the shared Save action and the script consent dialog. The file picker imports MDX files and the scanner finds companion MDD files.
+The import panel separates scan folders from standalone MDX files. It stacks the two cards when the settings pane is narrow. Changes save as the user makes them. Failed writes keep the previous setting and show an error. The file picker imports MDX files and the scanner finds companion MDD files.
+
+The default list order is lookup priority. Drag a dictionary row, or focus its grip and press Up or Down, to move it. The new order also applies to lookup. Search matches the name or path. While the list is filtered or sorted by entry count, it does not accept reordering.
 
 ### Motion Inventory
 
-| Change                                                             | Motion                                                                           | Reduced motion         |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ---------------------- |
-| Import, clear, remove, and Save hover and press                    | Shared `pressScale` feedback                                                     | No transition or scale |
-| Path and search field focus; sort selection                        | Shared `navigationFeedback` and focus ring                                       | Immediate change       |
-| Dictionary enabled state and subfolder switch                      | Shared switch track and thumb transitions                                        | Immediate change       |
-| Script consent opens or closes                                     | Shared `dialogAnimation` and focus handling                                      | Instant open or close  |
-| Counts, scan and index status, filtering, sorting, and pane resize | Update in place; do not animate rows away from the search field or during resize | Same                   |
+| Change                                                             | Motion                                                                                                                                                     | Reduced motion                    |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Import, clear, and remove hover and press                          | Shared `pressScale` feedback                                                                                                                               | No transition or scale            |
+| Path and search field focus; sort selection                        | Shared `navigationFeedback` and focus ring                                                                                                                 | Immediate change                  |
+| Dictionary enabled state and subfolder switch                      | Shared switch track and thumb transitions                                                                                                                  | Immediate change                  |
+| Script consent opens or closes                                     | Shared `dialogAnimation` and focus handling                                                                                                                | Instant open or close             |
+| Counts, scan and index status, filtering, sorting, and pane resize | Update in place; do not animate rows away from the search field or during resize                                                                           | Same                              |
+| Dictionary reorder                                                 | The row follows the pointer. It settles into its new slot with the shared `reorderSettle` motion. A cancelled or failed move returns to its original slot. | Snap without travel after release |
 
-The **Include subfolders** switch applies to all scan folders, not to standalone files. The default is off. Switching on checks new dictionaries for scripts before the draft changes. The preview uses the draft; lookup and indexing use the saved setting.
-
-The settings pane owns scrolling. The page adds no drag or live folder monitoring.
+The **Include subfolders** switch applies to all scan folders, not to standalone files. The default is off. Switching on checks new dictionaries for scripts before saving. The settings pane owns scrolling. It does not monitor changes to folders.
 
 ## Quick Translate History
 

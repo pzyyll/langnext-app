@@ -142,7 +142,7 @@ export interface ChannelSettingsHost {
 
 /** Controlled values a definition's Settings component renders and reports. */
 export interface ChannelSettingsProps<C = unknown> {
-  /** The draft the user is editing. */
+  /** The current settings: a draft for manual save, otherwise the saved values. */
   binding: ChannelBinding<C>;
   /** The saved binding, for rules that compare a draft with what is stored. */
   savedBinding: ChannelBinding<C>;
@@ -152,7 +152,8 @@ export interface ChannelSettingsProps<C = unknown> {
   credentialState: "unknown" | "readable" | "missing";
   credentialDraft: CredentialRecord;
   host: ChannelSettingsHost;
-  onChange(patch: Partial<C>): void;
+  /** Update the draft, or return whether the automatic write succeeded. */
+  onChange(patch: Partial<C>): void | Promise<boolean>;
   onCredentialChange(field: string, value: string): void;
   onClearCredential(): void;
 }
@@ -207,7 +208,11 @@ export interface CapabilityChannelDefinition<
 > extends IntegrationMeta {
   capability: CapabilityId;
   configurable: boolean;
+  /** Credential-free settings can commit each config patch without a Save action. */
+  settingsSave?: "automatic";
   config: ConfigSchema<C>;
+  /** Whether valid saved settings contain enough information to configure the channel. */
+  isConfigured?(config: C): boolean;
   credential: readonly CredentialField[] | null;
   /** Existing recovery message for an unreadable saved credential; the host renders it once. */
   credentialUnreadableKey?: string;

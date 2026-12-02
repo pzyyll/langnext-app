@@ -47,7 +47,7 @@ const stubRuntime: LocalDictionaryRuntime = {
       {
         path: directory,
         title: directory === "/picked/one.mdx" ? "Bilingual dictionary" : "Demo dictionary",
-        entries: directory === "/picked/one.mdx" ? 120 : 7,
+        entries: directory === "/picked/one.mdx" ? 2 : 7,
         bytes: 2048,
         hasResources: directory !== "/picked/one.mdx",
         hasScript: directory.includes("scripted"),

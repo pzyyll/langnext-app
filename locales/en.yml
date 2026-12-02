@@ -435,7 +435,6 @@ settings:
       remove: Remove
       removePath: Remove %{path}
       error:
-        empty: Add at least one dictionary source.
         emptyPath: Enter a path.
         duplicate: This source is already added.
         tooMany: A maximum of 32 sources is allowed.
@@ -445,7 +444,7 @@ settings:
         search: Search dictionaries
         noMatches: No matching dictionaries.
         sort: Sort dictionaries
-        scanOrder: Scan order
+        priorityOrder: Lookup priority
         entryOrder: By entry count
         empty: Add a folder or an MDX file.
         noDictionaries: No dictionaries found in these sources.

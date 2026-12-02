@@ -92,6 +92,7 @@ export interface LocalDictionaryRuntime {
     directories: string[],
     disabled: string[],
     recursive: boolean,
+    priority: string[],
   ): Promise<LocalLookup>;
   lookupInDictionary(dictionary: string, term: string): Promise<LocalLookup>;
   renderEntry(
@@ -115,8 +116,8 @@ export const nativeDictionaryRuntime: LocalDictionaryRuntime = {
   scanLocal: (directory, recursive) => DictionaryNative.scanLocal(directory, recursive),
   sourcesAvailable: (files, directories, recursive) =>
     DictionaryNative.sourcesAvailable(files, directories, recursive),
-  lookupLocal: (term, files, directories, disabled, recursive) =>
-    DictionaryNative.lookupLocal(term, files, directories, disabled, recursive),
+  lookupLocal: (term, files, directories, disabled, recursive, priority) =>
+    DictionaryNative.lookupLocal(term, files, directories, disabled, recursive, priority),
   lookupInDictionary: (dictionary, term) => DictionaryNative.lookupInDictionary(dictionary, term),
   renderEntry: (dictionary, term, includeAssets) =>
     DictionaryNative.renderEntry(dictionary, term, includeAssets),

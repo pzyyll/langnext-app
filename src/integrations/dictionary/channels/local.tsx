@@ -1,7 +1,6 @@
 // ABOUTME: Local MDict dictionary channel: file and folder sources read by the native module.
 // ABOUTME: Its settings preview scans the draft sources and never runs AI.
 import {
-  batch,
   cleanup,
   computed,
   effect,
@@ -10,18 +9,22 @@ import {
   signal,
   Text,
   View,
+  untracked,
   type ViewRef,
 } from "nsh";
 import { t } from "nsh/i18n";
 import localMark from "../../../../assets/icons/icon-park-outline--document-folder.svg";
+import { motion } from "../../../components/motion";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { AppDialog } from "../../../components/ui/dialog";
 import { Icon } from "../../../components/ui/icon";
 import { Input } from "../../../components/ui/input";
+import { ReorderGrip } from "../../../components/ui/reorder-grip";
 import { Select } from "../../../components/ui/select";
 import { Switch } from "../../../components/ui/switch";
 import { buildTooltip } from "../../../components/ui/tooltip";
+import { createVerticalReorder } from "../../../components/vertical-reorder";
 import type {
   CapabilityChannelDefinition,
   ChannelSettingsProps,
@@ -50,6 +53,8 @@ export interface LocalDictionaryConfig {
   directories: string[];
   files: string[];
   recursive?: boolean;
+  /** Dictionary paths in user-defined lookup order. */
+  priority?: string[];
   /** Source paths left out of lookup. Omitted means every source is on. */
   disabled?: string[];
 }
@@ -68,7 +73,7 @@ function ensureIndex(
 ): Promise<void> | undefined {
   if (sourceCount(config) === 0) return;
   const recursive = config.recursive === true;
-  const key = JSON.stringify([config.files, config.directories, recursive]);
+  const key = scanKey(config);
   const existing = indexRequests.get(key);
   if (existing) return existing;
   const request = runtime
@@ -107,11 +112,22 @@ function parseLocalConfig(raw: unknown): LocalDictionaryConfig | null {
   const directories = readPathList(record.directories);
   const files = readPathList(record.files);
   const disabled = readPathList(record.disabled);
-  if (directories === null || files === null || disabled === null) return null;
+  const priority = readPathList(record.priority);
+  if (directories === null || files === null || disabled === null || priority === null) return null;
   if (directories.length + files.length > MAX_LOCAL_SOURCES) return null;
   const recursive = record.recursive;
   if (recursive !== undefined && typeof recursive !== "boolean") return null;
-  return { directories, files, disabled, ...(recursive === undefined ? {} : { recursive }) };
+  return {
+    directories,
+    files,
+    disabled,
+    ...(recursive === undefined ? {} : { recursive }),
+    ...(record.priority === undefined ? {} : { priority }),
+  };
+}
+
+function scanKey(config: LocalDictionaryConfig): string {
+  return JSON.stringify([config.files, config.directories, config.recursive === true]);
 }
 
 function sourceCount(config: LocalDictionaryConfig): number {
@@ -128,11 +144,13 @@ type LocalPreviewRow =
   | { kind: "source"; source: LocalScanSource }
   | { kind: "error"; error: LocalScanError };
 
-type LocalPreviewState =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "ready"; rows: LocalPreviewRow[]; scans: Map<string, LocalScanResult> }
-  | { status: "failed" };
+type ReadyPreview = {
+  status: "ready";
+  rows: LocalPreviewRow[];
+  scans: Map<string, LocalScanResult>;
+};
+
+type LocalPreviewState = ReadyPreview | { status: "idle" | "loading" | "failed" };
 
 const PREVIEW_ERROR_KEYS: Readonly<Record<string, string>> = {
   open_failed: "settings.dictionary.local.preview.openFailed",
@@ -163,11 +181,11 @@ function dictionaryCountLabel(count: number): string {
 async function scanConfiguredSources(
   runtime: LocalDictionaryRuntime,
   config: LocalDictionaryConfig,
-): Promise<Extract<LocalPreviewState, { status: "ready" }>> {
+): Promise<ReadyPreview> {
   const scans = new Map<string, LocalScanResult>();
   const rows = new Map<string, LocalPreviewRow>();
   const directories = new Set(config.directories);
-  for (const path of new Set([...directories, ...config.files])) {
+  for (const path of new Set([...config.files, ...directories])) {
     let result: LocalScanResult;
     try {
       result = await runtime.scanLocal(path, directories.has(path) && config.recursive === true);
@@ -235,7 +253,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   const folderDraft = signal("");
   const fileDraft = signal("");
   const search = signal("");
-  const sortBy = signal<"scan" | "entries">("scan");
+  const sortBy = signal<"priority" | "entries">("priority");
   const wide = signal(false);
   const draftError = signal<string | null>(null);
   const preview = signal<LocalPreviewState>({ status: "idle" });
@@ -246,7 +264,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   const scriptCheck = signal(false);
   const picking = signal<LocalPathKind | null>(null);
   const indexState = signal<LocalIndexStatus[] | null>(null);
-  let scannedConfig: LocalDictionaryConfig | null = null;
+  let preparedPreview: { key: string; result: ReadyPreview } | undefined;
   let previewRevision = 0;
   let indexGeneration = 0;
   let indexTimer: ReturnType<typeof setTimeout> | undefined;
@@ -254,6 +272,12 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   let scriptReturnFocus: ViewRef | undefined;
 
   const config = () => props.binding.config;
+  const previewKey = computed(() => scanKey(config()));
+  const previewPhase = computed(() => preview().status);
+  const savedScanKey = computed(() => {
+    const saved = props.savedBinding;
+    return saved.enabled ? scanKey(saved.config) : null;
+  });
   const total = () => sourceCount(config());
   const canBrowse = () => platform.os === "windows";
   const previewRows = computed(() => {
@@ -279,9 +303,32 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
       const entryCount = (row: LocalPreviewRow) =>
         row.kind === "source" ? row.source.entries : -1;
       rows.sort((left, right) => entryCount(right.row) - entryCount(left.row));
+    } else {
+      const ranks = new Map(config().priority?.map((path, index) => [path, index]));
+      const rank = (row: LocalPreviewRow) =>
+        ranks.get(previewRowPath(row)) ?? Number.MAX_SAFE_INTEGER;
+      rows.sort((left, right) => rank(left.row) - rank(right.row));
     }
     return rows;
   });
+  const dictionaryOrder = computed(() =>
+    visibleRows().flatMap(({ row }) => (row.kind === "source" ? [row.source.path] : [])),
+  );
+  const showGrip = () =>
+    sortBy() === "priority" && search().trim() === "" && dictionaryOrder().length > 1;
+  const hasPendingEdit = () => props.disabled || scriptCheck() || picking() !== null;
+  const reorder = createVerticalReorder({
+    order: dictionaryOrder,
+    disabled: () => !showGrip() || hasPendingEdit(),
+    commit: async (_id, _target, priority) => (await props.onChange({ priority })) === true,
+  });
+  const reordering = () => reorder.moving() || reorder.dragging() !== null;
+  const grips = new Map<string, ViewRef>();
+  const focusGrip = (path: string) => {
+    const node = grips.get(path);
+    node?.focus();
+    if (node) setAccessibilityFocus(node);
+  };
   const pathMetadata = (kind: LocalPathKind, path: string) => {
     const state = preview();
     if (state.status !== "ready") return undefined;
@@ -293,16 +340,15 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   };
 
   effect(() => {
-    const current = config();
-    if (
-      scannedConfig?.directories === current.directories &&
-      scannedConfig.files === current.files &&
-      scannedConfig.recursive === current.recursive
-    ) {
+    const key = previewKey();
+    const current = untracked(config);
+    const revision = ++previewRevision;
+    const prepared = preparedPreview;
+    preparedPreview = undefined;
+    if (prepared?.key === key) {
+      preview.set(prepared.result);
       return;
     }
-    scannedConfig = current;
-    const revision = ++previewRevision;
     if (sourceCount(current) === 0) {
       preview.set({ status: "idle" });
       props.host.onPreviewBusyChange?.(false);
@@ -324,14 +370,15 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   });
 
   effect(() => {
-    const saved = props.savedBinding;
-    const previewStatus = preview().status;
+    const key = savedScanKey();
+    const saved = untracked(() => props.savedBinding);
+    const previewStatus = previewPhase();
     const generation = ++indexGeneration;
     if (indexTimer !== undefined) {
       clearTimeout(indexTimer);
       indexTimer = undefined;
     }
-    if (!saved.enabled || sourceCount(saved.config) === 0 || previewStatus === "loading") {
+    if (key === null || sourceCount(saved.config) === 0 || previewStatus === "loading") {
       indexState.set(null);
       return;
     }
@@ -371,17 +418,6 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     if (indexTimer !== undefined) clearTimeout(indexTimer);
   });
 
-  const commitPath = (kind: LocalPathKind, value: string) => {
-    const current = config();
-    props.onChange(
-      kind === "folder"
-        ? { directories: [...current.directories, value] }
-        : { files: [...current.files, value] },
-    );
-    if (kind === "folder") folderDraft.set("");
-    else fileDraft.set("");
-  };
-
   const applyWithScriptConsent = (titles: string[], apply: () => void, returnFocus?: ViewRef) => {
     if (titles.length === 0) {
       apply();
@@ -418,10 +454,10 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
       applyWithScriptConsent(
         titles,
         () => {
-          batch(() => {
-            scannedConfig = next;
-            props.onChange({ recursive });
-            preview.set(result);
+          const prepared = { key: scanKey(next), result };
+          preparedPreview = prepared;
+          void Promise.resolve(props.onChange({ recursive })).then((ok) => {
+            if (ok !== true && preparedPreview === prepared) preparedPreview = undefined;
           });
         },
         recursiveSwitch,
@@ -453,27 +489,36 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     }
   };
 
-  const addPath = async (kind: LocalPathKind, raw: string) => {
-    const value = raw.trim();
-    if (!value) {
+  const addPaths = async (kind: LocalPathKind, raw: string[]) => {
+    const candidates = [...new Set(raw.map((path) => path.trim()).filter(Boolean))];
+    if (candidates.length === 0) {
       draftError.set(t("settings.dictionary.local.error.emptyPath"));
-      return;
-    }
-    if (total() >= MAX_LOCAL_SOURCES) {
-      draftError.set(t("settings.dictionary.local.error.tooMany"));
       return;
     }
     const current = config();
     const list = kind === "folder" ? current.directories : current.files;
-    if (list.includes(value)) {
+    const paths = candidates.filter((path) => !list.includes(path));
+    if (paths.length === 0) {
       draftError.set(t("settings.dictionary.local.error.duplicate"));
+      return;
+    }
+    if (total() + paths.length > MAX_LOCAL_SOURCES) {
+      draftError.set(t("settings.dictionary.local.error.tooMany"));
       return;
     }
     draftError.set(null);
     scriptCheck.set(true);
-    const titles = await scriptedTitles(kind, value);
+    const titles: string[] = [];
+    for (const path of paths) titles.push(...(await scriptedTitles(kind, path)));
     scriptCheck.set(false);
-    applyWithScriptConsent(titles, () => commitPath(kind, value));
+    const draft = kind === "folder" ? folderDraft : fileDraft;
+    applyWithScriptConsent([...new Set(titles)], () => {
+      const patch =
+        kind === "folder" ? { directories: [...list, ...paths] } : { files: [...list, ...paths] };
+      void Promise.resolve(props.onChange(patch)).then((ok) => {
+        if (ok === true) draft.set("");
+      });
+    });
   };
 
   const browse = async (kind: LocalPathKind) => {
@@ -483,10 +528,10 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     try {
       if (kind === "folder") {
         const picked = await view.runtime.pickLocalDirectory();
-        if (picked) await addPath("folder", picked);
+        if (picked) await addPaths("folder", [picked]);
       } else {
         const picked = await view.runtime.pickLocalFiles();
-        for (const file of picked ?? []) await addPath("file", file);
+        if (picked?.length) await addPaths("file", picked);
       }
     } catch (error) {
       log.warn("Could not open the local dictionary picker.", error);
@@ -547,13 +592,13 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
                   sideBySide={wide()}
                   paths={folder ? config().directories : config().files}
                   draft={draft()}
-                  disabled={props.disabled || scriptCheck() || picking() !== null}
+                  disabled={hasPendingEdit() || reordering()}
                   canBrowse={canBrowse()}
                   picking={picking()}
                   metadata={(path) => pathMetadata(kind, path)}
                   onDraftChange={draft.set}
                   onAdd={() => {
-                    if (picking() === null && !scriptCheck()) void addPath(kind, draft());
+                    if (picking() === null && !scriptCheck()) void addPaths(kind, [draft()]);
                   }}
                   onBrowse={() => void browse(kind)}
                   onRemove={(path) => removePath(kind, path)}
@@ -568,7 +613,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
                       variant="inline"
                       label={t("settings.dictionary.local.recursive")}
                       checked={config().recursive === true}
-                      disabled={props.disabled || scriptCheck() || picking() !== null}
+                      disabled={hasPendingEdit() || reordering()}
                       onChange={(checked) => void changeRecursive(checked)}
                     />
                   </If>
@@ -608,6 +653,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
               value={search()}
               placeholder={t("settings.dictionary.local.preview.search")}
               accessibilityLabel={t("settings.dictionary.local.preview.search")}
+              disabled={reordering()}
               onChange={search.set}
               onClear={() => search.set("")}
             />
@@ -617,11 +663,12 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
               class="w-32 shrink-0"
               value={sortBy()}
               items={[
-                { value: "scan", title: t("settings.dictionary.local.preview.scanOrder") },
+                { value: "priority", title: t("settings.dictionary.local.preview.priorityOrder") },
                 { value: "entries", title: t("settings.dictionary.local.preview.entryOrder") },
               ]}
               accessibilityLabel={t("settings.dictionary.local.preview.sort")}
-              onChange={(value) => sortBy.set(value === "entries" ? "entries" : "scan")}
+              disabled={reordering()}
+              onChange={(value) => sortBy.set(value === "entries" ? "entries" : "priority")}
             />
           </View>
         </View>
@@ -664,13 +711,41 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
               <>
                 <If when={source()}>
                   {(source) => {
+                    const path = source().path;
                     const title = () =>
                       source().title || t("settings.dictionary.local.preview.untitled");
+                    cleanup(() => {
+                      reorder.forget(path);
+                      grips.delete(path);
+                    });
                     return (
                       <View
                         testID={`settings-dictionary-local-source-${item().index}`}
-                        class="min-w-0 flex-row items-center gap-3 rounded-xl border border-border bg-card p-3"
+                        pan={reorder.canDrag() ? { y: reorder.offset(path) } : undefined}
+                        onPanStart={() => reorder.start(path)}
+                        onPanEnd={(event) => void reorder.end(path, event)}
+                        onLayout={({ bounds }) =>
+                          reorder.setSlot(path, bounds.origin.y, bounds.size.height)
+                        }
+                        // The row tracks the native pointer and settle motion.
+                        style={{ translate: [0, reorder.offset(path)] }}
+                        class={`min-w-0 flex-row items-center gap-3 rounded-xl border border-border bg-card p-3 ${motion.navigationFeedback} ${
+                          reorder.dragging() === path ? "z-10 cursor-grabbing shadow-md" : ""
+                        }`}
                       >
+                        <If when={showGrip()}>
+                          <ReorderGrip
+                            testID={`settings-dictionary-local-grip-${item().index}`}
+                            name={title()}
+                            ref={(node) => grips.set(path, node)}
+                            onFocus={() => focusGrip(path)}
+                            onMove={(delta, refocus) => {
+                              void reorder.moveBy(path, delta).then((ok) => {
+                                if (ok && refocus) queueMicrotask(() => focusGrip(path));
+                              });
+                            }}
+                          />
+                        </If>
                         <View class="size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft">
                           <Icon name="mdi:book-open-variant-outline" tone="brand" class="size-5" />
                         </View>
@@ -724,7 +799,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
                           testID={`settings-dictionary-local-enabled-${item().index}`}
                           size="sm"
                           checked={!(config().disabled ?? []).includes(source().path)}
-                          disabled={props.disabled}
+                          disabled={hasPendingEdit() || reordering()}
                           accessibilityLabel={t("settings.dictionary.enableLabel", {
                             name: title(),
                           })}
@@ -851,6 +926,8 @@ export function createLocalDictionaryChannel(
     labelKey: "settings.dictionary.local.title",
     icon: localMark,
     configurable: true,
+    settingsSave: "automatic",
+    isConfigured: (config) => sourceCount(config) > 0,
     config: {
       parse: parseLocalConfig,
       defaults: () => ({ directories: [], files: [], disabled: [] }),
@@ -862,12 +939,6 @@ export function createLocalDictionaryChannel(
         ? t("settings.dictionary.local.sources", { count })
         : t("settings.dictionary.notConfigured");
     },
-    validate: ({ config }) =>
-      sourceCount(config) > 0
-        ? { ok: true }
-        : { ok: false, key: "settings.dictionary.local.error.empty" },
-    saveAvailable: ({ config }) =>
-      sourceCount(config) > 0 && sourceCount(config) <= MAX_LOCAL_SOURCES,
     readiness: async (binding) => {
       if (sourceCount(binding.config) === 0) return { ready: false, reason: "unconfigured" };
       try {
@@ -891,6 +962,7 @@ export function createLocalDictionaryChannel(
           binding.config.directories,
           binding.config.disabled ?? [],
           binding.config.recursive === true,
+          binding.config.priority ?? [],
         );
       } catch {
         throw new DictionaryChannelError("invalid_response");

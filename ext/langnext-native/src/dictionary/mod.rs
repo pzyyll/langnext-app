@@ -257,13 +257,14 @@ impl DictionaryNative {
             .map_err(|_| code::UNKNOWN.to_owned())
     }
 
-    /// Looks up a term in configured files, then in configured directories.
+    /// Looks up a term in configured sources, with user-ranked dictionaries first.
     pub async fn lookup_local(
         term: String,
         files: Vec<String>,
         directories: Vec<String>,
         disabled: Vec<String>,
         recursive: bool,
+        priority: Vec<String>,
     ) -> Result<LocalLookup, String> {
         let directory = data_dir();
         blocking(move || match directory {
@@ -274,8 +275,9 @@ impl DictionaryNative {
                 &directories,
                 &disabled,
                 recursive,
+                &priority,
             ),
-            None => lookup_local_sync(&term, &files, &directories, &disabled, recursive),
+            None => lookup_local_sync(&term, &files, &directories, &disabled, recursive, &priority),
         })
         .await
         .map_err(|_| code::UNKNOWN.to_owned())?
@@ -569,11 +571,12 @@ fn lookup_local_sync(
     directories: &[String],
     disabled: &[String],
     recursive: bool,
+    priority: &[String],
 ) -> Result<LocalLookup, String> {
     if term.is_empty() {
         return Err(code::INVALID_INPUT.to_owned());
     }
-    let sources = resolve_sources(files, directories, recursive);
+    let sources = resolve_lookup_sources(files, directories, recursive, priority);
     if sources.paths.is_empty() && sources.failures.is_empty() {
         return Ok(finished_lookup(Vec::new(), None, false));
     }
@@ -789,11 +792,12 @@ fn lookup_local_at(
     directories: &[String],
     disabled: &[String],
     recursive: bool,
+    priority: &[String],
 ) -> Result<LocalLookup, String> {
     if term.is_empty() {
         return Err(code::INVALID_INPUT.to_owned());
     }
-    let sources = resolve_sources(files, directories, recursive);
+    let sources = resolve_lookup_sources(files, directories, recursive, priority);
     if sources.paths.is_empty() && sources.failures.is_empty() {
         return Ok(finished_lookup(Vec::new(), None, false));
     }
@@ -1109,6 +1113,26 @@ fn resolve_sources(files: &[String], directories: &[String], recursive: bool) ->
     }
     paths.truncate(MAX_SOURCES);
     SourceSet { paths, failures }
+}
+
+fn resolve_lookup_sources(
+    files: &[String],
+    directories: &[String],
+    recursive: bool,
+    priority: &[String],
+) -> SourceSet {
+    let mut sources = resolve_sources(files, directories, recursive);
+    if !priority.is_empty() {
+        let ranks: HashMap<_, _> = priority
+            .iter()
+            .enumerate()
+            .map(|(rank, path)| (canonical_or_original(Path::new(path)), rank))
+            .collect();
+        sources
+            .paths
+            .sort_by_key(|path| ranks.get(path).copied().unwrap_or(usize::MAX));
+    }
+    sources
 }
 
 fn push_unique(paths: &mut Vec<PathBuf>, seen: &mut HashSet<PathBuf>, path: &Path) {

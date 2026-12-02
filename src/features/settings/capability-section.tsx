@@ -2,32 +2,29 @@
 // ABOUTME: Capability-specific UI arrives only through the definition's controlled Settings component.
 import {
   cleanup,
-  createAnimatedValue,
   createMotion,
   effect,
   Image,
-  reduceMotion,
   setAccessibilityFocus,
   signal,
   Text,
   View,
-  type AnimatedValue,
   type JSX,
-  type KeyEvent,
-  type PanEvent,
   type ViewRef,
 } from "nsh";
 import { t } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Avatar, type AvatarSize } from "../../components/ui/avatar";
 import { Badge } from "../../components/ui/badge";
-import { Button, KeyboardButton } from "../../components/ui/button";
+import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
 import { ConfirmDialog } from "../../components/ui/dialog";
 import { ChannelEmptyState } from "../../components/ui/empty-state";
 import { Icon, type IconName } from "../../components/ui/icon";
+import { ReorderGrip } from "../../components/ui/reorder-grip";
 import { Switch } from "../../components/ui/switch";
 import { toast } from "../../components/ui/toast";
+import { createVerticalReorder } from "../../components/vertical-reorder";
 import type {
   CapabilityChannelDefinition,
   CapabilityId,
@@ -47,9 +44,6 @@ import { CapabilitySectionAddDialog } from "./capability-section-add-dialog";
 
 type ErasedChannelDefinition = CapabilityChannelDefinition<unknown, unknown, unknown>;
 type CredentialState = "unknown" | "readable" | "missing";
-
-/** Time a reordered row takes to settle into its new slot. */
-const REORDER_SETTLE_MS = 180;
 
 const EMPTY_ICONS: Record<CapabilityId, IconName> = {
   tts: "mdi:tts",
@@ -187,17 +181,12 @@ interface CapabilityListProps {
 function CapabilityList(props: CapabilityListProps) {
   const entrance = createMotion({ enter: motion.pageEnter });
   const mutating = signal(false);
-  const dragging = signal<string | null>(null);
-  const animating = signal(false);
   const pendingRemove = signal<string | null>(null);
   const removeError = signal<string | null>(null);
-  const offsets = new Map<string, AnimatedValue>();
-  const rowSlots: Record<string, { top: number; height: number }> = {};
   const removeRefs: Record<string, ViewRef> = {};
   let removeCancelNode: ViewRef | null = null;
   let pendingRemoveCloseFocus: (() => void) | null = null;
 
-  effect(() => props.onBusyChange(mutating() || animating()));
   cleanup(() => props.onBusyChange(false));
   effect(() => props.onRemoveDialogOpenChange(pendingRemove() !== null));
   cleanup(() => props.onRemoveDialogOpenChange(false));
@@ -219,16 +208,18 @@ function CapabilityList(props: CapabilityListProps) {
   const name = (id: string) => t(props.definitions.get(id)?.labelKey ?? id);
   const enabledOrder = () => order().filter((id) => props.collection.isEnabled(id));
   const canReorder = () => order().length > 1;
-  const isBusy = () => props.busy || mutating() || animating();
-
-  const offset = (id: string): AnimatedValue => {
-    let value = offsets.get(id);
-    if (value === undefined) {
-      value = createAnimatedValue(0);
-      offsets.set(id, value);
-    }
-    return value;
-  };
+  const reorder = createVerticalReorder({
+    order,
+    disabled: () => props.busy || mutating(),
+    beforeMove: () => props.onClearError(),
+    commit: async (id, target) => {
+      const result = await props.collection.moveTo(id, target);
+      if (!result.ok) props.onSetError(result.message);
+      return result.ok;
+    },
+  });
+  const isBusy = () => props.busy || mutating() || reorder.moving();
+  effect(() => props.onBusyChange(mutating() || reorder.moving()));
 
   const channelRole = (id: string): "primary" | "backup" | null => {
     const position = enabledOrder().indexOf(id);
@@ -312,113 +303,10 @@ function CapabilityList(props: CapabilityListProps) {
     void performRemove(id, false);
   };
 
-  const animateOffset = (id: string, to: number): Promise<unknown> => {
-    if (reduceMotion()) {
-      offset(id).set(to);
-      return Promise.resolve();
+  const moveBy = async (id: string, delta: number, refocus: boolean) => {
+    if ((await reorder.moveBy(id, delta)) && refocus) {
+      queueMicrotask(() => props.onFocusGrip(id));
     }
-    return offset(id).timing(to, { duration: REORDER_SETTLE_MS, easing: "easeOut" });
-  };
-
-  const resetOffsets = () => {
-    for (const id of order()) offset(id).set(0);
-  };
-
-  const handleDragStart = (id: string) => {
-    if (isBusy() || !canReorder() || dragging() !== null) return;
-    props.onClearError();
-    dragging.set(id);
-  };
-
-  const nearestChannel = (id: string, offsetY: number): number | null => {
-    const slot = rowSlots[id];
-    if (slot === undefined) return null;
-    const center = slot.top + slot.height / 2 + offsetY;
-    let target: number | null = null;
-    let nearest = Number.POSITIVE_INFINITY;
-    order().forEach((other, position) => {
-      const otherSlot = rowSlots[other];
-      if (otherSlot === undefined) return;
-      const distance = Math.abs(otherSlot.top + otherSlot.height / 2 - center);
-      if (distance < nearest) {
-        nearest = distance;
-        target = position;
-      }
-    });
-    return target;
-  };
-
-  const settleIntoSlots = async (id: string, target: number) => {
-    const list = order();
-    const nextOrder = [...list];
-    nextOrder.splice(list.indexOf(id), 1);
-    nextOrder.splice(target, 0, id);
-    const moves: Promise<unknown>[] = [];
-    nextOrder.forEach((row, position) => {
-      const from = rowSlots[row];
-      const to = rowSlots[list[position]!];
-      if (from === undefined || to === undefined || from.top === to.top) return;
-      moves.push(animateOffset(row, to.top - from.top));
-    });
-    await Promise.all(moves);
-    return nextOrder;
-  };
-
-  const handleDragEnd = async (id: string, event: PanEvent) => {
-    if (dragging() !== id) {
-      await animateOffset(id, 0);
-      return;
-    }
-    animating.set(true);
-    try {
-      const index = order().indexOf(id);
-      const target = nearestChannel(id, event.value?.y ?? event.translation.y);
-      if (event.cancelled || index === -1 || target === null || target === index) {
-        await animateOffset(id, 0);
-        return;
-      }
-      const nextOrder = await settleIntoSlots(id, target);
-      const result = await props.collection.moveTo(id, target);
-      if (result.ok) {
-        resetOffsets();
-        return;
-      }
-      await Promise.all(nextOrder.map((row) => animateOffset(row, 0)));
-      props.onSetError(result.message);
-    } finally {
-      dragging.set(null);
-      animating.set(false);
-    }
-  };
-
-  const handleMoveBy = async (id: string, delta: number, refocus: boolean) => {
-    if (isBusy() || !canReorder() || dragging() !== null) return;
-    const list = order();
-    const index = list.indexOf(id);
-    const target = index + delta;
-    if (index === -1 || target < 0 || target >= list.length) return;
-    props.onClearError();
-    mutating.set(true);
-    try {
-      const result = await props.collection.moveTo(id, target);
-      if (!result.ok) {
-        props.onSetError(result.message);
-        return;
-      }
-      if (refocus) queueMicrotask(() => props.onFocusGrip(id));
-    } finally {
-      mutating.set(false);
-    }
-  };
-
-  const handleGripKey = (id: string, event: KeyEvent) => {
-    if (event.key === "ArrowUp") void handleMoveBy(id, -1, true);
-    else if (event.key === "ArrowDown") void handleMoveBy(id, 1, true);
-  };
-
-  const handleAccessibilityMove = (id: string, actionName: string) => {
-    if (actionName === "moveUp") void handleMoveBy(id, -1, false);
-    else if (actionName === "moveDown") void handleMoveBy(id, 1, false);
   };
 
   const available = () => {
@@ -486,9 +374,8 @@ function CapabilityList(props: CapabilityListProps) {
               const id = () => channelId();
               const nameOf = () => name(id());
               cleanup(() => {
-                delete rowSlots[id()];
+                reorder.forget(id());
                 delete removeRefs[id()];
-                offsets.delete(id());
                 props.onRowRef(id(), null);
                 props.onGripRef(id(), null);
                 props.onRowFocusRef(id(), null);
@@ -516,18 +403,16 @@ function CapabilityList(props: CapabilityListProps) {
                   </If>
                   <View
                     testID={`${props.testIdPrefix}-row-${id()}`}
-                    pan={isBusy() || !canReorder() ? undefined : { y: offset(id()) }}
-                    onPanStart={() => handleDragStart(id())}
-                    onPanEnd={(event) => void handleDragEnd(id(), event)}
-                    onLayout={(event) => {
-                      rowSlots[id()] = {
-                        top: event.bounds.origin.y,
-                        height: event.bounds.size.height,
-                      };
-                    }}
-                    style={{ translate: [0, offset(id())] }}
+                    pan={reorder.canDrag() ? { y: reorder.offset(id()) } : undefined}
+                    onPanStart={() => reorder.start(id())}
+                    onPanEnd={(event) => void reorder.end(id(), event)}
+                    onLayout={({ bounds }) =>
+                      reorder.setSlot(id(), bounds.origin.y, bounds.size.height)
+                    }
+                    // Native pan and settle translate the row without JS frames.
+                    style={{ translate: [0, reorder.offset(id())] }}
                     class={`group flex-row items-center gap-1.5 rounded-xl pr-2 ${motion.navigationFeedback} ${
-                      dragging() === id()
+                      reorder.dragging() === id()
                         ? "z-10 cursor-grabbing bg-card shadow-md"
                         : "hover:bg-accent/60 active:bg-accent"
                     }`}
@@ -579,39 +464,18 @@ function CapabilityList(props: CapabilityListProps) {
                     </If>
 
                     <If when={canReorder()}>
-                      <KeyboardButton
+                      <ReorderGrip
                         testID={`${props.testIdPrefix}-grip-${id()}`}
-                        variant="ghost"
-                        size="icon-sm"
-                        focusable={true}
-                        tooltip={t("settings.capabilities.reorder", { name: nameOf() })}
-                        accessibilityLabel={t("settings.capabilities.reorder", { name: nameOf() })}
-                        accessibilityHint={t("settings.capabilities.reorderHint")}
-                        accessibilityActions={[
-                          {
-                            name: "moveUp",
-                            label: t("settings.capabilities.moveUp", { name: nameOf() }),
-                          },
-                          {
-                            name: "moveDown",
-                            label: t("settings.capabilities.moveDown", { name: nameOf() }),
-                          },
-                        ]}
-                        onAccessibilityAction={(event) =>
-                          handleAccessibilityMove(id(), event.actionName)
-                        }
-                        onPress={() => props.onFocusGrip(id())}
-                        captureKeys={["arrowup", "arrowdown"]}
-                        onKeyDown={(event) => handleGripKey(id(), event)}
+                        name={nameOf()}
+                        onFocus={() => props.onFocusGrip(id())}
+                        onMove={(delta, refocus) => void moveBy(id(), delta, refocus)}
                         ref={(node) => props.onGripRef(id(), node)}
-                        class={`shrink-0 cursor-grab ${motion.tooltip} ${
-                          dragging() === id()
+                        class={`${motion.tooltip} ${
+                          reorder.dragging() === id()
                             ? "opacity-100"
                             : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                         }`}
-                      >
-                        <Icon name="grip-vertical" tone="muted-foreground" class="size-4" />
-                      </KeyboardButton>
+                      />
                     </If>
 
                     <Switch
@@ -751,6 +615,8 @@ function CapabilityDetail(props: CapabilityDetailProps) {
   });
 
   const binding = () => props.collection.binding(props.channelId);
+  const automatic = () =>
+    props.definition.settingsSave === "automatic" && props.definition.credential === null;
   const savedCredential = () => (binding()?.credentialRef ?? null) !== null;
   const credentialReadable = () => credentialState() === "readable";
 
@@ -830,7 +696,7 @@ function CapabilityDetail(props: CapabilityDetailProps) {
   const draftBinding = (): ChannelBinding<unknown> => ({
     enabled: binding()?.enabled ?? false,
     configured: binding()?.configured ?? false,
-    config: configDraft(),
+    config: automatic() ? savedBinding().config : configDraft(),
     credentialRef: binding()?.credentialRef ?? null,
   });
 
@@ -841,7 +707,22 @@ function CapabilityDetail(props: CapabilityDetailProps) {
     readSavedCredential: () => props.collection.readCredential(binding()?.credentialRef ?? null),
   });
 
+  const saveConfig = async (patch: Partial<unknown>): Promise<boolean> => {
+    if (!mounted || saving()) return false;
+    const next = { ...asConfig(savedBinding().config), ...asConfig(patch) };
+    error.set(null);
+    saving.set(true);
+    try {
+      const result = await props.collection.save(props.channelId, next, { mode: "keep" });
+      if (mounted && !result.ok) error.set(result.message);
+      return result.ok;
+    } finally {
+      if (mounted) saving.set(false);
+    }
+  };
+
   const changeConfig = (patch: Partial<unknown>) => {
+    if (automatic()) return saveConfig(patch);
     configDraft.set({ ...asConfig(configDraft()), ...asConfig(patch) });
     error.set(null);
   };
@@ -925,16 +806,18 @@ function CapabilityDetail(props: CapabilityDetailProps) {
           </Text>
         </If>
 
-        <View class="flex-row justify-end gap-2">
-          <Button
-            testID={`${props.testIdPrefix}-save`}
-            variant="primary"
-            size="sm"
-            label={saving() ? t("common.saving") : t("common.save")}
-            disabled={saving() || previewBusy() || !saveAvailable()}
-            onPress={() => void save()}
-          />
-        </View>
+        <If when={!automatic()}>
+          <View class="flex-row justify-end gap-2">
+            <Button
+              testID={`${props.testIdPrefix}-save`}
+              variant="primary"
+              size="sm"
+              label={saving() ? t("common.saving") : t("common.save")}
+              disabled={saving() || previewBusy() || !saveAvailable()}
+              onPress={() => void save()}
+            />
+          </View>
+        </If>
       </Card>
     </View>
   );

@@ -9,6 +9,28 @@ function storageChannels(app: { storage: () => Record<string, string> }) {
   return raw ? JSON.parse(raw) : null;
 }
 
+test("local dictionary settings: shows no Save button and keeps the previous setting on a write failure", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage(),
+    modules: {
+      nsh: {
+        "Storage.setItem": async (key: string) => {
+          if (key === LOCAL_DICTIONARY_TEST_STORAGE_KEY) throw new Error("Simulated write failure");
+        },
+      },
+    },
+  });
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("Demo dictionary");
+  expect(app.shows("id:settings-local-save")).toBe(false);
+  await app.press("id:settings-dictionary-local-remove-folder-/dicts");
+  await app.waitFor("id:settings-local-error");
+  expect(app.texts()).toContain("Demo dictionary");
+  expect(storageChannels(app).channels.local.config.directories).toEqual(["/dicts"]);
+});
+
 test("local dictionary settings: adds, previews, removes, and persists sources", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,
@@ -20,7 +42,7 @@ test("local dictionary settings: adds, previews, removes, and persists sources",
   await app.waitFor("id:settings-local-add-dialog");
   await app.press("id:settings-local-option-local");
   await app.waitFor("id:settings-local-detail-card");
-  expect(app.enabled("id:settings-local-save")).toBe(false);
+  expect(app.shows("id:settings-local-save")).toBe(false);
 
   await app.type("id:settings-dictionary-local-folder-input", "/dicts");
   await app.press("id:settings-dictionary-local-add-folder");
@@ -29,7 +51,11 @@ test("local dictionary settings: adds, previews, removes, and persists sources",
   });
   expect(app.texts()).toContain("Demo dictionary");
   expect(app.texts().some((text) => text.includes("resources"))).toBe(true);
-  expect(app.enabled("id:settings-local-save")).toBe(true);
+  expect(storageChannels(app).channels.local).toMatchObject({
+    enabled: true,
+    configured: true,
+    config: { directories: ["/dicts"] },
+  });
 
   // Browse on Windows adds the selected file without a typed path.
   await app.press("id:settings-dictionary-local-browse-file");
@@ -41,38 +67,34 @@ test("local dictionary settings: adds, previews, removes, and persists sources",
   await app.press("id:settings-dictionary-local-add-folder");
   await app.waitUntil(() => app.texts().includes("The file is damaged."), { timeout: 3000 });
 
-  // The preview follows the draft: a removed source disappears and a new one is scanned.
+  // The preview follows the saved sources.
   await app.type("id:settings-dictionary-local-folder-input", "/slow");
   await app.press("id:settings-dictionary-local-add-folder");
   await app.waitUntil(() => app.texts().includes("Slow dictionary"), { timeout: 3000 });
   await app.press("id:settings-dictionary-local-remove-folder-/slow");
-  await app.waitUntil(() => !app.texts().includes("Slow dictionary"), { timeout: 3000 });
+  await app.waitUntil(() => app.enabled("id:settings-dictionary-local-add-folder"));
+  expect(app.texts()).not.toContain("Slow dictionary");
   await app.type("id:settings-dictionary-local-folder-input", "/fast");
   await app.press("id:settings-dictionary-local-add-folder");
   await app.waitUntil(() => app.shows("id:settings-dictionary-local-source-3"), { timeout: 3000 });
   expect(app.texts().some((text) => text.includes("Slow dictionary"))).toBe(false);
 
-  // Removing every source disables Save again.
-  await app.press("id:settings-dictionary-local-remove-folder-/dicts");
-  await app.press("id:settings-dictionary-local-remove-folder-/bad");
-  await app.press("id:settings-dictionary-local-remove-folder-/fast");
-  await app.press("id:settings-dictionary-local-remove-file-/picked/one.mdx");
-  await app.waitUntil(() => !app.enabled("id:settings-local-save"), { timeout: 3000 });
-
-  await app.type("id:settings-dictionary-local-folder-input", "/dicts");
-  await app.press("id:settings-dictionary-local-add-folder");
-  await app.waitUntil(() => app.enabled("id:settings-local-save"), { timeout: 3000 });
-  await app.press("id:settings-local-save");
-  await app.waitUntil(() => storageChannels(app)?.channels?.local !== undefined, { timeout: 3000 });
+  // The last removal also saves; reopening would not restore the sources.
+  for (const source of ["folder-/dicts", "folder-/bad", "folder-/fast", "file-/picked/one.mdx"]) {
+    const remove = `id:settings-dictionary-local-remove-${source}`;
+    await app.waitUntil(() => app.enabled(remove));
+    await app.press(remove);
+  }
+  await app.waitFor("Add a folder or an MDX file.");
 
   expect(storageChannels(app)).toMatchObject({
     version: 1,
     order: ["local"],
     channels: {
       local: {
-        enabled: true,
-        configured: true,
-        config: { directories: ["/dicts"], files: [] },
+        enabled: false,
+        configured: false,
+        config: { directories: [], files: [] },
       },
     },
   });
@@ -107,7 +129,7 @@ test("local dictionary settings: a dictionary with scripts asks before it is imp
   await app.waitUntil(() => app.shows("id:settings-dictionary-local-source-0"), { timeout: 3000 });
 });
 
-test("local dictionary settings: an empty draft cannot be saved", async () => {
+test("local dictionary settings: rejects an empty import path", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,
     platform: "windows",
@@ -117,10 +139,9 @@ test("local dictionary settings: an empty draft cannot be saved", async () => {
   await app.waitFor("id:settings-local-add-dialog");
   await app.press("id:settings-local-option-local");
   await app.waitFor("id:settings-local-detail-card");
-  expect(app.enabled("id:settings-local-save")).toBe(false);
   await app.press("id:settings-dictionary-local-add-folder");
   expect(app.texts()).toContain("Enter a path.");
-  expect(app.enabled("id:settings-local-save")).toBe(false);
+  expect(storageChannels(app).channels.local.config.directories).toEqual([]);
 });
 
 test("local dictionary settings: Browse is disabled and labelled while its picker is open", async () => {
@@ -210,7 +231,7 @@ test("local dictionary settings: filters scanned dictionaries by path without ch
   expect(storageChannels(app)).toEqual(saved);
 });
 
-test("local dictionary settings: sorts by entry count and restores scan order", async () => {
+test("local dictionary settings: sorts by entry count and restores lookup priority", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,
     platform: "windows",
@@ -223,15 +244,49 @@ test("local dictionary settings: sorts by entry count and restores scan order", 
 
   const titles = () =>
     app.texts().filter((text) => text === "Demo dictionary" || text === "Bilingual dictionary");
-  expect(titles()).toEqual(["Demo dictionary", "Bilingual dictionary"]);
-
-  await app.press("id:settings-dictionary-local-sort");
-  await app.press("role:option[By entry count]");
   expect(titles()).toEqual(["Bilingual dictionary", "Demo dictionary"]);
 
   await app.press("id:settings-dictionary-local-sort");
-  await app.press("role:option[Scan order]");
+  await app.press("role:option[By entry count]");
   expect(titles()).toEqual(["Demo dictionary", "Bilingual dictionary"]);
+  expect(app.shows("role:button[Reorder Demo dictionary]")).toBe(false);
+
+  await app.press("id:settings-dictionary-local-sort");
+  await app.press("role:option[Lookup priority]");
+  expect(titles()).toEqual(["Bilingual dictionary", "Demo dictionary"]);
+});
+
+test("local dictionary settings: drags a dictionary up, keeps its lookup priority after reopening, and reorders by keyboard", async () => {
+  const initial = seededLocalStorage();
+  const record = JSON.parse(initial[LOCAL_DICTIONARY_TEST_STORAGE_KEY]!);
+  record.channels.local.config.recursive = true;
+  initial[LOCAL_DICTIONARY_TEST_STORAGE_KEY] = JSON.stringify(record);
+  const options = { ...VIEWPORT, platform: "windows" as const };
+  const local = "id:settings-local-open-local";
+  const second = "id:settings-dictionary-local-source-1";
+  const order = ["/dicts/subfolder/nested.mdx", "/dicts"];
+  const app = await open(APP_ENTRY, { ...options, storage: initial });
+  await app.press(local);
+  await app.waitFor(second);
+  const firstY = app.layout("id:settings-dictionary-local-source-0")!.y;
+  await app.drag(second, { y: firstY - app.layout(second)!.y });
+  await app.waitUntil(
+    () =>
+      JSON.stringify(storageChannels(app).channels.local.config.priority) === JSON.stringify(order),
+  );
+
+  // The Linux headless host routes raw keys to the focused grip, as the desktop host does.
+  const reopened = await open(APP_ENTRY, { ...options, platform: "linux", storage: app.storage() });
+  await reopened.press(local);
+  await reopened.waitFor(second);
+  expect(reopened.layout(second)!.y).toBeLessThan(
+    reopened.layout("id:settings-dictionary-local-source-0")!.y,
+  );
+  await reopened.press("role:button[Reorder Nested dictionary]");
+  await reopened.keyboard.press("arrowdown");
+  await reopened.waitUntil(
+    () => storageChannels(reopened).channels.local.config.priority[0] === "/dicts",
+  );
 });
 
 test("local dictionary settings: separates import folders and files on wide and narrow panes", async () => {
@@ -270,10 +325,7 @@ test("local dictionary settings: includes subfolders only when enabled and saves
 
   await app.press(recursive);
   await app.waitFor("Nested dictionary");
-  expect(storageChannels(app)?.channels.local.config.recursive).toBeUndefined();
-
-  await app.press("id:settings-local-save");
-  await app.waitUntil(() => storageChannels(app)?.channels.local.config.recursive === true);
+  expect(storageChannels(app).channels.local.config.recursive).toBe(true);
 
   const reopened = await open(APP_ENTRY, {
     ...VIEWPORT,
@@ -284,12 +336,11 @@ test("local dictionary settings: includes subfolders only when enabled and saves
   await reopened.waitFor("Nested dictionary");
   expect(reopened.accessibility(recursive)?.checked).toBe("true");
   await reopened.press(recursive);
-  await reopened.waitUntil(() => !reopened.texts().includes("Nested dictionary"));
-  expect(reopened.texts()).toContain("Demo dictionary");
-  await reopened.press("id:settings-local-save");
   await reopened.waitUntil(
-    () => storageChannels(reopened)?.channels.local.config.recursive !== true,
+    () => storageChannels(reopened).channels.local.config.recursive === false,
   );
+  await reopened.waitFor("Demo dictionary");
+  expect(reopened.texts()).not.toContain("Nested dictionary");
 });
 
 test("local dictionary settings: asks before including scripted dictionaries from subfolders", async () => {
@@ -329,8 +380,6 @@ test("local dictionary settings: a source switch disables that dictionary", asyn
   await app.press("id:settings-local-open-local");
   await app.waitFor("id:settings-dictionary-local-enabled-0");
   await app.press("id:settings-dictionary-local-enabled-0");
-  await app.waitUntil(() => app.enabled("id:settings-local-save"), { timeout: 3000 });
-  await app.press("id:settings-local-save");
   await app.waitUntil(
     () => storageChannels(app)?.channels?.local?.config?.disabled?.includes("/dicts") === true,
     { timeout: 3000 },
@@ -389,7 +438,7 @@ test("local dictionary settings: a failed index explains the fallback", async ()
   await app.waitFor("id:settings-local-detail-card");
   await app.waitFor("id:settings-dictionary-local-index-failed");
   expect(app.texts()).toContain("Some sources could not be indexed. The dictionaries still work.");
-  expect(app.shows("id:settings-local-save")).toBe(true);
+  expect(app.shows("id:settings-local-save")).toBe(false);
 });
 
 test("local dictionary settings: indexing waits for the source preview", async () => {

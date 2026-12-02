@@ -435,7 +435,6 @@ settings:
       remove: 移除
       removePath: 移除 %{path}
       error:
-        empty: 至少添加一个词典来源。
         emptyPath: 请输入路径。
         duplicate: 该来源已添加。
         tooMany: 最多允许 32 个来源。
@@ -445,7 +444,7 @@ settings:
         search: 搜索词典
         noMatches: 未找到匹配的词典。
         sort: 词典排序
-        scanOrder: 按扫描顺序
+        priorityOrder: 按查词优先级
         entryOrder: 按词条数
         empty: 请添加文件夹或 MDX 文件。
         noDictionaries: 未在这些来源中找到词典。

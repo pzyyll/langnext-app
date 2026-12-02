@@ -400,8 +400,9 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
           wroteCredential = true;
         }
 
-        let enabled = existing?.enabled === true;
-        if (!enabled && policy.enableOnFirstSave && existing?.configured !== true) {
+        const configured = definition.isConfigured?.(parsedConfig) ?? true;
+        let enabled = configured && existing?.enabled === true;
+        if (configured && !enabled && policy.enableOnFirstSave && existing?.configured !== true) {
           const requiresCredential =
             policy.requireReadableCredentialOnEnable === true && definition.credential !== null;
           if (requiresCredential && !(await readableCredential(credentialRef))) {
@@ -413,7 +414,7 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
 
         current.channels[id] = {
           enabled,
-          configured: true,
+          configured,
           config: parsedConfig,
           credentialRef,
         };
