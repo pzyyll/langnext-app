@@ -295,6 +295,97 @@ const casefoldEntries = [
   { key: "cafe", record: "<p>a plain cafe spelling</p>" },
 ];
 
+function filler(prefix, count) {
+  const lines = [];
+  for (let index = 0; index < count; index += 1) {
+    lines.push("<p>" + prefix + " line " + index + "</p>");
+  }
+  return lines.join("");
+}
+
+function autoClick(id, delay) {
+  return (
+    "<script>setTimeout(function(){" +
+    "var a=document.getElementById(" + JSON.stringify(id) + ");" +
+    "if(a)a.click();}," + delay + ");</script>"
+  );
+}
+
+const navigationEntries = [
+  {
+    key: "start-local",
+    record:
+      filler("start line", 70) +
+      '<div id="local-deep">local deep target</div>' +
+      '<a id="to-local" href="#local-deep">local</a>' +
+      autoClick("to-local", 150),
+  },
+  {
+    key: "start-entry",
+    record:
+      '<a id="to-long" href="entry://long#deep">long</a>' +
+      autoClick("to-long", 150),
+  },
+  {
+    key: "start-cross",
+    record:
+      '<a id="to-cross" href="entry://cross#deep-cross">cross</a>' +
+      autoClick("to-cross", 150),
+  },
+  {
+    key: "start-bword",
+    record:
+      '<a id="to-bword" href="bword://cross#deep-cross">bword</a>' +
+      autoClick("to-bword", 150),
+  },
+  {
+    key: "start-local-cross",
+    record:
+      filler("start line", 70) +
+      '<div id="local-deep">local deep target</div>' +
+      '<a id="to-local" href="#local-deep">local</a>' +
+      '<a id="to-cross" href="entry://cross#deep-cross">cross</a>' +
+      autoClick("to-local", 150) +
+      autoClick("to-cross", 1400),
+  },
+  {
+    key: "start-entry-fragment",
+    record:
+      filler("start line", 70) +
+      '<div id="local-deep">local deep target</div>' +
+      '<a id="to-entry-fragment" href="entry://#local-deep">fragment</a>' +
+      autoClick("to-entry-fragment", 150),
+  },
+  {
+    key: "start-dynamic",
+    record:
+      "<script>setTimeout(function(){" +
+      "var a=document.createElement(\"a\");" +
+      "a.setAttribute(\"href\",\"entry://long#deep\");" +
+      "document.body.appendChild(a);a.click();},150);</script>",
+  },
+  {
+    key: "start-missing",
+    record:
+      '<a id="to-missing" href="entry://nowhere">missing</a>' +
+      autoClick("to-missing", 150),
+  },
+  {
+    key: "long",
+    record:
+      filler("long line", 70) + '<div id="deep">deep target</div>',
+  },
+];
+
+const navigationOtherEntries = [
+  {
+    key: "cross",
+    record:
+      filler("cross line", 60) +
+      '<div id="deep-cross">cross source target</div>',
+  },
+];
+
 const resources = [
   { key: "\\css\\style.css", data: Buffer.from(stylesheet, "utf8") },
   { key: "\\img\\pixel.png", data: pixelPng },
@@ -306,6 +397,14 @@ const resources = [
 writeFileSync(join(here, "langnext-v2.mdx"), buildMdx(entries));
 writeFileSync(join(here, "langnext-v2.mdd"), buildMdd(resources));
 writeFileSync(join(here, "redirects-v2.mdx"), buildMdx(redirectEntries));
+writeFileSync(
+  join(here, "navigation-v2.mdx"),
+  buildMdx(navigationEntries, { title: "Navigation Test Dictionary" }),
+);
+writeFileSync(
+  join(here, "navigation-other.mdx"),
+  buildMdx(navigationOtherEntries, { title: "Navigation Other Dictionary" }),
+);
 writeFileSync(join(here, "resources-v2.mdx"), buildMdx(volumeEntries));
 writeFileSync(join(here, "resources-v2.mdd"), buildMdd(primaryResources));
 writeFileSync(join(here, "resources-v2.1.mdd"), buildMdd(firstVolumeResources));
@@ -316,5 +415,5 @@ writeFileSync(
   buildMdx(casefoldEntries, { title: "Langnext Casefold Dictionary", caseSensitive: "No" }),
 );
 console.log(
-  "wrote langnext-v2.mdx, langnext-v2.mdd, redirects-v2.mdx, casefold-v2.mdx, resources-v2.mdx, resources-v2.mdd, resources-v2.1.mdd, resources-v2.2.mdd, other-resources.1.mdd",
+  "wrote langnext-v2.mdx, langnext-v2.mdd, redirects-v2.mdx, casefold-v2.mdx, resources-v2.mdx, resources-v2.mdd, resources-v2.1.mdd, resources-v2.2.mdd, other-resources.1.mdd, navigation-v2.mdx, navigation-other.mdx",
 );

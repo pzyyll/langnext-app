@@ -44,6 +44,7 @@ export type EntryBridgeMessage =
   | { type: "ready"; documentId: string }
   | { type: "height"; documentId: string; height: number }
   | { type: "entry"; documentId: string; key: string; anchor: string | null }
+  | { type: "anchor"; documentId: string; anchor: string; offset: number }
   | { type: "sound"; documentId: string; key: string };
 
 /**
@@ -155,6 +156,8 @@ function buildEntryScript(documentId: string, mode: "drawer" | "full"): string {
   var documentId = ${JSON.stringify(documentId)};
   var rootId = "${ENTRY_CONTENT_ROOT_ID}";
   var soundScheme = "${SOUND_LINK_SCHEME}";
+  var entryScheme = "entry://";
+  var bwordScheme = "bword:";
   var lastHeight = -1;
 
   function post(message) {
@@ -187,6 +190,44 @@ function buildEntryScript(documentId: string, mode: "drawer" | "full"): string {
     if (key) post({ type: "sound", documentId: documentId, key: key });
   }
 
+  function postAnchor(name) {
+    if (!name) return;
+    var element = document.getElementById(name);
+    if (!element) element = document.getElementsByName(name)[0];
+    var offset = -1;
+    if (element) {
+      var scrolled = window.scrollY || document.documentElement.scrollTop || 0;
+      offset = Math.round(element.getBoundingClientRect().top + scrolled);
+    }
+    post({ type: "anchor", documentId: documentId, anchor: name, offset: offset });
+  }
+
+  // The host asks for one anchor after a document becomes ready.
+  window.__nshPostAnchor = postAnchor;
+
+  function postEntry(rest) {
+    var hash = rest.indexOf("#");
+    var key = hash === -1 ? rest : rest.slice(0, hash);
+    var anchor = hash === -1 ? null : rest.slice(hash + 1);
+    try {
+      key = decodeURIComponent(key);
+    } catch (error) {
+      return;
+    }
+    if (anchor) {
+      try {
+        anchor = decodeURIComponent(anchor);
+      } catch (error) {
+        anchor = null;
+      }
+    }
+    if (!key) {
+      if (anchor) postAnchor(anchor);
+      return;
+    }
+    post({ type: "entry", documentId: documentId, key: key, anchor: anchor || null });
+  }
+
   function onClick(event) {
     var target = event.target;
     if (!target || typeof target.closest !== "function") return;
@@ -209,8 +250,22 @@ function buildEntryScript(documentId: string, mode: "drawer" | "full"): string {
         key: element.getAttribute("data-nsh-key") || "",
         anchor: element.getAttribute("data-nsh-anchor") || null
       });
+    } else if (action === "anchor") {
+      event.preventDefault();
+      postAnchor(element.getAttribute("data-nsh-anchor") || href.slice(1));
     } else if (action === "sound") {
       playSound(event, element.getAttribute("data-nsh-key"));
+    } else if (address.indexOf(entryScheme) === 0) {
+      event.preventDefault();
+      postEntry(href.slice(entryScheme.length));
+    } else if (address.indexOf(bwordScheme) === 0) {
+      event.preventDefault();
+      var rest = href.slice(bwordScheme.length);
+      if (rest.indexOf("//") === 0) rest = rest.slice(2);
+      postEntry(rest);
+    } else if (href.charAt(0) === "#") {
+      event.preventDefault();
+      postAnchor(href.slice(1));
     } else if (address.indexOf("nsh-entry:") === 0 || address.indexOf("nsh-sound:") === 0) {
       event.preventDefault();
     }
@@ -299,6 +354,13 @@ export function parseEntryBridgeMessage(
       const anchor = decodeAnchor(data.anchor);
       if (anchor === undefined) return null;
       return { type: "entry", documentId, key, anchor };
+    }
+    case "anchor": {
+      const anchor = decodeActionKey(data.anchor);
+      if (anchor === null) return null;
+      const offset = data.offset;
+      if (typeof offset !== "number" || !Number.isFinite(offset) || offset < -1) return null;
+      return { type: "anchor", documentId, anchor, offset };
     }
     case "sound": {
       const key = decodeActionKey(data.key);

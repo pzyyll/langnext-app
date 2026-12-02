@@ -4,7 +4,14 @@ import { batch, cleanup, Clipboard, effect, signal, untracked, type Accessor } f
 import { t, type TranslationKey } from "nsh/i18n";
 import type { SelectItem } from "../../components/ui/select";
 import { formatDictionaryAnkiNote } from "../dictionary/anki-format";
-import { dictionaryFailureKey, type DictionaryEntry } from "../../integrations/dictionary";
+import {
+  dictionaryFailureKey,
+  type DictionaryEntry,
+  type DictionaryFullEntryReference,
+  type LocalDictionaryConfig,
+} from "../../integrations/dictionary";
+import { mapLocalHit } from "../../integrations/dictionary/channels/local";
+import { nativeDictionaryRuntime } from "../../platform/dictionary-native";
 import { isInlineLexicalQuery, normalizeLookupTerm } from "../dictionary/lexical-query";
 import {
   isDictionaryConfigured,
@@ -279,6 +286,11 @@ export interface QuickTranslateSession {
     lookupOptions?: { drillDown?: boolean },
   ) => void;
   handleLookupBack: () => void;
+  /** Follows an in-entry link in enabled local dictionaries only. */
+  handleFollowDictionaryLink: (
+    current: DictionaryFullEntryReference,
+    term: string,
+  ) => Promise<DictionaryEntry[]>;
   handleRetryDictionaryDrawer: () => void;
   handlePromoteDictionaryTerm: () => void;
   handleCloseDictionaryDrawer: () => void;
@@ -513,6 +525,46 @@ export function createQuickTranslateSession(
       explanationLanguage,
       region: request.region,
     });
+  };
+
+  const handleFollowDictionaryLink: QuickTranslateSession["handleFollowDictionaryLink"] = async (
+    current,
+    term,
+  ) => {
+    let issuing: DictionaryEntry[] = [];
+    try {
+      const direct = await nativeDictionaryRuntime.lookupInDictionary(current.dictionary, term);
+      issuing = (direct.hits ?? (direct.hit ? [direct.hit] : [])).map(mapLocalHit);
+    } catch {
+      issuing = [];
+    }
+
+    const binding = dictionaryChannels.binding("local");
+    const config = binding?.config as LocalDictionaryConfig | undefined;
+    if (!binding || !binding.enabled || !binding.configured || !config) return issuing;
+    try {
+      const lookup = await nativeDictionaryRuntime.lookupLocal(
+        term,
+        config.files,
+        config.directories,
+        config.disabled ?? [],
+        config.recursive === true,
+        config.priority ?? [],
+      );
+      const hits = lookup.hits ?? (lookup.hit ? [lookup.hit] : []);
+      const entries = hits.map(mapLocalHit);
+      const seen = new Set(
+        issuing.map((entry) => `${entry.fullEntry?.title ?? ""}\u0000${entry.term}`),
+      );
+      return [
+        ...issuing,
+        ...entries.filter(
+          (entry) => !seen.has(`${entry.fullEntry?.title ?? ""}\u0000${entry.term}`),
+        ),
+      ];
+    } catch {
+      return issuing;
+    }
   };
 
   const handleLookupBack = () => {
@@ -1924,6 +1976,7 @@ export function createQuickTranslateSession(
     }),
     handleLookupSelection,
     handleLookupBack,
+    handleFollowDictionaryLink,
     handleRetryDictionaryDrawer,
     handlePromoteDictionaryTerm,
     handleCloseDictionaryDrawer,

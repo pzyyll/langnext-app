@@ -13,6 +13,7 @@ use super::resources::normalize_mdd_key;
 use super::{DictionaryResources, LocalRenderedEntry, MAX_ASSET_BYTES, MAX_FRAGMENT_BYTES};
 
 const ENTRY_SCHEME: &str = "entry://";
+const BWORD_SCHEME: &str = "bword:";
 const SOUND_SCHEME: &str = "sound://";
 
 const KEY_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
@@ -396,6 +397,12 @@ fn render_anchor(
             context.out.push_str("<a");
             write_global_attributes(element, context);
             write_attribute(&mut context.out, "href", &anchor);
+            write_attribute(&mut context.out, "data-nsh-action", "anchor");
+            write_attribute(
+                &mut context.out,
+                "data-nsh-anchor",
+                anchor.trim_start_matches('#'),
+            );
             context.out.push('>');
             render_children(node, context);
             context.out.push_str("</a>");
@@ -438,7 +445,13 @@ fn classify_link(href: &str, context: &mut RenderContext<'_, '_>) -> Option<Link
     if href.starts_with('#') {
         return Some(LinkAction::Anchor(href.to_owned()));
     }
-    if let Some((key, anchor)) = parse_entry_link(href) {
+    // An entry scheme without a key is a fragment in the current entry.
+    if let Some(rest) = strip_scheme(href, ENTRY_SCHEME)
+        && rest.starts_with('#')
+    {
+        return Some(LinkAction::Anchor(rest.to_owned()));
+    }
+    if let Some((key, anchor)) = parse_entry_link(href).or_else(|| parse_bword_link(href)) {
         return Some(LinkAction::Entry { key, anchor });
     }
     sound_key(href, context).map(LinkAction::Sound)
@@ -446,6 +459,16 @@ fn classify_link(href: &str, context: &mut RenderContext<'_, '_>) -> Option<Link
 
 fn parse_entry_link(href: &str) -> Option<(String, Option<String>)> {
     let rest = strip_scheme(href, ENTRY_SCHEME)?;
+    parse_key_anchor(rest)
+}
+
+/// GoldenDict bword links name another headword in the same dictionary.
+fn parse_bword_link(href: &str) -> Option<(String, Option<String>)> {
+    let rest = strip_scheme(href, BWORD_SCHEME)?;
+    parse_key_anchor(rest.trim_start_matches('/'))
+}
+
+fn parse_key_anchor(rest: &str) -> Option<(String, Option<String>)> {
     let (key, anchor) = match rest.split_once('#') {
         Some((key, anchor)) => (key, Some(anchor)),
         None => (rest, None),

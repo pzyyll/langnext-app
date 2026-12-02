@@ -1,4 +1,14 @@
-import { effect, platform, Scroll, signal, Text, View, WebView, type ViewRef } from "nsh";
+import {
+  effect,
+  platform,
+  Scroll,
+  signal,
+  Text,
+  View,
+  WebView,
+  type ScrollRef,
+  type ViewRef,
+} from "nsh";
 import { t } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Button } from "../../components/ui/button";
@@ -13,7 +23,9 @@ import { resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
 import {
   DictionaryFullEntry,
   dictionaryEntryTheme,
+  type DictionaryAnchorRequest,
   type DictionaryFullEntryFallback,
+  type DictionaryLinkAction,
 } from "./dictionary-full-entry";
 import type {
   QuickTranslateSelectionMenu,
@@ -69,6 +81,15 @@ export interface DockedDictionaryDrawerProps {
   onAddToAnki?: () => void;
   /** Show the dictionary's sanitized HTML/CSS entry instead of the summary when possible. */
   preferHtmlEntry?: boolean;
+  /** Looks up an in-entry link in enabled local dictionaries only. */
+  onFollowLink?: (
+    current: DictionaryFullEntryReference,
+    term: string,
+  ) => Promise<DictionaryEntry[]>;
+  /** Reports the outer drawer scroll offset after each scroll. */
+  onScrollOffset?: (offset: number) => void;
+  /** The user went back from a followed in-entry link; the previous position returns. */
+  onLinkBack?: () => void;
   onOverlayOpenChange?: (open: boolean) => void;
 }
 
@@ -81,15 +102,21 @@ function DictionaryHitTabs(props: {
   entries: DictionaryEntry[];
   selected: number;
   contextSentence: string | undefined;
+  anchorRequest: DictionaryAnchorRequest | null;
   onDrillDown: (term: string) => void;
   onFallback: (reason: DictionaryFullEntryFallback) => void;
   onClose: () => void;
+  onLink: (action: DictionaryLinkAction) => void;
+  onAnchor: (offset: number) => void;
+  onContentTop: (top: number) => void;
+  onReady: () => void;
+  onTabsTop: (top: number) => void;
 }) {
   // A component body runs once, so the selected hit is read where it changes: in
   // the JSX, and as the key that rebuilds the page for another dictionary.
   const hit = () => props.entries[props.selected];
   return (
-    <View class="gap-2">
+    <View class="gap-2" onLayout={({ bounds }) => props.onTabsTop(bounds.origin.y)}>
       <If when={hit()?.fullEntry !== undefined}>
         <DictionaryFullEntry
           reference={hit()!.fullEntry!}
@@ -97,6 +124,11 @@ function DictionaryHitTabs(props: {
           theme={dictionaryEntryTheme("drawer")}
           onFallback={props.onFallback}
           onClose={props.onClose}
+          onLink={props.onLink}
+          anchorRequest={props.anchorRequest}
+          onAnchor={props.onAnchor}
+          onContentTop={props.onContentTop}
+          onReady={props.onReady}
         />
       </If>
       <If when={hit() !== undefined && hit()!.fullEntry === undefined}>
@@ -126,7 +158,11 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     const current = active();
     return current?.status === "not_found" ? current : null;
   };
-  const displayTerm = () => entryState()?.entry.term ?? active()?.query.term ?? "";
+  const displayTerm = () =>
+    effectiveEntries()[effectiveTab()]?.term ??
+    entryState()?.entry.term ??
+    active()?.query.term ??
+    "";
   const topSectionHeight = signal(INITIAL_DRAWER_TOP_HEIGHT);
   const sourceRowHeight = signal(0);
   const tabRowHeight = signal(0);
@@ -143,6 +179,26 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     if (!current) return [];
     return current.entries && current.entries.length > 0 ? current.entries : [current.entry];
   };
+  interface LinkView {
+    entries: DictionaryEntry[];
+    selected: number;
+  }
+  interface LinkStep {
+    view: LinkView | null;
+    selected: number;
+    scroll: number;
+  }
+  let scroll: ScrollRef | null = null;
+  const linkView = signal<LinkView | null>(null);
+  const linkSteps = signal<LinkStep[]>([]);
+  const scrollY = signal(0);
+  const tabsTop = signal(0);
+  const webTop = signal(0);
+  const anchorRequest = signal<DictionaryAnchorRequest | null>(null);
+  let anchorSeq = 0;
+  let pendingScroll: number | null = null;
+  const effectiveEntries = () => linkView()?.entries ?? listedEntries();
+  const effectiveTab = () => linkView()?.selected ?? dictionaryTab();
   const interactiveFullEntry = () => isFullEntry() && !fullEntryReadOnly();
   // Read-only HTML still describes the same lookup, so speak, Anki, and history stay.
   const keepsDrawerActions = () => !isFullEntry() || fullEntryReadOnly();
@@ -173,12 +229,91 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     fullEntryReadOnly.set(false);
     fullEntryContentHeight.set(null);
     fullEntry.set(null);
+    htmlList.set(false);
     fullEntryFallback.set(reason);
     requestAnimationFrame(() => fullEntryOpener?.focus());
   };
 
-  // A local hit opens its sanitized HTML/CSS entry read-only. If WebView is not
-  // available, the structured summary stays in place.
+  const requestAnchor = (name: string) => {
+    anchorSeq += 1;
+    anchorRequest.set({ name, seq: anchorSeq });
+  };
+
+  const restoreScroll = (offset: number) => {
+    pendingScroll = null;
+    const target = Math.max(0, offset);
+    // The first pass lands after layout; the second catches a height that
+    // arrived from the WebView in the same update.
+    requestAnimationFrame(() => scroll?.scrollTo({ y: target, animated: false }));
+    setTimeout(() => scroll?.scrollTo({ y: target, animated: false }), 120);
+  };
+
+  const handleAnchor = (offset: number) => {
+    if (offset < 0) return;
+    restoreScroll(tabsTop() + webTop() + offset);
+  };
+
+  const handleFullEntryReady = () => {
+    const target = pendingScroll;
+    if (target === null) return;
+    restoreScroll(target);
+  };
+
+  const followLink = async (
+    current: DictionaryFullEntryReference,
+    key: string,
+    anchor: string | null,
+  ) => {
+    if (!props.onFollowLink) return;
+    let entries: DictionaryEntry[] = [];
+    try {
+      entries = await props.onFollowLink(current, key);
+    } catch {
+      entries = [];
+    }
+    // A miss leaves the current entry and history unchanged.
+    if (entries.length === 0) return;
+    linkSteps.update((steps) => [
+      ...steps,
+      { view: linkView(), selected: effectiveTab(), scroll: scrollY() },
+    ]);
+    linkView.set({ entries, selected: 0 });
+    anchorRequest.set(null);
+    pendingScroll = anchor ? null : 0;
+    if (anchor) requestAnchor(anchor);
+  };
+
+  const handleLink = (action: DictionaryLinkAction) => {
+    const reference = effectiveEntries()[effectiveTab()]?.fullEntry;
+    if (!reference) return;
+    if (action.key === null || action.key === reference.term) {
+      if (action.anchor) requestAnchor(action.anchor);
+      return;
+    }
+    void followLink(reference, action.key, action.anchor);
+  };
+
+  const handleLinkBack = (): boolean => {
+    const steps = linkSteps();
+    if (steps.length === 0) return false;
+    const previous = steps[steps.length - 1]!;
+    linkSteps.set(steps.slice(0, -1));
+    linkView.set(previous.view);
+    if (previous.view === null) dictionaryTab.set(previous.selected);
+    anchorRequest.set(null);
+    // The recorded position returns with the previous document; no new lookup.
+    pendingScroll = previous.scroll;
+    props.onLinkBack?.();
+    return true;
+  };
+
+  const handleBack = () => {
+    if (handleLinkBack()) return;
+    props.onBack();
+  };
+
+  // A local hit opens its sanitized HTML/CSS entry in the drawer's outer Scroll.
+  // The summary stays the fallback when the WebView is not available.
   effect(() => {
     const current = active();
     const reference = current?.status === "entry" ? current.entry.fullEntry : null;
@@ -193,6 +328,10 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     fullEntryContentHeight.set(null);
     htmlList.set(false);
     dictionaryTab.set(0);
+    linkSteps.set([]);
+    linkView.set(null);
+    anchorRequest.set(null);
+    pendingScroll = null;
     if (fullEntry() !== null) fullEntry.set(null);
     fullEntryFallback.set(null);
     if (!reference || !props.preferHtmlEntry || platform.os !== "windows") return;
@@ -207,13 +346,8 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       ) {
         return;
       }
-      if (!fullEntryOffered()) {
-        htmlList.set(true);
-        return;
-      }
-      fullEntryReadOnly.set(false);
-      fullEntryContentHeight.set(null);
-      fullEntry.set(reference);
+      // The drawer's outer Scroll stays the only scroll owner.
+      htmlList.set(true);
     });
   });
 
@@ -224,12 +358,16 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     fullEntryReadOnly.set(false);
     htmlList.set(false);
     dictionaryTab.set(0);
+    linkSteps.set([]);
+    linkView.set(null);
+    anchorRequest.set(null);
+    pendingScroll = null;
     if (fullEntry() !== null) fullEntry.set(null);
     fullEntryFallback.set(null);
   });
 
   effect(() => {
-    const entries = listedEntries();
+    const entries = effectiveEntries();
     if (entries.length !== 1 || (entries[0]?.fullEntry?.title ?? "") === "") {
       sourceRowHeight.set(0);
     }
@@ -280,14 +418,14 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
             class="flex-row items-center justify-between gap-2 px-4 pt-3 pb-1.5"
           >
             <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-              <If when={props.state.canGoBack && keepsDrawerActions()}>
+              <If when={(props.state.canGoBack || linkSteps().length > 0) && keepsDrawerActions()}>
                 <Button
                   testID="quick-translate-dictionary-drawer-back"
                   variant="ghost"
                   size="icon-xs"
                   accessibilityLabel={t("dictionary.back")}
                   tooltip={t("dictionary.back")}
-                  onPress={props.onBack}
+                  onPress={handleBack}
                 >
                   <Icon name="mdi:arrow-left" tone="muted-foreground" class="size-3.5" />
                 </Button>
@@ -376,7 +514,10 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
         </View>
 
         <If
-          when={listedEntries().length === 1 && (listedEntries()[0]?.fullEntry?.title ?? "") !== ""}
+          when={
+            effectiveEntries().length === 1 &&
+            (effectiveEntries()[0]?.fullEntry?.title ?? "") !== ""
+          }
         >
           <View
             class="shrink-0 px-4 pt-1"
@@ -386,21 +527,30 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               testID="quick-translate-dictionary-drawer-source"
               class="truncate text-xs text-muted-foreground"
             >
-              {listedEntries()[0]?.fullEntry?.title ?? ""}
+              {effectiveEntries()[0]?.fullEntry?.title ?? ""}
             </Text>
           </View>
         </If>
 
-        <If when={listedEntries().length > 1}>
+        <If when={effectiveEntries().length > 1}>
           <View
             class="shrink-0 border-b border-border/70 px-4"
             onLayout={({ bounds }) => tabRowHeight.set(bounds.size.height)}
           >
             <DictionarySourceTabs
-              titles={listedEntries().map(dictionaryTitle)}
-              selected={dictionaryTab()}
+              titles={effectiveEntries().map(dictionaryTitle)}
+              selected={effectiveTab()}
               testIdPrefix="quick-translate-dictionary-drawer-source"
-              onSelect={(index) => dictionaryTab.set(index)}
+              onSelect={(index) => {
+                const view = linkView();
+                if (view) {
+                  anchorRequest.set(null);
+                  pendingScroll = 0;
+                  linkView.set({ ...view, selected: index });
+                  return;
+                }
+                dictionaryTab.set(index);
+              }}
               onMenuOpenChange={props.onOverlayOpenChange}
             />
           </View>
@@ -420,10 +570,21 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
           </If>
 
           <If when={!interactiveFullEntry()}>
-            <Scroll class="min-h-0 flex-1">
+            <Scroll
+              ref={(node) => {
+                scroll = node;
+              }}
+              onScroll={(event) => {
+                scrollY.set(event.offset.y);
+                props.onScrollOffset?.(event.offset.y);
+              }}
+              class="min-h-0 flex-1"
+            >
               <View
                 class={
-                  listedEntries().length > 1 ? "shrink-0 px-4 pt-2 pb-3" : "shrink-0 px-4 pt-1 pb-3"
+                  effectiveEntries().length > 1
+                    ? "shrink-0 px-4 pt-2 pb-3"
+                    : "shrink-0 px-4 pt-1 pb-3"
                 }
                 onLayout={({ bounds }) => bodyContentHeight.set(bounds.size.height)}
               >
@@ -481,14 +642,20 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
 
                 {/* One hit goes through the same view as many: with the HTML list on,
                     the entry is the page, and the summary is only the fallback. */}
-                <If when={htmlList() || listedEntries().length > 1}>
+                <If when={htmlList() || linkView() !== null || effectiveEntries().length > 1}>
                   <DictionaryHitTabs
-                    entries={listedEntries()}
-                    selected={dictionaryTab()}
+                    entries={effectiveEntries()}
+                    selected={effectiveTab()}
                     contextSentence={entryState()?.query.contextSentence}
+                    anchorRequest={anchorRequest()}
                     onDrillDown={props.onDrillDown}
                     onFallback={fallbackFullEntry}
                     onClose={closeFullEntry}
+                    onLink={handleLink}
+                    onAnchor={handleAnchor}
+                    onContentTop={webTop.set}
+                    onReady={handleFullEntryReady}
+                    onTabsTop={tabsTop.set}
                   />
                 </If>
 
@@ -498,7 +665,8 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                     entryState() !== null &&
                     !isFullEntry() &&
                     !htmlList() &&
-                    listedEntries().length <= 1
+                    linkView() === null &&
+                    effectiveEntries().length <= 1
                   }
                 >
                   <DictionaryEntryView

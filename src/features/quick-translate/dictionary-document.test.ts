@@ -97,14 +97,16 @@ test("dictionary document: the measure script reports height and forwards entry 
   expect(script).toContain('type: "height"');
   expect(script).toContain("doc-measure");
   expect(script).toContain("offsetHeight");
-  expect(script).not.toContain("documentElement");
   expect(script).not.toContain("scrollHeight");
   // The host sizes the view to the reported height, so a reply within 2 px is jitter.
   expect(script).toContain("Math.abs(height - lastHeight) < 2");
   expect(script).toContain("data-nsh-action");
   expect(script).toContain('type: "entry"');
+  expect(script).toContain('type: "anchor"');
   expect(script).toContain('type: "sound"');
   expect(script).toContain("nsh-sound:");
+  expect(script).toContain("__nshPostAnchor");
+  expect(script).toContain("bword:");
 });
 
 test("dictionary document: the bridge observes the content root and forwards local actions", () => {
@@ -122,6 +124,7 @@ test("dictionary document: the bridge observes the content root and forwards loc
     '"ready"',
     '"height"',
     '"entry"',
+    '"anchor"',
     '"sound"',
   ]) {
     expect(script).toContain(marker);
@@ -230,6 +233,31 @@ test("dictionary document: accepts ready, height, entry, and sound for the activ
     key: "A/B.C:?",
     anchor: null,
   });
+  expect(
+    parse({
+      type: "anchor",
+      documentId: ACTIVE_DOCUMENT,
+      anchor: "Sense%202",
+      offset: 420,
+    }),
+  ).toEqual({
+    type: "anchor",
+    documentId: ACTIVE_DOCUMENT,
+    anchor: "Sense 2",
+    offset: 420,
+  });
+  expect(
+    parse({ type: "anchor", documentId: ACTIVE_DOCUMENT, anchor: "missing", offset: -1 }),
+  ).toEqual({
+    type: "anchor",
+    documentId: ACTIVE_DOCUMENT,
+    anchor: "missing",
+    offset: -1,
+  });
+  expect(
+    parse({ type: "anchor", documentId: ACTIVE_DOCUMENT, anchor: "sense", offset: -2 }),
+  ).toBeNull();
+  expect(parse({ type: "anchor", documentId: ACTIVE_DOCUMENT, offset: 4 })).toBeNull();
   expect(parse({ type: "sound", documentId: ACTIVE_DOCUMENT, key: "audio%2Fclip.wav" })).toEqual({
     type: "sound",
     documentId: ACTIVE_DOCUMENT,

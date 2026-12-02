@@ -967,7 +967,7 @@ mod render {
 
     #[test]
     fn entry_and_anchor_links_remain_anchors() {
-        let record = br##"<a href="entry://css#usage">entry</a><a href="#local">anchor</a>"##;
+        let record = br##"<a href="entry://css#usage">entry</a><a href="#local">anchor</a><a href="entry://#top">fragment</a><a href="bword://css#usage">bword</a>"##;
         let mut assets = DictionaryResources::new(&[]);
         let html = renderer::render(record, false, &mut assets)
             .expect("render")
@@ -976,7 +976,11 @@ mod render {
         assert!(html.contains("data-nsh-action=\"entry\""));
         assert!(html.contains("data-nsh-key=\"css\""));
         assert!(html.contains("data-nsh-anchor=\"usage\""));
-        assert!(html.contains("<a href=\"#local\">anchor</a>"));
+        assert!(html.contains("<a href=\"#local\""));
+        assert!(html.contains("data-nsh-anchor=\"local\""));
+        assert!(html.contains("data-nsh-anchor=\"top\""));
+        assert_eq!(html.matches("data-nsh-action=\"anchor\"").count(), 2);
+        assert_eq!(html.matches("data-nsh-key=\"css\"").count(), 2);
         assert!(!html.contains("<button"));
     }
     #[test]

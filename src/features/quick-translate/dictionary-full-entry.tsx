@@ -40,6 +40,19 @@ export {
 
 export type DictionaryFullEntryFallback = "oversize" | "unavailable";
 
+/** A link action read from the rendered entry. */
+export interface DictionaryLinkAction {
+  /** The target headword; null for a fragment-only link. */
+  key: string | null;
+  anchor: string | null;
+}
+
+/** Asks the current document to report one anchor's document offset. */
+export interface DictionaryAnchorRequest {
+  name: string;
+  seq: number;
+}
+
 interface FullEntryStep {
   reference: DictionaryFullEntryReference;
   document: EntryDocument;
@@ -58,6 +71,16 @@ export interface DictionaryFullEntryProps {
   onFallback: (reason: DictionaryFullEntryFallback) => void;
   /** The user went back from the initial full entry. */
   onClose: () => void;
+  /** A rendered link asks the host to navigate or to reveal a fragment. */
+  onLink?: (action: DictionaryLinkAction) => void;
+  /** Asks this document to report the named anchor's offset. */
+  anchorRequest?: DictionaryAnchorRequest | null;
+  /** The active document reported an anchor offset, in document points. */
+  onAnchor?: (offset: number) => void;
+  /** The WebView top inside this component, after layout. */
+  onContentTop?: (top: number) => void;
+  /** The active document reported readiness, including after Back. */
+  onReady?: () => void;
 }
 
 /** The entry document theme from the app tokens, for both light and dark appearance. */
@@ -80,6 +103,9 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const phase = signal<"loading" | "ready" | "inactive">("loading");
   const contentHeight = signal(0);
   const inlineError = signal<string | null>(null);
+  const rootTop = signal(0);
+  const webTop = signal(0);
+  const readyTick = signal(0);
   const audio = props.audio ?? createDictionaryAudio();
   const runtime = () => props.runtime ?? nativeDictionaryRuntime;
   let web: WebViewRef | null = null;
@@ -246,6 +272,8 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
       case "ready": {
         readyDocumentId = message.documentId;
         clearReadyTimer();
+        readyTick.update((value) => value + 1);
+        props.onReady?.();
         const anchor = pendingAnchor;
         pendingAnchor = null;
         if (anchor) scrollToAnchor(anchor);
@@ -256,13 +284,56 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         props.onContentHeight?.(message.height);
         return;
       case "entry":
+        if (props.onLink) {
+          props.onLink({ key: message.key, anchor: message.anchor });
+          return;
+        }
         void navigate(message.key, message.anchor);
+        return;
+      case "anchor":
+        if (props.onAnchor) {
+          props.onAnchor(message.offset);
+        } else if (message.offset >= 0) {
+          web?.injectJavaScript("window.scrollTo(0, " + message.offset + ")");
+        }
         return;
       case "sound":
         void playSound(message.key, message.documentId);
         return;
     }
   };
+
+  let sentAnchorSeq = 0;
+  effect(() => {
+    props.onContentTop?.(rootTop() + webTop());
+  });
+
+  effect(() => {
+    const request = props.anchorRequest;
+    readyTick();
+    if (!request || request.seq === sentAnchorSeq) return;
+    const current = activeStep();
+    if (
+      phase() !== "ready" ||
+      current === null ||
+      readyDocumentId !== current.document.documentId
+    ) {
+      return;
+    }
+    const reference = props.reference;
+    if (
+      current.reference.dictionary !== reference.dictionary ||
+      current.reference.term !== reference.term
+    ) {
+      return;
+    }
+    sentAnchorSeq = request.seq;
+    web?.injectJavaScript(
+      '(function(){var f=window.__nshPostAnchor;if(typeof f==="function")f(' +
+        JSON.stringify(request.name) +
+        ");})()",
+    );
+  });
 
   effect(() => {
     const reference = props.reference;
@@ -303,6 +374,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     <View
       testID="quick-translate-dictionary-full-entry"
       class={props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1 flex-col"}
+      onLayout={({ bounds }) => rootTop.set(bounds.origin.y)}
     >
       <If when={!props.readOnly}>
         <View class="flex-row items-center gap-1 px-1 pb-1">
@@ -361,6 +433,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
                 }
               : undefined
           }
+          onLayout={({ bounds }) => webTop.set(bounds.origin.y)}
           onLoad={() => {
             const current = activeStep();
             if (!props.readOnly && phase() === "ready" && current) {
