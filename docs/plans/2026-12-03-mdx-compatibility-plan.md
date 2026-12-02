@@ -119,6 +119,8 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 
 **Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter entry-style`. Red: the nested stylesheet does not affect the visible entry. Green: each supported asset or control works and a missing optional asset leaves the text visible.
 
+**Inline progress:** WebView2 tests cover a nested stylesheet and its local background image, screen versus print imports, and a checked input whose label toggles a sense. These cases passed without changing capabilities or the inline asset budget. CSS `@import` layer and supports qualifiers are not expanded by the inline renderer. Responsive assets, image maps, and assets above the inline limit still need separate verification.
+
 ### Task 8: Play Long Dictionary Audio
 
 **Seam:** Entry. **Depends on:** Task 6. **Files:** `dictionary-audio.ts`, `dictionary-full-entry.tsx`, `dictionary/resource_origin.rs`, and the Windows parity test and app.

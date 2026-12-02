@@ -1159,6 +1159,7 @@ name = "langnext-native"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cssparser",
  "ego-tree",
  "fastembed",
  "file-id",

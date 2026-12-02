@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 const APP = "../../src/features/quick-translate/__tests__/dictionary-mdx-parity-app.tsx";
+const STYLE_APP = "../../src/features/quick-translate/__tests__/dictionary-mdx-style-app.tsx";
 
 async function openEntry(entry: string) {
   const app = await open(APP, {
@@ -22,6 +23,32 @@ async function waitForText(app: Awaited<ReturnType<typeof open>>, text: string, 
   }
   throw new Error(`never showed ${text}; saw ${app.texts().join(" | ")}`);
 }
+
+async function openStyledEntry(entry: string) {
+  const app = await open(STYLE_APP, {
+    width: 900,
+    height: 640,
+    platform: "windows",
+    storage: { "__test.styles.entry": entry },
+  });
+  await waitForText(app, "styles measured");
+  return app;
+}
+
+test("entry-style: a stylesheet imports relative to its own directory", async () => {
+  const app = await openStyledEntry("nested-styles");
+  expect(app.texts()).toContain("style: rgb(0, 128, 0); local background");
+});
+
+test("entry-style: an imported stylesheet respects its media condition", async () => {
+  const app = await openStyledEntry("media-styles");
+  expect(app.texts()).toContain("style: rgb(0, 128, 0); local background");
+});
+
+test("entry-style: a checkbox label toggles a dictionary sense", async () => {
+  const app = await openStyledEntry("checkbox-styles");
+  expect(app.texts()).toContain("style: block to none");
+});
 
 test("entry-navigation: a fragment link scrolls the outer drawer", async () => {
   const app = await openEntry("start-local");

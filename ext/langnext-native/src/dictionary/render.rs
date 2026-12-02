@@ -5,6 +5,7 @@
 //! only this module adds the typed bridge action attributes.
 
 use base64::Engine;
+use cssparser::{CowRcStr, Delimiter, ParseError, Parser, Token};
 use ego_tree::NodeRef;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use scraper::{Html, Node};
@@ -680,6 +681,11 @@ fn push_image_start(out: &mut String, src: &str) {
 }
 
 fn write_global_attributes(element: &scraper::node::Element, context: &mut RenderContext<'_, '_>) {
+    let tag = element.name();
+    let checkbox = tag == "input"
+        && element
+            .attr("type")
+            .is_some_and(|value| value.eq_ignore_ascii_case("checkbox"));
     for (name, value) in element.attrs() {
         if is_event_handler(name) {
             if !value.contains('<') {
@@ -694,8 +700,13 @@ fn write_global_attributes(element: &scraper::node::Element, context: &mut Rende
             }
             continue;
         }
+        let control_attribute = match name {
+            "type" | "checked" => checkbox,
+            "for" => tag == "label",
+            _ => false,
+        };
         // A dictionary's own script reads the data attributes it wrote.
-        if !ALLOWED_ATTRIBUTES.contains(&name) && !name.starts_with("data-") {
+        if !control_attribute && !ALLOWED_ATTRIBUTES.contains(&name) && !name.starts_with("data-") {
             continue;
         }
         write_attribute(&mut context.out, name, value);
@@ -864,15 +875,34 @@ fn sanitize_css_at(
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
     while !rest.is_empty() {
-        if starts_with_ignore_case(rest, "@import") {
-            let end = rest.find(';').map_or(rest.len(), |end| end + 1);
+        if starts_with_ignore_case(rest, "@import")
+            && let Some((end, import)) = parse_css_import(rest)
+        {
             if depth < MAX_CSS_IMPORT_DEPTH
-                && let Some(target) = import_target(&rest[..end])
+                && let Some(import) = import
+                && let Some(target) = local_css_key(css_key, &import.target)
                 && let Some(bytes) = context.assets.read_asset(&target)
-                && bytes.len() as u64 <= MAX_ASSET_BYTES
             {
-                let nested = String::from_utf8_lossy(&bytes).into_owned();
-                out.push_str(&sanitize_css_at(&nested, &target, context, depth + 1));
+                let nested = String::from_utf8_lossy(&bytes);
+                let rules = sanitize_css_at(&nested, &target, context, depth + 1);
+                let rule_size = if import.media.is_empty() {
+                    rules.len()
+                } else {
+                    rules.len() + "@media {}".len() + import.media.len()
+                };
+                if context.reserve(out.len().saturating_add(rule_size)) {
+                    if import.media.is_empty() {
+                        out.push_str(&rules);
+                    } else {
+                        out.push_str("@media ");
+                        out.push_str(import.media);
+                        out.push('{');
+                        out.push_str(&rules);
+                        out.push('}');
+                    }
+                } else {
+                    context.skip_asset();
+                }
             }
             rest = &rest[end..];
             continue;
@@ -978,16 +1008,10 @@ fn resolve_css_url(value: &str, css_key: &str, context: &mut RenderContext<'_, '
     if is_bitmap_data_uri(&lower) || lower.starts_with("data:font/") {
         return format!("url(\"{}\")", escape_css_string(value));
     }
-    if has_scheme(value)
-        || value.starts_with("//")
-        || lower.starts_with("data:")
-        || lower.starts_with("javascript:")
-    {
+    let Some(candidate) = local_css_key(css_key, value) else {
         context.skip_asset();
         return inert_url();
-    }
-    let decoded = decode_component(value);
-    let candidate = resolve_relative_key(css_key, &decoded);
+    };
     let Some(bytes) = context.assets.read_asset(&candidate) else {
         context.skip_asset();
         return inert_url();
@@ -1009,18 +1033,46 @@ fn resolve_css_url(value: &str, css_key: &str, context: &mut RenderContext<'_, '
     replacement
 }
 
-/// The stylesheet an `@import` statement names, as `url(..)` or a quoted string.
-fn import_target(statement: &str) -> Option<String> {
-    if let Some(index) = statement.to_ascii_lowercase().find("url(") {
-        let (value, _) = take_url(&statement[index..])?;
-        let value = unquote(value.trim());
-        return (!value.is_empty()).then(|| value.to_owned());
+struct StylesheetImport<'a> {
+    target: CowRcStr<'a>,
+    media: &'a str,
+}
+
+/// Consumes one import even if it cannot be represented in the inline stylesheet.
+fn parse_css_import(css: &str) -> Option<(usize, Option<StylesheetImport<'_>>)> {
+    let mut parser = Parser::new(css);
+    let Token::AtKeyword(name) = parser.next().ok()? else {
+        return None;
+    };
+    if !name.eq_ignore_ascii_case("import") {
+        return None;
     }
-    let quote = statement.find(['"', '\''])?;
-    let rest = &statement[quote + 1..];
-    let end = rest.find(statement.as_bytes()[quote] as char)?;
-    let value = rest[..end].trim();
-    (!value.is_empty()).then(|| value.to_owned())
+    let rule: Result<_, ParseError<()>> = parser.parse_until_after(
+        Delimiter::Semicolon | Delimiter::CurlyBracketBlock,
+        |prelude| {
+            let target = prelude.expect_url_or_string()?;
+            let media_start = prelude.position();
+            while let Ok(token) = prelude.next() {
+                // Inlining must not turn a layer or supports qualifier into an
+                // unconditional rule. Only the media list is supported here.
+                let unsupported = match token {
+                    Token::Ident(name) => name.eq_ignore_ascii_case("layer"),
+                    Token::Function(name) => {
+                        name.eq_ignore_ascii_case("layer") || name.eq_ignore_ascii_case("supports")
+                    }
+                    _ => false,
+                };
+                if unsupported || token.is_parse_error() {
+                    return Err(ParseError::unexpected_token());
+                }
+            }
+            Ok(StylesheetImport {
+                target,
+                media: prelude.slice_from(media_start).trim(),
+            })
+        },
+    );
+    Some((parser.position().byte_index(), rule.ok()))
 }
 
 fn inert_url() -> String {
@@ -1041,6 +1093,19 @@ fn unquote(value: &str) -> &str {
 
 fn escape_css_string(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn local_css_key(css_key: &str, value: &str) -> Option<String> {
+    let value = decode_component(value);
+    if value.is_empty()
+        || has_scheme(&value)
+        || value.starts_with("//")
+        || value.starts_with("\\\\")
+    {
+        return None;
+    }
+    let key = resolve_relative_key(css_key, &value);
+    (!key.is_empty()).then_some(key)
 }
 
 fn resolve_relative_key(css_key: &str, value: &str) -> String {

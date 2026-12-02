@@ -252,6 +252,26 @@ const volumeEntries = [
       '<img src="img/one.png"><img src="img/two.png">',
   },
   {
+    key: "nested-styles",
+    record:
+      '<link rel="stylesheet" href="css/entry.css">' +
+      '<p id="style-probe" class="style-probe">Stylesheet target</p>',
+  },
+  {
+    key: "media-styles",
+    record:
+      '<link rel="stylesheet" href="css/media.css">' +
+      '<p id="style-probe" class="style-probe">Media target</p>',
+  },
+  {
+    key: "checkbox-styles",
+    record:
+      "<style>#style-probe{display:none}#sense-toggle:checked ~ #style-probe{display:block}</style>" +
+      '<input type="checkbox" id="sense-toggle" checked>' +
+      '<label id="style-toggle-label" for="sense-toggle">Toggle sense</label>' +
+      '<p id="style-probe">Toggled sense</p>',
+  },
+  {
     key: "loose",
     record: '<link rel="stylesheet" href="loose.css">',
   },
@@ -283,6 +303,25 @@ const firstVolumeResources = [{ key: "\\img\\one.png", data: pixelPng }];
 
 const secondVolumeResources = [
   { key: "\\css\\style.css", data: Buffer.from(".volume{color:green}") },
+  {
+    key: "\\css\\entry.css",
+    data: Buffer.from('@import "parts/sense colours.css"; .style-probe{color:black}'),
+  },
+  {
+    key: "\\css\\parts\\sense colours.css",
+    data: Buffer.from('#style-probe{color:green;background-image:url("../../img/one.png")}'),
+  },
+  { key: "\\parts\\sense colours.css", data: Buffer.from("#style-probe{color:red}") },
+  {
+    key: "\\css\\media.css",
+    data: Buffer.from(
+      '@import url("parts/sense colours.css") screen; @import "parts/print.css" print;',
+    ),
+  },
+  {
+    key: "\\css\\parts\\print.css",
+    data: Buffer.from("#style-probe{color:red;background-image:none}"),
+  },
 ];
 
 const otherVolumeResources = [
