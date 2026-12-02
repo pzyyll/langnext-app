@@ -143,6 +143,15 @@ test("local dictionary settings: rejects an empty import path", async () => {
   await app.waitFor("id:settings-local-detail-card");
   await app.press("id:settings-dictionary-local-add");
   expect(app.texts()).toContain("Enter a path.");
+  const input = app.layout("id:settings-dictionary-local-path-input")!;
+  const error = app.layout("id:settings-dictionary-local-error")!;
+  const card = app.layout("id:settings-dictionary-local-import")!;
+  const recursive = app.layout("id:settings-dictionary-local-recursive")!;
+  expect(error.y).toBeGreaterThanOrEqual(input.y + input.height);
+  expect(error.y).toBeLessThan(recursive.y);
+  expect(error.x).toBeGreaterThanOrEqual(card.x);
+  expect(error.x + error.width).toBeLessThanOrEqual(card.x + card.width);
+  expect(error.y + error.height).toBeLessThanOrEqual(card.y + card.height);
   expect(storageChannels(app).channels.local.config.directories).toEqual([]);
 });
 

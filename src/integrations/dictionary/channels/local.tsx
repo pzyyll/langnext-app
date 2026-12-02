@@ -680,6 +680,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
         }}
         onBrowse={(kind) => void browse(kind)}
         onRemove={(kind, path) => removePath(kind, path)}
+        error={draftError()}
       >
         <Switch
           testID="settings-dictionary-local-recursive"
@@ -694,16 +695,6 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
           onChange={(checked) => void changeRecursive(checked)}
         />
       </LocalImportCard>
-
-      <If when={draftError() !== null}>
-        <Text
-          testID="settings-dictionary-local-error"
-          role="alert"
-          class="text-xs text-destructive"
-        >
-          {draftError() ?? ""}
-        </Text>
-      </If>
 
       <View testID="settings-dictionary-local-preview" class="gap-3">
         <View class={wide() ? "flex-row items-center justify-between gap-3" : "gap-2"}>

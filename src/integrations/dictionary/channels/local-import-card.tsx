@@ -29,6 +29,7 @@ interface LocalImportCardProps {
   onDropUris: (uris: string[]) => void;
   onBrowse: (kind: LocalPathKind) => void;
   onRemove: (kind: LocalPathKind, path: string) => void;
+  error?: string | null;
   children?: JSX.Element;
 }
 
@@ -183,32 +184,43 @@ export function LocalImportCard(props: LocalImportCardProps) {
         </If>
 
         <View class={`gap-3 ${props.items.length > 0 ? "border-t border-border pt-3" : ""}`}>
-          <View class="flex-row items-center gap-2">
-            <Input
-              testID="settings-dictionary-local-path-input"
-              class="min-w-0 flex-1"
-              size="sm"
-              value={props.draft}
-              placeholder={t("settings.dictionary.local.pathPlaceholder")}
-              accessibilityLabel={t("settings.dictionary.local.pathPlaceholder")}
-              disabled={props.disabled}
-              onChange={(value) => props.onDraftChange(value)}
-              onPaste={(event) => {
-                if (!props.disabled && event.uris.length > 0) {
-                  props.onDropUris(event.uris);
-                }
-              }}
-              onSubmit={() => props.onAdd()}
-            />
-            <Button
-              testID="settings-dictionary-local-add"
-              variant="secondary"
-              size="sm"
-              label={t("settings.dictionary.local.add")}
-              accessibilityLabel={t("settings.dictionary.local.addPath")}
-              disabled={props.disabled}
-              onPress={() => props.onAdd()}
-            />
+          <View class="gap-1.5">
+            <View class="flex-row items-center gap-2">
+              <Input
+                testID="settings-dictionary-local-path-input"
+                class="min-w-0 flex-1"
+                size="sm"
+                value={props.draft}
+                placeholder={t("settings.dictionary.local.pathPlaceholder")}
+                accessibilityLabel={t("settings.dictionary.local.pathPlaceholder")}
+                disabled={props.disabled}
+                onChange={(value) => props.onDraftChange(value)}
+                onPaste={(event) => {
+                  if (!props.disabled && event.uris.length > 0) {
+                    props.onDropUris(event.uris);
+                  }
+                }}
+                onSubmit={() => props.onAdd()}
+              />
+              <Button
+                testID="settings-dictionary-local-add"
+                variant="secondary"
+                size="sm"
+                label={t("settings.dictionary.local.add")}
+                accessibilityLabel={t("settings.dictionary.local.addPath")}
+                disabled={props.disabled}
+                onPress={() => props.onAdd()}
+              />
+            </View>
+            <If when={Boolean(props.error)}>
+              <Text
+                testID="settings-dictionary-local-error"
+                role="alert"
+                class="text-xs text-destructive"
+              >
+                {props.error}
+              </Text>
+            </If>
           </View>
           {props.children}
         </View>
