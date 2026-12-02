@@ -4,12 +4,17 @@
 //! numbered MDD volumes. Every reader uses this resolver so rendering and
 //! direct reads share one precedence order and one source scope.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use mdict_analysis::Mdd;
 
-use super::{MAX_ASSET_BYTES, code, reader_code};
+use super::{MAX_ASSET_BYTES, MAX_REDIRECT_HOPS, code, reader_code};
+
+const RESOURCE_REDIRECT_PREFIX: &[u8] = &[
+    b'@', 0, b'@', 0, b'@', 0, b'L', 0, b'I', 0, b'N', 0, b'K', 0, b'=', 0,
+];
 
 /// One source's archives and loose-file root, in resolution order.
 pub(crate) struct DictionaryResources<'a> {
@@ -76,6 +81,27 @@ impl<'a> DictionaryResources<'a> {
     /// A resource larger than `limit` reports `limit`; a reader failure keeps
     /// looking so a later volume can still answer.
     pub(crate) fn read(&self, key: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {
+        let mut key = key.to_owned();
+        let mut seen = HashSet::new();
+        for hops in 0..=MAX_REDIRECT_HOPS {
+            if !seen.insert(key.clone()) {
+                return Err(code::CORRUPT.to_owned());
+            }
+            let Some(bytes) = self.read_once(&key, limit)? else {
+                return Ok(None);
+            };
+            let Some(target) = resource_redirect_target(&bytes) else {
+                return Ok(Some(bytes));
+            };
+            if target.is_empty() || hops == MAX_REDIRECT_HOPS {
+                return Err(code::CORRUPT.to_owned());
+            }
+            key = target;
+        }
+        Err(code::CORRUPT.to_owned())
+    }
+
+    fn read_once(&self, key: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {
         let mut failure = None;
         match self.read_loose(key, limit) {
             Ok(Some(bytes)) => return Ok(Some(bytes)),
@@ -121,6 +147,21 @@ impl<'a> DictionaryResources<'a> {
     fn loose_path(&self, href: &str) -> Option<PathBuf> {
         companion_path(self.directory.as_deref()?, href)
     }
+}
+
+/// Reads an MDD resource redirect marker stored as UTF-16LE text.
+fn resource_redirect_target(bytes: &[u8]) -> Option<String> {
+    let bytes = bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes);
+    if !bytes.starts_with(RESOURCE_REDIRECT_PREFIX) {
+        return None;
+    }
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    let text = String::from_utf16(&units).ok()?;
+    let target = text.trim_start().strip_prefix("@@@LINK=")?;
+    Some(target.trim().to_owned())
 }
 
 fn read_archive(mdd: &Mdd, key: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {

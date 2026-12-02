@@ -1318,6 +1318,34 @@ mod mdx_parity_resources {
     }
 
     #[test]
+    fn mdx_parity_resource_redirects() {
+        let directory = temp_dir();
+        let mdx = copy_volumes(directory.path());
+        let token = issue_reference(&mdx).expect("reference");
+
+        let target = read_resource_sync(&token, "img/one.png").expect("target");
+        let redirected =
+            read_resource_sync(&token, "redirect/alias.png").expect("redirected resource");
+        assert_eq!(redirected, target);
+
+        let same_archive =
+            read_resource_sync(&token, "redirect/alias-two.png").expect("same-archive redirect");
+        assert!(same_archive.starts_with(b"\x89PNG"));
+
+        assert_eq!(
+            read_resource_sync(&token, "redirect/missing.png").unwrap_err(),
+            "missing"
+        );
+        assert_eq!(
+            read_resource_sync(&token, "redirect/loop-a.png").unwrap_err(),
+            "corrupt"
+        );
+
+        let rendered = render_entry_sync(&token, "redirect", true).expect("render");
+        assert!(rendered.html.contains("data:image/png;base64,"));
+    }
+
+    #[test]
     fn mdx_parity_resource_resolution() {
         let directory = temp_dir();
         let mdx = copy_volumes(directory.path());

@@ -259,11 +259,24 @@ const volumeEntries = [
     key: "only-numbered",
     record: '<img src="img/one.png">',
   },
+  {
+    key: "redirect",
+    record: '<img src="redirect/alias.png">',
+  },
 ];
+
+function mddRedirect(target) {
+  return Buffer.from("@@@LINK=" + target, "utf16le");
+}
 
 const primaryResources = [
   { key: "\\img\\two.png", data: pixelPng },
   { key: "\\loose.css", data: Buffer.from(".loose{color:blue}") },
+  { key: "\\redirect\\alias.png", data: mddRedirect("img/one.png") },
+  { key: "\\redirect\\alias-two.png", data: mddRedirect("img/two.png") },
+  { key: "\\redirect\\missing.png", data: mddRedirect("img/missing.png") },
+  { key: "\\redirect\\loop-a.png", data: mddRedirect("redirect/loop-b.png") },
+  { key: "\\redirect\\loop-b.png", data: mddRedirect("redirect/loop-a.png") },
 ];
 
 const firstVolumeResources = [{ key: "\\img\\one.png", data: pixelPng }];
