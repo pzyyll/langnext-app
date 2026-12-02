@@ -50,11 +50,11 @@ function concat(parts) {
   return Buffer.concat(parts);
 }
 
-function dictionaryHeader(title, encoding) {
+function dictionaryHeader(title, encoding, caseSensitive = "Yes") {
   const text =
     '<Dictionary GeneratedByEngineVersion="2.0" RequiredEngineVersion="2.0"' +
     ' Encrypted="No" Encoding="' + encoding + '" Format="Html"' +
-    ' KeyCaseSensitive="Yes" Title="' + title + '"' +
+    ' KeyCaseSensitive="' + caseSensitive + '" Title="' + title + '"' +
     ' Description="Langnext dictionary fixture" />' + "\0";
   const bytes = Buffer.from("\uFEFF" + text, "utf16le");
   const checksum = Buffer.alloc(4);
@@ -110,8 +110,8 @@ function recordSection(records) {
   return concat([header, sizes, ...blocks]);
 }
 
-function buildMdx(entries) {
-  const header = dictionaryHeader("Langnext Test Dictionary", "UTF-8");
+function buildMdx(entries, { title = "Langnext Test Dictionary", caseSensitive = "Yes" } = {}) {
+  const header = dictionaryHeader(title, "UTF-8", caseSensitive);
   const records = entries.map((entry) => Buffer.from(entry.record, "utf8"));
   const keyData = [];
   let offset = 0;
@@ -244,6 +244,12 @@ const redirectEntries = [
   { key: "dangling", record: "@@@LINK=nowhere" },
 ];
 
+const casefoldEntries = [
+  { key: "hello", record: "<p>a greeting used when meeting someone</p>" },
+  { key: "café", record: "<p>a place to drink coffee</p>" },
+  { key: "cafe", record: "<p>a plain cafe spelling</p>" },
+];
+
 const resources = [
   { key: "\\css\\style.css", data: Buffer.from(stylesheet, "utf8") },
   { key: "\\img\\pixel.png", data: pixelPng },
@@ -255,4 +261,8 @@ const resources = [
 writeFileSync(join(here, "langnext-v2.mdx"), buildMdx(entries));
 writeFileSync(join(here, "langnext-v2.mdd"), buildMdd(resources));
 writeFileSync(join(here, "redirects-v2.mdx"), buildMdx(redirectEntries));
-console.log("wrote langnext-v2.mdx, langnext-v2.mdd, redirects-v2.mdx");
+writeFileSync(
+  join(here, "casefold-v2.mdx"),
+  buildMdx(casefoldEntries, { title: "Langnext Casefold Dictionary", caseSensitive: "No" }),
+);
+console.log("wrote langnext-v2.mdx, langnext-v2.mdd, redirects-v2.mdx, casefold-v2.mdx");

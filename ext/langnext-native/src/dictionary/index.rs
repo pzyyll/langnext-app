@@ -5,6 +5,8 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use mdict_analysis::Mdx;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, params_from_iter};
+use unicode_casefold::{Locale, UnicodeCaseFold, Variant};
+use unicode_normalization::UnicodeNormalization;
 
 use super::{FileStamp, ScanMetadata, canonical_or_original};
 use crate::database;
@@ -13,9 +15,12 @@ const DATABASE_FILE: &str = "dictionaries.sqlite3";
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_dictionary_index.sql"),
     include_str!("migrations/0002_dictionary_scan_metadata.sql"),
+    include_str!("migrations/0003_dictionary_lookup_keys.sql"),
 ];
 /// Bump when a stored scan field or its probe changes.
 const SCAN_METADATA_VERSION: i64 = 1;
+/// Bump when the derived lookup key or its case-folding input changes.
+const LOOKUP_KEY_VERSION: i64 = 1;
 const MAX_SCAN_METADATA_ROWS: i64 = 1024;
 const END_OF_FILE: i64 = -1;
 
@@ -137,10 +142,10 @@ impl DictionaryIndex {
     pub(crate) fn state(&self, path: &Path, stamp: FileStamp) -> Result<SourceState, String> {
         let path = source_path(path)?;
         let (modified, size) = source_version(stamp)?;
-        let source: Option<(i64, i64, i64, i64, String)> = self
+        let source: Option<(i64, i64, i64, i64, String, i64)> = self
             .db
             .query_row(
-                "SELECT id, entries, modified_ns, size_bytes, status
+                "SELECT id, entries, modified_ns, size_bytes, status, lookup_version
                  FROM dictionary_sources WHERE path = ?1",
                 [path],
                 |row| {
@@ -150,18 +155,22 @@ impl DictionaryIndex {
                         row.get(2)?,
                         row.get(3)?,
                         row.get(4)?,
+                        row.get(5)?,
                     ))
                 },
             )
             .optional()
             .map_err(|_| "Could not read dictionary index state.")?;
-        let Some((id, entries, stored_modified, stored_size, status)) = source else {
+        let Some((id, entries, stored_modified, stored_size, status, lookup_version)) = source
+        else {
             return Ok(SourceState::Missing);
         };
         if stored_modified != modified || stored_size != size {
             return Ok(SourceState::Stale);
         }
         match status.as_str() {
+            // A derived lookup key from an older app version must be rebuilt.
+            "ready" if lookup_version != LOOKUP_KEY_VERSION => Ok(SourceState::Stale),
             "ready" => Ok(SourceState::Ready {
                 id,
                 entries: u64::try_from(entries).map_err(|_| "Invalid dictionary entry count.")?,
@@ -173,11 +182,23 @@ impl DictionaryIndex {
     }
 
     /// Commits the importing state without touching any existing entry rows.
+    #[cfg(test)]
     pub(crate) fn begin_import(
         &mut self,
         path: &Path,
         stamp: FileStamp,
         title: &str,
+    ) -> Result<i64, String> {
+        self.begin_import_with_case(path, stamp, title, false)
+    }
+
+    /// Commits the importing state and records whether the source folds case.
+    pub(crate) fn begin_import_with_case(
+        &mut self,
+        path: &Path,
+        stamp: FileStamp,
+        title: &str,
+        case_insensitive: bool,
     ) -> Result<i64, String> {
         let path = source_path(path)?;
         let (modified, size) = source_version(stamp)?;
@@ -189,18 +210,28 @@ impl DictionaryIndex {
         let id = tx
             .query_row(
                 "INSERT INTO dictionary_sources
-                     (path, modified_ns, size_bytes, title, status, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, 'importing', unixepoch())
+                     (path, modified_ns, size_bytes, title, status,
+                      case_insensitive, lookup_version, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, 'importing', ?5, ?6, unixepoch())
                  ON CONFLICT(path) DO UPDATE SET
                      modified_ns = excluded.modified_ns,
                      size_bytes = excluded.size_bytes,
                      title = excluded.title,
                      status = 'importing',
                      error_code = NULL,
+                     case_insensitive = excluded.case_insensitive,
+                     lookup_version = excluded.lookup_version,
                      updated_at = excluded.updated_at
                  WHERE dictionary_sources.status <> 'importing'
                  RETURNING id",
-                params![path, modified, size, title],
+                params![
+                    path,
+                    modified,
+                    size,
+                    title,
+                    case_insensitive,
+                    LOOKUP_KEY_VERSION
+                ],
                 |row| row.get(0),
             )
             .optional()
@@ -220,18 +251,18 @@ impl DictionaryIndex {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(failed)?;
-        let importing: bool = tx
+        let case_insensitive: Option<bool> = tx
             .query_row(
-                "SELECT EXISTS(
-                     SELECT 1 FROM dictionary_sources WHERE id = ?1 AND status = 'importing'
-                 )",
+                "SELECT case_insensitive FROM dictionary_sources
+                 WHERE id = ?1 AND status = 'importing'",
                 [id],
                 |row| row.get(0),
             )
+            .optional()
             .map_err(failed)?;
-        if !importing {
+        let Some(case_insensitive) = case_insensitive else {
             return Err("No dictionary index import is in progress for this source.".to_owned());
-        }
+        };
 
         tx.execute("DELETE FROM dictionary_entries WHERE source_id = ?1", [id])
             .map_err(failed)?;
@@ -240,8 +271,8 @@ impl DictionaryIndex {
             let mut insert = tx
                 .prepare(
                     "INSERT INTO dictionary_entries
-                         (source_id, key, record_start, record_end, position)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                         (source_id, key, folded_key, record_start, record_end, position)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 )
                 .map_err(failed)?;
             for (key, start, end) in spans {
@@ -252,8 +283,12 @@ impl DictionaryIndex {
                     .transpose()
                     .map_err(|_| "Dictionary record end exceeds the SQLite integer range.")?
                     .unwrap_or(END_OF_FILE);
+                // Store bytes so a folded key compares as a BLOB, like the raw key.
+                let folded = case_insensitive
+                    .then(|| String::from_utf8_lossy(key).into_owned())
+                    .map(|key| fold_lookup_key(&key).into_bytes());
                 insert
-                    .execute(params![id, key, start, end, entries])
+                    .execute(params![id, key, folded, start, end, entries])
                     .map_err(failed)?;
                 entries = entries
                     .checked_add(1)
@@ -314,17 +349,69 @@ impl DictionaryIndex {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
             })
             .map_err(|_| "Could not look up dictionary index entries.")?;
+        collect_record_spans(rows)
+    }
+
+    /// Looks up every stored key and span whose folded key matches, excluding
+    /// the exact key.
+    pub(crate) fn lookup_all_folded(
+        &self,
+        source_id: i64,
+        folded_key: &[u8],
+        exact_key: &[u8],
+    ) -> Result<Vec<(String, RecordSpan)>, String> {
+        let mut statement = self
+            .db
+            .prepare(
+                "SELECT key, record_start, record_end FROM dictionary_entries
+                 WHERE source_id = ?1 AND folded_key = ?2 AND key <> ?3
+                 ORDER BY position",
+            )
+            .map_err(|_| "Could not prepare a folded dictionary lookup.")?;
+        let rows = statement
+            .query_map(params![source_id, folded_key, exact_key], |row| {
+                Ok((
+                    row.get::<_, Vec<u8>>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(|_| "Could not look up folded dictionary entries.")?;
         let mut spans = Vec::new();
         for row in rows {
-            let (start, end) = row.map_err(|_| "Could not read a dictionary index entry.")?;
+            let (key, start, end) =
+                row.map_err(|_| "Could not read a folded dictionary index entry.")?;
             let start = u64::try_from(start).map_err(|_| "Invalid dictionary record start.")?;
             let end = match end {
                 END_OF_FILE => None,
                 value => Some(u64::try_from(value).map_err(|_| "Invalid dictionary record end.")?),
             };
-            spans.push(RecordSpan { start, end });
+            spans.push((
+                String::from_utf8_lossy(&key).into_owned(),
+                RecordSpan { start, end },
+            ));
         }
         Ok(spans)
+    }
+
+    /// Marks every derived key as older than this app version. Test setup only.
+    #[cfg(test)]
+    pub(crate) fn expire_lookup_keys(&self) -> Result<(), String> {
+        self.db
+            .execute("UPDATE dictionary_sources SET lookup_version = 0", [])
+            .map_err(|_| "Could not expire dictionary lookup keys.".to_owned())?;
+        Ok(())
+    }
+
+    /// Whether the source's header permits case-insensitive matching.
+    pub(crate) fn case_insensitive(&self, source_id: i64) -> Result<bool, String> {
+        self.db
+            .query_row(
+                "SELECT case_insensitive FROM dictionary_sources WHERE id = ?1",
+                [source_id],
+                |row| row.get(0),
+            )
+            .map_err(|_| "Could not read the dictionary case setting.".to_owned())
     }
 
     /// Looks up the first raw span for a key.
@@ -364,6 +451,32 @@ impl DictionaryIndex {
     }
 }
 
+/// The SQLite lookup key for a headword: NFC, then simple Unicode case folding.
+pub(crate) fn fold_lookup_key(key: &str) -> String {
+    let normalized: String = key.nfc().collect();
+    let folded: String = normalized
+        .as_str()
+        .case_fold_with(Variant::Simple, Locale::NonTurkic)
+        .collect();
+    folded.nfc().collect()
+}
+
+fn collect_record_spans(
+    rows: impl Iterator<Item = rusqlite::Result<(i64, i64)>>,
+) -> Result<Vec<RecordSpan>, String> {
+    let mut spans = Vec::new();
+    for row in rows {
+        let (start, end) = row.map_err(|_| "Could not read a dictionary index entry.")?;
+        let start = u64::try_from(start).map_err(|_| "Invalid dictionary record start.")?;
+        let end = match end {
+            END_OF_FILE => None,
+            value => Some(u64::try_from(value).map_err(|_| "Invalid dictionary record end.")?),
+        };
+        spans.push(RecordSpan { start, end });
+    }
+    Ok(spans)
+}
+
 /// Imports one already-open MDX file into the index.
 ///
 /// The source is marked `importing` in its own committed transaction, then all
@@ -386,7 +499,13 @@ pub(crate) fn import_mdx(
                 .map(|stem| stem.to_string_lossy().into_owned())
         })
         .unwrap_or_default();
-    let id = index.begin_import(path, stamp, &title)?;
+    let case_insensitive = mdx
+        .header()
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("KeyCaseSensitive"))
+        .map(|(_, value)| !value.trim().eq_ignore_ascii_case("yes"))
+        .unwrap_or(true);
+    let id = index.begin_import_with_case(path, stamp, &title, case_insensitive)?;
     match index.write_import(id, mdx.key_spans()) {
         Ok(entries) => Ok(entries),
         Err(error) => {
@@ -605,24 +724,35 @@ mod tests {
     }
 
     #[test]
-    fn index_store_migrates_and_keeps_existing_lookup_rows() {
+    fn index_store_migrates_and_reports_an_old_lookup_version() {
         let directory = tempdir().unwrap();
         let path = Path::new("example.mdx");
-        let version = FileStamp {
-            modified: None,
-            ..stamp(128, 0)
-        };
-        let mut previous = DictionaryIndex {
+        let previous = DictionaryIndex {
             db: super::database::open_file(
                 directory.path(),
                 super::DATABASE_FILE,
-                &super::MIGRATIONS[..1],
+                &super::MIGRATIONS[..2],
             )
             .unwrap(),
         };
-        let id = previous.begin_import(path, version, "Example").unwrap();
+        // A source imported before derived lookup keys existed.
         previous
-            .write_import(id, [(b"key".as_slice(), 1, None)].into_iter())
+            .db
+            .execute(
+                "INSERT INTO dictionary_sources
+                     (path, modified_ns, size_bytes, title, entries, status, updated_at)
+                 VALUES ('example.mdx', 0, 128, 'Example', 1, 'ready', 0)",
+                [],
+            )
+            .unwrap();
+        previous
+            .db
+            .execute(
+                "INSERT INTO dictionary_entries
+                     (source_id, key, record_start, record_end, position)
+                 VALUES (1, ?1, 1, -1, 0)",
+                [b"key".as_slice()],
+            )
             .unwrap();
         drop(previous);
 
@@ -631,7 +761,7 @@ mod tests {
         assert!(!directory.path().join("langnext.sqlite3").exists());
 
         for (pragma, expected) in [
-            ("user_version", 2),
+            ("user_version", 3),
             ("foreign_keys", 1),
             ("synchronous", 1),
             ("busy_timeout", 5000),
@@ -648,12 +778,13 @@ mod tests {
             .unwrap();
         assert_eq!(journal, "wal");
 
+        // The old index needs a rebuild, but its exact rows stay readable.
         assert_eq!(
             index.state(path, stamp(128, 0)).unwrap(),
-            SourceState::Ready { id, entries: 1 },
+            SourceState::Stale
         );
         assert_eq!(
-            index.lookup(id, b"key").unwrap(),
+            index.lookup(1, b"key").unwrap(),
             Some(RecordSpan {
                 start: 1,
                 end: None

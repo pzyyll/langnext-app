@@ -24,6 +24,10 @@ fn redirects_mdx() -> PathBuf {
     fixtures().join("redirects-v2.mdx")
 }
 
+fn casefold_mdx() -> PathBuf {
+    fixtures().join("casefold-v2.mdx")
+}
+
 fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -555,6 +559,138 @@ mod lookup {
         let indexed_render =
             render_entry_at(index.path(), &indexed_token, "dup", false).expect("indexed render");
         assert_eq!(indexed_render.html, rendered.html);
+    }
+
+    #[test]
+    fn mdx_parity_normalized_lookup() {
+        let folder = temp_dir();
+        let mdx = copy_fixture(&casefold_mdx(), folder.path(), "casefold.mdx");
+        let paths = file_list(std::slice::from_ref(&mdx));
+        let index = temp_dir();
+        index_local_at(index.path(), &paths, &[], false).expect("import");
+
+        let result =
+            lookup_local_at(index.path(), "HELLO", &paths, &[], &[], false, &[]).expect("lookup");
+        let hit = result.hit.expect("case-insensitive hit");
+        assert_eq!(hit.entry.term, "hello");
+        assert!(
+            summary_glosses(&hit.entry)
+                .iter()
+                .any(|gloss| gloss.contains("greeting")),
+            "{:?}",
+            hit.entry.senses
+        );
+    }
+
+    #[test]
+    fn mdx_parity_normalized_lookup_unicode() {
+        let folder = temp_dir();
+        let mdx = copy_fixture(&casefold_mdx(), folder.path(), "casefold.mdx");
+        let paths = file_list(std::slice::from_ref(&mdx));
+        let index = temp_dir();
+        index_local_at(index.path(), &paths, &[], false).expect("import");
+
+        let composed =
+            lookup_local_at(index.path(), "café", &paths, &[], &[], false, &[]).expect("composed");
+        let composed_hit = composed.hit.expect("composed hit");
+        assert_eq!(composed_hit.entry.term, "café");
+        assert!(
+            summary_glosses(&composed_hit.entry)
+                .iter()
+                .any(|gloss| gloss.contains("coffee"))
+        );
+
+        // The source stores the composed key; a decomposed query must reach it.
+        let decomposed = lookup_local_at(index.path(), "cafe\u{301}", &paths, &[], &[], false, &[])
+            .expect("decomposed");
+        assert_eq!(
+            decomposed.hit.expect("decomposed hit").entry,
+            composed_hit.entry
+        );
+
+        // Folding does not strip accents.
+        let plain =
+            lookup_local_at(index.path(), "cafe", &paths, &[], &[], false, &[]).expect("plain");
+        let plain_hit = plain.hit.expect("plain hit");
+        assert_eq!(plain_hit.entry.term, "cafe");
+        assert!(
+            !summary_glosses(&plain_hit.entry)
+                .iter()
+                .any(|gloss| gloss.contains("coffee"))
+        );
+    }
+
+    #[test]
+    fn mdx_parity_normalized_lookup_keeps_explicit_case() {
+        let folder = temp_dir();
+        let mdx = copy_v2(folder.path());
+        let paths = file_list(std::slice::from_ref(&mdx));
+        let index = temp_dir();
+        index_local_at(index.path(), &paths, &[], false).expect("import");
+
+        let upper = lookup_local_at(index.path(), "Case", &paths, &[], &[], false, &[])
+            .expect("case lookup");
+        assert_eq!(upper.hit.expect("Case hit").entry.term, "Case");
+        assert!(
+            lookup_local_at(index.path(), "CASE", &paths, &[], &[], false, &[])
+                .expect("upper lookup")
+                .hit
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn mdx_parity_normalized_lookup_rebuilds_an_old_index() {
+        let folder = temp_dir();
+        let mdx = copy_fixture(&casefold_mdx(), folder.path(), "casefold.mdx");
+        let paths = file_list(std::slice::from_ref(&mdx));
+        let index_directory = temp_dir();
+        index_local_at(index_directory.path(), &paths, &[], false).expect("import");
+        let index = index::DictionaryIndex::open_at(index_directory.path()).expect("index");
+        index.expire_lookup_keys().expect("expire keys");
+        drop(index);
+
+        let pending = lookup_local_at(
+            index_directory.path(),
+            "hello",
+            &paths,
+            &[],
+            &[],
+            false,
+            &[],
+        )
+        .expect("exact lookup");
+        assert!(pending.index_pending);
+        assert_eq!(pending.hit.expect("exact hit").entry.term, "hello");
+        assert!(
+            lookup_local_at(
+                index_directory.path(),
+                "HELLO",
+                &paths,
+                &[],
+                &[],
+                false,
+                &[]
+            )
+            .expect("pending folded lookup")
+            .hit
+            .is_none()
+        );
+
+        let report = index_local_at(index_directory.path(), &paths, &[], false).expect("rebuild");
+        assert_eq!(report.indexed, 1);
+        let rebuilt = lookup_local_at(
+            index_directory.path(),
+            "HELLO",
+            &paths,
+            &[],
+            &[],
+            false,
+            &[],
+        )
+        .expect("folded lookup");
+        assert!(!rebuilt.index_pending);
+        assert_eq!(rebuilt.hit.expect("folded hit").entry.term, "hello");
     }
 
     #[test]

@@ -637,9 +637,9 @@ struct ResolvedEntry {
     records: Vec<Vec<u8>>,
 }
 
-/// Key spans and record reads for one source, indexed or not.
+/// Stored headword plus record span and record reads for one source, indexed or not.
 trait EntryRecords {
-    fn key_spans(&self, key: &str) -> Result<Vec<(u64, Option<u64>)>, String>;
+    fn key_spans(&self, key: &str) -> Result<Vec<(String, u64, Option<u64>)>, String>;
     fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>, String>;
 }
 
@@ -648,8 +648,13 @@ struct MdxRecords<'a> {
 }
 
 impl EntryRecords for MdxRecords<'_> {
-    fn key_spans(&self, key: &str) -> Result<Vec<(u64, Option<u64>)>, String> {
-        Ok(self.mdx.spans_for_key(key.as_bytes()))
+    fn key_spans(&self, key: &str) -> Result<Vec<(String, u64, Option<u64>)>, String> {
+        Ok(self
+            .mdx
+            .key_spans()
+            .filter(|(stored, _, _)| *stored == key.as_bytes())
+            .map(|(stored, start, end)| (String::from_utf8_lossy(stored).into_owned(), start, end))
+            .collect())
     }
 
     fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>, String> {
@@ -663,15 +668,28 @@ struct IndexedRecords<'a> {
     index: &'a index::DictionaryIndex,
     source_id: i64,
     reader: &'a Mdx,
+    case_insensitive: bool,
 }
 
 impl EntryRecords for IndexedRecords<'_> {
-    fn key_spans(&self, key: &str) -> Result<Vec<(u64, Option<u64>)>, String> {
-        let spans = self.index.lookup_all(self.source_id, key.as_bytes())?;
-        Ok(spans
+    fn key_spans(&self, key: &str) -> Result<Vec<(String, u64, Option<u64>)>, String> {
+        let exact = self.index.lookup_all(self.source_id, key.as_bytes())?;
+        let mut spans: Vec<(String, u64, Option<u64>)> = exact
             .into_iter()
-            .map(|span| (span.start, span.end))
-            .collect())
+            .map(|span| (key.to_owned(), span.start, span.end))
+            .collect();
+        if self.case_insensitive {
+            let folded = index::fold_lookup_key(key);
+            let others =
+                self.index
+                    .lookup_all_folded(self.source_id, folded.as_bytes(), key.as_bytes())?;
+            spans.extend(
+                others
+                    .into_iter()
+                    .map(|(stored, span)| (stored, span.start, span.end)),
+            );
+        }
+        Ok(spans)
     }
 
     fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>, String> {
@@ -704,7 +722,7 @@ fn resolve_entry(records: &impl EntryRecords, term: &str) -> Result<Option<Resol
                 continue;
             }
         };
-        for (start, end) in spans {
+        for (stored_key, start, end) in spans {
             let record = match records.record_at(start, end) {
                 Ok(record) => record,
                 Err(code) => {
@@ -725,7 +743,7 @@ fn resolve_entry(records: &impl EntryRecords, term: &str) -> Result<Option<Resol
                 continue;
             }
             if seen_records.insert(start) {
-                resolved.push((key.clone(), record));
+                resolved.push((stored_key, record));
             }
         }
     }
@@ -872,11 +890,15 @@ fn resolve_indexed_entry(
     term: &str,
 ) -> Result<Option<ResolvedEntry>, String> {
     let reader = open_record_reader(path)?;
+    let case_insensitive = index
+        .case_insensitive(source_id)
+        .map_err(|_| code::UNKNOWN.to_owned())?;
     resolve_entry(
         &IndexedRecords {
             index,
             source_id,
             reader: &reader,
+            case_insensitive,
         },
         term,
     )
