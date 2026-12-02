@@ -10,6 +10,7 @@ import {
   hasMdxExtension,
   parseDroppedUris,
   parsePathInput,
+  sourceDirectory,
 } from "./local-paths";
 import { DictionaryChannelError, type DictionaryLookupInput } from "../types";
 
@@ -402,4 +403,20 @@ test("local dictionary: path helpers parse file URIs, Explorer quotes, multi-lin
       "/dicts",
     ]),
   ).toEqual(["C:\\Dicts\\one.mdx", "/dicts"]);
+});
+
+test("local dictionary: a source opens its folder, or the folder that holds an MDX file", () => {
+  expect(sourceDirectory("folder", "  E:\\czllo\\Document\\dict  ")).toBe(
+    "E:\\czllo\\Document\\dict",
+  );
+  expect(sourceDirectory("file", "C:\\Users\\czllo\\OneDrive\\文档\\dicts\\MOJi辞书.mdx")).toBe(
+    "C:\\Users\\czllo\\OneDrive\\文档\\dicts",
+  );
+  expect(sourceDirectory("file", "/picked/one.mdx")).toBe("/picked");
+  expect(sourceDirectory("file", "C:/Dicts/one.mdx")).toBe("C:/Dicts");
+  expect(sourceDirectory("file", "C:\\one.mdx")).toBe("C:\\");
+  expect(sourceDirectory("file", "\\\\server\\share\\a.mdx")).toBe("\\\\server\\share");
+  expect(sourceDirectory("file", "MOJi辞书.mdx")).toBeNull();
+  expect(sourceDirectory("file", "/one.mdx")).toBeNull();
+  expect(sourceDirectory("folder", "   ")).toBeNull();
 });

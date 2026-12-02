@@ -432,8 +432,11 @@ settings:
       indexFailed: Some sources could not be indexed. The dictionaries still work.
       remove: Remove
       removePath: Remove %{path}
+      openFolder: Open folder
+      openFolderLabel: Open the dictionary folder for %{path}
       error:
         emptyPath: Enter a path.
+        openFolder: Could not open this dictionary folder.
         duplicate: This source is already added.
         tooMany: A maximum of 32 sources is allowed.
         unsupported: Only folders and MDX files are supported.

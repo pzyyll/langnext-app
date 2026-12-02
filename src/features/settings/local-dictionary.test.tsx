@@ -606,3 +606,62 @@ test("local dictionary settings: indexing waits for the source preview", async (
   expect(app.storage()["__test.indexCalls"]).toBeUndefined();
   await app.waitUntil(() => app.storage()["__test.indexCalls"] === "1", { timeout: 5000 });
 });
+
+test("local dictionary settings: opens the dictionary folder for a folder or an MDX file", async () => {
+  const opened: string[] = [];
+  const storage = seededLocalStorage();
+  const record = JSON.parse(storage[LOCAL_DICTIONARY_TEST_STORAGE_KEY]);
+  record.channels.local.config.files = ["/picked/one.mdx"];
+  storage[LOCAL_DICTIONARY_TEST_STORAGE_KEY] = JSON.stringify(record);
+
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage,
+    modules: {
+      "langnext-native": {
+        "AppPathsNative.openFolder": (path: string) => {
+          opened.push(path);
+          return true;
+        },
+      },
+    },
+  });
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("id:settings-dictionary-local-open-folder-/dicts");
+  const openFolder = app.layout("id:settings-dictionary-local-open-folder-/dicts")!;
+  const removeFolder = app.layout("id:settings-dictionary-local-remove-folder-/dicts")!;
+  expect(openFolder.x + openFolder.width).toBeLessThanOrEqual(removeFolder.x);
+  expect(app.texts()).toContain("Open folder");
+
+  await app.press("id:settings-dictionary-local-open-folder-/dicts");
+  await app.waitUntil(() => opened.includes("/dicts"));
+  expect(app.shows("id:settings-dictionary-local-error")).toBe(false);
+
+  await app.press("id:settings-dictionary-local-open-file-/picked/one.mdx");
+  await app.waitUntil(() => opened.includes("/picked"));
+
+  const failed = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage(),
+    modules: {
+      "langnext-native": { "AppPathsNative.openFolder": () => false },
+    },
+  });
+  await failed.press("id:settings-local-open-local");
+  await failed.waitFor("id:settings-dictionary-local-open-folder-/dicts");
+  await failed.press("id:settings-dictionary-local-open-folder-/dicts");
+  await failed.waitFor("id:settings-dictionary-local-error");
+  expect(failed.texts()).toContain("Could not open this dictionary folder.");
+
+  const mac = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "macos",
+    storage: seededLocalStorage(),
+  });
+  await mac.press("id:settings-local-open-local");
+  await mac.waitFor("id:settings-dictionary-local-import");
+  expect(mac.shows("id:settings-dictionary-local-open-folder-/dicts")).toBe(false);
+  expect(mac.shows("id:settings-dictionary-local-remove-folder-/dicts")).toBe(true);
+});

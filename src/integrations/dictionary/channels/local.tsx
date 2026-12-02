@@ -40,6 +40,7 @@ import {
   type LocalScanResult,
   type LocalScanSource,
 } from "../../../platform/dictionary-native";
+import { canOpenFolder, openFolder } from "../../../platform/folders";
 import {
   DictionaryChannelError,
   dictionaryFailureKey,
@@ -49,7 +50,7 @@ import {
   type DictionaryLookupResult,
 } from "../types";
 import { LocalImportCard, type LocalPathKind, type LocalSourceItem } from "./local-import-card";
-import { fallbackPathKind, parseDroppedUris, parsePathInput } from "./local-paths";
+import { fallbackPathKind, parseDroppedUris, parsePathInput, sourceDirectory } from "./local-paths";
 
 export interface LocalDictionaryConfig {
   directories: string[];
@@ -697,6 +698,17 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     );
   };
 
+  const openSourceDirectory = async (kind: LocalPathKind, path: string) => {
+    const directory = sourceDirectory(kind, path);
+    if (directory === null) {
+      draftError.set(t("settings.dictionary.local.error.openFolder"));
+      return;
+    }
+    draftError.set(null);
+    const opened = await openFolder(directory);
+    if (!opened) draftError.set(t("settings.dictionary.local.error.openFolder"));
+  };
+
   const setSourceEnabled = (path: string, enabled: boolean) => {
     const current = config().disabled ?? [];
     const disabled = enabled
@@ -717,6 +729,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
         draft={pathDraft()}
         disabled={hasPendingEdit() || reordering()}
         canBrowse={canBrowse()}
+        canOpenFolder={canOpenFolder(platform.os)}
         picking={picking()}
         metadata={(kind, path) => pathMetadata(kind, path)}
         onDraftChange={pathDraft.set}
@@ -731,6 +744,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
           }
         }}
         onBrowse={(kind) => void browse(kind)}
+        onOpen={(kind, path) => void openSourceDirectory(kind, path)}
         onRemove={(kind, path) => removePath(kind, path)}
         error={draftError()}
       >

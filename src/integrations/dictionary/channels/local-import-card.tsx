@@ -22,12 +22,14 @@ interface LocalImportCardProps {
   draft: string;
   disabled: boolean;
   canBrowse: boolean;
+  canOpenFolder: boolean;
   picking: LocalPathKind | null;
   metadata: (kind: LocalPathKind, path: string) => string | undefined;
   onDraftChange: (value: string) => void;
   onAdd: () => void;
   onDropUris: (uris: string[]) => void;
   onBrowse: (kind: LocalPathKind) => void;
+  onOpen: (kind: LocalPathKind, path: string) => void;
   onRemove: (kind: LocalPathKind, path: string) => void;
   error?: string | null;
   children?: JSX.Element;
@@ -165,6 +167,19 @@ export function LocalImportCard(props: LocalImportCardProps) {
                         <Text class="text-xs text-muted-foreground">{subtitle()}</Text>
                       </If>
                     </View>
+                    <If when={props.canOpenFolder}>
+                      <Button
+                        testID={`settings-dictionary-local-open-${kind()}-${path()}`}
+                        variant="ghost"
+                        size="xs"
+                        class="shrink-0"
+                        label={t("settings.dictionary.local.openFolder")}
+                        accessibilityLabel={t("settings.dictionary.local.openFolderLabel", {
+                          path: path(),
+                        })}
+                        onPress={() => props.onOpen(kind(), path())}
+                      />
+                    </If>
                     <Button
                       testID={`settings-dictionary-local-remove-${kind()}-${path()}`}
                       variant="destructive-ghost"
