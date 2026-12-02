@@ -284,17 +284,23 @@ function DictionaryMark(props: { path: string; runtime: LocalDictionaryRuntime }
     });
   });
 
+  const shown = () => cover() !== null;
   return (
-    <View class="size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-brand-soft">
+    <View
+      testID={`settings-dictionary-local-mark-${props.path}`}
+      class={`size-10 shrink-0 overflow-hidden rounded-lg ${
+        shown() ? "" : "items-center justify-center bg-brand-soft"
+      }`}
+    >
       <If
-        when={cover() !== null}
+        when={shown()}
         else={<Icon name="mdi:book-open-variant-outline" tone="brand" class="size-5" />}
       >
         <Image
           testID={`settings-dictionary-local-cover-${props.path}`}
           src={cover() ?? ""}
           accessibilityElementsHidden={true}
-          class="size-10 object-cover"
+          class="size-full object-cover"
           onError={() => cover.set(null)}
         />
       </If>

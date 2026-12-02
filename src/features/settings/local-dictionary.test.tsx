@@ -431,6 +431,12 @@ test("local dictionary settings: uses a same-name PNG as the dictionary icon", a
   await app.waitFor("Nested dictionary");
   await app.waitFor(nested);
   expect(app.shows("id:settings-dictionary-local-cover-/dicts")).toBe(false);
+  const mark = app.layout("id:settings-dictionary-local-mark-/dicts/subfolder/nested.mdx")!;
+  const image = app.layout(nested)!;
+  expect(image.x).toBe(mark.x);
+  expect(image.y).toBe(mark.y);
+  expect(image.width).toBe(mark.width);
+  expect(image.height).toBe(mark.height);
 });
 
 test("local dictionary settings: includes subfolders only when enabled and saves the choice", async () => {
