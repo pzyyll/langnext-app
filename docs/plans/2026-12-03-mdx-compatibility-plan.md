@@ -105,6 +105,8 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 
 **Red and Green command:** `mise exec -- node .mise/tests/run-dictionary-webview.mjs --filter dictionary-resource-origin-isolation`. Red: the large local image does not load through the current inline path. Green: the image loads, allowed requests arrive, and the negative probes reach no disallowed endpoint. Repeat the same check after changes to the policy.
 
+**Gate result (2026-12-03, Windows):** Failed. The origin served the entry and WebView2 decoded the 520 KiB image, but a dictionary script's top-level navigation reached the disallowed listener (`/navigation-probe=1`) before WebView2 denied it; NSH also logged that the navigation was not granted. The subresource probe stayed at zero. A CSP sandbox did not stop the request. The prototype is removed and no `runtimeOrigin` grant is present. Do not enable Phase C on this transport; choose another verified transport in a separate plan.
+
 ### Task 7: Retain Styles and Interactive Markup
 
 **Seam:** Entry. **Depends on:** Task 6 for large resources. **Files:** `dictionary/render.rs`, `dictionary/resource_origin.rs`, `dictionary-document.ts`, and the Windows parity test and app.
