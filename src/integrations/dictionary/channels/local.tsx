@@ -47,7 +47,8 @@ import {
   type DictionaryLookupInput,
   type DictionaryLookupResult,
 } from "../types";
-import { LocalImportCard, type LocalPathKind } from "./local-import-card";
+import { LocalImportCard, type LocalPathKind, type LocalSourceItem } from "./local-import-card";
+import { fallbackPathKind, parseDroppedUris, parsePathInput } from "./local-paths";
 
 export interface LocalDictionaryConfig {
   directories: string[];
@@ -60,8 +61,8 @@ export interface LocalDictionaryConfig {
 }
 
 const MAX_LOCAL_SOURCES = 32;
-// The two cards need room for a labelled picker and a path field.
-const MIN_WIDTH_FOR_IMPORT_COLUMNS = 560;
+// Threshold for side-by-side preview header and single-line dictionary metadata rows.
+const MIN_WIDTH_FOR_WIDE_LAYOUT = 560;
 
 const log = createLogger("dictionary/local");
 const INDEX_STATUS_POLL_MS = 1_000;
@@ -258,8 +259,7 @@ interface LocalDictionarySettingsProps {
 function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   // Keep the controlled settings props and their live getters together.
   const props = view.settings;
-  const folderDraft = signal("");
-  const fileDraft = signal("");
+  const pathDraft = signal("");
   const search = signal("");
   const sortBy = signal<"priority" | "entries">("priority");
   const wide = signal(false);
@@ -276,6 +276,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     apply: () => void;
   } | null>(null);
   const scriptCheck = signal(false);
+  const classifying = signal(false);
   const picking = signal<LocalPathKind | null>(null);
   const indexState = signal<LocalIndexStatus[] | null>(null);
   let preparedPreview: PreviewSnapshot | undefined;
@@ -286,6 +287,10 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   let scriptReturnFocus: ViewRef | undefined;
 
   const config = () => props.binding.config;
+  const configuredSources = computed<LocalSourceItem[]>(() => [
+    ...config().directories.map((path) => ({ kind: "folder" as const, path })),
+    ...config().files.map((path) => ({ kind: "file" as const, path })),
+  ]);
   const previewKey = computed(() => scanKey(config()));
   const savedScanKey = computed(() => {
     const saved = props.savedBinding;
@@ -329,7 +334,8 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   );
   const showGrip = () =>
     sortBy() === "priority" && search().trim() === "" && dictionaryOrder().length > 1;
-  const hasPendingEdit = () => props.disabled || scriptCheck() || picking() !== null;
+  const hasPendingEdit = () =>
+    props.disabled || scriptCheck() || classifying() || picking() !== null;
   const reorder = createVerticalReorder({
     order: dictionaryOrder,
     disabled: () => !showGrip() || hasPendingEdit(),
@@ -519,35 +525,93 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     }
   };
 
-  const addPaths = async (kind: LocalPathKind, raw: string[]) => {
-    const candidates = [...new Set(raw.map((path) => path.trim()).filter(Boolean))];
-    if (candidates.length === 0) {
-      draftError.set(t("settings.dictionary.local.error.emptyPath"));
-      return;
-    }
+  const commitSources = async (resolved: {
+    folders: string[];
+    files: string[];
+    unsupportedCount?: number;
+    clearDraft?: boolean;
+  }) => {
     const current = config();
-    const list = kind === "folder" ? current.directories : current.files;
-    const paths = candidates.filter((path) => !list.includes(path));
-    if (paths.length === 0) {
-      draftError.set(t("settings.dictionary.local.error.duplicate"));
+    const newFolders = [
+      ...new Set(resolved.folders.map((path) => path.trim()).filter(Boolean)),
+    ].filter((path) => !current.directories.includes(path));
+    const newFiles = [...new Set(resolved.files.map((path) => path.trim()).filter(Boolean))].filter(
+      (path) => !current.files.includes(path),
+    );
+    if (newFolders.length + newFiles.length === 0) {
+      if (resolved.folders.length + resolved.files.length > 0) {
+        draftError.set(t("settings.dictionary.local.error.duplicate"));
+      } else if ((resolved.unsupportedCount ?? 0) > 0) {
+        draftError.set(t("settings.dictionary.local.error.unsupported"));
+      } else {
+        draftError.set(t("settings.dictionary.local.error.emptyPath"));
+      }
       return;
     }
-    if (total() + paths.length > MAX_LOCAL_SOURCES) {
+    if (total() + newFolders.length + newFiles.length > MAX_LOCAL_SOURCES) {
       draftError.set(t("settings.dictionary.local.error.tooMany"));
       return;
     }
     draftError.set(null);
     scriptCheck.set(true);
     const titles: string[] = [];
-    for (const path of paths) titles.push(...(await scriptedTitles(kind, path)));
+    for (const path of newFolders) titles.push(...(await scriptedTitles("folder", path)));
+    for (const path of newFiles) titles.push(...(await scriptedTitles("file", path)));
     scriptCheck.set(false);
-    const draft = kind === "folder" ? folderDraft : fileDraft;
     applyWithScriptConsent([...new Set(titles)], () => {
-      const patch =
-        kind === "folder" ? { directories: [...list, ...paths] } : { files: [...list, ...paths] };
+      const patch: Partial<LocalDictionaryConfig> = {
+        ...(newFolders.length > 0 ? { directories: [...current.directories, ...newFolders] } : {}),
+        ...(newFiles.length > 0 ? { files: [...current.files, ...newFiles] } : {}),
+      };
       void Promise.resolve(props.onChange(patch)).then((ok) => {
-        if (ok === true) draft.set("");
+        if (resolved.clearDraft && ok === true) pathDraft.set("");
       });
+    });
+  };
+
+  const addSmartPaths = async (candidates: string[], options: { clearDraft: boolean }) => {
+    if (candidates.length === 0) {
+      draftError.set(t("settings.dictionary.local.error.emptyPath"));
+      return;
+    }
+    draftError.set(null);
+    classifying.set(true);
+    let classifications: Array<"folder" | "file" | "unsupported" | "missing">;
+    try {
+      classifications = await view.runtime.classifyLocalPaths(candidates);
+    } catch (error) {
+      log.warn("Could not classify local dictionary paths.", error);
+      classifications = candidates.map((path) => fallbackPathKind(path));
+    } finally {
+      classifying.set(false);
+    }
+
+    const folders: string[] = [];
+    const files: string[] = [];
+    let unsupportedCount = 0;
+    for (let index = 0; index < candidates.length; index++) {
+      const candidate = candidates[index]!;
+      const kind = classifications[index] ?? "missing";
+      if (kind === "folder") {
+        folders.push(candidate);
+      } else if (kind === "file") {
+        files.push(candidate);
+      } else if (kind === "missing") {
+        if (fallbackPathKind(candidate) === "file") {
+          files.push(candidate);
+        } else {
+          folders.push(candidate);
+        }
+      } else {
+        unsupportedCount += 1;
+      }
+    }
+
+    await commitSources({
+      folders,
+      files,
+      unsupportedCount,
+      clearDraft: options.clearDraft,
     });
   };
 
@@ -558,10 +622,10 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     try {
       if (kind === "folder") {
         const picked = await view.runtime.pickLocalDirectory();
-        if (picked) await addPaths("folder", [picked]);
+        if (picked) await commitSources({ folders: [picked], files: [] });
       } else {
         const picked = await view.runtime.pickLocalFiles();
-        if (picked?.length) await addPaths("file", picked);
+        if (picked?.length) await commitSources({ folders: [], files: picked });
       }
     } catch (error) {
       log.warn("Could not open the local dictionary picker.", error);
@@ -594,65 +658,42 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   return (
     <View
       class="gap-5"
-      onLayout={({ bounds }) => wide.set(bounds.size.width >= MIN_WIDTH_FOR_IMPORT_COLUMNS)}
+      onLayout={({ bounds }) => wide.set(bounds.size.width >= MIN_WIDTH_FOR_WIDE_LAYOUT)}
     >
-      <View class="gap-4 rounded-xl border border-border bg-surface-subtle p-4">
-        <View class="flex-row items-center gap-3">
-          <View class="size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft">
-            <Icon name="mdi:folder-outline" tone="brand" class="size-5" />
-          </View>
-          <View class="min-w-0 flex-1 gap-0.5">
-            <Text role="header" class="text-base font-semibold text-foreground">
-              {t("settings.dictionary.local.importTitle")}
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              {t("settings.dictionary.local.importFormats")}
-            </Text>
-          </View>
-        </View>
-        <View class={wide() ? "flex-row gap-3" : "gap-3"}>
-          <Each of={["folder", "file"] as const}>
-            {(item) => {
-              const kind = item();
-              const folder = kind === "folder";
-              const draft = folder ? folderDraft : fileDraft;
-              return (
-                <LocalImportCard
-                  kind={kind}
-                  sideBySide={wide()}
-                  paths={folder ? config().directories : config().files}
-                  draft={draft()}
-                  disabled={hasPendingEdit() || reordering()}
-                  canBrowse={canBrowse()}
-                  picking={picking()}
-                  metadata={(path) => pathMetadata(kind, path)}
-                  onDraftChange={draft.set}
-                  onAdd={() => {
-                    if (picking() === null && !scriptCheck()) void addPaths(kind, [draft()]);
-                  }}
-                  onBrowse={() => void browse(kind)}
-                  onRemove={(path) => removePath(kind, path)}
-                >
-                  <If when={folder}>
-                    <Switch
-                      testID="settings-dictionary-local-recursive"
-                      ref={(node) => {
-                        recursiveSwitch = node;
-                      }}
-                      size="sm"
-                      variant="inline"
-                      label={t("settings.dictionary.local.recursive")}
-                      checked={config().recursive === true}
-                      disabled={hasPendingEdit() || reordering()}
-                      onChange={(checked) => void changeRecursive(checked)}
-                    />
-                  </If>
-                </LocalImportCard>
-              );
-            }}
-          </Each>
-        </View>
-      </View>
+      <LocalImportCard
+        items={configuredSources()}
+        draft={pathDraft()}
+        disabled={hasPendingEdit() || reordering()}
+        canBrowse={canBrowse()}
+        picking={picking()}
+        metadata={(kind, path) => pathMetadata(kind, path)}
+        onDraftChange={pathDraft.set}
+        onAdd={() => {
+          if (!hasPendingEdit()) {
+            void addSmartPaths(parsePathInput(pathDraft()), { clearDraft: true });
+          }
+        }}
+        onDropUris={(uris) => {
+          if (!hasPendingEdit()) {
+            void addSmartPaths(parseDroppedUris(uris), { clearDraft: false });
+          }
+        }}
+        onBrowse={(kind) => void browse(kind)}
+        onRemove={(kind, path) => removePath(kind, path)}
+      >
+        <Switch
+          testID="settings-dictionary-local-recursive"
+          ref={(node) => {
+            recursiveSwitch = node;
+          }}
+          size="sm"
+          variant="inline"
+          label={t("settings.dictionary.local.recursive")}
+          checked={config().recursive === true}
+          disabled={hasPendingEdit() || reordering()}
+          onChange={(checked) => void changeRecursive(checked)}
+        />
+      </LocalImportCard>
 
       <If when={draftError() !== null}>
         <Text

@@ -1362,4 +1362,42 @@ mod index_lookup {
             index_local_at(index.path(), &file_list(&[bad]), &[], false).expect("bad import");
         assert_eq!(report.failed, 1);
     }
+
+    #[test]
+    fn classify_local_paths_distinguishes_folders_mdx_and_invalid_targets() {
+        let dir = temp_dir();
+        let mdx = dir.path().join("dict.mdx");
+        let upper_mdx = dir.path().join("UPPER.MDX");
+        let mdd = dir.path().join("dict.mdd");
+        let txt = dir.path().join("notes.txt");
+        let missing = dir.path().join("missing.mdx");
+
+        fs::write(&mdx, b"mdx").expect("write mdx");
+        fs::write(&upper_mdx, b"mdx").expect("write upper mdx");
+        fs::write(&mdd, b"mdd").expect("write mdd");
+        fs::write(&txt, b"txt").expect("write txt");
+
+        let inputs = vec![
+            path_string(dir.path()),
+            path_string(&mdx),
+            path_string(&upper_mdx),
+            path_string(&mdd),
+            path_string(&txt),
+            path_string(&missing),
+            "   ".to_owned(),
+        ];
+        let results = classify_local_paths_sync(&inputs);
+        assert_eq!(
+            results,
+            vec![
+                "folder",
+                "file",
+                "file",
+                "unsupported",
+                "unsupported",
+                "missing",
+                "unsupported",
+            ]
+        );
+    }
 }

@@ -82,8 +82,12 @@ export interface LocalRenderedEntry {
   skippedAssets: number;
 }
 
+/** Classification of a candidate import path on disk. */
+export type LocalPathClassification = "folder" | "file" | "unsupported" | "missing";
+
 /** Native dictionary operations, narrowed for feature code and replaceable in tests. */
 export interface LocalDictionaryRuntime {
+  classifyLocalPaths(paths: string[]): Promise<LocalPathClassification[]>;
   scanLocal(directory: string, recursive: boolean): Promise<LocalScanResult>;
   sourcesAvailable(files: string[], directories: string[], recursive: boolean): Promise<boolean>;
   lookupLocal(
@@ -113,6 +117,8 @@ export interface LocalDictionaryRuntime {
 
 /** The production runtime backed by the native dictionary module. */
 export const nativeDictionaryRuntime: LocalDictionaryRuntime = {
+  classifyLocalPaths: (paths) =>
+    DictionaryNative.classifyLocalPaths(paths) as Promise<LocalPathClassification[]>,
   scanLocal: (directory, recursive) => DictionaryNative.scanLocal(directory, recursive),
   sourcesAvailable: (files, directories, recursive) =>
     DictionaryNative.sourcesAvailable(files, directories, recursive),

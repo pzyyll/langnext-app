@@ -4,6 +4,13 @@ import type { HostServices } from "../../../framework/integrations";
 import { createLogger } from "../../../services/log";
 import type { LocalDictionaryRuntime, LocalLookup } from "../../../platform/dictionary-native";
 import { createLocalDictionaryChannel, type LocalDictionaryConfig } from "./local";
+import {
+  fallbackPathKind,
+  fileUriToPath,
+  hasMdxExtension,
+  parseDroppedUris,
+  parsePathInput,
+} from "./local-paths";
 import { DictionaryChannelError, type DictionaryLookupInput } from "../types";
 
 beforeEach(() => {
@@ -12,6 +19,8 @@ beforeEach(() => {
 
 function makeRuntime(overrides: Partial<LocalDictionaryRuntime> = {}): LocalDictionaryRuntime {
   return {
+    classifyLocalPaths: async (paths) =>
+      paths.map((path) => (hasMdxExtension(path) ? "file" : "folder")),
     scanLocal: async () => ({ sources: [], errors: [] }),
     sourcesAvailable: async () => true,
     lookupLocal: async () => ({ hit: null, failure: null }),
@@ -357,4 +366,39 @@ test("local dictionary: an index-pending lookup starts one background build", as
   pending = false;
   await channel.execute(binding, INPUT, host);
   expect(builds).toBe(1);
+});
+
+test("local dictionary: path helpers parse file URIs, Explorer quotes, multi-line text, and fallback kinds", () => {
+  expect(hasMdxExtension("dict.mdx")).toBe(true);
+  expect(hasMdxExtension("DICT.MDX ")).toBe(true);
+  expect(hasMdxExtension("dict.mdd")).toBe(false);
+
+  expect(fallbackPathKind("C:\\dicts\\a.mdx")).toBe("file");
+  expect(fallbackPathKind("C:\\dicts")).toBe("folder");
+
+  expect(fileUriToPath("file:///C:/Users/My%20Dicts/%E8%AF%8D%E5%85%B8.mdx")).toBe(
+    "C:\\Users\\My Dicts\\词典.mdx",
+  );
+  expect(fileUriToPath("file://localhost/C:/Dicts")).toBe("C:\\Dicts");
+  expect(fileUriToPath("file://server/share/My%20Dicts/a.mdx")).toBe(
+    "\\\\server\\share\\My Dicts\\a.mdx",
+  );
+  expect(fileUriToPath("file:///dicts")).toBe("/dicts");
+  expect(fileUriToPath("https://example.com/a.mdx")).toBeNull();
+  expect(fileUriToPath("file:///C:/%ZZ")).toBeNull();
+
+  expect(
+    parsePathInput(
+      '  "C:\\My Dicts\\a.mdx" \r\n \'E:\\dict\'\nfile:///dicts\n"C:\\My Dicts\\a.mdx" ',
+    ),
+  ).toEqual(["C:\\My Dicts\\a.mdx", "E:\\dict", "/dicts"]);
+
+  expect(
+    parseDroppedUris([
+      "file:///C:/Dicts/one.mdx",
+      "file:///C:/Dicts/one.mdx",
+      "https://ignored.test/foo",
+      "/dicts",
+    ]),
+  ).toEqual(["C:\\Dicts\\one.mdx", "/dicts"]);
 });

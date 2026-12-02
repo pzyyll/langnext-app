@@ -1,4 +1,11 @@
-import { View, type InputRef, type JSX, type KeyboardType } from "nsh";
+import {
+  View,
+  type InputRef,
+  type JSX,
+  type KeyboardType,
+  type PasteBehavior,
+  type PasteEvent,
+} from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { t } from "nsh/i18n";
 import { motion } from "../motion";
@@ -19,6 +26,7 @@ interface InputProps {
   autoFocus?: boolean;
   keyboardType?: KeyboardType;
   submitBehavior?: "submit" | "blurAndSubmit" | "newline";
+  pasteBehavior?: PasteBehavior;
   size?: InputSize;
   leadingIcon?: IconName;
   clearLabel?: string;
@@ -27,6 +35,7 @@ interface InputProps {
   inputClass?: string;
   onChange?: (value: string) => void;
   onSubmit?: (text: string) => void;
+  onPaste?: (event: PasteEvent) => void;
   onKeyPress?: (key: string) => void;
   onFocus?: () => void;
   onBlur?: () => void;
@@ -64,8 +73,10 @@ export function Input(props: InputProps) {
         autoFocus={props.autoFocus}
         keyboardType={props.keyboardType}
         submitBehavior={props.submitBehavior}
+        pasteBehavior={props.pasteBehavior}
         onChange={({ value }) => props.onChange?.(value)}
         onSubmit={({ text }) => props.onSubmit?.(text)}
+        onPaste={props.onPaste}
         onKeyPress={({ key }) => props.onKeyPress?.(key)}
         onFocus={() => props.onFocus?.()}
         onBlur={() => props.onBlur?.()}

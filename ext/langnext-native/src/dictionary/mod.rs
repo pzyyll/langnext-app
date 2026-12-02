@@ -356,6 +356,13 @@ impl DictionaryNative {
     pub async fn pick_local_files() -> Result<Option<Vec<String>>, String> {
         pick_files().await
     }
+
+    /// Classifies candidate import paths as `"folder"`, `"file"`, `"unsupported"`, or `"missing"`.
+    pub async fn classify_local_paths(paths: Vec<String>) -> Result<Vec<String>, String> {
+        blocking(move || classify_local_paths_sync(&paths))
+            .await
+            .map_err(|_| code::UNKNOWN.to_owned())
+    }
 }
 
 #[cfg(windows)]
@@ -389,6 +396,33 @@ async fn pick_files() -> Result<Option<Vec<String>>, String> {
 }
 
 // --- Scanning ----------------------------------------------------------------
+
+fn classify_local_path_sync(raw: &str) -> &'static str {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "unsupported";
+    }
+    let path = Path::new(trimmed);
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => "folder",
+        Ok(meta) if meta.is_file() => {
+            if has_mdx_extension(path) {
+                "file"
+            } else {
+                "unsupported"
+            }
+        }
+        Ok(_) => "unsupported",
+        Err(_) => "missing",
+    }
+}
+
+fn classify_local_paths_sync(paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| classify_local_path_sync(path).to_owned())
+        .collect()
+}
 
 fn ensure_resource_size(len: u64) -> Result<(), String> {
     if len > MAX_RESOURCE_BYTES {

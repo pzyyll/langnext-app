@@ -18,6 +18,17 @@ let indexStatusReads = 0;
 let scanCount = 0;
 
 const stubRuntime: LocalDictionaryRuntime = {
+  classifyLocalPaths: async (paths) =>
+    paths.map((path) => {
+      const lower = path.trim().toLowerCase();
+      if (!lower) return "unsupported";
+      if (lower.endsWith(".mdx")) return "file";
+      if (lower.endsWith(".txt") || lower.endsWith(".mdd") || lower.endsWith(".pdf")) {
+        return "unsupported";
+      }
+      if (lower.includes("missing")) return "missing";
+      return "folder";
+    }),
   scanLocal: async (directory, recursive) => {
     const scanDelay = Number((await Storage.getItem("__test.scanDelay")) ?? "0");
     if (scanDelay > 0) await new Promise((resolve) => setTimeout(resolve, scanDelay));

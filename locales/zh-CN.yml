@@ -418,17 +418,15 @@ settings:
       title: 本地词典
       sources: "%{count} 个来源"
       importTitle: 导入词典
-      importFormats: 自动加载配套的 MDD 资源文件。
-      folders: 扫描文件夹
+      importHint: 支持拖入文件夹或 MDX 文件，自动加载配套的 MDD 资源。
       recursive: 包含子文件夹
-      files: 独立 MDX 文件
-      folderPath: 文件夹路径
-      filePath: MDX 文件路径
+      browse: 添加…
+      pathPlaceholder: 文件夹或 MDX 文件路径
       add: 添加
       addFolder: 添加文件夹…
       addFiles: 添加文件…
-      addFolderPath: 添加文件夹路径
-      addFilePath: 添加文件路径
+      addPath: 添加词典路径
+      dropHint: 松开以导入文件夹或 MDX 文件
       opening: 正在打开…
       indexing: 正在建立索引…
       indexFailed: 部分词典索引建立失败，仍可使用。
@@ -438,6 +436,7 @@ settings:
         emptyPath: 请输入路径。
         duplicate: 该来源已添加。
         tooMany: 最多允许 32 个来源。
+        unsupported: 仅支持文件夹或 MDX 文件。
         pickFailed: 无法打开文件选择器。
       preview:
         title: 已识别词典

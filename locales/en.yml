@@ -418,17 +418,15 @@ settings:
       title: Local dictionary
       sources: "%{count} sources"
       importTitle: Import dictionaries
-      importFormats: Companion MDD files load automatically.
-      folders: Scan folders
+      importHint: Drop folders or MDX files here. Companion MDD files load automatically.
       recursive: Include subfolders
-      files: Standalone MDX files
-      folderPath: Folder path
-      filePath: MDX file path
+      browse: Add…
+      pathPlaceholder: Folder or MDX file path
       add: Add
       addFolder: Add folder…
       addFiles: Add files…
-      addFolderPath: Add folder path
-      addFilePath: Add file path
+      addPath: Add dictionary path
+      dropHint: Drop to import folders or MDX files
       opening: Opening…
       indexing: Building the index…
       indexFailed: Some sources could not be indexed. The dictionaries still work.
@@ -438,6 +436,7 @@ settings:
         emptyPath: Enter a path.
         duplicate: This source is already added.
         tooMany: A maximum of 32 sources is allowed.
+        unsupported: Only folders and MDX files are supported.
         pickFailed: Could not open the file picker.
       preview:
         title: Discovered dictionaries

@@ -44,8 +44,8 @@ test("local dictionary settings: adds, previews, removes, and persists sources",
   await app.waitFor("id:settings-local-detail-card");
   expect(app.shows("id:settings-local-save")).toBe(false);
 
-  await app.type("id:settings-dictionary-local-folder-input", "/dicts");
-  await app.press("id:settings-dictionary-local-add-folder");
+  await app.type("id:settings-dictionary-local-path-input", "/dicts");
+  await app.press("id:settings-dictionary-local-add");
   await app.waitUntil(() => app.texts().some((text) => text.includes("7 entries")), {
     timeout: 3000,
   });
@@ -57,25 +57,27 @@ test("local dictionary settings: adds, previews, removes, and persists sources",
     config: { directories: ["/dicts"] },
   });
 
-  // Browse on Windows adds the selected file without a typed path.
+  // Browse menu on Windows adds the selected file without a typed path.
+  await app.press("id:settings-dictionary-local-browse");
+  await app.waitFor("id:settings-dictionary-local-browse-file");
   await app.press("id:settings-dictionary-local-browse-file");
   await app.waitUntil(() => app.shows("id:settings-dictionary-local-source-1"), { timeout: 3000 });
   expect(app.texts().some((text) => text.includes("/picked/one.mdx"))).toBe(true);
 
   // A read failure is a preview row, not a silent drop.
-  await app.type("id:settings-dictionary-local-folder-input", "/bad");
-  await app.press("id:settings-dictionary-local-add-folder");
+  await app.type("id:settings-dictionary-local-path-input", "/bad");
+  await app.press("id:settings-dictionary-local-add");
   await app.waitUntil(() => app.texts().includes("The file is damaged."), { timeout: 3000 });
 
   // The preview follows the saved sources.
-  await app.type("id:settings-dictionary-local-folder-input", "/slow");
-  await app.press("id:settings-dictionary-local-add-folder");
+  await app.type("id:settings-dictionary-local-path-input", "/slow");
+  await app.press("id:settings-dictionary-local-add");
   await app.waitUntil(() => app.texts().includes("Slow dictionary"), { timeout: 3000 });
   await app.press("id:settings-dictionary-local-remove-folder-/slow");
-  await app.waitUntil(() => app.enabled("id:settings-dictionary-local-add-folder"));
+  await app.waitUntil(() => app.enabled("id:settings-dictionary-local-add"));
   expect(app.texts()).not.toContain("Slow dictionary");
-  await app.type("id:settings-dictionary-local-folder-input", "/fast");
-  await app.press("id:settings-dictionary-local-add-folder");
+  await app.type("id:settings-dictionary-local-path-input", "/fast");
+  await app.press("id:settings-dictionary-local-add");
   await app.waitUntil(() => app.shows("id:settings-dictionary-local-source-3"), { timeout: 3000 });
   expect(app.texts().some((text) => text.includes("Slow dictionary"))).toBe(false);
 
@@ -111,8 +113,8 @@ test("local dictionary settings: a dictionary with scripts asks before it is imp
   await app.press("id:settings-local-option-local");
   await app.waitFor("id:settings-local-detail-card");
 
-  await app.type("id:settings-dictionary-local-folder-input", "/scripted/dicts");
-  await app.press("id:settings-dictionary-local-add-folder");
+  await app.type("id:settings-dictionary-local-path-input", "/scripted/dicts");
+  await app.press("id:settings-dictionary-local-add");
   await app.waitFor("id:settings-dictionary-local-script-dialog");
   expect(app.texts()).toContain("This dictionary runs scripts");
   expect(app.texts()).toContain("Demo dictionary");
@@ -123,7 +125,7 @@ test("local dictionary settings: a dictionary with scripts asks before it is imp
   await app.waitUntil(() => !app.shows("id:settings-dictionary-local-script-dialog"));
   expect(app.shows("id:settings-dictionary-local-source-0")).toBe(false);
 
-  await app.press("id:settings-dictionary-local-add-folder");
+  await app.press("id:settings-dictionary-local-add");
   await app.waitFor("id:settings-dictionary-local-script-dialog");
   await app.press("id:settings-dictionary-local-script-continue");
   await app.waitUntil(() => app.shows("id:settings-dictionary-local-source-0"), { timeout: 3000 });
@@ -139,7 +141,7 @@ test("local dictionary settings: rejects an empty import path", async () => {
   await app.waitFor("id:settings-local-add-dialog");
   await app.press("id:settings-local-option-local");
   await app.waitFor("id:settings-local-detail-card");
-  await app.press("id:settings-dictionary-local-add-folder");
+  await app.press("id:settings-dictionary-local-add");
   expect(app.texts()).toContain("Enter a path.");
   expect(storageChannels(app).channels.local.config.directories).toEqual([]);
 });
@@ -156,13 +158,15 @@ test("local dictionary settings: Browse is disabled and labelled while its picke
   await app.press("id:settings-local-option-local");
   await app.waitFor("id:settings-local-detail-card");
 
+  await app.press("id:settings-dictionary-local-browse");
+  await app.waitFor("id:settings-dictionary-local-browse-file");
   await app.press("id:settings-dictionary-local-browse-file");
-  await app.waitUntil(() => !app.enabled("id:settings-dictionary-local-browse-file"), {
+  await app.waitUntil(() => !app.enabled("id:settings-dictionary-local-browse"), {
     timeout: 1000,
   });
   expect(app.texts()).toContain("Opening…");
 
-  await app.waitUntil(() => app.enabled("id:settings-dictionary-local-browse-file"), {
+  await app.waitUntil(() => app.enabled("id:settings-dictionary-local-browse"), {
     timeout: 3000,
   });
   expect(app.texts()).toContain("one.mdx");
@@ -182,8 +186,8 @@ test("local dictionary settings: a dictionary with too many entries explains the
   await app.press("id:settings-local-option-local");
   await app.waitFor("id:settings-local-detail-card");
 
-  await app.type("id:settings-dictionary-local-folder-input", "/toomany");
-  await app.press("id:settings-dictionary-local-add-folder");
+  await app.type("id:settings-dictionary-local-path-input", "/toomany");
+  await app.press("id:settings-dictionary-local-add");
   await app.waitUntil(
     () => app.texts().includes("The dictionary has too many entries for this version."),
     { timeout: 3000 },
@@ -239,6 +243,8 @@ test("local dictionary settings: sorts by entry count and restores lookup priori
   });
   await app.press("id:settings-local-open-local");
   await app.waitFor("Demo dictionary");
+  await app.press("id:settings-dictionary-local-browse");
+  await app.waitFor("id:settings-dictionary-local-browse-file");
   await app.press("id:settings-dictionary-local-browse-file");
   await app.waitFor("Bilingual dictionary");
 
@@ -289,7 +295,7 @@ test("local dictionary settings: drags a dictionary up, keeps its lookup priorit
   );
 });
 
-test("local dictionary settings: separates import folders and files on wide and narrow panes", async () => {
+test("local dictionary settings: unified import card adapts cleanly across wide and narrow panes", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,
     platform: "windows",
@@ -297,17 +303,106 @@ test("local dictionary settings: separates import folders and files on wide and 
   });
   await app.press("id:settings-local-open-local");
   await app.waitFor("Demo dictionary");
-  const folders = () => app.layout("id:settings-dictionary-local-import-folder")!;
-  const files = () => app.layout("id:settings-dictionary-local-import-file")!;
-  expect(folders().y).toBe(files().y);
-  expect(files().x).toBeGreaterThan(folders().x + folders().width);
+  const card = () => app.layout("id:settings-dictionary-local-import")!;
+  const pathField = () => app.layout("id:settings-dictionary-local-path-input")!;
   expect(app.texts()).toContain("1 dictionary");
+  expect(pathField().x).toBeGreaterThanOrEqual(card().x);
+  expect(pathField().x + pathField().width).toBeLessThanOrEqual(card().x + card().width);
+  expect(pathField().y + pathField().height).toBeLessThan(card().y + card().height);
 
   await app.setViewport(460, VIEWPORT.height);
-  await app.waitUntil(() => folders().x === files().x);
-  expect(files().y).toBeGreaterThan(folders().y + folders().height);
-  const pathField = app.layout("id:settings-dictionary-local-folder-input")!;
-  expect(pathField.y + pathField.height).toBeLessThan(folders().y + folders().height);
+  await app.waitUntil(() => card().width <= 460);
+  expect(pathField().x).toBeGreaterThanOrEqual(card().x);
+  expect(pathField().x + pathField().width).toBeLessThanOrEqual(card().x + card().width);
+  expect(pathField().y + pathField().height).toBeLessThan(card().y + card().height);
+});
+
+test("local dictionary settings: smart path input classifies folders, quoted MDX files, and rejects unsupported files", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: { "settings.language": "en" },
+  });
+  await app.press("id:settings-local-add");
+  await app.waitFor("id:settings-local-add-dialog");
+  await app.press("id:settings-local-option-local");
+  await app.waitFor("id:settings-local-detail-card");
+
+  await app.type("id:settings-dictionary-local-path-input", "/dicts");
+  await app.press("id:settings-dictionary-local-add");
+  await app.waitFor("Demo dictionary");
+
+  await app.type("id:settings-dictionary-local-path-input", '"/picked/one.mdx"');
+  await app.press("id:settings-dictionary-local-add");
+  await app.waitFor("Bilingual dictionary");
+
+  expect(storageChannels(app).channels.local.config).toMatchObject({
+    directories: ["/dicts"],
+    files: ["/picked/one.mdx"],
+  });
+
+  await app.type("id:settings-dictionary-local-path-input", "/notes/readme.txt");
+  await app.press("id:settings-dictionary-local-add");
+  await app.waitFor("Only folders and MDX files are supported.");
+  expect(storageChannels(app).channels.local.config).toMatchObject({
+    directories: ["/dicts"],
+    files: ["/picked/one.mdx"],
+  });
+});
+
+test("local dictionary settings: browse menu adds both folders and MDX files", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: { "settings.language": "en" },
+  });
+  await app.press("id:settings-local-add");
+  await app.waitFor("id:settings-local-add-dialog");
+  await app.press("id:settings-local-option-local");
+  await app.waitFor("id:settings-local-detail-card");
+
+  await app.press("id:settings-dictionary-local-browse");
+  await app.waitFor("id:settings-dictionary-local-browse-folder");
+  await app.press("id:settings-dictionary-local-browse-folder");
+  await app.waitFor("Demo dictionary");
+  await app.waitUntil(() => app.enabled("id:settings-dictionary-local-browse"));
+
+  await app.press("id:settings-dictionary-local-browse");
+  await app.waitFor("id:settings-dictionary-local-browse-file");
+  await app.press("id:settings-dictionary-local-browse-file");
+  await app.waitFor("Bilingual dictionary");
+
+  expect(storageChannels(app).channels.local.config).toMatchObject({
+    directories: ["/picked/folder"],
+    files: ["/picked/one.mdx"],
+  });
+});
+
+test("local dictionary settings: drag-and-drop imports mixed folders and MDX files and rejects unsupported drops", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: { "settings.language": "en" },
+  });
+  await app.press("id:settings-local-add");
+  await app.waitFor("id:settings-local-add-dialog");
+  await app.press("id:settings-local-option-local");
+  await app.waitFor("id:settings-local-detail-card");
+
+  await app.dropFiles("id:settings-dictionary-local-import", [
+    "file:///dicts",
+    "file:///picked/one.mdx",
+    "file:///notes/readme.txt",
+  ]);
+  await app.waitFor("Demo dictionary");
+  await app.waitFor("Bilingual dictionary");
+  expect(storageChannels(app).channels.local.config).toMatchObject({
+    directories: ["/dicts"],
+    files: ["/picked/one.mdx"],
+  });
+
+  await app.dropFiles("id:settings-dictionary-local-import", ["file:///notes/readme.txt"]);
+  await app.waitFor("Only folders and MDX files are supported.");
 });
 
 test("local dictionary settings: includes subfolders only when enabled and saves the choice", async () => {
@@ -441,8 +536,8 @@ test("local dictionary settings: an unreadable folder does not hide other dictio
   });
   await app.press("id:settings-local-open-local");
   await app.waitFor("Demo dictionary");
-  await app.type("id:settings-dictionary-local-folder-input", "/missing");
-  await app.press("id:settings-dictionary-local-add-folder");
+  await app.type("id:settings-dictionary-local-path-input", "/missing");
+  await app.press("id:settings-dictionary-local-add");
   await app.waitFor("Could not open the file.");
   expect(app.texts()).toContain("Demo dictionary");
 });
