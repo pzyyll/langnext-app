@@ -244,6 +244,38 @@ const redirectEntries = [
   { key: "dangling", record: "@@@LINK=nowhere" },
 ];
 
+const volumeEntries = [
+  {
+    key: "volumes",
+    record:
+      '<link rel="stylesheet" href="css/style.css">' +
+      '<img src="img/one.png"><img src="img/two.png">',
+  },
+  {
+    key: "loose",
+    record: '<link rel="stylesheet" href="loose.css">',
+  },
+  {
+    key: "only-numbered",
+    record: '<img src="img/one.png">',
+  },
+];
+
+const primaryResources = [
+  { key: "\\img\\two.png", data: pixelPng },
+  { key: "\\loose.css", data: Buffer.from(".loose{color:blue}") },
+];
+
+const firstVolumeResources = [{ key: "\\img\\one.png", data: pixelPng }];
+
+const secondVolumeResources = [
+  { key: "\\css\\style.css", data: Buffer.from(".volume{color:green}") },
+];
+
+const otherVolumeResources = [
+  { key: "\\img\\one.png", data: Buffer.concat([pixelPng, Buffer.from("other")]) },
+];
+
 const casefoldEntries = [
   { key: "hello", record: "<p>a greeting used when meeting someone</p>" },
   { key: "café", record: "<p>a place to drink coffee</p>" },
@@ -261,8 +293,15 @@ const resources = [
 writeFileSync(join(here, "langnext-v2.mdx"), buildMdx(entries));
 writeFileSync(join(here, "langnext-v2.mdd"), buildMdd(resources));
 writeFileSync(join(here, "redirects-v2.mdx"), buildMdx(redirectEntries));
+writeFileSync(join(here, "resources-v2.mdx"), buildMdx(volumeEntries));
+writeFileSync(join(here, "resources-v2.mdd"), buildMdd(primaryResources));
+writeFileSync(join(here, "resources-v2.1.mdd"), buildMdd(firstVolumeResources));
+writeFileSync(join(here, "resources-v2.2.mdd"), buildMdd(secondVolumeResources));
+writeFileSync(join(here, "other-resources.1.mdd"), buildMdd(otherVolumeResources));
 writeFileSync(
   join(here, "casefold-v2.mdx"),
   buildMdx(casefoldEntries, { title: "Langnext Casefold Dictionary", caseSensitive: "No" }),
 );
-console.log("wrote langnext-v2.mdx, langnext-v2.mdd, redirects-v2.mdx, casefold-v2.mdx");
+console.log(
+  "wrote langnext-v2.mdx, langnext-v2.mdd, redirects-v2.mdx, casefold-v2.mdx, resources-v2.mdx, resources-v2.mdd, resources-v2.1.mdd, resources-v2.2.mdd, other-resources.1.mdd",
+);

@@ -1,3 +1,4 @@
+use super::resources::DictionaryResources;
 use super::*;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -949,7 +950,7 @@ mod render {
     #[test]
     fn a_sound_link_renders_as_a_keyboard_operable_button_with_its_label() {
         let record = br#"<a href="sound://audio/hello.wav" class="pron" id="say" title="Play" type="text/html">sound</a>"#;
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let html = renderer::render(record, false, &mut assets)
             .expect("render")
             .html;
@@ -967,7 +968,7 @@ mod render {
     #[test]
     fn entry_and_anchor_links_remain_anchors() {
         let record = br##"<a href="entry://css#usage">entry</a><a href="#local">anchor</a>"##;
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let html = renderer::render(record, false, &mut assets)
             .expect("render")
             .html;
@@ -1012,7 +1013,7 @@ mod render {
     #[test]
     fn an_oversized_record_returns_an_explicit_empty_result() {
         let record = vec![b'x'; MAX_FRAGMENT_BYTES + 1024];
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let result = renderer::render(&record, false, &mut assets).expect("render");
         assert!(result.oversize);
         assert!(result.html.is_empty());
@@ -1080,7 +1081,7 @@ mod render {
         )
         .expect("css");
         let record = b"<link rel=\"stylesheet\" href=\"nlwk.css\"><div class=\"each_first\" style=\"display:block\">tab</div><div style=\"display:none\">hidden</div><div style=\"background:url(javascript:alert(1))\">x</div><style>body{font-family:Georgia}</style>";
-        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).in_directory(directory.path());
         let result = renderer::render(record, true, &mut assets).expect("render");
         assert!(result.html.contains(".each_first{color:#ffffff"));
         assert!(result.html.contains("style=\"display:block\""));
@@ -1090,7 +1091,7 @@ mod render {
         assert!(!result.html.contains("<script"));
 
         let escape = b"<link rel=\"stylesheet\" href=\"../nlwk.css\">";
-        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).in_directory(directory.path());
         let escaped = renderer::render(escape, true, &mut assets).expect("render");
         assert!(!escaped.html.contains(".each_first"));
     }
@@ -1098,7 +1099,7 @@ mod render {
     #[test]
     fn a_dictionary_defined_tag_keeps_its_structure() {
         let record = b"<div class=\"n_c\"><dct><span class=\"en\">hello</span><span class=\"cn\">\xe4\xbd\xa0\xe5\xa5\xbd</span></dct><ct><span class=\"en\">hi</span></ct></div>";
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let html = renderer::render(record, false, &mut assets)
             .expect("render")
             .html;
@@ -1108,7 +1109,7 @@ mod render {
         assert!(html.contains("class=\"en\""));
 
         let legacy = b"<font color=\"#ff0000\" size=\"2\"><table border=\"1\" cellpadding=\"2\"><tr><td width=\"40\">x</td></tr></table></font>";
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let kept = renderer::render(legacy, false, &mut assets)
             .expect("render")
             .html;
@@ -1117,7 +1118,7 @@ mod render {
         assert!(kept.contains("width=\"40\""));
 
         let broken = b"<plaintext><b>gone</b>";
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let dropped = renderer::render(broken, false, &mut assets)
             .expect("render")
             .html;
@@ -1134,14 +1135,14 @@ mod render {
         .expect("script");
         fs::write(directory.path().join("bad.js"), b"a</script><b>").expect("bad script");
         let record = b"<script src=\"tabs.js\"></script><div onclick=\"js_display(this,0)\">tab</div><script src=\"https://example.com/x.js\"></script>";
-        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).in_directory(directory.path());
         let result = renderer::render(record, true, &mut assets).expect("render");
         assert!(result.html.contains("function js_display"));
         assert!(result.html.contains("onclick=\"js_display(this,0)\""));
         assert!(!result.html.contains("example.com"));
 
         let breakout = b"<script src=\"bad.js\"></script>";
-        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).in_directory(directory.path());
         let broken = renderer::render(breakout, true, &mut assets).expect("render");
         // The closer is escaped, so the element the script builds stays text.
         assert!(broken.html.contains("<\\/script>"));
@@ -1221,6 +1222,124 @@ mod reads_mdd_audio_bytes {
             ensure_resource_size(MAX_RESOURCE_BYTES + 1).unwrap_err(),
             "too_large"
         );
+    }
+}
+
+mod mdx_parity_resources {
+    use super::*;
+    use base64::Engine as _;
+
+    fn volume_mdx() -> PathBuf {
+        fixtures().join("resources-v2.mdx")
+    }
+
+    fn volume_part(part: u8) -> PathBuf {
+        fixtures().join(format!("resources-v2.{part}.mdd"))
+    }
+
+    fn copy_volumes(directory: &Path) -> PathBuf {
+        let mdx = copy_fixture(&volume_mdx(), directory, "resources-v2.mdx");
+        copy_fixture(
+            &fixtures().join("resources-v2.mdd"),
+            directory,
+            "resources-v2.mdd",
+        );
+        copy_fixture(&volume_part(1), directory, "resources-v2.1.mdd");
+        copy_fixture(&volume_part(2), directory, "resources-v2.2.mdd");
+        mdx
+    }
+
+    #[test]
+    fn mdx_parity_resource_resolution_prefers_a_loose_file() {
+        let directory = temp_dir();
+        let mdx = copy_volumes(directory.path());
+        fs::write(directory.path().join("loose.css"), b".loose{color:red}").expect("loose css");
+        let token = issue_reference(&mdx).expect("reference");
+        let rendered = render_entry_sync(&token, "loose", true).expect("render");
+        assert!(rendered.html.contains("color:red"), "{}", rendered.html);
+        assert!(!rendered.html.contains("color:blue"), "{}", rendered.html);
+    }
+
+    #[test]
+    fn mdx_parity_resource_resolution_skips_a_corrupt_primary() {
+        let directory = temp_dir();
+        let mdx = copy_volumes(directory.path());
+        fs::write(directory.path().join("resources-v2.mdd"), corrupt_mdx())
+            .expect("corrupt primary");
+        let token = issue_reference(&mdx).expect("reference");
+        let rendered = render_entry_sync(&token, "volumes", true).expect("render");
+        assert!(rendered.html.contains(".volume{color:green}"));
+        assert!(rendered.html.contains("data:image/png;base64,"));
+        assert!(read_resource_sync(&token, "img/one.png").is_ok());
+        assert_eq!(
+            read_resource_sync(&token, "img/two.png").unwrap_err(),
+            "corrupt"
+        );
+    }
+
+    #[test]
+    fn mdx_parity_resource_resolution_uses_a_single_numbered_volume() {
+        let directory = temp_dir();
+        let mdx = copy_fixture(&volume_mdx(), directory.path(), "resources-v2.mdx");
+        copy_fixture(&volume_part(1), directory.path(), "resources-v2.1.mdd");
+        let token = issue_reference(&mdx).expect("reference");
+        let rendered = render_entry_sync(&token, "only-numbered", true).expect("render");
+        assert!(rendered.html.contains("data:image/png;base64,"));
+        let bytes = read_resource_sync(&token, "img/one.png").expect("volume");
+        assert!(bytes.starts_with(b"\x89PNG"));
+
+        let scan = scan_sync(&path_string(directory.path()), false, None).expect("scan");
+        assert!(scan.sources[0].has_resources);
+    }
+
+    #[test]
+    fn mdx_parity_resource_resolution_ignores_another_dictionary() {
+        let directory = temp_dir();
+        let mdx = copy_fixture(&volume_mdx(), directory.path(), "resources-v2.mdx");
+        copy_fixture(&volume_part(1), directory.path(), "resources-v2.1.mdd");
+        let other = copy_fixture(&volume_mdx(), directory.path(), "other-resources.mdx");
+        copy_fixture(
+            &fixtures().join("other-resources.1.mdd"),
+            directory.path(),
+            "other-resources.1.mdd",
+        );
+
+        let token = issue_reference(&mdx).expect("reference");
+        let other_token = issue_reference(&other).expect("other reference");
+        let ours = read_resource_sync(&token, "img/one.png").expect("ours");
+        let theirs = read_resource_sync(&other_token, "img/one.png").expect("theirs");
+        assert_ne!(ours, theirs);
+
+        let rendered = render_entry_sync(&token, "only-numbered", true).expect("render");
+        let ours_inline = base64::engine::general_purpose::STANDARD.encode(&ours);
+        let theirs_inline = base64::engine::general_purpose::STANDARD.encode(&theirs);
+        assert!(rendered.html.contains(&ours_inline));
+        assert!(!rendered.html.contains(&theirs_inline));
+    }
+
+    #[test]
+    fn mdx_parity_resource_resolution() {
+        let directory = temp_dir();
+        let mdx = copy_volumes(directory.path());
+        let token = issue_reference(&mdx).expect("reference");
+        let rendered = render_entry_sync(&token, "volumes", true).expect("render");
+        assert!(
+            rendered.html.contains(".volume{color:green}"),
+            "{}",
+            rendered.html
+        );
+        assert_eq!(
+            rendered.html.matches("data:image/png;base64,").count(),
+            2,
+            "{}",
+            rendered.html
+        );
+
+        // A direct read returns the same bytes the render inlined.
+        let bytes = read_resource_sync(&token, "img/one.png").expect("numbered resource");
+        assert!(bytes.starts_with(b"\x89PNG"));
+        let inline = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        assert!(rendered.html.contains(&inline), "{}", rendered.html);
     }
 }
 

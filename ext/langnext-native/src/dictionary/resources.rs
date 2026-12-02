@@ -1,0 +1,237 @@
+//! Resource lookup for one local dictionary source.
+//!
+//! A source keeps its assets in a loose file tree, the primary MDD, or
+//! numbered MDD volumes. Every reader uses this resolver so rendering and
+//! direct reads share one precedence order and one source scope.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use mdict_analysis::Mdd;
+
+use super::{MAX_ASSET_BYTES, code, reader_code};
+
+/// One source's archives and loose-file root, in resolution order.
+pub(crate) struct DictionaryResources<'a> {
+    /// The primary archive first, then numbered volumes in numeric order.
+    archives: &'a [&'a Mdd],
+    /// The directory that holds the MDX. Loose assets live under it.
+    directory: Option<PathBuf>,
+}
+
+impl<'a> DictionaryResources<'a> {
+    pub(crate) fn new(archives: &'a [&'a Mdd]) -> Self {
+        Self {
+            archives,
+            directory: None,
+        }
+    }
+
+    pub(crate) fn in_directory(mut self, directory: &Path) -> Self {
+        self.directory = Some(directory.to_path_buf());
+        self
+    }
+
+    /// Resolves a link or CSS URL to the key stored by one of the sources.
+    ///
+    /// The loose file tree wins, then the primary archive, then numbered
+    /// volumes. A key from another dictionary is never considered.
+    pub(crate) fn resolve(&self, key: &str) -> Option<String> {
+        let normalized = normalize_mdd_key(key);
+        if normalized.is_empty() {
+            return None;
+        }
+        let escaped = normalized.replace('/', "\\");
+        let candidates = [
+            key.to_owned(),
+            normalized.clone(),
+            format!("/{normalized}"),
+            escaped.clone(),
+            format!("\\{escaped}"),
+        ];
+        for candidate in &candidates {
+            if candidate.is_empty() {
+                continue;
+            }
+            if self.loose_path(candidate).is_some()
+                || self.archives.iter().any(|mdd| mdd.contains_key(candidate))
+            {
+                return Some(candidate.clone());
+            }
+        }
+        let target = normalized.to_lowercase();
+        for mdd in self.archives {
+            for stored in mdd.keys() {
+                let stored = String::from_utf8_lossy(&stored).into_owned();
+                if normalize_mdd_key(&stored).to_lowercase() == target {
+                    return Some(stored);
+                }
+            }
+        }
+        None
+    }
+
+    /// Reads one resource through the shared precedence order.
+    ///
+    /// A resource larger than `limit` reports `limit`; a reader failure keeps
+    /// looking so a later volume can still answer.
+    pub(crate) fn read(&self, key: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {
+        let mut failure = None;
+        match self.read_loose(key, limit) {
+            Ok(Some(bytes)) => return Ok(Some(bytes)),
+            Ok(None) => {}
+            Err(error) if error == code::LIMIT => return Err(error),
+            Err(error) => failure = Some(error),
+        }
+        for mdd in self.archives {
+            match read_archive(mdd, key, limit) {
+                Ok(Some(bytes)) => return Ok(Some(bytes)),
+                Ok(None) => {}
+                Err(error) if error == code::LIMIT => return Err(error),
+                Err(error) => failure = Some(error),
+            }
+        }
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(None),
+        }
+    }
+
+    /// Reads one inline asset with the current 512 KiB budget.
+    pub(crate) fn read_asset(&self, key: &str) -> Option<Vec<u8>> {
+        self.read(key, MAX_ASSET_BYTES).ok().flatten()
+    }
+
+    fn read_loose(&self, key: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {
+        let Some(path) = self.loose_path(key) else {
+            return Ok(None);
+        };
+        let metadata = fs::metadata(&path).map_err(|_| code::OPEN_FAILED.to_owned())?;
+        if !metadata.is_file() {
+            return Ok(None);
+        }
+        if metadata.len() > limit {
+            return Err(code::LIMIT.to_owned());
+        }
+        fs::read(&path)
+            .map(Some)
+            .map_err(|_| code::OPEN_FAILED.to_owned())
+    }
+
+    fn loose_path(&self, href: &str) -> Option<PathBuf> {
+        companion_path(self.directory.as_deref()?, href)
+    }
+}
+
+fn read_archive(mdd: &Mdd, key: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {
+    let Some(key) = resolve_in_archive(mdd, key) else {
+        return Ok(None);
+    };
+    let Some((_, bytes)) = mdd
+        .lookup(&key)
+        .map_err(|error| reader_code(&error).to_owned())?
+    else {
+        return Ok(None);
+    };
+    if bytes.len() as u64 > limit {
+        return Err(code::LIMIT.to_owned());
+    }
+    Ok(Some(bytes))
+}
+
+fn resolve_in_archive(mdd: &Mdd, key: &str) -> Option<String> {
+    let normalized = normalize_mdd_key(key);
+    if normalized.is_empty() {
+        return None;
+    }
+    let escaped = normalized.replace('/', "\\");
+    let candidates = [
+        key.to_owned(),
+        normalized.clone(),
+        format!("/{normalized}"),
+        escaped.clone(),
+        format!("\\{escaped}"),
+    ];
+    for candidate in candidates {
+        if !candidate.is_empty() && mdd.contains_key(&candidate) {
+            return Some(candidate);
+        }
+    }
+    let target = normalized.to_lowercase();
+    for stored in mdd.keys() {
+        let stored = String::from_utf8_lossy(&stored).into_owned();
+        if normalize_mdd_key(&stored).to_lowercase() == target {
+            return Some(stored);
+        }
+    }
+    None
+}
+
+/// A relative path that stays inside the dictionary directory.
+fn companion_path(directory: &Path, href: &str) -> Option<PathBuf> {
+    let href = href.split(['?', '#']).next().unwrap_or(href).trim();
+    if href.is_empty() || href.contains(':') || href.starts_with("//") {
+        return None;
+    }
+    let relative = href.trim_start_matches(['/', '\\']).replace('\\', "/");
+    let mut path = directory.to_path_buf();
+    let mut pushed = false;
+    for part in relative.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => return None,
+            other => {
+                path.push(other);
+                pushed = true;
+            }
+        }
+    }
+    if !pushed {
+        return None;
+    }
+    let root = directory.canonicalize().ok()?;
+    let full = path.canonicalize().ok()?;
+    full.starts_with(&root).then_some(full)
+}
+
+pub(crate) fn normalize_mdd_key(key: &str) -> String {
+    key.replace('\\', "/").trim_start_matches('/').to_owned()
+}
+
+/// A resource file with the same stem as the MDX, ignoring ASCII case.
+pub(crate) fn companion_mdd(mdx_path: &Path) -> Option<PathBuf> {
+    super::companion_file(mdx_path, "mdd")
+}
+
+/// Resource packs may be split into `name.1.mdd`, `name.2.mdd`, and so on.
+pub(crate) fn numbered_mdds(mdx_path: &Path) -> Vec<PathBuf> {
+    let (Some(folder), Some(stem)) = (mdx_path.parent(), mdx_path.file_stem()) else {
+        return Vec::new();
+    };
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let stem = stem.to_string_lossy().to_lowercase();
+    let mut archives: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.extension()?.eq_ignore_ascii_case("mdd") {
+                return None;
+            }
+            let (base, part) = path.file_stem()?.to_str()?.rsplit_once('.')?;
+            if base.to_lowercase() != stem || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            let part: u32 = part.parse().ok()?;
+            path.is_file().then_some((part, path))
+        })
+        .collect();
+    archives.sort_unstable();
+    archives.into_iter().map(|(_, path)| path).collect()
+}
+
+/// Whether a source has any resource archive, primary or numbered.
+pub(crate) fn has_resources(mdx_path: &Path) -> bool {
+    companion_mdd(mdx_path).is_some() || !numbered_mdds(mdx_path).is_empty()
+}

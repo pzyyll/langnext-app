@@ -9,7 +9,8 @@ use ego_tree::NodeRef;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use scraper::{Html, Node};
 
-use super::{LocalRenderedEntry, MAX_ASSET_BYTES, MAX_FRAGMENT_BYTES, MddResources};
+use super::resources::normalize_mdd_key;
+use super::{DictionaryResources, LocalRenderedEntry, MAX_ASSET_BYTES, MAX_FRAGMENT_BYTES};
 
 const ENTRY_SCHEME: &str = "entry://";
 const SOUND_SCHEME: &str = "sound://";
@@ -181,7 +182,7 @@ const BITMAP_DATA_PREFIXES: &[&str] = &[
 pub(crate) fn render(
     record: &[u8],
     include_assets: bool,
-    assets: &mut MddResources<'_>,
+    assets: &mut DictionaryResources<'_>,
 ) -> Result<LocalRenderedEntry, String> {
     let text = String::from_utf8_lossy(record);
     let (html, skipped_assets) = render_once(&text, include_assets, assets);
@@ -214,7 +215,7 @@ pub(crate) fn render(
 pub(crate) fn render_records(
     records: &[Vec<u8>],
     include_assets: bool,
-    assets: &mut MddResources<'_>,
+    assets: &mut DictionaryResources<'_>,
 ) -> Result<LocalRenderedEntry, String> {
     let mut html = String::new();
     let mut skipped_assets: u32 = 0;
@@ -250,7 +251,11 @@ pub(crate) fn render_records(
     })
 }
 
-fn render_once(text: &str, include_assets: bool, assets: &mut MddResources<'_>) -> (String, u32) {
+fn render_once(
+    text: &str,
+    include_assets: bool,
+    assets: &mut DictionaryResources<'_>,
+) -> (String, u32) {
     let html = Html::parse_fragment(text);
     let root = html.tree.root();
     let mut context = RenderContext {
@@ -266,7 +271,7 @@ fn render_once(text: &str, include_assets: bool, assets: &mut MddResources<'_>) 
 struct RenderContext<'a, 'b> {
     out: String,
     include_assets: bool,
-    assets: &'a mut MddResources<'b>,
+    assets: &'a mut DictionaryResources<'b>,
     skipped: u32,
 }
 
@@ -486,7 +491,7 @@ fn render_stylesheet(element: &scraper::node::Element, context: &mut RenderConte
     if href.is_empty() {
         return;
     }
-    let Some(bytes) = context.assets.read(&href) else {
+    let Some(bytes) = context.assets.read_asset(&href) else {
         context.skip_asset();
         return;
     };
@@ -545,7 +550,7 @@ fn render_script_element(
             context.skip_asset();
             return;
         }
-        let Some(bytes) = context.assets.read(&src) else {
+        let Some(bytes) = context.assets.read_asset(&src) else {
             context.skip_asset();
             return;
         };
@@ -620,7 +625,7 @@ fn render_image(element: &scraper::node::Element, context: &mut RenderContext<'_
         context.skip_asset();
         return;
     }
-    let Some(bytes) = context.assets.read(&src) else {
+    let Some(bytes) = context.assets.read_asset(&src) else {
         context.skip_asset();
         return;
     };
@@ -840,7 +845,7 @@ fn sanitize_css_at(
             let end = rest.find(';').map_or(rest.len(), |end| end + 1);
             if depth < MAX_CSS_IMPORT_DEPTH
                 && let Some(target) = import_target(&rest[..end])
-                && let Some(bytes) = context.assets.read(&target)
+                && let Some(bytes) = context.assets.read_asset(&target)
                 && bytes.len() as u64 <= MAX_ASSET_BYTES
             {
                 let nested = String::from_utf8_lossy(&bytes).into_owned();
@@ -960,7 +965,7 @@ fn resolve_css_url(value: &str, css_key: &str, context: &mut RenderContext<'_, '
     }
     let decoded = decode_component(value);
     let candidate = resolve_relative_key(css_key, &decoded);
-    let Some(bytes) = context.assets.read(&candidate) else {
+    let Some(bytes) = context.assets.read_asset(&candidate) else {
         context.skip_asset();
         return inert_url();
     };
@@ -1021,7 +1026,7 @@ fn resolve_relative_key(css_key: &str, value: &str) -> String {
     if path.starts_with('/') {
         return normalize_segments(&path);
     }
-    let base = super::normalize_mdd_key(css_key);
+    let base = normalize_mdd_key(css_key);
     let directory = match base.rfind('/') {
         Some(index) => &base[..index],
         None => "",
