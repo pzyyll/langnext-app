@@ -21,7 +21,12 @@ const SCENARIOS = {
       "朗文当代高级英语辞典",
       "韦氏高阶",
     ],
-    containerClass: "w-[340px] flex-col gap-2 bg-surface-subtle",
+    containerClass: "w-full flex-col gap-2 bg-surface-subtle",
+    drawerStyle: true,
+  },
+  resize: {
+    titles: ["ODE", "牛朗韦柯反查合集", "简明英汉字典增强版"],
+    containerClass: "w-full flex-col gap-2 bg-surface-subtle",
     drawerStyle: true,
   },
   two: {
@@ -82,6 +87,7 @@ function App(props: { scenario: ScenarioName }) {
 void (async () => {
   await loadLanguage();
   const saved = await Storage.getItem(SCENARIO_STORAGE_KEY);
-  const scenario: ScenarioName = saved === "many" || saved === "two" ? saved : "default";
+  const scenario: ScenarioName =
+    saved === "many" || saved === "two" || saved === "resize" ? saved : "default";
   mount(() => <App scenario={scenario} />);
 })();

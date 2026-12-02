@@ -40,18 +40,29 @@ export function hasRightTabOverflow(input: TabOverflowInput): boolean {
   );
 }
 
+/** Clamps a horizontal scroll offset into the valid [0, maxScroll] range after a resize. */
+export function clampTabScrollOffset(input: TabOverflowInput): number | null {
+  if (input.viewportWidth <= 0) return null;
+  const maxScroll = Math.max(0, input.contentWidth - input.viewportWidth);
+  if (maxScroll <= SCROLL_OVERFLOW_EPSILON) {
+    return input.scrollX > 0 ? 0 : null;
+  }
+  if (input.scrollX > maxScroll + SCROLL_OVERFLOW_EPSILON) return maxScroll;
+  if (input.scrollX < 0) return 0;
+  return null;
+}
+
 /**
  * Computes the horizontal scroll offset needed to keep the active tab visible
  * and clear of the right-edge fade, or null when it is already cleanly in view.
  */
 export function resolveTabScrollTarget(input: TabScrollTargetInput): number | null {
-  if (
-    input.viewportWidth <= 0 ||
-    input.contentWidth <= input.viewportWidth + SCROLL_OVERFLOW_EPSILON
-  ) {
-    return null;
-  }
+  if (input.viewportWidth <= 0) return null;
   const maxScroll = Math.max(0, input.contentWidth - input.viewportWidth);
+  if (maxScroll <= SCROLL_OVERFLOW_EPSILON) {
+    return input.scrollX > 0 ? 0 : null;
+  }
+  const clampedScroll = Math.max(0, Math.min(maxScroll, input.scrollX));
   const tabRight = input.tabLeft + input.tabWidth;
   // Reserve room for the right fade unless this tab reaches the end of the strip,
   // where the fade disappears at maxScroll.
@@ -61,18 +72,19 @@ export function resolveTabScrollTarget(input: TabScrollTargetInput): number | nu
       : 0;
 
   let target: number;
-  if (input.tabLeft < input.scrollX) {
+  if (input.tabLeft < clampedScroll) {
     target = Math.max(0, Math.min(maxScroll, input.tabLeft));
-  } else if (tabRight > input.scrollX + input.viewportWidth - rightReserve) {
+  } else if (tabRight > clampedScroll + input.viewportWidth - rightReserve) {
     const aligned =
       input.tabWidth >= input.viewportWidth - rightReserve
         ? input.tabLeft
         : tabRight - input.viewportWidth + rightReserve;
     target = Math.max(0, Math.min(maxScroll, aligned));
   } else {
-    return null;
+    target = clampedScroll;
   }
 
+  if (target === 0 && input.scrollX > 0) return 0;
   return Math.abs(target - input.scrollX) < SCROLL_OVERFLOW_EPSILON ? null : target;
 }
 
@@ -92,6 +104,7 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
   let scrollRef: ScrollRef | null = null;
   const tabBounds = new Map<number, { x: number; width: number }>();
   let previousTitlesKey: string | null = null;
+  let previousMaxScroll = 0;
 
   cleanup(() => props.onMenuOpenChange?.(false));
 
@@ -114,6 +127,7 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
       if (index >= count) tabBounds.delete(index);
     }
     if (previousTitlesKey !== null && previousTitlesKey !== key) {
+      previousMaxScroll = 0;
       scrollX.set(0);
       scrollRef?.scrollTo({ x: 0, animated: false });
     }
@@ -121,18 +135,40 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
   });
 
   effect(() => {
-    const selected = props.selected;
     const viewport = viewportWidth();
     const content = contentWidth();
+    if (viewport <= 0 || content <= 0) return;
+    const maxScroll = Math.max(0, content - viewport);
+    const clamped = clampTabScrollOffset({
+      scrollX: untracked(scrollX),
+      viewportWidth: viewport,
+      contentWidth: content,
+    });
+    if (clamped !== null) {
+      scrollX.set(clamped);
+      scrollRef?.scrollTo({ x: clamped, animated: false });
+    } else if (
+      maxScroll <= SCROLL_OVERFLOW_EPSILON &&
+      previousMaxScroll > SCROLL_OVERFLOW_EPSILON
+    ) {
+      scrollX.set(0);
+      scrollRef?.scrollTo({ x: 0, animated: false });
+    }
+    previousMaxScroll = maxScroll;
+  });
+
+  effect(() => {
+    const selected = props.selected;
+    const layoutReady = viewportWidth() > 0 && contentWidth() > 0;
     layoutVersion();
     const bounds = tabBounds.get(selected);
-    if (!bounds || !scrollRef) return;
+    if (!layoutReady || !bounds || !scrollRef) return;
     const target = resolveTabScrollTarget({
       tabLeft: bounds.x,
       tabWidth: bounds.width,
       scrollX: untracked(scrollX),
-      viewportWidth: viewport,
-      contentWidth: content,
+      viewportWidth: untracked(viewportWidth),
+      contentWidth: untracked(contentWidth),
       fadeWidth: RIGHT_FADE_WIDTH,
     });
     if (target === null) return;

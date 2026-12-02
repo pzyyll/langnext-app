@@ -1,14 +1,18 @@
 import { expect, open, test } from "nsh/test";
-import { hasRightTabOverflow, resolveTabScrollTarget } from "./dictionary-source-tabs";
+import {
+  clampTabScrollOffset,
+  hasRightTabOverflow,
+  resolveTabScrollTarget,
+} from "./dictionary-source-tabs";
 
 const APP_ENTRY = "./__tests__/dictionary-source-tabs-app.tsx";
 const SCENARIO_STORAGE_KEY = "test.dictionaryTabs.scenario";
 
-async function openTabs(scenario?: "many" | "two") {
+async function openTabs(scenario?: "many" | "two" | "resize", width?: number) {
   const storage: Record<string, string> = { "settings.language": "zh-CN" };
   if (scenario) storage[SCENARIO_STORAGE_KEY] = scenario;
   const app = await open(APP_ENTRY, {
-    width: scenario ? 360 : 560,
+    width: width ?? (scenario ? 340 : 560),
     height: 360,
     platform: "windows",
     storage,
@@ -25,6 +29,14 @@ test("hasRightTabOverflow: reports right-edge overflow beyond epsilon", () => {
   expect(hasRightTabOverflow({ scrollX: 120, viewportWidth: 240, contentWidth: 400 })).toBe(true);
 });
 
+test("clampTabScrollOffset: clamps over-scrolled offsets when viewport widens", () => {
+  expect(clampTabScrollOffset({ scrollX: 0, viewportWidth: 240, contentWidth: 200 })).toBe(null);
+  expect(clampTabScrollOffset({ scrollX: 80, viewportWidth: 320, contentWidth: 300 })).toBe(0);
+  expect(clampTabScrollOffset({ scrollX: 260, viewportWidth: 360, contentWidth: 500 })).toBe(140);
+  expect(clampTabScrollOffset({ scrollX: 100, viewportWidth: 240, contentWidth: 500 })).toBe(null);
+  expect(clampTabScrollOffset({ scrollX: -12, viewportWidth: 240, contentWidth: 500 })).toBe(0);
+});
+
 test("resolveTabScrollTarget: scrolls clipped or off-screen tabs clear of the right fade", () => {
   expect(
     resolveTabScrollTarget({
@@ -36,6 +48,29 @@ test("resolveTabScrollTarget: scrolls clipped or off-screen tabs clear of the ri
       fadeWidth: 32,
     }),
   ).toBe(null);
+
+  expect(
+    resolveTabScrollTarget({
+      tabLeft: 120,
+      tabWidth: 60,
+      scrollX: 80,
+      viewportWidth: 240,
+      contentWidth: 200,
+      fadeWidth: 32,
+    }),
+  ).toBe(0);
+
+  // Over-scrolled beyond new maxScroll while active tab stays inside clamped window.
+  expect(
+    resolveTabScrollTarget({
+      tabLeft: 430,
+      tabWidth: 70,
+      scrollX: 260,
+      viewportWidth: 360,
+      contentWidth: 500,
+      fadeWidth: 32,
+    }),
+  ).toBe(140);
 
   // Already cleanly inside the un-faded viewport.
   expect(
@@ -175,4 +210,61 @@ test("dictionary source tabs: short tab list hides the right fade and still allo
   await app.waitFor("text:选中:朗文");
   expect(app.accessibility("id:dictionary-source-tab-1")?.selected).toBe(true);
   expect(app.viewStyle("id:dictionary-source-tab-fade-right")?.opacity).toBe(0);
+});
+
+test("dictionary source tabs: widening the drawer clamps scroll back to reveal earlier tabs", async () => {
+  const app = await openTabs("resize", 240);
+  await app.waitFor("id:dictionary-source-tab-2");
+
+  // Scroll to the last tab while narrow so tab 0 moves off the left edge.
+  await app.press("id:dictionary-source-tab-switcher");
+  await app.waitFor("简明英汉字典增强版");
+  await app.press("简明英汉字典增强版");
+  await app.waitFor("text:选中:简明英汉字典增强版");
+
+  const narrowScroll = app.layout("id:dictionary-source-tab-scroll");
+  const narrowFirstTab = app.layout("id:dictionary-source-tab");
+  expect(narrowScroll).not.toBeNull();
+  expect(narrowFirstTab).not.toBeNull();
+  expect(narrowFirstTab!.x).toBeLessThan(narrowScroll!.x);
+
+  // Widen the drawer so all 3 tabs fit: scroll must reset to 0 and reveal ODE.
+  await app.setViewport(480, 360);
+  await app.waitUntil(() => {
+    const scroll = app.layout("id:dictionary-source-tab-scroll");
+    const first = app.layout("id:dictionary-source-tab");
+    return scroll !== null && first !== null && first.x >= scroll.x - 1;
+  });
+
+  const wideScroll = app.layout("id:dictionary-source-tab-scroll");
+  const wideFirst = app.layout("id:dictionary-source-tab");
+  const wideLast = app.layout("id:dictionary-source-tab-2");
+  expect(wideScroll).not.toBeNull();
+  expect(wideFirst).not.toBeNull();
+  expect(wideLast).not.toBeNull();
+  expect(wideFirst!.x).toBeGreaterThanOrEqual(wideScroll!.x - 1);
+  expect(wideLast!.x + wideLast!.width).toBeLessThanOrEqual(wideScroll!.x + wideScroll!.width + 1);
+  expect(app.viewStyle("id:dictionary-source-tab-fade-right")?.opacity).toBe(0);
+});
+
+test("dictionary source tabs: partial widening clamps trailing scroll without leaving a right gap", async () => {
+  const app = await openTabs("many", 240);
+  await app.waitFor("id:dictionary-source-tab-5");
+
+  await app.press("id:dictionary-source-tab-switcher");
+  await app.waitFor("韦氏高阶");
+  await app.press("韦氏高阶");
+  await app.waitFor("text:选中:韦氏高阶");
+
+  await app.setViewport(360, 360);
+  await app.waitUntil(() => {
+    const scroll = app.layout("id:dictionary-source-tab-scroll");
+    const last = app.layout("id:dictionary-source-tab-5");
+    return (
+      scroll !== null &&
+      last !== null &&
+      last.x + last.width >= scroll.x + scroll.width - 2 &&
+      last.x + last.width <= scroll.x + scroll.width + 1
+    );
+  });
 });
