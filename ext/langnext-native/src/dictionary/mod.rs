@@ -41,6 +41,8 @@ const MAX_DECOMPRESSED_BLOCK_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_RECORD_BYTES: u64 = 8 * 1024 * 1024;
 /// Largest single MDD resource returned to TSX.
 const MAX_RESOURCE_BYTES: u64 = 8 * 1024 * 1024;
+/// Largest same-name PNG used as a dictionary icon. Larger files keep the default icon.
+const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
 /// Largest number of keys accepted in one file. Large real dictionaries
 /// (for example the enhanced ECDICT) carry more than three million entries.
 const MAX_ENTRIES: u64 = 5_000_000;
@@ -319,6 +321,14 @@ impl DictionaryNative {
     /// Reads one resource from the referenced dictionary's companion MDD.
     pub async fn read_resource(dictionary: String, key: String) -> Result<Vec<u8>, String> {
         blocking(move || read_resource_sync(&dictionary, &key))
+            .await
+            .map_err(|_| code::UNKNOWN.to_owned())?
+    }
+
+    /// Reads the PNG beside an MDX file when it has the same name. Empty means use the default icon.
+    pub async fn read_cover(path: String) -> Result<Vec<u8>, String> {
+        let target = path.trim().to_owned();
+        blocking(move || read_cover_sync(Path::new(&target)))
             .await
             .map_err(|_| code::UNKNOWN.to_owned())?
     }
@@ -1729,7 +1739,16 @@ fn stamp_for(_path: &Path, metadata: &fs::Metadata) -> FileStamp {
 }
 
 fn companion_mdd(mdx_path: &Path) -> Option<PathBuf> {
-    let desired = mdx_path.with_extension("mdd");
+    companion_file(mdx_path, "mdd")
+}
+
+fn companion_png(mdx_path: &Path) -> Option<PathBuf> {
+    companion_file(mdx_path, "png")
+}
+
+/// A sibling file with the same stem and this extension, ignoring ASCII case.
+fn companion_file(mdx_path: &Path, extension: &str) -> Option<PathBuf> {
+    let desired = mdx_path.with_extension(extension);
     if desired.is_file() {
         return Some(desired);
     }
@@ -1740,11 +1759,11 @@ fn companion_mdd(mdx_path: &Path) -> Option<PathBuf> {
         if !path.is_file() {
             continue;
         }
-        let is_mdd = path
+        let matches_extension = path
             .extension()
-            .map(|extension| extension.eq_ignore_ascii_case("mdd"))
+            .map(|candidate| candidate.eq_ignore_ascii_case(extension))
             .unwrap_or(false);
-        if !is_mdd {
+        if !matches_extension {
             continue;
         }
         let matches_stem = path
@@ -1756,6 +1775,37 @@ fn companion_mdd(mdx_path: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn read_cover_sync(path: &Path) -> Result<Vec<u8>, String> {
+    if !has_mdx_extension(path) {
+        return Ok(Vec::new());
+    }
+    let Some(png) = companion_png(path) else {
+        return Ok(Vec::new());
+    };
+    let metadata = match fs::metadata(&png) {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            log::debug!("dictionary cover unavailable: {error}");
+            return Ok(Vec::new());
+        }
+    };
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_COVER_BYTES {
+        return Ok(Vec::new());
+    }
+    let bytes = match fs::read(&png) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            log::debug!("dictionary cover unavailable: {error}");
+            return Ok(Vec::new());
+        }
+    };
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Ok(bytes)
+    } else {
+        Ok(Vec::new())
+    }
 }
 
 /// Resource packs may be split into `name.1.mdd`, `name.2.mdd`, and so on.

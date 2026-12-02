@@ -105,6 +105,8 @@ export interface LocalDictionaryRuntime {
     includeAssets: boolean,
   ): Promise<LocalRenderedEntry>;
   readResource(dictionary: string, key: string): Promise<Uint8Array>;
+  /** PNG bytes beside an MDX file with the same name. Empty means there is no cover. */
+  readCover(path: string): Promise<Uint8Array>;
   pickLocalDirectory(): Promise<string | null>;
   pickLocalFiles(): Promise<string[] | null>;
   indexLocal(files: string[], directories: string[], recursive: boolean): Promise<LocalIndexReport>;
@@ -128,6 +130,7 @@ export const nativeDictionaryRuntime: LocalDictionaryRuntime = {
   renderEntry: (dictionary, term, includeAssets) =>
     DictionaryNative.renderEntry(dictionary, term, includeAssets),
   readResource: (dictionary, key) => DictionaryNative.readResource(dictionary, key),
+  readCover: (path) => DictionaryNative.readCover(path),
   pickLocalDirectory: () => DictionaryNative.pickLocalDirectory(),
   pickLocalFiles: () => DictionaryNative.pickLocalFiles(),
   indexLocal: (files, directories, recursive) =>

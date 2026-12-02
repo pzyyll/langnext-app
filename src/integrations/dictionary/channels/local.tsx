@@ -4,6 +4,7 @@ import {
   cleanup,
   computed,
   effect,
+  Image,
   platform,
   setAccessibilityFocus,
   signal,
@@ -254,6 +255,51 @@ function mapHit(hit: NonNullable<LocalLookup["hit"]>): DictionaryEntry {
 interface LocalDictionarySettingsProps {
   settings: ChannelSettingsProps<LocalDictionaryConfig>;
   runtime: LocalDictionaryRuntime;
+}
+
+function pngDataUri(bytes: Uint8Array): string {
+  return `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
+/** The dictionary's same-name PNG, or the book icon when that file is absent. */
+function DictionaryMark(props: { path: string; runtime: LocalDictionaryRuntime }) {
+  const cover = signal<string | null>(null);
+
+  effect(() => {
+    const path = props.path;
+    let current = true;
+    void props.runtime.readCover(path).then(
+      (bytes) => {
+        if (!current) return;
+        cover.set(bytes.byteLength > 0 ? pngDataUri(bytes) : null);
+      },
+      (error: unknown) => {
+        if (!current) return;
+        log.warn("Could not read the dictionary cover.", error);
+        cover.set(null);
+      },
+    );
+    cleanup(() => {
+      current = false;
+    });
+  });
+
+  return (
+    <View class="size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-brand-soft">
+      <If
+        when={cover() !== null}
+        else={<Icon name="mdi:book-open-variant-outline" tone="brand" class="size-5" />}
+      >
+        <Image
+          testID={`settings-dictionary-local-cover-${props.path}`}
+          src={cover() ?? ""}
+          accessibilityElementsHidden={true}
+          class="size-10 object-cover"
+          onError={() => cover.set(null)}
+        />
+      </If>
+    </View>
+  );
 }
 
 function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
@@ -808,9 +854,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
                             }}
                           />
                         </If>
-                        <View class="size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft">
-                          <Icon name="mdi:book-open-variant-outline" tone="brand" class="size-5" />
-                        </View>
+                        <DictionaryMark path={path} runtime={view.runtime} />
                         <View class="min-w-0 flex-1 gap-1">
                           <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
                             <Text class="min-w-0 shrink text-sm font-semibold text-foreground">

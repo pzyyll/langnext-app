@@ -36,6 +36,15 @@ fn temp_dir() -> tempfile::TempDir {
     tempfile::tempdir().expect("temporary directory")
 }
 
+/// A 1×1 PNG. Covers must carry this signature.
+const PNG_1X1: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
+
 fn copy_fixture(source: &Path, directory: &Path, name: &str) -> PathBuf {
     let destination = directory.join(name);
     fs::copy(source, &destination).expect("copy fixture");
@@ -260,6 +269,45 @@ mod scan {
         assert_eq!(result.errors.len(), 1);
         assert_eq!(result.errors[0].code, "corrupt");
         assert!(result.errors[0].path.ends_with("broken.mdx"));
+    }
+
+    #[test]
+    fn reads_a_same_name_png_cover_and_ignores_other_files() {
+        let directory = temp_dir();
+        let root = directory.path();
+        let mdx = root.join("Dict.mdx");
+        fs::write(&mdx, b"mdx").expect("write mdx");
+        fs::write(root.join("Dict.PNG"), PNG_1X1).expect("write cover");
+        fs::write(root.join("notes.png"), b"not-a-png").expect("write unrelated png");
+        let other = root.join("Other.mdx");
+        fs::write(&other, b"mdx").expect("write other mdx");
+
+        assert_eq!(read_cover_sync(&mdx).expect("read cover"), PNG_1X1);
+        assert!(read_cover_sync(&other).expect("missing cover").is_empty());
+
+        let plain = root.join("plain.mdx");
+        fs::write(&plain, b"mdx").expect("write plain mdx");
+        fs::write(root.join("plain.png"), b"not a png").expect("write fake png");
+        assert!(read_cover_sync(&plain).expect("reject non-png").is_empty());
+        assert!(
+            read_cover_sync(&root.join("notes.png"))
+                .expect("ignore non-mdx")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn skips_a_cover_larger_than_the_icon_limit() {
+        use std::io::{Seek, SeekFrom, Write};
+
+        let directory = temp_dir();
+        let mdx = directory.path().join("Big.mdx");
+        fs::write(&mdx, b"mdx").expect("write mdx");
+        let mut file = fs::File::create(directory.path().join("Big.png")).expect("create cover");
+        file.seek(SeekFrom::Start(MAX_COVER_BYTES))
+            .expect("seek past the limit");
+        file.write_all(&[0]).expect("write one byte past the limit");
+        assert!(read_cover_sync(&mdx).expect("oversize cover").is_empty());
     }
 
     #[test]

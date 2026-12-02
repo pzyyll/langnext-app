@@ -414,6 +414,25 @@ test("local dictionary settings: drag-and-drop imports mixed folders and MDX fil
   await app.waitFor("Only folders and MDX files are supported.");
 });
 
+test("local dictionary settings: uses a same-name PNG as the dictionary icon", async () => {
+  const initial = seededLocalStorage({ "__test.cover": "yes" });
+  const record = JSON.parse(initial[LOCAL_DICTIONARY_TEST_STORAGE_KEY]!) as {
+    channels: { local: { config: { recursive?: boolean } } };
+  };
+  record.channels.local.config.recursive = true;
+  initial[LOCAL_DICTIONARY_TEST_STORAGE_KEY] = JSON.stringify(record);
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: initial,
+  });
+  const nested = "id:settings-dictionary-local-cover-/dicts/subfolder/nested.mdx";
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("Nested dictionary");
+  await app.waitFor(nested);
+  expect(app.shows("id:settings-dictionary-local-cover-/dicts")).toBe(false);
+});
+
 test("local dictionary settings: includes subfolders only when enabled and saves the choice", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,

@@ -27,6 +27,7 @@ function makeRuntime(overrides: Partial<LocalDictionaryRuntime> = {}): LocalDict
     lookupInDictionary: async () => ({ hit: null, failure: null }),
     renderEntry: async () => ({ html: "<p>entry</p>", oversize: false, skippedAssets: 0 }),
     readResource: async () => new Uint8Array(),
+    readCover: async () => new Uint8Array(),
     pickLocalDirectory: async () => null,
     pickLocalFiles: async () => null,
     indexLocal: async () => ({ indexed: 0, skipped: 0, failed: 0 }),

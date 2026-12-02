@@ -14,6 +14,15 @@ import { loadLanguage } from "../language";
 /** The collection key the local dictionary settings tests seed and read. */
 export const LOCAL_DICTIONARY_TEST_STORAGE_KEY = "integrations.dictionary.local-test.v1";
 
+/** 1×1 PNG returned for an MDX path when the cover test flag is set. */
+const COVER_PNG = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+  0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+  0x42, 0x60, 0x82,
+]);
+
 let indexStatusReads = 0;
 let scanCount = 0;
 
@@ -87,6 +96,11 @@ const stubRuntime: LocalDictionaryRuntime = {
   lookupInDictionary: async () => ({ hit: null, failure: null }),
   renderEntry: async () => ({ html: "<p>entry</p>", oversize: false, skippedAssets: 0 }),
   readResource: async () => new Uint8Array(),
+  readCover: async (path) => {
+    if ((await Storage.getItem("__test.cover")) !== "yes") return new Uint8Array();
+    if (!path.toLowerCase().endsWith(".mdx")) return new Uint8Array();
+    return COVER_PNG;
+  },
   pickLocalDirectory: async () => "/picked/folder",
   // Delay the picker so the pending state is observable in tests.
   pickLocalFiles: async () => {
