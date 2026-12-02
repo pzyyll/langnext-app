@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { Text, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { basename } from "path";
 import { Badge } from "../../../components/ui/badge";
@@ -11,6 +11,7 @@ export type LocalPathKind = "folder" | "file";
 
 interface LocalImportCardProps {
   kind: LocalPathKind;
+  sideBySide: boolean;
   paths: string[];
   draft: string;
   disabled: boolean;
@@ -21,6 +22,7 @@ interface LocalImportCardProps {
   onAdd: () => void;
   onBrowse: () => void;
   onRemove: (path: string) => void;
+  children?: JSX.Element;
 }
 
 export function LocalImportCard(props: LocalImportCardProps) {
@@ -32,7 +34,7 @@ export function LocalImportCard(props: LocalImportCardProps) {
   return (
     <View
       testID={`settings-dictionary-local-import-${props.kind}`}
-      class="min-w-0 flex-1 gap-3 rounded-xl border border-border bg-card p-3"
+      class={`min-w-0 gap-3 rounded-xl border border-border bg-card p-3 ${props.sideBySide ? "flex-1" : "shrink-0"}`}
     >
       <View class="flex-row flex-wrap items-center justify-between gap-2">
         <View class="min-w-0 shrink flex-row items-center gap-2">
@@ -61,6 +63,7 @@ export function LocalImportCard(props: LocalImportCardProps) {
           />
         </If>
       </View>
+      {props.children}
       <If when={props.paths.length > 0}>
         <View class="gap-2 border-t border-border pt-3">
           <Each of={props.paths} key={(path) => path}>

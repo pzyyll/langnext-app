@@ -251,6 +251,73 @@ test("local dictionary settings: separates import folders and files on wide and 
   await app.setViewport(460, VIEWPORT.height);
   await app.waitUntil(() => folders().x === files().x);
   expect(files().y).toBeGreaterThan(folders().y + folders().height);
+  const pathField = app.layout("id:settings-dictionary-local-folder-input")!;
+  expect(pathField.y + pathField.height).toBeLessThan(folders().y + folders().height);
+});
+
+test("local dictionary settings: includes subfolders only when enabled and saves the choice", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: seededLocalStorage(),
+  });
+  const details = "id:settings-local-open-local";
+  const recursive = "role:switch[Include subfolders]";
+  await app.press(details);
+  await app.waitFor("Demo dictionary");
+  expect(app.accessibility(recursive)?.checked).toBe("false");
+  expect(app.texts()).not.toContain("Nested dictionary");
+
+  await app.press(recursive);
+  await app.waitFor("Nested dictionary");
+  expect(storageChannels(app)?.channels.local.config.recursive).toBeUndefined();
+
+  await app.press("id:settings-local-save");
+  await app.waitUntil(() => storageChannels(app)?.channels.local.config.recursive === true);
+
+  const reopened = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: app.storage(),
+  });
+  await reopened.press(details);
+  await reopened.waitFor("Nested dictionary");
+  expect(reopened.accessibility(recursive)?.checked).toBe("true");
+  await reopened.press(recursive);
+  await reopened.waitUntil(() => !reopened.texts().includes("Nested dictionary"));
+  expect(reopened.texts()).toContain("Demo dictionary");
+  await reopened.press("id:settings-local-save");
+  await reopened.waitUntil(
+    () => storageChannels(reopened)?.channels.local.config.recursive !== true,
+  );
+});
+
+test("local dictionary settings: asks before including scripted dictionaries from subfolders", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "windows",
+    reducedMotion: true,
+    storage: seededLocalStorage({ "__test.nestedScripts": "yes" }),
+  });
+  const recursive = "role:switch[Include subfolders]";
+  const dialog = "id:settings-dictionary-local-script-dialog";
+  await app.press("id:settings-local-open-local");
+  await app.waitFor("Demo dictionary");
+
+  await app.press(recursive);
+  await app.waitFor(dialog);
+  expect(app.texts()).toContain("Nested dictionary");
+  await app.press("id:settings-dictionary-local-script-cancel");
+  await app.waitUntil(() => !app.shows(dialog));
+  expect(app.accessibility(recursive)?.checked).toBe("false");
+  expect(app.texts()).not.toContain("Nested dictionary");
+
+  await app.press(recursive);
+  await app.waitFor(dialog);
+  await app.press("id:settings-dictionary-local-script-continue");
+  await app.waitUntil(() => !app.shows(dialog));
+  await app.waitFor("Nested dictionary");
+  expect(app.accessibility(recursive)?.checked).toBe("true");
 });
 
 test("local dictionary settings: a source switch disables that dictionary", async () => {

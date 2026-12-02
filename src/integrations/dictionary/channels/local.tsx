@@ -1,6 +1,17 @@
 // ABOUTME: Local MDict dictionary channel: file and folder sources read by the native module.
 // ABOUTME: Its settings preview scans the draft sources and never runs AI.
-import { cleanup, computed, effect, platform, signal, Text, View } from "nsh";
+import {
+  batch,
+  cleanup,
+  computed,
+  effect,
+  platform,
+  setAccessibilityFocus,
+  signal,
+  Text,
+  View,
+  type ViewRef,
+} from "nsh";
 import { t } from "nsh/i18n";
 import localMark from "../../../../assets/icons/icon-park-outline--document-folder.svg";
 import { Badge } from "../../../components/ui/badge";
@@ -38,6 +49,7 @@ import { LocalImportCard, type LocalPathKind } from "./local-import-card";
 export interface LocalDictionaryConfig {
   directories: string[];
   files: string[];
+  recursive?: boolean;
   /** Source paths left out of lookup. Omitted means every source is on. */
   disabled?: string[];
 }
@@ -55,11 +67,12 @@ function ensureIndex(
   config: LocalDictionaryConfig,
 ): Promise<void> | undefined {
   if (sourceCount(config) === 0) return;
-  const key = [...config.files, ...config.directories].sort().join("\u0000");
+  const recursive = config.recursive === true;
+  const key = JSON.stringify([config.files, config.directories, recursive]);
   const existing = indexRequests.get(key);
   if (existing) return existing;
   const request = runtime
-    .indexLocal(config.files, config.directories)
+    .indexLocal(config.files, config.directories, recursive)
     .then((report) => {
       if (report.failed > 0) {
         log.warn("Some local dictionary sources could not be indexed.", {
@@ -96,7 +109,9 @@ function parseLocalConfig(raw: unknown): LocalDictionaryConfig | null {
   const disabled = readPathList(record.disabled);
   if (directories === null || files === null || disabled === null) return null;
   if (directories.length + files.length > MAX_LOCAL_SOURCES) return null;
-  return { directories, files, disabled };
+  const recursive = record.recursive;
+  if (recursive !== undefined && typeof recursive !== "boolean") return null;
+  return { directories, files, disabled, ...(recursive === undefined ? {} : { recursive }) };
 }
 
 function sourceCount(config: LocalDictionaryConfig): number {
@@ -151,10 +166,11 @@ async function scanConfiguredSources(
 ): Promise<Extract<LocalPreviewState, { status: "ready" }>> {
   const scans = new Map<string, LocalScanResult>();
   const rows = new Map<string, LocalPreviewRow>();
-  for (const path of new Set([...config.directories, ...config.files])) {
+  const directories = new Set(config.directories);
+  for (const path of new Set([...directories, ...config.files])) {
     let result: LocalScanResult;
     try {
-      result = await runtime.scanLocal(path);
+      result = await runtime.scanLocal(path, directories.has(path) && config.recursive === true);
     } catch (error) {
       log.warn("Could not scan a local dictionary path.", error);
       result = {
@@ -224,9 +240,8 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   const draftError = signal<string | null>(null);
   const preview = signal<LocalPreviewState>({ status: "idle" });
   const scriptPrompt = signal<{
-    kind: LocalPathKind;
-    path: string;
     titles: string[];
+    apply: () => void;
   } | null>(null);
   const scriptCheck = signal(false);
   const picking = signal<LocalPathKind | null>(null);
@@ -235,6 +250,8 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   let previewRevision = 0;
   let indexGeneration = 0;
   let indexTimer: ReturnType<typeof setTimeout> | undefined;
+  let recursiveSwitch: ViewRef | undefined;
+  let scriptReturnFocus: ViewRef | undefined;
 
   const config = () => props.binding.config;
   const total = () => sourceCount(config());
@@ -279,7 +296,8 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     const current = config();
     if (
       scannedConfig?.directories === current.directories &&
-      scannedConfig.files === current.files
+      scannedConfig.files === current.files &&
+      scannedConfig.recursive === current.recursive
     ) {
       return;
     }
@@ -328,6 +346,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
         const statuses = await view.runtime.indexStatus(
           saved.config.files,
           saved.config.directories,
+          saved.config.recursive === true,
         );
         if (generation !== indexGeneration) return;
         indexState.set(statuses);
@@ -363,10 +382,69 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     else fileDraft.set("");
   };
 
-  /** The titles of the dictionaries in `path` whose entries carry scripts. */
-  const scriptedTitles = async (path: string): Promise<string[]> => {
+  const applyWithScriptConsent = (titles: string[], apply: () => void, returnFocus?: ViewRef) => {
+    if (titles.length === 0) {
+      apply();
+      return;
+    }
+    scriptReturnFocus = returnFocus;
+    scriptPrompt.set({ titles, apply });
+  };
+
+  const changeRecursive = async (recursive: boolean) => {
+    const current = config();
+    if (!recursive || current.directories.length === 0) {
+      props.onChange({ recursive });
+      return;
+    }
+
+    const knownPaths = new Set(
+      previewRows().flatMap((row) => (row.kind === "source" ? [row.source.path] : [])),
+    );
+    const next = { ...current, recursive };
+    const revision = previewRevision;
+    draftError.set(null);
+    scriptCheck.set(true);
+    props.host.onPreviewBusyChange?.(true);
     try {
-      const scanned = await view.runtime.scanLocal(path);
+      const result = await scanConfiguredSources(view.runtime, next);
+      if (revision !== previewRevision) return;
+
+      const titles = result.rows.flatMap((row) =>
+        row.kind === "source" && row.source.hasScript && !knownPaths.has(row.source.path)
+          ? [row.source.title]
+          : [],
+      );
+      applyWithScriptConsent(
+        titles,
+        () => {
+          batch(() => {
+            scannedConfig = next;
+            props.onChange({ recursive });
+            preview.set(result);
+          });
+        },
+        recursiveSwitch,
+      );
+    } catch (error) {
+      if (revision !== previewRevision) return;
+      log.warn("Could not check dictionaries in subfolders.", error);
+      draftError.set(t("settings.dictionary.local.preview.failed"));
+    } finally {
+      if (revision === previewRevision) {
+        scriptCheck.set(false);
+        props.host.onPreviewBusyChange?.(false);
+      }
+    }
+  };
+
+  /** The titles of the dictionaries in `path` whose entries carry scripts. */
+  const scriptedTitles = async (kind: LocalPathKind, path: string): Promise<string[]> => {
+    try {
+      const scanned = await view.runtime.scanLocal(
+        path,
+        kind === "folder" && config().recursive === true,
+      );
       return scanned.sources.filter((source) => source.hasScript).map((source) => source.title);
     } catch (error) {
       // A dictionary that cannot be read now is not a reason to block adding it.
@@ -393,14 +471,9 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     }
     draftError.set(null);
     scriptCheck.set(true);
-    const titles = await scriptedTitles(value);
+    const titles = await scriptedTitles(kind, value);
     scriptCheck.set(false);
-    if (titles.length > 0) {
-      // The entries run code; the user says they trust where it came from.
-      scriptPrompt.set({ kind, path: value, titles });
-      return;
-    }
-    commitPath(kind, value);
+    applyWithScriptConsent(titles, () => commitPath(kind, value));
   };
 
   const browse = async (kind: LocalPathKind) => {
@@ -471,6 +544,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
               return (
                 <LocalImportCard
                   kind={kind}
+                  sideBySide={wide()}
                   paths={folder ? config().directories : config().files}
                   draft={draft()}
                   disabled={props.disabled || scriptCheck() || picking() !== null}
@@ -483,7 +557,22 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
                   }}
                   onBrowse={() => void browse(kind)}
                   onRemove={(path) => removePath(kind, path)}
-                />
+                >
+                  <If when={folder}>
+                    <Switch
+                      testID="settings-dictionary-local-recursive"
+                      ref={(node) => {
+                        recursiveSwitch = node;
+                      }}
+                      size="sm"
+                      variant="inline"
+                      label={t("settings.dictionary.local.recursive")}
+                      checked={config().recursive === true}
+                      disabled={props.disabled || scriptCheck() || picking() !== null}
+                      onChange={(checked) => void changeRecursive(checked)}
+                    />
+                  </If>
+                </LocalImportCard>
               );
             }}
           </Each>
@@ -541,7 +630,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
             {t("settings.dictionary.local.preview.empty")}
           </Text>
         </If>
-        <If when={preview().status === "loading"}>
+        <If when={preview().status === "loading" || scriptCheck()}>
           <Text class="text-sm text-muted-foreground">
             {t("settings.dictionary.local.preview.loading")}
           </Text>
@@ -703,6 +792,12 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
         onOpenChange={(open) => {
           if (!open) scriptPrompt.set(null);
         }}
+        onClose={() => {
+          const node = scriptReturnFocus;
+          scriptReturnFocus = undefined;
+          node?.focus();
+          if (node) setAccessibilityFocus(node);
+        }}
         title={t("settings.dictionary.local.script.title")}
         description={t("settings.dictionary.local.script.description")}
         size="md"
@@ -723,7 +818,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
               onPress={() => {
                 const pending = scriptPrompt();
                 scriptPrompt.set(null);
-                if (pending) commitPath(pending.kind, pending.path);
+                pending?.apply();
               }}
             />
           </View>
@@ -779,6 +874,7 @@ export function createLocalDictionaryChannel(
         const available = await runtime.sourcesAvailable(
           binding.config.files,
           binding.config.directories,
+          binding.config.recursive === true,
         );
         return available ? { ready: true } : { ready: false, reason: "unconfigured" };
       } catch {
@@ -794,6 +890,7 @@ export function createLocalDictionaryChannel(
           binding.config.files,
           binding.config.directories,
           binding.config.disabled ?? [],
+          binding.config.recursive === true,
         );
       } catch {
         throw new DictionaryChannelError("invalid_response");

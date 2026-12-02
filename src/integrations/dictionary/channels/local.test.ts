@@ -71,6 +71,8 @@ test("local dictionary: config trims, deduplicates, and rejects malformed source
   expect(channel.config.parse({ files: [1] })).toBeNull();
   expect(channel.config.parse({ files: ["   "] })).toBeNull();
   expect(channel.config.parse({ directories: [{ path: "/d" }] })).toBeNull();
+  expect(channel.config.parse({ recursive: "yes" })).toBeNull();
+  expect(channel.config.parse({ directories: ["/d"], recursive: true })?.recursive).toBe(true);
   expect(channel.config.parse(null)).toBeNull();
   expect(channel.config.parse("sources")).toBeNull();
 
@@ -119,6 +121,33 @@ test("local dictionary: describe and readiness follow the configured sources", a
   expect(
     await failing.readiness(makeBinding({ directories: ["/dicts"], files: [] }), host),
   ).toEqual({ ready: false, reason: "unconfigured" });
+});
+
+test("local dictionary: finds a nested hit only when the saved option includes subfolders", async () => {
+  const host = makeHost();
+  const channel = createLocalDictionaryChannel(
+    makeRuntime({
+      sourcesAvailable: async (_files, _folders, recursive) => recursive,
+      lookupLocal: async (_term, _files, _folders, _disabled, recursive) => ({
+        hit: recursive
+          ? {
+              entry: { term: "css", phonetics: [], senses: [] },
+              fullEntry: { dictionary: "nested", term: "css", title: "Nested dictionary" },
+            }
+          : null,
+      }),
+    }),
+  );
+  const shallow = makeBinding({ directories: ["/dicts"], files: [] });
+  expect(await channel.readiness(shallow, host)).toMatchObject({ ready: false });
+  expect(await channel.execute(shallow, INPUT, host)).toMatchObject({ kind: "not_found" });
+
+  const recursive = makeBinding({ ...shallow.config, recursive: true });
+  expect(await channel.readiness(recursive, host)).toMatchObject({ ready: true });
+  expect(await channel.execute(recursive, INPUT, host)).toMatchObject({
+    kind: "entry",
+    entry: { fullEntry: { title: "Nested dictionary" } },
+  });
 });
 
 test("local dictionary: an empty draft cannot be saved", () => {

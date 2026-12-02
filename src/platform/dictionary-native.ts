@@ -84,13 +84,14 @@ export interface LocalRenderedEntry {
 
 /** Native dictionary operations, narrowed for feature code and replaceable in tests. */
 export interface LocalDictionaryRuntime {
-  scanLocal(directory: string): Promise<LocalScanResult>;
-  sourcesAvailable(files: string[], directories: string[]): Promise<boolean>;
+  scanLocal(directory: string, recursive: boolean): Promise<LocalScanResult>;
+  sourcesAvailable(files: string[], directories: string[], recursive: boolean): Promise<boolean>;
   lookupLocal(
     term: string,
     files: string[],
     directories: string[],
     disabled: string[],
+    recursive: boolean,
   ): Promise<LocalLookup>;
   lookupInDictionary(dictionary: string, term: string): Promise<LocalLookup>;
   renderEntry(
@@ -101,22 +102,29 @@ export interface LocalDictionaryRuntime {
   readResource(dictionary: string, key: string): Promise<Uint8Array>;
   pickLocalDirectory(): Promise<string | null>;
   pickLocalFiles(): Promise<string[] | null>;
-  indexLocal(files: string[], directories: string[]): Promise<LocalIndexReport>;
-  indexStatus(files: string[], directories: string[]): Promise<LocalIndexStatus[]>;
+  indexLocal(files: string[], directories: string[], recursive: boolean): Promise<LocalIndexReport>;
+  indexStatus(
+    files: string[],
+    directories: string[],
+    recursive: boolean,
+  ): Promise<LocalIndexStatus[]>;
 }
 
 /** The production runtime backed by the native dictionary module. */
 export const nativeDictionaryRuntime: LocalDictionaryRuntime = {
-  scanLocal: (directory) => DictionaryNative.scanLocal(directory),
-  sourcesAvailable: (files, directories) => DictionaryNative.sourcesAvailable(files, directories),
-  lookupLocal: (term, files, directories, disabled) =>
-    DictionaryNative.lookupLocal(term, files, directories, disabled),
+  scanLocal: (directory, recursive) => DictionaryNative.scanLocal(directory, recursive),
+  sourcesAvailable: (files, directories, recursive) =>
+    DictionaryNative.sourcesAvailable(files, directories, recursive),
+  lookupLocal: (term, files, directories, disabled, recursive) =>
+    DictionaryNative.lookupLocal(term, files, directories, disabled, recursive),
   lookupInDictionary: (dictionary, term) => DictionaryNative.lookupInDictionary(dictionary, term),
   renderEntry: (dictionary, term, includeAssets) =>
     DictionaryNative.renderEntry(dictionary, term, includeAssets),
   readResource: (dictionary, key) => DictionaryNative.readResource(dictionary, key),
   pickLocalDirectory: () => DictionaryNative.pickLocalDirectory(),
   pickLocalFiles: () => DictionaryNative.pickLocalFiles(),
-  indexLocal: (files, directories) => DictionaryNative.indexLocal(files, directories),
-  indexStatus: (files, directories) => DictionaryNative.indexStatus(files, directories),
+  indexLocal: (files, directories, recursive) =>
+    DictionaryNative.indexLocal(files, directories, recursive),
+  indexStatus: (files, directories, recursive) =>
+    DictionaryNative.indexStatus(files, directories, recursive),
 };

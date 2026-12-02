@@ -49,11 +49,11 @@ fn copy_v2(directory: &Path) -> PathBuf {
 }
 
 fn lookup(term: &str, paths: &[PathBuf]) -> LocalLookup {
-    lookup_local_sync(term, &file_list(paths), &[], &[]).expect("lookup")
+    lookup_local_sync(term, &file_list(paths), &[], &[], false).expect("lookup")
 }
 
 fn lookup_in_directory(term: &str, directory: &Path) -> LocalLookup {
-    lookup_local_sync(term, &[], &[path_string(directory)], &[]).expect("lookup")
+    lookup_local_sync(term, &[], &[path_string(directory)], &[], false).expect("lookup")
 }
 
 fn token_for(term: &str, paths: &[PathBuf]) -> String {
@@ -232,7 +232,7 @@ mod scan {
     fn reports_a_valid_v2_row_with_title_entries_bytes_and_resources() {
         let directory = temp_dir();
         let mdx = copy_v2(directory.path());
-        let result = scan_sync(&path_string(directory.path())).expect("scan");
+        let result = scan_sync(&path_string(directory.path()), false).expect("scan");
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         assert_eq!(result.sources.len(), 1);
         let source = &result.sources[0];
@@ -255,7 +255,7 @@ mod scan {
         let directory = temp_dir();
         copy_v2(directory.path());
         fs::write(directory.path().join("broken.mdx"), corrupt_mdx()).expect("write broken file");
-        let result = scan_sync(&path_string(directory.path())).expect("scan");
+        let result = scan_sync(&path_string(directory.path()), false).expect("scan");
         assert_eq!(result.sources.len(), 1);
         assert_eq!(result.errors.len(), 1);
         assert_eq!(result.errors[0].code, "corrupt");
@@ -263,15 +263,75 @@ mod scan {
     }
 
     #[test]
+    fn recursive_scan_includes_nested_files_after_top_level_files() {
+        let directory = temp_dir();
+        let root = directory.path();
+        let child = root.join("chapter").join("subfolder");
+        fs::create_dir_all(&child).expect("create subfolder");
+        let direct = copy_fixture(&v2_mdx(), root, "z-direct.mdx");
+        let nested = copy_fixture(&v2_mdx(), &child, "a-nested.MDX");
+        copy_fixture(&v2_mdd(), &child, "a-nested.mdd");
+
+        let shallow = scan_sync(&path_string(root), false).expect("scan folder");
+        assert_eq!(shallow.sources.len(), 1);
+        assert_eq!(
+            shallow.sources[0].path,
+            path_string(&canonical_or_original(&direct))
+        );
+
+        let deep = scan_sync(&path_string(root), true).expect("scan subfolders");
+        assert!(deep.errors.is_empty());
+        assert_eq!(deep.sources.len(), 2);
+        assert_eq!(deep.sources[0].path, shallow.sources[0].path);
+        assert_eq!(
+            deep.sources[1].path,
+            path_string(&canonical_or_original(&nested))
+        );
+        assert!(deep.sources[1].has_resources);
+    }
+
+    #[test]
+    fn a_nested_dictionary_is_available_indexed_and_searchable_only_in_recursive_mode() {
+        let directory = temp_dir();
+        let child = directory.path().join("chapter").join("subfolder");
+        fs::create_dir_all(&child).expect("create subfolder");
+        let mdx = copy_v2(&child);
+        let folders = [path_string(directory.path())];
+        let data = temp_dir();
+
+        assert!(!sources_available_sync(&[], &folders, false));
+        assert!(sources_available_sync(&[], &folders, true));
+        let fallback = lookup_local_sync("css", &[], &folders, &[], true).expect("direct lookup");
+        assert!(fallback.hit.is_some());
+
+        let report = index_local_at(data.path(), &[], &folders, false).expect("shallow index");
+        assert_eq!(report.indexed, 0);
+        let report = index_local_at(data.path(), &[], &folders, true).expect("recursive index");
+        assert_eq!(report.indexed, 1);
+        let status = index_status_at(data.path(), &[], &folders, true).expect("index status");
+        assert_eq!(status.len(), 1);
+        assert_eq!(status[0].path, path_string(&canonical_or_original(&mdx)));
+        assert_eq!(status[0].state, "ready");
+        let indexed =
+            lookup_local_at(data.path(), "css", &[], &folders, &[], true).expect("lookup");
+        assert!(indexed.hit.is_some());
+        assert!(!indexed.index_pending);
+
+        let shallow =
+            lookup_local_at(data.path(), "css", &[], &folders, &[], false).expect("lookup");
+        assert!(shallow.hit.is_none());
+    }
+
+    #[test]
     fn a_dictionary_without_scripts_says_so() {
-        let result = scan_sync(&path_string(&redirects_mdx())).expect("scan");
+        let result = scan_sync(&path_string(&redirects_mdx()), false).expect("scan");
         assert_eq!(result.sources.len(), 1);
         assert!(!result.sources[0].has_script);
     }
 
     #[test]
     fn scans_a_single_mdx_file_path() {
-        let result = scan_sync(&path_string(&v2_mdx())).expect("scan");
+        let result = scan_sync(&path_string(&v2_mdx()), false).expect("scan");
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         assert_eq!(result.sources.len(), 1);
         assert_eq!(result.sources[0].entries, 7);
@@ -282,7 +342,7 @@ mod scan {
         let directory = temp_dir();
         let path = directory.path().join("broken.mdx");
         fs::write(&path, corrupt_mdx()).expect("write broken file");
-        let result = scan_sync(&path_string(&path)).expect("scan");
+        let result = scan_sync(&path_string(&path), false).expect("scan");
         assert!(result.sources.is_empty());
         assert_eq!(result.errors.len(), 1);
         assert_eq!(result.errors[0].code, "corrupt");
@@ -331,6 +391,7 @@ mod lookup {
             &[],
             &[path_string(directory.path())],
             &[path_string(&second)],
+            false,
         )
         .expect("lookup");
         assert_eq!(disabled.hits.len(), 1);
@@ -405,7 +466,8 @@ mod lookup {
     #[test]
     fn a_missing_configured_directory_is_a_read_failure() {
         let missing = temp_dir().path().join("no-such-directory");
-        let result = lookup_local_sync("css", &[], &[path_string(&missing)], &[]).expect("lookup");
+        let result =
+            lookup_local_sync("css", &[], &[path_string(&missing)], &[], false).expect("lookup");
         assert!(result.hit.is_none());
         assert_eq!(result.failure.as_deref(), Some("open_failed"));
     }
@@ -463,6 +525,7 @@ mod lookup {
             &file_list(&[v2_mdx()]),
             &[path_string(directory.path())],
             &[],
+            false,
         )
         .expect("lookup");
         assert_eq!(
@@ -911,21 +974,35 @@ mod sources_available {
     #[test]
     fn reports_availability_without_reopening_a_parser() {
         let empty = temp_dir();
-        assert!(!sources_available_sync(&[], &[]));
+        assert!(!sources_available_sync(&[], &[], false));
         assert!(!sources_available_sync(
             &[path_string(&temp_dir().path().join("missing.mdx"))],
-            &[]
+            &[],
+            false,
         ));
-        assert!(sources_available_sync(&[path_string(&v2_mdx())], &[]));
-        assert!(sources_available_sync(&[], &[path_string(&fixtures())]));
+        assert!(sources_available_sync(
+            &[path_string(&v2_mdx())],
+            &[],
+            false
+        ));
+        assert!(sources_available_sync(
+            &[],
+            &[path_string(&fixtures())],
+            false
+        ));
 
         let directory = temp_dir();
         fs::write(directory.path().join("notes.txt"), b"not a dictionary").expect("write");
         assert!(!sources_available_sync(
             &[],
-            &[path_string(directory.path())]
+            &[path_string(directory.path())],
+            false,
         ));
-        assert!(!sources_available_sync(&[], &[path_string(empty.path())]));
+        assert!(!sources_available_sync(
+            &[],
+            &[path_string(empty.path())],
+            false
+        ));
     }
 }
 
@@ -1055,7 +1132,8 @@ mod index_lookup {
     use super::*;
 
     fn baseline(term: &str, paths: &[PathBuf], directory: &Path) -> LocalLookup {
-        lookup_local_at(directory, term, &file_list(paths), &[], &[]).expect("baseline lookup")
+        lookup_local_at(directory, term, &file_list(paths), &[], &[], false)
+            .expect("baseline lookup")
     }
 
     #[test]
@@ -1067,15 +1145,16 @@ mod index_lookup {
         assert!(from_mdx.index_pending);
         let summary = from_mdx.hit.as_ref().expect("baseline hit").entry.clone();
 
-        let report = index_local_at(index.path(), &file_list(&paths), &[]).expect("import");
+        let report = index_local_at(index.path(), &file_list(&paths), &[], false).expect("import");
         assert_eq!(report.indexed, 1);
         assert_eq!(report.failed, 0);
-        let indexed = lookup_local_at(index.path(), "css", &file_list(&paths), &[], &[])
+        let indexed = lookup_local_at(index.path(), "css", &file_list(&paths), &[], &[], false)
             .expect("indexed lookup");
         assert!(!indexed.index_pending);
         assert_eq!(indexed.hit.as_ref().expect("indexed hit").entry, summary);
 
-        let statuses = index_status_at(index.path(), &file_list(&paths), &[]).expect("status");
+        let statuses =
+            index_status_at(index.path(), &file_list(&paths), &[], false).expect("status");
         assert_eq!(statuses.len(), 1);
         assert_eq!(statuses[0].state, "ready");
         assert!(statuses[0].entries > 0);
@@ -1087,7 +1166,8 @@ mod index_lookup {
         let result = baseline("css", &[v2_mdx()], empty.path());
         assert!(result.index_pending);
         assert_eq!(result.hit.as_ref().expect("hit").entry.term, "css");
-        let statuses = index_status_at(empty.path(), &file_list(&[v2_mdx()]), &[]).expect("status");
+        let statuses =
+            index_status_at(empty.path(), &file_list(&[v2_mdx()]), &[], false).expect("status");
         assert_eq!(statuses[0].state, "missing");
     }
 
@@ -1107,8 +1187,8 @@ mod index_lookup {
         let baseline_render =
             render_entry_at(empty.path(), &baseline_token, "css", false).expect("baseline render");
 
-        index_local_at(index.path(), &file_list(&paths), &[]).expect("import");
-        let indexed = lookup_local_at(index.path(), "css", &file_list(&paths), &[], &[])
+        index_local_at(index.path(), &file_list(&paths), &[], false).expect("import");
+        let indexed = lookup_local_at(index.path(), "css", &file_list(&paths), &[], &[], false)
             .expect("indexed lookup");
         let token = indexed
             .hit
@@ -1132,9 +1212,16 @@ mod index_lookup {
         let paths = [v2_mdx()];
         let redirect = baseline("redirect", &paths, empty.path());
         let redirect_summary = redirect.hit.as_ref().expect("redirect hit").entry.clone();
-        index_local_at(index.path(), &file_list(&paths), &[]).expect("import");
-        let indexed = lookup_local_at(index.path(), "redirect", &file_list(&paths), &[], &[])
-            .expect("indexed redirect");
+        index_local_at(index.path(), &file_list(&paths), &[], false).expect("import");
+        let indexed = lookup_local_at(
+            index.path(),
+            "redirect",
+            &file_list(&paths),
+            &[],
+            &[],
+            false,
+        )
+        .expect("indexed redirect");
         assert_eq!(
             indexed.hit.as_ref().expect("redirect").entry,
             redirect_summary
@@ -1156,16 +1243,19 @@ mod index_lookup {
     fn index_api_skips_ready_and_reports_bad_sources() {
         let index = temp_dir();
         let paths = [v2_mdx()];
-        let first = index_local_at(index.path(), &file_list(&paths), &[]).expect("first import");
+        let first =
+            index_local_at(index.path(), &file_list(&paths), &[], false).expect("first import");
         assert_eq!(first.indexed, 1);
         assert_eq!(first.skipped, 0);
-        let second = index_local_at(index.path(), &file_list(&paths), &[]).expect("second import");
+        let second =
+            index_local_at(index.path(), &file_list(&paths), &[], false).expect("second import");
         assert_eq!(second.indexed, 0);
         assert_eq!(second.skipped, 1);
 
         let bad = index.path().join("bad.mdx");
         fs::write(&bad, corrupt_mdx()).expect("write bad mdx");
-        let report = index_local_at(index.path(), &file_list(&[bad]), &[]).expect("bad import");
+        let report =
+            index_local_at(index.path(), &file_list(&[bad]), &[], false).expect("bad import");
         assert_eq!(report.failed, 1);
     }
 }

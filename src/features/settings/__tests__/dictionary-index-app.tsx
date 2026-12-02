@@ -9,9 +9,9 @@ function IndexApp() {
   const result = signal("loading");
   void (async () => {
     try {
-      const report = await DictionaryNative.indexLocal([FIXTURE], []);
-      const status = await DictionaryNative.indexStatus([FIXTURE], []);
-      const lookup = await DictionaryNative.lookupLocal("css", [FIXTURE], [], []);
+      const report = await DictionaryNative.indexLocal([FIXTURE], [], false);
+      const status = await DictionaryNative.indexStatus([FIXTURE], [], false);
+      const lookup = await DictionaryNative.lookupLocal("css", [FIXTURE], [], [], false);
       const token = lookup.hit?.fullEntry?.dictionary;
       const render = token ? await DictionaryNative.renderEntry(token, "css", false) : null;
       result.set(JSON.stringify({ report, status, lookup, html: render?.html ?? "" }));

@@ -420,6 +420,7 @@ settings:
       importTitle: 导入词典
       importFormats: 自动加载配套的 MDD 资源文件。
       folders: 扫描文件夹
+      recursive: 包含子文件夹
       files: 独立 MDX 文件
       folderPath: 文件夹路径
       filePath: MDX 文件路径

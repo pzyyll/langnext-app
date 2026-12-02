@@ -37,7 +37,7 @@ function App() {
   const state = signal<DictionaryDrawerState>({ open: true, canGoBack: false, active: null });
   void (async () => {
     try {
-      const lookup = await DictionaryNative.lookupLocal("css", [FIRST, SECOND], [], []);
+      const lookup = await DictionaryNative.lookupLocal("css", [FIRST, SECOND], [], [], false);
       const hits = lookup.hits ?? (lookup.hit ? [lookup.hit] : []);
       if (hits.length < 2) {
         status.set(`hits:${hits.length}`);

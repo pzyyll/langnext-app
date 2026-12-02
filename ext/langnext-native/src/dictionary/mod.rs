@@ -15,6 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mdict_analysis::{Error as MdictError, Limits, Mdd, Mdx};
 use nsh_core::prelude::*;
+use walkdir::WalkDir;
 
 mod extract;
 pub(crate) mod index;
@@ -234,13 +235,13 @@ pub struct DictionaryNative;
 
 #[module]
 impl DictionaryNative {
-    /// Scans one directory, or one MDX file, off the UI thread.
-    pub async fn scan_local(directory: String) -> Result<LocalScanResult, String> {
+    /// Scans one directory (optionally with subfolders), or one MDX file, off the UI thread.
+    pub async fn scan_local(directory: String, recursive: bool) -> Result<LocalScanResult, String> {
         let target = directory.trim().to_owned();
         if target.is_empty() {
             return Err(code::INVALID_INPUT.to_owned());
         }
-        blocking(move || scan_sync(&target))
+        blocking(move || scan_sync(&target, recursive))
             .await
             .map_err(|_| code::UNKNOWN.to_owned())?
     }
@@ -249,8 +250,9 @@ impl DictionaryNative {
     pub async fn sources_available(
         files: Vec<String>,
         directories: Vec<String>,
+        recursive: bool,
     ) -> Result<bool, String> {
-        blocking(move || sources_available_sync(&files, &directories))
+        blocking(move || sources_available_sync(&files, &directories, recursive))
             .await
             .map_err(|_| code::UNKNOWN.to_owned())
     }
@@ -261,11 +263,19 @@ impl DictionaryNative {
         files: Vec<String>,
         directories: Vec<String>,
         disabled: Vec<String>,
+        recursive: bool,
     ) -> Result<LocalLookup, String> {
         let directory = data_dir();
         blocking(move || match directory {
-            Some(directory) => lookup_local_at(&directory, &term, &files, &directories, &disabled),
-            None => lookup_local_sync(&term, &files, &directories, &disabled),
+            Some(directory) => lookup_local_at(
+                &directory,
+                &term,
+                &files,
+                &directories,
+                &disabled,
+                recursive,
+            ),
+            None => lookup_local_sync(&term, &files, &directories, &disabled, recursive),
         })
         .await
         .map_err(|_| code::UNKNOWN.to_owned())?
@@ -311,9 +321,10 @@ impl DictionaryNative {
     pub async fn index_local(
         files: Vec<String>,
         directories: Vec<String>,
+        recursive: bool,
     ) -> Result<LocalIndexReport, String> {
         let directory = data_dir().ok_or_else(|| code::OPEN_FAILED.to_owned())?;
-        blocking(move || index_local_at(&directory, &files, &directories))
+        blocking(move || index_local_at(&directory, &files, &directories, recursive))
             .await
             .map_err(|_| code::UNKNOWN.to_owned())?
     }
@@ -322,9 +333,10 @@ impl DictionaryNative {
     pub async fn index_status(
         files: Vec<String>,
         directories: Vec<String>,
+        recursive: bool,
     ) -> Result<Vec<LocalIndexStatus>, String> {
         let directory = data_dir().ok_or_else(|| code::OPEN_FAILED.to_owned())?;
-        blocking(move || index_status_at(&directory, &files, &directories))
+        blocking(move || index_status_at(&directory, &files, &directories, recursive))
             .await
             .map_err(|_| code::UNKNOWN.to_owned())?
     }
@@ -391,7 +403,7 @@ fn reader_limits() -> Limits {
     }
 }
 
-fn scan_sync(target: &str) -> Result<LocalScanResult, String> {
+fn scan_sync(target: &str, recursive: bool) -> Result<LocalScanResult, String> {
     let path = Path::new(target);
     let metadata = fs::metadata(path).map_err(|_| code::OPEN_FAILED.to_owned())?;
     let mut result = LocalScanResult {
@@ -405,8 +417,9 @@ fn scan_sync(target: &str) -> Result<LocalScanResult, String> {
     if !metadata.is_dir() {
         return Err(code::INVALID_INPUT.to_owned());
     }
-    let files = list_mdx_files(path).map_err(|_| code::OPEN_FAILED.to_owned())?;
-    for file in files.into_iter().take(MAX_SOURCES) {
+    let files =
+        list_mdx_files(path, recursive, MAX_SOURCES).map_err(|_| code::OPEN_FAILED.to_owned())?;
+    for file in files {
         scan_one(&file, &mut result);
     }
     Ok(result)
@@ -492,7 +505,7 @@ fn read_scan_source(path: &str) -> Result<LocalScanSource, String> {
 
 // --- Availability ------------------------------------------------------------
 
-fn sources_available_sync(files: &[String], directories: &[String]) -> bool {
+fn sources_available_sync(files: &[String], directories: &[String], recursive: bool) -> bool {
     let file_ready = files.iter().any(|file| {
         let file = file.trim();
         !file.is_empty() && has_mdx_extension(Path::new(file)) && Path::new(file).is_file()
@@ -503,7 +516,7 @@ fn sources_available_sync(files: &[String], directories: &[String]) -> bool {
     directories.iter().any(|directory| {
         let directory = directory.trim();
         !directory.is_empty()
-            && list_mdx_files(Path::new(directory))
+            && list_mdx_files(Path::new(directory), recursive, 1)
                 .map(|files| !files.is_empty())
                 .unwrap_or(false)
     })
@@ -555,11 +568,12 @@ fn lookup_local_sync(
     files: &[String],
     directories: &[String],
     disabled: &[String],
+    recursive: bool,
 ) -> Result<LocalLookup, String> {
     if term.is_empty() {
         return Err(code::INVALID_INPUT.to_owned());
     }
-    let sources = resolve_sources(files, directories);
+    let sources = resolve_sources(files, directories, recursive);
     if sources.paths.is_empty() && sources.failures.is_empty() {
         return Ok(finished_lookup(Vec::new(), None, false));
     }
@@ -774,11 +788,12 @@ fn lookup_local_at(
     files: &[String],
     directories: &[String],
     disabled: &[String],
+    recursive: bool,
 ) -> Result<LocalLookup, String> {
     if term.is_empty() {
         return Err(code::INVALID_INPUT.to_owned());
     }
-    let sources = resolve_sources(files, directories);
+    let sources = resolve_sources(files, directories, recursive);
     if sources.paths.is_empty() && sources.failures.is_empty() {
         return Ok(finished_lookup(Vec::new(), None, false));
     }
@@ -917,8 +932,9 @@ fn index_local_at(
     directory: &Path,
     files: &[String],
     directories: &[String],
+    recursive: bool,
 ) -> Result<LocalIndexReport, String> {
-    let sources = resolve_sources(files, directories);
+    let sources = resolve_sources(files, directories, recursive);
     let mut index = index::DictionaryIndex::open_at(directory)?;
     let _guard = lock(&IMPORT_LOCK);
     index.reset_interrupted_imports()?;
@@ -971,8 +987,9 @@ fn index_status_at(
     directory: &Path,
     files: &[String],
     directories: &[String],
+    recursive: bool,
 ) -> Result<Vec<LocalIndexStatus>, String> {
-    let sources = resolve_sources(files, directories);
+    let sources = resolve_sources(files, directories, recursive);
     let index = index::DictionaryIndex::open_at(directory)?;
     let mut statuses = Vec::with_capacity(sources.paths.len());
     for path in &sources.paths {
@@ -1060,7 +1077,7 @@ struct SourceSet {
     failures: Vec<&'static str>,
 }
 
-fn resolve_sources(files: &[String], directories: &[String]) -> SourceSet {
+fn resolve_sources(files: &[String], directories: &[String], recursive: bool) -> SourceSet {
     let mut paths = Vec::new();
     let mut seen = HashSet::new();
     let mut failures = Vec::new();
@@ -1081,7 +1098,7 @@ fn resolve_sources(files: &[String], directories: &[String]) -> SourceSet {
         if directory.is_empty() {
             continue;
         }
-        match list_mdx_files(Path::new(directory)) {
+        match list_mdx_files(Path::new(directory), recursive, MAX_SOURCES) {
             Ok(files) => {
                 for file in files {
                     push_unique(&mut paths, &mut seen, &file);
@@ -1101,23 +1118,43 @@ fn push_unique(paths: &mut Vec<PathBuf>, seen: &mut HashSet<PathBuf>, path: &Pat
     }
 }
 
-fn list_mdx_files(directory: &Path) -> std::io::Result<Vec<PathBuf>> {
-    let mut files = fs::read_dir(directory)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file() && has_mdx_extension(path))
-        .collect::<Vec<_>>();
-    files.sort_by(|left, right| {
-        let left_name = left
-            .file_name()
-            .map(|name| name.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        let right_name = right
-            .file_name()
-            .map(|name| name.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        left_name.cmp(&right_name).then_with(|| left.cmp(right))
-    });
+fn list_mdx_files(
+    directory: &Path,
+    recursive: bool,
+    limit: usize,
+) -> std::io::Result<Vec<PathBuf>> {
+    if !directory.metadata()?.is_dir() {
+        return Err(std::io::ErrorKind::NotADirectory.into());
+    }
+    let walker = WalkDir::new(directory)
+        .min_depth(1)
+        .max_depth(if recursive { usize::MAX } else { 1 })
+        .follow_links(false)
+        .sort_by(|left, right| {
+            // Keep top-level files in their existing order before descending.
+            let left_name = left.file_name().to_string_lossy().to_lowercase();
+            let right_name = right.file_name().to_string_lossy().to_lowercase();
+            left.file_type()
+                .is_dir()
+                .cmp(&right.file_type().is_dir())
+                .then_with(|| left_name.cmp(&right_name))
+                .then_with(|| left.path().cmp(right.path()))
+        });
+    let mut files = Vec::new();
+    for entry in walker {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) if error.depth() == 0 => return Err(error.into()),
+            Err(_) => continue,
+        };
+        let path = entry.path();
+        if has_mdx_extension(path) && path.is_file() {
+            files.push(entry.into_path());
+            if files.len() == limit {
+                break;
+            }
+        }
+    }
     Ok(files)
 }
 

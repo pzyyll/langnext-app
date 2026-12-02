@@ -10,9 +10,11 @@ The import panel separates scan folders from standalone MDX files. It stacks the
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ---------------------- |
 | Import, clear, remove, and Save hover and press                    | Shared `pressScale` feedback                                                     | No transition or scale |
 | Path and search field focus; sort selection                        | Shared `navigationFeedback` and focus ring                                       | Immediate change       |
-| Dictionary enabled state                                           | Shared switch track and thumb transitions                                        | Immediate change       |
+| Dictionary enabled state and subfolder switch                      | Shared switch track and thumb transitions                                        | Immediate change       |
 | Script consent opens or closes                                     | Shared `dialogAnimation` and focus handling                                      | Instant open or close  |
 | Counts, scan and index status, filtering, sorting, and pane resize | Update in place; do not animate rows away from the search field or during resize | Same                   |
+
+The **Include subfolders** switch applies to all scan folders, not to standalone files. The default is off. Switching on checks new dictionaries for scripts before the draft changes. The preview uses the draft; lookup and indexing use the saved setting.
 
 The settings pane owns scrolling. The page adds no drag or live folder monitoring.
 

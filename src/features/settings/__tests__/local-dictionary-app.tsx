@@ -17,7 +17,7 @@ export const LOCAL_DICTIONARY_TEST_STORAGE_KEY = "integrations.dictionary.local-
 let indexStatusReads = 0;
 
 const stubRuntime: LocalDictionaryRuntime = {
-  scanLocal: async (directory) => {
+  scanLocal: async (directory, recursive) => {
     const scanDelay = Number((await Storage.getItem("__test.scanDelay")) ?? "0");
     if (scanDelay > 0) await new Promise((resolve) => setTimeout(resolve, scanDelay));
     if (directory.includes("missing")) throw new Error("open_failed");
@@ -43,19 +43,27 @@ const stubRuntime: LocalDictionaryRuntime = {
         errors: [],
       };
     }
-    return {
-      sources: [
-        {
-          path: directory,
-          title: directory === "/picked/one.mdx" ? "Bilingual dictionary" : "Demo dictionary",
-          entries: directory === "/picked/one.mdx" ? 120 : 7,
-          bytes: 2048,
-          hasResources: directory !== "/picked/one.mdx",
-          hasScript: directory.includes("scripted"),
-        },
-      ],
-      errors: [],
-    };
+    const sources = [
+      {
+        path: directory,
+        title: directory === "/picked/one.mdx" ? "Bilingual dictionary" : "Demo dictionary",
+        entries: directory === "/picked/one.mdx" ? 120 : 7,
+        bytes: 2048,
+        hasResources: directory !== "/picked/one.mdx",
+        hasScript: directory.includes("scripted"),
+      },
+    ];
+    if (recursive && directory === "/dicts") {
+      sources.push({
+        path: "/dicts/subfolder/nested.mdx",
+        title: "Nested dictionary",
+        entries: 54,
+        bytes: 4096,
+        hasResources: false,
+        hasScript: (await Storage.getItem("__test.nestedScripts")) === "yes",
+      });
+    }
+    return { sources, errors: [] };
   },
   sourcesAvailable: async (files, directories) => files.length + directories.length > 0,
   lookupLocal: async () => ({ hit: null, failure: null }),

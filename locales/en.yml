@@ -420,6 +420,7 @@ settings:
       importTitle: Import dictionaries
       importFormats: Companion MDD files load automatically.
       folders: Scan folders
+      recursive: Include subfolders
       files: Standalone MDX files
       folderPath: Folder path
       filePath: MDX file path
