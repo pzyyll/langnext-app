@@ -107,6 +107,8 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 
 **Gate result (2026-12-03, Windows):** Failed. The origin served the entry and WebView2 decoded the 520 KiB image, but a dictionary script's top-level navigation reached the disallowed listener (`/navigation-probe=1`) before WebView2 denied it; NSH also logged that the navigation was not granted. The subresource probe stayed at zero. A CSP sandbox did not stop the request. The prototype is removed and no `runtimeOrigin` grant is present. Do not enable Phase C on this transport; choose another verified transport in a separate plan.
 
+**Transport note:** NSH 0.8.0 does implement app-served URL schemes on Windows (`nsh_core::web_resource`; `nsh-platform-windows/src/native/web_scheme.rs` uses `WebResourceRequested`), but the TSX `WebView` exposes no scheme-registration prop. A separate plan must either expose that capability or move the entry view to a Rust web view before it can test a custom-scheme transport.
+
 ### Task 7: Retain Styles and Interactive Markup
 
 **Seam:** Entry. **Depends on:** Task 6 for large resources. **Files:** `dictionary/render.rs`, `dictionary/resource_origin.rs`, `dictionary-document.ts`, and the Windows parity test and app.
