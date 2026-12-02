@@ -1,16 +1,37 @@
-// ABOUTME: A press on a dictionary tab selects that hit in the drawer.
-// ABOUTME: It mounts the real tab row and shows which index the press reported.
-import { effect, mount, signal, Text, View } from "nsh";
+// ABOUTME: A press on a dictionary tab or switcher selects that hit in the drawer.
+// ABOUTME: Supports default, overflowing ("many"), and short ("two") dictionary lists via storage.
+import { effect, mount, signal, Storage, Text, View } from "nsh";
 import { loadLanguage } from "../../settings/language";
 import { DictionarySourceTabs } from "../dictionary-source-tabs";
 
-const TITLES = ["牛津高阶", "简明英汉字典增强版", "柯林斯高阶"];
+const SCENARIO_STORAGE_KEY = "test.dictionaryTabs.scenario";
 
-const DICTIONARY_TEXT: Record<string, string> = {
-  牛津高阶: "牛津高阶的词条",
-  简明英汉字典增强版: "简明英汉字典增强版的词条",
-  柯林斯高阶: "柯林斯高阶的词条",
-};
+const SCENARIOS = {
+  default: {
+    titles: ["牛津高阶", "简明英汉字典增强版", "柯林斯高阶"],
+    containerClass: "w-[480px] flex-col gap-2 bg-background p-4",
+    drawerStyle: false,
+  },
+  many: {
+    titles: [
+      "ODE",
+      "牛朗韦柯反查合集",
+      "简明英汉字典增强版",
+      "柯林斯 COBUILD 高阶英汉双解词典",
+      "朗文当代高级英语辞典",
+      "韦氏高阶",
+    ],
+    containerClass: "w-[340px] flex-col gap-2 bg-surface-subtle",
+    drawerStyle: true,
+  },
+  two: {
+    titles: ["ODE", "朗文"],
+    containerClass: "w-[340px] flex-col gap-2 bg-surface-subtle",
+    drawerStyle: true,
+  },
+} as const;
+
+type ScenarioName = keyof typeof SCENARIOS;
 
 let mounts = 0;
 
@@ -25,34 +46,42 @@ function EntryBody(props: { title: string }) {
   const loaded = signal("");
   effect(() => {
     const title = props.title;
-    loaded.set(DICTIONARY_TEXT[title] ?? "");
+    loaded.set(`${title}的词条`);
   });
   return <Text testID="dictionary-entry-body">{loaded()}</Text>;
 }
 
-function App() {
+function App(props: { scenario: ScenarioName }) {
+  const config = SCENARIOS[props.scenario];
+  const titles = config.titles;
   const selected = signal(0);
-  const show = signal(true);
+  const menuOpen = signal(false);
   return (
-    <View class="w-[480px] flex-col gap-2 bg-background p-4">
-      <If when={show()}>
+    <View class={config.containerClass}>
+      <View class={config.drawerStyle ? "border-b border-border/70 px-4" : undefined}>
         <DictionarySourceTabs
-          titles={TITLES}
+          titles={[...titles]}
           selected={selected()}
           testIdPrefix="dictionary-source-tab"
           onSelect={(index) => selected.set(index)}
+          onMenuOpenChange={(open) => menuOpen.set(open)}
         />
-      </If>
-      <Text testID="dictionary-source-chosen">{`选中:${TITLES[selected()]}`}</Text>
-      <EntryBody title={TITLES[selected()]} />
-      <Each of={[TITLES[selected()]]} key={(title) => title}>
-        {(title) => <Mounted title={title()} />}
-      </Each>
+      </View>
+      <View class={config.drawerStyle ? "gap-1 px-4 pb-3" : "gap-1"}>
+        <Text testID="dictionary-source-chosen">{`选中:${titles[selected()]}`}</Text>
+        <Text testID="dictionary-source-menu-open">{`菜单:${menuOpen() ? "开" : "关"}`}</Text>
+        <EntryBody title={titles[selected()]} />
+        <Each of={[titles[selected()]]} key={(title) => title}>
+          {(title) => <Mounted title={title()} />}
+        </Each>
+      </View>
     </View>
   );
 }
 
 void (async () => {
   await loadLanguage();
-  mount(App);
+  const saved = await Storage.getItem(SCENARIO_STORAGE_KEY);
+  const scenario: ScenarioName = saved === "many" || saved === "two" ? saved : "default";
+  mount(() => <App scenario={scenario} />);
 })();

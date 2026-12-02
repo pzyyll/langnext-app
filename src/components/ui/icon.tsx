@@ -43,6 +43,7 @@ import mdiFileOutlineIcon from "../../../assets/icons/mdi--file-outline.svg";
 import mdiFlashIcon from "../../../assets/icons/mdi--flash.svg";
 import mdiFlashOutlineIcon from "../../../assets/icons/mdi--flash-outline.svg";
 import mdiFolderOutlineIcon from "../../../assets/icons/mdi--folder-outline.svg";
+import mdiFormatListBulletedIcon from "../../../assets/icons/mdi--format-list-bulleted.svg";
 import mdiHistoryIcon from "../../../assets/icons/mdi--history.svg";
 import mdiLanguageMarkdownIcon from "../../../assets/icons/mdi--language-markdown.svg";
 import mdiLanguageMarkdownOutlineIcon from "../../../assets/icons/mdi--language-markdown-outline.svg";
@@ -120,6 +121,7 @@ const ICONS = {
   "mdi:flash": mdiFlashIcon,
   "mdi:flash-outline": mdiFlashOutlineIcon,
   "mdi:folder-outline": mdiFolderOutlineIcon,
+  "mdi:format-list-bulleted": mdiFormatListBulletedIcon,
   "mdi:history": mdiHistoryIcon,
   "mdi:language-markdown": mdiLanguageMarkdownIcon,
   "mdi:language-markdown-outline": mdiLanguageMarkdownOutlineIcon,

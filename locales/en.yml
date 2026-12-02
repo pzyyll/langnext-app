@@ -557,6 +557,8 @@ dictionary:
   seeDictionary: See dictionary
   untitled: Dictionary
   sources: Dictionaries
+  switchSource: Switch dictionary
+  switchSourceLabel: "Switch dictionary (%{count})"
   loading: Looking up word…
   lookUp: Look up
   openFullEntry: Open full entry

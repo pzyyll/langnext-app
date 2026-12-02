@@ -69,6 +69,7 @@ export interface DockedDictionaryDrawerProps {
   onAddToAnki?: () => void;
   /** Show the dictionary's sanitized HTML/CSS entry instead of the summary when possible. */
   preferHtmlEntry?: boolean;
+  onOverlayOpenChange?: (open: boolean) => void;
 }
 
 function dictionaryTitle(entry: DictionaryEntry): string {
@@ -392,7 +393,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
 
         <If when={listedEntries().length > 1}>
           <View
-            class="shrink-0 px-4 pt-1"
+            class="shrink-0 border-b border-border/70 px-4"
             onLayout={({ bounds }) => tabRowHeight.set(bounds.size.height)}
           >
             <DictionarySourceTabs
@@ -400,6 +401,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               selected={dictionaryTab()}
               testIdPrefix="quick-translate-dictionary-drawer-source"
               onSelect={(index) => dictionaryTab.set(index)}
+              onMenuOpenChange={props.onOverlayOpenChange}
             />
           </View>
         </If>
@@ -420,7 +422,9 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
           <If when={!interactiveFullEntry()}>
             <Scroll class="min-h-0 flex-1">
               <View
-                class="shrink-0 px-4 pt-1 pb-3"
+                class={
+                  listedEntries().length > 1 ? "shrink-0 px-4 pt-2 pb-3" : "shrink-0 px-4 pt-1 pb-3"
+                }
                 onLayout={({ bounds }) => bodyContentHeight.set(bounds.size.height)}
               >
                 <If when={fullEntryFallback() !== null}>

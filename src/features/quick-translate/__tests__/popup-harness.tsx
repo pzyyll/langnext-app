@@ -151,6 +151,9 @@ function PopupSessionView(
             onRetry={session.handleRetryDictionaryDrawer}
             ankiEnabled={session.ankiEnabled()}
             onAddToAnki={session.handleAddDrawerDictionaryToAnki}
+            onOverlayOpenChange={(open) =>
+              session.notifyOverlayOpenChange("dictionary-sources", open)
+            }
             onDrillDown={(term) =>
               session.handleLookupSelection({ term, region: "drawer" }, { drillDown: true })
             }

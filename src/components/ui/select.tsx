@@ -32,6 +32,7 @@ interface SelectProps {
   placement?: "bottom" | "top";
   align?: "start" | "end";
   class?: string;
+  popupClass?: string;
   triggerClass?: string;
   labelClass?: string;
   onChange: (value: string | null) => void;
@@ -99,7 +100,7 @@ export function Select(props: SelectProps) {
         props.onOpenChange?.(open);
       }}
       class={props.class}
-      popupClass={`min-w-44 ${DROPDOWN_POPUP_SURFACE}`}
+      popupClass={`${props.popupClass ?? "min-w-44"} ${DROPDOWN_POPUP_SURFACE}`}
       listClass="max-h-60"
       itemClass={`group justify-center ${DROPDOWN_ITEM_GEOMETRY} focus:bg-selection/50 selected:bg-selection/70 selected:shadow-control disabled:opacity-50`}
       renderItem={(entry) => (

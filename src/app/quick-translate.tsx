@@ -542,6 +542,7 @@ function QuickTranslateWindowBody(props: {
             ankiEnabled={session.ankiEnabled()}
             onAddToAnki={session.handleAddDrawerDictionaryToAnki}
             preferHtmlEntry
+            onOverlayOpenChange={(open) => setHeaderOverlay("dictionary-sources", open)}
             onDrillDown={(term) =>
               session.handleLookupSelection({ term, region: "drawer" }, { drillDown: true })
             }

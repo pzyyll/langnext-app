@@ -1,46 +1,242 @@
-// ABOUTME: The dictionary names above a local entry, as one underline tab row.
-// ABOUTME: The drawer picks the hit by index; this row only reports the press.
-import { Text } from "nsh";
+// ABOUTME: Single-line horizontally scrollable dictionary tabs with a right fade and quick switcher.
+// ABOUTME: The drawer picks the hit by index; this bar only reports selection and overlay state.
+import {
+  cleanup,
+  effect,
+  reduceMotion,
+  Scroll,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ScrollRef,
+} from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { t } from "nsh/i18n";
+import { motion } from "../../components/motion";
+import { Icon } from "../../components/ui/icon";
+import { Select } from "../../components/ui/select";
+
+export const RIGHT_FADE_WIDTH = 32;
+const SCROLL_OVERFLOW_EPSILON = 1;
+
+export interface TabOverflowInput {
+  scrollX: number;
+  viewportWidth: number;
+  contentWidth: number;
+}
+
+export interface TabScrollTargetInput extends TabOverflowInput {
+  tabLeft: number;
+  tabWidth: number;
+  fadeWidth: number;
+}
+
+/** Reports whether tab content extends past the right edge of the scroll viewport. */
+export function hasRightTabOverflow(input: TabOverflowInput): boolean {
+  return (
+    input.viewportWidth > 0 &&
+    input.contentWidth - input.scrollX > input.viewportWidth + SCROLL_OVERFLOW_EPSILON
+  );
+}
+
+/**
+ * Computes the horizontal scroll offset needed to keep the active tab visible
+ * and clear of the right-edge fade, or null when it is already cleanly in view.
+ */
+export function resolveTabScrollTarget(input: TabScrollTargetInput): number | null {
+  if (
+    input.viewportWidth <= 0 ||
+    input.contentWidth <= input.viewportWidth + SCROLL_OVERFLOW_EPSILON
+  ) {
+    return null;
+  }
+  const maxScroll = Math.max(0, input.contentWidth - input.viewportWidth);
+  const tabRight = input.tabLeft + input.tabWidth;
+  // Reserve room for the right fade unless this tab reaches the end of the strip,
+  // where the fade disappears at maxScroll.
+  const rightReserve =
+    tabRight < input.contentWidth - SCROLL_OVERFLOW_EPSILON
+      ? Math.min(input.fadeWidth, input.viewportWidth / 2)
+      : 0;
+
+  let target: number;
+  if (input.tabLeft < input.scrollX) {
+    target = Math.max(0, Math.min(maxScroll, input.tabLeft));
+  } else if (tabRight > input.scrollX + input.viewportWidth - rightReserve) {
+    const aligned =
+      input.tabWidth >= input.viewportWidth - rightReserve
+        ? input.tabLeft
+        : tabRight - input.viewportWidth + rightReserve;
+    target = Math.max(0, Math.min(maxScroll, aligned));
+  } else {
+    return null;
+  }
+
+  return Math.abs(target - input.scrollX) < SCROLL_OVERFLOW_EPSILON ? null : target;
+}
 
 export interface DictionarySourceTabsProps {
   titles: string[];
   selected: number;
   onSelect: (index: number) => void;
   testIdPrefix: string;
+  onMenuOpenChange?: (open: boolean) => void;
 }
 
 export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
-  // Read inside the JSX: a component body runs once, so a value read here
-  // would keep the first selection.
+  const viewportWidth = signal(0);
+  const contentWidth = signal(0);
+  const scrollX = signal(0);
+  const layoutVersion = signal(0);
+  let scrollRef: ScrollRef | null = null;
+  const tabBounds = new Map<number, { x: number; width: number }>();
+  let previousTitlesKey: string | null = null;
+
+  cleanup(() => props.onMenuOpenChange?.(false));
+
+  // Read inside JSX and effects: a component body runs once, so values read
+  // directly here would keep their initial snapshot.
   const chosen = (index: number) => index === props.selected;
+  const indexedTitles = () => props.titles.map((title, index) => ({ title, index }));
+  const selectItems = () => props.titles.map((title, index) => ({ value: String(index), title }));
+  const showRightFade = () =>
+    hasRightTabOverflow({
+      scrollX: scrollX(),
+      viewportWidth: viewportWidth(),
+      contentWidth: contentWidth(),
+    });
+
+  effect(() => {
+    const count = props.titles.length;
+    const key = props.titles.join("\u0000");
+    for (const index of tabBounds.keys()) {
+      if (index >= count) tabBounds.delete(index);
+    }
+    if (previousTitlesKey !== null && previousTitlesKey !== key) {
+      scrollX.set(0);
+      scrollRef?.scrollTo({ x: 0, animated: false });
+    }
+    previousTitlesKey = key;
+  });
+
+  effect(() => {
+    const selected = props.selected;
+    const viewport = viewportWidth();
+    const content = contentWidth();
+    layoutVersion();
+    const bounds = tabBounds.get(selected);
+    if (!bounds || !scrollRef) return;
+    const target = resolveTabScrollTarget({
+      tabLeft: bounds.x,
+      tabWidth: bounds.width,
+      scrollX: untracked(scrollX),
+      viewportWidth: viewport,
+      contentWidth: content,
+      fadeWidth: RIGHT_FADE_WIDTH,
+    });
+    if (target === null) return;
+    scrollX.set(target);
+    scrollRef.scrollTo({ x: target, animated: !reduceMotion() });
+  });
+
   return (
-    <Tabs accessibilityLabel={t("dictionary.sources")} class="flex-row flex-wrap items-end gap-4">
-      {props.titles.map((title, index) => (
-        <Tab
-          testID={index === 0 ? props.testIdPrefix : `${props.testIdPrefix}-${index}`}
-          selected={chosen(index)}
-          onPress={() => props.onSelect(index)}
-          // The underline belongs to the chosen tab: the list's own indicator is
-          // one bar that stretches across both names while it travels.
-          class={
-            chosen(index)
-              ? "border-b-2 border-brand pb-1.5"
-              : "border-b-2 border-transparent pb-1.5"
-          }
+    <View class="flex-row items-center gap-2">
+      <View class="relative min-w-0 flex-1 overflow-hidden">
+        <Scroll
+          testID={`${props.testIdPrefix}-scroll`}
+          ref={(node) => {
+            scrollRef = node;
+          }}
+          horizontal
+          scrollbar={false}
+          class="w-full"
+          contentClass="flex-row items-end"
+          onLayout={({ bounds }) => viewportWidth.set(bounds.size.width)}
+          onScroll={(event) => {
+            scrollX.set(event.offset.x);
+            contentWidth.set(event.contentSize.width);
+            viewportWidth.set(event.size.width);
+          }}
         >
-          <Text
-            class={
-              chosen(index)
-                ? "text-sm font-medium text-foreground"
-                : "text-sm text-muted-foreground"
-            }
+          <Tabs
+            orientation="horizontal"
+            accessibilityLabel={t("dictionary.sources")}
+            onLayout={({ bounds }) => contentWidth.set(bounds.size.width)}
+            class="flex-row flex-nowrap items-end gap-4"
           >
-            {title}
-          </Text>
-        </Tab>
-      ))}
-    </Tabs>
+            <Each of={indexedTitles()} key={(item) => `${item.index}:${item.title}`}>
+              {(item) => (
+                <Tab
+                  testID={
+                    item().index === 0
+                      ? props.testIdPrefix
+                      : `${props.testIdPrefix}-${item().index}`
+                  }
+                  selected={chosen(item().index)}
+                  onPress={() => props.onSelect(item().index)}
+                  onLayout={({ bounds }) => {
+                    tabBounds.set(item().index, { x: bounds.origin.x, width: bounds.size.width });
+                    if (item().index === props.selected) {
+                      layoutVersion.update((version) => version + 1);
+                    }
+                  }}
+                  // The underline belongs to the chosen tab: the list's own indicator is
+                  // one bar that stretches across both names while it travels.
+                  class={`group shrink-0 pt-1.5 pb-1.5 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback} ${
+                    chosen(item().index)
+                      ? "border-b-2 border-brand"
+                      : "border-b-2 border-transparent"
+                  }`}
+                >
+                  <Text
+                    class={`line-clamp-1 text-sm ${motion.navigationFeedback} ${
+                      chosen(item().index)
+                        ? "font-medium text-foreground"
+                        : "text-muted-foreground group-hover:text-foreground"
+                    }`}
+                  >
+                    {item().title}
+                  </Text>
+                </Tab>
+              )}
+            </Each>
+          </Tabs>
+        </Scroll>
+        <View
+          testID={`${props.testIdPrefix}-fade-right`}
+          accessibilityElementsHidden={true}
+          class={`pointer-events-none absolute top-0 right-0 bottom-0 w-8 bg-linear-to-r from-surface-subtle/0 to-surface-subtle ${motion.tooltip} ${
+            showRightFade() ? "opacity-100" : "opacity-0"
+          }`}
+        />
+      </View>
+
+      <Select
+        testID={`${props.testIdPrefix}-switcher`}
+        variant="pill-muted"
+        placement="bottom"
+        align="end"
+        class="shrink-0"
+        popupClass="w-56 max-w-64"
+        items={selectItems()}
+        value={String(props.selected)}
+        displayLabel={String(props.titles.length)}
+        labelClass="font-medium tabular-nums text-muted-foreground"
+        leading={
+          <Icon name="mdi:format-list-bulleted" tone="muted-foreground" class="size-3.5 shrink-0" />
+        }
+        tooltip={t("dictionary.switchSource")}
+        accessibilityLabel={t("dictionary.switchSourceLabel", { count: props.titles.length })}
+        onOpenChange={(open) => props.onMenuOpenChange?.(open)}
+        onChange={(value) => {
+          if (value === null) return;
+          const next = Number(value);
+          if (Number.isInteger(next) && next >= 0 && next < props.titles.length) {
+            props.onSelect(next);
+          }
+        }}
+      />
+    </View>
   );
 }
