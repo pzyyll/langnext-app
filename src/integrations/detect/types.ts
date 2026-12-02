@@ -1,5 +1,6 @@
 // ABOUTME: Shared language-detection request, answer, and failure types for detect channels.
 // ABOUTME: One bounded sample goes in; a channel answers one literal supported language ID or throws.
+import type { TranslationKey } from "nsh/i18n";
 import { isLanguageId, LANGUAGE_IDS, type LanguageId } from "../../framework/languages";
 
 /** Sentinel answer a model returns when it cannot name a supported language. */
@@ -42,7 +43,7 @@ export class DetectionChannelError extends Error {
   }
 }
 
-const FAILURE_KEYS: Record<string, string> = {
+const FAILURE_KEYS: Record<string, TranslationKey> = {
   unconfigured: "languageDetection.failure.unconfigured",
   no_eligible_model: "languageDetection.failure.noEligibleModel",
   unknown_language: "languageDetection.failure.unknownLanguage",
@@ -51,7 +52,7 @@ const FAILURE_KEYS: Record<string, string> = {
 };
 
 /** Maps a detection failure code onto its existing recovery message key. */
-export function detectionFailureKey(failure: string): string | null {
+export function detectionFailureKey(failure: string): TranslationKey | null {
   return FAILURE_KEYS[failure] ?? null;
 }
 

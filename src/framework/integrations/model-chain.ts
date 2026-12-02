@@ -1,6 +1,6 @@
 // ABOUTME: One ordered chain of saved AI models shared by capability channels and presets.
 // ABOUTME: Resolves each model in turn, skips unavailable ones, and retries only transient failures.
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import { runChain, type ChainStepOutcome } from "./chain";
 import type {
@@ -112,7 +112,7 @@ export function describeAiModelChain(
   config: AiModelChainConfig,
   resolveModelBinding: ChannelDescribeHost["resolveModelBinding"],
   purpose: ModelPurpose,
-  notConfiguredKey: string,
+  notConfiguredKey: TranslationKey,
 ): string {
   const modelId = (config.modelIds[0] ?? "").trim();
   if (modelId.length === 0) return t(notConfiguredKey);
@@ -124,7 +124,7 @@ export function describeAiModelChain(
 /** A blank primary model blocks Save with the capability's existing message. */
 export function validateAiModelChain(
   config: AiModelChainConfig,
-  blankKey: string,
+  blankKey: TranslationKey,
 ): ValidationResult {
   return (config.modelIds[0] ?? "").trim().length > 0 ? { ok: true } : { ok: false, key: blankKey };
 }

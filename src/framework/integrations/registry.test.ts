@@ -1,3 +1,4 @@
+import type { TranslationKey } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import cubeIcon from "../../../assets/icons/cube-outline.svg";
 import type { ProtocolDefinition } from "../../modules/ai/contracts/protocol";
@@ -9,7 +10,7 @@ import { IntegrationError, createIntegrationRegistry } from "./registry";
 function exampleProtocol(id = "example:protocol"): ProtocolDefinition {
   return {
     id,
-    labelKey: "ai.protocol.example",
+    labelKey: "ai.protocol.example" as TranslationKey,
     resolveTarget: () => ({ method: "GET", url: "https://example.test/v1/models", headers: {} }),
     listModels: async () => [],
   };
@@ -42,7 +43,7 @@ function exampleChannel(
   return {
     id,
     capability,
-    labelKey: `settings.example.${id}`,
+    labelKey: `settings.example.${id}` as TranslationKey,
     icon: cubeIcon,
     configurable: true,
     config: {

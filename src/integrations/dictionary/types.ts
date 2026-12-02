@@ -1,3 +1,4 @@
+import type { TranslationKey } from "nsh/i18n";
 import type { LanguageId } from "../../framework/languages";
 import validateDictionaryEntry from "./schema-validator.js";
 
@@ -560,6 +561,6 @@ export function parseNativeDictionaryResponse(
 }
 
 /** Returns the localized i18n error key for a dictionary channel failure reason. */
-export function dictionaryFailureKey(failure: DictionaryChannelFailure): string {
+export function dictionaryFailureKey(failure: DictionaryChannelFailure): TranslationKey {
   return `dictionary.error.${failure}`;
 }

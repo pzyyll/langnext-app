@@ -1,3 +1,4 @@
+import type { TranslationKey } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import cubeIcon from "../../../assets/icons/cube-outline.svg";
 import type { CapabilityChannelDefinition, ConfigSchema } from "./contracts";
@@ -23,12 +24,12 @@ function channel(
   return {
     id,
     capability: "tts",
-    labelKey: `settings.test.${id}`,
+    labelKey: `settings.test.${id}` as TranslationKey,
     icon: cubeIcon,
     configurable,
     config: testConfig,
     credential: configurable
-      ? [{ key: "apiKey", labelKey: "settings.test.apiKey", masked: true }]
+      ? [{ key: "apiKey", labelKey: "settings.test.apiKey" as TranslationKey, masked: true }]
       : null,
     describe: (binding) => binding.config.mode,
     readiness: async () => ({ ready: true }),

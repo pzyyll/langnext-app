@@ -1,7 +1,7 @@
 import type { HistoryResult, HistorySnapshot } from "langnext-native";
 import type { AnkiAddFailure, AnkiAddInput, AnkiTarget } from "../wordbook/anki-client";
 import { batch, cleanup, Clipboard, effect, signal, untracked, type Accessor } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import type { SelectItem } from "../../components/ui/select";
 import { formatDictionaryAnkiNote } from "../dictionary/anki-format";
 import { dictionaryFailureKey, type DictionaryEntry } from "../../integrations/dictionary";
@@ -104,7 +104,7 @@ function sameAnkiTarget(left: AnkiTarget | null, right: AnkiTarget | null): bool
   );
 }
 
-const ANKI_FAILURE: Record<AnkiAddFailure, string> = {
+const ANKI_FAILURE: Record<AnkiAddFailure, TranslationKey> = {
   unreachable: "quickTranslate.ankiError.unreachable",
   unauthorized: "quickTranslate.ankiError.unauthorized",
   forbidden: "quickTranslate.ankiError.forbidden",
@@ -1040,7 +1040,7 @@ export function createQuickTranslateSession(
     if (store.status().kind !== "ready" || !preset) {
       if (trigger === "manual") {
         cancelRuntime(runtime);
-        selectQuery(null, { status: "error", message: t("quickTranslate.error.noEnabledPresets") });
+        selectQuery(null, { status: "error", message: t("quickTranslate.noEnabledPresets") });
       }
       return;
     }
@@ -1481,7 +1481,7 @@ export function createQuickTranslateSession(
     setFeedback: (patch: { copied?: boolean; copyError?: string | null }) => void;
     clearTimer: () => void;
     setTimer: (timer: ReturnType<typeof setTimeout> | null) => void;
-    errorKey: string;
+    errorKey: TranslationKey;
   }) => {
     params.setFeedback({ copyError: null });
     try {
@@ -1700,7 +1700,7 @@ export function createQuickTranslateSession(
       const bt: BackTranslationRuntime = {
         forwardQuery,
         open: true,
-        state: { status: "error", message: t("quickTranslate.error.noEnabledPresets") },
+        state: { status: "error", message: t("quickTranslate.noEnabledPresets") },
         copyResetTimer: null,
         copied: false,
         copyError: null,
@@ -1757,7 +1757,7 @@ export function createQuickTranslateSession(
       bt.copied = false;
       bt.copyError = null;
       bt.copyEpoch += 1;
-      bt.state = { status: "error", message: t("quickTranslate.error.noEnabledPresets") };
+      bt.state = { status: "error", message: t("quickTranslate.noEnabledPresets") };
       updateCard(cardId, (item) => ({
         ...item,
         backTranslation: toBackTranslationViewState(bt),

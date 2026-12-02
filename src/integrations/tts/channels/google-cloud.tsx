@@ -1,7 +1,7 @@
 // ABOUTME: Google Cloud TTS definition: config schema, voice resolution, synthesis, and settings UI.
 // ABOUTME: The settings component renders fields and the sample preview; the shared host owns save.
 import { cleanup, effect, openUrl, signal, Text, View } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import googleCloudIcon from "../../../../assets/icons/google-cloud.svg";
 import { Button } from "../../../components/ui/button";
 import { SectionHeading } from "../../../components/ui/card";
@@ -59,7 +59,7 @@ import { TtsSamplePreview } from "./sample-preview";
 
 const log = createLogger("tts/google-cloud");
 
-const ALTERNATE_LOCALE_LABEL_KEYS: Readonly<Record<string, string>> = {
+const ALTERNATE_LOCALE_LABEL_KEYS: Readonly<Record<string, TranslationKey>> = {
   "cmn-TW": "settings.tts.google.locale.cmn-TW",
   "en-AU": "settings.tts.google.locale.en-AU",
   "en-GB": "settings.tts.google.locale.en-GB",
@@ -693,7 +693,7 @@ export const googleCloudTtsConfig: ConfigSchema<GoogleCloudTtsConfig> = {
   }),
 };
 
-const PREFERENCE_ERROR_KEYS: Record<GooglePreferencesErrorKey, string> = {
+const PREFERENCE_ERROR_KEYS: Record<GooglePreferencesErrorKey, TranslationKey> = {
   invalid_voice_tier: "settings.tts.error.invalidVoiceTier",
   invalid_voice_gender: "settings.tts.error.invalidVoiceGender",
   invalid_voice_override: "settings.tts.error.invalidVoiceOverride",
@@ -702,7 +702,7 @@ const PREFERENCE_ERROR_KEYS: Record<GooglePreferencesErrorKey, string> = {
 };
 
 /** Existing message for each failure the Google client can return. */
-const FAILURE_KEYS: Partial<Record<TtsFailure, string>> = {
+const FAILURE_KEYS: Partial<Record<TtsFailure, TranslationKey>> = {
   text_blank: "quickTranslate.error.blankInput",
   text_too_long: "quickTranslate.speakTooLong",
   auth: "settings.tts.failure.auth",

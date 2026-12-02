@@ -61,6 +61,11 @@ function ShortcutRow(props: { id: TranslationShortcutId; setting: TranslationSho
     if (restoreFocus && !result) editButton?.focus();
   };
   const alert = () => error() ?? (props.setting.unavailable() ? "inactive" : null);
+  const alertMessage = () => {
+    const current = alert();
+    if (current === null) return null;
+    return t(`settings.shortcuts.${current}`);
+  };
 
   return (
     <View class="gap-2" testID={`${testID()}-row`}>
@@ -161,9 +166,9 @@ function ShortcutRow(props: { id: TranslationShortcutId; setting: TranslationSho
       <If when={recording()}>
         <Text class="text-xs text-muted-foreground">{t("settings.shortcuts.recordingHint")}</Text>
       </If>
-      <If when={alert() !== null}>
+      <If when={alertMessage() !== null}>
         <Text testID={`${testID()}-error`} role="alert" class="text-sm text-destructive">
-          {t(`settings.shortcuts.${alert()}`)}
+          {alertMessage()}
         </Text>
       </If>
     </View>

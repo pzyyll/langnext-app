@@ -2845,8 +2845,8 @@ test("quick tts: reading an Automatic source detects once and translation reuses
     ),
   ).toBe(true);
 
-  // The translation of the same input reuses the detection.
-  await app.keyboard.press("enter");
+  // Speaking moves focus off the source. Return still submits that input.
+  await app.submit("id:quick-translate-source");
   await app.waitFor("id:quick-translate-result-text");
   expect(app.texts().some((text) => text.includes("detects=1|"))).toBe(true);
   expect(requestsTo(app, TRANSLATE_URL)).toHaveLength(1);

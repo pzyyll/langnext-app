@@ -1,7 +1,7 @@
 // ABOUTME: Azure Speech TTS definition: region config, voice mapping, synthesis, and settings UI.
 // ABOUTME: The settings component renders fields and the sample preview; the shared host owns save.
 import { signal } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import microsoftAzureIcon from "../../../../assets/icons/microsoft-azure.svg";
 import { Input } from "../../../components/ui/input";
 import type {
@@ -48,7 +48,7 @@ export const azureTtsConfig: ConfigSchema<AzureTtsConfig> = {
 };
 
 /** Existing message for each failure the Azure client can return. */
-const FAILURE_KEYS: Partial<Record<TtsFailure, string>> = {
+const FAILURE_KEYS: Partial<Record<TtsFailure, TranslationKey>> = {
   text_blank: "quickTranslate.error.blankInput",
   text_too_long: "quickTranslate.speakTooLongAzure",
   invalid_text: "quickTranslate.speakInvalidText",

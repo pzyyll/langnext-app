@@ -1,6 +1,6 @@
 // ABOUTME: One screenshot recognition over the enabled OCR channel definitions.
 // ABOUTME: The PNG is validated once, then channels run in priority order through the shared chain.
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import type { OcrChannelOutcome, OcrRecognizeInput } from "../../integrations/ocr/recognition";
 import {
   runChain,
@@ -213,6 +213,6 @@ export async function recognizeScreenshot(
     case "unavailable":
       return { status: "unavailable", reason: outcome.reason ?? t("ocr.failure.unconfigured") };
     case "failed":
-      return { status: "failed", message: t(outcome.failure) };
+      return { status: "failed", message: t(outcome.failure as TranslationKey) };
   }
 }

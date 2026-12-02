@@ -1,3 +1,4 @@
+import type { TranslationKey } from "nsh/i18n";
 import type { ProviderTypeId } from "./channel";
 import type { ProtocolId, RequestOperation } from "./protocol";
 
@@ -20,7 +21,7 @@ export interface ProviderStructuredOutputSupportInput {
  */
 export interface ProviderDefinition {
   id: ProviderTypeId;
-  labelKey: string;
+  labelKey: TranslationKey;
   allowedProtocolIds: readonly ProtocolId[];
   defaultProtocolId: ProtocolId;
   defaultBaseUrl: string | null;

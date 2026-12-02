@@ -39,7 +39,7 @@ function AboutDialog(props: AboutDialogProps) {
         <Text class="text-xl font-semibold text-foreground">{info.name}</Text>
         <If when={info.version !== null}>
           <Text class="text-sm text-muted-foreground">
-            {t("app.about.version", { version: info.version })}
+            {t("app.about.version", { version: info.version ?? "" })}
           </Text>
         </If>
       </View>

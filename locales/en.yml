@@ -754,6 +754,7 @@ models:
     savePartialChannelWithCredential: "API key was saved, but channel settings and models could not be saved (%{detail})."
     savePartialModelsFailed: "Channel settings were saved, but the models could not be saved. Retry Save or Cancel to discard unsaved models (%{detail})."
     channelStatus: Could not update channel status.
+    addModel: Could not add the model.
 protocol:
   error:
     cancelled: Request cancelled.

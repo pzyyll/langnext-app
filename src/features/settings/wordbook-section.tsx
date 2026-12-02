@@ -1,5 +1,5 @@
 import { cleanup, effect, signal, Text, View } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
@@ -8,7 +8,7 @@ import { Switch } from "../../components/ui/switch";
 import { createAnkiClient, type AnkiReadFailure } from "../wordbook/anki-client";
 import { wordbookSettingsStore, type WordbookAnkiTarget } from "../wordbook/settings";
 
-const FAILURE_KEYS: Record<AnkiReadFailure, string> = {
+const FAILURE_KEYS: Record<AnkiReadFailure, TranslationKey> = {
   unreachable: "settings.wordbook.failure.unreachable",
   unauthorized: "settings.wordbook.failure.unauthorized",
   forbidden: "settings.wordbook.failure.forbidden",

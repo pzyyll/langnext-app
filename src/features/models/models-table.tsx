@@ -1,5 +1,5 @@
 import { effect, signal, Text, View, windowSize } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -40,7 +40,7 @@ const filterItems = (): SelectItem[] => [
 const CAPABILITY_ITEMS: ReadonlyArray<{
   key: keyof CapabilityFlags;
   icon: IconName;
-  labelKey: string;
+  labelKey: TranslationKey;
 }> = [
   { key: "text", icon: "file-text", labelKey: "models.capability.text" },
   { key: "image", icon: "pic", labelKey: "models.capability.image" },
@@ -416,12 +416,12 @@ export function ModelsTable(props: ModelsTableProps) {
                           </If>
                           <If when={contextText() !== null}>
                             <Text class="text-xs tabular-nums text-muted-foreground">
-                              {t("models.token.context", { value: contextText() })}
+                              {t("models.token.context", { value: contextText() ?? "" })}
                             </Text>
                           </If>
                           <If when={maxTokText() !== null}>
                             <Text class="text-xs tabular-nums text-muted-foreground">
-                              {t("models.token.max", { value: maxTokText() })}
+                              {t("models.token.max", { value: maxTokText() ?? "" })}
                             </Text>
                           </If>
                         </View>

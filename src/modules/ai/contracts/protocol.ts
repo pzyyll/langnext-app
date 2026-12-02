@@ -1,3 +1,4 @@
+import type { TranslationKey } from "nsh/i18n";
 import type { ProviderProtocolError } from "./errors";
 import type { StructuredOutputRequest } from "./json-schema";
 import type { RemoteModelRecord } from "./model";
@@ -111,7 +112,7 @@ export interface StreamContext extends ProtocolContext {
 /** A registered wire API. It never receives provider identity, feature state, or UI. */
 export interface ProtocolDefinition {
   id: ProtocolId;
-  labelKey: string;
+  labelKey: TranslationKey;
   resolveTarget(connection: ProtocolConnection, operation: RequestOperation): ResolvedRequestTarget;
   listModels(
     connection: ProtocolConnection,

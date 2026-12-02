@@ -12,7 +12,7 @@ import {
   untracked,
   type ViewRef,
 } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import localMark from "../../../../assets/icons/icon-park-outline--document-folder.svg";
 import { motion } from "../../../components/motion";
 import { Badge } from "../../../components/ui/badge";
@@ -160,7 +160,7 @@ interface PreviewSnapshot {
 // One ready view per runtime. Native scans revalidate every cached file independently.
 const previewSnapshots = new WeakMap<LocalDictionaryRuntime, PreviewSnapshot>();
 
-const PREVIEW_ERROR_KEYS: Readonly<Record<string, string>> = {
+const PREVIEW_ERROR_KEYS: Readonly<Record<string, TranslationKey>> = {
   open_failed: "settings.dictionary.local.preview.openFailed",
   corrupt: "settings.dictionary.local.preview.corrupt",
   unsupported: "settings.dictionary.local.preview.unsupported",
@@ -169,7 +169,7 @@ const PREVIEW_ERROR_KEYS: Readonly<Record<string, string>> = {
   missing: "settings.dictionary.local.preview.missing",
 };
 
-function previewErrorKey(code: string): string {
+function previewErrorKey(code: string): TranslationKey {
   return PREVIEW_ERROR_KEYS[code] ?? "settings.dictionary.local.preview.unknown";
 }
 

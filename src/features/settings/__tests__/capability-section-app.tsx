@@ -1,6 +1,6 @@
 // ABOUTME: Test app for the shared capability settings host with fake channels.
 import { mount, signal, Storage, Text, View } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import cubeIcon from "../../../../assets/icons/cube-outline.svg";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -62,7 +62,7 @@ function TestSettings(props: ChannelSettingsProps<TestConfig>) {
 
 function testChannel(
   id: string,
-  labelKey: string,
+  labelKey: TranslationKey,
   configurable: boolean,
 ): CapabilityChannelDefinition<TestConfig, { text: string }, { text: string }> {
   return {

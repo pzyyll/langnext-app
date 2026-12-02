@@ -1,5 +1,5 @@
 import { signal, Storage } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { createLogger } from "../../services/log";
 
 const STORAGE_KEY = "settings.wordbook.anki.v1";
@@ -55,7 +55,7 @@ export interface WordbookCredentialChange {
   removeKey?: boolean;
 }
 
-const ERROR_MESSAGES: Record<WordbookSettingsErrorKey, string> = {
+const ERROR_MESSAGES: Record<WordbookSettingsErrorKey, TranslationKey> = {
   storage_read_failed: "settings.wordbook.error.storageReadFailed",
   storage_malformed: "settings.wordbook.error.storageMalformed",
   storage_write_failed: "settings.wordbook.error.storageWriteFailed",

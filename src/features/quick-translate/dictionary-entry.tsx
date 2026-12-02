@@ -1,5 +1,5 @@
 import { Text, View, type ViewRef } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import type { DictionaryEntry } from "../../integrations/dictionary";
 import type { QuickTranslateSelectionMenu, TextSelectionEventPayload } from "./selection-types";
@@ -17,7 +17,7 @@ export interface DictionaryEntryViewProps {
   selectionMenu?: QuickTranslateSelectionMenu;
 }
 
-const FORM_LABEL_KEYS: Readonly<Record<string, string>> = {
+const FORM_LABEL_KEYS: Readonly<Record<string, TranslationKey>> = {
   plural: "dictionary.form.plural",
   singular: "dictionary.form.singular",
   past: "dictionary.form.past",

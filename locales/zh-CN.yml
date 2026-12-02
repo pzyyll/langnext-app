@@ -754,6 +754,7 @@ models:
     savePartialChannelWithCredential: "API 密钥已保存，但渠道设置和模型未能保存（%{detail}）。"
     savePartialModelsFailed: "渠道设置已保存，但模型列表未能保存。可重试保存，或取消以放弃未保存的模型（%{detail}）。"
     channelStatus: 无法更新渠道状态。
+    addModel: 无法添加模型。
 protocol:
   error:
     cancelled: 请求已取消。

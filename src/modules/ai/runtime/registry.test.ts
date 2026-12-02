@@ -1,4 +1,4 @@
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import type { ProtocolDefinition } from "../contracts/protocol";
 import type { ProviderDefinition } from "../contracts/provider";
@@ -7,7 +7,7 @@ import { createAiRegistry } from "./registry";
 function exampleProtocol(id = "example:protocol"): ProtocolDefinition {
   return {
     id,
-    labelKey: "ai.protocol.example",
+    labelKey: "ai.protocol.example" as TranslationKey,
     resolveTarget: () => ({
       method: "GET",
       url: "https://example.test/v1/models",

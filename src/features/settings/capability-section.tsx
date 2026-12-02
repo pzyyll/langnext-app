@@ -12,7 +12,7 @@ import {
   type JSX,
   type ViewRef,
 } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Avatar, type AvatarSize } from "../../components/ui/avatar";
 import { Badge } from "../../components/ui/badge";
@@ -54,10 +54,10 @@ const EMPTY_ICONS: Record<CapabilityId, IconName> = {
 
 /** Domain titles and copy the shared host cannot infer from a definition. */
 export interface CapabilitySectionLabels {
-  titleKey: string;
-  addKey: string;
-  emptyKey: string;
-  priorityHintKey?: string;
+  titleKey: TranslationKey;
+  addKey: TranslationKey;
+  emptyKey: TranslationKey;
+  priorityHintKey?: TranslationKey;
 }
 
 /** Feature-owned services a definition's Settings or runtime hook can use. */
@@ -157,8 +157,8 @@ interface CapabilityListProps {
   busy: boolean;
   listError: string | null;
   icon: IconName;
-  emptyTitleKey: string;
-  priorityHintKey?: string;
+  emptyTitleKey: TranslationKey;
+  priorityHintKey?: TranslationKey;
   extra?: () => JSX.Element;
   notice?: () => JSX.Element | null;
   onClearError: () => void;
@@ -205,7 +205,10 @@ function CapabilityList(props: CapabilityListProps) {
   });
 
   const order = () => props.collection.order();
-  const name = (id: string) => t(props.definitions.get(id)?.labelKey ?? id);
+  const name = (id: string) => {
+    const key = props.definitions.get(id)?.labelKey;
+    return key === undefined ? id : t(key);
+  };
   const enabledOrder = () => order().filter((id) => props.collection.isEnabled(id));
   const canReorder = () => order().length > 1;
   const reorder = createVerticalReorder({

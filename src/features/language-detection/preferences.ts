@@ -1,7 +1,7 @@
 // ABOUTME: Automatic-target language preferences and the combined detection snapshot.
 // ABOUTME: Preferences load independently; snapshot() reads the saved preferences and enabled channels.
 import { signal, Storage } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import type { ChannelBinding, Result } from "../../framework/integrations";
 import { isLanguageId, type LanguageId } from "../../framework/languages";
 import { detectChannels } from "./store";
@@ -71,7 +71,7 @@ export interface LanguageDetectionPreferencesStore {
   ): Promise<Result>;
 }
 
-const ERROR_MESSAGE_KEYS: Record<LanguageDetectionPreferencesErrorKey, string> = {
+const ERROR_MESSAGE_KEYS: Record<LanguageDetectionPreferencesErrorKey, TranslationKey> = {
   storage_read_failed: "settings.languageDetection.error.storageReadFailed",
   storage_malformed: "settings.languageDetection.error.storageMalformed",
   storage_unsupported_version: "settings.languageDetection.error.storageUnsupportedVersion",

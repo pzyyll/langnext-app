@@ -1,6 +1,6 @@
 import { cleanup, platform, Scroll, signal, Text, View, windowSize, type ViewRef } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import type { NavigationLeaveGuard } from "../../components/layout/navigation-leave-guard";
 import { SplitPane } from "../../components/layout/split-pane";
 import { motion } from "../../components/motion";
@@ -51,12 +51,12 @@ export type SettingsSection =
 
 interface SettingsSectionEntry {
   id: SettingsSection;
-  labelKey: string;
+  labelKey: TranslationKey;
 }
 
 interface SettingsGroup {
   id: string;
-  labelKey: string;
+  labelKey: TranslationKey;
   sections: readonly SettingsSectionEntry[];
 }
 
@@ -100,11 +100,11 @@ type CapabilitySectionId = "language-detection" | "dictionary" | "ocr" | "tts";
 interface CapabilitySectionMeta {
   capability: CapabilityId;
   testIdPrefix: string;
-  titleKey: string;
-  addKey: string;
-  emptyKey: string;
-  priorityHintKey: string;
-  breadcrumbLabelKey: string;
+  titleKey: TranslationKey;
+  addKey: TranslationKey;
+  emptyKey: TranslationKey;
+  priorityHintKey: TranslationKey;
+  breadcrumbLabelKey: TranslationKey;
 }
 
 /** The four integration sections rendered by the shared capability host. */

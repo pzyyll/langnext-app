@@ -1,7 +1,7 @@
 // ABOUTME: Persists one capability's ordered channel bindings and enforces its enable policy.
 // ABOUTME: Known channels are validated and rewritten; unknown stored ids are skipped and kept.
 import { signal } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import type {
   CapabilityChannelDefinition,
   ChannelBinding,
@@ -58,7 +58,7 @@ export interface ChannelCollectionError {
   message: string;
 }
 
-const ERROR_KEYS: Record<ChannelCollectionErrorKey, string> = {
+const ERROR_KEYS: Record<ChannelCollectionErrorKey, TranslationKey> = {
   storage_read_failed: "settings.capabilities.error.storageReadFailed",
   storage_malformed: "settings.capabilities.error.storageMalformed",
   storage_unsupported_version: "settings.capabilities.error.storageUnsupportedVersion",

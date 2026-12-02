@@ -1,6 +1,7 @@
 // ABOUTME: Integration contracts shared by the framework, integration implementations, and features.
 // ABOUTME: Framework code stays free of feature and app imports, so a runtime loader can reuse it.
 import type { ImageAsset, JSX } from "nsh";
+import type { TranslationKey } from "nsh/i18n";
 import type { StructuredOutputRequest } from "../../modules/ai/contracts/json-schema";
 import type { FetchLike } from "../../services/http";
 import type { Logger } from "../../services/log";
@@ -17,7 +18,7 @@ export type ModelPurpose = "text" | "image";
 /** Identity every definition carries into lists and detail views. */
 export interface IntegrationMeta {
   id: string;
-  labelKey: string;
+  labelKey: TranslationKey;
   icon: ImageAsset;
   /** Defaults to `monochrome`; `brand` keeps the asset's own colors. */
   iconTone?: "brand" | "monochrome";
@@ -32,7 +33,7 @@ export interface ConfigSchema<C> {
 /** One credential input a definition renders and stores in the vault. */
 export interface CredentialField {
   key: string;
-  labelKey: string;
+  labelKey: TranslationKey;
   masked: boolean;
 }
 
@@ -186,7 +187,7 @@ export interface HostServices {
 export type Readiness = { ready: true } | { ready: false; reason: string };
 
 /** A configuration or credential validation result. */
-export type ValidationResult = { ok: true } | { ok: false; key: string; field?: string };
+export type ValidationResult = { ok: true } | { ok: false; key: TranslationKey; field?: string };
 
 /** A request the definition prepared, or the reason it cannot run. */
 export type PrepareResult<In> = { ok: true; input: In } | { ok: false; message: string };
@@ -215,7 +216,7 @@ export interface CapabilityChannelDefinition<
   isConfigured?(config: C): boolean;
   credential: readonly CredentialField[] | null;
   /** Existing recovery message for an unreadable saved credential; the host renders it once. */
-  credentialUnreadableKey?: string;
+  credentialUnreadableKey?: TranslationKey;
   describe(binding: ChannelBinding<C>, host?: ChannelDescribeHost): string;
   signature?(binding: ChannelBinding<C>): string;
   validate?(draft: {
@@ -228,6 +229,6 @@ export interface CapabilityChannelDefinition<
   prepare?(binding: ChannelBinding<C>, input: In): PrepareResult<In>;
   readiness(binding: ChannelBinding<C>, host: HostServices): Promise<Readiness>;
   execute(binding: ChannelBinding<C>, input: In, host: HostServices): Promise<Out>;
-  failureKey(failure: string): string | null;
+  failureKey(failure: string): TranslationKey | null;
   Settings?: (props: ChannelSettingsProps<C>) => JSX.Element;
 }
