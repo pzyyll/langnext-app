@@ -6646,3 +6646,93 @@ test("dictionary drawer: localizes US/UK phonetic labels to zh-CN and renders sp
   expect(secondFormLayout).not.toBeNull();
   expect(secondFormLayout!.y).toBeGreaterThan(firstFormLayout!.y);
 });
+
+test("dictionary compare: drawer shows local hits and an idle AI tab", async () => {
+  const first = "ext/langnext-native/tests/fixtures/mdict/compare/one.mdx";
+  const second = "ext/langnext-native/tests/fixtures/mdict/compare/two.mdx";
+  let aiCalls = 0;
+
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: dictionarySeed(
+      {
+        [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          order: ["local", "ai"],
+          channels: {
+            local: {
+              enabled: true,
+              configured: true,
+              config: { files: [first, second], directories: [], disabled: [] },
+              credentialRef: null,
+            },
+            ai: {
+              enabled: true,
+              configured: true,
+              config: { modelIds: ["m-dict"] },
+              credentialRef: null,
+            },
+          },
+        }),
+      },
+      { autoTranslate: false },
+    ),
+    network: {
+      [DICT_URL]: () => {
+        aiCalls += 1;
+        return {
+          status: 200,
+          body: {
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: JSON.stringify({
+                    found: true,
+                    term: "css",
+                    phonetics: [],
+                    senses: [
+                      {
+                        partOfSpeech: "n.",
+                        glosses: ["AI stylesheet"],
+                        example: "",
+                        exampleTranslation: "",
+                      },
+                    ],
+                    forms: [],
+                    synonyms: [],
+                    contextSenseSummary: "",
+                    contextNote: "",
+                  }),
+                },
+              },
+            ],
+          },
+        };
+      },
+    },
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "css");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("alt+d");
+  await app.waitFor("id:quick-translate-dictionary-drawer");
+  await app.waitFor("id:quick-translate-dictionary-drawer-source-2");
+  expect(app.shows("id:quick-translate-dictionary-drawer-source")).toBe(true);
+  expect(app.shows("id:quick-translate-dictionary-drawer-source-1")).toBe(true);
+  expect(app.texts()).toContain("Langnext Test Dictionary");
+  expect(aiCalls).toBe(0);
+
+  await app.press("id:quick-translate-dictionary-drawer-source-2");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:AI stylesheet");
+  expect(aiCalls).toBe(1);
+  expect(app.texts()).toContain("Langnext Test Dictionary");
+
+  await app.press("id:quick-translate-dictionary-drawer-source");
+  expect(app.shows("id:quick-translate-dictionary-drawer-source")).toBe(true);
+  expect(aiCalls).toBe(1);
+  await app.press("id:quick-translate-dictionary-drawer-source-2");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:AI stylesheet");
+  expect(aiCalls).toBe(1);
+});

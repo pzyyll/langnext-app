@@ -48,6 +48,16 @@ export interface DictionaryDrawerQuery {
   region: QuickTranslateSelectionRegion | "drawer";
 }
 
+/** One local book or one dictionary channel in the compare drawer. */
+export interface DictionaryCompareTab {
+  key: string;
+  title: string;
+  channelId: string;
+  status: "idle" | "loading" | "entry" | "not_found" | "error" | "unavailable";
+  entry?: DictionaryEntry;
+  message?: string;
+}
+
 export type DictionaryDrawerEntryState =
   | { status: "loading"; query: DictionaryDrawerQuery }
   | {
@@ -56,10 +66,24 @@ export type DictionaryDrawerEntryState =
       entry: DictionaryEntry;
       /** Every dictionary that matched. Absent means just `entry`. */
       entries?: DictionaryEntry[];
+      /** Local books plus on-demand channels. Absent means the matched entries are the tabs. */
+      compareTabs?: DictionaryCompareTab[];
+      /** Index into `compareTabs`. Absent means the first tab. */
+      selectedCompareTab?: number;
       anki: CardAnkiState;
     }
   | { status: "not_found"; query: DictionaryDrawerQuery }
   | { status: "error"; query: DictionaryDrawerQuery; message: string };
+
+/** The entry the visible source is showing, or null while that source has none. */
+export function visibleDictionaryEntry(
+  state: DictionaryDrawerEntryState | null,
+): DictionaryEntry | null {
+  if (!state || state.status !== "entry") return null;
+  const tabs = state.compareTabs;
+  if (tabs && tabs.length > 0) return tabs[state.selectedCompareTab ?? 0]?.entry ?? null;
+  return state.entry;
+}
 
 export interface DictionaryDrawerState {
   open: boolean;
@@ -74,6 +98,8 @@ export interface DockedDictionaryDrawerProps {
   onPromote: () => void;
   onClose: () => void;
   onRetry: () => void;
+  /** Selects a local book or dictionary channel and looks up an idle on-demand source. */
+  onSelectCompareTab?: (index: number) => void;
   onDrillDown: (term: string) => void;
   onSelectionChange?: (event: TextSelectionEventPayload, fullText: string) => void;
   selectionMenu?: QuickTranslateSelectionMenu;
@@ -163,11 +189,23 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     const current = active();
     return current?.status === "not_found" ? current : null;
   };
-  const displayTerm = () =>
-    effectiveEntries()[effectiveTab()]?.term ??
-    entryState()?.entry.term ??
-    active()?.query.term ??
-    "";
+  const compareTabs = () => {
+    if (linkView() !== null) return null;
+    const tabs = entryState()?.compareTabs;
+    return tabs && tabs.length > 0 ? tabs : null;
+  };
+  const compareIndex = () => entryState()?.selectedCompareTab ?? 0;
+  const selectedCompareKey = () => compareTabs()?.[compareIndex()]?.key ?? "";
+  const displayTerm = () => {
+    const tabs = compareTabs();
+    if (tabs) return tabs[compareIndex()]?.entry?.term ?? active()?.query.term ?? "";
+    return (
+      effectiveEntries()[effectiveTab()]?.term ??
+      entryState()?.entry.term ??
+      active()?.query.term ??
+      ""
+    );
+  };
   const topSectionHeight = signal(INITIAL_DRAWER_TOP_HEIGHT);
   const sourceRowHeight = signal(0);
   const tabRowHeight = signal(0);
@@ -319,8 +357,12 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
 
   // A local hit opens its sanitized HTML/CSS entry in the drawer's outer Scroll.
   // The summary stays the fallback when the WebView is not available.
+  // Compare panes own their own entries, so this reset must not drop a hidden book.
   effect(() => {
     const current = active();
+    if (current?.status === "entry" && current.compareTabs && current.compareTabs.length > 0) {
+      return;
+    }
     const reference = current?.status === "entry" ? current.entry.fullEntry : null;
     const key =
       current === null
@@ -372,6 +414,8 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   });
 
   effect(() => {
+    const compareCount = entryState()?.compareTabs?.length ?? 0;
+    if (compareCount > 1) return;
     const entries = effectiveEntries();
     if (entries.length !== 1 || (entries[0]?.fullEntry?.title ?? "") === "") {
       sourceRowHeight.set(0);
@@ -446,7 +490,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               >
                 {displayTerm()}
               </Text>
-              <If when={entryState() !== null && keepsDrawerActions()}>
+              <If when={visibleDictionaryEntry(active()) !== null && keepsDrawerActions()}>
                 <SpeakerButton
                   testID="quick-translate-dictionary-drawer-speak"
                   control={props.speech.control("drawer-dictionary")}
@@ -472,7 +516,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                 when={Boolean(
                   props.ankiEnabled &&
                   props.onAddToAnki &&
-                  entryState() !== null &&
+                  visibleDictionaryEntry(active()) !== null &&
                   keepsDrawerActions(),
                 )}
               >
@@ -520,6 +564,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
 
         <If
           when={
+            compareTabs() === null &&
             effectiveEntries().length === 1 &&
             (effectiveEntries()[0]?.fullEntry?.title ?? "") !== ""
           }
@@ -537,7 +582,22 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
           </View>
         </If>
 
-        <If when={effectiveEntries().length > 1}>
+        <If when={(compareTabs()?.length ?? 0) > 1}>
+          <View
+            class="shrink-0 border-b border-border/70 px-4"
+            onLayout={({ bounds }) => tabRowHeight.set(bounds.size.height)}
+          >
+            <DictionarySourceTabs
+              titles={(compareTabs() ?? []).map((tab) => tab.title)}
+              selected={compareIndex()}
+              testIdPrefix="quick-translate-dictionary-drawer-source"
+              onSelect={(index) => props.onSelectCompareTab?.(index)}
+              onMenuOpenChange={props.onOverlayOpenChange}
+            />
+          </View>
+        </If>
+
+        <If when={compareTabs() === null && effectiveEntries().length > 1}>
           <View
             class="shrink-0 border-b border-border/70 px-4"
             onLayout={({ bounds }) => tabRowHeight.set(bounds.size.height)}
@@ -589,7 +649,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
             >
               <View
                 class={
-                  effectiveEntries().length > 1
+                  (compareTabs()?.length ?? 0) > 1 || effectiveEntries().length > 1
                     ? "shrink-0 px-4 pt-2 pb-3"
                     : "shrink-0 px-4 pt-1 pb-3"
                 }
@@ -649,7 +709,94 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
 
                 {/* One hit goes through the same view as many: with the HTML list on,
                     the entry is the page, and the summary is only the fallback. */}
-                <If when={htmlList() || linkView() !== null || effectiveEntries().length > 1}>
+                <If when={compareTabs() !== null}>
+                  <Each of={compareTabs() ?? []} key={(tab) => tab.key}>
+                    {(tab) => (
+                      <View class={tab().key === selectedCompareKey() ? "" : "hidden"}>
+                        <If when={tab().key === selectedCompareKey() && tab().status === "loading"}>
+                          <View
+                            testID="quick-translate-dictionary-drawer-loading"
+                            accessibilityLabel={t("dictionary.loading")}
+                            class="gap-2 py-1"
+                          >
+                            <Skeleton class="h-3.5 w-28" />
+                            <Skeleton class="h-3.5 w-52" delay={motion.skeletonStaggerMs} />
+                          </View>
+                        </If>
+                        <If
+                          when={
+                            tab().key === selectedCompareKey() &&
+                            (tab().status === "not_found" || tab().status === "unavailable")
+                          }
+                        >
+                          <Text
+                            testID="quick-translate-dictionary-drawer-not-found"
+                            class="py-1 text-xs text-muted-foreground"
+                          >
+                            {t("dictionary.notFound", { term: active()?.query.term ?? "" })}
+                          </Text>
+                        </If>
+                        <If when={tab().key === selectedCompareKey() && tab().status === "error"}>
+                          <View
+                            testID="quick-translate-dictionary-drawer-error"
+                            class="flex-row items-center justify-between gap-2 py-1"
+                          >
+                            <Text role="alert" class="min-w-0 flex-1 text-xs text-muted-foreground">
+                              {tab().message ?? ""}
+                            </Text>
+                            <Button
+                              testID="quick-translate-dictionary-drawer-retry"
+                              variant="ghost"
+                              size="xs"
+                              label={t("common.retry")}
+                              onPress={props.onRetry}
+                            />
+                          </View>
+                        </If>
+                        <If when={tab().status === "entry" && tab().entry?.fullEntry !== undefined}>
+                          <DictionaryHitTabs
+                            entries={tab().entry ? [tab().entry] : []}
+                            selected={0}
+                            contextSentence={entryState()?.query.contextSentence}
+                            anchorRequest={anchorRequest()}
+                            runtime={props.runtime}
+                            onDrillDown={props.onDrillDown}
+                            onFallback={fallbackFullEntry}
+                            onClose={closeFullEntry}
+                            onLink={handleLink}
+                            onAnchor={handleAnchor}
+                            onContentTop={webTop.set}
+                            onReady={handleFullEntryReady}
+                            onTabsTop={tabsTop.set}
+                          />
+                        </If>
+                        <If
+                          when={
+                            tab().status === "entry" &&
+                            tab().entry !== undefined &&
+                            tab().entry.fullEntry === undefined
+                          }
+                        >
+                          <DictionaryEntryView
+                            testIdPrefix="quick-translate-dictionary-drawer"
+                            entry={tab().entry!}
+                            contextSentence={entryState()?.query.contextSentence}
+                            onLookupSynonym={props.onDrillDown}
+                            onSelectionChange={props.onSelectionChange}
+                            selectionMenu={props.selectionMenu}
+                          />
+                        </If>
+                      </View>
+                    )}
+                  </Each>
+                </If>
+
+                <If
+                  when={
+                    compareTabs() === null &&
+                    (htmlList() || linkView() !== null || effectiveEntries().length > 1)
+                  }
+                >
                   <DictionaryHitTabs
                     entries={effectiveEntries()}
                     selected={effectiveTab()}
@@ -670,6 +817,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                 {/* The exact complement of the branch above: one of them always shows. */}
                 <If
                   when={
+                    compareTabs() === null &&
                     entryState() !== null &&
                     !isFullEntry() &&
                     !htmlList() &&

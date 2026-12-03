@@ -149,6 +149,7 @@ function PopupSessionView(
             onPromote={session.handlePromoteDictionaryTerm}
             onClose={session.handleCloseDictionaryDrawer}
             onRetry={session.handleRetryDictionaryDrawer}
+            onSelectCompareTab={session.handleSelectDictionarySource}
             ankiEnabled={session.ankiEnabled()}
             onAddToAnki={session.handleAddDrawerDictionaryToAnki}
             onOverlayOpenChange={(open) =>
