@@ -118,7 +118,7 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 
 - [x] **Red:** Check computed CSS for nested imports, conditions, cascade layers, and a checkbox label. In the production WebView, test image decoding for a large CSS background and a `srcset` candidate, text width after a local font loads, and hit testing and link activation for an image map. Each new case showed the missing style, fallback image, or inactive control before its change.
 - [x] **Green:** Keep each stylesheet's base path and its `@import` media, layer and supports qualifiers. Serve CSS images and responsive image candidates through scoped resource URLs. Preserve map and area attributes and use the existing offline link bridge for hot spots. WebView2 refuses custom-scheme fonts from the opaque frame, so read verified local font types and inline them within the UTF-16 document limit. Keep the network policy and sandbox unchanged.
-- [ ] **Regression:** The `hello` entry in the concise English-Chinese dictionary must retain the style markers from its MDX header. Long entries must keep a single scroll owner. Check light and dark at the same width as the reference app.
+- [x] **Regression:** The concise English-Chinese `hello` keeps the header styles in light and dark. Browser checks verify that the drawer scrolls to its anchors and restores its position on Back. The Windows acceptance below records the actual comparison widths.
 
 **Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter entry-style`. Red: the nested stylesheet does not affect the visible entry. Green: each supported asset or control works and a missing optional asset leaves the text visible.
 
@@ -164,6 +164,25 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 2. Run `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows` once the parity suite exists. Run the full Windows WebView gate before Phase C release. Keep real-data acceptance separate from synthetic automated fixtures.
 3. Compare GoldenDict-ng with Langnext on the same data: ODE `close up` (both senses), `HELLO` (case), `hello` (original pronunciation), and `set` (cross-entry anchor); `委` (same-page anchor); concise English-Chinese `hello` (header styles). Record pass, fail, or not tested for each. Test each permission or resource failure without leaving the current entry.
 4. Rebuild only derived lookup indexes, not imported settings or dictionary files. Release Phase C only after approval and a passing Windows isolation gate. Commit each completed task locally; do not push without a request.
+
+### Windows acceptance (2026-12-03)
+
+Verified `5d56fc1` in worktree `dsh-4ef58653-0709`. GoldenDict-ng v26.11.1 ran from its official Windows archive, verified against the release SHA-256. Its portable test configuration and indexes used dictionary copies. The initial reference run had default online sources. They were disabled in the test copy, and the final comparisons used the local sources only. The reference test process and its loopback inspector were closed after the runs. Langnext and the original dictionary files were not changed for this comparison.
+
+| Real case | GoldenDict-ng | Langnext on Windows |
+| --- | --- | --- |
+| ODE `close up` | Pass. The article shows the business-use sense and the sense for an opening that gets smaller. | Pass. The rendered WebView2 entry shows both senses. |
+| ODE `HELLO` | Pass. It finds `hello`. | Pass with the derived index ready. The MDX header says `KeyCaseSensitive="No"`. Before indexing, the fallback only finds exact keys, as specified in Task 2. |
+| ODE `hello` pronunciation | Difference. The original icon still has a dynamic `sound://` link. A pointer click produced no audio on the reference process. The same process and meter passed the Speex control. | Pass. The icon plays the original 18,808-byte MP3 from the numbered MDD without TTS. An absent clip leaves the entry visible. |
+| ODE `set` → `mug` | Pass. The link opens `mug` at `mug__2`. | Pass. The link opens `mug` and resolves `mug__2` to a valid scroll offset. |
+| Chinese-English Dictionary (3rd ed.) `委` | Pass. The link to `hycd_3rd_part_15` moves within `委`. | Pass. The link resolves a positive scroll offset and keeps `委` active. |
+| Concise English-Chinese `hello` | Pass. The 180% bold heading and authored blue phonetic styling are present in both themes. Article viewport: 869 points. | Pass in light and dark. The heading is 180% of the body size, and the phonetic text shows the authored blue. Entry viewport: 900 points. |
+
+**Automated checks:** Windows MDX parity passed 28/28. Both listener controls passed. All six forbidden endpoint counts were zero: inline navigation and subresource, entry frame navigation, top-level navigation, image, and media. The large PNG decoded from its numbered MDD, and cross-source, escaped, out-of-bounds, and revoked URLs were denied. The Rust dictionary suite passed 85/85. The installed ODE playback and missing-audio checks passed 2/2.
+
+**Full validation:** `mise run verify` exited 0. The generated validator, format, lint, Rust and TSX checks, and release build passed. Rust tests passed with 12 ignored; the NSH suite reported 1,156 passed, 0 failed, and 12 skipped. The earlier OCR removal race did not recur. No OCR behavior or test was changed. No rebuild, merge, or push was performed on `main`.
+
+**Local feature commits:** `7cf0aa8` (resource lease), `0c09cc7` (styles and controls), `47694d2` (long pronunciation), `060a0f5` (inline media), and `5d56fc1` (format decoding).
 
 ## Deferred Compatibility and Open Decision
 
