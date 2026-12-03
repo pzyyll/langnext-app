@@ -1332,7 +1332,7 @@ fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
     let reference = read_reference(dictionary)?;
     let (archives, failures) = open_resource_archives(&reference.path, reference.stamp);
     let archive_refs: Vec<&Mdd> = archives.iter().map(Arc::as_ref).collect();
-    let mut resolver = DictionaryResources::new(&archive_refs).for_dictionary(&reference.path);
+    let resolver = DictionaryResources::new(&archive_refs).for_dictionary(&reference.path);
     match resolver.read(key, MAX_RESOURCE_BYTES) {
         Ok(Some(bytes)) => {
             ensure_resource_size(bytes.len() as u64)?;
