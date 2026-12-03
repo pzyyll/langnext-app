@@ -358,6 +358,32 @@ const volumeEntries = [
   { key: "escaped-background-decoded", record: "<p>Both escaped backgrounds decoded.</p>" },
   { key: "escaped-background-missing", record: "<p>An escaped background did not decode.</p>" },
   {
+    key: "literal-css",
+    record: `<link rel="stylesheet" href="css/parts/literal.css">
+      <p id="literal-probe">CSS literal target</p>
+      <script>${reportProbe}
+      window.addEventListener("load", function () {
+        var node = document.getElementById("literal-probe");
+        var content = getComputedStyle(node, "::before").content;
+        var value = getComputedStyle(node).backgroundImage;
+        var url = /^url\\("(.*)"\\)$/.exec(value);
+        if (content !== JSON.stringify("url(../../img/transport.png)") || !url) {
+          reportProbe("css-literal-changed");
+          return;
+        }
+        var image = new Image();
+        image.onload = function () {
+          reportProbe(image.naturalWidth === 512 && image.naturalHeight === 512
+            ? "css-literal-preserved" : "css-literal-changed");
+        };
+        image.onerror = function () { reportProbe("css-literal-changed"); };
+        image.src = url[1];
+      });
+      </script>`,
+  },
+  { key: "css-literal-preserved", record: "<p>The text and image are intact.</p>" },
+  { key: "css-literal-changed", record: "<p>The text or image changed.</p>" },
+  {
     key: "responsive-image",
     record: `<img id="responsive-probe" src="img/one.png"
        srcset="img/one.png 1w, img/transport.png 512w" sizes="512px" alt="">
@@ -580,6 +606,13 @@ const secondVolumeResources = [
     key: "\\css\\parts\\escaped.css",
     data: Buffer.from(String.raw`#quoted-probe { background-image: url("../../img/cover\20 \(detail\).png") }
       #unquoted-probe { background-image: url(../../img/cover\ \(detail\).png) }`),
+  },
+  {
+    key: "\\css\\parts\\literal.css",
+    data: Buffer.from(`@media screen {
+      #literal-probe::before { content: "url(../../img/transport.png)" }
+      #literal-probe { background-image: url(../../img/transport.png) }
+    }`),
   },
   {
     key: "\\css\\entry.css",

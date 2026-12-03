@@ -64,6 +64,18 @@ test("entry-style: escaped quoted and unquoted CSS URLs decode local backgrounds
   expect(app.texts()).toContain("escaped-background-decoded");
 });
 
+test("entry-style: url syntax inside quoted CSS content is shown as text", async () => {
+  const app = await openEntry("literal-css");
+  await app.waitUntil(
+    () =>
+      app
+        .texts()
+        .some((text) => text === "css-literal-preserved" || text === "css-literal-changed"),
+    { timeout: 15_000 },
+  );
+  expect(app.texts()).toContain("css-literal-preserved");
+});
+
 test("entry-style: srcset selects and decodes a responsive local image", async () => {
   const app = await openEntry("responsive-image");
   await app.waitUntil(

@@ -1024,9 +1024,7 @@ fn sanitize_css(css: &str, css_key: &str, context: &mut RenderContext<'_, '_>) -
     sanitize_css_at(css, css_key, context, 0)
 }
 
-/// An `@import` of a stylesheet that ships with the dictionary is inlined, the
-/// way the dictionary itself would load it; a remote one is dropped with the
-/// network off.
+/// Walks CSS tokens, including nested rules, leaving strings and comments as authored.
 fn sanitize_css_at(
     css: &str,
     css_key: &str,
@@ -1034,81 +1032,81 @@ fn sanitize_css_at(
     depth: usize,
 ) -> String {
     let mut out = String::with_capacity(css.len());
-    let mut rest = css;
-    while !rest.is_empty() {
-        if starts_with_ignore_case(rest, "@import")
-            && let Some((end, import)) = parse_css_import(rest)
-        {
-            if depth < MAX_CSS_IMPORT_DEPTH
-                && let Some(import) = import
-                && let Some(target) = local_css_key(css_key, &import.target)
-                && let Some(bytes) = context.assets.read_asset(&target)
-            {
-                let nested = String::from_utf8_lossy(&bytes);
-                let rules = sanitize_css_at(&nested, &target, context, depth + 1);
-                let rules = import.wrap(&rules);
-                if context.reserve(out.len().saturating_add(rules.len())) {
-                    out.push_str(&rules);
-                } else {
-                    context.skip_asset();
-                }
-            }
-            rest = &rest[end..];
-            continue;
-        }
-        if let Some(end) = skip_function(rest, "expression(") {
-            rest = &rest[end..];
-            continue;
-        }
-        if starts_with_ignore_case(rest, "javascript:") {
-            rest = &rest["javascript:".len()..];
-            continue;
-        }
-        if starts_with_ignore_case(rest, "behavior:")
-            || starts_with_ignore_case(rest, "-moz-binding:")
-        {
-            match rest.find(';') {
-                Some(end) => rest = &rest[end + 1..],
-                None => rest = "",
-            }
-            continue;
-        }
-        if starts_with_ignore_case(rest, "url(")
-            && let Some((value, end)) = take_url(rest)
-        {
-            let replacement = resolve_css_url(&value, css_key, context);
-            out.push_str(&replacement);
-            rest = &rest[end..];
-            continue;
-        }
-        let Some(character) = rest.chars().next() else {
-            break;
-        };
-        out.push(character);
-        rest = &rest[character.len_utf8()..];
+    if rewrite_css(&mut Parser::new(css), css_key, context, depth, &mut out).is_err() {
+        context.skip_asset();
+        return String::new();
     }
     out.replace('<', "")
 }
 
-fn starts_with_ignore_case(value: &str, prefix: &str) -> bool {
-    value
-        .get(..prefix.len())
-        .map(|head| head.eq_ignore_ascii_case(prefix))
-        .unwrap_or(false)
-}
-
-fn skip_function(value: &str, prefix: &str) -> Option<usize> {
-    if !starts_with_ignore_case(value, prefix) {
-        return None;
+fn rewrite_css(
+    parser: &mut Parser<'_>,
+    css_key: &str,
+    context: &mut RenderContext<'_, '_>,
+    depth: usize,
+    out: &mut String,
+) -> Result<(), ParseError<()>> {
+    loop {
+        let start = parser.position();
+        let Ok(token) = parser.next_including_whitespace_and_comments().cloned() else {
+            return Ok(());
+        };
+        match token {
+            Token::AtKeyword(name) if name.eq_ignore_ascii_case("import") => {
+                let import = parse_css_import(parser);
+                if depth < MAX_CSS_IMPORT_DEPTH
+                    && let Ok(import) = import
+                    && let Some(target) = local_css_key(css_key, &import.target)
+                    && let Some(bytes) = context.assets.read_asset(&target)
+                {
+                    let nested = String::from_utf8_lossy(&bytes);
+                    let rules = sanitize_css_at(&nested, &target, context, depth + 1);
+                    out.push_str(&import.wrap(&rules));
+                }
+            }
+            Token::UnquotedUrl(value) => out.push_str(&resolve_css_url(&value, css_key, context)),
+            Token::Function(name) if name.eq_ignore_ascii_case("url") => {
+                let value = parser
+                    .parse_nested_block::<_, _, ()>(|block| Ok(block.expect_string_cloned()?));
+                out.push_str(&match value {
+                    Ok(value) => resolve_css_url(&value, css_key, context),
+                    Err(_) => inert_url(),
+                });
+            }
+            Token::BadUrl(_) => out.push_str(&inert_url()),
+            Token::Function(name) if name.eq_ignore_ascii_case("expression") => {
+                parser.parse_nested_block(|block| {
+                    while block.next().is_ok() {}
+                    Ok(())
+                })?;
+            }
+            Token::Ident(name)
+                if (name.eq_ignore_ascii_case("behavior")
+                    || name.eq_ignore_ascii_case("-moz-binding"))
+                    && parser.try_parse(Parser::expect_colon).is_ok() =>
+            {
+                parser.parse_until_before(Delimiter::Semicolon, |value| {
+                    while value.next().is_ok() {}
+                    Ok(())
+                })?;
+            }
+            Token::Function(_)
+            | Token::ParenthesisBlock
+            | Token::CurlyBracketBlock
+            | Token::SquareBracketBlock => {
+                out.push_str(parser.slice_from(start));
+                let end = parser.parse_nested_block(|block| {
+                    rewrite_css(block, css_key, context, depth, out)?;
+                    Ok(block.position())
+                })?;
+                out.push_str(parser.slice_from(end));
+            }
+            _ => out.push_str(parser.slice_from(start)),
+        }
+        if !context.reserve(out.len()) {
+            return Err(ParseError::unexpected_token());
+        }
     }
-    let end = value.find(')')?;
-    Some(end + 1)
-}
-
-fn take_url(input: &str) -> Option<(CowRcStr<'_>, usize)> {
-    let mut parser = Parser::new(input);
-    let value = parser.expect_url().ok()?;
-    Some((value, parser.position().byte_index()))
 }
 
 // WebView2 refuses custom-scheme font requests from the opaque frame.
@@ -1205,15 +1203,8 @@ impl StylesheetImport<'_> {
 }
 
 /// Consumes one import even if it cannot be represented in the inline stylesheet.
-fn parse_css_import(css: &str) -> Option<(usize, Option<StylesheetImport<'_>>)> {
-    let mut parser = Parser::new(css);
-    let Token::AtKeyword(name) = parser.next().ok()? else {
-        return None;
-    };
-    if !name.eq_ignore_ascii_case("import") {
-        return None;
-    }
-    let rule: Result<_, ParseError<()>> = parser.parse_until_after(
+fn parse_css_import<'i>(parser: &mut Parser<'i>) -> Result<StylesheetImport<'i>, ParseError<()>> {
+    parser.parse_until_after(
         Delimiter::Semicolon | Delimiter::CurlyBracketBlock,
         |prelude| {
             let target = prelude.expect_url_or_string()?;
@@ -1262,8 +1253,7 @@ fn parse_css_import(css: &str) -> Option<(usize, Option<StylesheetImport<'_>>)> 
                 media: prelude.slice_from(media_start).trim(),
             })
         },
-    );
-    Some((parser.position().byte_index(), rule.ok()))
+    )
 }
 
 fn read_import_condition(parser: &mut Parser<'_>) -> Result<(), ParseError<()>> {
