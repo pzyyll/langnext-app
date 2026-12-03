@@ -56,7 +56,7 @@ export interface DictionaryAnchorRequest {
 interface FullEntryStep {
   reference: DictionaryFullEntryReference;
   document: IsolatedEntryDocument;
-  imageKeys?: string[];
+  resourceKeys?: string[];
 }
 
 export interface DictionaryFullEntryProps {
@@ -124,7 +124,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   const linkedStep = () => {
     const step = activeStep();
-    return phase() === "ready" && step && step.imageKeys !== undefined ? [step] : [];
+    return phase() === "ready" && step && step.resourceKeys !== undefined ? [step] : [];
   };
 
   const entryViewClass = () => (props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1");
@@ -201,23 +201,29 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
       );
       const rich =
         linked?.entry ?? (await runtime().renderEntry(reference.dictionary, reference.term, true));
-      let imageKeys = linked?.imageKeys;
+      let resourceKeys = linked?.resourceKeys;
       let document = rich.oversize
         ? null
-        : buildIsolatedEntryDocument(rich.html, props.theme, mode, documentId, linked?.imageScheme);
+        : buildIsolatedEntryDocument(
+            rich.html,
+            props.theme,
+            mode,
+            documentId,
+            linked?.resourceScheme,
+          );
       if (!document || "oversize" in document) {
         const plain = await runtime().renderEntry(reference.dictionary, reference.term, false);
         document = plain.oversize
           ? null
           : buildIsolatedEntryDocument(plain.html, props.theme, mode, documentId);
-        if (linked) imageKeys = [];
+        if (linked) resourceKeys = [];
       }
       if (stepGeneration !== generation) return;
       if (!document || "oversize" in document) {
         fallback("oversize");
         return;
       }
-      const step = { reference, document, imageKeys };
+      const step = { reference, document, resourceKeys };
       steps.update((list) => (push ? [...list, step] : [step]));
       phase.set("ready");
       if (!props.readOnly) scheduleReadyTimeout(stepGeneration, document.documentId);
@@ -241,7 +247,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     reportHeight(null);
     inlineError.set(null);
     const previous = list.at(-2)!;
-    if (previous.imageKeys !== undefined) {
+    if (previous.resourceKeys !== undefined) {
       // Returning to a linked entry issues a new lease, never revives a closed one.
       steps.set(list.slice(0, -2));
       void load(previous.reference, true);
@@ -253,7 +259,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   const addressShell = (script: string) => {
     const current = activeStep();
-    if (current?.imageKeys !== undefined) {
+    if (current?.resourceKeys !== undefined) {
       shellCommand.set({
         documentId: current.document.documentId,
         script: `${script}\n// ${++shellCommandRevision}`,
@@ -468,7 +474,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
             document={step().document.html}
             documentId={step().document.documentId}
             dictionary={step().reference.dictionary}
-            imageKeys={step().imageKeys!}
+            resourceKeys={step().resourceKeys!}
             command={
               shellCommand()?.documentId === step().document.documentId
                 ? shellCommand()!.script

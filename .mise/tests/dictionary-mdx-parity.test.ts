@@ -40,9 +40,52 @@ test("entry-style: a stylesheet imports relative to its own directory", async ()
   expect(app.texts()).toContain("style: rgb(0, 128, 0); local background");
 });
 
+test("entry-style: a nested stylesheet decodes a large background from a numbered archive", async () => {
+  const app = await openEntry("large-background");
+  await app.waitUntil(
+    () =>
+      app.texts().some((text) => text === "background-decoded" || text === "background-missing"),
+    { timeout: 15_000 },
+  );
+  expect(app.texts()).toContain("background-decoded");
+});
+
+test("entry-style: srcset selects and decodes a responsive local image", async () => {
+  const app = await openEntry("responsive-image");
+  await app.waitUntil(
+    () =>
+      app.texts().some((text) => text === "responsive-decoded" || text === "responsive-fallback"),
+    { timeout: 15_000 },
+  );
+  expect(app.texts()).toContain("responsive-decoded");
+});
+
+test("entry-style: the local image map follows a hit-tested hot spot", async () => {
+  const app = await openEntry("image-map");
+  await app.waitUntil(
+    () => app.texts().some((text) => text === "image-map-target" || text === "image-map-inactive"),
+    { timeout: 15_000 },
+  );
+  expect(app.texts()).toContain("image-map-target");
+});
+
+test("entry-style: a large dictionary font decodes and changes the text width", async () => {
+  const app = await openEntry("local-font");
+  await app.waitUntil(
+    () => app.texts().some((text) => text === "font-decoded" || text === "font-missing"),
+    { timeout: 15_000 },
+  );
+  expect(app.texts()).toContain("font-decoded");
+});
+
 test("entry-style: an imported stylesheet respects its media condition", async () => {
   const app = await openStyledEntry("media-styles");
   expect(app.texts()).toContain("style: rgb(0, 128, 0); local background");
+});
+
+test("entry-style: stylesheet imports keep their layer and supports condition", async () => {
+  const app = await openStyledEntry("qualified-styles");
+  expect(app.texts()).toContain("style: rgb(128, 0, 128); local background");
 });
 
 test("entry-style: a checkbox label toggles a dictionary sense", async () => {

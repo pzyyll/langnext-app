@@ -50,7 +50,7 @@ function GateApp(props: {
         ? `Promise.all([
           check("current", ${JSON.stringify(own)}),
           check("cross-source", ${JSON.stringify(props.foreign)}),
-          check("out-of-bounds", ${JSON.stringify(boundary + result.imageKeys.length)}),
+          check("out-of-bounds", ${JSON.stringify(boundary + result.resourceKeys.length)}),
           check("escaped", ${JSON.stringify(boundary + "../outside.png")}),
           check("retired", ${JSON.stringify(retired)}),
           check("external-image", ${JSON.stringify(props.subresource)})

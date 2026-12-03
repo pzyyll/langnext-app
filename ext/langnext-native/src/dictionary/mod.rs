@@ -25,7 +25,7 @@ mod resource_origin;
 mod resources;
 
 pub use resource_origin::DictionaryResourceView;
-use resource_origin::ImageLinks;
+use resource_origin::ResourceLinks;
 #[cfg(test)]
 mod tests;
 
@@ -237,15 +237,15 @@ pub struct LocalRenderedEntry {
     pub skipped_assets: u32,
 }
 
-/// A rendered document and the image lease for its WebView.
+/// A rendered document and the resource lease for its WebView.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct LocalLinkedEntry {
-    /// Sanitized HTML. Its image URLs use the renderer-issued indexes.
+    /// Sanitized HTML. Its asset URLs use the renderer-issued indexes.
     pub entry: LocalRenderedEntry,
     /// Keys in URL index order, scoped to the supplied dictionary reference.
-    pub image_keys: Vec<String>,
-    /// The app-served scheme the WebView must allow for these images.
-    pub image_scheme: String,
+    pub resource_keys: Vec<String>,
+    /// The app-served scheme the WebView must allow for local assets.
+    pub resource_scheme: String,
 }
 
 /// Native operations for the local dictionary channel.
@@ -335,7 +335,7 @@ impl DictionaryNative {
         .map_err(|_| code::UNKNOWN.to_owned())?
     }
 
-    /// Renders an entry with on-demand images scoped to this document ID.
+    /// Renders an entry with on-demand assets scoped to this document ID.
     pub async fn render_linked_entry(
         dictionary: String,
         term: String,
@@ -344,7 +344,7 @@ impl DictionaryNative {
         let directory = data_dir();
         blocking(move || {
             let mut links =
-                ImageLinks::new(&document_id).ok_or_else(|| code::INVALID_INPUT.to_owned())?;
+                ResourceLinks::new(&document_id).ok_or_else(|| code::INVALID_INPUT.to_owned())?;
             let entry = render_entry_in_context(
                 directory.as_deref(),
                 &dictionary,
@@ -353,13 +353,13 @@ impl DictionaryNative {
                 Some(&mut links),
             )?;
             Ok(LocalLinkedEntry {
-                image_keys: if entry.oversize {
+                resource_keys: if entry.oversize {
                     Vec::new()
                 } else {
                     links.keys
                 },
                 entry,
-                image_scheme: resource_origin::RESOURCE_SCHEME.to_owned(),
+                resource_scheme: resource_origin::RESOURCE_SCHEME.to_owned(),
             })
         })
         .await
@@ -1150,13 +1150,13 @@ fn render_record(
     archives: &[&Mdd],
     directory: Option<&Path>,
     include_assets: bool,
-    image_links: Option<&mut ImageLinks>,
+    resource_links: Option<&mut ResourceLinks>,
 ) -> Result<LocalRenderedEntry, String> {
     let mut assets = DictionaryResources::new(archives);
     if let Some(directory) = directory {
         assets = assets.in_directory(directory);
     }
-    render::render_records(records, include_assets, &mut assets, image_links)
+    render::render_records(records, include_assets, &mut assets, resource_links)
 }
 
 fn render_entry_at(
@@ -1173,7 +1173,7 @@ fn render_entry_in_context(
     dictionary: &str,
     term: &str,
     include_assets: bool,
-    image_links: Option<&mut ImageLinks>,
+    resource_links: Option<&mut ResourceLinks>,
 ) -> Result<LocalRenderedEntry, String> {
     if dictionary.is_empty() || term.is_empty() {
         return Err(code::INVALID_INPUT.to_owned());
@@ -1187,14 +1187,14 @@ fn render_entry_in_context(
         let folder = reference.path.parent();
         if include_assets {
             return with_resource_archives(&reference.path, source_stamp, |archives| {
-                render_record(&entry.records, archives, folder, true, image_links)
+                render_record(&entry.records, archives, folder, true, resource_links)
             });
         }
         return render_record(&entry.records, &[], folder, false, None);
     }
     if include_assets {
         with_open_assets(&reference.path, |mdx, archives| {
-            render_entry_with(mdx, archives, &reference.path, term, true, image_links)
+            render_entry_with(mdx, archives, &reference.path, term, true, resource_links)
         })
     } else {
         with_open_mdx(&reference.path, |mdx| {
@@ -1301,7 +1301,7 @@ fn render_entry_with(
     path: &Path,
     term: &str,
     include_assets: bool,
-    image_links: Option<&mut ImageLinks>,
+    resource_links: Option<&mut ResourceLinks>,
 ) -> Result<LocalRenderedEntry, String> {
     let entry =
         resolve_entry(&MdxRecords { mdx }, term)?.ok_or_else(|| code::MISSING.to_owned())?;
@@ -1310,7 +1310,7 @@ fn render_entry_with(
         archives,
         path.parent(),
         include_assets,
-        image_links,
+        resource_links,
     )
 }
 

@@ -1,4 +1,4 @@
-//! A per-view image scheme. The renderer issues numbered URLs, not filesystem paths.
+//! A per-view asset scheme. The renderer issues numbered URLs, not filesystem paths.
 
 use std::sync::mpsc::sync_channel;
 use std::sync::{
@@ -32,12 +32,12 @@ fn scope_prefix(document_id: &str) -> Option<String> {
     Some(format!("{RESOURCE_SCHEME}://entry/{document_id}/"))
 }
 
-pub(super) struct ImageLinks {
+pub(super) struct ResourceLinks {
     prefix: String,
     pub(super) keys: Vec<String>,
 }
 
-impl ImageLinks {
+impl ResourceLinks {
     pub(super) fn new(document_id: &str) -> Option<Self> {
         Some(Self {
             prefix: scope_prefix(document_id)?,
@@ -52,7 +52,7 @@ impl ImageLinks {
     }
 }
 
-fn image_index(prefix: &str, url: &str) -> Option<usize> {
+fn resource_index(prefix: &str, url: &str) -> Option<usize> {
     let suffix = url.strip_prefix(prefix)?;
     if suffix.is_empty()
         || !suffix.bytes().all(|byte| byte.is_ascii_digit())
@@ -63,7 +63,7 @@ fn image_index(prefix: &str, url: &str) -> Option<usize> {
     suffix.parse().ok()
 }
 
-fn image_handler(
+fn resource_handler(
     document_id: &str,
     dictionary: String,
     keys: Vec<String>,
@@ -75,7 +75,7 @@ fn image_handler(
     if prefix.is_some() && key_count != 0 {
         let live = active.clone();
         let worker = std::thread::Builder::new()
-            .name("dict-images".into())
+            .name("dict-resources".into())
             .spawn(move || {
                 while let Ok((index, request)) = work.recv() {
                     if !live.load(Ordering::Acquire) || request.is_cancelled() {
@@ -84,7 +84,7 @@ fn image_handler(
                     let bytes = match read_resource_sync(&dictionary, &keys[index]) {
                         Ok(bytes) => bytes,
                         Err(error) => {
-                            log::debug!("dictionary image read failed: {error}");
+                            log::debug!("dictionary asset read failed: {error}");
                             continue;
                         }
                     };
@@ -104,7 +104,7 @@ fn image_handler(
         if active.load(Ordering::Acquire)
             && request.method() == "GET"
             && let Some(prefix) = &prefix
-            && let Some(index) = image_index(prefix, request.url())
+            && let Some(index) = resource_index(prefix, request.url())
             && index < key_count
         {
             let _ = queue.try_send((index, request));
@@ -116,12 +116,12 @@ fn image_handler(
 pub struct DictionaryResourceViewProps {
     /// Trusted outer document containing the sandboxed entry frame.
     pub document: Prop<SharedString>,
-    /// Unique document token, also in every image URL issued by the renderer.
+    /// Unique document token, also in every asset URL issued by the renderer.
     pub document_id: Prop<SharedString>,
-    /// Opaque reference to the dictionary that owns those images.
+    /// Opaque reference to the dictionary that owns those assets.
     pub dictionary: Prop<SharedString>,
     /// Renderer-issued keys, addressed only by their index in this list.
-    pub image_keys: Prop<Vec<String>>,
+    pub resource_keys: Prop<Vec<String>>,
     /// Script issued by the TSX host to address the trusted shell, not the frame.
     pub command: Prop<SharedString>,
     /// Whether the WebView owns scrolling instead of the drawer.
@@ -139,7 +139,7 @@ pub enum DictionaryResourceViewEvent {
     Error,
 }
 
-/// The offline Windows dictionary WebView, with a revocable image lease per mount.
+/// The offline Windows dictionary WebView, with a revocable resource lease per mount.
 #[component]
 pub fn DictionaryResourceView(
     props: DictionaryResourceViewProps,
@@ -148,10 +148,10 @@ pub fn DictionaryResourceView(
     let active = Arc::new(AtomicBool::new(true));
     let on_dispose = active.clone();
     cleanup(move || on_dispose.store(false, Ordering::Release));
-    let handler = image_handler(
+    let handler = resource_handler(
         &props.document_id.get(),
         props.dictionary.get().to_string(),
-        props.image_keys.get(),
+        props.resource_keys.get(),
         active,
     );
     let web = element_ref();
@@ -189,10 +189,10 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mdict/resources-v2.mdx");
         let dictionary = issue_reference(&dictionary_path).expect("fixture reference");
         let document_id = "00000000-0000-4000-8000-000000000001";
-        let mut links = ImageLinks::new(document_id).expect("scope");
+        let mut links = ResourceLinks::new(document_id).expect("scope");
         let url = links.issue("img/one.png".into());
         let active = Arc::new(AtomicBool::new(true));
-        let handle = image_handler(document_id, dictionary, links.keys, active.clone());
+        let handle = resource_handler(document_id, dictionary, links.keys, active.clone());
         let get = || {
             let (send, receive) = channel();
             let (request, _) = WebResourceRequest::new(&url, "GET", move |answer| {

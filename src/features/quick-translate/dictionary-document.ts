@@ -161,12 +161,12 @@ export function buildIsolatedEntryDocument(
   theme: EntryDocumentTheme,
   mode: "drawer" | "full",
   documentId: string = crypto.randomUUID(),
-  imageScheme?: string,
+  resourceScheme?: string,
 ): IsolatedEntryDocument | { oversize: true } {
   const fit = mode === "drawer";
   const assetPolicy =
-    imageScheme && /^langnext-[a-z0-9-]+$/.test(imageScheme)
-      ? CSP.replace("img-src data:", `img-src data: ${imageScheme}:`)
+    resourceScheme && /^langnext-[a-z0-9-]+$/.test(resourceScheme)
+      ? CSP.replace("img-src data:", `img-src data: ${resourceScheme}:`)
       : CSP;
   const inner = buildHtml(
     fragment,

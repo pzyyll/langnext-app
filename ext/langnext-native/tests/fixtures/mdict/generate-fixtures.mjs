@@ -6,7 +6,7 @@
 // dictionary whose redistribution terms are unclear. It uses only Node's zlib.
 
 import { crc32, deflateSync } from "node:zlib";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -171,6 +171,27 @@ const transportPng = (() => {
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
 })();
+// Shift Ahem's table offsets by an aligned gap to exceed the inline limit.
+const transportFont = (() => {
+  const ahem = readFileSync(join(here, "Ahem.ttf"));
+  const tables = ahem.readUInt16BE(4);
+  const headerSize = 12 + tables * 16;
+  const pad = 512 * 1024;
+  const packed = concat([ahem.subarray(0, headerSize), Buffer.alloc(pad), ahem.subarray(headerSize)]);
+  let head = 0;
+  for (let i = 0; i < tables; i += 1) {
+    const table = 12 + i * 16;
+    const offset = ahem.readUInt32BE(table + 8) + pad;
+    packed.writeUInt32BE(offset, table + 8);
+    if (ahem.toString("ascii", table, table + 4) === "head") head = offset;
+  }
+  if (head === 0) throw new Error("missing Ahem font header");
+  packed.writeUInt32BE(0, head + 8);
+  let sum = 0;
+  for (let i = 0; i < packed.length; i += 4) sum = (sum + packed.readUInt32BE(i)) >>> 0;
+  packed.writeUInt32BE((0xb1b0afba - sum) >>> 0, head + 8);
+  return packed;
+})();
 // A short, playable PCM WAV: 8 kHz mono 16-bit, 60 ms of a 440 Hz tone.
 const wav = (() => {
   const sampleRate = 8000;
@@ -262,20 +283,110 @@ const redirectEntries = [
   { key: "dangling", record: "@@@LINK=nowhere" },
 ];
 
+const reportProbe = `function reportProbe(key) {
+  var link = document.createElement("a");
+  link.href = "entry://" + key;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}`;
+
 const volumeEntries = [
   {
     key: "transport-image",
     record:
       '<img id="large-resource" src="img/transport.png" alt="">' +
-      '<script>window.addEventListener("load",function(){setTimeout(function(){' +
-      'var img=document.getElementById("large-resource");' +
-      'var link=document.createElement("a");' +
-      'link.href="entry://"+(img&&img.naturalWidth===512&&img.naturalHeight===512?' +
-      '"transport-decoded":"transport-missing");' +
-      'document.body.appendChild(link);link.click();},100);});</script>',
+      `<script>${reportProbe}
+      window.addEventListener("load", function () { setTimeout(function () {
+        var img = document.getElementById("large-resource");
+        reportProbe(img && img.naturalWidth === 512 && img.naturalHeight === 512
+          ? "transport-decoded" : "transport-missing");
+      }, 100); });
+      </script>`,
   },
   { key: "transport-decoded", record: "<p>The large resource decoded.</p>" },
   { key: "transport-missing", record: "<p>The large resource did not decode.</p>" },
+  {
+    key: "large-background",
+    record: `<link rel="stylesheet" href="css/background.css">
+      <p id="background-probe">Nested CSS background</p>
+      <script>${reportProbe}
+      window.addEventListener("load", function () {
+        var target = document.getElementById("background-probe");
+        var style = getComputedStyle(target);
+        var url = /^url\\("(.*)"\\)$/.exec(style.backgroundImage);
+        if (!url || style.color !== "rgb(0, 128, 0)") {
+          reportProbe("background-missing");
+          return;
+        }
+        var image = new Image();
+        image.onload = function () {
+          reportProbe(image.naturalWidth === 512 && image.naturalHeight === 512
+            ? "background-decoded" : "background-missing");
+        };
+        image.onerror = function () { reportProbe("background-missing"); };
+        image.src = url[1];
+      });
+      </script>`,
+  },
+  { key: "background-decoded", record: "<p>The CSS background decoded.</p>" },
+  { key: "background-missing", record: "<p>The CSS background did not decode.</p>" },
+  {
+    key: "responsive-image",
+    record: `<img id="responsive-probe" src="img/one.png"
+       srcset="img/one.png 1w, img/transport.png 512w" sizes="512px" alt="">
+      <script>${reportProbe}
+      window.addEventListener("load", function () {
+        var img = document.getElementById("responsive-probe");
+        reportProbe(img && img.naturalWidth === 512 && img.naturalHeight === 512
+          ? "responsive-decoded" : "responsive-fallback");
+      });
+      </script>`,
+  },
+  { key: "responsive-decoded", record: "<p>The responsive image decoded.</p>" },
+  { key: "responsive-fallback", record: "<p>The responsive image did not decode.</p>" },
+  {
+    key: "image-map",
+    record: `<img id="map-image" src="img/one.png" width="160" height="100"
+                 usemap="#diagram-map" alt="Dictionary diagram">
+      <map name="diagram-map">
+        <area id="diagram-key" shape="rect" coords="0,0,80,100"
+              href="entry://image-map-target" alt="First part">
+      </map>
+      <script>${reportProbe}
+      window.addEventListener("load", function () {
+        var img = document.getElementById("map-image");
+        var area = document.getElementById("diagram-key");
+        var box = img.getBoundingClientRect();
+        var hit = document.elementFromPoint(box.left + 20, box.top + 20);
+        var outside = document.elementFromPoint(box.left + 120, box.top + 20);
+        if (img.naturalWidth > 0 && hit === area && outside === img) {
+          hit.click();
+        } else {
+          reportProbe("image-map-inactive");
+        }
+      });
+      </script>`,
+  },
+  { key: "image-map-target", record: "<p>The mapped hot spot led to this entry.</p>" },
+  { key: "image-map-inactive", record: "<p>The mapped hot spot was not active.</p>" },
+  {
+    key: "local-font",
+    record: `<link rel="stylesheet" href="css/font.css">
+      <span id="font-probe">XXXX</span>
+      <script>${reportProbe}
+      window.addEventListener("load", async function () {
+        var faces;
+        try { faces = await document.fonts.load("25px MdxProbe", "XXXX"); } catch {}
+        var probe = document.getElementById("font-probe");
+        reportProbe(faces && faces.length === 1 && faces[0].status === "loaded" &&
+          Math.abs(probe.getBoundingClientRect().width - 100) < 0.5
+          ? "font-decoded" : "font-missing");
+      });
+      </script>`,
+  },
+  { key: "font-decoded", record: "<p>The local font decoded and changed text width.</p>" },
+  { key: "font-missing", record: "<p>The local font was not applied.</p>" },
   {
     key: "volumes",
     record:
@@ -293,6 +404,12 @@ const volumeEntries = [
     record:
       '<link rel="stylesheet" href="css/media.css">' +
       '<p id="style-probe" class="style-probe">Media target</p>',
+  },
+  {
+    key: "qualified-styles",
+    record:
+      '<link rel="stylesheet" href="css/qualified.css">' +
+      '<p id="style-probe" class="style-probe">Qualified import target</p>',
   },
   {
     key: "checkbox-styles",
@@ -333,10 +450,23 @@ const primaryResources = [
 const firstVolumeResources = [
   { key: "\\img\\one.png", data: pixelPng },
   { key: "\\img\\transport.png", data: transportPng },
+  { key: "\\fonts\\Ahem-padded.ttf", data: transportFont },
 ];
 
 const secondVolumeResources = [
   { key: "\\css\\style.css", data: Buffer.from(".volume{color:green}") },
+  {
+    key: "\\css\\font.css",
+    data: Buffer.from('@font-face{font-family:MdxProbe;src:url(../fonts/Ahem-padded.ttf)}#font-probe{font:25px/1 MdxProbe,serif}'),
+  },
+  {
+    key: "\\css\\background.css",
+    data: Buffer.from('@import "parts/background.css" screen;'),
+  },
+  {
+    key: "\\css\\parts\\background.css",
+    data: Buffer.from('#background-probe{color:green;background-image:url("../../img/transport.png")}'),
+  },
   {
     key: "\\css\\entry.css",
     data: Buffer.from('@import "parts/sense colours.css"; .style-probe{color:black}'),
@@ -351,6 +481,14 @@ const secondVolumeResources = [
     data: Buffer.from(
       '@import url("parts/sense colours.css") screen; @import "parts/print.css" print;',
     ),
+  },
+  {
+    key: "\\css\\qualified.css",
+    data: Buffer.from([
+      '@import "parts/sense colours.css" layer(mdxtest.base) supports(display: grid) screen;',
+      '@import "parts/print.css" layer(mdxtest.unused) supports(display: mdx-unsupported);',
+      '.style-probe{color:purple}',
+    ].join("\n")),
   },
   {
     key: "\\css\\parts\\print.css",
