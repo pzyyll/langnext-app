@@ -167,7 +167,7 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 
 ### Windows acceptance (2026-12-03)
 
-Verified `5d56fc1` in worktree `dsh-4ef58653-0709`. GoldenDict-ng v26.11.1 ran from its official Windows archive, verified against the release SHA-256. Its portable test configuration and indexes used dictionary copies. The initial reference run had default online sources. They were disabled in the test copy, and the final comparisons used the local sources only. The reference test process and its loopback inspector were closed after the runs. Langnext and the original dictionary files were not changed for this comparison.
+Verified `0dba241` in worktree `dsh-4ef58653-0709`. GoldenDict-ng v26.11.1 ran from its official Windows archive, verified against the release SHA-256. Its portable test configuration and indexes used dictionary copies. The initial reference run had default online sources. They were disabled in the test copy, and the final comparisons used the local sources only. The reference test process and its loopback inspector were closed after the runs. Langnext and the original dictionary files were not changed for this comparison.
 
 | Real case | GoldenDict-ng | Langnext on Windows |
 | --- | --- | --- |
@@ -180,11 +180,11 @@ Verified `5d56fc1` in worktree `dsh-4ef58653-0709`. GoldenDict-ng v26.11.1 ran f
 
 **Real drawer proof:** Run `mise exec -- nsh test .nsh/tmp/mdx-real-landing.test.ts --target windows` with the installed sources. The probe marks the authored target without moving it or controlling the drawer. Both cases require a nonzero outer scroll offset and check the target position against the actual viewport. Screenshots show the target marker at the viewport top; without following the link the marker for `委` stays 498 points below the viewport top and `mug` does not open.
 
-**Automated checks:** Windows MDX parity passed 28/28. Both listener controls passed. All six forbidden endpoint counts were zero: inline navigation and subresource, entry frame navigation, top-level navigation, image, and media. The large PNG decoded from its numbered MDD, and cross-source, escaped, out-of-bounds, and revoked URLs were denied. The Rust dictionary suite passed 85/85. The installed ODE playback and missing-audio checks passed 2/2.
+**Automated checks:** Windows MDX parity passed 31/31. The two inline media failure tests check both the entry and its outer scroll. Windows isolation passed 4/4 with both listener controls. All six forbidden endpoint counts were zero: inline navigation and subresource, entry frame navigation, top-level navigation, image, and media. The large PNG decoded from its numbered MDD, and cross-source, escaped, out-of-bounds, and revoked URLs were denied. The production drawer probe confirms that the local image decodes after a blocked navigation, with the same visible entry and scroll offset. The Rust dictionary suite passed 85/85. The installed ODE playback and missing-audio checks passed 2/2.
 
-**Full validation:** `mise run verify` exited 0. The generated validator, format, lint, Rust and TSX checks, and release build passed. Rust tests passed with 12 ignored; the NSH suite reported 1,156 passed, 0 failed, and 12 skipped. The earlier OCR removal race did not recur. No OCR behavior or test was changed. No rebuild, merge, or push was performed on `main`.
+**Full validation after the audit fixes:** `mise run verify` exited 0. The generated validator, format, lint, Rust and TSX checks, and release build passed. Rust tests passed with 12 ignored; the NSH suite reported 1,156 passed, 0 failed, and 12 skipped. The earlier OCR removal race did not recur. No OCR behavior or test was changed. No rebuild, merge, or push was performed on `main`.
 
-**Local feature commits:** `7cf0aa8` (resource lease), `0c09cc7` (styles and controls), `47694d2` (long pronunciation), `060a0f5` (inline media), and `5d56fc1` (format decoding).
+**Local feature and audit commits:** `7cf0aa8` (resource lease), `0c09cc7` (styles and controls), `47694d2` (long pronunciation), `060a0f5` (inline media), `5d56fc1` (format decoding), `3d6a7eb` (real drawer landings), `e7c1c2b` (escaped CSS URLs), and `0dba241` (failure behavior).
 
 ## Deferred Compatibility and Open Decision
 
