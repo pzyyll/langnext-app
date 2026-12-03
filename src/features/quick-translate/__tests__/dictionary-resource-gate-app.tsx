@@ -2,13 +2,14 @@
 import { mount, signal, Storage, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import { DICTIONARY_WEBVIEW_LOOPBACK as LOOPBACK } from "../../../../.mise/tests/dictionary-webview-loopback";
-import type { DictionaryFullEntryReference } from "../../../integrations/dictionary";
+import type { DictionaryEntry } from "../../../integrations/dictionary";
 import {
   nativeDictionaryRuntime,
   type LocalDictionaryRuntime,
 } from "../../../platform/dictionary-native";
-import { dictionaryEntryTheme, DictionaryFullEntry } from "../dictionary-full-entry";
+import { DockedDictionaryDrawer } from "../dictionary-drawer";
 import { loadLanguage } from "../../settings/language";
+import { fixtureSpeech, toDrawerEntry } from "./dictionary-drawer-fixture";
 
 const DIR = "ext/langnext-native/tests/fixtures/mdict";
 const CURRENT = `${DIR}/resources-v2.mdx`;
@@ -16,9 +17,8 @@ const OTHER = `${DIR}/langnext-v2.mdx`;
 
 async function find(term: string, source: string) {
   const result = await DictionaryNative.lookupLocal(term, [source], [], [], false, []);
-  const reference = result.hit?.fullEntry;
-  if (!reference) throw new Error(`Missing fixture entry: ${term}`);
-  return reference;
+  if (!result.hit?.fullEntry) throw new Error(`Missing fixture entry: ${term}`);
+  return toDrawerEntry(result.hit);
 }
 
 function firstImage(html: string) {
@@ -28,16 +28,26 @@ function firstImage(html: string) {
 }
 
 function GateApp(props: {
-  first: DictionaryFullEntryReference;
-  second: DictionaryFullEntryReference;
+  first: DictionaryEntry;
+  second: DictionaryEntry;
   foreign: string;
   navigation: string;
   subresource: string;
   media: string;
   top: string;
 }) {
-  const reference = signal(props.first);
   const results = signal<string[]>([]);
+  const scroll = signal(0);
+  const state = {
+    open: true,
+    canGoBack: false,
+    active: {
+      status: "entry" as const,
+      query: { term: props.first.term, region: "drawer" as const, explanationLanguage: "en" },
+      entry: props.first,
+      anki: { status: "idle" as const },
+    },
+  };
   let previousImage = "";
   const runtime: LocalDictionaryRuntime = {
     ...nativeDictionaryRuntime,
@@ -48,7 +58,8 @@ function GateApp(props: {
       previousImage = own;
       const boundary = own.slice(0, own.lastIndexOf("/") + 1);
       const code = retired
-        ? `Promise.all([
+        ? `document.getElementById("gate-probes").addEventListener("click", function () {
+        Promise.all([
           check("current", ${JSON.stringify(own)}),
           check("cross-source", ${JSON.stringify(props.foreign)}),
           check("out-of-bounds", ${JSON.stringify(boundary + result.resourceKeys.length)}),
@@ -60,9 +71,20 @@ function GateApp(props: {
           report("top-attempted");
           try { window.top.location.assign(${JSON.stringify(props.top)}); } catch {}
           report("frame-attempted");
-          window.location.assign(${JSON.stringify(props.navigation)});
-        });`
-        : `check("old-current", ${JSON.stringify(own)});`;
+          try { window.location.assign(${JSON.stringify(props.navigation)}); } catch {}
+          setTimeout(function () { report("frame-retained"); }, 300);
+        });
+        }, { once: true });
+        var image = document.images[0];
+        report(image && image.naturalWidth > 0 ? "gate-ready-loaded" : "gate-ready-refused");`
+        : `check("old-current", ${JSON.stringify(own)}).then(function () {
+          report(${JSON.stringify(props.second.term + "#gate-probes")});
+        });`;
+      if (retired) {
+        const lines = "<p>Dictionary article line</p>".repeat(48);
+        result.entry.html +=
+          lines + '<button id="gate-probes" type="button">Run gate probes</button>' + lines;
+      }
       result.entry.html += `<script>
         function report(name) {
           var link = document.createElement("a");
@@ -102,19 +124,29 @@ function GateApp(props: {
     },
   };
   return (
-    <View class="flex-1 flex-col">
-      <Text>{results().join(" | ")}</Text>
-      <DictionaryFullEntry
-        reference={reference()}
-        theme={dictionaryEntryTheme("drawer")}
-        readOnly
+    <View testID="gate-test-surface" class="flex-1 flex-col" onPress={() => {}}>
+      <Text class="truncate">{results().join(" | ") || "Waiting for probes"}</Text>
+      <Text>{"gate-scroll:" + Math.round(scroll())}</Text>
+      <DockedDictionaryDrawer
+        state={state}
+        speech={fixtureSpeech}
+        preferHtmlEntry
         runtime={runtime}
+        onBack={() => {}}
+        onPromote={() => {}}
         onClose={() => {}}
-        onFallback={(reason) => results.update((lines) => [...lines, reason])}
-        onLink={({ key }) => {
-          if (!key) return;
-          results.update((lines) => [...lines, key]);
-          if (key === "old-current-loaded") reference.set(props.second);
+        onRetry={() => {}}
+        onDrillDown={() => {}}
+        onScrollOffset={scroll.set}
+        onFollowLink={async (_current, key) => {
+          if (key === props.second.term) return [props.second];
+          results.update((lines) => {
+            if (key === "gate-ready-loaded" && lines.includes("frame-attempted")) {
+              return [...lines, "frame-retained"];
+            }
+            return [...lines, key];
+          });
+          return [];
         }}
       />
     </View>
@@ -127,7 +159,7 @@ void (async () => {
   const second = await find("volumes", CURRENT);
   const other = await find("graphic", OTHER);
   const foreign = await DictionaryNative.renderLinkedEntry(
-    other.dictionary,
+    other.fullEntry!.dictionary,
     other.term,
     crypto.randomUUID(),
   );

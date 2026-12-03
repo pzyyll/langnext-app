@@ -140,7 +140,7 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 - [x] **Red:** The production drawer omitted the controls for the local WAV, the H.264 MP4, and the audio with a source child. Once those controls played, the old frame continued to play when a test held its replacement pending.
 - [x] **Green:** Keep native controls and local sources. Serve the WAV and H.264 MP4 through the existing lease with the correct MIME types. The tested full responses do not need byte ranges. Do not grant autoplay or remote playback. When a read-only drawer keeps an old document visible during a load, pause its media before replacing it. Closing the view disposes its frame and lease.
 
-**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter inline-dictionary-media`. On Windows, pointer clicks start playback and advance the local media clock. The video presents decoded 320 × 160 frames. The source child plays after an unusable source is skipped. The pause test holds the outgoing frame and checks that its clock stops before the next render completes. The Windows isolation gate separately verifies zero requests to a disallowed media endpoint.
+**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter inline-dictionary-media`. On Windows, pointer clicks start playback and advance the local media clock. The video presents decoded 320 × 160 frames. The source child plays after an unusable source is skipped. The pause test holds the outgoing frame and checks that its clock stops before the next render completes. The Windows tests also click media controls for an unreadable redirect and a corrupt WAV. Both report a browser media error and keep the entry and the existing drawer scroll offset. The isolation gate verifies zero requests to a disallowed media endpoint.
 
 ### Task 10: Qualify Additional Local Resource Types
 
@@ -153,7 +153,7 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 
 ## Failure Behavior and Isolation
 
-- Keep the current entry on a failed in-entry link or pronunciation. Only a document failure may fall back to the structured summary.
+- Keep the current entry and outer scroll on a failed in-entry link, pronunciation, or media request. When WebView2 replaces a blocked frame navigation with an error document, the trusted shell restores the sandboxed entry frame at the same location. The restored image must decode; a persistent script that repeats the blocked navigation gets a static view. Only a document failure may fall back to the structured summary.
 - Retain the native reader's file, block, record, and redirect limits. Reject absolute and escaping paths, including symlink or junction escapes from the loose-file root. A dictionary may not name resources in another dictionary or in arbitrary user files.
 - Keep dictionary HTML, URLs with session tokens, and file contents out of ordinary logs. Do not ship customer dictionaries as fixtures. Keep the current script acknowledgment. It does not substitute for origin and resource isolation.
 - When the new service is not permitted, keep the current inline budget and report that large or unsupported assets are not covered by that mode.

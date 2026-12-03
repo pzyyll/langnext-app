@@ -34,7 +34,7 @@ test("the inline fallback isolates dictionary scripts and refuses remote navigat
   ).toBe(false);
 });
 
-test("dictionary-resource-origin-isolation: the production view refuses forbidden requests", async () => {
+test("dictionary-resource-origin-isolation: refusals keep the entry and drawer scroll", async () => {
   const app = await open(
     "../../src/features/quick-translate/__tests__/dictionary-resource-gate-app.tsx",
     {
@@ -44,8 +44,31 @@ test("dictionary-resource-origin-isolation: the production view refuses forbidde
       storage: { "__test.resourceGate.origin": DICTIONARY_WEBVIEW_ORIGIN },
     },
   );
-  await app.waitUntil(() => app.texts().some((text) => text.includes("frame-attempted")), {
-    timeout: 15_000,
+  const offset = () =>
+    Number(
+      app
+        .texts()
+        .find((text) => text.startsWith("gate-scroll:"))
+        ?.split(":")[1],
+    );
+  await app.waitUntil(
+    () =>
+      app.texts().some((text) => text.includes("gate-ready")) &&
+      app.texts().includes("volumes") &&
+      offset() > 300,
+    { timeout: 15_000 },
+  );
+  const before = offset();
+  const webSelector = "id:quick-translate-dictionary-full-entry-webview";
+  const view = app.layout(webSelector);
+  const scroll = app.layout("id:quick-translate-dictionary-drawer-scroll");
+  const surface = app.layout("id:gate-test-surface");
+  if (!view || !scroll || !surface) throw new Error("No visible drawer gate control");
+  await app.press("id:gate-test-surface", {
+    position: { x: view.x - surface.x + 55, y: scroll.y - surface.y + 10 },
+  });
+  await app.waitUntil(() => app.texts().some((text) => text.includes("frame-retained")), {
+    timeout: 8_000,
   });
   // Give the listener time to observe requests, not only the browser's denial.
   await app.wait(750);
@@ -59,6 +82,11 @@ test("dictionary-resource-origin-isolation: the production view refuses forbidde
   expect(results).toContain("external-image-refused");
   expect(results).toContain("external-media-refused");
   expect(results).toContain("top-attempted");
+  expect(results).toContain("frame-attempted");
+  expect(app.texts()).toContain("volumes");
+  expect(app.shows(webSelector)).toBe(true);
+  expect(app.shows("id:quick-translate-dictionary-full-entry-notice")).toBe(false);
+  expect(Math.abs(offset() - before)).toBeLessThanOrEqual(2);
 });
 
 test("a script-created pronunciation link sends audio instead of navigating", async () => {

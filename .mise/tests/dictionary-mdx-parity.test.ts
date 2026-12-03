@@ -166,6 +166,33 @@ test("long-dictionary-audio: a missing recording does not change the drawer scro
 });
 
 const ENTRY_WEBVIEW = "id:quick-translate-dictionary-full-entry-webview";
+const DRAWER_SCROLL = "id:quick-translate-dictionary-drawer-scroll";
+
+for (const [term, reason] of [
+  ["inline-read-failure", "unreadable local source"],
+  ["inline-decode-failure", "undecodable local WAV"],
+]) {
+  test(`inline-dictionary-media: ${reason} keeps the entry and drawer scroll`, async () => {
+    const app = await openEntry(term);
+    await waitForText(app, "deep");
+    const offset = () => Number(app.texts().find((text) => /^\d+$/.test(text)));
+    const before = offset();
+    const view = app.layout(ENTRY_WEBVIEW);
+    const scroll = app.layout(DRAWER_SCROLL);
+    const surface = app.layout("id:parity-test-surface");
+    if (!view || !scroll || !surface) throw new Error("No drawer media control");
+    expect(before).toBeGreaterThan(300);
+    expect(app.texts()).not.toContain("fixture-media-failed");
+    await app.press("id:parity-test-surface", {
+      position: { x: view.x - surface.x + 26, y: scroll.y - surface.y + 27 },
+    });
+    await waitForText(app, "fixture-media-failed", 8_000);
+    expect(app.texts()).toContain(term);
+    expect(app.shows(ENTRY_WEBVIEW)).toBe(true);
+    expect(app.shows("id:quick-translate-dictionary-full-entry-notice")).toBe(false);
+    expect(Math.abs(offset() - before)).toBeLessThanOrEqual(2);
+  });
+}
 
 function openMediaEntry(term: string) {
   return open("../../src/features/quick-translate/__tests__/dictionary-inline-media-app.tsx", {

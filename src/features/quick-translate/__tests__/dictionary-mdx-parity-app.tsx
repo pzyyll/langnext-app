@@ -8,38 +8,13 @@ import type {
 } from "../../../integrations/dictionary";
 import { DockedDictionaryDrawer, type DictionaryDrawerState } from "../dictionary-drawer";
 import { loadLanguage } from "../../settings/language";
-import type { QuickSpeechCoordinator } from "../speech";
+import { fixtureSpeech, toDrawerEntry } from "./dictionary-drawer-fixture";
 
 const FIXTURES = [
   "ext/langnext-native/tests/fixtures/mdict/navigation-v2.mdx",
   "ext/langnext-native/tests/fixtures/mdict/navigation-other.mdx",
   "ext/langnext-native/tests/fixtures/mdict/resources-v2.mdx",
 ];
-
-const speech = {
-  control: () => ({ disabled: true, label: "Speak", icon: "mdi:volume-high", busy: false }),
-  toggle: () => {},
-  drawerDictionaryError: () => null,
-} as unknown as QuickSpeechCoordinator;
-
-type LocalHit = NonNullable<Awaited<ReturnType<typeof DictionaryNative.lookupLocal>>["hit"]>;
-
-function toEntry(hit: LocalHit): DictionaryEntry {
-  const entry: DictionaryEntry = {
-    found: true,
-    term: hit.entry.term,
-    phonetics: hit.entry.phonetics,
-    senses: hit.entry.senses.map((sense) => ({
-      partOfSpeech: sense.partOfSpeech,
-      glosses: sense.glosses,
-      ...(sense.example ? { example: sense.example } : {}),
-      ...(sense.exampleTranslation ? { exampleTranslation: sense.exampleTranslation } : {}),
-    })),
-    ...(hit.entry.notes ? { notes: hit.entry.notes } : {}),
-    ...(hit.fullEntry ? { fullEntry: hit.fullEntry } : {}),
-  };
-  return entry;
-}
 
 function ParityApp(props: { entry: string }) {
   const state = signal<DictionaryDrawerState>({
@@ -51,6 +26,7 @@ function ParityApp(props: { entry: string }) {
   const scroll = signal(0);
   const restored = signal(false);
   const deep = signal(false);
+  const observation = signal("");
   let lastScroll = 0;
   let expectedRestore: number | null = null;
 
@@ -58,6 +34,10 @@ function ParityApp(props: { entry: string }) {
     current: DictionaryFullEntryReference,
     term: string,
   ): Promise<DictionaryEntry[]> => {
+    if (term === "fixture-media-failed" || term === "fixture-media-omitted") {
+      observation.set(term);
+      return [];
+    }
     lastScroll = scroll();
     let direct: Awaited<ReturnType<typeof DictionaryNative.lookupInDictionary>> | null = null;
     try {
@@ -66,10 +46,10 @@ function ParityApp(props: { entry: string }) {
       direct = null;
     }
     const directHits = direct?.hits?.length ? direct.hits : direct?.hit ? [direct.hit] : [];
-    if (directHits.length > 0) return directHits.map(toEntry);
+    if (directHits.length > 0) return directHits.map(toDrawerEntry);
     const lookup = await DictionaryNative.lookupLocal(term, FIXTURES, [], [], false, []);
     const hits = lookup.hits?.length ? lookup.hits : lookup.hit ? [lookup.hit] : [];
-    return hits.map(toEntry);
+    return hits.map(toDrawerEntry);
   };
 
   void (async () => {
@@ -89,7 +69,7 @@ function ParityApp(props: { entry: string }) {
             explanationLanguage: "en",
             region: "drawer",
           },
-          entry: toEntry(lookup.hit),
+          entry: toDrawerEntry(lookup.hit),
           anki: { status: "idle" },
         },
       });
@@ -100,15 +80,16 @@ function ParityApp(props: { entry: string }) {
   })();
 
   return (
-    <View class="h-[820px] flex-col bg-background">
+    <View testID="parity-test-surface" class="h-[820px] flex-col bg-background" onPress={() => {}}>
       <Text testID="parity-status">{status()}</Text>
       <Text testID="parity-scroll">{Math.round(scroll())}</Text>
       <Text testID="parity-deep">{deep() ? "deep" : "shallow"}</Text>
       <Text testID="parity-restored">{restored() ? "restored" : "waiting"}</Text>
+      <Text>{observation() || "waiting for media probe"}</Text>
       <If when={status() === "ready"}>
         <DockedDictionaryDrawer
           state={state()}
-          speech={speech}
+          speech={fixtureSpeech}
           preferHtmlEntry
           onBack={() => {}}
           onPromote={() => {}}

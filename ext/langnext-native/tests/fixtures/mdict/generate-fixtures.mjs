@@ -421,6 +421,27 @@ const volumeEntries = [
     key: "inline-video",
     record: '<video id="media-probe" width="320" height="160" controls autoplay src="video/inline.mp4"></video>',
   },
+  ...[
+    ["inline-read-failure", "audio/redirect-to-absent.wav"],
+    ["inline-decode-failure", "audio/broken.wav"],
+  ].map(([key, source]) => ({
+    key,
+    record:
+      filler("media line", 65) +
+      `<div id="failed-media"><audio id="failed-audio" style="display:block" controls src="${source}"></audio></div>
+      <a id="to-failed-media" href="#failed-media">Media control</a>` +
+      filler("continued line", 42) +
+      `<script>${reportProbe}
+      window.addEventListener("load", function () {
+        var audio = document.getElementById("failed-audio");
+        if (audio) audio.addEventListener("error", function () {
+          reportProbe("fixture-media-failed");
+        }, { once: true });
+        else reportProbe("fixture-media-omitted");
+      });
+      </script>` +
+      autoClick("to-failed-media", 180),
+  })),
   {
     key: "inline-source",
     record: '<audio id="media-probe" controls>' +
@@ -530,6 +551,8 @@ const firstVolumeResources = [
   { key: "\\fonts\\Ahem-padded.ttf", data: transportFont },
   { key: "\\audio\\long-tone.wav", data: longWav },
   { key: "\\audio\\short-tone.wav", data: wav },
+  { key: "\\audio\\redirect-to-absent.wav", data: mddRedirect("audio/absent.wav") },
+  { key: "\\audio\\broken.wav", data: Buffer.from("RIFF\\x04\\0\\0\\0WAVE", "latin1") },
   { key: "\\audio\\format.spx", data: readFileSync(join(here, "format-speex.spx")) },
   { key: "\\video\\inline.mp4", data: readFileSync(join(here, "inline-video.mp4")) },
   { key: "\\img\\format.tiff", data: readFileSync(join(here, "inline-tiff.tiff")) },

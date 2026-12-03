@@ -190,6 +190,24 @@ export function buildIsolatedEntryDocument(
     window.__nshPostAnchor = function (name) { send("host-anchor", name); };
     window.__nshScrollTo = function (offset) { send("host-scroll", null, offset); };
     window.__nshRetireMedia = function () { send("host-retire-media"); };
+    var restoredFrame = false;
+    var restorePending = false;
+    // WebView2 can replace the frame with an error document without an iframe load
+    // event. The trusted shell's frame policy reports the refused navigation.
+    window.addEventListener("securitypolicyviolation", function (event) {
+      if (!event.isTrusted || event.effectiveDirective !== "frame-src" || restorePending) return;
+      restorePending = true;
+      setTimeout(function () {
+        restorePending = false;
+        var frame = entryFrame();
+        if (!frame) return;
+        var replacement = frame.cloneNode(false);
+        // A dictionary script that repeats the blocked navigation gets a static view.
+        if (restoredFrame) replacement.sandbox.remove("allow-scripts");
+        restoredFrame = true;
+        frame.replaceWith(replacement);
+      }, 0);
+    });
     window.addEventListener("message", function (event) {
       var frame = entryFrame();
       if (!frame || event.source !== frame.contentWindow || event.origin !== "null" ||
