@@ -190,7 +190,8 @@ pub(crate) fn render(
     include_assets: bool,
     assets: &mut DictionaryResources<'_>,
 ) -> Result<LocalRenderedEntry, String> {
-    render_variant(record, include_assets, assets, None)
+    let mut imports_left = MAX_CSS_IMPORT_READS;
+    render_variant(record, include_assets, assets, None, &mut imports_left)
 }
 
 fn render_variant(
@@ -198,11 +199,17 @@ fn render_variant(
     include_assets: bool,
     assets: &mut DictionaryResources<'_>,
     mut resource_links: Option<&mut ResourceLinks>,
+    imports_left: &mut usize,
 ) -> Result<LocalRenderedEntry, String> {
     let text = String::from_utf8_lossy(record);
     let initial_key_count = resource_links.as_ref().map_or(0, |links| links.keys.len());
-    let (html, skipped_assets) =
-        render_once(&text, include_assets, assets, resource_links.as_deref_mut());
+    let (html, skipped_assets) = render_once(
+        &text,
+        include_assets,
+        assets,
+        resource_links.as_deref_mut(),
+        imports_left,
+    );
     if html.len() <= MAX_FRAGMENT_BYTES {
         return Ok(LocalRenderedEntry {
             html,
@@ -213,7 +220,7 @@ fn render_variant(
     if let Some(links) = resource_links {
         links.keys.truncate(initial_key_count);
     }
-    let (plain, _) = render_once(&text, false, assets, None);
+    let (plain, _) = render_once(&text, false, assets, None, imports_left);
     if plain.len() <= MAX_FRAGMENT_BYTES {
         return Ok(LocalRenderedEntry {
             html: plain,
@@ -240,12 +247,14 @@ pub(crate) fn render_records(
 ) -> Result<LocalRenderedEntry, String> {
     let mut html = String::new();
     let mut skipped_assets: u32 = 0;
+    let mut imports_left = MAX_CSS_IMPORT_READS;
     for record in records {
         let rendered = render_variant(
             record,
             include_assets,
             assets,
             resource_links.as_deref_mut(),
+            &mut imports_left,
         )?;
         skipped_assets = skipped_assets.saturating_add(rendered.skipped_assets);
         if rendered.oversize {
@@ -282,6 +291,7 @@ fn render_once(
     include_assets: bool,
     assets: &mut DictionaryResources<'_>,
     resource_links: Option<&mut ResourceLinks>,
+    imports_left: &mut usize,
 ) -> (String, u32) {
     let html = Html::parse_fragment(text);
     let root = html.tree.root();
@@ -290,6 +300,7 @@ fn render_once(
         include_assets,
         assets,
         resource_links,
+        imports_left,
         skipped: 0,
     };
     render_children(root, &mut context);
@@ -301,6 +312,7 @@ struct RenderContext<'a, 'b> {
     include_assets: bool,
     assets: &'a mut DictionaryResources<'b>,
     resource_links: Option<&'a mut ResourceLinks>,
+    imports_left: &'a mut usize,
     skipped: u32,
 }
 
@@ -311,6 +323,15 @@ impl RenderContext<'_, '_> {
 
     fn skip_asset(&mut self) {
         self.skipped = self.skipped.saturating_add(1);
+    }
+
+    fn read_css_import(&mut self, key: &str) -> Option<Vec<u8>> {
+        let Some(remaining) = self.imports_left.checked_sub(1) else {
+            self.skip_asset();
+            return None;
+        };
+        *self.imports_left = remaining;
+        self.assets.read_asset(key)
     }
 }
 
@@ -1035,6 +1056,8 @@ pub(super) fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
 
 /// How deep an `@import` chain may go; a cycle stops here too.
 const MAX_CSS_IMPORT_DEPTH: usize = 4;
+/// Counts attempted import reads across all records and stylesheets of one entry.
+const MAX_CSS_IMPORT_READS: usize = 32;
 /// Bounds recursive rewriting independently of output size and import depth.
 const MAX_CSS_BLOCK_DEPTH: u8 = 24;
 
@@ -1088,7 +1111,7 @@ fn rewrite_css(
                     && import_depth < MAX_CSS_IMPORT_DEPTH
                     && let Ok(import) = import
                     && let Some(target) = local_css_key(css_key, &import.target)
-                    && let Some(bytes) = context.assets.read_asset(&target)
+                    && let Some(bytes) = context.read_css_import(&target)
                 {
                     let nested = String::from_utf8_lossy(&bytes);
                     let rules = sanitize_css_at(&nested, &target, context, import_depth + 1);

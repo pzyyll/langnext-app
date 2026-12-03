@@ -293,7 +293,26 @@ const reportProbe = `function reportProbe(key) {
   link.remove();
 }`;
 
+function styleRetentionRecord(stylesheets, expectedStyle) {
+  return stylesheets +
+    filler("style", 65) +
+    `<div id="deep-style-target">
+      <label id="deep-style-probe"><input id="deep-style-check" type="checkbox"> Check retained sense</label>
+    </div>
+    <a id="to-deep-style" href="#deep-style-target">Find the sense</a>` +
+    filler("continued", 40) +
+    `<script>${reportProbe}
+    document.getElementById("deep-style-check").addEventListener("change", function (event) {
+      var style = getComputedStyle(document.getElementById("deep-style-probe"));
+      reportProbe(event.isTrusted && event.target.checked && style.color === "rgb(0, 128, 0)" &&
+        (${expectedStyle}) ? "fixture-style-retained" : "fixture-style-changed");
+    });
+    </script>` +
+    autoClick("to-deep-style", 180);
+}
+
 const deepStyleFixtureBlocks = 32;
+const emptyImportFixtureCount = 30;
 const volumeEntries = [
   {
     key: "transport-image",
@@ -425,25 +444,20 @@ const volumeEntries = [
   },
   {
     key: "deep-styles",
-    record:
-      '<link rel="stylesheet" href="css/deep-styles.css">' +
-      filler("style", 65) +
-      `<div id="deep-style-target">
-        <label id="deep-style-probe"><input id="deep-style-check" type="checkbox"> Check retained sense</label>
-      </div>
-      <a id="to-deep-style" href="#deep-style-target">Find the sense</a>` +
-      filler("continued", 40) +
-      `<script>${reportProbe}
-      document.getElementById("deep-style-check").addEventListener("change", function (event) {
-        var node = document.getElementById("deep-style-probe");
-        var style = getComputedStyle(node);
-        reportProbe(event.isTrusted && event.target.checked && style.color === "rgb(0, 128, 0)" &&
-          style.backgroundColor === "rgba(0, 0, 0, 0)" && style.fontWeight === "400"
-          ? "fixture-style-retained" : "fixture-style-changed");
-      });
-      </script>` +
-      autoClick("to-deep-style", 180),
+    record: styleRetentionRecord(
+      '<link rel="stylesheet" href="css/deep-styles.css">',
+      'style.backgroundColor === "rgba(0, 0, 0, 0)" && style.fontWeight === "400"',
+    ),
   },
+  {
+    key: "budget-styles",
+    record: styleRetentionRecord(
+      '<style>@import "css/budget-chain.css"; #deep-style-probe{display:block;color:green}</style>' +
+      '<style>@import "css/budget-late.css";</style>',
+      'style.outlineStyle === "solid" && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.borderLeftStyle === "none"',
+    ),
+  },
+  { key: "budget-styles", record: '<style>@import "css/budget-next-record.css";</style>' },
   {
     key: "responsive-image",
     record: `<img id="responsive-probe" src="img/one.png"
@@ -690,6 +704,14 @@ const secondVolumeResources = [
   },
   { key: "\\path-allowed.css", data: Buffer.from("#path-probe{color:green}") },
   { key: "\\path-outside.css", data: Buffer.from("#path-probe{background-color:red}") },
+  {
+    key: "\\css\\budget-chain.css",
+    data: Buffer.from('@import "budget-early.css";' + '@import "budget-empty.css";'.repeat(emptyImportFixtureCount)),
+  },
+  { key: "\\css\\budget-early.css", data: Buffer.from("#deep-style-probe{outline:solid}") },
+  { key: "\\css\\budget-empty.css", data: Buffer.from('@import "absent.css" layer;') },
+  { key: "\\css\\budget-late.css", data: Buffer.from("#deep-style-probe{background-color:red}") },
+  { key: "\\css\\budget-next-record.css", data: Buffer.from("#deep-style-probe{border-left:solid}") },
   {
     key: "\\css\\deep-styles.css",
     data: Buffer.from('@import "parts/deep.css"; #deep-style-probe{display:block;color:green}'),
