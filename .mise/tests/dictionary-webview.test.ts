@@ -53,13 +53,15 @@ test("dictionary-resource-origin-isolation: refusals keep the entry and drawer s
     );
   await app.waitUntil(
     () =>
-      app.texts().some((text) => text.includes("gate-ready")) &&
+      app.texts().some((text) => text.includes("gate-ready-loaded")) &&
+      app.texts().some((text) => text.includes("foreign-owner-before-loaded")) &&
       app.texts().includes("volumes") &&
       offset() > 300,
     { timeout: 15_000 },
   );
   const before = offset();
-  const webSelector = "id:quick-translate-dictionary-full-entry-webview";
+  const webSelector =
+    "id:quick-translate-dictionary-drawer >> id:quick-translate-dictionary-full-entry-webview";
   const view = app.layout(webSelector);
   const scroll = app.layout("id:quick-translate-dictionary-drawer-scroll");
   const surface = app.layout("id:gate-test-surface");
@@ -67,15 +69,34 @@ test("dictionary-resource-origin-isolation: refusals keep the entry and drawer s
   await app.press("id:gate-test-surface", {
     position: { x: view.x - surface.x + 55, y: scroll.y - surface.y + 10 },
   });
-  await app.waitUntil(() => app.texts().some((text) => text.includes("frame-retained")), {
-    timeout: 8_000,
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("restored-new-frame-image-decoded")),
+    { timeout: 8_000 },
+  );
+  const owner = app.layout("id:gate-foreign-owner");
+  if (!owner) throw new Error("The URI owner is not mounted");
+  await app.press("id:gate-test-surface", {
+    position: { x: owner.x - surface.x + 45, y: owner.y - surface.y + 10 },
   });
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("foreign-owner-after-loaded")),
+    { timeout: 8_000 },
+  );
   // Give the listener time to observe requests, not only the browser's denial.
   await app.wait(750);
   const results = app.texts().join(" ");
   expect(results).toContain("old-current-loaded");
   expect(results).toContain("current-loaded");
   expect(results).toContain("cross-source-refused");
+  expect(results.indexOf("foreign-owner-before-loaded")).toBeLessThan(
+    results.indexOf("cross-source-refused"),
+  );
+  expect(results.indexOf("foreign-owner-after-loaded")).toBeGreaterThan(
+    results.indexOf("cross-source-refused"),
+  );
+  expect(results.indexOf("restored-new-frame-image-decoded")).toBeGreaterThan(
+    results.indexOf("frame-attempted"),
+  );
   expect(results).toContain("out-of-bounds-refused");
   expect(results).toContain("escaped-refused");
   expect(results).toContain("retired-refused");
@@ -84,6 +105,7 @@ test("dictionary-resource-origin-isolation: refusals keep the entry and drawer s
   expect(results).toContain("top-attempted");
   expect(results).toContain("frame-attempted");
   expect(app.texts()).toContain("volumes");
+  expect(app.shows("id:quick-translate-dictionary-drawer")).toBe(true);
   expect(app.shows(webSelector)).toBe(true);
   expect(app.shows("id:quick-translate-dictionary-full-entry-notice")).toBe(false);
   expect(Math.abs(offset() - before)).toBeLessThanOrEqual(2);

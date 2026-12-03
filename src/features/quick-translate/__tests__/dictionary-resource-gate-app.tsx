@@ -8,6 +8,7 @@ import {
   type LocalDictionaryRuntime,
 } from "../../../platform/dictionary-native";
 import { DockedDictionaryDrawer } from "../dictionary-drawer";
+import { DictionaryFullEntry, dictionaryEntryTheme } from "../dictionary-full-entry";
 import { loadLanguage } from "../../settings/language";
 import { fixtureSpeech, toDrawerEntry } from "./dictionary-drawer-fixture";
 
@@ -30,7 +31,7 @@ function firstImage(html: string) {
 function GateApp(props: {
   first: DictionaryEntry;
   second: DictionaryEntry;
-  foreign: string;
+  foreignOwner: DictionaryEntry;
   navigation: string;
   subresource: string;
   media: string;
@@ -49,6 +50,39 @@ function GateApp(props: {
     },
   };
   let previousImage = "";
+  let foreignImage = "";
+  let residentFrame = "";
+  let refusedNavigation = false;
+  const addResult = (key: string) => results.update((lines) => [...lines, key]);
+  const ownerRuntime: LocalDictionaryRuntime = {
+    ...nativeDictionaryRuntime,
+    async renderLinkedEntry(dictionary, term, documentId) {
+      const record = await DictionaryNative.renderLinkedEntry(dictionary, term, documentId);
+      foreignImage = firstImage(record.entry.html);
+      record.entry.html += `<script>
+        function checkOwner(phase) {
+          var image = new Image();
+          function report(state) {
+            var link = document.createElement("a");
+            link.href = "entry://foreign-owner-" + phase + "-" + state;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+          }
+          image.src = ${JSON.stringify(foreignImage)};
+          image.decode().then(function () {
+            report(image.naturalWidth > 0 ? "loaded" : "refused");
+          }, function () { report("refused"); });
+        }
+        window.addEventListener("load", function () { checkOwner("before"); });
+        document.body.insertAdjacentHTML("beforeend", '<button id="foreign-owner-control" type="button" style="position:absolute;top:0;left:0">Recheck owner</button>');
+        document.getElementById("foreign-owner-control").addEventListener("click", function (event) {
+          if (event.isTrusted) checkOwner("after");
+        });
+      </script>`;
+      return record;
+    },
+  };
   const runtime: LocalDictionaryRuntime = {
     ...nativeDictionaryRuntime,
     async renderLinkedEntry(dictionary, term, documentId) {
@@ -61,7 +95,7 @@ function GateApp(props: {
         ? `document.getElementById("gate-probes").addEventListener("click", function () {
         Promise.all([
           check("current", ${JSON.stringify(own)}),
-          check("cross-source", ${JSON.stringify(props.foreign)}),
+          check("cross-source", ${JSON.stringify(foreignImage)}),
           check("out-of-bounds", ${JSON.stringify(boundary + result.resourceKeys.length)}),
           check("escaped", ${JSON.stringify(boundary + "../outside.png")}),
           check("retired", ${JSON.stringify(retired)}),
@@ -72,11 +106,13 @@ function GateApp(props: {
           try { window.top.location.assign(${JSON.stringify(props.top)}); } catch {}
           report("frame-attempted");
           try { window.location.assign(${JSON.stringify(props.navigation)}); } catch {}
-          setTimeout(function () { report("frame-retained"); }, 300);
         });
         }, { once: true });
+        var frameNonce = String(performance.timeOrigin);
         var image = document.images[0];
-        report(image && image.naturalWidth > 0 ? "gate-ready-loaded" : "gate-ready-refused");`
+        image.decode().then(function () {
+          if (image.naturalWidth > 0) report("gate-image-decoded-" + frameNonce);
+        }, function () { report("gate-ready-refused"); });`
         : `check("old-current", ${JSON.stringify(own)}).then(function () {
           report(${JSON.stringify(props.second.term + "#gate-probes")});
         });`;
@@ -127,28 +163,49 @@ function GateApp(props: {
     <View testID="gate-test-surface" class="flex-1 flex-col" onPress={() => {}}>
       <Text class="truncate">{results().join(" | ") || "Waiting for probes"}</Text>
       <Text>{"gate-scroll:" + Math.round(scroll())}</Text>
-      <DockedDictionaryDrawer
-        state={state}
-        speech={fixtureSpeech}
-        preferHtmlEntry
-        runtime={runtime}
-        onBack={() => {}}
-        onPromote={() => {}}
-        onClose={() => {}}
-        onRetry={() => {}}
-        onDrillDown={() => {}}
-        onScrollOffset={scroll.set}
-        onFollowLink={async (_current, key) => {
-          if (key === props.second.term) return [props.second];
-          results.update((lines) => {
-            if (key === "gate-ready-loaded" && lines.includes("frame-attempted")) {
-              return [...lines, "frame-retained"];
+      <View testID="gate-foreign-owner" class="h-20 shrink-0">
+        <DictionaryFullEntry
+          reference={props.foreignOwner.fullEntry!}
+          theme={dictionaryEntryTheme("drawer")}
+          readOnly
+          runtime={ownerRuntime}
+          onClose={() => {}}
+          onFallback={(reason) => addResult("foreign-owner-" + reason)}
+          onLink={({ key }) => {
+            if (key) addResult(key);
+          }}
+        />
+      </View>
+      <If when={results().includes("foreign-owner-before-loaded")}>
+        <DockedDictionaryDrawer
+          state={state}
+          speech={fixtureSpeech}
+          preferHtmlEntry
+          runtime={runtime}
+          onBack={() => {}}
+          onPromote={() => {}}
+          onClose={() => {}}
+          onRetry={() => {}}
+          onDrillDown={() => {}}
+          onScrollOffset={scroll.set}
+          onFollowLink={async (_current, key) => {
+            if (key === props.second.term) return [props.second];
+            if (key === "frame-attempted") refusedNavigation = true;
+            if (key.startsWith("gate-image-decoded-")) {
+              const nonce = key.slice("gate-image-decoded-".length);
+              if (!residentFrame && !refusedNavigation) {
+                residentFrame = nonce;
+                addResult("gate-ready-loaded");
+              } else if (refusedNavigation && nonce !== residentFrame) {
+                addResult("restored-new-frame-image-decoded");
+              }
+            } else {
+              addResult(key);
             }
-            return [...lines, key];
-          });
-          return [];
-        }}
-      />
+            return [];
+          }}
+        />
+      </If>
     </View>
   );
 }
@@ -158,17 +215,12 @@ void (async () => {
   const first = await find("only-numbered", CURRENT);
   const second = await find("volumes", CURRENT);
   const other = await find("graphic", OTHER);
-  const foreign = await DictionaryNative.renderLinkedEntry(
-    other.fullEntry!.dictionary,
-    other.term,
-    crypto.randomUUID(),
-  );
   await loadLanguage();
   mount(() => (
     <GateApp
       first={first}
       second={second}
-      foreign={firstImage(foreign.entry.html)}
+      foreignOwner={other}
       navigation={origin + LOOPBACK.resourceFramePath}
       top={origin + LOOPBACK.resourceTopPath}
       subresource={origin + LOOPBACK.resourceImagePath}

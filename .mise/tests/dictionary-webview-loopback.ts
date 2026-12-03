@@ -4,7 +4,7 @@
  */
 export const DICTIONARY_WEBVIEW_LOOPBACK = {
   host: "127.0.0.1",
-  port: 39731,
+  port: 47100,
   navigationPath: "/navigation-probe",
   subresourcePath: "/subresource-probe",
   resourceFramePath: "/resource-frame-probe",
