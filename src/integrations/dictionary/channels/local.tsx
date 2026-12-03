@@ -244,6 +244,8 @@ export function mapLocalHit(hit: NonNullable<LocalLookup["hit"]>): DictionaryEnt
     })),
   };
   if (hit.entry.notes && hit.entry.notes.length > 0) entry.notes = hit.entry.notes;
+  if (hit.sourceId) entry.sourceId = hit.sourceId;
+  if (hit.sourceTitle) entry.sourceTitle = hit.sourceTitle;
   if (hit.fullEntry) {
     entry.fullEntry = {
       dictionary: hit.fullEntry.dictionary,

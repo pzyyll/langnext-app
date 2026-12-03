@@ -43,6 +43,10 @@ export interface DictionaryEntry {
   contextNote?: string;
   /** Present only for a local hit whose record can be rendered in the full-entry view. */
   fullEntry?: DictionaryFullEntryReference;
+  /** Process-scoped local book identity. Absent for an AI entry. */
+  sourceId?: string;
+  /** Local book title, independent of the HTML reference. Absent for an AI entry. */
+  sourceTitle?: string;
 }
 
 export type DictionaryLookupResult =
