@@ -37,9 +37,10 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
   AiDictionaryConfig,
   DictionaryLookupInput,
   DictionaryLookupResult
-> = {
+> & { dictionaryExecution: "on_demand" } = {
   id: "ai",
   capability: "dictionary",
+  dictionaryExecution: "on_demand",
   labelKey: "settings.dictionary.ai",
   icon: cubeMark,
   configurable: true,

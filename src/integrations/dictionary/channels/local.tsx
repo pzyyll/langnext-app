@@ -1048,10 +1048,11 @@ export function createLocalDictionaryChannel(
   LocalDictionaryConfig,
   DictionaryLookupInput,
   DictionaryLookupResult
-> {
+> & { dictionaryExecution: "on_device" } {
   return {
     id: "local",
     capability: "dictionary",
+    dictionaryExecution: "on_device",
     labelKey: "settings.dictionary.local.title",
     icon: localMark,
     configurable: true,
