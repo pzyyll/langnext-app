@@ -334,6 +334,30 @@ const volumeEntries = [
   { key: "background-decoded", record: "<p>The CSS background decoded.</p>" },
   { key: "background-missing", record: "<p>The CSS background did not decode.</p>" },
   {
+    key: "escaped-background",
+    record: `<link rel="stylesheet" href="css/parts/escaped.css">
+      <p id="quoted-probe">Quoted background</p><p id="unquoted-probe">Unquoted background</p>
+      <script>${reportProbe}
+      window.addEventListener("load", async function () {
+        function decodedBackground(id) {
+          return new Promise(function (resolve) {
+            var value = getComputedStyle(document.getElementById(id)).backgroundImage;
+            var url = /^url\\("(.*)"\\)$/.exec(value);
+            if (!url) { resolve(false); return; }
+            var image = new Image();
+            image.onload = function () { resolve(image.naturalWidth === 512 && image.naturalHeight === 512); };
+            image.onerror = function () { resolve(false); };
+            image.src = url[1];
+          });
+        }
+        var results = await Promise.all(["quoted-probe", "unquoted-probe"].map(decodedBackground));
+        reportProbe(results.every(Boolean) ? "escaped-background-decoded" : "escaped-background-missing");
+      });
+      </script>`,
+  },
+  { key: "escaped-background-decoded", record: "<p>Both escaped backgrounds decoded.</p>" },
+  { key: "escaped-background-missing", record: "<p>An escaped background did not decode.</p>" },
+  {
     key: "responsive-image",
     record: `<img id="responsive-probe" src="img/one.png"
        srcset="img/one.png 1w, img/transport.png 512w" sizes="512px" alt="">
@@ -502,6 +526,7 @@ const primaryResources = [
 const firstVolumeResources = [
   { key: "\\img\\one.png", data: pixelPng },
   { key: "\\img\\transport.png", data: transportPng },
+  { key: "\\img\\cover (detail).png", data: transportPng },
   { key: "\\fonts\\Ahem-padded.ttf", data: transportFont },
   { key: "\\audio\\long-tone.wav", data: longWav },
   { key: "\\audio\\short-tone.wav", data: wav },
@@ -527,6 +552,11 @@ const secondVolumeResources = [
   {
     key: "\\css\\parts\\background.css",
     data: Buffer.from('#background-probe{color:green;background-image:url("../../img/transport.png")}'),
+  },
+  {
+    key: "\\css\\parts\\escaped.css",
+    data: Buffer.from(String.raw`#quoted-probe { background-image: url("../../img/cover\20 \(detail\).png") }
+      #unquoted-probe { background-image: url(../../img/cover\ \(detail\).png) }`),
   },
   {
     key: "\\css\\entry.css",

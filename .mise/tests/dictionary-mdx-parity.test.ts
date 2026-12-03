@@ -50,6 +50,20 @@ test("entry-style: a nested stylesheet decodes a large background from a numbere
   expect(app.texts()).toContain("background-decoded");
 });
 
+test("entry-style: escaped quoted and unquoted CSS URLs decode local backgrounds", async () => {
+  const app = await openEntry("escaped-background");
+  await app.waitUntil(
+    () =>
+      app
+        .texts()
+        .some(
+          (text) => text === "escaped-background-decoded" || text === "escaped-background-missing",
+        ),
+    { timeout: 15_000 },
+  );
+  expect(app.texts()).toContain("escaped-background-decoded");
+});
+
 test("entry-style: srcset selects and decodes a responsive local image", async () => {
   const app = await openEntry("responsive-image");
   await app.waitUntil(

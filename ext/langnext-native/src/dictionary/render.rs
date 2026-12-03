@@ -1076,7 +1076,7 @@ fn sanitize_css_at(
         if starts_with_ignore_case(rest, "url(")
             && let Some((value, end)) = take_url(rest)
         {
-            let replacement = resolve_css_url(value, css_key, context);
+            let replacement = resolve_css_url(&value, css_key, context);
             out.push_str(&replacement);
             rest = &rest[end..];
             continue;
@@ -1105,47 +1105,10 @@ fn skip_function(value: &str, prefix: &str) -> Option<usize> {
     Some(end + 1)
 }
 
-fn take_url(input: &str) -> Option<(&str, usize)> {
-    let bytes = input.as_bytes();
-    let mut index = 4;
-    if index >= bytes.len() {
-        return None;
-    }
-    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-        index += 1;
-    }
-    if index >= bytes.len() {
-        return None;
-    }
-    if bytes[index] == b'"' || bytes[index] == b'\'' {
-        let quote = bytes[index];
-        let content_start = index + 1;
-        let mut cursor = content_start;
-        while cursor < bytes.len() && bytes[cursor] != quote {
-            cursor += 1;
-        }
-        if cursor >= bytes.len() {
-            return None;
-        }
-        let content = &input[content_start..cursor];
-        cursor += 1;
-        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if bytes.get(cursor) != Some(&b')') {
-            return None;
-        }
-        Some((content, cursor + 1))
-    } else {
-        let content_start = index;
-        while index < bytes.len() && bytes[index] != b')' {
-            index += 1;
-        }
-        if index >= bytes.len() {
-            return None;
-        }
-        Some((&input[content_start..index], index + 1))
-    }
+fn take_url(input: &str) -> Option<(CowRcStr<'_>, usize)> {
+    let mut parser = Parser::new(input);
+    let value = parser.expect_url().ok()?;
+    Some((value, parser.position().byte_index()))
 }
 
 // WebView2 refuses custom-scheme font requests from the opaque frame.
@@ -1153,7 +1116,6 @@ fn take_url(input: &str) -> Option<(&str, usize)> {
 const LINKED_FONT_MAX_BYTES: u64 = (MAX_FRAGMENT_BYTES / 2 / 4 * 3) as u64;
 
 fn resolve_css_url(value: &str, css_key: &str, context: &mut RenderContext<'_, '_>) -> String {
-    let value = unquote(value.trim());
     if value.is_empty() {
         return inert_url();
     }
@@ -1315,18 +1277,6 @@ fn read_import_condition(parser: &mut Parser<'_>) -> Result<(), ParseError<()>> 
 
 fn inert_url() -> String {
     "url(\"data:,\")".to_owned()
-}
-
-fn unquote(value: &str) -> &str {
-    let bytes = value.as_bytes();
-    if bytes.len() >= 2
-        && ((bytes[0] == b'"' && bytes[bytes.len() - 1] == b'"')
-            || (bytes[0] == b'\'' && bytes[bytes.len() - 1] == b'\''))
-    {
-        &value[1..value.len() - 1]
-    } else {
-        value
-    }
 }
 
 fn escape_css_string(value: &str) -> String {
