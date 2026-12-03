@@ -67,9 +67,11 @@ distinct: folding never strips accents.
 Loose assets live in one folder per source: `<stem>.files` beside the MDX,
 for example `resources-v2.files/img/own-loose.png`. Two dictionaries that
 share a folder never share this folder. `resources-v2.files/` therefore holds
-`img/own-loose.png`, and `langnext-v2.files/` holds `img/foreign-loose.png`.
-The sibling `img/foreign-loose.png` is the former shared scope: it is a valid
-image that neither dictionary may read. `loose-ownership` in `resources-v2`
+`img/own-loose.png`, and `langnext-v2.files/` holds a 128 × 128
+`img/foreign-loose.png`. The sibling `img/foreign-loose.png` is the former
+shared scope: a valid 512 × 512 image that neither dictionary may read. The
+different sizes make the other dictionary's control fail if it reads the
+wrong folder. `loose-ownership` in `resources-v2`
 must load only its own file; `loose-foreign` in `langnext-v2` loads the file
 from its own folder.
 

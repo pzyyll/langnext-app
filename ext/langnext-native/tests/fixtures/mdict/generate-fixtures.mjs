@@ -171,17 +171,16 @@ const transportPng = (() => {
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
 })();
-// A compact 512x512 solid PNG for loose-asset ownership probes.
-const loosePng = (() => {
-  const side = 512;
+// Compact solid PNGs for loose-asset ownership probes.
+function solidPng(side, color) {
   const header = concat([u32be(side), u32be(side), Buffer.from([8, 2, 0, 0, 0])]);
   const rows = Buffer.alloc(side * (1 + side * 3));
   for (let y = 0; y < side; y += 1) {
     for (let x = 0; x < side; x += 1) {
       const start = y * (1 + side * 3) + 1 + x * 3;
-      rows[start] = 0x12;
-      rows[start + 1] = 0x6c;
-      rows[start + 2] = 0xe4;
+      rows[start] = color[0];
+      rows[start + 1] = color[1];
+      rows[start + 2] = color[2];
     }
   }
   return concat([
@@ -190,7 +189,10 @@ const loosePng = (() => {
     pngChunk("IDAT", deflateSync(rows)),
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
-})();
+}
+// The sizes differ so a probe cannot pass by reading the wrong folder.
+const loosePng = solidPng(512, [0x12, 0x6c, 0xe4]);
+const foreignLoosePng = solidPng(128, [0xe4, 0x6c, 0x12]);
 // Shift Ahem's table offsets by an aligned gap to exceed the inline limit.
 const transportFont = (() => {
   const ahem = readFileSync(join(here, "Ahem.ttf"));
@@ -321,7 +323,8 @@ entries.push({
     `<script>${reportProbe}
     window.addEventListener("load", function () {
       var image = document.getElementById("foreign-loose");
-      reportProbe(image instanceof HTMLImageElement && image.naturalWidth === 512
+      reportProbe(image instanceof HTMLImageElement && image.naturalWidth === 128 &&
+        image.naturalHeight === 128
         ? "foreign-own-loose-loaded" : "foreign-own-loose-missing");
     });
     </script>`,
@@ -961,7 +964,7 @@ writeFileSync(join(here, "img", "foreign-loose.png"), loosePng);
 mkdirSync(join(here, "resources-v2.files", "img"), { recursive: true });
 writeFileSync(join(here, "resources-v2.files", "img", "own-loose.png"), loosePng);
 mkdirSync(join(here, "langnext-v2.files", "img"), { recursive: true });
-writeFileSync(join(here, "langnext-v2.files", "img", "foreign-loose.png"), loosePng);
+writeFileSync(join(here, "langnext-v2.files", "img", "foreign-loose.png"), foreignLoosePng);
 writeFileSync(
   join(here, "casefold-v2.mdx"),
   buildMdx(casefoldEntries, { title: "Langnext Casefold Dictionary", caseSensitive: "No" }),
