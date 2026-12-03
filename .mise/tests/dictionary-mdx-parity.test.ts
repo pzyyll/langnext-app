@@ -90,27 +90,29 @@ test("entry-style: CSS paths may reach but not cross the dictionary root", async
   expect(result()).toBe("fixture-style-path-relative-import-denied-url-denied");
 });
 
-test("entry-style: the inline budget reports dropped local assets", async () => {
-  const app = await open(
-    "../../src/features/quick-translate/__tests__/dictionary-inline-budget-app.tsx",
-    {
-      width: 900,
-      height: 640,
-      platform: "windows",
-      storage: { "settings.language": "en" },
-    },
-  );
-  await app.waitUntil(
-    () =>
-      app.texts().includes("inline-entry-shown") ||
-      app.texts().some((text) => text.startsWith("inline-fallback-")),
-    { timeout: 15_000 },
-  );
-  expect(app.texts()).toContain("inline-entry-shown");
-  expect(app.shows("id:quick-translate-dictionary-full-entry-resource-notice")).toBe(true);
-  expect(app.texts()).toContain("Some images, styles, or media in this entry are unavailable.");
-  await app.screenshot(".nsh/tmp/mdx-inline-limit-notice.png");
-});
+for (const theme of ["light", "dark"]) {
+  test(`entry-style: the inline budget reports dropped local assets in ${theme}`, async () => {
+    const app = await open(
+      "../../src/features/quick-translate/__tests__/dictionary-inline-budget-app.tsx",
+      {
+        width: 900,
+        height: 640,
+        platform: "windows",
+        storage: { "settings.language": "en", "settings.appearance": theme },
+      },
+    );
+    await app.waitUntil(
+      () =>
+        app.texts().includes("inline-entry-shown") ||
+        app.texts().some((text) => text.startsWith("inline-fallback-")),
+      { timeout: 15_000 },
+    );
+    expect(app.texts()).toContain("inline-entry-shown");
+    expect(app.shows("id:quick-translate-dictionary-full-entry-resource-notice")).toBe(true);
+    expect(app.texts()).toContain("Some images, styles, or media in this entry are unavailable.");
+    await app.screenshot(`.nsh/tmp/mdx-inline-limit-notice-${theme}.png`);
+  });
+}
 
 test("entry-style: srcset selects and decodes a responsive local image", async () => {
   const app = await openEntry("responsive-image");

@@ -7,6 +7,7 @@ import {
   type LocalDictionaryRuntime,
 } from "../../../platform/dictionary-native";
 import { DictionaryFullEntry, dictionaryEntryTheme } from "../dictionary-full-entry";
+import { loadAppearance } from "../../settings/appearance";
 import { loadLanguage } from "../../settings/language";
 
 const FIXTURE = "ext/langnext-native/tests/fixtures/mdict/resources-v2.mdx";
@@ -51,6 +52,7 @@ function InlineBudgetApp(props: { reference: DictionaryFullEntryReference }) {
 }
 
 void (async () => {
+  await loadAppearance();
   await loadLanguage();
   const path = (await Storage.getItem("__test.inline.path")) ?? FIXTURE;
   const result = await DictionaryNative.lookupLocal("inline-budget", [path], [], [], false, []);
