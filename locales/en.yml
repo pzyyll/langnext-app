@@ -572,6 +572,7 @@ dictionary:
     oversize: This entry is too large to display.
     audioFailed: Could not play this sound.
     linkFailed: Could not open that entry.
+    resourcesUnavailable: Some images, styles, or media in this entry are unavailable.
   phonetic:
     us: US
     uk: UK

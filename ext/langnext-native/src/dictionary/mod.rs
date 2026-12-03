@@ -15,11 +15,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mdict_analysis::{Error as MdictError, Limits, Mdd, Mdx};
 use nsh_core::prelude::*;
+use resources::{DictionaryResources, companion_mdd, has_resources, numbered_mdds};
 use walkdir::WalkDir;
 
 mod extract;
+mod image_formats;
 pub(crate) mod index;
+mod pronunciation;
 mod render;
+mod resource_origin;
+mod resources;
+
+pub use resource_origin::DictionaryResourceView;
+use resource_origin::ResourceLinks;
 #[cfg(test)]
 mod tests;
 
@@ -229,6 +237,19 @@ pub struct LocalRenderedEntry {
     pub oversize: bool,
     /// Number of assets skipped because they were missing or too large.
     pub skipped_assets: u32,
+    /// Whether the inline budget dropped the record's assets to fit the document.
+    pub assets_dropped: bool,
+}
+
+/// A rendered document and the resource lease for its WebView.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalLinkedEntry {
+    /// Sanitized HTML. Its asset URLs use the renderer-issued indexes.
+    pub entry: LocalRenderedEntry,
+    /// Keys in URL index order, scoped to the supplied dictionary reference.
+    pub resource_keys: Vec<String>,
+    /// The app-served scheme the WebView must allow for local assets.
+    pub resource_scheme: String,
 }
 
 /// Native operations for the local dictionary channel.
@@ -318,11 +339,44 @@ impl DictionaryNative {
         .map_err(|_| code::UNKNOWN.to_owned())?
     }
 
-    /// Reads one resource from the referenced dictionary's companion MDD.
-    pub async fn read_resource(dictionary: String, key: String) -> Result<Vec<u8>, String> {
-        blocking(move || read_resource_sync(&dictionary, &key))
-            .await
-            .map_err(|_| code::UNKNOWN.to_owned())?
+    /// Renders an entry with on-demand assets scoped to this document ID.
+    pub async fn render_linked_entry(
+        dictionary: String,
+        term: String,
+        document_id: String,
+    ) -> Result<LocalLinkedEntry, String> {
+        let directory = data_dir();
+        blocking(move || {
+            let mut links =
+                ResourceLinks::new(&document_id).ok_or_else(|| code::INVALID_INPUT.to_owned())?;
+            let entry = render_entry_in_context(
+                directory.as_deref(),
+                &dictionary,
+                &term,
+                true,
+                Some(&mut links),
+            )?;
+            Ok(LocalLinkedEntry {
+                resource_keys: if entry.oversize {
+                    Vec::new()
+                } else {
+                    links.keys
+                },
+                entry,
+                resource_scheme: resource_origin::RESOURCE_SCHEME.to_owned(),
+            })
+        })
+        .await
+        .map_err(|_| code::UNKNOWN.to_owned())?
+    }
+
+    /// Reads pronunciation bytes and normalizes Ogg Speex before playback.
+    pub async fn read_pronunciation(dictionary: String, key: String) -> Result<Vec<u8>, String> {
+        blocking(move || {
+            read_resource_sync(&dictionary, &key).and_then(pronunciation::prepare_pronunciation)
+        })
+        .await
+        .map_err(|_| code::UNKNOWN.to_owned())?
     }
 
     /// Reads the PNG beside an MDX file when it has the same name. Empty means use the default icon.
@@ -591,7 +645,7 @@ fn read_scan_source(
         title: metadata.title,
         entries: metadata.entries,
         bytes: stamp.len,
-        has_resources: companion_mdd(path).is_some(),
+        has_resources: has_resources(path),
         has_script: metadata.has_script,
     })
 }
@@ -629,43 +683,140 @@ fn sources_available_sync(files: &[String], directories: &[String], recursive: b
 
 // --- Lookup ------------------------------------------------------------------
 
+/// Every distinct record one lookup returns for a source.
 struct ResolvedEntry {
+    /// The headword shown for the entry: the query term when it stores a
+    /// record, otherwise the first resolved record's key.
     key: String,
-    record: Vec<u8>,
+    records: Vec<Vec<u8>>,
 }
 
-fn resolve_entry(mdx: &Mdx, term: &str) -> Result<Option<ResolvedEntry>, String> {
-    let mut key = term.to_owned();
-    let mut seen = HashSet::new();
-    for hop in 0..=MAX_REDIRECT_HOPS {
-        if !seen.insert(key.clone()) {
-            return Ok(None);
+/// Stored headword plus record span and record reads for one source, indexed or not.
+trait EntryRecords {
+    fn key_spans(&self, key: &str) -> Result<Vec<(String, u64, Option<u64>)>, String>;
+    fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>, String>;
+}
+
+struct MdxRecords<'a> {
+    mdx: &'a Mdx,
+}
+
+impl EntryRecords for MdxRecords<'_> {
+    fn key_spans(&self, key: &str) -> Result<Vec<(String, u64, Option<u64>)>, String> {
+        Ok(self
+            .mdx
+            .key_spans()
+            .filter(|(stored, _, _)| *stored == key.as_bytes())
+            .map(|(stored, start, end)| (String::from_utf8_lossy(stored).into_owned(), start, end))
+            .collect())
+    }
+
+    fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>, String> {
+        self.mdx
+            .record_at(start, end)
+            .map_err(|error| reader_code(&error).to_owned())
+    }
+}
+
+struct IndexedRecords<'a> {
+    index: &'a index::DictionaryIndex,
+    source_id: i64,
+    reader: &'a Mdx,
+    case_insensitive: bool,
+}
+
+impl EntryRecords for IndexedRecords<'_> {
+    fn key_spans(&self, key: &str) -> Result<Vec<(String, u64, Option<u64>)>, String> {
+        let exact = self.index.lookup_all(self.source_id, key.as_bytes())?;
+        let mut spans: Vec<(String, u64, Option<u64>)> = exact
+            .into_iter()
+            .map(|span| (key.to_owned(), span.start, span.end))
+            .collect();
+        if self.case_insensitive {
+            let folded = index::fold_lookup_key(key);
+            let others =
+                self.index
+                    .lookup_all_folded(self.source_id, folded.as_bytes(), key.as_bytes())?;
+            spans.extend(
+                others
+                    .into_iter()
+                    .map(|(stored, span)| (stored, span.start, span.end)),
+            );
         }
-        let Some((found_key, record)) = mdx
-            .lookup(&key)
-            .map_err(|error| reader_code(&error).to_owned())?
-        else {
-            return Ok(None);
-        };
-        let text = String::from_utf8_lossy(&record);
-        match text.trim_start().strip_prefix("@@@LINK=") {
-            Some(target) if hop < MAX_REDIRECT_HOPS => {
-                let target = target.trim();
-                if target.is_empty() {
-                    return Ok(None);
-                }
-                key = target.to_owned();
+        Ok(spans)
+    }
+
+    fn record_at(&self, start: u64, end: Option<u64>) -> Result<Vec<u8>, String> {
+        self.reader
+            .record_at(start, end)
+            .map_err(|error| reader_code(&error).to_owned())
+    }
+}
+
+/// Resolves every record reachable from `term` inside one source.
+///
+/// A headword can store several records. Redirect records are followed in the
+/// same source; their targets are appended in record order and a record reached
+/// twice appears once. A record that fails to read does not hide the records
+/// that do read; a lookup with no readable record reports the failure.
+fn resolve_entry(records: &impl EntryRecords, term: &str) -> Result<Option<ResolvedEntry>, String> {
+    let mut pending = VecDeque::new();
+    let mut visited = HashSet::new();
+    visited.insert(term.to_owned());
+    pending.push_back((term.to_owned(), 0_usize, visited));
+    let mut resolved: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut seen_records = HashSet::new();
+    let mut failure = None;
+
+    while let Some((key, hops, mut seen_keys)) = pending.pop_front() {
+        let spans = match records.key_spans(&key) {
+            Ok(spans) => spans,
+            Err(code) => {
+                failure.get_or_insert(code);
+                continue;
             }
-            Some(_) => return Ok(None),
-            None => {
-                return Ok(Some(ResolvedEntry {
-                    key: String::from_utf8_lossy(&found_key).into_owned(),
-                    record,
-                }));
+        };
+        for (stored_key, start, end) in spans {
+            let record = match records.record_at(start, end) {
+                Ok(record) => record,
+                Err(code) => {
+                    failure.get_or_insert(code);
+                    continue;
+                }
+            };
+            let text = String::from_utf8_lossy(&record);
+            if let Some(target) = text.trim_start().strip_prefix("@@@LINK=") {
+                let target = target.trim();
+                if target.is_empty() || hops >= MAX_REDIRECT_HOPS {
+                    continue;
+                }
+                if !seen_keys.insert(target.to_owned()) {
+                    continue;
+                }
+                pending.push_back((target.to_owned(), hops + 1, seen_keys.clone()));
+                continue;
+            }
+            if seen_records.insert(start) {
+                resolved.push((stored_key, record));
             }
         }
     }
-    Ok(None)
+
+    if resolved.is_empty() {
+        return match failure {
+            Some(code) => Err(code),
+            None => Ok(None),
+        };
+    }
+    let key = if resolved.iter().any(|(record_key, _)| record_key == term) {
+        term.to_owned()
+    } else {
+        resolved[0].0.clone()
+    };
+    Ok(Some(ResolvedEntry {
+        key,
+        records: resolved.into_iter().map(|(_, record)| record).collect(),
+    }))
 }
 
 fn lookup_local_sync(
@@ -692,7 +843,7 @@ fn lookup_local_sync(
         }
         let outcome = with_open_mdx(path, |mdx| {
             let title = dictionary_title(mdx.header(), path);
-            Ok((resolve_entry(mdx, term)?, title))
+            Ok((resolve_entry(&MdxRecords { mdx }, term)?, title))
         });
         match outcome {
             Err(code) => {
@@ -719,10 +870,10 @@ fn lookup_in_dictionary_sync(dictionary: &str, term: &str) -> Result<LocalLookup
     }
     let reference = read_reference(dictionary)?;
     with_open_mdx(&reference.path, |mdx| {
-        let Some(entry) = resolve_entry(mdx, term)? else {
+        let Some(entry) = resolve_entry(&MdxRecords { mdx }, term)? else {
             return Ok(finished_lookup(Vec::new(), None, false));
         };
-        let summary = extract::summarize(&entry.key, &entry.record);
+        let summary = extract::summarize_records(&entry.key, &entry.records);
         let title = dictionary_title(mdx.header(), &reference.path);
         Ok(finished_lookup(
             vec![LocalLookupHit {
@@ -793,35 +944,18 @@ fn resolve_indexed_entry(
     term: &str,
 ) -> Result<Option<ResolvedEntry>, String> {
     let reader = open_record_reader(path)?;
-    let mut key = term.to_owned();
-    let mut seen = HashSet::new();
-    for hop in 0..=MAX_REDIRECT_HOPS {
-        if !seen.insert(key.clone()) {
-            return Ok(None);
-        }
-        let Some(span) = index
-            .lookup(source_id, key.as_bytes())
-            .map_err(|_| code::UNKNOWN.to_owned())?
-        else {
-            return Ok(None);
-        };
-        let record = reader
-            .record_at(span.start, span.end)
-            .map_err(|error| reader_code(&error).to_owned())?;
-        let text = String::from_utf8_lossy(&record);
-        match text.trim_start().strip_prefix("@@@LINK=") {
-            Some(target) if hop < MAX_REDIRECT_HOPS => {
-                let target = target.trim();
-                if target.is_empty() {
-                    return Ok(None);
-                }
-                key = target.to_owned();
-            }
-            Some(_) => return Ok(None),
-            None => return Ok(Some(ResolvedEntry { key, record })),
-        }
-    }
-    Ok(None)
+    let case_insensitive = index
+        .case_insensitive(source_id)
+        .map_err(|_| code::UNKNOWN.to_owned())?;
+    resolve_entry(
+        &IndexedRecords {
+            index,
+            source_id,
+            reader: &reader,
+            case_insensitive,
+        },
+        term,
+    )
 }
 
 fn dictionary_title(header: &HashMap<String, String>, path: &Path) -> String {
@@ -854,7 +988,7 @@ fn file_title(path: &Path) -> String {
 
 fn local_hit(path: &Path, entry: ResolvedEntry, title: &str) -> Result<LocalLookupHit, String> {
     let token = issue_reference(path)?;
-    let summary = extract::summarize(&entry.key, &entry.record);
+    let summary = extract::summarize_records(&entry.key, &entry.records);
     Ok(LocalLookupHit {
         entry: summary,
         full_entry: Some(LocalFullEntry {
@@ -938,7 +1072,7 @@ fn lookup_local_at(
         }
         let outcome = with_open_mdx(path, |mdx| {
             let title = dictionary_title(mdx.header(), path);
-            Ok((resolve_entry(mdx, term)?, title))
+            Ok((resolve_entry(&MdxRecords { mdx }, term)?, title))
         });
         match outcome {
             Err(code) => {
@@ -981,32 +1115,54 @@ fn lookup_in_dictionary_at(
     lookup_in_dictionary_sync(dictionary, term)
 }
 
-fn with_mdd_only<T>(
+/// Opens the primary archive and every numbered volume for one operation.
+/// A failed archive is logged; the remaining archives still serve resources.
+fn with_resource_archives<T>(
     path: &Path,
-    operation: impl FnOnce(Option<&Mdd>) -> Result<T, String>,
+    mdx_stamp: FileStamp,
+    operation: impl FnOnce(&[&Mdd]) -> Result<T, String>,
 ) -> Result<T, String> {
-    let stamp = stamp(path).map_err(|_| code::OPEN_FAILED.to_owned())?;
-    let mdd = match mdd_arc(path, stamp) {
-        Ok(mdd) => mdd,
-        Err(error) => {
-            log::debug!("dictionary MDD unavailable, rendering without assets: {error}");
-            None
+    let (archives, failures) = open_resource_archives(path, mdx_stamp);
+    for failure in failures {
+        log::debug!("dictionary resource archive unavailable: {failure}");
+    }
+    let archives: Vec<&Mdd> = archives.iter().map(Arc::as_ref).collect();
+    operation(&archives)
+}
+
+fn open_resource_archives(path: &Path, mdx_stamp: FileStamp) -> (Vec<Arc<Mdd>>, Vec<String>) {
+    let mut archives = Vec::new();
+    let mut failures = Vec::new();
+    match mdd_arc(path, mdx_stamp) {
+        Ok(Some(mdd)) => archives.push(mdd),
+        Ok(None) => {}
+        Err(error) => failures.push(error),
+    }
+    for archive in numbered_mdds(path) {
+        let opened = (|| {
+            let expected = stamp(&archive).map_err(|_| code::OPEN_FAILED.to_owned())?;
+            open_mdd(&archive, expected).map(|(mdd, _)| mdd)
+        })();
+        match opened {
+            Ok(mdd) => archives.push(mdd),
+            Err(error) => failures.push(error),
         }
-    };
-    operation(mdd.as_deref())
+    }
+    (archives, failures)
 }
 
 fn render_record(
-    record: &[u8],
-    mdd: Option<&Mdd>,
-    directory: Option<&Path>,
+    records: &[Vec<u8>],
+    archives: &[&Mdd],
+    dictionary: Option<&Path>,
     include_assets: bool,
+    resource_links: Option<&mut ResourceLinks>,
 ) -> Result<LocalRenderedEntry, String> {
-    let mut assets = MddResources::new(mdd);
-    if let Some(directory) = directory {
-        assets = assets.in_directory(directory);
+    let mut assets = DictionaryResources::new(archives);
+    if let Some(dictionary) = dictionary {
+        assets = assets.for_dictionary(dictionary);
     }
-    render::render(record, include_assets, &mut assets)
+    render::render_records(records, include_assets, &mut assets, resource_links)
 }
 
 fn render_entry_at(
@@ -1015,24 +1171,47 @@ fn render_entry_at(
     term: &str,
     include_assets: bool,
 ) -> Result<LocalRenderedEntry, String> {
+    render_entry_in_context(Some(directory), dictionary, term, include_assets, None)
+}
+
+fn render_entry_in_context(
+    directory: Option<&Path>,
+    dictionary: &str,
+    term: &str,
+    include_assets: bool,
+    resource_links: Option<&mut ResourceLinks>,
+) -> Result<LocalRenderedEntry, String> {
     if dictionary.is_empty() || term.is_empty() {
         return Err(code::INVALID_INPUT.to_owned());
     }
     let reference = read_reference(dictionary)?;
-    if let Some(index) = open_index_at(directory)
-        && let Ok(stamp) = stamp(&reference.path)
-        && let Ok(index::SourceState::Ready { id, .. }) = index.state(&reference.path, stamp)
+    if let Some(index) = directory.and_then(open_index_at)
+        && let Ok(source_stamp) = stamp(&reference.path)
+        && let Ok(index::SourceState::Ready { id, .. }) = index.state(&reference.path, source_stamp)
         && let Ok(Some(entry)) = resolve_indexed_entry(&index, id, &reference.path, term)
     {
-        let folder = reference.path.parent();
         if include_assets {
-            return with_mdd_only(&reference.path, |mdd| {
-                render_record(&entry.record, mdd, folder, true)
+            return with_resource_archives(&reference.path, source_stamp, |archives| {
+                render_record(
+                    &entry.records,
+                    archives,
+                    Some(&reference.path),
+                    true,
+                    resource_links,
+                )
             });
         }
-        return render_record(&entry.record, None, folder, false);
+        return render_record(&entry.records, &[], Some(&reference.path), false, None);
     }
-    render_entry_sync(dictionary, term, include_assets)
+    if include_assets {
+        with_open_assets(&reference.path, |mdx, archives| {
+            render_entry_with(mdx, archives, &reference.path, term, true, resource_links)
+        })
+    } else {
+        with_open_mdx(&reference.path, |mdx| {
+            render_entry_with(mdx, &[], &reference.path, term, false, None)
+        })
+    }
 }
 
 fn index_local_at(
@@ -1124,31 +1303,26 @@ fn render_entry_sync(
     term: &str,
     include_assets: bool,
 ) -> Result<LocalRenderedEntry, String> {
-    if dictionary.is_empty() || term.is_empty() {
-        return Err(code::INVALID_INPUT.to_owned());
-    }
-    let reference = read_reference(dictionary)?;
-    if include_assets {
-        with_open_assets(&reference.path, |mdx, mdd| {
-            render_entry_with(mdx, mdd, &reference.path, term, true)
-        })
-    } else {
-        // Asset-free rendering never opens the MDD, even when one exists.
-        with_open_mdx(&reference.path, |mdx| {
-            render_entry_with(mdx, None, &reference.path, term, false)
-        })
-    }
+    render_entry_in_context(None, dictionary, term, include_assets, None)
 }
 
 fn render_entry_with(
     mdx: &Mdx,
-    mdd: Option<&Mdd>,
+    archives: &[&Mdd],
     path: &Path,
     term: &str,
     include_assets: bool,
+    resource_links: Option<&mut ResourceLinks>,
 ) -> Result<LocalRenderedEntry, String> {
-    let entry = resolve_entry(mdx, term)?.ok_or_else(|| code::MISSING.to_owned())?;
-    render_record(&entry.record, mdd, path.parent(), include_assets)
+    let entry =
+        resolve_entry(&MdxRecords { mdx }, term)?.ok_or_else(|| code::MISSING.to_owned())?;
+    render_record(
+        &entry.records,
+        archives,
+        Some(path),
+        include_assets,
+        resource_links,
+    )
 }
 
 fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
@@ -1156,47 +1330,20 @@ fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
         return Err(code::MISSING.to_owned());
     }
     let reference = read_reference(dictionary)?;
-    let mdx_stamp = stamp(&reference.path).map_err(|_| code::OPEN_FAILED.to_owned())?;
-    let primary = mdd_arc(&reference.path, mdx_stamp).and_then(|mdd| match mdd {
-        Some(mdd) => read_mdd_resource(&mdd, key),
-        None => Ok(None),
-    });
-    let mut failure = match primary {
-        Ok(Some(bytes)) => return Ok(bytes),
-        Ok(None) => None,
-        Err(error) => Some(resource_error(error)),
-    };
-
-    for archive in numbered_mdds(&reference.path) {
-        let result = (|| {
-            let expected = stamp(&archive).map_err(|_| code::OPEN_FAILED.to_owned())?;
-            let (mdd, _) = open_mdd(&archive, expected)?;
-            read_mdd_resource(&mdd, key)
-        })();
-        match result {
-            Ok(Some(bytes)) => return Ok(bytes),
-            Ok(None) => {}
-            Err(error) => {
-                failure.get_or_insert_with(|| resource_error(error));
-            }
+    let (archives, failures) = open_resource_archives(&reference.path, reference.stamp);
+    let archive_refs: Vec<&Mdd> = archives.iter().map(Arc::as_ref).collect();
+    let resolver = DictionaryResources::new(&archive_refs).for_dictionary(&reference.path);
+    match resolver.read(key, MAX_RESOURCE_BYTES) {
+        Ok(Some(bytes)) => {
+            ensure_resource_size(bytes.len() as u64)?;
+            Ok(bytes)
         }
+        Ok(None) => Err(failures
+            .first()
+            .map(|error| resource_error(error.clone()))
+            .unwrap_or_else(|| code::MISSING.to_owned())),
+        Err(error) => Err(resource_error(error)),
     }
-    Err(failure.unwrap_or_else(|| code::MISSING.to_owned()))
-}
-
-/// Resolves either a canonical MDD key or the relative key in a sound link.
-fn read_mdd_resource(mdd: &Mdd, key: &str) -> Result<Option<Vec<u8>>, String> {
-    let Some(key) = MddResources::new(Some(mdd)).resolve(key) else {
-        return Ok(None);
-    };
-    let Some((_, bytes)) = mdd
-        .lookup(&key)
-        .map_err(|error| reader_code(&error).to_owned())?
-    else {
-        return Ok(None);
-    };
-    ensure_resource_size(bytes.len() as u64)?;
-    Ok(Some(bytes))
 }
 
 /// Maps an MDD reader error to the stable resource error codes shared with TSX.
@@ -1326,117 +1473,6 @@ fn canonical_or_original(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-// --- MDD resource access -----------------------------------------------------
-
-pub(crate) struct MddResources<'a> {
-    mdd: Option<&'a Mdd>,
-    /// Directory that holds the MDX. Stylesheets may live here instead of an MDD.
-    directory: Option<PathBuf>,
-}
-
-impl<'a> MddResources<'a> {
-    fn new(mdd: Option<&'a Mdd>) -> Self {
-        Self {
-            mdd,
-            directory: None,
-        }
-    }
-
-    fn in_directory(mut self, directory: &Path) -> Self {
-        self.directory = Some(directory.to_path_buf());
-        self
-    }
-
-    /// Resolves a link or CSS URL to the exact key stored in the MDD.
-    fn resolve(&self, key: &str) -> Option<String> {
-        let mdd = self.mdd?;
-        let normalized = normalize_mdd_key(key);
-        if normalized.is_empty() {
-            return None;
-        }
-        let escaped = normalized.replace('/', "\\");
-        let candidates = [
-            key.to_owned(),
-            normalized.clone(),
-            format!("/{normalized}"),
-            escaped.clone(),
-            format!("\\{escaped}"),
-        ];
-        for candidate in candidates {
-            if candidate.is_empty() {
-                continue;
-            }
-            if mdd.contains_key(&candidate) {
-                return Some(candidate);
-            }
-        }
-        let target = normalized.to_lowercase();
-        for stored in mdd.keys() {
-            let stored = String::from_utf8_lossy(&stored).into_owned();
-            if normalize_mdd_key(&stored).to_lowercase() == target {
-                return Some(stored);
-            }
-        }
-        None
-    }
-
-    /// Reads one asset after resolving its key.
-    fn read(&self, key: &str) -> Option<Vec<u8>> {
-        if let Some(bytes) = self.read_mdd(key) {
-            return Some(bytes);
-        }
-        self.read_companion(key)
-    }
-
-    fn read_mdd(&self, key: &str) -> Option<Vec<u8>> {
-        let key = self.resolve(key)?;
-        let mdd = self.mdd?;
-        mdd.lookup(&key).ok().flatten().map(|(_, bytes)| bytes)
-    }
-
-    /// Reads a stylesheet or image that sits next to the MDX, not inside an MDD.
-    fn read_companion(&self, href: &str) -> Option<Vec<u8>> {
-        let directory = self.directory.as_ref()?;
-        let path = companion_path(directory, href)?;
-        let bytes = fs::read(path).ok()?;
-        if bytes.len() as u64 > MAX_ASSET_BYTES {
-            return None;
-        }
-        Some(bytes)
-    }
-}
-
-/// A relative path that stays inside the dictionary directory.
-fn companion_path(directory: &Path, href: &str) -> Option<PathBuf> {
-    let href = href.split(['?', '#']).next().unwrap_or(href).trim();
-    if href.is_empty() || href.contains(':') || href.starts_with("//") {
-        return None;
-    }
-    let relative = href.trim_start_matches(['/', '\\']).replace('\\', "/");
-    let mut path = directory.to_path_buf();
-    let mut pushed = false;
-    for part in relative.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => return None,
-            other => {
-                path.push(other);
-                pushed = true;
-            }
-        }
-    }
-    if !pushed {
-        return None;
-    }
-    let root = directory.canonicalize().ok()?;
-    let full = path.canonicalize().ok()?;
-    full.starts_with(&root).then_some(full)
-}
-
-fn normalize_mdd_key(key: &str) -> String {
-    key.replace('\\', "/").trim_start_matches('/').to_owned()
-}
-
 // --- Open cache --------------------------------------------------------------
 
 struct OpenDictionary {
@@ -1474,17 +1510,10 @@ fn with_open_mdx<T>(
 /// An MDD that fails to open or validate degrades to asset-free rendering.
 fn with_open_assets<T>(
     path: &Path,
-    operation: impl FnOnce(&Mdx, Option<&Mdd>) -> Result<T, String>,
+    operation: impl FnOnce(&Mdx, &[&Mdd]) -> Result<T, String>,
 ) -> Result<T, String> {
     let (mdx, mdx_stamp) = open_mdx_arc(path)?;
-    let mdd = match mdd_arc(path, mdx_stamp) {
-        Ok(mdd) => mdd,
-        Err(error) => {
-            log::debug!("dictionary MDD unavailable, rendering without assets: {error}");
-            None
-        }
-    };
-    operation(&mdx, mdd.as_deref())
+    with_resource_archives(path, mdx_stamp, |archives| operation(&mdx, archives))
 }
 
 fn open_mdx_arc(path: &Path) -> Result<(Arc<Mdx>, FileStamp), String> {
@@ -1738,10 +1767,6 @@ fn stamp_for(_path: &Path, metadata: &fs::Metadata) -> FileStamp {
     }
 }
 
-fn companion_mdd(mdx_path: &Path) -> Option<PathBuf> {
-    companion_file(mdx_path, "mdd")
-}
-
 fn companion_png(mdx_path: &Path) -> Option<PathBuf> {
     companion_file(mdx_path, "png")
 }
@@ -1806,34 +1831,6 @@ fn read_cover_sync(path: &Path) -> Result<Vec<u8>, String> {
     } else {
         Ok(Vec::new())
     }
-}
-
-/// Resource packs may be split into `name.1.mdd`, `name.2.mdd`, and so on.
-fn numbered_mdds(mdx_path: &Path) -> Vec<PathBuf> {
-    let (Some(folder), Some(stem)) = (mdx_path.parent(), mdx_path.file_stem()) else {
-        return Vec::new();
-    };
-    let Ok(entries) = fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let stem = stem.to_string_lossy().to_lowercase();
-    let mut archives: Vec<_> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            if !path.extension()?.eq_ignore_ascii_case("mdd") {
-                return None;
-            }
-            let (base, part) = path.file_stem()?.to_str()?.rsplit_once('.')?;
-            if base.to_lowercase() != stem || !part.bytes().all(|byte| byte.is_ascii_digit()) {
-                return None;
-            }
-            let part: u32 = part.parse().ok()?;
-            path.is_file().then_some((part, path))
-        })
-        .collect();
-    archives.sort_unstable();
-    archives.into_iter().map(|(_, path)| path).collect()
 }
 
 // --- Opaque references -------------------------------------------------------

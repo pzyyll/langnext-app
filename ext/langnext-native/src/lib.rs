@@ -17,6 +17,7 @@ mod translation_history;
 fn native(registry: &mut Registry) {
     registry.module::<app_paths::AppPathsNative>();
     registry.module::<dictionary::DictionaryNative>();
+    registry.register::<dictionary::DictionaryResourceView>();
     registry.module::<quick_translate::QuickTranslateNative>();
     registry.module::<screen_capture::ScreenCaptureNative>();
     registry.module::<selection_text::SelectionTextNative>();

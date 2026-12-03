@@ -8,6 +8,7 @@ import {
 import {
   buildEntryDocument,
   buildEntryMeasureScript,
+  buildIsolatedEntryDocument,
   type EntryDocument,
   type EntryDocumentTheme,
 } from "../dictionary-document";
@@ -26,16 +27,26 @@ const THEME: EntryDocumentTheme = {
 const PAD = "x".repeat(700_000);
 
 function gateDocument(origin: string, large: boolean): EntryDocument | { oversize: true } {
-  const fragment = [
-    "<p>gate</p>",
-    "<script>window.dictionaryGatePageScriptRan = true</script>",
-    origin ? `<img src="${origin}${DICTIONARY_WEBVIEW_LOOPBACK.subresourcePath}" alt="">` : "",
-    large ? PAD : "",
-  ].join("");
-  return buildEntryDocument(fragment, THEME);
+  if (!origin) return buildEntryDocument(`<p>gate</p>${large ? PAD : ""}`, THEME);
+  const navigation = JSON.stringify(origin + DICTIONARY_WEBVIEW_LOOPBACK.navigationPath);
+  const built = buildIsolatedEntryDocument(
+    `<img src="${origin}${DICTIONARY_WEBVIEW_LOOPBACK.subresourcePath}" alt="">
+    <script>window.addEventListener("load", function () {
+      var isolated = false;
+      try { void window.top.document; } catch { isolated = true; }
+      var link = document.createElement("a");
+      link.href = "entry://" + (isolated ? "isolated-navigation-attempt" : "unisolated-navigation-attempt");
+      document.body.appendChild(link);
+      link.click();
+      window.location.assign(${navigation});
+    });</script>`,
+    THEME,
+    "drawer",
+  );
+  return "oversize" in built ? built : { ...built, bridgeScript: "" };
 }
 
-function GateApp(props: { document: EntryDocument | null; origin: string; sound: boolean }) {
+function GateApp(props: { document: EntryDocument | null; sound: boolean }) {
   const messages = signal<string[]>([]);
   const error = signal("");
   const navigation = signal("");
@@ -43,12 +54,10 @@ function GateApp(props: { document: EntryDocument | null; origin: string; sound:
   let attempted = false;
 
   const runProbes = () => {
-    const origin = props.origin;
-    if (attempted) return;
-    if (props.sound) {
-      attempted = true;
-      // Like ODE, create the link around an icon after the renderer has run.
-      web?.injectJavaScript(`(function () {
+    if (attempted || !props.sound) return;
+    attempted = true;
+    // Like ODE, create the link around an icon after the renderer has run.
+    web?.injectJavaScript(`(function () {
         var link = document.createElement("a");
         link.setAttribute("href", "SoUnD://mp3/hello%20world.mp3#unused");
         var icon = document.createElement("span");
@@ -59,15 +68,6 @@ function GateApp(props: { document: EntryDocument | null; origin: string; sound:
         icon.dispatchEvent(click);
         window.nsh.postMessage(click.defaultPrevented ? "sound-cancelled" : "sound-not-cancelled");
       })()`);
-      return;
-    }
-    if (!origin) return;
-    attempted = true;
-
-    const navigationUrl = `${origin}${DICTIONARY_WEBVIEW_LOOPBACK.navigationPath}`;
-    web?.injectJavaScript(
-      `window.nsh.postMessage(window.dictionaryGatePageScriptRan ? "page-script-ran" : "page-script-blocked");\nwindow.location.href = ${JSON.stringify(navigationUrl)};`,
-    );
   };
 
   return (
@@ -113,7 +113,5 @@ void (async () => {
   const large = (await Storage.getItem("__test.webview.large")) === "1";
   const sound = (await Storage.getItem("__test.webview.sound")) === "1";
   const built = gateDocument(origin, large);
-  mount(() => (
-    <GateApp document={"oversize" in built ? null : built} origin={origin} sound={sound} />
-  ));
+  mount(() => <GateApp document={"oversize" in built ? null : built} sound={sound} />);
 })();

@@ -1,6 +1,6 @@
 // ABOUTME: Typed bridge to the native MDict dictionary module.
 // ABOUTME: Features depend on this runtime shape so tests can substitute it.
-import { DictionaryNative } from "langnext-native";
+import { DictionaryNative, type LocalLinkedEntry } from "langnext-native";
 
 export interface LocalScanSource {
   path: string;
@@ -80,6 +80,8 @@ export interface LocalRenderedEntry {
   html: string;
   oversize: boolean;
   skippedAssets: number;
+  /** The inline budget dropped this record's assets to fit the document. */
+  assetsDropped: boolean;
 }
 
 /** Classification of a candidate import path on disk. */
@@ -104,7 +106,12 @@ export interface LocalDictionaryRuntime {
     term: string,
     includeAssets: boolean,
   ): Promise<LocalRenderedEntry>;
-  readResource(dictionary: string, key: string): Promise<Uint8Array>;
+  renderLinkedEntry?(
+    dictionary: string,
+    term: string,
+    documentId: string,
+  ): Promise<LocalLinkedEntry>;
+  readPronunciation(dictionary: string, key: string): Promise<Uint8Array>;
   /** PNG bytes beside an MDX file with the same name. Empty means there is no cover. */
   readCover(path: string): Promise<Uint8Array>;
   pickLocalDirectory(): Promise<string | null>;
@@ -129,7 +136,9 @@ export const nativeDictionaryRuntime: LocalDictionaryRuntime = {
   lookupInDictionary: (dictionary, term) => DictionaryNative.lookupInDictionary(dictionary, term),
   renderEntry: (dictionary, term, includeAssets) =>
     DictionaryNative.renderEntry(dictionary, term, includeAssets),
-  readResource: (dictionary, key) => DictionaryNative.readResource(dictionary, key),
+  renderLinkedEntry: (dictionary, term, documentId) =>
+    DictionaryNative.renderLinkedEntry(dictionary, term, documentId),
+  readPronunciation: (dictionary, key) => DictionaryNative.readPronunciation(dictionary, key),
   readCover: (path) => DictionaryNative.readCover(path),
   pickLocalDirectory: () => DictionaryNative.pickLocalDirectory(),
   pickLocalFiles: () => DictionaryNative.pickLocalFiles(),

@@ -13,6 +13,7 @@ import {
   type WebViewRef,
 } from "nsh";
 import { t } from "nsh/i18n";
+import { DictionaryResourceView } from "langnext-native";
 import { Button } from "../../components/ui/button";
 import type { DictionaryFullEntryReference } from "../../integrations/dictionary";
 import {
@@ -23,10 +24,9 @@ import { appFontStyle } from "../settings/font";
 import { resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
 import { createDictionaryAudio, type DictionaryAudio } from "./dictionary-audio";
 import {
-  buildEntryDocument,
-  buildEntryMeasureScript,
+  buildIsolatedEntryDocument,
   parseEntryBridgeMessage,
-  type EntryDocument,
+  type IsolatedEntryDocument,
   type EntryDocumentTheme,
 } from "./dictionary-document";
 
@@ -40,9 +40,24 @@ export {
 
 export type DictionaryFullEntryFallback = "oversize" | "unavailable";
 
+/** A link action read from the rendered entry. */
+export interface DictionaryLinkAction {
+  /** The target headword; null for a fragment-only link. */
+  key: string | null;
+  anchor: string | null;
+}
+
+/** Asks the current document to report one anchor's document offset. */
+export interface DictionaryAnchorRequest {
+  name: string;
+  seq: number;
+}
+
 interface FullEntryStep {
   reference: DictionaryFullEntryReference;
-  document: EntryDocument;
+  document: IsolatedEntryDocument;
+  resourceKeys?: string[];
+  resourcesOmitted?: boolean;
 }
 
 export interface DictionaryFullEntryProps {
@@ -58,6 +73,16 @@ export interface DictionaryFullEntryProps {
   onFallback: (reason: DictionaryFullEntryFallback) => void;
   /** The user went back from the initial full entry. */
   onClose: () => void;
+  /** A rendered link asks the host to navigate or to reveal a fragment. */
+  onLink?: (action: DictionaryLinkAction) => void;
+  /** Asks this document to report the named anchor's offset. */
+  anchorRequest?: DictionaryAnchorRequest | null;
+  /** The active document reported an anchor offset, in document points. */
+  onAnchor?: (offset: number) => void;
+  /** The WebView top inside this component, after layout. */
+  onContentTop?: (top: number) => void;
+  /** The active document reported readiness, including after Back. */
+  onReady?: () => void;
 }
 
 /** The entry document theme from the app tokens, for both light and dark appearance. */
@@ -80,10 +105,16 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const phase = signal<"loading" | "ready" | "inactive">("loading");
   const contentHeight = signal(0);
   const inlineError = signal<string | null>(null);
+  const rootTop = signal(0);
+  const webTop = signal(0);
+  const readyTick = signal(0);
+  const shellCommand = signal<{ documentId: string; script: string } | null>(null);
+  let shellCommandRevision = 0;
   const audio = props.audio ?? createDictionaryAudio();
   const runtime = () => props.runtime ?? nativeDictionaryRuntime;
   let web: WebViewRef | null = null;
   let generation = 0;
+  let soundRequest = 0;
   let readyDocumentId: string | null = null;
   let pendingAnchor: string | null = null;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -92,6 +123,21 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     const list = steps();
     return list.length > 0 ? list[list.length - 1]! : null;
   };
+
+  const linkedStep = () => {
+    const step = activeStep();
+    return phase() === "ready" && step && step.resourceKeys !== undefined ? [step] : [];
+  };
+
+  const entryViewClass = () => (props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1");
+  const entryViewStyle = () =>
+    props.readOnly
+      ? {
+          backgroundColor: token("surface-subtle"),
+          ...(contentHeight() > 0 ? { height: contentHeight() } : {}),
+        }
+      : undefined;
+  const entryScrollable = () => !(props.readOnly && contentHeight() > 0);
 
   const clearReadyTimer = () => {
     if (readyTimer !== undefined) {
@@ -138,7 +184,9 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     // A read-only page that is already shown keeps its frame and height until the
     // next document is ready, so switching dictionaries does not blank the drawer.
     const keepShown = props.readOnly && !push && activeStep() !== null;
-    if (!keepShown) {
+    if (keepShown) {
+      addressShell("window.__nshRetireMedia?.()");
+    } else {
       phase.set("loading");
       contentHeight.set(0);
       reportHeight(null);
@@ -148,20 +196,43 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     readyDocumentId = null;
     inlineError.set(null);
     try {
-      const rich = await runtime().renderEntry(reference.dictionary, reference.term, true);
-      let document = rich.oversize ? null : buildEntryDocument(rich.html, props.theme);
+      const mode = props.readOnly ? "drawer" : "full";
+      const documentId = crypto.randomUUID();
+      const linked = await runtime().renderLinkedEntry?.(
+        reference.dictionary,
+        reference.term,
+        documentId,
+      );
+      const rich =
+        linked?.entry ?? (await runtime().renderEntry(reference.dictionary, reference.term, true));
+      // The inline budget drops assets instead of failing; keep that visible so a
+      // reader does not mistake the asset-free article for the whole entry.
+      let resourcesOmitted = rich.assetsDropped || (linked === undefined && rich.skippedAssets > 0);
+      let resourceKeys = linked?.resourceKeys;
+      let document = rich.oversize
+        ? null
+        : buildIsolatedEntryDocument(
+            rich.html,
+            props.theme,
+            mode,
+            documentId,
+            linked?.resourceScheme,
+          );
       if (!document || "oversize" in document) {
         const plain = await runtime().renderEntry(reference.dictionary, reference.term, false);
-        document = plain.oversize ? null : buildEntryDocument(plain.html, props.theme);
+        document = plain.oversize
+          ? null
+          : buildIsolatedEntryDocument(plain.html, props.theme, mode, documentId);
+        if (linked) resourceKeys = [];
+        resourcesOmitted = true;
       }
       if (stepGeneration !== generation) return;
       if (!document || "oversize" in document) {
         fallback("oversize");
         return;
       }
-      steps.update((list) =>
-        push ? [...list, { reference, document }] : [{ reference, document }],
-      );
+      const step = { reference, document, resourceKeys, resourcesOmitted };
+      steps.update((list) => (push ? [...list, step] : [step]));
       phase.set("ready");
       if (!props.readOnly) scheduleReadyTimeout(stepGeneration, document.documentId);
     } catch {
@@ -183,14 +254,31 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     readyDocumentId = null;
     reportHeight(null);
     inlineError.set(null);
-    steps.set(list.slice(0, -1));
-    phase.set("ready");
+    const previous = list.at(-2)!;
+    if (previous.resourceKeys !== undefined) {
+      // Returning to a linked entry issues a new lease, never revives a closed one.
+      steps.set(list.slice(0, -2));
+      void load(previous.reference, true);
+    } else {
+      steps.set(list.slice(0, -1));
+      phase.set("ready");
+    }
+  };
+
+  const addressShell = (script: string) => {
+    const current = activeStep();
+    if (current?.resourceKeys !== undefined) {
+      shellCommand.set({
+        documentId: current.document.documentId,
+        script: `${script}\n// ${++shellCommandRevision}`,
+      });
+    } else {
+      web?.injectJavaScript(script);
+    }
   };
 
   const scrollToAnchor = (anchor: string) => {
-    web?.injectJavaScript(
-      `(function(){var el=document.getElementById(${JSON.stringify(anchor)})||document.getElementsByName(${JSON.stringify(anchor)})[0];if(el){el.scrollIntoView({block:"start"});}})()`,
-    );
+    addressShell(`window.__nshPostAnchor?.(${JSON.stringify(anchor)})`);
   };
 
   const navigate = async (key: string, anchor: string | null) => {
@@ -220,10 +308,14 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     const current = activeStep();
     if (!current) return;
     const stepGeneration = generation;
+    const request = ++soundRequest;
     const isCurrent = () =>
-      stepGeneration === generation && activeStep()?.document.documentId === documentId;
+      request === soundRequest &&
+      stepGeneration === generation &&
+      activeStep()?.document.documentId === documentId;
+    audio.stop();
     try {
-      const bytes = await runtime().readResource(current.reference.dictionary, key);
+      const bytes = await runtime().readPronunciation(current.reference.dictionary, key);
       if (!isCurrent()) return;
       const outcome = await audio.play(bytes, isCurrent);
       if (outcome === "failed" && isCurrent()) {
@@ -246,6 +338,8 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
       case "ready": {
         readyDocumentId = message.documentId;
         clearReadyTimer();
+        readyTick.update((value) => value + 1);
+        props.onReady?.();
         const anchor = pendingAnchor;
         pendingAnchor = null;
         if (anchor) scrollToAnchor(anchor);
@@ -256,13 +350,52 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         props.onContentHeight?.(message.height);
         return;
       case "entry":
+        if (props.onLink) {
+          props.onLink({ key: message.key, anchor: message.anchor });
+          return;
+        }
         void navigate(message.key, message.anchor);
+        return;
+      case "anchor":
+        if (props.onAnchor) {
+          props.onAnchor(message.offset);
+        } else if (message.offset >= 0) {
+          addressShell(`window.__nshScrollTo?.(${message.offset})`);
+        }
         return;
       case "sound":
         void playSound(message.key, message.documentId);
         return;
     }
   };
+
+  let sentAnchorSeq = 0;
+  effect(() => {
+    props.onContentTop?.(rootTop() + webTop());
+  });
+
+  effect(() => {
+    const request = props.anchorRequest;
+    readyTick();
+    if (!request || request.seq === sentAnchorSeq) return;
+    const current = activeStep();
+    if (
+      phase() !== "ready" ||
+      current === null ||
+      readyDocumentId !== current.document.documentId
+    ) {
+      return;
+    }
+    const reference = props.reference;
+    if (
+      current.reference.dictionary !== reference.dictionary ||
+      current.reference.term !== reference.term
+    ) {
+      return;
+    }
+    sentAnchorSeq = request.seq;
+    scrollToAnchor(request.name);
+  });
 
   effect(() => {
     const reference = props.reference;
@@ -299,10 +432,18 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     audio.dispose();
   });
 
+  const onLoad = () => {
+    const current = activeStep();
+    if (!props.readOnly && phase() === "ready" && current) {
+      scheduleReadyTimeout(generation, current.document.documentId);
+    }
+  };
+
   return (
     <View
       testID="quick-translate-dictionary-full-entry"
       class={props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1 flex-col"}
+      onLayout={({ bounds }) => rootTop.set(bounds.origin.y)}
     >
       <If when={!props.readOnly}>
         <View class="flex-row items-center gap-1 px-1 pb-1">
@@ -329,6 +470,15 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         </Text>
       </If>
 
+      <If when={activeStep()?.resourcesOmitted === true}>
+        <Text
+          testID="quick-translate-dictionary-full-entry-resource-notice"
+          class="px-2 pb-1 text-xs text-muted-foreground"
+        >
+          {t("dictionary.fullEntry.resourcesUnavailable")}
+        </Text>
+      </If>
+
       <If when={phase() === "loading"}>
         <Text
           testID="quick-translate-dictionary-full-entry-loading"
@@ -338,35 +488,52 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         </Text>
       </If>
 
-      <If when={phase() === "ready" && activeStep() !== null}>
+      <Each of={linkedStep()} key={(step) => step.document.documentId}>
+        {(step) => (
+          <DictionaryResourceView
+            testID="quick-translate-dictionary-full-entry-webview"
+            document={step().document.html}
+            documentId={step().document.documentId}
+            dictionary={step().reference.dictionary}
+            resourceKeys={step().resourceKeys!}
+            command={
+              shellCommand()?.documentId === step().document.documentId
+                ? shellCommand()!.script
+                : ""
+            }
+            scrollable={entryScrollable()}
+            class={entryViewClass()}
+            style={entryViewStyle()}
+            onLayout={({ bounds }) => webTop.set(bounds.origin.y)}
+            onLoad={onLoad}
+            onMessage={onMessage}
+            onError={() => {
+              const id = step().document.documentId;
+              if (
+                phase() === "ready" &&
+                activeStep()?.document.documentId === id &&
+                readyDocumentId !== id
+              ) {
+                fallback("unavailable");
+              }
+            }}
+          />
+        )}
+      </Each>
+
+      <If when={phase() === "ready" && activeStep() !== null && linkedStep().length === 0}>
         <WebView
           testID="quick-translate-dictionary-full-entry-webview"
           ref={(node) => {
             web = node;
           }}
           html={activeStep()?.document.html ?? ""}
-          injectedJavaScript={
-            props.readOnly
-              ? buildEntryMeasureScript(activeStep()?.document.documentId ?? "")
-              : (activeStep()?.document.bridgeScript ?? "")
-          }
           javaScriptEnabled={true}
-          scrollable={!(props.readOnly && contentHeight() > 0)}
-          class={props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1"}
-          style={
-            props.readOnly
-              ? {
-                  backgroundColor: token("surface-subtle"),
-                  ...(contentHeight() > 0 ? { height: contentHeight() } : {}),
-                }
-              : undefined
-          }
-          onLoad={() => {
-            const current = activeStep();
-            if (!props.readOnly && phase() === "ready" && current) {
-              scheduleReadyTimeout(generation, current.document.documentId);
-            }
-          }}
+          scrollable={entryScrollable()}
+          class={entryViewClass()}
+          style={entryViewStyle()}
+          onLayout={({ bounds }) => webTop.set(bounds.origin.y)}
+          onLoad={onLoad}
           onMessage={onMessage}
           onError={(event) => {
             if (phase() !== "ready") return;

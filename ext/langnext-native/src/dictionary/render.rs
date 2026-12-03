@@ -4,14 +4,20 @@
 //! tree: only allowlisted elements and attributes can reach the WebView, and
 //! only this module adds the typed bridge action attributes.
 
+use std::borrow::Cow;
+
 use base64::Engine;
+use cssparser::{CowRcStr, Delimiter, ParseError, Parser, Token};
 use ego_tree::NodeRef;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use scraper::{Html, Node};
 
-use super::{LocalRenderedEntry, MAX_ASSET_BYTES, MAX_FRAGMENT_BYTES, MddResources};
+use super::resource_origin::ResourceLinks;
+use super::resources::normalize_mdd_key;
+use super::{DictionaryResources, LocalRenderedEntry, MAX_ASSET_BYTES, MAX_FRAGMENT_BYTES};
 
 const ENTRY_SCHEME: &str = "entry://";
+const BWORD_SCHEME: &str = "bword:";
 const SOUND_SCHEME: &str = "sound://";
 
 const KEY_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
@@ -178,42 +184,131 @@ const BITMAP_DATA_PREFIXES: &[&str] = &[
 ];
 
 /// Renders one record into the document fragment budget.
+#[cfg(test)]
 pub(crate) fn render(
     record: &[u8],
     include_assets: bool,
-    assets: &mut MddResources<'_>,
+    assets: &mut DictionaryResources<'_>,
+) -> Result<LocalRenderedEntry, String> {
+    let mut imports_left = MAX_CSS_IMPORT_READS;
+    render_variant(record, include_assets, assets, None, &mut imports_left)
+}
+
+fn render_variant(
+    record: &[u8],
+    include_assets: bool,
+    assets: &mut DictionaryResources<'_>,
+    mut resource_links: Option<&mut ResourceLinks>,
+    imports_left: &mut usize,
 ) -> Result<LocalRenderedEntry, String> {
     let text = String::from_utf8_lossy(record);
-    let (html, skipped_assets) = render_once(&text, include_assets, assets);
+    let initial_key_count = resource_links.as_ref().map_or(0, |links| links.keys.len());
+    let (html, skipped_assets) = render_once(
+        &text,
+        include_assets,
+        assets,
+        resource_links.as_deref_mut(),
+        imports_left,
+    );
     if html.len() <= MAX_FRAGMENT_BYTES {
         return Ok(LocalRenderedEntry {
             html,
             oversize: false,
             skipped_assets,
+            assets_dropped: false,
         });
     }
-    let (plain, _) = render_once(&text, false, assets);
+    if let Some(links) = resource_links {
+        links.keys.truncate(initial_key_count);
+    }
+    let (plain, _) = render_once(&text, false, assets, None, imports_left);
     if plain.len() <= MAX_FRAGMENT_BYTES {
         return Ok(LocalRenderedEntry {
             html: plain,
             oversize: false,
             skipped_assets: 0,
+            assets_dropped: include_assets,
         });
     }
     Ok(LocalRenderedEntry {
         html: String::new(),
         oversize: true,
         skipped_assets,
+        assets_dropped: include_assets,
     })
 }
 
-fn render_once(text: &str, include_assets: bool, assets: &mut MddResources<'_>) -> (String, u32) {
+/// Renders every record of one headword, in record order, into one fragment.
+///
+/// Each record is parsed on its own so malformed markup in one record cannot
+/// absorb the next. The combined fragment keeps the same document budget.
+pub(crate) fn render_records(
+    records: &[Vec<u8>],
+    include_assets: bool,
+    assets: &mut DictionaryResources<'_>,
+    mut resource_links: Option<&mut ResourceLinks>,
+) -> Result<LocalRenderedEntry, String> {
+    let mut html = String::new();
+    let mut skipped_assets: u32 = 0;
+    let mut assets_dropped = false;
+    let mut imports_left = MAX_CSS_IMPORT_READS;
+    for record in records {
+        let rendered = render_variant(
+            record,
+            include_assets,
+            assets,
+            resource_links.as_deref_mut(),
+            &mut imports_left,
+        )?;
+        skipped_assets = skipped_assets.saturating_add(rendered.skipped_assets);
+        assets_dropped |= rendered.assets_dropped;
+        if rendered.oversize {
+            return Ok(LocalRenderedEntry {
+                html: String::new(),
+                oversize: true,
+                skipped_assets,
+                assets_dropped,
+            });
+        }
+        if rendered.html.is_empty() {
+            continue;
+        }
+        if !html.is_empty() {
+            html.push('\n');
+        }
+        html.push_str(&rendered.html);
+        if html.len() > MAX_FRAGMENT_BYTES {
+            return Ok(LocalRenderedEntry {
+                html: String::new(),
+                oversize: true,
+                skipped_assets,
+                assets_dropped,
+            });
+        }
+    }
+    Ok(LocalRenderedEntry {
+        html,
+        oversize: false,
+        skipped_assets,
+        assets_dropped,
+    })
+}
+
+fn render_once(
+    text: &str,
+    include_assets: bool,
+    assets: &mut DictionaryResources<'_>,
+    resource_links: Option<&mut ResourceLinks>,
+    imports_left: &mut usize,
+) -> (String, u32) {
     let html = Html::parse_fragment(text);
     let root = html.tree.root();
     let mut context = RenderContext {
         out: String::new(),
         include_assets,
         assets,
+        resource_links,
+        imports_left,
         skipped: 0,
     };
     render_children(root, &mut context);
@@ -223,7 +318,9 @@ fn render_once(text: &str, include_assets: bool, assets: &mut MddResources<'_>) 
 struct RenderContext<'a, 'b> {
     out: String,
     include_assets: bool,
-    assets: &'a mut MddResources<'b>,
+    assets: &'a mut DictionaryResources<'b>,
+    resource_links: Option<&'a mut ResourceLinks>,
+    imports_left: &'a mut usize,
     skipped: u32,
 }
 
@@ -234,6 +331,15 @@ impl RenderContext<'_, '_> {
 
     fn skip_asset(&mut self) {
         self.skipped = self.skipped.saturating_add(1);
+    }
+
+    fn read_css_import(&mut self, key: &str) -> Option<Vec<u8>> {
+        let Some(remaining) = self.imports_left.checked_sub(1) else {
+            self.skip_asset();
+            return None;
+        };
+        *self.imports_left = remaining;
+        self.assets.read_asset(key)
     }
 }
 
@@ -274,8 +380,12 @@ fn render_element(
             render_image(element, context);
             return;
         }
-        "a" => {
-            render_anchor(node, element, context);
+        "audio" | "video" => {
+            render_media(node, element, context);
+            return;
+        }
+        "a" | "area" => {
+            render_link(node, element, context);
             return;
         }
         _ => {}
@@ -321,7 +431,7 @@ fn is_plain_tag_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
 }
 
-fn render_anchor(
+fn render_link(
     node: NodeRef<'_, Node>,
     element: &scraper::node::Element,
     context: &mut RenderContext<'_, '_>,
@@ -331,30 +441,39 @@ fn render_anchor(
         .map(str::trim)
         .filter(|href| !href.is_empty())
         .and_then(|href| classify_link(href, context));
+    let area = element.name() == "area";
+    // Keep native keyboard activation for sound controls and image map areas.
+    let tag = if area {
+        "area"
+    } else if matches!(action, Some(LinkAction::Sound(_))) {
+        "button"
+    } else {
+        "a"
+    };
+    context.out.push('<');
+    context.out.push_str(tag);
+    if tag == "button" {
+        write_attribute(&mut context.out, "type", "button");
+    }
+    write_global_attributes(element, context);
     match action {
         Some(LinkAction::Sound(key)) => {
-            // A real button receives Tab focus, and Enter or Space activates
-            // the existing bridge action. The source element's type is ignored.
-            context.out.push_str("<button");
-            write_attribute(&mut context.out, "type", "button");
-            write_global_attributes(element, context);
+            if area {
+                write_attribute(&mut context.out, "href", "nsh-sound:");
+            }
             write_attribute(&mut context.out, "data-nsh-action", "sound");
             write_attribute(&mut context.out, "data-nsh-key", &key);
-            context.out.push('>');
-            render_children(node, context);
-            context.out.push_str("</button>");
         }
         Some(LinkAction::Anchor(anchor)) => {
-            context.out.push_str("<a");
-            write_global_attributes(element, context);
             write_attribute(&mut context.out, "href", &anchor);
-            context.out.push('>');
-            render_children(node, context);
-            context.out.push_str("</a>");
+            write_attribute(&mut context.out, "data-nsh-action", "anchor");
+            write_attribute(
+                &mut context.out,
+                "data-nsh-anchor",
+                anchor.trim_start_matches('#'),
+            );
         }
         Some(LinkAction::Entry { key, anchor }) => {
-            context.out.push_str("<a");
-            write_global_attributes(element, context);
             let mut href = format!("nsh-entry:{key}");
             if let Some(anchor) = &anchor {
                 href.push('#');
@@ -366,17 +485,15 @@ fn render_anchor(
             if let Some(anchor) = anchor {
                 write_attribute(&mut context.out, "data-nsh-anchor", &anchor);
             }
-            context.out.push('>');
-            render_children(node, context);
-            context.out.push_str("</a>");
         }
-        None => {
-            context.out.push_str("<a");
-            write_global_attributes(element, context);
-            context.out.push('>');
-            render_children(node, context);
-            context.out.push_str("</a>");
-        }
+        None => {}
+    }
+    context.out.push('>');
+    if !area {
+        render_children(node, context);
+        context.out.push_str("</");
+        context.out.push_str(tag);
+        context.out.push('>');
     }
 }
 
@@ -390,7 +507,13 @@ fn classify_link(href: &str, context: &mut RenderContext<'_, '_>) -> Option<Link
     if href.starts_with('#') {
         return Some(LinkAction::Anchor(href.to_owned()));
     }
-    if let Some((key, anchor)) = parse_entry_link(href) {
+    // An entry scheme without a key is a fragment in the current entry.
+    if let Some(rest) = strip_scheme(href, ENTRY_SCHEME)
+        && rest.starts_with('#')
+    {
+        return Some(LinkAction::Anchor(rest.to_owned()));
+    }
+    if let Some((key, anchor)) = parse_entry_link(href).or_else(|| parse_bword_link(href)) {
         return Some(LinkAction::Entry { key, anchor });
     }
     sound_key(href, context).map(LinkAction::Sound)
@@ -398,6 +521,16 @@ fn classify_link(href: &str, context: &mut RenderContext<'_, '_>) -> Option<Link
 
 fn parse_entry_link(href: &str) -> Option<(String, Option<String>)> {
     let rest = strip_scheme(href, ENTRY_SCHEME)?;
+    parse_key_anchor(rest)
+}
+
+/// GoldenDict bword links name another headword in the same dictionary.
+fn parse_bword_link(href: &str) -> Option<(String, Option<String>)> {
+    let rest = strip_scheme(href, BWORD_SCHEME)?;
+    parse_key_anchor(rest.trim_start_matches('/'))
+}
+
+fn parse_key_anchor(rest: &str) -> Option<(String, Option<String>)> {
     let (key, anchor) = match rest.split_once('#') {
         Some((key, anchor)) => (key, Some(anchor)),
         None => (rest, None),
@@ -443,7 +576,7 @@ fn render_stylesheet(element: &scraper::node::Element, context: &mut RenderConte
     if href.is_empty() {
         return;
     }
-    let Some(bytes) = context.assets.read(&href) else {
+    let Some(bytes) = context.assets.read_asset(&href) else {
         context.skip_asset();
         return;
     };
@@ -451,18 +584,7 @@ fn render_stylesheet(element: &scraper::node::Element, context: &mut RenderConte
         context.skip_asset();
         return;
     }
-    let css = String::from_utf8_lossy(&bytes).into_owned();
-    let css = sanitize_css(&css, &href, context);
-    if css.trim().is_empty() {
-        return;
-    }
-    if !context.reserve(css.len().saturating_add(15)) {
-        context.skip_asset();
-        return;
-    }
-    context.out.push_str("<style>");
-    context.out.push_str(&css);
-    context.out.push_str("</style>");
+    write_style_element(&String::from_utf8_lossy(&bytes), &href, context);
 }
 
 fn render_style_element(node: NodeRef<'_, Node>, context: &mut RenderContext<'_, '_>) {
@@ -475,17 +597,42 @@ fn render_style_element(node: NodeRef<'_, Node>, context: &mut RenderContext<'_,
             css.push_str(&text.text);
         }
     }
-    let css = sanitize_css(&css, "", context);
+    write_style_element(&css, "", context);
+}
+
+fn write_style_element(css: &str, css_key: &str, context: &mut RenderContext<'_, '_>) {
+    let css = sanitize_css(css, css_key, context);
     if css.trim().is_empty() {
         return;
     }
-    if !context.reserve(css.len().saturating_add(15)) {
+    let css = escape_style_end(&css);
+    if !context.reserve(css.len().saturating_add("<style></style>".len())) {
         context.skip_asset();
         return;
     }
     context.out.push_str("<style>");
     context.out.push_str(&css);
     context.out.push_str("</style>");
+}
+
+fn escape_style_end(css: &str) -> Cow<'_, str> {
+    let lower = css.to_ascii_lowercase();
+    let mut ends = lower.match_indices("</style").peekable();
+    if ends.peek().is_none() {
+        return Cow::Borrowed(css);
+    }
+    let mut escaped = String::with_capacity(css.len());
+    let mut start = 0;
+    for (end, _) in ends {
+        // HTML reads the style element as raw text. Escape only the closing-tag
+        // prefix's slash, which still decodes to '/' in CSS strings.
+        let slash = end + 1;
+        escaped.push_str(&css[start..slash]);
+        escaped.push_str(r"\2f ");
+        start = slash + 1;
+    }
+    escaped.push_str(&css[start..]);
+    Cow::Owned(escaped)
 }
 
 fn render_script_element(
@@ -502,7 +649,7 @@ fn render_script_element(
             context.skip_asset();
             return;
         }
-        let Some(bytes) = context.assets.read(&src) else {
+        let Some(bytes) = context.assets.read_asset(&src) else {
             context.skip_asset();
             return;
         };
@@ -556,59 +703,173 @@ fn render_image(element: &scraper::node::Element, context: &mut RenderContext<'_
     if !context.include_assets {
         return;
     }
-    let Some(raw_src) = element.attr("src") else {
-        return;
-    };
-    let src = decode_component(raw_src.trim());
-    if src.is_empty() {
+    let src = element
+        .attr("src")
+        .and_then(|raw| resolve_image_url(raw, context));
+    let srcset = element
+        .attr("srcset")
+        .map(|raw| resolve_srcset(raw, src.as_deref().map_or(0, str::len), context))
+        .unwrap_or_default();
+    if src.is_none() && srcset.is_empty() {
         return;
     }
-    if is_bitmap_data_uri(&src) {
-        if !context.reserve(src.len()) {
-            context.skip_asset();
-            return;
+    context.out.push_str("<img");
+    if let Some(src) = src {
+        write_attribute(&mut context.out, "src", &src);
+    }
+    if !srcset.is_empty() {
+        write_attribute(&mut context.out, "srcset", &srcset);
+        if let Some(sizes) = element.attr("sizes") {
+            write_attribute(&mut context.out, "sizes", sizes);
         }
-        push_image_start(&mut context.out, &src);
-        write_global_attributes(element, context);
-        context.out.push('>');
-        return;
     }
-    if has_scheme(&src) || src.starts_with("//") {
-        context.skip_asset();
-        return;
-    }
-    let Some(bytes) = context.assets.read(&src) else {
-        context.skip_asset();
-        return;
-    };
-    if bytes.len() as u64 > MAX_ASSET_BYTES {
-        context.skip_asset();
-        return;
-    }
-    let Some(mime) = image_mime(&src, &bytes) else {
-        context.skip_asset();
-        return;
-    };
-    let encoded_len = base64_len(bytes.len())
-        .saturating_add(mime.len())
-        .saturating_add(32);
-    if !context.reserve(encoded_len) {
-        context.skip_asset();
-        return;
-    }
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    let data_uri = format!("data:{mime};base64,{encoded}");
-    push_image_start(&mut context.out, &data_uri);
     write_global_attributes(element, context);
     context.out.push('>');
 }
 
-fn push_image_start(out: &mut String, src: &str) {
-    out.push_str("<img");
-    write_attribute(out, "src", src);
+fn resolve_image_url(raw: &str, context: &mut RenderContext<'_, '_>) -> Option<String> {
+    let src = decode_component(raw.trim());
+    if src.is_empty() {
+        return None;
+    }
+    let url = if is_bitmap_data_uri(&src) {
+        context.reserve(src.len()).then_some(src)
+    } else if has_scheme(&src) || src.starts_with("//") || src.starts_with("\\\\") {
+        None
+    } else if context.resource_links.is_some() {
+        issue_resource_url(&src, context)
+    } else {
+        inline_image_url(&src, context)
+    };
+    if url.is_none() {
+        context.skip_asset();
+    }
+    url
+}
+
+fn inline_image_url(src: &str, context: &RenderContext<'_, '_>) -> Option<String> {
+    let bytes = context.assets.read_asset(src)?;
+    let mime = image_mime(src, &bytes)?;
+    let encoded_len = base64_len(bytes.len())
+        .saturating_add(mime.len())
+        .saturating_add(32);
+    if !context.reserve(encoded_len) {
+        return None;
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Some(format!("data:{mime};base64,{encoded}"))
+}
+
+fn resolve_srcset(raw: &str, src_len: usize, context: &mut RenderContext<'_, '_>) -> String {
+    let mut out = String::new();
+    for candidate in parse_srcset::parse_srcset(raw) {
+        let Some(mut url) = resolve_image_url(&candidate.url, context) else {
+            continue;
+        };
+        if url.ends_with(',') || url.bytes().any(|byte| byte.is_ascii_whitespace()) {
+            continue;
+        }
+        if let Some(w) = candidate.width {
+            url.push_str(&format!(" {w}w"));
+        }
+        if let Some(h) = candidate.height {
+            url.push_str(&format!(" {h}h"));
+        }
+        if let Some(x) = candidate.density.filter(|value| value.is_finite()) {
+            url.push_str(&format!(" {x}x"));
+        }
+        if !context.reserve(
+            src_len
+                .saturating_add(out.len())
+                .saturating_add(url.len() + 2),
+        ) {
+            context.skip_asset();
+            break;
+        }
+        if !out.is_empty() {
+            out.push_str(", ");
+        }
+        out.push_str(&url);
+    }
+    out
+}
+
+fn render_media(
+    node: NodeRef<'_, Node>,
+    element: &scraper::node::Element,
+    context: &mut RenderContext<'_, '_>,
+) {
+    let src = element
+        .attr("src")
+        .and_then(|raw| resolve_media_url(raw, context));
+    let sources: Vec<_> = if src.is_none() {
+        node.children()
+            .filter_map(|child| {
+                let source = child
+                    .value()
+                    .as_element()
+                    .filter(|node| node.name() == "source")?;
+                let url = resolve_media_url(source.attr("src")?, context)?;
+                Some((source, url))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if src.is_none() && sources.is_empty() {
+        return;
+    }
+    let tag = element.name();
+    context.out.push('<');
+    context.out.push_str(tag);
+    context.out.push_str(" controls preload=\"none\" controlslist=\"nodownload noremoteplayback\" disableremoteplayback disablepictureinpicture");
+    if let Some(src) = src {
+        write_attribute(&mut context.out, "src", &src);
+    }
+    write_global_attributes(element, context);
+    context.out.push('>');
+    for (source, url) in sources {
+        context.out.push_str("<source");
+        write_attribute(&mut context.out, "src", &url);
+        for name in ["type", "media"] {
+            if let Some(value) = source.attr(name) {
+                write_attribute(&mut context.out, name, value);
+            }
+        }
+        context.out.push('>');
+    }
+    context.out.push_str("</");
+    context.out.push_str(tag);
+    context.out.push('>');
+}
+
+fn resolve_media_url(raw: &str, context: &mut RenderContext<'_, '_>) -> Option<String> {
+    if !context.include_assets {
+        return None;
+    }
+    let src = decode_component(raw.trim());
+    if src.is_empty()
+        || has_scheme(&src)
+        || src.starts_with("//")
+        || src.starts_with("\\\\")
+        || src.split(['/', '\\']).any(|part| part == "..")
+    {
+        return None;
+    }
+    issue_resource_url(&src, context)
+}
+
+fn issue_resource_url(src: &str, context: &mut RenderContext<'_, '_>) -> Option<String> {
+    let links = context.resource_links.as_mut()?;
+    context.assets.resolve(src).map(|key| links.issue(key))
 }
 
 fn write_global_attributes(element: &scraper::node::Element, context: &mut RenderContext<'_, '_>) {
+    let tag = element.name();
+    let checkbox = tag == "input"
+        && element
+            .attr("type")
+            .is_some_and(|value| value.eq_ignore_ascii_case("checkbox"));
     for (name, value) in element.attrs() {
         if is_event_handler(name) {
             if !value.contains('<') {
@@ -623,8 +884,15 @@ fn write_global_attributes(element: &scraper::node::Element, context: &mut Rende
             }
             continue;
         }
+        let control_attribute = match name {
+            "type" | "checked" => checkbox,
+            "for" => tag == "label",
+            "usemap" => tag == "img" && value.starts_with('#') && value.len() > 1,
+            "shape" | "coords" => tag == "area",
+            _ => false,
+        };
         // A dictionary's own script reads the data attributes it wrote.
-        if !ALLOWED_ATTRIBUTES.contains(&name) && !name.starts_with("data-") {
+        if !control_attribute && !ALLOWED_ATTRIBUTES.contains(&name) && !name.starts_with("data-") {
             continue;
         }
         write_attribute(&mut context.out, name, value);
@@ -756,7 +1024,27 @@ fn extension(key: &str) -> Option<String> {
         .map(|(_, extension)| extension.to_ascii_lowercase())
 }
 
-fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
+fn sniff_font(bytes: &[u8]) -> Option<&'static str> {
+    match bytes.get(..4)? {
+        b"wOFF" => Some("font/woff"),
+        b"wOF2" => Some("font/woff2"),
+        b"\0\x01\0\0" => Some("font/ttf"),
+        b"OTTO" => Some("font/otf"),
+        _ => None,
+    }
+}
+
+pub(super) fn sniff_media(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+        Some("audio/wav")
+    } else if bytes.get(4..8) == Some(b"ftyp") {
+        Some("video/mp4")
+    } else {
+        None
+    }
+}
+
+pub(super) fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if bytes.starts_with(b"\xff\xd8\xff") {
@@ -776,130 +1064,118 @@ fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
 
 /// How deep an `@import` chain may go; a cycle stops here too.
 const MAX_CSS_IMPORT_DEPTH: usize = 4;
+/// Counts attempted import reads across all records and stylesheets of one entry.
+const MAX_CSS_IMPORT_READS: usize = 32;
+/// Bounds recursive rewriting independently of output size and import depth.
+const MAX_CSS_BLOCK_DEPTH: u8 = 24;
 
 fn sanitize_css(css: &str, css_key: &str, context: &mut RenderContext<'_, '_>) -> String {
     sanitize_css_at(css, css_key, context, 0)
 }
 
-/// An `@import` of a stylesheet that ships with the dictionary is inlined, the
-/// way the dictionary itself would load it; a remote one is dropped with the
-/// network off.
+/// Walks CSS tokens, including nested rules, leaving strings and comments as authored.
 fn sanitize_css_at(
     css: &str,
     css_key: &str,
     context: &mut RenderContext<'_, '_>,
-    depth: usize,
+    import_depth: usize,
 ) -> String {
+    let mut parser = Parser::new(css);
+    parser.set_nested_block_limit(MAX_CSS_BLOCK_DEPTH);
+    let key_count = context
+        .resource_links
+        .as_ref()
+        .map_or(0, |links| links.keys.len());
     let mut out = String::with_capacity(css.len());
-    let mut rest = css;
-    while !rest.is_empty() {
-        if starts_with_ignore_case(rest, "@import") {
-            let end = rest.find(';').map_or(rest.len(), |end| end + 1);
-            if depth < MAX_CSS_IMPORT_DEPTH
-                && let Some(target) = import_target(&rest[..end])
-                && let Some(bytes) = context.assets.read(&target)
-                && bytes.len() as u64 <= MAX_ASSET_BYTES
-            {
-                let nested = String::from_utf8_lossy(&bytes).into_owned();
-                out.push_str(&sanitize_css_at(&nested, &target, context, depth + 1));
-            }
-            rest = &rest[end..];
-            continue;
+    if rewrite_css(&mut parser, css_key, context, import_depth, true, &mut out).is_err() {
+        if let Some(links) = &mut context.resource_links {
+            links.keys.truncate(key_count);
         }
-        if let Some(end) = skip_function(rest, "expression(") {
-            rest = &rest[end..];
-            continue;
-        }
-        if starts_with_ignore_case(rest, "javascript:") {
-            rest = &rest["javascript:".len()..];
-            continue;
-        }
-        if starts_with_ignore_case(rest, "behavior:")
-            || starts_with_ignore_case(rest, "-moz-binding:")
-        {
-            match rest.find(';') {
-                Some(end) => rest = &rest[end + 1..],
-                None => rest = "",
-            }
-            continue;
-        }
-        if starts_with_ignore_case(rest, "url(")
-            && let Some((value, end)) = take_url(rest)
-        {
-            let replacement = resolve_css_url(value, css_key, context);
-            out.push_str(&replacement);
-            rest = &rest[end..];
-            continue;
-        }
-        let Some(character) = rest.chars().next() else {
-            break;
+        context.skip_asset();
+        return String::new();
+    }
+    out
+}
+
+fn rewrite_css(
+    parser: &mut Parser<'_>,
+    css_key: &str,
+    context: &mut RenderContext<'_, '_>,
+    import_depth: usize,
+    stylesheet_root: bool,
+    out: &mut String,
+) -> Result<(), ParseError<()>> {
+    loop {
+        let start = parser.position();
+        let Ok(token) = parser.next_including_whitespace_and_comments().cloned() else {
+            return Ok(());
         };
-        out.push(character);
-        rest = &rest[character.len_utf8()..];
+        match token {
+            Token::AtKeyword(name) if name.eq_ignore_ascii_case("import") => {
+                let import = parse_css_import(parser);
+                // Imports are only valid at the root. Starting a new parser inside a block
+                // would also compound the two depth budgets.
+                if stylesheet_root
+                    && import_depth < MAX_CSS_IMPORT_DEPTH
+                    && let Ok(import) = import
+                    && let Some(target) = local_css_key(css_key, &import.target)
+                    && let Some(bytes) = context.read_css_import(&target)
+                {
+                    let nested = String::from_utf8_lossy(&bytes);
+                    let rules = sanitize_css_at(&nested, &target, context, import_depth + 1);
+                    out.push_str(&import.wrap(&rules));
+                }
+            }
+            Token::UnquotedUrl(value) => out.push_str(&resolve_css_url(&value, css_key, context)),
+            Token::Function(name) if name.eq_ignore_ascii_case("url") => {
+                let value = parser
+                    .parse_nested_block::<_, _, ()>(|block| Ok(block.expect_string_cloned()?));
+                out.push_str(&match value {
+                    Ok(value) => resolve_css_url(&value, css_key, context),
+                    Err(_) => inert_url(),
+                });
+            }
+            Token::BadUrl(_) => out.push_str(&inert_url()),
+            Token::Function(name) if name.eq_ignore_ascii_case("expression") => {
+                parser.parse_nested_block(|block| {
+                    while block.next().is_ok() {}
+                    Ok(())
+                })?;
+            }
+            Token::Ident(name)
+                if (name.eq_ignore_ascii_case("behavior")
+                    || name.eq_ignore_ascii_case("-moz-binding"))
+                    && parser.try_parse(Parser::expect_colon).is_ok() =>
+            {
+                parser.parse_until_before(Delimiter::Semicolon, |value| {
+                    while value.next().is_ok() {}
+                    Ok(())
+                })?;
+            }
+            Token::Function(_)
+            | Token::ParenthesisBlock
+            | Token::CurlyBracketBlock
+            | Token::SquareBracketBlock => {
+                out.push_str(parser.slice_from(start));
+                let end = parser.parse_nested_block(|block| {
+                    rewrite_css(block, css_key, context, import_depth, false, out)?;
+                    Ok(block.position())
+                })?;
+                out.push_str(parser.slice_from(end));
+            }
+            _ => out.push_str(parser.slice_from(start)),
+        }
+        if !context.reserve(out.len()) {
+            return Err(ParseError::unexpected_token());
+        }
     }
-    out.replace('<', "")
 }
 
-fn starts_with_ignore_case(value: &str, prefix: &str) -> bool {
-    value
-        .get(..prefix.len())
-        .map(|head| head.eq_ignore_ascii_case(prefix))
-        .unwrap_or(false)
-}
-
-fn skip_function(value: &str, prefix: &str) -> Option<usize> {
-    if !starts_with_ignore_case(value, prefix) {
-        return None;
-    }
-    let end = value.find(')')?;
-    Some(end + 1)
-}
-
-fn take_url(input: &str) -> Option<(&str, usize)> {
-    let bytes = input.as_bytes();
-    let mut index = 4;
-    if index >= bytes.len() {
-        return None;
-    }
-    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-        index += 1;
-    }
-    if index >= bytes.len() {
-        return None;
-    }
-    if bytes[index] == b'"' || bytes[index] == b'\'' {
-        let quote = bytes[index];
-        let content_start = index + 1;
-        let mut cursor = content_start;
-        while cursor < bytes.len() && bytes[cursor] != quote {
-            cursor += 1;
-        }
-        if cursor >= bytes.len() {
-            return None;
-        }
-        let content = &input[content_start..cursor];
-        cursor += 1;
-        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if bytes.get(cursor) != Some(&b')') {
-            return None;
-        }
-        Some((content, cursor + 1))
-    } else {
-        let content_start = index;
-        while index < bytes.len() && bytes[index] != b')' {
-            index += 1;
-        }
-        if index >= bytes.len() {
-            return None;
-        }
-        Some((&input[content_start..index], index + 1))
-    }
-}
+// WebView2 refuses custom-scheme font requests from the opaque frame.
+// Keep fonts inline and bound their Base64 to the UTF-16 document budget.
+const LINKED_FONT_MAX_BYTES: u64 = (MAX_FRAGMENT_BYTES / 2 / 4 * 3) as u64;
 
 fn resolve_css_url(value: &str, css_key: &str, context: &mut RenderContext<'_, '_>) -> String {
-    let value = unquote(value.trim());
     if value.is_empty() {
         return inert_url();
     }
@@ -907,78 +1183,177 @@ fn resolve_css_url(value: &str, css_key: &str, context: &mut RenderContext<'_, '
     if is_bitmap_data_uri(&lower) || lower.starts_with("data:font/") {
         return format!("url(\"{}\")", escape_css_string(value));
     }
-    if has_scheme(value)
-        || value.starts_with("//")
-        || lower.starts_with("data:")
-        || lower.starts_with("javascript:")
-    {
-        context.skip_asset();
-        return inert_url();
-    }
-    let decoded = decode_component(value);
-    let candidate = resolve_relative_key(css_key, &decoded);
-    let Some(bytes) = context.assets.read(&candidate) else {
+    let Some(candidate) = local_css_key(css_key, value) else {
         context.skip_asset();
         return inert_url();
     };
-    if bytes.len() as u64 > MAX_ASSET_BYTES {
+    let linked_font = context.resource_links.is_some()
+        && matches!(
+            extension(&candidate).as_deref(),
+            Some("woff" | "woff2" | "ttf" | "otf")
+        );
+    if context.resource_links.is_some() && !linked_font {
+        if let Some(url) = issue_resource_url(&candidate, context) {
+            return format!("url(\"{url}\")");
+        }
         context.skip_asset();
         return inert_url();
     }
-    let Some(mime) = asset_mime(&candidate, &bytes) else {
+    let limit = if linked_font {
+        LINKED_FONT_MAX_BYTES
+    } else {
+        MAX_ASSET_BYTES
+    };
+    let Ok(Some(bytes)) = context.assets.read(&candidate, limit) else {
         context.skip_asset();
         return inert_url();
     };
+    let mime = if linked_font {
+        sniff_font(&bytes)
+    } else {
+        asset_mime(&candidate, &bytes)
+    };
+    let Some(mime) = mime else {
+        context.skip_asset();
+        return inert_url();
+    };
+    if !context.reserve(
+        base64_len(bytes.len())
+            .saturating_add(mime.len())
+            .saturating_add(32),
+    ) {
+        context.skip_asset();
+        return inert_url();
+    }
     let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    let replacement = format!("url(\"data:{mime};base64,{encoded}\")");
-    if !context.reserve(replacement.len()) {
-        context.skip_asset();
-        return inert_url();
-    }
-    replacement
+    format!("url(\"data:{mime};base64,{encoded}\")")
 }
 
-/// The stylesheet an `@import` statement names, as `url(..)` or a quoted string.
-fn import_target(statement: &str) -> Option<String> {
-    if let Some(index) = statement.to_ascii_lowercase().find("url(") {
-        let (value, _) = take_url(&statement[index..])?;
-        let value = unquote(value.trim());
-        return (!value.is_empty()).then(|| value.to_owned());
+struct StylesheetImport<'a> {
+    target: CowRcStr<'a>,
+    layer: Option<&'a str>,
+    supports: Option<&'a str>,
+    media: &'a str,
+}
+
+impl StylesheetImport<'_> {
+    fn wrap(&self, rules: &str) -> String {
+        let mut out = String::new();
+        let mut blocks = 0;
+        if let Some(supports) = self.supports {
+            out.push_str("@supports (");
+            out.push_str(supports);
+            out.push_str("){");
+            blocks += 1;
+        }
+        if !self.media.is_empty() {
+            out.push_str("@media ");
+            out.push_str(self.media);
+            out.push('{');
+            blocks += 1;
+        }
+        if let Some(layer) = self.layer {
+            out.push_str("@layer ");
+            out.push_str(layer);
+            out.push('{');
+            blocks += 1;
+        }
+        out.push_str(rules);
+        out.extend(std::iter::repeat_n('}', blocks));
+        out
     }
-    let quote = statement.find(['"', '\''])?;
-    let rest = &statement[quote + 1..];
-    let end = rest.find(statement.as_bytes()[quote] as char)?;
-    let value = rest[..end].trim();
-    (!value.is_empty()).then(|| value.to_owned())
+}
+
+/// Consumes one import even if it cannot be represented in the inline stylesheet.
+fn parse_css_import<'i>(parser: &mut Parser<'i>) -> Result<StylesheetImport<'i>, ParseError<()>> {
+    parser.parse_until_after(
+        Delimiter::Semicolon | Delimiter::CurlyBracketBlock,
+        |prelude| {
+            let target = prelude.expect_url_or_string()?;
+            let layer = if prelude
+                .try_parse(|p| p.expect_ident_matching("layer"))
+                .is_ok()
+            {
+                Some("")
+            } else if prelude
+                .try_parse(|p| p.expect_function_matching("layer"))
+                .is_ok()
+            {
+                Some(prelude.parse_nested_block(|layer| {
+                    let start = layer.position();
+                    layer.expect_ident()?;
+                    while layer.try_parse(|name| name.expect_delim('.')).is_ok() {
+                        layer.expect_ident()?;
+                    }
+                    Ok(layer.slice_from(start).trim())
+                })?)
+            } else {
+                None
+            };
+            let supports = if prelude
+                .try_parse(|p| p.expect_function_matching("supports"))
+                .is_ok()
+            {
+                Some(prelude.parse_nested_block(|condition| {
+                    let start = condition.position();
+                    read_import_condition(condition)?;
+                    let condition = condition.slice_from(start).trim();
+                    if condition.is_empty() {
+                        return Err(ParseError::unexpected_token());
+                    }
+                    Ok(condition)
+                })?)
+            } else {
+                None
+            };
+            let media_start = prelude.position();
+            read_import_condition(prelude)?;
+            Ok(StylesheetImport {
+                target,
+                layer,
+                supports,
+                media: prelude.slice_from(media_start).trim(),
+            })
+        },
+    )
+}
+
+fn read_import_condition(parser: &mut Parser<'_>) -> Result<(), ParseError<()>> {
+    while let Ok(token) = parser.next() {
+        if token.is_parse_error() || matches!(token, Token::Semicolon | Token::CurlyBracketBlock) {
+            return Err(ParseError::unexpected_token());
+        }
+    }
+    Ok(())
 }
 
 fn inert_url() -> String {
     "url(\"data:,\")".to_owned()
 }
 
-fn unquote(value: &str) -> &str {
-    let bytes = value.as_bytes();
-    if bytes.len() >= 2
-        && ((bytes[0] == b'"' && bytes[bytes.len() - 1] == b'"')
-            || (bytes[0] == b'\'' && bytes[bytes.len() - 1] == b'\''))
-    {
-        &value[1..value.len() - 1]
-    } else {
-        value
-    }
-}
-
 fn escape_css_string(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-fn resolve_relative_key(css_key: &str, value: &str) -> String {
+fn local_css_key(css_key: &str, value: &str) -> Option<String> {
+    let value = decode_component(value);
+    if value.is_empty() || has_scheme(&value) {
+        return None;
+    }
+    let key = resolve_relative_key(css_key, &value)?;
+    (!key.is_empty()).then_some(key)
+}
+
+fn resolve_relative_key(css_key: &str, value: &str) -> Option<String> {
     let value = value.split(['?', '#']).next().unwrap_or(value);
     let path = value.replace('\\', "/");
+    if path.starts_with("//") {
+        return None;
+    }
     if path.starts_with('/') {
         return normalize_segments(&path);
     }
-    let base = super::normalize_mdd_key(css_key);
+    let base = normalize_mdd_key(css_key);
     let directory = match base.rfind('/') {
         Some(index) => &base[..index],
         None => "",
@@ -991,16 +1366,16 @@ fn resolve_relative_key(css_key: &str, value: &str) -> String {
     normalize_segments(&joined)
 }
 
-fn normalize_segments(path: &str) -> String {
-    let mut segments: Vec<&str> = Vec::new();
+fn normalize_segments(path: &str) -> Option<String> {
+    let mut segments = Vec::new();
     for segment in path.split('/') {
         match segment {
             "" | "." => {}
             ".." => {
-                segments.pop();
+                segments.pop()?;
             }
             other => segments.push(other),
         }
     }
-    segments.join("/")
+    Some(segments.join("/"))
 }

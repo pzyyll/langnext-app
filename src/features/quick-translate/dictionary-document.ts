@@ -11,6 +11,7 @@
 export const ENTRY_DOCUMENT_MAX_BYTES = 1_572_864;
 
 const ENTRY_CONTENT_ROOT_ID = "nsh-entry-root";
+const ENTRY_FRAME_ID = "nsh-entry-frame";
 const DEFAULT_FONT_SIZE = 16;
 const CSP =
   "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'";
@@ -40,10 +41,13 @@ export interface EntryDocument {
   bridgeScript: string;
 }
 
+export type IsolatedEntryDocument = Pick<EntryDocument, "html" | "documentId">;
+
 export type EntryBridgeMessage =
   | { type: "ready"; documentId: string }
   | { type: "height"; documentId: string; height: number }
   | { type: "entry"; documentId: string; key: string; anchor: string | null }
+  | { type: "anchor"; documentId: string; anchor: string; offset: number }
   | { type: "sound"; documentId: string; key: string };
 
 /**
@@ -101,14 +105,21 @@ function themeStyle(theme: EntryDocumentTheme): string {
   ].join("");
 }
 
-function buildHtml(fragment: string, theme: EntryDocumentTheme, documentId: string): string {
+function buildHtml(
+  fragment: string,
+  theme: EntryDocumentTheme,
+  documentId: string,
+  frameScript?: string,
+  policy = CSP,
+): string {
   return [
     "<!DOCTYPE html><html><head>",
-    `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
+    `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style>${themeStyle(theme)}</style>`,
     "</head><body>",
+    frameScript ? `<script>${frameScript}</script>` : "",
     `<div id="${ENTRY_CONTENT_ROOT_ID}" data-nsh-document-id="${htmlAttribute(documentId)}">`,
     fragment,
     "</div></body></html>",
@@ -129,12 +140,100 @@ export function buildEntryDocument(
   documentId: string = crypto.randomUUID(),
 ): EntryDocument | { oversize: true } {
   const html = buildHtml(fragment, theme, documentId);
-  const utf8Bytes = new TextEncoder().encode(html).byteLength;
-  const utf16Bytes = html.length * 2;
-  if (utf8Bytes > ENTRY_DOCUMENT_MAX_BYTES || utf16Bytes > ENTRY_DOCUMENT_MAX_BYTES) {
-    return { oversize: true };
-  }
+  if (exceedsEntryBudget(html)) return { oversize: true };
   return { html, documentId, bridgeScript: buildEntryBridgeScript(documentId) };
+}
+
+function exceedsEntryBudget(html: string): boolean {
+  return (
+    html.length * 2 > ENTRY_DOCUMENT_MAX_BYTES ||
+    new TextEncoder().encode(html).byteLength > ENTRY_DOCUMENT_MAX_BYTES
+  );
+}
+
+function scriptString(value: string): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+/** Keeps the dictionary script in an opaque origin, separate from the host bridge. */
+export function buildIsolatedEntryDocument(
+  fragment: string,
+  theme: EntryDocumentTheme,
+  mode: "drawer" | "full",
+  documentId: string = crypto.randomUUID(),
+  resourceScheme?: string,
+): IsolatedEntryDocument | { oversize: true } {
+  const fit = mode === "drawer";
+  const assetPolicy =
+    resourceScheme && /^langnext-[a-z0-9-]+$/.test(resourceScheme)
+      ? CSP.replace("img-src data:", `img-src data: ${resourceScheme}:`) +
+        `; media-src ${resourceScheme}:`
+      : CSP;
+  const inner = buildHtml(
+    fragment,
+    theme,
+    documentId,
+    buildEntryScript(documentId, mode, "frame"),
+    assetPolicy,
+  );
+  const policy = assetPolicy + "; frame-src 'none'";
+  const shellScript = `(function () {
+    "use strict";
+    var documentId = ${scriptString(documentId)};
+    function entryFrame() { return document.getElementById("${ENTRY_FRAME_ID}"); }
+    function send(type, name, offset) {
+      var frame = entryFrame();
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage({documentId: documentId, type: type, name: name, offset: offset}, "*");
+      }
+    }
+    window.__nshPostAnchor = function (name) { send("host-anchor", name); };
+    window.__nshScrollTo = function (offset) { send("host-scroll", null, offset); };
+    window.__nshRetireMedia = function () { send("host-retire-media"); };
+    var restoredFrame = false;
+    var restorePending = false;
+    // WebView2 can replace the frame with an error document without an iframe load
+    // event. The trusted shell's frame policy reports the refused navigation.
+    window.addEventListener("securitypolicyviolation", function (event) {
+      if (!event.isTrusted || event.effectiveDirective !== "frame-src" || restorePending) return;
+      restorePending = true;
+      setTimeout(function () {
+        restorePending = false;
+        var frame = entryFrame();
+        if (!frame) return;
+        var replacement = frame.cloneNode(false);
+        // A dictionary script that repeats the blocked navigation gets a static view.
+        if (restoredFrame) replacement.sandbox.remove("allow-scripts");
+        restoredFrame = true;
+        frame.replaceWith(replacement);
+      }, 0);
+    });
+    window.addEventListener("message", function (event) {
+      var frame = entryFrame();
+      if (!frame || event.source !== frame.contentWindow || event.origin !== "null" ||
+          typeof event.data !== "string") return;
+      var message;
+      try { message = JSON.parse(event.data); } catch (error) { return; }
+      if (!message || message.documentId !== documentId ||
+          ["ready", "height", "entry", "anchor", "sound"].indexOf(message.type) < 0) return;
+      if (${fit} && message.type === "height" && Number.isFinite(message.height) && message.height >= 0) {
+        frame.style.height = Math.round(message.height) + "px";
+      }
+      if (window.nsh) window.nsh.postMessage(event.data);
+    });
+  })();`;
+  const html = [
+    "<!DOCTYPE html><html><head>",
+    `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<style>${themeStyle(theme)}iframe{display:block;width:100%;height:${fit ? "auto" : "100vh"};border:0}</style>`,
+    `<script>${shellScript}</script></head><body>`,
+    `<iframe id="${ENTRY_FRAME_ID}" sandbox="allow-scripts" allow="autoplay 'none'" srcdoc="${htmlAttribute(inner)}"></iframe>`,
+    "</body></html>",
+  ].join("");
+  if (exceedsEntryBudget(html)) return { oversize: true };
+  return { html, documentId };
 }
 
 /** Sizes the dictionary HTML in the drawer and forwards local actions. */
@@ -147,21 +246,30 @@ export function buildEntryBridgeScript(documentId: string): string {
   return buildEntryScript(documentId, "full");
 }
 
-function buildEntryScript(documentId: string, mode: "drawer" | "full"): string {
+function buildEntryScript(
+  documentId: string,
+  mode: "drawer" | "full",
+  transport: "native" | "frame" = "native",
+): string {
   const measurement =
     mode === "drawer" ? "Math.max(root.offsetHeight, box.height)" : "root.scrollHeight";
   return `(function () {
   "use strict";
-  var documentId = ${JSON.stringify(documentId)};
+  var documentId = ${scriptString(documentId)};
   var rootId = "${ENTRY_CONTENT_ROOT_ID}";
   var soundScheme = "${SOUND_LINK_SCHEME}";
+  var entryScheme = "entry://";
+  var bwordScheme = "bword:";
   var lastHeight = -1;
 
   function post(message) {
     try {
-      if (window.nsh && typeof window.nsh.postMessage === "function") {
-        window.nsh.postMessage(JSON.stringify(message));
+      ${
+        transport === "frame"
+          ? 'window.parent.postMessage(JSON.stringify(message), "*");'
+          : 'if (window.nsh && typeof window.nsh.postMessage === "function") window.nsh.postMessage(JSON.stringify(message));'
       }
+
     } catch (error) {
       // The host went away; there is no one left to report to.
     }
@@ -187,6 +295,60 @@ function buildEntryScript(documentId: string, mode: "drawer" | "full"): string {
     if (key) post({ type: "sound", documentId: documentId, key: key });
   }
 
+  function postAnchor(name) {
+    if (!name) return;
+    var element = document.getElementById(name);
+    if (!element) element = document.getElementsByName(name)[0];
+    var offset = -1;
+    if (element) {
+      var scrolled = window.scrollY || document.documentElement.scrollTop || 0;
+      offset = Math.round(element.getBoundingClientRect().top + scrolled);
+    }
+    post({ type: "anchor", documentId: documentId, anchor: name, offset: offset });
+  }
+
+  // The host asks for one anchor after a document becomes ready.
+  window.__nshPostAnchor = postAnchor;
+  ${
+    transport === "frame"
+      ? `window.addEventListener("message", function (event) {
+    var request = event.data;
+    if (event.source !== window.parent || !request || request.documentId !== documentId) return;
+    if (request.type === "host-anchor" && typeof request.name === "string") postAnchor(request.name);
+    else if (request.type === "host-scroll" && Number.isFinite(request.offset)) window.scrollTo(0, request.offset);
+    else if (request.type === "host-retire-media") {
+      document.querySelectorAll("audio,video").forEach(function (media) {
+        media.pause();
+        media.controls = false;
+      });
+    }
+  });`
+      : ""
+  }
+
+  function postEntry(rest) {
+    var hash = rest.indexOf("#");
+    var key = hash === -1 ? rest : rest.slice(0, hash);
+    var anchor = hash === -1 ? null : rest.slice(hash + 1);
+    try {
+      key = decodeURIComponent(key);
+    } catch (error) {
+      return;
+    }
+    if (anchor) {
+      try {
+        anchor = decodeURIComponent(anchor);
+      } catch (error) {
+        anchor = null;
+      }
+    }
+    if (!key) {
+      if (anchor) postAnchor(anchor);
+      return;
+    }
+    post({ type: "entry", documentId: documentId, key: key, anchor: anchor || null });
+  }
+
   function onClick(event) {
     var target = event.target;
     if (!target || typeof target.closest !== "function") return;
@@ -209,8 +371,22 @@ function buildEntryScript(documentId: string, mode: "drawer" | "full"): string {
         key: element.getAttribute("data-nsh-key") || "",
         anchor: element.getAttribute("data-nsh-anchor") || null
       });
+    } else if (action === "anchor") {
+      event.preventDefault();
+      postAnchor(element.getAttribute("data-nsh-anchor") || href.slice(1));
     } else if (action === "sound") {
       playSound(event, element.getAttribute("data-nsh-key"));
+    } else if (address.indexOf(entryScheme) === 0) {
+      event.preventDefault();
+      postEntry(href.slice(entryScheme.length));
+    } else if (address.indexOf(bwordScheme) === 0) {
+      event.preventDefault();
+      var rest = href.slice(bwordScheme.length);
+      if (rest.indexOf("//") === 0) rest = rest.slice(2);
+      postEntry(rest);
+    } else if (href.charAt(0) === "#") {
+      event.preventDefault();
+      postAnchor(href.slice(1));
     } else if (address.indexOf("nsh-entry:") === 0 || address.indexOf("nsh-sound:") === 0) {
       event.preventDefault();
     }
@@ -299,6 +475,13 @@ export function parseEntryBridgeMessage(
       const anchor = decodeAnchor(data.anchor);
       if (anchor === undefined) return null;
       return { type: "entry", documentId, key, anchor };
+    }
+    case "anchor": {
+      const anchor = decodeActionKey(data.anchor);
+      if (anchor === null) return null;
+      const offset = data.offset;
+      if (typeof offset !== "number" || !Number.isFinite(offset) || offset < -1) return null;
+      return { type: "anchor", documentId, anchor, offset };
     }
     case "sound": {
       const key = decodeActionKey(data.key);

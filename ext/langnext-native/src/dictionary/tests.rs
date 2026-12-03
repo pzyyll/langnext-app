@@ -1,3 +1,4 @@
+use super::resources::DictionaryResources;
 use super::*;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -22,6 +23,10 @@ fn v3_mdx() -> PathBuf {
 
 fn redirects_mdx() -> PathBuf {
     fixtures().join("redirects-v2.mdx")
+}
+
+fn casefold_mdx() -> PathBuf {
+    fixtures().join("casefold-v2.mdx")
 }
 
 fn path_string(path: &Path) -> String {
@@ -246,7 +251,7 @@ mod scan {
         assert_eq!(result.sources.len(), 1);
         let source = &result.sources[0];
         assert_eq!(source.title, "Langnext Test Dictionary");
-        assert_eq!(source.entries, 7);
+        assert_eq!(source.entries, 14);
         assert_eq!(source.bytes, fs::metadata(&mdx).expect("metadata").len());
         assert!(source.has_resources);
         // The fixture's `css` record carries a script and an onclick handler.
@@ -381,7 +386,7 @@ mod scan {
         let identity = identity.expect("file identity");
         let metadata = ScanMetadata {
             title: "Saved metadata".to_owned(),
-            entries: 7,
+            entries: 13,
             has_script: true,
         };
 
@@ -423,7 +428,7 @@ mod scan {
         let result = scan_sync(&path_string(&v2_mdx()), false, None).expect("scan");
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         assert_eq!(result.sources.len(), 1);
-        assert_eq!(result.sources[0].entries, 7);
+        assert_eq!(result.sources[0].entries, 14);
     }
 
     #[test]
@@ -502,20 +507,266 @@ mod lookup {
         assert!(result.failure.is_none());
     }
 
+    fn summary_glosses(entry: &LocalSummary) -> Vec<String> {
+        entry
+            .senses
+            .iter()
+            .flat_map(|sense| sense.glosses.iter().cloned())
+            .collect()
+    }
+
     #[test]
-    fn duplicate_terms_resolve_to_the_first_record() {
+    fn mdx_parity_duplicate_records() {
+        let empty = temp_dir();
         let result = lookup("dup", &[v2_mdx()]);
         let hit = result.hit.expect("dup hit");
-        let glosses = &hit.entry.senses[0].glosses;
+        assert_eq!(hit.entry.term, "dup");
+        assert_eq!(
+            summary_glosses(&hit.entry),
+            ["first duplicate definition", "second duplicate definition"]
+        );
+        let entry = hit.entry;
+        let token = hit.full_entry.expect("dup full entry").dictionary;
+        let rendered = render_entry_at(empty.path(), &token, "dup", false).expect("render");
+        let first = rendered
+            .html
+            .find("first duplicate definition")
+            .expect("first definition");
+        let second = rendered
+            .html
+            .find("second duplicate definition")
+            .expect("second definition");
+        assert!(first < second, "record order must be preserved");
+
+        // The indexed path must return the same records in the same order.
+        let index = temp_dir();
+        index_local_at(index.path(), &file_list(&[v2_mdx()]), &[], false).expect("import");
+        let indexed = lookup_local_at(
+            index.path(),
+            "dup",
+            &file_list(&[v2_mdx()]),
+            &[],
+            &[],
+            false,
+            &[],
+        )
+        .expect("indexed lookup");
+        let indexed_hit = indexed.hit.expect("indexed dup hit");
+        assert_eq!(indexed_hit.entry, entry);
+        let indexed_token = indexed_hit
+            .full_entry
+            .expect("indexed full entry")
+            .dictionary;
+        let indexed_render =
+            render_entry_at(index.path(), &indexed_token, "dup", false).expect("indexed render");
+        assert_eq!(indexed_render.html, rendered.html);
+    }
+
+    #[test]
+    fn mdx_parity_normalized_lookup() {
+        let folder = temp_dir();
+        let mdx = copy_fixture(&casefold_mdx(), folder.path(), "casefold.mdx");
+        let paths = file_list(std::slice::from_ref(&mdx));
+        let index = temp_dir();
+        index_local_at(index.path(), &paths, &[], false).expect("import");
+
+        let result =
+            lookup_local_at(index.path(), "HELLO", &paths, &[], &[], false, &[]).expect("lookup");
+        let hit = result.hit.expect("case-insensitive hit");
+        assert_eq!(hit.entry.term, "hello");
         assert!(
-            glosses
+            summary_glosses(&hit.entry)
                 .iter()
-                .any(|gloss| gloss.contains("first duplicate"))
+                .any(|gloss| gloss.contains("greeting")),
+            "{:?}",
+            hit.entry.senses
+        );
+    }
+
+    #[test]
+    fn mdx_parity_normalized_lookup_unicode() {
+        let folder = temp_dir();
+        let mdx = copy_fixture(&casefold_mdx(), folder.path(), "casefold.mdx");
+        let paths = file_list(std::slice::from_ref(&mdx));
+        let index = temp_dir();
+        index_local_at(index.path(), &paths, &[], false).expect("import");
+
+        let composed =
+            lookup_local_at(index.path(), "café", &paths, &[], &[], false, &[]).expect("composed");
+        let composed_hit = composed.hit.expect("composed hit");
+        assert_eq!(composed_hit.entry.term, "café");
+        assert!(
+            summary_glosses(&composed_hit.entry)
+                .iter()
+                .any(|gloss| gloss.contains("coffee"))
+        );
+
+        // The source stores the composed key; a decomposed query must reach it.
+        let decomposed = lookup_local_at(index.path(), "cafe\u{301}", &paths, &[], &[], false, &[])
+            .expect("decomposed");
+        assert_eq!(
+            decomposed.hit.expect("decomposed hit").entry,
+            composed_hit.entry
+        );
+
+        // Folding does not strip accents.
+        let plain =
+            lookup_local_at(index.path(), "cafe", &paths, &[], &[], false, &[]).expect("plain");
+        let plain_hit = plain.hit.expect("plain hit");
+        assert_eq!(plain_hit.entry.term, "cafe");
+        assert!(
+            !summary_glosses(&plain_hit.entry)
+                .iter()
+                .any(|gloss| gloss.contains("coffee"))
+        );
+    }
+
+    #[test]
+    fn mdx_parity_normalized_lookup_keeps_explicit_case() {
+        let folder = temp_dir();
+        let mdx = copy_v2(folder.path());
+        let paths = file_list(std::slice::from_ref(&mdx));
+        let index = temp_dir();
+        index_local_at(index.path(), &paths, &[], false).expect("import");
+
+        let upper = lookup_local_at(index.path(), "Case", &paths, &[], &[], false, &[])
+            .expect("case lookup");
+        assert_eq!(upper.hit.expect("Case hit").entry.term, "Case");
+        assert!(
+            lookup_local_at(index.path(), "CASE", &paths, &[], &[], false, &[])
+                .expect("upper lookup")
+                .hit
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn mdx_parity_normalized_lookup_rebuilds_an_old_index() {
+        let folder = temp_dir();
+        let mdx = copy_fixture(&casefold_mdx(), folder.path(), "casefold.mdx");
+        let paths = file_list(std::slice::from_ref(&mdx));
+        let index_directory = temp_dir();
+        index_local_at(index_directory.path(), &paths, &[], false).expect("import");
+        let index = index::DictionaryIndex::open_at(index_directory.path()).expect("index");
+        index.expire_lookup_keys().expect("expire keys");
+        drop(index);
+
+        let pending = lookup_local_at(
+            index_directory.path(),
+            "hello",
+            &paths,
+            &[],
+            &[],
+            false,
+            &[],
+        )
+        .expect("exact lookup");
+        assert!(pending.index_pending);
+        assert_eq!(pending.hit.expect("exact hit").entry.term, "hello");
+        assert!(
+            lookup_local_at(
+                index_directory.path(),
+                "HELLO",
+                &paths,
+                &[],
+                &[],
+                false,
+                &[]
+            )
+            .expect("pending folded lookup")
+            .hit
+            .is_none()
+        );
+
+        let report = index_local_at(index_directory.path(), &paths, &[], false).expect("rebuild");
+        assert_eq!(report.indexed, 1);
+        let rebuilt = lookup_local_at(
+            index_directory.path(),
+            "HELLO",
+            &paths,
+            &[],
+            &[],
+            false,
+            &[],
+        )
+        .expect("folded lookup");
+        assert!(!rebuilt.index_pending);
+        assert_eq!(rebuilt.hit.expect("folded hit").entry.term, "hello");
+    }
+
+    #[test]
+    fn mdx_parity_duplicate_records_keep_readable_records() {
+        let index_directory = temp_dir();
+        let mdx_path = v2_mdx();
+        let mdx = Mdx::try_new_with_limits(&mdx_path, None, true, None, Limits::default())
+            .expect("open fixture");
+        let spans: Vec<_> = mdx
+            .key_spans()
+            .filter(|(key, _, _)| *key == b"dup")
+            .collect();
+        let [(_, first_start, first_end), (_, second_start, second_end)] = spans.as_slice() else {
+            panic!("expected two duplicate spans");
+        };
+
+        let mut index = index::DictionaryIndex::open_at(index_directory.path()).expect("index");
+        let id = index
+            .begin_import(
+                &mdx_path,
+                stamp(&mdx_path).expect("stamp"),
+                "Langnext Test Dictionary",
+            )
+            .expect("begin import");
+        // The third span points outside every record block, so it cannot read.
+        index
+            .write_import(
+                id,
+                [
+                    (&b"dup"[..], *first_start, *first_end),
+                    (&b"dup"[..], *second_start, *second_end),
+                    (&b"dup"[..], 1_000_000_000_000, None),
+                ]
+                .into_iter(),
+            )
+            .expect("write spans");
+
+        let result = lookup_local_at(
+            index_directory.path(),
+            "dup",
+            &file_list(&[v2_mdx()]),
+            &[],
+            &[],
+            false,
+            &[],
+        )
+        .expect("lookup");
+        let hit = result.hit.expect("hit");
+        assert_eq!(
+            summary_glosses(&hit.entry),
+            ["first duplicate definition", "second duplicate definition"]
+        );
+    }
+
+    #[test]
+    fn mdx_parity_duplicate_records_redirects() {
+        let mixed = lookup("mixed", &[v2_mdx()]).hit.expect("mixed hit");
+        assert_eq!(mixed.entry.term, "mixed");
+        let mixed_glosses = summary_glosses(&mixed.entry);
+        assert_eq!(
+            mixed_glosses.first().map(String::as_str),
+            Some("mixed first definition")
         );
         assert!(
-            !glosses
+            mixed_glosses
                 .iter()
-                .any(|gloss| gloss.contains("second duplicate"))
+                .any(|gloss| gloss.contains("presentation"))
+        );
+
+        // Two redirect records reach the same target records; each record appears once.
+        let twice = lookup("twice", &[v2_mdx()]).hit.expect("twice hit");
+        assert_eq!(twice.entry.term, "dup");
+        assert_eq!(
+            summary_glosses(&twice.entry),
+            ["first duplicate definition", "second duplicate definition"]
         );
     }
 
@@ -699,7 +950,7 @@ mod render {
     #[test]
     fn a_sound_link_renders_as_a_keyboard_operable_button_with_its_label() {
         let record = br#"<a href="sound://audio/hello.wav" class="pron" id="say" title="Play" type="text/html">sound</a>"#;
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let html = renderer::render(record, false, &mut assets)
             .expect("render")
             .html;
@@ -716,8 +967,8 @@ mod render {
 
     #[test]
     fn entry_and_anchor_links_remain_anchors() {
-        let record = br##"<a href="entry://css#usage">entry</a><a href="#local">anchor</a>"##;
-        let mut assets = MddResources::new(None);
+        let record = br##"<a href="entry://css#usage">entry</a><a href="#local">anchor</a><a href="entry://#top">fragment</a><a href="bword://css#usage">bword</a>"##;
+        let mut assets = DictionaryResources::new(&[]);
         let html = renderer::render(record, false, &mut assets)
             .expect("render")
             .html;
@@ -725,7 +976,11 @@ mod render {
         assert!(html.contains("data-nsh-action=\"entry\""));
         assert!(html.contains("data-nsh-key=\"css\""));
         assert!(html.contains("data-nsh-anchor=\"usage\""));
-        assert!(html.contains("<a href=\"#local\">anchor</a>"));
+        assert!(html.contains("<a href=\"#local\""));
+        assert!(html.contains("data-nsh-anchor=\"local\""));
+        assert!(html.contains("data-nsh-anchor=\"top\""));
+        assert_eq!(html.matches("data-nsh-action=\"anchor\"").count(), 2);
+        assert_eq!(html.matches("data-nsh-key=\"css\"").count(), 2);
         assert!(!html.contains("<button"));
     }
     #[test]
@@ -762,7 +1017,7 @@ mod render {
     #[test]
     fn an_oversized_record_returns_an_explicit_empty_result() {
         let record = vec![b'x'; MAX_FRAGMENT_BYTES + 1024];
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let result = renderer::render(&record, false, &mut assets).expect("render");
         assert!(result.oversize);
         assert!(result.html.is_empty());
@@ -824,13 +1079,14 @@ mod render {
     #[test]
     fn a_stylesheet_beside_the_dictionary_and_inline_style_are_kept() {
         let directory = temp_dir();
+        let mdx = directory.path().join("test.mdx");
         fs::write(
             directory.path().join("nlwk.css"),
             b".each_first{color:#ffffff;background:#0072c6}",
         )
         .expect("css");
         let record = b"<link rel=\"stylesheet\" href=\"nlwk.css\"><div class=\"each_first\" style=\"display:block\">tab</div><div style=\"display:none\">hidden</div><div style=\"background:url(javascript:alert(1))\">x</div><style>body{font-family:Georgia}</style>";
-        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).for_dictionary(&mdx);
         let result = renderer::render(record, true, &mut assets).expect("render");
         assert!(result.html.contains(".each_first{color:#ffffff"));
         assert!(result.html.contains("style=\"display:block\""));
@@ -840,7 +1096,7 @@ mod render {
         assert!(!result.html.contains("<script"));
 
         let escape = b"<link rel=\"stylesheet\" href=\"../nlwk.css\">";
-        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).for_dictionary(&mdx);
         let escaped = renderer::render(escape, true, &mut assets).expect("render");
         assert!(!escaped.html.contains(".each_first"));
     }
@@ -848,7 +1104,7 @@ mod render {
     #[test]
     fn a_dictionary_defined_tag_keeps_its_structure() {
         let record = b"<div class=\"n_c\"><dct><span class=\"en\">hello</span><span class=\"cn\">\xe4\xbd\xa0\xe5\xa5\xbd</span></dct><ct><span class=\"en\">hi</span></ct></div>";
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let html = renderer::render(record, false, &mut assets)
             .expect("render")
             .html;
@@ -858,7 +1114,7 @@ mod render {
         assert!(html.contains("class=\"en\""));
 
         let legacy = b"<font color=\"#ff0000\" size=\"2\"><table border=\"1\" cellpadding=\"2\"><tr><td width=\"40\">x</td></tr></table></font>";
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let kept = renderer::render(legacy, false, &mut assets)
             .expect("render")
             .html;
@@ -867,7 +1123,7 @@ mod render {
         assert!(kept.contains("width=\"40\""));
 
         let broken = b"<plaintext><b>gone</b>";
-        let mut assets = MddResources::new(None);
+        let mut assets = DictionaryResources::new(&[]);
         let dropped = renderer::render(broken, false, &mut assets)
             .expect("render")
             .html;
@@ -877,6 +1133,7 @@ mod render {
     #[test]
     fn a_script_beside_the_dictionary_is_inlined_and_handlers_stay() {
         let directory = temp_dir();
+        let mdx = directory.path().join("test.mdx");
         fs::write(
             directory.path().join("tabs.js"),
             b"function js_display(s,num){return num;}",
@@ -884,14 +1141,14 @@ mod render {
         .expect("script");
         fs::write(directory.path().join("bad.js"), b"a</script><b>").expect("bad script");
         let record = b"<script src=\"tabs.js\"></script><div onclick=\"js_display(this,0)\">tab</div><script src=\"https://example.com/x.js\"></script>";
-        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).for_dictionary(&mdx);
         let result = renderer::render(record, true, &mut assets).expect("render");
         assert!(result.html.contains("function js_display"));
         assert!(result.html.contains("onclick=\"js_display(this,0)\""));
         assert!(!result.html.contains("example.com"));
 
         let breakout = b"<script src=\"bad.js\"></script>";
-        let mut assets = MddResources::new(None).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).for_dictionary(&mdx);
         let broken = renderer::render(breakout, true, &mut assets).expect("render");
         // The closer is escaped, so the element the script builds stays text.
         assert!(broken.html.contains("<\\/script>"));
@@ -971,6 +1228,194 @@ mod reads_mdd_audio_bytes {
             ensure_resource_size(MAX_RESOURCE_BYTES + 1).unwrap_err(),
             "too_large"
         );
+    }
+}
+
+mod mdx_parity_resources {
+    use super::*;
+    use base64::Engine as _;
+
+    fn volume_mdx() -> PathBuf {
+        fixtures().join("resources-v2.mdx")
+    }
+
+    fn volume_part(part: u8) -> PathBuf {
+        fixtures().join(format!("resources-v2.{part}.mdd"))
+    }
+
+    fn copy_volumes(directory: &Path) -> PathBuf {
+        let mdx = copy_fixture(&volume_mdx(), directory, "resources-v2.mdx");
+        copy_fixture(
+            &fixtures().join("resources-v2.mdd"),
+            directory,
+            "resources-v2.mdd",
+        );
+        copy_fixture(&volume_part(1), directory, "resources-v2.1.mdd");
+        copy_fixture(&volume_part(2), directory, "resources-v2.2.mdd");
+        mdx
+    }
+
+    #[test]
+    fn mdx_parity_resource_resolution_prefers_a_loose_file() {
+        let directory = temp_dir();
+        let mdx = copy_volumes(directory.path());
+        fs::write(directory.path().join("loose.css"), b".loose{color:red}").expect("sibling css");
+        let token = issue_reference(&mdx).expect("reference");
+        let rendered = render_entry_sync(&token, "loose", true).expect("render");
+        assert!(rendered.html.contains("color:red"), "{}", rendered.html);
+        assert!(!rendered.html.contains("color:blue"), "{}", rendered.html);
+    }
+
+    #[test]
+    fn mdx_parity_resource_resolution_skips_a_corrupt_primary() {
+        let directory = temp_dir();
+        let mdx = copy_volumes(directory.path());
+        fs::write(directory.path().join("resources-v2.mdd"), corrupt_mdx())
+            .expect("corrupt primary");
+        let token = issue_reference(&mdx).expect("reference");
+        let rendered = render_entry_sync(&token, "volumes", true).expect("render");
+        assert!(rendered.html.contains(".volume{color:green}"));
+        assert!(rendered.html.contains("data:image/png;base64,"));
+        assert!(read_resource_sync(&token, "img/one.png").is_ok());
+        assert_eq!(
+            read_resource_sync(&token, "img/two.png").unwrap_err(),
+            "corrupt"
+        );
+    }
+
+    #[test]
+    fn mdx_parity_resource_resolution_uses_a_single_numbered_volume() {
+        let directory = temp_dir();
+        let mdx = copy_fixture(&volume_mdx(), directory.path(), "resources-v2.mdx");
+        copy_fixture(&volume_part(1), directory.path(), "resources-v2.1.mdd");
+        let token = issue_reference(&mdx).expect("reference");
+        let rendered = render_entry_sync(&token, "only-numbered", true).expect("render");
+        assert!(rendered.html.contains("data:image/png;base64,"));
+        let bytes = read_resource_sync(&token, "img/one.png").expect("volume");
+        assert!(bytes.starts_with(b"\x89PNG"));
+
+        let scan = scan_sync(&path_string(directory.path()), false, None).expect("scan");
+        assert!(scan.sources[0].has_resources);
+    }
+
+    #[test]
+    fn mdx_parity_resource_resolution_ignores_another_dictionary() {
+        let directory = temp_dir();
+        let mdx = copy_fixture(&volume_mdx(), directory.path(), "resources-v2.mdx");
+        copy_fixture(&volume_part(1), directory.path(), "resources-v2.1.mdd");
+        let other = copy_fixture(&volume_mdx(), directory.path(), "other-resources.mdx");
+        copy_fixture(
+            &fixtures().join("other-resources.1.mdd"),
+            directory.path(),
+            "other-resources.1.mdd",
+        );
+
+        let token = issue_reference(&mdx).expect("reference");
+        let other_token = issue_reference(&other).expect("other reference");
+        let ours = read_resource_sync(&token, "img/one.png").expect("ours");
+        let theirs = read_resource_sync(&other_token, "img/one.png").expect("theirs");
+        assert_ne!(ours, theirs);
+
+        let rendered = render_entry_sync(&token, "only-numbered", true).expect("render");
+        let ours_inline = base64::engine::general_purpose::STANDARD.encode(&ours);
+        let theirs_inline = base64::engine::general_purpose::STANDARD.encode(&theirs);
+        assert!(rendered.html.contains(&ours_inline));
+        assert!(!rendered.html.contains(&theirs_inline));
+    }
+
+    #[test]
+    fn mdx_parity_loose_resources_beside_the_dictionary() {
+        let directory = temp_dir();
+        let mdx = copy_volumes(directory.path());
+        fs::write(directory.path().join("loose.css"), b".loose{color:red}").expect("sibling css");
+        let token = issue_reference(&mdx).expect("reference");
+        let rendered = render_entry_sync(&token, "loose", true).expect("render");
+        assert!(rendered.html.contains("color:red"), "{}", rendered.html);
+    }
+
+    #[test]
+    fn mdx_parity_loose_resources_resolve_from_the_dictionary_folder() {
+        let directory = temp_dir();
+        let ours = copy_volumes(directory.path());
+        let theirs = copy_fixture(&v2_mdx(), directory.path(), "langnext-v2.mdx");
+        copy_fixture(&v2_mdd(), directory.path(), "langnext-v2.mdd");
+        // GoldenDict-ng resolves loose files from the MDX folder, local first.
+        let shared = directory.path().join("img");
+        fs::create_dir_all(&shared).expect("shared folder");
+        fs::write(shared.join("own-loose.png"), PNG_1X1).expect("own image");
+        fs::write(shared.join("foreign-loose.png"), PNG_1X1).expect("shared image");
+
+        let ours_token = issue_reference(&ours).expect("reference");
+        let theirs_token = issue_reference(&theirs).expect("other reference");
+        let ours_file = read_resource_sync(&ours_token, "img/foreign-loose.png").expect("owner");
+        let theirs_file =
+            read_resource_sync(&theirs_token, "img/foreign-loose.png").expect("other");
+        assert_eq!(ours_file, theirs_file);
+
+        let rendered = render_entry_sync(&ours_token, "loose-ownership", true).expect("render");
+        assert!(
+            rendered.html.contains("id=\"own-loose\""),
+            "{}",
+            rendered.html
+        );
+        assert!(
+            rendered.html.contains("id=\"foreign-loose\""),
+            "{}",
+            rendered.html
+        );
+    }
+
+    #[test]
+    fn mdx_parity_resource_redirects() {
+        let directory = temp_dir();
+        let mdx = copy_volumes(directory.path());
+        let token = issue_reference(&mdx).expect("reference");
+
+        let target = read_resource_sync(&token, "img/one.png").expect("target");
+        let redirected =
+            read_resource_sync(&token, "redirect/alias.png").expect("redirected resource");
+        assert_eq!(redirected, target);
+
+        let same_archive =
+            read_resource_sync(&token, "redirect/alias-two.png").expect("same-archive redirect");
+        assert!(same_archive.starts_with(b"\x89PNG"));
+
+        assert_eq!(
+            read_resource_sync(&token, "redirect/missing.png").unwrap_err(),
+            "missing"
+        );
+        assert_eq!(
+            read_resource_sync(&token, "redirect/loop-a.png").unwrap_err(),
+            "corrupt"
+        );
+
+        let rendered = render_entry_sync(&token, "redirect", true).expect("render");
+        assert!(rendered.html.contains("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn mdx_parity_resource_resolution() {
+        let directory = temp_dir();
+        let mdx = copy_volumes(directory.path());
+        let token = issue_reference(&mdx).expect("reference");
+        let rendered = render_entry_sync(&token, "volumes", true).expect("render");
+        assert!(
+            rendered.html.contains(".volume{color:green}"),
+            "{}",
+            rendered.html
+        );
+        assert_eq!(
+            rendered.html.matches("data:image/png;base64,").count(),
+            2,
+            "{}",
+            rendered.html
+        );
+
+        // A direct read returns the same bytes the render inlined.
+        let bytes = read_resource_sync(&token, "img/one.png").expect("numbered resource");
+        assert!(bytes.starts_with(b"\x89PNG"));
+        let inline = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        assert!(rendered.html.contains(&inline), "{}", rendered.html);
     }
 }
 

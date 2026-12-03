@@ -227,7 +227,8 @@ function mapFailure(failure: string): DictionaryChannelError {
   }
 }
 
-function mapHit(hit: NonNullable<LocalLookup["hit"]>): DictionaryEntry {
+/** Maps one native hit to the channel-neutral entry shape. */
+export function mapLocalHit(hit: NonNullable<LocalLookup["hit"]>): DictionaryEntry {
   const entry: DictionaryEntry = {
     found: true,
     term: hit.entry.term,
@@ -1097,7 +1098,7 @@ export function createLocalDictionaryChannel(
       if (lookup.indexPending) ensureIndex(runtime, binding.config);
       const hits = lookup.hits?.length ? lookup.hits : lookup.hit ? [lookup.hit] : [];
       if (hits.length > 0) {
-        const entries = hits.map((hit) => mapHit(hit));
+        const entries = hits.map((hit) => mapLocalHit(hit));
         const entry = entries[0];
         if (!entry) return { kind: "not_found", term: input.term };
         return { kind: "entry", entry, entries };
