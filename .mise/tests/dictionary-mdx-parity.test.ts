@@ -109,6 +109,7 @@ test("entry-style: the inline budget reports dropped local assets", async () => 
   expect(app.texts()).toContain("inline-entry-shown");
   expect(app.shows("id:quick-translate-dictionary-full-entry-resource-notice")).toBe(true);
   expect(app.texts()).toContain("Some images, styles, or media in this entry are unavailable.");
+  await app.screenshot(".nsh/tmp/mdx-inline-limit-notice.png");
 });
 
 test("entry-style: srcset selects and decodes a responsive local image", async () => {
