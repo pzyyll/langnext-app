@@ -128,10 +128,10 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 
 **Seam:** Entry. **Depends on:** Task 6. **Files:** `dictionary-audio.ts`, `dictionary-full-entry.tsx`, `dictionary/resource_origin.rs`, and the Windows parity test and app.
 
-- [ ] **Red:** Activate a dictionary link for a valid local clip over five seconds. Require a real playback start and end without navigation. In separate cases, switch entries before playback settles and select a missing or invalid clip.
-- [ ] **Green:** Use `AudioPlayer` for pronunciation in hosted entries. It must load a URL issued by the current resource session, not one supplied directly by a page script. Keep the tested short-clip path for inline entries. Dispose of the player and ignore stale results on replacement or close. On missing media or decode failure, show the localized audio notice and keep the current entry and scroll position.
+- [x] **Red:** The six-second WAV from a numbered MDD failed promptly on the short-clip path. A delayed read for an older click also reached the player after the newer pronunciation had started.
+- [x] **Green:** Keep `Sound` for short clips. On its quota error, stage recognized recording bytes in the app-owned data directory and play the generated local file URL with `AudioPlayer`. The native resolver reads the current dictionary; the page cannot choose the player URL or a filesystem path. Dispose of the player before removing its file. Ignore superseded results on later clicks, replacement, and close. Report missing media without changing the entry or the drawer's scroll offset.
 
-**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter long-dictionary-audio`. Red: the short-sound path rejects the fixture. Green: the real clip plays, stale requests do not play, and failures do not navigate. Real check: ODE `hello` still plays its original MP3 from the numbered archive without using TTS.
+**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter long-dictionary-audio`. WebView2 activates the sound control; the Windows player reports playback start and natural end. Changing entries stops a running clip. A late older read does not play. A missing WAV shows the notice while the selected entry and scroll offset stay the same. ODE `hello` still plays its original 18,808-byte MP3 from the numbered archive without using TTS.
 
 ### Task 9: Render Local Inline Media
 

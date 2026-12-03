@@ -102,6 +102,55 @@ test("dictionary-resource-origin-isolation: WebView2 decodes a large image in a 
   expect(app.texts()).toContain("transport-decoded");
 });
 
+function openAudioEntry(term: string) {
+  return open("../../src/features/quick-translate/__tests__/dictionary-long-audio-app.tsx", {
+    width: 900,
+    height: 640,
+    platform: "windows",
+    storage: { "__test.audio.term": term },
+  });
+}
+
+test("long-dictionary-audio: a six-second local recording plays to its natural end", async () => {
+  const app = await openAudioEntry("long-pronunciation");
+  await app.waitUntil(() => app.texts().some((text) => /^(played|failed|stale):/.test(text)), {
+    timeout: 20_000,
+  });
+  expect(app.texts()).toContain("pronunciation started");
+  expect(app.texts()).toContain("played:long");
+  expect(app.shows("id:quick-translate-dictionary-full-entry-webview")).toBe(true);
+  expect(app.shows("id:quick-translate-dictionary-full-entry-error")).toBe(false);
+});
+
+test("long-dictionary-audio: a playing recording stops when the entry changes", async () => {
+  const app = await openAudioEntry("long-pronunciation");
+  await waitForText(app, "pronunciation started");
+  await app.press("id:audio-switch-entry");
+  await waitForText(app, "stale:short");
+  expect(app.texts()).toContain("only-numbered");
+  expect(app.texts()).not.toContain("played:long");
+  expect(app.shows("id:quick-translate-dictionary-full-entry-error")).toBe(false);
+});
+
+test("long-dictionary-audio: a late older read does not interrupt the newer pronunciation", async () => {
+  const app = await openAudioEntry("overlap-pronunciation");
+  await waitForText(app, "older read delivered");
+  await app.wait(400);
+  expect(app.texts()).toContain("played:short");
+  expect(app.texts()).not.toContain("older clip reached player");
+});
+
+test("long-dictionary-audio: a missing recording does not change the drawer scroll", async () => {
+  const app = await openEntry("missing-pronunciation");
+  await waitForText(app, "deep");
+  const offset = () => Number(app.texts().find((text) => /^\d+$/.test(text)));
+  const before = offset();
+  expect(before).toBeGreaterThan(300);
+  await waitForText(app, "Could not play this sound.");
+  expect(app.texts()).toContain("missing-pronunciation");
+  expect(Math.abs(offset() - before)).toBeLessThanOrEqual(2);
+});
+
 test("entry-isolation: a dictionary script runs without access to the host document", async () => {
   const app = await openEntry("start-isolation");
   await app.waitUntil(

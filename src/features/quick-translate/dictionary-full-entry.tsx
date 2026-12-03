@@ -113,6 +113,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const runtime = () => props.runtime ?? nativeDictionaryRuntime;
   let web: WebViewRef | null = null;
   let generation = 0;
+  let soundRequest = 0;
   let readyDocumentId: string | null = null;
   let pendingAnchor: string | null = null;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -300,8 +301,12 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     const current = activeStep();
     if (!current) return;
     const stepGeneration = generation;
+    const request = ++soundRequest;
     const isCurrent = () =>
-      stepGeneration === generation && activeStep()?.document.documentId === documentId;
+      request === soundRequest &&
+      stepGeneration === generation &&
+      activeStep()?.document.documentId === documentId;
+    audio.stop();
     try {
       const bytes = await runtime().readResource(current.reference.dictionary, key);
       if (!isCurrent()) return;

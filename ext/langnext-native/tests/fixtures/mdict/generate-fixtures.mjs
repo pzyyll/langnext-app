@@ -192,10 +192,10 @@ const transportFont = (() => {
   packed.writeUInt32BE((0xb1b0afba - sum) >>> 0, head + 8);
   return packed;
 })();
-// A short, playable PCM WAV: 8 kHz mono 16-bit, 60 ms of a 440 Hz tone.
-const wav = (() => {
+// A playable PCM WAV: 8 kHz mono 16-bit, a 440 Hz tone.
+function toneWav(seconds) {
   const sampleRate = 8000;
-  const sampleCount = Math.round(sampleRate * 0.06);
+  const sampleCount = Math.round(sampleRate * seconds);
   const dataBytes = sampleCount * 2;
   const bytes = Buffer.alloc(44 + dataBytes);
   bytes.write("RIFF", 0, "ascii");
@@ -218,7 +218,9 @@ const wav = (() => {
     bytes.writeInt16LE(sample, 44 + index * 2);
   }
   return bytes;
-})();
+}
+const wav = toneWav(0.06);
+const longWav = toneWav(6);
 
 const stylesheet = [
   '@import url("https://example.com/imported.css");',
@@ -388,6 +390,30 @@ const volumeEntries = [
   { key: "font-decoded", record: "<p>The local font decoded and changed text width.</p>" },
   { key: "font-missing", record: "<p>The local font was not applied.</p>" },
   {
+    key: "long-pronunciation",
+    record: `<p>Six-second pronunciation</p>
+      <a id="long-sound" href="sound://audio/long-tone.wav">Play recording</a>
+      <script>window.addEventListener("load", function () {
+        document.getElementById("long-sound").click();
+      });</script>`,
+  },
+  {
+    key: "missing-pronunciation",
+    record:
+      filler("recording line", 70) +
+      '<div id="recording">Recording</div>' +
+      '<a id="to-recording" href="#recording">Find the recording</a>' +
+      '<a id="absent-sound" href="sound://audio/absent.wav">Missing sound</a>' +
+      autoClick("to-recording", 150) + autoClick("absent-sound", 1800),
+  },
+  {
+    key: "overlap-pronunciation",
+    record:
+      '<a id="older-sound" href="sound://audio/long-tone.wav">Older pronunciation</a>' +
+      '<a id="newer-sound" href="sound://audio/short-tone.wav">Newer pronunciation</a>' +
+      autoClick("older-sound", 200) + autoClick("newer-sound", 400),
+  },
+  {
     key: "volumes",
     record:
       '<link rel="stylesheet" href="css/style.css">' +
@@ -451,6 +477,8 @@ const firstVolumeResources = [
   { key: "\\img\\one.png", data: pixelPng },
   { key: "\\img\\transport.png", data: transportPng },
   { key: "\\fonts\\Ahem-padded.ttf", data: transportFont },
+  { key: "\\audio\\long-tone.wav", data: longWav },
+  { key: "\\audio\\short-tone.wav", data: wav },
 ];
 
 const secondVolumeResources = [
