@@ -65,13 +65,15 @@ distinct: folding never strips accents.
 `loop-a`/`loop-b` (cycle), and `dangling` (missing target).
 
 Loose assets live in one folder per source: `<stem>.files` beside the MDX,
-for example `resources-v2.files/img/own-loose.png`. Two dictionaries that
-share a folder never share this folder. `resources-v2.files/` therefore holds
-`img/own-loose.png`, and `langnext-v2.files/` holds a 128 × 128
-`img/foreign-loose.png`. The sibling `img/foreign-loose.png` is the former
-shared scope: a valid 512 × 512 image that neither dictionary may read. The
-different sizes make the other dictionary's control fail if it reads the
-wrong folder. `loose-ownership` in `resources-v2`
+for example `resources-v2.files/img/own-loose.png`. A folder that holds
+exactly one dictionary also lends that dictionary its sibling files, which
+keeps real single-file dictionaries with loose CSS and JS working. When a
+folder holds several dictionaries, sibling files are ambiguous and none of
+them may read the others'. This fixture folder holds many dictionaries, so
+`img/foreign-loose.png` is unreadable to both. The sibling file is a valid
+512 × 512 image; `resources-v2.files/` holds `img/own-loose.png`, and
+`langnext-v2.files/` holds a 128 × 128 `img/foreign-loose.png`. The different
+sizes make the other dictionary's control fail if it reads the wrong folder. `loose-ownership` in `resources-v2`
 must load only its own file; `loose-foreign` in `langnext-v2` loads the file
 from its own folder.
 

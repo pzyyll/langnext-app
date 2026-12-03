@@ -1266,6 +1266,7 @@ mod mdx_parity_resources {
         let loose = directory.path().join("resources-v2.files");
         fs::create_dir_all(&loose).expect("loose folder");
         fs::write(loose.join("loose.css"), b".loose{color:red}").expect("loose css");
+        fs::write(directory.path().join("loose.css"), b".loose{color:blue}").expect("sibling css");
         let token = issue_reference(&mdx).expect("reference");
         let rendered = render_entry_sync(&token, "loose", true).expect("render");
         assert!(rendered.html.contains("color:red"), "{}", rendered.html);
@@ -1327,6 +1328,16 @@ mod mdx_parity_resources {
         let theirs_inline = base64::engine::general_purpose::STANDARD.encode(&theirs);
         assert!(rendered.html.contains(&ours_inline));
         assert!(!rendered.html.contains(&theirs_inline));
+    }
+
+    #[test]
+    fn mdx_parity_loose_resources_beside_a_single_dictionary() {
+        let directory = temp_dir();
+        let mdx = copy_volumes(directory.path());
+        fs::write(directory.path().join("loose.css"), b".loose{color:red}").expect("sibling css");
+        let token = issue_reference(&mdx).expect("reference");
+        let rendered = render_entry_sync(&token, "loose", true).expect("render");
+        assert!(rendered.html.contains("color:red"), "{}", rendered.html);
     }
 
     #[test]
