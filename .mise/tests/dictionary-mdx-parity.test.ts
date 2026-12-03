@@ -76,6 +76,13 @@ test("entry-style: url syntax inside quoted CSS content is shown as text", async
   expect(app.texts()).toContain("css-literal-preserved");
 });
 
+test("entry-style: width ranges and visible CSS text preserve less-than signs", async () => {
+  const app = await openEntry("range-styles");
+  const result = () => app.texts().find((text) => text.startsWith("fixture-style-range-"));
+  await app.waitUntil(() => result() !== undefined, { timeout: 15_000 });
+  expect(result()).toBe("fixture-style-range-applied-text-preserved");
+});
+
 test("entry-style: srcset selects and decodes a responsive local image", async () => {
   const app = await openEntry("responsive-image");
   await app.waitUntil(

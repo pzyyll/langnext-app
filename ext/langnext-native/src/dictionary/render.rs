@@ -4,6 +4,8 @@
 //! tree: only allowlisted elements and attributes can reach the WebView, and
 //! only this module adds the typed bridge action attributes.
 
+use std::borrow::Cow;
+
 use base64::Engine;
 use cssparser::{CowRcStr, Delimiter, ParseError, Parser, Token};
 use ego_tree::NodeRef;
@@ -553,18 +555,7 @@ fn render_stylesheet(element: &scraper::node::Element, context: &mut RenderConte
         context.skip_asset();
         return;
     }
-    let css = String::from_utf8_lossy(&bytes).into_owned();
-    let css = sanitize_css(&css, &href, context);
-    if css.trim().is_empty() {
-        return;
-    }
-    if !context.reserve(css.len().saturating_add(15)) {
-        context.skip_asset();
-        return;
-    }
-    context.out.push_str("<style>");
-    context.out.push_str(&css);
-    context.out.push_str("</style>");
+    write_style_element(&String::from_utf8_lossy(&bytes), &href, context);
 }
 
 fn render_style_element(node: NodeRef<'_, Node>, context: &mut RenderContext<'_, '_>) {
@@ -577,17 +568,42 @@ fn render_style_element(node: NodeRef<'_, Node>, context: &mut RenderContext<'_,
             css.push_str(&text.text);
         }
     }
-    let css = sanitize_css(&css, "", context);
+    write_style_element(&css, "", context);
+}
+
+fn write_style_element(css: &str, css_key: &str, context: &mut RenderContext<'_, '_>) {
+    let css = sanitize_css(css, css_key, context);
     if css.trim().is_empty() {
         return;
     }
-    if !context.reserve(css.len().saturating_add(15)) {
+    let css = escape_style_end(&css);
+    if !context.reserve(css.len().saturating_add("<style></style>".len())) {
         context.skip_asset();
         return;
     }
     context.out.push_str("<style>");
     context.out.push_str(&css);
     context.out.push_str("</style>");
+}
+
+fn escape_style_end(css: &str) -> Cow<'_, str> {
+    let lower = css.to_ascii_lowercase();
+    let mut ends = lower.match_indices("</style").peekable();
+    if ends.peek().is_none() {
+        return Cow::Borrowed(css);
+    }
+    let mut escaped = String::with_capacity(css.len());
+    let mut start = 0;
+    for (end, _) in ends {
+        // HTML reads the style element as raw text. Escape only the closing-tag
+        // prefix's slash, which still decodes to '/' in CSS strings.
+        let slash = end + 1;
+        escaped.push_str(&css[start..slash]);
+        escaped.push_str(r"\2f ");
+        start = slash + 1;
+    }
+    escaped.push_str(&css[start..]);
+    Cow::Owned(escaped)
 }
 
 fn render_script_element(
@@ -1047,7 +1063,7 @@ fn sanitize_css_at(
         context.skip_asset();
         return String::new();
     }
-    out.replace('<', "")
+    out
 }
 
 fn rewrite_css(

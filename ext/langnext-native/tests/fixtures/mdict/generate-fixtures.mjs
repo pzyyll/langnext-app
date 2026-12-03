@@ -385,6 +385,24 @@ const volumeEntries = [
   { key: "css-literal-preserved", record: "<p>The text and image are intact.</p>" },
   { key: "css-literal-changed", record: "<p>The text or image changed.</p>" },
   {
+    key: "range-styles",
+    record: `<link rel="stylesheet" href="css/ranges.css">
+      <style>#range-probe::before { content: "1 < 2" }</style>
+      <p id="range-probe">Width range target</p>
+      <script>${reportProbe}
+      window.addEventListener("load", function () {
+        var node = document.getElementById("range-probe");
+        var style = getComputedStyle(node);
+        var before = getComputedStyle(node, "::before").content;
+        var after = getComputedStyle(node, "::after").content;
+        var range = style.color === "rgb(0, 128, 0)" && style.backgroundColor === "rgba(0, 0, 0, 0)";
+        var text = before === JSON.stringify("1 < 2") && after === JSON.stringify("2 < 3 </StYlE>");
+        reportProbe("fixture-style-range-" + (range ? "applied" : "missing-at-width-" + innerWidth) +
+          (text ? "-text-preserved" : "-text-changed"));
+      });
+      </script>`,
+  },
+  {
     key: "deep-styles",
     record:
       '<link rel="stylesheet" href="css/deep-styles.css">' +
@@ -635,6 +653,12 @@ const secondVolumeResources = [
       #literal-probe::before { content: "url(../../img/transport.png)" }
       #literal-probe { background-image: url(../../img/transport.png) }
     }`),
+  },
+  {
+    key: "\\css\\ranges.css",
+    data: Buffer.from(`@media (width < 2000px) { #range-probe { color:green } }
+      @media (width < 200px) { #range-probe { background-color:red } }
+      #range-probe::after { content: "2 < 3 </StYlE>" }`),
   },
   {
     key: "\\css\\deep-styles.css",

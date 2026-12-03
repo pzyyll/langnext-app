@@ -37,8 +37,7 @@ function ParityApp(props: { entry: string }) {
     if (
       term === "fixture-media-failed" ||
       term === "fixture-media-omitted" ||
-      term === "fixture-style-retained" ||
-      term === "fixture-style-changed"
+      term.startsWith("fixture-style-")
     ) {
       observation.set(term);
       return [];
