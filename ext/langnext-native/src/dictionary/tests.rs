@@ -251,7 +251,7 @@ mod scan {
         assert_eq!(result.sources.len(), 1);
         let source = &result.sources[0];
         assert_eq!(source.title, "Langnext Test Dictionary");
-        assert_eq!(source.entries, 13);
+        assert_eq!(source.entries, 14);
         assert_eq!(source.bytes, fs::metadata(&mdx).expect("metadata").len());
         assert!(source.has_resources);
         // The fixture's `css` record carries a script and an onclick handler.
@@ -428,7 +428,7 @@ mod scan {
         let result = scan_sync(&path_string(&v2_mdx()), false, None).expect("scan");
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         assert_eq!(result.sources.len(), 1);
-        assert_eq!(result.sources[0].entries, 13);
+        assert_eq!(result.sources[0].entries, 14);
     }
 
     #[test]
@@ -1079,13 +1079,16 @@ mod render {
     #[test]
     fn a_stylesheet_beside_the_dictionary_and_inline_style_are_kept() {
         let directory = temp_dir();
+        let mdx = directory.path().join("test.mdx");
+        let loose = directory.path().join("test.files");
+        fs::create_dir_all(&loose).expect("loose folder");
         fs::write(
-            directory.path().join("nlwk.css"),
+            loose.join("nlwk.css"),
             b".each_first{color:#ffffff;background:#0072c6}",
         )
         .expect("css");
         let record = b"<link rel=\"stylesheet\" href=\"nlwk.css\"><div class=\"each_first\" style=\"display:block\">tab</div><div style=\"display:none\">hidden</div><div style=\"background:url(javascript:alert(1))\">x</div><style>body{font-family:Georgia}</style>";
-        let mut assets = DictionaryResources::new(&[]).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).for_dictionary(&mdx);
         let result = renderer::render(record, true, &mut assets).expect("render");
         assert!(result.html.contains(".each_first{color:#ffffff"));
         assert!(result.html.contains("style=\"display:block\""));
@@ -1095,7 +1098,7 @@ mod render {
         assert!(!result.html.contains("<script"));
 
         let escape = b"<link rel=\"stylesheet\" href=\"../nlwk.css\">";
-        let mut assets = DictionaryResources::new(&[]).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).for_dictionary(&mdx);
         let escaped = renderer::render(escape, true, &mut assets).expect("render");
         assert!(!escaped.html.contains(".each_first"));
     }
@@ -1132,21 +1135,24 @@ mod render {
     #[test]
     fn a_script_beside_the_dictionary_is_inlined_and_handlers_stay() {
         let directory = temp_dir();
+        let mdx = directory.path().join("test.mdx");
+        let loose = directory.path().join("test.files");
+        fs::create_dir_all(&loose).expect("loose folder");
         fs::write(
-            directory.path().join("tabs.js"),
+            loose.join("tabs.js"),
             b"function js_display(s,num){return num;}",
         )
         .expect("script");
-        fs::write(directory.path().join("bad.js"), b"a</script><b>").expect("bad script");
+        fs::write(loose.join("bad.js"), b"a</script><b>").expect("bad script");
         let record = b"<script src=\"tabs.js\"></script><div onclick=\"js_display(this,0)\">tab</div><script src=\"https://example.com/x.js\"></script>";
-        let mut assets = DictionaryResources::new(&[]).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).for_dictionary(&mdx);
         let result = renderer::render(record, true, &mut assets).expect("render");
         assert!(result.html.contains("function js_display"));
         assert!(result.html.contains("onclick=\"js_display(this,0)\""));
         assert!(!result.html.contains("example.com"));
 
         let breakout = b"<script src=\"bad.js\"></script>";
-        let mut assets = DictionaryResources::new(&[]).in_directory(directory.path());
+        let mut assets = DictionaryResources::new(&[]).for_dictionary(&mdx);
         let broken = renderer::render(breakout, true, &mut assets).expect("render");
         // The closer is escaped, so the element the script builds stays text.
         assert!(broken.html.contains("<\\/script>"));
@@ -1257,7 +1263,9 @@ mod mdx_parity_resources {
     fn mdx_parity_resource_resolution_prefers_a_loose_file() {
         let directory = temp_dir();
         let mdx = copy_volumes(directory.path());
-        fs::write(directory.path().join("loose.css"), b".loose{color:red}").expect("loose css");
+        let loose = directory.path().join("resources-v2.files");
+        fs::create_dir_all(&loose).expect("loose folder");
+        fs::write(loose.join("loose.css"), b".loose{color:red}").expect("loose css");
         let token = issue_reference(&mdx).expect("reference");
         let rendered = render_entry_sync(&token, "loose", true).expect("render");
         assert!(rendered.html.contains("color:red"), "{}", rendered.html);
@@ -1319,6 +1327,45 @@ mod mdx_parity_resources {
         let theirs_inline = base64::engine::general_purpose::STANDARD.encode(&theirs);
         assert!(rendered.html.contains(&ours_inline));
         assert!(!rendered.html.contains(&theirs_inline));
+    }
+
+    #[test]
+    fn mdx_parity_loose_resources_stay_with_their_dictionary() {
+        let directory = temp_dir();
+        let ours = copy_volumes(directory.path());
+        let theirs = copy_fixture(&v2_mdx(), directory.path(), "langnext-v2.mdx");
+        copy_fixture(&v2_mdd(), directory.path(), "langnext-v2.mdd");
+        // A legacy sibling file belongs to neither source, even though it is valid.
+        let shared = directory.path().join("img");
+        fs::create_dir_all(&shared).expect("shared folder");
+        fs::write(shared.join("foreign-loose.png"), PNG_1X1).expect("shared image");
+        let ours_loose = directory.path().join("resources-v2.files/img");
+        fs::create_dir_all(&ours_loose).expect("our loose folder");
+        fs::write(ours_loose.join("own-loose.png"), PNG_1X1).expect("our image");
+        let theirs_loose = directory.path().join("langnext-v2.files/img");
+        fs::create_dir_all(&theirs_loose).expect("their loose folder");
+        fs::write(theirs_loose.join("foreign-loose.png"), PNG_1X1).expect("their image");
+
+        let ours_token = issue_reference(&ours).expect("reference");
+        let theirs_token = issue_reference(&theirs).expect("other reference");
+        assert!(read_resource_sync(&ours_token, "img/own-loose.png").is_ok());
+        assert_eq!(
+            read_resource_sync(&ours_token, "img/foreign-loose.png").unwrap_err(),
+            "missing"
+        );
+        assert!(read_resource_sync(&theirs_token, "img/foreign-loose.png").is_ok());
+
+        let rendered = render_entry_sync(&ours_token, "loose-ownership", true).expect("render");
+        assert!(
+            rendered.html.contains("id=\"own-loose\""),
+            "{}",
+            rendered.html
+        );
+        assert!(
+            !rendered.html.contains("id=\"foreign-loose\""),
+            "{}",
+            rendered.html
+        );
     }
 
     #[test]

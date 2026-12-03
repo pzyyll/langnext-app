@@ -569,6 +569,7 @@ dictionary:
     oversize: 该词条过大，无法显示。
     audioFailed: 无法播放该发音。
     linkFailed: 无法打开该词条。
+    resourcesUnavailable: 此词条的部分图片、样式或媒体不可用。
   phonetic:
     us: 美
     uk: 英

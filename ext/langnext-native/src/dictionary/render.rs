@@ -215,6 +215,7 @@ fn render_variant(
             html,
             oversize: false,
             skipped_assets,
+            assets_dropped: false,
         });
     }
     if let Some(links) = resource_links {
@@ -226,12 +227,14 @@ fn render_variant(
             html: plain,
             oversize: false,
             skipped_assets: 0,
+            assets_dropped: include_assets,
         });
     }
     Ok(LocalRenderedEntry {
         html: String::new(),
         oversize: true,
         skipped_assets,
+        assets_dropped: include_assets,
     })
 }
 
@@ -247,6 +250,7 @@ pub(crate) fn render_records(
 ) -> Result<LocalRenderedEntry, String> {
     let mut html = String::new();
     let mut skipped_assets: u32 = 0;
+    let mut assets_dropped = false;
     let mut imports_left = MAX_CSS_IMPORT_READS;
     for record in records {
         let rendered = render_variant(
@@ -257,11 +261,13 @@ pub(crate) fn render_records(
             &mut imports_left,
         )?;
         skipped_assets = skipped_assets.saturating_add(rendered.skipped_assets);
+        assets_dropped |= rendered.assets_dropped;
         if rendered.oversize {
             return Ok(LocalRenderedEntry {
                 html: String::new(),
                 oversize: true,
                 skipped_assets,
+                assets_dropped,
             });
         }
         if rendered.html.is_empty() {
@@ -276,6 +282,7 @@ pub(crate) fn render_records(
                 html: String::new(),
                 oversize: true,
                 skipped_assets,
+                assets_dropped,
             });
         }
     }
@@ -283,6 +290,7 @@ pub(crate) fn render_records(
         html,
         oversize: false,
         skipped_assets,
+        assets_dropped,
     })
 }
 

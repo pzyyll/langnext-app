@@ -237,6 +237,8 @@ pub struct LocalRenderedEntry {
     pub oversize: bool,
     /// Number of assets skipped because they were missing or too large.
     pub skipped_assets: u32,
+    /// Whether the inline budget dropped the record's assets to fit the document.
+    pub assets_dropped: bool,
 }
 
 /// A rendered document and the resource lease for its WebView.
@@ -1152,13 +1154,13 @@ fn open_resource_archives(path: &Path, mdx_stamp: FileStamp) -> (Vec<Arc<Mdd>>, 
 fn render_record(
     records: &[Vec<u8>],
     archives: &[&Mdd],
-    directory: Option<&Path>,
+    dictionary: Option<&Path>,
     include_assets: bool,
     resource_links: Option<&mut ResourceLinks>,
 ) -> Result<LocalRenderedEntry, String> {
     let mut assets = DictionaryResources::new(archives);
-    if let Some(directory) = directory {
-        assets = assets.in_directory(directory);
+    if let Some(dictionary) = dictionary {
+        assets = assets.for_dictionary(dictionary);
     }
     render::render_records(records, include_assets, &mut assets, resource_links)
 }
@@ -1188,13 +1190,18 @@ fn render_entry_in_context(
         && let Ok(index::SourceState::Ready { id, .. }) = index.state(&reference.path, source_stamp)
         && let Ok(Some(entry)) = resolve_indexed_entry(&index, id, &reference.path, term)
     {
-        let folder = reference.path.parent();
         if include_assets {
             return with_resource_archives(&reference.path, source_stamp, |archives| {
-                render_record(&entry.records, archives, folder, true, resource_links)
+                render_record(
+                    &entry.records,
+                    archives,
+                    Some(&reference.path),
+                    true,
+                    resource_links,
+                )
             });
         }
-        return render_record(&entry.records, &[], folder, false, None);
+        return render_record(&entry.records, &[], Some(&reference.path), false, None);
     }
     if include_assets {
         with_open_assets(&reference.path, |mdx, archives| {
@@ -1312,7 +1319,7 @@ fn render_entry_with(
     render_record(
         &entry.records,
         archives,
-        path.parent(),
+        Some(path),
         include_assets,
         resource_links,
     )
@@ -1325,10 +1332,7 @@ fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
     let reference = read_reference(dictionary)?;
     let (archives, failures) = open_resource_archives(&reference.path, reference.stamp);
     let archive_refs: Vec<&Mdd> = archives.iter().map(Arc::as_ref).collect();
-    let mut resolver = DictionaryResources::new(&archive_refs);
-    if let Some(directory) = reference.path.parent() {
-        resolver = resolver.in_directory(directory);
-    }
+    let mut resolver = DictionaryResources::new(&archive_refs).for_dictionary(&reference.path);
     match resolver.read(key, MAX_RESOURCE_BYTES) {
         Ok(Some(bytes)) => {
             ensure_resource_size(bytes.len() as u64)?;

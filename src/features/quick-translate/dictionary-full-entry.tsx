@@ -57,6 +57,7 @@ interface FullEntryStep {
   reference: DictionaryFullEntryReference;
   document: IsolatedEntryDocument;
   resourceKeys?: string[];
+  resourcesOmitted?: boolean;
 }
 
 export interface DictionaryFullEntryProps {
@@ -204,6 +205,9 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
       );
       const rich =
         linked?.entry ?? (await runtime().renderEntry(reference.dictionary, reference.term, true));
+      // The inline budget drops assets instead of failing; keep that visible so a
+      // reader does not mistake the asset-free article for the whole entry.
+      let resourcesOmitted = rich.assetsDropped || (linked === undefined && rich.skippedAssets > 0);
       let resourceKeys = linked?.resourceKeys;
       let document = rich.oversize
         ? null
@@ -220,13 +224,14 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
           ? null
           : buildIsolatedEntryDocument(plain.html, props.theme, mode, documentId);
         if (linked) resourceKeys = [];
+        resourcesOmitted = true;
       }
       if (stepGeneration !== generation) return;
       if (!document || "oversize" in document) {
         fallback("oversize");
         return;
       }
-      const step = { reference, document, resourceKeys };
+      const step = { reference, document, resourceKeys, resourcesOmitted };
       steps.update((list) => (push ? [...list, step] : [step]));
       phase.set("ready");
       if (!props.readOnly) scheduleReadyTimeout(stepGeneration, document.documentId);
@@ -462,6 +467,15 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
           class="px-2 pb-1 text-xs text-destructive"
         >
           {inlineError() ?? ""}
+        </Text>
+      </If>
+
+      <If when={activeStep()?.resourcesOmitted === true}>
+        <Text
+          testID="quick-translate-dictionary-full-entry-resource-notice"
+          class="px-2 pb-1 text-xs text-muted-foreground"
+        >
+          {t("dictionary.fullEntry.resourcesUnavailable")}
         </Text>
       </If>
 

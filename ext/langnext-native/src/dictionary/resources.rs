@@ -1,6 +1,6 @@
 //! Resource lookup for one local dictionary source.
 //!
-//! A source keeps its assets in a loose file tree, the primary MDD, or
+//! A source keeps its assets in its own loose folder, the primary MDD, or
 //! numbered MDD volumes. Every reader uses this resolver so rendering and
 //! direct reads share one precedence order and one source scope.
 
@@ -20,20 +20,21 @@ const RESOURCE_REDIRECT_PREFIX: &[u8] = &[
 pub(crate) struct DictionaryResources<'a> {
     /// The primary archive first, then numbered volumes in numeric order.
     archives: &'a [&'a Mdd],
-    /// The directory that holds the MDX. Loose assets live under it.
-    directory: Option<PathBuf>,
+    /// The folder that holds only this source's loose assets.
+    loose_root: Option<PathBuf>,
 }
 
 impl<'a> DictionaryResources<'a> {
     pub(crate) fn new(archives: &'a [&'a Mdd]) -> Self {
         Self {
             archives,
-            directory: None,
+            loose_root: None,
         }
     }
 
-    pub(crate) fn in_directory(mut self, directory: &Path) -> Self {
-        self.directory = Some(directory.to_path_buf());
+    /// Scopes loose assets to the folder owned by this MDX file.
+    pub(crate) fn for_dictionary(mut self, mdx_path: &Path) -> Self {
+        self.loose_root = loose_directory(mdx_path);
         self
     }
 
@@ -145,7 +146,7 @@ impl<'a> DictionaryResources<'a> {
     }
 
     fn loose_path(&self, href: &str) -> Option<PathBuf> {
-        companion_path(self.directory.as_deref()?, href)
+        companion_path(self.loose_root.as_deref()?, href)
     }
 }
 
@@ -210,7 +211,16 @@ fn resolve_in_archive(mdd: &Mdd, key: &str) -> Option<String> {
     None
 }
 
-/// A relative path that stays inside the dictionary directory.
+/// The loose-asset folder owned by one source: <stem>.files beside the MDX.
+///
+/// Two dictionaries can share a folder; they never share this folder.
+pub(crate) fn loose_directory(mdx_path: &Path) -> Option<PathBuf> {
+    let folder = mdx_path.parent()?;
+    let stem = mdx_path.file_stem()?;
+    Some(folder.join(format!("{}.files", stem.to_string_lossy())))
+}
+
+/// A relative path that stays inside the source's own loose folder.
 fn companion_path(directory: &Path, href: &str) -> Option<PathBuf> {
     let href = href.split(['?', '#']).next().unwrap_or(href).trim();
     if href.is_empty() || href.contains(':') || href.starts_with("//") {
@@ -274,7 +284,9 @@ pub(crate) fn numbered_mdds(mdx_path: &Path) -> Vec<PathBuf> {
     archives.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Whether a source has any resource archive, primary or numbered.
+/// Whether a source has any resource archive or loose folder.
 pub(crate) fn has_resources(mdx_path: &Path) -> bool {
-    companion_mdd(mdx_path).is_some() || !numbered_mdds(mdx_path).is_empty()
+    loose_directory(mdx_path).is_some_and(|directory| directory.is_dir())
+        || companion_mdd(mdx_path).is_some()
+        || !numbered_mdds(mdx_path).is_empty()
 }

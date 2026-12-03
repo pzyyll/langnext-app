@@ -6,7 +6,7 @@
 // dictionary whose redistribution terms are unclear. It uses only Node's zlib.
 
 import { crc32, deflateSync } from "node:zlib";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -171,6 +171,26 @@ const transportPng = (() => {
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
 })();
+// A compact 512x512 solid PNG for loose-asset ownership probes.
+const loosePng = (() => {
+  const side = 512;
+  const header = concat([u32be(side), u32be(side), Buffer.from([8, 2, 0, 0, 0])]);
+  const rows = Buffer.alloc(side * (1 + side * 3));
+  for (let y = 0; y < side; y += 1) {
+    for (let x = 0; x < side; x += 1) {
+      const start = y * (1 + side * 3) + 1 + x * 3;
+      rows[start] = 0x12;
+      rows[start + 1] = 0x6c;
+      rows[start + 2] = 0xe4;
+    }
+  }
+  return concat([
+    pixelPng.subarray(0, 8),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(rows)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+})();
 // Shift Ahem's table offsets by an aligned gap to exceed the inline limit.
 const transportFont = (() => {
   const ahem = readFileSync(join(here, "Ahem.ttf"));
@@ -292,6 +312,20 @@ const reportProbe = `function reportProbe(key) {
   link.click();
   link.remove();
 }`;
+
+// A loose asset beside this MDX must not belong to every dictionary in the folder.
+entries.push({
+  key: "loose-foreign",
+  record:
+    '<img id="foreign-loose" src="img/foreign-loose.png" alt="foreign loose image">' +
+    `<script>${reportProbe}
+    window.addEventListener("load", function () {
+      var image = document.getElementById("foreign-loose");
+      reportProbe(image instanceof HTMLImageElement && image.naturalWidth === 512
+        ? "foreign-own-loose-loaded" : "foreign-own-loose-missing");
+    });
+    </script>`,
+});
 
 function styleRetentionRecord(stylesheets, expectedStyle) {
   return stylesheets +
@@ -622,6 +656,29 @@ const volumeEntries = [
     record: '<link rel="stylesheet" href="loose.css">',
   },
   {
+    key: "loose-ownership",
+    record:
+      '<img id="own-loose" src="img/own-loose.png" alt="own loose image">' +
+      '<img id="foreign-loose" src="img/foreign-loose.png" alt="foreign loose image">' +
+      `<script>${reportProbe}
+      window.addEventListener("load", function () {
+        var own = document.getElementById("own-loose");
+        var foreign = document.getElementById("foreign-loose");
+        reportProbe(own instanceof HTMLImageElement && own.naturalWidth === 512
+          ? "owner-own-loose-loaded" : "owner-own-loose-missing");
+        reportProbe(foreign instanceof HTMLImageElement && foreign.naturalWidth === 512
+          ? "owner-foreign-loose-loaded" : "owner-foreign-loose-refused");
+      });
+      </script>`,
+  },
+  {
+    key: "inline-budget",
+    record:
+      '<link rel="stylesheet" href="css/background.css">' +
+      '<link rel="stylesheet" href="css/background.css">' +
+      '<p id="inline-budget-text">Inline budget entry</p>',
+  },
+  {
     key: "only-numbered",
     record: '<img src="img/one.png">',
   },
@@ -897,10 +954,18 @@ writeFileSync(join(here, "resources-v2.mdd"), buildMdd(primaryResources));
 writeFileSync(join(here, "resources-v2.1.mdd"), buildMdd(firstVolumeResources));
 writeFileSync(join(here, "resources-v2.2.mdd"), buildMdd(secondVolumeResources));
 writeFileSync(join(here, "other-resources.1.mdd"), buildMdd(otherVolumeResources));
+// Loose assets belong to the `<stem>.files` folder beside their own MDX. The
+// sibling `img/` file is the legacy shared scope that must stay unreadable.
+mkdirSync(join(here, "img"), { recursive: true });
+writeFileSync(join(here, "img", "foreign-loose.png"), loosePng);
+mkdirSync(join(here, "resources-v2.files", "img"), { recursive: true });
+writeFileSync(join(here, "resources-v2.files", "img", "own-loose.png"), loosePng);
+mkdirSync(join(here, "langnext-v2.files", "img"), { recursive: true });
+writeFileSync(join(here, "langnext-v2.files", "img", "foreign-loose.png"), loosePng);
 writeFileSync(
   join(here, "casefold-v2.mdx"),
   buildMdx(casefoldEntries, { title: "Langnext Casefold Dictionary", caseSensitive: "No" }),
 );
 console.log(
-  "wrote langnext-v2.mdx, langnext-v2.mdd, redirects-v2.mdx, casefold-v2.mdx, resources-v2.mdx, resources-v2.mdd, resources-v2.1.mdd, resources-v2.2.mdd, other-resources.1.mdd, navigation-v2.mdx, navigation-other.mdx",
+  "wrote langnext-v2.mdx, langnext-v2.mdd, redirects-v2.mdx, casefold-v2.mdx, resources-v2.mdx, resources-v2.mdd, resources-v2.1.mdd, resources-v2.2.mdd, other-resources.1.mdd, navigation-v2.mdx, navigation-other.mdx, loose asset folders",
 );

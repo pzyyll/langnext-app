@@ -80,6 +80,8 @@ export interface LocalRenderedEntry {
   html: string;
   oversize: boolean;
   skippedAssets: number;
+  /** The inline budget dropped this record's assets to fit the document. */
+  assetsDropped: boolean;
 }
 
 /** Classification of a candidate import path on disk. */
