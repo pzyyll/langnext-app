@@ -1080,10 +1080,8 @@ mod render {
     fn a_stylesheet_beside_the_dictionary_and_inline_style_are_kept() {
         let directory = temp_dir();
         let mdx = directory.path().join("test.mdx");
-        let loose = directory.path().join("test.files");
-        fs::create_dir_all(&loose).expect("loose folder");
         fs::write(
-            loose.join("nlwk.css"),
+            directory.path().join("nlwk.css"),
             b".each_first{color:#ffffff;background:#0072c6}",
         )
         .expect("css");
@@ -1136,14 +1134,12 @@ mod render {
     fn a_script_beside_the_dictionary_is_inlined_and_handlers_stay() {
         let directory = temp_dir();
         let mdx = directory.path().join("test.mdx");
-        let loose = directory.path().join("test.files");
-        fs::create_dir_all(&loose).expect("loose folder");
         fs::write(
-            loose.join("tabs.js"),
+            directory.path().join("tabs.js"),
             b"function js_display(s,num){return num;}",
         )
         .expect("script");
-        fs::write(loose.join("bad.js"), b"a</script><b>").expect("bad script");
+        fs::write(directory.path().join("bad.js"), b"a</script><b>").expect("bad script");
         let record = b"<script src=\"tabs.js\"></script><div onclick=\"js_display(this,0)\">tab</div><script src=\"https://example.com/x.js\"></script>";
         let mut assets = DictionaryResources::new(&[]).for_dictionary(&mdx);
         let result = renderer::render(record, true, &mut assets).expect("render");
@@ -1263,10 +1259,7 @@ mod mdx_parity_resources {
     fn mdx_parity_resource_resolution_prefers_a_loose_file() {
         let directory = temp_dir();
         let mdx = copy_volumes(directory.path());
-        let loose = directory.path().join("resources-v2.files");
-        fs::create_dir_all(&loose).expect("loose folder");
-        fs::write(loose.join("loose.css"), b".loose{color:red}").expect("loose css");
-        fs::write(directory.path().join("loose.css"), b".loose{color:blue}").expect("sibling css");
+        fs::write(directory.path().join("loose.css"), b".loose{color:red}").expect("sibling css");
         let token = issue_reference(&mdx).expect("reference");
         let rendered = render_entry_sync(&token, "loose", true).expect("render");
         assert!(rendered.html.contains("color:red"), "{}", rendered.html);
@@ -1331,7 +1324,7 @@ mod mdx_parity_resources {
     }
 
     #[test]
-    fn mdx_parity_loose_resources_beside_a_single_dictionary() {
+    fn mdx_parity_loose_resources_beside_the_dictionary() {
         let directory = temp_dir();
         let mdx = copy_volumes(directory.path());
         fs::write(directory.path().join("loose.css"), b".loose{color:red}").expect("sibling css");
@@ -1341,30 +1334,23 @@ mod mdx_parity_resources {
     }
 
     #[test]
-    fn mdx_parity_loose_resources_stay_with_their_dictionary() {
+    fn mdx_parity_loose_resources_resolve_from_the_dictionary_folder() {
         let directory = temp_dir();
         let ours = copy_volumes(directory.path());
         let theirs = copy_fixture(&v2_mdx(), directory.path(), "langnext-v2.mdx");
         copy_fixture(&v2_mdd(), directory.path(), "langnext-v2.mdd");
-        // A legacy sibling file belongs to neither source, even though it is valid.
+        // GoldenDict-ng resolves loose files from the MDX folder, local first.
         let shared = directory.path().join("img");
         fs::create_dir_all(&shared).expect("shared folder");
+        fs::write(shared.join("own-loose.png"), PNG_1X1).expect("own image");
         fs::write(shared.join("foreign-loose.png"), PNG_1X1).expect("shared image");
-        let ours_loose = directory.path().join("resources-v2.files/img");
-        fs::create_dir_all(&ours_loose).expect("our loose folder");
-        fs::write(ours_loose.join("own-loose.png"), PNG_1X1).expect("our image");
-        let theirs_loose = directory.path().join("langnext-v2.files/img");
-        fs::create_dir_all(&theirs_loose).expect("their loose folder");
-        fs::write(theirs_loose.join("foreign-loose.png"), PNG_1X1).expect("their image");
 
         let ours_token = issue_reference(&ours).expect("reference");
         let theirs_token = issue_reference(&theirs).expect("other reference");
-        assert!(read_resource_sync(&ours_token, "img/own-loose.png").is_ok());
-        assert_eq!(
-            read_resource_sync(&ours_token, "img/foreign-loose.png").unwrap_err(),
-            "missing"
-        );
-        assert!(read_resource_sync(&theirs_token, "img/foreign-loose.png").is_ok());
+        let ours_file = read_resource_sync(&ours_token, "img/foreign-loose.png").expect("owner");
+        let theirs_file =
+            read_resource_sync(&theirs_token, "img/foreign-loose.png").expect("other");
+        assert_eq!(ours_file, theirs_file);
 
         let rendered = render_entry_sync(&ours_token, "loose-ownership", true).expect("render");
         assert!(
@@ -1373,7 +1359,7 @@ mod mdx_parity_resources {
             rendered.html
         );
         assert!(
-            !rendered.html.contains("id=\"foreign-loose\""),
+            rendered.html.contains("id=\"foreign-loose\""),
             "{}",
             rendered.html
         );

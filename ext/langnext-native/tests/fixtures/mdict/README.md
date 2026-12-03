@@ -44,7 +44,7 @@ on purpose; the tests use only the cases listed here.
 11. `mixed` - `@@@LINK=css`; its target is appended after the first record.
 12. `Case` - HTML-only record with an image and no text.
 13. `case` - lowercase definition.
-14. `loose-foreign` - an image that must resolve only from `langnext-v2.files/`.
+14. `loose-foreign` - an image resolved from the fixture folder's `img/`.
 
 `langnext-v2.mdd` resources:
 
@@ -64,16 +64,12 @@ distinct: folding never strips accents.
 `redirects-v2.mdx` entries: `target`, `h1`-`h6` (one to six redirect hops),
 `loop-a`/`loop-b` (cycle), and `dangling` (missing target).
 
-Loose assets live in one folder per source: `<stem>.files` beside the MDX,
-for example `resources-v2.files/img/own-loose.png`. A folder that holds
-exactly one dictionary also lends that dictionary its sibling files, which
-keeps real single-file dictionaries with loose CSS and JS working. When a
-folder holds several dictionaries, sibling files are ambiguous and none of
-them may read the others'. This fixture folder holds many dictionaries, so
-`img/foreign-loose.png` is unreadable to both. The sibling file is a valid
-512 × 512 image; `resources-v2.files/` holds `img/own-loose.png`, and
-`langnext-v2.files/` holds a 128 × 128 `img/foreign-loose.png`. The different
-sizes make the other dictionary's control fail if it reads the wrong folder. `loose-ownership` in `resources-v2`
+Loose files are read relative to the MDX folder, and a loose file wins over
+the same key in an MDD. This matches GoldenDict-ng's MDX resource lookup.
+There is no per-dictionary loose folder. `img/own-loose.png` and
+`img/foreign-loose.png` are valid 512 × 512 images shared by every dictionary
+in this fixture folder. URL and session isolation stay separate: a URL issued
+for one dictionary's document is refused by another. `loose-ownership` in `resources-v2`
 must load only its own file; `loose-foreign` in `langnext-v2` loads the file
 from its own folder.
 

@@ -111,7 +111,7 @@ test("dictionary-resource-origin-isolation: refusals keep the entry and drawer s
   expect(Math.abs(offset() - before)).toBeLessThanOrEqual(2);
 });
 
-test("dictionary-resource-origin-isolation: loose assets stay with their dictionary", async () => {
+test("dictionary-resource-origin-isolation: loose assets resolve from the dictionary folder", async () => {
   const app = await open(
     "../../src/features/quick-translate/__tests__/dictionary-loose-ownership-app.tsx",
     {
@@ -134,9 +134,8 @@ test("dictionary-resource-origin-isolation: loose assets stay with their diction
   );
   const text = app.texts().join(" ");
   expect(text).toContain("owner-own-loose-loaded");
-  expect(text).toContain("owner-foreign-loose-refused");
+  expect(text).toContain("owner-foreign-loose-loaded");
   expect(text).toContain("foreign-own-loose-loaded");
-  expect(text).not.toContain("owner-foreign-loose-loaded");
 });
 
 test("a script-created pronunciation link sends audio instead of navigating", async () => {

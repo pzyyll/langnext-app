@@ -192,7 +192,6 @@ function solidPng(side, color) {
 }
 // The sizes differ so a probe cannot pass by reading the wrong folder.
 const loosePng = solidPng(512, [0x12, 0x6c, 0xe4]);
-const foreignLoosePng = solidPng(128, [0xe4, 0x6c, 0x12]);
 // Shift Ahem's table offsets by an aligned gap to exceed the inline limit.
 const transportFont = (() => {
   const ahem = readFileSync(join(here, "Ahem.ttf"));
@@ -315,7 +314,7 @@ const reportProbe = `function reportProbe(key) {
   link.remove();
 }`;
 
-// A loose asset beside this MDX must not belong to every dictionary in the folder.
+// A loose file beside the MDX resolves from that dictionary's folder.
 entries.push({
   key: "loose-foreign",
   record:
@@ -323,8 +322,7 @@ entries.push({
     `<script>${reportProbe}
     window.addEventListener("load", function () {
       var image = document.getElementById("foreign-loose");
-      reportProbe(image instanceof HTMLImageElement && image.naturalWidth === 128 &&
-        image.naturalHeight === 128
+      reportProbe(image instanceof HTMLImageElement && image.naturalWidth === 512
         ? "foreign-own-loose-loaded" : "foreign-own-loose-missing");
     });
     </script>`,
@@ -957,14 +955,10 @@ writeFileSync(join(here, "resources-v2.mdd"), buildMdd(primaryResources));
 writeFileSync(join(here, "resources-v2.1.mdd"), buildMdd(firstVolumeResources));
 writeFileSync(join(here, "resources-v2.2.mdd"), buildMdd(secondVolumeResources));
 writeFileSync(join(here, "other-resources.1.mdd"), buildMdd(otherVolumeResources));
-// Loose assets belong to the `<stem>.files` folder beside their own MDX. The
-// sibling `img/` file is the legacy shared scope that must stay unreadable.
+// Loose files sit beside the MDX and win over MDD volumes, as in GoldenDict-ng.
 mkdirSync(join(here, "img"), { recursive: true });
+writeFileSync(join(here, "img", "own-loose.png"), loosePng);
 writeFileSync(join(here, "img", "foreign-loose.png"), loosePng);
-mkdirSync(join(here, "resources-v2.files", "img"), { recursive: true });
-writeFileSync(join(here, "resources-v2.files", "img", "own-loose.png"), loosePng);
-mkdirSync(join(here, "langnext-v2.files", "img"), { recursive: true });
-writeFileSync(join(here, "langnext-v2.files", "img", "foreign-loose.png"), foreignLoosePng);
 writeFileSync(
   join(here, "casefold-v2.mdx"),
   buildMdx(casefoldEntries, { title: "Langnext Casefold Dictionary", caseSensitive: "No" }),

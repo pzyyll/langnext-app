@@ -1,8 +1,8 @@
 //! Resource lookup for one local dictionary source.
 //!
-//! A source keeps its assets in its own loose folder, the primary MDD, or
-//! numbered MDD volumes. Every reader uses this resolver so rendering and
-//! direct reads share one precedence order and one source scope.
+//! A source keeps loose files beside its MDX and its resources in the primary
+//! MDD or numbered MDD volumes. A loose file wins, as in GoldenDict-ng. Every
+//! reader uses this resolver so rendering and direct reads share one order.
 
 use std::collections::HashSet;
 use std::fs;
@@ -20,30 +20,21 @@ const RESOURCE_REDIRECT_PREFIX: &[u8] = &[
 pub(crate) struct DictionaryResources<'a> {
     /// The primary archive first, then numbered volumes in numeric order.
     archives: &'a [&'a Mdd],
-    /// This source's own loose folders, most specific first.
-    loose_roots: Vec<PathBuf>,
+    /// The folder that holds the MDX. Loose files there take precedence.
+    loose_root: Option<PathBuf>,
 }
 
 impl<'a> DictionaryResources<'a> {
     pub(crate) fn new(archives: &'a [&'a Mdd]) -> Self {
         Self {
             archives,
-            loose_roots: Vec::new(),
+            loose_root: None,
         }
     }
 
-    /// Scopes loose assets to the folders owned by this MDX file.
+    /// Resolves loose files relative to the folder that holds this MDX.
     pub(crate) fn for_dictionary(mut self, mdx_path: &Path) -> Self {
-        self.loose_roots.clear();
-        if let Some(own) = loose_directory(mdx_path) {
-            self.loose_roots.push(own);
-        }
-        // A folder with exactly one dictionary has no ambiguous owner, so its
-        // sibling files belong to that dictionary. A shared folder stays
-        // unreadable unless the file sits in the dictionary's own folder.
-        if let Some(folder) = exclusive_dictionary_folder(mdx_path) {
-            self.loose_roots.push(folder.to_path_buf());
-        }
+        self.loose_root = mdx_path.parent().map(Path::to_path_buf);
         self
     }
 
@@ -155,9 +146,7 @@ impl<'a> DictionaryResources<'a> {
     }
 
     fn loose_path(&self, href: &str) -> Option<PathBuf> {
-        self.loose_roots
-            .iter()
-            .find_map(|root| companion_path(root, href))
+        companion_path(self.loose_root.as_deref()?, href)
     }
 }
 
@@ -222,40 +211,8 @@ fn resolve_in_archive(mdd: &Mdd, key: &str) -> Option<String> {
     None
 }
 
-/// The loose-asset folder owned by one source: <stem>.files beside the MDX.
-///
-/// Two dictionaries can share a folder; they never share this folder.
-pub(crate) fn loose_directory(mdx_path: &Path) -> Option<PathBuf> {
-    let folder = mdx_path.parent()?;
-    let stem = mdx_path.file_stem()?;
-    Some(folder.join(format!("{}.files", stem.to_string_lossy())))
-}
-
-/// The folder that holds this MDX when it is the only dictionary there.
-fn exclusive_dictionary_folder(mdx_path: &Path) -> Option<&Path> {
-    let folder = mdx_path.parent()?;
-    let entries = fs::read_dir(folder).ok()?;
-    let mut dictionaries = 0usize;
-    for entry in entries.flatten() {
-        if entry
-            .path()
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("mdx"))
-        {
-            dictionaries += 1;
-            if dictionaries > 1 {
-                return None;
-            }
-        }
-    }
-    (dictionaries == 1).then_some(folder)
-}
-
-/// Whether a single-dictionary folder holds a non-dictionary file.
-fn has_sibling_assets(mdx_path: &Path) -> bool {
-    let Some(folder) = exclusive_dictionary_folder(mdx_path) else {
-        return false;
-    };
+/// Whether a dictionary folder holds a non-dictionary file.
+fn has_loose_files(folder: &Path) -> bool {
     let Ok(entries) = fs::read_dir(folder) else {
         return false;
     };
@@ -268,7 +225,7 @@ fn has_sibling_assets(mdx_path: &Path) -> bool {
     })
 }
 
-/// A relative path that stays inside the source's own loose folder.
+/// A relative path that stays inside the dictionary folder.
 fn companion_path(directory: &Path, href: &str) -> Option<PathBuf> {
     let href = href.split(['?', '#']).next().unwrap_or(href).trim();
     if href.is_empty() || href.contains(':') || href.starts_with("//") {
@@ -332,10 +289,9 @@ pub(crate) fn numbered_mdds(mdx_path: &Path) -> Vec<PathBuf> {
     archives.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Whether a source has any resource archive or loose folder.
+/// Whether a source has any resource archive or loose file.
 pub(crate) fn has_resources(mdx_path: &Path) -> bool {
-    loose_directory(mdx_path).is_some_and(|directory| directory.is_dir())
-        || has_sibling_assets(mdx_path)
+    mdx_path.parent().is_some_and(has_loose_files)
         || companion_mdd(mdx_path).is_some()
         || !numbered_mdds(mdx_path).is_empty()
 }
