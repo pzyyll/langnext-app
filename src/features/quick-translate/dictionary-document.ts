@@ -166,7 +166,8 @@ export function buildIsolatedEntryDocument(
   const fit = mode === "drawer";
   const assetPolicy =
     resourceScheme && /^langnext-[a-z0-9-]+$/.test(resourceScheme)
-      ? CSP.replace("img-src data:", `img-src data: ${resourceScheme}:`)
+      ? CSP.replace("img-src data:", `img-src data: ${resourceScheme}:`) +
+        `; media-src ${resourceScheme}:`
       : CSP;
   const inner = buildHtml(
     fragment,
@@ -188,6 +189,7 @@ export function buildIsolatedEntryDocument(
     }
     window.__nshPostAnchor = function (name) { send("host-anchor", name); };
     window.__nshScrollTo = function (offset) { send("host-scroll", null, offset); };
+    window.__nshRetireMedia = function () { send("host-retire-media"); };
     window.addEventListener("message", function (event) {
       var frame = entryFrame();
       if (!frame || event.source !== frame.contentWindow || event.origin !== "null" ||
@@ -209,7 +211,7 @@ export function buildIsolatedEntryDocument(
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style>${themeStyle(theme)}iframe{display:block;width:100%;height:${fit ? "auto" : "100vh"};border:0}</style>`,
     `<script>${shellScript}</script></head><body>`,
-    `<iframe id="${ENTRY_FRAME_ID}" sandbox="allow-scripts" srcdoc="${htmlAttribute(inner)}"></iframe>`,
+    `<iframe id="${ENTRY_FRAME_ID}" sandbox="allow-scripts" allow="autoplay 'none'" srcdoc="${htmlAttribute(inner)}"></iframe>`,
     "</body></html>",
   ].join("");
   if (exceedsEntryBudget(html)) return { oversize: true };
@@ -296,6 +298,12 @@ function buildEntryScript(
     if (event.source !== window.parent || !request || request.documentId !== documentId) return;
     if (request.type === "host-anchor" && typeof request.name === "string") postAnchor(request.name);
     else if (request.type === "host-scroll" && Number.isFinite(request.offset)) window.scrollTo(0, request.offset);
+    else if (request.type === "host-retire-media") {
+      document.querySelectorAll("audio,video").forEach(function (media) {
+        media.pause();
+        media.controls = false;
+      });
+    }
   });`
       : ""
   }

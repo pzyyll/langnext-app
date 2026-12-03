@@ -151,6 +151,79 @@ test("long-dictionary-audio: a missing recording does not change the drawer scro
   expect(Math.abs(offset() - before)).toBeLessThanOrEqual(2);
 });
 
+const ENTRY_WEBVIEW = "id:quick-translate-dictionary-full-entry-webview";
+
+function openMediaEntry(term: string) {
+  return open("../../src/features/quick-translate/__tests__/dictionary-inline-media-app.tsx", {
+    width: 900,
+    height: 640,
+    platform: "windows",
+    storage: { "__test.media.term": term },
+  });
+}
+
+async function waitForMediaControl(app: Awaited<ReturnType<typeof open>>) {
+  await app.waitUntil(
+    () =>
+      app
+        .texts()
+        .some((text) => /^(media-controlled|media-autoplay|media-control-omitted)$/.test(text)),
+    { timeout: 15_000 },
+  );
+  expect(app.texts()).toContain("media-controlled");
+  await app.wait(250);
+  expect(app.texts()).not.toContain("media-playing");
+}
+
+async function pressMediaPlay(app: Awaited<ReturnType<typeof open>>, x: number, y: number) {
+  const view = app.layout(ENTRY_WEBVIEW);
+  const surface = app.layout("id:media-test-surface");
+  if (!view || !surface) throw new Error("Media test surface is not laid out");
+  await app.press("id:media-test-surface", {
+    position: { x: view.x - surface.x + x, y: view.y - surface.y + y },
+  });
+}
+
+test("inline-dictionary-media: the audio control plays the local recording", async () => {
+  const app = await openMediaEntry("inline-audio");
+  await waitForMediaControl(app);
+  await pressMediaPlay(app, 26, 27);
+  await waitForText(app, "media-advanced", 8_000);
+  expect(app.texts()).toContain("media-playing");
+  expect(app.texts()).toContain("inline-audio");
+});
+
+test("inline-dictionary-media: the video control displays decoded frames", async () => {
+  const app = await openMediaEntry("inline-video");
+  await waitForMediaControl(app);
+  await pressMediaPlay(app, 25, 112);
+  await waitForText(app, "media-frame-320x160", 8_000);
+  await waitForText(app, "media-advanced", 8_000);
+  expect(app.texts()).toContain("inline-video");
+});
+
+test("inline-dictionary-media: a playable source child supplies the audio", async () => {
+  const app = await openMediaEntry("inline-source");
+  await waitForMediaControl(app);
+  await pressMediaPlay(app, 26, 27);
+  await waitForText(app, "media-advanced", 8_000);
+  expect(app.texts()).toContain("media-playing");
+  expect(app.texts()).toContain("inline-source");
+});
+
+test("inline-dictionary-media: switching entries pauses a playing frame before replacement", async () => {
+  const app = await openMediaEntry("inline-audio");
+  await waitForMediaControl(app);
+  await pressMediaPlay(app, 26, 27);
+  await waitForText(app, "media-advanced", 8_000);
+  await app.press("id:media-switch-entry");
+  await waitForText(app, "media-replacement-pending", 5_000);
+  await waitForText(app, "media-paused", 2_500);
+  expect(app.texts()).not.toContain("media-ended");
+  await app.press("id:media-show-replacement");
+  expect(app.texts()).toContain("only-numbered");
+});
+
 test("entry-isolation: a dictionary script runs without access to the host document", async () => {
   const app = await openEntry("start-isolation");
   await app.waitUntil(

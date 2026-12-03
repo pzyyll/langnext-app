@@ -137,10 +137,10 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 
 **Seam:** Entry. **Depends on:** Task 6. **Files:** `dictionary/{render,resource_origin}.rs`, `dictionary-document.ts`, and the Windows parity test and app.
 
-- [ ] **Red:** Use a known playable local `<audio>` entry. Verify the media element can play by user action without navigation. Repeat for `<video>` and `<source>` in separate cycles. Verify that a switch to another entry stops playback.
-- [ ] **Green:** Preserve the supported media elements and controls. Serve approved local resources through the same service with correct MIME types. Implement byte-range responses only as needed by a playback or seek test. Keep playback within the entry; do not enable autoplay, external media sources, or shell launch.
+- [x] **Red:** The production drawer omitted the controls for the local WAV, the H.264 MP4, and the audio with a source child. Once those controls played, the old frame continued to play when a test held its replacement pending.
+- [x] **Green:** Keep native controls and local sources. Serve the WAV and H.264 MP4 through the existing lease with the correct MIME types. The tested full responses do not need byte ranges. Do not grant autoplay or remote playback. When a read-only drawer keeps an old document visible during a load, pause its media before replacing it. Closing the view disposes its frame and lease.
 
-**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter inline-dictionary-media`. Red: the renderer omits the media control. Green: supported media plays within the entry and releases its session on close.
+**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter inline-dictionary-media`. On Windows, pointer clicks start playback and advance the local media clock. The video presents decoded 320 × 160 frames. The source child plays after an unusable source is skipped. The pause test holds the outgoing frame and checks that its clock stops before the next render completes. The Windows isolation gate separately verifies zero requests to a disallowed media endpoint.
 
 ### Task 10: Qualify Additional Local Resource Types
 

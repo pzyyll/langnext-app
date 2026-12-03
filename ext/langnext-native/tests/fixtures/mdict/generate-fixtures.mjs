@@ -390,6 +390,20 @@ const volumeEntries = [
   { key: "font-decoded", record: "<p>The local font decoded and changed text width.</p>" },
   { key: "font-missing", record: "<p>The local font was not applied.</p>" },
   {
+    key: "inline-audio",
+    record: '<audio id="media-probe" controls autoplay src="audio/long-tone.wav"></audio>',
+  },
+  {
+    key: "inline-video",
+    record: '<video id="media-probe" width="320" height="160" controls autoplay src="video/inline.mp4"></video>',
+  },
+  {
+    key: "inline-source",
+    record: '<audio id="media-probe" controls>' +
+      '<source src="audio/absent.wav" type="audio/wav">' +
+      '<source src="audio/long-tone.wav" type="audio/wav"></audio>',
+  },
+  {
     key: "long-pronunciation",
     record: `<p>Six-second pronunciation</p>
       <a id="long-sound" href="sound://audio/long-tone.wav">Play recording</a>
@@ -479,6 +493,7 @@ const firstVolumeResources = [
   { key: "\\fonts\\Ahem-padded.ttf", data: transportFont },
   { key: "\\audio\\long-tone.wav", data: longWav },
   { key: "\\audio\\short-tone.wav", data: wav },
+  { key: "\\video\\inline.mp4", data: readFileSync(join(here, "inline-video.mp4")) },
 ];
 
 const secondVolumeResources = [

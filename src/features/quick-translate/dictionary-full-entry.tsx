@@ -183,7 +183,9 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     // A read-only page that is already shown keeps its frame and height until the
     // next document is ready, so switching dictionaries does not blank the drawer.
     const keepShown = props.readOnly && !push && activeStep() !== null;
-    if (!keepShown) {
+    if (keepShown) {
+      addressShell("window.__nshRetireMedia?.()");
+    } else {
       phase.set("loading");
       contentHeight.set(0);
       reportHeight(null);

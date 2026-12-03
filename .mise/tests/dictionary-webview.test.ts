@@ -57,6 +57,7 @@ test("dictionary-resource-origin-isolation: the production view refuses forbidde
   expect(results).toContain("escaped-refused");
   expect(results).toContain("retired-refused");
   expect(results).toContain("external-image-refused");
+  expect(results).toContain("external-media-refused");
   expect(results).toContain("top-attempted");
 });
 

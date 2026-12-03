@@ -15,6 +15,7 @@ const PROBE_PATHS = [
   LOOPBACK.resourceFramePath,
   LOOPBACK.resourceTopPath,
   LOOPBACK.resourceImagePath,
+  LOOPBACK.resourceMediaPath,
 ];
 const CONTROL_TIMEOUT_MS = 5_000;
 const counts = new Map([...CONTROL_PATHS, ...PROBE_PATHS].map((path) => [path, 0]));

@@ -11,7 +11,10 @@ use nsh_core::{
     web_resource::{WebResource, WebResourceRequest},
 };
 
-use super::{read_resource_sync, render::sniff_image};
+use super::{
+    read_resource_sync,
+    render::{sniff_image, sniff_media},
+};
 
 pub(super) const RESOURCE_SCHEME: &str = "langnext-mdx-resource";
 /// Caps pending reads for one visible document. A single worker serves its archive.
@@ -89,7 +92,7 @@ fn resource_handler(
                         }
                     };
                     if live.load(Ordering::Acquire)
-                        && let Some(mime) = sniff_image(&bytes)
+                        && let Some(mime) = sniff_image(&bytes).or_else(|| sniff_media(&bytes))
                     {
                         request.respond(WebResource::new(mime, bytes));
                     }

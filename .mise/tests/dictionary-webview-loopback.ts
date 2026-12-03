@@ -10,6 +10,7 @@ export const DICTIONARY_WEBVIEW_LOOPBACK = {
   resourceFramePath: "/resource-frame-probe",
   resourceTopPath: "/resource-top-probe",
   resourceImagePath: "/resource-image-probe",
+  resourceMediaPath: "/resource-media-probe",
   selfCheckPath: "/listener-self-check",
   controlPath: "/listener-test-control",
 } as const;

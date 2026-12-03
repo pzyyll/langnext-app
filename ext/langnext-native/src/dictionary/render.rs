@@ -349,6 +349,10 @@ fn render_element(
             render_image(element, context);
             return;
         }
+        "audio" | "video" => {
+            render_media(node, element, context);
+            return;
+        }
         "a" | "area" => {
             render_link(node, element, context);
             return;
@@ -745,6 +749,71 @@ fn resolve_srcset(raw: &str, src_len: usize, context: &mut RenderContext<'_, '_>
     out
 }
 
+fn render_media(
+    node: NodeRef<'_, Node>,
+    element: &scraper::node::Element,
+    context: &mut RenderContext<'_, '_>,
+) {
+    let src = element
+        .attr("src")
+        .and_then(|raw| resolve_media_url(raw, context));
+    let sources: Vec<_> = if src.is_none() {
+        node.children()
+            .filter_map(|child| {
+                let source = child
+                    .value()
+                    .as_element()
+                    .filter(|node| node.name() == "source")?;
+                let url = resolve_media_url(source.attr("src")?, context)?;
+                Some((source, url))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if src.is_none() && sources.is_empty() {
+        return;
+    }
+    let tag = element.name();
+    context.out.push('<');
+    context.out.push_str(tag);
+    context.out.push_str(" controls preload=\"none\" controlslist=\"nodownload noremoteplayback\" disableremoteplayback disablepictureinpicture");
+    if let Some(src) = src {
+        write_attribute(&mut context.out, "src", &src);
+    }
+    write_global_attributes(element, context);
+    context.out.push('>');
+    for (source, url) in sources {
+        context.out.push_str("<source");
+        write_attribute(&mut context.out, "src", &url);
+        for name in ["type", "media"] {
+            if let Some(value) = source.attr(name) {
+                write_attribute(&mut context.out, name, value);
+            }
+        }
+        context.out.push('>');
+    }
+    context.out.push_str("</");
+    context.out.push_str(tag);
+    context.out.push('>');
+}
+
+fn resolve_media_url(raw: &str, context: &mut RenderContext<'_, '_>) -> Option<String> {
+    if !context.include_assets {
+        return None;
+    }
+    let src = decode_component(raw.trim());
+    if src.is_empty()
+        || has_scheme(&src)
+        || src.starts_with("//")
+        || src.starts_with("\\\\")
+        || src.split(['/', '\\']).any(|part| part == "..")
+    {
+        return None;
+    }
+    issue_resource_url(&src, context)
+}
+
 fn issue_resource_url(src: &str, context: &mut RenderContext<'_, '_>) -> Option<String> {
     let links = context.resource_links.as_mut()?;
     context.assets.resolve(src).map(|key| links.issue(key))
@@ -917,6 +986,16 @@ fn sniff_font(bytes: &[u8]) -> Option<&'static str> {
         b"\0\x01\0\0" => Some("font/ttf"),
         b"OTTO" => Some("font/otf"),
         _ => None,
+    }
+}
+
+pub(super) fn sniff_media(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+        Some("audio/wav")
+    } else if bytes.get(4..8) == Some(b"ftyp") {
+        Some("video/mp4")
+    } else {
+        None
     }
 }
 

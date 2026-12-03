@@ -33,6 +33,7 @@ function GateApp(props: {
   foreign: string;
   navigation: string;
   subresource: string;
+  media: string;
   top: string;
 }) {
   const reference = signal(props.first);
@@ -53,7 +54,8 @@ function GateApp(props: {
           check("out-of-bounds", ${JSON.stringify(boundary + result.resourceKeys.length)}),
           check("escaped", ${JSON.stringify(boundary + "../outside.png")}),
           check("retired", ${JSON.stringify(retired)}),
-          check("external-image", ${JSON.stringify(props.subresource)})
+          check("external-image", ${JSON.stringify(props.subresource)}),
+          checkMedia(${JSON.stringify(props.media)})
         ]).then(function () {
           report("top-attempted");
           try { window.top.location.assign(${JSON.stringify(props.top)}); } catch {}
@@ -76,6 +78,22 @@ function GateApp(props: {
             img.onload = function () { finish(img.naturalWidth > 0 ? "loaded" : "refused"); };
             img.onerror = function () { finish("refused"); };
             img.src = url;
+          });
+        }
+        function checkMedia(url) {
+          return new Promise(function (resolve) {
+            var audio = document.createElement("audio");
+            function finish(status) {
+              report("external-media-" + status);
+              audio.remove();
+              resolve();
+            }
+            audio.addEventListener("error", function () { finish("refused"); }, { once: true });
+            audio.addEventListener("loadedmetadata", function () { finish("loaded"); }, { once: true });
+            audio.preload = "auto";
+            audio.src = url;
+            document.body.appendChild(audio);
+            audio.load();
           });
         }
         window.addEventListener("load", function () { ${code} });
@@ -122,6 +140,7 @@ void (async () => {
       navigation={origin + LOOPBACK.resourceFramePath}
       top={origin + LOOPBACK.resourceTopPath}
       subresource={origin + LOOPBACK.resourceImagePath}
+      media={origin + LOOPBACK.resourceMediaPath}
     />
   ));
 })();
