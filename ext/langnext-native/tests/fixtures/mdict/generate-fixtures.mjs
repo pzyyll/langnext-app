@@ -352,6 +352,24 @@ function autoClick(id, delay) {
 
 const navigationEntries = [
   {
+    key: "start-isolation",
+    record:
+      "<p>Entry isolation probe</p>" +
+      "<script>setTimeout(function(){" +
+      "var outcome='entry-unisolated';" +
+      "if(window.parent!==window){try{void window.parent.document;}catch(e){outcome='entry-isolated';}}" +
+      "var a=document.createElement('a');a.href='entry://'+outcome;" +
+      "document.body.appendChild(a);a.click();},150);</script>",
+  },
+  {
+    key: "entry-isolated",
+    record: "<p>Entry script cannot read its parent.</p>",
+  },
+  {
+    key: "entry-unisolated",
+    record: "<p>Entry script is not isolated.</p>",
+  },
+  {
     key: "start-local",
     record:
       filler("start line", 70) +

@@ -50,6 +50,15 @@ test("entry-style: a checkbox label toggles a dictionary sense", async () => {
   expect(app.texts()).toContain("style: block to none");
 });
 
+test("entry-isolation: a dictionary script runs without access to the host document", async () => {
+  const app = await openEntry("start-isolation");
+  await app.waitUntil(
+    () => app.texts().some((text) => text === "entry-isolated" || text === "entry-unisolated"),
+    { timeout: 15_000 },
+  );
+  expect(app.texts()).toContain("entry-isolated");
+});
+
 test("entry-navigation: a fragment link scrolls the outer drawer", async () => {
   const app = await openEntry("start-local");
   await waitForText(app, "deep");

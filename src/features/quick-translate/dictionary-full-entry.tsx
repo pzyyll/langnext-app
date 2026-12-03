@@ -23,10 +23,9 @@ import { appFontStyle } from "../settings/font";
 import { resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
 import { createDictionaryAudio, type DictionaryAudio } from "./dictionary-audio";
 import {
-  buildEntryDocument,
-  buildEntryMeasureScript,
+  buildIsolatedEntryDocument,
   parseEntryBridgeMessage,
-  type EntryDocument,
+  type IsolatedEntryDocument,
   type EntryDocumentTheme,
 } from "./dictionary-document";
 
@@ -55,7 +54,7 @@ export interface DictionaryAnchorRequest {
 
 interface FullEntryStep {
   reference: DictionaryFullEntryReference;
-  document: EntryDocument;
+  document: IsolatedEntryDocument;
 }
 
 export interface DictionaryFullEntryProps {
@@ -174,11 +173,16 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     readyDocumentId = null;
     inlineError.set(null);
     try {
+      const mode = props.readOnly ? "drawer" : "full";
       const rich = await runtime().renderEntry(reference.dictionary, reference.term, true);
-      let document = rich.oversize ? null : buildEntryDocument(rich.html, props.theme);
+      let document = rich.oversize
+        ? null
+        : buildIsolatedEntryDocument(rich.html, props.theme, mode);
       if (!document || "oversize" in document) {
         const plain = await runtime().renderEntry(reference.dictionary, reference.term, false);
-        document = plain.oversize ? null : buildEntryDocument(plain.html, props.theme);
+        document = plain.oversize
+          ? null
+          : buildIsolatedEntryDocument(plain.html, props.theme, mode);
       }
       if (stepGeneration !== generation) return;
       if (!document || "oversize" in document) {
@@ -214,9 +218,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   };
 
   const scrollToAnchor = (anchor: string) => {
-    web?.injectJavaScript(
-      `(function(){var el=document.getElementById(${JSON.stringify(anchor)})||document.getElementsByName(${JSON.stringify(anchor)})[0];if(el){el.scrollIntoView({block:"start"});}})()`,
-    );
+    web?.injectJavaScript(`window.__nshPostAnchor?.(${JSON.stringify(anchor)})`);
   };
 
   const navigate = async (key: string, anchor: string | null) => {
@@ -294,7 +296,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         if (props.onAnchor) {
           props.onAnchor(message.offset);
         } else if (message.offset >= 0) {
-          web?.injectJavaScript("window.scrollTo(0, " + message.offset + ")");
+          web?.injectJavaScript(`window.__nshScrollTo?.(${message.offset})`);
         }
         return;
       case "sound":
@@ -328,11 +330,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
       return;
     }
     sentAnchorSeq = request.seq;
-    web?.injectJavaScript(
-      '(function(){var f=window.__nshPostAnchor;if(typeof f==="function")f(' +
-        JSON.stringify(request.name) +
-        ");})()",
-    );
+    scrollToAnchor(request.name);
   });
 
   effect(() => {
@@ -417,11 +415,6 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
             web = node;
           }}
           html={activeStep()?.document.html ?? ""}
-          injectedJavaScript={
-            props.readOnly
-              ? buildEntryMeasureScript(activeStep()?.document.documentId ?? "")
-              : (activeStep()?.document.bridgeScript ?? "")
-          }
           javaScriptEnabled={true}
           scrollable={!(props.readOnly && contentHeight() > 0)}
           class={props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1"}

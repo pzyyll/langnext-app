@@ -11,6 +11,7 @@
 export const ENTRY_DOCUMENT_MAX_BYTES = 1_572_864;
 
 const ENTRY_CONTENT_ROOT_ID = "nsh-entry-root";
+const ENTRY_FRAME_ID = "nsh-entry-frame";
 const DEFAULT_FONT_SIZE = 16;
 const CSP =
   "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'";
@@ -39,6 +40,8 @@ export interface EntryDocument {
   documentId: string;
   bridgeScript: string;
 }
+
+export type IsolatedEntryDocument = Pick<EntryDocument, "html" | "documentId">;
 
 export type EntryBridgeMessage =
   | { type: "ready"; documentId: string }
@@ -102,7 +105,12 @@ function themeStyle(theme: EntryDocumentTheme): string {
   ].join("");
 }
 
-function buildHtml(fragment: string, theme: EntryDocumentTheme, documentId: string): string {
+function buildHtml(
+  fragment: string,
+  theme: EntryDocumentTheme,
+  documentId: string,
+  frameScript?: string,
+): string {
   return [
     "<!DOCTYPE html><html><head>",
     `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
@@ -110,6 +118,7 @@ function buildHtml(fragment: string, theme: EntryDocumentTheme, documentId: stri
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style>${themeStyle(theme)}</style>`,
     "</head><body>",
+    frameScript ? `<script>${frameScript}</script>` : "",
     `<div id="${ENTRY_CONTENT_ROOT_ID}" data-nsh-document-id="${htmlAttribute(documentId)}">`,
     fragment,
     "</div></body></html>",
@@ -130,12 +139,69 @@ export function buildEntryDocument(
   documentId: string = crypto.randomUUID(),
 ): EntryDocument | { oversize: true } {
   const html = buildHtml(fragment, theme, documentId);
-  const utf8Bytes = new TextEncoder().encode(html).byteLength;
-  const utf16Bytes = html.length * 2;
-  if (utf8Bytes > ENTRY_DOCUMENT_MAX_BYTES || utf16Bytes > ENTRY_DOCUMENT_MAX_BYTES) {
-    return { oversize: true };
-  }
+  if (exceedsEntryBudget(html)) return { oversize: true };
   return { html, documentId, bridgeScript: buildEntryBridgeScript(documentId) };
+}
+
+function exceedsEntryBudget(html: string): boolean {
+  return (
+    html.length * 2 > ENTRY_DOCUMENT_MAX_BYTES ||
+    new TextEncoder().encode(html).byteLength > ENTRY_DOCUMENT_MAX_BYTES
+  );
+}
+
+function scriptString(value: string): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+/** Keeps the dictionary script in an opaque origin, separate from the host bridge. */
+export function buildIsolatedEntryDocument(
+  fragment: string,
+  theme: EntryDocumentTheme,
+  mode: "drawer" | "full",
+  documentId: string = crypto.randomUUID(),
+): IsolatedEntryDocument | { oversize: true } {
+  const fit = mode === "drawer";
+  const inner = buildHtml(fragment, theme, documentId, buildEntryScript(documentId, mode, "frame"));
+  const policy = CSP + "; frame-src 'none'";
+  const shellScript = `(function () {
+    "use strict";
+    var documentId = ${scriptString(documentId)};
+    function entryFrame() { return document.getElementById("${ENTRY_FRAME_ID}"); }
+    function send(type, name, offset) {
+      var frame = entryFrame();
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage({documentId: documentId, type: type, name: name, offset: offset}, "*");
+      }
+    }
+    window.__nshPostAnchor = function (name) { send("host-anchor", name); };
+    window.__nshScrollTo = function (offset) { send("host-scroll", null, offset); };
+    window.addEventListener("message", function (event) {
+      var frame = entryFrame();
+      if (!frame || event.source !== frame.contentWindow || event.origin !== "null" ||
+          typeof event.data !== "string") return;
+      var message;
+      try { message = JSON.parse(event.data); } catch (error) { return; }
+      if (!message || message.documentId !== documentId ||
+          ["ready", "height", "entry", "anchor", "sound"].indexOf(message.type) < 0) return;
+      if (${fit} && message.type === "height" && Number.isFinite(message.height) && message.height >= 0) {
+        frame.style.height = Math.round(message.height) + "px";
+      }
+      if (window.nsh) window.nsh.postMessage(event.data);
+    });
+  })();`;
+  const html = [
+    "<!DOCTYPE html><html><head>",
+    `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<style>${themeStyle(theme)}iframe{display:block;width:100%;height:${fit ? "auto" : "100vh"};border:0}</style>`,
+    `<script>${shellScript}</script></head><body>`,
+    `<iframe id="${ENTRY_FRAME_ID}" sandbox="allow-scripts" srcdoc="${htmlAttribute(inner)}"></iframe>`,
+    "</body></html>",
+  ].join("");
+  if (exceedsEntryBudget(html)) return { oversize: true };
+  return { html, documentId };
 }
 
 /** Sizes the dictionary HTML in the drawer and forwards local actions. */
@@ -148,12 +214,16 @@ export function buildEntryBridgeScript(documentId: string): string {
   return buildEntryScript(documentId, "full");
 }
 
-function buildEntryScript(documentId: string, mode: "drawer" | "full"): string {
+function buildEntryScript(
+  documentId: string,
+  mode: "drawer" | "full",
+  transport: "native" | "frame" = "native",
+): string {
   const measurement =
     mode === "drawer" ? "Math.max(root.offsetHeight, box.height)" : "root.scrollHeight";
   return `(function () {
   "use strict";
-  var documentId = ${JSON.stringify(documentId)};
+  var documentId = ${scriptString(documentId)};
   var rootId = "${ENTRY_CONTENT_ROOT_ID}";
   var soundScheme = "${SOUND_LINK_SCHEME}";
   var entryScheme = "entry://";
@@ -162,9 +232,12 @@ function buildEntryScript(documentId: string, mode: "drawer" | "full"): string {
 
   function post(message) {
     try {
-      if (window.nsh && typeof window.nsh.postMessage === "function") {
-        window.nsh.postMessage(JSON.stringify(message));
+      ${
+        transport === "frame"
+          ? 'window.parent.postMessage(JSON.stringify(message), "*");'
+          : 'if (window.nsh && typeof window.nsh.postMessage === "function") window.nsh.postMessage(JSON.stringify(message));'
       }
+
     } catch (error) {
       // The host went away; there is no one left to report to.
     }
@@ -204,6 +277,16 @@ function buildEntryScript(documentId: string, mode: "drawer" | "full"): string {
 
   // The host asks for one anchor after a document becomes ready.
   window.__nshPostAnchor = postAnchor;
+  ${
+    transport === "frame"
+      ? `window.addEventListener("message", function (event) {
+    var request = event.data;
+    if (event.source !== window.parent || !request || request.documentId !== documentId) return;
+    if (request.type === "host-anchor" && typeof request.name === "string") postAnchor(request.name);
+    else if (request.type === "host-scroll" && Number.isFinite(request.offset)) window.scrollTo(0, request.offset);
+  });`
+      : ""
+  }
 
   function postEntry(rest) {
     var hash = rest.indexOf("#");
