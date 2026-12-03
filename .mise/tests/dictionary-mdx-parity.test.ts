@@ -50,6 +50,15 @@ test("entry-style: a checkbox label toggles a dictionary sense", async () => {
   expect(app.texts()).toContain("style: block to none");
 });
 
+test("dictionary-resource-origin-isolation: WebView2 decodes a large image in a numbered MDD", async () => {
+  const app = await openEntry("transport-image");
+  await app.waitUntil(
+    () => app.texts().some((text) => text === "transport-decoded" || text === "transport-missing"),
+    { timeout: 15_000 },
+  );
+  expect(app.texts()).toContain("transport-decoded");
+});
+
 test("entry-isolation: a dictionary script runs without access to the host document", async () => {
   const app = await openEntry("start-isolation");
   await app.waitUntil(

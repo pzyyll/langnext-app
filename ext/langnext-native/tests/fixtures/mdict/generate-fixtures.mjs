@@ -5,7 +5,7 @@
 // The writer is intentionally local: the fixtures must not depend on a demo
 // dictionary whose redistribution terms are unclear. It uses only Node's zlib.
 
-import { deflateSync } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -153,6 +153,24 @@ const pixelPng = Buffer.from(
   "base64",
 );
 const largePng = Buffer.concat([pixelPng, Buffer.alloc(520 * 1024, 0x5a)]);
+
+function pngChunk(type, bytes) {
+  const checksumInput = concat([Buffer.from(type, "ascii"), bytes]);
+  return concat([u32be(bytes.length), checksumInput, u32be(crc32(checksumInput))]);
+}
+
+const transportPng = (() => {
+  const side = 512;
+  const header = concat([u32be(side), u32be(side), Buffer.from([8, 2, 0, 0, 0])]);
+  // An uncompressed RGB stream gives a valid large PNG without a large MDD fixture.
+  const rows = Buffer.alloc(side * (1 + side * 3));
+  return concat([
+    pixelPng.subarray(0, 8),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(rows, { level: 0 })),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+})();
 // A short, playable PCM WAV: 8 kHz mono 16-bit, 60 ms of a 440 Hz tone.
 const wav = (() => {
   const sampleRate = 8000;
@@ -246,6 +264,19 @@ const redirectEntries = [
 
 const volumeEntries = [
   {
+    key: "transport-image",
+    record:
+      '<img id="large-resource" src="img/transport.png" alt="">' +
+      '<script>window.addEventListener("load",function(){setTimeout(function(){' +
+      'var img=document.getElementById("large-resource");' +
+      'var link=document.createElement("a");' +
+      'link.href="entry://"+(img&&img.naturalWidth===512&&img.naturalHeight===512?' +
+      '"transport-decoded":"transport-missing");' +
+      'document.body.appendChild(link);link.click();},100);});</script>',
+  },
+  { key: "transport-decoded", record: "<p>The large resource decoded.</p>" },
+  { key: "transport-missing", record: "<p>The large resource did not decode.</p>" },
+  {
     key: "volumes",
     record:
       '<link rel="stylesheet" href="css/style.css">' +
@@ -299,7 +330,10 @@ const primaryResources = [
   { key: "\\redirect\\loop-b.png", data: mddRedirect("redirect/loop-a.png") },
 ];
 
-const firstVolumeResources = [{ key: "\\img\\one.png", data: pixelPng }];
+const firstVolumeResources = [
+  { key: "\\img\\one.png", data: pixelPng },
+  { key: "\\img\\transport.png", data: transportPng },
+];
 
 const secondVolumeResources = [
   { key: "\\css\\style.css", data: Buffer.from(".volume{color:green}") },

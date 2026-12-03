@@ -110,10 +110,11 @@ function buildHtml(
   theme: EntryDocumentTheme,
   documentId: string,
   frameScript?: string,
+  policy = CSP,
 ): string {
   return [
     "<!DOCTYPE html><html><head>",
-    `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
+    `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style>${themeStyle(theme)}</style>`,
@@ -160,10 +161,21 @@ export function buildIsolatedEntryDocument(
   theme: EntryDocumentTheme,
   mode: "drawer" | "full",
   documentId: string = crypto.randomUUID(),
+  imageScheme?: string,
 ): IsolatedEntryDocument | { oversize: true } {
   const fit = mode === "drawer";
-  const inner = buildHtml(fragment, theme, documentId, buildEntryScript(documentId, mode, "frame"));
-  const policy = CSP + "; frame-src 'none'";
+  const assetPolicy =
+    imageScheme && /^langnext-[a-z0-9-]+$/.test(imageScheme)
+      ? CSP.replace("img-src data:", `img-src data: ${imageScheme}:`)
+      : CSP;
+  const inner = buildHtml(
+    fragment,
+    theme,
+    documentId,
+    buildEntryScript(documentId, mode, "frame"),
+    assetPolicy,
+  );
+  const policy = assetPolicy + "; frame-src 'none'";
   const shellScript = `(function () {
     "use strict";
     var documentId = ${scriptString(documentId)};

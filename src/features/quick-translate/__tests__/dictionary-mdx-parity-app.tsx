@@ -13,6 +13,7 @@ import type { QuickSpeechCoordinator } from "../speech";
 const FIXTURES = [
   "ext/langnext-native/tests/fixtures/mdict/navigation-v2.mdx",
   "ext/langnext-native/tests/fixtures/mdict/navigation-other.mdx",
+  "ext/langnext-native/tests/fixtures/mdict/resources-v2.mdx",
 ];
 
 const speech = {

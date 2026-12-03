@@ -5,7 +5,7 @@ import {
 } from "./dictionary-webview-loopback";
 
 // Run through run-dictionary-webview.mjs: the gate needs WebView2 and a live listener.
-test("the inline document reports ready, blocks page scripts, and refuses remote navigation", async () => {
+test("the inline fallback isolates dictionary scripts and refuses remote navigation", async () => {
   const app = await open(
     "../../src/features/quick-translate/__tests__/dictionary-webview-app.tsx",
     {
@@ -19,21 +19,45 @@ test("the inline document reports ready, blocks page scripts, and refuses remote
     timeout: 15_000,
   });
   expect(app.shows("id:gate-build")).toBe(false);
-  await app.waitUntil(() => app.texts().some((text) => text.includes("page-script-blocked")), {
-    timeout: 8000,
-  });
-  expect(app.texts().some((text) => text.includes("page-script-ran"))).toBe(false);
-
-  // The host-injected script navigates to a host the empty grant forbids; the CSP
-  // also blocks the remote subresource the fragment references.
-  await app.waitUntil(() => app.texts().some((text) => text.includes("ERR_ACCESS_DENIED")), {
-    timeout: 8000,
-  });
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes('"key":"isolated-navigation-attempt"')),
+    {
+      timeout: 8000,
+    },
+  );
+  // The listener must observe neither the navigation nor the remote image.
+  await app.wait(750);
   expect(
     app.shows(
       `id:gate-navigation >> text:${DICTIONARY_WEBVIEW_ORIGIN}${DICTIONARY_WEBVIEW_LOOPBACK.navigationPath}`,
     ),
   ).toBe(false);
+});
+
+test("dictionary-resource-origin-isolation: the production view refuses forbidden requests", async () => {
+  const app = await open(
+    "../../src/features/quick-translate/__tests__/dictionary-resource-gate-app.tsx",
+    {
+      width: 900,
+      height: 640,
+      platform: "windows",
+      storage: { "__test.resourceGate.origin": DICTIONARY_WEBVIEW_ORIGIN },
+    },
+  );
+  await app.waitUntil(() => app.texts().some((text) => text.includes("frame-attempted")), {
+    timeout: 15_000,
+  });
+  // Give the listener time to observe requests, not only the browser's denial.
+  await app.wait(750);
+  const results = app.texts().join(" ");
+  expect(results).toContain("old-current-loaded");
+  expect(results).toContain("current-loaded");
+  expect(results).toContain("cross-source-refused");
+  expect(results).toContain("out-of-bounds-refused");
+  expect(results).toContain("escaped-refused");
+  expect(results).toContain("retired-refused");
+  expect(results).toContain("external-image-refused");
+  expect(results).toContain("top-attempted");
 });
 
 test("a script-created pronunciation link sends audio instead of navigating", async () => {

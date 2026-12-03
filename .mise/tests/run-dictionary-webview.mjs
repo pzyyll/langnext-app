@@ -9,7 +9,13 @@ import {
 } from "./dictionary-webview-loopback.ts";
 
 const CONTROL_PATHS = [LOOPBACK.selfCheckPath, LOOPBACK.controlPath];
-const PROBE_PATHS = [LOOPBACK.navigationPath, LOOPBACK.subresourcePath];
+const PROBE_PATHS = [
+  LOOPBACK.navigationPath,
+  LOOPBACK.subresourcePath,
+  LOOPBACK.resourceFramePath,
+  LOOPBACK.resourceTopPath,
+  LOOPBACK.resourceImagePath,
+];
 const CONTROL_TIMEOUT_MS = 5_000;
 const counts = new Map([...CONTROL_PATHS, ...PROBE_PATHS].map((path) => [path, 0]));
 

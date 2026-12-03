@@ -10,6 +10,7 @@ use ego_tree::NodeRef;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use scraper::{Html, Node};
 
+use super::resource_origin::ImageLinks;
 use super::resources::normalize_mdd_key;
 use super::{DictionaryResources, LocalRenderedEntry, MAX_ASSET_BYTES, MAX_FRAGMENT_BYTES};
 
@@ -181,13 +182,25 @@ const BITMAP_DATA_PREFIXES: &[&str] = &[
 ];
 
 /// Renders one record into the document fragment budget.
+#[cfg(test)]
 pub(crate) fn render(
     record: &[u8],
     include_assets: bool,
     assets: &mut DictionaryResources<'_>,
 ) -> Result<LocalRenderedEntry, String> {
+    render_variant(record, include_assets, assets, None)
+}
+
+fn render_variant(
+    record: &[u8],
+    include_assets: bool,
+    assets: &mut DictionaryResources<'_>,
+    mut image_links: Option<&mut ImageLinks>,
+) -> Result<LocalRenderedEntry, String> {
     let text = String::from_utf8_lossy(record);
-    let (html, skipped_assets) = render_once(&text, include_assets, assets);
+    let initial_key_count = image_links.as_ref().map_or(0, |links| links.keys.len());
+    let (html, skipped_assets) =
+        render_once(&text, include_assets, assets, image_links.as_deref_mut());
     if html.len() <= MAX_FRAGMENT_BYTES {
         return Ok(LocalRenderedEntry {
             html,
@@ -195,7 +208,10 @@ pub(crate) fn render(
             skipped_assets,
         });
     }
-    let (plain, _) = render_once(&text, false, assets);
+    if let Some(links) = image_links {
+        links.keys.truncate(initial_key_count);
+    }
+    let (plain, _) = render_once(&text, false, assets, None);
     if plain.len() <= MAX_FRAGMENT_BYTES {
         return Ok(LocalRenderedEntry {
             html: plain,
@@ -218,11 +234,12 @@ pub(crate) fn render_records(
     records: &[Vec<u8>],
     include_assets: bool,
     assets: &mut DictionaryResources<'_>,
+    mut image_links: Option<&mut ImageLinks>,
 ) -> Result<LocalRenderedEntry, String> {
     let mut html = String::new();
     let mut skipped_assets: u32 = 0;
     for record in records {
-        let rendered = render(record, include_assets, assets)?;
+        let rendered = render_variant(record, include_assets, assets, image_links.as_deref_mut())?;
         skipped_assets = skipped_assets.saturating_add(rendered.skipped_assets);
         if rendered.oversize {
             return Ok(LocalRenderedEntry {
@@ -257,6 +274,7 @@ fn render_once(
     text: &str,
     include_assets: bool,
     assets: &mut DictionaryResources<'_>,
+    image_links: Option<&mut ImageLinks>,
 ) -> (String, u32) {
     let html = Html::parse_fragment(text);
     let root = html.tree.root();
@@ -264,6 +282,7 @@ fn render_once(
         out: String::new(),
         include_assets,
         assets,
+        image_links,
         skipped: 0,
     };
     render_children(root, &mut context);
@@ -274,6 +293,7 @@ struct RenderContext<'a, 'b> {
     out: String,
     include_assets: bool,
     assets: &'a mut DictionaryResources<'b>,
+    image_links: Option<&'a mut ImageLinks>,
     skipped: u32,
 }
 
@@ -649,6 +669,16 @@ fn render_image(element: &scraper::node::Element, context: &mut RenderContext<'_
         context.skip_asset();
         return;
     }
+    if let Some(links) = &mut context.image_links {
+        if let Some(key) = context.assets.resolve(&src) {
+            push_image_start(&mut context.out, &links.issue(key));
+            write_global_attributes(element, context);
+            context.out.push('>');
+        } else {
+            context.skip_asset();
+        }
+        return;
+    }
     let Some(bytes) = context.assets.read_asset(&src) else {
         context.skip_asset();
         return;
@@ -838,7 +868,7 @@ fn extension(key: &str) -> Option<String> {
         .map(|(_, extension)| extension.to_ascii_lowercase())
 }
 
-fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
+pub(super) fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if bytes.starts_with(b"\xff\xd8\xff") {

@@ -1,6 +1,6 @@
 // ABOUTME: Typed bridge to the native MDict dictionary module.
 // ABOUTME: Features depend on this runtime shape so tests can substitute it.
-import { DictionaryNative } from "langnext-native";
+import { DictionaryNative, type LocalLinkedEntry } from "langnext-native";
 
 export interface LocalScanSource {
   path: string;
@@ -104,6 +104,11 @@ export interface LocalDictionaryRuntime {
     term: string,
     includeAssets: boolean,
   ): Promise<LocalRenderedEntry>;
+  renderLinkedEntry?(
+    dictionary: string,
+    term: string,
+    documentId: string,
+  ): Promise<LocalLinkedEntry>;
   readResource(dictionary: string, key: string): Promise<Uint8Array>;
   /** PNG bytes beside an MDX file with the same name. Empty means there is no cover. */
   readCover(path: string): Promise<Uint8Array>;
@@ -129,6 +134,8 @@ export const nativeDictionaryRuntime: LocalDictionaryRuntime = {
   lookupInDictionary: (dictionary, term) => DictionaryNative.lookupInDictionary(dictionary, term),
   renderEntry: (dictionary, term, includeAssets) =>
     DictionaryNative.renderEntry(dictionary, term, includeAssets),
+  renderLinkedEntry: (dictionary, term, documentId) =>
+    DictionaryNative.renderLinkedEntry(dictionary, term, documentId),
   readResource: (dictionary, key) => DictionaryNative.readResource(dictionary, key),
   readCover: (path) => DictionaryNative.readCover(path),
   pickLocalDirectory: () => DictionaryNative.pickLocalDirectory(),

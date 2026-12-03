@@ -13,6 +13,7 @@ import {
   type WebViewRef,
 } from "nsh";
 import { t } from "nsh/i18n";
+import { DictionaryResourceView } from "langnext-native";
 import { Button } from "../../components/ui/button";
 import type { DictionaryFullEntryReference } from "../../integrations/dictionary";
 import {
@@ -55,6 +56,7 @@ export interface DictionaryAnchorRequest {
 interface FullEntryStep {
   reference: DictionaryFullEntryReference;
   document: IsolatedEntryDocument;
+  imageKeys?: string[];
 }
 
 export interface DictionaryFullEntryProps {
@@ -105,6 +107,8 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const rootTop = signal(0);
   const webTop = signal(0);
   const readyTick = signal(0);
+  const shellCommand = signal<{ documentId: string; script: string } | null>(null);
+  let shellCommandRevision = 0;
   const audio = props.audio ?? createDictionaryAudio();
   const runtime = () => props.runtime ?? nativeDictionaryRuntime;
   let web: WebViewRef | null = null;
@@ -117,6 +121,21 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     const list = steps();
     return list.length > 0 ? list[list.length - 1]! : null;
   };
+
+  const linkedStep = () => {
+    const step = activeStep();
+    return phase() === "ready" && step && step.imageKeys !== undefined ? [step] : [];
+  };
+
+  const entryViewClass = () => (props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1");
+  const entryViewStyle = () =>
+    props.readOnly
+      ? {
+          backgroundColor: token("surface-subtle"),
+          ...(contentHeight() > 0 ? { height: contentHeight() } : {}),
+        }
+      : undefined;
+  const entryScrollable = () => !(props.readOnly && contentHeight() > 0);
 
   const clearReadyTimer = () => {
     if (readyTimer !== undefined) {
@@ -174,24 +193,32 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     inlineError.set(null);
     try {
       const mode = props.readOnly ? "drawer" : "full";
-      const rich = await runtime().renderEntry(reference.dictionary, reference.term, true);
+      const documentId = crypto.randomUUID();
+      const linked = await runtime().renderLinkedEntry?.(
+        reference.dictionary,
+        reference.term,
+        documentId,
+      );
+      const rich =
+        linked?.entry ?? (await runtime().renderEntry(reference.dictionary, reference.term, true));
+      let imageKeys = linked?.imageKeys;
       let document = rich.oversize
         ? null
-        : buildIsolatedEntryDocument(rich.html, props.theme, mode);
+        : buildIsolatedEntryDocument(rich.html, props.theme, mode, documentId, linked?.imageScheme);
       if (!document || "oversize" in document) {
         const plain = await runtime().renderEntry(reference.dictionary, reference.term, false);
         document = plain.oversize
           ? null
-          : buildIsolatedEntryDocument(plain.html, props.theme, mode);
+          : buildIsolatedEntryDocument(plain.html, props.theme, mode, documentId);
+        if (linked) imageKeys = [];
       }
       if (stepGeneration !== generation) return;
       if (!document || "oversize" in document) {
         fallback("oversize");
         return;
       }
-      steps.update((list) =>
-        push ? [...list, { reference, document }] : [{ reference, document }],
-      );
+      const step = { reference, document, imageKeys };
+      steps.update((list) => (push ? [...list, step] : [step]));
       phase.set("ready");
       if (!props.readOnly) scheduleReadyTimeout(stepGeneration, document.documentId);
     } catch {
@@ -213,12 +240,31 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     readyDocumentId = null;
     reportHeight(null);
     inlineError.set(null);
-    steps.set(list.slice(0, -1));
-    phase.set("ready");
+    const previous = list.at(-2)!;
+    if (previous.imageKeys !== undefined) {
+      // Returning to a linked entry issues a new lease, never revives a closed one.
+      steps.set(list.slice(0, -2));
+      void load(previous.reference, true);
+    } else {
+      steps.set(list.slice(0, -1));
+      phase.set("ready");
+    }
+  };
+
+  const addressShell = (script: string) => {
+    const current = activeStep();
+    if (current?.imageKeys !== undefined) {
+      shellCommand.set({
+        documentId: current.document.documentId,
+        script: `${script}\n// ${++shellCommandRevision}`,
+      });
+    } else {
+      web?.injectJavaScript(script);
+    }
   };
 
   const scrollToAnchor = (anchor: string) => {
-    web?.injectJavaScript(`window.__nshPostAnchor?.(${JSON.stringify(anchor)})`);
+    addressShell(`window.__nshPostAnchor?.(${JSON.stringify(anchor)})`);
   };
 
   const navigate = async (key: string, anchor: string | null) => {
@@ -296,7 +342,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         if (props.onAnchor) {
           props.onAnchor(message.offset);
         } else if (message.offset >= 0) {
-          web?.injectJavaScript(`window.__nshScrollTo?.(${message.offset})`);
+          addressShell(`window.__nshScrollTo?.(${message.offset})`);
         }
         return;
       case "sound":
@@ -368,6 +414,13 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     audio.dispose();
   });
 
+  const onLoad = () => {
+    const current = activeStep();
+    if (!props.readOnly && phase() === "ready" && current) {
+      scheduleReadyTimeout(generation, current.document.documentId);
+    }
+  };
+
   return (
     <View
       testID="quick-translate-dictionary-full-entry"
@@ -408,7 +461,40 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         </Text>
       </If>
 
-      <If when={phase() === "ready" && activeStep() !== null}>
+      <Each of={linkedStep()} key={(step) => step.document.documentId}>
+        {(step) => (
+          <DictionaryResourceView
+            testID="quick-translate-dictionary-full-entry-webview"
+            document={step().document.html}
+            documentId={step().document.documentId}
+            dictionary={step().reference.dictionary}
+            imageKeys={step().imageKeys!}
+            command={
+              shellCommand()?.documentId === step().document.documentId
+                ? shellCommand()!.script
+                : ""
+            }
+            scrollable={entryScrollable()}
+            class={entryViewClass()}
+            style={entryViewStyle()}
+            onLayout={({ bounds }) => webTop.set(bounds.origin.y)}
+            onLoad={onLoad}
+            onMessage={onMessage}
+            onError={() => {
+              const id = step().document.documentId;
+              if (
+                phase() === "ready" &&
+                activeStep()?.document.documentId === id &&
+                readyDocumentId !== id
+              ) {
+                fallback("unavailable");
+              }
+            }}
+          />
+        )}
+      </Each>
+
+      <If when={phase() === "ready" && activeStep() !== null && linkedStep().length === 0}>
         <WebView
           testID="quick-translate-dictionary-full-entry-webview"
           ref={(node) => {
@@ -416,23 +502,11 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
           }}
           html={activeStep()?.document.html ?? ""}
           javaScriptEnabled={true}
-          scrollable={!(props.readOnly && contentHeight() > 0)}
-          class={props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1"}
-          style={
-            props.readOnly
-              ? {
-                  backgroundColor: token("surface-subtle"),
-                  ...(contentHeight() > 0 ? { height: contentHeight() } : {}),
-                }
-              : undefined
-          }
+          scrollable={entryScrollable()}
+          class={entryViewClass()}
+          style={entryViewStyle()}
           onLayout={({ bounds }) => webTop.set(bounds.origin.y)}
-          onLoad={() => {
-            const current = activeStep();
-            if (!props.readOnly && phase() === "ready" && current) {
-              scheduleReadyTimeout(generation, current.document.documentId);
-            }
-          }}
+          onLoad={onLoad}
           onMessage={onMessage}
           onError={(event) => {
             if (phase() !== "ready") return;

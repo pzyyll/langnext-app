@@ -21,7 +21,11 @@ use walkdir::WalkDir;
 mod extract;
 pub(crate) mod index;
 mod render;
+mod resource_origin;
 mod resources;
+
+pub use resource_origin::DictionaryResourceView;
+use resource_origin::ImageLinks;
 #[cfg(test)]
 mod tests;
 
@@ -233,6 +237,17 @@ pub struct LocalRenderedEntry {
     pub skipped_assets: u32,
 }
 
+/// A rendered document and the image lease for its WebView.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LocalLinkedEntry {
+    /// Sanitized HTML. Its image URLs use the renderer-issued indexes.
+    pub entry: LocalRenderedEntry,
+    /// Keys in URL index order, scoped to the supplied dictionary reference.
+    pub image_keys: Vec<String>,
+    /// The app-served scheme the WebView must allow for these images.
+    pub image_scheme: String,
+}
+
 /// Native operations for the local dictionary channel.
 #[module]
 pub struct DictionaryNative;
@@ -315,6 +330,37 @@ impl DictionaryNative {
         blocking(move || match directory {
             Some(directory) => render_entry_at(&directory, &dictionary, &term, include_assets),
             None => render_entry_sync(&dictionary, &term, include_assets),
+        })
+        .await
+        .map_err(|_| code::UNKNOWN.to_owned())?
+    }
+
+    /// Renders an entry with on-demand images scoped to this document ID.
+    pub async fn render_linked_entry(
+        dictionary: String,
+        term: String,
+        document_id: String,
+    ) -> Result<LocalLinkedEntry, String> {
+        let directory = data_dir();
+        blocking(move || {
+            let mut links =
+                ImageLinks::new(&document_id).ok_or_else(|| code::INVALID_INPUT.to_owned())?;
+            let entry = render_entry_in_context(
+                directory.as_deref(),
+                &dictionary,
+                &term,
+                true,
+                Some(&mut links),
+            )?;
+            Ok(LocalLinkedEntry {
+                image_keys: if entry.oversize {
+                    Vec::new()
+                } else {
+                    links.keys
+                },
+                entry,
+                image_scheme: resource_origin::RESOURCE_SCHEME.to_owned(),
+            })
         })
         .await
         .map_err(|_| code::UNKNOWN.to_owned())?
@@ -1104,12 +1150,13 @@ fn render_record(
     archives: &[&Mdd],
     directory: Option<&Path>,
     include_assets: bool,
+    image_links: Option<&mut ImageLinks>,
 ) -> Result<LocalRenderedEntry, String> {
     let mut assets = DictionaryResources::new(archives);
     if let Some(directory) = directory {
         assets = assets.in_directory(directory);
     }
-    render::render_records(records, include_assets, &mut assets)
+    render::render_records(records, include_assets, &mut assets, image_links)
 }
 
 fn render_entry_at(
@@ -1118,11 +1165,21 @@ fn render_entry_at(
     term: &str,
     include_assets: bool,
 ) -> Result<LocalRenderedEntry, String> {
+    render_entry_in_context(Some(directory), dictionary, term, include_assets, None)
+}
+
+fn render_entry_in_context(
+    directory: Option<&Path>,
+    dictionary: &str,
+    term: &str,
+    include_assets: bool,
+    image_links: Option<&mut ImageLinks>,
+) -> Result<LocalRenderedEntry, String> {
     if dictionary.is_empty() || term.is_empty() {
         return Err(code::INVALID_INPUT.to_owned());
     }
     let reference = read_reference(dictionary)?;
-    if let Some(index) = open_index_at(directory)
+    if let Some(index) = directory.and_then(open_index_at)
         && let Ok(source_stamp) = stamp(&reference.path)
         && let Ok(index::SourceState::Ready { id, .. }) = index.state(&reference.path, source_stamp)
         && let Ok(Some(entry)) = resolve_indexed_entry(&index, id, &reference.path, term)
@@ -1130,12 +1187,20 @@ fn render_entry_at(
         let folder = reference.path.parent();
         if include_assets {
             return with_resource_archives(&reference.path, source_stamp, |archives| {
-                render_record(&entry.records, archives, folder, true)
+                render_record(&entry.records, archives, folder, true, image_links)
             });
         }
-        return render_record(&entry.records, &[], folder, false);
+        return render_record(&entry.records, &[], folder, false, None);
     }
-    render_entry_sync(dictionary, term, include_assets)
+    if include_assets {
+        with_open_assets(&reference.path, |mdx, archives| {
+            render_entry_with(mdx, archives, &reference.path, term, true, image_links)
+        })
+    } else {
+        with_open_mdx(&reference.path, |mdx| {
+            render_entry_with(mdx, &[], &reference.path, term, false, None)
+        })
+    }
 }
 
 fn index_local_at(
@@ -1227,20 +1292,7 @@ fn render_entry_sync(
     term: &str,
     include_assets: bool,
 ) -> Result<LocalRenderedEntry, String> {
-    if dictionary.is_empty() || term.is_empty() {
-        return Err(code::INVALID_INPUT.to_owned());
-    }
-    let reference = read_reference(dictionary)?;
-    if include_assets {
-        with_open_assets(&reference.path, |mdx, archives| {
-            render_entry_with(mdx, archives, &reference.path, term, true)
-        })
-    } else {
-        // Asset-free rendering never opens a resource archive, even when one exists.
-        with_open_mdx(&reference.path, |mdx| {
-            render_entry_with(mdx, &[], &reference.path, term, false)
-        })
-    }
+    render_entry_in_context(None, dictionary, term, include_assets, None)
 }
 
 fn render_entry_with(
@@ -1249,10 +1301,17 @@ fn render_entry_with(
     path: &Path,
     term: &str,
     include_assets: bool,
+    image_links: Option<&mut ImageLinks>,
 ) -> Result<LocalRenderedEntry, String> {
     let entry =
         resolve_entry(&MdxRecords { mdx }, term)?.ok_or_else(|| code::MISSING.to_owned())?;
-    render_record(&entry.records, archives, path.parent(), include_assets)
+    render_record(
+        &entry.records,
+        archives,
+        path.parent(),
+        include_assets,
+        image_links,
+    )
 }
 
 fn read_resource_sync(dictionary: &str, key: &str) -> Result<Vec<u8>, String> {
