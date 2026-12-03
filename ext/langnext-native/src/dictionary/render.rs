@@ -1306,20 +1306,19 @@ fn escape_css_string(value: &str) -> String {
 
 fn local_css_key(css_key: &str, value: &str) -> Option<String> {
     let value = decode_component(value);
-    if value.is_empty()
-        || has_scheme(&value)
-        || value.starts_with("//")
-        || value.starts_with("\\\\")
-    {
+    if value.is_empty() || has_scheme(&value) {
         return None;
     }
-    let key = resolve_relative_key(css_key, &value);
+    let key = resolve_relative_key(css_key, &value)?;
     (!key.is_empty()).then_some(key)
 }
 
-fn resolve_relative_key(css_key: &str, value: &str) -> String {
+fn resolve_relative_key(css_key: &str, value: &str) -> Option<String> {
     let value = value.split(['?', '#']).next().unwrap_or(value);
     let path = value.replace('\\', "/");
+    if path.starts_with("//") {
+        return None;
+    }
     if path.starts_with('/') {
         return normalize_segments(&path);
     }
@@ -1336,16 +1335,16 @@ fn resolve_relative_key(css_key: &str, value: &str) -> String {
     normalize_segments(&joined)
 }
 
-fn normalize_segments(path: &str) -> String {
-    let mut segments: Vec<&str> = Vec::new();
+fn normalize_segments(path: &str) -> Option<String> {
+    let mut segments = Vec::new();
     for segment in path.split('/') {
         match segment {
             "" | "." => {}
             ".." => {
-                segments.pop();
+                segments.pop()?;
             }
             other => segments.push(other),
         }
     }
-    segments.join("/")
+    Some(segments.join("/"))
 }

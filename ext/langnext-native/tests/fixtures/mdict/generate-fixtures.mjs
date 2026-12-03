@@ -403,6 +403,27 @@ const volumeEntries = [
       </script>`,
   },
   {
+    key: "css-path-bounds",
+    record: `<link rel="stylesheet" href="css/parts/path-bounds.css">
+      <p id="path-probe">Relative style</p><p id="outside-path-probe">Out-of-root style</p>
+      <script>${reportProbe}
+      window.addEventListener("load", async function () {
+        var good = getComputedStyle(document.getElementById("path-probe"));
+        var outside = getComputedStyle(document.getElementById("outside-path-probe"));
+        var allowed = /^url\\("(.*)"\\)$/.exec(good.backgroundImage);
+        var image = new Image();
+        if (allowed) image.src = allowed[1];
+        try { await image.decode(); } catch {}
+        var relativeOK = image.naturalWidth === 512 && good.color === "rgb(0, 128, 0)";
+        var importDenied = good.backgroundColor === "rgba(0, 0, 0, 0)";
+        var urlDenied = outside.backgroundImage === 'url("data:,")';
+        reportProbe("fixture-style-path-" + (relativeOK ? "relative" : "missing") +
+          (importDenied ? "-import-denied" : "-import-applied") +
+          (urlDenied ? "-url-denied" : "-url-issued"));
+      });
+      </script>`,
+  },
+  {
     key: "deep-styles",
     record:
       '<link rel="stylesheet" href="css/deep-styles.css">' +
@@ -660,6 +681,15 @@ const secondVolumeResources = [
       @media (width < 200px) { #range-probe { background-color:red } }
       #range-probe::after { content: "2 < 3 </StYlE>" }`),
   },
+  {
+    key: "\\css\\parts\\path-bounds.css",
+    data: Buffer.from(`@import "../../path-allowed.css";
+      @import "../../../path-outside.css";
+      #path-probe { background-image: url("../../img/transport.png") }
+      #outside-path-probe { background-image: url("%2e%2e/../../img/transport.png") }`),
+  },
+  { key: "\\path-allowed.css", data: Buffer.from("#path-probe{color:green}") },
+  { key: "\\path-outside.css", data: Buffer.from("#path-probe{background-color:red}") },
   {
     key: "\\css\\deep-styles.css",
     data: Buffer.from('@import "parts/deep.css"; #deep-style-probe{display:block;color:green}'),

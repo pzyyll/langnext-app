@@ -83,6 +83,13 @@ test("entry-style: width ranges and visible CSS text preserve less-than signs", 
   expect(result()).toBe("fixture-style-range-applied-text-preserved");
 });
 
+test("entry-style: CSS paths may reach but not cross the dictionary root", async () => {
+  const app = await openEntry("css-path-bounds");
+  const result = () => app.texts().find((text) => text.startsWith("fixture-style-path-"));
+  await app.waitUntil(() => result() !== undefined, { timeout: 15_000 });
+  expect(result()).toBe("fixture-style-path-relative-import-denied-url-denied");
+});
+
 test("entry-style: srcset selects and decodes a responsive local image", async () => {
   const app = await openEntry("responsive-image");
   await app.waitUntil(
