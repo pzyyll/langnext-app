@@ -16,6 +16,7 @@ import { Icon } from "../../components/ui/icon";
 import { Skeleton } from "../../components/ui/skeleton";
 import type { LanguageId } from "../../framework/languages";
 import type { DictionaryEntry, DictionaryFullEntryReference } from "../../integrations/dictionary";
+import type { LocalDictionaryRuntime } from "../../platform/dictionary-native";
 import { AnkiAddButton, AnkiStatusText, type CardAnkiState } from "./anki-control";
 import { DictionaryEntryView } from "./dictionary-entry";
 import { DictionarySourceTabs } from "./dictionary-source-tabs";
@@ -81,6 +82,8 @@ export interface DockedDictionaryDrawerProps {
   onAddToAnki?: () => void;
   /** Show the dictionary's sanitized HTML/CSS entry instead of the summary when possible. */
   preferHtmlEntry?: boolean;
+  /** Dictionary access shared by the drawer's HTML entry views. */
+  runtime?: LocalDictionaryRuntime;
   /** Looks up an in-entry link in enabled local dictionaries only. */
   onFollowLink?: (
     current: DictionaryFullEntryReference,
@@ -103,6 +106,7 @@ function DictionaryHitTabs(props: {
   selected: number;
   contextSentence: string | undefined;
   anchorRequest: DictionaryAnchorRequest | null;
+  runtime?: LocalDictionaryRuntime;
   onDrillDown: (term: string) => void;
   onFallback: (reason: DictionaryFullEntryFallback) => void;
   onClose: () => void;
@@ -120,6 +124,7 @@ function DictionaryHitTabs(props: {
       <If when={hit()?.fullEntry !== undefined}>
         <DictionaryFullEntry
           reference={hit()!.fullEntry!}
+          runtime={props.runtime}
           readOnly
           theme={dictionaryEntryTheme("drawer")}
           onFallback={props.onFallback}
@@ -560,6 +565,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
           <If when={interactiveFullEntry()}>
             <DictionaryFullEntry
               reference={fullEntry()!}
+              runtime={props.runtime}
               theme={dictionaryEntryTheme()}
               onContentHeight={(height) => {
                 if (interactiveFullEntry()) fullEntryContentHeight.set(height);
@@ -571,6 +577,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
 
           <If when={!interactiveFullEntry()}>
             <Scroll
+              testID="quick-translate-dictionary-drawer-scroll"
               ref={(node) => {
                 scroll = node;
               }}
@@ -648,6 +655,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                     selected={effectiveTab()}
                     contextSentence={entryState()?.query.contextSentence}
                     anchorRequest={anchorRequest()}
+                    runtime={props.runtime}
                     onDrillDown={props.onDrillDown}
                     onFallback={fallbackFullEntry}
                     onClose={closeFullEntry}
