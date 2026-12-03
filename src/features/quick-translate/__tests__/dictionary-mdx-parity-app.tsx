@@ -34,7 +34,12 @@ function ParityApp(props: { entry: string }) {
     current: DictionaryFullEntryReference,
     term: string,
   ): Promise<DictionaryEntry[]> => {
-    if (term === "fixture-media-failed" || term === "fixture-media-omitted") {
+    if (
+      term === "fixture-media-failed" ||
+      term === "fixture-media-omitted" ||
+      term === "fixture-style-retained" ||
+      term === "fixture-style-changed"
+    ) {
       observation.set(term);
       return [];
     }

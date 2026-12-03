@@ -1019,6 +1019,8 @@ pub(super) fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
 
 /// How deep an `@import` chain may go; a cycle stops here too.
 const MAX_CSS_IMPORT_DEPTH: usize = 4;
+/// Bounds recursive rewriting independently of output size and import depth.
+const MAX_CSS_BLOCK_DEPTH: u8 = 24;
 
 fn sanitize_css(css: &str, css_key: &str, context: &mut RenderContext<'_, '_>) -> String {
     sanitize_css_at(css, css_key, context, 0)
@@ -1029,10 +1031,19 @@ fn sanitize_css_at(
     css: &str,
     css_key: &str,
     context: &mut RenderContext<'_, '_>,
-    depth: usize,
+    import_depth: usize,
 ) -> String {
+    let mut parser = Parser::new(css);
+    parser.set_nested_block_limit(MAX_CSS_BLOCK_DEPTH);
+    let key_count = context
+        .resource_links
+        .as_ref()
+        .map_or(0, |links| links.keys.len());
     let mut out = String::with_capacity(css.len());
-    if rewrite_css(&mut Parser::new(css), css_key, context, depth, &mut out).is_err() {
+    if rewrite_css(&mut parser, css_key, context, import_depth, true, &mut out).is_err() {
+        if let Some(links) = &mut context.resource_links {
+            links.keys.truncate(key_count);
+        }
         context.skip_asset();
         return String::new();
     }
@@ -1043,7 +1054,8 @@ fn rewrite_css(
     parser: &mut Parser<'_>,
     css_key: &str,
     context: &mut RenderContext<'_, '_>,
-    depth: usize,
+    import_depth: usize,
+    stylesheet_root: bool,
     out: &mut String,
 ) -> Result<(), ParseError<()>> {
     loop {
@@ -1054,13 +1066,16 @@ fn rewrite_css(
         match token {
             Token::AtKeyword(name) if name.eq_ignore_ascii_case("import") => {
                 let import = parse_css_import(parser);
-                if depth < MAX_CSS_IMPORT_DEPTH
+                // Imports are only valid at the root. Starting a new parser inside a block
+                // would also compound the two depth budgets.
+                if stylesheet_root
+                    && import_depth < MAX_CSS_IMPORT_DEPTH
                     && let Ok(import) = import
                     && let Some(target) = local_css_key(css_key, &import.target)
                     && let Some(bytes) = context.assets.read_asset(&target)
                 {
                     let nested = String::from_utf8_lossy(&bytes);
-                    let rules = sanitize_css_at(&nested, &target, context, depth + 1);
+                    let rules = sanitize_css_at(&nested, &target, context, import_depth + 1);
                     out.push_str(&import.wrap(&rules));
                 }
             }
@@ -1096,7 +1111,7 @@ fn rewrite_css(
             | Token::SquareBracketBlock => {
                 out.push_str(parser.slice_from(start));
                 let end = parser.parse_nested_block(|block| {
-                    rewrite_css(block, css_key, context, depth, out)?;
+                    rewrite_css(block, css_key, context, import_depth, false, out)?;
                     Ok(block.position())
                 })?;
                 out.push_str(parser.slice_from(end));

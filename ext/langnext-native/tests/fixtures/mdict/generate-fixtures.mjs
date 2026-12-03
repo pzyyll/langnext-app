@@ -293,6 +293,7 @@ const reportProbe = `function reportProbe(key) {
   link.remove();
 }`;
 
+const deepStyleFixtureBlocks = 32;
 const volumeEntries = [
   {
     key: "transport-image",
@@ -383,6 +384,27 @@ const volumeEntries = [
   },
   { key: "css-literal-preserved", record: "<p>The text and image are intact.</p>" },
   { key: "css-literal-changed", record: "<p>The text or image changed.</p>" },
+  {
+    key: "deep-styles",
+    record:
+      '<link rel="stylesheet" href="css/deep-styles.css">' +
+      filler("style", 65) +
+      `<div id="deep-style-target">
+        <label id="deep-style-probe"><input id="deep-style-check" type="checkbox"> Check retained sense</label>
+      </div>
+      <a id="to-deep-style" href="#deep-style-target">Find the sense</a>` +
+      filler("continued", 40) +
+      `<script>${reportProbe}
+      document.getElementById("deep-style-check").addEventListener("change", function (event) {
+        var node = document.getElementById("deep-style-probe");
+        var style = getComputedStyle(node);
+        reportProbe(event.isTrusted && event.target.checked && style.color === "rgb(0, 128, 0)" &&
+          style.backgroundColor === "rgba(0, 0, 0, 0)" && style.fontWeight === "400"
+          ? "fixture-style-retained" : "fixture-style-changed");
+      });
+      </script>` +
+      autoClick("to-deep-style", 180),
+  },
   {
     key: "responsive-image",
     record: `<img id="responsive-probe" src="img/one.png"
@@ -613,6 +635,19 @@ const secondVolumeResources = [
       #literal-probe::before { content: "url(../../img/transport.png)" }
       #literal-probe { background-image: url(../../img/transport.png) }
     }`),
+  },
+  {
+    key: "\\css\\deep-styles.css",
+    data: Buffer.from('@import "parts/deep.css"; #deep-style-probe{display:block;color:green}'),
+  },
+  {
+    key: "\\css\\parts\\deep.css",
+    data: Buffer.from(
+      "#deep-style-probe{background-color:red}" +
+      "@media all{".repeat(deepStyleFixtureBlocks) +
+      "#deep-style-probe{font-weight:700}" +
+      "}".repeat(deepStyleFixtureBlocks),
+    ),
   },
   {
     key: "\\css\\entry.css",

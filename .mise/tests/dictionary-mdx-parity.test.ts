@@ -180,6 +180,33 @@ test("long-dictionary-audio: a missing recording does not change the drawer scro
 const ENTRY_WEBVIEW = "id:quick-translate-dictionary-full-entry-webview";
 const DRAWER_SCROLL = "id:quick-translate-dictionary-drawer-scroll";
 
+test("entry-style: an over-nested import leaves the visible sense and drawer scroll intact", async () => {
+  const term = "deep-styles";
+  const app = await openEntry(term);
+  await waitForText(app, "deep");
+  const offset = () => Number(app.texts().find((text) => /^\d+$/.test(text)));
+  const before = offset();
+  const view = app.layout(ENTRY_WEBVIEW);
+  const scroll = app.layout(DRAWER_SCROLL);
+  const surface = app.layout("id:parity-test-surface");
+  if (!view || !scroll || !surface) throw new Error("No drawer style control");
+  expect(before).toBeGreaterThan(300);
+  await app.press("id:parity-test-surface", {
+    position: { x: view.x - surface.x + 26, y: scroll.y - surface.y + 13 },
+  });
+  await app.waitUntil(
+    () => app.texts().some((text) => /^fixture-style-(retained|changed)$/.test(text)),
+    { timeout: 8_000 },
+  );
+  expect(app.texts().find((text) => text.startsWith("fixture-style-"))).toBe(
+    "fixture-style-retained",
+  );
+  expect(app.texts()).toContain(term);
+  expect(app.shows(ENTRY_WEBVIEW)).toBe(true);
+  expect(app.shows("id:quick-translate-dictionary-full-entry-notice")).toBe(false);
+  expect(Math.abs(offset() - before)).toBeLessThanOrEqual(2);
+});
+
 for (const [term, reason] of [
   ["inline-read-failure", "unreadable local source"],
   ["inline-decode-failure", "undecodable local WAV"],
