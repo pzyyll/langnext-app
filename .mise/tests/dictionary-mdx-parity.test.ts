@@ -224,6 +224,33 @@ test("inline-dictionary-media: switching entries pauses a playing frame before r
   expect(app.texts()).toContain("only-numbered");
 });
 
+async function expectDecodedImage(term: string, dimensions: string) {
+  const app = await openMediaEntry(term);
+  await app.waitUntil(() => app.texts().some((text) => text.startsWith("image-")), {
+    timeout: 15_000,
+  });
+  expect(app.texts()).toContain("image-decoded-" + dimensions);
+}
+
+test("additional-dictionary-resources: SVG displays as a decoded image", async () => {
+  await expectDecodedImage("fixture-svg", "64x32");
+});
+
+test("additional-dictionary-resources: TIFF displays as a decoded image", async () => {
+  await expectDecodedImage("fixture-tiff", "48x24");
+});
+
+test("additional-dictionary-resources: Speex plays from the local dictionary", async () => {
+  const app = await openAudioEntry("fixture-speex");
+  await app.waitUntil(() => app.texts().some((text) => /^(played|failed|stale):/.test(text)), {
+    timeout: 15_000,
+  });
+  expect(app.texts()).toContain("pronunciation started");
+  expect(app.texts()).toContain("played:short");
+  expect(app.texts()).toContain("fixture-speex");
+  expect(app.shows("id:quick-translate-dictionary-full-entry-error")).toBe(false);
+});
+
 test("entry-isolation: a dictionary script runs without access to the host document", async () => {
   const app = await openEntry("start-isolation");
   await app.waitUntil(

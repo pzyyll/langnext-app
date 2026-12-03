@@ -1,4 +1,4 @@
-// ABOUTME: Reports playback events from a real dictionary entry in Windows WebView2.
+// ABOUTME: Reports decoded images and playback from a real Windows dictionary entry.
 import { mount, signal, Storage, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import { Button } from "../../../components/ui/button";
@@ -45,6 +45,16 @@ function MediaProbe(props: {
           document.body.appendChild(link);
           link.click();
           link.remove();
+        }
+        var image = document.getElementById("format-probe");
+        if (image instanceof HTMLImageElement) {
+          image.decode().then(function () {
+            var size = image.getBoundingClientRect();
+            report(size.width > 0 && size.height > 0
+              ? "image-decoded-" + image.naturalWidth + "x" + image.naturalHeight
+              : "image-invisible");
+          }, function () { report("image-not-decoded"); });
+          return;
         }
         var media = document.getElementById("media-probe");
         if (!(media instanceof HTMLMediaElement) || !media.controls) {

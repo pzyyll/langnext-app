@@ -95,7 +95,7 @@ const stubRuntime: LocalDictionaryRuntime = {
   lookupLocal: async () => ({ hit: null, failure: null }),
   lookupInDictionary: async () => ({ hit: null, failure: null }),
   renderEntry: async () => ({ html: "<p>entry</p>", oversize: false, skippedAssets: 0 }),
-  readResource: async () => new Uint8Array(),
+  readPronunciation: async () => new Uint8Array(),
   readCover: async (path) => {
     if ((await Storage.getItem("__test.cover")) !== "yes") return new Uint8Array();
     if (!path.toLowerCase().endsWith(".mdx")) return new Uint8Array();

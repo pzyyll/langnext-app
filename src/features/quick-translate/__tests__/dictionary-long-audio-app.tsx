@@ -29,8 +29,17 @@ function AudioProbe(props: {
   });
   const runtime: LocalDictionaryRuntime = {
     ...nativeDictionaryRuntime,
-    async readResource(dictionary, key) {
-      const bytes = await nativeDictionaryRuntime.readResource(dictionary, key);
+    async renderLinkedEntry(dictionary, term, documentId) {
+      const result = await DictionaryNative.renderLinkedEntry(dictionary, term, documentId);
+      if (term === "fixture-speex") {
+        result.entry.html += `<script>window.addEventListener("load", function () {
+          document.getElementById("speex-probe").click();
+        });</script>`;
+      }
+      return result;
+    },
+    async readPronunciation(dictionary, key) {
+      const bytes = await nativeDictionaryRuntime.readPronunciation(dictionary, key);
       if (overlap && /long-tone\.wav$/i.test(key)) {
         // Delay the first real archive result until the newer clip has played.
         await newerFinished;

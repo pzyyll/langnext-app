@@ -19,7 +19,9 @@ use resources::{DictionaryResources, companion_mdd, has_resources, numbered_mdds
 use walkdir::WalkDir;
 
 mod extract;
+mod image_formats;
 pub(crate) mod index;
+mod pronunciation;
 mod render;
 mod resource_origin;
 mod resources;
@@ -366,11 +368,13 @@ impl DictionaryNative {
         .map_err(|_| code::UNKNOWN.to_owned())?
     }
 
-    /// Reads one resource from the referenced dictionary's companion MDD.
-    pub async fn read_resource(dictionary: String, key: String) -> Result<Vec<u8>, String> {
-        blocking(move || read_resource_sync(&dictionary, &key))
-            .await
-            .map_err(|_| code::UNKNOWN.to_owned())?
+    /// Reads pronunciation bytes and normalizes Ogg Speex before playback.
+    pub async fn read_pronunciation(dictionary: String, key: String) -> Result<Vec<u8>, String> {
+        blocking(move || {
+            read_resource_sync(&dictionary, &key).and_then(pronunciation::prepare_pronunciation)
+        })
+        .await
+        .map_err(|_| code::UNKNOWN.to_owned())?
     }
 
     /// Reads the PNG beside an MDX file when it has the same name. Empty means use the default icon.

@@ -146,10 +146,10 @@ Tasks 1–4 do not need a new WebView capability. Ship this phase independently.
 
 **Seam:** Entry. **Depends on:** Tasks 7–9. **Files:** `dictionary/{resources,render,resource_origin}.rs`, `dictionary-audio.ts`, and the Windows parity test and app.
 
-- [ ] **Red:** Add one distributable SVG image, TIFF image, or Speex (`.spx`) clip at a time. Verify that the reference app displays or plays it before asserting the same behavior in Langnext. For images, check decoded pixels or a visible image; for audio, require playback, not only readable bytes.
-- [ ] **Green:** Support the format through a verified runtime codec or a bounded conversion with a maintained library. Treat SVG images as images, not executable documents. Cover inline static SVG separately if a fixture requires it. Do not widen the script or file policy. If no safe path is approved for a type, leave that type unsupported and record the missing proof.
+- [x] **Red:** Verify each synthetic resource in portable GoldenDict-ng v26.11.1 first. Its article displays a 64 × 32 SVG and a 48 × 24 LZW TIFF. The Windows audio session for the reference process gives a nonzero peak for the 2.6-second narrowband Speex tone. Langnext initially reports a decode error for each image and a playback failure for Speex.
+- [x] **Green:** Rasterize static SVG assets with resvg. Do not load embedded images, external references, or scripts. Decode TIFF with image-rs and replace both image types with bounded PNG responses. Decode Ogg Speex off the UI thread with the Rust Speex decoder, limit the output, and give PCM WAV to the normal local player. No new network or file access is granted.
 
-**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter additional-dictionary-resources`. Red: the resource does not display or play. Green: the current case displays or plays on Windows, with the same resource failure behavior as other media. Do not claim support for an untested type.
+**Red and Green command:** `mise exec -- nsh test .mise/tests/dictionary-mdx-parity.test.ts --target windows --filter additional-dictionary-resources`. WebView2 decodes and displays both images. The native tests check their center pixels and reject oversized SVG; the Speex test checks 20,800 non-silent PCM samples at 8 kHz, and the real Windows player starts the original dictionary pronunciation. This qualifies the tested static SVG, LZW TIFF, and Ogg Speex fixtures. It does not qualify inline SVG, other TIFF variants, or non-Ogg Speex.
 
 ## Failure Behavior and Isolation
 

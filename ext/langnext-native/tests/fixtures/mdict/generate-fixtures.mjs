@@ -404,6 +404,18 @@ const volumeEntries = [
       '<source src="audio/long-tone.wav" type="audio/wav"></audio>',
   },
   {
+    key: "fixture-svg",
+    record: '<p>SVG format probe</p><img id="format-probe" src="img/format.svg" alt="SVG fixture">',
+  },
+  {
+    key: "fixture-tiff",
+    record: '<p>TIFF format probe</p><img id="format-probe" src="img/format.tiff" alt="TIFF fixture">',
+  },
+  {
+    key: "fixture-speex",
+    record: '<p>Speex format probe</p><a id="speex-probe" href="sound://audio/format.spx">Play Speex tone</a>',
+  },
+  {
     key: "long-pronunciation",
     record: `<p>Six-second pronunciation</p>
       <a id="long-sound" href="sound://audio/long-tone.wav">Play recording</a>
@@ -493,7 +505,13 @@ const firstVolumeResources = [
   { key: "\\fonts\\Ahem-padded.ttf", data: transportFont },
   { key: "\\audio\\long-tone.wav", data: longWav },
   { key: "\\audio\\short-tone.wav", data: wav },
+  { key: "\\audio\\format.spx", data: readFileSync(join(here, "format-speex.spx")) },
   { key: "\\video\\inline.mp4", data: readFileSync(join(here, "inline-video.mp4")) },
+  { key: "\\img\\format.tiff", data: readFileSync(join(here, "inline-tiff.tiff")) },
+  {
+    key: "\\img\\format.svg",
+    data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="64" height="32" fill="#126ce4"/></svg>'),
+  },
 ];
 
 const secondVolumeResources = [

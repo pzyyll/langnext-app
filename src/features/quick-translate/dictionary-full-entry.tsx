@@ -310,7 +310,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
       activeStep()?.document.documentId === documentId;
     audio.stop();
     try {
-      const bytes = await runtime().readResource(current.reference.dictionary, key);
+      const bytes = await runtime().readPronunciation(current.reference.dictionary, key);
       if (!isCurrent()) return;
       const outcome = await audio.play(bytes, isCurrent);
       if (outcome === "failed" && isCurrent()) {

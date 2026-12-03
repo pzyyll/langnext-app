@@ -12,6 +12,7 @@ use nsh_core::{
 };
 
 use super::{
+    image_formats::extra_image_png,
     read_resource_sync,
     render::{sniff_image, sniff_media},
 };
@@ -91,10 +92,17 @@ fn resource_handler(
                             continue;
                         }
                     };
+                    let resource =
+                        if let Some(mime) = sniff_image(&bytes).or_else(|| sniff_media(&bytes)) {
+                            Some(WebResource::new(mime, bytes))
+                        } else {
+                            extra_image_png(&keys[index], &bytes)
+                                .map(|png| WebResource::new("image/png", png))
+                        };
                     if live.load(Ordering::Acquire)
-                        && let Some(mime) = sniff_image(&bytes).or_else(|| sniff_media(&bytes))
+                        && let Some(resource) = resource
                     {
-                        request.respond(WebResource::new(mime, bytes));
+                        request.respond(resource);
                     }
                 }
             });
