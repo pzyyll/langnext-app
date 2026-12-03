@@ -43,6 +43,15 @@ function ocrCredentialStorageKey(ref: string): string {
   return `${OCR_CREDENTIAL_NAMESPACE}.${ref}`;
 }
 
+/** Presses a list control that a pending save or reorder can briefly disable. */
+async function pressWhenEnabled(
+  app: Awaited<ReturnType<typeof open>>,
+  selector: string,
+): Promise<void> {
+  await app.waitUntil(() => app.enabled(selector));
+  await app.press(selector);
+}
+
 /** Where one vault record for a detection channel is stored. */
 function detectionCredentialStorageKey(ref: string): string {
   return `${DETECT_CREDENTIAL_NAMESPACE}.${ref}`;
@@ -2027,7 +2036,7 @@ test("ocr settings: removes channels, confirms saved configs, and re-offers the 
   expect(app.shows("id:settings-ocr-grip-baidu")).toBe(false);
 
   // Removing Baidu clears its credential and leaves the empty list.
-  await app.press("id:settings-ocr-remove-baidu");
+  await pressWhenEnabled(app, "id:settings-ocr-remove-baidu");
   await app.waitFor("id:settings-ocr-remove-dialog");
   await app.press("role:button[Remove]");
   await app.waitUntil(() => !app.shows("id:settings-ocr-card"));
@@ -3752,7 +3761,7 @@ test("capability desktop: adds, saves, enables, reorders, and removes OCR channe
 
   // Confirmed removal drops the configured Baidu channel and its stored pair.
   const baiduRef = JSON.parse(app.storage()[OCR_STORAGE_KEY]!).channels.baidu.credentialRef;
-  await app.press("id:settings-ocr-remove-baidu");
+  await pressWhenEnabled(app, "id:settings-ocr-remove-baidu");
   await app.waitFor("id:settings-ocr-remove-dialog");
   await app.press("id:settings-ocr-remove-confirm");
   await app.waitUntil(() => !app.shows("id:settings-ocr-row-baidu"));
