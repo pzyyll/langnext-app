@@ -52,6 +52,7 @@
       "width": 1040,
       "height": 720
     },
+    "defaultPosition": "center",
     "minSize": {
       "width": 720,
       "height": 520
