@@ -82,8 +82,7 @@ pub(super) fn read(
                 thread::sleep(POLL_INTERVAL);
                 continue;
             };
-            let result =
-                clipboard.read_fresh_text(baseline, pid, require_editor_selection, trace);
+            let result = clipboard.read_fresh_text(baseline, pid, require_editor_selection, trace);
             drop(clipboard);
             if !focus_matches()? || !is_current(target) {
                 return Ok(SelectionTextResult::stale());

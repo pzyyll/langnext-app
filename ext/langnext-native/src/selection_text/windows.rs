@@ -116,7 +116,11 @@ impl ReadTrace {
     fn com(&self, error: &Error) -> ReadFailure {
         self.fail(ReadFailure::at(
             self.step.get(),
-            format!("hresult=0x{:08X} {}", error.code().0 as u32, error.message()),
+            format!(
+                "hresult=0x{:08X} {}",
+                error.code().0 as u32,
+                error.message()
+            ),
         ))
     }
 
@@ -130,7 +134,7 @@ impl ReadTrace {
     fn report(&self, target: &str, allow_copy_fallback: bool, result: &SelectionTextResult) {
         let elapsed = self.elapsed().as_millis();
         match result.status {
-            SelectionTextStatus::Selected => log::debug!(
+            SelectionTextStatus::Selected => log::info!(
                 "Selection read returned {} characters in {elapsed}ms: target={target} copy_fallback={allow_copy_fallback}",
                 result.text.as_ref().map_or(0, |text| text.chars().count()),
             ),
@@ -144,10 +148,11 @@ impl ReadTrace {
             ),
             SelectionTextStatus::Unavailable => {
                 let failure = self.failure.borrow();
-                let (step, reason) = failure.as_ref().map_or(
-                    (self.step.get(), "no step reported"),
-                    |failure| (failure.step, failure.reason.as_str()),
-                );
+                let (step, reason) = failure
+                    .as_ref()
+                    .map_or((self.step.get(), "no step reported"), |failure| {
+                        (failure.step, failure.reason.as_str())
+                    });
                 log::warn!(
                     "Selection read could not answer in {elapsed}ms at {step} ({reason}): target={target} copy_fallback={allow_copy_fallback} thread={:?}",
                     std::thread::current().id(),
@@ -328,8 +333,7 @@ fn read_focused_selection(
     trace.ensure_budget()?;
     trace.on("focused-element");
     // SAFETY: `GetFocusedElement` and `RawViewWalker` borrow this automation client.
-    let focused =
-        unsafe { automation.GetFocusedElement() }.map_err(|error| trace.com(&error))?;
+    let focused = unsafe { automation.GetFocusedElement() }.map_err(|error| trace.com(&error))?;
     trace.on("protected-check");
     // A protected focused control ends the read before any ancestor is considered.
     if is_protected(&focused, trace)? {
@@ -346,9 +350,10 @@ fn read_focused_selection(
         allow_copy_fallback,
     )?
     else {
-        return Ok(trace.unavailable(
-            "no native window of the foreground belongs to the focused control",
-        ));
+        return Ok(trace.unavailable(format!(
+            "no native window of the foreground belongs to the focused control; {}",
+            describe_element(&focused)
+        )));
     };
     let try_copy = || {
         trace.on("copy-fallback");
@@ -363,6 +368,7 @@ fn read_focused_selection(
     };
 
     let mut candidate = clone_element(&focused)?;
+    let mut examined = 0;
     for level in 0..=MAX_ANCESTORS {
         trace.ensure_budget()?;
         if level > 0 {
@@ -374,6 +380,7 @@ fn read_focused_selection(
         if above_foreground(&candidate, foreground, trace)? {
             break;
         }
+        examined += 1;
         trace.on("protected-check");
         if is_protected(&candidate, trace)? {
             return Ok(trace.unavailable("a candidate above the selection is protected"));
@@ -406,9 +413,10 @@ fn read_focused_selection(
             break;
         }
     }
-    Ok(trace.unavailable(
-        "no candidate of the focused control offered a selection",
-    ))
+    Ok(trace.unavailable(format!(
+        "no candidate of {examined} level(s) offered a selection; {}",
+        describe_element(&focused)
+    )))
 }
 
 fn foreground_focus_kind(
@@ -446,6 +454,18 @@ fn foreground_focus_kind(
     Ok(None)
 }
 
+/// Names the focused element for the log: class, control type, and name length, never its text.
+fn describe_element(element: &IUIAutomationElement) -> String {
+    // SAFETY: each call reads one current property of this element and keeps nothing.
+    let class = unsafe { element.CurrentClassName() }
+        .map_or_else(|_| "?".to_owned(), |class| class.to_string());
+    let control = unsafe { element.CurrentControlType() }
+        .map_or_else(|_| "?".to_owned(), |kind| kind.0.to_string());
+    let name_length =
+        unsafe { element.CurrentName() }.map_or(0, |name| name.to_string().chars().count());
+    format!("focused class={class} control={control} name_len={name_length}")
+}
+
 fn has_class(element: &IUIAutomationElement, name: &str) -> bool {
     // SAFETY: reads only the class of this UI Automation element.
     unsafe { element.CurrentClassName() }.is_ok_and(|classes| {
@@ -478,8 +498,7 @@ fn focus_matches(
 ) -> Result<bool, ReadFailure> {
     trace.on("focus-compare");
     // SAFETY: both elements come from this same automation client.
-    let current =
-        unsafe { automation.GetFocusedElement() }.map_err(|error| trace.com(&error))?;
+    let current = unsafe { automation.GetFocusedElement() }.map_err(|error| trace.com(&error))?;
     let same = unsafe { automation.CompareElements(initial, &current) }
         .map_err(|error| trace.com(&error))?;
     Ok(same.as_bool())
@@ -624,8 +643,7 @@ fn native_hwnd(
 ) -> Result<Option<HWND>, ReadFailure> {
     trace.on("native-window");
     // SAFETY: reads the native window id and does not use it after this check.
-    let hwnd =
-        unsafe { element.CurrentNativeWindowHandle() }.map_err(|error| trace.com(&error))?;
+    let hwnd = unsafe { element.CurrentNativeWindowHandle() }.map_err(|error| trace.com(&error))?;
     if hwnd.is_invalid() {
         Ok(None)
     } else {
