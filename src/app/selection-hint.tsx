@@ -117,7 +117,7 @@ export function SelectionHintWindow(props: SelectionHintWindowProps) {
           testID="selection-hint-translate"
           size="icon-sm"
           variant="ghost"
-          class="size-full rounded-xl border border-border bg-background"
+          class="size-full rounded-md border border-border bg-background"
           accessibilityLabel={label()}
           onPress={() => {
             const candidate = props.hint();
