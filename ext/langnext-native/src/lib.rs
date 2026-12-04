@@ -5,6 +5,8 @@ use nsh_core::prelude::*;
 pub mod app_paths;
 mod database;
 pub mod dictionary;
+pub mod model_files;
+pub mod paddle_ocr;
 pub mod quick_translate;
 pub mod screen_capture;
 pub mod selection_text;
@@ -18,6 +20,7 @@ fn native(registry: &mut Registry) {
     registry.module::<app_paths::AppPathsNative>();
     registry.module::<dictionary::DictionaryNative>();
     registry.register::<dictionary::DictionaryResourceView>();
+    registry.module::<paddle_ocr::PaddleOcrNative>();
     registry.module::<quick_translate::QuickTranslateNative>();
     registry.module::<screen_capture::ScreenCaptureNative>();
     registry.module::<selection_text::SelectionTextNative>();

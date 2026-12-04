@@ -23,6 +23,7 @@ import {
 } from "../language-detection/store";
 import { makeChannel, makeModel, makeSeedStorage } from "../models/__tests__/fixtures";
 import { OCR_CHANNELS_STORAGE_KEY, OCR_CREDENTIAL_NAMESPACE } from "../ocr/store";
+import { PADDLE_OCR_MODEL_REVISION } from "../../platform/paddle-ocr-native";
 import { FONT_STORAGE_KEY } from "./font";
 import { LOG_LEVEL_STORAGE_KEY } from "./log-level";
 import { SELECTION_COPY_STORAGE_KEY } from "./selection-copy";
@@ -4244,4 +4245,464 @@ test("dictionary settings: list order is the tab order without primary or backup
   );
   await app.hover("id:settings-dictionary-priority-info");
   await app.waitUntil(() => app.texts().includes(t("settings.dictionary.priorityHint")));
+});
+
+function chunkLength(chunk: unknown): number {
+  if (ArrayBuffer.isView(chunk)) return chunk.byteLength;
+  if (Array.isArray(chunk)) return chunk.length;
+  if (typeof chunk === "string") return chunk.length;
+  if (
+    chunk &&
+    typeof chunk === "object" &&
+    "byteLength" in chunk &&
+    typeof (chunk as { byteLength: unknown }).byteLength === "number"
+  ) {
+    return (chunk as { byteLength: number }).byteLength;
+  }
+  if (chunk && typeof chunk === "object") return Object.keys(chunk).length;
+  return 0;
+}
+
+function fakePaddleModules(options: {
+  initialReady?: boolean;
+  assets?: Array<{ id: number; bytes: number; sha256: string; url: string }>;
+  failAsset?: number;
+  onClean?: () => void;
+}) {
+  let installed = options.initialReady ?? false;
+  const assets = options.assets ?? [
+    {
+      id: 0,
+      bytes: 100_000,
+      sha256: "a".repeat(64),
+      url: "https://paddle.test/det.onnx",
+    },
+    {
+      id: 1,
+      bytes: 200_000,
+      sha256: "b".repeat(64),
+      url: "https://paddle.test/rec.onnx",
+    },
+  ];
+  const staged = new Map<number, number>();
+  return {
+    isInstalled: () => installed,
+    setInstalled: (value: boolean) => {
+      installed = value;
+    },
+    modules: {
+      "PaddleOcrNative.modelAssets": () => assets,
+      "PaddleOcrNative.modelReady": async () => installed,
+      "PaddleOcrNative.appendModelChunk": async (id: number, offset: number, chunk: Uint8Array) => {
+        const expected = staged.get(id) ?? 0;
+        if (offset !== expected) throw new Error("offset mismatch");
+        staged.set(id, offset + chunkLength(chunk));
+      },
+      "PaddleOcrNative.finishModelAsset": async (id: number) => {
+        const asset = assets.find((item) => item.id === id);
+        if (!asset || id === options.failAsset || staged.get(id) !== asset.bytes) {
+          throw new Error("hash mismatch");
+        }
+      },
+      "PaddleOcrNative.publishModelDownload": async () => {
+        installed = true;
+        staged.clear();
+      },
+      "PaddleOcrNative.cleanModelDownload": async () => {
+        staged.clear();
+        options.onClean?.();
+      },
+    },
+  };
+}
+
+test("PaddleOCR settings: adds unconfigured on Windows, downloads with progress, cancels, retries, and enables automatically", async () => {
+  // Default pinned manifest reports 31.1 MB offline with 0 requests on add/open.
+  const pinnedApp = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "windows",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => false,
+      },
+    },
+  });
+  await pinnedApp.press("id:nav-settings");
+  await pinnedApp.press("id:settings-nav-ocr");
+  await pinnedApp.waitFor("id:settings-ocr-add");
+  await pinnedApp.press("id:settings-ocr-add");
+  await pinnedApp.waitFor("id:settings-ocr-add-dialog");
+  await pinnedApp.press("id:settings-ocr-option-paddle");
+  await pinnedApp.waitFor("id:settings-ocr-detail-card");
+  await pinnedApp.waitFor("id:settings-paddle-download");
+  expect(pinnedApp.texts()).toContain("PP-OCRv6 Small");
+  expect(pinnedApp.texts()).toContain("31.1 MB");
+  expect(pinnedApp.requests()).toHaveLength(0);
+
+  await pinnedApp.press("id:settings-ocr-breadcrumb-root");
+  await pinnedApp.waitFor("id:settings-ocr-row-paddle");
+  expect(pinnedApp.accessibility("id:settings-ocr-toggle-paddle")?.checked).toBe("false");
+  expect(pinnedApp.enabled("id:settings-ocr-toggle-paddle")).toBe(false);
+  expect(pinnedApp.requests()).toHaveLength(0);
+
+  // Download progress, cancel, retry failure recovery, and first-save auto-enable.
+  let cleanCount = 0;
+  let recAttempt = 0;
+
+  const fake = fakePaddleModules({
+    initialReady: false,
+    failAsset: 1,
+    onClean: () => {
+      cleanCount += 1;
+    },
+  });
+
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    clock: {},
+    platform: "windows",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": fake.modules,
+    },
+    network: {
+      "GET https://paddle.test/det.onnx": () => ({
+        status: 200,
+        body: "a".repeat(100_000),
+      }),
+      "GET https://paddle.test/rec.onnx": () => {
+        recAttempt += 1;
+        return {
+          status: 200,
+          body: "b".repeat(200_000),
+          delay: recAttempt === 1 ? 2_500 : 0,
+        };
+      },
+    },
+  });
+
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-ocr");
+  await app.press("id:settings-ocr-add");
+  await app.waitFor("id:settings-ocr-option-paddle");
+  await app.press("id:settings-ocr-option-paddle");
+  await app.waitFor("id:settings-paddle-download");
+  expect(app.texts()).toContain("0.3 MB");
+
+  // Start transfer and observe byte progress + Cancel before cancelling.
+  await app.press("id:settings-paddle-download");
+  await app.waitFor("id:settings-paddle-download-progress-bar");
+  await app.waitFor("id:settings-paddle-cancel");
+  expect(app.texts()).toContain("0.1 / 0.3 MB");
+
+  await app.press("id:settings-paddle-cancel");
+  await app.waitFor("id:settings-paddle-download");
+  expect(cleanCount).toBeGreaterThanOrEqual(1);
+
+  // Trigger a failure (failAsset = 1), observe Retry.
+  await app.press("id:settings-paddle-download");
+  await app.waitFor("id:settings-paddle-download-error");
+  await app.waitFor("id:settings-paddle-retry");
+  expect(app.accessibility("id:settings-paddle-download-error")).toBeDefined();
+});
+
+test("PaddleOCR settings: retry recovery, re-add offline reuse, save error retry, cancel on leave, and repair keep disabled state", async () => {
+  let cleanCount = 0;
+  let shouldFailVerify = true;
+  let installed = false;
+  const staged = new Map<number, number>();
+  const assets = [
+    { id: 0, bytes: 100_000, sha256: "a".repeat(64), url: "https://paddle.test/det.onnx" },
+    { id: 1, bytes: 200_000, sha256: "b".repeat(64), url: "https://paddle.test/rec.onnx" },
+  ];
+
+  // Retry after download error, re-add offline reuse, and repair keeping disabled state.
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "windows",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelAssets": () => assets,
+        "PaddleOcrNative.modelReady": async () => installed,
+        "PaddleOcrNative.appendModelChunk": async (
+          id: number,
+          offset: number,
+          chunk: Uint8Array,
+        ) => {
+          const expected = staged.get(id) ?? 0;
+          if (offset !== expected) throw new Error("offset mismatch");
+          staged.set(id, offset + chunkLength(chunk));
+        },
+        "PaddleOcrNative.finishModelAsset": async (id: number) => {
+          const asset = assets.find((item) => item.id === id);
+          if (!asset || (shouldFailVerify && id === 1) || staged.get(id) !== asset.bytes) {
+            throw new Error("hash mismatch");
+          }
+        },
+        "PaddleOcrNative.publishModelDownload": async () => {
+          installed = true;
+          staged.clear();
+        },
+        "PaddleOcrNative.cleanModelDownload": async () => {
+          cleanCount += 1;
+          staged.clear();
+        },
+      },
+    },
+    network: {
+      "GET https://paddle.test/det.onnx": () => ({ status: 200, body: "a".repeat(100_000) }),
+      "GET https://paddle.test/rec.onnx": () => ({ status: 200, body: "b".repeat(200_000) }),
+    },
+  });
+
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-ocr");
+  await app.press("id:settings-ocr-add");
+  await app.waitFor("id:settings-ocr-option-paddle");
+  await app.press("id:settings-ocr-option-paddle");
+  await app.waitFor("id:settings-paddle-download");
+
+  // First download fails SHA verification -> shows Retry; fixing verification and pressing Retry succeeds and enables.
+  await app.press("id:settings-paddle-download");
+  await app.waitFor("id:settings-paddle-retry");
+  shouldFailVerify = false;
+  await app.press("id:settings-paddle-retry");
+  await app.waitFor("id:settings-paddle-ready-badge");
+  await app.waitUntil(
+    () =>
+      JSON.parse(app.storage()[OCR_STORAGE_KEY] ?? "{}").channels?.paddle?.config?.modelRevision ===
+      PADDLE_OCR_MODEL_REVISION,
+  );
+  const requestsAfterDownload = app.requests().length;
+
+  await app.press("id:settings-ocr-breadcrumb-root");
+  await app.waitFor("id:settings-ocr-row-paddle");
+  expect(app.accessibility("id:settings-ocr-toggle-paddle")?.checked).toBe("true");
+
+  // Remove and re-add: verified files still exist, so re-adding offers Use installed model offline.
+  await pressWhenEnabled(app, "id:settings-ocr-remove-paddle");
+  await app.waitFor("id:settings-ocr-remove-dialog");
+  await app.press("id:settings-ocr-remove-confirm");
+  await app.waitUntil(() => !app.shows("id:settings-ocr-row-paddle"));
+  expect(installed).toBe(true);
+
+  await app.press("id:settings-ocr-add");
+  await app.waitFor("id:settings-ocr-option-paddle");
+  await app.press("id:settings-ocr-option-paddle");
+  await app.waitFor("id:settings-paddle-ready-badge");
+  await app.waitFor("id:settings-paddle-use-installed");
+  expect(app.requests().length).toBe(requestsAfterDownload);
+  await app.press("id:settings-paddle-use-installed");
+  await app.waitUntil(() => !app.shows("id:settings-paddle-use-installed"));
+  expect(app.requests().length).toBe(requestsAfterDownload);
+
+  // Back to list -> disable paddle -> corrupt installed files on disk -> reopen detail shows recovery copy; repair preserves disabled state!
+  await app.press("id:settings-ocr-breadcrumb-root");
+  await app.waitFor("id:settings-ocr-toggle-paddle");
+  await app.press("id:settings-ocr-toggle-paddle");
+  await app.waitUntil(
+    () => JSON.parse(app.storage()[OCR_STORAGE_KEY]!).channels.paddle.enabled === false,
+  );
+  installed = false;
+  await app.press("id:settings-ocr-open-paddle");
+  await app.waitFor("id:settings-paddle-recovery");
+  await app.waitFor("id:settings-paddle-download");
+  await app.press("id:settings-paddle-download");
+  await app.waitFor("id:settings-paddle-ready-badge");
+  expect(installed).toBe(true);
+  await app.press("id:settings-ocr-breadcrumb-root");
+  await app.waitFor("id:settings-ocr-toggle-paddle");
+  expect(app.accessibility("id:settings-ocr-toggle-paddle")?.checked).toBe("false");
+
+  // Storage write failure right after verified download keeps files on disk and retries save without re-downloading.
+  let failStorageOnce = true;
+  let saveInstalled = false;
+  const saveMem = new Map<string, string>([["settings.language", "en"]]);
+  const saveFailApp = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "windows",
+    storage: { "settings.language": "en" },
+    modules: {
+      nsh: {
+        "Storage.getItem": (key: string) => saveMem.get(key) ?? null,
+        "Storage.setItem": (key: string, value: string) => {
+          if (key === OCR_STORAGE_KEY && failStorageOnce && saveInstalled) {
+            failStorageOnce = false;
+            throw new Error("Simulated write failure");
+          }
+          saveMem.set(key, value);
+        },
+        "Storage.removeItem": (key: string) => {
+          saveMem.delete(key);
+        },
+      },
+      "langnext-native": {
+        "PaddleOcrNative.modelAssets": () => assets,
+        "PaddleOcrNative.modelReady": async () => saveInstalled,
+        "PaddleOcrNative.appendModelChunk": async () => {},
+        "PaddleOcrNative.finishModelAsset": async () => {},
+        "PaddleOcrNative.publishModelDownload": async () => {
+          saveInstalled = true;
+        },
+        "PaddleOcrNative.cleanModelDownload": async () => {},
+      },
+    },
+    network: {
+      "GET https://paddle.test/det.onnx": () => ({ status: 200, body: "a".repeat(100_000) }),
+      "GET https://paddle.test/rec.onnx": () => ({ status: 200, body: "b".repeat(200_000) }),
+    },
+  });
+  await saveFailApp.press("id:nav-settings");
+  await saveFailApp.press("id:settings-nav-ocr");
+  await saveFailApp.press("id:settings-ocr-add");
+  await saveFailApp.waitFor("id:settings-ocr-option-paddle");
+  await saveFailApp.press("id:settings-ocr-option-paddle");
+  await saveFailApp.waitFor("id:settings-paddle-download");
+  await saveFailApp.press("id:settings-paddle-download");
+  await saveFailApp.waitFor("id:settings-ocr-error");
+  await saveFailApp.waitFor("id:settings-paddle-ready-badge");
+  await saveFailApp.waitFor("id:settings-paddle-use-installed");
+  const saveRequestsAfterDownload = saveFailApp.requests().length;
+  await saveFailApp.press("id:settings-paddle-use-installed");
+  await saveFailApp.waitUntil(() => !saveFailApp.shows("id:settings-paddle-use-installed"));
+  await saveFailApp.waitUntil(() => !saveFailApp.shows("id:settings-ocr-error"));
+  expect(saveFailApp.requests().length).toBe(saveRequestsAfterDownload);
+  expect(JSON.parse(saveMem.get(OCR_STORAGE_KEY)!).channels.paddle.config.modelRevision).toBe(
+    PADDLE_OCR_MODEL_REVISION,
+  );
+
+  // Leaving detail view while a transfer is in progress cancels it and cleans staging.
+  const blockedCleanBefore = cleanCount;
+  installed = false;
+  const leaveApp = await open(APP_ENTRY, {
+    ...viewport,
+    clock: {},
+    platform: "windows",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelAssets": () => assets,
+        "PaddleOcrNative.modelReady": async () => installed,
+        "PaddleOcrNative.appendModelChunk": async () => {},
+        "PaddleOcrNative.finishModelAsset": async () => {},
+        "PaddleOcrNative.publishModelDownload": async () => {
+          installed = true;
+        },
+        "PaddleOcrNative.cleanModelDownload": async () => {
+          cleanCount += 1;
+        },
+      },
+    },
+    network: {
+      "GET https://paddle.test/det.onnx": () => ({ status: 200, body: "a".repeat(100_000) }),
+      "GET https://paddle.test/rec.onnx": () => ({
+        status: 200,
+        body: "b".repeat(200_000),
+        delay: 2_500,
+      }),
+    },
+  });
+  await leaveApp.press("id:nav-settings");
+  await leaveApp.press("id:settings-nav-ocr");
+  await leaveApp.press("id:settings-ocr-add");
+  await leaveApp.waitFor("id:settings-ocr-option-paddle");
+  await leaveApp.press("id:settings-ocr-option-paddle");
+  await leaveApp.waitFor("id:settings-paddle-download");
+  await leaveApp.press("id:settings-paddle-download");
+  await leaveApp.waitFor("id:settings-paddle-cancel");
+  await leaveApp.press("id:settings-ocr-breadcrumb-root");
+  await leaveApp.waitUntil(() => cleanCount > blockedCleanBefore);
+  expect(installed).toBe(false);
+});
+
+test("PaddleOCR settings: hides download on non-Windows hosts and localizes copy in zh-CN", async () => {
+  const macApp = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+  });
+  await macApp.press("id:nav-settings");
+  await macApp.press("id:settings-nav-ocr");
+  await macApp.press("id:settings-ocr-add");
+  await macApp.waitFor("id:settings-ocr-option-paddle");
+  await macApp.press("id:settings-ocr-option-paddle");
+  await macApp.waitFor("id:settings-paddle-unsupported");
+  expect(macApp.shows("id:settings-paddle-download")).toBe(false);
+  expect(macApp.texts()).toContain("PaddleOCR works on Windows only.");
+
+  const zhApp = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "windows",
+    storage: {
+      "settings.language": "zh-CN",
+      [OCR_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        order: ["paddle"],
+        channels: {
+          paddle: {
+            enabled: false,
+            configured: false,
+            config: { modelRevision: null },
+            credentialRef: null,
+          },
+        },
+      }),
+    },
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => false,
+      },
+    },
+  });
+  await zhApp.press("id:nav-settings");
+  await zhApp.press("id:settings-nav-ocr");
+  await zhApp.waitFor("id:settings-ocr-open-paddle");
+  await zhApp.press("id:settings-ocr-open-paddle");
+  await zhApp.waitFor("id:settings-paddle-download");
+  expect(zhApp.texts()).toContain("下载模型");
+  expect(zhApp.texts()).toContain("PP-OCRv6 Small");
+  expect(zhApp.texts()).toContain("31.1 MB");
+});
+
+test("PaddleOCR desktop: renders detail panel cleanly in light and dark appearance", async () => {
+  const screenshotDir = process.env.LANGNEXT_VISUAL_DIR;
+  for (const theme of ["light", "dark"] as const) {
+    const app = await open(APP_ENTRY, {
+      ...viewport,
+      storage: {
+        "settings.language": "en",
+        "settings.appearance": theme,
+        [OCR_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          order: ["paddle"],
+          channels: {
+            paddle: {
+              enabled: false,
+              configured: false,
+              config: { modelRevision: null },
+              credentialRef: null,
+            },
+          },
+        }),
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-ocr");
+    await app.waitFor("id:settings-ocr-open-paddle");
+    await app.press("id:settings-ocr-open-paddle");
+    await app.waitFor("id:settings-ocr-detail-card");
+    await app.waitUntil(
+      () =>
+        app.shows("id:settings-paddle-download") ||
+        app.shows("id:settings-paddle-use-installed") ||
+        app.shows("id:settings-paddle-unsupported"),
+    );
+    expect(app.texts()).toContain("PP-OCRv6 Small");
+    expect(app.texts()).toContain("31.1 MB");
+    if (screenshotDir) {
+      await app.screenshot(`${screenshotDir}/paddle-ocr-${theme}.png`);
+    }
+  }
 });

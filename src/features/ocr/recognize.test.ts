@@ -2,6 +2,7 @@
 import { t } from "nsh/i18n";
 import { expect, open, test } from "nsh/test";
 import type { BaiduOcrOperation } from "../../integrations/ocr/vendor/baidu";
+import { PADDLE_OCR_MODEL_REVISION } from "../../platform/paddle-ocr-native";
 import { makeChannel, makeModel, makeSeedStorage } from "../models/__tests__/fixtures";
 import { OCR_MAX_IMAGE_BYTES, recognizeScreenshot, type OcrChannelEntry } from "./recognize";
 import { OCR_CHANNELS_STORAGE_KEY, OCR_CREDENTIAL_NAMESPACE } from "./store";
@@ -36,6 +37,11 @@ interface SeedSpec {
     credentialRef: string;
     enabled?: boolean;
     secret?: Record<string, unknown> | null;
+  };
+  paddle?: {
+    modelRevision?: string | null;
+    enabled?: boolean;
+    configured?: boolean;
   };
 }
 
@@ -76,6 +82,18 @@ function ocrSeed(spec: SeedSpec, order?: readonly string[]): Record<string, stri
       extra[`${OCR_CREDENTIAL_NAMESPACE}.${spec.googleCloud.credentialRef}`] =
         JSON.stringify(secret);
     }
+  }
+  if (spec.paddle) {
+    const modelRevision =
+      spec.paddle.modelRevision === undefined
+        ? PADDLE_OCR_MODEL_REVISION
+        : spec.paddle.modelRevision;
+    channels.paddle = {
+      enabled: spec.paddle.enabled ?? true,
+      configured: spec.paddle.configured ?? modelRevision !== null,
+      config: { modelRevision },
+      credentialRef: null,
+    };
   }
   const ids = order ?? Object.keys(channels);
   return {
@@ -1105,4 +1123,244 @@ test("ocr recognize: Anthropic image model sends channel maxTokens instead of fa
   expect(result.outcomes[0]).toEqual({ status: "recognized", text: "recognized line" });
   const sent = JSON.parse(app.requests()[0]!.body!) as { max_tokens?: number };
   expect(sent.max_tokens).toBe(128_000);
+});
+
+test("ocr recognize: PaddleOCR runs verified local runtime with zero HTTP requests", async () => {
+  let recognizedCalls = 0;
+  let answer: { status: string; text?: string } = {
+    status: "recognized",
+    text: "Line one\nLine two",
+  };
+  const app = await open("./__tests__/recognize-app.tsx", {
+    platform: "windows",
+    storage: ocrSeed({ paddle: {} }),
+    host: { params: { pngBase64: PNG_BASE64 } },
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => true,
+        "PaddleOcrNative.recognize": async () => {
+          recognizedCalls += 1;
+          return answer;
+        },
+      },
+    },
+  });
+
+  await app.waitUntil(() => app.texts()[0] !== "running");
+  const result = JSON.parse(app.texts()[1]!);
+  expect(result.readiness).toEqual({ ready: true, reason: null });
+  expect(result.outcomes[0]).toEqual({ status: "recognized", text: "Line one\nLine two" });
+  expect(recognizedCalls).toBe(1);
+  expect(app.requests()).toEqual([]);
+
+  answer = { status: "noText" };
+  const noTextApp = await open("./__tests__/recognize-app.tsx", {
+    platform: "windows",
+    storage: ocrSeed({ paddle: {} }),
+    host: { params: { pngBase64: PNG_BASE64 } },
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => true,
+        "PaddleOcrNative.recognize": async () => answer,
+      },
+    },
+  });
+  await noTextApp.waitUntil(() => noTextApp.texts()[0] !== "running");
+  const noTextResult = JSON.parse(noTextApp.texts()[1]!);
+  expect(noTextResult.outcomes[0]).toEqual({ status: "no_text" });
+  expect(noTextApp.requests()).toEqual([]);
+});
+
+test("ocr recognize: PaddleOCR missing or corrupt model fails readiness and falls back to Baidu", async () => {
+  let modelReady = false;
+  let recognizeCalls = 0;
+  const app = await open("./__tests__/recognize-app.tsx", {
+    platform: "windows",
+    storage: ocrSeed(
+      {
+        paddle: {},
+        baidu: { credentialRef: "baidu-ref" },
+      },
+      ["paddle", "baidu"],
+    ),
+    host: { params: { pngBase64: BAIDU_PNG_BASE64 } },
+    network: baiduNetwork({ words_result: [{ words: "Baidu backup line" }] }),
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => modelReady,
+        "PaddleOcrNative.recognize": async () => {
+          recognizeCalls += 1;
+          return { status: "unavailable" };
+        },
+      },
+    },
+  });
+
+  await app.waitUntil(() => app.texts()[0] !== "running");
+  const result = JSON.parse(app.texts()[1]!);
+  expect(result.readiness).toEqual({ ready: true, reason: null });
+  expect(result.outcomes[0]).toEqual({ status: "recognized", text: "Baidu backup line" });
+  expect(recognizeCalls).toBe(0);
+  expect(app.requests().map((request) => new URL(request.url).hostname)).toEqual([
+    "aip.baidubce.com",
+    "aip.baidubce.com",
+  ]);
+
+  // Also test PaddleOCR alone with missing files reports recovery message without HTTP downloads.
+  const solo = await open("./__tests__/recognize-app.tsx", {
+    platform: "windows",
+    storage: ocrSeed({ paddle: {} }),
+    host: { params: { pngBase64: PNG_BASE64 } },
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => false,
+        "PaddleOcrNative.recognize": async () => ({ status: "unavailable" }),
+      },
+    },
+  });
+  await solo.waitUntil(() => solo.texts()[0] !== "running");
+  const soloResult = JSON.parse(solo.texts()[1]!);
+  expect(soloResult.readiness).toEqual({
+    ready: false,
+    reason: t("ocr.failure.paddleUnavailable"),
+  });
+  expect(soloResult.outcomes[0]).toEqual({
+    status: "unavailable",
+    reason: t("ocr.failure.paddleUnavailable"),
+  });
+  expect(solo.requests()).toEqual([]);
+});
+
+test("ocr recognize: PaddleOCR falls back on native failure, timeout, or unsupported OS", async () => {
+  // Timeout falls back to Baidu cleanly without waiting for the slow native response.
+  const timedOutApp = await open("./__tests__/recognize-app.tsx", {
+    platform: "windows",
+    storage: ocrSeed(
+      {
+        paddle: {},
+        baidu: { credentialRef: "baidu-ref" },
+      },
+      ["paddle", "baidu"],
+    ),
+    host: { params: { pngBase64: BAIDU_PNG_BASE64, timeoutMs: 20 } },
+    network: baiduNetwork({ words_result: [{ words: "Baidu after timeout" }] }),
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => true,
+        "PaddleOcrNative.recognize": async () =>
+          await new Promise<{ status: string; text?: string }>((resolve) => {
+            setTimeout(() => resolve({ status: "recognized", text: "Late native text" }), 300);
+          }),
+      },
+    },
+  });
+  await timedOutApp.waitUntil(() => timedOutApp.texts()[0] !== "running");
+  const timedOutResult = JSON.parse(timedOutApp.texts()[1]!);
+  expect(timedOutResult.outcomes[0]).toEqual({ status: "recognized", text: "Baidu after timeout" });
+
+  // Native failure falls back to Baidu cleanly.
+  const failedBackupApp = await open("./__tests__/recognize-app.tsx", {
+    platform: "windows",
+    storage: ocrSeed(
+      {
+        paddle: {},
+        baidu: { credentialRef: "baidu-ref" },
+      },
+      ["paddle", "baidu"],
+    ),
+    host: { params: { pngBase64: BAIDU_PNG_BASE64 } },
+    network: baiduNetwork({ words_result: [{ words: "Baidu after failure" }] }),
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => true,
+        "PaddleOcrNative.recognize": async () => ({ status: "failed" }),
+      },
+    },
+  });
+  await failedBackupApp.waitUntil(() => failedBackupApp.texts()[0] !== "running");
+  const failedBackupResult = JSON.parse(failedBackupApp.texts()[1]!);
+  expect(failedBackupResult.outcomes[0]).toEqual({
+    status: "recognized",
+    text: "Baidu after failure",
+  });
+
+  // Non-Windows host marks PaddleOCR unsupported without probing native models and falls back to Baidu.
+  let macModelChecks = 0;
+  const macFallbackApp = await open("./__tests__/recognize-app.tsx", {
+    platform: "macos",
+    storage: ocrSeed(
+      {
+        paddle: {},
+        baidu: { credentialRef: "baidu-ref" },
+      },
+      ["paddle", "baidu"],
+    ),
+    host: { params: { pngBase64: BAIDU_PNG_BASE64 } },
+    network: baiduNetwork({ words_result: [{ words: "Baidu on macOS" }] }),
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => {
+          macModelChecks += 1;
+          return true;
+        },
+      },
+    },
+  });
+  await macFallbackApp.waitUntil(() => macFallbackApp.texts()[0] !== "running");
+  const macResult = JSON.parse(macFallbackApp.texts()[1]!);
+  expect(macResult.outcomes[0]).toEqual({ status: "recognized", text: "Baidu on macOS" });
+  expect(macModelChecks).toBe(0);
+});
+
+test("ocr recognize: PaddleOCR stops on no_text or cancellation without calling backup", async () => {
+  // Cancellation stops the chain without falling back to Baidu.
+  const cancelledApp = await open("./__tests__/recognize-app.tsx", {
+    platform: "windows",
+    storage: ocrSeed(
+      {
+        paddle: {},
+        baidu: { credentialRef: "baidu-ref" },
+      },
+      ["paddle", "baidu"],
+    ),
+    host: { params: { pngBase64: BAIDU_PNG_BASE64, abortAfterMs: 20 } },
+    network: baiduNetwork({ words_result: [{ words: "Should not run" }] }),
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => true,
+        "PaddleOcrNative.recognize": async () =>
+          await new Promise<{ status: string; text?: string }>((resolve) => {
+            setTimeout(() => resolve({ status: "recognized", text: "Late cancelled text" }), 300);
+          }),
+      },
+    },
+  });
+  await cancelledApp.waitUntil(() => cancelledApp.texts()[0] !== "running");
+  const cancelledResult = JSON.parse(cancelledApp.texts()[1]!);
+  expect(cancelledResult.outcomes[0]).toEqual({ status: "cancelled" });
+  expect(cancelledApp.requests()).toEqual([]);
+
+  // no_text stops immediately without calling backup Baidu.
+  const noTextBackupApp = await open("./__tests__/recognize-app.tsx", {
+    platform: "windows",
+    storage: ocrSeed(
+      {
+        paddle: {},
+        baidu: { credentialRef: "baidu-ref" },
+      },
+      ["paddle", "baidu"],
+    ),
+    host: { params: { pngBase64: BAIDU_PNG_BASE64 } },
+    network: baiduNetwork({ words_result: [{ words: "Should not run" }] }),
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelReady": async () => true,
+        "PaddleOcrNative.recognize": async () => ({ status: "noText" }),
+      },
+    },
+  });
+  await noTextBackupApp.waitUntil(() => noTextBackupApp.texts()[0] !== "running");
+  const noTextBackupResult = JSON.parse(noTextBackupApp.texts()[1]!);
+  expect(noTextBackupResult.outcomes[0]).toEqual({ status: "no_text" });
+  expect(noTextBackupApp.requests()).toEqual([]);
 });

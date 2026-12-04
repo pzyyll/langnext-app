@@ -14,6 +14,11 @@ import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import { aiOcrChannel } from "./ai";
 import { baiduOcrChannel } from "./baidu";
 import { googleCloudOcrChannel } from "./google-cloud";
+import { createPaddleOcrChannel, paddleOcrChannel } from "./paddle";
+import {
+  PADDLE_OCR_MODEL_REVISION,
+  type PaddleOcrNativePort,
+} from "../../../platform/paddle-ocr-native";
 import { ocrChannelDefinitions } from "../index";
 
 const MODEL_ROUTE: ResolvedModelRoute = {
@@ -121,11 +126,12 @@ const PNG = syntheticPng(16, 16);
 const BAIDU_TOKEN_URL = "https://aip.baidubce.com/oauth/2.0/token";
 const GOOGLE_ANNOTATE_URL = "https://vision.googleapis.com/v1/images:annotate";
 
-test("ocr channel: registers the three channels in catalog order", () => {
+test("ocr channel: registers the four channels in catalog order", () => {
   expect(ocrChannelDefinitions.map((definition) => definition.id)).toEqual([
     "ai",
     "baidu",
     "google-cloud",
+    "paddle",
   ]);
   for (const definition of ocrChannelDefinitions) {
     expect(definition.capability).toBe("ocr");
@@ -134,9 +140,12 @@ test("ocr channel: registers the three channels in catalog order", () => {
   expect(aiOcrChannel.labelKey).toBe("settings.ocr.ai");
   expect(baiduOcrChannel.labelKey).toBe("settings.ocr.baidu");
   expect(googleCloudOcrChannel.labelKey).toBe("settings.ocr.google-cloud");
+  expect(paddleOcrChannel.labelKey).toBe("settings.ocr.paddle");
   expect(aiOcrChannel.credential).toBeNull();
   expect(baiduOcrChannel.credential?.map((field) => field.key)).toEqual(["apiKey", "secretKey"]);
   expect(googleCloudOcrChannel.credential?.map((field) => field.key)).toEqual(["apiKey"]);
+  expect(paddleOcrChannel.credential).toBeNull();
+  expect(paddleOcrChannel.settingsSave).toBe("automatic");
 });
 
 test("ocr channel: parses an ordered AI image-model chain and rejects other shapes", () => {
@@ -472,4 +481,94 @@ test("ocr channel: forwards resolved channel maxTokens to image generation", asy
     text: "hello",
   });
   expect(seenMaxTokens).toEqual([65_536]);
+});
+
+function fakePaddleNative(overrides: Partial<PaddleOcrNativePort> = {}): PaddleOcrNativePort {
+  return {
+    modelAssets: () => [],
+    modelReady: async () => true,
+    appendModelChunk: async () => {},
+    finishModelAsset: async () => {},
+    publishModelDownload: async () => {},
+    cleanModelDownload: async () => {},
+    recognize: async () => ({ status: "recognized", text: "Local OCR line" }),
+    ...overrides,
+  };
+}
+
+test("ocr channel: PaddleOCR checks readiness, maps outcomes, and discards late cancelled results", async () => {
+  const configured = bindingOf({ modelRevision: PADDLE_OCR_MODEL_REVISION });
+  const unconfigured = bindingOf({ modelRevision: null });
+
+  let ready = false;
+  let releaseRecognize!: (value: { status: "recognized" | "noText"; text?: string }) => void;
+  let recognizeCalls = 0;
+
+  const channel = createPaddleOcrChannel({
+    currentOs: () => "windows",
+    native: fakePaddleNative({
+      modelReady: async () => ready,
+      recognize: async () => {
+        recognizeCalls += 1;
+        return await new Promise((resolve) => {
+          releaseRecognize = resolve;
+        });
+      },
+    }),
+  });
+
+  expect(await channel.readiness(unconfigured, services())).toEqual({
+    ready: false,
+    reason: t("ocr.failure.unconfigured"),
+  });
+  expect(await channel.readiness(configured, services())).toEqual({
+    ready: false,
+    reason: t("ocr.failure.paddleUnavailable"),
+  });
+
+  ready = true;
+  expect(await channel.readiness(configured, services())).toEqual({ ready: true });
+
+  // Non-Windows hosts report unsupported offline without running native OCR.
+  const macChannel = createPaddleOcrChannel({
+    currentOs: () => "macos",
+    native: fakePaddleNative(),
+  });
+  expect(await macChannel.readiness(configured, services())).toEqual({
+    ready: false,
+    reason: t("ocr.failure.paddleUnsupported"),
+  });
+
+  // Cancel aborts caller immediately, blocks concurrent overlap with busy, discards late text, then recovers.
+  const abort = new AbortController();
+  const cancelledCall = channel.execute(configured, { png: PNG, signal: abort.signal }, services());
+  for (let i = 0; i < 10 && recognizeCalls < 1; i += 1) {
+    await Promise.resolve();
+  }
+  expect(recognizeCalls).toBe(1);
+  abort.abort();
+  expect(await cancelledCall).toEqual({ status: "cancelled" });
+
+  expect(await channel.execute(configured, { png: PNG }, services())).toEqual({
+    status: "failed",
+    failure: "busy",
+  });
+  expect(recognizeCalls).toBe(1);
+
+  releaseRecognize({ status: "recognized", text: "Late text should be discarded" });
+  await Promise.resolve();
+  await Promise.resolve();
+
+  const nextCall = channel.execute(configured, { png: PNG }, services());
+  for (let i = 0; i < 10 && recognizeCalls < 2; i += 1) {
+    await Promise.resolve();
+  }
+  expect(recognizeCalls).toBe(2);
+  releaseRecognize({ status: "recognized", text: "Fresh local text" });
+  expect(await nextCall).toEqual({ status: "recognized", text: "Fresh local text" });
+
+  expect(channel.failureKey("invalid_image")).toBe("ocr.failure.invalidImage");
+  expect(channel.failureKey("timeout")).toBe("ocr.failure.timeout");
+  expect(channel.failureKey("busy")).toBe("ocr.failure.paddleBusy");
+  expect(channel.failureKey("failed")).toBe("ocr.failure.paddleFailed");
 });

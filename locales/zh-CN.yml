@@ -203,6 +203,19 @@ settings:
     ai: 多模态模型
     baidu: 百度 OCR
     google-cloud: Google Cloud Vision
+    paddle: PaddleOCR
+    paddleReady: PP-OCRv6 Small
+    paddleModelName: PP-OCRv6 Small
+    paddleSize: "%{mb} MB"
+    paddleNotice: 在本地设备运行，已启用的云端 OCR 仅作备用。
+    paddleRecovery: 本地模型文件缺失或已损坏，请重新下载后使用。
+    paddleReadyBadge: 就绪
+    paddleDownload: 下载模型
+    paddleUseInstalled: 使用已安装模型
+    paddleCancel: 取消
+    paddleRetry: 重试
+    paddleDownloading: "%{downloaded} / %{total} MB"
+    paddleDownloadError: 无法下载模型，请重试。
     configured: 已配置
     model: 模型
     mode: 模式
@@ -547,6 +560,10 @@ ocr:
     googleFailed: Google Cloud Vision 失败。请重试。
     noText: 所选区域未发现文字。
     timeout: OCR 超时，请重试。
+    paddleUnsupported: PaddleOCR 仅支持 Windows。
+    paddleUnavailable: PaddleOCR 需要先在设置中下载本地模型。
+    paddleBusy: PaddleOCR 正忙，请重试。
+    paddleFailed: PaddleOCR 识别失败，请重试。
     malformedAnswer: OCR 模型返回了无法解析的结果，请重试。
     failed: OCR 失败，请重试。
 languageDetection:

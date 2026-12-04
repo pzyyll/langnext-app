@@ -203,6 +203,19 @@ settings:
     ai: LLM
     baidu: Baidu OCR
     google-cloud: Google Cloud Vision
+    paddle: PaddleOCR
+    paddleReady: PP-OCRv6 Small
+    paddleModelName: PP-OCRv6 Small
+    paddleSize: "%{mb} MB"
+    paddleNotice: Runs locally on this device. Enabled cloud OCR channels act only as backups.
+    paddleRecovery: Local model files are missing or damaged. Download them again to use PaddleOCR.
+    paddleReadyBadge: Ready
+    paddleDownload: Download model
+    paddleUseInstalled: Use installed model
+    paddleCancel: Cancel
+    paddleRetry: Retry
+    paddleDownloading: "%{downloaded} / %{total} MB"
+    paddleDownloadError: Could not download the model. Try again.
     configured: Configured
     model: Model
     mode: Mode
@@ -547,6 +560,10 @@ ocr:
     googleFailed: Google Cloud Vision failed. Try again.
     noText: No text was found in the selected area.
     timeout: OCR timed out. Try again.
+    paddleUnsupported: PaddleOCR works on Windows only.
+    paddleUnavailable: PaddleOCR needs the local model downloaded in Settings.
+    paddleBusy: PaddleOCR is busy. Try again.
+    paddleFailed: PaddleOCR failed. Try again.
     malformedAnswer: The OCR model returned an unreadable answer. Try again.
     failed: OCR failed. Try again.
 languageDetection:

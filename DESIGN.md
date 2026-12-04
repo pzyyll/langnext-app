@@ -146,6 +146,18 @@ While OCR recognizes a captured region, an empty source field displays two stagg
 | Header OCR button     | Enters and leaves `"recognizing"` phase              | Shared `brand-ghost` selected fill and brand icon tone swap                                   | Immediate color swap         |
 | Recognition completes | Text arrives, errors, or returns to idle             | Skeleton and status row unmount immediately in place; recognized text replaces cleanly        | Same                         |
 
+## Local PaddleOCR Settings
+
+Settings → OCR lists **PaddleOCR** alongside the cloud channels. Its detail view stays bare: it shows **PP-OCRv6 Small**, total size (`31.1 MB`), a one-line notice that cloud OCR acts only as backup, and the explicit **Download model** action (or **Use installed model** when verified files already exist on disk). Nothing downloads automatically on add, open, OCR, or when installed files become corrupt. Leaving the detail view during a transfer cancels it and cleans staging.
+
+### Motion Inventory
+
+| Surface                  | Change                                                                               | Motion                                                                                                      | Reduced Motion         |
+| ------------------------ | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Download & setup actions | Hover, press, and state swaps (**Download model**, **Cancel**, **Retry**, **Ready**) | Shared `pressScale` on buttons; controls and **Ready** badge swap cleanly in place without layout animation | No transition or scale |
+| Model transfer row       | Progress bar (`Progress`) and byte counter (`downloaded / 31.1 MB`)                  | `Progress` indicator tracks actual verified chunks transferred; counter text updates in place without pulse | Same                   |
+| Recovery & error notice  | Download failure, missing/damaged recovery notice, or non-Windows platform message   | Appears or clears immediately in place without slide, fade, or layout jump                                  | Same                   |
+
 ## Font Setting
 
 Settings → Application → Appearance → Font picks the family every window draws in: the system font, a font the app ships, or one this system has installed. Windows lists its installed families under **Installed fonts**; other platforms offer the app's own faces only. A saved family the system no longer has returns to the system font at the next launch, and every choice falls back to the Windows Chinese UI font for characters the family lacks.

@@ -1,6 +1,5 @@
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    fs,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -8,7 +7,10 @@ use std::{
 use fastembed::{
     InitOptionsUserDefined, Pooling, TextEmbedding, TokenizerFiles, UserDefinedEmbeddingModel,
 };
-use sha2::{Digest, Sha256};
+
+use crate::model_files::{
+    ModelAssetSpec, all_sizes_match, all_verified, append_chunk, cleanup_partials, finish_asset,
+};
 
 use super::{
     SemanticModelAsset, Sentence, SentenceAlignmentPair, collect_block_sentences,
@@ -17,7 +19,6 @@ use super::{
 
 const MODEL_REVISION: &str = "761b726dd34fb83930e26aab4e9ac3899aa1fa78";
 const MODEL_DIRECTORY: &str = "sentence-alignment-e5-small-int8-v1";
-const MAX_CHUNK_BYTES: usize = 1024 * 1024;
 const MAX_SENTENCES_PER_SIDE: usize = 64;
 const INFERENCE_BATCH_SIZE: usize = 8;
 const INFERENCE_THREADS: usize = 2;
@@ -27,54 +28,72 @@ const MERGE_PENALTY: f32 = 0.035;
 const MODEL_ERROR: &str = "The semantic alignment model is unavailable.";
 const INSTALL_ERROR: &str = "Could not install the semantic alignment model.";
 
-struct Asset {
-    remote: &'static str,
-    file: &'static str,
-    bytes: u32,
-    sha256: &'static str,
-}
-
-const ASSETS: &[Asset] = &[
-    Asset {
-        remote: "config.json",
+const ASSETS: &[ModelAssetSpec] = &[
+    ModelAssetSpec {
         file: "config.json",
         bytes: 658,
         sha256: "cb99455288675345e1a4f411438d5d0adbba5fbd3a67ea4fb03c015433b996c1",
+        url: concat!(
+            "https://huggingface.co/Xenova/multilingual-e5-small/resolve/",
+            "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+            "/config.json?download=true"
+        ),
     },
-    Asset {
-        remote: "special_tokens_map.json",
+    ModelAssetSpec {
         file: "special_tokens_map.json",
         bytes: 167,
         sha256: "d05497f1da52c5e09554c0cd874037a083e1dc1b9cfd48034d1c717f1afc07a7",
+        url: concat!(
+            "https://huggingface.co/Xenova/multilingual-e5-small/resolve/",
+            "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+            "/special_tokens_map.json?download=true"
+        ),
     },
-    Asset {
-        remote: "tokenizer_config.json",
+    ModelAssetSpec {
         file: "tokenizer_config.json",
         bytes: 443,
         sha256: "a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b",
+        url: concat!(
+            "https://huggingface.co/Xenova/multilingual-e5-small/resolve/",
+            "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+            "/tokenizer_config.json?download=true"
+        ),
     },
-    Asset {
-        remote: "tokenizer.json",
+    ModelAssetSpec {
         file: "tokenizer.json",
         bytes: 17_082_730,
         sha256: "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+        url: concat!(
+            "https://huggingface.co/Xenova/multilingual-e5-small/resolve/",
+            "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+            "/tokenizer.json?download=true"
+        ),
     },
-    Asset {
-        remote: "onnx/model_int8.onnx",
+    ModelAssetSpec {
         file: "model_int8.onnx",
         bytes: 118_054_593,
         sha256: "4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c",
+        url: concat!(
+            "https://huggingface.co/Xenova/multilingual-e5-small/resolve/",
+            "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+            "/onnx/model_int8.onnx?download=true"
+        ),
     },
 ];
 
 static RUNTIME: Mutex<Option<(PathBuf, TextEmbedding)>> = Mutex::new(None);
 
 pub(super) fn assets() -> Vec<SemanticModelAsset> {
-    ASSETS.iter().enumerate().map(|(id, asset)| SemanticModelAsset {
-        id: id as u32,
-        bytes: asset.bytes,
-        url: format!("https://huggingface.co/Xenova/multilingual-e5-small/resolve/{MODEL_REVISION}/{}?download=true", asset.remote),
-    }).collect()
+    let _ = MODEL_REVISION;
+    ASSETS
+        .iter()
+        .enumerate()
+        .map(|(id, asset)| SemanticModelAsset {
+            id: id as u32,
+            bytes: asset.bytes,
+            url: asset.url.into(),
+        })
+        .collect()
 }
 
 pub(super) fn directory(root: &Path) -> PathBuf {
@@ -82,78 +101,25 @@ pub(super) fn directory(root: &Path) -> PathBuf {
 }
 
 pub(super) fn ready(directory: &Path) -> bool {
-    ASSETS.iter().all(|asset| {
-        fs::metadata(directory.join(asset.file))
-            .is_ok_and(|file| file.is_file() && file.len() == u64::from(asset.bytes))
-    })
-}
-
-fn partial(directory: &Path, asset: &Asset) -> PathBuf {
-    directory.join(format!("{}.part", asset.file))
+    all_sizes_match(directory, ASSETS)
 }
 
 pub(super) fn append(directory: &Path, id: u32, offset: u32, chunk: &[u8]) -> Result<(), String> {
     let asset = ASSETS.get(id as usize).ok_or(INSTALL_ERROR)?;
-    if chunk.is_empty()
-        || chunk.len() > MAX_CHUNK_BYTES
-        || u64::from(offset) + chunk.len() as u64 > u64::from(asset.bytes)
-    {
-        return Err(INSTALL_ERROR.into());
-    }
-    fs::create_dir_all(directory).map_err(|_| INSTALL_ERROR)?;
-    let path = partial(directory, asset);
-    let mut file = OpenOptions::new()
-        .create(offset == 0)
-        .truncate(offset == 0)
-        .append(offset != 0)
-        .write(true)
-        .open(path)
-        .map_err(|_| INSTALL_ERROR)?;
-    if file.metadata().map_err(|_| INSTALL_ERROR)?.len() != u64::from(offset) {
-        return Err(INSTALL_ERROR.into());
-    }
-    file.write_all(chunk).map_err(|_| INSTALL_ERROR.into())
-}
-
-fn verified(path: &Path, asset: &Asset) -> bool {
-    fn digest(path: &Path, length: u32) -> std::io::Result<String> {
-        let mut file = File::open(path)?;
-        if file.metadata()?.len() != u64::from(length) {
-            return Ok(String::new());
-        }
-        let mut sha = Sha256::new();
-        let mut buffer = [0; 64 * 1024];
-        loop {
-            let count = file.read(&mut buffer)?;
-            if count == 0 {
-                break;
-            }
-            sha.update(&buffer[..count]);
-        }
-        Ok(format!("{:x}", sha.finalize()))
-    }
-    digest(path, asset.bytes).is_ok_and(|actual| actual == asset.sha256)
+    append_chunk(directory, asset, offset, chunk, INSTALL_ERROR)
 }
 
 pub(super) fn finish(directory: &Path, id: u32) -> Result<(), String> {
     let asset = ASSETS.get(id as usize).ok_or(INSTALL_ERROR)?;
-    let path = partial(directory, asset);
-    if !verified(&path, asset) {
-        return Err(INSTALL_ERROR.into());
-    }
-    fs::rename(path, directory.join(asset.file)).map_err(|_| INSTALL_ERROR.into())
+    finish_asset(directory, asset, INSTALL_ERROR)
 }
 
 pub(super) fn cleanup(directory: &Path) {
-    for asset in ASSETS {
-        let _ = fs::remove_file(partial(directory, asset));
-    }
+    cleanup_partials(directory, ASSETS);
 }
 
 pub(super) fn installed(directory: &Path) -> bool {
-    ASSETS
-        .iter()
-        .all(|asset| verified(&directory.join(asset.file), asset))
+    all_verified(directory, ASSETS)
 }
 
 fn load(directory: &Path) -> Result<TextEmbedding, String> {
@@ -171,11 +137,10 @@ fn load(directory: &Path) -> Result<TextEmbedding, String> {
         },
     )
     .with_pooling(Pooling::Mean);
-    TextEmbedding::try_new_from_user_defined(
-        model,
+    let options = crate::paddle_ocr::with_shared_ort_environment(
         InitOptionsUserDefined::default().with_intra_threads(INFERENCE_THREADS),
-    )
-    .map_err(|_| MODEL_ERROR.into())
+    );
+    TextEmbedding::try_new_from_user_defined(model, options).map_err(|_| MODEL_ERROR.into())
 }
 
 fn ensure_runtime<'a>(

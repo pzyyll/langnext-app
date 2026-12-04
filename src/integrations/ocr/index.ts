@@ -7,6 +7,7 @@ import type {
 import { aiOcrChannel } from "./channels/ai";
 import { baiduOcrChannel } from "./channels/baidu";
 import { googleCloudOcrChannel } from "./channels/google-cloud";
+import { paddleOcrChannel } from "./channels/paddle";
 
 type ErasedChannel = CapabilityChannelDefinition<unknown, unknown, unknown>;
 
@@ -15,6 +16,7 @@ export const ocrChannelDefinitions = [
   aiOcrChannel,
   baiduOcrChannel,
   googleCloudOcrChannel,
+  paddleOcrChannel,
 ] as const;
 
 /** Registers every OCR channel; a duplicate id stops assembly. */

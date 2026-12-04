@@ -60,7 +60,7 @@ test("ocr store: an empty load offers every channel and writes nothing", async (
   await collection.load();
 
   expect(collection.order()).toEqual([]);
-  expect(collection.available()).toEqual(["ai", "baidu", "google-cloud"]);
+  expect(collection.available()).toEqual(["ai", "baidu", "google-cloud", "paddle"]);
   expect(collection.skippedCount()).toBe(0);
   expect(collection.loadError()).toBeNull();
   expect(backing[OCR_CHANNELS_STORAGE_KEY]).toBeUndefined();
@@ -74,7 +74,7 @@ test("ocr store: add appends a channel that stays off until it is configured", a
 
   expect(await collection.add("baidu")).toEqual({ ok: true });
   expect(collection.order()).toEqual(["baidu"]);
-  expect(collection.available()).toEqual(["ai", "google-cloud"]);
+  expect(collection.available()).toEqual(["ai", "google-cloud", "paddle"]);
   expect(collection.binding("baidu")).toEqual({
     enabled: false,
     configured: false,
@@ -83,7 +83,7 @@ test("ocr store: add appends a channel that stays off until it is configured", a
   });
   expect(await collection.add("ai")).toEqual({ ok: true });
   expect(collection.order()).toEqual(["baidu", "ai"]);
-  expect(collection.available()).toEqual(["google-cloud"]);
+  expect(collection.available()).toEqual(["google-cloud", "paddle"]);
 
   const writes = memory.writes();
   expect(await collection.add("baidu")).toEqual({ ok: true });
@@ -108,7 +108,7 @@ test("ocr store: add appends a channel that stays off until it is configured", a
   const reopened = createOcrChannelCollection(memory.storage);
   await reopened.load();
   expect(reopened.order()).toEqual(["baidu", "ai"]);
-  expect(reopened.available()).toEqual(["google-cloud"]);
+  expect(reopened.available()).toEqual(["google-cloud", "paddle"]);
 });
 
 test("ocr store: the first save enables a channel and the toggle persists", async () => {
@@ -229,7 +229,7 @@ test("ocr store: remove clears the vault record and offers the channel again", a
 
   expect(await collection.remove("google-cloud")).toEqual({ ok: true });
   expect(collection.order()).toEqual([]);
-  expect(collection.available()).toEqual(["ai", "baidu", "google-cloud"]);
+  expect(collection.available()).toEqual(["ai", "baidu", "google-cloud", "paddle"]);
   expect(collection.binding("google-cloud")).toBeNull();
   expect(memory.backing[`${OCR_CREDENTIAL_NAMESPACE}.${ref}`]).toBeUndefined();
   expect(await collection.readCredential(ref)).toBeNull();
