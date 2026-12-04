@@ -121,7 +121,9 @@ export interface QuickTranslateController {
   attachWindow: (win: WindowRef | null) => void;
   attachSourceInput: (input: SourceInputHandle | null) => void;
   verifyInitialBounds: (state: WindowState | null) => void;
-  fitContentHeight: (win: WindowRef, height: number, fitId: number, contentWidth?: number) => void;
+  fitContentHeight: (win: WindowRef, height: number, fitId: number) => void;
+  fitContentWidth: (win: WindowRef, width: number, fitId: number) => void;
+  widthFitPending: Accessor<boolean>;
   handleBoundsChange: (bounds: Bounds) => void;
   traceHeightFit: (event: string, details?: Record<string, unknown>) => void;
   setOnCloseCleanup: (callback: (() => void) | null) => void;
@@ -191,9 +193,9 @@ export function createQuickTranslateController(
   let needsBoundsCheck = false;
   let userMovedSinceOpen = false;
   let expectingOwnSetBounds = false;
-  let pendingHeightFit: {
+  const pendingContentFit = signal<{
     win: WindowRef;
-    contentHeight: number;
+    contentHeight: number | undefined;
     contentWidth?: number;
     fitId: number;
     beforeBounds: Bounds;
@@ -201,7 +203,7 @@ export function createQuickTranslateController(
     targetWidth?: number;
     tolerance: number;
     retriesLeft: number;
-  } | null = null;
+  } | null>(null);
   let openGen = 0;
   let popupId = 0;
   let draftGen = 0;
@@ -285,7 +287,7 @@ export function createQuickTranslateController(
     needsBoundsCheck = false;
     userMovedSinceOpen = false;
     expectingOwnSetBounds = false;
-    pendingHeightFit = null;
+    pendingContentFit.set(null);
     closeCleanup?.();
     stopPressMonitor?.();
     stopPressMonitor = null;
@@ -348,7 +350,7 @@ export function createQuickTranslateController(
     needsBoundsCheck = placement.kind === "cursor";
     userMovedSinceOpen = false;
     expectingOwnSetBounds = false;
-    pendingHeightFit = null;
+    pendingContentFit.set(null);
     popupId += 1;
     traceHeightFit("opening", { trigger, placement });
     placementSignal.set(placement);
@@ -786,9 +788,9 @@ export function createQuickTranslateController(
     return current.kind === "cursor" ? current.bounds.size : current.size;
   };
 
-  const applyContentHeightFit = (
+  const applyContentFit = (
     win: WindowRef,
-    height: number,
+    height: number | undefined,
     fitId: number,
     retriesLeft: number,
     contentWidth?: number,
@@ -799,7 +801,7 @@ export function createQuickTranslateController(
     }
     const state = win.state();
     if (!state?.visible || state.mode !== "normal") {
-      pendingHeightFit = null;
+      pendingContentFit.set(null);
       traceHeightFit("fit-skipped", {
         fitId,
         reason: "window-not-ready",
@@ -822,12 +824,12 @@ export function createQuickTranslateController(
       request: fit,
     });
     if (!fit) {
-      pendingHeightFit = null;
+      pendingContentFit.set(null);
       return;
     }
     if (fit.size?.height !== undefined || fit.size?.width !== undefined) {
       const scale = state.scaleFactor > 0 ? state.scaleFactor : 1;
-      pendingHeightFit = {
+      pendingContentFit.set({
         win,
         contentHeight: height,
         contentWidth,
@@ -837,27 +839,26 @@ export function createQuickTranslateController(
         targetWidth: fit.size.width,
         tolerance: 0.5 / scale,
         retriesLeft,
-      };
+      });
     } else {
-      pendingHeightFit = null;
+      pendingContentFit.set(null);
     }
     win.setBounds(fit);
   };
 
-  const fitContentHeight = (
-    win: WindowRef,
-    height: number,
-    fitId: number,
-    contentWidth?: number,
-  ) => {
-    applyContentHeightFit(win, height, fitId, MAX_HEIGHT_FIT_RETRIES, contentWidth);
+  const fitContentHeight = (win: WindowRef, height: number, fitId: number) => {
+    applyContentFit(win, height, fitId, MAX_HEIGHT_FIT_RETRIES);
   };
 
-  const reconcilePendingHeightFit = (bounds: Bounds) => {
-    const pending = pendingHeightFit;
+  const fitContentWidth = (win: WindowRef, width: number, fitId: number) => {
+    applyContentFit(win, undefined, fitId, MAX_HEIGHT_FIT_RETRIES, width);
+  };
+
+  const reconcilePendingContentFit = (bounds: Bounds) => {
+    const pending = pendingContentFit();
     if (!pending) return;
     if (!openSignal() || pending.win !== windowRef) {
-      pendingHeightFit = null;
+      pendingContentFit.set(null);
       return;
     }
     const heightSettled =
@@ -867,7 +868,7 @@ export function createQuickTranslateController(
       pending.targetWidth === undefined ||
       Math.abs(bounds.size.width - pending.targetWidth) < pending.tolerance;
     if (heightSettled && widthSettled) {
-      pendingHeightFit = null;
+      pendingContentFit.set(null);
       return;
     }
     const sizeTolerance = Math.max(pending.tolerance, DRAG_SIZE_MATCH_TOLERANCE_PT);
@@ -887,7 +888,7 @@ export function createQuickTranslateController(
         contentWidth: pending.contentWidth,
         bounds,
       });
-      applyContentHeightFit(
+      applyContentFit(
         pending.win,
         pending.contentHeight,
         pending.fitId,
@@ -896,7 +897,7 @@ export function createQuickTranslateController(
       );
       return;
     }
-    pendingHeightFit = null;
+    pendingContentFit.set(null);
   };
 
   const handleBoundsChange = (bounds: Bounds) => {
@@ -907,7 +908,7 @@ export function createQuickTranslateController(
       userMovedSinceOpen = true;
       needsBoundsCheck = false;
     }
-    reconcilePendingHeightFit(bounds);
+    reconcilePendingContentFit(bounds);
   };
 
   return {
@@ -969,7 +970,7 @@ export function createQuickTranslateController(
     hasOpenOverlay,
     attachWindow: (win: WindowRef | null) => {
       traceHeightFit("window-ref", { attached: win !== null });
-      if (win !== windowRef) pendingHeightFit = null;
+      if (win !== windowRef) pendingContentFit.set(null);
       windowRef = win;
       attachedWindowSignal.set(win);
     },
@@ -979,6 +980,8 @@ export function createQuickTranslateController(
     },
     verifyInitialBounds,
     fitContentHeight,
+    fitContentWidth,
+    widthFitPending: () => pendingContentFit()?.targetWidth !== undefined,
     handleBoundsChange,
     traceHeightFit,
     setOnCloseCleanup: (callback: (() => void) | null) => {

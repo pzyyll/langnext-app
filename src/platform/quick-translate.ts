@@ -172,27 +172,32 @@ export function boundsContainPoint(bounds: Bounds, point: Point): boolean {
 }
 
 /**
- * Fits the measured content height and, when `widthFit` is provided, content width.
- * Clamps origin inside the display work area when expanding past its bottom or right edge.
+ * Fits the requested content dimensions. An omitted dimension keeps its size and origin.
+ * Clamps the fitted dimensions and origin inside the display work area.
  */
 export function resolvePopupContentFit(
   state: Pick<WindowState, "bounds" | "contentBounds" | "display" | "scaleFactor">,
-  contentHeight: number,
+  contentHeight: number | undefined,
   minContentHeight: number,
   widthFit?: { contentWidth: number; minContentWidth: number },
 ): Parameters<WindowRef["setBounds"]>[0] | null {
-  if (!Number.isFinite(contentHeight) || contentHeight <= 0) return null;
+  if (contentHeight !== undefined && (!Number.isFinite(contentHeight) || contentHeight <= 0)) {
+    return null;
+  }
   const { bounds, contentBounds, display } = state;
   const scale = state.scaleFactor > 0 ? state.scaleFactor : 1;
   const work = display?.visibleBounds;
   const tolerance = 0.5 / scale;
 
-  const frameHeight = Math.max(0, bounds.size.height - contentBounds.size.height);
-  let height = Math.ceil((Math.max(minContentHeight, contentHeight) + frameHeight) * scale) / scale;
+  let height = bounds.size.height;
   let y = bounds.origin.y;
-  if (work && work.size.height > 0) {
-    height = Math.min(height, work.size.height);
-    y = clamp(y, work.origin.y, work.origin.y + work.size.height - height);
+  if (contentHeight !== undefined) {
+    const frameHeight = Math.max(0, bounds.size.height - contentBounds.size.height);
+    height = Math.ceil((Math.max(minContentHeight, contentHeight) + frameHeight) * scale) / scale;
+    if (work && work.size.height > 0) {
+      height = Math.min(height, work.size.height);
+      y = clamp(y, work.origin.y, work.origin.y + work.size.height - height);
+    }
   }
   const heightResized = Math.abs(height - bounds.size.height) >= tolerance;
   const yMoved = Math.abs(y - bounds.origin.y) >= tolerance;

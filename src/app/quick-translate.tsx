@@ -8,6 +8,7 @@ import {
   token,
   untracked,
   View,
+  type Size,
   type ViewRef,
 } from "nsh";
 import { Application, currentWindow, GlobalShortcut, Window } from "nsh/desktop";
@@ -189,6 +190,8 @@ export function registerQuickTranslateDoubleCopy(
 /** Left + right and top + bottom border widths (1 pt each) of the rounded frameless root container. */
 const ROOT_BORDER_WIDTH = 2;
 const ROOT_BORDER_HEIGHT = 2;
+/** Allows the borders and the split panes to round separately to device pixels. */
+const SPLIT_WIDTH_TOLERANCE = 2;
 
 /** Renders the popup contents and measures them for window height fitting. */
 function QuickTranslateWindowBody(props: {
@@ -202,7 +205,9 @@ function QuickTranslateWindowBody(props: {
   // NSH 0.7 can retain a closed window's effects after its replacement opens.
   const isCurrentWindow = computed(() => props.controller.attachedWindow() === win);
   const headerHeight = signal(0);
-  const contentHeight = signal(0);
+  const contentSize = signal<Size>({ width: 0, height: 0 });
+  const windowContentWidth = computed(() => win.state()?.contentBounds.size.width ?? 0);
+  const widthFitPending = computed(() => props.controller.widthFitPending());
   const naturalDrawerHeight = signal(MIN_DICTIONARY_ASIDE_HEIGHT);
   const preferredAsideWidth = signal<number | null>(null);
   const footerHeight = signal(0);
@@ -264,6 +269,7 @@ function QuickTranslateWindowBody(props: {
   let lastDrawerOpen = false;
   let baseContentWidth = props.controller.openingSize().width;
   let pendingTargetContentWidth: number | null = null;
+  let waitingForSplitLayout = false;
   let fitId = 0;
   const markdownActionLabel = () =>
     t(markdownEnabledPreference() ? "quickTranslate.showPlainText" : "quickTranslate.showMarkdown");
@@ -310,43 +316,61 @@ function QuickTranslateWindowBody(props: {
   effect(() => {
     if (!isCurrentWindow()) return;
     const header = headerHeight();
-    const content = contentHeight();
+    const content = contentSize();
     const drawerOpen = isDrawerOpen();
     const asideHeight = asideFitHeight();
     const footer = footerHeight();
     const ready = readyToFit();
-    if (!ready || header <= 0 || content <= 0 || footer <= 0) {
+    if (!ready || header <= 0 || content.height <= 0 || footer <= 0) {
       props.controller.traceHeightFit("fit-waiting", { ready, header, content, footer });
       return;
     }
     if (drawerOpen !== lastDrawerOpen) {
       lastDrawerOpen = drawerOpen;
+      waitingForSplitLayout = true;
       if (drawerOpen) {
-        const currentContentWidth = untracked(() => win.state()?.contentBounds.size.width ?? 0);
-        if (currentContentWidth > 0) baseContentWidth = currentContentWidth;
+        const currentWidth = untracked(windowContentWidth);
+        if (currentWidth > 0) baseContentWidth = currentWidth;
         pendingTargetContentWidth = baseContentWidth + untracked(() => asideWidthBounds().width);
       } else {
         pendingTargetContentWidth = baseContentWidth;
       }
     }
+    // A drawer can lay out against the old window width before the native resize lands.
+    // Wait for both the bounds reply and the stream measurement at the new width.
+    const layoutReady =
+      !waitingForSplitLayout ||
+      Math.abs(
+        windowContentWidth() -
+          ROOT_BORDER_WIDTH -
+          (drawerOpen ? asideWidthBounds().width : 0) -
+          content.width,
+      ) <= SPLIT_WIDTH_TOLERANCE;
+    const widthTarget = pendingTargetContentWidth;
+    const resizingWidth = widthFitPending();
+    if (widthTarget === null && (resizingWidth || !layoutReady)) return;
+
     const id = ++fitId;
-    const height = header + Math.max(content, asideHeight) + footer + ROOT_BORDER_HEIGHT;
-    props.controller.traceHeightFit("fit-scheduled", {
-      fitId: id,
-      header,
-      content,
-      asideHeight,
-      footer,
-      height,
-      targetContentWidth: pendingTargetContentWidth,
-    });
     // Coalesce layout events and resize outside the native layout pass.
     let pending = true;
     const frame = requestAnimationFrame(() => {
       pending = false;
-      const widthTarget = pendingTargetContentWidth;
-      pendingTargetContentWidth = null;
-      props.controller.fitContentHeight(win, height, id, widthTarget ?? undefined);
+      if (widthTarget !== null) {
+        pendingTargetContentWidth = null;
+        props.controller.fitContentWidth(win, widthTarget, id);
+        if (widthFitPending() || !layoutReady) return;
+      }
+      waitingForSplitLayout = false;
+      const height = header + Math.max(content.height, asideHeight) + footer + ROOT_BORDER_HEIGHT;
+      props.controller.traceHeightFit("fit-measured", {
+        fitId: id,
+        header,
+        content,
+        asideHeight,
+        footer,
+        height,
+      });
+      props.controller.fitContentHeight(win, height, id);
     });
     cleanup(() => {
       cancelAnimationFrame(frame);
@@ -500,7 +524,7 @@ function QuickTranslateWindowBody(props: {
         onContentLayout={(bounds) => {
           if (!isCurrentWindow()) return;
           props.controller.traceHeightFit("content-layout", { size: bounds.size });
-          contentHeight.set(bounds.size.height);
+          contentSize.set(bounds.size);
         }}
         content={
           <QuickTranslatePopup

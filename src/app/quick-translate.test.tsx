@@ -1657,7 +1657,7 @@ test("quick height fit: caps retries and clears pending fit on close", () => {
   expect(setBoundsCalls).toHaveLength(4);
 });
 
-test("quick height fit: combines contentWidth with height and retries if a move-only drag clobbers width", () => {
+test("quick width fit: leaves height alone and retries if a move-only drag clobbers width", () => {
   const display = {
     id: "disp-1",
     bounds: { origin: { x: 0, y: 0 }, size: { width: 2560, height: 1440 } },
@@ -1698,21 +1698,19 @@ test("quick height fit: combines contentWidth with height and retries if a move-
   controller.open();
   controller.attachWindow(fakeWindow as WindowRef);
 
-  controller.fitContentHeight(fakeWindow as WindowRef, 494, 2, 760);
-  expect(setBoundsCalls).toEqual([{ size: { width: 760, height: 494 } }]);
+  controller.fitContentWidth(fakeWindow as WindowRef, 760, 2);
+  expect(setBoundsCalls).toEqual([{ size: { width: 760 } }]);
+  expect(controller.widthFitPending()).toBe(true);
 
-  // Move-only drag clobbered size -> retries with both width and height.
   currentState = makeState(988.67, 748, 420, 346);
   controller.handleBoundsChange(currentState.bounds);
-  expect(setBoundsCalls).toEqual([
-    { size: { width: 760, height: 494 } },
-    { size: { width: 760, height: 494 } },
-  ]);
+  expect(setBoundsCalls).toEqual([{ size: { width: 760 } }, { size: { width: 760 } }]);
+  expect(controller.widthFitPending()).toBe(true);
 
-  // Retry lands -> clears pending fit; subsequent user drag does not re-fit.
-  currentState = makeState(988.67, 748, 760, 494);
+  currentState = makeState(988.67, 748, 760, 346);
   controller.handleBoundsChange(currentState.bounds);
-  currentState = makeState(1100, 800, 760, 494);
+  expect(controller.widthFitPending()).toBe(false);
+  currentState = makeState(1100, 800, 760, 346);
   controller.handleBoundsChange(currentState.bounds);
   expect(setBoundsCalls).toHaveLength(2);
 });
@@ -4997,6 +4995,61 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
 
   await app.keyboard.press("escape");
   await app.waitUntil(() => app.window("quick-translate").state() === null);
+});
+
+test("dictionary window: widens without growing while a short entry loads", async () => {
+  const dictBaseUrl = "https://dict.test/v1";
+  const lookupDelay = 2_000;
+  let delayDrawerLookup = false;
+  const translation = "The way forward is clear when we focus on what matters most.";
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    clock: {},
+    storage: dictionaryAnkiStorage(false, dictBaseUrl),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        body: { choices: [{ message: { content: translation } }] },
+      },
+      [`POST ${dictBaseUrl}/chat/completions`]: () => ({
+        delay: delayDrawerLookup ? lookupDelay : 0,
+        body: {
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify({
+                  found: true,
+                  term: "focus",
+                  phonetics: [],
+                  senses: [{ partOfSpeech: "verb", glosses: ["Concentrate"] }],
+                }),
+              },
+            },
+          ],
+        },
+      }),
+    },
+  });
+
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "focus");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().includes(translation));
+  await app.waitFor("role:link[See dictionary]");
+  await app.clock!.runFor(100);
+  const popupSize = () => app.window("quick-translate").state()!.contentBounds.size;
+  const closed = popupSize();
+
+  delayDrawerLookup = true;
+  await app.press("role:link[See dictionary]");
+  await app.waitFor("id:quick-translate-dictionary-drawer-loading");
+  await app.waitUntil(() => popupSize().width > closed.width);
+  expect(popupSize().height).toBeLessThanOrEqual(closed.height + 1);
+
+  await app.clock!.runFor(lookupDelay);
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:Concentrate");
+  expect(popupSize().height).toBeLessThanOrEqual(closed.height + 1);
 });
 
 test("dictionary window: converges tall preference on shorter entry and fits overflow scroll cleanly", async () => {
