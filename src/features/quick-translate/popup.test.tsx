@@ -7112,3 +7112,106 @@ test("dictionary compare: preview stays quiet when local misses and when text is
   expect(delivered.shows("role:link[See dictionary]")).toBe(true);
   expect(deliveredCalls).toBe(0);
 });
+
+test("dictionary compare: actions follow the visible source", async () => {
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: dictionarySeed(
+      {
+        [POPUP_HARNESS_MODE_KEY]: "dictionary-compare-actions",
+        [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          order: ["local", "ai"],
+          channels: {
+            local: {
+              enabled: true,
+              configured: true,
+              config: {
+                files: ["ext/langnext-native/tests/fixtures/mdict/compare/one.mdx"],
+                directories: [],
+                disabled: [],
+              },
+              credentialRef: null,
+            },
+            ai: {
+              enabled: true,
+              configured: true,
+              config: { modelIds: ["m-dict"] },
+              credentialRef: null,
+            },
+          },
+        }),
+      },
+      { autoTranslate: false, withTts: true },
+    ),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        status: 200,
+        body: { choices: [{ message: { content: "样式表" } }] },
+      },
+      [DICT_URL]: {
+        status: 200,
+        body: {
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify({
+                  found: true,
+                  term: "stylesheet",
+                  phonetics: [],
+                  senses: [
+                    {
+                      partOfSpeech: "n.",
+                      glosses: ["AI stylesheet"],
+                      example: "",
+                      exampleTranslation: "",
+                    },
+                  ],
+                  forms: [],
+                  synonyms: ["cascade"],
+                  contextSenseSummary: "",
+                  contextNote: "",
+                }),
+              },
+            },
+          ],
+        },
+      },
+      [QUICK_TTS_URL]: { status: 200, body: QUICK_TTS_MP3 },
+    },
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "css");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("alt+d");
+  await app.waitFor("id:quick-translate-dictionary-drawer-source-1");
+  await app.press("id:quick-translate-dictionary-drawer-source-1");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:AI stylesheet");
+
+  await app.press("id:quick-translate-dictionary-drawer-speak");
+  await app.waitUntil(() => app.requests().some((request) => request.url === GOOGLE_CLOUD_TTS_URL));
+  const spoken = app.requests().find((request) => request.url === GOOGLE_CLOUD_TTS_URL)!;
+  expect(JSON.parse(spoken.body ?? "").input.text).toBe("stylesheet");
+
+  await app.press("id:quick-translate-dictionary-drawer-add-anki");
+  await app.waitUntil(() => app.texts().includes("stylesheet|n. AI stylesheet"));
+  await app.press("id:quick-translate-dictionary-drawer-source");
+  await app.press("id:harness-resolve-anki");
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-add-anki")?.label).toBe(
+    "Add to Anki",
+  );
+  await app.press("id:quick-translate-dictionary-drawer-source-1");
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-add-anki")?.label).toBe(
+    "Added to Anki",
+  );
+
+  await app.press("id:quick-translate-dictionary-drawer-synonym-cascade");
+  await app.press("id:quick-translate-dictionary-drawer-back");
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-source-1")?.selected).toBe(true);
+  expect(app.shows("id:quick-translate-dictionary-drawer >> text:AI stylesheet")).toBe(true);
+
+  await app.press("id:quick-translate-dictionary-drawer-promote");
+  await app.waitFor("id:quick-translate-source >> text:stylesheet");
+});

@@ -28,6 +28,7 @@ import {
 } from "../../language-detection/detect";
 import { languageDetectionPreferences } from "../../language-detection/preferences";
 import type { DictionaryChannelLookup, LookupWordOutcome } from "../../dictionary/lookup";
+import type { AnkiAddFailure, AnkiTarget } from "../../wordbook/anki-client";
 import { dictionaryChannels } from "../../dictionary/store";
 import { detectChannels } from "../../language-detection/store";
 import { loadModelsState } from "../../models/store";
@@ -67,6 +68,7 @@ export type HarnessMode =
   | "dictionary-deferred"
   | "dictionary-compare-stale"
   | "dictionary-delivery"
+  | "dictionary-compare-actions"
   | "late-after-close"
   | "language-resolution"
   | "ocr-status"
@@ -188,6 +190,15 @@ function PopupHarnessApp(props: {
   const sourceText = signal("");
   const sourceDelivery = signal<SourceDelivery | null>(null);
   let deliverySeq = 0;
+  const ankiNote = signal("");
+  let ankiDeferred: Deferred<{ ok: true } | { ok: false; failure: AnkiAddFailure }> | null = null;
+  const ankiTarget: AnkiTarget = {
+    profile: "User 1",
+    deckId: "1",
+    noteTypeId: "2",
+    sourceField: "Front",
+    translationField: "Back",
+  };
   const ocrState = signal<QuickTranslateOcrStatus>({ phase: "idle", message: null });
   const presetsErrorFail = signal(props.mode === "preset-load-error-then-recover");
   const translateCalls = signal<string[]>([]);
@@ -469,6 +480,16 @@ function PopupHarnessApp(props: {
             />
           </View>
         </If>
+        <If when={props.mode === "dictionary-compare-actions"}>
+          <Text testID="harness-anki-note">{ankiNote()}</Text>
+          <Button
+            testID="harness-resolve-anki"
+            size="xs"
+            variant="outline"
+            label="Resolve Anki"
+            onPress={() => ankiDeferred?.resolve({ ok: true })}
+          />
+        </If>
         <If when={props.mode === "dictionary-delivery"}>
           <Button
             testID="harness-deliver-word"
@@ -718,6 +739,19 @@ function PopupHarnessApp(props: {
           translate={translateStub}
           detectSource={detectStub}
           clipboard={clipboardStub}
+          ankiEnabled={props.mode === "dictionary-compare-actions" ? () => true : undefined}
+          currentAnkiBinding={
+            props.mode === "dictionary-compare-actions" ? () => ankiTarget : undefined
+          }
+          addToAnki={
+            props.mode === "dictionary-compare-actions"
+              ? (input) => {
+                  ankiNote.set(`${input.sourceText}|${input.translatedText}`);
+                  ankiDeferred = createDeferred();
+                  return ankiDeferred.promise;
+                }
+              : undefined
+          }
           lookupDictionary={
             props.mode === "dictionary-deferred"
               ? () => {
@@ -781,6 +815,7 @@ void Promise.all([
     modeRaw === "dictionary-deferred" ||
     modeRaw === "dictionary-compare-stale" ||
     modeRaw === "dictionary-delivery" ||
+    modeRaw === "dictionary-compare-actions" ||
     modeRaw === "late-after-close" ||
     modeRaw === "language-resolution" ||
     modeRaw === "ocr-status" ||

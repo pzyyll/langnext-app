@@ -56,6 +56,8 @@ export interface DictionaryCompareTab {
   status: "idle" | "loading" | "entry" | "not_found" | "error" | "unavailable";
   entry?: DictionaryEntry;
   message?: string;
+  /** Save state for this source. Switching tabs does not move it. */
+  anki?: CardAnkiState;
 }
 
 export type DictionaryDrawerEntryState =
@@ -209,6 +211,13 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     return current?.selectedCompareTab ?? 0;
   };
   const selectedCompareKey = () => compareTabs()?.[compareIndex()]?.key ?? "";
+  const selectedAnki = (): CardAnkiState => {
+    const current = entryState();
+    const tabs = compareTabs();
+    if (tabs) return tabs[compareIndex()]?.anki ?? { status: "idle" };
+    if (!current || current.status === "loading") return { status: "idle" };
+    return current.anki;
+  };
   const displayTerm = () => {
     const tabs = compareTabs();
     if (tabs) return tabs[compareIndex()]?.entry?.term ?? active()?.query.term ?? "";
@@ -535,7 +544,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               >
                 <AnkiAddButton
                   testID="quick-translate-dictionary-drawer-add-anki"
-                  anki={entryState()!.anki}
+                  anki={selectedAnki()}
                   onPress={() => props.onAddToAnki?.()}
                 />
               </If>
@@ -552,14 +561,10 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
             </View>
           </View>
 
-          <If
-            when={
-              entryState() !== null && entryState()!.anki.status === "error" && keepsDrawerActions()
-            }
-          >
+          <If when={selectedAnki().status === "error" && keepsDrawerActions()}>
             <AnkiStatusText
               testID="quick-translate-dictionary-drawer-anki-status"
-              anki={entryState()!.anki}
+              anki={selectedAnki()}
               class="px-4 pt-1.5"
             />
           </If>

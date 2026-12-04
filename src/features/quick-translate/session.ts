@@ -786,14 +786,17 @@ export function createQuickTranslateSession(
       );
       const hits = lookup.hits ?? (lookup.hit ? [lookup.hit] : []);
       const entries = hits.map(mapLocalHit);
-      const seen = new Set(
-        issuing.map((entry) => `${entry.fullEntry?.title ?? ""}\u0000${entry.term}`),
-      );
+      const bookKey = (entry: DictionaryEntry) =>
+        entry.sourceId ?? entry.fullEntry?.dictionary ?? entry.term;
+      const seen = new Set(issuing.map(bookKey));
       return [
         ...issuing,
-        ...entries.filter(
-          (entry) => !seen.has(`${entry.fullEntry?.title ?? ""}\u0000${entry.term}`),
-        ),
+        ...entries.filter((entry) => {
+          const key = bookKey(entry);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }),
       ];
     } catch {
       return issuing;
@@ -2129,18 +2132,44 @@ export function createQuickTranslateSession(
     const expectedEntry = visibleDictionaryEntry(current);
     if (!drawerOpenSignal() || !current || current.status !== "entry" || !expectedEntry) return;
     const expectedDrawerEpoch = drawerEpoch;
+    const sourceId = current.selectedSourceId;
     const note = formatDictionaryAnkiNote(expectedEntry, current.query.contextSentence);
+    const frameHoldsEntry = (frame: DictionaryDrawerEntryState | null) => {
+      if (frame?.status !== "entry") return false;
+      if (!sourceId) return visibleDictionaryEntry(frame) === expectedEntry;
+      return (
+        frame.compareTabs?.some((tab) => tab.key === sourceId && tab.entry === expectedEntry) ===
+        true
+      );
+    };
+    const sourceStillHasEntry = () =>
+      drawerOpenSignal() &&
+      drawerEpoch === expectedDrawerEpoch &&
+      (frameHoldsEntry(drawerActiveSignal()) || drawerStackSignal().some(frameHoldsEntry));
+    const withAnki = (
+      frame: DictionaryDrawerEntryState,
+      anki: CardAnkiState,
+    ): DictionaryDrawerEntryState => {
+      if (!frameHoldsEntry(frame) || frame.status !== "entry") return frame;
+      if (sourceId && frame.compareTabs) {
+        return {
+          ...frame,
+          compareTabs: frame.compareTabs.map((tab) =>
+            tab.key === sourceId ? { ...tab, anki } : tab,
+          ),
+          ...(frame.selectedSourceId === sourceId ? { anki } : {}),
+        };
+      }
+      return { ...frame, anki };
+    };
     submitAnkiNote({
       note,
-      isStillCurrent: () =>
-        drawerOpenSignal() &&
-        drawerEpoch === expectedDrawerEpoch &&
-        visibleDictionaryEntry(drawerActiveSignal()) === expectedEntry,
+      isStillCurrent: sourceStillHasEntry,
       applyState: (anki) => {
+        if (!sourceStillHasEntry()) return;
         const latest = drawerActiveSignal();
-        if (latest?.status === "entry" && visibleDictionaryEntry(latest) === expectedEntry) {
-          drawerActiveSignal.set({ ...latest, anki });
-        }
+        if (latest) drawerActiveSignal.set(withAnki(latest, anki));
+        drawerStackSignal.set(drawerStackSignal().map((frame) => withAnki(frame, anki)));
       },
     });
   };
