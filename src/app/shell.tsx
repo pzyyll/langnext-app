@@ -50,6 +50,13 @@ import {
  * controls in: the same value as `window.titleBar.height` in nsh.json. */
 const TITLE_BAR_HEIGHT = 42;
 
+/** The main window's content size: the same value as `window.defaultSize` in
+ * nsh.json, which a hot reload that opens the window again does not read. */
+const MAIN_WINDOW_SIZE = { width: 1040, height: 720 };
+
+/** The least content size it takes: `window.minSize` in nsh.json. */
+const MAIN_WINDOW_MIN_SIZE = { width: 720, height: 520 };
+
 export interface AppShellProps {
   globalShortcut?: TranslationShortcutBinding;
   doubleCopy?: DoubleCopyBinding;
@@ -172,7 +179,18 @@ export function AppShell(props: AppShellProps = {}) {
   });
 
   return [
-    <Window id="main">
+    // A hot update that re-renders this component opens the window again.
+    // nsh.json's `window` defaults only reach the first window of a run, so
+    // the window carries them here to keep its title bar, size and backdrop.
+    <Window
+      id="main"
+      title={t("app.name")}
+      defaultSize={MAIN_WINDOW_SIZE}
+      minSize={MAIN_WINDOW_MIN_SIZE}
+      defaultPosition="center"
+      backdrop="popover"
+      titleBar={{ style: "hidden", height: TITLE_BAR_HEIGHT }}
+    >
       <MainWindow platformOs={currentOs} shortcuts={shortcuts?.settings} />
     </Window>,
     <SelectionHintWindow
