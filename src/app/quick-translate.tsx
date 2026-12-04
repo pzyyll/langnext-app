@@ -3,6 +3,7 @@ import {
   Clipboard,
   computed,
   effect,
+  keymap as appKeymap,
   platform,
   signal,
   token,
@@ -220,9 +221,12 @@ function QuickTranslateWindowBody(props: {
     headerOverlays.set(next);
     session.notifyOverlayOpenChange(menuId, open);
   };
+  const windowVisible = () => props.controller.isOpen() && win.state()?.visible !== false;
+  const playbackAllowed = () =>
+    props.controller.isOpen() && props.controller.attachedWindow()?.state()?.visible === true;
   const speech = createQuickSpeechCoordinator({
     session,
-    playbackAllowed: () => props.controller.attachedWindow()?.state()?.visible === true,
+    playbackAllowed,
   });
   const selection = createDictionarySelectionCoordinator({ session });
   const isDrawerOpen = () => {
@@ -275,22 +279,40 @@ function QuickTranslateWindowBody(props: {
     t(markdownEnabledPreference() ? "quickTranslate.showPlainText" : "quickTranslate.showMarkdown");
   const ocrRecognizing = () => props.controller.ocrState().phase === "recognizing";
   const ocrAction = signal<ViewRef | null>(null);
+  const sourceComposing = signal(false);
   let handledOcrFocusSeq = props.controller.ocrFocusSeq();
   // On Windows the first layout can arrive before the native window state.
   const readyToFit = computed(() => {
     const state = win.state();
-    return state?.visible === true && state.mode === "normal";
+    return props.controller.isOpen() && state?.visible === true && state.mode === "normal";
   });
 
-  // On Windows, show without activation, then focus only the popup once visible.
-  if (platform.os === "windows") {
-    let requestedFocus = false;
-    effect(() => {
-      if (requestedFocus || !win.state()?.visible) return;
-      requestedFocus = true;
-      win.focus();
-    });
-  }
+  // On Windows, show without activation, then focus the popup on each open and restore
+  // focus to the source editor when reopening a kept-alive window.
+  let handledOpenSeq = 0;
+  effect(() => {
+    const seq = props.controller.openSeq();
+    if (!props.controller.isOpen() || !win.state()?.visible || seq === handledOpenSeq) return;
+    handledOpenSeq = seq;
+    if (platform.os === "windows") win.focus();
+    if (seq > 1) props.controller.focusSourceEditor();
+  });
+
+  const windowEscapeActive = () =>
+    props.controller.isOpen() &&
+    !props.controller.hasOpenOverlay() &&
+    !props.controller.dismissalSuspended() &&
+    !sourceComposing();
+
+  effect(() => {
+    if (!windowEscapeActive()) return;
+    return appKeymap.bind(
+      {
+        escape: () => props.controller.close(),
+      },
+      { when: "always", overFocused: true, scope: "window" },
+    );
+  });
 
   // A cancelled or failed selection puts the caret back on the action that started it.
   effect(() => {
@@ -407,6 +429,7 @@ function QuickTranslateWindowBody(props: {
             onSwapLanguages={() => session.handleSwapLanguages()}
             onSourceOpenChange={(open) => setHeaderOverlay("source-language", open)}
             onTargetOpenChange={(open) => setHeaderOverlay("target-language", open)}
+            windowVisible={windowVisible}
           />
         </View>
         <View desktop={{ windowDrag: false }} class="shrink-0 flex-row items-center gap-0.5">
@@ -540,8 +563,8 @@ function QuickTranslateWindowBody(props: {
             onPasteImage={(png) => {
               void props.controller.recognizePastedImage(png);
             }}
-            playbackAllowed={() => props.controller.attachedWindow()?.state()?.visible === true}
-            windowVisible={() => props.controller.isOpen() && win.state()?.visible !== false}
+            playbackAllowed={playbackAllowed}
+            windowVisible={windowVisible}
             scrollRevision={() => scrollRevision()}
             sentenceAlignmentEnabled={sentenceAlignmentEnabled}
             semanticModelReady={() => sentenceAlignmentEnabled() && alignmentModel.ready()}
@@ -549,6 +572,8 @@ function QuickTranslateWindowBody(props: {
             speech={speech}
             selection={selection}
             externalOverlayOpen={() => Object.values(headerOverlays()).some(Boolean)}
+            windowEscapeHandled={windowEscapeActive}
+            onSourceCompositionChange={(composing) => sourceComposing.set(composing)}
           />
         }
         drawerOpen={isDrawerOpen()}
@@ -577,11 +602,12 @@ function QuickTranslateWindowBody(props: {
             }
             selectionMenu={selection.selectionMenu()}
             onLayoutHeight={(height) => naturalDrawerHeight.set(height)}
+            windowVisible={windowVisible}
           />
         }
       />
       <View class="shrink-0" onLayout={({ bounds }) => footerHeight.set(bounds.size.height)}>
-        <QuickTranslateFooter session={session} />
+        <QuickTranslateFooter session={session} windowVisible={windowVisible} />
       </View>
     </View>
   );
@@ -627,7 +653,7 @@ export function QuickTranslateWindow(props: { controller: QuickTranslateControll
   return (
     <Window
       id={QUICK_TRANSLATE_WINDOW_ID}
-      open={props.controller.isOpen()}
+      open={props.controller.isMounted()}
       title={t("quickTranslate.title")}
       kind="panel"
       frame="none"
@@ -649,13 +675,15 @@ export function QuickTranslateWindow(props: { controller: QuickTranslateControll
       }}
       display={props.controller.openingDisplay()}
       defaultPosition={props.controller.openingPosition()}
-      closeOnPress={true}
-      closeOnBlur={!props.controller.isPinned() && !props.controller.dismissalSuspended()}
-      closeOnEscape={!props.controller.hasOpenOverlay() && !props.controller.dismissalSuspended()}
+      closeOnPress={false}
+      closeOnBlur={false}
+      closeOnEscape={false}
+      onClosePress={() => props.controller.close()}
+      onFocusChange={({ focused }) => props.controller.handleWindowFocusChange(focused)}
       onBoundsChange={({ bounds }) => props.controller.handleBoundsChange(bounds)}
       onOpenChange={({ open }) => {
         if (!open) {
-          props.controller.close();
+          props.controller.dispose();
         }
       }}
       ref={(node) => props.controller.attachWindow(node)}

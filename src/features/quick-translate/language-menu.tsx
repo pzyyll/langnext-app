@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { effect, signal, untracked, View, type Accessor } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
@@ -48,13 +48,28 @@ export interface QuickTranslateLanguageBarProps {
   onSwapLanguages: () => void;
   onSourceOpenChange?: (open: boolean) => void;
   onTargetOpenChange?: (open: boolean) => void;
+  windowVisible?: Accessor<boolean>;
   align?: "start" | "end";
 }
 
 /** Header language capsule with inline source/target Select pickers and a swap action. */
 export function QuickTranslateLanguageBar(props: QuickTranslateLanguageBarProps) {
+  const sourceOpen = signal(false);
+  const targetOpen = signal(false);
   const sourceItems = () => buildSourceItems(buildAutoSourceLabel(props.sourceDetection));
   const targetItems = () => buildTargetItems();
+
+  effect(() => {
+    if (props.windowVisible?.() !== false) return;
+    if (untracked(sourceOpen)) {
+      sourceOpen.set(false);
+      props.onSourceOpenChange?.(false);
+    }
+    if (untracked(targetOpen)) {
+      targetOpen.set(false);
+      props.onTargetOpenChange?.(false);
+    }
+  });
 
   // While detection runs the trigger reports progress; the list keeps naming the choice.
   const sourceDisplayLabel = () => {
@@ -80,10 +95,14 @@ export function QuickTranslateLanguageBar(props: QuickTranslateLanguageBarProps)
         class="min-w-0 shrink"
         items={sourceItems()}
         value={props.sourceLanguage}
+        open={sourceOpen()}
         displayLabel={sourceDisplayLabel()}
         labelClass="font-medium text-foreground"
         accessibilityLabel={t("quickTranslate.sourceLanguageLabel")}
-        onOpenChange={(open) => props.onSourceOpenChange?.(open)}
+        onOpenChange={(open) => {
+          sourceOpen.set(open);
+          props.onSourceOpenChange?.(open);
+        }}
         onChange={(value) => {
           if (value) props.onSelectSourceLanguage(value as SourceLanguageId);
         }}
@@ -108,9 +127,13 @@ export function QuickTranslateLanguageBar(props: QuickTranslateLanguageBarProps)
         class="min-w-0 shrink"
         items={targetItems()}
         value={props.targetLanguage}
+        open={targetOpen()}
         labelClass="font-medium text-foreground"
         accessibilityLabel={t("quickTranslate.targetLanguageLabel")}
-        onOpenChange={(open) => props.onTargetOpenChange?.(open)}
+        onOpenChange={(open) => {
+          targetOpen.set(open);
+          props.onTargetOpenChange?.(open);
+        }}
         onChange={(value) => {
           if (value) props.onSelectTargetLanguage(value as TargetLanguageId);
         }}

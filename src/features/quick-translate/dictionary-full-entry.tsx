@@ -10,6 +10,7 @@ import {
   token,
   View,
   WebView,
+  type Accessor,
   type WebViewRef,
 } from "nsh";
 import { t } from "nsh/i18n";
@@ -83,6 +84,8 @@ export interface DictionaryFullEntryProps {
   onContentTop?: (top: number) => void;
   /** The active document reported readiness, including after Back. */
   onReady?: () => void;
+  /** False while the containing window is hidden. */
+  windowVisible?: Accessor<boolean>;
 }
 
 /** The entry document theme from the app tokens, for both light and dark appearance. */
@@ -430,6 +433,14 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     generation++;
     clearReadyTimer();
     audio.dispose();
+  });
+
+  effect(() => {
+    if (props.windowVisible && !props.windowVisible()) {
+      soundRequest += 1;
+      audio.stop();
+      addressShell("window.__nshRetireMedia?.()");
+    }
   });
 
   const onLoad = () => {

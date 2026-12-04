@@ -82,7 +82,9 @@ export interface QuickTranslateControllerOptions {
 }
 
 export interface QuickTranslateController {
+  isMounted: Accessor<boolean>;
   isOpen: Accessor<boolean>;
+  openSeq: Accessor<number>;
   isPinned: Accessor<boolean>;
   autoTranslate: Accessor<boolean>;
   openingDisplay: Accessor<DisplayId | undefined>;
@@ -102,6 +104,9 @@ export interface QuickTranslateController {
   dismissalSuspended: Accessor<boolean>;
   open: () => void;
   close: () => void;
+  dispose: () => void;
+  handleWindowFocusChange: (focused: boolean) => void;
+  focusSourceEditor: () => void;
   activateDoubleCopy: (event: DoubleCopyActivationEvent) => Promise<void>;
   activateSelectionTranslate: () => Promise<void>;
   /** Reads and delivers the selection captured by a drag release, after the user clicks. */
@@ -172,7 +177,9 @@ export function createQuickTranslateController(
       backdropColor: "#ffffff",
     }));
 
+  const mountedSignal = signal(false);
   const openSignal = signal(false);
+  const openSeqSignal = signal(0);
   const pinnedSignal = signal(false);
   const autoTranslateSignal = signal(false);
   const placementSignal = signal<ResolvedPopupPlacement>({
@@ -191,8 +198,10 @@ export function createQuickTranslateController(
   let closeCleanup: (() => void) | null = null;
   let stopPressMonitor: (() => void) | null = null;
   let needsBoundsCheck = false;
+  let placementSizeIsOuter = false;
   let userMovedSinceOpen = false;
   let expectingOwnSetBounds = false;
+  let hasFocusedSinceOpen = false;
   const pendingContentFit = signal<{
     win: WindowRef;
     contentHeight: number | undefined;
@@ -264,12 +273,13 @@ export function createQuickTranslateController(
     // A selection read can still be in flight before the popup exists.
     sourceReadGen += 1;
     releaseQueuedSelection();
+    const menus = untracked(openMenusSignal);
+    const hasEphemeralMenus = Object.entries(menus).some(
+      ([key, open]) => open && key !== "dictionary-drawer",
+    );
     const hadState =
-      openSignal() ||
-      pinnedSignal() ||
-      sourceDeliverySignal() !== null ||
-      Object.keys(openMenusSignal()).length > 0;
-    if (!hadState && windowRef === null && !ocrActive) {
+      openSignal() || pinnedSignal() || sourceDeliverySignal() !== null || hasEphemeralMenus;
+    if (!hadState && !ocrActive) {
       return;
     }
     traceHeightFit("closed");
@@ -280,17 +290,41 @@ export function createQuickTranslateController(
     pinnedSignal.set(false);
     sourceDeliverySignal.set(null);
     setSelectionFeedback(null);
-    openMenusSignal.set({});
-    windowRef = null;
-    attachedWindowSignal.set(null);
-    sourceInputRef = null;
+    openMenusSignal.set(menus["dictionary-drawer"] ? { "dictionary-drawer": true } : {});
     needsBoundsCheck = false;
     userMovedSinceOpen = false;
     expectingOwnSetBounds = false;
+    hasFocusedSinceOpen = false;
     pendingContentFit.set(null);
     closeCleanup?.();
     stopPressMonitor?.();
     stopPressMonitor = null;
+    (windowRef ?? Window.get(QUICK_TRANSLATE_WINDOW_ID))?.hide?.();
+  };
+
+  const dispose = () => {
+    close();
+    mountedSignal.set(false);
+    openMenusSignal.set({});
+    windowRef = null;
+    attachedWindowSignal.set(null);
+    sourceInputRef = null;
+  };
+
+  const handleWindowFocusChange = (focused: boolean) => {
+    if (focused) {
+      hasFocusedSinceOpen = true;
+      return;
+    }
+    if (
+      !hasFocusedSinceOpen ||
+      !openSignal() ||
+      pinnedSignal() ||
+      ocrStateSignal().phase !== "idle"
+    ) {
+      return;
+    }
+    close();
   };
 
   const hasOpenOverlay = () => Object.values(openMenusSignal()).some(Boolean);
@@ -341,6 +375,86 @@ export function createQuickTranslateController(
       return;
     }
     const availableDisplays = getDisplaysList();
+    const existingWin = mountedSignal()
+      ? (windowRef ?? Window.get(QUICK_TRANSLATE_WINDOW_ID))
+      : null;
+    if (existingWin !== null && typeof existingWin.show === "function") {
+      const state = existingWin.state();
+      const frameHeight = state
+        ? Math.max(0, state.bounds.size.height - state.contentBounds.size.height)
+        : 0;
+      const desiredSize =
+        trigger === "manual" && state && state.bounds.size.width > 0 && state.bounds.size.height > 0
+          ? state.bounds.size
+          : {
+              width:
+                state && state.bounds.size.width > 0
+                  ? state.bounds.size.width
+                  : POPUP_DEFAULT_SIZE.width,
+              height: POPUP_DEFAULT_SIZE.height + frameHeight,
+            };
+      const placement = resolvePopupPlacement(
+        getAnchor(),
+        availableDisplays,
+        desiredSize,
+        resolveMainWindowDisplay(availableDisplays),
+      );
+      if (placement.kind === "cursor") {
+        const sizeChanged =
+          !state ||
+          Math.abs(state.bounds.size.width - placement.bounds.size.width) > 1 ||
+          Math.abs(state.bounds.size.height - placement.bounds.size.height) > 1;
+        expectingOwnSetBounds = true;
+        existingWin.setBounds({
+          origin: placement.bounds.origin,
+          ...(sizeChanged ? { size: placement.bounds.size } : {}),
+        });
+      } else {
+        const targetDisplay = availableDisplays.find((item) => item.id === placement.display);
+        const sizeChanged =
+          !state ||
+          Math.abs(state.bounds.size.width - placement.size.width) > 1 ||
+          Math.abs(state.bounds.size.height - placement.size.height) > 1;
+        if (targetDisplay) {
+          const work = targetDisplay.visibleBounds;
+          const origin = {
+            x: Math.round(
+              work.origin.x + Math.max(0, (work.size.width - placement.size.width) / 2),
+            ),
+            y: Math.round(
+              work.origin.y + Math.max(0, (work.size.height - placement.size.height) / 2),
+            ),
+          };
+          expectingOwnSetBounds = true;
+          existingWin.setBounds({
+            origin,
+            ...(sizeChanged ? { size: placement.size } : {}),
+          });
+        } else {
+          if (sizeChanged) {
+            expectingOwnSetBounds = true;
+            existingWin.setBounds({ size: placement.size });
+          }
+          existingWin.center?.({ display: placement.display });
+        }
+      }
+      needsBoundsCheck = placement.kind === "cursor";
+      placementSizeIsOuter = true;
+      userMovedSinceOpen = false;
+      hasFocusedSinceOpen = false;
+      pendingContentFit.set(null);
+      popupId += 1;
+      traceHeightFit("reopening", { trigger, placement });
+      placementSignal.set(placement);
+      openSignal.set(true);
+      openSeqSignal.set(openSeqSignal() + 1);
+      startPressMonitor();
+      existingWin.show();
+      existingWin.focus();
+      sourceInputRef?.focus();
+      return;
+    }
+
     const placement = resolvePopupPlacement(
       getAnchor(),
       availableDisplays,
@@ -348,13 +462,17 @@ export function createQuickTranslateController(
       resolveMainWindowDisplay(availableDisplays),
     );
     needsBoundsCheck = placement.kind === "cursor";
+    placementSizeIsOuter = false;
     userMovedSinceOpen = false;
     expectingOwnSetBounds = false;
+    hasFocusedSinceOpen = false;
     pendingContentFit.set(null);
     popupId += 1;
     traceHeightFit("opening", { trigger, placement });
     placementSignal.set(placement);
+    mountedSignal.set(true);
     openSignal.set(true);
+    openSeqSignal.set(openSeqSignal() + 1);
     startPressMonitor();
   };
 
@@ -755,7 +873,7 @@ export function createQuickTranslateController(
 
   const verifyInitialBounds = (state: WindowState | null) => {
     traceHeightFit("window-state", { state: heightFitWindowState(state), needsBoundsCheck });
-    if (!state || !needsBoundsCheck || userMovedSinceOpen) {
+    if (!state || !state.visible || !needsBoundsCheck || userMovedSinceOpen) {
       return;
     }
     needsBoundsCheck = false;
@@ -764,12 +882,13 @@ export function createQuickTranslateController(
       return;
     }
     const target = currentPlacement.bounds;
+    const actualSize = placementSizeIsOuter ? state.bounds.size : state.contentBounds.size;
     const originShifted =
       Math.abs(state.bounds.origin.x - target.origin.x) > 2 ||
       Math.abs(state.bounds.origin.y - target.origin.y) > 2;
     const sizeShifted =
-      Math.abs(state.contentBounds.size.width - target.size.width) > 2 ||
-      Math.abs(state.contentBounds.size.height - target.size.height) > 2;
+      Math.abs(actualSize.width - target.size.width) > 2 ||
+      Math.abs(actualSize.height - target.size.height) > 2;
     if (!originShifted && !sizeShifted) {
       return;
     }
@@ -912,7 +1031,9 @@ export function createQuickTranslateController(
   };
 
   return {
+    isMounted: () => mountedSignal(),
     isOpen: () => openSignal(),
+    openSeq: () => openSeqSignal(),
     isPinned: () => pinnedSignal(),
     openingDisplay: () => placementSignal().display,
     openingPosition: () => {
@@ -931,6 +1052,11 @@ export function createQuickTranslateController(
     autoTranslate: options.autoTranslate ?? (() => autoTranslateSignal()),
     open: () => openFrom("manual"),
     close,
+    dispose,
+    handleWindowFocusChange,
+    focusSourceEditor: () => {
+      sourceInputRef?.focus();
+    },
     activateDoubleCopy,
     activateSelectionTranslate,
     activateSelectionFromHint,

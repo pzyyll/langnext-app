@@ -23,6 +23,7 @@ interface SelectProps {
   tooltip?: string;
   /** Shows the shown label in a hover tooltip, for compact triggers whose label may truncate. */
   labelTooltip?: boolean;
+  open?: boolean;
   variant?: SelectVariant;
   size?: SelectSize;
   disabled?: boolean;
@@ -57,6 +58,7 @@ export function Select(props: SelectProps) {
   // pointer shows it again once it comes back, so a focus tooltip never answers the next Escape.
   const hovered = signal(false);
   const listOpen = signal(false);
+  const isListOpen = () => props.open ?? listOpen();
   const variant = () => props.variant ?? "default";
   const isCompact = () => variant() !== "default";
   const selectedTitle = () => {
@@ -77,7 +79,7 @@ export function Select(props: SelectProps) {
     if (!props.labelTooltip) return undefined;
     return buildHoverTooltip({
       label: shownLabel,
-      open: () => hovered() && !listOpen(),
+      open: () => hovered() && !isListOpen(),
       testID: props.testID ? `${props.testID}-label-tooltip` : undefined,
     });
   };
@@ -87,6 +89,7 @@ export function Select(props: SelectProps) {
       accessibilityLabel={props.accessibilityLabel}
       items={props.items}
       value={props.value}
+      open={props.open}
       placeholder={props.placeholder}
       disabled={props.disabled}
       placement={props.placement ?? "bottom"}

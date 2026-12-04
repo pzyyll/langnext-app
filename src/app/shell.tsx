@@ -98,8 +98,8 @@ export function AppShell(props: AppShellProps = {}) {
   const trayApi = props.trayModule ?? Tray;
   const currentOs = props.platformOs ?? platform.os;
 
-  // The popup's global press monitor runs only while it is open: disposal closes it.
-  cleanup(() => quickTranslate.close());
+  // The popup's global press monitor runs only while it is open: disposal tears down the window.
+  cleanup(() => quickTranslate.dispose());
 
   effect(() => {
     trayApi.set(

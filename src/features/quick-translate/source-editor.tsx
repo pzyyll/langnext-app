@@ -70,6 +70,7 @@ export interface QuickTranslateSourceEditorProps {
   selectionMenu?: QuickTranslateSelectionMenu;
   onCompositionChange?: (composing: boolean) => void;
   onFontStepChange?: (stepIndex: number) => void;
+  escapeHandled?: boolean;
 }
 
 interface ParagraphMeta {
@@ -414,14 +415,18 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
   // Pass focus navigation and popup dismiss keys past RichEditor's keymap in plain text mode.
   effect(() => {
     if (!editorFocused() || composing()) return;
-    const unbind = appKeymap.bind(
-      {
-        tab: () => {},
-        "shift+tab": () => {},
-        escape: () => {},
-      },
-      { when: "always", overFocused: true, passThrough: true },
-    );
+    const bindings: Record<string, () => void> = {
+      tab: () => {},
+      "shift+tab": () => {},
+    };
+    if (!props.escapeHandled) {
+      bindings.escape = () => {};
+    }
+    const unbind = appKeymap.bind(bindings, {
+      when: "always",
+      overFocused: true,
+      passThrough: true,
+    });
     cleanup(unbind);
   });
 

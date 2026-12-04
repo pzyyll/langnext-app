@@ -9,6 +9,7 @@ import {
   Text,
   untracked,
   View,
+  type Accessor,
   type ScrollRef,
 } from "nsh";
 import { Tab, Tabs } from "nsh/base";
@@ -95,6 +96,7 @@ export interface DictionarySourceTabsProps {
   testIdPrefix: string;
   class?: string;
   onMenuOpenChange?: (open: boolean) => void;
+  windowVisible?: Accessor<boolean>;
 }
 
 export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
@@ -102,12 +104,21 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
   const contentWidth = signal(0);
   const scrollX = signal(0);
   const layoutVersion = signal(0);
+  const switcherOpen = signal(false);
   let scrollRef: ScrollRef | null = null;
   const tabBounds = new Map<number, { x: number; width: number }>();
   let previousTitlesKey: string | null = null;
   let previousMaxScroll = 0;
 
   cleanup(() => props.onMenuOpenChange?.(false));
+
+  effect(() => {
+    if (props.windowVisible?.() !== false) return;
+    if (untracked(switcherOpen)) {
+      switcherOpen.set(false);
+      props.onMenuOpenChange?.(false);
+    }
+  });
 
   // Read inside JSX and effects: a component body runs once, so values read
   // directly here would keep their initial snapshot.
@@ -258,6 +269,7 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
         popupClass="w-56 max-w-64"
         items={selectItems()}
         value={String(props.selected)}
+        open={switcherOpen()}
         displayLabel={String(props.titles.length)}
         labelClass="font-medium tabular-nums text-muted-foreground"
         leading={
@@ -265,7 +277,10 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
         }
         tooltip={t("dictionary.switchSource")}
         accessibilityLabel={t("dictionary.switchSourceLabel", { count: props.titles.length })}
-        onOpenChange={(open) => props.onMenuOpenChange?.(open)}
+        onOpenChange={(open) => {
+          switcherOpen.set(open);
+          props.onMenuOpenChange?.(open);
+        }}
         onChange={(value) => {
           if (value === null) return;
           const next = Number(value);

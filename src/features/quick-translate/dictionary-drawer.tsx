@@ -6,6 +6,7 @@ import {
   Text,
   View,
   WebView,
+  type Accessor,
   type ScrollRef,
   type ViewRef,
 } from "nsh";
@@ -126,6 +127,7 @@ export interface DockedDictionaryDrawerProps {
   /** The user went back from a followed in-entry link; the previous position returns. */
   onLinkBack?: () => void;
   onOverlayOpenChange?: (open: boolean) => void;
+  windowVisible?: Accessor<boolean>;
 }
 
 function dictionaryTitle(entry: DictionaryEntry): string {
@@ -147,6 +149,7 @@ function DictionaryHitTabs(props: {
   onContentTop: (top: number) => void;
   onReady: () => void;
   onTabsTop: (top: number) => void;
+  windowVisible?: Accessor<boolean>;
 }) {
   // A component body runs once, so the selected hit is read where it changes: in
   // the JSX, and as the key that rebuilds the page for another dictionary.
@@ -166,6 +169,7 @@ function DictionaryHitTabs(props: {
           onAnchor={props.onAnchor}
           onContentTop={props.onContentTop}
           onReady={props.onReady}
+          windowVisible={props.windowVisible}
         />
       </If>
       <If when={hit() !== undefined && hit()!.fullEntry === undefined}>
@@ -626,6 +630,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               testIdPrefix="quick-translate-dictionary-drawer-source"
               onSelect={(index) => props.onSelectCompareTab?.(index)}
               onMenuOpenChange={props.onOverlayOpenChange}
+              windowVisible={props.windowVisible}
             />
           </View>
         </If>
@@ -650,6 +655,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                 dictionaryTab.set(index);
               }}
               onMenuOpenChange={props.onOverlayOpenChange}
+              windowVisible={props.windowVisible}
             />
           </View>
         </If>
@@ -665,6 +671,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               }}
               onFallback={fallbackFullEntry}
               onClose={closeFullEntry}
+              windowVisible={props.windowVisible}
             />
           </If>
 
@@ -801,6 +808,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                             onContentTop={webTop.set}
                             onReady={handleFullEntryReady}
                             onTabsTop={tabsTop.set}
+                            windowVisible={props.windowVisible}
                           />
                         </If>
                         <If when={compareStructuredEntry(tab()) !== null}>
@@ -838,6 +846,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                     onContentTop={webTop.set}
                     onReady={handleFullEntryReady}
                     onTabsTop={tabsTop.set}
+                    windowVisible={props.windowVisible}
                   />
                 </If>
 

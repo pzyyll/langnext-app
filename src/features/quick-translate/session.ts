@@ -378,7 +378,6 @@ export function createQuickTranslateSession(
   let needsCardRestore = true;
   let hasRestoredCards = false;
   let hasRestoredLanguages = false;
-  let windowEpoch = 0;
   let nextCardOrdinal = 1;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let lastHandledDeliverySeq = 0;
@@ -542,11 +541,7 @@ export function createQuickTranslateSession(
   };
 
   const executeCompareDrawerQuery = async (query: DictionaryDrawerQuery) => {
-    if (
-      disposed ||
-      options.windowOpen?.() === false ||
-      !isDictionaryConfigured(dictionaryChannels)
-    ) {
+    if (disposed || !isDictionaryConfigured(dictionaryChannels)) {
       return;
     }
     cancelDrawerLookup();
@@ -643,11 +638,7 @@ export function createQuickTranslateSession(
   };
 
   const executeDrawerQuery = async (query: DictionaryDrawerQuery) => {
-    if (
-      disposed ||
-      options.windowOpen?.() === false ||
-      !isDictionaryConfigured(dictionaryChannels)
-    ) {
+    if (disposed || !isDictionaryConfigured(dictionaryChannels)) {
       return;
     }
     if (listDictionaryChannels().length > 1) {
@@ -916,12 +907,7 @@ export function createQuickTranslateSession(
   };
 
   const runInlineLookup = async (force = false) => {
-    if (
-      disposed ||
-      options.windowOpen?.() === false ||
-      historySnapshot() !== null ||
-      !isDictionaryConfigured(dictionaryChannels)
-    ) {
+    if (disposed || historySnapshot() !== null || !isDictionaryConfigured(dictionaryChannels)) {
       cancelInlineLookup(true);
       return;
     }
@@ -1014,7 +1000,6 @@ export function createQuickTranslateSession(
     }
     if (
       disposed ||
-      options.windowOpen?.() === false ||
       historySnapshot() !== null ||
       !isDictionaryConfigured(dictionaryChannels) ||
       !isInlineLexicalQuery(options.sourceText())
@@ -1255,39 +1240,7 @@ export function createQuickTranslateSession(
 
   effect(() => {
     if (options.windowOpen?.() !== false) return;
-    windowEpoch += 1;
-    clearSharedDebounce();
-    cancelInlineLookup(true);
-    handleCloseDictionaryDrawer();
-    languageDetection.cancelPending();
     prefsStore.clearSaveError();
-    cards.set(
-      untracked(cards).map((card) => {
-        const runtime = cardRuntimes.get(card.id)!;
-        clearCopyTimer(runtime);
-        cancelPendingQueries(runtime);
-        const bt = runtime.backTranslation;
-        if (bt?.state.status === "success") {
-          bt.copyEpoch += 1;
-          clearBackTranslationCopyTimer(bt);
-          bt.copied = false;
-          bt.copyError = null;
-        } else {
-          clearBackTranslation(runtime);
-        }
-        return {
-          ...card,
-          copied: false,
-          copyError: null,
-          anki: idleAnki,
-          result:
-            card.result.status === "loading" || card.result.status === "streaming"
-              ? { status: "idle" }
-              : card.result,
-          backTranslation: toBackTranslationViewState(runtime.backTranslation),
-        };
-      }),
-    );
   });
 
   cleanup(() => {
@@ -1810,11 +1763,10 @@ export function createQuickTranslateSession(
 
     const expectedText = card.result.text;
     const expectedQuery = runtime.selectedQuery;
-    const expectedEpoch = windowEpoch;
     void runCopyWithFeedback({
       text: expectedText,
       isValid: () => {
-        if (disposed || windowEpoch !== expectedEpoch || cardRuntimes.get(cardId) !== runtime) {
+        if (disposed || cardRuntimes.get(cardId) !== runtime) {
           return false;
         }
         const latest = cards().find((item) => item.id === cardId);
@@ -2083,7 +2035,6 @@ export function createQuickTranslateSession(
     ) {
       return;
     }
-    const expectedEpoch = windowEpoch;
     ankiInFlight = true;
     input.applyState({ status: "adding" });
     void options
@@ -2097,7 +2048,6 @@ export function createQuickTranslateSession(
       .then((result) => {
         const fresh =
           !disposed &&
-          windowEpoch === expectedEpoch &&
           sameAnkiTarget(options.currentAnkiBinding?.() ?? null, binding) &&
           input.isStillCurrent();
         if (!fresh) return;

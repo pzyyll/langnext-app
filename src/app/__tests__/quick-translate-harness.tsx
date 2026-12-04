@@ -84,6 +84,7 @@ function QuickTranslateHarness(config: {
   const ocrCaptureCount = signal(0);
   const ocrCaptureCaption = signal("");
   const mainHidden = signal(false);
+  const customCursorAnchor = signal<{ x: number; y: number } | null>(null);
 
   const invokeTrayItem = (label: string) => {
     const entry = (latestTray?.menu ?? [])
@@ -120,8 +121,12 @@ function QuickTranslateHarness(config: {
       <AppShell
         platformOs={config.platformOs}
         quickTranslateOptions={{
-          ...(config.openNearWorkAreaBottom && {
-            readCursorAnchor: () => {
+          readCursorAnchor: () => {
+            const custom = customCursorAnchor();
+            if (custom !== null) {
+              return releaseOnFirstDisplay(custom.x, custom.y);
+            }
+            if (config.openNearWorkAreaBottom) {
               const work = displays()[0]?.visibleBounds;
               return work
                 ? releaseOnFirstDisplay(
@@ -129,8 +134,9 @@ function QuickTranslateHarness(config: {
                     work.origin.y + work.size.height - 1,
                   )
                 : null;
-            },
-          }),
+            }
+            return null;
+          },
           readClipboardText: async () => {
             clipboardReadCount.set(clipboardReadCount() + 1);
             return nextClipboardText;
@@ -247,7 +253,12 @@ function QuickTranslateHarness(config: {
         }}
       />
     </If>,
-    <Window id="harness" focusable={false} activate={false}>
+    <Window
+      id="harness"
+      focusable={false}
+      activate={false}
+      defaultSize={{ width: 960, height: 280 }}
+    >
       <View class="flex-row flex-wrap gap-2 px-4 py-1">
         <If when={config.ocrCapture === "wait"}>
           <Button
@@ -278,16 +289,42 @@ function QuickTranslateHarness(config: {
             mainHidden.set(true);
             setTimeout(() => {
               invokeTrayQuickTranslate();
-              setTimeout(() => {
-                const qtWin = Window.get("quick-translate");
-                qtWin?.on("close", () => {
+              let sawVisible = false;
+              const waitHidden = setInterval(() => {
+                const qtState = Window.get("quick-translate")?.state();
+                if (qtState?.visible) sawVisible = true;
+                if (sawVisible && (!qtState || !qtState.visible)) {
+                  clearInterval(waitHidden);
                   setTimeout(() => {
                     latestTray?.onClick?.({ bounds: null });
                     mainHidden.set(!(Window.get("main")?.state()?.visible ?? true));
                   }, 30);
-                });
-              }, 20);
+                }
+              }, 16);
             }, 20);
+          }}
+        />
+        <Button
+          testID="harness-cursor-anchor-top-left"
+          label="Harness Anchor Top Left"
+          size="sm"
+          onPress={() => {
+            const work = displays()[0]?.visibleBounds;
+            if (!work) return;
+            customCursorAnchor.set({ x: work.origin.x + 80, y: work.origin.y + 80 });
+          }}
+        />
+        <Button
+          testID="harness-cursor-anchor-bottom-right"
+          label="Harness Anchor Bottom Right"
+          size="sm"
+          onPress={() => {
+            const work = displays()[0]?.visibleBounds;
+            if (!work) return;
+            customCursorAnchor.set({
+              x: work.origin.x + work.size.width - 20,
+              y: work.origin.y + work.size.height - 20,
+            });
           }}
         />
         <Button

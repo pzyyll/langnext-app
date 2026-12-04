@@ -961,15 +961,15 @@ test("quick window: closes on unpinned blur, survives blur when pinned, resets p
     storage: { "settings.language": "en" },
   });
 
-  // Unpinned blur closes Quick Translate and does not quit the app.
+  // Unpinned blur hides Quick Translate and does not quit the app.
   await app.press("id:harness-tray-quick-translate");
   await app.waitUntil(() => app.window("quick-translate").state()?.visible === true);
   await app.press("id:nav-settings");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
   expect(app.shows("id:settings-page")).toBe(true);
   expect(app.window("main").state()?.visible).toBe(true);
 
-  // Pinning keeps it open across blur, while close button closes it and resets pin.
+  // Pinning keeps it open across blur, while close button hides it and resets pin.
   await app.press("id:harness-tray-quick-translate");
   await app.waitFor("id:quick-translate-pin");
   await app.type("id:quick-translate-source", "Unfinished draft");
@@ -979,7 +979,7 @@ test("quick window: closes on unpinned blur, survives blur when pinned, resets p
   expect(app.shows("id:models-page")).toBe(true);
 
   await app.press("id:quick-translate-close");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
   expect(app.window("main").state()?.visible).toBe(true);
 
   // Reopen restores the draft but not the pin.
@@ -987,22 +987,22 @@ test("quick window: closes on unpinned blur, survives blur when pinned, resets p
   await app.waitFor("id:quick-translate-source");
   expect(hasQuickSource(app, "Unfinished draft")).toBe(true);
   await app.press("id:nav-settings");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
 
-  // Escape closes even when pinned.
+  // Escape hides even when pinned.
   await app.press("id:harness-tray-quick-translate");
   await app.waitFor("id:quick-translate-pin");
   await app.press("id:quick-translate-pin");
   await app.keyboard.press("escape");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
   expect(app.window("main").state()?.visible).toBe(true);
 
-  // OS close closes even when pinned without quitting the app.
+  // OS close hides even when pinned without quitting the app.
   await app.press("id:harness-tray-quick-translate");
   await app.waitFor("id:quick-translate-pin");
   await app.press("id:quick-translate-pin");
   await app.window("quick-translate").pressClose();
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
   expect(app.window("main").state()?.visible).toBe(true);
 });
 
@@ -1020,14 +1020,14 @@ test("desktop: quick window pins, survives focus switch, resets pin on close, an
   expect(app.shows("id:models-page")).toBe(true);
 
   await app.press("id:quick-translate-close");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
   expect(app.window("main").state()?.visible).toBe(true);
 
   await app.press("id:harness-tray-quick-translate");
   await app.waitFor("id:quick-translate-pin");
   await app.press("id:quick-translate-pin");
   await app.keyboard.press("escape");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
   expect(app.window("main").state()?.visible).toBe(true);
 });
 
@@ -1093,7 +1093,7 @@ test("desktop: quick window Language menu overlay does not trigger blur dismissa
   expect(app.window("quick-translate").state()?.visible).toBe(true);
 
   await app.keyboard.press("escape");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
 });
 
 test("desktop: quick window remains available while main window is hidden and registers the Windows shortcuts once across locale changes", async () => {
@@ -1129,7 +1129,7 @@ test("desktop: quick window remains available while main window is hidden and re
 
   await app.wait(40);
   await app.press("id:quick-translate-close");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
   await app.waitUntil(() => app.window("main").state()?.visible === true);
 
   await app.window("main").pressClose();
@@ -1157,7 +1157,7 @@ test("shortcut settings: restores custom bindings, persists removal, and resets 
   await app.keyboard.press(CUSTOM_SHORTCUT);
   await app.waitUntil(() => app.window("quick-translate").state()?.visible === true);
   await app.keyboard.press("escape");
-  await app.waitUntil(() => !app.window("quick-translate").state());
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
 
   await app.press(SHORTCUT_CLEAR);
   await app.waitFor(UNASSIGNED);
@@ -1165,7 +1165,7 @@ test("shortcut settings: restores custom bindings, persists removal, and resets 
   expect(app.shows(SHORTCUT_RESET)).toBe(true);
   expect(app.storage()[QUICK_TRANSLATE_SHORTCUT_STORAGE_KEY]).toBe("");
   await app.keyboard.press(CUSTOM_SHORTCUT);
-  expect(app.window("quick-translate").state()).toBeNull();
+  expect(app.window("quick-translate").state()?.visible).toBe(false);
 
   const reopened = await open(HARNESS_ENTRY, { ...viewport, storage: app.storage() });
   await reopened.press("id:nav-settings");
@@ -1827,7 +1827,7 @@ test("desktop: quick window monitors global presses only while it is open", asyn
   await app.waitUntil(() => metrics().includes("ppReg=1|"));
 
   await app.keyboard.press("escape");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
   await app.waitUntil(() => metrics().includes("ppStop=1|"));
 });
 
@@ -2272,7 +2272,7 @@ test("double copy: shell seam delivers copied text to a newly mounted popup, tra
   expect(app.requests()).toHaveLength(1);
 
   await app.keyboard.press("escape");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
   await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
   await app.waitFor("id:quick-translate-source-preview");
   await app.waitFor("id:quick-translate-result-text");
@@ -2319,7 +2319,7 @@ test("double copy: shell seam delivers copied text to a newly mounted popup, tra
 
   await app.press("id:quick-translate-clear");
   await app.keyboard.press("escape");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
   await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
   await app.waitFor("id:quick-translate-source");
   expect(hasQuickSource(app, "")).toBe(true);
@@ -2342,7 +2342,7 @@ test("double copy: shell seam delivers copied text to a newly mounted popup, tra
   expect(failed.texts().join(" ")).toContain("dcReads=0|");
 });
 
-test("quick window: reopening restores the draft and completed translation without sending a request", async () => {
+test("quick window: reopening preserves completed and background in-flight translation without extra requests", async () => {
   const draft = "Keep this source";
   const translation = "Completed translation";
   const responseDelay = 1000;
@@ -2375,26 +2375,23 @@ test("quick window: reopening restores the draft and completed translation witho
   expect(app.shows("id:quick-translate-status")).toBe(true);
 
   await app.keyboard.press("escape");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
-  await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
-  await app.waitFor("id:quick-translate-source");
-  await app.clock!.runFor(responseDelay);
-
-  expect(hasQuickSource(app, draft)).toBe(true);
-  expect(app.shows("id:quick-translate-status")).toBe(false);
-  expect(app.shows("id:quick-translate-result-text")).toBe(false);
-  expect(app.requests()).toHaveLength(1);
-
-  await app.keyboard.press("enter");
-  await app.waitFor("id:quick-translate-result-text");
-  await app.keyboard.press("escape");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
+  await app.clock!.runFor(responseDelay + 100);
   await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
   await app.waitFor("id:quick-translate-result-text");
 
   expect(hasQuickSource(app, draft)).toBe(true);
   expect(app.texts()).toContain(translation);
-  expect(app.requests()).toHaveLength(2);
+  expect(app.requests()).toHaveLength(1);
+
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
+  await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
+  await app.waitFor("id:quick-translate-result-text");
+
+  expect(hasQuickSource(app, draft)).toBe(true);
+  expect(app.texts()).toContain(translation);
+  expect(app.requests()).toHaveLength(1);
 });
 
 test("quick window fits a short copied translation after closing a taller result", async () => {
@@ -2443,7 +2440,7 @@ test("quick window fits a short copied translation after closing a taller result
   // The first result reaches the work-area limit and pushes the window up.
   await app.waitUntil(() => Math.abs(height() - workHeight!) < 1);
   await app.press("id:quick-translate-close");
-  await app.waitUntil(() => window.state() === null);
+  await app.waitUntil(() => window.state()?.visible === false);
 
   await app.press("id:harness-set-clipboard-second");
   await app.press(copy);
@@ -4737,9 +4734,9 @@ test("alignment window: collapsed Markdown preview opens a sentence popover that
   await app.waitUntil(() => !app.shows(popover));
   expect(app.window("quick-translate").state()?.visible).toBe(true);
 
-  // Second Escape closes the Quick Translate window.
+  // Second Escape hides the Quick Translate window.
   await app.keyboard.press("escape");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
 });
 
 test("dictionary window: docks drawer between scroll and footer, supports history selection, and layers Escape", async () => {
@@ -4982,7 +4979,7 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
     shrunkScrollLayout.x + shrunkScrollLayout.width - 1,
   );
 
-  // Layered Escape: closes aside first and restores window width, then next Escape closes window.
+  // Layered Escape: closes aside first and restores window width, then next Escape hides window.
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:quick-translate-dictionary-drawer"));
   await app.waitUntil(
@@ -4994,7 +4991,7 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
   expect(app.window("quick-translate").state()?.visible).toBe(true);
 
   await app.keyboard.press("escape");
-  await app.waitUntil(() => app.window("quick-translate").state() === null);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
 });
 
 test("dictionary window: widens without growing while a short entry loads", async () => {
@@ -5577,4 +5574,318 @@ test("quick anki dictionary: adds drawer entry with context sentence, hides when
   expect(created.params.fields.Back).toBe(
     "US /ɪˈfɛmərəl/<br>adj. 短暂的<br>Fame and beauty feel ephemeral right now",
   );
+});
+
+test("quick keep-alive: restores dictionary drawer, drill-down stack, resized width, back-translation, and Anki status across close and blur", async () => {
+  const dictBaseUrl = "https://dict.test/v1";
+  const dictUrl = `POST ${dictBaseUrl}/chat/completions`;
+  let aiCall = 0;
+  let dictCall = 0;
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: dictionaryAnkiStorage(true, dictBaseUrl),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": () => {
+        aiCall += 1;
+        return {
+          status: 200,
+          body: {
+            choices: [
+              {
+                message: {
+                  content: aiCall === 1 ? "短暂的" : "Fleeting back-translation",
+                },
+              },
+            ],
+          },
+        };
+      },
+      [dictUrl]: () => {
+        dictCall += 1;
+        const term = dictCall === 1 ? "ephemeral" : "transient";
+        return {
+          status: 200,
+          body: {
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: JSON.stringify({
+                    found: true,
+                    term,
+                    phonetics: [
+                      { label: "US", ipa: dictCall === 1 ? "/ɪˈfɛmərəl/" : "/ˈtrænziənt/" },
+                    ],
+                    senses: [
+                      {
+                        partOfSpeech: "adj.",
+                        glosses: [dictCall === 1 ? "短暂的" : "暂时的"],
+                        example: "",
+                        exampleTranslation: "",
+                      },
+                    ],
+                    forms: [],
+                    synonyms: dictCall === 1 ? ["transient"] : [],
+                    contextSenseSummary: "",
+                    contextNote: "",
+                  }),
+                },
+              },
+            ],
+          },
+        };
+      },
+      ["POST " + ANKI_URL]: ankiReadNetwork({
+        body: { jsonrpc: "2.0", result: { noteId: "1550000000041", cardIds: ["1550000000042"] } },
+      }),
+    },
+  });
+
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "ephemeral");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:quick-translate-card-card-1 >> text:短暂的");
+  await app.waitFor("role:link[See dictionary]");
+
+  // Open back-translation and add card result to Anki.
+  await app.press("id:quick-translate-card-card-1 >> id:quick-translate-back-translate");
+  await app.waitFor("id:quick-translate-card-card-1 >> text:Fleeting back-translation");
+  await app.press("id:quick-translate-card-card-1 >> id:quick-translate-add-anki");
+  await app.waitFor("id:quick-translate-card-card-1 >> text:Added to Anki");
+
+  // Open dictionary drawer, drill down into synonym, resize aside width, and add drawer entry to Anki.
+  await app.press("id:quick-translate-dictionary-open");
+  await app.waitFor("id:quick-translate-dictionary-drawer-synonym-transient");
+  await app.press("id:quick-translate-dictionary-drawer-synonym-transient");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:暂时的");
+  await app.waitFor("id:quick-translate-dictionary-drawer-back");
+
+  const initialDrawerWidth = app.layout("id:quick-translate-dictionary-drawer")!.width;
+  await app.drag("label:Resize dictionary panel", { x: -60 });
+  await app.waitUntil(
+    () =>
+      (app.layout("id:quick-translate-dictionary-drawer")?.width ?? 0) > initialDrawerWidth + 20,
+  );
+  const resizedDrawerWidth = app.layout("id:quick-translate-dictionary-drawer")!.width;
+
+  await app.press("id:quick-translate-dictionary-drawer-add-anki");
+  await app.waitUntil(
+    () =>
+      app.accessibility("id:quick-translate-dictionary-drawer-add-anki")?.label === "Added to Anki",
+  );
+
+  const requestsBeforeHide = app.requests().length;
+
+  // 1. Hide via close button -> reopen: 100% of state stays intact with 0 extra requests.
+  await app.press("id:quick-translate-close");
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === true);
+
+  expect(hasQuickSource(app, "ephemeral")).toBe(true);
+  expect(app.texts()).toContain("短暂的");
+  expect(app.texts()).toContain("Fleeting back-translation");
+  expect(app.shows("id:quick-translate-card-card-1 >> text:Added to Anki")).toBe(true);
+  expect(app.shows("id:quick-translate-dictionary-drawer")).toBe(true);
+  expect(app.texts()).toContain("暂时的");
+  expect(app.shows("id:quick-translate-dictionary-drawer-back")).toBe(true);
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-add-anki")?.label).toBe(
+    "Added to Anki",
+  );
+  expect(
+    Math.abs(app.layout("id:quick-translate-dictionary-drawer")!.width - resizedDrawerWidth),
+  ).toBeLessThanOrEqual(2);
+  expect(app.requests()).toHaveLength(requestsBeforeHide);
+
+  // 2. Hide via unpinned blur -> reopen: still 100% intact, and Back pops the drill-down stack.
+  await app.press("id:nav-settings");
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
+  await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === true);
+  expect(app.shows("id:quick-translate-dictionary-drawer")).toBe(true);
+  expect(app.texts()).toContain("暂时的");
+  expect(app.requests()).toHaveLength(requestsBeforeHide);
+
+  await app.press("id:quick-translate-dictionary-drawer-back");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:/ɪˈfɛmərəl/");
+  expect(app.requests()).toHaveLength(requestsBeforeHide);
+
+  // 3. Layered Escape after reopen: first Escape closes drawer, second Escape hides window.
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:quick-translate-dictionary-drawer"));
+  expect(app.window("quick-translate").state()?.visible).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
+});
+
+test("quick keep-alive: finishes in-flight dictionary lookup while hidden and shows result on reopen", async () => {
+  const dictBaseUrl = "https://dict.test/v1";
+  const dictUrl = `POST ${dictBaseUrl}/chat/completions`;
+  const dictDelay = 800;
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    clock: {},
+    storage: dictionaryAnkiStorage(false, dictBaseUrl),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        body: { choices: [{ message: { content: "短暂的" } }] },
+      },
+      [dictUrl]: {
+        status: 200,
+        delay: dictDelay,
+        body: {
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify({
+                  found: true,
+                  term: "ephemeral",
+                  phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
+                  senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
+                  forms: [],
+                  synonyms: [],
+                  contextSenseSummary: "",
+                  contextNote: "",
+                }),
+              },
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "ephemeral");
+  await app.press("id:quick-translate-dictionary-open");
+  await app.waitFor("id:quick-translate-dictionary-drawer-loading");
+  expect(app.requests().filter((request) => request.url.includes("dict.test"))).toHaveLength(1);
+
+  await app.press("id:quick-translate-close");
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
+
+  await app.clock!.runFor(dictDelay + 100);
+  await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === true);
+  await app.waitFor("id:quick-translate-dictionary-drawer-phonetics >> text:/ɪˈfɛmərəl/");
+  expect(app.requests().filter((request) => request.url.includes("dict.test"))).toHaveLength(1);
+});
+
+test("quick keep-alive: repositions to cursor anchor on reopen while preserving open drawer width", async () => {
+  const dictBaseUrl = "https://dict.test/v1";
+  const dictUrl = `POST ${dictBaseUrl}/chat/completions`;
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: dictionaryAnkiStorage(false, dictBaseUrl),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        body: { choices: [{ message: { content: "短暂的" } }] },
+      },
+      [dictUrl]: {
+        status: 200,
+        body: {
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify({
+                  found: true,
+                  term: "ephemeral",
+                  phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
+                  senses: [{ partOfSpeech: "adj.", glosses: ["短暂的"] }],
+                  forms: [],
+                  synonyms: [],
+                  contextSenseSummary: "",
+                  contextNote: "",
+                }),
+              },
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  await app.press("id:harness-cursor-anchor-top-left");
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "ephemeral");
+  await app.press("id:quick-translate-dictionary-open");
+  await app.waitFor("id:quick-translate-dictionary-drawer-phonetics >> text:/ɪˈfɛmərəl/");
+  await app.waitUntil(
+    () =>
+      (app.window("quick-translate").state()?.contentBounds.size.width ?? 0) >
+      POPUP_DEFAULT_SIZE.width + 200,
+  );
+  const firstBounds = app.window("quick-translate").state()!.bounds;
+
+  await app.press("id:quick-translate-close");
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
+
+  await app.press("id:harness-cursor-anchor-bottom-right");
+  await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === true);
+  const reopenedBounds = app.window("quick-translate").state()!.bounds;
+  const [, workX, workY, workWidth, workHeight] = app
+    .texts()
+    .find((line) => line.startsWith("display:"))!
+    .split(":")
+    .map(Number);
+
+  expect(Math.abs(reopenedBounds.size.width - firstBounds.size.width)).toBeLessThanOrEqual(2);
+  expect(reopenedBounds.origin.x).toBeGreaterThan(firstBounds.origin.x + 100);
+  expect(reopenedBounds.origin.y).toBeGreaterThan(firstBounds.origin.y + 100);
+  expect(reopenedBounds.origin.x + reopenedBounds.size.width).toBeLessThanOrEqual(
+    workX! + workWidth! + 1,
+  );
+  expect(reopenedBounds.origin.y + reopenedBounds.size.height).toBeLessThanOrEqual(
+    workY! + workHeight! + 1,
+  );
+});
+
+test("quick keep-alive: closing via button returns focus to source editor on reopen and dismisses open overlays", async () => {
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: {
+      ...makeSeedStorage({
+        channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
+        models: [makeModel({ enabled: true })],
+        credentials: { "ch-1": "sk-test" },
+      }),
+      [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
+      [QUICK_TRANSLATE_PREFERENCES_KEY]: popupPreferences({
+        cards: [{ id: "card-1", presetId: quickPreset.id }],
+      }),
+      "settings.language": "en",
+    },
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        status: 200,
+        body: { choices: [{ message: { content: "Focused submit" } }] },
+      },
+    },
+  });
+
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "Focus check");
+
+  // Open language dropdown, then close window via close button: overlay must be closed on reopen.
+  await app.press("id:quick-translate-source-language");
+  await app.waitFor("role:option[English]");
+  await app.press("id:quick-translate-close");
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
+
+  await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === true);
+  expect(app.shows("role:option[English]")).toBe(false);
+
+  // Focus returned to source editor instead of staying on the close button: Enter translates.
+  await app.keyboard.press("enter");
+  await app.waitFor("id:quick-translate-result-text");
+  expect(app.texts()).toContain("Focused submit");
+  expect(app.window("quick-translate").state()?.visible).toBe(true);
 });

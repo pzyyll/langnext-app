@@ -115,6 +115,8 @@ export interface QuickTranslatePopupProps {
   speech?: QuickSpeechCoordinator;
   selection?: DictionarySelectionCoordinator;
   externalOverlayOpen?: Accessor<boolean>;
+  windowEscapeHandled?: Accessor<boolean>;
+  onSourceCompositionChange?: (composing: boolean) => void;
 }
 
 function buildTemplateItems(preset: TranslationPreset | null): SelectItem[] {
@@ -146,6 +148,7 @@ export interface QuickTranslateAddPresetMenuProps {
   session: QuickTranslateSession;
   placement?: Placement;
   align?: Align;
+  windowVisible?: Accessor<boolean>;
 }
 
 /** Renders the labeled add-preset trigger so Menu receives the Button element directly. */
@@ -182,6 +185,14 @@ function renderAddPresetButton(options: { disabled?: boolean; selected?: boolean
 export function QuickTranslateAddPresetMenu(props: QuickTranslateAddPresetMenuProps) {
   const addMenuOpen = signal(false);
 
+  effect(() => {
+    if (props.windowVisible?.() !== false) return;
+    if (untracked(addMenuOpen)) {
+      addMenuOpen.set(false);
+      props.session.notifyOverlayOpenChange("add-preset", false);
+    }
+  });
+
   return (
     <If when={props.session.canAddPreset()} else={renderAddPresetButton({ disabled: true })}>
       <Menu
@@ -217,7 +228,10 @@ export function QuickTranslateAddPresetMenu(props: QuickTranslateAddPresetMenuPr
 }
 
 /** Persistent Quick Translate footer with the Add preset menu and keyboard shortcut hints. */
-export function QuickTranslateFooter(props: { session: QuickTranslateSession }) {
+export function QuickTranslateFooter(props: {
+  session: QuickTranslateSession;
+  windowVisible?: Accessor<boolean>;
+}) {
   return (
     <View
       testID="quick-translate-footer"
@@ -225,7 +239,12 @@ export function QuickTranslateFooter(props: { session: QuickTranslateSession }) 
     >
       {/* Align the + icon glyph with the px-4 body spine while preserving the button hit inset. */}
       <View class="-ml-1.5">
-        <QuickTranslateAddPresetMenu session={props.session} placement="top" align="start" />
+        <QuickTranslateAddPresetMenu
+          session={props.session}
+          placement="top"
+          align="start"
+          windowVisible={props.windowVisible}
+        />
       </View>
       <View class="shrink-0 flex-row items-center gap-3">
         <View class="flex-row items-center gap-1">
@@ -517,11 +536,27 @@ interface PresetCardRowProps {
     sourceLanguage: LanguageId,
   ) => void;
   selectionMenu?: QuickTranslateSelectionMenu;
+  windowVisible?: Accessor<boolean>;
 }
 
 function PresetCardRow(props: PresetCardRowProps) {
   let gripNode: ViewRef | null = null;
   let backTranslateNode: ViewRef | null = null;
+  const presetMenuOpen = signal(false);
+  const templateMenuOpen = signal(false);
+
+  effect(() => {
+    if (props.windowVisible?.() !== false) return;
+    const cardId = untracked(() => props.card().id);
+    if (untracked(presetMenuOpen)) {
+      presetMenuOpen.set(false);
+      props.onOverlayOpenChange(`card-preset-${cardId}`, false);
+    }
+    if (untracked(templateMenuOpen)) {
+      templateMenuOpen.set(false);
+      props.onOverlayOpenChange(`card-template-${cardId}`, false);
+    }
+  });
   const presetById = (presetId: string) =>
     props.presets().find((item) => item.id === presetId) ?? null;
 
@@ -594,12 +629,14 @@ function PresetCardRow(props: PresetCardRowProps) {
             )}
             items={props.presetItems()}
             value={props.card().presetId}
+            open={presetMenuOpen()}
             placeholder={t("quickTranslate.presetPlaceholder")}
             accessibilityLabel={t("quickTranslate.presetLabel")}
             disabled={props.presetItems().length === 0}
-            onOpenChange={(open) =>
-              props.onOverlayOpenChange(`card-preset-${props.card().id}`, open)
-            }
+            onOpenChange={(open) => {
+              presetMenuOpen.set(open);
+              props.onOverlayOpenChange(`card-preset-${props.card().id}`, open);
+            }}
             onChange={(value) => props.onSelectPreset(props.card().id, value)}
           />
           <If when={hasTemplates()}>
@@ -610,12 +647,14 @@ function PresetCardRow(props: PresetCardRowProps) {
               labelClass="font-medium text-muted-foreground"
               items={templateItems()}
               value={activeTemplateValue()}
+              open={templateMenuOpen()}
               placeholder={t("quickTranslate.templateLabel")}
               accessibilityLabel={t("quickTranslate.templateLabel")}
               disabled={templateItems().length === 0}
-              onOpenChange={(open) =>
-                props.onOverlayOpenChange(`card-template-${props.card().id}`, open)
-              }
+              onOpenChange={(open) => {
+                templateMenuOpen.set(open);
+                props.onOverlayOpenChange(`card-template-${props.card().id}`, open);
+              }}
               onChange={(value) => props.onSelectTemplate(props.card().id, value)}
             />
           </If>
@@ -1850,8 +1889,12 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   });
 
   effect(() => {
+    props.onSourceCompositionChange?.(isComposing());
+  });
+
+  effect(() => {
     const drawer = props.session.dictionaryDrawer();
-    if (!drawer.open || !drawer.canGoBack) return;
+    if (!isPreviewWindowVisible() || !drawer.open || !drawer.canGoBack) return;
     return appKeymap.bind(
       {
         "alt+left": () => props.session.handleLookupBack(),
@@ -1860,11 +1903,15 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     );
   });
 
+  const popupEscapeActive = () =>
+    isPreviewWindowVisible() &&
+    (selection.pillVisible() || props.session.dictionaryDrawer().open) &&
+    sentencePopover() === null &&
+    !hasCardOverlayOpen() &&
+    !props.externalOverlayOpen?.();
+
   effect(() => {
-    const pillOpen = selection.pillVisible();
-    const drawerOpen = props.session.dictionaryDrawer().open;
-    if (!pillOpen && !drawerOpen) return;
-    if (sentencePopover() !== null || hasCardOverlayOpen() || props.externalOverlayOpen?.()) return;
+    if (!popupEscapeActive()) return;
     return appKeymap.bind(
       {
         escape: () => {
@@ -2282,6 +2329,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                         props.session.handleSourceSubmit();
                       }}
                       onCompositionChange={(composing) => isComposing.set(composing)}
+                      escapeHandled={Boolean(props.windowEscapeHandled?.() || popupEscapeActive())}
                       onSelectionChange={(rawSelection) => {
                         if (rawSelection && !rawSelection.empty) {
                           if (activeMatch() !== null) clearActiveMatch();
@@ -2505,6 +2553,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                       });
                     }}
                     selectionMenu={selection.selectionMenu()}
+                    windowVisible={props.windowVisible}
                   />
                 </View>
               );
