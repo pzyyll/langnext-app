@@ -55,24 +55,37 @@ export function createSelectionTextPort(allowCopyFallback: () => boolean): Selec
     },
     async read(target, options) {
       if (!canReadSelectionText(platform.os)) return { status: "unavailable" };
-      const allowCopy = options?.uiaOnly === true ? false : allowCopyFallback();
+      const uiaOnly = options?.uiaOnly === true;
+      const allowCopy = !uiaOnly && allowCopyFallback();
+      let result: SelectionTextRead = { status: "unavailable" };
       try {
-        const result = await SelectionTextNative.read(target, allowCopy);
-        if (result.status === "selected" && typeof result.text === "string") {
-          return { status: "selected", text: result.text };
-        }
-        if (
-          result.status === "noSelection" ||
-          result.status === "unavailable" ||
-          result.status === "stale"
+        const answer = await SelectionTextNative.read(target, allowCopy);
+        if (answer.status === "selected" && typeof answer.text === "string") {
+          result = { status: "selected", text: answer.text };
+        } else if (
+          answer.status === "noSelection" ||
+          answer.status === "unavailable" ||
+          answer.status === "stale"
         ) {
-          return { status: result.status };
+          result = { status: answer.status };
         }
-        return { status: "unavailable" };
       } catch (error) {
         log.debug("Selection read failed", error);
-        return { status: "unavailable" };
       }
+      if (result.status !== "selected") {
+        // The copy fallback stays off for the drag hint, and for a setting that never loaded:
+        // this line says which of the two the failure had.
+        const details = {
+          status: result.status,
+          uiaOnly,
+          allowCopy,
+          copyEnabled: allowCopyFallback(),
+          target,
+        };
+        if (result.status === "unavailable") log.info("Selection read without text", details);
+        else log.debug("Selection read without text", details);
+      }
+      return result;
     },
   };
 }
