@@ -840,6 +840,37 @@ function autoClick(id, delay) {
 
 const navigationEntries = [
   {
+    key: "drawer-fit",
+    record: `<style>
+      html,body{overflow-y:scroll!important}
+      #fit-entry{position:relative;height:200px}
+      #fit-toggle{display:block;width:100%;height:32px}
+      #fit-tail{position:absolute;top:100%;height:32px;display:flex;align-items:end}
+      #fit-entry.expanded #fit-tail{height:832px}
+      #fit-report{display:none}
+    </style>
+    <div id="fit-entry">
+      <button id="fit-toggle">Toggle examples</button>
+      <div id="fit-tail">End of entry</div>
+    </div>
+    <a id="fit-report">Report current viewport</a>
+    <script>
+      const entry = document.getElementById("fit-entry");
+      const report = document.getElementById("fit-report");
+      function reportFit() {
+        const viewport = getComputedStyle(document.documentElement).overflowY;
+        const body = getComputedStyle(document.body).overflowY;
+        report.href = "entry://fixture-fit-" + viewport + "-" + body + "-" + innerHeight;
+        report.click();
+      }
+      document.getElementById("fit-toggle").addEventListener("click", () => {
+        entry.classList.toggle("expanded");
+      });
+      window.addEventListener("resize", reportFit);
+      window.addEventListener("load", reportFit);
+    </script>`,
+  },
+  {
     key: "start-isolation",
     record:
       "<p>Entry isolation probe</p>" +

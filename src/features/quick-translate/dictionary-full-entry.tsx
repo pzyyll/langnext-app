@@ -130,6 +130,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   };
 
   const entryViewClass = () => (props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1");
+  // The embedded WebView uses the measured document height, not the drawer viewport.
   const entryViewStyle = () =>
     props.readOnly
       ? {
@@ -137,7 +138,6 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
           ...(contentHeight() > 0 ? { height: contentHeight() } : {}),
         }
       : undefined;
-  const entryScrollable = () => !(props.readOnly && contentHeight() > 0);
 
   const clearReadyTimer = () => {
     if (readyTimer !== undefined) {
@@ -501,7 +501,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
                 ? shellCommand()!.script
                 : ""
             }
-            scrollable={entryScrollable()}
+            scrollable={!props.readOnly}
             class={entryViewClass()}
             style={entryViewStyle()}
             onLayout={({ bounds }) => webTop.set(bounds.origin.y)}
@@ -529,7 +529,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
           }}
           html={activeStep()?.document.html ?? ""}
           javaScriptEnabled={true}
-          scrollable={entryScrollable()}
+          scrollable={!props.readOnly}
           class={entryViewClass()}
           style={entryViewStyle()}
           onLayout={({ bounds }) => webTop.set(bounds.origin.y)}

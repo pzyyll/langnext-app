@@ -77,7 +77,12 @@ function htmlAttribute(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function themeStyle(theme: EntryDocumentTheme): string {
+function viewportOverflow(fit: boolean, overflow: "hidden" | "visible"): string {
+  // Use an inline style so the dictionary stylesheet cannot give the body its own scrollbar.
+  return fit ? ` style="overflow:${overflow}!important"` : "";
+}
+
+function themeStyle(theme: EntryDocumentTheme, fit = false): string {
   const fontSize =
     Number.isFinite(theme.fontSize) && theme.fontSize > 0 ? theme.fontSize : DEFAULT_FONT_SIZE;
   const scheme = theme.colorScheme === "dark" ? "dark" : "light";
@@ -99,7 +104,7 @@ function themeStyle(theme: EntryDocumentTheme): string {
     "::-webkit-scrollbar-button{display:none;width:0;height:0}",
     "body{background-color:var(--nsh-entry-background);color:var(--nsh-entry-foreground);" +
       "font-family:var(--nsh-entry-font-family);font-size:var(--nsh-entry-font-size);line-height:1.5}",
-    `#${ENTRY_CONTENT_ROOT_ID}{overflow-wrap:break-word}`,
+    `#${ENTRY_CONTENT_ROOT_ID}{overflow-wrap:break-word${fit ? ";display:flow-root" : ""}}`,
     `#${ENTRY_CONTENT_ROOT_ID} button[data-nsh-action]{font:inherit;color:var(--nsh-entry-accent);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}`,
     `#${ENTRY_CONTENT_ROOT_ID} button[data-nsh-action]:focus-visible{outline:2px solid var(--nsh-entry-accent);outline-offset:2px;border-radius:2px}`,
   ].join("");
@@ -111,14 +116,15 @@ function buildHtml(
   documentId: string,
   frameScript?: string,
   policy = CSP,
+  fit = false,
 ): string {
   return [
-    "<!DOCTYPE html><html><head>",
+    `<!DOCTYPE html><html${viewportOverflow(fit, "hidden")}><head>`,
     `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<style>${themeStyle(theme)}</style>`,
-    "</head><body>",
+    `<style>${themeStyle(theme, fit)}</style>`,
+    `</head><body${viewportOverflow(fit, "visible")}>`,
     frameScript ? `<script>${frameScript}</script>` : "",
     `<div id="${ENTRY_CONTENT_ROOT_ID}" data-nsh-document-id="${htmlAttribute(documentId)}">`,
     fragment,
@@ -175,6 +181,7 @@ export function buildIsolatedEntryDocument(
     documentId,
     buildEntryScript(documentId, mode, "frame"),
     assetPolicy,
+    fit,
   );
   const policy = assetPolicy + "; frame-src 'none'";
   const shellScript = `(function () {
@@ -223,12 +230,12 @@ export function buildIsolatedEntryDocument(
     });
   })();`;
   const html = [
-    "<!DOCTYPE html><html><head>",
+    `<!DOCTYPE html><html${viewportOverflow(fit, "hidden")}><head>`,
     `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<style>${themeStyle(theme)}iframe{display:block;width:100%;height:${fit ? "auto" : "100vh"};border:0}</style>`,
-    `<script>${shellScript}</script></head><body>`,
+    `<style>${themeStyle(theme, fit)}iframe{display:block;width:100%;height:${fit ? "auto" : "100vh"};border:0}</style>`,
+    `<script>${shellScript}</script></head><body${viewportOverflow(fit, "visible")}>`,
     `<iframe id="${ENTRY_FRAME_ID}" sandbox="allow-scripts" allow="autoplay 'none'" srcdoc="${htmlAttribute(inner)}"></iframe>`,
     "</body></html>",
   ].join("");
@@ -251,8 +258,10 @@ function buildEntryScript(
   mode: "drawer" | "full",
   transport: "native" | "frame" = "native",
 ): string {
-  const measurement =
-    mode === "drawer" ? "Math.max(root.offsetHeight, box.height)" : "root.scrollHeight";
+  const fit = mode === "drawer";
+  const measurement = fit
+    ? "Math.ceil(Math.max(root.scrollHeight, root.getBoundingClientRect().height))"
+    : "root.scrollHeight";
   return `(function () {
   "use strict";
   var documentId = ${scriptString(documentId)};
@@ -278,7 +287,6 @@ function buildEntryScript(
   function measure() {
     var root = document.getElementById(rootId);
     if (!root) return;
-    ${mode === "drawer" ? "var box = root.getBoundingClientRect();" : ""}
     var height = ${measurement};
     if (!isFinite(height) || height < 0) height = root.offsetHeight;
     if (!isFinite(height) || height < 0) return;
@@ -396,6 +404,26 @@ function buildEntryScript(
     post({ type: "ready", documentId: documentId });
     var root = document.getElementById(rootId);
     if (root && typeof ResizeObserver === "function") new ResizeObserver(measure).observe(root);
+    ${
+      fit
+        ? `if (root) {
+      // An out-of-flow child can change the entry's scroll height without resizing its root.
+      var scheduled = false;
+      function scheduleMeasure() {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(function () {
+          scheduled = false;
+          measure();
+        });
+      }
+      new MutationObserver(scheduleMeasure).observe(root, {
+        attributes: true, childList: true, characterData: true, subtree: true
+      });
+      root.addEventListener("load", scheduleMeasure, true);
+    }`
+        : ""
+    }
     measure();
   }
 

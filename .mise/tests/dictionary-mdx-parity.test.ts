@@ -373,6 +373,37 @@ test("additional-dictionary-resources: Speex plays from the local dictionary", a
   expect(app.shows("id:quick-translate-dictionary-full-entry-error")).toBe(false);
 });
 
+test("drawer fit: the HTML entry grows and shrinks without its own scrollbar", async () => {
+  const app = await openEntry("drawer-fit");
+  const webview = "id:quick-translate-dictionary-full-entry-webview";
+  const drawer = "id:quick-translate-dictionary-drawer-scroll";
+  const height = () => app.layout(webview)?.height ?? 0;
+  await app.waitUntil(() => height() >= 200, { timeout: 15_000 });
+  expect(height()).toBe(232);
+  const report = () => app.texts().find((text) => text.startsWith("fixture-fit-"));
+  await app.waitUntil(() => report()?.endsWith("-232") === true);
+  expect(report()).toBe("fixture-fit-hidden-visible-232");
+
+  const tapToggle = async () => {
+    const frame = app.layout(webview)!;
+    const surface = app.layout("id:parity-test-surface")!;
+    await app.press("id:parity-test-surface", {
+      position: { x: frame.x - surface.x + 24, y: frame.y - surface.y + 16 },
+    });
+  };
+
+  await tapToggle();
+  await waitForText(app, "fixture-fit-hidden-visible-1032");
+  await app.waitUntil(() => height() === 1032);
+  await app.scroll(drawer, 400);
+  await waitForText(app, "deep");
+  await app.scroll(drawer, -400);
+
+  await tapToggle();
+  await waitForText(app, "fixture-fit-hidden-visible-232");
+  await app.waitUntil(() => height() === 232);
+});
+
 test("entry-isolation: a dictionary script runs without access to the host document", async () => {
   const app = await openEntry("start-isolation");
   await app.waitUntil(
