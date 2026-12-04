@@ -50,7 +50,11 @@ import { DockedDictionaryDrawer } from "../dictionary-drawer";
 import { QuickTranslateLanguageBar } from "../language-menu";
 import { QuickTranslateFooter, QuickTranslatePopup, type QuickTranslateOcrStatus } from "../popup";
 import { createDictionarySelectionCoordinator } from "../selection-coordinator";
-import { createQuickTranslateSession, type QuickTranslateSessionOptions } from "../session";
+import {
+  createQuickTranslateSession,
+  type QuickTranslateSessionOptions,
+  type SourceDelivery,
+} from "../session";
 import { createQuickSpeechCoordinator } from "../speech";
 import { QuickTranslateSplitLayout, resolveEffectiveAsideWidth } from "../split-layout";
 
@@ -62,6 +66,7 @@ export type HarnessMode =
   | "out-of-order"
   | "dictionary-deferred"
   | "dictionary-compare-stale"
+  | "dictionary-delivery"
   | "late-after-close"
   | "language-resolution"
   | "ocr-status"
@@ -181,6 +186,8 @@ function PopupHarnessApp(props: {
   const popupOpen = signal(true);
   const windowVisible = signal(true);
   const sourceText = signal("");
+  const sourceDelivery = signal<SourceDelivery | null>(null);
+  let deliverySeq = 0;
   const ocrState = signal<QuickTranslateOcrStatus>({ phase: "idle", message: null });
   const presetsErrorFail = signal(props.mode === "preset-load-error-then-recover");
   const translateCalls = signal<string[]>([]);
@@ -462,6 +469,19 @@ function PopupHarnessApp(props: {
             />
           </View>
         </If>
+        <If when={props.mode === "dictionary-delivery"}>
+          <Button
+            testID="harness-deliver-word"
+            size="xs"
+            variant="outline"
+            label="Deliver Word"
+            onPress={() => {
+              deliverySeq += 1;
+              sourceText.set("css");
+              sourceDelivery.set({ kind: "clipboard", seq: deliverySeq });
+            }}
+          />
+        </If>
         <If when={props.mode === "dictionary-compare-stale"}>
           <Button
             testID="harness-resolve-compare"
@@ -688,6 +708,7 @@ function PopupHarnessApp(props: {
       <If when={popupOpen()}>
         <PopupSessionView
           sourceText={() => sourceText()}
+          sourceDelivery={() => sourceDelivery()}
           onSourceTextChange={(text) => sourceText.set(text)}
           autoTranslate={() => props.prefs.autoTranslate()}
           ocrState={() => ocrState()}
@@ -759,6 +780,7 @@ void Promise.all([
     modeRaw === "out-of-order" ||
     modeRaw === "dictionary-deferred" ||
     modeRaw === "dictionary-compare-stale" ||
+    modeRaw === "dictionary-delivery" ||
     modeRaw === "late-after-close" ||
     modeRaw === "language-resolution" ||
     modeRaw === "ocr-status" ||

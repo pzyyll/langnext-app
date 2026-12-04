@@ -939,49 +939,41 @@ export function createQuickTranslateSession(
     const controller = new AbortController();
     inlineAbort = controller;
 
-    const run = options.lookupDictionary ?? lookupWord;
-    let outcome: LookupWordOutcome;
+    let outcome: DictionaryChannelLookup;
     try {
-      outcome = await run(
+      outcome = await lookupChannel(
+        "local",
         {
           term,
           sourceLanguage: srcLang,
           explanationLanguage,
         },
-        { signal: controller.signal },
+        controller.signal,
       );
     } catch {
       if (disposed || epoch !== inlineEpoch) return;
       if (inlineAbort === controller) inlineAbort = null;
       activeInlineKey = null;
-      inlineDictionary.set({ status: "error", term });
+      inlineDictionary.set({ status: "hidden" });
       return;
     }
 
     if (disposed || epoch !== inlineEpoch) return;
     if (inlineAbort === controller) inlineAbort = null;
 
-    if (!outcome.ok) {
+    if (outcome.kind !== "entry") {
       activeInlineKey = null;
-      if (outcome.failure === "cancelled" || outcome.failure === "unconfigured") {
-        inlineDictionary.set({ status: "hidden" });
-      } else {
-        inlineDictionary.set({ status: "error", term });
-      }
+      inlineDictionary.set({ status: "hidden" });
       return;
     }
 
-    if (outcome.result.kind === "not_found") {
-      activeInlineKey = null;
-      inlineDictionary.set({ status: "not_found", term });
-      return;
-    }
-
+    const entries =
+      outcome.entries && outcome.entries.length > 0 ? outcome.entries : [outcome.entry];
     inlineDictionary.set({
       status: "entry",
       term,
-      entry: outcome.result.entry,
-      ...(outcome.result.entries ? { entries: outcome.result.entries } : {}),
+      entry: entries[0] ?? outcome.entry,
+      ...(entries.length > 1 ? { entries } : {}),
       explanationLanguage,
     });
   };
@@ -992,26 +984,7 @@ export function createQuickTranslateSession(
     if (!term || !isInlineLexicalQuery(raw) || !isDictionaryConfigured(dictionaryChannels)) {
       return;
     }
-    const current = inlineDictionary();
-    if (current.status === "entry" && current.term.toLowerCase() === term.toLowerCase()) {
-      cancelDrawerLookup();
-      drawerStackSignal.set([]);
-      drawerOpenSignal.set(true);
-      drawerActiveSignal.set({
-        status: "entry",
-        query: {
-          term: current.entry.term,
-          sourceLanguage: sourceLanguage(),
-          explanationLanguage: current.explanationLanguage,
-          region: "source",
-        },
-        entry: current.entry,
-        ...(current.entries ? { entries: current.entries } : {}),
-        anki: idleAnki,
-      });
-      options.onOverlayOpenChange?.("dictionary-drawer", true);
-      return;
-    }
+    // The query stays the typed word. A local lemma must not replace it.
     handleLookupSelection({
       term,
       sourceLanguage: sourceLanguage(),

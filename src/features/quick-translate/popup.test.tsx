@@ -6125,13 +6125,13 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
 
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "ephemeral");
-  // Not shown before dictionary lookup confirms a valid word.
-  expect(app.shows("id:quick-translate-dictionary-open")).toBe(false);
+  // A lexical query offers lookup before any dictionary request. The phonetic waits for a local hit.
+  expect(app.shows("id:quick-translate-dictionary-open")).toBe(true);
   expect(app.shows("id:quick-translate-source-phonetic")).toBe(false);
   await app.keyboard.press("enter");
+  await app.waitFor("id:quick-translate-card-card-1 >> text:短暂的");
 
-  await app.waitFor("id:quick-translate-source-toolbar >> text:/ɪˈfɛmərəl/");
-  expect(app.shows("id:quick-translate-source-toolbar >> text:US /ɪˈfɛmərəl/")).toBe(false);
+  expect(app.shows("id:quick-translate-source-phonetic")).toBe(false);
   expect(app.shows("id:quick-translate-source-toolbar >> id:quick-translate-dictionary-open")).toBe(
     true,
   );
@@ -6140,11 +6140,7 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
   expect(app.spanStyle("id:quick-translate-dictionary-open >> text:See dictionary").underline).toBe(
     true,
   );
-  expect(app.spanStyle("id:quick-translate-dictionary-open >> text:See dictionary").color).toBe(
-    app.spanStyle("id:quick-translate-source-phonetic >> text:/ɪˈfɛmərəl/").color,
-  );
   expect(app.shows("id:quick-translate-dictionary-drawer")).toBe(false);
-  expect(app.shows("id:quick-translate-card-card-1 >> text:短暂的")).toBe(true);
 
   await app.press("id:quick-translate-speak-source");
   await app.waitUntil(() => app.requests().some((request) => request.url === GOOGLE_CLOUD_TTS_URL));
@@ -6177,9 +6173,8 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
   expect(app.shows("id:quick-translate-dictionary-drawer-forms >> text:noun")).toBe(true);
   expect(app.shows("id:quick-translate-dictionary-drawer-forms >> text:ephemerality")).toBe(true);
   expect(app.texts()).toContain("transient");
-  expect(app.requests().filter((req) => req.url.includes("dict.test"))).toHaveLength(
-    dictRequestsBeforeOpen,
-  );
+  expect(dictRequestsBeforeOpen).toBe(0);
+  expect(app.requests().filter((req) => req.url.includes("dict.test"))).toHaveLength(1);
   const ttsCountBeforeDrawerSpeak = app
     .requests()
     .filter((request) => request.url === GOOGLE_CLOUD_TTS_URL).length;
@@ -6284,32 +6279,22 @@ test("dictionary inline: hides link until entry resolves, hides silently on erro
 
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "ephemeral");
-  expect(app.shows("id:quick-translate-dictionary-open")).toBe(false);
-  await app.keyboard.press("enter");
-
-  await app.waitUntil(() => dictCalls === 1);
-  expect(app.shows("id:quick-translate-dictionary-open")).toBe(false);
-  expect(app.shows("id:quick-translate-source-phonetic")).toBe(false);
-
-  // Resubmitting recovers the entry, revealing phonetic and See dictionary together.
-  await app.keyboard.press("enter");
-  await app.waitFor("id:quick-translate-source-toolbar >> text:/ɪˈfɛmərəl/");
   expect(app.shows("role:link[See dictionary]")).toBe(true);
-  await app.press("role:link[See dictionary]");
-  await app.waitFor("id:quick-translate-dictionary-drawer-phonetics >> text:/ɪˈfɛmərəl/");
-  await app.press("id:quick-translate-dictionary-drawer-close");
-
-  // not_found hides See dictionary cleanly without showing error.
-  await app.press("id:quick-translate-clear");
-  await app.waitFor("id:quick-translate-source");
-  await app.type("id:quick-translate-source", "zzz");
+  expect(dictCalls).toBe(0);
   await app.keyboard.press("enter");
-  await app.waitUntil(() => dictCalls === 3);
-  await app.wait(50);
-  expect(app.shows("id:quick-translate-dictionary-open")).toBe(false);
+  await app.waitFor("id:quick-translate-card-card-1 >> text:译文");
+  expect(dictCalls).toBe(0);
   expect(app.shows("id:quick-translate-source-phonetic")).toBe(false);
+  expect(app.shows("role:link[See dictionary]")).toBe(true);
 
-  // Stale in-flight response arriving after source clear is discarded, and loading does not flash the link.
+  await app.press("id:quick-translate-clear");
+  expect(app.shows("id:quick-translate-dictionary-open")).toBe(false);
+
+  await app.type("id:quick-translate-source", "Today is a nice day.");
+  expect(app.shows("id:quick-translate-dictionary-open")).toBe(false);
+  expect(dictCalls).toBe(0);
+
+  // A stale chain response after clear cannot reveal a phonetic or restore the cleared word.
   const deferredApp = await open(POPUP_HARNESS, {
     ...viewport,
     storage: dictionarySeed(
@@ -6325,8 +6310,8 @@ test("dictionary inline: hides link until entry resolves, hides silently on erro
   });
   await deferredApp.waitFor("id:quick-translate-source");
   await deferredApp.type("id:quick-translate-source", "ephemeral");
+  expect(deferredApp.shows("role:link[See dictionary]")).toBe(true);
   await deferredApp.keyboard.press("enter");
-  expect(deferredApp.shows("id:quick-translate-dictionary-open")).toBe(false);
 
   await deferredApp.press("id:quick-translate-clear");
   expect(deferredApp.shows("id:quick-translate-dictionary-open")).toBe(false);
@@ -6526,7 +6511,7 @@ test("dictionary selection: shows 180ms pill for source, result, and back-transl
   // Promote active drawer entry into source input -> closes drawer, translates, shows source toolbar dictionary trigger.
   await app.press("id:quick-translate-dictionary-drawer-promote");
   await app.waitUntil(() => !app.shows("id:quick-translate-dictionary-drawer"));
-  await app.waitFor("id:quick-translate-source-toolbar >> text:/ɪˈfɛmərəl/");
+  await app.waitFor("role:link[See dictionary]");
   expect(app.shows("id:quick-translate-dictionary-open")).toBe(true);
   await app.waitFor("id:quick-translate-card-card-1 >> text:短暂的");
   expect(dictRequests.length).toBeGreaterThanOrEqual(3);
@@ -6612,7 +6597,8 @@ test("dictionary drawer: localizes US/UK phonetic labels to zh-CN and renders sp
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "hello");
   await app.keyboard.press("enter");
-  await app.waitFor("id:quick-translate-source-toolbar >> text:/həˈloʊ/");
+  await app.waitFor("id:quick-translate-card-card-1 >> text:你好");
+  expect(app.shows("id:quick-translate-source-phonetic")).toBe(false);
 
   await app.press("role:link[查询词典]");
   await app.waitFor("id:quick-translate-dictionary-drawer-phonetics >> text:/həˈləʊ/");
@@ -6962,4 +6948,167 @@ test("dictionary compare: drawer drops a late result after the query changes", a
   expect(app.shows("id:quick-translate-dictionary-drawer >> text:LATE AI")).toBe(false);
   expect(app.shows("id:quick-translate-dictionary-drawer-header >> text:beta")).toBe(true);
   expect(app.accessibility("id:quick-translate-dictionary-drawer-source")?.selected).toBe(true);
+});
+
+test("dictionary compare: preview does not call AI and still offers lookup", async () => {
+  let dictCalls = 0;
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: dictionarySeed({}, { autoTranslate: false }),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        status: 200,
+        body: { choices: [{ message: { content: "样式表" } }] },
+      },
+      [DICT_URL]: () => {
+        dictCalls += 1;
+        return {
+          status: 200,
+          body: {
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: JSON.stringify({
+                    found: true,
+                    term: "css",
+                    phonetics: [],
+                    senses: [
+                      {
+                        partOfSpeech: "n.",
+                        glosses: ["AI stylesheet"],
+                        example: "",
+                        exampleTranslation: "",
+                      },
+                    ],
+                    forms: [],
+                    synonyms: [],
+                    contextSenseSummary: "",
+                    contextNote: "",
+                  }),
+                },
+              },
+            ],
+          },
+        };
+      },
+    },
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "css");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:quick-translate-card-card-1 >> text:样式表");
+  expect(dictCalls).toBe(0);
+  expect(app.shows("role:link[See dictionary]")).toBe(true);
+  expect(app.shows("id:quick-translate-source-phonetic")).toBe(false);
+
+  await app.press("role:link[See dictionary]");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:AI stylesheet");
+  expect(dictCalls).toBe(1);
+});
+
+test("dictionary compare: preview stays quiet when local misses and when text is delivered", async () => {
+  let dictCalls = 0;
+  const missed = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: dictionarySeed(
+      {
+        [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          order: ["local", "ai"],
+          channels: {
+            local: {
+              enabled: true,
+              configured: true,
+              config: {
+                files: ["ext/langnext-native/tests/fixtures/mdict/compare/one.mdx"],
+                directories: [],
+                disabled: [],
+              },
+              credentialRef: null,
+            },
+            ai: {
+              enabled: true,
+              configured: true,
+              config: { modelIds: ["m-dict"] },
+              credentialRef: null,
+            },
+          },
+        }),
+      },
+      { autoTranslate: false },
+    ),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        status: 200,
+        body: { choices: [{ message: { content: "未知" } }] },
+      },
+      [DICT_URL]: () => {
+        dictCalls += 1;
+        return {
+          status: 200,
+          body: {
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: JSON.stringify({
+                    found: true,
+                    term: "zzzzzz",
+                    phonetics: [],
+                    senses: [
+                      {
+                        partOfSpeech: "n.",
+                        glosses: ["AI stylesheet"],
+                        example: "",
+                        exampleTranslation: "",
+                      },
+                    ],
+                    forms: [],
+                    synonyms: [],
+                    contextSenseSummary: "",
+                    contextNote: "",
+                  }),
+                },
+              },
+            ],
+          },
+        };
+      },
+    },
+  });
+  await missed.waitFor("id:quick-translate-source");
+  await missed.type("id:quick-translate-source", "zzzzzz");
+  await missed.keyboard.press("enter");
+  await missed.waitFor("id:quick-translate-card-card-1 >> text:未知");
+  expect(dictCalls).toBe(0);
+  expect(missed.shows("role:link[See dictionary]")).toBe(true);
+  await missed.press("role:link[See dictionary]");
+  await missed.waitFor("id:quick-translate-dictionary-drawer >> text:AI stylesheet");
+  expect(dictCalls).toBe(1);
+
+  let deliveredCalls = 0;
+  const delivered = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: dictionarySeed(
+      { [POPUP_HARNESS_MODE_KEY]: "dictionary-delivery" },
+      { autoTranslate: false },
+    ),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        status: 200,
+        body: { choices: [{ message: { content: "样式表" } }] },
+      },
+      [DICT_URL]: () => {
+        deliveredCalls += 1;
+        return { status: 200, body: { choices: [] } };
+      },
+    },
+  });
+  await delivered.waitFor("id:harness-deliver-word");
+  await delivered.press("id:harness-deliver-word");
+  await delivered.waitFor("id:quick-translate-card-card-1 >> text:样式表");
+  expect(delivered.shows("role:link[See dictionary]")).toBe(true);
+  expect(deliveredCalls).toBe(0);
 });
