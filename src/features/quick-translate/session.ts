@@ -18,6 +18,7 @@ import {
   listDictionaryChannels,
   lookupDictionaryChannel,
   lookupWord,
+  type DictionaryChannelLookup,
   type DictionaryChannelSource,
   type LookupWordOptions,
   type LookupWordOutcome,
@@ -221,6 +222,12 @@ export interface QuickTranslateSessionOptions {
     request: LookupWordRequest,
     options?: LookupWordOptions,
   ) => Promise<LookupWordOutcome>;
+  /** One-channel lookup. Tests use it to hold or classify a single source. */
+  lookupDictionaryChannel?: (
+    channelId: string,
+    request: LookupWordRequest,
+    options?: LookupWordOptions,
+  ) => Promise<DictionaryChannelLookup>;
 }
 
 export type SourceDictionaryState =
@@ -390,6 +397,7 @@ export function createQuickTranslateSession(
   const drawerStackSignal = signal<DictionaryDrawerEntryState[]>([]);
   let drawerAbort: AbortController | null = null;
   let drawerEpoch = 0;
+  let drawerQuerySeq = 0;
   const compareAborts = new Map<string, AbortController>();
 
   const cancelDrawerLookup = () => {
@@ -422,19 +430,24 @@ export function createQuickTranslateSession(
     explanationLanguage: query.explanationLanguage,
   });
 
-  const patchCompareTab = (
+  const lookupChannel = (channelId: string, request: LookupWordRequest, signal?: AbortSignal) =>
+    (options.lookupDictionaryChannel ?? lookupDictionaryChannel)(channelId, request, { signal });
+
+  const patchCompareSource = (
     current: DrawerEntryState,
-    index: number,
+    sourceId: string,
     patch: Partial<DictionaryCompareTab>,
   ): DrawerEntryState => {
-    const compareTabs = (current.compareTabs ?? []).map((tab, tabIndex) =>
-      tabIndex === index ? { ...tab, ...patch } : tab,
+    const compareTabs = (current.compareTabs ?? []).map((tab) =>
+      tab.key === sourceId ? { ...tab, ...patch } : tab,
     );
-    const selectedEntry = compareTabs[current.selectedCompareTab ?? 0]?.entry;
+    const selected =
+      compareTabs.find((tab) => tab.key === current.selectedSourceId) ??
+      compareTabs[current.selectedCompareTab ?? 0];
     return {
       ...current,
       compareTabs,
-      ...(selectedEntry ? { entry: selectedEntry } : {}),
+      ...(selected?.entry ? { entry: selected.entry } : {}),
     };
   };
 
@@ -458,46 +471,74 @@ export function createQuickTranslateSession(
     });
   };
 
-  const loadCompareTab = async (snapshot: DrawerEntryState, index: number) => {
+  const loadCompareTab = async (
+    snapshot: DrawerEntryState,
+    index: number,
+  ): Promise<DictionaryChannelLookup["kind"] | "stale"> => {
     const tab = snapshot.compareTabs?.[index];
-    if (!tab) return;
+    if (!tab) return "stale";
     const epoch = drawerEpoch;
+    const queryId = snapshot.queryId;
     const controller = new AbortController();
     compareAborts.set(tab.key, controller);
     const loading = drawerActiveSignal();
-    if (loading?.status === "entry") {
-      drawerActiveSignal.set(patchCompareTab(loading, index, { status: "loading" }));
+    if (loading?.status === "entry" && loading.queryId === queryId) {
+      drawerActiveSignal.set(patchCompareSource(loading, tab.key, { status: "loading" }));
     }
 
-    let outcome: Awaited<ReturnType<typeof lookupDictionaryChannel>>;
+    let outcome: DictionaryChannelLookup;
     try {
-      outcome = await lookupDictionaryChannel(tab.channelId, lookupRequest(snapshot.query), {
-        signal: controller.signal,
-      });
+      outcome = await lookupChannel(
+        tab.channelId,
+        lookupRequest(snapshot.query),
+        controller.signal,
+      );
     } catch {
       outcome = { kind: "error", failure: "unknown" };
     }
     compareAborts.delete(tab.key);
-    if (disposed || epoch !== drawerEpoch) return;
+    if (disposed || epoch !== drawerEpoch) return "stale";
     const latest = drawerActiveSignal();
-    if (latest?.status !== "entry" || latest.query.term !== snapshot.query.term) return;
-    if (outcome.kind === "cancelled") return;
+    if (latest?.status !== "entry" || latest.queryId !== queryId) return "stale";
+    if (outcome.kind === "cancelled") return "cancelled";
     if (outcome.kind === "entry") {
       drawerActiveSignal.set(
-        patchCompareTab(latest, index, { status: "entry", entry: outcome.entry }),
+        patchCompareSource(latest, tab.key, { status: "entry", entry: outcome.entry }),
       );
-      return;
+      return "entry";
     }
     if (outcome.kind === "not_found" || outcome.kind === "unavailable") {
-      drawerActiveSignal.set(patchCompareTab(latest, index, { status: outcome.kind }));
-      return;
+      drawerActiveSignal.set(patchCompareSource(latest, tab.key, { status: outcome.kind }));
+      return outcome.kind;
     }
     drawerActiveSignal.set(
-      patchCompareTab(latest, index, {
+      patchCompareSource(latest, tab.key, {
         status: "error",
         message: t(dictionaryFailureKey(outcome.failure)),
       }),
     );
+    return "error";
+  };
+
+  /** After a local miss, try on-demand sources until one actually starts. */
+  const settleUnstartedOnline = async (queryId: string) => {
+    const initial = drawerActiveSignal();
+    if (initial?.status !== "entry" || initial.queryId !== queryId) return;
+    if ((initial.compareTabs ?? []).some((tab) => tab.status === "entry")) return;
+    for (const tab of initial.compareTabs ?? []) {
+      if (tab.status !== "idle") continue;
+      const current = drawerActiveSignal();
+      if (current?.status !== "entry" || current.queryId !== queryId) return;
+      const index = current.compareTabs?.findIndex((item) => item.key === tab.key) ?? -1;
+      if (index < 0) return;
+      drawerActiveSignal.set({
+        ...current,
+        selectedCompareTab: index,
+        selectedSourceId: tab.key,
+      });
+      const kind = await loadCompareTab(drawerActiveSignal() as DrawerEntryState, index);
+      if (kind !== "unavailable") return;
+    }
   };
 
   const executeCompareDrawerQuery = async (query: DictionaryDrawerQuery) => {
@@ -524,9 +565,7 @@ export function createQuickTranslateSession(
       compareAborts.set(source.id, controller);
       let outcome: Awaited<ReturnType<typeof lookupDictionaryChannel>>;
       try {
-        outcome = await lookupDictionaryChannel(source.id, lookupRequest(query), {
-          signal: controller.signal,
-        });
+        outcome = await lookupChannel(source.id, lookupRequest(query), controller.signal);
       } catch {
         outcome = { kind: "error", failure: "unknown" };
       }
@@ -573,19 +612,22 @@ export function createQuickTranslateSession(
       drawerActiveSignal.set({ status: "not_found", query });
       return;
     }
+    const queryId = `dictionary-query-${++drawerQuerySeq}`;
     const firstEntry = tabs.find((tab) => tab.entry)?.entry;
     const state: DrawerEntryState = {
       status: "entry",
       query,
+      queryId,
       entry: firstEntry ?? { found: true, term: query.term, phonetics: [], senses: [] },
       ...(localEntries.length > 0 ? { entries: localEntries } : {}),
       compareTabs: tabs,
       selectedCompareTab: 0,
+      selectedSourceId: tabs[0]?.key,
       anki: idleAnki,
     };
     drawerActiveSignal.set(state);
     publishInlineEntries(query, localEntries);
-    if (tabs[0]?.status === "idle") void loadCompareTab(state, 0);
+    void settleUnstartedOnline(queryId);
   };
 
   const executeDrawerQuery = async (query: DictionaryDrawerQuery) => {
@@ -779,6 +821,7 @@ export function createQuickTranslateSession(
     const next: DrawerEntryState = {
       ...current,
       selectedCompareTab: index,
+      selectedSourceId: tab.key,
       ...(tab.entry ? { entry: tab.entry } : {}),
     };
     drawerActiveSignal.set(next);

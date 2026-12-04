@@ -409,6 +409,7 @@ settings:
     title: Dictionary
     addChannel: Add Channel
     ai: LLM
+    online: Online
     model: Model
     notConfigured: Not configured
     saved: Dictionary channel saved

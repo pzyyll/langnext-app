@@ -10,6 +10,7 @@ import {
 } from "nsh";
 import { t } from "nsh/i18n";
 import { initializeAiModules } from "../../../app/ai-setup";
+import { registerOnlineDictionaryChannel } from "./online-dictionary-channel";
 
 /** The Google channel's saved config, or its defaults before the first save. */
 function googleTtsConfig(): ReturnType<typeof googleCloudTtsConfig.defaults> {
@@ -26,7 +27,7 @@ import {
   type LanguageDetectionResult,
 } from "../../language-detection/detect";
 import { languageDetectionPreferences } from "../../language-detection/preferences";
-import type { LookupWordOutcome } from "../../dictionary/lookup";
+import type { DictionaryChannelLookup, LookupWordOutcome } from "../../dictionary/lookup";
 import { dictionaryChannels } from "../../dictionary/store";
 import { detectChannels } from "../../language-detection/store";
 import { loadModelsState } from "../../models/store";
@@ -60,6 +61,7 @@ export type HarnessMode =
   | "clipboard-deferred"
   | "out-of-order"
   | "dictionary-deferred"
+  | "dictionary-compare-stale"
   | "late-after-close"
   | "language-resolution"
   | "ocr-status"
@@ -70,6 +72,7 @@ export type HarnessMode =
 export const POPUP_HARNESS_MODE_KEY = "__test.qt.popupMode";
 
 initializeAiModules();
+registerOnlineDictionaryChannel();
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -225,6 +228,7 @@ function PopupHarnessApp(props: {
   let streamDeferred: Deferred<TranslateWithPresetResult> | null = null;
   let streamOnText: ((text: string) => void) | null = null;
   let dictDeferred: Deferred<LookupWordOutcome> | null = null;
+  const compareDeferred: Deferred<DictionaryChannelLookup>[] = [];
   let clipboardDeferred: {
     resolve: (value: ClipboardWrite) => void;
     reject: (err: Error) => void;
@@ -458,6 +462,26 @@ function PopupHarnessApp(props: {
             />
           </View>
         </If>
+        <If when={props.mode === "dictionary-compare-stale"}>
+          <Button
+            testID="harness-resolve-compare"
+            size="xs"
+            variant="outline"
+            label="Resolve Compare"
+            onPress={() => {
+              const pending = compareDeferred.shift();
+              pending?.resolve({
+                kind: "entry",
+                entry: {
+                  found: true,
+                  term: "css",
+                  phonetics: [],
+                  senses: [{ partOfSpeech: "n.", glosses: ["LATE AI"] }],
+                },
+              });
+            }}
+          />
+        </If>
         <If when={props.mode === "dictionary-deferred"}>
           <Button
             testID="harness-resolve-dict"
@@ -681,6 +705,37 @@ function PopupHarnessApp(props: {
                 }
               : undefined
           }
+          lookupDictionaryChannel={
+            props.mode === "dictionary-compare-stale"
+              ? (channelId, request) => {
+                  if (channelId !== "ai") {
+                    const entry = {
+                      found: true as const,
+                      term: request.term,
+                      phonetics: [],
+                      senses: [{ partOfSpeech: "n.", glosses: ["local alpha"] }],
+                      synonyms: ["beta"],
+                      sourceId: "book-a",
+                      sourceTitle: "Book A",
+                    };
+                    const second = {
+                      ...entry,
+                      senses: [{ partOfSpeech: "n.", glosses: ["local beta"] }],
+                      sourceId: "book-b",
+                      sourceTitle: "Book B",
+                    };
+                    return Promise.resolve({
+                      kind: "entry" as const,
+                      entry,
+                      entries: [entry, second],
+                    });
+                  }
+                  const pending = createDeferred<DictionaryChannelLookup>();
+                  compareDeferred.push(pending);
+                  return pending.promise;
+                }
+              : undefined
+          }
         />
       </If>
     </View>
@@ -703,6 +758,7 @@ void Promise.all([
     modeRaw === "clipboard-deferred" ||
     modeRaw === "out-of-order" ||
     modeRaw === "dictionary-deferred" ||
+    modeRaw === "dictionary-compare-stale" ||
     modeRaw === "late-after-close" ||
     modeRaw === "language-resolution" ||
     modeRaw === "ocr-status" ||

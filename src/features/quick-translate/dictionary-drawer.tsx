@@ -68,6 +68,10 @@ export type DictionaryDrawerEntryState =
       entries?: DictionaryEntry[];
       /** Local books plus on-demand channels. Absent means the matched entries are the tabs. */
       compareTabs?: DictionaryCompareTab[];
+      /** One id for this lookup. A late result from another id is ignored. */
+      queryId?: string;
+      /** Tab key of the source the user is looking at. */
+      selectedSourceId?: string;
       /** Index into `compareTabs`. Absent means the first tab. */
       selectedCompareTab?: number;
       anki: CardAnkiState;
@@ -194,7 +198,16 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     const tabs = entryState()?.compareTabs;
     return tabs && tabs.length > 0 ? tabs : null;
   };
-  const compareIndex = () => entryState()?.selectedCompareTab ?? 0;
+  const compareIndex = () => {
+    const current = entryState();
+    const tabs = current?.compareTabs ?? [];
+    const sourceId = current?.selectedSourceId;
+    if (sourceId) {
+      const index = tabs.findIndex((tab) => tab.key === sourceId);
+      if (index >= 0) return index;
+    }
+    return current?.selectedCompareTab ?? 0;
+  };
   const selectedCompareKey = () => compareTabs()?.[compareIndex()]?.key ?? "";
   const displayTerm = () => {
     const tabs = compareTabs();

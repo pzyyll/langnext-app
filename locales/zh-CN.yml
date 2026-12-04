@@ -409,6 +409,7 @@ settings:
     title: 词典
     addChannel: 添加渠道
     ai: 多模态模型
+    online: 在线
     model: 模型
     notConfigured: 未配置
     saved: 词典渠道已保存

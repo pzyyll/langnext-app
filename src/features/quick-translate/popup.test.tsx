@@ -2,6 +2,7 @@ import { t } from "nsh/i18n";
 import { expect, open, test } from "nsh/test";
 import { initializeAiModules } from "../../app/ai-setup";
 import { DICTIONARY_CHANNELS_STORAGE_KEY } from "../dictionary/store";
+import { registerOnlineDictionaryChannel } from "./__tests__/online-dictionary-channel";
 import { GOOGLE_CLOUD_TTS_URL } from "../../integrations/tts/vendor/google-cloud";
 import { DEFAULT_GOOGLE_VOICE_PREFERENCES } from "../../integrations/tts/vendor/google-preferences";
 import { LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY } from "../language-detection/preferences";
@@ -6735,4 +6736,230 @@ test("dictionary compare: drawer shows local hits and an idle AI tab", async () 
   await app.press("id:quick-translate-dictionary-drawer-source-2");
   await app.waitFor("id:quick-translate-dictionary-drawer >> text:AI stylesheet");
   expect(aiCalls).toBe(1);
+});
+
+const ONLINE_URL = "POST https://online.test/dictionary";
+
+function compareChannelStorage(order: string[], channels: Record<string, unknown>) {
+  return dictionarySeed(
+    {
+      [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        order,
+        channels,
+      }),
+    },
+    { autoTranslate: false },
+  );
+}
+
+test("dictionary compare: drawer continues only when the first online source is unavailable", async () => {
+  registerOnlineDictionaryChannel();
+  let aiCalls = 0;
+  let onlineCalls = 0;
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: compareChannelStorage(["ai", "online"], {
+      ai: {
+        enabled: true,
+        configured: true,
+        config: { modelIds: ["missing-model"] },
+        credentialRef: null,
+      },
+      online: {
+        enabled: true,
+        configured: true,
+        config: { ready: true },
+        credentialRef: null,
+      },
+    }),
+    network: {
+      [DICT_URL]: () => {
+        aiCalls += 1;
+        return { status: 200, body: { choices: [] } };
+      },
+      [ONLINE_URL]: () => {
+        onlineCalls += 1;
+        return { status: 200, body: { found: true, gloss: "Online stylesheet" } };
+      },
+    },
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "css");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("alt+d");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:Online stylesheet");
+  expect(aiCalls).toBe(0);
+  expect(onlineCalls).toBe(1);
+  expect(app.texts()).toContain("LLM");
+  expect(app.texts()).toContain("Online");
+});
+
+test("dictionary compare: drawer stops when an online source misses", async () => {
+  registerOnlineDictionaryChannel();
+  let aiCalls = 0;
+  let onlineCalls = 0;
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: compareChannelStorage(["online", "ai"], {
+      online: {
+        enabled: true,
+        configured: true,
+        config: { ready: true },
+        credentialRef: null,
+      },
+      ai: {
+        enabled: true,
+        configured: true,
+        config: { modelIds: ["m-dict"] },
+        credentialRef: null,
+      },
+    }),
+    network: {
+      [ONLINE_URL]: () => {
+        onlineCalls += 1;
+        return { status: 200, body: { found: false } };
+      },
+      [DICT_URL]: () => {
+        aiCalls += 1;
+        return {
+          status: 200,
+          body: {
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: JSON.stringify({
+                    found: true,
+                    term: "css",
+                    phonetics: [],
+                    senses: [
+                      {
+                        partOfSpeech: "n.",
+                        glosses: ["SHOULD NOT RUN"],
+                        example: "",
+                        exampleTranslation: "",
+                      },
+                    ],
+                    forms: [],
+                    synonyms: [],
+                    contextSenseSummary: "",
+                    contextNote: "",
+                  }),
+                },
+              },
+            ],
+          },
+        };
+      },
+    },
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "css");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("alt+d");
+  await app.waitFor('id:quick-translate-dictionary-drawer >> text:No entry found for "css".');
+  expect(onlineCalls).toBe(1);
+  expect(aiCalls).toBe(0);
+  expect(app.texts()).not.toContain("SHOULD NOT RUN");
+});
+
+test("dictionary compare: drawer keeps the selected source when a late result arrives", async () => {
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: dictionarySeed(
+      {
+        [POPUP_HARNESS_MODE_KEY]: "dictionary-compare-stale",
+        [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          order: ["local", "ai"],
+          channels: {
+            local: {
+              enabled: true,
+              configured: true,
+              config: {
+                files: ["ext/langnext-native/tests/fixtures/mdict/compare/one.mdx"],
+                directories: [],
+                disabled: [],
+              },
+              credentialRef: null,
+            },
+            ai: {
+              enabled: true,
+              configured: true,
+              config: { modelIds: ["m-dict"] },
+              credentialRef: null,
+            },
+          },
+        }),
+      },
+      { autoTranslate: false },
+    ),
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "css");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("alt+d");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:Book A");
+  await app.press("id:quick-translate-dictionary-drawer-source-2");
+  await app.waitFor("id:quick-translate-dictionary-drawer-loading");
+  await app.press("id:quick-translate-dictionary-drawer-source");
+  await app.press("id:harness-resolve-compare");
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-source")?.selected).toBe(true);
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-source-2")?.selected).toBe(false);
+  expect(app.shows("id:quick-translate-dictionary-drawer >> text:LATE AI")).toBe(false);
+  await app.press("id:quick-translate-dictionary-drawer-source-2");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:LATE AI");
+});
+
+test("dictionary compare: drawer drops a late result after the query changes", async () => {
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: dictionarySeed(
+      {
+        [POPUP_HARNESS_MODE_KEY]: "dictionary-compare-stale",
+        [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          order: ["local", "ai"],
+          channels: {
+            local: {
+              enabled: true,
+              configured: true,
+              config: {
+                files: ["ext/langnext-native/tests/fixtures/mdict/compare/one.mdx"],
+                directories: [],
+                disabled: [],
+              },
+              credentialRef: null,
+            },
+            ai: {
+              enabled: true,
+              configured: true,
+              config: { modelIds: ["m-dict"] },
+              credentialRef: null,
+            },
+          },
+        }),
+      },
+      { autoTranslate: false },
+    ),
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "css");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("alt+d");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:Book A");
+  await app.press("id:quick-translate-dictionary-drawer-source-2");
+  await app.waitFor("id:quick-translate-dictionary-drawer-loading");
+  await app.press("id:quick-translate-dictionary-drawer-source");
+  await app.press("id:quick-translate-dictionary-drawer-synonym-beta");
+  await app.waitFor("id:quick-translate-dictionary-drawer-header >> text:beta");
+  await app.press("id:harness-resolve-compare");
+  expect(app.shows("id:quick-translate-dictionary-drawer >> text:LATE AI")).toBe(false);
+  expect(app.shows("id:quick-translate-dictionary-drawer-header >> text:beta")).toBe(true);
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-source")?.selected).toBe(true);
 });
