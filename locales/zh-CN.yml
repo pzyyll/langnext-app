@@ -408,13 +408,14 @@ settings:
   dictionary:
     title: 词典
     addChannel: 添加渠道
-    ai: 多模态模型
+    ai: AI 词典
     online: 在线
     model: 模型
     notConfigured: 未配置
     saved: 词典渠道已保存
     breadcrumbLabel: 词典导航
-    priorityHint: 已启用的词典渠道按从上到下顺序执行，后续渠道作为备用。
+    aiDisclosure: 在线查询会把单词，以及存在时的上下文句子，发送到已配置的模型服务。
+    priorityHint: 此顺序即标签顺序。本地词书同时打开。在线词典在选中其标签时查询。不可用的词典会继续下一个。
     local:
       title: 本地词典
       sources: "%{count} 个来源"

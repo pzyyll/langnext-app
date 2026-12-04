@@ -4076,9 +4076,17 @@ test("dictionary settings: adds LLM channel, orders fallback models, and persist
   await app.waitFor("id:settings-dictionary-empty");
   expect(app.shows("id:settings-dictionary-empty-channel-ai")).toBe(true);
   expect(app.shows("id:settings-dictionary-empty-channel-local")).toBe(true);
+  expect(app.texts()).toContain("AI Dictionary");
+  const orderHint = app.accessibility("id:settings-dictionary-priority-info");
+  expect(orderHint?.label ?? orderHint?.name).toBe(
+    "This order is the tab order. Local books open together. An online dictionary runs when its tab is selected. An unavailable dictionary continues to the next one.",
+  );
 
   await app.press("id:settings-dictionary-empty-channel-ai");
   await app.waitFor("id:settings-dictionary-detail-card");
+  expect(app.texts()).toContain(
+    "Online lookup sends the word and, when present, the surrounding sentence to the configured model service.",
+  );
   expect(app.enabled("id:settings-dictionary-save")).toBe(false);
 
   await app.press("id:settings-dictionary-model");

@@ -6778,7 +6778,7 @@ test("dictionary compare: drawer continues only when the first online source is 
   await app.waitFor("id:quick-translate-dictionary-drawer >> text:Online stylesheet");
   expect(aiCalls).toBe(0);
   expect(onlineCalls).toBe(1);
-  expect(app.texts()).toContain("LLM");
+  expect(app.texts()).toContain("AI Dictionary");
   expect(app.texts()).toContain("Online");
 });
 
