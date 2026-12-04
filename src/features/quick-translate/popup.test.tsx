@@ -6724,6 +6724,82 @@ test("dictionary compare: drawer shows local hits and an idle AI tab", async () 
   expect(aiCalls).toBe(1);
 });
 
+test("dictionary compare: drawer tab order follows the configured channel order", async () => {
+  const first = "ext/langnext-native/tests/fixtures/mdict/compare/one.mdx";
+  const second = "ext/langnext-native/tests/fixtures/mdict/compare/two.mdx";
+  let aiCalls = 0;
+
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: compareChannelStorage(["ai", "local"], {
+      ai: {
+        enabled: true,
+        configured: true,
+        config: { modelIds: ["m-dict"] },
+        credentialRef: null,
+      },
+      local: {
+        enabled: true,
+        configured: true,
+        config: { files: [first, second], directories: [], disabled: [] },
+        credentialRef: null,
+      },
+    }),
+    network: {
+      [DICT_URL]: () => {
+        aiCalls += 1;
+        return {
+          status: 200,
+          body: {
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: JSON.stringify({
+                    found: true,
+                    term: "css",
+                    phonetics: [],
+                    senses: [
+                      {
+                        partOfSpeech: "n.",
+                        glosses: ["AI stylesheet"],
+                        example: "",
+                        exampleTranslation: "",
+                      },
+                    ],
+                    forms: [],
+                    synonyms: [],
+                    contextSenseSummary: "",
+                    contextNote: "",
+                  }),
+                },
+              },
+            ],
+          },
+        };
+      },
+    },
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "css");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("alt+d");
+  // The AI channel sits first in settings, so its tab is first and opens with the drawer.
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:AI stylesheet");
+  expect(aiCalls).toBe(1);
+  const texts = app.texts();
+  expect(texts.indexOf("AI Dictionary")).toBeLessThan(texts.indexOf("Langnext Test Dictionary"));
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-source")?.selected).toBe(true);
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-source-1")?.selected).toBe(false);
+
+  await app.press("id:quick-translate-dictionary-drawer-source-1");
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-source-1")?.selected).toBe(true);
+  expect(app.accessibility("id:quick-translate-dictionary-drawer-source")?.selected).toBe(false);
+  expect(app.texts()).toContain("Langnext Test Dictionary");
+  expect(aiCalls).toBe(1);
+});
+
 const ONLINE_URL = "POST https://online.test/dictionary";
 
 function compareChannelStorage(order: string[], channels: Record<string, unknown>) {

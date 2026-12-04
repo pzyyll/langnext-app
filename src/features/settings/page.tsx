@@ -170,6 +170,8 @@ function capabilityLabels(section: CapabilitySectionId) {
     addKey: meta.addKey,
     emptyKey: meta.emptyKey,
     priorityHintKey: meta.priorityHintKey,
+    // Dictionary order is the tab order, not a primary and its backups.
+    showChannelRoles: section !== "dictionary",
   };
 }
 

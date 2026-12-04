@@ -556,10 +556,21 @@ export function createQuickTranslateSession(
     options.onOverlayOpenChange?.("dictionary-drawer", true);
 
     const sources = listDictionaryChannels();
-    const tabs: DictionaryCompareTab[] = [];
+    // Keep the configured channel order: local books expand where their channel sits.
+    const tabsByChannel = new Map<string, DictionaryCompareTab[]>();
     const localEntries: DictionaryEntry[] = [];
     for (const source of sources) {
-      if (source.execution !== "on_device") continue;
+      const channelTabs: DictionaryCompareTab[] = [];
+      tabsByChannel.set(source.id, channelTabs);
+      if (source.execution !== "on_device") {
+        channelTabs.push({
+          key: source.id,
+          title: channelTitle(source),
+          channelId: source.id,
+          status: "idle",
+        });
+        continue;
+      }
       if (disposed || epoch !== drawerEpoch) return;
       const controller = new AbortController();
       compareAborts.set(source.id, controller);
@@ -577,8 +588,8 @@ export function createQuickTranslateSession(
           outcome.entries && outcome.entries.length > 0 ? outcome.entries : [outcome.entry];
         localEntries.push(...entries);
         for (const entry of entries) {
-          tabs.push({
-            key: entry.sourceId || `${source.id}:${tabs.length}`,
+          channelTabs.push({
+            key: entry.sourceId || `${source.id}:${channelTabs.length}`,
             title:
               entry.sourceTitle?.trim() || entry.fullEntry?.title?.trim() || channelTitle(source),
             channelId: source.id,
@@ -589,7 +600,7 @@ export function createQuickTranslateSession(
         continue;
       }
       if (outcome.kind === "error") {
-        tabs.push({
+        channelTabs.push({
           key: source.id,
           title: channelTitle(source),
           channelId: source.id,
@@ -598,15 +609,7 @@ export function createQuickTranslateSession(
         });
       }
     }
-    for (const source of sources) {
-      if (source.execution === "on_device") continue;
-      tabs.push({
-        key: source.id,
-        title: channelTitle(source),
-        channelId: source.id,
-        status: "idle",
-      });
-    }
+    const tabs = sources.flatMap((source) => tabsByChannel.get(source.id) ?? []);
     if (disposed || epoch !== drawerEpoch) return;
     if (tabs.length === 0) {
       drawerActiveSignal.set({ status: "not_found", query });
@@ -627,7 +630,16 @@ export function createQuickTranslateSession(
     };
     drawerActiveSignal.set(state);
     publishInlineEntries(query, localEntries);
-    void settleUnstartedOnline(queryId);
+    // The first tab is visible on open, so an on-demand one starts now; only an
+    // unavailable source falls through to the next one.
+    const firstTab = state.compareTabs?.[0];
+    if (firstTab?.status === "idle") {
+      void loadCompareTab(state, 0).then((kind) => {
+        if (kind === "unavailable") void settleUnstartedOnline(queryId);
+      });
+    } else {
+      void settleUnstartedOnline(queryId);
+    }
   };
 
   const executeDrawerQuery = async (query: DictionaryDrawerQuery) => {

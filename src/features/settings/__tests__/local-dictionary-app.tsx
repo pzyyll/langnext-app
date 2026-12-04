@@ -178,6 +178,7 @@ function HarnessApp() {
           addKey: "settings.capabilities.addChannel",
           emptyKey: "settings.dictionary.emptyTitle",
           priorityHintKey: "settings.dictionary.priorityHint",
+          showChannelRoles: false,
         }}
         compact={false}
         selected={selected()}
