@@ -166,7 +166,7 @@ settings:
     windowsOnly: 全局快捷键仅在 Windows 上可用。
   selectionCopy:
     label: 模拟复制获取文本
-    description: 无法直接读取选区时尝试复制。这可能替换剪贴板内容。
+    description: 无法直接读取选区时尝试复制。这可能替换剪贴板内容；终端里没有选区时会收到 Ctrl+C。
     saveError: 无法保存模拟复制设置，请重试。
   selectionHint:
     label: 拖选文本后显示翻译按钮

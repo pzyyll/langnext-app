@@ -120,7 +120,7 @@ const APP_ENTRY = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 const COPY_SWITCH_HELP = {
   selectionCopy:
-    "When the selection cannot be read directly, try copying it. This can replace your clipboard contents.",
+    "When the selection cannot be read directly, try copying it. This can replace your clipboard contents, and a terminal without a selection receives Ctrl+C.",
   doubleCopy:
     "Reads copied text after two quick Ctrl+C presses and translates it with your enabled presets.",
   doubleCopyZh: "连续按两次 Ctrl+C 会读取复制的文本，并使用已启用的预设进行翻译。",

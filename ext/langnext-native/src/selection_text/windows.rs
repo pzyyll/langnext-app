@@ -390,12 +390,15 @@ fn read_focused_selection(
             // Monaco's hidden input has its own range, which does not represent the editor selection.
             CandidateText::Empty if kind.can_copy_empty_range(level) => return try_copy(),
             CandidateText::Empty => {
-                return confirm_focus(
-                    &automation,
-                    &focused,
-                    trace,
-                    SelectionTextResult::no_selection(),
-                );
+                // A control can expose a text pattern whose selection is empty while the
+                // application still holds one: a terminal keeps its selection out of the
+                // hidden input that has the caret. The copy is the second look here.
+                let result = if allow_copy_fallback {
+                    copied_or_empty(try_copy()?)
+                } else {
+                    SelectionTextResult::no_selection()
+                };
+                return confirm_focus(&automation, &focused, trace, result);
             }
             CandidateText::Text(text) => {
                 return confirm_focus(
@@ -417,6 +420,14 @@ fn read_focused_selection(
         "no candidate of {examined} level(s) offered a selection; {}",
         describe_element(&focused)
     )))
+}
+
+/// Keeps the empty answer when the simulated copy found nothing: the control still has no selection.
+fn copied_or_empty(copied: SelectionTextResult) -> SelectionTextResult {
+    match copied.status {
+        SelectionTextStatus::Selected | SelectionTextStatus::Stale => copied,
+        _ => SelectionTextResult::no_selection(),
+    }
 }
 
 fn foreground_focus_kind(

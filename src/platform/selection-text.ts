@@ -95,7 +95,11 @@ export function createSelectionTextPort(allowCopyFallback: () => boolean): Selec
     async read(target) {
       if (!canReadSelectionText(platform.os)) return { status: "unavailable" };
       const allowCopy = allowCopyFallback();
-      const result = await readSelectionRetrying(() => readNative(target, allowCopy));
+      // With the copy allowed, the native read already takes a second look at an empty answer:
+      // repeating the whole read would send the copy chord twice and double the wait.
+      const result = allowCopy
+        ? await readNative(target, true)
+        : await readSelectionRetrying(() => readNative(target, false));
       if (result.status !== "selected") {
         // The simulated copy stays off while the setting is off: this line says whether it ran.
         const details = { status: result.status, allowCopy, target };

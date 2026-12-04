@@ -166,7 +166,7 @@ settings:
     windowsOnly: Global shortcuts are available on Windows only.
   selectionCopy:
     label: Simulate Copy to Get Text
-    description: When the selection cannot be read directly, try copying it. This can replace your clipboard contents.
+    description: When the selection cannot be read directly, try copying it. This can replace your clipboard contents, and a terminal without a selection receives Ctrl+C.
     saveError: Could not save the simulated copy setting. Try again.
   selectionHint:
     label: Show Translate Button After Dragging Text
