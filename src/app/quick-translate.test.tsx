@@ -5338,8 +5338,8 @@ test("quick anki dictionary: adds source dictionary entry via unified drawer, bl
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "ephemeral");
   await app.keyboard.press("enter");
-  await app.waitFor("id:quick-translate-source-toolbar >> text:/ɪˈfɛmərəl/");
   await app.waitFor("id:quick-translate-card-card-1 >> text:短暂的");
+  expect(app.shows("id:quick-translate-source-phonetic")).toBe(false);
 
   await app.press("id:quick-translate-dictionary-open");
   await app.waitFor("id:quick-translate-dictionary-drawer-phonetics >> text:/ɪˈfɛmərəl/");
@@ -5415,7 +5415,8 @@ test("quick anki dictionary: adds drawer entry with context sentence, hides when
   await disabledApp.waitFor("id:quick-translate-source");
   await disabledApp.type("id:quick-translate-source", "ephemeral");
   await disabledApp.keyboard.press("enter");
-  await disabledApp.waitFor("id:quick-translate-source-toolbar >> text:/ɪˈfɛmərəl/");
+  await disabledApp.waitFor("role:link[See dictionary]");
+  expect(disabledApp.shows("id:quick-translate-source-phonetic")).toBe(false);
   await disabledApp.press("id:quick-translate-dictionary-open");
   await disabledApp.waitFor("id:quick-translate-dictionary-drawer-phonetics >> text:/ɪˈfɛmərəl/");
   expect(disabledApp.shows("id:quick-translate-dictionary-drawer-add-anki")).toBe(false);
