@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
-use std::hash::{BuildHasher, Hash, Hasher};
+use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -1907,10 +1907,7 @@ fn read_reference(token: &str) -> Result<Reference, String> {
 fn book_source_id(path: &Path) -> String {
     static HASHER: LazyLock<std::collections::hash_map::RandomState> =
         LazyLock::new(std::collections::hash_map::RandomState::new);
-    let path = canonical_or_original(path);
-    let mut hasher = HASHER.build_hasher();
-    path.hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
+    format!("{:016x}", HASHER.hash_one(canonical_or_original(path)))
 }
 
 fn random_token() -> String {
