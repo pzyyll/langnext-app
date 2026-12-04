@@ -15,7 +15,11 @@ import { nativeDictionaryRuntime } from "../../platform/dictionary-native";
 import { isInlineLexicalQuery, normalizeLookupTerm } from "../dictionary/lexical-query";
 import {
   isDictionaryConfigured,
+  listDictionaryChannels,
+  lookupDictionaryChannel,
   lookupWord,
+  type DictionaryChannelLookup,
+  type DictionaryChannelSource,
   type LookupWordOptions,
   type LookupWordOutcome,
   type LookupWordRequest,
@@ -23,10 +27,12 @@ import {
 import { dictionaryChannels } from "../dictionary/store";
 import { language as activeLanguagePreference } from "../settings/language";
 import type { CardAnkiState } from "./anki-control";
-import type {
-  DictionaryDrawerEntryState,
-  DictionaryDrawerQuery,
-  DictionaryDrawerState,
+import {
+  visibleDictionaryEntry,
+  type DictionaryCompareTab,
+  type DictionaryDrawerEntryState,
+  type DictionaryDrawerQuery,
+  type DictionaryDrawerState,
 } from "./dictionary-drawer";
 import type { QuickTranslateSelectionRegion } from "./selection-types";
 import type { LanguageDetectionResult } from "../language-detection/detect";
@@ -216,6 +222,12 @@ export interface QuickTranslateSessionOptions {
     request: LookupWordRequest,
     options?: LookupWordOptions,
   ) => Promise<LookupWordOutcome>;
+  /** One-channel lookup. Tests use it to hold or classify a single source. */
+  lookupDictionaryChannel?: (
+    channelId: string,
+    request: LookupWordRequest,
+    options?: LookupWordOptions,
+  ) => Promise<DictionaryChannelLookup>;
 }
 
 export type SourceDictionaryState =
@@ -291,6 +303,7 @@ export interface QuickTranslateSession {
     current: DictionaryFullEntryReference,
     term: string,
   ) => Promise<DictionaryEntry[]>;
+  handleSelectDictionarySource: (index: number) => void;
   handleRetryDictionaryDrawer: () => void;
   handlePromoteDictionaryTerm: () => void;
   handleCloseDictionaryDrawer: () => void;
@@ -384,6 +397,8 @@ export function createQuickTranslateSession(
   const drawerStackSignal = signal<DictionaryDrawerEntryState[]>([]);
   let drawerAbort: AbortController | null = null;
   let drawerEpoch = 0;
+  let drawerQuerySeq = 0;
+  const compareAborts = new Map<string, AbortController>();
 
   const cancelDrawerLookup = () => {
     drawerEpoch += 1;
@@ -391,6 +406,8 @@ export function createQuickTranslateSession(
       drawerAbort.abort();
       drawerAbort = null;
     }
+    for (const controller of compareAborts.values()) controller.abort();
+    compareAborts.clear();
   };
 
   const handleCloseDictionaryDrawer = () => {
@@ -401,12 +418,240 @@ export function createQuickTranslateSession(
     options.onOverlayOpenChange?.("dictionary-drawer", false);
   };
 
+  type DrawerEntryState = Extract<DictionaryDrawerEntryState, { status: "entry" }>;
+
+  const channelTitle = (source: DictionaryChannelSource): string =>
+    t(source.labelKey as TranslationKey);
+
+  const lookupRequest = (query: DictionaryDrawerQuery): LookupWordRequest => ({
+    term: query.term,
+    contextSentence: query.contextSentence,
+    sourceLanguage: query.sourceLanguage,
+    explanationLanguage: query.explanationLanguage,
+  });
+
+  const lookupChannel = (channelId: string, request: LookupWordRequest, signal?: AbortSignal) =>
+    (options.lookupDictionaryChannel ?? lookupDictionaryChannel)(channelId, request, { signal });
+
+  const patchCompareSource = (
+    current: DrawerEntryState,
+    sourceId: string,
+    patch: Partial<DictionaryCompareTab>,
+  ): DrawerEntryState => {
+    const compareTabs = (current.compareTabs ?? []).map((tab) =>
+      tab.key === sourceId ? { ...tab, ...patch } : tab,
+    );
+    const selected =
+      compareTabs.find((tab) => tab.key === current.selectedSourceId) ??
+      compareTabs[current.selectedCompareTab ?? 0];
+    return {
+      ...current,
+      compareTabs,
+      ...(selected?.entry ? { entry: selected.entry } : {}),
+    };
+  };
+
+  const publishInlineEntries = (query: DictionaryDrawerQuery, entries: DictionaryEntry[]) => {
+    const entry = entries[0];
+    if (!entry) return;
+    if (
+      query.region !== "source" ||
+      query.contextSentence ||
+      normalizeLookupTerm(options.sourceText()).toLowerCase() !== query.term.toLowerCase()
+    ) {
+      return;
+    }
+    activeInlineKey = `${query.term.toLowerCase()}\0${sourceLanguage()}\0${query.explanationLanguage}`;
+    inlineDictionary.set({
+      status: "entry",
+      term: query.term,
+      entry,
+      ...(entries.length > 1 ? { entries } : {}),
+      explanationLanguage: query.explanationLanguage,
+    });
+  };
+
+  const loadCompareTab = async (
+    snapshot: DrawerEntryState,
+    index: number,
+  ): Promise<DictionaryChannelLookup["kind"] | "stale"> => {
+    const tab = snapshot.compareTabs?.[index];
+    if (!tab) return "stale";
+    const epoch = drawerEpoch;
+    const queryId = snapshot.queryId;
+    const controller = new AbortController();
+    compareAborts.set(tab.key, controller);
+    const loading = drawerActiveSignal();
+    if (loading?.status === "entry" && loading.queryId === queryId) {
+      drawerActiveSignal.set(patchCompareSource(loading, tab.key, { status: "loading" }));
+    }
+
+    let outcome: DictionaryChannelLookup;
+    try {
+      outcome = await lookupChannel(
+        tab.channelId,
+        lookupRequest(snapshot.query),
+        controller.signal,
+      );
+    } catch {
+      outcome = { kind: "error", failure: "unknown" };
+    }
+    compareAborts.delete(tab.key);
+    if (disposed || epoch !== drawerEpoch) return "stale";
+    const latest = drawerActiveSignal();
+    if (latest?.status !== "entry" || latest.queryId !== queryId) return "stale";
+    if (outcome.kind === "cancelled") return "cancelled";
+    if (outcome.kind === "entry") {
+      drawerActiveSignal.set(
+        patchCompareSource(latest, tab.key, { status: "entry", entry: outcome.entry }),
+      );
+      return "entry";
+    }
+    if (outcome.kind === "not_found" || outcome.kind === "unavailable") {
+      drawerActiveSignal.set(patchCompareSource(latest, tab.key, { status: outcome.kind }));
+      return outcome.kind;
+    }
+    drawerActiveSignal.set(
+      patchCompareSource(latest, tab.key, {
+        status: "error",
+        message: t(dictionaryFailureKey(outcome.failure)),
+      }),
+    );
+    return "error";
+  };
+
+  /** After a local miss, try on-demand sources until one actually starts. */
+  const settleUnstartedOnline = async (queryId: string) => {
+    const initial = drawerActiveSignal();
+    if (initial?.status !== "entry" || initial.queryId !== queryId) return;
+    if ((initial.compareTabs ?? []).some((tab) => tab.status === "entry")) return;
+    for (const tab of initial.compareTabs ?? []) {
+      if (tab.status !== "idle") continue;
+      const current = drawerActiveSignal();
+      if (current?.status !== "entry" || current.queryId !== queryId) return;
+      const index = current.compareTabs?.findIndex((item) => item.key === tab.key) ?? -1;
+      if (index < 0) return;
+      drawerActiveSignal.set({
+        ...current,
+        selectedCompareTab: index,
+        selectedSourceId: tab.key,
+      });
+      const kind = await loadCompareTab(drawerActiveSignal() as DrawerEntryState, index);
+      if (kind !== "unavailable") return;
+    }
+  };
+
+  const executeCompareDrawerQuery = async (query: DictionaryDrawerQuery) => {
+    if (
+      disposed ||
+      options.windowOpen?.() === false ||
+      !isDictionaryConfigured(dictionaryChannels)
+    ) {
+      return;
+    }
+    cancelDrawerLookup();
+    const epoch = drawerEpoch;
+    drawerOpenSignal.set(true);
+    drawerActiveSignal.set({ status: "loading", query });
+    options.onOverlayOpenChange?.("dictionary-drawer", true);
+
+    const sources = listDictionaryChannels();
+    // Keep the configured channel order: local books expand where their channel sits.
+    const tabsByChannel = new Map<string, DictionaryCompareTab[]>();
+    const localEntries: DictionaryEntry[] = [];
+    for (const source of sources) {
+      const channelTabs: DictionaryCompareTab[] = [];
+      tabsByChannel.set(source.id, channelTabs);
+      if (source.execution !== "on_device") {
+        channelTabs.push({
+          key: source.id,
+          title: channelTitle(source),
+          channelId: source.id,
+          status: "idle",
+        });
+        continue;
+      }
+      if (disposed || epoch !== drawerEpoch) return;
+      const controller = new AbortController();
+      compareAborts.set(source.id, controller);
+      let outcome: Awaited<ReturnType<typeof lookupDictionaryChannel>>;
+      try {
+        outcome = await lookupChannel(source.id, lookupRequest(query), controller.signal);
+      } catch {
+        outcome = { kind: "error", failure: "unknown" };
+      }
+      compareAborts.delete(source.id);
+      if (disposed || epoch !== drawerEpoch) return;
+      if (outcome.kind === "cancelled") return;
+      if (outcome.kind === "entry") {
+        const entries =
+          outcome.entries && outcome.entries.length > 0 ? outcome.entries : [outcome.entry];
+        localEntries.push(...entries);
+        for (const entry of entries) {
+          channelTabs.push({
+            key: entry.sourceId || `${source.id}:${channelTabs.length}`,
+            title:
+              entry.sourceTitle?.trim() || entry.fullEntry?.title?.trim() || channelTitle(source),
+            channelId: source.id,
+            status: "entry",
+            entry,
+          });
+        }
+        continue;
+      }
+      if (outcome.kind === "error") {
+        channelTabs.push({
+          key: source.id,
+          title: channelTitle(source),
+          channelId: source.id,
+          status: "error",
+          message: t(dictionaryFailureKey(outcome.failure)),
+        });
+      }
+    }
+    const tabs = sources.flatMap((source) => tabsByChannel.get(source.id) ?? []);
+    if (disposed || epoch !== drawerEpoch) return;
+    if (tabs.length === 0) {
+      drawerActiveSignal.set({ status: "not_found", query });
+      return;
+    }
+    const queryId = `dictionary-query-${++drawerQuerySeq}`;
+    const firstEntry = tabs.find((tab) => tab.entry)?.entry;
+    const state: DrawerEntryState = {
+      status: "entry",
+      query,
+      queryId,
+      entry: firstEntry ?? { found: true, term: query.term, phonetics: [], senses: [] },
+      ...(localEntries.length > 0 ? { entries: localEntries } : {}),
+      compareTabs: tabs,
+      selectedCompareTab: 0,
+      selectedSourceId: tabs[0]?.key,
+      anki: idleAnki,
+    };
+    drawerActiveSignal.set(state);
+    publishInlineEntries(query, localEntries);
+    // The first tab is visible on open, so an on-demand one starts now; only an
+    // unavailable source falls through to the next one.
+    const firstTab = state.compareTabs?.[0];
+    if (firstTab?.status === "idle") {
+      void loadCompareTab(state, 0).then((kind) => {
+        if (kind === "unavailable") void settleUnstartedOnline(queryId);
+      });
+    } else {
+      void settleUnstartedOnline(queryId);
+    }
+  };
+
   const executeDrawerQuery = async (query: DictionaryDrawerQuery) => {
     if (
       disposed ||
       options.windowOpen?.() === false ||
       !isDictionaryConfigured(dictionaryChannels)
     ) {
+      return;
+    }
+    if (listDictionaryChannels().length > 1) {
+      await executeCompareDrawerQuery(query);
       return;
     }
     cancelDrawerLookup();
@@ -553,14 +798,17 @@ export function createQuickTranslateSession(
       );
       const hits = lookup.hits ?? (lookup.hit ? [lookup.hit] : []);
       const entries = hits.map(mapLocalHit);
-      const seen = new Set(
-        issuing.map((entry) => `${entry.fullEntry?.title ?? ""}\u0000${entry.term}`),
-      );
+      const bookKey = (entry: DictionaryEntry) =>
+        entry.sourceId ?? entry.fullEntry?.dictionary ?? entry.term;
+      const seen = new Set(issuing.map(bookKey));
       return [
         ...issuing,
-        ...entries.filter(
-          (entry) => !seen.has(`${entry.fullEntry?.title ?? ""}\u0000${entry.term}`),
-        ),
+        ...entries.filter((entry) => {
+          const key = bookKey(entry);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }),
       ];
     } catch {
       return issuing;
@@ -580,9 +828,35 @@ export function createQuickTranslateSession(
     void executeDrawerQuery(previous.query);
   };
 
+  const handleSelectDictionarySource = (index: number) => {
+    const current = drawerActiveSignal();
+    if (!current || current.status !== "entry" || !current.compareTabs) return;
+    const tab = current.compareTabs[index];
+    if (!tab) return;
+    const next: DrawerEntryState = {
+      ...current,
+      selectedCompareTab: index,
+      selectedSourceId: tab.key,
+      ...(tab.entry ? { entry: tab.entry } : {}),
+    };
+    drawerActiveSignal.set(next);
+    if (tab.status === "idle" || tab.status === "unavailable") void loadCompareTab(next, index);
+  };
+
   const handleRetryDictionaryDrawer = () => {
     const current = drawerActiveSignal();
     if (!current || !drawerOpenSignal()) return;
+    if (current.status === "entry" && current.compareTabs) {
+      const index = current.selectedCompareTab ?? 0;
+      const tab = current.compareTabs[index];
+      if (
+        tab &&
+        (tab.status === "error" || tab.status === "idle" || tab.status === "unavailable")
+      ) {
+        void loadCompareTab(current, index);
+        return;
+      }
+    }
     void executeDrawerQuery(current.query);
   };
 
@@ -680,49 +954,41 @@ export function createQuickTranslateSession(
     const controller = new AbortController();
     inlineAbort = controller;
 
-    const run = options.lookupDictionary ?? lookupWord;
-    let outcome: LookupWordOutcome;
+    let outcome: DictionaryChannelLookup;
     try {
-      outcome = await run(
+      outcome = await lookupChannel(
+        "local",
         {
           term,
           sourceLanguage: srcLang,
           explanationLanguage,
         },
-        { signal: controller.signal },
+        controller.signal,
       );
     } catch {
       if (disposed || epoch !== inlineEpoch) return;
       if (inlineAbort === controller) inlineAbort = null;
       activeInlineKey = null;
-      inlineDictionary.set({ status: "error", term });
+      inlineDictionary.set({ status: "hidden" });
       return;
     }
 
     if (disposed || epoch !== inlineEpoch) return;
     if (inlineAbort === controller) inlineAbort = null;
 
-    if (!outcome.ok) {
+    if (outcome.kind !== "entry") {
       activeInlineKey = null;
-      if (outcome.failure === "cancelled" || outcome.failure === "unconfigured") {
-        inlineDictionary.set({ status: "hidden" });
-      } else {
-        inlineDictionary.set({ status: "error", term });
-      }
+      inlineDictionary.set({ status: "hidden" });
       return;
     }
 
-    if (outcome.result.kind === "not_found") {
-      activeInlineKey = null;
-      inlineDictionary.set({ status: "not_found", term });
-      return;
-    }
-
+    const entries =
+      outcome.entries && outcome.entries.length > 0 ? outcome.entries : [outcome.entry];
     inlineDictionary.set({
       status: "entry",
       term,
-      entry: outcome.result.entry,
-      ...(outcome.result.entries ? { entries: outcome.result.entries } : {}),
+      entry: entries[0] ?? outcome.entry,
+      ...(entries.length > 1 ? { entries } : {}),
       explanationLanguage,
     });
   };
@@ -733,26 +999,7 @@ export function createQuickTranslateSession(
     if (!term || !isInlineLexicalQuery(raw) || !isDictionaryConfigured(dictionaryChannels)) {
       return;
     }
-    const current = inlineDictionary();
-    if (current.status === "entry" && current.term.toLowerCase() === term.toLowerCase()) {
-      cancelDrawerLookup();
-      drawerStackSignal.set([]);
-      drawerOpenSignal.set(true);
-      drawerActiveSignal.set({
-        status: "entry",
-        query: {
-          term: current.entry.term,
-          sourceLanguage: sourceLanguage(),
-          explanationLanguage: current.explanationLanguage,
-          region: "source",
-        },
-        entry: current.entry,
-        ...(current.entries ? { entries: current.entries } : {}),
-        anki: idleAnki,
-      });
-      options.onOverlayOpenChange?.("dictionary-drawer", true);
-      return;
-    }
+    // The query stays the typed word. A local lemma must not replace it.
     handleLookupSelection({
       term,
       sourceLanguage: sourceLanguage(),
@@ -1894,26 +2141,47 @@ export function createQuickTranslateSession(
 
   const handleAddDrawerDictionaryToAnki = () => {
     const current = drawerActiveSignal();
-    if (!drawerOpenSignal() || !current || current.status !== "entry") return;
+    const expectedEntry = visibleDictionaryEntry(current);
+    if (!drawerOpenSignal() || !current || current.status !== "entry" || !expectedEntry) return;
     const expectedDrawerEpoch = drawerEpoch;
-    const expectedEntry = current.entry;
-    const note = formatDictionaryAnkiNote(current.entry, current.query.contextSentence);
+    const sourceId = current.selectedSourceId;
+    const note = formatDictionaryAnkiNote(expectedEntry, current.query.contextSentence);
+    const frameHoldsEntry = (frame: DictionaryDrawerEntryState | null) => {
+      if (frame?.status !== "entry") return false;
+      if (!sourceId) return visibleDictionaryEntry(frame) === expectedEntry;
+      return (
+        frame.compareTabs?.some((tab) => tab.key === sourceId && tab.entry === expectedEntry) ===
+        true
+      );
+    };
+    const sourceStillHasEntry = () =>
+      drawerOpenSignal() &&
+      drawerEpoch === expectedDrawerEpoch &&
+      (frameHoldsEntry(drawerActiveSignal()) || drawerStackSignal().some(frameHoldsEntry));
+    const withAnki = (
+      frame: DictionaryDrawerEntryState,
+      anki: CardAnkiState,
+    ): DictionaryDrawerEntryState => {
+      if (!frameHoldsEntry(frame) || frame.status !== "entry") return frame;
+      if (sourceId && frame.compareTabs) {
+        return {
+          ...frame,
+          compareTabs: frame.compareTabs.map((tab) =>
+            tab.key === sourceId ? { ...tab, anki } : tab,
+          ),
+          ...(frame.selectedSourceId === sourceId ? { anki } : {}),
+        };
+      }
+      return { ...frame, anki };
+    };
     submitAnkiNote({
       note,
-      isStillCurrent: () => {
-        const latest = drawerActiveSignal();
-        return (
-          drawerOpenSignal() &&
-          drawerEpoch === expectedDrawerEpoch &&
-          latest?.status === "entry" &&
-          latest.entry === expectedEntry
-        );
-      },
+      isStillCurrent: sourceStillHasEntry,
       applyState: (anki) => {
+        if (!sourceStillHasEntry()) return;
         const latest = drawerActiveSignal();
-        if (latest?.status === "entry" && latest.entry === expectedEntry) {
-          drawerActiveSignal.set({ ...latest, anki });
-        }
+        if (latest) drawerActiveSignal.set(withAnki(latest, anki));
+        drawerStackSignal.set(drawerStackSignal().map((frame) => withAnki(frame, anki)));
       },
     });
   };
@@ -1977,6 +2245,7 @@ export function createQuickTranslateSession(
     handleLookupSelection,
     handleLookupBack,
     handleFollowDictionaryLink,
+    handleSelectDictionarySource,
     handleRetryDictionaryDrawer,
     handlePromoteDictionaryTerm,
     handleCloseDictionaryDrawer,

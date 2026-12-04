@@ -4076,9 +4076,17 @@ test("dictionary settings: adds LLM channel, orders fallback models, and persist
   await app.waitFor("id:settings-dictionary-empty");
   expect(app.shows("id:settings-dictionary-empty-channel-ai")).toBe(true);
   expect(app.shows("id:settings-dictionary-empty-channel-local")).toBe(true);
+  expect(app.texts()).toContain("AI Dictionary");
+  const orderHint = app.accessibility("id:settings-dictionary-priority-info");
+  expect(orderHint?.label ?? orderHint?.name).toBe(
+    "This order is the tab order. Local books open together. An online dictionary runs when its tab is selected. An unavailable dictionary continues to the next one.",
+  );
 
   await app.press("id:settings-dictionary-empty-channel-ai");
   await app.waitFor("id:settings-dictionary-detail-card");
+  expect(app.texts()).toContain(
+    "Online lookup sends the word and, when present, the surrounding sentence to the configured model service.",
+  );
   expect(app.enabled("id:settings-dictionary-save")).toBe(false);
 
   await app.press("id:settings-dictionary-model");
@@ -4139,7 +4147,9 @@ test("dictionary settings: adds LLM channel, orders fallback models, and persist
   expect(reopened.accessibility("id:settings-dictionary-summary-ai")?.name).toBe(
     "OpenAI Main · gpt-4.1-mini",
   );
-  expect(reopened.texts()).toContain("Primary");
+  expect(reopened.texts()).toContain("AI Dictionary");
+  expect(reopened.texts()).not.toContain(t("settings.capabilities.role.primary"));
+  expect(reopened.texts()).not.toContain(t("settings.capabilities.role.backup"));
 
   await reopened.press("id:settings-dictionary-open-ai");
   await reopened.waitFor("id:settings-dictionary-detail-card");
@@ -4184,4 +4194,54 @@ test("dictionary settings: an incompatible saved config is dropped without block
   await app.waitFor("id:settings-dictionary-card");
   expect(app.shows("id:settings-dictionary-skipped")).toBe(false);
   expect(app.shows("id:settings-dictionary-row-ai")).toBe(true);
+});
+
+test("dictionary settings: list order is the tab order without primary or backup roles", async () => {
+  const seed = makeSeedStorage({
+    channels: [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })],
+    models: [
+      makeModel({ id: "m-1", providerId: "ch-openai", modelKey: "gpt-4.1-mini", enabled: true }),
+    ],
+    extra: {
+      [DICTIONARY_CHANNELS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        order: ["ai", "local"],
+        channels: {
+          ai: {
+            enabled: true,
+            configured: true,
+            config: { modelIds: ["m-1"] },
+            credentialRef: null,
+          },
+          local: {
+            enabled: true,
+            configured: true,
+            config: {
+              files: ["ext/langnext-native/tests/fixtures/mdict/compare/one.mdx"],
+              directories: [],
+              disabled: [],
+            },
+            credentialRef: null,
+          },
+        },
+      }),
+    },
+  });
+  const app = await open(APP_ENTRY, { ...viewport, storage: seed });
+
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-dictionary");
+  await app.waitFor("id:settings-dictionary-row-local");
+  expect(app.shows("id:settings-dictionary-role-ai")).toBe(false);
+  expect(app.shows("id:settings-dictionary-role-local")).toBe(false);
+  expect(app.texts()).not.toContain(t("settings.capabilities.role.primary"));
+  expect(app.texts()).not.toContain(t("settings.capabilities.role.backup"));
+  expect(app.accessibility("id:settings-dictionary-channel-ai")?.label).toBe(
+    t("settings.capabilities.itemLabel", {
+      name: "AI Dictionary",
+      status: t("settings.capabilities.configured"),
+    }),
+  );
+  await app.hover("id:settings-dictionary-priority-info");
+  await app.waitUntil(() => app.texts().includes(t("settings.dictionary.priorityHint")));
 });

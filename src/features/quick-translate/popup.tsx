@@ -2030,7 +2030,6 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     isDictionaryConfigured(dictionaryChannels) &&
     !showingHistory() &&
     isInlineLexicalQuery(sourceText()) &&
-    props.session.sourceDictionary().status === "entry" &&
     sourceSpeechError() === null &&
     !hasToolbarStatus();
   const hasSourceToolbar = () => hasSourceText() || hasToolbarStatus();

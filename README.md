@@ -19,7 +19,7 @@ Langnext is a desktop application for translation.
 - **History.** Open a recent translation again.
 - **Text-to-speech.** Read a translation aloud through Google Cloud TTS or Azure Speech.
 - **Back-translation.** Translate a result back toward the source language.
-- **Dictionary.** Show phonetics and **See dictionary** in the source toolbar for single-word queries, or select text across Quick Translate to open the docked dictionary drawer (`Alt+D`, `Alt+Left` to step back, `Esc` to dismiss). Configure dictionary channels in **Settings**.
+- **Dictionary.** A single-word query previews a local dictionary in the source toolbar. **See dictionary** stays available for that query even when the preview has no hit. The docked drawer compares enabled sources: local books open together, and an online dictionary runs when you select its tab (`Alt+D`, `Alt+Left` to step back, `Esc` to dismiss). Configure the sources in **Settings → Dictionary**. The channel order is the tab order.
 - **Wordbook.** Save a Quick Translate result or dictionary entry to a local Anki deck.
 - **Language detection.** Resolve an automatic language choice with a model, Google, or Google Cloud.
 - **Appearance.** Use Light, Dark, or the system appearance.

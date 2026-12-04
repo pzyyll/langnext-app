@@ -9,6 +9,7 @@ import { synthesizeSpeech } from "../tts/channels";
 import { playMp3Bytes } from "../tts/playback";
 import { prepareQuickSpeech, quickSpeechFailureMessage } from "../tts/quick-speech";
 import { ttsChannels } from "../tts/store";
+import { visibleDictionaryEntry } from "./dictionary-drawer";
 import type { QuickTranslateSession } from "./session";
 import type { SpeakControlState } from "./speaker-button";
 
@@ -88,7 +89,7 @@ export function createQuickSpeechCoordinator(options: {
     if (owner?.kind !== "dictionary" || speechPhase() === "idle") return;
     const drawer = session.dictionaryDrawer();
     const active = drawer.open ? drawer.active : null;
-    const currentTerm = active?.status === "entry" ? active.entry.term : "";
+    const currentTerm = visibleDictionaryEntry(active)?.term ?? "";
     if (currentTerm !== owner.term) cancel();
   });
 
@@ -298,13 +299,15 @@ export function createQuickSpeechCoordinator(options: {
 
   const speakDrawerDictionary = () => {
     const drawer = session.dictionaryDrawer();
-    if (!drawer.open || drawer.active?.status !== "entry") return;
-    const srcLang = drawer.active.query.sourceLanguage;
+    const entry = visibleDictionaryEntry(drawer.active);
+    if (!drawer.open || !entry) return;
+    const srcLang =
+      drawer.active?.status === "entry" ? drawer.active.query.sourceLanguage : undefined;
     const matchesSource =
-      drawer.active.entry.term.trim().toLowerCase() === session.sourceText().trim().toLowerCase();
+      entry.term.trim().toLowerCase() === session.sourceText().trim().toLowerCase();
     void runSpeech({
-      owner: { kind: "dictionary", term: drawer.active.entry.term },
-      text: drawer.active.entry.term,
+      owner: { kind: "dictionary", term: entry.term },
+      text: entry.term,
       language: srcLang && srcLang !== AUTO_LANGUAGE ? srcLang : null,
       detectStandalone: !matchesSource,
       report: (message) => drawerDictionarySpeechError.set(message),

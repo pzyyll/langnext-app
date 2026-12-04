@@ -3,7 +3,7 @@ import { setLocale } from "nsh/i18n";
 import type { HostServices } from "../../../framework/integrations";
 import { createLogger } from "../../../services/log";
 import type { LocalDictionaryRuntime, LocalLookup } from "../../../platform/dictionary-native";
-import { createLocalDictionaryChannel, type LocalDictionaryConfig } from "./local";
+import { createLocalDictionaryChannel, mapLocalHit, type LocalDictionaryConfig } from "./local";
 import {
   fallbackPathKind,
   fileUriToPath,
@@ -222,6 +222,34 @@ test("local dictionary: forwards lookup priority and disabled sources", async ()
     kind: "entry",
     entries: [{ fullEntry: { title: "A" } }, { fullEntry: { title: "B" } }],
   });
+});
+
+test("local dictionary: keeps the book id and title when the html reference is absent", () => {
+  const entry = mapLocalHit({
+    entry: {
+      term: "css",
+      phonetics: [],
+      senses: [{ partOfSpeech: "n.", glosses: ["style"] }],
+    },
+    sourceId: "book-a",
+    sourceTitle: "Book A",
+    fullEntry: { dictionary: "render-token", term: "css", title: "Render title" },
+  });
+  expect(entry.sourceId).toBe("book-a");
+  expect(entry.sourceTitle).toBe("Book A");
+
+  const summaryOnly = mapLocalHit({
+    entry: {
+      term: "css",
+      phonetics: [],
+      senses: [{ partOfSpeech: "n.", glosses: ["style"] }],
+    },
+    sourceId: "book-a",
+    sourceTitle: "Book A",
+  });
+  expect(summaryOnly.fullEntry).toBeUndefined();
+  expect(summaryOnly.sourceId).toBe("book-a");
+  expect(summaryOnly.sourceTitle).toBe("Book A");
 });
 
 test("local dictionary: maps native hits, misses, and reader failures", async () => {

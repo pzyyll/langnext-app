@@ -189,6 +189,10 @@ pub struct LocalFullEntry {
 pub struct LocalLookupHit {
     /// Summary shown on the card.
     pub entry: LocalSummary,
+    /// Process-scoped book identity. Not a path and not a render token.
+    pub source_id: String,
+    /// Book title, kept even when the HTML reference is absent.
+    pub source_title: String,
     /// Full-entry reference, present when the record is renderable.
     pub full_entry: Option<LocalFullEntry>,
 }
@@ -878,6 +882,8 @@ fn lookup_in_dictionary_sync(dictionary: &str, term: &str) -> Result<LocalLookup
         Ok(finished_lookup(
             vec![LocalLookupHit {
                 entry: summary,
+                source_id: book_source_id(&reference.path),
+                source_title: title.clone(),
                 full_entry: Some(LocalFullEntry {
                     dictionary: dictionary.to_owned(),
                     term: entry.key,
@@ -991,6 +997,8 @@ fn local_hit(path: &Path, entry: ResolvedEntry, title: &str) -> Result<LocalLook
     let summary = extract::summarize_records(&entry.key, &entry.records);
     Ok(LocalLookupHit {
         entry: summary,
+        source_id: book_source_id(path),
+        source_title: title.to_owned(),
         full_entry: Some(LocalFullEntry {
             dictionary: token,
             term: entry.key,
@@ -1892,6 +1900,14 @@ fn read_reference(token: &str) -> Result<Reference, String> {
             Err(code::STALE_REFERENCE.to_owned())
         }
     }
+}
+
+/// One keyed hasher for the process. The same canonical path keeps one id
+/// until restart, and the id is not the path or a render token.
+fn book_source_id(path: &Path) -> String {
+    static HASHER: LazyLock<std::collections::hash_map::RandomState> =
+        LazyLock::new(std::collections::hash_map::RandomState::new);
+    format!("{:016x}", HASHER.hash_one(canonical_or_original(path)))
 }
 
 fn random_token() -> String {

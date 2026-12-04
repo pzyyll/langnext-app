@@ -58,6 +58,8 @@ export interface CapabilitySectionLabels {
   addKey: TranslationKey;
   emptyKey: TranslationKey;
   priorityHintKey?: TranslationKey;
+  /** Off when the order means something other than a primary and its backups. */
+  showChannelRoles?: boolean;
 }
 
 /** Feature-owned services a definition's Settings or runtime hook can use. */
@@ -159,6 +161,7 @@ interface CapabilityListProps {
   icon: IconName;
   emptyTitleKey: TranslationKey;
   priorityHintKey?: TranslationKey;
+  showChannelRoles: boolean;
   extra?: () => JSX.Element;
   notice?: () => JSX.Element | null;
   onClearError: () => void;
@@ -225,6 +228,7 @@ function CapabilityList(props: CapabilityListProps) {
   effect(() => props.onBusyChange(mutating() || reorder.moving()));
 
   const channelRole = (id: string): "primary" | "backup" | null => {
+    if (!props.showChannelRoles) return null;
     const position = enabledOrder().indexOf(id);
     if (position === -1) return null;
     return position === 0 ? "primary" : "backup";
@@ -394,9 +398,11 @@ function CapabilityList(props: CapabilityListProps) {
                   status:
                     role() !== null
                       ? t(`settings.capabilities.role.${role()!}`)
-                      : configured()
+                      : !enabled()
                         ? t("models.filter.disabled")
-                        : t("settings.capabilities.notConfigured"),
+                        : configured()
+                          ? t("settings.capabilities.configured")
+                          : t("settings.capabilities.notConfigured"),
                 });
 
               return (
@@ -995,6 +1001,7 @@ export function CapabilitySection(props: CapabilitySectionProps) {
           icon={EMPTY_ICONS[props.capability]}
           emptyTitleKey={props.labels.emptyKey}
           priorityHintKey={props.labels.priorityHintKey}
+          showChannelRoles={props.labels.showChannelRoles !== false}
           extra={props.extra}
           notice={props.notice}
           onClearError={() => listError.set(null)}

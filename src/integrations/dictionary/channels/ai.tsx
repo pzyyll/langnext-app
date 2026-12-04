@@ -1,5 +1,6 @@
 // ABOUTME: Dictionary AI channel: one prompt per lookup across an ordered saved text-model chain.
 // ABOUTME: The shared chain skips removed models and retries only transient request failures.
+import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import cubeMark from "../../../../assets/icons/cube-outline.svg";
 import {
@@ -37,9 +38,10 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
   AiDictionaryConfig,
   DictionaryLookupInput,
   DictionaryLookupResult
-> = {
+> & { dictionaryExecution: "on_demand" } = {
   id: "ai",
   capability: "dictionary",
+  dictionaryExecution: "on_demand",
   labelKey: "settings.dictionary.ai",
   icon: cubeMark,
   configurable: true,
@@ -130,15 +132,20 @@ async function runDictionaryRequest(
 
 function AiDictionarySettings(props: ChannelSettingsProps<AiDictionaryConfig>) {
   return (
-    <AiModelChannelSettings
-      testIDPrefix="settings-dictionary"
-      primaryLabel={t("settings.dictionary.model")}
-      purpose="text"
-      emptyCatalogLabel={t("presets.model.noEligible")}
-      modelIds={props.binding.config.modelIds}
-      host={props.host}
-      disabled={props.disabled}
-      onChange={(modelIds) => props.onChange({ modelIds })}
-    />
+    <View class="gap-3">
+      <Text testID="settings-dictionary-ai-disclosure" class="text-sm text-muted-foreground">
+        {t("settings.dictionary.aiDisclosure")}
+      </Text>
+      <AiModelChannelSettings
+        testIDPrefix="settings-dictionary"
+        primaryLabel={t("settings.dictionary.model")}
+        purpose="text"
+        emptyCatalogLabel={t("presets.model.noEligible")}
+        modelIds={props.binding.config.modelIds}
+        host={props.host}
+        disabled={props.disabled}
+        onChange={(modelIds) => props.onChange({ modelIds })}
+      />
+    </View>
   );
 }

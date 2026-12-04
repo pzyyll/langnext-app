@@ -50,6 +50,10 @@ export interface LocalFullEntryReference {
 
 export interface LocalLookupHit {
   entry: LocalSummary;
+  /** Process-scoped book identity. Not a path and not a render token. */
+  sourceId?: string;
+  /** Book title, present even when the HTML reference is absent. */
+  sourceTitle?: string;
   fullEntry?: LocalFullEntryReference | null;
 }
 

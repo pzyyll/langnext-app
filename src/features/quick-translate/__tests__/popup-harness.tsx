@@ -10,6 +10,7 @@ import {
 } from "nsh";
 import { t } from "nsh/i18n";
 import { initializeAiModules } from "../../../app/ai-setup";
+import { registerOnlineDictionaryChannel } from "./online-dictionary-channel";
 
 /** The Google channel's saved config, or its defaults before the first save. */
 function googleTtsConfig(): ReturnType<typeof googleCloudTtsConfig.defaults> {
@@ -26,7 +27,8 @@ import {
   type LanguageDetectionResult,
 } from "../../language-detection/detect";
 import { languageDetectionPreferences } from "../../language-detection/preferences";
-import type { LookupWordOutcome } from "../../dictionary/lookup";
+import type { DictionaryChannelLookup, LookupWordOutcome } from "../../dictionary/lookup";
+import type { AnkiAddFailure, AnkiTarget } from "../../wordbook/anki-client";
 import { dictionaryChannels } from "../../dictionary/store";
 import { detectChannels } from "../../language-detection/store";
 import { loadModelsState } from "../../models/store";
@@ -49,7 +51,11 @@ import { DockedDictionaryDrawer } from "../dictionary-drawer";
 import { QuickTranslateLanguageBar } from "../language-menu";
 import { QuickTranslateFooter, QuickTranslatePopup, type QuickTranslateOcrStatus } from "../popup";
 import { createDictionarySelectionCoordinator } from "../selection-coordinator";
-import { createQuickTranslateSession, type QuickTranslateSessionOptions } from "../session";
+import {
+  createQuickTranslateSession,
+  type QuickTranslateSessionOptions,
+  type SourceDelivery,
+} from "../session";
 import { createQuickSpeechCoordinator } from "../speech";
 import { QuickTranslateSplitLayout, resolveEffectiveAsideWidth } from "../split-layout";
 
@@ -60,6 +66,9 @@ export type HarnessMode =
   | "clipboard-deferred"
   | "out-of-order"
   | "dictionary-deferred"
+  | "dictionary-compare-stale"
+  | "dictionary-delivery"
+  | "dictionary-compare-actions"
   | "late-after-close"
   | "language-resolution"
   | "ocr-status"
@@ -70,6 +79,7 @@ export type HarnessMode =
 export const POPUP_HARNESS_MODE_KEY = "__test.qt.popupMode";
 
 initializeAiModules();
+registerOnlineDictionaryChannel();
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -149,6 +159,7 @@ function PopupSessionView(
             onPromote={session.handlePromoteDictionaryTerm}
             onClose={session.handleCloseDictionaryDrawer}
             onRetry={session.handleRetryDictionaryDrawer}
+            onSelectCompareTab={session.handleSelectDictionarySource}
             ankiEnabled={session.ankiEnabled()}
             onAddToAnki={session.handleAddDrawerDictionaryToAnki}
             onOverlayOpenChange={(open) =>
@@ -177,6 +188,17 @@ function PopupHarnessApp(props: {
   const popupOpen = signal(true);
   const windowVisible = signal(true);
   const sourceText = signal("");
+  const sourceDelivery = signal<SourceDelivery | null>(null);
+  let deliverySeq = 0;
+  const ankiNote = signal("");
+  let ankiDeferred: Deferred<{ ok: true } | { ok: false; failure: AnkiAddFailure }> | null = null;
+  const ankiTarget: AnkiTarget = {
+    profile: "User 1",
+    deckId: "1",
+    noteTypeId: "2",
+    sourceField: "Front",
+    translationField: "Back",
+  };
   const ocrState = signal<QuickTranslateOcrStatus>({ phase: "idle", message: null });
   const presetsErrorFail = signal(props.mode === "preset-load-error-then-recover");
   const translateCalls = signal<string[]>([]);
@@ -224,6 +246,7 @@ function PopupHarnessApp(props: {
   let streamDeferred: Deferred<TranslateWithPresetResult> | null = null;
   let streamOnText: ((text: string) => void) | null = null;
   let dictDeferred: Deferred<LookupWordOutcome> | null = null;
+  const compareDeferred: Deferred<DictionaryChannelLookup>[] = [];
   let clipboardDeferred: {
     resolve: (value: ClipboardWrite) => void;
     reject: (err: Error) => void;
@@ -457,6 +480,49 @@ function PopupHarnessApp(props: {
             />
           </View>
         </If>
+        <If when={props.mode === "dictionary-compare-actions"}>
+          <Text testID="harness-anki-note">{ankiNote()}</Text>
+          <Button
+            testID="harness-resolve-anki"
+            size="xs"
+            variant="outline"
+            label="Resolve Anki"
+            onPress={() => ankiDeferred?.resolve({ ok: true })}
+          />
+        </If>
+        <If when={props.mode === "dictionary-delivery"}>
+          <Button
+            testID="harness-deliver-word"
+            size="xs"
+            variant="outline"
+            label="Deliver Word"
+            onPress={() => {
+              deliverySeq += 1;
+              sourceText.set("css");
+              sourceDelivery.set({ kind: "clipboard", seq: deliverySeq });
+            }}
+          />
+        </If>
+        <If when={props.mode === "dictionary-compare-stale"}>
+          <Button
+            testID="harness-resolve-compare"
+            size="xs"
+            variant="outline"
+            label="Resolve Compare"
+            onPress={() => {
+              const pending = compareDeferred.shift();
+              pending?.resolve({
+                kind: "entry",
+                entry: {
+                  found: true,
+                  term: "css",
+                  phonetics: [],
+                  senses: [{ partOfSpeech: "n.", glosses: ["LATE AI"] }],
+                },
+              });
+            }}
+          />
+        </If>
         <If when={props.mode === "dictionary-deferred"}>
           <Button
             testID="harness-resolve-dict"
@@ -663,6 +729,7 @@ function PopupHarnessApp(props: {
       <If when={popupOpen()}>
         <PopupSessionView
           sourceText={() => sourceText()}
+          sourceDelivery={() => sourceDelivery()}
           onSourceTextChange={(text) => sourceText.set(text)}
           autoTranslate={() => props.prefs.autoTranslate()}
           ocrState={() => ocrState()}
@@ -672,11 +739,55 @@ function PopupHarnessApp(props: {
           translate={translateStub}
           detectSource={detectStub}
           clipboard={clipboardStub}
+          ankiEnabled={props.mode === "dictionary-compare-actions" ? () => true : undefined}
+          currentAnkiBinding={
+            props.mode === "dictionary-compare-actions" ? () => ankiTarget : undefined
+          }
+          addToAnki={
+            props.mode === "dictionary-compare-actions"
+              ? (input) => {
+                  ankiNote.set(`${input.sourceText}|${input.translatedText}`);
+                  ankiDeferred = createDeferred();
+                  return ankiDeferred.promise;
+                }
+              : undefined
+          }
           lookupDictionary={
             props.mode === "dictionary-deferred"
               ? () => {
                   dictDeferred = createDeferred<LookupWordOutcome>();
                   return dictDeferred.promise;
+                }
+              : undefined
+          }
+          lookupDictionaryChannel={
+            props.mode === "dictionary-compare-stale"
+              ? (channelId, request) => {
+                  if (channelId !== "ai") {
+                    const entry = {
+                      found: true as const,
+                      term: request.term,
+                      phonetics: [],
+                      senses: [{ partOfSpeech: "n.", glosses: ["local alpha"] }],
+                      synonyms: ["beta"],
+                      sourceId: "book-a",
+                      sourceTitle: "Book A",
+                    };
+                    const second = {
+                      ...entry,
+                      senses: [{ partOfSpeech: "n.", glosses: ["local beta"] }],
+                      sourceId: "book-b",
+                      sourceTitle: "Book B",
+                    };
+                    return Promise.resolve({
+                      kind: "entry" as const,
+                      entry,
+                      entries: [entry, second],
+                    });
+                  }
+                  const pending = createDeferred<DictionaryChannelLookup>();
+                  compareDeferred.push(pending);
+                  return pending.promise;
                 }
               : undefined
           }
@@ -702,6 +813,9 @@ void Promise.all([
     modeRaw === "clipboard-deferred" ||
     modeRaw === "out-of-order" ||
     modeRaw === "dictionary-deferred" ||
+    modeRaw === "dictionary-compare-stale" ||
+    modeRaw === "dictionary-delivery" ||
+    modeRaw === "dictionary-compare-actions" ||
     modeRaw === "late-after-close" ||
     modeRaw === "language-resolution" ||
     modeRaw === "ocr-status" ||

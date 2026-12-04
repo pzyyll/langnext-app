@@ -408,12 +408,14 @@ settings:
   dictionary:
     title: Dictionary
     addChannel: Add Channel
-    ai: LLM
+    ai: AI Dictionary
+    online: Online
     model: Model
     notConfigured: Not configured
     saved: Dictionary channel saved
     breadcrumbLabel: Dictionary navigation
-    priorityHint: Enabled dictionary channels run in order from top to bottom. Later ones act as backups.
+    aiDisclosure: Online lookup sends the word and, when present, the surrounding sentence to the configured model service.
+    priorityHint: This order is the tab order. Local books open together. An online dictionary runs when its tab is selected. An unavailable dictionary continues to the next one.
     local:
       title: Local dictionary
       sources: "%{count} sources"

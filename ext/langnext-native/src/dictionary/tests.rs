@@ -469,6 +469,74 @@ mod lookup {
     }
 
     #[test]
+    fn dictionary_tab_source_identity() {
+        let directory = temp_dir();
+        let first = copy_fixture(&v2_mdx(), directory.path(), "one.mdx");
+        let second = copy_fixture(&v2_mdx(), directory.path(), "two.mdx");
+        let forward = lookup("css", &[first.clone(), second.clone()]);
+        let reverse = lookup("css", &[second, first.clone()]);
+        assert_eq!(forward.hits.len(), 2);
+        assert_eq!(reverse.hits.len(), 2);
+
+        let forward_ids: Vec<&str> = forward
+            .hits
+            .iter()
+            .map(|hit| hit.source_id.as_str())
+            .collect();
+        let reverse_ids: Vec<&str> = reverse
+            .hits
+            .iter()
+            .map(|hit| hit.source_id.as_str())
+            .collect();
+        assert_ne!(
+            forward_ids[0], forward_ids[1],
+            "two copies must not share an id"
+        );
+        assert_eq!(reverse_ids[0], forward_ids[1]);
+        assert_eq!(reverse_ids[1], forward_ids[0]);
+
+        for hit in &forward.hits {
+            let reference = hit.full_entry.as_ref().expect("html reference");
+            assert_ne!(hit.source_id, reference.dictionary);
+            assert!(!hit.source_id.contains("one.mdx") && !hit.source_id.contains("two.mdx"));
+            assert_eq!(hit.source_title, "Langnext Test Dictionary");
+            let rendered = render_entry_sync(&reference.dictionary, "css", false).expect("render");
+            assert!(!rendered.html.is_empty());
+        }
+
+        let again = lookup("css", &[first]);
+        assert_eq!(again.hits[0].source_id, forward_ids[0]);
+    }
+
+    #[test]
+    fn dictionary_tab_source_identity_follows_a_link_inside_one_book() {
+        let result = lookup("redirect", &[v2_mdx()]);
+        let hit = result.hit.expect("redirect hit");
+        let source_id = hit.source_id.clone();
+        let title = hit.source_title.clone();
+        let token = hit.full_entry.expect("html reference").dictionary;
+        let index = temp_dir();
+        let files = file_list(&[v2_mdx()]);
+        index_local_at(index.path(), &files, &[], false).expect("import");
+        let indexed = lookup_local_at(index.path(), "redirect", &files, &[], &[], false, &[])
+            .expect("indexed lookup");
+        assert_eq!(indexed.hit.expect("indexed hit").source_id, source_id);
+
+        let linked = lookup_in_dictionary_sync(&token, "css").expect("in-book lookup");
+        let linked_hit = linked.hit.expect("linked hit");
+        assert_eq!(linked_hit.entry.term, "css");
+        assert_eq!(linked_hit.source_id, source_id);
+        assert_eq!(linked_hit.source_title, title);
+        let reference = linked_hit.full_entry.expect("html reference");
+        assert_ne!(linked_hit.source_id, reference.dictionary);
+        let rendered = render_entry_sync(&reference.dictionary, "css", false).expect("render");
+        assert!(!rendered.html.is_empty());
+        let indexed_link =
+            lookup_in_dictionary_at(index.path(), &token, "css").expect("indexed in-book lookup");
+        assert_eq!(indexed_link.hit.expect("indexed link").source_id, source_id);
+    }
+
+    #[test]
     fn every_enabled_dictionary_that_matches_is_returned() {
         let directory = temp_dir();
         let first = copy_fixture(&v2_mdx(), directory.path(), "one.mdx");
