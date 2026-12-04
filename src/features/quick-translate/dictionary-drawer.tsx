@@ -180,6 +180,21 @@ function DictionaryHitTabs(props: {
   );
 }
 
+function compareTabEntry(tab: DictionaryCompareTab): DictionaryEntry | undefined {
+  return tab.status === "entry" ? tab.entry : undefined;
+}
+
+function compareTabHtmlEntries(tab: DictionaryCompareTab): DictionaryEntry[] {
+  const entry = compareTabEntry(tab);
+  return entry?.fullEntry ? [entry] : [];
+}
+
+function compareStructuredEntry(tab: DictionaryCompareTab): DictionaryEntry | null {
+  const entry = compareTabEntry(tab);
+  if (!entry || entry.fullEntry) return null;
+  return entry;
+}
+
 /** Non-modal docked lexical dictionary drawer mounted between the translation scroll view and footer. */
 export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const active = () => props.state.active;
@@ -215,7 +230,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     const current = entryState();
     const tabs = compareTabs();
     if (tabs) return tabs[compareIndex()]?.anki ?? { status: "idle" };
-    if (!current || current.status === "loading") return { status: "idle" };
+    if (!current) return { status: "idle" };
     return current.anki;
   };
   const displayTerm = () => {
@@ -771,9 +786,9 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                             />
                           </View>
                         </If>
-                        <If when={tab().status === "entry" && tab().entry?.fullEntry !== undefined}>
+                        <If when={compareTabHtmlEntries(tab()).length > 0}>
                           <DictionaryHitTabs
-                            entries={tab().entry ? [tab().entry] : []}
+                            entries={compareTabHtmlEntries(tab())}
                             selected={0}
                             contextSentence={entryState()?.query.contextSentence}
                             anchorRequest={anchorRequest()}
@@ -788,16 +803,10 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                             onTabsTop={tabsTop.set}
                           />
                         </If>
-                        <If
-                          when={
-                            tab().status === "entry" &&
-                            tab().entry !== undefined &&
-                            tab().entry.fullEntry === undefined
-                          }
-                        >
+                        <If when={compareStructuredEntry(tab()) !== null}>
                           <DictionaryEntryView
                             testIdPrefix="quick-translate-dictionary-drawer"
-                            entry={tab().entry!}
+                            entry={compareStructuredEntry(tab())!}
                             contextSentence={entryState()?.query.contextSentence}
                             onLookupSynonym={props.onDrillDown}
                             onSelectionChange={props.onSelectionChange}
