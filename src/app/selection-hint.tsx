@@ -16,7 +16,7 @@ export const SELECTION_HINT_WINDOW_ID = "selection-hint";
 export const SELECTION_HINT_DURATION_MS = 3_000;
 
 /** The hint window's fixed size in points: one icon button, placed before it opens. */
-export const SELECTION_HINT_SIZE = { width: 40, height: 40 } as const;
+export const SELECTION_HINT_SIZE = { width: 28, height: 28 } as const;
 
 /** One drag release the hint offers to translate, and the target it captured. */
 export interface SelectionHintCandidate {
@@ -115,7 +115,7 @@ export function SelectionHintWindow(props: SelectionHintWindowProps) {
       >
         <Button
           testID="selection-hint-translate"
-          size="icon"
+          size="icon-sm"
           variant="ghost"
           class="size-full rounded-xl border border-border bg-background"
           accessibilityLabel={label()}

@@ -2960,6 +2960,7 @@ test("selection hint activation: a drag release shows one button and only a clic
   expect(app.requests()).toHaveLength(0);
   expect(app.window("quick-translate").state()).toBeNull();
   const placed = app.window("selection-hint").state()!;
+  expect(placed.bounds.size).toEqual({ width: 28, height: 28 });
   expect(placed.display).toBe(app.window("main").state()?.display);
   // Opening it takes no focus: the window that had it keeps it.
   expect(placed.focused).toBe(false);
