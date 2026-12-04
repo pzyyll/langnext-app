@@ -211,7 +211,6 @@ export function createQuickTranslateController(
     target: string;
     gen: number;
     draftAtDispatch: number;
-    uiaOnly: boolean;
     done: () => void;
   } | null = null;
   let lastDeliverySeq = 0;
@@ -411,11 +410,11 @@ export function createQuickTranslateController(
     deliverSource(copiedText, "clipboard");
   };
 
-  const readSelection = async (target: string, uiaOnly: boolean): Promise<SelectionTextRead> => {
+  const readSelection = async (target: string): Promise<SelectionTextRead> => {
     const startedAt = Date.now();
     let result: SelectionTextRead;
     try {
-      result = await selectionText!.read(target, uiaOnly ? { uiaOnly: true } : undefined);
+      result = await selectionText!.read(target);
     } catch (error) {
       // The native reader reports its own reasons; this covers a broken bridge only.
       selectionLog.warn("Selection read threw", error);
@@ -423,7 +422,6 @@ export function createQuickTranslateController(
     }
     selectionLog.debug("Selection read finished", {
       target,
-      uiaOnly,
       status: result.status,
       ms: Date.now() - startedAt,
     });
@@ -476,16 +474,11 @@ export function createQuickTranslateController(
     setSelectionFeedback(result.status === "unavailable" ? "unavailable" : "noSelection");
   };
 
-  /** One UI Automation read at a time. A newer press replaces the single queued target. */
-  const runSelectionRead = async (
-    target: string,
-    gen: number,
-    draftAtDispatch: number,
-    uiaOnly: boolean,
-  ) => {
+  /** One selection read at a time. A newer press replaces the single queued target. */
+  const runSelectionRead = async (target: string, gen: number, draftAtDispatch: number) => {
     selectionReading = true;
     try {
-      const result = await readSelection(target, uiaOnly);
+      const result = await readSelection(target);
       applySelectionResult(target, result, gen, draftAtDispatch);
     } finally {
       selectionReading = false;
@@ -502,9 +495,7 @@ export function createQuickTranslateController(
       next.done();
       return;
     }
-    void runSelectionRead(next.target, next.gen, next.draftAtDispatch, next.uiaOnly).finally(
-      next.done,
-    );
+    void runSelectionRead(next.target, next.gen, next.draftAtDispatch).finally(next.done);
   };
 
   /** Reads the foreground selection before the popup takes focus, then translates it once. */
@@ -528,18 +519,18 @@ export function createQuickTranslateController(
     if (selectionReading) {
       queuedSelection?.done();
       await new Promise<void>((resolve) => {
-        queuedSelection = { target, gen, draftAtDispatch, uiaOnly: false, done: resolve };
+        queuedSelection = { target, gen, draftAtDispatch, done: resolve };
       });
       return;
     }
-    await runSelectionRead(target, gen, draftAtDispatch, false);
+    await runSelectionRead(target, gen, draftAtDispatch);
   };
 
   /**
    * Reads the selection captured by a drag release, after the user clicked its hint.
    *
-   * UI Automation is the only reader here: this path never simulates a copy. A target that is no
-   * longer current opens nothing.
+   * The read uses the same reader as the shortcut, so the saved copy setting applies here too.
+   * A target that is no longer current opens nothing.
    */
   const activateSelectionFromHint = async (target: string): Promise<void> => {
     if (!selectionText) return;
@@ -551,11 +542,11 @@ export function createQuickTranslateController(
     if (selectionReading) {
       queuedSelection?.done();
       await new Promise<void>((resolve) => {
-        queuedSelection = { target, gen, draftAtDispatch, uiaOnly: true, done: resolve };
+        queuedSelection = { target, gen, draftAtDispatch, done: resolve };
       });
       return;
     }
-    await runSelectionRead(target, gen, draftAtDispatch, true);
+    await runSelectionRead(target, gen, draftAtDispatch);
   };
 
   const waitForHidden = async (win: WindowRef, signal: AbortSignal): Promise<boolean> => {

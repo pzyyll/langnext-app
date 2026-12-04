@@ -97,7 +97,6 @@ function QuickTranslateHarness(config: {
 
   let finishSelection: ((result: SelectionTextRead) => void) | undefined;
   const selectionReadCount = signal(0);
-  const selectionUiaOnlyCount = signal(0);
   let selectionTargetCurrent = true;
   const selectionText = "Selected line one\nSelected line two";
   const shortcutBindings = new Map<string, () => void>();
@@ -167,11 +166,8 @@ function QuickTranslateHarness(config: {
           selectionText: {
             snapshot: () => "target-1",
             isCurrent: () => selectionTargetCurrent,
-            read: (_target, options) => {
+            read: () => {
               selectionReadCount.set(selectionReadCount() + 1);
-              if (options?.uiaOnly === true) {
-                selectionUiaOnlyCount.set(selectionUiaOnlyCount() + 1);
-              }
               return new Promise<SelectionTextRead>((resolve) => {
                 finishSelection = resolve;
               });
@@ -417,7 +413,7 @@ function QuickTranslateHarness(config: {
           })()}
         </Text>
         <Text testID="harness-metrics">
-          {`ocrCap=${ocrCaptureCount()}|ocrCaption=${ocrCaptureCaption()}|reg=${registerCount()}|unreg=${unregisterCount()}|dcReg=${doubleCopyRegisterCount()}|dcStop=${doubleCopyStopCount()}|dcReads=${clipboardReadCount()}|ppReg=${pointerPressRegisterCount()}|ppStop=${pointerPressStopCount()}|selReads=${selectionReadCount()}|selUia=${selectionUiaOnlyCount()}|sgReg=${selectionGestureRegisterCount()}|sgStop=${selectionGestureStopCount()}|shortcuts=${shortcutList()}|tray=${trayMenuLabels()}|mainHidden=${mainHidden()}`}
+          {`ocrCap=${ocrCaptureCount()}|ocrCaption=${ocrCaptureCaption()}|reg=${registerCount()}|unreg=${unregisterCount()}|dcReg=${doubleCopyRegisterCount()}|dcStop=${doubleCopyStopCount()}|dcReads=${clipboardReadCount()}|ppReg=${pointerPressRegisterCount()}|ppStop=${pointerPressStopCount()}|selReads=${selectionReadCount()}|sgReg=${selectionGestureRegisterCount()}|sgStop=${selectionGestureStopCount()}|shortcuts=${shortcutList()}|tray=${trayMenuLabels()}|mainHidden=${mainHidden()}`}
         </Text>
       </View>
     </Window>,

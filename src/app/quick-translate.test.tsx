@@ -2968,7 +2968,6 @@ test("selection hint activation: a drag release shows one button and only a clic
 
   await app.press("id:selection-hint-translate");
   await app.waitUntil(() => app.texts().some((text) => text.includes("selReads=1|")));
-  expect(app.texts().join(" ")).toContain("selUia=1|");
   await app.press("id:harness-finish-selection");
   await app.waitUntil(() => app.requests().length === 1);
 
@@ -3108,7 +3107,6 @@ test("selection hint setting: starts one listener only for the saved preference 
   await reopened.waitUntil(() => reopened.window("selection-hint").state()?.visible === true);
   await reopened.press("id:selection-hint-translate");
   await reopened.waitUntil(() => reopened.texts().some((text) => text.includes("selReads=1|")));
-  expect(reopened.texts().join(" ")).toContain("selUia=1|");
   await reopened.press("id:harness-finish-selection");
   await reopened.waitUntil(() => reopened.window("quick-translate").state()?.visible === true);
 });

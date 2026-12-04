@@ -170,7 +170,7 @@ settings:
     saveError: Could not save the simulated copy setting. Try again.
   selectionHint:
     label: Show Translate Button After Dragging Text
-    description: A small button appears after you drag over text. A click reads the selection with UI Automation; the Translate Selection shortcut does not need it.
+    description: A small button appears after you drag over text. A click reads the selection; the Translate Selection shortcut does not need it.
     enableError: Could not start the drag button listener. It stays off, and the translation shortcuts still work.
     saveError: Could not save the drag button setting. The previous value stays.
   doubleCopy:
