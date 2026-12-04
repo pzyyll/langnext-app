@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 import {
   buildEntryDocument,
   buildEntryMeasureScript,
+  buildIsolatedEntryDocument,
   ENTRY_DOCUMENT_MAX_BYTES,
   parseEntryBridgeMessage,
   type EntryDocument,
@@ -90,6 +91,23 @@ test("dictionary document: puts the CSP first and carries the theme, root, and d
   const quoted = documentOf("", 'doc-"quoted"');
   expect(quoted.html).toContain('data-nsh-document-id="doc-&quot;quoted&quot;"');
   expect(quoted.bridgeScript).toContain(`var documentId = ${JSON.stringify('doc-"quoted"')};`);
+});
+
+test("dictionary document: the frame resolves a fragment against its own URL", () => {
+  const built = buildIsolatedEntryDocument('<p id="jump">jump</p>', THEME, "drawer", "doc-3");
+  if ("oversize" in built) throw new Error("unexpected oversize document");
+  // A srcdoc frame inherits the shell's base policy, and its base would
+  // otherwise be the shell's URL: a jump to #id would replace the entry.
+  expect(built.html).toContain("&lt;base href=&quot;about:srcdoc&quot;&gt;");
+  expect(built.html).toContain("base-uri about:");
+  expect(built.html).not.toContain(`base-uri 'none'`);
+  expect(built.html).toContain("hashchange");
+  expect(built.html).toContain("window.location.hash.slice(1)");
+  expect(built.html).toContain("frame-src 'none'");
+  // The top-level document keeps its own URL as the base.
+  const topLevel = documentOf("", "doc-4").html;
+  expect(topLevel).not.toContain("<base ");
+  expect(topLevel).toContain(`content="${CSP}"`);
 });
 
 test("dictionary document: the measure script reports height and forwards entry actions", () => {

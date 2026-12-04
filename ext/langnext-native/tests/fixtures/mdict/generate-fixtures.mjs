@@ -941,6 +941,14 @@ const navigationEntries = [
       "document.body.appendChild(a);a.click();},150);</script>",
   },
   {
+    key: "start-script-jump",
+    record:
+      filler("script jump line", 70) +
+      '<span id="to-script-jump" onclick="window.location.href=\'#script-jump-target\'">adjective</span>' +
+      '<div id="script-jump-target">script jump target</div>' +
+      autoClick("to-script-jump", 150),
+  },
+  {
     key: "start-missing",
     record:
       '<a id="to-missing" href="entry://nowhere">missing</a>' +

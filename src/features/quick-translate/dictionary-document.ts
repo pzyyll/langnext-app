@@ -12,9 +12,13 @@ export const ENTRY_DOCUMENT_MAX_BYTES = 1_572_864;
 
 const ENTRY_CONTENT_ROOT_ID = "nsh-entry-root";
 const ENTRY_FRAME_ID = "nsh-entry-frame";
+/** The URL a srcdoc frame's own fragment links resolve against. */
+const SRCDOC_BASE_HREF = "about:srcdoc";
+const BASE_URI_NONE = "base-uri 'none'";
+/** Only the shell permits the frame's base URL, which keeps a fragment jump inside the entry. */
+const BASE_URI_FRAME = "base-uri about:";
 const DEFAULT_FONT_SIZE = 16;
-const CSP =
-  "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'";
+const CSP = `default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'none'; ${BASE_URI_NONE}; form-action 'none'`;
 
 /** A height that moved by less than this is layout jitter, not new content. */
 const HEIGHT_JITTER_PX = 2;
@@ -117,12 +121,14 @@ function buildHtml(
   frameScript?: string,
   policy = CSP,
   fit = false,
+  baseHref?: string,
 ): string {
   return [
     `<!DOCTYPE html><html${viewportOverflow(fit, "hidden")}><head>`,
     `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    baseHref ? `<base href="${htmlAttribute(baseHref)}">` : "",
     `<style>${themeStyle(theme, fit)}</style>`,
     `</head><body${viewportOverflow(fit, "visible")}>`,
     frameScript ? `<script>${frameScript}</script>` : "",
@@ -180,10 +186,15 @@ export function buildIsolatedEntryDocument(
     theme,
     documentId,
     buildEntryScript(documentId, mode, "frame"),
-    assetPolicy,
+    // The frame inherits the shell's policy, so only the shell may permit a base.
+    assetPolicy.replace(BASE_URI_NONE + "; ", ""),
     fit,
+    // A srcdoc frame takes the parent's base URL, so `#id` would resolve to a
+    // different document and blank the entry. Its own URL keeps the jump inside
+    // the entry and lets the frame report the target instead.
+    SRCDOC_BASE_HREF,
   );
-  const policy = assetPolicy + "; frame-src 'none'";
+  const policy = `${assetPolicy.replace(BASE_URI_NONE, BASE_URI_FRAME)}; frame-src 'none'`;
   const shellScript = `(function () {
     "use strict";
     var documentId = ${scriptString(documentId)};
@@ -317,6 +328,19 @@ function buildEntryScript(
 
   // The host asks for one anchor after a document becomes ready.
   window.__nshPostAnchor = postAnchor;
+  // A dictionary script jumps inside the entry with location.href = "#id". The
+  // fragment stays in this document, so report the target: the host owns the
+  // scrollbar, and the frame itself cannot scroll a fitted document.
+  window.addEventListener("hashchange", function () {
+    var name = window.location.hash.slice(1);
+    if (!name) return;
+    try {
+      name = decodeURIComponent(name);
+    } catch (error) {
+      return;
+    }
+    postAnchor(name);
+  });
   ${
     transport === "frame"
       ? `window.addEventListener("message", function (event) {

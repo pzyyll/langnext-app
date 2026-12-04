@@ -439,6 +439,14 @@ test("entry-navigation: a script-created entry link follows", async () => {
   await waitForText(app, "deep");
 });
 
+test("entry-navigation: a script fragment jump keeps the entry and scrolls", async () => {
+  const app = await openEntry("start-script-jump");
+  await waitForText(app, "deep");
+  expect(app.texts()).toContain("Navigation Test Dictionary");
+  const height = app.layout("id:quick-translate-dictionary-full-entry-webview")?.height ?? 0;
+  expect(height).toBeGreaterThan(200);
+});
+
 test("entry-navigation: bword uses an enabled local source", async () => {
   const app = await openEntry("start-bword");
   await waitForText(app, "Navigation Other Dictionary");
