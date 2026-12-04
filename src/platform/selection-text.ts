@@ -1,5 +1,8 @@
 import { platform } from "nsh";
 import { SelectionTextNative } from "langnext-native";
+import { createLogger } from "../services/log";
+
+const log = createLogger("platform/selection-text");
 
 /** How one on-demand selection read ended. Only `selected` carries text. */
 export type SelectionTextRead =
@@ -36,7 +39,8 @@ export function createSelectionTextPort(allowCopyFallback: () => boolean): Selec
       if (!canReadSelectionText(platform.os)) return null;
       try {
         return SelectionTextNative.snapshot();
-      } catch {
+      } catch (error) {
+        log.debug("Could not capture the foreground target", error);
         return null;
       }
     },
@@ -44,7 +48,8 @@ export function createSelectionTextPort(allowCopyFallback: () => boolean): Selec
       if (!canReadSelectionText(platform.os)) return false;
       try {
         return SelectionTextNative.isCurrent(target);
-      } catch {
+      } catch (error) {
+        log.debug("Could not compare the foreground target", error);
         return false;
       }
     },
@@ -64,7 +69,8 @@ export function createSelectionTextPort(allowCopyFallback: () => boolean): Selec
           return { status: result.status };
         }
         return { status: "unavailable" };
-      } catch {
+      } catch (error) {
+        log.debug("Selection read failed", error);
         return { status: "unavailable" };
       }
     },

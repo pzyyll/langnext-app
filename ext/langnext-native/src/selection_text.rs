@@ -93,7 +93,13 @@ impl SelectionTextNative {
     /// A worker failure is `unavailable`.
     pub async fn read(target: String, allow_copy_fallback: bool) -> SelectionTextResult {
         let joined = blocking(move || read_target(&target, allow_copy_fallback)).await;
-        joined.unwrap_or_else(|_| SelectionTextResult::unavailable())
+        match joined {
+            Ok(result) => result,
+            Err(error) => {
+                log::warn!("Selection read worker failed: {error}");
+                SelectionTextResult::unavailable()
+            }
+        }
     }
 }
 

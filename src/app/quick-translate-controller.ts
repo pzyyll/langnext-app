@@ -31,6 +31,7 @@ import {
 import { createLogger } from "../services/log";
 
 const heightLog = createLogger("quick-translate/height");
+const selectionLog = createLogger("quick-translate/selection");
 
 export const QUICK_TRANSLATE_WINDOW_ID = "quick-translate";
 
@@ -411,11 +412,22 @@ export function createQuickTranslateController(
   };
 
   const readSelection = async (target: string, uiaOnly: boolean): Promise<SelectionTextRead> => {
+    const startedAt = Date.now();
+    let result: SelectionTextRead;
     try {
-      return await selectionText!.read(target, uiaOnly ? { uiaOnly: true } : undefined);
-    } catch {
+      result = await selectionText!.read(target, uiaOnly ? { uiaOnly: true } : undefined);
+    } catch (error) {
+      // The native reader reports its own reasons; this covers a broken bridge only.
+      selectionLog.warn("Selection read threw", error);
       return { status: "unavailable" };
     }
+    selectionLog.debug("Selection read finished", {
+      target,
+      uiaOnly,
+      status: result.status,
+      ms: Date.now() - startedAt,
+    });
+    return result;
   };
 
   const selectionTargetIsCurrent = (target: string): boolean => {
@@ -432,9 +444,22 @@ export function createQuickTranslateController(
     gen: number,
     draftAtDispatch: number,
   ) => {
-    if (gen !== sourceReadGen || draftAtDispatch !== draftGen) return;
+    if (gen !== sourceReadGen || draftAtDispatch !== draftGen) {
+      selectionLog.debug("Selection read dropped", {
+        reason: "superseded",
+        status: result.status,
+      });
+      return;
+    }
     // UI Automation focus can change within the same native window and control.
-    if (result.status === "stale" || !selectionTargetIsCurrent(target)) return;
+    if (result.status === "stale" || !selectionTargetIsCurrent(target)) {
+      selectionLog.debug("Selection read dropped", {
+        reason: "target changed",
+        status: result.status,
+        target,
+      });
+      return;
+    }
     openFrom("selection");
     const text = result.status === "selected" ? result.text : "";
     if (text.trim().length > 0) {
@@ -490,10 +515,12 @@ export function createQuickTranslateController(
     let target: string | null;
     try {
       target = selectionText.snapshot();
-    } catch {
+    } catch (error) {
+      selectionLog.warn("Could not capture the foreground target", error);
       target = null;
     }
     if (target === null) return;
+    selectionLog.debug("Selection target captured", { target });
     setSelectionFeedback(null);
 
     const gen = ++sourceReadGen;

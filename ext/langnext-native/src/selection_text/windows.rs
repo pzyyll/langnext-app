@@ -1,5 +1,6 @@
 //! Windows selection reader. UI Automation runs on a worker, never on the engine thread.
 
+use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, RPC_E_CHANGED_MODE};
@@ -49,8 +50,111 @@ enum ApartmentError {
     Failed,
 }
 
-enum ReadFailure {
-    Unavailable,
+/// Why one read stopped before it could answer with text.
+#[derive(Clone)]
+pub(super) struct ReadFailure {
+    /// The step that stopped the read, e.g. `focused-element`.
+    step: &'static str,
+    /// One phrase: an HRESULT, or the check that refused the answer.
+    reason: String,
+}
+
+impl ReadFailure {
+    fn at(step: &'static str, reason: impl Into<String>) -> Self {
+        Self {
+            step,
+            reason: reason.into(),
+        }
+    }
+}
+
+/// One read's time budget and the steps it passed, so the log explains where it stopped.
+struct ReadTrace {
+    started: Instant,
+    /// The step the read is on now.
+    step: Cell<&'static str>,
+    /// Why the read stopped, once a step refused to answer.
+    failure: RefCell<Option<ReadFailure>>,
+}
+
+impl ReadTrace {
+    fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            step: Cell::new("start"),
+            failure: RefCell::new(None),
+        }
+    }
+
+    /// Names the step that runs next.
+    fn on(&self, step: &'static str) {
+        self.step.set(step);
+    }
+
+    fn elapsed(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    /// Fails once the read has spent its budget, naming the step it waited on.
+    fn ensure_budget(&self) -> Result<(), ReadFailure> {
+        if self.elapsed() < READ_BUDGET {
+            return Ok(());
+        }
+        Err(self.fail(ReadFailure::at(
+            self.step.get(),
+            format!("spent the {}ms budget", READ_BUDGET.as_millis()),
+        )))
+    }
+
+    /// Records why the read stopped and hands the failure to `?`.
+    fn fail(&self, failure: ReadFailure) -> ReadFailure {
+        *self.failure.borrow_mut() = Some(failure.clone());
+        failure
+    }
+
+    /// Records the UI Automation error `error` of the current step.
+    fn com(&self, error: &Error) -> ReadFailure {
+        self.fail(ReadFailure::at(
+            self.step.get(),
+            format!("hresult=0x{:08X} {}", error.code().0 as u32, error.message()),
+        ))
+    }
+
+    /// Records `reason` and answers that this read is unavailable.
+    fn unavailable(&self, reason: impl Into<String>) -> SelectionTextResult {
+        self.fail(ReadFailure::at(self.step.get(), reason));
+        SelectionTextResult::unavailable()
+    }
+
+    /// Writes the single line this read leaves in the log. The text itself never reaches it.
+    fn report(&self, target: &str, allow_copy_fallback: bool, result: &SelectionTextResult) {
+        let elapsed = self.elapsed().as_millis();
+        match result.status {
+            SelectionTextStatus::Selected => log::debug!(
+                "Selection read returned {} characters in {elapsed}ms: target={target} copy_fallback={allow_copy_fallback}",
+                result.text.as_ref().map_or(0, |text| text.chars().count()),
+            ),
+            SelectionTextStatus::NoSelection => log::debug!(
+                "Selection read found no selection in {elapsed}ms at {}: target={target}",
+                self.step.get(),
+            ),
+            SelectionTextStatus::Stale => log::debug!(
+                "Selection read went stale in {elapsed}ms at {}: target={target}",
+                self.step.get(),
+            ),
+            SelectionTextStatus::Unavailable => {
+                let failure = self.failure.borrow();
+                let (step, reason) = failure.as_ref().map_or(
+                    (self.step.get(), "no step reported"),
+                    |failure| (failure.step, failure.reason.as_str()),
+                );
+                log::warn!(
+                    "Selection read could not answer in {elapsed}ms at {step} ({reason}): target={target} copy_fallback={allow_copy_fallback} thread={:?}",
+                    std::thread::current().id(),
+                );
+            }
+        }
+    }
 }
 
 enum CandidateText {
@@ -120,6 +224,12 @@ pub(crate) fn snapshot() -> Option<String> {
             HWND::default()
         }
     };
+    if focus.is_invalid() {
+        log::debug!(
+            "Foreground window {:x} reports no focused window",
+            foreground.0 as usize
+        );
+    }
     Some(encode_target(foreground, focus))
 }
 
@@ -130,16 +240,36 @@ pub(crate) fn is_current(target: &str) -> bool {
 
 /// Reads `target` if it is still the foreground focus.
 pub(crate) fn read_target(target: &str, allow_copy_fallback: bool) -> SelectionTextResult {
+    let trace = ReadTrace::new();
+    let result = read_foreground_target(target, allow_copy_fallback, &trace);
+    trace.report(target, allow_copy_fallback, &result);
+    result
+}
+
+/// Reads `target` while it is the foreground focus, recording in `trace` where it stops.
+fn read_foreground_target(
+    target: &str,
+    allow_copy_fallback: bool,
+    trace: &ReadTrace,
+) -> SelectionTextResult {
+    trace.on("current-check");
     if !is_current(target) {
         return SelectionTextResult::stale();
     }
     let Some((foreground, focus)) = decode_target(target) else {
+        trace.on("target-id");
         return SelectionTextResult::stale();
     };
     if focus.is_invalid() {
-        return keep_current(target, SelectionTextResult::unavailable());
+        // `snapshot` found no focused window for the target's thread.
+        return keep_current(
+            target,
+            trace,
+            trace.unavailable("the target records no focused window"),
+        );
     }
 
+    trace.on("apartment");
     let _apartment = match ComApartment::enter() {
         Ok(apartment) => apartment,
         Err(error) => {
@@ -147,22 +277,23 @@ pub(crate) fn read_target(target: &str, allow_copy_fallback: bool) -> SelectionT
                 ApartmentError::WrongMode => "the thread already uses a single-threaded apartment",
                 ApartmentError::Failed => "COM could not start on the thread",
             };
-            log::warn!("Selection read skipped: {reason}");
-            return keep_current(target, SelectionTextResult::unavailable());
+            return keep_current(target, trace, trace.unavailable(reason));
         }
     };
-    let started = Instant::now();
-    let result = match read_focused_selection(target, foreground, started, allow_copy_fallback) {
-        Ok(result) => result,
-        Err(ReadFailure::Unavailable) => SelectionTextResult::unavailable(),
-    };
-    keep_current(target, result)
+    let result = read_focused_selection(target, foreground, trace, allow_copy_fallback)
+        .unwrap_or_else(|_| SelectionTextResult::unavailable());
+    keep_current(target, trace, result)
 }
 
-fn keep_current(target: &str, result: SelectionTextResult) -> SelectionTextResult {
+fn keep_current(
+    target: &str,
+    trace: &ReadTrace,
+    result: SelectionTextResult,
+) -> SelectionTextResult {
     if result.status == SelectionTextStatus::Stale || is_current(target) {
         result
     } else {
+        trace.on("current-check");
         SelectionTextResult::stale()
     }
 }
@@ -170,74 +301,84 @@ fn keep_current(target: &str, result: SelectionTextResult) -> SelectionTextResul
 fn read_focused_selection(
     target: &str,
     foreground: HWND,
-    started: Instant,
+    trace: &ReadTrace,
     allow_copy_fallback: bool,
 ) -> Result<SelectionTextResult, ReadFailure> {
-    ensure_budget(started)?;
+    trace.ensure_budget()?;
+    trace.on("automation");
     // SAFETY: `CUIAutomation8` is the in-process UI Automation class, created on this MTA worker.
     let automation: IUIAutomation2 = unsafe {
         CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
-            .map_err(|_| ReadFailure::Unavailable)?
+            .map_err(|error| trace.com(&error))?
     };
+    trace.on("timeouts");
     // SAFETY: these setters only change this client's timeouts and focus behavior.
     unsafe {
         automation
             .SetConnectionTimeout(CONNECTION_TIMEOUT_MS)
-            .map_err(|_| ReadFailure::Unavailable)?;
+            .map_err(|error| trace.com(&error))?;
         automation
             .SetTransactionTimeout(TRANSACTION_TIMEOUT_MS)
-            .map_err(|_| ReadFailure::Unavailable)?;
+            .map_err(|error| trace.com(&error))?;
         // A selection read must not move the user's focus to another control.
         automation
             .SetAutoSetFocus(false)
-            .map_err(|_| ReadFailure::Unavailable)?;
+            .map_err(|error| trace.com(&error))?;
     }
-    ensure_budget(started)?;
+    trace.ensure_budget()?;
+    trace.on("focused-element");
     // SAFETY: `GetFocusedElement` and `RawViewWalker` borrow this automation client.
     let focused =
-        unsafe { automation.GetFocusedElement() }.map_err(|_| ReadFailure::Unavailable)?;
+        unsafe { automation.GetFocusedElement() }.map_err(|error| trace.com(&error))?;
+    trace.on("protected-check");
     // A protected focused control ends the read before any ancestor is considered.
-    if is_protected(&focused)? {
-        return Ok(SelectionTextResult::unavailable());
+    if is_protected(&focused, trace)? {
+        return Ok(trace.unavailable("the focused control is protected"));
     }
-    let walker = unsafe { automation.RawViewWalker() }.map_err(|_| ReadFailure::Unavailable)?;
+    trace.on("walker");
+    let walker = unsafe { automation.RawViewWalker() }.map_err(|error| trace.com(&error))?;
     let Some(kind) = foreground_focus_kind(
         &automation,
         &walker,
         &focused,
         foreground,
-        started,
+        trace,
         allow_copy_fallback,
     )?
     else {
-        return Ok(SelectionTextResult::unavailable());
+        return Ok(trace.unavailable(
+            "no native window of the foreground belongs to the focused control",
+        ));
     };
     let try_copy = || {
-        ensure_budget(started)?;
+        trace.on("copy-fallback");
+        trace.ensure_budget()?;
         copy::read(
             target,
             foreground,
             kind == FocusKind::MonacoEditContext,
-            || Ok(focus_matches(&automation, &focused)? && !is_protected(&focused)?),
+            trace,
+            || Ok(focus_matches(&automation, &focused, trace)? && !is_protected(&focused, trace)?),
         )
     };
 
     let mut candidate = clone_element(&focused)?;
     for level in 0..=MAX_ANCESTORS {
-        ensure_budget(started)?;
+        trace.ensure_budget()?;
         if level > 0 {
-            let Some(parent) = parent_element(&automation, &walker, &candidate, started)? else {
+            let Some(parent) = parent_element(&automation, &walker, &candidate, trace)? else {
                 break;
             };
             candidate = parent;
         }
-        if above_foreground(&candidate, foreground)? {
+        if above_foreground(&candidate, foreground, trace)? {
             break;
         }
-        if is_protected(&candidate)? {
-            return Ok(SelectionTextResult::unavailable());
+        trace.on("protected-check");
+        if is_protected(&candidate, trace)? {
+            return Ok(trace.unavailable("a candidate above the selection is protected"));
         }
-        match selection_text(&candidate, started)? {
+        match selection_text(&candidate, trace)? {
             CandidateText::Unsupported => {}
             // Monaco's hidden input has its own range, which does not represent the editor selection.
             CandidateText::Empty if kind.can_copy_empty_range(level) => return try_copy(),
@@ -245,7 +386,7 @@ fn read_focused_selection(
                 return confirm_focus(
                     &automation,
                     &focused,
-                    started,
+                    trace,
                     SelectionTextResult::no_selection(),
                 );
             }
@@ -253,19 +394,21 @@ fn read_focused_selection(
                 return confirm_focus(
                     &automation,
                     &focused,
-                    started,
+                    trace,
                     SelectionTextResult::selected(text),
                 );
             }
         }
-        if at_foreground_root(&candidate, foreground)? {
+        if at_foreground_root(&candidate, foreground, trace)? {
             if allow_copy_fallback {
                 return try_copy();
             }
             break;
         }
     }
-    Ok(SelectionTextResult::unavailable())
+    Ok(trace.unavailable(
+        "no candidate of the focused control offered a selection",
+    ))
 }
 
 fn foreground_focus_kind(
@@ -273,14 +416,15 @@ fn foreground_focus_kind(
     walker: &IUIAutomationTreeWalker,
     start: &IUIAutomationElement,
     foreground: HWND,
-    started: Instant,
+    trace: &ReadTrace,
     allow_copy_fallback: bool,
 ) -> Result<Option<FocusKind>, ReadFailure> {
     let identify_editor = allow_copy_fallback && has_class(start, EDIT_CONTEXT_CLASS);
     let mut kind = FocusKind::Standard;
     let mut current = start.clone();
+    trace.on("focus-kind-walk");
     for level in 0..=MAX_ANCESTORS {
-        ensure_budget(started)?;
+        trace.ensure_budget()?;
         if identify_editor
             && matches!(kind, FocusKind::Standard)
             && level > 0
@@ -288,13 +432,13 @@ fn foreground_focus_kind(
         {
             kind = FocusKind::MonacoEditContext;
         }
-        if let Some(hwnd) = native_hwnd(&current)? {
+        if let Some(hwnd) = native_hwnd(&current, trace)? {
             return Ok((window_root(hwnd) == foreground).then_some(kind));
         }
         if level == MAX_ANCESTORS {
             break;
         }
-        let Some(parent) = parent_element(automation, walker, &current, started)? else {
+        let Some(parent) = parent_element(automation, walker, &current, trace)? else {
             break;
         };
         current = parent;
@@ -315,13 +459,14 @@ fn has_class(element: &IUIAutomationElement, name: &str) -> bool {
 fn confirm_focus(
     automation: &IUIAutomation2,
     initial: &IUIAutomationElement,
-    started: Instant,
+    trace: &ReadTrace,
     result: SelectionTextResult,
 ) -> Result<SelectionTextResult, ReadFailure> {
-    ensure_budget(started)?;
-    if focus_matches(automation, initial)? {
+    trace.ensure_budget()?;
+    if focus_matches(automation, initial, trace)? {
         Ok(result)
     } else {
+        trace.on("focus-confirm");
         Ok(SelectionTextResult::stale())
     }
 }
@@ -329,44 +474,49 @@ fn confirm_focus(
 fn focus_matches(
     automation: &IUIAutomation2,
     initial: &IUIAutomationElement,
+    trace: &ReadTrace,
 ) -> Result<bool, ReadFailure> {
+    trace.on("focus-compare");
     // SAFETY: both elements come from this same automation client.
     let current =
-        unsafe { automation.GetFocusedElement() }.map_err(|_| ReadFailure::Unavailable)?;
+        unsafe { automation.GetFocusedElement() }.map_err(|error| trace.com(&error))?;
     let same = unsafe { automation.CompareElements(initial, &current) }
-        .map_err(|_| ReadFailure::Unavailable)?;
+        .map_err(|error| trace.com(&error))?;
     Ok(same.as_bool())
 }
 
 fn selection_text(
     element: &IUIAutomationElement,
-    started: Instant,
+    trace: &ReadTrace,
 ) -> Result<CandidateText, ReadFailure> {
-    ensure_budget(started)?;
+    trace.ensure_budget()?;
+    trace.on("text-pattern");
     // SAFETY: asks this element for its current TextPattern, if it has one.
     let pattern =
         match unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
         {
             Ok(pattern) => pattern,
             Err(error) if pattern_is_missing(&error) => return Ok(CandidateText::Unsupported),
-            Err(_) => return Err(ReadFailure::Unavailable),
+            Err(error) => return Err(trace.com(&error)),
         };
-    ensure_budget(started)?;
+    trace.ensure_budget()?;
+    trace.on("selection-ranges");
     // SAFETY: `GetSelection` returns only the selected ranges, never the whole document.
     let ranges = match unsafe { pattern.GetSelection() } {
         Ok(ranges) => ranges,
         Err(error) if pattern_is_missing(&error) => {
-            return if lacks_text_selection(&pattern, started)? {
+            return if lacks_text_selection(&pattern, trace)? {
                 Ok(CandidateText::Unsupported)
             } else {
-                Err(ReadFailure::Unavailable)
+                Err(trace.com(&error))
             };
         }
-        Err(_) => return Err(ReadFailure::Unavailable),
+        Err(error) => return Err(trace.com(&error)),
     };
-    let length = unsafe { ranges.Length() }.map_err(|_| ReadFailure::Unavailable)?;
+    trace.on("range-count");
+    let length = unsafe { ranges.Length() }.map_err(|error| trace.com(&error))?;
     if length <= 0 {
-        return if lacks_text_selection(&pattern, started)? {
+        return if lacks_text_selection(&pattern, trace)? {
             Ok(CandidateText::Unsupported)
         } else {
             Ok(CandidateText::Empty)
@@ -375,9 +525,10 @@ fn selection_text(
 
     let mut parts = Vec::new();
     for index in 0..length {
-        ensure_budget(started)?;
+        trace.ensure_budget()?;
+        trace.on("range-text");
         // SAFETY: `index` is inside the range array returned above.
-        let range = unsafe { ranges.GetElement(index) }.map_err(|_| ReadFailure::Unavailable)?;
+        let range = unsafe { ranges.GetElement(index) }.map_err(|error| trace.com(&error))?;
         let collapsed = unsafe {
             range.CompareEndpoints(
                 TextPatternRangeEndpoint_Start,
@@ -385,13 +536,14 @@ fn selection_text(
                 TextPatternRangeEndpoint_End,
             )
         }
-        .map_err(|_| ReadFailure::Unavailable)?;
+        .map_err(|error| trace.com(&error))?;
         if collapsed == 0 {
             continue;
         }
         // SAFETY: `-1` asks the provider for the whole range. Failure discards every part.
-        let raw = unsafe { range.GetText(-1) }.map_err(|_| ReadFailure::Unavailable)?;
-        let text = String::from_utf16(&raw).map_err(|_| ReadFailure::Unavailable)?;
+        let raw = unsafe { range.GetText(-1) }.map_err(|error| trace.com(&error))?;
+        let text = String::from_utf16(&raw)
+            .map_err(|error| trace.fail(ReadFailure::at("range-text", error.to_string())))?;
         if !text.is_empty() {
             parts.push(text);
         }
@@ -407,20 +559,21 @@ fn selection_text(
 
 fn lacks_text_selection(
     pattern: &IUIAutomationTextPattern,
-    started: Instant,
+    trace: &ReadTrace,
 ) -> Result<bool, ReadFailure> {
-    ensure_budget(started)?;
+    trace.ensure_budget()?;
+    trace.on("selection-support");
     // SAFETY: queries the selection capabilities of this text pattern.
     unsafe { pattern.SupportedTextSelection() }
         .map(|support| support == SupportedTextSelection_None)
-        .map_err(|_| ReadFailure::Unavailable)
+        .map_err(|error| trace.com(&error))
 }
 
-fn is_protected(element: &IUIAutomationElement) -> Result<bool, ReadFailure> {
+fn is_protected(element: &IUIAutomationElement, trace: &ReadTrace) -> Result<bool, ReadFailure> {
     // SAFETY: reads the password flag and does not retrieve the control's text.
     match unsafe { element.CurrentIsPassword() } {
         Ok(value) => Ok(value.as_bool()),
-        Err(_) => Err(ReadFailure::Unavailable),
+        Err(error) => Err(trace.com(&error)),
     }
 }
 
@@ -428,16 +581,17 @@ fn parent_element(
     automation: &IUIAutomation2,
     walker: &IUIAutomationTreeWalker,
     element: &IUIAutomationElement,
-    started: Instant,
+    trace: &ReadTrace,
 ) -> Result<Option<IUIAutomationElement>, ReadFailure> {
-    ensure_budget(started)?;
+    trace.ensure_budget()?;
+    trace.on("parent-walk");
     // SAFETY: the raw walker returns the parent without crossing into another tree view.
     let parent = match unsafe { walker.GetParentElement(element) } {
         Ok(parent) => parent,
-        Err(_) => return Ok(None),
+        Err(error) => return Err(trace.com(&error)),
     };
     let same = unsafe { automation.CompareElements(element, &parent) }
-        .map_err(|_| ReadFailure::Unavailable)?;
+        .map_err(|error| trace.com(&error))?;
     if same.as_bool() {
         Ok(None)
     } else {
@@ -445,8 +599,12 @@ fn parent_element(
     }
 }
 
-fn above_foreground(element: &IUIAutomationElement, foreground: HWND) -> Result<bool, ReadFailure> {
-    Ok(match native_hwnd(element)? {
+fn above_foreground(
+    element: &IUIAutomationElement,
+    foreground: HWND,
+    trace: &ReadTrace,
+) -> Result<bool, ReadFailure> {
+    Ok(match native_hwnd(element, trace)? {
         Some(hwnd) => window_root(hwnd) != foreground,
         None => false,
     })
@@ -455,14 +613,19 @@ fn above_foreground(element: &IUIAutomationElement, foreground: HWND) -> Result<
 fn at_foreground_root(
     element: &IUIAutomationElement,
     foreground: HWND,
+    trace: &ReadTrace,
 ) -> Result<bool, ReadFailure> {
-    Ok(native_hwnd(element)? == Some(foreground))
+    Ok(native_hwnd(element, trace)? == Some(foreground))
 }
 
-fn native_hwnd(element: &IUIAutomationElement) -> Result<Option<HWND>, ReadFailure> {
+fn native_hwnd(
+    element: &IUIAutomationElement,
+    trace: &ReadTrace,
+) -> Result<Option<HWND>, ReadFailure> {
+    trace.on("native-window");
     // SAFETY: reads the native window id and does not use it after this check.
     let hwnd =
-        unsafe { element.CurrentNativeWindowHandle() }.map_err(|_| ReadFailure::Unavailable)?;
+        unsafe { element.CurrentNativeWindowHandle() }.map_err(|error| trace.com(&error))?;
     if hwnd.is_invalid() {
         Ok(None)
     } else {
@@ -478,14 +641,6 @@ fn window_root(hwnd: HWND) -> HWND {
 
 fn clone_element(element: &IUIAutomationElement) -> Result<IUIAutomationElement, ReadFailure> {
     Ok(element.clone())
-}
-
-fn ensure_budget(started: Instant) -> Result<(), ReadFailure> {
-    if started.elapsed() < READ_BUDGET {
-        Ok(())
-    } else {
-        Err(ReadFailure::Unavailable)
-    }
 }
 
 fn pattern_is_missing(error: &Error) -> bool {
