@@ -59,7 +59,6 @@ function formatFormLabel(label: string): string {
   return key ? t(key) : label.trim();
 }
 
-/** Structured lexical dictionary entry body rendered inside the docked dictionary drawer. */
 export function DictionaryEntryView(props: DictionaryEntryViewProps) {
   const phoneticsToShow = () => props.entry.phonetics;
 

@@ -212,7 +212,6 @@ async function removeSecretQuietly(
   }
 }
 
-/** Creates a presets store backed by injected storage and model-choice snapshot reader. */
 export function createPresetsStore(
   storage: PresetsStorage,
   readModelChoices: () => readonly ModelChoiceId[],
@@ -540,5 +539,4 @@ export function createPresetsStore(
   };
 }
 
-/** Production Presets Store backed by NSH Storage and live Models state. */
 export const presetsStore = createPresetsStore(Storage, readAvailableModelChoices);

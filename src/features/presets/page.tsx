@@ -54,7 +54,6 @@ interface PresetsPageProps {
   onNavigateToModels?: () => void;
 }
 
-/** Main-window workspace for managing AI translation presets. */
 export function PresetsPage(props: PresetsPageProps) {
   if (presetsStore.status().kind === "idle") {
     void presetsStore.load();

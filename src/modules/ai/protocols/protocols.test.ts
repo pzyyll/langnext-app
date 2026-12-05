@@ -37,7 +37,6 @@ function fixedFetch(body: unknown, log?: RequestLog[]): FetchLike {
   };
 }
 
-/** Answers each call with a body derived from the call index. */
 function countingFetch(makeBody: (call: number) => unknown, log?: RequestLog[]): FetchLike {
   let calls = 0;
   return async (url, init) => {
@@ -890,7 +889,6 @@ test("Gemini native schema: omits responseFormat when structuredOutput is undefi
   expect(body.generationConfig?.responseFormat).toBeUndefined();
 });
 
-/** Serves server-sent events from an in-memory stream and records the request. */
 function sseFetch(events: readonly string[], log?: RequestLog[]): FetchLike {
   return async (url, init) => {
     log?.push({

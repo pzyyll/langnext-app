@@ -39,7 +39,6 @@ impl DragThreshold {
     }
 }
 
-/// What the left button did for one sample.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DragPhase {
     Down,

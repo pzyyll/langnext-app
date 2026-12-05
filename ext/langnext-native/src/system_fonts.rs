@@ -29,7 +29,6 @@ impl SystemFontsNative {
 #[cfg(windows)]
 use windows::families;
 
-/// Off Windows the app lists no system fonts.
 #[cfg(not(windows))]
 fn families() -> Vec<String> {
     Vec::new()

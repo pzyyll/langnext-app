@@ -183,7 +183,6 @@ const BITMAP_DATA_PREFIXES: &[&str] = &[
     "data:image/bmp",
 ];
 
-/// Renders one record into the document fragment budget.
 #[cfg(test)]
 pub(crate) fn render(
     record: &[u8],

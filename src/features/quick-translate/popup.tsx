@@ -81,7 +81,6 @@ import { resolvePresetTemplate } from "./translate";
 
 const sentencePopoverLog = createLogger("quick-translate/sentence-popover");
 
-/** What the OCR action reports while it runs, and after it stops. */
 export interface QuickTranslateOcrStatus {
   phase: "idle" | "selecting" | "recognizing";
   message: string | null;
@@ -93,13 +92,11 @@ export type QuickTranslateSelectionFeedback = "noSelection" | "unavailable";
 export interface QuickTranslatePopupProps {
   session: QuickTranslateSession;
   markdownEnabled?: boolean;
-  /** OCR progress and alerts; the window entry point passes the controller's state. */
   ocrState?: Accessor<QuickTranslateOcrStatus>;
   /** Why the last valid selection read delivered no text; omitted without a selection port. */
   selectionFeedback?: Accessor<QuickTranslateSelectionFeedback | null>;
   /** Starts the existing Screenshot Translate command; omitted where screen capture is unavailable. */
   onScreenshotTranslate?: () => void;
-  /** Recognizes an image pasted into the source field. */
   onPasteImage?: (png: Uint8Array) => void;
   /** False while the native window is hidden. Omitted in a harness with no window. */
   playbackAllowed?: Accessor<boolean>;
@@ -107,7 +104,6 @@ export interface QuickTranslatePopupProps {
   windowVisible?: Accessor<boolean>;
   /** Increments when the outer scroll container moves. */
   scrollRevision?: Accessor<number>;
-  /** Whether to show sentence alignment for completed results. */
   sentenceAlignmentEnabled?: Accessor<boolean>;
   /** True after the user has installed the offline model. */
   semanticModelReady?: Accessor<boolean>;
@@ -127,7 +123,6 @@ function buildTemplateItems(preset: TranslationPreset | null): SelectItem[] {
   }));
 }
 
-/** Shared icon-only retry trigger used across card failures, result actions, and preset reload. */
 function RetryIconButton(props: { testID: string; label?: string; onPress: () => void }) {
   const label = () => props.label ?? t("common.retry");
   return (
@@ -181,7 +176,6 @@ function renderAddPresetButton(options: { disabled?: boolean; selected?: boolean
   );
 }
 
-/** Footer-ready trigger menu for appending an enabled preset card to the Quick Translate popup. */
 export function QuickTranslateAddPresetMenu(props: QuickTranslateAddPresetMenuProps) {
   const addMenuOpen = signal(false);
 
@@ -227,7 +221,6 @@ export function QuickTranslateAddPresetMenu(props: QuickTranslateAddPresetMenuPr
   );
 }
 
-/** Persistent Quick Translate footer with the Add preset menu and keyboard shortcut hints. */
 export function QuickTranslateFooter(props: {
   session: QuickTranslateSession;
   windowVisible?: Accessor<boolean>;
@@ -260,7 +253,6 @@ export function QuickTranslateFooter(props: {
   );
 }
 
-/** Visual engine indicator on the preset chip, its option rows, and the add-preset menu: DeepL mark, known AI provider mark, or brand dot. */
 function PresetLeadingMark(props: { preset: TranslationPreset | null; testID?: string }) {
   const providerMark = () => {
     if (!props.preset) return null;
@@ -319,9 +311,7 @@ function PresetLeadingMark(props: { preset: TranslationPreset | null; testID?: s
 /** Time a reordered card takes to settle into its new slot. */
 const CARD_REORDER_SETTLE_MS = 180;
 
-/** Drag and keyboard reordering for one preset card. */
 interface CardReorderControls {
-  /** Whether the list has enough cards to reorder. */
   canReorder: Accessor<boolean>;
   /** Whether this card accepts a drag now: the list can reorder and nothing is settling. */
   canDrag: Accessor<boolean>;
@@ -1068,7 +1058,6 @@ function PresetCardRow(props: PresetCardRowProps) {
   );
 }
 
-/** Compact Quick Translate popup body composed inside the floating window or standalone harness. */
 export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   const isComposing = signal(false);
   const sourceText = () => props.session.sourceText();
@@ -1967,7 +1956,6 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     draggingCardId.set(cardId);
   };
 
-  /** The card whose measured slot center is nearest the dragged card's center. */
   const nearestCardSlot = (cardId: string, offsetY: number): number | null => {
     const slot = cardSlots.get(cardId);
     if (slot === undefined) return null;
@@ -1986,7 +1974,6 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     return target;
   };
 
-  /** Slides every card into the slot the reordered list gives it. */
   const settleCardsIntoSlots = async (cardId: string, target: number) => {
     const list = cardOrder();
     const nextOrder = [...list];

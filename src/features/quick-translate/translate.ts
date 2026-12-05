@@ -64,7 +64,6 @@ export interface TranslateWithPresetOptions {
   readDeepLCredential?: (presetId: string) => Promise<string | null>;
   /** DeepL transport seam for isolated tests; the production adapter is built on demand. */
   deepLTranslate?: (input: DeepLTranslateInput, options?: DeepLTranslateOptions) => Promise<string>;
-  /** Reads one DeepLX server token from the saved preset's reference. */
   readDeepLXToken?: (credentialRef: string | null) => Promise<string | null>;
   /** DeepLX transport seam for isolated tests; the production client is built on demand. */
   deepLXTranslate?: (

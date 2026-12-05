@@ -31,7 +31,6 @@ export interface TabScrollTargetInput extends TabOverflowInput {
   fadeWidth: number;
 }
 
-/** Reports whether tab content extends past the right edge of the scroll viewport. */
 export function hasRightTabOverflow(input: TabOverflowInput): boolean {
   return (
     input.viewportWidth > 0 &&
@@ -39,7 +38,6 @@ export function hasRightTabOverflow(input: TabOverflowInput): boolean {
   );
 }
 
-/** Clamps a horizontal scroll offset into the valid [0, maxScroll] range after a resize. */
 export function clampTabScrollOffset(input: TabOverflowInput): number | null {
   if (input.viewportWidth <= 0) return null;
   const maxScroll = Math.max(0, input.contentWidth - input.viewportWidth);

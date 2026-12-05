@@ -18,7 +18,6 @@ interface SelectProps {
   displayLabel?: string;
   prefix?: string;
   leading?: JSX.Element;
-  /** Draws each row's leading mark before its title, looked up by the item's value. */
   itemLeading?: (value: string) => JSX.Element;
   tooltip?: string;
   /** Shows the shown label in a hover tooltip, for compact triggers whose label may truncate. */

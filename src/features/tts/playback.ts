@@ -44,7 +44,6 @@ export async function cleanupTtsPlaybackFiles(): Promise<void> {
   await removeGeneratedPlaybackFiles(directory);
 }
 
-/** Stages the synthesized clip for the local playback engine. */
 export function playMp3Bytes(
   bytes: Uint8Array,
   hooks?: { onPlaying?: () => void },

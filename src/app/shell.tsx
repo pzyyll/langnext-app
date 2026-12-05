@@ -70,13 +70,11 @@ export interface AppShellProps {
 export interface ShellTrayOptions {
   /** Opens the Quick Translate popup over the clipboard text. */
   onQuickTranslate: () => void;
-  /** Starts the Screenshot Translate region selection. */
   onScreenshotTranslate: () => void;
   /** Hides the Screenshot Translate item where the platform has no screen selection. */
   canScreenshotTranslate: boolean;
 }
 
-/** Builds system tray configuration using the active locale. */
 export function buildShellTrayOptions(options: ShellTrayOptions): TrayOptions {
   return {
     icon: trayIcon,

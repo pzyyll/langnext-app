@@ -86,7 +86,6 @@ impl ReadTrace {
         }
     }
 
-    /// Names the step that runs next.
     fn on(&self, step: &'static str) {
         self.step.set(step);
     }
@@ -95,7 +94,6 @@ impl ReadTrace {
         self.started.elapsed()
     }
 
-    /// Fails once the read has spent its budget, naming the step it waited on.
     fn ensure_budget(&self) -> Result<(), ReadFailure> {
         if self.elapsed() < READ_BUDGET {
             return Ok(());
@@ -112,7 +110,6 @@ impl ReadTrace {
         failure
     }
 
-    /// Records the UI Automation error `error` of the current step.
     fn com(&self, error: &Error) -> ReadFailure {
         self.fail(ReadFailure::at(
             self.step.get(),
@@ -124,7 +121,6 @@ impl ReadTrace {
         ))
     }
 
-    /// Records `reason` and answers that this read is unavailable.
     fn unavailable(&self, reason: impl Into<String>) -> SelectionTextResult {
         self.fail(ReadFailure::at(self.step.get(), reason));
         SelectionTextResult::unavailable()
@@ -238,12 +234,10 @@ pub(crate) fn snapshot() -> Option<String> {
     Some(encode_target(foreground, focus))
 }
 
-/// Whether `target` still matches a fresh foreground snapshot.
 pub(crate) fn is_current(target: &str) -> bool {
     snapshot().as_deref() == Some(target)
 }
 
-/// Reads `target` if it is still the foreground focus.
 pub(crate) fn read_target(target: &str, allow_copy_fallback: bool) -> SelectionTextResult {
     let trace = ReadTrace::new();
     let result = read_foreground_target(target, allow_copy_fallback, &trace);
@@ -251,7 +245,6 @@ pub(crate) fn read_target(target: &str, allow_copy_fallback: bool) -> SelectionT
     result
 }
 
-/// Reads `target` while it is the foreground focus, recording in `trace` where it stops.
 fn read_foreground_target(
     target: &str,
     allow_copy_fallback: bool,

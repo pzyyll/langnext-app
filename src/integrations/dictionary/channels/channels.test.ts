@@ -174,7 +174,6 @@ const FALLBACK_CONNECTION = {
   credential: "sk-backup",
 };
 
-/** Resolves `m-ready` and `m-backup` to their routes and records each generated model key. */
 function makeFallbackHost(run: (modelKey: string) => Promise<string>): {
   host: HostServices;
   calls: string[];

@@ -9,7 +9,6 @@ import type { LocalDictionaryRuntime } from "../../../platform/dictionary-native
 import { CapabilitySection } from "../capability-section";
 import { loadLanguage } from "../language";
 
-/** The collection key the local dictionary settings tests seed and read. */
 export const LOCAL_DICTIONARY_TEST_STORAGE_KEY = "integrations.dictionary.local-test.v1";
 
 /** 1×1 PNG returned for an MDX path when the cover test flag is set. */

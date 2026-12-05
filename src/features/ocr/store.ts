@@ -7,7 +7,6 @@ import {
   type VaultStorage,
 } from "../../framework/integrations";
 
-/** Where the OCR channel order and bindings live. */
 export const OCR_CHANNELS_STORAGE_KEY = "integrations.ocr.v1";
 
 /** The vault namespace one OCR credential record is stored under. */
@@ -26,5 +25,4 @@ export function createOcrChannelCollection(storage: VaultStorage): ChannelCollec
   });
 }
 
-/** Production OCR channels. */
 export const ocrChannels = createOcrChannelCollection(Storage);

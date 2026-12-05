@@ -74,12 +74,10 @@ export function googleFamilyLabel(tier: GoogleVoiceTierId): string {
   return t(`settings.tts.google.tier.${tier}`);
 }
 
-/** Localized gender of a voice. */
 export function googleGenderLabel(gender: GoogleVoiceGender | GoogleVoiceGenderPreference): string {
   return t(`settings.tts.google.gender.${gender}`);
 }
 
-/** Localized label for one Google locale under the app language it belongs to. */
 export function googleLocaleLabel(language: LanguageId, locale: string): string {
   if (googleDefaultLocale(language) === locale) return getLanguageLabel(language);
   const key = ALTERNATE_LOCALE_LABEL_KEYS[locale];
@@ -94,7 +92,6 @@ function formatUsd(amount: number): string {
   return t("settings.tts.google.priceUsd", { amount: String(amount) });
 }
 
-/** Reachable language count, published allowance, and overage for one family. */
 export function googleFamilyPricingLines(family: GoogleVoiceFamily): string[] {
   const millions = formatMillions(family.freeCharactersPerMonth);
   const shared = family.sharedWith[0];
@@ -111,7 +108,6 @@ export function googleFamilyPricingLines(family: GoogleVoiceFamily): string[] {
   ];
 }
 
-/** Why the draft cannot select a Google voice for this language, or null. */
 export function googleVoiceProblem(
   preferences: GoogleVoicePreferences,
   language: LanguageId,
@@ -233,7 +229,6 @@ export interface GoogleTtsFieldsProps {
   onEditOverrides: (language: LanguageId) => void;
 }
 
-/** Google voice and audio controls shared by the settings draft. */
 export function GoogleTtsFields(props: GoogleTtsFieldsProps) {
   const update = (change: Partial<GoogleVoicePreferences>) => {
     props.onPreferencesChange({ ...props.preferences(), ...change });
@@ -672,7 +667,6 @@ export function GoogleOverrideDialog(props: GoogleOverrideDialogProps) {
   );
 }
 
-/** Saved Google Cloud TTS configuration: voice and audio preferences only. */
 export interface GoogleCloudTtsConfig {
   preferences: GoogleVoicePreferences;
 }
@@ -699,7 +693,6 @@ const PREFERENCE_ERROR_KEYS: Record<GooglePreferencesErrorKey, TranslationKey> =
   invalid_pitch: "settings.tts.error.invalidPitch",
 };
 
-/** Existing message for each failure the Google client can return. */
 const FAILURE_KEYS: Partial<Record<TtsFailure, TranslationKey>> = {
   text_blank: "quickTranslate.error.blankInput",
   text_too_long: "quickTranslate.speakTooLong",
@@ -719,7 +712,6 @@ function voiceFailureMessage(
   return t("quickTranslate.speakUnsupported");
 }
 
-/** Google Cloud Text-to-Speech definition. */
 export const googleCloudTtsDefinition: CapabilityChannelDefinition<
   GoogleCloudTtsConfig,
   TtsChannelInput,
@@ -797,7 +789,6 @@ export const googleCloudTtsDefinition: CapabilityChannelDefinition<
   Settings: GoogleCloudTtsSettings,
 };
 
-/** Google voice controls, credential field, and sample preview for one saved channel. */
 function GoogleCloudTtsSettings(props: ChannelSettingsProps<GoogleCloudTtsConfig>) {
   const initial = props.binding.config.preferences;
   const draft = signal<GoogleCloudTtsConfig>({

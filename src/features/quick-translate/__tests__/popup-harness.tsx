@@ -12,7 +12,6 @@ import { t } from "nsh/i18n";
 import { initializeAiModules } from "../../../app/ai-setup";
 import { registerOnlineDictionaryChannel } from "./online-dictionary-channel";
 
-/** The Google channel's saved config, or its defaults before the first save. */
 function googleTtsConfig(): ReturnType<typeof googleCloudTtsConfig.defaults> {
   const binding = ttsChannels.binding("google-cloud");
   return binding === null

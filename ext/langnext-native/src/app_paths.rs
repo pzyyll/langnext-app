@@ -50,12 +50,10 @@ impl AppPathsNative {
     }
 }
 
-/// The folder of the app's log files, `None` where the logger writes no file.
 fn logs_folder() -> Option<std::path::PathBuf> {
     log_file().and_then(|file| file.parent().map(std::path::Path::to_path_buf))
 }
 
-/// Opens `path` when it is an existing folder.
 fn open_existing_folder(path: &str) -> bool {
     let folder = std::path::PathBuf::from(path.trim());
     if folder.as_os_str().is_empty() || !folder.is_dir() {
@@ -71,7 +69,6 @@ fn open_existing_folder(path: &str) -> bool {
     }
 }
 
-/// Opens `folder` in the system's file manager.
 #[cfg(windows)]
 fn platform_open_folder(folder: &std::path::Path) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;

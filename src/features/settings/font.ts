@@ -49,7 +49,6 @@ export async function loadFontSettings(): Promise<void> {
   await listInstalledFonts();
 }
 
-/** Puts `family` in effect and saves it: `SYSTEM_FONT`, a shipped family or an installed one. */
 export async function selectFont(family: string): Promise<void> {
   preference.set(family);
   saveError.set(null);

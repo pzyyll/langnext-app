@@ -58,7 +58,6 @@ export function parseQuickTranslateShortcut(value: string): string | null {
   return chord === "ctrl+c" ? null : chord;
 }
 
-/** Ignores modifier-only transitions, navigation keys, and auto-repeat while recording. */
 export function recordQuickTranslateShortcut(event: KeyEvent): string | null | undefined {
   const { key, code, modifiers, repeat } = event;
   if (repeat || ["Control", "Alt", "Shift", "Meta", "Tab", "Enter", " "].includes(key)) {

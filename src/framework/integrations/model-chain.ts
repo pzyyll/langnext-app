@@ -30,14 +30,12 @@ export const aiModelChainConfig: ConfigSchema<AiModelChainConfig> = {
   defaults: () => ({ modelIds: [] }),
 };
 
-/** Trimmed, non-empty saved model ids in chain order. */
 export function aiModelChainIds(config: AiModelChainConfig): string[] {
   return config.modelIds.map((id) => id.trim()).filter((id) => id.length > 0);
 }
 
 export type AiModelRoute = Extract<ResolvedModelRoute, { ok: true }>;
 
-/** A model request failure as the chain sees it. */
 export type AiModelFailure =
   | "auth"
   | "rate_limit"
@@ -47,7 +45,6 @@ export type AiModelFailure =
   | "invalid_response"
   | "unknown";
 
-/** What one model chain produced. */
 export type AiModelChainOutcome<T> =
   | { kind: "done"; value: T }
   | { kind: "cancelled" }

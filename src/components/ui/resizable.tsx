@@ -19,10 +19,7 @@ interface ResizablePanelGroupProps {
   children?: JSX.Element;
 }
 
-/**
- * Theme-styled resizable split panel group built over nsh/base.
- * Draws a hairline border divider that highlights on hover and active drag.
- */
+/** Theme-styled resizable split panel group built over nsh/base. */
 export function ResizablePanelGroup(props: ResizablePanelGroupProps) {
   return (
     <BaseResizablePanelGroup

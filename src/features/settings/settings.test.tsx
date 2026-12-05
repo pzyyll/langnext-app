@@ -34,12 +34,10 @@ const TTS_CREDENTIAL_NAMESPACE = "secret.tts";
 const OCR_STORAGE_KEY = OCR_CHANNELS_STORAGE_KEY;
 const LANGUAGE_DETECTION_STORAGE_KEY = DETECT_COLLECTION_STORAGE_KEY;
 
-/** Where one vault record for a TTS channel is stored. */
 function ttsCredentialStorageKey(ref: string): string {
   return `${TTS_CREDENTIAL_NAMESPACE}.${ref}`;
 }
 
-/** Where one vault record for an OCR channel is stored. */
 function ocrCredentialStorageKey(ref: string): string {
   return `${OCR_CREDENTIAL_NAMESPACE}.${ref}`;
 }
@@ -53,7 +51,6 @@ async function pressWhenEnabled(
   await app.press(selector);
 }
 
-/** Where one vault record for a detection channel is stored. */
 function detectionCredentialStorageKey(ref: string): string {
   return `${DETECT_CREDENTIAL_NAMESPACE}.${ref}`;
 }

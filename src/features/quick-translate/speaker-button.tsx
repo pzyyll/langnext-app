@@ -9,7 +9,6 @@ export interface SpeakControlState {
   busy: boolean;
 }
 
-/** Shared TTS playback/cancel icon button used across source, cards, and dictionary drawer. */
 export function SpeakerButton(props: {
   testID: string;
   control: SpeakControlState;

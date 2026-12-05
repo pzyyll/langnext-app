@@ -78,7 +78,6 @@ export function createManualProviderModel(
   };
 }
 
-/** Applies user configuration edits to an existing channel model record. */
 export function applyModelConfigUpdate(
   models: readonly ProviderModel[],
   input: UpdateChannelModelInput,

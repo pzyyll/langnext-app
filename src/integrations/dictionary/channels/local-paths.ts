@@ -1,4 +1,3 @@
-/** Whether a path ends with `.mdx` (case-insensitive). */
 export function hasMdxExtension(path: string): boolean {
   return /\.mdx$/i.test(path.trim());
 }
@@ -9,8 +8,7 @@ export function fallbackPathKind(path: string): "folder" | "file" {
 }
 
 /**
- * Folder a configured source opens.
- * A folder source opens itself. An MDX file opens the folder that holds it.
+ * Folder a configured source opens: a folder opens itself, a file opens the folder that holds it.
  * A file with no parent folder resolves null.
  */
 export function sourceDirectory(kind: "folder" | "file", path: string): string | null {
@@ -23,7 +21,6 @@ export function sourceDirectory(kind: "folder" | "file", path: string): string |
   return trimmed.slice(0, slash);
 }
 
-/** Converts a `file://` URI into a local OS path, preserving Windows drive letters, UNC shares, and POSIX paths. */
 export function fileUriToPath(uri: string): string | null {
   const trimmed = uri.trim();
   if (!/^file:\/\//i.test(trimmed)) return null;
@@ -89,7 +86,6 @@ export function parsePathInput(raw: string): string[] {
   return deduplicatePaths(lines.map(normalizeCandidate));
 }
 
-/** Converts dropped `file://` URIs (or bare paths) into deduplicated local OS paths. */
 export function parseDroppedUris(uris: readonly string[]): string[] {
   return deduplicatePaths(uris.map(normalizeCandidate));
 }

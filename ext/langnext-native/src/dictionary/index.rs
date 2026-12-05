@@ -192,7 +192,6 @@ impl DictionaryIndex {
         self.begin_import_with_case(path, stamp, title, false)
     }
 
-    /// Commits the importing state and records whether the source folds case.
     pub(crate) fn begin_import_with_case(
         &mut self,
         path: &Path,
@@ -403,7 +402,6 @@ impl DictionaryIndex {
         Ok(())
     }
 
-    /// Whether the source's header permits case-insensitive matching.
     pub(crate) fn case_insensitive(&self, source_id: i64) -> Result<bool, String> {
         self.db
             .query_row(
@@ -414,7 +412,6 @@ impl DictionaryIndex {
             .map_err(|_| "Could not read the dictionary case setting.".to_owned())
     }
 
-    /// Looks up the first raw span for a key.
     #[cfg(test)]
     pub(crate) fn lookup(&self, source_id: i64, key: &[u8]) -> Result<Option<RecordSpan>, String> {
         Ok(self.lookup_all(source_id, key)?.into_iter().next())

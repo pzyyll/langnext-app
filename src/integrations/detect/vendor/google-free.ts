@@ -34,7 +34,6 @@ export type GoogleDetectionFetch = (
   },
 ) => Promise<GoogleDetectionResponseLike>;
 
-/** Why one free-endpoint call did not answer with a supported language. */
 export type GoogleFreeDetectionCode =
   | "cancelled"
   | "failed"
@@ -85,7 +84,6 @@ export interface GoogleFreeDetectionOptions {
   timeoutMs?: number;
 }
 
-/** Sends one bounded sample to the free Google Translate endpoint and maps its answer. */
 export async function requestGoogleFreeDetection(
   sample: string,
   options: GoogleFreeDetectionOptions = {},

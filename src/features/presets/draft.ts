@@ -69,7 +69,6 @@ export function createEmptyDraft(engineKind: PresetEngine["kind"] = "ai"): Prese
   };
 }
 
-/** Creates an isolated draft snapshot from a persisted preset record. */
 export function createDraftFromPreset(preset: TranslationPreset): PresetDraft {
   const ai = preset.engine.kind === "ai" ? preset.engine : null;
   return {
@@ -105,7 +104,6 @@ export function cloneDraft(draft: PresetDraft): PresetDraft {
   };
 }
 
-/** Returns true when current draft differs from its clean baseline snapshot. */
 export function isDraftDirty(current: PresetDraft, baseline: PresetDraft): boolean {
   if (
     current.sourceId !== baseline.sourceId ||
@@ -153,7 +151,6 @@ export function isDraftDirty(current: PresetDraft, baseline: PresetDraft): boole
   return false;
 }
 
-/** Converts an editor draft into a SavePresetInput payload for the store. */
 export function draftToSaveInput(draft: PresetDraft): SavePresetInput {
   if (draft.engineKind === "deepl") {
     return {

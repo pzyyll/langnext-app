@@ -38,7 +38,6 @@ const CHAT_ERROR_SPEC = {
   formatPattern: /\b(?:response_format|json_schema|structured\s+outputs?)\b/i,
 } as const;
 
-/** Collects text parts from Chat `content`, ignoring non-text parts such as reasoning. */
 function chatContentText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -96,7 +95,6 @@ function extractChatText(
   return requireGeneratedText([text]);
 }
 
-/** Reads one streamed or buffered Chat payload; events without text contribute nothing. */
 function extractChatPart(payload: Record<string, unknown>): string {
   if (!Array.isArray(payload.choices) || payload.choices.length === 0) return "";
   const firstChoice = payload.choices[0];
@@ -143,7 +141,6 @@ function chatBody(
   return body;
 }
 
-/** Builds the Chat body for one buffered image; the user message carries the text and the PNG. */
 function chatImageBody(request: ImageTextGenerationRequest): Record<string, unknown> {
   const messages: Array<Record<string, unknown>> = [];
   if (request.system.trim().length > 0) {

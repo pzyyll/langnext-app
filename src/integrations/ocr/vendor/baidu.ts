@@ -109,7 +109,6 @@ function trackAbort(signal: AbortSignal): AbortWait {
   };
 }
 
-/** Reads a response body up to `maxBytes` before any JSON parse. */
 async function readLimitedText(
   response: HttpResponseLike,
   maxBytes: number,
@@ -352,7 +351,7 @@ async function postForm(
   }
 }
 
-/** Creates a Baidu OCR client. `fetchImpl` is the only I/O boundary. */
+/** `fetchImpl` is the only I/O boundary. */
 export function createBaiduOcrClient(options: { fetchImpl?: FetchLike } = {}): BaiduOcrClient {
   // The token exchange sends the API Key and Secret Key and answers with an access token;
   // its bodies stay out of the log while recognition keeps the transport's body lines.

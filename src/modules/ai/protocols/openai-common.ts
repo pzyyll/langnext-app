@@ -15,7 +15,6 @@ import {
   normalizeRequestRoot,
 } from "./shared";
 
-/** Adds transient Bearer authentication when the connection carries a credential. */
 export function withBearer(
   headers: Record<string, string>,
   credential: string | null,

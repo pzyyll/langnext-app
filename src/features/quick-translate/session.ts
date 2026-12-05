@@ -337,7 +337,6 @@ function buildPresetItems(presets: readonly TranslationPreset[]): SelectItem[] {
   return presets.map((preset) => ({ value: preset.id, title: preset.name }));
 }
 
-/** Owns Quick Translate language selection, preset cards, request cancellation, and auto-translate timers. */
 export function createQuickTranslateSession(
   options: QuickTranslateSessionOptions,
 ): QuickTranslateSession {

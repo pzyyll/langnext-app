@@ -10,7 +10,6 @@ export interface EmptyStateChoice {
   accessibilityLabel: string;
   /** Defaults to `<testID>-channel-<id>`. */
   testID?: string;
-  /** The channel's mark before its name. */
   leading?: JSX.Element;
   onPress: () => void;
 }

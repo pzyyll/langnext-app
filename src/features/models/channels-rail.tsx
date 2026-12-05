@@ -36,7 +36,6 @@ interface ChannelsRailProps {
 /** Time a reordered row takes to settle into its new slot. */
 const REORDER_SETTLE_MS = 180;
 
-/** Left master list of configured provider channels with selection and drag reordering. */
 export function ChannelsRail(props: ChannelsRailProps) {
   const providerLabel = (presetId: string) => getProviderTypeLabel(presetId) ?? presetId;
   const providerPresentation = (presetId: string) => providerSettingsRegistry.find(presetId);
@@ -82,7 +81,6 @@ export function ChannelsRail(props: ChannelsRailProps) {
     dragging.set(id);
   };
 
-  /** The channel whose measured slot center is nearest the dragged row's center. */
   const nearestSlot = (id: string, offsetY: number): number | null => {
     const slot = rowSlots.get(id);
     if (slot === undefined) return null;
@@ -101,7 +99,6 @@ export function ChannelsRail(props: ChannelsRailProps) {
     return target;
   };
 
-  /** Slides every row into the slot the reordered list gives it, and returns that list. */
   const settleIntoSlots = async (id: string, target: number) => {
     const list = order();
     const nextOrder = [...list];

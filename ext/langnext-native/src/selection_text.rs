@@ -31,7 +31,6 @@ pub struct SelectionTextResult {
 }
 
 impl SelectionTextResult {
-    /// A nonblank selection.
     pub fn selected(text: String) -> Self {
         Self {
             status: SelectionTextStatus::Selected,
@@ -39,7 +38,6 @@ impl SelectionTextResult {
         }
     }
 
-    /// The current target has a caret or blank selection.
     pub fn no_selection() -> Self {
         Self {
             status: SelectionTextStatus::NoSelection,
@@ -47,7 +45,6 @@ impl SelectionTextResult {
         }
     }
 
-    /// The current target cannot be read.
     pub fn unavailable() -> Self {
         Self {
             status: SelectionTextStatus::Unavailable,
@@ -55,7 +52,6 @@ impl SelectionTextResult {
         }
     }
 
-    /// The captured target is no longer the foreground focus.
     pub fn stale() -> Self {
         Self {
             status: SelectionTextStatus::Stale,

@@ -53,7 +53,6 @@ const AZURE_VOICES: Partial<Record<LanguageId, TtsVoice>> = {
   zh: { languageCode: "zh-CN", voiceName: "zh-CN-YunxiNeural" },
 };
 
-/** Returns the Azure voice for `language`, or null when none is mapped. */
 export function azureVoiceForLanguage(language: LanguageId): TtsVoice | null {
   return AZURE_VOICES[language] ?? null;
 }

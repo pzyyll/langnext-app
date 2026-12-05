@@ -15,7 +15,6 @@ import { openaiPresentation } from "../../modules/ai/providers/openai/presentati
 import { openaiProvider } from "../../modules/ai/providers/openai/definition";
 import type { IntegrationRegistry } from "../../framework/integrations";
 
-/** Registers the built-in AI integrations on one registry. */
 export function registerAiIntegrations(registry: IntegrationRegistry): void {
   registry.registerProtocol(openAIChatProtocol);
   registry.registerProtocol(openAIResponsesProtocol);

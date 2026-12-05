@@ -225,7 +225,6 @@ function mapFailure(failure: string): DictionaryChannelError {
   }
 }
 
-/** Maps one native hit to the channel-neutral entry shape. */
 export function mapLocalHit(hit: NonNullable<LocalLookup["hit"]>): DictionaryEntry {
   const entry: DictionaryEntry = {
     found: true,
@@ -564,7 +563,6 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     }
   };
 
-  /** The titles of the dictionaries in `path` whose entries carry scripts. */
   const scriptedTitles = async (kind: LocalPathKind, path: string): Promise<string[]> => {
     try {
       const scanned = await view.runtime.scanLocal(

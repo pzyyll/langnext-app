@@ -202,7 +202,6 @@ function sharedLexicalRules(explanationName: string): string[] {
   ];
 }
 
-/** Builds structured JSON system/user messages for AI-backed lexical dictionary lookup. */
 export function buildDictionaryPrompt(input: DictionaryLookupInput): {
   system: string;
   user: string;
@@ -414,10 +413,6 @@ function formatSchemaValidationDetail(): string | undefined {
   return `${path}: ${detail}`;
 }
 
-/**
- * Parses an AI dictionary JSON payload into a validated DictionaryLookupResult or a structured
- * failure reason explaining why the payload could not be accepted.
- */
 export function parseDictionaryResponseDetailed(
   rawText: string,
   fallbackTerm: string,
@@ -469,7 +464,6 @@ export function parseDictionaryResponseDetailed(
   return { ok: true, result: { kind: "entry", entry } };
 }
 
-/** Parses an AI dictionary JSON payload into a validated DictionaryLookupResult, or null when malformed. */
 export function parseDictionaryResponse(
   rawText: string,
   fallbackTerm: string,
@@ -478,10 +472,6 @@ export function parseDictionaryResponse(
   return parsed.ok ? parsed.result : null;
 }
 
-/**
- * Parses and validates a native structured-output JSON payload, returning a structured failure
- * reason when syntax, schema, or business invariants are violated.
- */
 export function parseNativeDictionaryResponseDetailed(
   rawText: string,
   input: DictionaryLookupInput,
@@ -552,10 +542,6 @@ export function parseNativeDictionaryResponseDetailed(
   return { ok: true, result: { kind: "entry", entry } };
 }
 
-/**
- * Parses and validates a native structured-output JSON payload against the request schema and
- * dictionary business rules, returning null on any syntax, schema, or invariant violation.
- */
 export function parseNativeDictionaryResponse(
   rawText: string,
   input: DictionaryLookupInput,
@@ -564,7 +550,6 @@ export function parseNativeDictionaryResponse(
   return parsed.ok ? parsed.result : null;
 }
 
-/** Returns the localized i18n error key for a dictionary channel failure reason. */
 export function dictionaryFailureKey(failure: DictionaryChannelFailure): TranslationKey {
   return `dictionary.error.${failure}`;
 }

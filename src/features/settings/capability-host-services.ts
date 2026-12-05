@@ -3,7 +3,6 @@ import { readAvailableModelChoices, resolveModelBindingInfo } from "../presets/m
 import { canPlayTts, playMp3Bytes } from "../tts/playback";
 import type { CapabilitySectionHostServices } from "./capability-section";
 
-/** Model picker and binding status for an AI-backed channel's Settings. */
 export function modelHostServices(
   purpose: ModelPurpose,
   onManageModels?: () => void,
@@ -20,7 +19,6 @@ export function modelHostServices(
   };
 }
 
-/** Playback host for the text-to-speech sample preview. */
 export const ttsAudioHost: ChannelAudioHost = {
   canPlay: canPlayTts,
   playMp3: (bytes, hooks) => playMp3Bytes(bytes, hooks),

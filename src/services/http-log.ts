@@ -23,7 +23,6 @@ export interface HttpLog {
   responseBody(method: string, url: string, status: number, body: unknown): void;
   /** Writes a call the caller stopped, at debug level. */
   aborted(method: string, url: string): void;
-  /** Writes a call that threw. */
   failure(method: string, url: string, error: unknown): void;
 }
 
@@ -134,7 +133,6 @@ function cancelled(error: unknown): boolean {
   );
 }
 
-/** Creates the lines one HTTP client writes. */
 export function createHttpLog(scope: string): HttpLog {
   const log = createLogger(scope);
   const call = (method: string, url: string) => `${method} ${maskUrl(url)}`;

@@ -28,7 +28,6 @@ function focusTarget(node: ViewRef | null) {
   setAccessibilityFocus(node);
 }
 
-/** Models workspace using a Channels master rail and Provider detail editor. */
 export function ModelsPage(props: ModelsPageProps) {
   const addChannelOpen = signal(false);
   const draft = signal<ChannelDraft | null>(null);

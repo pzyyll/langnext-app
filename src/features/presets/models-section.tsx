@@ -40,7 +40,6 @@ interface ModelsSectionProps {
   onFieldFocus: (field: "temperature" | "maxOutputTokens") => void;
 }
 
-/** Editor section for ordered primary + fallback AI models and optional sampling parameters. */
 export function ModelsSection(props: ModelsSectionProps) {
   const compact = () => windowSize().width < 860;
   const cardClass = () => (compact() ? "gap-4 p-4" : "gap-5 p-6");

@@ -84,7 +84,6 @@ function decodeGeminiPage(payload: Record<string, unknown>): {
   return { models, nextPageToken };
 }
 
-/** Lists every model once, following page tokens until the catalog ends. */
 export async function listGeminiModels(
   connection: ProtocolConnection,
   context: ProtocolContext,

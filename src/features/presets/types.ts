@@ -22,7 +22,6 @@ export interface DeepLPresetEngine {
   credentialRef: string;
 }
 
-/** DeepLX engine: a server endpoint plus an optional storage reference for its access token. */
 export interface DeepLXPresetEngine {
   kind: "deeplx";
   endpointUrl: string;
@@ -40,7 +39,6 @@ export interface GoogleWebPresetEngine {
   kind: "google-web";
 }
 
-/** Discriminated preset engine union; presets store engine configuration only. */
 export type PresetEngine =
   | AiPresetEngine
   | DeepLPresetEngine
@@ -111,7 +109,6 @@ export interface ModelChoice {
   label: string;
 }
 
-/** Minimal model identifier snapshot read by the Presets Store. */
 export interface ModelChoiceId {
   id: string;
 }
@@ -171,7 +168,6 @@ export interface PresetsStoreErrorDetails {
   cause?: unknown;
 }
 
-/** Typed error surfaced by Presets Store validation and storage operations. */
 export class PresetsStoreError extends Error {
   readonly key: PresetErrorKey;
   readonly field?: PresetValidationField;
@@ -209,7 +205,6 @@ export interface PresetsStore {
   status(): PresetsStoreStatus;
   mutating(): boolean;
   save(input: SavePresetInput): Promise<TranslationPreset>;
-  /** Renames one saved preset and persists it immediately. */
   rename(id: string, name: string): Promise<TranslationPreset>;
   remove(id: string): Promise<void>;
   /** Reads a DeepL preset's stored key; returns null for other engines or a missing key. */

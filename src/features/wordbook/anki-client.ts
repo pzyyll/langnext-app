@@ -284,7 +284,7 @@ function createdNote(result: unknown): boolean {
     return false;
   return result.cardIds.length > 0 && result.cardIds.every(isEntityId);
 }
-/** Discovers the open Anki profile, its normal decks, and its note type summaries. */
+
 export function createAnkiClient(options: AnkiClientOptions) {
   const send = createHttpFetch({
     scope: "wordbook/anki",

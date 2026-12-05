@@ -49,7 +49,6 @@ export interface DictionaryDrawerQuery {
   region: QuickTranslateSelectionRegion | "drawer";
 }
 
-/** One local book or one dictionary channel in the compare drawer. */
 export interface DictionaryCompareTab {
   key: string;
   title: string;
@@ -73,7 +72,6 @@ export type DictionaryDrawerEntryState =
       compareTabs?: DictionaryCompareTab[];
       /** One id for this lookup. A late result from another id is ignored. */
       queryId?: string;
-      /** Tab key of the source the user is looking at. */
       selectedSourceId?: string;
       /** Index into `compareTabs`. Absent means the first tab. */
       selectedCompareTab?: number;
@@ -105,7 +103,6 @@ export interface DockedDictionaryDrawerProps {
   onPromote: () => void;
   onClose: () => void;
   onRetry: () => void;
-  /** Selects a local book or dictionary channel and looks up an idle on-demand source. */
   onSelectCompareTab?: (index: number) => void;
   onDrillDown: (term: string) => void;
   onSelectionChange?: (event: TextSelectionEventPayload, fullText: string) => void;
@@ -115,14 +112,12 @@ export interface DockedDictionaryDrawerProps {
   onAddToAnki?: () => void;
   /** Show the dictionary's sanitized HTML/CSS entry instead of the summary when possible. */
   preferHtmlEntry?: boolean;
-  /** Dictionary access shared by the drawer's HTML entry views. */
   runtime?: LocalDictionaryRuntime;
   /** Looks up an in-entry link in enabled local dictionaries only. */
   onFollowLink?: (
     current: DictionaryFullEntryReference,
     term: string,
   ) => Promise<DictionaryEntry[]>;
-  /** Reports the outer drawer scroll offset after each scroll. */
   onScrollOffset?: (offset: number) => void;
   /** The user went back from a followed in-entry link; the previous position returns. */
   onLinkBack?: () => void;
@@ -199,7 +194,6 @@ function compareStructuredEntry(tab: DictionaryCompareTab): DictionaryEntry | nu
   return entry;
 }
 
-/** Non-modal docked lexical dictionary drawer mounted between the translation scroll view and footer. */
 export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const active = () => props.state.active;
   const entryState = () => {

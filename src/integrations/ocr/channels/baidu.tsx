@@ -83,7 +83,6 @@ function OcrBaiduSettings(props: ChannelSettingsProps<OcrBaiduConfig>) {
   );
 }
 
-/** The Baidu OCR channel. */
 export const baiduOcrChannel: CapabilityChannelDefinition<
   OcrBaiduConfig,
   OcrRecognizeInput,

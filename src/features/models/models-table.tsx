@@ -87,7 +87,6 @@ interface ModelsTableProps {
   onDeleteModels: (modelIds: string[]) => Promise<number> | number;
 }
 
-/** Models toolbar, remote sync controls, filterable table, and bulk deletion. */
 export function ModelsTable(props: ModelsTableProps) {
   const searchQuery = signal("");
   const selectionMode = signal(false);

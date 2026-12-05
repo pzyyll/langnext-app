@@ -9,7 +9,6 @@ export type CardAnkiState =
   | { status: "added" }
   | { status: "error"; message: string };
 
-/** Icon button showing idle/adding/added/error feedback for saving a note to Anki. */
 export function AnkiAddButton(props: { testID: string; anki: CardAnkiState; onPress: () => void }) {
   const tooltip = () =>
     props.anki.status === "added"
@@ -36,7 +35,6 @@ export function AnkiAddButton(props: { testID: string; anki: CardAnkiState; onPr
   );
 }
 
-/** Inline status line displaying Adding, Added to Anki, or error text for a single Anki write target. */
 export function AnkiStatusText(props: { testID: string; anki: CardAnkiState; class?: string }) {
   const message = () => {
     if (props.anki.status === "adding") return t("quickTranslate.ankiAdding");

@@ -34,7 +34,6 @@ export interface GoogleCloudUsageStore {
   record(presetId: string, characters: number): Promise<void>;
 }
 
-/** Storage key for one preset's monthly usage. */
 export function googleCloudUsageStorageKey(presetId: string): string {
   return `${GOOGLE_CLOUD_USAGE_STORAGE_PREFIX}${presetId}`;
 }
@@ -73,7 +72,6 @@ function parseStoredUsage(raw: string | null): GoogleCloudUsage | null {
   return { month: record.month, characters };
 }
 
-/** Creates a monthly usage store over one storage and one local clock. */
 export function createGoogleCloudUsageStore(
   storage: GoogleCloudUsageStorage,
   now: () => Date = () => new Date(),
@@ -160,5 +158,4 @@ export function createGoogleCloudUsageStore(
   };
 }
 
-/** Production usage store backed by NSH Storage and the device's local calendar. */
 export const googleCloudUsageStore = createGoogleCloudUsageStore(Storage);

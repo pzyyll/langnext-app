@@ -1,6 +1,5 @@
 import type { ProtocolId } from "./protocol";
 
-/** Capability facts reported for a model. */
 export interface CapabilityFlags {
   text: boolean;
   image: boolean;

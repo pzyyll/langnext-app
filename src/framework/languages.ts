@@ -55,7 +55,6 @@ export type SourceLanguageId = LanguageId | typeof AUTO_LANGUAGE;
 /** A concrete target or the automatic target that resolves from the saved language preferences. */
 export type TargetLanguageId = LanguageId | typeof AUTO_LANGUAGE;
 
-/** True for a concrete supported language ID (never `auto`). */
 export function isLanguageId(value: unknown): value is LanguageId {
   return (
     typeof value === "string" &&
@@ -64,12 +63,10 @@ export function isLanguageId(value: unknown): value is LanguageId {
   );
 }
 
-/** True for `auto` or a concrete supported language ID. */
 export function isSourceLanguageId(value: unknown): value is SourceLanguageId {
   return value === AUTO_LANGUAGE || isLanguageId(value);
 }
 
-/** True for `auto` or a concrete supported language ID (never an unset value). */
 export function isTargetLanguageId(value: unknown): value is TargetLanguageId {
   return value === AUTO_LANGUAGE || isLanguageId(value);
 }

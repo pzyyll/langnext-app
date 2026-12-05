@@ -14,7 +14,6 @@ export interface LanguageDetectionPreferences {
   preferredTranslationLanguage: LanguageId | null;
 }
 
-/** One enabled detection channel with the binding its definition runs against. */
 export interface EnabledDetectionChannel {
   id: string;
   binding: ChannelBinding;
@@ -43,7 +42,6 @@ export interface LanguageDetectionPreferencesStorage {
   setItem(key: string, value: string): Promise<void>;
 }
 
-/** The read-only slice of a detector collection the snapshot needs. */
 export interface DetectionChannelSource {
   order(): readonly string[];
   binding(id: string): ChannelBinding | null;
@@ -58,7 +56,6 @@ export interface LanguageDetectionPreferencesStore {
   load(): Promise<void>;
   /** The saved preferences, whether or not the detectors are loaded. */
   preferences(): LanguageDetectionPreferences;
-  /** Enabled detectors in priority order plus the saved preferences. */
   snapshot(): LanguageDetectionSnapshot;
   loadError(): LanguageDetectionPreferencesError | null;
   /** The message of the last failed save; `null` after a successful one. */
@@ -163,7 +160,6 @@ function enabledDetectors(channels: DetectionChannelSource): EnabledDetectionCha
   return detectors;
 }
 
-/** Creates the preferences store over injected storage; the detector collection is optional. */
 export function createLanguageDetectionPreferencesStore(
   storage: LanguageDetectionPreferencesStorage,
   options: LanguageDetectionPreferencesOptions = {},
@@ -255,5 +251,4 @@ export function createLanguageDetectionPreferencesStore(
   };
 }
 
-/** Production Automatic-target preferences backed by NSH Storage. */
 export const languageDetectionPreferences = createLanguageDetectionPreferencesStore(Storage);

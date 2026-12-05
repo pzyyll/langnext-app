@@ -56,7 +56,6 @@ function parseRecognitionAnswer(raw: string): ParsedAnswer {
   return { kind: "text", text };
 }
 
-/** The OCR channel that reads images with an ordered list of saved models. */
 export const aiOcrChannel: CapabilityChannelDefinition<
   OcrAiConfig,
   OcrRecognizeInput,

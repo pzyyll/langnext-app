@@ -193,7 +193,7 @@ function failureForStatus(status: number): TtsFailure {
   return "rejected";
 }
 
-/** Creates an Azure Speech TTS client. `fetchImpl` is the only I/O boundary. */
+/** `fetchImpl` is the only I/O boundary. */
 export function createAzureSpeechTtsClient(
   options: { fetchImpl?: FetchLike } = {},
 ): AzureSpeechTtsClient {

@@ -188,7 +188,6 @@ interface ChoiceOptionProps {
   onSelect: () => void;
 }
 
-/** One card of a radio group, for a setting the user picks exactly one value of. */
 function ChoiceOption(props: ChoiceOptionProps) {
   return (
     <Radio
@@ -430,7 +429,6 @@ function AddChannelHeaderButton(props: {
   );
 }
 
-/** Master-detail Settings workspace with resizable category rail and scrollable detail pane. */
 export function SettingsPage(props: {
   platformOs?: string;
   onNavigateToModels?: () => void;

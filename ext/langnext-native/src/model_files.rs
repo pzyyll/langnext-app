@@ -29,7 +29,6 @@ fn partial_path(directory: &Path, asset: &ModelAssetSpec) -> PathBuf {
     directory.join(format!("{}.part", asset.file))
 }
 
-/// Checks whether every asset in `assets` exists with the expected byte count under `directory`.
 pub fn all_sizes_match(directory: &Path, assets: &[ModelAssetSpec]) -> bool {
     assets.iter().all(|asset| {
         fs::metadata(directory.join(asset.file))
@@ -37,7 +36,6 @@ pub fn all_sizes_match(directory: &Path, assets: &[ModelAssetSpec]) -> bool {
     })
 }
 
-/// Checks whether a single file on disk matches its expected byte length and SHA-256 digest.
 pub fn verify_file(path: &Path, asset: &ModelAssetSpec) -> bool {
     let Ok(mut file) = File::open(path) else {
         return false;
@@ -71,14 +69,12 @@ pub fn verify_file(path: &Path, asset: &ModelAssetSpec) -> bool {
     hex.eq_ignore_ascii_case(asset.sha256)
 }
 
-/// Checks whether every asset in `assets` is present and SHA-256 verified under `directory`.
 pub fn all_verified(directory: &Path, assets: &[ModelAssetSpec]) -> bool {
     assets
         .iter()
         .all(|asset| verify_file(&directory.join(asset.file), asset))
 }
 
-/// Appends one bounded chunk into `<directory>/<asset.file>.part` at `offset`.
 pub fn append_chunk(
     directory: &Path,
     asset: &ModelAssetSpec,
@@ -108,7 +104,6 @@ pub fn append_chunk(
     file.flush().map_err(|_| error_message.into())
 }
 
-/// Verifies `<directory>/<asset.file>.part` and renames it into `<directory>/<asset.file>`.
 pub fn finish_asset(
     directory: &Path,
     asset: &ModelAssetSpec,
@@ -125,7 +120,6 @@ pub fn finish_asset(
     fs::rename(path, destination).map_err(|_| error_message.into())
 }
 
-/// Removes temporary `.part` files inside `directory`.
 pub fn cleanup_partials(directory: &Path, assets: &[ModelAssetSpec]) {
     for asset in assets {
         let _ = fs::remove_file(partial_path(directory, asset));

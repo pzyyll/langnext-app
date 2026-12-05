@@ -43,7 +43,6 @@ function OcrGoogleCloudSettings(props: ChannelSettingsProps<OcrGoogleCloudConfig
   );
 }
 
-/** The Google Cloud Vision OCR channel. */
 export const googleCloudOcrChannel: CapabilityChannelDefinition<
   OcrGoogleCloudConfig,
   OcrRecognizeInput,

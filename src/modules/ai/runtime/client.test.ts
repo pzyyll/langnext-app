@@ -1125,7 +1125,6 @@ test("text generation: NSH runtime rejects redirects on POST requests", async ()
   ]);
 });
 
-/** Builds a server-sent event body that emits each payload in its own chunk. */
 function sseBody(payloads: readonly string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({

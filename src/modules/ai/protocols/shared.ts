@@ -30,7 +30,6 @@ export function logProtocolRejection(details: ProtocolRejectionDetails, payload?
   }
 }
 
-/** Trims a resolved connection root and any trailing slashes it still carries. */
 export function normalizeRequestRoot(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, "");
 }
@@ -50,7 +49,6 @@ export function normalizeCredential(credential: string | null | undefined): stri
   return token ? token : null;
 }
 
-/** Type guard for non-array JSON objects. */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -79,12 +77,10 @@ export function requireGeneratedText(parts: readonly string[]): string {
   return combined;
 }
 
-/** Builds the `data:` URL a provider accepts for one buffered image part. */
 export function imageDataUrl(image: ImageInput): string {
   return `data:${image.mimeType};base64,${image.base64}`;
 }
 
-/** Assigns an explicit output-token cap on `target[field]` when provided. */
 export function assignOptionalMaxTokens(
   target: Record<string, unknown>,
   field: string,

@@ -35,7 +35,6 @@ function trimmedFields(record: CredentialRecord): Record<string, string> {
   return fields;
 }
 
-/** Creates a vault over injected storage under one namespace. */
 export function createCredentialVault(options: {
   storage: VaultStorage;
   namespace: string;

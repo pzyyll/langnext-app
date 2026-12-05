@@ -20,7 +20,6 @@ import { jsonHttp } from "./http";
 import { enrichDiscoveredModels, lookupModelFacts } from "./model-metadata";
 import { aiRegistry, type AiRegistry } from "./registry";
 
-/** The current connection snapshot the host hands to the client. */
 export interface AiClientInput {
   providerTypeId: ProviderTypeId;
   protocolId: ProtocolId;
@@ -183,7 +182,6 @@ async function runWithReasoningFallback<T extends TextGenerationRequest>(
   }
 }
 
-/** Creates an AI client over explicit registries and an HTTP boundary. */
 export function createAiClient(options: AiClientOptions): AiClient {
   const { registry, http } = options;
 

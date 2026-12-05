@@ -23,7 +23,6 @@ function formatResetDate(date: Date): string {
   return new Intl.DateTimeFormat(locale(), { month: "short", day: "numeric" }).format(date);
 }
 
-/** Editor section that shows the preset's locally counted character usage for this month. */
 export function GoogleCloudUsageSection(props: GoogleCloudUsageSectionProps) {
   const compact = () => windowSize().width < 860;
   const cardClass = () => (compact() ? "gap-4 p-4" : "gap-5 p-6");

@@ -154,7 +154,6 @@ function dictionaryExecutionOf(definition: DictionaryChannelDefinition): Diction
   return marked === "on_device" ? "on_device" : "on_demand";
 }
 
-/** Enabled, configured dictionary channels in collection order. */
 export function listDictionaryChannels(
   options: { channels?: ChannelCollection } = {},
 ): DictionaryChannelSource[] {
@@ -166,7 +165,6 @@ export function listDictionaryChannels(
   }));
 }
 
-/** Returns true when at least one dictionary channel is enabled and configured. */
 export function isDictionaryConfigured(channels: ChannelCollection = dictionaryChannels): boolean {
   return enabledAttempts(channels).length > 0;
 }

@@ -68,7 +68,6 @@ struct ActiveRequest {
 
 static ACTIVE: Mutex<Option<ActiveRequest>> = Mutex::new(None);
 
-/// Starts one capture session on a blocking thread and resolves with its outcome.
 pub async fn capture(request_id: u64, overlay: ScreenCaptureOverlay) -> ScreenCaptureResult {
     let cancelled = Arc::new(AtomicBool::new(false));
     {
@@ -427,7 +426,6 @@ fn resolve_selection(state: &CaptureState) -> Option<CaptureCrop> {
         })
 }
 
-/// Index of the display backing `hwnd`.
 fn display_index(state: &CaptureState, hwnd: HWND) -> Option<usize> {
     state
         .displays
@@ -495,7 +493,6 @@ fn focus_active(state: &CaptureState) {
     }
 }
 
-/// Moves keyboard focus and the crosshair to the next display.
 fn cycle_display(state: &mut CaptureState) {
     if state.displays.len() < 2 {
         return;
@@ -514,7 +511,6 @@ fn cycle_display(state: &mut CaptureState) {
     invalidate_changed(state);
 }
 
-/// Moves the keyboard crosshair by one step inside the active display.
 fn move_crosshair(state: &mut CaptureState, vk: u16) {
     let Some(display) = state.displays.get(state.active) else {
         return;
@@ -719,7 +715,6 @@ fn draw_selection_frame(hdc: HDC, rect: RECT) {
     }
 }
 
-/// Draws the dotted keyboard crosshair across the active display.
 fn draw_crosshair(hdc: HDC, accent: u32, cursor: DesktopPoint, rect: MonitorRect) {
     let x = cursor.x - rect.left;
     let y = cursor.y - rect.top;
@@ -736,7 +731,6 @@ fn draw_crosshair(hdc: HDC, accent: u32, cursor: DesktopPoint, rect: MonitorRect
     }
 }
 
-/// Draws the localized instruction band at the top of the active display.
 fn draw_caption(hdc: HDC, state: &CaptureState, display_width: i32) {
     let box_width = (display_width - CAPTION_INSET * 2).clamp(CAPTION_MIN_WIDTH, CAPTION_MAX_WIDTH);
     let left = (display_width - box_width) / 2;
@@ -920,7 +914,6 @@ fn enumerate_displays() -> Vec<MonitorRect> {
     monitors
 }
 
-/// Registers the shared overlay window class once per process.
 fn register_overlay_class() -> bool {
     static REGISTERED: Mutex<bool> = Mutex::new(false);
     let mut registered = REGISTERED.lock().unwrap_or_else(|error| error.into_inner());

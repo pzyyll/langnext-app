@@ -13,7 +13,6 @@ export function getProtocolLabel(protocolId: ProtocolId): string {
   }
 }
 
-/** Resolves the translated provider label from its definition. */
 export function getProviderLabel(provider: ProviderDefinition): string {
   return t(provider.labelKey);
 }

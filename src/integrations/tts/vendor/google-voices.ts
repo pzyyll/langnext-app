@@ -43,7 +43,6 @@ export const GOOGLE_VOICE_FAMILIES: readonly GoogleVoiceFamily[] = familiesDoc.f
   }),
 );
 
-/** Approved tiers from least to most expensive. */
 export const GOOGLE_VOICE_TIERS: readonly GoogleVoiceTier[] = GOOGLE_VOICE_FAMILIES.map(
   (family) => family.id,
 );
@@ -178,12 +177,10 @@ export function listGoogleVoices(language: LanguageId): readonly GoogleVoice[] {
   return VOICES.filter((voice) => locales.includes(voice.locale));
 }
 
-/** One catalog voice by its exact Google name. */
 export function findGoogleVoice(name: string): GoogleVoice | null {
   return VOICES_BY_NAME.get(name) ?? null;
 }
 
-/** True when the exact voice can be chosen for this app language. */
 export function isGoogleVoiceForLanguage(name: string, language: LanguageId): boolean {
   const voice = findGoogleVoice(name);
   return voice !== null && googleVoiceLocales(language).includes(voice.locale);
@@ -253,7 +250,6 @@ export function resolveGoogleVoice(
   return { ok: false, reason: "no_voice_for_preference" };
 }
 
-/** Families with at least one eligible voice for this app language. */
 export function googleFamiliesForLanguage(language: LanguageId): readonly GoogleVoiceTier[] {
   const families = new Set(listGoogleVoices(language).map((voice) => voice.family));
   return GOOGLE_VOICE_TIERS.filter((tier) => families.has(tier));
@@ -261,7 +257,6 @@ export function googleFamiliesForLanguage(language: LanguageId): readonly Google
 
 const familyLanguageCounts = new Map<GoogleVoiceTier, number>();
 
-/** App languages with at least one selectable voice in this family. */
 export function googleFamilyLanguageCount(tier: GoogleVoiceTier): number {
   const cached = familyLanguageCounts.get(tier);
   if (cached !== undefined) return cached;
@@ -272,17 +267,14 @@ export function googleFamilyLanguageCount(tier: GoogleVoiceTier): number {
   return count;
 }
 
-/** One reviewed family by its tier ID. */
 export function googleVoiceFamily(tier: GoogleVoiceTier): GoogleVoiceFamily {
   return GOOGLE_VOICE_FAMILIES.find((family) => family.id === tier)!;
 }
 
-/** Default locale shown in the picker for one app language, when published. */
 export function googleDefaultLocale(language: LanguageId): string | null {
   return DEFAULT_LOCALES[language] ?? null;
 }
 
-/** App languages with any eligible voice in the snapshot. */
 export function googleVoiceLanguageCount(): number {
   return LANGUAGE_IDS.filter((language) => listGoogleVoices(language).length > 0).length;
 }

@@ -29,7 +29,6 @@ export function canReadSelectionText(os: string): boolean {
 /** How long the reader waits before asking again: providers build their tree asynchronously. */
 const PROVIDER_RETRY_MS = 150;
 
-/** One native read, mapped to how the app sees it. */
 async function readNative(target: string, allowCopy: boolean): Promise<SelectionTextRead> {
   try {
     const answer = await SelectionTextNative.read(target, allowCopy);

@@ -15,7 +15,6 @@ import { ModelsTable } from "../models-table";
 import { createChannelEditorController, type ChannelEditorProps } from "./controller";
 import { ProviderSettingsHost } from "./provider-settings";
 
-/** Right detail pane for configuring a new channel draft or an existing provider channel. */
 export function ChannelEditor(props: ChannelEditorProps) {
   const editor = createChannelEditorController(props);
   const {

@@ -38,7 +38,6 @@ const RESPONSES_ERROR_SPEC = {
   formatPattern: /\b(?:text\.format|json_schema|structured\s+outputs?)\b/i,
 } as const;
 
-/** Collects `output_text` parts, ignoring reasoning, refusals, and tool items. */
 function responsesTextParts(payload: Record<string, unknown>): string[] {
   if (!Array.isArray(payload.output)) return [];
   const parts: string[] = [];
@@ -107,7 +106,6 @@ function hasResponsesRefusal(payload: Record<string, unknown>): boolean {
   return false;
 }
 
-/** Builds the Responses request body; `stream` selects the delivery mode. */
 function responsesBody(
   request: BufferedTextGenerationRequest,
   stream: boolean,
@@ -140,7 +138,6 @@ function responsesBody(
   return body;
 }
 
-/** Builds the Responses body for one buffered image; the user input carries text and PNG content. */
 function responsesImageBody(request: ImageTextGenerationRequest): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: requireModelId({ kind: "model", modelId: request.modelId }),

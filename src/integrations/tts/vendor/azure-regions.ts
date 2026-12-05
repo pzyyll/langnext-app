@@ -40,7 +40,6 @@ const PUBLIC_AZURE_SPEECH_REGIONS = new Set([
   "westus3",
 ]);
 
-/** Returns the canonical region id, or null when the value is not a public host region. */
 export function parseAzureSpeechRegion(value: string): string | null {
   const region = value.trim().toLowerCase();
   return PUBLIC_AZURE_SPEECH_REGIONS.has(region) ? region : null;

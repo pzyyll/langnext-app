@@ -37,7 +37,6 @@ export interface RecognizeScreenshotOptions {
   timeoutMs?: number;
 }
 
-/** One enabled OCR channel and the binding it runs with. */
 export interface OcrChannelEntry {
   id: string;
   binding: ChannelBinding<unknown>;
@@ -92,7 +91,6 @@ function definitionOf(id: string): OcrChannelDefinition | null {
   return definition === null ? null : (definition as unknown as OcrChannelDefinition);
 }
 
-/** Enabled OCR channels in priority order. */
 export function enabledOcrEntries(): readonly OcrChannelEntry[] {
   const entries: OcrChannelEntry[] = [];
   for (const id of ocrChannels.order()) {

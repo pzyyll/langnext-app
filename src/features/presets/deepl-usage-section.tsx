@@ -30,7 +30,6 @@ function usedShare(usage: DeepLUsage): number {
   return Math.round(Math.min(100, Math.max(0, share)) * 100) / 100;
 }
 
-/** Editor section that reads and shows the preset key's character usage. */
 export function DeepLUsageSection(props: DeepLUsageSectionProps) {
   const compact = () => windowSize().width < 860;
   const cardClass = () => (compact() ? "gap-4 p-4" : "gap-5 p-6");

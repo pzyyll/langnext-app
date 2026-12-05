@@ -24,13 +24,11 @@ export const BODY_FONT_POINTS = 16;
 /** Slack so a height sitting on the boundary does not flip between steps. */
 export const FONT_FIT_SLACK_POINTS = 2;
 
-/** Fit budget in points at the user's current text scale. */
 export function fontFitBudget(fontScale: number): number {
   const scale = fontScale > 0 ? fontScale : 1;
   return FONT_FIT_ROWS * BODY_FONT_POINTS * scale;
 }
 
-/** Boundary slack in points at the user's current text scale. */
 export function fontFitSlack(fontScale: number): number {
   const scale = fontScale > 0 ? fontScale : 1;
   return FONT_FIT_SLACK_POINTS * scale;

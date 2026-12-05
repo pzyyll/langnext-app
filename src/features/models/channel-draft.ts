@@ -70,7 +70,6 @@ export interface ChannelDraft {
   dispose: () => void;
 }
 
-/** Allocates a fresh in-memory channel draft prefilled from the registered provider. */
 export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
   const provider = aiRegistry.getProvider(presetId);
   const id = crypto.randomUUID();

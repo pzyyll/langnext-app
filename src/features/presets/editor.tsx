@@ -64,7 +64,6 @@ interface PresetEditorProps {
   onFieldFocus: (target: FocusableEditorField) => void;
 }
 
-/** Detail-pane editor for creating or editing a translation preset. */
 export function PresetEditor(props: PresetEditorProps) {
   const compact = () => windowSize().width < 860;
   const bodyPaddingClass = () => (compact() ? "px-4 pb-4 pt-1" : "px-6 pb-6 pt-2");

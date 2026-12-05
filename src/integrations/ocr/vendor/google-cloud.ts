@@ -135,7 +135,7 @@ function interpretSuccess(body: Record<string, unknown>): GoogleCloudOcrRecognit
   return { status: "recognized", text: annotation.text };
 }
 
-/** Creates a Cloud Vision OCR client. `fetchImpl` is the only I/O boundary. */
+/** `fetchImpl` is the only I/O boundary. */
 export function createGoogleCloudOcrClient(
   options: { fetchImpl?: FetchLike } = {},
 ): GoogleCloudOcrClient {

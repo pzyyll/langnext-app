@@ -15,7 +15,6 @@ export interface DeepLUsageStore {
   load(presetId: string, options?: { refresh?: boolean }): Promise<void>;
   /** Drops a cached value and ignores a read in flight, e.g. after the key changed. */
   forget(presetId: string): void;
-  /** Reads usage again, discarding a cached value or a read in flight. */
   reload(presetId: string): Promise<void>;
 }
 
@@ -25,7 +24,6 @@ function errorMessage(error: unknown): string {
     : t("deepl.error.invalidResponse");
 }
 
-/** Creates a usage reader over one credential source and one DeepL transport. */
 export function createDeepLUsageStore(
   readCredential: (presetId: string) => Promise<string | null>,
   fetchUsage: (apiKey: string) => Promise<DeepLUsage>,
@@ -97,7 +95,6 @@ export function createDeepLUsageStore(
 
 const client = createDeepLClient();
 
-/** Production usage store: reads each DeepL preset's stored key and asks its host. */
 export const deepLUsageStore = createDeepLUsageStore(
   (presetId) => presetsStore.readDeepLCredential(presetId),
   (apiKey) => client.getUsage({ apiKey }),

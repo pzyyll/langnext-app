@@ -9,7 +9,6 @@ import settingsOutlineIcon from "../../assets/icons/mdi--settings-outline.svg";
 import settingsSolidIcon from "../../assets/icons/mdi--settings.svg";
 import { motion } from "./motion";
 
-/** The destinations shown in the sidebar. */
 export type SidebarPage = "models" | "presets" | "settings";
 
 interface SidebarProps {

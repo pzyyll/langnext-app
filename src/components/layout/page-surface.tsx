@@ -2,7 +2,6 @@ import { createMotion, Scroll, View, type JSX } from "nsh";
 import { motion } from "../motion";
 
 interface PageSurfaceProps {
-  /** The test id the page surface carries. */
   testID?: string;
   /** Layout mode: `"column"` wraps children in a scrolling centred column; `"split"` fills horizontally for master-detail pages. */
   layout?: "column" | "split";

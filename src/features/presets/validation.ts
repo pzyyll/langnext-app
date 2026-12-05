@@ -153,7 +153,6 @@ function parseCredentialApiKey(raw: unknown, field: "deeplKey" | "googleCloudKey
   return trimmed;
 }
 
-/** Validates a preset save payload against engine, model-availability, numeric, and template rules. */
 export function validatePresetForSave(
   input: SavePresetInput,
   availableModelIds: ReadonlySet<string>,

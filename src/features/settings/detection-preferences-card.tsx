@@ -18,7 +18,6 @@ function languageItems(): SelectItem[] {
   ];
 }
 
-/** Native and preferred translation language used by an Automatic target. */
 export function DetectionPreferencesCard(props: { compact: boolean }) {
   const error = signal<string | null>(null);
   const loadError = () => languageDetectionPreferences.loadError();

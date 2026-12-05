@@ -54,7 +54,6 @@ export interface CaptureOverlayTheme {
   backdropColor: string;
 }
 
-/** What the OCR action is doing now, plus any inline message it shows. */
 export interface QuickTranslateOcrState {
   /** `selecting` covers the native overlay; `recognizing` covers the model request. */
   phase: "idle" | "selecting" | "recognizing";
@@ -96,7 +95,6 @@ export interface QuickTranslateController {
   sourceText: Accessor<string>;
   sourceDelivery: Accessor<SourceDelivery | null>;
   ocrState: Accessor<QuickTranslateOcrState>;
-  /** Why the last valid selection read delivered no text; null hides it. */
   selectionFeedback: Accessor<QuickTranslateSelectionFeedback | null>;
   /** Whether a screen capture port exists, so the Screenshot Translate action can run. */
   canStartOcr: Accessor<boolean>;
@@ -480,7 +478,6 @@ export function createQuickTranslateController(
     startPressMonitor();
   };
 
-  /** Replaces the draft with one delivered text and bumps the single delivery sequence. */
   const deliverSource = (text: string, kind: SourceDeliveryKind) => {
     const seq = lastDeliverySeq + 1;
     lastDeliverySeq = seq;
@@ -651,8 +648,6 @@ export function createQuickTranslateController(
   };
 
   /**
-   * Reads the selection captured by a drag release, after the user clicked its hint.
-   *
    * The read uses the same reader as the shortcut, so the saved copy setting applies here too.
    * A target that is no longer current opens nothing.
    */
@@ -709,8 +704,6 @@ export function createQuickTranslateController(
   };
 
   /**
-   * Reads the selected screen region and replaces the source with its text.
-   *
    * An open popup hides during selection and keeps its draft and pin. When invoked directly,
    * the native selection starts without a popup; a confirmed crop opens it for recognition.
    */
@@ -829,8 +822,6 @@ export function createQuickTranslateController(
   };
 
   /**
-   * Recognizes one image pasted into the source field and replaces the draft with its text.
-   *
    * The popup stays open. A screen selection already in progress is left alone; a recognition
    * already running is cancelled so the latest image wins.
    */

@@ -15,7 +15,6 @@ const unsupportedModels: HostServices["models"] = {
   },
 };
 
-/** One prepared call: the definition id plus the input it prepared. */
 export interface PreparedSpeech {
   channel: string;
   input: TtsChannelInput;

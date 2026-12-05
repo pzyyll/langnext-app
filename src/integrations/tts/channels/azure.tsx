@@ -21,10 +21,8 @@ import { azureVoiceForLanguage } from "../vendor/azure-voices";
 import { TTS_SAMPLE_TEXT } from "../vendor/google-cloud";
 import { TtsSamplePreview } from "./sample-preview";
 
-/** Fixed English sample voice the settings preview uses. */
 export const AZURE_SAMPLE_VOICE_NAME = "en-US-JennyNeural";
 
-/** Sample language for the fixed English sentence. */
 export const AZURE_SAMPLE_LANGUAGE: LanguageId = "en";
 
 /** Saved Azure Speech configuration: the public region that hosts its endpoint. */
@@ -32,7 +30,6 @@ export interface AzureTtsConfig {
   region: string;
 }
 
-/** Parses one stored or drafted Azure configuration into its canonical region. */
 export const azureTtsConfig: ConfigSchema<AzureTtsConfig> = {
   parse: (raw) => {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
@@ -45,7 +42,6 @@ export const azureTtsConfig: ConfigSchema<AzureTtsConfig> = {
   defaults: () => ({ region: "" }),
 };
 
-/** Existing message for each failure the Azure client can return. */
 const FAILURE_KEYS: Partial<Record<TtsFailure, TranslationKey>> = {
   text_blank: "quickTranslate.error.blankInput",
   text_too_long: "quickTranslate.speakTooLongAzure",
@@ -59,7 +55,6 @@ const FAILURE_KEYS: Partial<Record<TtsFailure, TranslationKey>> = {
   malformed: "settings.tts.failure.playback",
 };
 
-/** Azure Speech definition. */
 export const azureTtsDefinition: CapabilityChannelDefinition<
   AzureTtsConfig,
   TtsChannelInput,
@@ -129,7 +124,6 @@ export const azureTtsDefinition: CapabilityChannelDefinition<
   Settings: AzureTtsSettings,
 };
 
-/** Azure region field, credential field, and sample preview for one saved channel. */
 function AzureTtsSettings(props: ChannelSettingsProps<AzureTtsConfig>) {
   const draft = signal<AzureTtsConfig>({ region: props.binding.config.region });
 

@@ -1357,7 +1357,6 @@ test("quick reopen: restores valid cards, fallback template, languages, and auto
   );
 });
 
-/** Checks whether the header language bar shows the expected source and target labels. */
 function showsLanguagePair(
   app: Awaited<ReturnType<typeof open>>,
   sourceLanguage: Parameters<typeof getLanguageLabel>[0],

@@ -12,12 +12,10 @@ export interface ProtocolConnection {
   credential: string | null;
 }
 
-/** Catalog discovery or model endpoint target request. */
 export type RequestOperation =
   | { kind: "catalog"; queryExtras?: Record<string, string> }
   | { kind: "model"; modelId: string; stream?: boolean };
 
-/** Text-generation request executed by a registered protocol, streamed or buffered. */
 export interface TextGenerationRequest {
   modelId: string;
   system: string;
@@ -33,13 +31,11 @@ export interface BufferedTextGenerationRequest extends TextGenerationRequest {
   structuredOutput?: StructuredOutputRequest;
 }
 
-/** Buffered image attached to one vision request. */
 export interface ImageInput {
   mimeType: "image/png";
   base64: string;
 }
 
-/** Image-to-text request executed by a protocol that reads images. */
 export interface ImageTextGenerationRequest {
   modelId: string;
   system: string;
@@ -48,7 +44,6 @@ export interface ImageTextGenerationRequest {
   image: ImageInput;
 }
 
-/** Resolved HTTP method, URL, and headers for one protocol operation. */
 export interface ResolvedRequestTarget {
   method: "GET" | "POST";
   url: string;

@@ -15,7 +15,6 @@ function isLoopbackHost(hostname: string): boolean {
   return LOOPBACK_IPV4_PATTERN.test(host);
 }
 
-/** Validates an optional base URL and flags non-loopback `http://` endpoints. */
 export function inspectBaseUrl(rawValue: string): ConnectionUrlCheck {
   const trimmed = rawValue.trim();
   if (!trimmed) {
@@ -68,7 +67,6 @@ export function inspectBaseUrl(rawValue: string): ConnectionUrlCheck {
   };
 }
 
-/** Returns whether explicit insecure HTTP consent applies to the current URL root. */
 export function isInsecureHttpConfirmed(rawUrl: string, confirmedUrl: string | null): boolean {
   const check = inspectBaseUrl(rawUrl);
   return Boolean(
@@ -76,7 +74,6 @@ export function isInsecureHttpConfirmed(rawUrl: string, confirmedUrl: string | n
   );
 }
 
-/** Returns the normalized URL to retain when insecure HTTP consent is toggled. */
 export function resolveConfirmedInsecureUrl(rawUrl: string, accepted: boolean): string | null {
   if (!accepted) return null;
   const check = inspectBaseUrl(rawUrl);

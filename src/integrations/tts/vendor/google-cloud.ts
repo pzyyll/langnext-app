@@ -6,13 +6,10 @@ import type { GoogleTtsFailure, TtsResult } from "../types";
 /** Cloud Text-to-Speech REST v1 synthesize endpoint. The key travels only in a header. */
 export const GOOGLE_CLOUD_TTS_URL = "https://texttospeech.googleapis.com/v1/text:synthesize";
 
-/** Fixed English sample the settings preview sends. */
 export const TTS_SAMPLE_TEXT = "This is a voice sample.";
 
-/** Language code for {@link TTS_SAMPLE_TEXT}. */
 export const TTS_SAMPLE_LANGUAGE_CODE = "en-US";
 
-/** Documented Standard voice for {@link TTS_SAMPLE_TEXT}. */
 export const TTS_SAMPLE_VOICE_NAME = "en-US-Standard-C";
 
 /** Cloud TTS rejects input above this many UTF-8 bytes. The client does not truncate. */
@@ -95,7 +92,6 @@ function headerValue(response: HttpResponseLike, name: string): string | null {
   return headers.get(name) ?? headers.get(name.toLowerCase());
 }
 
-/** Reads a response body up to `maxBytes` before any JSON parse. */
 async function readLimitedBytes(
   response: HttpResponseLike,
   maxBytes: number,
@@ -185,7 +181,7 @@ function failureForStatus(status: number, body: unknown): GoogleCloudTtsFailure 
   return "rejected";
 }
 
-/** Creates a Cloud TTS client. `fetchImpl` is the only I/O boundary. */
+/** `fetchImpl` is the only I/O boundary. */
 export function createGoogleCloudTtsClient(
   options: { fetchImpl?: FetchLike } = {},
 ): GoogleCloudTtsClient {

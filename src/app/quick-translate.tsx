@@ -84,7 +84,6 @@ export {
   type QuickTranslateControllerOptions,
 };
 
-/** Creates the desktop Quick Translate controller backed by native cursor anchor, preferences, and clipboard access. */
 export function createQuickTranslateController(
   options: QuickTranslateControllerOptions = {},
 ): QuickTranslateController {

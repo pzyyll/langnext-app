@@ -125,7 +125,6 @@ async function writeSecret(providerId: string, secret: string | null): Promise<v
   }
 }
 
-/** Reactive read accessors for UI components. */
 export const modelsStore = {
   channels: () => channelsSignal(),
   models: () => modelsSignal(),
@@ -145,7 +144,6 @@ export const modelsStore = {
   enabledFilter: () => enabledFilterSignal(),
 };
 
-/** Loads persisted channels, models, and list filter from NSH Storage. */
 export async function loadModelsState(): Promise<void> {
   loadingSignal.set(true);
   errorSignal.set(null);

@@ -120,7 +120,6 @@ function extractAnthropicText(
   return requireGeneratedText(parts);
 }
 
-/** Builds the Messages request body; `stream` selects the delivery mode. */
 function anthropicBody(
   request: BufferedTextGenerationRequest,
   stream: boolean,
@@ -153,7 +152,6 @@ function anthropicBody(
   return body;
 }
 
-/** Builds the Messages body for one buffered image; the image block follows the instruction text. */
 function anthropicImageBody(request: ImageTextGenerationRequest): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: requireModelId({ kind: "model", modelId: request.modelId }),

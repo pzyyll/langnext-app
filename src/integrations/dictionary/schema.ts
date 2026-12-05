@@ -67,7 +67,6 @@ export const DICTIONARY_ENTRY_SCHEMA = {
   },
 } as const satisfies JsonSchema;
 
-/** Named response format contract for AI dictionary lookups. */
 export const DICTIONARY_RESPONSE_FORMAT: StructuredOutputRequest = {
   name: "dictionary_entry",
   schema: DICTIONARY_ENTRY_SCHEMA,

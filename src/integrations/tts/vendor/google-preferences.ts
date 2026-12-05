@@ -13,7 +13,6 @@ export type GoogleVoiceTierId = GoogleVoiceTier | GoogleLegacyVoiceTier;
 
 export type GoogleVoiceGenderPreference = "any" | "female" | "male";
 
-/** Voice and audio preferences for Google Cloud TTS. */
 export interface GoogleVoicePreferences {
   voiceTier: GoogleVoiceTierId;
   voiceGender: GoogleVoiceGenderPreference;
@@ -68,19 +67,16 @@ export interface GoogleAudioOptions {
   pitch?: number;
 }
 
-/** True for an approved family ID. */
 export function isGoogleVoiceTier(value: unknown): value is GoogleVoiceTier {
   return (GOOGLE_VOICE_TIERS as readonly unknown[]).includes(value);
 }
 
-/** True for an approved or formerly recognized family ID. */
 export function isRecognizedGoogleVoiceTier(value: unknown): value is GoogleVoiceTierId {
   return (
     isGoogleVoiceTier(value) || (GOOGLE_LEGACY_VOICE_TIERS as readonly unknown[]).includes(value)
   );
 }
 
-/** What the resolved family can apply from the saved audio preferences. */
 export function googleAudioSupport(tier: GoogleVoiceTierId): {
   speakingRate: boolean;
   pitch: boolean;
@@ -196,7 +192,6 @@ function parseOverrides(
   return { ok: true, overrides };
 }
 
-/** Validates and normalizes stored or drafted Google voice preferences. */
 export function parseGoogleVoicePreferences(
   value: unknown,
   options: ParseGoogleVoicePreferencesOptions = {},

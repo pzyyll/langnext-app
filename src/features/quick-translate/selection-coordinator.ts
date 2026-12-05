@@ -48,7 +48,6 @@ export interface DictionarySelectionCoordinator {
   suppressPill: () => void;
 }
 
-/** Coordinates debounced selection pill visibility, context extraction, and lookup invocation across surfaces. */
 export function createDictionarySelectionCoordinator(options: {
   session: QuickTranslateSession;
   isSuppressed?: Accessor<boolean>;

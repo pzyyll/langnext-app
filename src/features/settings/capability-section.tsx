@@ -830,7 +830,6 @@ function CapabilityDetail(props: CapabilityDetailProps) {
   );
 }
 
-/** One capability's settings section: priority list or one channel's detail. */
 export function CapabilitySection(props: CapabilitySectionProps) {
   const credentialStates = signal<Record<string, CredentialState>>({});
   const addDialogOpen = signal(false);

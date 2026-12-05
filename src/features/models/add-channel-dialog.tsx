@@ -16,7 +16,6 @@ interface AddChannelDialogProps {
   onClose?: () => void;
 }
 
-/** Modal picker for choosing a registered provider before configuring the channel draft. */
 export function AddChannelDialog(props: AddChannelDialogProps) {
   let firstCardNode: ViewRef | null = null;
   const providers = [...aiRegistry.listProviders()];

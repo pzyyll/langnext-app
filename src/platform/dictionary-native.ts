@@ -64,14 +64,12 @@ export interface LocalLookup {
   indexPending?: boolean;
 }
 
-/** Result of one native index build pass. */
 export interface LocalIndexReport {
   indexed: number;
   skipped: number;
   failed: number;
 }
 
-/** Index state of one configured source. */
 export interface LocalIndexStatus {
   path: string;
   state: string;
@@ -86,7 +84,6 @@ export interface LocalRenderedEntry {
   assetsDropped: boolean;
 }
 
-/** Classification of a candidate import path on disk. */
 export type LocalPathClassification = "folder" | "file" | "unsupported" | "missing";
 
 /** Native dictionary operations, narrowed for feature code and replaceable in tests. */

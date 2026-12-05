@@ -28,5 +28,4 @@ export function createDetectChannels(storage: VaultStorage): ChannelCollection {
   });
 }
 
-/** Production detection channels backed by NSH Storage and the shared registry. */
 export const detectChannels: ChannelCollection = createDetectChannels(Storage);

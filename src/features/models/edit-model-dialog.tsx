@@ -52,7 +52,6 @@ function parseOptionalPositiveInt(
   return { value: num, error: null };
 }
 
-/** Modal dialog for per-model display name, API type, capabilities, and token limits. */
 export function EditModelDialog(props: EditModelDialogProps) {
   const displayNameOverride = signal("");
   const apiTypeOverride = signal(MODEL_DEFAULT_API_VALUE);

@@ -25,7 +25,6 @@ interface AddModelDialogProps {
   onSubmit: (input: AddModelSubmission) => Promise<void> | void;
 }
 
-/** Modal dialog for manually registering a model under a channel. */
 export function AddModelDialog(props: AddModelDialogProps) {
   const modelKey = signal("");
   const displayName = signal("");

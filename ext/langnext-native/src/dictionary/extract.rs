@@ -51,7 +51,6 @@ const BLOCK_TAGS: &[&str] = &[
     "ul",
 ];
 
-/// Builds the summary shown on the dictionary card.
 pub(crate) fn summarize(term: &str, record: &[u8]) -> LocalSummary {
     let html = String::from_utf8_lossy(record);
     let html = Html::parse_fragment(&html);

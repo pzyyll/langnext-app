@@ -13,7 +13,6 @@ const unsupportedModels: HostServices["models"] = {
   },
 };
 
-/** Wraps one call's credential and the host fetch boundary for a TTS definition. */
 export function ttsHostServices(
   credential: CredentialRecord | null,
   fetchImpl?: HostServices["fetchImpl"],

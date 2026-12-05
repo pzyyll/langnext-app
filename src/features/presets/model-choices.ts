@@ -26,7 +26,6 @@ function formatChoiceLabel(channel: ProviderChannel, model: ProviderModel): stri
   });
 }
 
-/** Reads enabled, non-missing, purpose-capable, supported models from enabled channels. */
 export function readAvailableModelChoices(purpose: ModelPurpose = "text"): ModelChoice[] {
   if (modelsStore.channelsError() !== null) {
     return [];
@@ -163,7 +162,6 @@ export type PresetChannelMark =
   | { kind: "google-web" }
   | { kind: "provider"; presentation: ProviderPresentation };
 
-/** Resolves the channel mark for an engine and the model it translates with. */
 export function resolvePresetChannelMark(
   engineKind: PresetEngine["kind"],
   primaryModelId: string | null,
@@ -188,7 +186,6 @@ export function resolvePresetChannelMark(
   return presentation === null ? null : { kind: "provider", presentation };
 }
 
-/** Resolves a saved preset's channel mark from its engine and primary model. */
 export function presetChannelMark(
   preset: Pick<TranslationPreset, "engine">,
 ): PresetChannelMark | null {
@@ -197,7 +194,6 @@ export function presetChannelMark(
   return resolvePresetChannelMark(engine.kind, primaryModelId);
 }
 
-/** Formats a concise rail summary for a preset's ordered model list. */
 export function summarizePresetModels(modelIds: readonly string[]): string {
   if (modelIds.length === 0) {
     return t("presets.list.noModel");
@@ -212,7 +208,6 @@ export function summarizePresetModels(modelIds: readonly string[]): string {
   });
 }
 
-/** Formats a concise rail summary for any preset engine. */
 export function summarizePreset(preset: Pick<TranslationPreset, "engine">): string {
   if (preset.engine.kind === "deepl") {
     return t("presets.engine.deepl");

@@ -125,7 +125,6 @@ function unavailableOutcome(reason: string): ChainStepOutcome<LanguageId, Detect
     : { kind: "failed", failure: code };
 }
 
-/** Runs one enabled detector's readiness check and one attempt. */
 async function runDetector(
   attempt: DetectionAttempt,
   request: DetectionRequest,

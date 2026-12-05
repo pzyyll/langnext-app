@@ -10,7 +10,6 @@ export type IntegrationAxis = "protocol" | "provider" | "provider-presentation" 
 /** Capability domains that render through one shared settings host. */
 export type CapabilityId = "tts" | "ocr" | "detect" | "dictionary";
 
-/** Which saved-model purpose a capability asks for. */
 export type ModelPurpose = "text" | "image";
 
 /** Identity every definition carries into lists and detail views. */
@@ -38,7 +37,6 @@ export interface CredentialField {
 /** A channel's credential values; it never enters the configuration record or a log. */
 export type CredentialRecord = Readonly<Record<string, string>>;
 
-/** One channel as the host and a definition see it. */
 export interface ChannelBinding<C = unknown> {
   enabled: boolean;
   configured: boolean;
@@ -54,7 +52,6 @@ export interface ModelChoiceOption {
   label: string;
 }
 
-/** Whether a saved model can serve a purpose, with its label and reason when it cannot. */
 export type ModelBindingStatus =
   | { ok: true; label: string }
   | { ok: false; reason: string; label?: string };
@@ -67,7 +64,6 @@ export interface ModelConnectionRoute {
   credential: string | null;
 }
 
-/** A saved model resolved to a callable route, or the reason it is unavailable. */
 export type ResolvedModelRoute =
   | {
       ok: true;
@@ -78,7 +74,6 @@ export type ResolvedModelRoute =
     }
   | { ok: false; reason: string };
 
-/** Text request a capability sends through a saved model. */
 export interface HostTextRequest {
   modelId: string;
   system: string;
@@ -88,7 +83,6 @@ export interface HostTextRequest {
   structuredOutput?: StructuredOutputRequest;
 }
 
-/** Image request a capability sends through a saved model. */
 export interface HostImageRequest {
   modelId: string;
   system: string;
@@ -97,7 +91,6 @@ export interface HostImageRequest {
   image: { mimeType: "image/png"; base64: string };
 }
 
-/** One call's cancellation and timeout policy. */
 export interface HostCallOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -139,7 +132,6 @@ export interface ChannelSettingsHost {
   audio?: ChannelAudioHost;
 }
 
-/** Controlled values a definition's Settings component renders and reports. */
 export interface ChannelSettingsProps<C = unknown> {
   /** The current settings: a draft for manual save, otherwise the saved values. */
   binding: ChannelBinding<C>;
@@ -172,7 +164,6 @@ export interface ChannelSaveDraft<C = unknown> {
   resolveModelBinding?: (modelId: string, purpose: ModelPurpose) => ModelBindingStatus;
 }
 
-/** Everything one capability call receives: its credential plus host services. */
 export interface HostServices {
   /** Credential read for this single channel call; never exposes other channel refs. */
   credential: CredentialRecord | null;
@@ -181,25 +172,20 @@ export interface HostServices {
   log: Logger;
 }
 
-/** Whether a configured channel can run now, and why not when it cannot. */
 export type Readiness = { ready: true } | { ready: false; reason: string };
 
-/** A configuration or credential validation result. */
 export type ValidationResult = { ok: true } | { ok: false; key: TranslationKey; field?: string };
 
-/** A request the definition prepared, or the reason it cannot run. */
 export type PrepareResult<In> = { ok: true; input: In } | { ok: false; message: string };
 
 /** A store action result with a localization key and its resolved message. */
 export type Result = { ok: true } | { ok: false; key: string; message: string };
 
-/** What a save does with the channel's stored credential. */
 export type CredentialInput =
   | { mode: "keep" }
   | { mode: "replace"; value: CredentialRecord }
   | { mode: "clear" };
 
-/** One capability channel: metadata, configuration, runtime hooks, and optional Settings. */
 export interface CapabilityChannelDefinition<
   C = unknown,
   In = unknown,

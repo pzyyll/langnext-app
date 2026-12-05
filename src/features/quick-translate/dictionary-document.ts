@@ -139,12 +139,9 @@ function buildHtml(
 }
 
 /**
- * Wraps a sanitized entry fragment in the offline document.
- *
  * The budget covers the final HTML, including the wrapper, theme CSS, and any
- * Base64 assets the fragment already holds. Both encodings count: WebView2 takes
- * the HTML string as UTF-16, while a byte budget also has to hold for UTF-8.
- * An oversize result means the caller must retry without optional assets.
+ * Base64 assets; both UTF-16 (WebView2) and UTF-8 bytes count, and an oversize
+ * result means the caller retries without optional assets.
  */
 export function buildEntryDocument(
   fragment: string,

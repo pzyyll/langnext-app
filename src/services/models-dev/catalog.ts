@@ -30,7 +30,6 @@ const httpFetch = createHttpFetch({ scope: "models-dev/catalog" });
 /** Local asset reads have nothing to abort. */
 const NEVER_ABORTED = new AbortController().signal;
 
-/** Capability flags and token limits the catalog reports for one model. */
 export interface CatalogFacts {
   text: boolean;
   image: boolean;
@@ -46,7 +45,6 @@ export interface CatalogIndex {
   lookup(modelKey: string, providerId: string | null): CatalogFacts | null;
 }
 
-/** One downloaded models.dev document and the time it was written. */
 export interface DownloadedCatalog {
   /** Raw models.dev JSON, the same document shape as the bundled snapshot. */
   body: string;
@@ -172,7 +170,6 @@ export function loadCatalog(): Promise<CatalogIndex | null> {
   return defaultCatalog.load();
 }
 
-/** Builds the lookup index from catalog facts keyed by full model ID. */
 function buildIndex(models: Record<string, CatalogFacts>): CatalogIndex {
   const byFullId = new Map<string, CatalogFacts>();
   const byBareId = new Map<string, CatalogFacts>();

@@ -39,14 +39,12 @@ export {
 
 export type DictionaryFullEntryFallback = "oversize" | "unavailable";
 
-/** A link action read from the rendered entry. */
 export interface DictionaryLinkAction {
   /** The target headword; null for a fragment-only link. */
   key: string | null;
   anchor: string | null;
 }
 
-/** Asks the current document to report one anchor's document offset. */
 export interface DictionaryAnchorRequest {
   name: string;
   seq: number;
@@ -72,9 +70,7 @@ export interface DictionaryFullEntryProps {
   onFallback: (reason: DictionaryFullEntryFallback) => void;
   /** The user went back from the initial full entry. */
   onClose: () => void;
-  /** A rendered link asks the host to navigate or to reveal a fragment. */
   onLink?: (action: DictionaryLinkAction) => void;
-  /** Asks this document to report the named anchor's offset. */
   anchorRequest?: DictionaryAnchorRequest | null;
   /** The active document reported an anchor offset, in document points. */
   onAnchor?: (offset: number) => void;
@@ -86,7 +82,6 @@ export interface DictionaryFullEntryProps {
   windowVisible?: Accessor<boolean>;
 }
 
-/** The entry document theme from the app tokens, for both light and dark appearance. */
 export function dictionaryEntryTheme(canvas: "page" | "drawer" = "page"): EntryDocumentTheme {
   return {
     background: canvas === "drawer" ? token("surface-subtle") : token("background"),
@@ -100,7 +95,6 @@ export function dictionaryEntryTheme(canvas: "page" | "drawer" = "page"): EntryD
   };
 }
 
-/** The full-entry WebView with a scoped same-dictionary history. */
 export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const steps = signal<FullEntryStep[]>([]);
   const phase = signal<"loading" | "ready" | "inactive">("loading");

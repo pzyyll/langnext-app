@@ -52,7 +52,6 @@ export interface QuickTranslateLanguageBarProps {
   align?: "start" | "end";
 }
 
-/** Header language capsule with inline source/target Select pickers and a swap action. */
 export function QuickTranslateLanguageBar(props: QuickTranslateLanguageBarProps) {
   const sourceOpen = signal(false);
   const targetOpen = signal(false);

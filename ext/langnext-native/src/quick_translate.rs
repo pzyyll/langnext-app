@@ -97,7 +97,6 @@ const MAX_PENDING_GESTURES: usize = 4;
 /// Raw Input mouse button-down flags: left, right, middle, back (4) and forward (5).
 const MOUSE_PRESS_FLAGS: u16 = 0x0001 | 0x0004 | 0x0010 | 0x0040 | 0x0100;
 
-/// Whether Raw Input mouse `button_flags` report any button going down.
 pub const fn is_mouse_press(button_flags: u16) -> bool {
     button_flags & MOUSE_PRESS_FLAGS != 0
 }
@@ -129,7 +128,6 @@ pub struct Modifiers {
 }
 
 impl Modifiers {
-    /// No modifiers pressed.
     pub const NONE: Self = Self {
         ctrl: false,
         alt: false,
@@ -137,7 +135,6 @@ impl Modifiers {
         win: false,
     };
 
-    /// Only Ctrl pressed.
     pub const CTRL: Self = Self {
         ctrl: true,
         alt: false,
@@ -145,7 +142,6 @@ impl Modifiers {
         win: false,
     };
 
-    /// Returns true strictly when Ctrl is pressed without Alt, Shift, or Win.
     pub const fn is_strict_ctrl(self) -> bool {
         self.ctrl && !self.alt && !self.shift && !self.win
     }
@@ -177,7 +173,6 @@ pub struct DoubleCopyRecognizer {
 }
 
 impl DoubleCopyRecognizer {
-    /// Creates an idle recognizer.
     pub const fn new() -> Self {
         Self {
             ctrl_mask: 0,
@@ -189,7 +184,6 @@ impl DoubleCopyRecognizer {
         }
     }
 
-    /// Clears tracked modifier state, C key-down latch, and any pending first Ctrl+C press.
     pub fn reset(&mut self) {
         self.ctrl_mask = 0;
         self.alt_mask = 0;
@@ -199,7 +193,6 @@ impl DoubleCopyRecognizer {
         self.pending = None;
     }
 
-    /// Returns the currently tracked modifier summary.
     pub const fn modifiers(&self) -> Modifiers {
         Modifiers {
             ctrl: self.ctrl_mask != 0,
@@ -209,7 +202,6 @@ impl DoubleCopyRecognizer {
         }
     }
 
-    /// Clears non-Ctrl modifier latches if the OS reports those keys are no longer held.
     pub fn clear_stale_modifiers(
         &mut self,
         alt_still_down: bool,
@@ -374,7 +366,6 @@ impl DoubleCopyRecognizer {
     }
 }
 
-/// Waits off the engine thread for the clipboard sequence number to reflect a copy from either press.
 pub fn settle_clipboard_copy<FSeq, FCancel>(
     seq_before_first: u32,
     seq_at_second: u32,
@@ -774,7 +765,6 @@ fn platform_cursor_anchor() -> Option<CursorAnchor> {
     monitor_anchor(point)
 }
 
-/// Display ID and offset of screen point `point` from that display's origin.
 #[cfg(windows)]
 fn monitor_anchor(point: windows_sys::Win32::Foundation::POINT) -> Option<CursorAnchor> {
     use windows_sys::Win32::Graphics::Gdi::{
@@ -893,7 +883,6 @@ fn is_vkey_async_down(vkey: u16) -> bool {
     (unsafe { GetAsyncKeyState(i32::from(vkey)) } as u16 & 0x8000) != 0
 }
 
-/// Reads the Raw Input event `lparam` names, or `None` when it cannot be read.
 #[cfg(windows)]
 fn read_raw_input(
     lparam: windows_sys::Win32::Foundation::LPARAM,
@@ -960,7 +949,6 @@ fn read_raw_input(
     Some(raw)
 }
 
-/// Feeds one Raw Input event to the double-copy recognizer and clipboard settle.
 #[cfg(windows)]
 fn handle_keyboard_input(
     raw: &windows_sys::Win32::UI::Input::RAWINPUT,
@@ -1048,7 +1036,6 @@ fn platform_start_double_copy(_session: Arc<WorkerSession>) -> Result<Box<dyn Fn
     Err("Double copy is only supported on Windows.".to_owned())
 }
 
-/// Reports the newest global mouse button press to `session`.
 #[cfg(windows)]
 fn handle_pointer_press(
     raw: &windows_sys::Win32::UI::Input::RAWINPUT,
@@ -1072,7 +1059,6 @@ fn handle_pointer_press(
     session.signal.send_latest(press);
 }
 
-/// The cursor's display and physical offset now, located as `cursor_anchor` locates it.
 #[cfg(windows)]
 fn cursor_pointer_press() -> Option<PointerPress> {
     use windows_sys::Win32::Foundation::POINT;
@@ -1123,7 +1109,6 @@ thread_local! {
 
 #[cfg(windows)]
 impl SelectionHook {
-    /// Whether the pointer currently shows the standard text I-beam.
     fn is_ibeam(&self) -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             CURSOR_SHOWING, CURSORINFO, GetCursorInfo,
@@ -1142,7 +1127,6 @@ impl SelectionHook {
         info.flags & CURSOR_SHOWING != 0 && info.hCursor as isize == self.ibeam
     }
 
-    /// Locates `point` on a display and reports it to the engine thread.
     fn publish(&self, kind: SelectionGestureKind, point: windows_sys::Win32::Foundation::POINT) {
         if self.session.is_stopped() {
             return;
@@ -1192,7 +1176,6 @@ impl SelectionHook {
     }
 }
 
-/// Whether the foreground window belongs to this process.
 #[cfg(windows)]
 fn foreground_is_langnext() -> bool {
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
@@ -1522,7 +1505,6 @@ fn platform_start_raw_input(
     }))
 }
 
-/// The `RIDEV_REMOVE` devices that release the sinks `usages` registered.
 #[cfg(windows)]
 fn raw_input_devices_to_remove(
     usages: &[(u16, u16)],

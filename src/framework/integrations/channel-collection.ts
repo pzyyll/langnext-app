@@ -186,7 +186,6 @@ function serialize(record: StoredCollection): string {
   });
 }
 
-/** Creates one capability's channel collection over injected storage and vault. */
 export function createChannelCollection(options: ChannelCollectionOptions): ChannelCollection {
   const { capability, storage, storageKey, vault, definitions, policy } = options;
   const stateSignal = signal<StoredCollection>(emptyCollection());

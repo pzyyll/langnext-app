@@ -21,13 +21,11 @@ export type OcrChannelOutcome =
   /** A vendor failure code the channel's `failureKey` maps to copy. */
   | { status: "failed"; failure: string };
 
-/** Reads one credential field as trimmed text; a missing field is empty. */
 export function credentialValue(credential: CredentialRecord | null, key: string): string {
   const value = credential?.[key];
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** True for a JSON object that is not an array. */
 export function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

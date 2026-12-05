@@ -55,7 +55,6 @@ const CANTONESE_SAMPLE = "呢個係一個聲音示範。";
 /** Default sample language when the Google settings page opens. */
 export const GOOGLE_SAMPLE_LANGUAGE: LanguageId = "en";
 
-/** The fixed sample sentence for one resolved voice locale. */
 export function googleSampleText(language: LanguageId, locale: string): string {
   if (locale.startsWith("yue-")) return CANTONESE_SAMPLE;
   return SAMPLES[language];

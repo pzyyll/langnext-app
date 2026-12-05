@@ -13,7 +13,6 @@ const SEVERITY: Record<LogLevel, number> = { error: 0, warn: 1, info: 2 };
 
 const level = signal<LogLevel>("warn");
 
-/** The lowest level the app's log calls write now. */
 export function logLevel(): LogLevel {
   return level();
 }

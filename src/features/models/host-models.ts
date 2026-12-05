@@ -22,7 +22,6 @@ export interface TextHostModelsOptions {
   ) => Promise<string>;
 }
 
-/** Converts a saved model resolution into the normalized route consumed by capability channels. */
 export function toResolvedModelRoute(resolved: SavedModelRequestResolution): ResolvedModelRoute {
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   return {
@@ -39,7 +38,6 @@ export function toResolvedModelRoute(resolved: SavedModelRequestResolution): Res
   };
 }
 
-/** Converts a normalized route connection back into an AI client connection descriptor. */
 export function toAiClientInput(connection: ModelConnectionRoute): AiClientInput {
   return {
     providerTypeId: connection.providerTypeId as AiClientInput["providerTypeId"],

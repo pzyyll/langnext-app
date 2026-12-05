@@ -12,7 +12,6 @@ import { ttsHostServices } from "./host";
 
 type PreviewPhase = "idle" | "loading" | "playing";
 
-/** One channel's sample button and its failure line. */
 export interface TtsSamplePreviewProps<C> {
   definition: CapabilityChannelDefinition<C, TtsChannelInput, TtsSynthesis>;
   /** Draft binding; read at press time so a preview reflects unsaved edits. */
@@ -28,7 +27,6 @@ export interface TtsSamplePreviewProps<C> {
   labelTestID?: string;
 }
 
-/** Plays one fixed sample through the definition's own prepare and execute hooks. */
 export function TtsSamplePreview<C>(props: TtsSamplePreviewProps<C>) {
   const phase = signal<PreviewPhase>("idle");
   const error = signal<string | null>(null);

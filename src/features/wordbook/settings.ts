@@ -348,5 +348,4 @@ export function createWordbookSettingsStore(storage: WordbookSettingsStorage) {
   };
 }
 
-/** The Wordbook binding used by Settings and Quick Translate. */
 export const wordbookSettingsStore = createWordbookSettingsStore(Storage);

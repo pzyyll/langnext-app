@@ -13,7 +13,6 @@ export interface ScreenCaptureOverlayConfig {
   backdropColor: string;
 }
 
-/** How one screen selection ended. */
 export type ScreenCaptureOutcome =
   | { status: "captured"; png: Uint8Array }
   | { status: "cancelled" }
@@ -38,7 +37,6 @@ export function canCaptureScreen(os: string): boolean {
 /** Requests are numbered so one cancellation can never end another session. */
 let nextRequestId = 1;
 
-/** Production screen selection over the native `ScreenCaptureNative` module. */
 export const ScreenCapture: ScreenCapturePort = {
   async capture({ signal, overlay }) {
     if (!canCaptureScreen(platform.os)) return { status: "unavailable" };

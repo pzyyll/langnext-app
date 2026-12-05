@@ -15,9 +15,7 @@ import { FormField } from "../../../modules/ai/ui/form-field";
 import { CapabilitySection } from "../capability-section";
 import { loadLanguage } from "../language";
 
-/** The collection key the tests seed and read. */
 export const CAPABILITY_TEST_STORAGE_KEY = "integrations.test.v1";
-/** The vault namespace the tests seed and read. */
 export const CAPABILITY_TEST_VAULT_NAMESPACE = "secret.test";
 
 interface TestConfig {

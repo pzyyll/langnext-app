@@ -29,7 +29,6 @@ pub struct MonitorRect {
 }
 
 impl MonitorRect {
-    /// Builds a display rectangle from its desktop edges.
     pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Self {
         Self {
             left,
@@ -39,12 +38,10 @@ impl MonitorRect {
         }
     }
 
-    /// Whether this display has a positive capture area.
     pub fn has_area(&self) -> bool {
         self.right > self.left && self.bottom > self.top
     }
 
-    /// Whether desktop `point` falls inside this display.
     pub fn contains(&self, point: DesktopPoint) -> bool {
         i64::from(point.x) >= i64::from(self.left)
             && i64::from(point.x) < i64::from(self.right)
@@ -52,7 +49,6 @@ impl MonitorRect {
             && i64::from(point.y) < i64::from(self.bottom)
     }
 
-    /// Pixel count of this display, or zero when it is degenerate.
     pub fn pixel_count(&self) -> u64 {
         if !self.has_area() {
             return 0;
@@ -154,7 +150,6 @@ pub struct ScreenCaptureResult {
 }
 
 impl ScreenCaptureResult {
-    /// A confirmed selection with its cropped PNG.
     pub fn captured(png: Vec<u8>) -> Self {
         Self {
             status: ScreenCaptureStatus::Captured,
@@ -162,7 +157,6 @@ impl ScreenCaptureResult {
         }
     }
 
-    /// A cancelled session; no image was taken.
     pub fn cancelled() -> Self {
         Self {
             status: ScreenCaptureStatus::Cancelled,
@@ -170,7 +164,6 @@ impl ScreenCaptureResult {
         }
     }
 
-    /// A crop whose PNG exceeds the upload limit.
     pub fn too_large() -> Self {
         Self {
             status: ScreenCaptureStatus::TooLarge,
@@ -178,7 +171,6 @@ impl ScreenCaptureResult {
         }
     }
 
-    /// A session Windows or the overlay could not complete.
     pub fn failed() -> Self {
         Self {
             status: ScreenCaptureStatus::Failed,

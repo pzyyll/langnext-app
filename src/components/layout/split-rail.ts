@@ -24,7 +24,6 @@ export interface SplitRailStorage {
   setItem(key: string, value: string): Promise<void>;
 }
 
-/** Clamps a user-chosen rail width to the supported storage bounds. */
 export function clampStoredRailWidth(width: number): number {
   return Math.round(Math.min(MAX_RAIL_WIDTH, Math.max(MIN_RAIL_WIDTH, width)));
 }

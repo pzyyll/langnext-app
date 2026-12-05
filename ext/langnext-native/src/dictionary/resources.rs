@@ -32,7 +32,6 @@ impl<'a> DictionaryResources<'a> {
         }
     }
 
-    /// Resolves loose files relative to the folder that holds this MDX.
     pub(crate) fn for_dictionary(mut self, mdx_path: &Path) -> Self {
         self.loose_root = mdx_path.parent().map(Path::to_path_buf);
         self
@@ -211,7 +210,6 @@ fn resolve_in_archive(mdd: &Mdd, key: &str) -> Option<String> {
     None
 }
 
-/// Whether a dictionary folder holds a non-dictionary file.
 fn has_loose_files(folder: &Path) -> bool {
     let Ok(entries) = fs::read_dir(folder) else {
         return false;
@@ -289,7 +287,6 @@ pub(crate) fn numbered_mdds(mdx_path: &Path) -> Vec<PathBuf> {
     archives.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Whether a source has any resource archive or loose file.
 pub(crate) fn has_resources(mdx_path: &Path) -> bool {
     mdx_path.parent().is_some_and(has_loose_files)
         || companion_mdd(mdx_path).is_some()

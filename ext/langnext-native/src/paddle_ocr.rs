@@ -238,12 +238,10 @@ pub mod installer {
     /// Revision directory under `models/paddle-ocr/`.
     pub const MODEL_REVISION: &str = "pp-ocrv6-small-v1";
 
-    /// Returns the published model directory under `root`.
     pub fn published_dir(root: &Path) -> PathBuf {
         root.join(MODEL_REVISION)
     }
 
-    /// Returns the staging directory under `root`.
     pub fn staging_dir(root: &Path) -> PathBuf {
         root.join(".staging")
     }
@@ -252,12 +250,10 @@ pub mod installer {
         root.join(".backup")
     }
 
-    /// Checks whether all published model files exist and match their SHA-256 digests.
     pub fn ready(root: &Path, assets: &[ModelAssetSpec]) -> bool {
         model_files::all_verified(&published_dir(root), assets)
     }
 
-    /// Appends a bounded download chunk to staging for asset `id`.
     pub fn append_chunk(
         root: &Path,
         assets: &[ModelAssetSpec],
@@ -269,7 +265,6 @@ pub mod installer {
         model_files::append_chunk(&staging_dir(root), asset, offset, chunk, INSTALL_ERROR)
     }
 
-    /// Verifies and finalizes a staged asset file inside `.staging`.
     pub fn finish_asset(root: &Path, assets: &[ModelAssetSpec], id: u32) -> Result<(), String> {
         let asset = assets.get(id as usize).ok_or(INSTALL_ERROR)?;
         model_files::finish_asset(&staging_dir(root), asset, INSTALL_ERROR)
@@ -431,7 +426,6 @@ mod platform {
     }
 
     impl PaddleOcrRuntime {
-        /// Opens and validates PP-OCRv6 Small detection, recognition, and dictionary assets.
         pub fn open(directory: &Path) -> Result<Self, PaddleOcrError> {
             let det = directory.join(DET_FILE);
             let rec = directory.join(REC_FILE);
@@ -606,12 +600,10 @@ mod platform {
     pub struct PaddleOcrRuntime;
 
     impl PaddleOcrRuntime {
-        /// Returns `Unsupported` on non-Windows platforms.
         pub fn open(_directory: &Path) -> Result<Self, PaddleOcrError> {
             Err(PaddleOcrError::Unsupported)
         }
 
-        /// Returns `Unsupported` on non-Windows platforms.
         pub fn recognize_png(&mut self, _png: &[u8]) -> Result<Option<String>, PaddleOcrError> {
             Err(PaddleOcrError::Unsupported)
         }

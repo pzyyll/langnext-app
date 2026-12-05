@@ -49,12 +49,10 @@ const FAILURE_KEYS: Record<string, TranslationKey> = {
   failed: "languageDetection.failure.failed",
 };
 
-/** Maps a detection failure code onto its existing recovery message key. */
 export function detectionFailureKey(failure: string): TranslationKey | null {
   return FAILURE_KEYS[failure] ?? null;
 }
 
-/** Whether a string is a failure one channel can report. */
 export function isDetectionChannelFailure(value: string): value is DetectionChannelFailure {
   return (
     value === "no_eligible_model" ||

@@ -23,7 +23,6 @@ function focusTarget(node: ViewRef | null | undefined) {
   setAccessibilityFocus(node);
 }
 
-/** Lists the channels this build has not added yet and returns the chosen id. */
 export function CapabilitySectionAddDialog(props: CapabilitySectionAddDialogProps) {
   const cardRefs: Record<string, ViewRef> = {};
 

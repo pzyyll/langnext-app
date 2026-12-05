@@ -31,7 +31,6 @@ interface PromptTemplatesProps {
 
 const TEMPLATE_VARIABLES = "{{source_language}}, {{target_language}}, {{text}}";
 
-/** Editor card for managing multiple named prompt templates and the preset's default template. */
 export function PromptTemplates(props: PromptTemplatesProps) {
   const compact = () => windowSize().width < 860;
   const cardClass = () => (compact() ? "gap-4 p-4" : "gap-5 p-6");

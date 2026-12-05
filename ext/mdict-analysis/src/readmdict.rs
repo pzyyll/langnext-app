@@ -408,7 +408,6 @@ typed_dictionary!(Mdx, "An MDX dictionary with text records.");
 typed_dictionary!(Mdd, "An MDD archive with binary resource records.");
 
 impl Mdx {
-    /// Opens an MDX file, or reports why it cannot be opened.
     pub fn try_new(
         path: impl AsRef<Path>,
         encoding: Option<&str>,
@@ -424,7 +423,6 @@ impl Mdx {
         )
     }
 
-    /// Opens an MDX file with host limits.
     pub fn try_new_with_limits(
         path: impl AsRef<Path>,
         encoding: Option<&str>,
@@ -464,12 +462,10 @@ impl Mdx {
 }
 
 impl Mdd {
-    /// Opens an MDD file, or reports why it cannot be opened.
     pub fn try_new(path: impl AsRef<Path>, passcode: Option<Passcode<'_>>) -> Result<Self> {
         Self::try_new_with_limits(path, passcode, Limits::default())
     }
 
-    /// Opens an MDD file with host limits.
     pub fn try_new_with_limits(
         path: impl AsRef<Path>,
         passcode: Option<Passcode<'_>>,
@@ -507,7 +503,6 @@ impl MDict {
         )
     }
 
-    /// Opens an MDX or MDD file with host limits.
     pub fn try_new_with_limits(
         fname: &Path,
         encoding: Option<&str>,
@@ -709,12 +704,10 @@ impl MDict {
             .collect()
     }
 
-    /// Looks up every entry stored under the exact key, in dictionary order.
     pub fn lookup_all(&self, key: &str) -> Result<Vec<Item>> {
         self.lookup_all_bytes(key.as_bytes())
     }
 
-    /// Looks up every entry stored under the raw key bytes.
     pub fn lookup_all_bytes(&self, key: &[u8]) -> Result<Vec<Item>> {
         let mut items = Vec::new();
         for (_, record) in self.records_for_key(key)? {
@@ -729,7 +722,6 @@ impl MDict {
         self.record_range(start, end.unwrap_or(u64::MAX))
     }
 
-    /// Decodes the record between `start` and `end`.
     fn record_range(&self, start: u64, end: u64) -> Result<Vec<u8>> {
         if end != u64::MAX && end < start {
             return Err(Error::format("record range is reversed"));

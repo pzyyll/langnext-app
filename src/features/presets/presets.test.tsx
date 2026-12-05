@@ -40,7 +40,6 @@ function makeGoogleCloudPresetRecord(
   };
 }
 
-/** Picks a preset type in the Add Preset picker and waits for the editor. */
 async function choosePresetType(
   app: App,
   kind: "ai" | "deepl" | "deeplx" | "google-cloud" | "google-web",
@@ -50,12 +49,10 @@ async function choosePresetType(
   await app.waitUntil(() => !app.shows("id:add-preset-dialog"));
 }
 
-/** Waits for the preset editor detail pane. */
 async function waitForPresetEditor(app: App) {
   await app.waitFor("id:preset-title");
 }
 
-/** The selected preset's title, as the editor header shows it. */
 function presetTitle(app: App): string {
   return app.accessibility("id:preset-title")?.name ?? "";
 }

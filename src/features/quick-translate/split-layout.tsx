@@ -14,7 +14,6 @@ export interface EffectiveAsideWidthOptions {
   screenMaxWidth?: number;
 }
 
-/** Resolves the aside width and max drag bound against screen budget and user preference. */
 export function resolveEffectiveAsideWidth(options: EffectiveAsideWidthOptions): {
   width: number;
   maxWidth: number;
@@ -35,7 +34,6 @@ export interface AsideFitHeightOptions {
   screenMaxHeight?: number;
 }
 
-/** Caps the dictionary aside's height contribution against the display work area and max cap. */
 export function resolveAsideFitHeight(options: AsideFitHeightOptions): number {
   const maxHeight = Math.round(
     Math.max(
@@ -48,16 +46,13 @@ export function resolveAsideFitHeight(options: AsideFitHeightOptions): number {
   );
 }
 
-/** Which body the drawer currently shows. */
 export type DrawerBodyMode = "summary" | "full";
 
 export interface DrawerNaturalHeightOptions {
   mode: DrawerBodyMode;
-  /** Measured body height of the summary entry. */
   summaryBodyHeight: number;
   /** Measured content height of the active full entry, or null before its first report. */
   fullEntryBodyHeight: number | null;
-  /** Drawer header and source/tab bar that surround the body. */
   controlsHeight: number;
 }
 
@@ -86,7 +81,6 @@ export interface QuickTranslateSplitLayoutProps {
   drawer: JSX.Element;
 }
 
-/** Horizontal split with the translation stream on the left and a resizable dictionary aside on the right. */
 export function QuickTranslateSplitLayout(props: QuickTranslateSplitLayoutProps) {
   return (
     <ResizablePanelGroup
