@@ -1,4 +1,3 @@
-// ABOUTME: Test app for the shared capability settings host with fake channels.
 import { mount, signal, Storage, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import cubeIcon from "../../../../assets/icons/cube-outline.svg";

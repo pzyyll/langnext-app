@@ -1,5 +1,3 @@
-// ABOUTME: One dictionary pronunciation clip at a time, decoded from MDD bytes.
-// ABOUTME: Late loads for an inactive document are disposed without playing.
 import { Sound } from "nsh";
 import { join } from "path";
 import { appDataDirectory } from "../../services/app-data";

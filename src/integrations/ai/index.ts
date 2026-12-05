@@ -1,5 +1,3 @@
-// ABOUTME: Registers the built-in AI protocols, providers, and settings presentations.
-// ABOUTME: The production assembly and isolated tests call this with one registry instance.
 import { anthropicProtocol } from "../../modules/ai/protocols/anthropic";
 import { geminiProtocol } from "../../modules/ai/protocols/gemini";
 import { geminiV1BetaProtocol } from "../../modules/ai/protocols/gemini-v1beta";

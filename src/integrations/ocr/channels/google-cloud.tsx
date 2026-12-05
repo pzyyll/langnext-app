@@ -1,5 +1,3 @@
-// ABOUTME: The OCR channel that reads screenshots with Google Cloud Vision and one API key.
-// ABOUTME: The key stays in the vault, so the stored config carries no fields.
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import googleCloudIcon from "../../../../assets/icons/google-cloud.svg";

@@ -1,5 +1,3 @@
-// ABOUTME: Test-only online dictionary channel. It is not a product source.
-// ABOUTME: Popup tests register it to observe unavailable, miss, and hit requests.
 import cubeMark from "../../../../assets/icons/cube-outline.svg";
 import {
   getIntegrationRegistry,

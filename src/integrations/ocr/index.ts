@@ -1,5 +1,3 @@
-// ABOUTME: The OCR capability definitions, in catalog order.
-// ABOUTME: Startup assembly registers them; the OCR store reads them back by capability.
 import type {
   CapabilityChannelDefinition,
   IntegrationRegistry,

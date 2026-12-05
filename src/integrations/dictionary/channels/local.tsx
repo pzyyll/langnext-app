@@ -1,5 +1,3 @@
-// ABOUTME: Local MDict dictionary channel: file and folder sources read by the native module.
-// ABOUTME: Its settings preview scans the draft sources and never runs AI.
 import {
   cleanup,
   computed,

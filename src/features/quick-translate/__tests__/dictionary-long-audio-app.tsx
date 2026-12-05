@@ -1,4 +1,3 @@
-// ABOUTME: Exercises real Windows dictionary pronunciation and reports its playback outcome.
 import { mount, signal, Storage, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import type { DictionaryFullEntryReference } from "../../../integrations/dictionary";

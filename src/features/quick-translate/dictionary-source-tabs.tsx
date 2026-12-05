@@ -1,5 +1,3 @@
-// ABOUTME: Single-line horizontally scrollable dictionary tabs with a right fade and quick switcher.
-// ABOUTME: The drawer picks the hit by index; this bar only reports selection and overlay state.
 import {
   cleanup,
   effect,

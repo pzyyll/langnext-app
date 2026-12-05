@@ -1,4 +1,3 @@
-// ABOUTME: Unified local dictionary import card with browse menu, smart path input, and drop zone.
 import { signal, Text, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { basename } from "path";

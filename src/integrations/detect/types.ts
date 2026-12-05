@@ -1,5 +1,3 @@
-// ABOUTME: Shared language-detection request, answer, and failure types for detect channels.
-// ABOUTME: One bounded sample goes in; a channel answers one literal supported language ID or throws.
 import type { TranslationKey } from "nsh/i18n";
 import { isLanguageId, LANGUAGE_IDS, type LanguageId } from "../../framework/languages";
 

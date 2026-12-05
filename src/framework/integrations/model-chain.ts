@@ -1,5 +1,3 @@
-// ABOUTME: One ordered chain of saved AI models shared by capability channels and presets.
-// ABOUTME: Resolves each model in turn, skips unavailable ones, and retries only transient failures.
 import { t, type TranslationKey } from "nsh/i18n";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import { runChain, type ChainStepOutcome } from "./chain";

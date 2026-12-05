@@ -1,4 +1,3 @@
-// ABOUTME: Shows the inline budget mode that drops local assets and reports it.
 import { mount, signal, Storage, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import type { DictionaryFullEntryReference } from "../../../integrations/dictionary";

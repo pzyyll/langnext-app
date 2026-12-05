@@ -1,5 +1,3 @@
-// ABOUTME: The local dictionary full-entry view: offline WebView, scoped history, and audio.
-// ABOUTME: Missing links and audio leave the current entry in place.
 import {
   cleanup,
   colorScheme,

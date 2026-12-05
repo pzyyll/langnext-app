@@ -1,6 +1,3 @@
-// ABOUTME: The platform and JavaScript policy for the local dictionary full-entry view.
-// ABOUTME: Both decisions gate the action before any WebView is constructed.
-
 /** The separate interactive full-entry mode stays off. The read-only page still forwards entry links and sound. */
 export const FULL_ENTRY_JAVASCRIPT_APPROVED = false;
 

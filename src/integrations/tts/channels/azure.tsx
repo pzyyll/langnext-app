@@ -1,5 +1,3 @@
-// ABOUTME: Azure Speech TTS definition: region config, voice mapping, synthesis, and settings UI.
-// ABOUTME: The settings component renders fields and the sample preview; the shared host owns save.
 import { signal } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import microsoftAzureIcon from "../../../../assets/icons/microsoft-azure.svg";

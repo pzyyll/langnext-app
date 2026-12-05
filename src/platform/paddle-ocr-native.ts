@@ -1,5 +1,3 @@
-// ABOUTME: Typed native bridge for Windows local PaddleOCR model management and inference.
-// ABOUTME: Isolates native module imports so OCR and settings tests can inject doubles cleanly.
 import { PaddleOcrNative, type PaddleOcrModelAsset, type PaddleOcrResult } from "langnext-native";
 import { platform } from "nsh";
 import type { FetchLike } from "../services/http";

@@ -1,5 +1,3 @@
-// ABOUTME: Windows parity harness for drawer link navigation, anchors, and Back.
-// ABOUTME: It reads prepared fixtures and exposes the drawer term, source, and scroll.
 import { mount, signal, Storage, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import type {

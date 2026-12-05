@@ -1,5 +1,3 @@
-// ABOUTME: The keyless free Google Translate detection channel; nothing to configure or store.
-// ABOUTME: `add()` enables it immediately because it has neither config fields nor credentials.
 import { t } from "nsh/i18n";
 import googleMark from "../../../../assets/icons/google.svg";
 import type { CapabilityChannelDefinition, ConfigSchema } from "../../../framework/integrations";

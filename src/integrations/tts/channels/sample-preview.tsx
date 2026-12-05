@@ -1,5 +1,3 @@
-// ABOUTME: Shared settings preview: prepares and plays one fixed sample through the definition.
-// ABOUTME: The definition owns voice, text, and failure mapping; this component owns playback state.
 import { cleanup, effect, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../../components/ui/button";

@@ -1,5 +1,3 @@
-// ABOUTME: Windows gate for the read-only HTML/CSS dictionary entry.
-// ABOUTME: It resolves a real fixture reference and renders it without JavaScript.
 import { mount, signal, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import type { DictionaryFullEntryReference } from "../../../integrations/dictionary";

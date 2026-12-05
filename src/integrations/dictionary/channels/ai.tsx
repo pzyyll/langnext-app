@@ -1,5 +1,3 @@
-// ABOUTME: Dictionary AI channel: one prompt per lookup across an ordered saved text-model chain.
-// ABOUTME: The shared chain skips removed models and retries only transient request failures.
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import cubeMark from "../../../../assets/icons/cube-outline.svg";

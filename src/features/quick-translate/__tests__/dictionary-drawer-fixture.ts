@@ -1,4 +1,3 @@
-// ABOUTME: Shared data adapters for the Windows dictionary drawer tests.
 import type { DictionaryNative } from "langnext-native";
 import type { DictionaryEntry } from "../../../integrations/dictionary";
 import type { QuickSpeechCoordinator } from "../speech";

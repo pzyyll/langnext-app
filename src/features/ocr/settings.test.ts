@@ -1,4 +1,3 @@
-// ABOUTME: Store tests for the OCR channel collection: storage key, vault namespace, and enable policy.
 import { expect, test } from "nsh/test";
 import { registerOcrIntegrations } from "../../integrations/ocr";
 import { createIntegrationRegistry, setIntegrationRegistry } from "../../framework/integrations";

@@ -1,5 +1,3 @@
-// ABOUTME: Automatic-target language preferences and the combined detection snapshot.
-// ABOUTME: Preferences load independently; snapshot() reads the saved preferences and enabled channels.
 import { signal, Storage } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import type { ChannelBinding, Result } from "../../framework/integrations";

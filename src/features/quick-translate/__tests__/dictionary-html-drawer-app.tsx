@@ -1,5 +1,3 @@
-// ABOUTME: Windows gate for the drawer that opens a local hit as HTML/CSS.
-// ABOUTME: It uses a real native reference and asserts the read-only WebView replaces the summary.
 import { mount, signal, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import type { DictionaryEntry } from "../../../integrations/dictionary";

@@ -1,5 +1,3 @@
-// ABOUTME: The language detection channel collection: storage key, vault namespace, and policy.
-// ABOUTME: Google adds enabled immediately; AI and Google Cloud enable on their first successful save.
 import { Storage } from "nsh";
 import {
   createChannelCollection,

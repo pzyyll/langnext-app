@@ -1,5 +1,3 @@
-// ABOUTME: Pure path normalization and file:// URI parsing helpers for local dictionary imports.
-
 /** Whether a path ends with `.mdx` (case-insensitive). */
 export function hasMdxExtension(path: string): boolean {
   return /\.mdx$/i.test(path.trim());

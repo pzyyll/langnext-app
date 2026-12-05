@@ -1,5 +1,3 @@
-// ABOUTME: Language detection: one bounded sample through enabled channels in priority order.
-// ABOUTME: Channel readiness and execution live in the detect definitions; failures fall through.
 import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
 import type { AiClientCallOptions, AiClientInput } from "../../modules/ai/runtime/client";
 import type { FetchLike } from "../../services/http";

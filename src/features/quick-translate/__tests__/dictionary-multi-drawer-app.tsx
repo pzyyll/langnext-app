@@ -1,5 +1,3 @@
-// ABOUTME: Two dictionaries hit the same word, so the drawer shows one tab each.
-// ABOUTME: It reports the state the press produced, for the desktop window test.
 import { mount, signal, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import type { DictionaryEntry } from "../../../integrations/dictionary";

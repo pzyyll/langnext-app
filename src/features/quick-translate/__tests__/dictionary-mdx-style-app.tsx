@@ -1,4 +1,3 @@
-// ABOUTME: Reads a real MDX/MDD fixture and measures its styles in Windows WebView2.
 import { mount, signal, Storage, Text, View, WebView, type WebViewRef } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import { buildEntryDocument, type EntryDocument } from "../dictionary-document";

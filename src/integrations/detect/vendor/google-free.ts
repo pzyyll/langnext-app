@@ -1,5 +1,3 @@
-// ABOUTME: Free Google Translate `translate_a/t` client used by the google detect channel.
-// ABOUTME: Undocumented and unkeyed: the sample travels in a form body and every failure maps to a code.
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import {
   createGoogleWebTransport,

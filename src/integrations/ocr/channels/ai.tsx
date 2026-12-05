@@ -1,5 +1,3 @@
-// ABOUTME: The OCR channel that transcribes one screenshot across an ordered saved image-model chain.
-// ABOUTME: The shared chain skips removed models and retries only transient request failures.
 import { t } from "nsh/i18n";
 import cubeIcon from "../../../../assets/icons/cube-outline.svg";
 import {

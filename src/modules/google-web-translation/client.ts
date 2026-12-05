@@ -1,5 +1,3 @@
-// ABOUTME: The keyless Google Web translation client: one form POST and a one-element answer.
-// ABOUTME: It never reads a credential, retries, or forwards provider text to the user.
 import { t } from "nsh/i18n";
 import { isLanguageId, type LanguageId } from "../../framework/languages";
 import { ProviderProtocolError } from "../ai/contracts/errors";

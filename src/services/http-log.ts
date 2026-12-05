@@ -1,5 +1,3 @@
-// ABOUTME: Writes one log line per outbound HTTP call: request, answer, and failure.
-// ABOUTME: Keeps every payload on a debug line, shortened and with credentials masked.
 import { createLogger } from "./log";
 
 /** Longest payload kept in one line; the transport caps its streamed capture at this length. */

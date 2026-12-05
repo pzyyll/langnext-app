@@ -1,5 +1,3 @@
-// ABOUTME: Persists one capability's ordered channel bindings and enforces its enable policy.
-// ABOUTME: Known channels are validated and rewritten; unknown stored ids are skipped and kept.
 import { signal } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import type {

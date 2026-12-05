@@ -1,5 +1,3 @@
-// ABOUTME: The OCR channel collection behind the shared capability settings host.
-// ABOUTME: Order and bindings live under `integrations.ocr.v1`; keys live under `secret.ocr`.
 import { Storage } from "nsh";
 import {
   createChannelCollection,

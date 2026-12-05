@@ -1,5 +1,3 @@
-// ABOUTME: A press on a dictionary tab or switcher selects that hit in the drawer.
-// ABOUTME: Supports default, overflowing ("many"), and short ("two") dictionary lists via storage.
 import { effect, mount, signal, Storage, Text, View } from "nsh";
 import { loadLanguage } from "../../settings/language";
 import { DictionarySourceTabs } from "../dictionary-source-tabs";

@@ -1,4 +1,3 @@
-// ABOUTME: Automatic language-detection preferences card, mounted inside the detection capability host.
 import { signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Card, SectionHeading } from "../../components/ui/card";

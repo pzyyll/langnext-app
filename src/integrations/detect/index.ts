@@ -1,5 +1,3 @@
-// ABOUTME: The language detection channels, in catalog and priority order.
-// ABOUTME: Startup assembly registers them; the detection store reads them back by capability.
 import type {
   CapabilityChannelDefinition,
   IntegrationRegistry,

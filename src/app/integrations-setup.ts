@@ -1,5 +1,3 @@
-// ABOUTME: The app's only integration assembly entry; startup calls it once.
-// ABOUTME: It registers every compiled-in definition and rejects an inconsistent registry.
 import { getIntegrationRegistry, type Diagnostic } from "../framework/integrations";
 import { registerAiIntegrations } from "../integrations/ai";
 import { registerDetectIntegrations } from "../integrations/detect";

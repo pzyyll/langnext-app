@@ -1,5 +1,3 @@
-// ABOUTME: The shared form POST for Google Translate's undocumented `translate_a/t` endpoint.
-// ABOUTME: One deadline covers the fetch and the body read; HTTP statuses map to protocol errors.
 import { t } from "nsh/i18n";
 import { DEFAULT_HTTP_TIMEOUT_MS } from "../ai/runtime/http";
 import { ProviderProtocolError } from "../ai/contracts/errors";

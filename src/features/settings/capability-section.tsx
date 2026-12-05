@@ -1,5 +1,3 @@
-// ABOUTME: One settings host for capability channels: list, add, enable, reorder, detail, save, remove.
-// ABOUTME: Capability-specific UI arrives only through the definition's controlled Settings component.
 import {
   cleanup,
   createMotion,

@@ -1,4 +1,3 @@
-// ABOUTME: Host services a TTS call or sample needs; TTS uses only the credential, fetch, and log.
 import type { CredentialRecord, HostServices } from "../../../framework/integrations";
 import { createLogger } from "../../../services/log";
 

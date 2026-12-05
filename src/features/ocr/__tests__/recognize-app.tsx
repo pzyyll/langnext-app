@@ -1,4 +1,3 @@
-// ABOUTME: Test app for screenshot recognition over the OCR channel collection.
 import { host, mount, signal, Text, View } from "nsh";
 import { initializeAiModules } from "../../../app/ai-setup";
 import { loadModelsState } from "../../models/store";

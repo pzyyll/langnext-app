@@ -1,5 +1,3 @@
-// ABOUTME: The app's only HTTP entry: one fetch wrapper that logs every request, answer, and failure.
-// ABOUTME: Clients inject their test seam here, so no other module calls `fetch` directly.
 import { createHttpLog, HTTP_LOG_PAYLOAD_LIMIT, type HttpLog } from "./http-log";
 
 /** What one call sends; every field maps onto `RequestInit`. */

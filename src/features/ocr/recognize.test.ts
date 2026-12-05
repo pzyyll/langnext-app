@@ -1,4 +1,3 @@
-// ABOUTME: Headless tests for screenshot recognition over the OCR channel definitions.
 import { t } from "nsh/i18n";
 import { expect, open, test } from "nsh/test";
 import type { BaiduOcrOperation } from "../../integrations/ocr/vendor/baidu";

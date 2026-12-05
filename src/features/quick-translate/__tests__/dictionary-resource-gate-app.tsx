@@ -1,4 +1,3 @@
-// ABOUTME: Exercises the production entry WebView with local fixtures and an HTTP test listener.
 import { mount, signal, Storage, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import { DICTIONARY_WEBVIEW_LOOPBACK as LOOPBACK } from "../../../../.mise/tests/dictionary-webview-loopback";

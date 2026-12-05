@@ -1,5 +1,3 @@
-// ABOUTME: The phonetic the drawer and toolbar show for a dictionary lookup.
-// ABOUTME: Every hit is asked, so source order cannot hide a pronunciation.
 import type { DictionaryEntry } from "../../integrations/dictionary";
 
 /**

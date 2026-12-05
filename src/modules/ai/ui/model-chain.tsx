@@ -1,5 +1,3 @@
-// ABOUTME: Ordered primary + fallback saved-model pickers shared by presets and capability channels.
-// ABOUTME: The host owns the draft; this component only composes the list and reports whole arrays.
 import { cleanup, effect, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../../components/ui/button";

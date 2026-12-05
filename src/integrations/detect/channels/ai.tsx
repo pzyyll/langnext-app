@@ -1,5 +1,3 @@
-// ABOUTME: LLM detection channel: one literal-ID answer across an ordered saved text-model chain.
-// ABOUTME: The shared chain skips removed models and retries only transient request failures.
 import { t } from "nsh/i18n";
 import cubeMark from "../../../../assets/icons/cube-outline.svg";
 import {

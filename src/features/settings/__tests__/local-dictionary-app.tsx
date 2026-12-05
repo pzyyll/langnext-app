@@ -1,5 +1,3 @@
-// ABOUTME: Test app for the local dictionary channel in the shared capability settings host.
-// ABOUTME: It registers a stub native runtime so the flow runs headless.
 import { mount, signal, Storage, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../../components/ui/button";

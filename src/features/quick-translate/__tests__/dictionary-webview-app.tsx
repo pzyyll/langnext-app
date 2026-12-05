@@ -1,5 +1,3 @@
-// ABOUTME: Windows gate app for the inline dictionary WebView.
-// ABOUTME: It runs the shared document builder and bridge, then tries a refused navigation.
 import { mount, signal, Storage, Text, View, WebView, type WebViewRef } from "nsh";
 import {
   DICTIONARY_WEBVIEW_LOOPBACK,

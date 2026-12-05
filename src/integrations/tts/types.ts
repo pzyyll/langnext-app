@@ -1,5 +1,3 @@
-// ABOUTME: Pure text-to-speech result and request types shared by channels, features, and vendor clients.
-// ABOUTME: No feature imports live here, so vendor code never depends on the feature layer.
 import type { LanguageId } from "../../framework/languages";
 import type { GoogleAudioOptions } from "./vendor/google-preferences";
 

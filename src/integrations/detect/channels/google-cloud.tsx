@@ -1,5 +1,3 @@
-// ABOUTME: Google Cloud Translation v2 detection channel with one stored API key.
-// ABOUTME: Execution reads the host's credential record once and maps Google's code onto a supported ID.
 import { t } from "nsh/i18n";
 import googleCloudMark from "../../../../assets/icons/google-cloud.svg";
 import { Input } from "../../../components/ui/input";

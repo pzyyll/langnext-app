@@ -1,5 +1,3 @@
-// ABOUTME: Google Cloud TTS definition: config schema, voice resolution, synthesis, and settings UI.
-// ABOUTME: The settings component renders fields and the sample preview; the shared host owns save.
 import { cleanup, effect, openUrl, signal, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import googleCloudIcon from "../../../../assets/icons/google-cloud.svg";

@@ -1,5 +1,3 @@
-// ABOUTME: The built-in TTS channel definitions in priority order.
-// ABOUTME: The production assembly and isolated tests register these on one registry.
 import type { CapabilityChannelDefinition } from "../../framework/integrations";
 import { azureTtsDefinition } from "./channels/azure";
 import { googleCloudTtsDefinition } from "./channels/google-cloud";

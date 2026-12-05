@@ -1,5 +1,3 @@
-// ABOUTME: Reusable chunked model installer with offline verification and cancellation.
-// ABOUTME: Streams pinned remote assets through native staging without auto-downloading.
 import { platform, signal } from "nsh";
 import { createHttpFetch, type FetchLike } from "./http";
 import { createLogger } from "./log";

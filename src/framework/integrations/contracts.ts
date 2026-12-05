@@ -1,5 +1,3 @@
-// ABOUTME: Integration contracts shared by the framework, integration implementations, and features.
-// ABOUTME: Framework code stays free of feature and app imports, so a runtime loader can reuse it.
 import type { ImageAsset, JSX } from "nsh";
 import type { TranslationKey } from "nsh/i18n";
 import type { StructuredOutputRequest } from "../../modules/ai/contracts/json-schema";

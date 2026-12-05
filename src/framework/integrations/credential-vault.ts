@@ -1,5 +1,3 @@
-// ABOUTME: Stores channel credentials by opaque reference and never logs a value.
-// ABOUTME: A missing record is `null`; a storage read failure rejects so callers can tell them apart.
 import type { CredentialRecord } from "./contracts";
 
 /** The storage slice the vault needs; NSH `Storage` satisfies it. */

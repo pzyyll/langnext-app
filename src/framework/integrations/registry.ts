@@ -1,5 +1,3 @@
-// ABOUTME: One registry for protocols, providers, presentations, and capability channels.
-// ABOUTME: Registration checks identity; cross-axis consistency is reported by diagnostics().
 import { t } from "nsh/i18n";
 import type { ProtocolDefinition } from "../../modules/ai/contracts/protocol";
 import type { ProviderDefinition } from "../../modules/ai/contracts/provider";

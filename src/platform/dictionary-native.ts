@@ -1,5 +1,3 @@
-// ABOUTME: Typed bridge to the native MDict dictionary module.
-// ABOUTME: Features depend on this runtime shape so tests can substitute it.
 import { DictionaryNative, type LocalLinkedEntry } from "langnext-native";
 
 export interface LocalScanSource {

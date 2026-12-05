@@ -1,4 +1,3 @@
-// ABOUTME: The available-channel picker shared by every capability settings section.
 import { Image, setAccessibilityFocus, View, Text, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Avatar } from "../../components/ui/avatar";

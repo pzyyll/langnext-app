@@ -1,5 +1,3 @@
-// ABOUTME: Client for the models.dev catalog that seeds model capabilities and token limits.
-// ABOUTME: Refreshes https://models.dev/models.json once per 24h into the app data directory; the bundled snapshot answers when it cannot.
 import { Storage } from "nsh";
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "fs/promises";
 import { join } from "path";

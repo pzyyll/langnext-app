@@ -1,5 +1,3 @@
-// ABOUTME: Runs one prepared speech request through the definition that owns the channel.
-// ABOUTME: Dispatch uses definition hooks only; no feature code branches on a channel id.
 import type { HostServices } from "../../framework/integrations";
 import { createLogger } from "../../services/log";
 import { ttsChannels } from "./store";

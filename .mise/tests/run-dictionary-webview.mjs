@@ -1,5 +1,3 @@
-// ABOUTME: Runs the Windows WebView gate with a loopback listener.
-// ABOUTME: Control requests prove that it processes HTTP before and during the test run.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";

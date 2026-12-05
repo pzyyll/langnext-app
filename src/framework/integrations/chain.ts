@@ -1,6 +1,3 @@
-// ABOUTME: One deterministic fallback chain for OCR, language detection, and dictionary channels.
-// ABOUTME: Stops on a hit, cancellation, or a non-retryable failure; keeps misses and the last failure.
-
 /** One step's result: the value, a skip, a retryable-or-not failure, or cancellation. */
 export type ChainStepOutcome<T, F = string> =
   | { kind: "done"; value: T }

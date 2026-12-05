@@ -1,5 +1,3 @@
-// ABOUTME: Built-in local Windows PaddleOCR channel definition and settings controller.
-// ABOUTME: Uses PP-OCRv6 Small via native CPU inference without automatic downloads.
 import { cleanup, platform, setAccessibilityFocus, signal, Text, View, type ViewRef } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import paddleIcon from "../../../../assets/icons/paddlepaddle.svg";

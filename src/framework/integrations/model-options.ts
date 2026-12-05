@@ -1,5 +1,3 @@
-// ABOUTME: Helpers for mapping a saved channel model's token limit into host requests.
-
 /** Returns a positive integer `maxTokens` limit configured on the saved model, or `null`. */
 export function positiveModelMaxTokens(maxTokens: number | null | undefined): number | null {
   return typeof maxTokens === "number" && Number.isSafeInteger(maxTokens) && maxTokens > 0

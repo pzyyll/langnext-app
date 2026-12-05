@@ -1,5 +1,3 @@
-// ABOUTME: Headless harness for the full-entry drawer: a fake local hit and a stub speech host.
-// ABOUTME: The real WebView is absent headless, so these tests cover the fallback and gating.
 import { mount, signal, Storage, Text, View } from "nsh";
 import type { DictionaryEntry } from "../../../integrations/dictionary";
 import { DockedDictionaryDrawer, type DictionaryDrawerState } from "../dictionary-drawer";

@@ -1,5 +1,3 @@
-// ABOUTME: One screenshot recognition over the enabled OCR channel definitions.
-// ABOUTME: The PNG is validated once, then channels run in priority order through the shared chain.
 import { t, type TranslationKey } from "nsh/i18n";
 import type { OcrChannelOutcome, OcrRecognizeInput } from "../../integrations/ocr/recognition";
 import {

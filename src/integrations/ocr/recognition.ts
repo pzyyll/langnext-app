@@ -1,6 +1,3 @@
-// ABOUTME: Runtime shapes the OCR channels and the recognize feature share.
-// ABOUTME: A channel reports a failure code; the feature localizes it through the channel's failureKey.
-
 import type { CredentialRecord } from "../../framework/integrations";
 
 /** One recognition budget; screen text is short, so a longer wait is a failure. */

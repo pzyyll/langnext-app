@@ -1,5 +1,3 @@
-// ABOUTME: The OCR channel that reads screenshots with Baidu OCR and one API/Secret Key pair.
-// ABOUTME: The pair stays in the vault; the stored config keeps only the recognition mode.
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import baiduCloudIcon from "../../../../assets/icons/baidu-cloud.svg";

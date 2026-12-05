@@ -1,4 +1,3 @@
-// ABOUTME: Reports decoded images and playback from a real Windows dictionary entry.
 import { mount, signal, Storage, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import { Button } from "../../../components/ui/button";

@@ -1,5 +1,3 @@
-// ABOUTME: Prepares the active TTS channel through its definition before any network call.
-// ABOUTME: The definition owns voice resolution, text limits, and failure messages.
 import { t } from "nsh/i18n";
 import type {
   ChannelBinding,

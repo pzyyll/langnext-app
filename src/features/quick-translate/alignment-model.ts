@@ -1,5 +1,3 @@
-// ABOUTME: Downloads the Windows offline semantic alignment model on explicit user request.
-// ABOUTME: Streams Hugging Face files in bounded chunks without logging payloads or auto-downloading.
 import { SentenceAlignmentNative, type SemanticModelAsset } from "langnext-native";
 import { platform } from "nsh";
 import { createModelDownload } from "../../services/model-download";

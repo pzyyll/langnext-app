@@ -1,4 +1,3 @@
-// ABOUTME: Loads two same-directory dictionaries to prove loose assets keep one owner.
 import { mount, signal, Text, View } from "nsh";
 import { DictionaryNative } from "langnext-native";
 import type { DictionaryFullEntryReference } from "../../../integrations/dictionary";

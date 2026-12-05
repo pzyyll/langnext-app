@@ -1,4 +1,3 @@
-// ABOUTME: Contract tests for the OCR channel definitions: parse, validate, readiness, execute, failure keys.
 import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import type {

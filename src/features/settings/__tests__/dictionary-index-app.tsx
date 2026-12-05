@@ -1,5 +1,3 @@
-// ABOUTME: Windows gate app for the native SQLite dictionary index.
-// ABOUTME: It imports the fixture, checks status, and performs an indexed lookup and render.
 import { mount, signal, Text } from "nsh";
 import { DictionaryNative } from "langnext-native";
 
