@@ -207,7 +207,6 @@ settings:
     paddleReady: PP-OCRv6 Small
     paddleModelName: PP-OCRv6 Small
     paddleSize: "%{mb} MB"
-    paddleNotice: Runs locally on this device. Enabled cloud OCR channels act only as backups.
     paddleRecovery: Local model files are missing or damaged. Download them again to use PaddleOCR.
     paddleReadyBadge: Ready
     paddleDownload: Download model

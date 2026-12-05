@@ -148,7 +148,7 @@ While OCR recognizes a captured region, an empty source field displays two stagg
 
 ## Local PaddleOCR Settings
 
-Settings → OCR lists **PaddleOCR** alongside the cloud channels. Its detail view stays bare: it shows **PP-OCRv6 Small**, total size (`31.1 MB`), a one-line notice that cloud OCR acts only as backup, and the explicit **Download model** action (or **Use installed model** when verified files already exist on disk). Nothing downloads automatically on add, open, OCR, or when installed files become corrupt. Leaving the detail view during a transfer cancels it and cleans staging.
+Settings → OCR lists **PaddleOCR** alongside the cloud channels. Its detail view stays bare: it shows **PP-OCRv6 Small**, total size (`31.1 MB`), and the explicit **Download model** action (or **Use installed model** when verified files already exist on disk). Nothing downloads automatically on add, open, OCR, or when installed files become corrupt. Leaving the detail view during a transfer cancels it and cleans staging.
 
 ### Motion Inventory
 

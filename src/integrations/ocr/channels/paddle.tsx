@@ -2,7 +2,7 @@
 // ABOUTME: Uses PP-OCRv6 Small via native CPU inference without automatic downloads.
 import { cleanup, platform, setAccessibilityFocus, signal, Text, View, type ViewRef } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
-import paddleMark from "../../../../assets/icons/mdi--text-recognition.svg";
+import paddleIcon from "../../../../assets/icons/paddlepaddle.svg";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Progress } from "../../../components/ui/progress";
@@ -257,8 +257,6 @@ export function createPaddleOcrChannel(
             {t("ocr.failure.paddleUnsupported")}
           </Text>
         </If>
-
-        <Text class="text-xs text-muted-foreground">{t("settings.ocr.paddleNotice")}</Text>
       </View>
     );
   }
@@ -267,8 +265,8 @@ export function createPaddleOcrChannel(
     id: "paddle",
     capability: "ocr",
     labelKey: "settings.ocr.paddle",
-    icon: paddleMark,
-    iconTone: "monochrome",
+    icon: paddleIcon,
+    iconTone: "brand",
     configurable: true,
     settingsSave: "automatic",
     config: {
