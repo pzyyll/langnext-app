@@ -8,6 +8,13 @@ set -euo pipefail
 # bundle, which is what the window, the taskbar and Explorer draw: this task never
 # writes a `.ico` of its own. The tray is a separate one-colour SVG the app hands
 # NSH through `Tray.set`, so it is used as-is and is not generated here.
+#
+# The packager resizes the PNG with its RGBA channels filtered on their own
+# (`image` 0.25 `imageops::resize`, which assumes a premultiplied input), so
+# whatever sits under the transparent corners bleeds into the rounded tile edge.
+# Rendered as-is that under-colour is black and the packaged icon shows a dark
+# fringe at its four corners; carrying the tile colour there makes the fringe
+# come out white, which is the tile itself.
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
@@ -17,6 +24,7 @@ cd "$root"
 source_svg=assets/logos/icon-rounded.svg
 tray_svg=assets/logos/icon.svg
 icon_png=assets/logos/icon.png
+tile_colour=white
 size=1024
 
 fail() {
@@ -56,6 +64,22 @@ magick="$(magick_bin)"
 dims="$("$magick" identify -format "%wx%h" "$icon_png")"
 if [ "$dims" != "${size}x${size}" ]; then
   fail "rendered $dims, expected ${size}x${size}"
+fi
+
+# `-alpha background` writes the background colour into the fully transparent
+# pixels and leaves the alpha channel alone, so nothing the icon looks like today
+# changes.
+"$magick" -background "$tile_colour" "$icon_png" -alpha background \
+  -type TrueColorAlpha "PNG32:$icon_png"
+
+# `identify` normalises a fully transparent pixel to black, so read the stored
+# bytes from the `txt:` dump instead of from an `fx:` or `hex:` accessor.
+corner_line="$("$magick" "$icon_png" -crop 1x1+0+0 +repage -depth 8 txt:-)"
+corner_line="${corner_line##*$'\n'}"
+corner_hex="${corner_line#*#}"
+corner_hex="${corner_hex:0:6}"
+if [ "$corner_hex" != FFFFFF ]; then
+  fail "the transparent corners carry #${corner_hex}, not the white tile; the packager turns that into a dark fringe"
 fi
 
 # The white tile is part of the icon: the mark is black, so a transparent icon
