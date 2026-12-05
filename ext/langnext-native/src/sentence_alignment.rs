@@ -66,10 +66,10 @@ impl SentenceAlignmentNative {
         Vec::new()
     }
 
-    /// Whether all verified model files are present in the app data directory.
+    /// Whether the pinned model files are present with their expected sizes, without hashing them.
     pub async fn model_ready() -> bool {
         #[cfg(windows)]
-        return semantic_worker(semantic::installed).await.unwrap_or(false);
+        return semantic_worker(semantic::ready).await.unwrap_or(false);
         #[cfg(not(windows))]
         false
     }

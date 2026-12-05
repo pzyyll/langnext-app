@@ -100,6 +100,7 @@ pub(super) fn directory(root: &Path) -> PathBuf {
     root.join(MODEL_DIRECTORY)
 }
 
+/// Whether every pinned asset is present with its expected size, without reading it.
 pub(super) fn ready(directory: &Path) -> bool {
     all_sizes_match(directory, ASSETS)
 }
@@ -118,12 +119,14 @@ pub(super) fn cleanup(directory: &Path) {
     cleanup_partials(directory, ASSETS);
 }
 
+/// Whether every pinned asset is present and matches its digest; reads all of them.
 pub(super) fn installed(directory: &Path) -> bool {
     all_verified(directory, ASSETS)
 }
 
-fn load(directory: &Path) -> Result<TextEmbedding, String> {
-    if !installed(directory) {
+/// Loads the runtime; `verified` skips the digest pass a caller just did.
+fn load(directory: &Path, verified: bool) -> Result<TextEmbedding, String> {
+    if !verified && !installed(directory) {
         return Err(MODEL_ERROR.into());
     }
     let read = |name| fs::read(directory.join(name)).map_err(|_| MODEL_ERROR);
@@ -146,9 +149,10 @@ fn load(directory: &Path) -> Result<TextEmbedding, String> {
 fn ensure_runtime<'a>(
     runtime: &'a mut Option<(PathBuf, TextEmbedding)>,
     directory: &Path,
+    verified: bool,
 ) -> Result<&'a mut TextEmbedding, String> {
     if runtime.as_ref().is_none_or(|(path, _)| path != directory) {
-        *runtime = Some((directory.to_owned(), load(directory)?));
+        *runtime = Some((directory.to_owned(), load(directory, verified)?));
     }
     runtime
         .as_mut()
@@ -168,7 +172,7 @@ pub(super) fn prepare(directory: &Path) -> bool {
     let Ok(mut runtime) = RUNTIME.lock() else {
         return false;
     };
-    if let Err(err) = ensure_runtime(&mut runtime, directory) {
+    if let Err(err) = ensure_runtime(&mut runtime, directory, true) {
         log::warn!("Could not prepare the semantic alignment model: {err}");
         return false;
     }
@@ -327,7 +331,7 @@ pub(super) fn align(
     let source_spans = add_spans(&sources, &mut inputs);
     let target_spans = add_spans(&targets, &mut inputs);
     let mut runtime = RUNTIME.lock().map_err(|_| MODEL_ERROR)?;
-    let model = ensure_runtime(&mut runtime, directory)?;
+    let model = ensure_runtime(&mut runtime, directory, false)?;
     let embeddings = model
         .embed(&inputs, Some(INFERENCE_BATCH_SIZE))
         .map_err(|_| MODEL_ERROR)?;
@@ -596,5 +600,19 @@ mod tests {
     fn releasing_an_unloaded_runtime_keeps_the_slot_empty() {
         assert!(!release());
         assert!(!release());
+    }
+
+    #[test]
+    fn a_missing_model_is_neither_ready_nor_verified() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        assert!(!ready(directory.path()));
+        assert!(!installed(directory.path()));
+    }
+
+    #[test]
+    fn a_verified_load_still_fails_without_the_files() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        assert!(load(directory.path(), true).is_err());
+        assert!(load(directory.path(), false).is_err());
     }
 }
