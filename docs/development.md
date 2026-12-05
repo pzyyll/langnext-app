@@ -36,6 +36,8 @@ All project commands are in `.mise/tasks/`.
 | `mise run verify` | Run formatting, lint, type checks, tests, and build. |
 | `mise run package -- --target windows` | Package the app for Windows. |
 
+The Windows package needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) to write `.nsh/out/Langnext-setup.exe`. Without it, the app directory, the `.zip`, and `.nsh/out/Langnext.iss` are written and the setup program is skipped with a warning. The setup program is not code-signed, so Windows shows an unknown-publisher prompt.
+
 The first NSH check or build generates editor types in `.nsh/`. Do not edit or commit that directory. Keep the NSH CLI and Rust crate versions aligned. pnpm provides development tools only. It is not the app runtime.
 
 ## Logging
