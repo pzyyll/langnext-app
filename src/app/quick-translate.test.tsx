@@ -477,15 +477,19 @@ test("alignment settings: consent asks before downloading and recovers from canc
   expect(app.storage()[SENTENCE_ALIGNMENT_STORAGE_KEY]).toBeUndefined();
 });
 
-test("alignment settings: preparation failure preserves verified model and keeps switch off", async () => {
+test("alignment settings: enabling a verified model stores the choice without loading it", async () => {
   if ((await headlessHasAlignmentModel()) !== true) return;
+  let prepareCalls = 0;
   const app = await open(HARNESS_ENTRY, {
     ...viewport,
     storage: { "settings.language": "en" },
     modules: {
       "langnext-native": {
         "SentenceAlignmentNative.modelReady": () => true,
-        "SentenceAlignmentNative.prepareSemanticModel": () => false,
+        "SentenceAlignmentNative.prepareSemanticModel": () => {
+          prepareCalls += 1;
+          return true;
+        },
       },
     },
   });
@@ -494,11 +498,52 @@ test("alignment settings: preparation failure preserves verified model and keeps
   const toggle = "id:settings-sentence-alignment-switch";
   await app.waitFor("id:settings-alignment-model-downloaded");
   await app.press(toggle);
-  await app.waitFor("id:settings-alignment-prepare-error");
-  expect(app.accessibility(toggle)?.checked).toBe("false");
+  await app.waitUntil(() => app.storage()[SENTENCE_ALIGNMENT_STORAGE_KEY] === "true");
+  expect(app.accessibility(toggle)?.checked).toBe("true");
   expect(app.shows("id:settings-alignment-model-downloaded")).toBe(true);
-  expect(app.storage()[SENTENCE_ALIGNMENT_STORAGE_KEY]).toBeUndefined();
+  expect(prepareCalls).toBe(0);
   expect(app.requests()).toHaveLength(0);
+});
+
+test("alignment window: the model loads when the popup opens and is released when it closes", async () => {
+  let prepareCalls = 0;
+  let releaseCalls = 0;
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [SENTENCE_ALIGNMENT_STORAGE_KEY]: "true",
+    },
+    modules: {
+      "langnext-native": {
+        "SentenceAlignmentNative.modelReady": () => true,
+        "SentenceAlignmentNative.prepareSemanticModel": () => {
+          prepareCalls += 1;
+          return true;
+        },
+        "SentenceAlignmentNative.releaseSemanticModel": () => {
+          releaseCalls += 1;
+        },
+      },
+    },
+  });
+
+  // Starting the app restores the saved choice without loading the model.
+  expect(prepareCalls).toBe(0);
+
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitFor("id:quick-translate-source");
+  await app.waitUntil(() => prepareCalls === 1);
+  expect(releaseCalls).toBe(0);
+
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible !== true);
+  await app.waitUntil(() => releaseCalls === 1);
+
+  // Reopening loads it again for the next alignment.
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitFor("id:quick-translate-source");
+  await app.waitUntil(() => prepareCalls === 2);
 });
 
 test("offline alignment model: cancel in the model row aborts the download before a retry starts after cleanup", async () => {

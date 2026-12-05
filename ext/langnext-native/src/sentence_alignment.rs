@@ -111,6 +111,12 @@ impl SentenceAlignmentNative {
         false
     }
 
+    /// Frees the prepared semantic model runtime; the next alignment prepares it again.
+    pub async fn release_semantic_model() {
+        #[cfg(windows)]
+        let _ = blocking(semantic::release).await;
+    }
+
     /// Aligns completed text on a blocking worker, without network access.
     pub async fn align_semantic(
         source_text: String,

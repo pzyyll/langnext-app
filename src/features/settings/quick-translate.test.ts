@@ -61,6 +61,8 @@ function createFixture(
   let prepareGate: Deferred<boolean> | null = null;
   let prepareResult = true;
   let prepareError: Error | null = null;
+  let releaseCalls = 0;
+  let releaseGate: Deferred<void> | null = null;
 
   const model: SentenceAlignmentModelPort = {
     status: () => status(),
@@ -117,6 +119,10 @@ function createFixture(
       if (prepareError) throw prepareError;
       return prepareResult;
     },
+    releaseSemanticModel: async () => {
+      releaseCalls += 1;
+      if (releaseGate) await releaseGate.promise;
+    },
   });
 
   return {
@@ -159,11 +165,14 @@ function createFixture(
     setPrepareError: (error: Error | null) => {
       prepareError = error;
     },
-    counts: () => ({ downloadCalls, cancelCalls, checkCalls, prepareCalls }),
+    setReleaseGate: (gate: Deferred<void> | null) => {
+      releaseGate = gate;
+    },
+    counts: () => ({ downloadCalls, cancelCalls, checkCalls, prepareCalls, releaseCalls }),
   };
 }
 
-test("alignment activation: asks before downloading and waits for preparation and storage write", async () => {
+test("alignment activation: asks before downloading and waits for the storage write", async () => {
   const fixture = createFixture({ installed: false });
 
   expect(await fixture.controller.selectSentenceAlignment(true)).toBe("needs-download");
@@ -172,9 +181,7 @@ test("alignment activation: asks before downloading and waits for preparation an
   expect(fixture.setCalls).toHaveLength(0);
   expect(fixture.controller.enabled()).toBe(false);
 
-  const prepareGate = deferred<boolean>();
   const storageGate = deferred<void>();
-  fixture.setPrepareGate(prepareGate);
   fixture.setSetGate(storageGate);
 
   const confirmPromise = fixture.controller.confirmDownloadAndEnable();
@@ -183,16 +190,9 @@ test("alignment activation: asks before downloading and waits for preparation an
   expect(fixture.controller.enabled()).toBe(false);
 
   fixture.resolveDownload("ready");
-  await waitUntil(() => fixture.counts().prepareCalls === 1);
-
-  expect(fixture.model.status()).toBe("ready");
-  expect(fixture.counts().prepareCalls).toBe(1);
-  expect(fixture.controller.enabled()).toBe(false);
-  expect(fixture.setCalls).toHaveLength(0);
-
-  prepareGate.resolve(true);
   await waitUntil(() => fixture.setCalls.length === 1);
 
+  expect(fixture.model.status()).toBe("ready");
   expect(fixture.setCalls).toEqual([{ key: SENTENCE_ALIGNMENT_STORAGE_KEY, value: "true" }]);
   expect(fixture.controller.enabled()).toBe(false);
 
@@ -201,6 +201,8 @@ test("alignment activation: asks before downloading and waits for preparation an
   expect(fixture.controller.enabled()).toBe(true);
   expect(fixture.controller.pendingEnable()).toBe(false);
   expect(fixture.store.get(SENTENCE_ALIGNMENT_STORAGE_KEY)).toBe("true");
+  expect(fixture.counts().prepareCalls).toBe(0);
+  expect(fixture.controller.modelReady()).toBe(false);
 });
 
 test("alignment activation: manual download and retry never inherit pending enable intent", async () => {
@@ -232,50 +234,20 @@ test("alignment activation: manual download and retry never inherit pending enab
   expect(retryFixture.store.has(SENTENCE_ALIGNMENT_STORAGE_KEY)).toBe(false);
 });
 
-test("alignment activation: cancel discards late completion and never leaves switch enabled", async () => {
+test("alignment activation: cancel discards the pending transfer and never leaves switch enabled", async () => {
   const fixture = createFixture({ installed: false });
-  const prepareGate = deferred<boolean>();
-  fixture.setPrepareGate(prepareGate);
-
-  const confirmPromise = fixture.controller.confirmDownloadAndEnable();
+  const pendingTransfer = fixture.controller.confirmDownloadAndEnable();
   expect(fixture.controller.pendingEnable()).toBe(true);
-
-  fixture.resolveDownload("ready");
-  await waitUntil(() => fixture.counts().prepareCalls === 1);
-  expect(fixture.counts().prepareCalls).toBe(1);
-
   fixture.controller.cancelDownload();
+  expect(await pendingTransfer).toBe("cancelled");
   expect(fixture.controller.pendingEnable()).toBe(false);
   expect(fixture.controller.enabled()).toBe(false);
-
-  prepareGate.resolve(true);
-  expect(await confirmPromise).toBe("cancelled");
-  expect(fixture.controller.enabled()).toBe(false);
+  expect(fixture.controller.modelReady()).toBe(false);
   expect(fixture.setCalls).toHaveLength(0);
-
-  const downloadCancelFixture = createFixture({ installed: false });
-  const pendingTransfer = downloadCancelFixture.controller.confirmDownloadAndEnable();
-  expect(downloadCancelFixture.controller.pendingEnable()).toBe(true);
-  downloadCancelFixture.controller.cancelDownload();
-  expect(await pendingTransfer).toBe("cancelled");
-  expect(downloadCancelFixture.controller.pendingEnable()).toBe(false);
-  expect(downloadCancelFixture.controller.enabled()).toBe(false);
-  expect(downloadCancelFixture.counts().cancelCalls).toBe(1);
+  expect(fixture.counts().cancelCalls).toBe(1);
 });
 
-test("alignment activation: preparation failure keeps verified files and storage failure keeps switch off", async () => {
-  const prepareFail = createFixture({ installed: false });
-  prepareFail.setPrepareResult(false);
-
-  const confirmPrepareFail = prepareFail.controller.confirmDownloadAndEnable();
-  prepareFail.resolveDownload("ready");
-  expect(await confirmPrepareFail).toBe("failed");
-  expect(prepareFail.model.status()).toBe("ready");
-  expect(prepareFail.controller.enabled()).toBe(false);
-  expect(prepareFail.controller.pendingEnable()).toBe(false);
-  expect(prepareFail.controller.prepareFailed()).toBe(true);
-  expect(prepareFail.setCalls).toHaveLength(0);
-
+test("alignment activation: a failed save keeps the switch off and turning it off releases the runtime", async () => {
   const saveFail = createFixture({ installed: true, initialStatus: "ready" });
   saveFail.setSetError(new Error("disk full"));
   expect(await saveFail.controller.selectSentenceAlignment(true)).toBe("failed");
@@ -291,8 +263,12 @@ test("alignment activation: preparation failure keeps verified files and storage
   });
   expect(await turnOffFixture.controller.selectSentenceAlignment(true)).toBe("enabled");
   expect(turnOffFixture.controller.enabled()).toBe(true);
+  expect(await turnOffFixture.controller.ensureModel()).toBe(true);
+  expect(turnOffFixture.controller.modelReady()).toBe(true);
   expect(await turnOffFixture.controller.selectSentenceAlignment(false)).toBe("disabled");
   expect(turnOffFixture.controller.enabled()).toBe(false);
+  await waitUntil(() => turnOffFixture.counts().releaseCalls === 1);
+  expect(turnOffFixture.controller.modelReady()).toBe(false);
   expect(turnOffFixture.counts().cancelCalls).toBe(0);
   expect(turnOffFixture.model.status()).toBe("ready");
   expect(turnOffFixture.store.get(SENTENCE_ALIGNMENT_STORAGE_KEY)).toBe("false");
@@ -327,7 +303,7 @@ test("alignment startup: missing assets stay off without blocking launch and cle
   expect(fixture.store.get(SENTENCE_ALIGNMENT_STORAGE_KEY)).toBe("false");
 });
 
-test("alignment startup: valid model restores enabled offline and failed startup prepare or cleanup behaves safely", async () => {
+test("alignment startup: a verified model restores enabled without loading the runtime", async () => {
   const valid = createFixture({
     initialStatus: "checking",
     installed: true,
@@ -336,22 +312,11 @@ test("alignment startup: valid model restores enabled offline and failed startup
   await valid.controller.loadSentenceAlignment();
   await waitUntil(() => valid.controller.enabled());
   expect(valid.counts().downloadCalls).toBe(0);
-  expect(valid.counts().prepareCalls).toBe(1);
+  expect(valid.counts().prepareCalls).toBe(0);
+  expect(valid.controller.modelReady()).toBe(false);
   expect(valid.controller.pendingEnable()).toBe(false);
   expect(valid.store.get(SENTENCE_ALIGNMENT_STORAGE_KEY)).toBe("true");
   expect(valid.setCalls).toHaveLength(0);
-
-  const prepareFail = createFixture({
-    initialStatus: "checking",
-    installed: true,
-    initialStored: "true",
-  });
-  prepareFail.setPrepareResult(false);
-  await prepareFail.controller.loadSentenceAlignment();
-  await waitUntil(() => prepareFail.setCalls.length === 1);
-  expect(prepareFail.controller.enabled()).toBe(false);
-  expect(prepareFail.counts().downloadCalls).toBe(0);
-  expect(prepareFail.store.get(SENTENCE_ALIGNMENT_STORAGE_KEY)).toBe("false");
 
   const saveFail = createFixture({
     initialStatus: "checking",
@@ -365,26 +330,113 @@ test("alignment startup: valid model restores enabled offline and failed startup
   expect(saveFail.counts().downloadCalls).toBe(0);
 });
 
+test("alignment runtime: the first ensure loads the model once and later calls reuse it", async () => {
+  const fixture = createFixture({
+    initialStatus: "ready",
+    installed: true,
+    initialStored: "true",
+  });
+  await fixture.controller.loadSentenceAlignment();
+  await waitUntil(() => fixture.controller.enabled());
+  expect(fixture.counts().prepareCalls).toBe(0);
+  expect(fixture.controller.modelReady()).toBe(false);
+
+  const gate = deferred<boolean>();
+  fixture.setPrepareGate(gate);
+  const first = fixture.controller.ensureModel();
+  const second = fixture.controller.ensureModel();
+  gate.resolve(true);
+  expect(await first).toBe(true);
+  expect(await second).toBe(true);
+  expect(fixture.counts().prepareCalls).toBe(1);
+  expect(fixture.controller.modelReady()).toBe(true);
+
+  expect(await fixture.controller.ensureModel()).toBe(true);
+  expect(fixture.counts().prepareCalls).toBe(1);
+
+  await fixture.controller.releaseModel();
+  expect(fixture.counts().releaseCalls).toBe(1);
+  expect(fixture.controller.modelReady()).toBe(false);
+
+  expect(await fixture.controller.ensureModel()).toBe(true);
+  expect(fixture.counts().prepareCalls).toBe(2);
+  expect(fixture.controller.modelReady()).toBe(true);
+});
+
+test("alignment runtime: a failed load keeps the model unloaded and retries on the next ensure", async () => {
+  const fixture = createFixture({
+    initialStatus: "ready",
+    installed: true,
+    initialStored: "true",
+  });
+  await fixture.controller.loadSentenceAlignment();
+  await waitUntil(() => fixture.controller.enabled());
+
+  fixture.setPrepareResult(false);
+  expect(await fixture.controller.ensureModel()).toBe(false);
+  expect(fixture.controller.modelReady()).toBe(false);
+  expect(fixture.controller.prepareFailed()).toBe(true);
+  expect(fixture.counts().releaseCalls).toBe(0);
+
+  fixture.setPrepareResult(true);
+  expect(await fixture.controller.ensureModel()).toBe(true);
+  expect(fixture.controller.prepareFailed()).toBe(false);
+  expect(fixture.controller.modelReady()).toBe(true);
+});
+
+test("alignment runtime: a release during a load drops the model after the load settles", async () => {
+  const fixture = createFixture({
+    initialStatus: "ready",
+    installed: true,
+    initialStored: "true",
+  });
+  await fixture.controller.loadSentenceAlignment();
+  await waitUntil(() => fixture.controller.enabled());
+
+  const gate = deferred<boolean>();
+  fixture.setPrepareGate(gate);
+  const loading = fixture.controller.ensureModel();
+  const releasing = fixture.controller.releaseModel();
+  expect(fixture.controller.modelReady()).toBe(false);
+
+  gate.resolve(true);
+  expect(await loading).toBe(true);
+  await releasing;
+  expect(fixture.counts().prepareCalls).toBe(1);
+  expect(fixture.counts().releaseCalls).toBe(1);
+  expect(fixture.controller.modelReady()).toBe(false);
+});
+
+test("alignment runtime: disabled alignment never loads the model", async () => {
+  const fixture = createFixture({ installed: true, initialStatus: "ready" });
+  await fixture.controller.loadSentenceAlignment();
+  expect(fixture.controller.enabled()).toBe(false);
+  expect(await fixture.controller.ensureModel()).toBe(false);
+  expect(fixture.counts().prepareCalls).toBe(0);
+  expect(fixture.controller.modelReady()).toBe(false);
+});
+
 test("alignment startup: explicit choice discards late startup restore and never restores pending intent", async () => {
   const disableRace = createFixture({
     initialStatus: "checking",
     installed: true,
     initialStored: "true",
   });
-  const prepareGate = deferred<boolean>();
-  disableRace.setPrepareGate(prepareGate);
+  const restoreGate = deferred<boolean>();
+  disableRace.setCheckGate(restoreGate);
 
   await disableRace.controller.loadSentenceAlignment();
-  await waitUntil(() => disableRace.counts().prepareCalls === 1);
+  await waitUntil(() => disableRace.counts().checkCalls === 1);
   expect(disableRace.controller.enabled()).toBe(false);
 
   expect(await disableRace.controller.selectSentenceAlignment(false)).toBe("disabled");
   expect(disableRace.controller.enabled()).toBe(false);
   expect(disableRace.store.get(SENTENCE_ALIGNMENT_STORAGE_KEY)).toBe("false");
 
-  prepareGate.resolve(true);
+  restoreGate.resolve(true);
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(disableRace.controller.enabled()).toBe(false);
+  expect(disableRace.counts().prepareCalls).toBe(0);
   expect(disableRace.store.get(SENTENCE_ALIGNMENT_STORAGE_KEY)).toBe("false");
 
   const downloadRace = createFixture({

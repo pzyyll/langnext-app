@@ -17,7 +17,6 @@ import { t } from "nsh/i18n";
 import { Button } from "../components/ui/button";
 import { Icon } from "../components/ui/icon";
 import { toast } from "../components/ui/toast";
-import { alignmentModel } from "../features/quick-translate/alignment-model";
 import { beginHistoryAction } from "../features/quick-translate/history";
 import { QuickTranslateHistoryMenu } from "../features/quick-translate/history-menu";
 import { QuickTranslateLanguageBar } from "../features/quick-translate/language-menu";
@@ -49,7 +48,12 @@ import {
 import { createAnkiClient } from "../features/wordbook/anki-client";
 import { wordbookSettingsStore } from "../features/wordbook/settings";
 import { appFontStyle } from "../features/settings/font";
-import { sentenceAlignmentEnabled } from "../features/settings/quick-translate";
+import {
+  sentenceAlignmentEnabled,
+  ensureSentenceAlignmentModel,
+  releaseSentenceAlignmentModel,
+  sentenceAlignmentModelReady,
+} from "../features/settings/quick-translate";
 import { selectionCopyEnabled } from "../features/settings/selection-copy";
 import {
   createTranslationShortcutSetting,
@@ -104,6 +108,9 @@ export function createQuickTranslateController(
     selectionText: canReadSelectionText(platform.os)
       ? createSelectionTextPort(selectionCopyEnabled)
       : undefined,
+    onClosed: () => {
+      void releaseSentenceAlignmentModel();
+    },
     ...options,
   });
 }
@@ -567,7 +574,7 @@ function QuickTranslateWindowBody(props: {
             windowVisible={windowVisible}
             scrollRevision={() => scrollRevision()}
             sentenceAlignmentEnabled={sentenceAlignmentEnabled}
-            semanticModelReady={() => sentenceAlignmentEnabled() && alignmentModel.ready()}
+            semanticModelReady={() => sentenceAlignmentEnabled() && sentenceAlignmentModelReady()}
             onAttachSourceInput={(node) => props.controller.attachSourceInput(node)}
             speech={speech}
             selection={selection}
@@ -648,6 +655,12 @@ export function QuickTranslateWindow(props: { controller: QuickTranslateControll
   effect(() => {
     const win = props.controller.attachedWindow();
     if (win) props.controller.verifyInitialBounds(win.state());
+  });
+
+  // The offline alignment model stays loaded only while the popup is open.
+  effect(() => {
+    if (!props.controller.isOpen() || !sentenceAlignmentEnabled()) return;
+    void ensureSentenceAlignmentModel();
   });
 
   return (

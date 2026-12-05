@@ -175,6 +175,16 @@ pub(super) fn prepare(directory: &Path) -> bool {
     true
 }
 
+/// Drops the prepared runtime so its memory is freed; an alignment in flight finishes first.
+///
+/// Returns whether a runtime was loaded.
+pub(super) fn release() -> bool {
+    match RUNTIME.lock() {
+        Ok(mut runtime) => runtime.take().is_some(),
+        Err(poisoned) => poisoned.into_inner().take().is_some(),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Match {
     source: usize,
@@ -580,5 +590,11 @@ mod tests {
             }
         };
         assert_eq!(align_scores(2, 4, scores), [first, split]);
+    }
+
+    #[test]
+    fn releasing_an_unloaded_runtime_keeps_the_slot_empty() {
+        assert!(!release());
+        assert!(!release());
     }
 }

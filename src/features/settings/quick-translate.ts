@@ -28,6 +28,7 @@ export interface SentenceAlignmentModelPort {
 export interface CreateSentenceAlignmentControllerOptions {
   model?: SentenceAlignmentModelPort;
   prepareSemanticModel?: () => Promise<boolean>;
+  releaseSemanticModel?: () => Promise<void>;
   storage?: SentenceAlignmentStorage;
   platformOs?: string;
 }
@@ -41,13 +42,15 @@ export type SelectSentenceAlignmentResult =
 
 export type ConfirmDownloadAndEnableResult = "enabled" | "cancelled" | "failed";
 
-/** Settings controller coordinating Sentence alignment activation, preparation, and persistence. */
+/** Settings controller coordinating Sentence alignment activation, lazy model loading, and persistence. */
 export function createSentenceAlignmentController(
   options: CreateSentenceAlignmentControllerOptions = {},
 ) {
   const model = options.model ?? alignmentModel;
   const prepareSemanticModel =
     options.prepareSemanticModel ?? (() => SentenceAlignmentNative.prepareSemanticModel());
+  const releaseSemanticModel =
+    options.releaseSemanticModel ?? (() => SentenceAlignmentNative.releaseSemanticModel());
   const storage = options.storage ?? Storage;
   const platformOs = options.platformOs ?? platform.os;
 
@@ -56,9 +59,12 @@ export function createSentenceAlignmentController(
   const saveFailed = signal(false);
   const prepareFailed = signal(false);
   const pendingEnable = signal(false);
+  const modelReady = signal(false);
   let operationToken = 0;
   let activeSaveToken = 0;
   let startupPending = false;
+  let runtimeLoaded = false;
+  let runtimeOps: Promise<unknown> = Promise.resolve();
 
   async function safePrepare() {
     try {
@@ -67,6 +73,48 @@ export function createSentenceAlignmentController(
       log.warn("Could not prepare the offline alignment model.", error);
       return false;
     }
+  }
+
+  /** Serializes runtime loads and drops so a release never overtakes a load in flight. */
+  function enqueueRuntime<T>(operation: () => Promise<T>): Promise<T> {
+    const run = runtimeOps.then(operation, operation);
+    runtimeOps = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /** Loads the offline model for the next alignment; queued calls share one load. */
+  function ensureModel(): Promise<boolean> {
+    return enqueueRuntime(async () => {
+      if (!enabled()) return false;
+      if (runtimeLoaded) return true;
+      prepareFailed.set(false);
+      const prepared = await safePrepare();
+      if (!prepared) {
+        log.warn("Could not load the offline alignment model.");
+        prepareFailed.set(true);
+        return false;
+      }
+      runtimeLoaded = true;
+      modelReady.set(true);
+      return true;
+    });
+  }
+
+  /** Drops the loaded model; the next ensure loads it again. */
+  function releaseModel(): Promise<void> {
+    return enqueueRuntime(async () => {
+      if (!runtimeLoaded) return;
+      runtimeLoaded = false;
+      modelReady.set(false);
+      try {
+        await releaseSemanticModel();
+      } catch (error) {
+        log.warn("Could not release the offline alignment model.", error);
+      }
+    });
   }
 
   async function clearPersistedPreference(token: number) {
@@ -88,13 +136,7 @@ export function createSentenceAlignmentController(
         await clearPersistedPreference(token);
         return;
       }
-      const prepared = await safePrepare();
-      if (token !== operationToken) return;
-      if (prepared) {
-        enabled.set(true);
-        return;
-      }
-      await clearPersistedPreference(token);
+      enabled.set(true);
     } finally {
       if (token === operationToken) {
         startupPending = false;
@@ -102,14 +144,7 @@ export function createSentenceAlignmentController(
     }
   }
 
-  async function activatePreparedModel(token: number): Promise<boolean> {
-    const prepared = await safePrepare();
-    if (token !== operationToken) return false;
-    if (!prepared) {
-      log.warn("Could not prepare the offline alignment model.");
-      prepareFailed.set(true);
-      return false;
-    }
+  async function activateModel(token: number): Promise<boolean> {
     try {
       await storage.setItem(SENTENCE_ALIGNMENT_STORAGE_KEY, "true");
     } catch (error) {
@@ -161,6 +196,7 @@ export function createSentenceAlignmentController(
         await storage.setItem(SENTENCE_ALIGNMENT_STORAGE_KEY, "false");
         if (token === operationToken) {
           enabled.set(false);
+          void releaseModel();
         }
         return "disabled";
       } catch (error) {
@@ -189,7 +225,7 @@ export function createSentenceAlignmentController(
       const installed = await model.checkInstalled();
       if (token !== operationToken) return "noop";
       if (!installed) return "needs-download";
-      const activated = await activatePreparedModel(token);
+      const activated = await activateModel(token);
       if (token !== operationToken) return "noop";
       return activated ? "enabled" : "failed";
     } finally {
@@ -228,7 +264,7 @@ export function createSentenceAlignmentController(
       }
       activeSaveToken = token;
       saving.set(true);
-      const activated = await activatePreparedModel(token);
+      const activated = await activateModel(token);
       if (token !== operationToken) return "cancelled";
       pendingEnable.set(false);
       return activated ? "enabled" : "failed";
@@ -266,6 +302,9 @@ export function createSentenceAlignmentController(
     saveFailed: () => saveFailed(),
     prepareFailed: () => prepareFailed(),
     pendingEnable: () => pendingEnable(),
+    modelReady: () => modelReady(),
+    ensureModel,
+    releaseModel,
     loadSentenceAlignment,
     selectSentenceAlignment,
     confirmDownloadAndEnable,
@@ -281,6 +320,9 @@ export const sentenceAlignmentSaving = () => controller.saving();
 export const sentenceAlignmentSaveFailed = () => controller.saveFailed();
 export const sentenceAlignmentPrepareFailed = () => controller.prepareFailed();
 export const sentenceAlignmentPendingEnable = () => controller.pendingEnable();
+export const sentenceAlignmentModelReady = () => controller.modelReady();
+export const ensureSentenceAlignmentModel = () => controller.ensureModel();
+export const releaseSentenceAlignmentModel = () => controller.releaseModel();
 export const loadSentenceAlignment = () => controller.loadSentenceAlignment();
 export const selectSentenceAlignment = (value: boolean) =>
   controller.selectSentenceAlignment(value);

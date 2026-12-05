@@ -79,6 +79,8 @@ export interface QuickTranslateControllerOptions {
   captureOverlayTheme?: () => CaptureOverlayTheme;
   /** Foreground selection boundary; the production port is native, and the test harness injects one. */
   selectionText?: SelectionTextPort;
+  /** Runs after the popup hid, so the app can drop what it loaded for the popup. */
+  onClosed?: () => void;
 }
 
 export interface QuickTranslateController {
@@ -169,6 +171,7 @@ export function createQuickTranslateController(
   const onPointerPress = options.onPointerPress ?? (() => () => {});
   const captureRegion = options.captureRegion;
   const selectionText = options.selectionText;
+  const onClosed = options.onClosed ?? (() => {});
   const captureOverlayTheme =
     options.captureOverlayTheme ??
     ((): CaptureOverlayTheme => ({
@@ -300,6 +303,7 @@ export function createQuickTranslateController(
     stopPressMonitor?.();
     stopPressMonitor = null;
     (windowRef ?? Window.get(QUICK_TRANSLATE_WINDOW_ID))?.hide?.();
+    onClosed();
   };
 
   const dispose = () => {
