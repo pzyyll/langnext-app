@@ -1,6 +1,6 @@
 {
   "name": "Langnext",
-  "id": "com.dev.langnext",
+  "id": "com.langnext",
   "icon": "assets/logos/icon.png",
   "singleInstance": true,
   "version": "0.1.0",
