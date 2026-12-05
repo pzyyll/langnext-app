@@ -65,6 +65,8 @@ pub(super) fn read(
     if baseline == 0 {
         return Ok(trace.unavailable("the clipboard has no sequence number"));
     }
+    // What the clipboard holds before the copy: a copy either replaces it, or it is not an answer.
+    let baseline_text = ClipboardRead::open().and_then(|clipboard| clipboard.text());
     trace.on("copy-send");
     if copy_keys_held() || !send_copy() {
         return Ok(trace.unavailable("the copy chord could not be sent"));
@@ -72,40 +74,78 @@ pub(super) fn read(
 
     let deadline = Instant::now() + CLIPBOARD_TIMEOUT;
     let mut refused_opens = 0_u32;
+    trace.on("copy-clipboard");
     while Instant::now() < deadline {
         if !is_current(target) {
             return Ok(SelectionTextResult::stale());
         }
-        if clipboard_sequence() != baseline {
-            let Some(clipboard) = ClipboardRead::open() else {
-                refused_opens += 1;
-                thread::sleep(POLL_INTERVAL);
-                continue;
-            };
-            let result = clipboard.read_fresh_text(baseline, pid, require_editor_selection, trace);
-            drop(clipboard);
-            if !focus_matches()? || !is_current(target) {
-                return Ok(SelectionTextResult::stale());
+        let changed = clipboard_sequence();
+        if changed != baseline {
+            match ClipboardRead::open() {
+                None => refused_opens += 1,
+                Some(clipboard) => {
+                    let text = clipboard.text();
+                    let editor_selection = !require_editor_selection
+                        || clipboard
+                            .with_data(editor_metadata::format(), editor_metadata::has_selection)
+                            == Some(true);
+                    // SAFETY: this queries the owner without retaining its handle.
+                    let owner = unsafe { GetClipboardOwner() };
+                    // A second change means the data was still being written: read it again later.
+                    let settled = clipboard_sequence() == changed;
+                    drop(clipboard);
+                    if settled
+                        && let Some(text) = text
+                        && baseline_text.as_deref() != Some(text.as_str())
+                    {
+                        // Some applications copy through a helper process, which Windows names as
+                        // the owner: fresh text is the proof of the copy, not the owner.
+                        let owner_pid = window_process(owner);
+                        if owner_pid == pid {
+                            log::debug!("Copied {} characters", text.chars().count());
+                        } else {
+                            log::info!(
+                                "Copied {} characters through another process: owner pid {owner_pid} ({}), source pid {pid}",
+                                text.chars().count(),
+                                window_class(owner),
+                            );
+                        }
+                        if !editor_selection {
+                            return Ok(trace.unavailable("the editor reports no selection"));
+                        }
+                        if !focus_matches()? || !is_current(target) {
+                            return Ok(SelectionTextResult::stale());
+                        }
+                        return Ok(SelectionTextResult::selected(text));
+                    }
+                }
             }
-            return Ok(result);
         }
         thread::sleep(POLL_INTERVAL);
     }
     Ok(trace.unavailable(format!(
-        "the clipboard did not change within {}ms ({refused_opens} opens refused)",
+        "the clipboard held no new text within {}ms ({refused_opens} opens refused)",
         CLIPBOARD_TIMEOUT.as_millis()
     )))
 }
 
-fn allows_copy_shortcut(window: RawHwnd) -> bool {
+/// The window's class name, or an empty string when Windows has none for it.
+fn window_class(window: RawHwnd) -> String {
+    if window.is_null() {
+        return String::new();
+    }
     let mut class = [0_u16; 256];
     // SAFETY: the buffer is writable for the length passed to Win32.
     let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
-    length > 0
-        && !TERMINAL_CLASSES.iter().any(|name| {
-            name.encode_utf16()
-                .eq(class[..length as usize].iter().copied())
-        })
+    if length <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&class[..length as usize])
+}
+
+fn allows_copy_shortcut(window: RawHwnd) -> bool {
+    let class = window_class(window);
+    !class.is_empty() && !TERMINAL_CLASSES.iter().any(|name| *name == class)
 }
 
 fn copy_keys_held() -> bool {
@@ -186,46 +226,10 @@ impl ClipboardRead {
         (unsafe { OpenClipboard(ptr::null_mut()) } != 0).then_some(Self)
     }
 
-    fn read_fresh_text(
-        &self,
-        baseline: u32,
-        source_pid: u32,
-        require_editor_selection: bool,
-        trace: &ReadTrace,
-    ) -> SelectionTextResult {
-        trace.on("copy-clipboard");
-        let sequence = clipboard_sequence();
-        // SAFETY: this queries the owner without retaining its handle.
-        let owner = unsafe { GetClipboardOwner() };
-        if sequence == 0 || sequence == baseline {
-            return trace.unavailable("the clipboard sequence went back to its baseline");
-        }
-        if window_process(owner) != source_pid {
-            return trace.unavailable("the clipboard owner is not the source process");
-        }
-        if require_editor_selection
-            && self.with_data(editor_metadata::format(), editor_metadata::has_selection)
-                != Some(true)
-        {
-            return trace.unavailable("the editor reports no selection");
-        }
-        let Some(text) = self
-            .with_data(u32::from(CF_UNICODETEXT), |data| {
-                let units = data.as_chunks::<2>().0;
-                let end = units.iter().position(|unit| *unit == [0, 0])?;
-                char::decode_utf16(utf16_units(&units[..end]))
-                    .collect::<Result<String, _>>()
-                    .ok()
-                    .filter(|text| !text.trim().is_empty())
-            })
+    /// The clipboard's text now, or `None` when it holds none.
+    fn text(&self) -> Option<String> {
+        self.with_data(u32::from(CF_UNICODETEXT), read_text)
             .flatten()
-        else {
-            return trace.unavailable("the clipboard holds no readable text");
-        };
-        if clipboard_sequence() != sequence {
-            return trace.unavailable("the clipboard changed during the read");
-        }
-        SelectionTextResult::selected(text)
     }
 
     fn with_data<R>(&self, format: u32, read: impl FnOnce(&[u8]) -> R) -> Option<R> {
@@ -251,6 +255,16 @@ impl ClipboardRead {
             Some(result)
         }
     }
+}
+
+/// The text of `CF_UNICODETEXT` data, or `None` when it is blank or not decodable.
+fn read_text(data: &[u8]) -> Option<String> {
+    let units = data.as_chunks::<2>().0;
+    let end = units.iter().position(|unit| *unit == [0, 0])?;
+    char::decode_utf16(utf16_units(&units[..end]))
+        .collect::<Result<String, _>>()
+        .ok()
+        .filter(|text| !text.trim().is_empty())
 }
 
 fn utf16_units(units: &[[u8; 2]]) -> impl Iterator<Item = u16> + '_ {
