@@ -399,10 +399,10 @@ settings:
       backup: Backup
     model: Model
     preferences: Automatic detection preferences
-    nativeLanguage: Native language
-    nativeLanguageHelp: With an Automatic target, other languages are translated into your native language.
+    nativeLanguage: Primary language
+    nativeLanguageHelp: With an Automatic target, other languages are translated into your primary language.
     preferredTranslation: Target language
-    preferredTranslationHelp: With an Automatic target, your native language is translated into the selected language.
+    preferredTranslationHelp: With an Automatic target, your primary language is translated into the selected language.
     preferenceUnset: Not set
     emptyTitle: No detection channels yet
     emptyChannels: Available channels
@@ -416,7 +416,7 @@ settings:
       googleCloudKeyRequired: Enter a Google Cloud API key.
       detectorUnconfigured: Configure this detector before enabling it.
       preferenceInvalid: Choose a supported language.
-      preferencesIdentical: The native language and the target language must differ.
+      preferencesIdentical: The primary language and the target language must differ.
   dictionary:
     title: Dictionary
     addChannel: Add Channel
@@ -572,8 +572,8 @@ languageDetection:
     unknownLanguage: The detector could not identify the source language. Choose the source language.
     unsupportedLanguage: The detected language is not supported here. Choose the source language.
     failed: Language detection failed. Choose the source language.
-    missingNativeLanguage: Set your native language, or choose a concrete target language.
-    missingPreferredLanguage: Set the target language for your native language, or choose a concrete target language.
+    missingNativeLanguage: Set your primary language, or choose a concrete target language.
+    missingPreferredLanguage: Set the target language for your primary language, or choose a concrete target language.
 dictionary:
   seeDictionary: See dictionary
   untitled: Dictionary

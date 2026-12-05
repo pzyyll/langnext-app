@@ -136,13 +136,13 @@ const DETECTION_PRIORITY_HINT = {
 
 const LANGUAGE_DETECTION_HELP = {
   en: {
-    native: "With an Automatic target, other languages are translated into your native language.",
+    native: "With an Automatic target, other languages are translated into your primary language.",
     preferred:
-      "With an Automatic target, your native language is translated into the selected language.",
+      "With an Automatic target, your primary language is translated into the selected language.",
   },
   zh: {
-    native: "目标语言设为自动时，非母语内容译为母语。",
-    preferred: "目标语言设为自动时，母语内容译为所选的语言。",
+    native: "目标语言设为自动时，其他语言的内容译为首要语言。",
+    preferred: "目标语言设为自动时，首要语言的内容译为所选的语言。",
   },
 };
 
@@ -1082,7 +1082,7 @@ test("language detection: applies preference changes immediately and rejects ide
   await app.waitFor("role:option[Chinese]");
   await app.press("role:option[Chinese]");
   await app.waitFor("id:settings-detection-error");
-  expect(app.texts()).toContain("The native language and the target language must differ.");
+  expect(app.texts()).toContain("The primary language and the target language must differ.");
   expect(app.texts()).toContain("English");
   expect(
     JSON.parse(app.storage()[LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY]!)
@@ -1342,7 +1342,7 @@ test("language detection: localizes detector labels and preference help in both 
   expect(app.texts()).toContain("Language Detection");
   expect(app.texts()).toContain("Add Channel");
   expect(app.texts()).toContain("Automatic detection preferences");
-  expect(app.texts()).toContain("Native language");
+  expect(app.texts()).toContain("Primary language");
   expect(app.texts()).toContain("Target language");
 
   await app.press("id:settings-detection-add");
@@ -1375,7 +1375,7 @@ test("language detection: localizes detector labels and preference help in both 
   await app.press("id:settings-detection-add-cancel");
   await app.waitUntil(() => !app.shows("id:settings-detection-add-dialog"));
   expect(app.texts()).toContain("自动检测语言偏好");
-  expect(app.texts()).toContain("母语");
+  expect(app.texts()).toContain("首要语言");
   expect(app.texts()).toContain("目标语言");
   expect(app.texts()).not.toContain(LANGUAGE_DETECTION_HELP.zh.native);
   await app.hover("id:settings-detection-native-language-label");
