@@ -7290,3 +7290,73 @@ test("dictionary compare: actions follow the visible source", async () => {
   await app.press("id:quick-translate-dictionary-drawer-promote");
   await app.waitFor("id:quick-translate-source >> text:stylesheet");
 });
+
+test("output surface: collapsed cards share the subtle background with blank scroll space and drawer in light and dark", async () => {
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: dictionarySeed({}, { autoTranslate: false }),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        status: 200,
+        body: { choices: [{ message: { content: "格罗克" } }] },
+      },
+      [DICT_URL]: {
+        status: 200,
+        body: {
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify({
+                  found: true,
+                  term: "grok",
+                  phonetics: [{ text: "/ɡrɒk/", accent: "UK" }],
+                  senses: [
+                    {
+                      partOfSpeech: "v.",
+                      glosses: ["understand intuitively"],
+                      example: "",
+                      exampleTranslation: "",
+                    },
+                  ],
+                  forms: [],
+                  synonyms: [],
+                  contextSenseSummary: "",
+                  contextNote: "",
+                }),
+              },
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "grok");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:quick-translate-card-card-1 >> text:格罗克");
+  await app.press("id:quick-translate-card-card-1 >> id:quick-translate-collapse");
+  await app.waitFor("id:quick-translate-dictionary-open");
+  await app.press("id:quick-translate-dictionary-open");
+  await app.waitFor("id:quick-translate-dictionary-drawer >> text:understand intuitively");
+
+  const assertUnifiedSurface = () => {
+    const sourceBg = app.viewStyle("id:quick-translate-source-section")?.backgroundColor;
+    const panelBg = app.viewStyle("id:quick-translate-stream-panel")?.backgroundColor;
+    const scrollBg = app.viewStyle("id:harness-popup-scroll")?.backgroundColor;
+    const streamBg = app.viewStyle("id:quick-translate-stream")?.backgroundColor;
+    const drawerBg = app.viewStyle("id:quick-translate-dictionary-drawer")?.backgroundColor;
+
+    expect(sourceBg).toBeDefined();
+    expect(panelBg).toBeDefined();
+    expect(scrollBg).toBe(panelBg);
+    expect(streamBg).toBe(panelBg);
+    expect(drawerBg).toBe(panelBg);
+    expect(panelBg).not.toBe(sourceBg);
+  };
+
+  assertUnifiedSurface();
+  await app.setColorScheme("dark");
+  assertUnifiedSurface();
+});

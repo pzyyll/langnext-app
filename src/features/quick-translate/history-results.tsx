@@ -37,7 +37,7 @@ function HistoryResultCard(props: {
 
   return (
     <View
-      class="gap-2 border-b border-border/70 bg-surface-subtle/85 px-4 py-3 last:border-b-0"
+      class="gap-2 border-b border-border/70 bg-surface-subtle px-4 py-3"
       testID="quick-translate-history-result"
     >
       <View class="flex-row items-center justify-between gap-2">
@@ -89,7 +89,10 @@ export function QuickTranslateHistoryResults(props: {
   selectionMenu?: QuickTranslateSelectionMenu;
 }) {
   return (
-    <View class="border-t border-border/70" testID="quick-translate-history-results">
+    <View
+      class="border-t border-border/70 bg-surface-subtle"
+      testID="quick-translate-history-results"
+    >
       <Each
         of={props.snapshot?.results ?? []}
         key={(result) => `${props.snapshot?.id}:${result.position}`}

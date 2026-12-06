@@ -97,9 +97,13 @@ export function QuickTranslateSplitLayout(props: QuickTranslateSplitLayoutProps)
       <ResizablePanel
         testID="quick-translate-stream-panel"
         minSize={MIN_STREAM_PANEL_WIDTH}
-        class="min-h-0 flex-col"
+        class="min-h-0 flex-col bg-surface-subtle"
       >
-        <Scroll testID={props.scrollTestID} class="min-h-0 flex-1" onScroll={props.onScroll}>
+        <Scroll
+          testID={props.scrollTestID}
+          class="min-h-0 flex-1 bg-surface-subtle"
+          onScroll={props.onScroll}
+        >
           {/* Measure the natural content height, not the scroll viewport. */}
           <View
             class="shrink-0"
