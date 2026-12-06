@@ -281,6 +281,7 @@ export interface QuickTranslateSession {
   ankiEnabled: Accessor<boolean>;
   handleAddToAnki: (cardId: string) => void;
   handleAddDrawerDictionaryToAnki: () => void;
+  handleDismissDrawerDictionaryAnkiError: () => void;
   handleBackTranslate: (cardId: string) => void;
   handleCloseBackTranslation: (cardId: string) => void;
   handleRetryBackTranslation: (cardId: string) => void;
@@ -2135,6 +2136,31 @@ export function createQuickTranslateSession(
     });
   };
 
+  const handleDismissDrawerDictionaryAnkiError = () => {
+    const current = drawerActiveSignal();
+    if (!current || current.status !== "entry") return;
+    if (current.compareTabs && current.compareTabs.length > 0) {
+      const sourceId = current.selectedSourceId;
+      const selectedIndex =
+        sourceId !== undefined
+          ? current.compareTabs.findIndex((tab) => tab.key === sourceId)
+          : (current.selectedCompareTab ?? 0);
+      const index = selectedIndex >= 0 ? selectedIndex : (current.selectedCompareTab ?? 0);
+      const tab = current.compareTabs[index];
+      if (!tab || tab.anki?.status !== "error") return;
+      drawerActiveSignal.set({
+        ...current,
+        compareTabs: current.compareTabs.map((item, i) =>
+          i === index ? { ...item, anki: idleAnki } : item,
+        ),
+        ...(current.anki.status === "error" ? { anki: idleAnki } : {}),
+      });
+      return;
+    }
+    if (current.anki.status !== "error") return;
+    drawerActiveSignal.set({ ...current, anki: idleAnki });
+  };
+
   return {
     sourceText: options.sourceText,
     sourceDelivery: options.sourceDelivery ?? (() => null),
@@ -2180,6 +2206,7 @@ export function createQuickTranslateSession(
     ankiEnabled: () => options.ankiEnabled?.() ?? false,
     handleAddToAnki,
     handleAddDrawerDictionaryToAnki,
+    handleDismissDrawerDictionaryAnkiError,
     handleBackTranslate,
     handleCloseBackTranslation,
     handleRetryBackTranslation,

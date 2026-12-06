@@ -34,6 +34,7 @@ export interface QuickSpeechCoordinator {
   speakBackTranslation: (cardId: string) => void;
   sourceError: Accessor<string | null>;
   drawerDictionaryError: Accessor<string | null>;
+  dismissDrawerDictionaryError?: () => void;
   resultError: (cardId: string) => string | null;
   backTranslationError: (cardId: string) => string | null;
 }
@@ -417,6 +418,7 @@ export function createQuickSpeechCoordinator(options: {
     speakBackTranslation,
     sourceError: () => sourceSpeechError(),
     drawerDictionaryError: () => drawerDictionarySpeechError(),
+    dismissDrawerDictionaryError: () => drawerDictionarySpeechError.set(null),
     resultError: (cardId: string) => resultSpeechErrors()[cardId] ?? null,
     backTranslationError: (cardId: string) => backTranslationSpeechErrors()[cardId] ?? null,
   };
