@@ -97,7 +97,7 @@ pub(super) fn assets() -> Vec<SemanticModelAsset> {
 }
 
 pub(super) fn directory(root: &Path) -> PathBuf {
-    root.join(MODEL_DIRECTORY)
+    root.join("models").join(MODEL_DIRECTORY)
 }
 
 /// Whether every pinned asset is present with its expected size, without reading it.
@@ -600,6 +600,15 @@ mod tests {
     fn releasing_an_unloaded_runtime_keeps_the_slot_empty() {
         assert!(!release());
         assert!(!release());
+    }
+
+    #[test]
+    fn stores_the_model_under_the_models_directory() {
+        let root = Path::new("app-data");
+        assert_eq!(
+            directory(root),
+            root.join("models").join("sentence-alignment-e5-small-int8-v1")
+        );
     }
 
     #[test]
