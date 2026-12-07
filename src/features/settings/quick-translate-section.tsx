@@ -8,7 +8,7 @@ import { Icon } from "../../components/ui/icon";
 import { Progress } from "../../components/ui/progress";
 import { Switch } from "../../components/ui/switch";
 import { buildTooltip } from "../../components/ui/tooltip";
-import { alignmentModel } from "../quick-translate/alignment-model";
+import { alignmentModel, canUseLocalAlignment } from "../quick-translate/alignment-model";
 import {
   cancelAlignmentModelDownload,
   confirmDownloadAndEnableSentenceAlignment,
@@ -38,7 +38,7 @@ export function QuickTranslateSection(props: { compact: boolean; platformOs: str
   let downloadRetryNode: ViewRef | null = null;
   let confirmedDownload = false;
 
-  if (props.platformOs === "windows" && modelStatus() === "checking") {
+  if (canUseLocalAlignment(props.platformOs) && modelStatus() === "checking") {
     void alignmentModel.checkInstalled();
   }
 
@@ -55,7 +55,7 @@ export function QuickTranslateSection(props: { compact: boolean; platformOs: str
 
   return (
     <If
-      when={props.platformOs === "windows"}
+      when={canUseLocalAlignment(props.platformOs)}
       else={
         <Card class={props.compact ? "p-4" : "p-6"}>
           <Text class="text-sm text-muted-foreground">

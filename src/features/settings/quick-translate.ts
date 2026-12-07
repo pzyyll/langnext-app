@@ -1,4 +1,5 @@
 import { SentenceAlignmentNative } from "langnext-native";
+import { canUseLocalAlignment } from "../quick-translate/alignment-model";
 import { platform, signal, Storage } from "nsh";
 import { createLogger } from "../../services/log";
 import {
@@ -160,7 +161,7 @@ export function createSentenceAlignmentController(
   }
 
   async function loadSentenceAlignment() {
-    if (platformOs !== "windows") return;
+    if (!canUseLocalAlignment(platformOs)) return;
     const token = ++operationToken;
     startupPending = false;
     enabled.set(false);
@@ -183,7 +184,7 @@ export function createSentenceAlignmentController(
   }
 
   async function selectSentenceAlignment(value: boolean): Promise<SelectSentenceAlignmentResult> {
-    if (platformOs !== "windows") return "noop";
+    if (!canUseLocalAlignment(platformOs)) return "noop";
     if (!value) {
       if (saving() || pendingEnable() || (!enabled() && !startupPending)) return "noop";
       const token = ++operationToken;
@@ -237,7 +238,7 @@ export function createSentenceAlignmentController(
 
   async function confirmDownloadAndEnable(): Promise<ConfirmDownloadAndEnableResult> {
     if (
-      platformOs !== "windows" ||
+      !canUseLocalAlignment(platformOs) ||
       saving() ||
       pendingEnable() ||
       enabled() ||
@@ -279,7 +280,7 @@ export function createSentenceAlignmentController(
   }
 
   async function downloadModel(): Promise<AlignmentModelDownloadOutcome> {
-    if (platformOs !== "windows") return "cancelled";
+    if (!canUseLocalAlignment(platformOs)) return "cancelled";
     operationToken += 1;
     startupPending = false;
     pendingEnable.set(false);

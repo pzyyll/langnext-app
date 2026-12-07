@@ -6,6 +6,24 @@ import type { FetchLike } from "../../services/http";
 export type AlignmentModelStatus = "checking" | "missing" | "downloading" | "ready" | "error";
 export type AlignmentModelDownloadOutcome = "ready" | "cancelled" | "error";
 
+/** The process's architecture, or "" where the runtime does not report one. */
+function hostArch(): string {
+  try {
+    return (globalThis as { process?: { arch?: string } }).process?.arch ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The offline alignment model runs on ONNX Runtime, so it needs the same builds as
+ * local OCR: every Windows target, and Apple Silicon macOS alone.
+ */
+export function canUseLocalAlignment(os: string): boolean {
+  if (os === "windows") return true;
+  return os === "macos" && hostArch() === "arm64";
+}
+
 export interface AlignmentModelNative {
   modelAssets: () => SemanticModelAsset[];
   modelReady: () => Promise<boolean>;
