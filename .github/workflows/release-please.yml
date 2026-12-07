@@ -31,3 +31,5 @@ jobs:
     uses: ./.github/workflows/package-windows.yml
     with:
       tag: ${{ needs.release.outputs.tag_name }}
+    secrets:
+      NSH_UPDATE_SIGNING_KEY: ${{ secrets.NSH_UPDATE_SIGNING_KEY }}

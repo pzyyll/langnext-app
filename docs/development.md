@@ -110,9 +110,9 @@ In **Settings → Actions → General → Workflow permissions**, enable **Allow
 
 1. Push Conventional Commits to `main`. Release Please opens or updates a release PR when it finds a releasable change. To run the same workflow from a terminal, use `gh workflow run release-please.yml --ref main`.
 2. Review the proposed version in `package.json` and `nsh.json`. Read the release notes in `CHANGELOG.md`. Leave the PR open to collect more changes.
-3. Merge the release PR to create the `vX.Y.Z` tag and GitHub Release. The same run then calls `.github/workflows/package-windows.yml`, which checks out that tag, packages on a Windows runner, and attaches `langnext-portable.zip` and `langnext-setup.exe` to the release. The workflows do not publish to npm or change the NSH build number.
+3. Merge the release PR to create the `vX.Y.Z` tag and GitHub Release. The same run then calls `.github/workflows/package-windows.yml`, which checks out that tag, packages on a Windows runner, signs `latest.json` (`latest.json.sig`) with the `NSH_UPDATE_SIGNING_KEY` Actions secret, verifies the manifest against the versioned `Langnext-<version>-windows-<arch>.zip` archive, and uploads `langnext-portable.zip`, `langnext-setup.exe`, the update archive, `latest.json.sig`, and `latest.json` (last) to the release. The workflows do not publish to npm or change the NSH build number.
 
-To package and attach the Windows artifacts again for an existing release, run `gh workflow run package-windows.yml --ref main -f tag=v0.1.1`. The job fails when either artifact is missing, so a release never silently ships without the installer.
+To package and attach the Windows artifacts again for an existing release, run `gh workflow run package-windows.yml --ref main -f tag=v0.1.1`. The job fails closed if the tag version mismatches `nsh.json`, `updater.publicKey` or `NSH_UPDATE_SIGNING_KEY` is missing, any expected artifact is missing, or the signed manifest does not match the archive.
 
 Release Please calls the packaging workflow directly. A separate `on: release` trigger would not fire, because a release created with the built-in `GITHUB_TOKEN` starts no workflow run.
 
