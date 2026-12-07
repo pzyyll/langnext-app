@@ -104,6 +104,16 @@ DeepLX is a preset engine for a DLX v1 server the user configures. The app neith
 - **Transport and privacy**: `createJsonHttpClient` with `privatePayloads` keeps request and response bodies out of the log, does not read a failed answer to log it, and reports transport failures with generic copy. Redirects are refused. `401` asks the user to check the server token; `403` and `429` are access denied and rate limited. There is no retry or provider fallback.
 - **Storage**: the preset record keeps the endpoint and a non-secret token reference in `presets.v1.items`; the token lives in `presets.v1.deeplxTokens.<ref>` like other preset secrets, which are not protected by the OS keychain.
 
+## Release a version
+
+In **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**. The workflow uses the built-in token. A maintainer reviews and merges the PR.
+
+1. Push Conventional Commits to `main`. Release Please opens or updates a release PR when it finds a releasable change. To run the same workflow from a terminal, use `gh workflow run release-please.yml --ref main`.
+2. Review the proposed version in `package.json` and `nsh.json`. Read the release notes in `CHANGELOG.md`. Leave the PR open to collect more changes.
+3. Merge the release PR to create the `vX.Y.Z` tag and GitHub Release. The workflow does not publish to npm, change the NSH build number, or upload installers.
+
+The initial manifest records version `0.1.0`. The bootstrap commit marks the end of its history so the first release PR lists only newer changes.
+
 ## Checks before distribution
 
 The bundle identifier is a development placeholder. Set it before distribution.
