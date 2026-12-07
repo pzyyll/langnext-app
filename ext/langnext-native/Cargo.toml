@@ -27,6 +27,7 @@ sha2 = "0.10.9"
 unicode-casefold = "0.2.0"
 unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13.3"
+png = "0.18"
 walkdir = "2.5.1"
 
 [target.'cfg(windows)'.dependencies]
@@ -59,7 +60,6 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
 ] }
-png = "0.18"
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 # Local inference needs ort's prebuilt binaries, which exist for Apple Silicon alone.
