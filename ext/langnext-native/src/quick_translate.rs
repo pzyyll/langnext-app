@@ -1658,6 +1658,66 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_command_plus_c_twice_reports_one_pair() {
+        let mut recognizer = DoubleCopyRecognizer::new();
+        let start = Instant::now();
+        recognizer.set_platform_modifiers(true, false, false);
+        assert!(recognizer.handle_raw_key(VK_C, true, start, 7).is_none());
+        assert!(
+            recognizer
+                .handle_raw_key(VK_C, false, start + Duration::from_millis(20), 7)
+                .is_none()
+        );
+        let decision = recognizer
+            .handle_raw_key(VK_C, true, start + Duration::from_millis(80), 9)
+            .expect("a second Command+C inside the window is a pair");
+        assert_eq!(decision.seq_before_first, 7);
+        assert_eq!(decision.seq_at_second, 9);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_a_shifted_or_slow_copy_is_not_a_pair() {
+        let mut recognizer = DoubleCopyRecognizer::new();
+        let start = Instant::now();
+        // Shift stays down: the chord is Command+Shift+C, which is not the copy trigger.
+        for _ in 0..2 {
+            recognizer.set_platform_modifiers(true, false, true);
+            assert!(
+                recognizer
+                    .handle_raw_key(VK_C, true, start + Duration::from_millis(10), 7)
+                    .is_none()
+            );
+            assert!(
+                recognizer
+                    .handle_raw_key(VK_C, false, start + Duration::from_millis(20), 7)
+                    .is_none()
+            );
+        }
+
+        // Two plain presses further apart than the window are two first presses, not a pair.
+        let mut recognizer = DoubleCopyRecognizer::new();
+        recognizer.set_platform_modifiers(true, false, false);
+        assert!(recognizer.handle_raw_key(VK_C, true, start, 7).is_none());
+        assert!(
+            recognizer
+                .handle_raw_key(VK_C, false, start + Duration::from_millis(20), 7)
+                .is_none()
+        );
+        assert!(
+            recognizer
+                .handle_raw_key(
+                    VK_C,
+                    true,
+                    start + MAX_DOUBLE_COPY_INTERVAL + Duration::from_millis(1),
+                    9,
+                )
+                .is_none()
+        );
+    }
+
     #[test]
     fn mouse_press_flags_accept_every_button_down_and_ignore_ups_and_motion() {
         // Left, right, middle, back and forward going down.
