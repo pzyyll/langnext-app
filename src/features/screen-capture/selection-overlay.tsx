@@ -66,6 +66,9 @@ function selectionBounds(drag: SelectionDrag): Bounds {
 export function ScreenSelectionSurface(props: ScreenSelectionSurfaceProps) {
   const drag = signal<SelectionDrag | null>(null);
   const visible = signal(true);
+  // A mouse drag reports its release on `onMouseUp`, and cancels the press early on
+  // `onPressUp`; a touch drag reports only the press, so it is the release there.
+  let mouseDrag = false;
 
   const close = (confirmed: Bounds | null) => {
     if (!visible()) return;
@@ -148,9 +151,18 @@ export function ScreenSelectionSurface(props: ScreenSelectionSurfaceProps) {
               class="relative flex-1"
               // The dimming, the crosshair and the selection outline are pointer-driven colors.
               style={{ backgroundColor: withAlpha(props.backdropColor, "66") }}
-              onPressDown={(event) => begin(display(), event.pagePosition)}
-              onMouseMove={(event) => move(display(), event.pagePosition)}
+              onPressDown={(event) => {
+                mouseDrag = false;
+                begin(display(), event.pagePosition);
+              }}
+              onMouseMove={(event) => {
+                if (event.pressedButton === "left") mouseDrag = true;
+                move(display(), event.pagePosition);
+              }}
               onMouseUp={(event) => end(display(), event.pagePosition)}
+              onPressUp={(event) => {
+                if (!mouseDrag) end(display(), event.pagePosition);
+              }}
             >
               <View
                 class="absolute top-4 self-center rounded-full px-3 py-1"
