@@ -56,7 +56,7 @@ Open: distribution signing and notarization need a Developer ID certificate, whi
 
 The suites that pin `"windows"` for Windows-only UI must keep doing so and stop pressing `mod`. Suites that test platform-neutral UI move to the host platform in phase 2, once the macOS paths exist.
 
-Moving `popup.test.tsx` to the host platform today turns 10 failures into 19, and the extra ones name a real defect: the popup binds the dictionary lookup to `alt+d`, which on macOS is Option+D, a dead key that types `∂`. The binding never matches, so the lookup opens only from the context menu. The in-popup chords need their own macOS choice (`mod+d` for the lookup, `mod+[` for back) before the suite can be pinned to the host.
+Moving `popup.test.tsx` to the host platform today turns 10 failures into 19, and the extra ones name a real defect: the popup binds the dictionary lookup to `alt+d`, which on macOS is Option+D, a dead key that types `∂`. The binding never matches, so the lookup opens only from the context menu. The in-popup chords now take `mod+d` and `mod+[` on macOS, but pinning the suite to the host still leaves 19 failures, and the dictionary drawer still never opens: after `mod+a` selects the source text, the lookup chord does not reach the selection handler, so `activeSelection` stays null. Debug that path before pinning the suite; the chord change alone does not fix it.
 
 ## Phase 2 designs
 
