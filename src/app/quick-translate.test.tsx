@@ -1417,10 +1417,10 @@ test("desktop: quick window warns and keeps tray fallback when global shortcut r
   });
   await nonWindows.waitFor("id:harness-metrics");
   // macOS registers the actions it can run, with its own Command chords.
-  expect(nonWindows.texts().join(" ")).toContain("reg=2|");
-  expect(nonWindows.texts().join(" ")).toContain("shortcuts=shift+win+d,shift+win+t|");
-  // Screen selection is not available on macOS yet, so the tray offers no Screenshot item.
-  expect(nonWindows.texts().join(" ")).toContain("tray=Quick Translate,Exit");
+  expect(nonWindows.texts().join(" ")).toContain("reg=3|");
+  expect(nonWindows.texts().join(" ")).toContain("shortcuts=shift+win+d,shift+win+s,shift+win+t|");
+  // Screen capture runs on macOS too now, so the tray offers its action.
+  expect(nonWindows.texts().join(" ")).toContain("tray=Quick Translate,Screenshot Translate,Exit");
 });
 
 test("quick placement: window controller corrects shifted initial bounds once and never moves after user drag", async () => {
@@ -3725,17 +3725,26 @@ test("quick ocr: an unsaved service shows recovery and never captures", async ()
   expect(app.requests()).toHaveLength(0);
 });
 
-test("quick ocr: no OCR action outside Windows", async () => {
-  const app = await open(HARNESS_ENTRY, {
+test("quick ocr: macOS offers the capture action, a platform without capture does not", async () => {
+  const mac = await open(HARNESS_ENTRY, {
     ...viewport,
     platform: "macos",
     storage: ocrSeed(),
     network: ocrRoutes(JSON.stringify({ text: OCR_TEXT })),
   });
+  await mac.press("id:harness-tray-quick-translate");
+  await mac.waitFor("id:quick-translate-source");
+  expect(mac.shows(OCR_BUTTON)).toBe(true);
 
-  await app.press("id:harness-tray-quick-translate");
-  await app.waitFor("id:quick-translate-source");
-  expect(app.shows(OCR_BUTTON)).toBe(false);
+  const linux = await open(HARNESS_ENTRY, {
+    ...viewport,
+    platform: "linux",
+    storage: ocrSeed(),
+    network: ocrRoutes(JSON.stringify({ text: OCR_TEXT })),
+  });
+  await linux.press("id:harness-tray-quick-translate");
+  await linux.waitFor("id:quick-translate-source");
+  expect(linux.shows(OCR_BUTTON)).toBe(false);
 });
 
 const BAIDU_REF = "qt-baidu-ref";
