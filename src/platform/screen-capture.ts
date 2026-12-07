@@ -34,6 +34,27 @@ export function canCaptureScreen(os: string): boolean {
   return os === "windows";
 }
 
+/** A rectangle in the app's screen coordinates: points, origin at the primary display's top left. */
+export interface ScreenRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The rectangle Core Graphics wants for a selection: the same pixels, with the origin at the
+ * primary display's bottom left, because that is how the window server reports the screen.
+ */
+export function toCaptureRect(selection: ScreenRect, primaryHeight: number): ScreenRect {
+  return {
+    x: selection.x,
+    y: primaryHeight - selection.y - selection.height,
+    width: selection.width,
+    height: selection.height,
+  };
+}
+
 /** Requests are numbered so one cancellation can never end another session. */
 let nextRequestId = 1;
 
