@@ -68,7 +68,8 @@ export function createModelDownload(options: CreateModelDownloadOptions) {
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
   });
   const currentOs = options.currentOs ?? (() => platform.os);
-  const canRun = options.canRun ?? ((os: string) => os === "windows");
+  // Each caller owns the platform gate; a downloader without one runs anywhere.
+  const canRun = options.canRun ?? (() => true);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   const status = signal<ModelDownloadStatus>("checking");
