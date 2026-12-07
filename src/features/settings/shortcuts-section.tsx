@@ -1,4 +1,4 @@
-import { cleanup, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, effect, openUrl, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Badge } from "../../components/ui/badge";
 import { Button, KeyboardButton } from "../../components/ui/button";
@@ -6,6 +6,12 @@ import { Card, SectionHeading } from "../../components/ui/card";
 import { Icon } from "../../components/ui/icon";
 import { Switch } from "../../components/ui/switch";
 import { canUseDoubleCopy } from "../../platform/quick-translate";
+import {
+  requestSelectionPermission,
+  selectionPermission,
+  usesAppleSelectionPermission,
+  type SelectionPermission,
+} from "../../platform/selection-text";
 import {
   doubleCopyEnabled,
   doubleCopyError,
@@ -185,6 +191,53 @@ function ShortcutRow(props: {
   );
 }
 
+/** The system's grant the Accessibility read needs; there is nothing to decide once it is on. */
+function SelectionPermissionCard() {
+  const permission = signal<SelectionPermission | null>(null);
+
+  effect(() => {
+    let live = true;
+    void selectionPermission().then((state) => {
+      if (live) permission.set(state);
+    });
+    return () => {
+      live = false;
+    };
+  });
+
+  const openSettings = () => {
+    // The request adds the app to the pane's list, so the user only has to switch it on.
+    void requestSelectionPermission().then((state) => permission.set(state));
+    void openUrl("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+  };
+
+  return (
+    <If when={permission() === "denied"}>
+      <Card testID="settings-selection-permission-card" class="gap-3 p-4">
+        <Text testID="settings-selection-permission-denied" class="text-sm">
+          {t("settings.selectionPermission.denied")}
+        </Text>
+        <View class="flex-row flex-wrap items-center gap-2">
+          <Button
+            testID="settings-selection-permission-open"
+            size="sm"
+            variant="outline"
+            label={t("settings.selectionPermission.open")}
+            onPress={openSettings}
+          />
+          <Button
+            testID="settings-selection-permission-recheck"
+            size="sm"
+            variant="ghost"
+            label={t("settings.selectionPermission.recheck")}
+            onPress={() => void selectionPermission().then((state) => permission.set(state))}
+          />
+        </View>
+      </Card>
+    </If>
+  );
+}
+
 export function ShortcutsSection(props: {
   compact: boolean;
   platformOs: string;
@@ -212,6 +265,9 @@ export function ShortcutsSection(props: {
             )}
           </Each>
         </Card>
+      </If>
+      <If when={usesAppleSelectionPermission(props.platformOs)}>
+        <SelectionPermissionCard />
       </If>
       <If when={canUseDoubleCopy(props.platformOs)}>
         <Card testID="settings-copy-card" class={props.compact ? "gap-2 p-2" : "gap-2 p-3"}>

@@ -1,16 +1,23 @@
 //! Windows CPU local OCR backed by `oar-ocr` and PP-OCRv6 Small.
 
+#[cfg(windows)]
 use std::io::Cursor;
 
+#[cfg(windows)]
 use image::{DynamicImage, ImageDecoder, Limits, Rgb, RgbImage, codecs::png::PngDecoder};
 use nsh_core::prelude::*;
 
 use crate::model_files::ModelAssetSpec;
 
+#[cfg(windows)]
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+#[cfg(windows)]
 const MAX_PNG_BYTES: usize = 3 * 1024 * 1024;
+#[cfg(windows)]
 const MAX_IMAGE_EDGE: u32 = 8192;
+#[cfg(windows)]
 const MAX_IMAGE_PIXELS: u64 = 4096 * 4096;
+#[cfg(windows)]
 const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
 const INSTALL_ERROR: &str = "Could not install the PaddleOCR model.";
 
@@ -313,6 +320,7 @@ pub mod installer {
 
 /// Decodes a PNG image within strict byte, dimension, pixel-count, and memory bounds,
 /// compositing any alpha channel over opaque white.
+#[cfg(windows)]
 fn decode_png_rgb(png: &[u8]) -> Result<RgbImage, PaddleOcrError> {
     if png.len() < PNG_SIGNATURE.len()
         || png.len() > MAX_PNG_BYTES
@@ -351,6 +359,7 @@ fn decode_png_rgb(png: &[u8]) -> Result<RgbImage, PaddleOcrError> {
     }))
 }
 
+#[cfg(windows)]
 fn join_recognized_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<String> {
     let mut joined = String::new();
     for line in lines {
@@ -615,7 +624,7 @@ pub use platform::PaddleOcrRuntime;
 #[cfg(windows)]
 pub(crate) use platform::with_shared_ort_environment;
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use std::io::Cursor;
 

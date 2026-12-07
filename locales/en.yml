@@ -165,6 +165,10 @@ settings:
     inactive: This shortcut is inactive. Record another combination.
     saveError: Could not save the shortcut. Check storage and try again.
     windowsOnly: Global shortcuts are available on Windows only.
+  selectionPermission:
+    denied: Allow Accessibility access so Langnext can read the selected text.
+    open: Open Accessibility Settings
+    recheck: Check Again
   selectionCopy:
     label: Simulate Copy to Get Text
     description: When the selection cannot be read directly, try copying it. This can replace your clipboard contents, and a terminal without a selection receives Ctrl+C.

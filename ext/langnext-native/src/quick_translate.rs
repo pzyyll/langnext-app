@@ -92,6 +92,8 @@ pub struct SelectionGestureEvent {
 }
 
 /// At most this many gestures wait for the engine thread; older ones are dropped.
+/// The Windows event source is its only caller until the macOS tap lands.
+#[cfg_attr(not(windows), allow(dead_code))]
 const MAX_PENDING_GESTURES: usize = 4;
 
 /// Raw Input mouse button-down flags: left, right, middle, back (4) and forward (5).
@@ -423,6 +425,8 @@ impl<T> LatestSignal<T> {
         })
     }
 
+    /// The Windows Raw Input path is the only caller until the macOS tap lands.
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn send_latest(&self, value: T) {
         let waker = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -537,6 +541,8 @@ impl GestureQueue {
         })
     }
 
+    /// The Windows Raw Input path is its only caller until the macOS tap lands.
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn send(&self, event: SelectionGestureEvent) {
         let waker = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());

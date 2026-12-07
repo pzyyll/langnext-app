@@ -38,7 +38,7 @@
     "audio": true,
     "application": true,
     "homeDir": true,
-    "openUrl": true,
+    "openUrl": { "schemes": ["https", "x-apple.systempreferences"] },
     "windows": true,
     "fs": {
       "read": ["${dataDir}"],

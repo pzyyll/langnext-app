@@ -595,6 +595,64 @@ test("selection copy: a failed write keeps the fallback off and can be retried",
   expect(app.shows("id:settings-selection-copy-error")).toBe(false);
 });
 
+test("selection permission: asks for Accessibility access only where the read needs it", async () => {
+  let requests = 0;
+  let opened = "";
+  const denied = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "SelectionTextNative.permission": () => "denied",
+        "SelectionTextNative.requestPermission": () => {
+          requests += 1;
+          return "denied";
+        },
+      },
+      nsh: {
+        openUrl: (url: string) => {
+          opened = url;
+          return { opened: true };
+        },
+      },
+    },
+  });
+  await denied.press("id:nav-settings");
+  await denied.press("id:settings-nav-shortcuts");
+  await denied.waitFor("id:settings-selection-permission-card");
+  expect(denied.texts()).toContain(t("settings.selectionPermission.denied"));
+
+  await denied.press("id:settings-selection-permission-open");
+  await denied.waitUntil(() => requests === 1);
+  expect(opened).toBe(
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+  );
+
+  // Once granted, the card is gone: there is nothing left to decide.
+  const granted = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+    modules: { "langnext-native": { "SelectionTextNative.permission": () => "granted" } },
+  });
+  await granted.press("id:nav-settings");
+  await granted.press("id:settings-nav-shortcuts");
+  await granted.waitFor("id:settings-shortcuts-windows-only");
+  expect(granted.shows("id:settings-selection-permission-card")).toBe(false);
+
+  // Windows reads the selection without a grant.
+  const windows = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules: { "langnext-native": { "SelectionTextNative.permission": () => "denied" } },
+  });
+  await windows.press("id:nav-settings");
+  await windows.press("id:settings-nav-shortcuts");
+  await windows.waitFor("id:settings-translation-shortcuts-card");
+  expect(windows.shows("id:settings-selection-permission-card")).toBe(false);
+});
+
 test("double copy: shows Windows-only opt-in off by default, hides outside Windows, and surfaces startup or enable failures", async () => {
   const macApp = await open(APP_ENTRY, {
     ...viewport,

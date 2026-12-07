@@ -1,18 +1,24 @@
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::PathBuf;
+use std::path::Path;
 
 use langnext_native::{
     model_files::{MAX_CHUNK_BYTES, ModelAssetSpec},
-    paddle_ocr::{PaddleOcrError, PaddleOcrRuntime, installer, pinned_model_assets},
+    paddle_ocr::{installer, pinned_model_assets},
 };
+#[cfg(windows)]
+use langnext_native::paddle_ocr::{PaddleOcrError, PaddleOcrRuntime};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
+#[cfg(windows)]
 fn fixture_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/paddle-ocr")
         .join(name)
 }
 
+#[cfg(windows)]
 fn read_fixture(name: &str) -> Vec<u8> {
     let path = fixture_path(name);
     std::fs::read(&path).unwrap_or_else(|error| {
@@ -20,6 +26,7 @@ fn read_fixture(name: &str) -> Vec<u8> {
     })
 }
 
+#[cfg(windows)]
 fn real_model_dir() -> PathBuf {
     let raw = std::env::var("LANGNEXT_PADDLE_OCR_TEST_MODEL_DIR").unwrap_or_else(|_| {
         panic!("Set LANGNEXT_PADDLE_OCR_TEST_MODEL_DIR to a directory containing the verified PP-OCRv6 Small assets before running paddle_ocr_real")

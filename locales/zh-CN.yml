@@ -165,6 +165,10 @@ settings:
     inactive: 此快捷键未生效，请录制其他组合。
     saveError: 无法保存快捷键，请检查存储后重试。
     windowsOnly: 全局快捷键仅在 Windows 上可用。
+  selectionPermission:
+    denied: 请允许“辅助功能”访问，Langnext 才能读取选中的文字。
+    open: 打开辅助功能设置
+    recheck: 重新检查
   selectionCopy:
     label: 模拟复制获取文本
     description: 无法直接读取选区时尝试复制。这可能替换剪贴板内容；终端里没有选区时会收到 Ctrl+C。
