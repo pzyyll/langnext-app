@@ -30,8 +30,7 @@ Langnext is a desktop application built with:
 
 ### Design system
 
-- `DESIGN.md` is the Stitch design-system specification: visual theme, palette, typography, component styling, and layout. Read it before changing a screen, and regenerate it from `theme.json` and the shared components when those rules change. It is not a feature log; feature decisions belong in the plan or the commit.
-- Keep it in the six-section Stitch format and upload it with `stitch upload design DESIGN.md`. `.stitch/` holds local Stitch state only and is ignored.
+- `DESIGN.md` is the Stitch design system in its six-section format (theme, palette, typography, components, layout), not a feature log. Read it before UI changes, regenerate it from `theme.json` and the shared components, and upload it with `stitch upload design DESIGN.md`; `.stitch/` is local state and ignored.
 
 ## Logging
 
