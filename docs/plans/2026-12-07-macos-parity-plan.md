@@ -62,9 +62,11 @@ The suites that pin `"windows"` for Windows-only UI must keep doing so and stop 
 
 macOS takes Command chords: `⇧⌘D` opens Quick Translate, `⇧⌘S` takes a screenshot, `⇧⌘T` translates the selection. They avoid `⌘S` and `⌘D`, which every application uses for Save and Don't Save. Stored chords keep the canonical order (`shift+win+d`), `formatShortcut` draws Apple glyphs for `macos`, and `⌘C` is refused beside `Ctrl+C`. The Chord set lives in `src/features/settings/shortcuts.ts`; registering the chords still waits for the features behind them.
 
-### Selection Translate
+### Selection Translate (reader landed)
 
 Windows reads UI Automation and falls back to a simulated copy. macOS reads the Accessibility API and falls back to the same simulated copy.
+
+The macOS reader is `ext/langnext-native/src/selection_text/macos.rs` (landed): the focused application and control name the target, `AXSelectedText` gives the text, `kAXStringForRange` covers controls that expose only a range, and ⌘C through a HID event tap fills the gap when the control answers neither. `SelectionTextNative.permission`/`requestPermission` report and ask for the Accessibility grant, and the Shortcuts settings section shows the grant while it is missing. Manual check on TextEdit and Safari is pending the user's grant.
 
 - **Snapshot.** `AXUIElementCreateSystemWide` with `kAXFocusedApplicationAttribute`, then `kAXFocusedUIElementAttribute` on that application. Encode `pid`, the focused element's `AXRole`, `AXSubrole`, `AXIdentifier`, and `AXWindow` title as the target string; `is_current` compares a fresh snapshot with it. Keep the `v1` prefix convention of `selection_text/windows.rs:677`.
 - **Read.** `kAXSelectedTextAttribute` on the focused element. Where only a range is exposed, read `kAXSelectedTextRangeAttribute` and ask for `kAXStringForRangeAttribute`. Empty text with the element focused is `noSelection`; a refused attribute is `unavailable`.
