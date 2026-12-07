@@ -4375,14 +4375,38 @@ function fakePaddleModules(options: {
   };
 }
 
+/** The pinned PP-OCRv6 Small manifest the channel ships: 31.1 MB in three files. */
+const PADDLE_PINNED_ASSETS = [
+  {
+    id: 0,
+    bytes: 9_880_512,
+    sha256: "d".repeat(64),
+    url: "https://paddle.test/pp-ocrv6_small_det.onnx",
+  },
+  {
+    id: 1,
+    bytes: 21_159_378,
+    sha256: "e".repeat(64),
+    url: "https://paddle.test/pp-ocrv6_small_rec.onnx",
+  },
+  {
+    id: 2,
+    bytes: 74_947,
+    sha256: "f".repeat(64),
+    url: "https://paddle.test/ppocrv6_dict.txt",
+  },
+];
+
 test("PaddleOCR settings: adds unconfigured on Windows, downloads with progress, cancels, retries, and enables automatically", async () => {
   // Default pinned manifest reports 31.1 MB offline with 0 requests on add/open.
+  // The size line comes from the pinned manifest, not from the host binary.
   const pinnedApp = await open(APP_ENTRY, {
     ...viewport,
     platform: "windows",
     storage: { "settings.language": "en" },
     modules: {
       "langnext-native": {
+        "PaddleOcrNative.modelAssets": () => PADDLE_PINNED_ASSETS,
         "PaddleOcrNative.modelReady": async () => false,
       },
     },
@@ -4711,6 +4735,7 @@ test("PaddleOCR settings: hides download on non-Windows hosts and localizes copy
     },
     modules: {
       "langnext-native": {
+        "PaddleOcrNative.modelAssets": () => PADDLE_PINNED_ASSETS,
         "PaddleOcrNative.modelReady": async () => false,
       },
     },
@@ -4745,6 +4770,12 @@ test("PaddleOCR desktop: renders detail panel cleanly in light and dark appearan
             },
           },
         }),
+      },
+      modules: {
+        "langnext-native": {
+          "PaddleOcrNative.modelAssets": () => PADDLE_PINNED_ASSETS,
+          "PaddleOcrNative.modelReady": async () => false,
+        },
       },
     });
     await app.press("id:nav-settings");
