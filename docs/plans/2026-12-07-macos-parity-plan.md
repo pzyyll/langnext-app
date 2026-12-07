@@ -141,12 +141,19 @@ Both are ONNX Runtime work today behind `#[cfg(windows)]` in `paddle_ocr.rs` and
 - **Then** move the two crates into an `any(windows, target_os = "macos")` dependency block and replace each `cfg(windows)` with a shared `cfg(any(...))` alias in the crate root.
 - **Settings copy.** `settings.ocr.windowsOnly` becomes a platform-neutral name, and `canUsePaddleOcr` accepts `macos`.
 
+Landed:
+
+- The dependency blocks and every gate now read `cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))`, in `paddle_ocr.rs`, `sentence_alignment.rs`, `Cargo.toml`, and the `paddle_ocr` integration test, so an Apple Silicon Mac runs the same fixtures Windows does.
+- `canUsePaddleOcr` and `canUseLocalAlignment` take the host architecture, defaulting to `process.arch`, and both accept `macos` with `arm64`. The downloaders now pass that gate down: the alignment model previously relied on `createModelDownload`'s Windows-only default, so it would have refused to fetch on an Apple Silicon Mac even though the settings panel offered it. Tests pin the architecture, so an Intel host exercises the Apple Silicon branch and the reverse.
+- `cargo check --target aarch64-apple-darwin --tests` passes, so the Apple Silicon code compiles from this Intel Mac. What is missing here is only a machine to run it on: `ort-sys 2.0.0-rc.15` ships prebuilt ONNX Runtime for `aarch64-apple-darwin` alone, and Homebrew no longer bottles `onnxruntime` for Intel macOS.
+
 ## App-level macOS work
 
 - **Title bar.** `titleBar() `already reports the traffic-light area; check that `TITLE_BAR_HEIGHT` and the sidebar leave room on the left.
 - **Shortcuts.** The stored chords use `ctrl`/`alt`/`shift`/`win`; on macOS `win` should read as Control and the defaults should use ⌘. Decide the chord vocabulary before shipping the port: `settings/shortcuts.ts` parses and formats it, so this is one module.
 - **Menus and tray.** The application menu needs the macOS shape (app menu with Quit/Hide, Edit with the standard responder actions) instead of the Windows menu bar.
 - **Packaging.** `mise run package -- --target macos` writes an `.app`; distribution needs a Developer ID signature and notarization. Both need credentials that do not belong in the repository.
+- **Dictionary import.** `rfd` was a Windows-only dependency, so the directory and MDX pickers answered `None` and Settings hid the **Add…** menu on macOS. The crate now builds for macOS too and the menu appears; drag-and-drop already worked on both.
 
 ## Checks before release
 
