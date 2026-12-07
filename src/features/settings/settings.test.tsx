@@ -714,21 +714,23 @@ test("system permissions: ask for the screen and the event stream on macOS only"
   expect(windows.shows("id:settings-screenRecording-permission-card")).toBe(false);
 });
 
-test("double copy: shows Windows-only opt-in off by default, hides outside Windows, and surfaces startup or enable failures", async () => {
+test("double copy: offers the opt-in off by default and surfaces startup or enable failures", async () => {
   const macApp = await open(APP_ENTRY, {
     ...viewport,
     platform: "macos",
     storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": { "QuickTranslateNative.onDoubleCopy": () => () => {} },
+    },
   });
   await macApp.press("id:nav-settings");
   await macApp.press("id:settings-nav-shortcuts");
   await macApp.waitFor("id:settings-translation-shortcuts-card");
-  expect(macApp.shows("id:settings-copy-card")).toBe(false);
-  expect(macApp.shows("id:settings-selection-copy-switch")).toBe(false);
-  // macOS registers the actions it can run: Quick Translate and Translate Selection.
+  // macOS listens through its event tap, so the opt-in is there too.
+  expect(macApp.shows("id:settings-copy-card")).toBe(true);
   expect(macApp.shows("id:settings-quick-translate-shortcut")).toBe(true);
   expect(macApp.shows("id:settings-selection-translate-shortcut")).toBe(true);
-  expect(macApp.shows("id:settings-screenshot-translate-shortcut")).toBe(false);
+  expect(macApp.shows("id:settings-screenshot-translate-shortcut")).toBe(true);
 
   const winApp = await open(APP_ENTRY, {
     ...viewport,

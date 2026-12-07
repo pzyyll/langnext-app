@@ -23,9 +23,9 @@ export interface SelectionGestureBinding {
   onSelectionGesture: (listener: (event: SelectionGestureEvent) => void) => () => void;
 }
 
-/** Double-Ctrl+C Raw Input monitoring is only supported on Windows. */
+/** Double-Ctrl+C is Raw Input on Windows and a HID event tap on macOS. */
 export function canUseDoubleCopy(os: string): boolean {
-  return os === "windows";
+  return os === "windows" || os === "macos";
 }
 
 /** Global pointer press monitoring uses Windows Raw Input. */
