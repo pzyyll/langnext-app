@@ -59,7 +59,7 @@ export function QuickTranslateSection(props: { compact: boolean; platformOs: str
       else={
         <Card class={props.compact ? "p-4" : "p-6"}>
           <Text class="text-sm text-muted-foreground">
-            {t("settings.quickTranslate.windowsOnly")}
+            {t("settings.quickTranslate.localOnly")}
           </Text>
         </Card>
       }

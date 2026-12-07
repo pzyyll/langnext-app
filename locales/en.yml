@@ -111,7 +111,7 @@ settings:
     alignmentPendingEnable: Turns on after download
     alignmentPrepareFailed: Could not load the alignment model.
     alignmentSaveError: Could not save sentence alignment. Try again.
-    windowsOnly: Sentence alignment is available on Windows only.
+    localOnly: Sentence alignment needs Windows or an Apple Silicon Mac.
   theme:
     title: Theme
   appearance:
@@ -566,7 +566,7 @@ ocr:
     googleFailed: Google Cloud Vision failed. Try again.
     noText: No text was found in the selected area.
     timeout: OCR timed out. Try again.
-    paddleUnsupported: PaddleOCR works on Windows only.
+    paddleUnsupported: On-device recognition needs Windows or an Apple Silicon Mac.
     paddleUnavailable: PaddleOCR needs the local model downloaded in Settings.
     paddleBusy: PaddleOCR is busy. Try again.
     paddleFailed: PaddleOCR failed. Try again.

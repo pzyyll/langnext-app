@@ -4713,7 +4713,7 @@ test("PaddleOCR settings: hides download on non-Windows hosts and localizes copy
   await macApp.press("id:settings-ocr-option-paddle");
   await macApp.waitFor("id:settings-paddle-unsupported");
   expect(macApp.shows("id:settings-paddle-download")).toBe(false);
-  expect(macApp.texts()).toContain("PaddleOCR works on Windows only.");
+  expect(macApp.texts()).toContain("On-device recognition needs Windows or an Apple Silicon Mac.");
 
   const zhApp = await open(APP_ENTRY, {
     ...viewport,
