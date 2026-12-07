@@ -43,7 +43,7 @@ Verified on this Mac:
 - `nsh test`: 1182 of 1199 pass. The failures are the suites below.
 - One warning on start: the macOS backend ignores one `Tokens` command. It is a native-side no-op, and the interface draws with the theme's tokens.
 
-Open: distribution signing and notarization need a Developer ID certificate, which this Mac does not have. The steps are in [Development](../development.md#macos-distribution).
+The packaged app launches: `.nsh/out/Langnext.app` started, wrote `logs/app.log`, and set its windows up. Its three chords were refused while the development app was running, because Carbon hot keys are exclusive between apps; that is expected, not a defect. Distribution signing and notarization need a Developer ID certificate, which this Mac does not have. The steps are in [Development](../development.md#macos-distribution).
 
 ## Test failures on macOS
 
