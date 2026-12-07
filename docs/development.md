@@ -36,7 +36,7 @@ All project commands are in `.mise/tasks/`.
 | `mise run verify` | Run formatting, lint, type checks, tests, and build. |
 | `mise run package -- --target windows` | Package the app for Windows. |
 
-The Windows package needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) to write `.nsh/out/Langnext-setup.exe`. Without it, the app directory, the `.zip`, and `.nsh/out/Langnext.iss` are written and the setup program is skipped with a warning. The setup program is not code-signed, so Windows shows an unknown-publisher prompt.
+The Windows package writes `.nsh/out/langnext-portable.zip` and, with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`), `.nsh/out/langnext-setup.exe`. Without Inno Setup the installer is skipped with a warning; the app directory, the zip, and `.nsh/out/Langnext.iss` are still written. The installer is not code-signed, so Windows shows an unknown-publisher prompt.
 
 The first NSH check or build generates editor types in `.nsh/`. Do not edit or commit that directory. Keep the NSH CLI and Rust crate versions aligned. pnpm provides development tools only. It is not the app runtime.
 
@@ -110,7 +110,7 @@ In **Settings → Actions → General → Workflow permissions**, enable **Allow
 
 1. Push Conventional Commits to `main`. Release Please opens or updates a release PR when it finds a releasable change. To run the same workflow from a terminal, use `gh workflow run release-please.yml --ref main`.
 2. Review the proposed version in `package.json` and `nsh.json`. Read the release notes in `CHANGELOG.md`. Leave the PR open to collect more changes.
-3. Merge the release PR to create the `vX.Y.Z` tag and GitHub Release. The same run then packages on a Windows runner and attaches `Langnext.zip` and `Langnext-setup.exe` to that release. The workflow does not publish to npm or change the NSH build number.
+3. Merge the release PR to create the `vX.Y.Z` tag and GitHub Release. The same run then packages on a Windows runner and attaches `langnext-portable.zip` and `langnext-setup.exe` to that release. The workflow does not publish to npm or change the NSH build number.
 
 To package and attach the Windows artifacts again for an existing release, run `gh workflow run release-please.yml --ref main -f tag=v0.1.1`. The job fails when either artifact is missing, so a release never silently ships without the installer.
 

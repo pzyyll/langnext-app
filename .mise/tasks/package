@@ -31,3 +31,12 @@ if [ "$has_target" = false ]; then
 fi
 
 nsh package . "${args[@]}"
+
+# nsh names the files after the app; the release assets use lowercase names.
+out=.nsh/out
+if [ -f "$out/Langnext.zip" ]; then
+  mv "$out/Langnext.zip" "$out/langnext-portable.zip"
+fi
+if [ -f "$out/Langnext-setup.exe" ]; then
+  mv "$out/Langnext-setup.exe" "$out/langnext-setup.exe"
+fi

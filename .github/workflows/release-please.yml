@@ -54,8 +54,8 @@ jobs:
       - name: Check the Windows artifacts
         shell: bash
         run: |
-          test -f .nsh/out/Langnext.zip
-          test -f .nsh/out/Langnext-setup.exe
+          test -f .nsh/out/langnext-portable.zip
+          test -f .nsh/out/langnext-setup.exe
 
       - name: Upload the Windows artifacts
         shell: bash
@@ -64,6 +64,6 @@ jobs:
           TAG: ${{ inputs.tag || needs.release.outputs.tag_name }}
         run: |
           gh release upload "$TAG" \
-            .nsh/out/Langnext.zip \
-            .nsh/out/Langnext-setup.exe \
+            .nsh/out/langnext-portable.zip \
+            .nsh/out/langnext-setup.exe \
             --clobber
