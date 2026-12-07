@@ -232,6 +232,21 @@ impl DoubleCopyRecognizer {
         }
     }
 
+    /// Sets the modifiers a platform reports as flags rather than as their own keys.
+    ///
+    /// macOS reports Command through the event's flags, so its tap syncs the same bits the
+    /// Windows path sets from `VK_CONTROL` transitions; the pair then needs `Command+C` twice.
+    #[cfg(target_os = "macos")]
+    pub fn set_platform_modifiers(&mut self, ctrl: bool, alt: bool, shift: bool) {
+        self.ctrl_mask = if ctrl { 0b100 } else { 0 };
+        self.alt_mask = if alt { 0b100 } else { 0 };
+        self.shift_mask = if shift { 0b100 } else { 0 };
+        self.win_mask = 0;
+        if alt || shift {
+            self.pending = None;
+        }
+    }
+
     /// Consumes a raw virtual-key transition without blocking or synthesizing keys.
     pub fn handle_raw_key(
         &mut self,

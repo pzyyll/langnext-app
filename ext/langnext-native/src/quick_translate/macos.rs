@@ -10,7 +10,8 @@ use std::time::Instant;
 use objc2_app_kit::NSPasteboard;
 use objc2_core_foundation::{CFMachPort, CFRunLoop, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
-    CGEvent, CGEventField, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventType,
+    CGEvent, CGEventField, CGEventFlags, CGEventTapLocation, CGEventTapOptions,
+    CGEventTapPlacement, CGEventType,
 };
 
 use nsh_core::desktop::DisplayId;
@@ -42,7 +43,14 @@ struct TapState {
 }
 
 /// Reads one `c` press from the tap and starts the clipboard check on a pair.
-fn observe(state: &mut TapState, down: bool) {
+fn observe(state: &mut TapState, event: &CGEvent, down: bool) {
+    // The copy chord is Command+C here, and Command arrives as a flag rather than a key.
+    let flags = CGEvent::flags(Some(event));
+    state.recognizer.set_platform_modifiers(
+        flags.contains(CGEventFlags::MaskCommand),
+        flags.contains(CGEventFlags::MaskAlternate),
+        flags.contains(CGEventFlags::MaskShift),
+    );
     let decision =
         state
             .recognizer
@@ -103,8 +111,8 @@ unsafe extern "C-unwind" fn on_event(
         == KEY_C;
     if is_c {
         match event_type {
-            CGEventType::KeyDown => observe(state, true),
-            CGEventType::KeyUp => observe(state, false),
+            CGEventType::KeyDown => observe(state, event_ref, true),
+            CGEventType::KeyUp => observe(state, event_ref, false),
             _ => {}
         }
     }
@@ -214,8 +222,9 @@ fn start_tap(
                 return;
             };
             let Some(source) = CFMachPort::new_run_loop_source(None, Some(&tap), 0) else {
-                let _ = ready
-                    .send(Err("Could not attach the event tap to its run loop.".to_owned()));
+                let _ = ready.send(Err(
+                    "Could not attach the event tap to its run loop.".to_owned()
+                ));
                 release();
                 return;
             };
@@ -248,7 +257,8 @@ fn display_at(point: objc2_core_foundation::CGPoint) -> Option<(DisplayId, f64, 
     let mut displays = [0u32; 16];
     let mut count = 0u32;
     // SAFETY: the array holds `displays.len()` entries, and the call writes at most that many.
-    let error = unsafe { CGGetActiveDisplayList(displays.len() as u32, displays.as_mut_ptr(), &mut count) };
+    let error =
+        unsafe { CGGetActiveDisplayList(displays.len() as u32, displays.as_mut_ptr(), &mut count) };
     if error.0 != 0 {
         return None;
     }
@@ -303,10 +313,11 @@ unsafe extern "C-unwind" fn on_press_event(
     // SAFETY: the tap hands a live event, read only through the bindings.
     let point = CGEvent::location(Some(unsafe { event.as_ref() }));
     if let Some((display_id, offset_x, offset_y)) = display_at(point) {
-        state
-            .session
-            .signal
-            .send_latest(PointerPress { display_id, offset_x, offset_y });
+        state.session.signal.send_latest(PointerPress {
+            display_id,
+            offset_x,
+            offset_y,
+        });
     }
     event.as_ptr()
 }
