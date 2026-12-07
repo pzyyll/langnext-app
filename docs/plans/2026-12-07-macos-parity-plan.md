@@ -167,6 +167,14 @@ Verified on this machine:
 2. `mise run package -- --target macos` writes `.nsh/out/Langnext.app` (release runner 8m48s, `codesign --verify --deep --strict` clean); it launches, draws its window, and registers all three global shortcuts once no other copy of the app holds them. Carbon hot keys are exclusive: a packaged copy started beside the dev app is refused every chord, and the log says so (`[settings/shortcuts] The system refused the shortcut`). The refusal is the expected answer, not a defect.
 3. `cargo test` in `ext/langnext-native` passes 117 unit tests, including the capture row packing, the selection target encoding, and the Command double-copy recognizer.
 
+What the remaining three tasks need, in one place — none of it can be done from this Mac as it is now:
+
+| Item | Why it waits | Where it is |
+| --- | --- | --- |
+| Retina and negative-origin capture | Screen Recording is not granted (`TCC.db` holds Accessibility only), and the session has been screen-locked, so no capture can be checked | `SystemPermissionsNative.screenRecording` answers `denied`; `capture_png` refuses before the window server |
+| A live double-⌘C and drag release | Input Monitoring is not granted, so the event tap cannot start | `settings.doubleCopy.enableErrorMacos` names the pane |
+| Local OCR fixtures and the alignment model | This machine is Intel; `ort-sys 2.0.0-rc.15` ships no `x86_64-apple-darwin` runtime and Homebrew no longer bottles `onnxruntime` for Intel | `cargo check --target aarch64-apple-darwin --tests` passes, which is everything this Mac can do |
+
 Still needs the grants and a second machine:
 
 4. **Screen capture.** Grant Screen Recording in **System Settings → Privacy & Security → Screen Recording** for the host binary that runs the app — `mise run dev` builds `target/debug/nsh-app-langnext-native-macos-host`, a packaged copy needs the `.app`'s own entry. Then press ⇧⌘S, drag a region on the Retina display and on a display placed left of or above the primary one, and confirm the recognized text is the region's. The code refuses before the window server when the grant is missing (`CGPreflightScreenCaptureAccess`), so a missing grant shows the settings card instead of a black capture.
