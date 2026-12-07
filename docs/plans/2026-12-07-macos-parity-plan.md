@@ -39,8 +39,8 @@ Verified on this Mac:
 
 - `mise run dev`: the first start compiled `nsh_base`, `nsh_core` and the macOS host (about 4 hours in all), then built the app and opened its window. Later starts reuse it (the host alone took 6m35s).
 - `mise run package -- --target macos`: wrote `.nsh/out/Langnext.app` (50 MB, x86_64, ad hoc signed, `com.dev.langnext`); the release runner took 14m39s.
-- `mise run check`, oxfmt and oxlint pass. `cargo test` passes.
-- `nsh test`: 1182 of 1199 pass. The failures are the suites below.
+- `mise run check`, oxfmt and oxlint pass. `cargo test` passes (114 tests).
+- `nsh test .`: 1211 of 1211 pass on macOS. `mise run verify` passes all five stages.
 - One warning on start: the macOS backend ignores one `Tokens` command. It is a native-side no-op, and the interface draws with the theme's tokens.
 
 The packaged app launches: `.nsh/out/Langnext.app` started, wrote `logs/app.log`, and set its windows up. Its three chords were refused while the development app was running, because Carbon hot keys are exclusive between apps; that is expected, not a defect. Distribution signing and notarization need a Developer ID certificate, which this Mac does not have. The steps are in [Development](../development.md#macos-distribution).
@@ -49,10 +49,9 @@ The packaged app launches: `.nsh/out/Langnext.app` started, wrote `logs/app.log`
 
 | Suite | Failing tests | Cause |
 | --- | ---: | --- |
-| `src/features/quick-translate/popup.test.tsx` | 10 | Pinned `platform: "windows"`; `mod+a` reaches the app as Ctrl+A under that pin but the harness sends Command+A, so select-all and `app.clear` do nothing. |
-| `src/features/quick-translate/sentence-highlight.test.tsx` | 1 | Same `mod+a` mismatch. |
-| `src/features/settings/settings.test.tsx` | 4 | Assert the double-copy listener and local PaddleOCR, which start only on Windows today. |
-| `src/app/quick-translate.test.tsx` | 1 | Asserts the sentence alignment model loads and releases; the alignment runtime is Windows-only today. |
+| Suite | Failures | Cause |
+| --- | ---: | --- |
+| all | 0 | Resolved by `12dc570` (editor select-all) and the macOS ports. |
 
 The suites that pin `"windows"` for Windows-only UI must keep doing so and stop pressing `mod`. Suites that test platform-neutral UI move to the host platform in phase 2, once the macOS paths exist.
 
