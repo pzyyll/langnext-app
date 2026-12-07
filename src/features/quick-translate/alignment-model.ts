@@ -19,9 +19,9 @@ function hostArch(): string {
  * The offline alignment model runs on ONNX Runtime, so it needs the same builds as
  * local OCR: every Windows target, and Apple Silicon macOS alone.
  */
-export function canUseLocalAlignment(os: string): boolean {
+export function canUseLocalAlignment(os: string, arch: string = hostArch()): boolean {
   if (os === "windows") return true;
-  return os === "macos" && hostArch() === "arm64";
+  return os === "macos" && arch === "arm64";
 }
 
 export interface AlignmentModelNative {
@@ -36,6 +36,7 @@ export interface CreateAlignmentModelOptions {
   native?: AlignmentModelNative;
   fetchImpl?: FetchLike;
   platformOs?: string | (() => string);
+  platformArch?: string;
   timeoutMs?: number;
 }
 
@@ -53,6 +54,7 @@ export function createAlignmentModel(options: CreateAlignmentModelOptions = {}) 
     native: options.native ?? SentenceAlignmentNative,
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     currentOs,
+    canRun: (os) => canUseLocalAlignment(os, options.platformArch),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
   });
 

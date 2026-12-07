@@ -87,6 +87,52 @@ function makeModelFixture(
   };
 }
 
+test("alignment download: an Apple Silicon Mac may fetch, an Intel Mac and Linux may not", async () => {
+  const requests: string[] = [];
+  const fetchImpl: FetchLike = async (url) => {
+    requests.push(url);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(url.endsWith("model.onnx") ? 6 : 4).fill(7));
+          controller.close();
+        },
+      }),
+    };
+  };
+
+  const apple = createAlignmentModel({
+    native: makeModelFixture().native,
+    fetchImpl,
+    platformOs: "macos",
+    platformArch: "arm64",
+  });
+  expect(await apple.download()).toBe("ready");
+  expect(requests).toHaveLength(2);
+
+  for (const [os, arch] of [
+    ["macos", "x86_64"],
+    ["linux", "x86_64"],
+  ] as const) {
+    const blockedRequests: string[] = [];
+    const blocked = createAlignmentModel({
+      native: makeModelFixture().native,
+      fetchImpl: async (url) => {
+        blockedRequests.push(url);
+        throw new Error("should not fetch");
+      },
+      platformOs: os,
+      platformArch: arch,
+    });
+    expect(await blocked.checkInstalled()).toBe(false);
+    expect(await blocked.download()).toBe("error");
+    expect(blockedRequests).toEqual([]);
+  }
+});
+
 test("alignment download: checks local status offline and shares one verified transfer", async () => {
   const fixture = makeModelFixture();
   const requests: string[] = [];
