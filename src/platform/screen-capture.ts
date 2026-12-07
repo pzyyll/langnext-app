@@ -107,7 +107,7 @@ export const ScreenCapture: ScreenCapturePort = {
     if (!canCaptureScreen(platform.os)) return { status: "unavailable" };
     if (signal?.aborted) return { status: "cancelled" };
     if (platform.os === "macos") {
-      const selection = await requestScreenSelection();
+      const selection = await requestScreenSelection(overlay);
       if (signal?.aborted || selection === null) {
         finishScreenSelection(null);
         return { status: "cancelled" };

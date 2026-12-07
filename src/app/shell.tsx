@@ -41,6 +41,12 @@ import {
   selectionHintError,
 } from "../features/settings/selection-hint";
 import { canCaptureScreen } from "../platform/screen-capture";
+import { ScreenSelectionSurface } from "../features/screen-capture/selection-overlay";
+import {
+  finishScreenSelection,
+  screenSelectionOpen,
+  screenSelectionTheme,
+} from "./screen-selection";
 import {
   createQuickTranslateController,
   QuickTranslateWindow,
@@ -246,6 +252,16 @@ export function AppShell(props: AppShellProps = {}) {
       onDismiss={() => selectionHint.set(null)}
     />,
     <QuickTranslateWindow controller={quickTranslate} />,
+    <If when={screenSelectionOpen()}>
+      <ScreenSelectionSurface
+        displays={displays()}
+        accentColor={screenSelectionTheme().accentColor}
+        textColor={screenSelectionTheme().textColor}
+        backdropColor={screenSelectionTheme().backdropColor}
+        onConfirm={(selection) => finishScreenSelection(selection)}
+        onCancel={() => finishScreenSelection(null)}
+      />
+    </If>,
   ];
 }
 
