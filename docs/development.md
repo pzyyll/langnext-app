@@ -90,7 +90,7 @@ App code logs through `createLogger` in `services/log.ts`. Native code logs thro
 - `src/features/settings/`: appearance state and the settings screen.
 - `src/services/`: the models.dev catalog client and the app's scoped logger.
 - `theme.json`: semantic light and dark tokens from the design system.
-- `ext/langnext-native/`: the app's Rust nshm. `src/lib.rs` registers native exports (`langnext-native`) for Windows cursor monitor anchor lookup and Raw Input double-copy detection.
+- `ext/langnext-native/`: the app's Rust nshm. `src/lib.rs` registers native exports (`langnext-native`): the selection reader (UI Automation on Windows, the Accessibility API on macOS), screen capture (a Win32 surface on Windows, the app's own selection windows on macOS), the system fonts, the privacy grants macOS asks for, and the Windows cursor and Raw Input helpers.
 - `ext/langnext-native/src/database/`: shared SQLite access and ordered schema migrations for `langnext.sqlite3` in the app data directory. Native features own their queries.
 - `src/platform/`: cross-display popup placement helpers and a thin wrapper over `langnext-native`.
 
