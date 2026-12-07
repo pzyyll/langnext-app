@@ -161,23 +161,34 @@ Landed:
 
 ## What the live runs on 2026-12-07 showed
 
-The dev host and a packaged `.app` were both driven with synthetic input while the screen was
-unlocked in short windows:
+Both a dev host and a packaged `.app` were driven with real windows, the app's own shortcuts and
+synthetic pointer input while the screen was unlocked in short windows:
 
 - ⇧⌘S opened the surface on the whole 1440×900 display, drawing the instruction line. Nothing
-  else was dimmed, which is what the broken alpha and the un-sized root view above were.
-- A drag from (30, 200) to (290, 460) closed the surface and the Quick Translate window came
-  back showing the OCR status, so the surface, the answer, the close-before-capture wait and the
-  popup reveal all ran.
-- The capture itself answered no text where the region held a terminal full of it, because
-  `toCaptureRect` flipped Y. `CGWindowListCreateImage` takes screen coordinates with the origin
-  at the primary display's top left and Y growing down — the same space the app's displays
-  report — so the rectangle now passes through unchanged. `screencapture -R30,200,260,260` on
-  the same display shows exactly the region the drag selected, which is the check that the
-  rectangle needs no flip and that the app's display coordinates are that space.
-- The packaged build's capture refused with `Screen Recording is not allowed for this app.`
-  after a rebuild, because the grant stored the earlier build's `cdhash`. That is the ad hoc
-  signing property `docs/development.md` now records.
+  was dimmed, because the alpha reached the renderer as a ten-digit value (`#0c111aff66`) the
+  style parser rejects, and because the root view was `h-full` inside a window whose content is
+  laid out by flex, so it measured zero. `withAlpha` replaces the alpha rather than appending to
+  it, and the root view is `flex-1`.
+- The overlay kind passes the pointer through by default (`pointerEvents: "none"`), so the
+  surface took no presses at all until it said `pointerEvents="auto"`.
+- A drag then closed the surface, the Quick Translate window came back with the OCR status, and
+  the Baidu OCR request answered `200`: the surface, the answer, the close-before-capture wait
+  and the popup reveal all ran.
+- The capture returned real pixels — a 13×13 point region came back as 26×26 pixels, so the
+  window server's Retina scale and the BGRA row packing are right — but at the wrong place,
+  because `toCaptureRect` flipped Y. `CGWindowListCreateImage` takes screen coordinates with the
+  origin at the primary display's top left and Y growing down, the same space the app's displays
+  report, so the rectangle now passes through unchanged. `screencapture -R30,200,260,260` shows
+  exactly the region the drag selects, which is the check for it.
+- `nsh test src/features/screen-capture/selection-overlay.test.tsx --target macos` passes in a
+  real macOS window: the test agent drags the surface and reads the confirmed rectangle, which
+  is the drag path without synthetic CGEvent input.
+- The dev host captured even though `TCC.db` holds no entry for it, because it runs as a child
+  of Terminal and macOS credits the grant to that responsible process. A packaged `.app` has to
+  hold its own grant.
+- That packaged grant is stored against the binary's `cdhash`, which an ad hoc build changes on
+  every `mise run package`. The capture then refuses with `Screen Recording is not allowed for
+  this app.`, which is the ad hoc signing property `docs/development.md` records.
 
 ## Checks before release
 
