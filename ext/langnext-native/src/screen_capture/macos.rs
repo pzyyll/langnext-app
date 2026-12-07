@@ -10,8 +10,13 @@ const MAX_CAPTURE_BYTES: usize = 3 * 1024 * 1024;
 
 /// Captures `rect`, in screen points, as an encoded PNG.
 ///
+/// `CGWindowListCreateImage` is deprecated in favour of ScreenCaptureKit, which answers
+/// asynchronously through its own stream objects. The one-shot call stays until a capture
+/// session can be built on the newer API; it needs the same Screen Recording grant.
+///
 /// The window server hands 32-bit BGRA with a row stride of its own, so the pixels are packed
 /// into the RGB triples every other capture path produces.
+#[allow(deprecated)]
 pub(super) fn capture_png(x: f64, y: f64, width: f64, height: f64) -> Option<Vec<u8>> {
     if !(width >= 1.0 && height >= 1.0) {
         return None;
@@ -20,17 +25,12 @@ pub(super) fn capture_png(x: f64, y: f64, width: f64, height: f64) -> Option<Vec
         origin: CGPoint { x, y },
         size: CGSize { width, height },
     };
-    // SAFETY: the rectangle is finite, and the retained image is read only through the
-    // bindings while it is alive.
-    let image = unsafe {
-        CGWindowListCreateImage(
-            bounds,
-            CGWindowListOption::OptionOnScreenOnly,
-            0,
-            CGWindowImageOption::BestResolution,
-        )
-    };
-    let image = image?;
+    let image = CGWindowListCreateImage(
+        bounds,
+        CGWindowListOption::OptionOnScreenOnly,
+        0,
+        CGWindowImageOption::BestResolution,
+    )?;
 
     let pixel_width = CGImage::width(Some(&image)) as u32;
     let pixel_height = CGImage::height(Some(&image)) as u32;
