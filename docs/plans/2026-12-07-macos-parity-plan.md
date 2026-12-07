@@ -58,6 +58,10 @@ The suites that pin `"windows"` for Windows-only UI must keep doing so and stop 
 
 ## Phase 2 designs
 
+### Shortcut registration (landed)
+
+Each action registers only where it can run: Quick Translate (`⇧⌘D`) and Translate Selection (`⇧⌘T`) start on macOS today, and Screenshot Translate joins them when the capture port lands. `translationShortcutAvailable` in `src/features/settings/shortcuts.ts` is the single decision, so the settings rows and the native registrations cannot disagree. macOS gets an application menu from `Menu.setApplicationMenu` (app menu with About, Hide and Quit; Edit and Window roles); Windows keeps the menu it had. The title bar already reserves the traffic lights through `titleBar().left` and `.right`.
+
 ### Shortcut vocabulary (done)
 
 macOS takes Command chords: `⇧⌘D` opens Quick Translate, `⇧⌘S` takes a screenshot, `⇧⌘T` translates the selection. They avoid `⌘S` and `⌘D`, which every application uses for Save and Don't Save. Stored chords keep the canonical order (`shift+win+d`), `formatShortcut` draws Apple glyphs for `macos`, and `⌘C` is refused beside `Ctrl+C`. The Chord set lives in `src/features/settings/shortcuts.ts`; registering the chords still waits for the features behind them.
