@@ -159,8 +159,8 @@ Landed:
 
 Verified on this machine:
 
-1. `mise run verify` passes: formatting, lint, type checks, `nsh test .` at 1216 passed / 0 failed, and the build.
-2. `mise run package -- --target macos` writes `.nsh/out/Langnext.app`; it launches, draws its window, and registers all three global shortcuts once no other copy of the app holds them. Carbon hot keys are exclusive: a packaged copy started beside the dev app is refused every chord, and the log says so (`[settings/shortcuts] The system refused the shortcut`). The refusal is the expected answer, not a defect.
+1. `mise run verify` passes: formatting, lint, type checks, `nsh test .` at 1218 passed / 0 failed, and the build.
+2. `mise run package -- --target macos` writes `.nsh/out/Langnext.app` (release runner 8m48s, `codesign --verify --deep --strict` clean); it launches, draws its window, and registers all three global shortcuts once no other copy of the app holds them. Carbon hot keys are exclusive: a packaged copy started beside the dev app is refused every chord, and the log says so (`[settings/shortcuts] The system refused the shortcut`). The refusal is the expected answer, not a defect.
 3. `cargo test` in `ext/langnext-native` passes 117 unit tests, including the capture row packing, the selection target encoding, and the Command double-copy recognizer.
 
 Still needs the grants and a second machine:
