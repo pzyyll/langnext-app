@@ -94,20 +94,29 @@ test("lists Check for Updates before About and closes the menu when selected", a
 
   await app.press("role:button[App menu]");
   await app.waitFor("role:menuitem[Check for Updates…]");
-  await app.press("role:menuitem[Check for Updates…]");
-  await app.waitUntil(
-    () => !app.shows("role:menuitem[Check for Updates…]") && !app.shows("role:menuitem[About]"),
-  );
-  expect(app.shows("id:about-dialog")).toBe(false);
-
-  await app.press("role:button[App menu]");
-  await app.waitFor("role:menuitem[Check for Updates…]");
   await app.keyboard.press("arrowdown");
   await app.keyboard.press("enter");
   await app.waitUntil(
     () => !app.shows("role:menuitem[Check for Updates…]") && !app.shows("role:menuitem[About]"),
   );
   expect(app.shows("id:about-dialog")).toBe(false);
+  await app.waitFor("id:update-dialog");
+  await app.waitFor("id:update-ok-button");
+  expect(app.layout("id:update-dialog-header")!.width).toBeLessThanOrEqual(340);
+  await app.press("id:update-ok-button");
+  await app.waitUntil(() => !app.shows("id:update-dialog"));
+
+  await app.press("role:button[App menu]");
+  await app.waitFor("role:menuitem[Check for Updates…]");
+  await app.press("role:menuitem[Check for Updates…]");
+  await app.waitUntil(
+    () => !app.shows("role:menuitem[Check for Updates…]") && !app.shows("role:menuitem[About]"),
+  );
+  expect(app.shows("id:about-dialog")).toBe(false);
+  await app.waitFor("id:update-dialog");
+  await app.waitFor("id:update-ok-button");
+  await app.press("id:update-ok-button");
+  await app.waitUntil(() => !app.shows("id:update-dialog"));
 
   await app.press("role:button[App menu]");
   await app.waitFor("role:menuitem[About]");
@@ -153,6 +162,10 @@ test("supports keyboard selection and Chinese menu order in the app menu", async
     () => !app.shows("role:menuitem[检查更新…]") && !app.shows("role:menuitem[关于]"),
   );
   expect(app.shows("id:about-dialog")).toBe(false);
+  await app.waitFor("id:update-dialog");
+  await app.waitFor("role:button[确定]");
+  await app.press("role:button[确定]");
+  await app.waitUntil(() => !app.shows("id:update-dialog"));
 
   await app.press("role:button[应用菜单]");
   await app.waitFor("role:menuitem[关于]");

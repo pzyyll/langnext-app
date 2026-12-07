@@ -1,16 +1,13 @@
 import { appInfo, Image, signal, Text, token, View } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
-import { promptForUpdate } from "nsh/updater";
 import appIcon from "../../assets/logos/icon.svg";
-import { language } from "../features/settings/language";
-import { createLogger } from "../services/log";
+import { language, type LanguagePreference } from "../features/settings/language";
 import { motion } from "./motion";
+import { createUpdateController, UpdateDialog } from "./update-dialog";
 import { Menu, MenuItem } from "./ui/menu";
 
-const log = createLogger("app/menu");
-
-type PendingAction = { kind: "about" } | { kind: "update"; locale?: string } | null;
+type PendingAction = { kind: "about" } | { kind: "update"; language: LanguagePreference } | null;
 
 interface AboutDialogProps {
   open: boolean;
@@ -67,6 +64,7 @@ function AboutDialog(props: AboutDialogProps) {
 export function AppMenu() {
   const menuOpen = signal(false);
   const aboutOpen = signal(false);
+  const updater = createUpdateController();
   let pendingAction: PendingAction = null;
 
   return (
@@ -85,13 +83,7 @@ export function AppMenu() {
             aboutOpen.set(true);
             return;
           }
-          const options =
-            action.locale === undefined
-              ? { quiet: false }
-              : { quiet: false, locale: action.locale };
-          void promptForUpdate(options).catch((error) => {
-            log.warn("Could not check for updates.", error);
-          });
+          updater.startCheck(action.language);
         }}
         placement="bottom"
         align="start"
@@ -117,9 +109,7 @@ export function AppMenu() {
           accessibilityLabel={t("app.menu.checkForUpdates")}
           label={t("app.menu.checkForUpdates")}
           onSelect={() => {
-            const selected = language();
-            pendingAction =
-              selected === "system" ? { kind: "update" } : { kind: "update", locale: selected };
+            pendingAction = { kind: "update", language: language() };
           }}
         />
         <MenuItem
@@ -131,6 +121,7 @@ export function AppMenu() {
         />
       </Menu>
       <AboutDialog open={aboutOpen()} onOpenChange={(open) => aboutOpen.set(open)} />
+      <UpdateDialog controller={updater} />
     </View>
   );
 }

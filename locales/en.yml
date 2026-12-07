@@ -9,6 +9,29 @@ app:
     label: About Langnext
     logo: Langnext logo
     version: Version %{version}
+  update:
+    label: Software update
+    checkingTitle: Checking for updates…
+    upToDateTitle: Up to date
+    upToDateBody: "Current version: %{version}"
+    upToDateBodyFallback: "%{name} is up to date."
+    availableTitle: "Update %{version} available"
+    currentVersion: "Current version: %{version}"
+    readOnlyNotice: This install location cannot update in place. Download the update manually instead.
+    downloadingTitle: Downloading update…
+    downloadProgress: "%{received} / %{total}"
+    downloadReceived: "%{received}"
+    readyTitle: "Ready to install %{version}"
+    readyBody: Restart to apply the update.
+    checkFailedTitle: Could not check for updates
+    downloadFailedTitle: Could not download update
+    installFailedTitle: Could not install update
+    later: Later
+    install: Install
+    download: Download
+    installOnQuit: Install on quit
+    restart: Restart
+    installing: Restarting…
 startup:
   failed:
     title: Could not start
