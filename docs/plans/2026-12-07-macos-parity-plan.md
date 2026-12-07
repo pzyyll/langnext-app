@@ -56,6 +56,8 @@ Open: distribution signing and notarization need a Developer ID certificate, whi
 
 The suites that pin `"windows"` for Windows-only UI must keep doing so and stop pressing `mod`. Suites that test platform-neutral UI move to the host platform in phase 2, once the macOS paths exist.
 
+Moving `popup.test.tsx` to the host platform today turns 10 failures into 19, and the extra ones name a real defect: the popup binds the dictionary lookup to `alt+d`, which on macOS is Option+D, a dead key that types `∂`. The binding never matches, so the lookup opens only from the context menu. The in-popup chords need their own macOS choice (`mod+d` for the lookup, `mod+[` for back) before the suite can be pinned to the host.
+
 ## Phase 2 designs
 
 ### Shortcut registration (landed)
