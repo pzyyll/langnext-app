@@ -2,6 +2,9 @@ import { signal, Storage, type KeyEvent } from "nsh";
 import { canCaptureScreen } from "../../platform/screen-capture";
 import { canReadSelectionText } from "../../platform/selection-text";
 import type { GlobalShortcutModule } from "nsh/desktop";
+import { createLogger } from "../../services/log";
+
+const log = createLogger("settings/shortcuts");
 
 export const DEFAULT_QUICK_TRANSLATE_SHORTCUT = "alt+shift+d";
 export const QUICK_TRANSLATE_SHORTCUT_STORAGE_KEY = "settings.shortcuts.quickTranslate";
@@ -196,8 +199,14 @@ export function createTranslationShortcutSetting(
     }
     const accepted = await register(chord);
     if (disposed) return;
-    if (accepted) active = chord;
-    else unregister(pending);
+    if (accepted) {
+      active = chord;
+      log.info("Registered the shortcut", { id, chord });
+    } else {
+      // A chord another app holds is refused; the row shows it, and the log keeps the reason.
+      log.warn("The system refused the shortcut", { id, chord });
+      unregister(pending);
+    }
     pending = null;
     unavailable.set(!accepted);
     busy.set(false);
