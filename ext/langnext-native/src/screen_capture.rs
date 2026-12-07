@@ -5,6 +5,9 @@ use nsh_core::prelude::*;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 /// Largest snapshot budget for all displays together, in physical pixels, before allocation.
 pub const MAX_SNAPSHOT_PIXELS: u64 = 64 * 1024 * 1024;
 
