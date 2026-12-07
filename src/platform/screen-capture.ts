@@ -1,5 +1,5 @@
 import { platform } from "nsh";
-import { displays } from "nsh/desktop";
+import { displays, Window } from "nsh/desktop";
 import { ScreenCaptureNative } from "langnext-native";
 import { createLogger } from "../services/log";
 import { finishScreenSelection, requestScreenSelection } from "../app/screen-selection";
@@ -78,6 +78,27 @@ export async function captureScreenRect(
   }
 }
 
+/** The overlay closes before the capture, so the pixels never include the surface itself. */
+const OVERLAY_CLOSE_TIMEOUT_MS = 400;
+const OVERLAY_CLOSE_POLL_MS = 8;
+
+/** Waits for every selection window to be gone, or gives up after a short bound. */
+async function waitForSelectionSurfaceClosed(displayIds: readonly string[]): Promise<void> {
+  const deadline = Date.now() + OVERLAY_CLOSE_TIMEOUT_MS;
+  const stillOpen = () =>
+    displayIds.some((id) => {
+      const state = Window.get(`screen-selection-${id}`)?.state();
+      return state !== null && state !== undefined && state.visible !== false;
+    });
+  while (stillOpen()) {
+    if (Date.now() >= deadline) {
+      log.warn("The selection surface was still visible when the capture began.");
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, OVERLAY_CLOSE_POLL_MS));
+  }
+}
+
 /** Requests are numbered so one cancellation can never end another session. */
 let nextRequestId = 1;
 
@@ -92,6 +113,7 @@ export const ScreenCapture: ScreenCapturePort = {
         return { status: "cancelled" };
       }
       const primary = displays().find((display) => display.primary);
+      await waitForSelectionSurfaceClosed(displays().map((display) => display.id));
       const png = await captureScreenRect(
         {
           x: selection.origin.x,
