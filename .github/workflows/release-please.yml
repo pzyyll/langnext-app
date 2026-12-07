@@ -4,11 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing release tag to package
-        required: false
-        type: string
 
 permissions:
   contents: write
@@ -30,40 +25,9 @@ jobs:
 
   package-windows:
     needs: release
-    if: needs.release.outputs.release_created == 'true' || inputs.tag != ''
-    runs-on: windows-latest
-    timeout-minutes: 60
+    if: needs.release.outputs.release_created == 'true'
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.tag || github.sha }}
-          persist-credentials: false
-
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-
-      - name: Install development dependencies
-        shell: bash
-        run: mise trust && mise run setup
-
-      - name: Package the Windows build
-        shell: bash
-        run: mise run package -- --target windows
-
-      - name: Check the Windows artifacts
-        shell: bash
-        run: |
-          test -f .nsh/out/langnext-portable.zip
-          test -f .nsh/out/langnext-setup.exe
-
-      - name: Upload the Windows artifacts
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || needs.release.outputs.tag_name }}
-        run: |
-          gh release upload "$TAG" \
-            .nsh/out/langnext-portable.zip \
-            .nsh/out/langnext-setup.exe \
-            --clobber
+    uses: ./.github/workflows/package-windows.yml
+    with:
+      tag: ${{ needs.release.outputs.tag_name }}
