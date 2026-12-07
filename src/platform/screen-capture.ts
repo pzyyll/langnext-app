@@ -48,13 +48,17 @@ export interface ScreenRect {
 }
 
 /**
- * The rectangle Core Graphics wants for a selection: the same pixels, with the origin at the
- * primary display's bottom left, because that is how the window server reports the screen.
+ * The rectangle to capture for a selection.
+ *
+ * `CGWindowListCreateImage` takes screen coordinates with the origin at the primary display's
+ * top left and Y growing down, which is the same space the app's displays report, so the
+ * rectangle passes through unchanged. The `primaryHeight` argument stays in the signature
+ * because the platform's own coordinate flip is the one thing this adapter owns.
  */
-export function toCaptureRect(selection: ScreenRect, primaryHeight: number): ScreenRect {
+export function toCaptureRect(selection: ScreenRect, _primaryHeight: number): ScreenRect {
   return {
     x: selection.x,
-    y: primaryHeight - selection.y - selection.height,
+    y: selection.y,
     width: selection.width,
     height: selection.height,
   };
