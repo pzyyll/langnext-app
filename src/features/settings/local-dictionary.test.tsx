@@ -655,13 +655,17 @@ test("local dictionary settings: opens the dictionary folder for a folder or an 
   await failed.waitFor("id:settings-dictionary-local-error");
   expect(failed.texts()).toContain("Could not open this dictionary folder.");
 
+  // Finder opens the folder too, so macOS keeps the action.
   const mac = await open(APP_ENTRY, {
     ...VIEWPORT,
     platform: "macos",
     storage: seededLocalStorage(),
+    modules: {
+      "langnext-native": { "AppPathsNative.openFolder": () => true },
+    },
   });
   await mac.press("id:settings-local-open-local");
   await mac.waitFor("id:settings-dictionary-local-import");
-  expect(mac.shows("id:settings-dictionary-local-open-folder-/dicts")).toBe(false);
+  expect(mac.shows("id:settings-dictionary-local-open-folder-/dicts")).toBe(true);
   expect(mac.shows("id:settings-dictionary-local-remove-folder-/dicts")).toBe(true);
 });
