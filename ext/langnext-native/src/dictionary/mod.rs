@@ -433,18 +433,18 @@ impl DictionaryNative {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 async fn pick_directory() -> Result<Option<String>, String> {
     let selected = rfd::AsyncFileDialog::new().pick_folder().await;
     Ok(selected.map(|folder| folder.path().to_string_lossy().into_owned()))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 async fn pick_directory() -> Result<Option<String>, String> {
     Ok(None)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 async fn pick_files() -> Result<Option<Vec<String>>, String> {
     let selected = rfd::AsyncFileDialog::new()
         .add_filter("MDict dictionary", &["mdx"])
@@ -458,7 +458,7 @@ async fn pick_files() -> Result<Option<Vec<String>>, String> {
     }))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 async fn pick_files() -> Result<Option<Vec<String>>, String> {
     Ok(None)
 }

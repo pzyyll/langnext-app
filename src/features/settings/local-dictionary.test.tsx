@@ -102,6 +102,26 @@ test("local dictionary settings: adds, previews, removes, and persists sources",
   });
 });
 
+test("local dictionary settings: macOS offers the native picker too", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+  });
+
+  await app.press("id:settings-local-add");
+  await app.waitFor("id:settings-local-add-dialog");
+  await app.press("id:settings-local-option-local");
+  await app.waitFor("id:settings-local-detail-card");
+
+  await app.press("id:settings-dictionary-local-browse");
+  await app.waitFor("id:settings-dictionary-local-browse-file");
+  await app.press("id:settings-dictionary-local-browse-file");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("/picked/one.mdx")), {
+    timeout: 3000,
+  });
+});
+
 test("local dictionary settings: a dictionary with scripts asks before it is imported", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,
