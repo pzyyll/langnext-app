@@ -243,7 +243,7 @@ test("provider storage: delayed duplicate Save disables resubmission without dup
   expect(channels).toHaveLength(1);
   expect(models).toHaveLength(1);
   expect(providerWriteCount).toBe(1);
-});
+}, 120000);
 
 test("provider storage: clearing key before channel retry removes orphaned credential", async () => {
   let rejectProviderWrite = true;

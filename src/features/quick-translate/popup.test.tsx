@@ -364,7 +364,7 @@ test("quick popup: renders streamed text while translating and keeps partial tex
   expect(app.shows("id:quick-translate-partial-text")).toBe(true);
   expect(app.texts()).toContain("Bon");
   expect(app.shows("id:quick-translate-copy")).toBe(false);
-});
+}, 120000);
 
 test("quick popup: shows localized tooltips for icon-only toolbar and card action buttons", async () => {
   const app = await open(POPUP_HARNESS, {

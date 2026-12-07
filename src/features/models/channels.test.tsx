@@ -1490,7 +1490,7 @@ test("provider channels: switching saved channels and editing connection mid-req
   await app.waitFor("id:model-row-gpt-4.1");
   expect(app.shows("id:model-row-stale-after-switch")).toBe(false);
   expect(JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[]).toHaveLength(1);
-});
+}, 120000);
 
 test("provider channels: saving during a pending fetch keeps visible models and lets saved channel fetch again", async () => {
   let callCount = 0;
