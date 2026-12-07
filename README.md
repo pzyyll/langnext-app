@@ -12,7 +12,7 @@ Langnext is a desktop application for translation.
 - **Google Web.** Translate without an API key through Google Translate's undocumented web endpoint. Google publishes no support, quota, or compatibility contract for it, so availability can change without notice.
 - **Quick Translate.** Translate in a small window. The window remains available when the main window is hidden, and it can show several preset results for the same text.
 - **Translate Selection.** Translate selected text on Windows and macOS.
-- **Screenshot Translate.** Translate text in a screen region on Windows. Recognition can use a model, Baidu OCR, or Google Cloud Vision.
+- **Screenshot Translate.** Translate text in a screen region on Windows and macOS. Recognition can use a model, Baidu OCR, or Google Cloud Vision.
 - **Double-copy.** Translate copied text after two quick copies on Windows and macOS.
 - **Drag button.** Show a translate button after you drag over text.
 - **Sentence alignment.** Match a translated sentence to its source sentence. Alignment runs on this computer, on Windows and on Apple Silicon Macs.
