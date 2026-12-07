@@ -1,6 +1,8 @@
 import { platform } from "nsh";
+import { displays } from "nsh/desktop";
 import { ScreenCaptureNative } from "langnext-native";
 import { createLogger } from "../services/log";
+import { finishScreenSelection, requestScreenSelection } from "../app/screen-selection";
 
 const log = createLogger("platform/screen-capture");
 
@@ -32,9 +34,9 @@ export interface ScreenCapturePort {
   }): Promise<ScreenCaptureOutcome>;
 }
 
-/** Screen selection uses Win32 surfaces and snapshots, so only Windows offers it. */
+/** Windows draws its own Win32 surface; macOS draws one with the app's views. */
 export function canCaptureScreen(os: string): boolean {
-  return os === "windows";
+  return os === "windows" || os === "macos";
 }
 
 /** A rectangle in the app's screen coordinates: points, origin at the primary display's top left. */
@@ -83,6 +85,24 @@ export const ScreenCapture: ScreenCapturePort = {
   async capture({ signal, overlay }) {
     if (!canCaptureScreen(platform.os)) return { status: "unavailable" };
     if (signal?.aborted) return { status: "cancelled" };
+    if (platform.os === "macos") {
+      const selection = await requestScreenSelection();
+      if (signal?.aborted || selection === null) {
+        finishScreenSelection(null);
+        return { status: "cancelled" };
+      }
+      const primary = displays().find((display) => display.primary);
+      const png = await captureScreenRect(
+        {
+          x: selection.origin.x,
+          y: selection.origin.y,
+          width: selection.size.width,
+          height: selection.size.height,
+        },
+        primary?.bounds.size.height ?? 0,
+      );
+      return png === null ? { status: "failed" } : { status: "captured", png };
+    }
 
     const requestId = nextRequestId;
     nextRequestId += 1;
