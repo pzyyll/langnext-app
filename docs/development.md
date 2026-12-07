@@ -110,7 +110,9 @@ In **Settings → Actions → General → Workflow permissions**, enable **Allow
 
 1. Push Conventional Commits to `main`. Release Please opens or updates a release PR when it finds a releasable change. To run the same workflow from a terminal, use `gh workflow run release-please.yml --ref main`.
 2. Review the proposed version in `package.json` and `nsh.json`. Read the release notes in `CHANGELOG.md`. Leave the PR open to collect more changes.
-3. Merge the release PR to create the `vX.Y.Z` tag and GitHub Release. The workflow does not publish to npm, change the NSH build number, or upload installers.
+3. Merge the release PR to create the `vX.Y.Z` tag and GitHub Release. The same run then packages on a Windows runner and attaches `Langnext.zip` and `Langnext-setup.exe` to that release. The workflow does not publish to npm or change the NSH build number.
+
+To package and attach the Windows artifacts again for an existing release, run `gh workflow run release-please.yml --ref main -f tag=v0.1.1`. The job fails when either artifact is missing, so a release never silently ships without the installer.
 
 The initial manifest records version `0.1.0`. The bootstrap commit marks the end of its history so the first release PR lists only newer changes.
 
