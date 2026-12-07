@@ -115,11 +115,11 @@ Open: the Screen Recording grant (`SystemPermissionsNative.screenRecording`), th
 
 Double-copy listens through `ext/langnext-native/src/quick_translate/macos.rs`: a `CGEventTap` at the HID tap for `KeyDown`/`KeyUp`, the shared `DoubleCopyRecognizer` driven with `kVK_ANSI_C`, and the pasteboard's `changeCount` for the same settle check the Windows path runs. `canUseDoubleCopy("macos")` is on, and the settings copy names ⌘C on macOS. A missing Input Monitoring grant answers an error the app shows, with the card that links to the pane.
 
-Still Windows-only: the drag button. `canMonitorPointerPress` and `canDetectSelectionDrag` stay false on macOS until the tap also reports pointer presses and the drag recognizer's I-beam hint has a macOS source.
+The drag button rides the same tap: a second and third tap report every left-button press and feed the shared `SelectionDragRecognizer`, so `canMonitorPointerPress` and `canDetectSelectionDrag` are on for macOS too. The window server tells a tap nothing about the pointer's image, so every sample passes the recognizer's I-beam hint: macOS treats any drag past 4 points as a possible selection, and the app's own selection read decides whether the text is there.
 
-### The drag button (open)
+### The drag button (landed)
 
-Windows uses Raw Input. macOS needs the same tap to report mouse samples.
+Windows uses Raw Input; macOS uses the three tap masks described above.
 
 - **Tap.** `CGEventTapCreate` at `kCGHIDEventTap` for `keyDown`, `leftMouseDown`, and `leftMouseDragged`, in a dedicated thread with a run loop. Reuse `quick_translate/selection_gesture.rs` unchanged: it already takes drag samples and cursor shapes.
 - **Double copy.** ⌘C twice within `MAX_DOUBLE_COPY_INTERVAL`, using the same clipboard `changeCount` settle logic.
