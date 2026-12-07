@@ -107,6 +107,8 @@ Landed:
 
 Open: the Screen Recording grant (`SystemPermissionsNative.screenRecording`), then a Retina and a negative-origin display check. Windows keeps its own Win32 surface.
 
+The check is still open because the grant is absent on this machine: `TCC.db` lists `kTCCServiceAccessibility|2` for the host and nothing for Screen Recording or Input Monitoring, and `SystemPermissionsNative.screenRecording()` reports `denied`, so `capture_png` refuses before it asks the window server. The settings card, its pane link, and the refusal path are covered by tests; only the live capture needs the grant.
+
 - **Overlay.** One borderless `NSPanel` per display at `CGShieldingWindowLevel`, transparent, ignoring the mouse, drawn by the existing selection math (`screen_capture.rs`).
 - **Capture.** `CGWindowListCreateImage` for the union rectangle, then crop per display; the PNG encode path and `MAX_PNG_BYTES` already exist.
 - **Coordinates.** Keep `MonitorRect` in physical pixels: multiply the AppKit point rectangle by `backingScaleFactor` per display, as the Windows adapter does with DPI.
@@ -148,6 +150,14 @@ Both are ONNX Runtime work today behind `#[cfg(windows)]` in `paddle_ocr.rs` and
 
 ## Checks before release
 
-1. `mise run verify` on macOS.
-2. Grant Accessibility, Screen Recording, and Input Monitoring, then run each ported feature by hand against one native app (TextEdit), one Electron app (VS Code), and one browser (Safari).
-3. Confirm Windows still passes `mise run verify` after the shared gates change.
+Verified on this machine:
+
+1. `mise run verify` passes: formatting, lint, type checks, `nsh test .` at 1216 passed / 0 failed, and the build.
+2. `mise run package -- --target macos` writes `.nsh/out/Langnext.app`; it launches, draws its window, and registers all three global shortcuts once no other copy of the app holds them. Carbon hot keys are exclusive: a packaged copy started beside the dev app is refused every chord, and the log says so (`[settings/shortcuts] The system refused the shortcut`). The refusal is the expected answer, not a defect.
+3. `cargo test` in `ext/langnext-native` passes 117 unit tests, including the capture row packing, the selection target encoding, and the Command double-copy recognizer.
+
+Still needs the grants and a second machine:
+
+4. Grant Screen Recording and Input Monitoring, then run the capture and the double-copy by hand against one native app (TextEdit), one Electron app (VS Code), and one browser (Safari). The Accessibility half is done: selection reads 35 characters from TextEdit and 26 from Safari.
+5. Run local OCR and sentence alignment on an Apple Silicon Mac. This machine is Intel, so `ort-sys` has no prebuilt runtime to link.
+6. Confirm Windows still passes `mise run verify` after the shared gates change.
