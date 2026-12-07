@@ -12,6 +12,7 @@ pub mod screen_capture;
 pub mod selection_text;
 pub mod sentence_alignment;
 pub mod system_fonts;
+pub mod system_permissions;
 mod translation_history;
 
 /// Registers the application's native exports with NSH.
@@ -26,5 +27,6 @@ fn native(registry: &mut Registry) {
     registry.module::<selection_text::SelectionTextNative>();
     registry.module::<sentence_alignment::SentenceAlignmentNative>();
     registry.module::<system_fonts::SystemFontsNative>();
+    registry.module::<system_permissions::SystemPermissionsNative>();
     registry.module::<translation_history::TranslationHistoryNative>();
 }
