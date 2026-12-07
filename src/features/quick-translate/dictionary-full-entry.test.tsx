@@ -34,8 +34,10 @@ test("full entry: the action stays hidden while JavaScript is unapproved", async
 test("full entry: platform qualification precedes runtime WebView support", () => {
   expect(resolveFullEntryAvailability("windows", true)).toBe("available");
   expect(resolveFullEntryAvailability("windows", false)).toBe("unapproved");
+  expect(resolveFullEntryAvailability("macos", true)).toBe("available");
+  expect(resolveFullEntryAvailability("macos", false)).toBe("unapproved");
   expect(resolveFullEntryAvailability("ios", true)).toBe("platform");
-  expect(resolveFullEntryAvailability("macos", true)).toBe("platform");
+  expect(resolveFullEntryAvailability("linux", true)).toBe("platform");
   expect(resolveFullEntryAvailability("web", true)).toBe("platform");
 });
 
