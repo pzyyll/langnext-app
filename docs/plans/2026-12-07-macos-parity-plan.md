@@ -194,6 +194,20 @@ synthetic pointer input while the screen was unlocked in short windows:
   every `mise run package`. The capture then refuses with `Screen Recording is not allowed for
   this app.`, which is the ad hoc signing property `docs/development.md` records.
 
+Local OCR was checked on this Intel Mac against a system ONNX Runtime, the only runtime that
+exists for this architecture:
+
+- Downloaded `onnxruntime-osx-x86_64-1.22.0` from Microsoft's release and built the crate's own
+  `paddle_ocr_real` test against it (`ort`'s `load-dynamic`, `ORT_DYLIB_PATH` pointing at
+  `libonnxruntime.dylib`). It passed on the same fixtures Windows uses: `single-line-en.png` →
+  "Quick translate desktop capture", `multiline-en-zh-ja.png` → "Hello world from Langnext /
+  本地文字识别测试 / 日本語の認識テスト", `traditional-zh.png` → "繁體中文文字辨識", `blank.png`
+  → no text.
+- That build was an experiment, not the shipped configuration: the crate still gates local
+  inference to Windows and Apple Silicon, because `fastembed` (the alignment model) needs ONNX
+  Runtime 1.24 or newer, which has no x86_64 macOS build at all. The experiment was reverted and
+  this record is the evidence.
+
 ## Checks before release
 
 Verified on this machine:
@@ -209,7 +223,7 @@ What the remaining three tasks need, in one place — none of it can be done fro
 | --- | --- | --- |
 | The captured pixels, and a Retina or negative-origin display | Screen Recording is granted to `com.dev.langnext` for one build only: the ad hoc signature's `cdhash` changes on the next `mise run package`, so the stored grant stops matching the binary and `CGPreflightScreenCaptureAccess` answers false again. Approve it once more on the build you test | `TCC.db`'s `csreq` holds the granted build's `cdhash`; `capture_png` logs `Screen Recording is not allowed for this app.` when it no longer matches |
 | A live double-⌘C and drag release | Landed and verified live on 2026-12-07: two ⌘C presses in TextEdit opened Quick Translate with the copied text and Google Web translated it; a drag over a line showed the hint beside the release, and clicking it read the selection and opened Quick Translate with it | `quick_translate/macos.rs`, `selection_text/macos.rs` |
-| Local OCR fixtures and the alignment model | This machine is Intel; `ort-sys 2.0.0-rc.15` ships no `x86_64-apple-darwin` runtime and Homebrew no longer bottles `onnxruntime` for Intel | `cargo check --target aarch64-apple-darwin --tests` passes, which is everything this Mac can do |
+| The alignment model's load and release | `fastembed` needs ONNX Runtime 1.24 or newer, and Microsoft's macOS builds are Apple Silicon only from 1.24 on (1.22.0 is the last x86_64 one), so this Intel Mac can run `oar-ocr` against a system runtime but not `fastembed` | local OCR is verified above; the alignment load and release need an Apple Silicon Mac |
 
 Still needs the grants and a second machine:
 
