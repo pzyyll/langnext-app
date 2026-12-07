@@ -415,3 +415,21 @@ pub(super) fn start_selection_gesture(
         drop(unsafe { Box::from_raw(state as *mut GestureState) });
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use objc2_core_foundation::CGPoint;
+
+    /// A plain `cargo test` process has no window server session, so `CGGetActiveDisplayList`
+    /// reports no display there: only the refusal is asserted here. The resolved display and
+    /// its offsets are checked in a running app.
+    #[test]
+    fn a_point_off_every_display_names_none() {
+        let bounds = objc2_core_graphics::CGDisplayBounds(objc2_core_graphics::CGMainDisplayID());
+        let outside = CGPoint {
+            x: bounds.origin.x - 10_000.0,
+            y: bounds.origin.y - 10_000.0,
+        };
+        assert!(super::display_at(outside).is_none());
+    }
+}
