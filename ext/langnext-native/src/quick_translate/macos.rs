@@ -264,8 +264,8 @@ fn start_tap(
 /// A physical point from the app's screen coordinates, in a display's own pixels.
 fn display_at(point: objc2_core_foundation::CGPoint) -> Option<(DisplayId, f64, f64)> {
     use objc2_core_graphics::{
-        CGDisplayBounds, CGDisplayModelNumber, CGDisplayPixelsWide, CGDisplaySerialNumber,
-        CGDisplayUnitNumber, CGDisplayVendorNumber, CGGetActiveDisplayList,
+        CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGDisplayModelNumber,
+        CGDisplaySerialNumber, CGDisplayUnitNumber, CGDisplayVendorNumber, CGGetActiveDisplayList,
     };
 
     let mut displays = [0u32; 16];
@@ -285,11 +285,15 @@ fn display_at(point: objc2_core_foundation::CGPoint) -> Option<(DisplayId, f64, 
         if !inside {
             continue;
         }
-        let scale = if bounds.size.width > 0.0 {
-            CGDisplayPixelsWide(*display) as f64 / bounds.size.width
-        } else {
-            1.0
-        };
+        // The mode's pixel width is the Retina backing width; `CGDisplayPixelsWide` reports the
+        // point width here, which would halve every offset the shared code reads as pixels.
+        let scale = CGDisplayCopyDisplayMode(*display).map_or(1.0, |mode| {
+            if bounds.size.width > 0.0 {
+                CGDisplayMode::pixel_width(Some(&mode)) as f64 / bounds.size.width
+            } else {
+                1.0
+            }
+        });
         let vendor = CGDisplayVendorNumber(*display);
         let model = CGDisplayModelNumber(*display);
         let serial = CGDisplaySerialNumber(*display);

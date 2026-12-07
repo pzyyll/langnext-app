@@ -248,7 +248,9 @@ export function AppShell(props: AppShellProps = {}) {
     <SelectionHintWindow
       hint={selectionHint}
       press={selectionHintPress}
-      onTranslate={(target) => void quickTranslate.activateSelectionFromHint(target)}
+      onTranslate={(target) => {
+        void quickTranslate.activateSelectionFromHint(target);
+      }}
       onDismiss={() => selectionHint.set(null)}
     />,
     <QuickTranslateWindow controller={quickTranslate} />,

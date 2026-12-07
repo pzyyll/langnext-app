@@ -1,20 +1,22 @@
 //! macOS selection reader: the Accessibility API first, a simulated copy second.
 
 use std::ptr;
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use accessibility_sys::{
     AXError, AXIsProcessTrusted, AXIsProcessTrustedWithOptions, AXUIElementCopyAttributeValue,
-    AXUIElementCopyParameterizedAttributeValue, AXUIElementCreateSystemWide, AXUIElementGetPid,
-    AXUIElementGetTypeID, AXUIElementRef, AXUIElementSetMessagingTimeout, kAXErrorAPIDisabled,
-    kAXErrorAttributeUnsupported, kAXErrorNoValue, kAXErrorNotImplemented, kAXErrorSuccess,
-    kAXFocusedApplicationAttribute, kAXFocusedUIElementAttribute, kAXIdentifierAttribute,
-    kAXRoleAttribute, kAXSelectedTextAttribute, kAXSelectedTextRangeAttribute,
+    AXUIElementCopyParameterizedAttributeValue, AXUIElementCreateApplication,
+    AXUIElementCreateSystemWide, AXUIElementGetPid, AXUIElementGetTypeID, AXUIElementRef,
+    AXUIElementSetMessagingTimeout, kAXErrorAPIDisabled, kAXErrorAttributeUnsupported,
+    kAXErrorNoValue, kAXErrorNotImplemented, kAXErrorSuccess, kAXFocusedApplicationAttribute,
+    kAXFocusedUIElementAttribute, kAXIdentifierAttribute, kAXRoleAttribute,
+    kAXSelectedTextAttribute, kAXSelectedTextRangeAttribute,
     kAXStringForRangeParameterizedAttribute, kAXSubroleAttribute, kAXTitleAttribute,
     kAXTrustedCheckOptionPrompt,
 };
-use core_foundation::base::{CFType, CFTypeRef, TCFType};
+use core_foundation::base::{CFRelease, CFRetain, CFType, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::dictionary::CFDictionary;
 use core_foundation::string::{CFString, CFStringRef};
@@ -60,12 +62,36 @@ pub(crate) fn request_permission() -> bool {
     }
 }
 
+/// The element the last snapshot named, as a retained raw reference.
+///
+/// A read runs on a blocking worker, so the element is kept across threads; the window server's
+/// Accessibility handles are safe to call from any thread. Keeping it means a read does not
+/// depend on the target still holding the system focus, which the hint's click takes away.
+static LAST_TARGET: Mutex<Option<(String, usize)>> = Mutex::new(None);
+
 pub(crate) fn snapshot() -> Option<String> {
-    focused_target().map(|target| target.encode())
+    let target = focused_target()?;
+    let encoded = target.encode();
+    let retained = target.element.as_element()?;
+    // SAFETY: the pointer is a live element; retaining it keeps it alive past this look.
+    let retained = unsafe { CFRetain(retained as CFTypeRef) } as usize;
+    if let Ok(mut slot) = LAST_TARGET.lock()
+        && let Some((_, previous)) = slot.replace((encoded.clone(), retained))
+    {
+        // SAFETY: the previous value was retained by this slot alone.
+        unsafe { CFRelease(previous as CFTypeRef) };
+    }
+    Some(encoded)
 }
 
 pub(crate) fn is_current(target: &str) -> bool {
-    snapshot().as_deref() == Some(target)
+    let Some(pid) = target_pid(target) else {
+        return false;
+    };
+    let Some(focus) = focused_target_in(pid) else {
+        return false;
+    };
+    focus.encode() == target
 }
 
 pub(crate) fn read_target(target: &str, allow_copy_fallback: bool) -> SelectionTextResult {
@@ -73,15 +99,31 @@ pub(crate) fn read_target(target: &str, allow_copy_fallback: bool) -> SelectionT
         log::info!("The Accessibility API is not allowed for this app.");
         return SelectionTextResult::unavailable();
     }
-    let Some(focus) = focused_target() else {
-        return SelectionTextResult::unavailable();
-    };
-    if focus.encode() != target {
-        return SelectionTextResult::stale();
-    }
-
-    let Some(element) = focus.element.as_element() else {
-        return SelectionTextResult::unavailable();
+    // The element the snapshot named answers first: the target app keeps its selection while
+    // another app holds the focus, so the hint's click cannot lose it.
+    let remembered = LAST_TARGET.lock().ok().and_then(|slot| {
+        slot.as_ref()
+            .filter(|(encoded, _)| encoded == target)
+            .map(|(_, p)| *p)
+    });
+    let element = match remembered.map(|p| p as AXUIElementRef) {
+        Some(element) => element,
+        None => {
+            // A target from an older look: ask the app it names for its focused control.
+            let Some(pid) = target_pid(target) else {
+                return SelectionTextResult::stale();
+            };
+            let Some(focus) = focused_target_in(pid) else {
+                return SelectionTextResult::unavailable();
+            };
+            if focus.encode() != target {
+                return SelectionTextResult::stale();
+            }
+            let Some(element) = focus.element.as_element() else {
+                return SelectionTextResult::unavailable();
+            };
+            element
+        }
     };
     match selected_text(element) {
         Ok(text) if !text.trim().is_empty() => SelectionTextResult::selected(text),
@@ -152,6 +194,38 @@ impl OwnedElement {
         // SAFETY: the type id is compared before the cast, and `self` keeps the object alive.
         let is_element = self.0.type_of() == unsafe { AXUIElementGetTypeID() };
         is_element.then(|| self.0.as_CFTypeRef().cast_mut().cast())
+    }
+}
+
+/// The pid a target names, or None when the string is not a target.
+fn target_pid(target: &str) -> Option<i32> {
+    let rest = target.strip_prefix(TARGET_VERSION)?.strip_prefix('|')?;
+    rest.split('|').next()?.parse().ok()
+}
+
+/// The focused control of the application `pid`, whether or not that app is in front.
+fn focused_target_in(pid: i32) -> Option<Focus> {
+    // SAFETY: every element is owned by the value that wraps it, and released with it.
+    unsafe {
+        if pid == 0 {
+            return None;
+        }
+        let application = OwnedElement(CFType::wrap_under_create_rule(
+            AXUIElementCreateApplication(pid) as CFTypeRef,
+        ));
+        let application_ref = application.as_element()?;
+        AXUIElementSetMessagingTimeout(application_ref, MESSAGING_TIMEOUT_MS);
+        let element = element_attribute(application_ref, kAXFocusedUIElementAttribute)?;
+        let element_ref = element.as_element()?;
+        AXUIElementSetMessagingTimeout(element_ref, MESSAGING_TIMEOUT_MS);
+        Some(Focus {
+            pid,
+            role: string_attribute(element_ref, kAXRoleAttribute).unwrap_or_default(),
+            subrole: string_attribute(element_ref, kAXSubroleAttribute).unwrap_or_default(),
+            identifier: string_attribute(element_ref, kAXIdentifierAttribute).unwrap_or_default(),
+            title: string_attribute(element_ref, kAXTitleAttribute).unwrap_or_default(),
+            element,
+        })
     }
 }
 
