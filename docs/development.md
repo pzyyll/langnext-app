@@ -15,7 +15,9 @@ mise run setup
 mise run dev
 ```
 
-Mixed builds need a native Rust toolchain. On Windows, install Git for Windows (for Bash), Visual Studio Build Tools with Desktop development with C++, the Windows SDK, and LLVM. On macOS and Linux, make the file tasks executable with `chmod +x .mise/tasks/*` after checkout. See [NSH installation](https://nsh.dev/docs/installation).
+Mixed builds need a native Rust toolchain. On Windows, install Git for Windows (for Bash), Visual Studio Build Tools with Desktop development with C++, the Windows SDK, and LLVM. On macOS, install Xcode and its command line tools. On Linux, follow [NSH installation](https://nsh.dev/docs/installation).
+
+The first `mise run dev` on macOS compiles the desktop host at `opt-level = 3` and takes hours on an older Mac. Later starts reuse it.
 
 If MSVC reports `D8050` or `LNK1104` for temporary files, create `.nsh/tmp/`. Set `TEMP` and `TMP` to that directory's absolute path in the ignored `mise.local.toml`, under `[env]`. Keep this machine-specific override out of Git.
 
@@ -35,10 +37,38 @@ All project commands are in `.mise/tasks/`.
 | `mise run test-desktop` | Run the UI tests in desktop windows. |
 | `mise run verify` | Run formatting, lint, type checks, tests, and build. |
 | `mise run package -- --target windows` | Package the app for Windows. |
+| `mise run package` | Package the app for the platform it runs on. |
 
 The Windows package needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) to write `.nsh/out/Langnext-setup.exe`. Without it, the app directory, the `.zip`, and `.nsh/out/Langnext.iss` are written and the setup program is skipped with a warning. The setup program is not code-signed, so Windows shows an unknown-publisher prompt.
 
+The macOS package writes `.nsh/out/Langnext.app`, ad hoc signed unless `--sign` names an identity. See [macOS distribution](#macos-distribution).
+
 The first NSH check or build generates editor types in `.nsh/`. Do not edit or commit that directory. Keep the NSH CLI and Rust crate versions aligned. pnpm provides development tools only. It is not the app runtime.
+
+## macOS distribution
+
+`mise run package -- --target macos` writes an ad hoc signed `.app` that runs on this Mac only. Distribution needs a Developer ID Application certificate in the login keychain, and the app is signed with it:
+
+```sh
+mise run package -- --target macos --sign "Developer ID Application: <Team Name> (<TEAM ID>)"
+```
+
+Notarization is a separate step, and it needs an Apple ID with an app-specific password. Store the credentials in the Keychain profile `langnext-notary` once:
+
+```sh
+xcrun notarytool store-credentials langnext-notary \
+  --apple-id <Apple ID> --team-id <TEAM ID> --password <app-specific password>
+```
+
+Then submit the signed app, wait for the result, and staple the ticket:
+
+```sh
+ditto -c -k --keepParent .nsh/out/Langnext.app Langnext.zip
+xcrun notarytool submit Langnext.zip --keychain-profile langnext-notary --wait
+xcrun stapler staple .nsh/out/Langnext.app
+```
+
+Credentials never go into the repository: the Keychain profile holds them, and the identity is a command-line argument.
 
 ## Logging
 
