@@ -39,7 +39,9 @@
     "application": true,
     "homeDir": true,
     "openUrl": { "schemes": ["https", "x-apple.systempreferences"] },
-    "windows": true,
+    "windows": {
+      "overlay": true
+    },
     "fs": {
       "read": ["${dataDir}"],
       "write": ["${dataDir}"]
