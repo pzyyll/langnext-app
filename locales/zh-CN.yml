@@ -167,6 +167,11 @@ settings:
     inactive: 此快捷键未生效，请录制其他组合。
     saveError: 无法保存快捷键，请检查存储后重试。
     unavailableOnPlatform: 此平台不提供翻译快捷键。
+  systemPermissions:
+    screenRecording: 请允许“屏幕录制”，Langnext 才能翻译屏幕区域。
+    inputMonitoring: 请允许“输入监视”，Langnext 才能读取双击复制与拖选。
+    open: 打开设置
+    recheck: 重新检查
   selectionPermission:
     denied: 请允许“辅助功能”访问，Langnext 才能读取选中的文字。
     open: 打开辅助功能设置

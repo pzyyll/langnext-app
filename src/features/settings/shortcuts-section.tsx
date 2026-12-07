@@ -7,6 +7,14 @@ import { Icon } from "../../components/ui/icon";
 import { Switch } from "../../components/ui/switch";
 import { canUseDoubleCopy } from "../../platform/quick-translate";
 import {
+  SYSTEM_PERMISSION_PANES,
+  requestSystemPermission,
+  systemPermissionState,
+  usesSystemPermission,
+  type SystemPermission,
+  type SystemPermissionState,
+} from "../../platform/system-permissions";
+import {
   requestSelectionPermission,
   selectionPermission,
   usesAppleSelectionPermission,
@@ -239,6 +247,77 @@ function SelectionPermissionCard() {
   );
 }
 
+/** The grants the capture and event features need; a granted row leaves the list. */
+function SystemPermissionCard(props: { platformOs: string }) {
+  const [recording, monitoring] = [
+    signal<SystemPermissionState | null>(null),
+    signal<SystemPermissionState | null>(null),
+  ];
+  const states: Record<SystemPermission, () => SystemPermissionState | null> = {
+    screenRecording: () => recording(),
+    inputMonitoring: () => monitoring(),
+  };
+  const setters: Record<SystemPermission, (state: SystemPermissionState) => void> = {
+    screenRecording: (state) => recording.set(state),
+    inputMonitoring: (state) => monitoring.set(state),
+  };
+  const denied = (permission: SystemPermission) =>
+    usesSystemPermission(props.platformOs) && states[permission]() === "denied";
+
+  effect(() => {
+    if (!usesSystemPermission(props.platformOs)) return;
+    let live = true;
+    for (const permission of ["screenRecording", "inputMonitoring"] as const) {
+      void systemPermissionState(permission).then((state) => {
+        if (live) setters[permission](state);
+      });
+    }
+    return () => {
+      live = false;
+    };
+  });
+
+  const open = (permission: SystemPermission) => {
+    void requestSystemPermission(permission).then((state) => setters[permission](state));
+    void openUrl(SYSTEM_PERMISSION_PANES[permission]);
+  };
+  const recheck = (permission: SystemPermission) => {
+    void systemPermissionState(permission).then((state) => setters[permission](state));
+  };
+
+  return (
+    <>
+      <Each of={["screenRecording", "inputMonitoring"] as const} key={(permission) => permission}>
+        {(permission) => (
+          <If when={denied(permission())}>
+            <Card testID={`settings-${permission()}-permission-card`} class="gap-3 p-4">
+              <Text testID={`settings-${permission()}-permission-denied`} class="text-sm">
+                {t(`settings.systemPermissions.${permission()}`)}
+              </Text>
+              <View class="flex-row flex-wrap items-center gap-2">
+                <Button
+                  testID={`settings-${permission()}-permission-open`}
+                  size="sm"
+                  variant="outline"
+                  label={t("settings.systemPermissions.open")}
+                  onPress={() => open(permission())}
+                />
+                <Button
+                  testID={`settings-${permission()}-permission-recheck`}
+                  size="sm"
+                  variant="ghost"
+                  label={t("settings.systemPermissions.recheck")}
+                  onPress={() => recheck(permission())}
+                />
+              </View>
+            </Card>
+          </If>
+        )}
+      </Each>
+    </>
+  );
+}
+
 export function ShortcutsSection(props: {
   compact: boolean;
   platformOs: string;
@@ -274,6 +353,7 @@ export function ShortcutsSection(props: {
       <If when={usesAppleSelectionPermission(props.platformOs)}>
         <SelectionPermissionCard />
       </If>
+      <SystemPermissionCard platformOs={props.platformOs} />
       <If when={canUseDoubleCopy(props.platformOs)}>
         <Card testID="settings-copy-card" class={props.compact ? "gap-2 p-2" : "gap-2 p-3"}>
           <View class="gap-2">

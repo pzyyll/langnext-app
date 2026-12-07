@@ -653,6 +653,67 @@ test("selection permission: asks for Accessibility access only where the read ne
   expect(windows.shows("id:settings-selection-permission-card")).toBe(false);
 });
 
+test("system permissions: ask for the screen and the event stream on macOS only", async () => {
+  let opened = "";
+  const denied = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "SelectionTextNative.permission": () => "granted",
+        "SystemPermissionsNative.screenRecording": () => "denied",
+        "SystemPermissionsNative.inputMonitoring": () => "denied",
+      },
+      nsh: {
+        openUrl: (url: string) => {
+          opened = url;
+          return { opened: true };
+        },
+      },
+    },
+  });
+  await denied.press("id:nav-settings");
+  await denied.press("id:settings-nav-shortcuts");
+  await denied.waitFor("id:settings-screenRecording-permission-card");
+  expect(denied.shows("id:settings-inputMonitoring-permission-card")).toBe(true);
+  await denied.press("id:settings-screenRecording-permission-open");
+  await denied.waitUntil(() => opened.includes("Privacy_ScreenCapture"));
+
+  const granted = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "SelectionTextNative.permission": () => "granted",
+        "SystemPermissionsNative.screenRecording": () => "granted",
+        "SystemPermissionsNative.inputMonitoring": () => "granted",
+      },
+    },
+  });
+  await granted.press("id:nav-settings");
+  await granted.press("id:settings-nav-shortcuts");
+  await granted.waitFor("id:settings-translation-shortcuts-card");
+  expect(granted.shows("id:settings-screenRecording-permission-card")).toBe(false);
+
+  // Windows takes both directly.
+  const windows = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "SystemPermissionsNative.screenRecording": () => "denied",
+        "SystemPermissionsNative.inputMonitoring": () => "denied",
+      },
+    },
+  });
+  await windows.press("id:nav-settings");
+  await windows.press("id:settings-nav-shortcuts");
+  await windows.waitFor("id:settings-translation-shortcuts-card");
+  expect(windows.shows("id:settings-screenRecording-permission-card")).toBe(false);
+});
+
 test("double copy: shows Windows-only opt-in off by default, hides outside Windows, and surfaces startup or enable failures", async () => {
   const macApp = await open(APP_ENTRY, {
     ...viewport,

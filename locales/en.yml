@@ -167,6 +167,11 @@ settings:
     inactive: This shortcut is inactive. Record another combination.
     saveError: Could not save the shortcut. Check storage and try again.
     unavailableOnPlatform: Translation shortcuts are not available on this platform.
+  systemPermissions:
+    screenRecording: Allow Screen Recording so Langnext can translate a screen region.
+    inputMonitoring: Allow Input Monitoring so Langnext can read a double copy or a dragged selection.
+    open: Open Settings
+    recheck: Check Again
   selectionPermission:
     denied: Allow Accessibility access so Langnext can read the selected text.
     open: Open Accessibility Settings
