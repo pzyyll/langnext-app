@@ -7,7 +7,8 @@
 
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGDataProvider, CGImage, CGWindowImageOption, CGWindowListCreateImage, CGWindowListOption,
+    CGDataProvider, CGImage, CGPreflightScreenCaptureAccess, CGWindowImageOption,
+    CGWindowListCreateImage, CGWindowListOption,
 };
 
 /// Byte budget for one capture, matching the Windows snapshot allowance.
@@ -24,6 +25,12 @@ const MAX_CAPTURE_BYTES: usize = 3 * 1024 * 1024;
 #[allow(deprecated)]
 pub(super) fn capture_png(x: f64, y: f64, width: f64, height: f64) -> Option<Vec<u8>> {
     if !(width >= 1.0 && height >= 1.0) {
+        return None;
+    }
+    // Without the Screen Recording grant the window server answers a black picture rather
+    // than an error, so the capture refuses instead of sending it to OCR.
+    if !CGPreflightScreenCaptureAccess() {
+        log::warn!("Screen Recording is not allowed for this app.");
         return None;
     }
     let bounds = CGRect {
