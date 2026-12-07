@@ -25,6 +25,21 @@ use super::{
     SelectionGestureKind, WorkerSession, settle_clipboard_copy,
 };
 
+/// Stops the run loop at `address`, which a tap's own thread runs.
+///
+/// # Safety
+///
+/// `address` must be the run loop of a thread that is still inside `CFRunLoopRun`, and it must
+/// outlive this call; a stopped loop's address is only read here.
+unsafe fn stop_run_loop(address: usize) {
+    if address == 0 {
+        return;
+    }
+    // SAFETY: the caller guarantees a live run loop at this address.
+    let run_loop = unsafe { &*(address as *const objc2_core_foundation::CFRunLoop) };
+    run_loop.stop();
+}
+
 /// The keyboard's `c` key (`kVK_ANSI_C`).
 const KEY_C: u16 = 8;
 
@@ -124,8 +139,7 @@ pub(super) fn start_double_copy(session: Arc<WorkerSession>) -> Result<Box<dyn F
     if !objc2_core_graphics::CGPreflightListenEventAccess() {
         return Err("Input Monitoring is not allowed for this app.".to_owned());
     }
-    let (ready, wait) = mpsc::channel::<Result<(), String>>();
-    let (stop_tx, stop_rx) = mpsc::channel::<()>();
+    let (ready, wait) = mpsc::channel::<Result<usize, String>>();
     let worker = thread::Builder::new()
         .name("quick-translate-event-tap".into())
         .spawn(move || {
@@ -167,17 +181,18 @@ pub(super) fn start_double_copy(session: Arc<WorkerSession>) -> Result<Box<dyn F
             };
             // SAFETY: both values live for the loop's lifetime.
             run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
-            let _ = ready.send(Ok(()));
-            let _ = stop_rx.recv();
-            run_loop.stop();
+            // The loop is the thread's own, and only `CFRunLoopStop` may end it from outside.
+            let _ = ready.send(Ok(&*run_loop as *const CFRunLoop as usize));
+            CFRunLoop::run();
             // SAFETY: the loop stopped, so the callback can no longer run.
             drop(unsafe { Box::from_raw(state) });
         })
         .map_err(|error| format!("Could not start the event tap thread: {error}"))?;
 
     match wait.recv() {
-        Ok(Ok(())) => Ok(Box::new(move || {
-            let _ = stop_tx.send(());
+        Ok(Ok(address)) => Ok(Box::new(move || {
+            // SAFETY: the loop is still the one the worker runs, and stopping it wakes the thread.
+            unsafe { stop_run_loop(address) };
             let _ = worker.join();
         })),
         Ok(Err(message)) => Err(message),
@@ -195,8 +210,7 @@ fn start_tap(
     callback: objc2_core_graphics::CGEventTapCallBack,
     release: impl FnOnce() + Send + 'static,
 ) -> Result<Box<dyn FnOnce()>, String> {
-    let (ready, wait) = mpsc::channel::<Result<(), String>>();
-    let (stop_tx, stop_rx) = mpsc::channel::<()>();
+    let (ready, wait) = mpsc::channel::<Result<usize, String>>();
     let worker = thread::Builder::new()
         .name("quick-translate-event-tap".into())
         .spawn(move || {
@@ -230,16 +244,16 @@ fn start_tap(
             };
             // SAFETY: both values live for the loop's lifetime.
             run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
-            let _ = ready.send(Ok(()));
-            let _ = stop_rx.recv();
-            run_loop.stop();
+            let _ = ready.send(Ok(&*run_loop as *const CFRunLoop as usize));
+            CFRunLoop::run();
             release();
         })
         .map_err(|error| format!("Could not start the event tap thread: {error}"))?;
 
     match wait.recv() {
-        Ok(Ok(())) => Ok(Box::new(move || {
-            let _ = stop_tx.send(());
+        Ok(Ok(address)) => Ok(Box::new(move || {
+            // SAFETY: the loop is still the one the worker runs, and stopping it wakes the thread.
+            unsafe { stop_run_loop(address) };
             let _ = worker.join();
         })),
         Ok(Err(message)) => Err(message),
