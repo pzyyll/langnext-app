@@ -528,15 +528,41 @@ test("ocr channel: PaddleOCR checks readiness, maps outcomes, and discards late 
   ready = true;
   expect(await channel.readiness(configured, services())).toEqual({ ready: true });
 
-  // Non-Windows hosts report unsupported offline without running native OCR.
-  const macChannel = createPaddleOcrChannel({
+  // Hosts without an ONNX Runtime build report unsupported without running native OCR.
+  for (const [os, arch] of [
+    ["macos", "x86_64"],
+    ["linux", "x86_64"],
+  ] as const) {
+    const unsupported = createPaddleOcrChannel({
+      currentOs: () => os,
+      platformArch: arch,
+      native: fakePaddleNative(),
+    });
+    expect(await unsupported.readiness(configured, services())).toEqual({
+      ready: false,
+      reason: t("ocr.failure.paddleUnsupported"),
+    });
+  }
+
+  // An Apple Silicon Mac has the runtime, so it runs native OCR.
+  let appleRecognized = 0;
+  const appleChannel = createPaddleOcrChannel({
     currentOs: () => "macos",
-    native: fakePaddleNative(),
+    platformArch: "arm64",
+    native: fakePaddleNative({
+      modelReady: async () => true,
+      recognize: async () => {
+        appleRecognized += 1;
+        return { status: "recognized", text: "Apple Silicon text" };
+      },
+    }),
   });
-  expect(await macChannel.readiness(configured, services())).toEqual({
-    ready: false,
-    reason: t("ocr.failure.paddleUnsupported"),
+  expect(await appleChannel.readiness(configured, services())).toEqual({ ready: true });
+  expect(await appleChannel.execute(configured, { png: PNG }, services())).toEqual({
+    status: "recognized",
+    text: "Apple Silicon text",
   });
+  expect(appleRecognized).toBe(1);
 
   // Cancel aborts caller immediately, blocks concurrent overlap with busy, discards late text, then recovers.
   const abort = new AbortController();

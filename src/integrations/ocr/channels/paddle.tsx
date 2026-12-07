@@ -32,6 +32,8 @@ export interface CreatePaddleOcrChannelOptions {
   native?: PaddleOcrNativePort;
   fetchImpl?: FetchLike;
   currentOs?: () => string;
+  /** The process's architecture, so a test can pin a target that has ONNX Runtime. */
+  platformArch?: string;
   timeoutMs?: number;
 }
 
@@ -66,13 +68,14 @@ export function createPaddleOcrChannel(
     native,
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     currentOs,
+    ...(options.platformArch !== undefined ? { platformArch: options.platformArch } : {}),
   });
   let nativeBusy = false;
 
   async function verifyReady(
     config: PaddleOcrConfig,
   ): Promise<{ ready: true } | { ready: false; reason: string }> {
-    if (!canUsePaddleOcr(currentOs())) {
+    if (!canUsePaddleOcr(currentOs(), options.platformArch)) {
       return { ready: false, reason: t("ocr.failure.paddleUnsupported") };
     }
     if (!isPaddleOcrConfigured(config)) {
@@ -90,7 +93,7 @@ export function createPaddleOcrChannel(
   }
 
   function OcrPaddleSettings(props: ChannelSettingsProps<PaddleOcrConfig>) {
-    const windows = () => canUsePaddleOcr(currentOs());
+    const windows = () => canUsePaddleOcr(currentOs(), options.platformArch);
     const configured = () => isPaddleOcrConfigured(props.savedBinding.config);
     const status = () => model.status();
     const committing = signal(false);

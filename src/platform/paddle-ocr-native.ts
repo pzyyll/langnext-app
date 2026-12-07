@@ -29,9 +29,9 @@ function hostArch(): string {
  * Local PaddleOCR needs an ONNX Runtime build: every Windows target has one, and
  * macOS only Apple Silicon does.
  */
-export function canUsePaddleOcr(os: string): boolean {
+export function canUsePaddleOcr(os: string, arch: string = hostArch()): boolean {
   if (os === "windows") return true;
-  return os === "macos" && hostArch() === "arm64";
+  return os === "macos" && arch === "arm64";
 }
 
 /** Creates an explicit, cancellable downloader controller for PaddleOCR's PP-OCRv6 Small assets. */
@@ -40,6 +40,7 @@ export function createPaddleOcrModel(
     native?: PaddleOcrNativePort;
     fetchImpl?: FetchLike;
     currentOs?: () => string;
+    platformArch?: string;
     timeoutMs?: number;
     errorMessage?: string;
   } = {},
@@ -49,7 +50,7 @@ export function createPaddleOcrModel(
     native: options.native ?? PaddleOcrNative,
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     currentOs: options.currentOs ?? (() => platform.os),
-    canRun: canUsePaddleOcr,
+    canRun: (os) => canUsePaddleOcr(os, options.platformArch),
     initialTotalBytes: PADDLE_OCR_TOTAL_BYTES,
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.errorMessage ? { errorMessage: options.errorMessage } : {}),
