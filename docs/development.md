@@ -98,7 +98,7 @@ App code logs through `createLogger` in `services/log.ts`. Native code logs thro
 
 The floating panel is 420 by 360 points.
 
-Global shortcut registration, mixed-DPI physical cursor anchor placement, and Raw Input (`RIDEV_INPUTSINK`, keyboard only) double-copy monitoring target Windows.
+Global shortcuts are Carbon hot keys on macOS and your global shortcut service on Windows. Pointer anchoring is per display in physical pixels: Raw Input and monitor rectangles on Windows, the event tap and Core Graphics displays on macOS. Double-copy monitoring is Raw Input on Windows and a `CGEventTap` on macOS; the drag button adds pointer and drag samples to the same tap.
 
 Quick Translate preferences stay in NSH `Storage` under `quickTranslate.preferences.v1`: `doubleCopyEnabled`, `autoTranslate`, `sourceLanguage`, `targetLanguage`, and ordered `{ id, presetId, templateId, collapsed }` cards. The app does not save pin state. Provider keys stay in NSH `Storage`. A DeepL preset references its key, which the app stores separately.
 
@@ -138,7 +138,9 @@ DeepLX is a preset engine for a DLX v1 server the user configures. The app neith
 
 The bundle identifier is a development placeholder. Set it before distribution.
 
-Headless tests do not verify native dragging, caption buttons, tooltips, or platform permissions. Check those in a desktop window before release. On Windows, `mise run test-desktop` also checks that the native cursor's monitor ID matches a display reported by NSH.
+Headless tests do not verify native dragging, caption buttons, tooltips, or platform permissions. Check those in a desktop window before release. On Windows, `mise run test-desktop` also checks that the native cursor's monitor ID matches a display reported by NSH; on macOS the same command cannot yet link the native crate into the test bundle (see the parity plan).
+
+macOS asks for Accessibility, Screen Recording and Input Monitoring in System Settings. The app shows a row for each missing grant under **Settings → Shortcuts**, and the grant belongs to the binary that runs it: `mise run dev` builds its own, so it needs its own entry, and a packaged `.app` needs another.
 
 ## License
 
