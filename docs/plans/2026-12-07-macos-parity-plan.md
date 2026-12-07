@@ -74,7 +74,14 @@ macOS takes Command chords: `⇧⌘D` opens Quick Translate, `⇧⌘S` takes a s
 
 Windows reads UI Automation and falls back to a simulated copy. macOS reads the Accessibility API and falls back to the same simulated copy.
 
-The macOS reader is `ext/langnext-native/src/selection_text/macos.rs` (landed): the focused application and control name the target, `AXSelectedText` gives the text, `kAXStringForRange` covers controls that expose only a range, and ⌘C through a HID event tap fills the gap when the control answers neither. `SelectionTextNative.permission`/`requestPermission` report and ask for the Accessibility grant, and the Shortcuts settings section shows the grant while it is missing. Manual check on TextEdit and Safari is pending the user's grant.
+The macOS reader is `ext/langnext-native/src/selection_text/macos.rs` (landed): the focused application and control name the target, `AXSelectedText` gives the text, `kAXStringForRange` covers controls that expose only a range, and ⌘C through a HID event tap fills the gap when the control answers neither. `SelectionTextNative.permission`/`requestPermission` report and ask for the Accessibility grant, and the Shortcuts settings section shows the grant while it is missing. Checked on this Mac after the user added the running binary to Accessibility:
+
+| App | ⇧⌘T with the text selected | Result |
+| --- | --- | --- |
+| TextEdit | "Selection translate works on macOS." | `status: selected`, 35 characters, and the Quick Translate window named 快速翻译 opened |
+| Safari | a local page's line, ⌘A | `status: selected`, 26 characters |
+
+The grant is recorded against the dev binary's path (`TCC.db`: `client_type = 1`, `auth_value = 2`), which is the identity `mise run dev` runs, so a packaged `.app` needs its own entry. Shortcut registration logs its outcome (`settings/shortcuts`), and it registered `shift+win+d` and `shift+win+t` on macOS.
 
 - **Snapshot.** `AXUIElementCreateSystemWide` with `kAXFocusedApplicationAttribute`, then `kAXFocusedUIElementAttribute` on that application. Encode `pid`, the focused element's `AXRole`, `AXSubrole`, `AXIdentifier`, and `AXWindow` title as the target string; `is_current` compares a fresh snapshot with it. Keep the `v1` prefix convention of `selection_text/windows.rs:677`.
 - **Read.** `kAXSelectedTextAttribute` on the focused element. Where only a range is exposed, read `kAXSelectedTextRangeAttribute` and ask for `kAXStringForRangeAttribute`. Empty text with the element focused is `noSelection`; a refused attribute is `unavailable`.
