@@ -1,5 +1,8 @@
 import { platform } from "nsh";
 import { ScreenCaptureNative } from "langnext-native";
+import { createLogger } from "../services/log";
+
+const log = createLogger("platform/screen-capture");
 
 /** Instruction line and theme colors the native selection overlay draws. */
 export interface ScreenCaptureOverlayConfig {
