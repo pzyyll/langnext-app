@@ -638,7 +638,7 @@ test("selection permission: asks for Accessibility access only where the read ne
   });
   await granted.press("id:nav-settings");
   await granted.press("id:settings-nav-shortcuts");
-  await granted.waitFor("id:settings-shortcuts-windows-only");
+  await granted.waitFor("id:settings-translation-shortcuts-card");
   expect(granted.shows("id:settings-selection-permission-card")).toBe(false);
 
   // Windows reads the selection without a grant.
@@ -661,11 +661,13 @@ test("double copy: shows Windows-only opt-in off by default, hides outside Windo
   });
   await macApp.press("id:nav-settings");
   await macApp.press("id:settings-nav-shortcuts");
-  await macApp.waitFor("id:settings-shortcuts-windows-only");
+  await macApp.waitFor("id:settings-translation-shortcuts-card");
   expect(macApp.shows("id:settings-copy-card")).toBe(false);
   expect(macApp.shows("id:settings-selection-copy-switch")).toBe(false);
-  expect(macApp.shows("id:settings-quick-translate-shortcut")).toBe(false);
-  expect(macApp.shows("id:settings-translation-shortcuts-card")).toBe(false);
+  // macOS registers the actions it can run: Quick Translate and Translate Selection.
+  expect(macApp.shows("id:settings-quick-translate-shortcut")).toBe(true);
+  expect(macApp.shows("id:settings-selection-translate-shortcut")).toBe(true);
+  expect(macApp.shows("id:settings-screenshot-translate-shortcut")).toBe(false);
 
   const winApp = await open(APP_ENTRY, {
     ...viewport,

@@ -37,6 +37,7 @@ import {
   usesAppleKeys,
   type TranslationShortcutId,
   type TranslationShortcutSetting,
+  type TranslationShortcutSettings,
 } from "./shortcuts";
 
 const RECORDING_CAPTURE_KEYS = ["escape"] as const;
@@ -241,16 +242,20 @@ function SelectionPermissionCard() {
 export function ShortcutsSection(props: {
   compact: boolean;
   platformOs: string;
-  shortcuts?: Record<TranslationShortcutId, TranslationShortcutSetting>;
+  shortcuts?: TranslationShortcutSettings;
 }) {
+  // A shortcut row exists only for the actions the platform can run.
+  const offeredShortcuts = () =>
+    SHORTCUT_IDS.filter((id) => (props.shortcuts?.[id] === undefined ? false : true));
+
   return (
     <>
-      <If when={props.shortcuts !== undefined}>
+      <If when={offeredShortcuts().length > 0}>
         <Card
           testID="settings-translation-shortcuts-card"
           class={props.compact ? "gap-3 p-5" : "gap-4 p-6"}
         >
-          <Each of={SHORTCUT_IDS} key={(id) => id}>
+          <Each of={offeredShortcuts()} key={(id) => id}>
             {(id, index) => (
               <>
                 <If when={index() > 0}>
@@ -259,7 +264,7 @@ export function ShortcutsSection(props: {
                 <ShortcutRow
                   id={id()}
                   platformOs={props.platformOs}
-                  setting={props.shortcuts![id()]}
+                  setting={props.shortcuts![id()]!}
                 />
               </>
             )}
@@ -334,10 +339,10 @@ export function ShortcutsSection(props: {
           </View>
         </Card>
       </If>
-      <If when={!canUseDoubleCopy(props.platformOs)}>
+      <If when={offeredShortcuts().length === 0}>
         <Card class={props.compact ? "p-4" : "p-6"}>
-          <Text testID="settings-shortcuts-windows-only" class="text-sm text-muted-foreground">
-            {t("settings.shortcuts.windowsOnly")}
+          <Text testID="settings-shortcuts-unavailable" class="text-sm text-muted-foreground">
+            {t("settings.shortcuts.unavailableOnPlatform")}
           </Text>
         </Card>
       </If>

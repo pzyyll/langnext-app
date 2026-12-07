@@ -1,5 +1,14 @@
-import { cleanup, computed, effect, platform, signal, untracked, View } from "nsh";
-import { Application, currentWindow, displays, Tray, Window, type TrayOptions } from "nsh/desktop";
+import { appInfo, cleanup, computed, effect, platform, signal, untracked, View } from "nsh";
+import {
+  Application,
+  Menu,
+  currentWindow,
+  displays,
+  Tray,
+  Window,
+  type MenuItem,
+  type TrayOptions,
+} from "nsh/desktop";
 import { t } from "nsh/i18n";
 import trayIcon from "../../assets/logos/icon.svg";
 import { AppMenu } from "../components/app-menu";
@@ -10,10 +19,9 @@ import { toast, ToastViewport } from "../components/ui/toast";
 import { ModelsPage } from "../features/models/page";
 import { PresetsPage } from "../features/presets/page";
 import { SettingsPage } from "../features/settings/page";
-import {
-  type TranslationShortcutBinding,
-  type TranslationShortcutId,
-  type TranslationShortcutSetting,
+import type {
+  TranslationShortcutBinding,
+  TranslationShortcutSettings,
 } from "../features/settings/shortcuts";
 import { appFontStyle } from "../features/settings/font";
 import { silentLaunch } from "../features/settings/silent-launch";
@@ -91,6 +99,45 @@ export function buildShellTrayOptions(options: ShellTrayOptions): TrayOptions {
   };
 }
 
+/** macOS draws the application menu in the system bar, where the app menu leads it. */
+function useApplicationMenu(currentOs: string) {
+  effect(() => {
+    if (currentOs !== "macos") return;
+    const items: MenuItem[] = [
+      {
+        label: appInfo().name ?? "",
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "showAll" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
+      {
+        label: t("app.menu.edit"),
+        submenu: [
+          { role: "undo" },
+          { role: "redo" },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "selectAll" },
+        ],
+      },
+      {
+        label: t("app.menu.window"),
+        submenu: [{ role: "minimize" }, { role: "zoom" }, { type: "separator" }, { role: "close" }],
+      },
+    ];
+    Menu.setApplicationMenu(items);
+    return () => Menu.setApplicationMenu(null);
+  });
+}
+
 export function AppShell(props: AppShellProps = {}) {
   const quickTranslate = createQuickTranslateController(props.quickTranslateOptions);
   const trayApi = props.trayModule ?? Tray;
@@ -108,6 +155,7 @@ export function AppShell(props: AppShellProps = {}) {
       }),
     );
   });
+  useApplicationMenu(currentOs);
   const shortcuts = registerTranslationShortcuts(quickTranslate, props.globalShortcut, currentOs);
   registerQuickTranslateDoubleCopy(
     quickTranslate,
@@ -201,10 +249,7 @@ export function AppShell(props: AppShellProps = {}) {
   ];
 }
 
-function MainWindow(props: {
-  platformOs: string;
-  shortcuts?: Record<TranslationShortcutId, TranslationShortcutSetting>;
-}) {
+function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcutSettings }) {
   const win = currentWindow();
   const caption = computed(() => win.titleBar());
   effect(() => win.set({ backdrop: transparency() ? "popover" : "none" }));

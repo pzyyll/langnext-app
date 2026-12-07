@@ -1,6 +1,8 @@
 app:
   name: Langnext
   menu:
+    edit: Edit
+    window: Window
     label: App menu
     about: About
   about:
@@ -164,7 +166,7 @@ settings:
     unavailable: This shortcut is unavailable. Try another combination.
     inactive: This shortcut is inactive. Record another combination.
     saveError: Could not save the shortcut. Check storage and try again.
-    windowsOnly: Global shortcuts are available on Windows only.
+    unavailableOnPlatform: Translation shortcuts are not available on this platform.
   selectionPermission:
     denied: Allow Accessibility access so Langnext can read the selected text.
     open: Open Accessibility Settings

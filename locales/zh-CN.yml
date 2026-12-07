@@ -1,6 +1,8 @@
 app:
   name: Langnext
   menu:
+    edit: 编辑
+    window: 窗口
     label: 应用菜单
     about: 关于
   about:
@@ -164,7 +166,7 @@ settings:
     unavailable: 此快捷键不可用，请试试其他组合。
     inactive: 此快捷键未生效，请录制其他组合。
     saveError: 无法保存快捷键，请检查存储后重试。
-    windowsOnly: 全局快捷键仅在 Windows 上可用。
+    unavailableOnPlatform: 此平台不提供翻译快捷键。
   selectionPermission:
     denied: 请允许“辅助功能”访问，Langnext 才能读取选中的文字。
     open: 打开辅助功能设置

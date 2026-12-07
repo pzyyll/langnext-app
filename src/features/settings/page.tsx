@@ -35,7 +35,7 @@ import { QuickTranslateSection } from "./quick-translate-section";
 import { ShortcutsSection } from "./shortcuts-section";
 import { WordbookSection } from "./wordbook-section";
 import { selectSilentLaunch, silentLaunch, silentLaunchError } from "./silent-launch";
-import type { TranslationShortcutId, TranslationShortcutSetting } from "./shortcuts";
+import type { TranslationShortcutSettings } from "./shortcuts";
 import { selectTransparency, transparency, transparencyError } from "./transparency";
 
 export type SettingsSection =
@@ -433,7 +433,7 @@ export function SettingsPage(props: {
   platformOs?: string;
   onNavigateToModels?: () => void;
   onRegisterLeaveGuard?: (guard: NavigationLeaveGuard) => () => void;
-  shortcuts?: Record<TranslationShortcutId, TranslationShortcutSetting>;
+  shortcuts?: TranslationShortcutSettings;
 }) {
   const compact = () => windowSize().width < 860;
   const currentOs = () => props.platformOs ?? platform.os;

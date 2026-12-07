@@ -1374,7 +1374,7 @@ test("desktop: quick window unregisters the global shortcuts on shell disposal",
   await app.waitUntil(() => app.texts().some((text) => text.includes("|unreg=3|")));
 });
 
-test("desktop: quick window warns and keeps tray fallback when global shortcut returns false or rejects, and skips non-Windows", async () => {
+test("desktop: quick window warns and keeps tray fallback when global shortcut returns false or rejects, and registers only the macOS actions", async () => {
   const denied = await open(HARNESS_ENTRY, {
     ...viewport,
     storage: {
@@ -1413,8 +1413,10 @@ test("desktop: quick window warns and keeps tray fallback when global shortcut r
     },
   });
   await nonWindows.waitFor("id:harness-metrics");
-  expect(nonWindows.texts().join(" ")).toContain("reg=0|");
-  // Screen selection is Windows-only, so the tray offers no Screenshot Translate item.
+  // macOS registers the actions it can run, with its own Command chords.
+  expect(nonWindows.texts().join(" ")).toContain("reg=2|");
+  expect(nonWindows.texts().join(" ")).toContain("shortcuts=shift+win+d,shift+win+t|");
+  // Screen selection is not available on macOS yet, so the tray offers no Screenshot item.
   expect(nonWindows.texts().join(" ")).toContain("tray=Quick Translate,Exit");
 });
 
@@ -3224,7 +3226,7 @@ test("selection hint setting: outside Windows the switch is hidden and no listen
   await app.press("id:settings-nav-shortcuts");
   // A desktop target runs its own platform; only a headless run can substitute macOS.
   if (app.shows("id:settings-copy-card")) return;
-  await app.waitFor("id:settings-shortcuts-windows-only");
+  await app.waitFor("id:settings-translation-shortcuts-card");
   expect(app.shows("id:settings-selection-hint-switch")).toBe(false);
   expect(app.texts().join(" ")).toContain("sgReg=0|");
   expect(app.window("selection-hint").state()).toBeNull();

@@ -1,4 +1,6 @@
 import { signal, Storage, type KeyEvent } from "nsh";
+import { canCaptureScreen } from "../../platform/screen-capture";
+import { canReadSelectionText } from "../../platform/selection-text";
 import type { GlobalShortcutModule } from "nsh/desktop";
 
 export const DEFAULT_QUICK_TRANSLATE_SHORTCUT = "alt+shift+d";
@@ -43,6 +45,18 @@ export type TranslationShortcutId = keyof typeof TRANSLATION_SHORTCUTS;
 /** Apple platforms draw their shortcuts as glyphs, which the app's labels follow. */
 export function usesAppleKeys(os: string): boolean {
   return os === "macos" || os === "ios";
+}
+
+/** Whether the action behind a shortcut runs on `os` today. */
+export function translationShortcutAvailable(id: TranslationShortcutId, os: string): boolean {
+  switch (id) {
+    case "quick-translate":
+      return os === "windows" || os === "macos";
+    case "screenshot-translate":
+      return canCaptureScreen(os);
+    case "selection-translate":
+      return canReadSelectionText(os);
+  }
 }
 
 /** The chord an action starts with on `os`. */
@@ -245,7 +259,22 @@ export function createTranslationShortcutSetting(
   };
 }
 
+/** One action's setting, which registers itself and goes with the shell. */
+export type TranslationShortcutOwner = ReturnType<typeof createTranslationShortcutSetting>;
+
+/** The shortcut settings the platform offers; an unavailable action has none. */
+export type TranslationShortcutSettings = Partial<
+  Record<TranslationShortcutId, TranslationShortcutOwner>
+>;
+
+/** What the shell keeps of the registered shortcuts. */
+export interface TranslationShortcutRegistration {
+  settings: TranslationShortcutSettings;
+  /** Whether the user is recording a chord in the settings window. */
+  isRecordingInForeground: () => boolean;
+}
+
 export type TranslationShortcutSetting = Pick<
-  ReturnType<typeof createTranslationShortcutSetting>,
+  TranslationShortcutOwner,
   "shortcut" | "busy" | "unavailable" | "save" | "recording" | "setRecording"
 >;
