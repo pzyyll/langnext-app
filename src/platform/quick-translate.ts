@@ -28,14 +28,14 @@ export function canUseDoubleCopy(os: string): boolean {
   return os === "windows" || os === "macos";
 }
 
-/** Global pointer press monitoring uses Windows Raw Input. */
+/** Pointer presses arrive through Raw Input on Windows and the event tap on macOS. */
 export function canMonitorPointerPress(os: string): boolean {
-  return os === "windows";
+  return os === "windows" || os === "macos";
 }
 
-/** The low-level mouse hook that detects a possible text drag is Windows-only. */
+/** The drag that may have selected text is the same tap on macOS. */
 export function canDetectSelectionDrag(os: string): boolean {
-  return os === "windows";
+  return os === "windows" || os === "macos";
 }
 
 /** Offset in points from the cursor hotspot to the popup's top-left corner. */

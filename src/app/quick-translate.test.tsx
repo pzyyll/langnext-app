@@ -3217,7 +3217,7 @@ test("selection hint setting: a refused start or a failed write keeps the featur
   expect(failing.texts().join(" ")).toContain("sgReg=2|");
 });
 
-test("selection hint setting: outside Windows the switch is hidden and no listener starts", async () => {
+test("selection hint setting: macOS keeps the switch and starts its own listener", async () => {
   const app = await open(HARNESS_ENTRY, {
     ...viewport,
     platform: "macos",
@@ -3227,12 +3227,9 @@ test("selection hint setting: outside Windows the switch is hidden and no listen
 
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-shortcuts");
-  // A desktop target runs its own platform; only a headless run can substitute macOS.
-  if (app.shows("id:settings-copy-card")) return;
   await app.waitFor("id:settings-translation-shortcuts-card");
-  expect(app.shows("id:settings-selection-hint-switch")).toBe(false);
-  expect(app.texts().join(" ")).toContain("sgReg=0|");
-  expect(app.window("selection-hint").state()).toBeNull();
+  expect(app.shows("id:settings-selection-hint-switch")).toBe(true);
+  expect(app.texts().join(" ")).toContain("sgReg=1|");
 });
 
 test("selection controller: recognition keeps the first delivery", async () => {

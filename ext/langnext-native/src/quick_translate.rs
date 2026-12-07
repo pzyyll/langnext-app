@@ -1099,9 +1099,14 @@ fn platform_start_pointer_press(session: Arc<PressSession>) -> Result<Box<dyn Fn
     })
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn platform_start_pointer_press(session: Arc<PressSession>) -> Result<Box<dyn FnOnce()>, String> {
+    macos::start_pointer_press(session)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_start_pointer_press(_session: Arc<PressSession>) -> Result<Box<dyn FnOnce()>, String> {
-    Err("Pointer press monitoring is only supported on Windows.".to_owned())
+    Err("Pointer press monitoring is not available on this platform.".to_owned())
 }
 
 /// One press-owning mouse hook, with the recognizer and cursor it compares against.
@@ -1354,7 +1359,14 @@ fn platform_start_selection_gesture(
     }))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn platform_start_selection_gesture(
+    session: Arc<GestureSession>,
+) -> Result<Box<dyn FnOnce()>, String> {
+    macos::start_selection_gesture(session)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_start_selection_gesture(
     _session: Arc<GestureSession>,
 ) -> Result<Box<dyn FnOnce()>, String> {
