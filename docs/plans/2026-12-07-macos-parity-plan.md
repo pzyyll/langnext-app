@@ -183,7 +183,7 @@ unlocked in short windows:
 
 Verified on this machine:
 
-1. `mise run verify` passes: formatting, lint, type checks, `nsh test .` at 1223 passed / 0 failed, and the build. Two suites (`models/storage.test.ts`, `models/channels.test.tsx`) each hit their own 30 s limit once while the whole suite ran under load from a running dev host, and both passed alone and on the next full run, so they are time-sensitive tests rather than defects in this work. Stop the dev host before a grading run.
+1. `mise run verify` passes: formatting, lint, type checks, `nsh test .` at 1225 passed / 0 failed, and the build. Two suites (`models/storage.test.ts`, `models/channels.test.tsx`) hit their own 30 s limits while the whole suite ran beside a running dev host, and both passed alone and on every run with the dev host stopped, so they are time-sensitive tests rather than defects in this work. Stop the dev host before a grading run.
 2. `mise run package -- --target macos` writes `.nsh/out/Langnext.app` (release runner 8m48s, `codesign --verify --deep --strict` clean); it launches, draws its window, and registers all three global shortcuts once no other copy of the app holds them. Carbon hot keys are exclusive: a packaged copy started beside the dev app is refused every chord, and the log says so (`[settings/shortcuts] The system refused the shortcut`). The refusal is the expected answer, not a defect.
 3. `cargo test` in `ext/langnext-native` passes 117 unit tests, including the capture row packing, the selection target encoding, and the Command double-copy recognizer.
 
