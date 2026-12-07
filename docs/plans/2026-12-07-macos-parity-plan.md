@@ -199,15 +199,16 @@ synthetic pointer input while the screen was unlocked in short windows:
 Verified on this machine:
 
 1. `mise run verify` passes: formatting, lint, type checks, `nsh test .` at 1225 passed / 0 failed, and the build. Two suites (`models/storage.test.ts`, `models/channels.test.tsx`) hit their own 30 s limits while the whole suite ran beside a running dev host, and both passed alone and on every run with the dev host stopped, so they are time-sensitive tests rather than defects in this work. Stop the dev host before a grading run.
-2. `mise run package -- --target macos` writes `.nsh/out/Langnext.app` (release runner 8m48s, `codesign --verify --deep --strict` clean); it launches, draws its window, and registers all three global shortcuts once no other copy of the app holds them. Carbon hot keys are exclusive: a packaged copy started beside the dev app is refused every chord, and the log says so (`[settings/shortcuts] The system refused the shortcut`). The refusal is the expected answer, not a defect.
-3. `cargo test` in `ext/langnext-native` passes 117 unit tests, including the capture row packing, the selection target encoding, and the Command double-copy recognizer.
+2. The three live runs of the double-copy path found three real defects, all fixed: the event tap's thread waited on a channel instead of running its loop, so the tap never fired; the hint's own click took the system focus, so the read of the named target failed; and the offsets were halved because `CGDisplayPixelsWide` reports points on a HiDPI display while the shared code reads pixels.
+3. `mise run package -- --target macos` writes `.nsh/out/Langnext.app` (release runner 8m48s, `codesign --verify --deep --strict` clean); it launches, draws its window, and registers all three global shortcuts once no other copy of the app holds them. Carbon hot keys are exclusive: a packaged copy started beside the dev app is refused every chord, and the log says so (`[settings/shortcuts] The system refused the shortcut`). The refusal is the expected answer, not a defect.
+4. `cargo test` in `ext/langnext-native` passes 117 unit tests, including the capture row packing, the selection target encoding, and the Command double-copy recognizer.
 
 What the remaining three tasks need, in one place — none of it can be done from this Mac as it is now:
 
 | Item | Why it waits | Where it is |
 | --- | --- | --- |
 | The captured pixels, and a Retina or negative-origin display | Screen Recording is granted to `com.dev.langnext` for one build only: the ad hoc signature's `cdhash` changes on the next `mise run package`, so the stored grant stops matching the binary and `CGPreflightScreenCaptureAccess` answers false again. Approve it once more on the build you test | `TCC.db`'s `csreq` holds the granted build's `cdhash`; `capture_png` logs `Screen Recording is not allowed for this app.` when it no longer matches |
-| A live double-⌘C and drag release | Input Monitoring is not granted, so the event tap cannot start | `settings.doubleCopy.enableErrorMacos` names the pane |
+| A live double-⌘C and drag release | Landed and verified live on 2026-12-07: two ⌘C presses in TextEdit opened Quick Translate with the copied text and Google Web translated it; a drag over a line showed the hint beside the release, and clicking it read the selection and opened Quick Translate with it | `quick_translate/macos.rs`, `selection_text/macos.rs` |
 | Local OCR fixtures and the alignment model | This machine is Intel; `ort-sys 2.0.0-rc.15` ships no `x86_64-apple-darwin` runtime and Homebrew no longer bottles `onnxruntime` for Intel | `cargo check --target aarch64-apple-darwin --tests` passes, which is everything this Mac can do |
 
 Still needs the grants and a second machine:
