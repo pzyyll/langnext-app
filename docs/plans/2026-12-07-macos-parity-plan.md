@@ -159,6 +159,24 @@ Landed:
 - **Packaging.** `mise run package -- --target macos` writes an `.app`; distribution needs a Developer ID signature and notarization. Both need credentials that do not belong in the repository.
 - **Dictionary import.** `rfd` was a Windows-only dependency, so the directory and MDX pickers answered `None` and Settings hid the **Add…** menu on macOS. The crate now builds for macOS too and the menu appears; drag-and-drop already worked on both.
 
+## What the live runs on 2026-12-07 showed
+
+The dev host and a packaged `.app` were both driven with synthetic input while the screen was
+unlocked in short windows:
+
+- ⇧⌘S opened the surface on the whole 1440×900 display, drawing the instruction line. Nothing
+  else was dimmed, which is what the broken alpha and the un-sized root view above were.
+- A drag from (30, 200) to (290, 460) closed the surface and the Quick Translate window came
+  back showing the OCR status, so the surface, the answer, the close-before-capture wait and the
+  popup reveal all ran.
+- The capture itself answered no text where the region held a terminal full of it, because
+  `toCaptureRect` flipped Y. `CGWindowListCreateImage` takes screen coordinates with the origin
+  at the primary display's top left and Y growing down — the same space the app's displays
+  report — so the rectangle now passes through unchanged.
+- The packaged build's capture refused with `Screen Recording is not allowed for this app.`
+  after a rebuild, because the grant stored the earlier build's `cdhash`. That is the ad hoc
+  signing property `docs/development.md` now records.
+
 ## Checks before release
 
 Verified on this machine:
@@ -171,7 +189,7 @@ What the remaining three tasks need, in one place — none of it can be done fro
 
 | Item | Why it waits | Where it is |
 | --- | --- | --- |
-| The captured pixels, and a Retina or negative-origin display | Screen Recording is granted to `com.dev.langnext` for one build only: the ad hoc signature's `cdhash` changes on the next `mise run package`, so the stored grant stops matching the binary and `CGPreflightScreenCaptureAccess` answers false again. Only the pixels are left; the surface, the drag, and the refusal were checked live on 2026-12-07 — ⇧⌘S put one surface on the 1440×900 display, a synthetic drag closed it, and the capture refused with the grant row showing | `TCC.db`'s `csreq` holds the earlier `cdhash` (`febd321b…`) while the current app signs as `bb274852…`; `capture_png` logs `Screen Recording is not allowed for this app.` |
+| The captured pixels, and a Retina or negative-origin display | Screen Recording is granted to `com.dev.langnext` for one build only: the ad hoc signature's `cdhash` changes on the next `mise run package`, so the stored grant stops matching the binary and `CGPreflightScreenCaptureAccess` answers false again. Approve it once more on the build you test | `TCC.db`'s `csreq` holds the granted build's `cdhash`; `capture_png` logs `Screen Recording is not allowed for this app.` when it no longer matches |
 | A live double-⌘C and drag release | Input Monitoring is not granted, so the event tap cannot start | `settings.doubleCopy.enableErrorMacos` names the pane |
 | Local OCR fixtures and the alignment model | This machine is Intel; `ort-sys 2.0.0-rc.15` ships no `x86_64-apple-darwin` runtime and Homebrew no longer bottles `onnxruntime` for Intel | `cargo check --target aarch64-apple-darwin --tests` passes, which is everything this Mac can do |
 
