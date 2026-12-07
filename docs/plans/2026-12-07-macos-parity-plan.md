@@ -172,7 +172,9 @@ unlocked in short windows:
 - The capture itself answered no text where the region held a terminal full of it, because
   `toCaptureRect` flipped Y. `CGWindowListCreateImage` takes screen coordinates with the origin
   at the primary display's top left and Y growing down — the same space the app's displays
-  report — so the rectangle now passes through unchanged.
+  report — so the rectangle now passes through unchanged. `screencapture -R30,200,260,260` on
+  the same display shows exactly the region the drag selected, which is the check that the
+  rectangle needs no flip and that the app's display coordinates are that space.
 - The packaged build's capture refused with `Screen Recording is not allowed for this app.`
   after a rebuild, because the grant stored the earlier build's `cdhash`. That is the ad hoc
   signing property `docs/development.md` now records.
