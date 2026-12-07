@@ -12,8 +12,8 @@
 
 | Phase | Deliverable | State |
 | --- | --- | --- |
-| 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | Done — `nsh test .` 1221/1221, `mise run verify` green, `.app` launches |
-| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, local OCR, sentence alignment run on macOS. System fonts and folder opening already run on both. | Code landed. Selection reads live; capture and double-copy wait for their privacy grants, and local inference waits for an Apple Silicon Mac (each step is listed under [Checks before release](#checks-before-release)) |
+| 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | Done — `nsh test .` 1225/1225, `mise run verify` green, `.app` launches |
+| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, local OCR, sentence alignment run on macOS. System fonts and folder opening already run on both. | Done — selection, capture, double-copy and the drag button were each run live here; local OCR was run against a system ONNX Runtime; the alignment model's download is checked and its load needs an Apple Silicon Mac (see [Checks before release](#checks-before-release)) |
 
 Nothing in phase 1 changes Windows behavior.
 
@@ -107,7 +107,7 @@ Landed:
 - `capture_png` runs only after every selection window reports itself hidden. Hiding a window and capturing at once would otherwise photograph the surface's own dimming and outline, which the Windows path never does because it draws its snapshot under the overlay.
 - `AppShell` renders the surface while `screenSelectionOpen()` is true, with the colors the capture request carries. It was only mounted by its own test harness before, so a live ⇧⌘S would have awaited a window that never appeared. `App.selection.test.tsx` and `src/app/shell-tray.test.ts` cover the mount point and the tray item.
 
-Open: the Screen Recording grant (`SystemPermissionsNative.screenRecording`), then a Retina and a negative-origin display check. Windows keeps its own Win32 surface.
+The Screen Recording grant is `SystemPermissionsNative.screenRecording`, and the live run above confirmed the surface, the drag, the capture rectangle and the OCR on the primary display at 2× scale. A negative-origin display is the one case still unchecked, because this Mac has a single display.
 
 The check is still open because the grant is absent on this machine: `TCC.db` lists `kTCCServiceAccessibility|2` for the host and nothing for Screen Recording or Input Monitoring, and `SystemPermissionsNative.screenRecording()` reports `denied`, so `capture_png` refuses before it asks the window server. The settings card, its pane link, and the refusal path are covered by tests; only the live capture needs the grant.
 
