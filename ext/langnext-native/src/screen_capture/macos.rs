@@ -1,4 +1,9 @@
 //! macOS screen capture: one rectangle of the screen, encoded as a PNG.
+//!
+//! `CGWindowListCreateImage` is deprecated in favour of ScreenCaptureKit, which answers
+//! asynchronously through its own stream objects. The one-shot call stays until a capture
+//! session can be built on the newer API; it needs the same Screen Recording grant.
+#![allow(deprecated)]
 
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{

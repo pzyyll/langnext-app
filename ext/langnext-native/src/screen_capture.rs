@@ -204,6 +204,27 @@ impl ScreenCaptureNative {
     pub fn cancel(request_id: f64) {
         platform_cancel(request_id as u64);
     }
+
+    /// Captures one rectangle of the screen as a PNG, without a selection surface.
+    ///
+    /// # Rust
+    ///
+    /// Takes screen points. macOS reads the window server's own pixels here, and the
+    /// selection surface that calls it is the app's. Other platforms answer `None`: Windows
+    /// runs its own surface over a snapshot instead.
+    pub fn capture_rect(x: f64, y: f64, width: f64, height: f64) -> Option<Vec<u8>> {
+        platform_capture_rect(x, y, width, height)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn platform_capture_rect(x: f64, y: f64, width: f64, height: f64) -> Option<Vec<u8>> {
+    macos::capture_png(x, y, width, height)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn platform_capture_rect(_x: f64, _y: f64, _width: f64, _height: f64) -> Option<Vec<u8>> {
+    None
 }
 
 #[cfg(windows)]
