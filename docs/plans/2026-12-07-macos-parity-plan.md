@@ -12,8 +12,8 @@
 
 | Phase | Deliverable | State |
 | --- | --- | --- |
-| 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | In progress |
-| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, system fonts, local OCR, sentence alignment run on macOS. | Open |
+| 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | Done |
+| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, local OCR, sentence alignment run on macOS. System fonts and folder opening already run on both. | Open |
 
 Nothing in phase 1 changes Windows behavior.
 
@@ -35,10 +35,15 @@ Landed:
 | Dictionary full entry | WKWebView qualifies like WebView2, read-only and interactive. | `src/features/quick-translate/dictionary-full-entry-policy.ts` |
 | Task files | Executable mode committed. | `.mise/tasks/*` |
 
-Open:
+Verified on this Mac:
 
-- `mise run build` and `mise run package` on macOS: unverified until the first host build finishes (the first `mise run dev` takes over an hour on this machine).
-- `nsh test` exits with 16 failures of 1195 on a macOS host. Their causes are listed below.
+- `mise run dev`: the first start compiled `nsh_base`, `nsh_core` and the macOS host (about 4 hours in all), then built the app and opened its window. Later starts reuse it (the host alone took 6m35s).
+- `mise run package -- --target macos`: wrote `.nsh/out/Langnext.app` (50 MB, x86_64, ad hoc signed, `com.dev.langnext`); the release runner took 14m39s.
+- `mise run check`, oxfmt and oxlint pass. `cargo test` passes.
+- `nsh test`: 1182 of 1199 pass. The failures are the suites below.
+- One warning on start: the macOS backend ignores one `Tokens` command. It is a native-side no-op, and the interface draws with the theme's tokens.
+
+Open: distribution signing and notarization need a Developer ID certificate, which this Mac does not have. The steps are in [Development](../development.md#macos-distribution).
 
 ## Test failures on macOS
 
@@ -52,6 +57,10 @@ Open:
 The suites that pin `"windows"` for Windows-only UI must keep doing so and stop pressing `mod`. Suites that test platform-neutral UI move to the host platform in phase 2, once the macOS paths exist.
 
 ## Phase 2 designs
+
+### Shortcut vocabulary (done)
+
+macOS takes Command chords: `⇧⌘D` opens Quick Translate, `⇧⌘S` takes a screenshot, `⇧⌘T` translates the selection. They avoid `⌘S` and `⌘D`, which every application uses for Save and Don't Save. Stored chords keep the canonical order (`shift+win+d`), `formatShortcut` draws Apple glyphs for `macos`, and `⌘C` is refused beside `Ctrl+C`. The Chord set lives in `src/features/settings/shortcuts.ts`; registering the chords still waits for the features behind them.
 
 ### Selection Translate
 
