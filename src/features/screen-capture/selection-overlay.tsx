@@ -124,6 +124,8 @@ export function ScreenSelectionSurface(props: ScreenSelectionSurfaceProps) {
             frame="none"
             transparent={true}
             level="floating"
+            // An overlay passes the pointer through by default; this one drags with it.
+            pointerEvents="auto"
             taskbar={false}
             closable={false}
             focusable={true}
@@ -143,7 +145,7 @@ export function ScreenSelectionSurface(props: ScreenSelectionSurfaceProps) {
           >
             <View
               testID={`screen-selection-surface-${display().id}`}
-              class="relative h-full w-full"
+              class="relative flex-1"
               // The dimming, the crosshair and the selection outline are pointer-driven colors.
               style={{ backgroundColor: withAlpha(props.backdropColor, "66") }}
               onPressDown={(event) => begin(display(), event.pagePosition)}
