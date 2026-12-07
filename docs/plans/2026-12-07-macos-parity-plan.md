@@ -90,9 +90,16 @@ The grant is recorded against the dev binary's path (`TCC.db`: `client_type = 1`
 - **TS changes.** `canReadSelectionText` accepts `macos`; the "Simulate Copy to Get Text" setting keeps its meaning.
 - **Rust.** New file `ext/langnext-native/src/selection_text/macos.rs`, gated in `selection_text.rs` beside `windows`. Dependencies: `objc2-application-services` (AXUIElement), `objc2-core-graphics` (CGEvent), `objc2-app-kit` (NSPasteboard).
 
-### Screenshot Translate
+### Screenshot Translate (landed, awaiting the grant)
 
-Windows draws one topmost overlay per display and captures the region. macOS can keep the same shape with an NSWindow-level overlay per `NSScreen` and CGWindowListCreateImage (no Screen Recording exception list needed below macOS 15; the system asks once).
+Landed:
+
+- `ext/langnext-native/src/screen_capture/macos.rs` captures one rectangle with `CGWindowListCreateImage` and packs the window server's BGRA rows into the RGB PNG the OCR upload takes. The call is deprecated in favour of ScreenCaptureKit and carries a file-level `#![allow(deprecated)]` with the reason.
+- `ScreenCaptureNative.captureRect(x, y, width, height)` exposes it; the other platforms answer `None`.
+- The selection surface is the app's own: `src/features/screen-capture/selection-overlay.tsx` opens one transparent `<Window kind="overlay" level="floating">` per display, dims it, draws the selection, and answers the pending request through `src/app/screen-selection.ts`. `ScreenCapture.capture` on macOS waits for that answer and then captures `toCaptureRect`'s rectangle (the window server's flipped Y).
+- `canCaptureScreen("macos")` is on, so the tray and the Quick Translate OCR action appear, and `settings.ocr.windowsOnly` now overstates: it means "screen capture", which macOS has too.
+
+Open: the Screen Recording grant (`SystemPermissionsNative.screenRecording`), then a Retina and a negative-origin display check. Windows keeps its own Win32 surface.
 
 - **Overlay.** One borderless `NSPanel` per display at `CGShieldingWindowLevel`, transparent, ignoring the mouse, drawn by the existing selection math (`screen_capture.rs`).
 - **Capture.** `CGWindowListCreateImage` for the union rectangle, then crop per display; the PNG encode path and `MAX_PNG_BYTES` already exist.
