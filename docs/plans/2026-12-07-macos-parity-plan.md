@@ -217,17 +217,10 @@ Verified on this machine:
 3. `mise run package -- --target macos` writes `.nsh/out/Langnext.app` (release runner 8m48s, `codesign --verify --deep --strict` clean); it launches, draws its window, and registers all three global shortcuts once no other copy of the app holds them. Carbon hot keys are exclusive: a packaged copy started beside the dev app is refused every chord, and the log says so (`[settings/shortcuts] The system refused the shortcut`). The refusal is the expected answer, not a defect.
 4. `cargo test` in `ext/langnext-native` passes 117 unit tests, including the capture row packing, the selection target encoding, and the Command double-copy recognizer.
 
-What the remaining three tasks need, in one place — none of it can be done from this Mac as it is now:
+What still needs a different machine:
 
-| Item | Why it waits | Where it is |
-| --- | --- | --- |
-| The captured pixels, and a Retina or negative-origin display | Screen Recording is granted to `com.dev.langnext` for one build only: the ad hoc signature's `cdhash` changes on the next `mise run package`, so the stored grant stops matching the binary and `CGPreflightScreenCaptureAccess` answers false again. Approve it once more on the build you test | `TCC.db`'s `csreq` holds the granted build's `cdhash`; `capture_png` logs `Screen Recording is not allowed for this app.` when it no longer matches |
-| A live double-⌘C and drag release | Landed and verified live on 2026-12-07: two ⌘C presses in TextEdit opened Quick Translate with the copied text and Google Web translated it; a drag over a line showed the hint beside the release, and clicking it read the selection and opened Quick Translate with it | `quick_translate/macos.rs`, `selection_text/macos.rs` |
-| The alignment model's load and release | `fastembed` needs ONNX Runtime 1.24 or newer, and Microsoft's macOS builds are Apple Silicon only from 1.24 on (1.22.0 is the last x86_64 one), so this Intel Mac can run `oar-ocr` against a system runtime but not `fastembed` | local OCR is verified above; the alignment load and release need an Apple Silicon Mac |
-
-Still needs the grants and a second machine:
-
-4. **Screen capture.** Grant Screen Recording in **System Settings → Privacy & Security → Screen Recording** for the host binary that runs the app — `mise run dev` builds `target/debug/nsh-app-langnext-native-macos-host`, a packaged copy needs the `.app`'s own entry. Then press ⇧⌘S, drag a region on the Retina display and on a display placed left of or above the primary one, and confirm the recognized text is the region's. The code refuses before the window server when the grant is missing (`CGPreflightScreenCaptureAccess`), so a missing grant shows the settings card instead of a black capture.
-5. **Double-copy and drag button.** Grant Input Monitoring in **Privacy & Security → Input Monitoring** for the same binary, enable the setting, then press ⌘C twice quickly over a selection in TextEdit and in Safari, and drag over a paragraph to make the button appear. The event tap answers "not permitted" until the grant lands, and the card links to the pane.
-6. **Local OCR and sentence alignment.** Run on an Apple Silicon Mac: `cargo test --test paddle_ocr -- --ignored` with `LANGNEXT_PADDLE_OCR_TEST_MODEL_DIR` set to the verified PP-OCRv6 Small assets, then download the alignment model from **Settings → Quick Translate** and enable the switch. This Mac is Intel, so `ort-sys` has no prebuilt runtime to link and neither test can run here; the Apple Silicon build itself is `cargo check --target aarch64-apple-darwin --tests`, which passes.
-7. Confirm Windows still passes `mise run verify` after the shared gates change.
+| Item | Why it waits |
+| --- | --- |
+| The capture's pixels after the last rebuild | Screen Recording is stored against the granted build's `cdhash`, and an ad hoc signature changes on every `mise run package`. The pixels were checked live on the build granted on 2026-12-07; approve the permission once more on the build you test. |
+| The alignment model's load and release | `fastembed` needs ONNX Runtime 1.24 or newer, and Microsoft's macOS builds are Apple Silicon only from 1.24 on (1.22.0 is the last x86_64 one), so this Intel Mac can run `oar-ocr` against a system runtime but not `fastembed`. |
+| Windows after the shared gates change | `mise run verify` on a Windows machine. The gates that changed are shared, so this is the only check this Mac cannot run. |
