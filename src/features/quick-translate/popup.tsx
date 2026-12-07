@@ -1864,11 +1864,15 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     if (props.windowVisible && !props.windowVisible()) selection.clear();
   });
 
+  // Option+D types a dead key on macOS, so the lookup takes Command there.
+  const lookupChord = () => (platform.os === "macos" ? "mod+d" : "alt+d");
+  const backChords = () => (platform.os === "macos" ? ["mod+[", "alt+left"] : ["alt+left"]);
+
   effect(() => {
     if (selection.activeSelection() === null) return;
     return appKeymap.bind(
       {
-        "alt+d": () => {
+        [lookupChord()]: () => {
           if (sentencePopover() !== null) closeSentencePopover("cancel");
           selection.triggerLookup();
         },
@@ -1884,12 +1888,9 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   effect(() => {
     const drawer = props.session.dictionaryDrawer();
     if (!isPreviewWindowVisible() || !drawer.open || !drawer.canGoBack) return;
-    return appKeymap.bind(
-      {
-        "alt+left": () => props.session.handleLookupBack(),
-      },
-      { when: "always", overFocused: true },
-    );
+    const back: Record<string, () => void> = {};
+    for (const chord of backChords()) back[chord] = () => props.session.handleLookupBack();
+    return appKeymap.bind(back, { when: "always", overFocused: true });
   });
 
   const popupEscapeActive = () =>
