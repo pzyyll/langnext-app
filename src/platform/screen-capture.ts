@@ -55,6 +55,24 @@ export function toCaptureRect(selection: ScreenRect, primaryHeight: number): Scr
   };
 }
 
+/**
+ * Captures one rectangle of the screen as a PNG on macOS, where the selection surface is the
+ * app's own; the other desktops answer `null` and keep their native surface.
+ */
+export async function captureScreenRect(
+  selection: ScreenRect,
+  primaryHeight: number,
+): Promise<Uint8Array | null> {
+  if (platform.os !== "macos") return null;
+  const rect = toCaptureRect(selection, primaryHeight);
+  try {
+    return (await ScreenCaptureNative.captureRect(rect.x, rect.y, rect.width, rect.height)) ?? null;
+  } catch (error) {
+    log.warn("Could not capture the screen region.", error);
+    return null;
+  }
+}
+
 /** Requests are numbered so one cancellation can never end another session. */
 let nextRequestId = 1;
 
