@@ -240,7 +240,7 @@ settings:
       accurate_basic: Accurate Basic
       general: General with Location
       accurate: Accurate with Location
-    windowsOnly: Screen capture works on Windows only.
+    captureUnavailable: Screen capture is not available on this platform.
     emptyTitle: No OCR channels yet
     emptyChannels: Available channels
     emptyAdd: Add %{name}

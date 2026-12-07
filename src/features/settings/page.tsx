@@ -13,6 +13,7 @@ import { Select, type SelectItem } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { buildTooltip } from "../../components/ui/tooltip";
 import { canOpenLogsFolder, openLogsFolder } from "../../platform/logs";
+import { canCaptureScreen } from "../../platform/screen-capture";
 import { logLevel, type LogLevel } from "../../services/log";
 import {
   getIntegrationRegistry,
@@ -804,12 +805,12 @@ export function SettingsPage(props: {
                     selected={selectedChannel()}
                     onSelect={(id) => selectedChannel.set(id)}
                     notice={() =>
-                      currentOs() !== "windows" ? (
+                      !canCaptureScreen(currentOs()) ? (
                         <Text
-                          testID="settings-ocr-windows-only"
+                          testID="settings-ocr-capture-unavailable"
                           class="px-1 text-xs text-muted-foreground"
                         >
-                          {t("settings.ocr.windowsOnly")}
+                          {t("settings.ocr.captureUnavailable")}
                         </Text>
                       ) : null
                     }

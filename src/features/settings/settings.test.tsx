@@ -1765,11 +1765,17 @@ test("ocr settings: an open priority tooltip does not swallow Escape for the rem
   expect(app.shows("id:settings-ocr-row-baidu")).toBe(true);
 });
 
-test("ocr settings: explains the capture platform on simulated macOS", async () => {
-  const app = await open(APP_ENTRY, { ...viewport, platform: "macos" });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
-  await app.waitFor("id:settings-ocr-windows-only");
+test("ocr settings: only a platform without capture explains itself", async () => {
+  const mac = await open(APP_ENTRY, { ...viewport, platform: "macos" });
+  await mac.press("id:nav-settings");
+  await mac.press("id:settings-nav-ocr");
+  await mac.waitFor("id:settings-ocr-empty");
+  expect(mac.shows("id:settings-ocr-capture-unavailable")).toBe(false);
+
+  const linux = await open(APP_ENTRY, { ...viewport, platform: "linux" });
+  await linux.press("id:nav-settings");
+  await linux.press("id:settings-nav-ocr");
+  await linux.waitFor("id:settings-ocr-capture-unavailable");
 });
 
 test("ocr settings: keeps an unavailable saved model and offers Models recovery", async () => {

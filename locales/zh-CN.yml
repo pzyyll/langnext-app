@@ -240,7 +240,7 @@ settings:
       accurate_basic: 高精度版
       general: 标准含位置版
       accurate: 高精度含位置版
-    windowsOnly: 屏幕截取仅支持 Windows。
+    captureUnavailable: 此平台不支持屏幕截取。
     emptyTitle: 暂未添加任何 OCR 识别渠道
     emptyChannels: 可添加的渠道
     emptyAdd: 添加 %{name}
