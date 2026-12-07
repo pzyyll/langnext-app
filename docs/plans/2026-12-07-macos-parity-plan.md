@@ -13,7 +13,7 @@
 | Phase | Deliverable | State |
 | --- | --- | --- |
 | 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | Done |
-| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, local OCR, sentence alignment run on macOS. System fonts and folder opening already run on both. | Open |
+| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, local OCR, sentence alignment run on macOS. System fonts and folder opening already run on both. | Open — shortcut registration and the selection reader landed; local inference is Apple Silicon only |
 
 Nothing in phase 1 changes Windows behavior.
 
@@ -101,7 +101,11 @@ Windows uses Raw Input. macOS needs a global event tap.
 
 Both are ONNX Runtime work today behind `#[cfg(windows)]` in `paddle_ocr.rs` and `sentence_alignment.rs`.
 
-- **Checked.** A scratch crate with `oar-ocr 0.11.2` and `fastembed 7.8.0` at the Windows features fails on this Mac: `ort-sys 2.0.0-rc.15` reports "no prebuilt binaries available for target x86_64-apple-darwin", and its build script cannot link an xcframework for that target. The downloads exist for `aarch64-apple-darwin` only. So local OCR and sentence alignment can be built on Apple Silicon as they are, and on an Intel Mac only against a system ONNX Runtime (`ORT_LIB_LOCATION`, for example `brew install onnxruntime`). Decide which of the two this project supports before changing the gates.
+- **Checked.** A scratch crate with `oar-ocr 0.11.2` and `fastembed 7.8.0` at the Windows features fails on this Mac: `ort-sys 2.0.0-rc.15` reports "no prebuilt binaries available for target x86_64-apple-darwin", and its build script cannot link an xcframework for that target. The downloads exist for `aarch64-apple-darwin` only. So local OCR and sentence alignment can be built on Apple Silicon as they are, and on an Intel Mac only against a system ONNX Runtime (`ORT_LIB_LOCATION`, for example `brew install onnxruntime`). The project supports local inference on Apple Silicon only:
+
+- The dependency blocks and each gate become `cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))`.
+- `canUsePaddleOcr` and the sentence alignment runtime follow the same rule, so an Intel Mac keeps the cloud OCR channels and no alignment model.
+- The settings copy stops naming Windows, and an Intel Mac explains that on-device inference needs Apple Silicon.
 - **Then** move the two crates into an `any(windows, target_os = "macos")` dependency block and replace each `cfg(windows)` with a shared `cfg(any(...))` alias in the crate root.
 - **Settings copy.** `settings.ocr.windowsOnly` becomes a platform-neutral name, and `canUsePaddleOcr` accepts `macos`.
 
