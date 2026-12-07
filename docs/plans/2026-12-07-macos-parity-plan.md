@@ -105,6 +105,7 @@ Landed:
 - `canCaptureScreen("macos")` is on, so the tray and the Quick Translate OCR action appear, and `settings.ocr.windowsOnly` now overstates: it means "screen capture", which macOS has too.
 - The surface opens only when `nsh.json` grants it: `"capabilities.windows": { "overlay": true }`. Without that, every `<Window kind="overlay">` throws. A headless test now drags on the surface and reads the confirmed rectangle, so the capability cannot silently go missing again.
 - `capture_png` runs only after every selection window reports itself hidden. Hiding a window and capturing at once would otherwise photograph the surface's own dimming and outline, which the Windows path never does because it draws its snapshot under the overlay.
+- `AppShell` renders the surface while `screenSelectionOpen()` is true, with the colors the capture request carries. It was only mounted by its own test harness before, so a live ⇧⌘S would have awaited a window that never appeared. `App.selection.test.tsx` and `src/app/shell-tray.test.ts` cover the mount point and the tray item.
 
 Open: the Screen Recording grant (`SystemPermissionsNative.screenRecording`), then a Retina and a negative-origin display check. Windows keeps its own Win32 surface.
 
