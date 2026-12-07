@@ -7,6 +7,7 @@ export const PADDLE_OCR_MODEL_REVISION = "pp-ocrv6-small-v1";
 export const PADDLE_OCR_TOTAL_BYTES = 31_114_837;
 
 export interface PaddleOcrNativePort {
+  runtimeAvailable: () => boolean;
   modelAssets: () => PaddleOcrModelAsset[] | Promise<PaddleOcrModelAsset[]>;
   modelReady: () => Promise<boolean>;
   appendModelChunk: (id: number, offset: number, chunk: Uint8Array) => Promise<void>;
@@ -16,22 +17,12 @@ export interface PaddleOcrNativePort {
   recognize: (png: Uint8Array) => Promise<PaddleOcrResult>;
 }
 
-/** The process's architecture, or "" where the runtime does not report one. */
-function hostArch(): string {
-  try {
-    return (globalThis as { process?: { arch?: string } }).process?.arch ?? "";
-  } catch {
-    return "";
-  }
-}
-
 /**
- * Local PaddleOCR needs an ONNX Runtime build: every Windows target has one, and
- * macOS only Apple Silicon does.
+ * Local PaddleOCR needs ONNX Runtime: Windows and Apple Silicon link it, and an
+ * Intel Mac loads the copy its bundle carries.
  */
-export function canUsePaddleOcr(os: string, arch: string = hostArch()): boolean {
-  if (os === "windows") return true;
-  return os === "macos" && arch === "arm64";
+export function canUsePaddleOcr(os: string): boolean {
+  return os === "windows" || os === "macos";
 }
 
 /** Creates an explicit, cancellable downloader controller for PaddleOCR's PP-OCRv6 Small assets. */
@@ -40,7 +31,6 @@ export function createPaddleOcrModel(
     native?: PaddleOcrNativePort;
     fetchImpl?: FetchLike;
     currentOs?: () => string;
-    platformArch?: string;
     timeoutMs?: number;
     errorMessage?: string;
   } = {},
@@ -50,7 +40,7 @@ export function createPaddleOcrModel(
     native: options.native ?? PaddleOcrNative,
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     currentOs: options.currentOs ?? (() => platform.os),
-    canRun: (os) => canUsePaddleOcr(os, options.platformArch),
+    canRun: canUsePaddleOcr,
     initialTotalBytes: PADDLE_OCR_TOTAL_BYTES,
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.errorMessage ? { errorMessage: options.errorMessage } : {}),

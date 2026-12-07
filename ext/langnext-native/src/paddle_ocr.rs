@@ -1,23 +1,23 @@
 //! Windows CPU local OCR backed by `oar-ocr` and PP-OCRv6 Small.
 
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 use std::io::Cursor;
 
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 use image::{DynamicImage, ImageDecoder, Limits, Rgb, RgbImage, codecs::png::PngDecoder};
 use nsh_core::prelude::*;
 
 use crate::model_files::ModelAssetSpec;
 
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 const MAX_PNG_BYTES: usize = 3 * 1024 * 1024;
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 const MAX_IMAGE_EDGE: u32 = 8192;
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 const MAX_IMAGE_PIXELS: u64 = 4096 * 4096;
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
 const INSTALL_ERROR: &str = "Could not install the PaddleOCR model.";
 
@@ -107,14 +107,14 @@ pub enum PaddleOcrError {
     InferenceFailed,
 }
 
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 fn model_root() -> Result<std::path::PathBuf, String> {
     data_dir()
         .map(|directory| directory.join("models").join("paddle-ocr"))
         .ok_or_else(|| "The app data directory is unavailable.".into())
 }
 
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 async fn paddle_worker<T: Send + 'static>(
     operation: impl FnOnce(&std::path::Path) -> T + Send + 'static,
 ) -> Result<T, String> {
@@ -130,9 +130,14 @@ pub struct PaddleOcrNative;
 
 #[module]
 impl PaddleOcrNative {
+    /// Whether the host can load ONNX Runtime, so local OCR can run at all.
+    pub fn runtime_available() -> bool {
+        crate::onnx_runtime::load()
+    }
+
     /// Lists the Windows offline PP-OCRv6 Small model files without making network requests.
     pub fn model_assets() -> Vec<PaddleOcrModelAsset> {
-        #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             ASSETS
                 .iter()
@@ -145,30 +150,30 @@ impl PaddleOcrNative {
                 })
                 .collect()
         }
-        #[cfg(not(any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         Vec::new()
     }
 
     /// Checks offline whether verified PP-OCRv6 Small model files exist in the app data directory.
     pub async fn model_ready() -> bool {
-        #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             paddle_worker(|root| installer::ready(root, ASSETS))
                 .await
                 .unwrap_or(false)
         }
-        #[cfg(not(any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         false
     }
 
     /// Appends one chunk of a downloaded model asset into staging.
     pub async fn append_model_chunk(id: u32, offset: u32, chunk: Vec<u8>) -> Result<(), String> {
-        #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             paddle_worker(move |root| installer::append_chunk(root, ASSETS, id, offset, &chunk))
                 .await?
         }
-        #[cfg(not(any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = (id, offset, chunk);
             Err(INSTALL_ERROR.into())
@@ -177,11 +182,11 @@ impl PaddleOcrNative {
 
     /// Verifies the SHA-256 digest of a staged asset and promotes it within staging.
     pub async fn finish_model_asset(id: u32) -> Result<(), String> {
-        #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             paddle_worker(move |root| installer::finish_asset(root, ASSETS, id)).await?
         }
-        #[cfg(not(any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = id;
             Err(INSTALL_ERROR.into())
@@ -190,7 +195,7 @@ impl PaddleOcrNative {
 
     /// Atomically publishes a complete verified staging directory for recognition.
     pub async fn publish_model_download() -> Result<(), String> {
-        #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             paddle_worker(|root| {
                 platform::clear_cached_runtime();
@@ -198,13 +203,13 @@ impl PaddleOcrNative {
             })
             .await?
         }
-        #[cfg(not(any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         Err(INSTALL_ERROR.into())
     }
 
     /// Deletes unfinished staging files without touching an already verified installation.
     pub async fn clean_model_download() {
-        #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let _ = paddle_worker(installer::clean_staging).await;
         }
@@ -212,7 +217,7 @@ impl PaddleOcrNative {
 
     /// Recognizes text from a PNG screenshot using the installed local model.
     pub async fn recognize(png: Vec<u8>) -> PaddleOcrResult {
-        #[cfg(not(any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = png;
             PaddleOcrResult {
@@ -220,7 +225,7 @@ impl PaddleOcrNative {
                 text: None,
             }
         }
-        #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             paddle_worker(move |root| platform::recognize_in_root(root, &png))
                 .await
@@ -320,7 +325,7 @@ pub mod installer {
 
 /// Decodes a PNG image within strict byte, dimension, pixel-count, and memory bounds,
 /// compositing any alpha channel over opaque white.
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 fn decode_png_rgb(png: &[u8]) -> Result<RgbImage, PaddleOcrError> {
     if png.len() < PNG_SIGNATURE.len()
         || png.len() > MAX_PNG_BYTES
@@ -359,7 +364,7 @@ fn decode_png_rgb(png: &[u8]) -> Result<RgbImage, PaddleOcrError> {
     }))
 }
 
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 fn join_recognized_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<String> {
     let mut joined = String::new();
     for line in lines {
@@ -379,7 +384,7 @@ fn join_recognized_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option
     }
 }
 
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 mod platform {
     use std::{
         path::{Path, PathBuf},
@@ -420,6 +425,9 @@ mod platform {
     pub(crate) fn with_shared_ort_environment(
         options: InitOptionsUserDefined,
     ) -> InitOptionsUserDefined {
+        if !crate::onnx_runtime::load() {
+            return options;
+        }
         match initialize_ort_environment() {
             Ok(env) => options.with_environment(env),
             Err(error) => {
@@ -441,6 +449,10 @@ mod platform {
             let dict = directory.join(DICT_FILE);
             if !det.is_file() || !rec.is_file() || !dict.is_file() {
                 return Err(PaddleOcrError::MissingModel);
+            }
+
+            if !crate::onnx_runtime::load() {
+                return Err(PaddleOcrError::InferenceFailed);
             }
 
             if let Err(error) = initialize_ort_environment() {
@@ -599,7 +611,7 @@ mod platform {
     }
 }
 
-#[cfg(not(any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod platform {
     use std::path::Path;
 
@@ -621,10 +633,10 @@ mod platform {
 
 pub use platform::PaddleOcrRuntime;
 
-#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) use platform::with_shared_ort_environment;
 
-#[cfg(all(test, any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     use std::io::Cursor;
 
@@ -681,7 +693,7 @@ mod tests {
         );
     }
 
-    #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn shared_ort_environment_can_be_initialized_repeatedly() {
         let first =
@@ -692,7 +704,7 @@ mod tests {
         drop((first, second));
     }
 
-    #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn recognize_in_root_reports_unavailable_and_busy_without_auto_downloading() {
         let temp = tempfile::tempdir().expect("tempdir");

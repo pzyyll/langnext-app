@@ -31,3 +31,18 @@ if [ "$has_target" = false ]; then
 fi
 
 nsh package . "${args[@]}"
+
+# Intel Macs have no prebuilt ONNX Runtime for `ort` to link, so the app loads the
+# library at run time. Copy the one this host has into the bundle and re-sign.
+if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = x86_64 ]; then
+  app=".nsh/out/Langnext.app"
+  runtime="$(brew --prefix onnxruntime 2>/dev/null || true)/lib/libonnxruntime.dylib"
+  if [ -d "$app" ] && [ -f "$runtime" ]; then
+    cp -L "$runtime" "$app/Contents/MacOS/libonnxruntime.dylib"
+    codesign --force --sign - "$app/Contents/MacOS/libonnxruntime.dylib"
+    codesign --force --sign - "$app"
+    echo "package: bundled ONNX Runtime"
+  else
+    echo "package: no ONNX Runtime at $runtime; local OCR and alignment stay off" >&2
+  fi
+fi

@@ -23,7 +23,7 @@ import {
 } from "../language-detection/store";
 import { makeChannel, makeModel, makeSeedStorage } from "../models/__tests__/fixtures";
 import { OCR_CHANNELS_STORAGE_KEY, OCR_CREDENTIAL_NAMESPACE } from "../ocr/store";
-import { PADDLE_OCR_MODEL_REVISION, canUsePaddleOcr } from "../../platform/paddle-ocr-native";
+import { PADDLE_OCR_MODEL_REVISION } from "../../platform/paddle-ocr-native";
 import { FONT_STORAGE_KEY } from "./font";
 import { LOG_LEVEL_STORAGE_KEY } from "./log-level";
 import { SELECTION_COPY_STORAGE_KEY } from "./selection-copy";
@@ -4770,13 +4770,14 @@ test("PaddleOCR settings: retry recovery, re-add offline reuse, save error retry
 });
 
 test("PaddleOCR settings: hides download where ONNX Runtime is missing and localizes copy in zh-CN", async () => {
-  // An Intel Mac has no ONNX Runtime binary, so the panel has to say why.
+  // A host without ONNX Runtime has to say why instead of offering the download.
   const unsupported = await open(APP_ENTRY, {
     ...viewport,
     platform: "macos",
     storage: { "settings.language": "en" },
     modules: {
       "langnext-native": {
+        "PaddleOcrNative.runtimeAvailable": () => false,
         "PaddleOcrNative.modelAssets": () => PADDLE_PINNED_ASSETS,
         "PaddleOcrNative.modelReady": async () => false,
       },
@@ -4788,16 +4789,9 @@ test("PaddleOCR settings: hides download where ONNX Runtime is missing and local
   await unsupported.waitFor("id:settings-ocr-option-paddle");
   await unsupported.press("id:settings-ocr-option-paddle");
   await unsupported.waitFor("id:settings-ocr-detail-card");
-  if (canUsePaddleOcr("macos")) {
-    // Apple Silicon has the runtime, so the download is offered instead.
-    await unsupported.waitFor("id:settings-paddle-download");
-  } else {
-    await unsupported.waitFor("id:settings-paddle-unsupported");
-    expect(unsupported.shows("id:settings-paddle-download")).toBe(false);
-    expect(unsupported.texts()).toContain(
-      "On-device recognition needs Windows or an Apple Silicon Mac.",
-    );
-  }
+  await unsupported.waitFor("id:settings-paddle-unsupported");
+  expect(unsupported.shows("id:settings-paddle-download")).toBe(false);
+  expect(unsupported.texts()).toContain("On-device recognition needs Windows or macOS.");
 
   const zhApp = await open(APP_ENTRY, {
     ...viewport,

@@ -49,6 +49,7 @@ function makeModelFixture(
   let cleanCalls = 0;
 
   const native: AlignmentModelNative = {
+    runtimeAvailable: () => true,
     modelAssets: () => assets,
     modelReady: async () => assets.every((asset) => installed.has(asset.id)),
     appendModelChunk: async (id, offset, chunk) => {
@@ -91,7 +92,7 @@ function makeModelFixture(
   };
 }
 
-test("alignment download: an Apple Silicon Mac may fetch, an Intel Mac and Linux may not", async () => {
+test("alignment download: Windows and macOS may fetch, Linux may not", async () => {
   const requests: string[] = [];
   const fetchImpl: FetchLike = async (url) => {
     requests.push(url);
@@ -112,29 +113,29 @@ test("alignment download: an Apple Silicon Mac may fetch, an Intel Mac and Linux
     native: makeModelFixture().native,
     fetchImpl,
     platformOs: "macos",
-    platformArch: "arm64",
   });
   expect(await apple.download()).toBe("ready");
   expect(requests).toHaveLength(2);
 
-  for (const [os, arch] of [
-    ["macos", "x86_64"],
-    ["linux", "x86_64"],
-  ] as const) {
-    const blockedRequests: string[] = [];
-    const blocked = createAlignmentModel({
-      native: makeModelFixture().native,
-      fetchImpl: async (url) => {
-        blockedRequests.push(url);
-        throw new Error("should not fetch");
-      },
-      platformOs: os,
-      platformArch: arch,
-    });
-    expect(await blocked.checkInstalled()).toBe(false);
-    expect(await blocked.download()).toBe("error");
-    expect(blockedRequests).toEqual([]);
-  }
+  const intel = createAlignmentModel({
+    native: makeModelFixture().native,
+    fetchImpl,
+    platformOs: "macos",
+  });
+  expect(await intel.download()).toBe("ready");
+
+  const blockedRequests: string[] = [];
+  const blocked = createAlignmentModel({
+    native: makeModelFixture().native,
+    fetchImpl: async (url) => {
+      blockedRequests.push(url);
+      throw new Error("should not fetch");
+    },
+    platformOs: "linux",
+  });
+  expect(await blocked.checkInstalled()).toBe(false);
+  expect(await blocked.download()).toBe("error");
+  expect(blockedRequests).toEqual([]);
 });
 
 test("alignment download: checks local status offline and shares one verified transfer", async () => {
@@ -393,9 +394,8 @@ test("alignment download: failed verification never reports ready and recheck ke
   expect(partialRequests.length).toBe(requestsBeforeRecheck);
 });
 
-test("alignment platform gate: Windows always, Apple Silicon macOS only", () => {
-  expect(canUseLocalAlignment("windows", "x86_64")).toBe(true);
-  expect(canUseLocalAlignment("macos", "arm64")).toBe(true);
-  expect(canUseLocalAlignment("macos", "x86_64")).toBe(false);
-  expect(canUseLocalAlignment("linux", "x86_64")).toBe(false);
+test("alignment platform gate: Windows and macOS, never Linux", () => {
+  expect(canUseLocalAlignment("windows")).toBe(true);
+  expect(canUseLocalAlignment("macos")).toBe(true);
+  expect(canUseLocalAlignment("linux")).toBe(false);
 });

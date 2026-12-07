@@ -14,7 +14,7 @@ Langnext 是一个用于翻译的桌面应用。
 - **截图翻译。** 在 Windows 和 macOS 上翻译屏幕区域中的文字。识别可以使用多模态模型、百度 OCR 或 Google Cloud Vision。
 - **双击复制快速翻译。** 在 Windows 双击 Ctrl+C、在 macOS 双击 ⌘C 后翻译复制的文本。
 - **拖选文本后显示翻译按钮。** 拖选文本后显示一个翻译按钮。
-- **译文对照。** 把译句对应到原句。对照在 Windows 与 Apple Silicon 的 Mac 上于本机运行。
+- **译文对照。** 把译句对应到原句。对照在 Windows 与 macOS 上于本机运行。
 - **历史。** 再次打开最近的翻译。
 - **语音合成。** 通过 Google Cloud TTS 或 Azure Speech 朗读译文。
 - **回译。** 把译文译回源语言。

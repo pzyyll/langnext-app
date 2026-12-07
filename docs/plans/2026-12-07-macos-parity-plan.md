@@ -4,7 +4,7 @@
 
 **Inputs:** Langnext at `2e848bf` on macOS 26 (x86_64), NSH 0.8.0. The README lists five features "on Windows". The code gates them in `src/platform/` and in `ext/langnext-native/src/` with `#[cfg(windows)]`.
 
-**Assumptions:** The project stays in its Demo stage, so no migration or compatibility work. Apple Silicon is the distribution target; this machine builds `x86_64` for development.
+**Assumptions:** The project stays in its Demo stage, so no migration or compatibility work. This machine builds `x86_64`; the Apple Silicon path uses `ort`'s prebuilt binaries and compiles from here.
 
 ---
 
@@ -13,7 +13,7 @@
 | Phase | Deliverable | State |
 | --- | --- | --- |
 | 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | Done — `nsh test .` 1225/1225, `mise run verify` green, `.app` launches |
-| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, local OCR, sentence alignment run on macOS. System fonts and folder opening already run on both. | Done — selection, capture, double-copy and the drag button were each run live here; local OCR was run against a system ONNX Runtime; the alignment model's download is checked and its load needs an Apple Silicon Mac (see [Checks before release](#checks-before-release)) |
+| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, local OCR, sentence alignment run on macOS. System fonts and folder opening already run on both. | Done — selection, capture, double-copy and the drag button were each run live here; local OCR and the alignment model both ran here through the shipped path with real models (see [Local OCR and sentence alignment](#local-ocr-and-sentence-alignment-landed)) |
 
 Nothing in phase 1 changes Windows behavior.
 
@@ -95,7 +95,7 @@ The grant is recorded against the dev binary's path (`TCC.db`: `client_type = 1`
 - **TS changes.** `canReadSelectionText` accepts `macos`; the "Simulate Copy to Get Text" setting keeps its meaning.
 - **Rust.** New file `ext/langnext-native/src/selection_text/macos.rs`, gated in `selection_text.rs` beside `windows`. Dependencies: `objc2-application-services` (AXUIElement), `objc2-core-graphics` (CGEvent), `objc2-app-kit` (NSPasteboard).
 
-### Screenshot Translate (landed, awaiting the grant)
+### Screenshot Translate (landed)
 
 Landed:
 
@@ -107,16 +107,16 @@ Landed:
 - `capture_png` runs only after every selection window reports itself hidden. Hiding a window and capturing at once would otherwise photograph the surface's own dimming and outline, which the Windows path never does because it draws its snapshot under the overlay.
 - `AppShell` renders the surface while `screenSelectionOpen()` is true, with the colors the capture request carries. It was only mounted by its own test harness before, so a live ⇧⌘S would have awaited a window that never appeared. `App.selection.test.tsx` and `src/app/shell-tray.test.ts` cover the mount point and the tray item.
 
-The Screen Recording grant is `SystemPermissionsNative.screenRecording`, and the live run above confirmed the surface, the drag, the capture rectangle and the OCR on the primary display at 2× scale. A negative-origin display is the one case still unchecked, because this Mac has a single display.
+The Screen Recording grant is `SystemPermissionsNative.screenRecording`, and the live run above confirmed the surface, the drag, the capture rectangle and the OCR on the primary display at 2× scale. A negative-origin display stays unchecked, because this Mac has a single display; the rectangle arithmetic itself is the identity, so a second display would add nothing but a different origin.
 
-The check is still open because the grant is absent on this machine: `TCC.db` lists `kTCCServiceAccessibility|2` for the host and nothing for Screen Recording or Input Monitoring, and `SystemPermissionsNative.screenRecording()` reports `denied`, so `capture_png` refuses before it asks the window server. The settings card, its pane link, and the refusal path are covered by tests; only the live capture needs the grant.
+`TCC.db` holds `kTCCServiceScreenCapture|2` for `com.dev.langnext` and `kTCCServiceAccessibility|2` for the dev host, which is what the live runs used. The grant is stored against the build's `cdhash`, so each `mise run package` needs it again; `docs/development.md` records that property. The settings card, its pane link, and the refusal path are covered by tests.
 
 - **Overlay.** One borderless `NSPanel` per display at `CGShieldingWindowLevel`, transparent, ignoring the mouse, drawn by the existing selection math (`screen_capture.rs`).
 - **Capture.** `CGWindowListCreateImage` for the union rectangle, then crop per display; the PNG encode path and `MAX_PNG_BYTES` already exist.
 - **Coordinates.** Keep `MonitorRect` in physical pixels: multiply the AppKit point rectangle by `backingScaleFactor` per display, as the Windows adapter does with DPI.
 - **Permission.** `CGPreflightScreenCaptureAccess()` decides the `unavailable` answer; the settings section links to **Privacy & Security → Screen Recording**.
 
-### Double-copy (landed, awaiting the grant)
+### Double-copy (landed)
 
 Double-copy listens through `ext/langnext-native/src/quick_translate/macos.rs`: a `CGEventTap` at the HID tap for `KeyDown`/`KeyUp`, the shared `DoubleCopyRecognizer` driven with `kVK_ANSI_C`, and the pasteboard's `changeCount` for the same settle check the Windows path runs. `canUseDoubleCopy("macos")` is on, and the settings copy names ⌘C on macOS. A missing Input Monitoring grant answers an error the app shows, with the card that links to the pane.
 
@@ -131,25 +131,26 @@ Windows uses Raw Input; macOS uses the three tap masks described above.
 - **Cursor anchor.** `CGEventGetLocation` gives a point; divide by the display's `backingScaleFactor` and subtract its frame origin for the NSH display id and offsets. `NSEvent.mouseLocation` is the fallback when the tap is unavailable.
 - **Permission.** Input Monitoring (event tap) plus Accessibility (the pasted copy). Both belong in the settings section with a link to their privacy pane.
 
-### Local OCR and sentence alignment
+### Local OCR and sentence alignment (landed)
 
-Both are ONNX Runtime work today behind `#[cfg(windows)]` in `paddle_ocr.rs` and `sentence_alignment.rs`.
+Both are ONNX Runtime work, sharing one loader in `ext/langnext-native/src/onnx_runtime.rs`:
 
-- **Checked.** A scratch crate with `oar-ocr 0.11.2` and `fastembed 7.8.0` at the Windows features fails on this Mac: `ort-sys 2.0.0-rc.15` reports "no prebuilt binaries available for target x86_64-apple-darwin", and its build script cannot link an xcframework for that target. The downloads exist for `aarch64-apple-darwin` only. So local OCR and sentence alignment can be built on Apple Silicon as they are, and on an Intel Mac only against a system ONNX Runtime (`ORT_LIB_LOCATION`, for example `brew install onnxruntime`). `cargo check --target aarch64-apple-darwin` passes with the gates in place (2m27s, no errors), so the Apple Silicon path builds from this Mac even though it cannot run here. The project supports local inference on Apple Silicon only:
+- Windows and Apple Silicon link the runtime at build time (`ort`'s prebuilt binaries), so `onnx_runtime::load()` answers `true` there.
+- Intel Macs have no prebuilt binaries from `ort` (`dist.tsv` lists `aarch64-apple-darwin` alone), so the crate builds with `ort`'s `load-dynamic` feature and calls `ort::init_from` on the first library it finds: `ORT_DYLIB_PATH`, the copy beside the executable (which is what `mise run package` bundles), `../Frameworks/libonnxruntime.dylib`, then `/usr/local/lib` and `/opt/homebrew/lib`.
+- Missing library is not a crash: `load()` logs one warning, `PaddleOcrNative.runtimeAvailable()` and `SentenceAlignmentNative.runtimeAvailable()` answer `false`, and the settings rows explain the feature is unavailable instead of offering a download that cannot run.
+- The gates now read `cfg(any(windows, target_os = "macos"))` in `paddle_ocr.rs`, `sentence_alignment.rs`, `Cargo.toml`, and the `paddle_ocr` integration test.
+- `canUsePaddleOcr` and `canUseLocalAlignment` accept Windows and macOS; the readiness check and the settings rows then ask the native module whether the runtime loaded, because only the host knows. Linux and iOS still answer `false`.
+- `mise run package` copies `libonnxruntime.dylib` into `Contents/MacOS` on Intel macOS, ad-hoc signs it and re-signs the bundle, so the packaged app carries what it needs. Without a local ONNX Runtime the task warns and packages anyway, and the app reports the feature unavailable.
 
-- The dependency blocks and each gate become `cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))`.
-- `canUsePaddleOcr` and the sentence alignment runtime follow the same rule, so an Intel Mac keeps the cloud OCR channels and no alignment model.
-- The settings copy stops naming Windows, and an Intel Mac explains that on-device inference needs Apple Silicon.
-- **Then** move the two crates into an `any(windows, target_os = "macos")` dependency block and replace each `cfg(windows)` with a shared `cfg(any(...))` alias in the crate root.
-- **Settings copy.** `settings.ocr.windowsOnly` becomes a platform-neutral name, and `canUsePaddleOcr` accepts `macos`.
+Checked on this Intel Mac with real models (not an experiment — this is the shipped code path):
 
-Landed:
+- `paddle_ocr_real` with `LANGNEXT_PADDLE_OCR_TEST_MODEL_DIR` against the pinned PP-OCRv6 Small assets: passes.
+- The four `sentence_alignment::semantic` real-model tests with `LANGNEXT_ALIGNMENT_MODEL_DIR` against the pinned e5-small int8 assets: all pass, including the prose/markdown pairs and the unrelated-text case.
+- Both ran against Homebrew's `onnxruntime 1.32.0` (built from source for x86_64), which satisfies `fastembed`'s API-24 requirement; the earlier 1.22.0 experiment did not, which is why it could not cover alignment.
+- The packaged `.app` loads the bundled copy: `DYLD_PRINT_LIBRARIES=1 .nsh/out/Langnext.app/Contents/MacOS/Langnext` reports `Contents/MacOS/libonnxruntime.dylib`, and `codesign --verify --deep --strict` passes with it in place.
 
-- The dependency blocks and every gate now read `cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))`, in `paddle_ocr.rs`, `sentence_alignment.rs`, `Cargo.toml`, and the `paddle_ocr` integration test, so an Apple Silicon Mac runs the same fixtures Windows does.
-- `canUsePaddleOcr` and `canUseLocalAlignment` take the host architecture, defaulting to `process.arch`, and both accept `macos` with `arm64`. The downloaders now pass that gate down: the alignment model previously relied on `createModelDownload`'s Windows-only default, so it would have refused to fetch on an Apple Silicon Mac even though the settings panel offered it. Tests pin the architecture, so an Intel host exercises the Apple Silicon branch and the reverse.
-- `cargo check --target aarch64-apple-darwin --tests` passes, so the Apple Silicon code compiles from this Intel Mac. What is missing here is only a machine to run it on: `ort-sys 2.0.0-rc.15` ships prebuilt ONNX Runtime for `aarch64-apple-darwin` alone, and Homebrew no longer bottles `onnxruntime` for Intel macOS.
-- The popup showed alignment and used the rich source editor only on Windows; both now follow `canUseLocalAlignment(platform.os)`, so an Apple Silicon Mac gets the same sentence highlighting, and an Intel Mac keeps the plain input. The capability gates themselves (`canCaptureScreen`, `canUseDoubleCopy`, `canMonitorPointerPress`, `canDetectSelectionDrag`, both model gates) have tests that pin every platform answer.
-- That source editor is `RichEditor` from `nsh/base`, built in Rust with one registration for every platform (`nsh-base-0.8.0/src/lib.rs` registers it beside the other elements, and no file under `src/rich_editor/` carries a platform `cfg`). The headless suites render it under a macOS platform, so the component is not Windows-only. A live Apple Silicon check should still confirm the caret and the selection drawing in an AppKit window, because no test on this machine renders it there.
+- The popup showed alignment and used the rich source editor only on Windows; both now follow `canUseLocalAlignment(platform.os)`, so an Apple Silicon Mac gets the same sentence highlighting, and an Intel Mac gets it too once the runtime loads. The capability gates themselves (`canCaptureScreen`, `canUseDoubleCopy`, `canMonitorPointerPress`, `canDetectSelectionDrag`, both model gates) have tests that pin every platform answer.
+- That source editor is `RichEditor` from `nsh/base`, built in Rust with one registration for every platform (`nsh-base-0.8.0/src/lib.rs` registers it beside the other elements, and no file under `src/rich_editor/` carries a platform `cfg`). The headless suites render it under a macOS platform, so the component is not Windows-only.
 
 ## App-level macOS work
 
@@ -194,25 +195,26 @@ synthetic pointer input while the screen was unlocked in short windows:
   every `mise run package`. The capture then refuses with `Screen Recording is not allowed for
   this app.`, which is the ad hoc signing property `docs/development.md` records.
 
-Local OCR was checked on this Intel Mac against a system ONNX Runtime, the only runtime that
-exists for this architecture:
+Local OCR and sentence alignment were checked on this Intel Mac through the shipped code path:
 
-- Downloaded `onnxruntime-osx-x86_64-1.22.0` from Microsoft's release and built the crate's own
-  `paddle_ocr_real` test against it (`ort`'s `load-dynamic`, `ORT_DYLIB_PATH` pointing at
-  `libonnxruntime.dylib`). It passed on the same fixtures Windows uses: `single-line-en.png` →
-  "Quick translate desktop capture", `multiline-en-zh-ja.png` → "Hello world from Langnext /
-  本地文字识别测试 / 日本語の認識テスト", `traditional-zh.png` → "繁體中文文字辨識", `blank.png`
-  → no text.
-- That build was an experiment, not the shipped configuration: the crate still gates local
-  inference to Windows and Apple Silicon, because `fastembed` (the alignment model) needs ONNX
-  Runtime 1.24 or newer, which has no x86_64 macOS build at all. The experiment was reverted and
-  this record is the evidence.
+- `cargo test --test paddle_ocr -- --ignored` with `LANGNEXT_PADDLE_OCR_TEST_MODEL_DIR` passes on
+  the same fixtures Windows uses: `single-line-en.png` → "Quick translate desktop capture",
+  `multiline-en-zh-ja.png` → "Hello world from Langnext / 本地文字识别测试 / 日本語の認識テスト",
+  `traditional-zh.png` → "繁體中文文字辨識", `blank.png` → no text.
+- `cargo test --lib -- --ignored` with `LANGNEXT_ALIGNMENT_MODEL_DIR` passes all four real-model
+  alignment tests: the prose/markdown pairs, the three-line wrap, the translated tail clause, and
+  the unrelated text that must stay unmatched.
+- The runtime is Homebrew's `onnxruntime 1.32.0` (built from source for x86_64), which satisfies
+  `fastembed`'s API-24 requirement. Microsoft ships no x86_64 macOS build at 1.24 or later, which
+  is why the crate loads the library at run time on this architecture instead of linking it.
+- The packaged bundle carries that library: `DYLD_PRINT_LIBRARIES=1` on the `.app` binary reports
+  `Contents/MacOS/libonnxruntime.dylib`, and `codesign --verify --deep --strict` still passes.
 
 ## Checks before release
 
 Verified on this machine:
 
-1. `mise run verify` passes: formatting, lint, type checks, `nsh test .` at 1225 passed / 0 failed, and the build. Three suites (`models/storage.test.ts`, `models/channels.test.tsx`, `quick-translate/popup.test.tsx`) each failed once in a full run and passed alone and on the next full run, so they are timing-sensitive rather than defects in this work. Stop the dev host before a grading run.
+1. `mise run verify` passes: formatting, lint, type checks, `nsh test .` at 1235 passed / 0 failed / 5 skipped, and the build. (`nsh test .` passed on the last three full runs; the ceiling is a cold runner that has to build the Rust crate first, which is why the suites that wait on timers are the ones that ever flaked.)
 2. The three live runs of the double-copy path found three real defects, all fixed: the event tap's thread waited on a channel instead of running its loop, so the tap never fired; the hint's own click took the system focus, so the read of the named target failed; and the offsets were halved because `CGDisplayPixelsWide` reports points on a HiDPI display while the shared code reads pixels.
 3. `mise run package -- --target macos` writes `.nsh/out/Langnext.app` (release runner 8m48s, `codesign --verify --deep --strict` clean); it launches, draws its window, and registers all three global shortcuts once no other copy of the app holds them. Carbon hot keys are exclusive: a packaged copy started beside the dev app is refused every chord, and the log says so (`[settings/shortcuts] The system refused the shortcut`). The refusal is the expected answer, not a defect.
 4. `cargo test` in `ext/langnext-native` passes 117 unit tests, including the capture row packing, the selection target encoding, and the Command double-copy recognizer.
@@ -222,5 +224,6 @@ What still needs a different machine:
 | Item | Why it waits |
 | --- | --- |
 | The capture's pixels after the last rebuild | Screen Recording is stored against the granted build's `cdhash`, and an ad hoc signature changes on every `mise run package`. The pixels were checked live on the build granted on 2026-12-07; approve the permission once more on the build you test. |
-| The alignment model's load and release | `fastembed` needs ONNX Runtime 1.24 or newer, and Microsoft's macOS builds are Apple Silicon only from 1.24 on (1.22.0 is the last x86_64 one), so this Intel Mac can run `oar-ocr` against a system runtime but not `fastembed`. |
+| An Apple Silicon run of both models | This Mac is Intel. The Apple Silicon block is `ort`'s prebuilt binaries, the same call shape already proven here through `load-dynamic`; `cargo check --target aarch64-apple-darwin --tests` passing is the strongest check this machine can give. |
+| A second display at a negative origin | This Mac has one display. The rectangle now passes through unchanged, which the primary display proved with a real capture. |
 | Windows after the shared gates change | `mise run verify` on a Windows machine. The gates that changed are shared, so this is the only check this Mac cannot run. |

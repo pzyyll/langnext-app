@@ -111,7 +111,7 @@ settings:
     alignmentPendingEnable: 下载完成后自动开启
     alignmentPrepareFailed: 无法加载对齐模型。
     alignmentSaveError: 无法保存译文对照设置，请重试。
-    localOnly: 本地句对齐需要 Windows 或 Apple Silicon 的 Mac。
+    localOnly: 本地句对齐需要 Windows 或 macOS。
   theme:
     title: 主题
   appearance:
@@ -575,7 +575,7 @@ ocr:
     googleFailed: Google Cloud Vision 失败。请重试。
     noText: 所选区域未发现文字。
     timeout: OCR 超时，请重试。
-    paddleUnsupported: 本地识别需要 Windows 或 Apple Silicon 的 Mac。
+    paddleUnsupported: 本地识别需要 Windows 或 macOS。
     paddleUnavailable: PaddleOCR 需要先在设置中下载本地模型。
     paddleBusy: PaddleOCR 正忙，请重试。
     paddleFailed: PaddleOCR 识别失败，请重试。

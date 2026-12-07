@@ -140,6 +140,9 @@ fn load(directory: &Path, verified: bool) -> Result<TextEmbedding, String> {
         },
     )
     .with_pooling(Pooling::Mean);
+    if !crate::onnx_runtime::load() {
+        return Err(MODEL_ERROR.into());
+    }
     let options = crate::paddle_ocr::with_shared_ort_environment(
         InitOptionsUserDefined::default().with_intra_threads(INFERENCE_THREADS),
     );

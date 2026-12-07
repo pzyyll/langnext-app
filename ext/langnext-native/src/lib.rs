@@ -6,6 +6,7 @@ pub mod app_paths;
 mod database;
 pub mod dictionary;
 pub mod model_files;
+pub mod onnx_runtime;
 pub mod paddle_ocr;
 pub mod quick_translate;
 pub mod screen_capture;
@@ -18,6 +19,9 @@ mod translation_history;
 /// Registers the application's native exports with NSH.
 #[native_module("langnext-native")]
 fn native(registry: &mut Registry) {
+    // Load ONNX Runtime once, before any model call: an Intel Mac reads the copy
+    // beside the executable, and the log line tells which one answered.
+    let _ = onnx_runtime::load();
     registry.module::<app_paths::AppPathsNative>();
     registry.module::<dictionary::DictionaryNative>();
     registry.register::<dictionary::DictionaryResourceView>();

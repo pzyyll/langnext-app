@@ -1283,7 +1283,7 @@ test("ocr recognize: PaddleOCR falls back on native failure, timeout, or unsuppo
     text: "Baidu after failure",
   });
 
-  // Non-Windows host marks PaddleOCR unsupported without probing native models and falls back to Baidu.
+  // An Intel Mac without ONNX Runtime marks PaddleOCR unsupported without probing native models.
   let macModelChecks = 0;
   const macFallbackApp = await open("./__tests__/recognize-app.tsx", {
     platform: "macos",
@@ -1298,6 +1298,7 @@ test("ocr recognize: PaddleOCR falls back on native failure, timeout, or unsuppo
     network: baiduNetwork({ words_result: [{ words: "Baidu on macOS" }] }),
     modules: {
       "langnext-native": {
+        "PaddleOcrNative.runtimeAvailable": () => false,
         "PaddleOcrNative.modelReady": async () => {
           macModelChecks += 1;
           return true;
@@ -1309,6 +1310,30 @@ test("ocr recognize: PaddleOCR falls back on native failure, timeout, or unsuppo
   const macResult = JSON.parse(macFallbackApp.texts()[1]!);
   expect(macResult.outcomes[0]).toEqual({ status: "recognized", text: "Baidu on macOS" });
   expect(macModelChecks).toBe(0);
+
+  // An Intel Mac with ONNX Runtime runs native OCR like an Apple Silicon Mac.
+  const intelApp = await open("./__tests__/recognize-app.tsx", {
+    platform: "macos",
+    storage: ocrSeed(
+      {
+        paddle: {},
+        baidu: { credentialRef: "baidu-ref" },
+      },
+      ["paddle", "baidu"],
+    ),
+    host: { params: { pngBase64: BAIDU_PNG_BASE64 } },
+    network: baiduNetwork({ words_result: [{ words: "Should not run" }] }),
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.runtimeAvailable": () => true,
+        "PaddleOcrNative.modelReady": async () => true,
+        "PaddleOcrNative.recognize": async () => ({ status: "recognized", text: "Intel text" }),
+      },
+    },
+  });
+  await intelApp.waitUntil(() => intelApp.texts()[0] !== "running");
+  const intelResult = JSON.parse(intelApp.texts()[1]!);
+  expect(intelResult.outcomes[0]).toEqual({ status: "recognized", text: "Intel text" });
 });
 
 test("ocr recognize: PaddleOCR stops on no_text or cancellation without calling backup", async () => {

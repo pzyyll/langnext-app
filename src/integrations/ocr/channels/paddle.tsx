@@ -32,8 +32,6 @@ export interface CreatePaddleOcrChannelOptions {
   native?: PaddleOcrNativePort;
   fetchImpl?: FetchLike;
   currentOs?: () => string;
-  /** The process's architecture, so a test can pin a target that has ONNX Runtime. */
-  platformArch?: string;
   timeoutMs?: number;
 }
 
@@ -68,14 +66,18 @@ export function createPaddleOcrChannel(
     native,
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     currentOs,
-    ...(options.platformArch !== undefined ? { platformArch: options.platformArch } : {}),
   });
   let nativeBusy = false;
 
   async function verifyReady(
     config: PaddleOcrConfig,
   ): Promise<{ ready: true } | { ready: false; reason: string }> {
-    if (!canUsePaddleOcr(currentOs(), options.platformArch)) {
+    if (!canUsePaddleOcr(currentOs())) {
+      return { ready: false, reason: t("ocr.failure.paddleUnsupported") };
+    }
+    // `ort` links Windows and Apple Silicon at build time; an Intel Mac loads the
+    // library its bundle carries, so ask before offering the model.
+    if (!(await native.runtimeAvailable())) {
       return { ready: false, reason: t("ocr.failure.paddleUnsupported") };
     }
     if (!isPaddleOcrConfigured(config)) {
@@ -93,7 +95,11 @@ export function createPaddleOcrChannel(
   }
 
   function OcrPaddleSettings(props: ChannelSettingsProps<PaddleOcrConfig>) {
-    const windows = () => canUsePaddleOcr(currentOs(), options.platformArch);
+    const supported = () => canUsePaddleOcr(currentOs());
+    const runtime = signal<boolean | null>(null);
+    // `ort` links Windows and Apple Silicon at build time; an Intel Mac loads the
+    // library its bundle carries, so ask before offering the model.
+    const windows = () => supported() && runtime() === true;
     const configured = () => isPaddleOcrConfigured(props.savedBinding.config);
     const status = () => model.status();
     const committing = signal(false);
@@ -104,9 +110,17 @@ export function createPaddleOcrChannel(
     let cancelNode: ViewRef | null = null;
     let retryNode: ViewRef | null = null;
 
-    if (windows()) {
-      void model.checkInstalled();
-    }
+    void (async () => {
+      let present = false;
+      try {
+        present = await native.runtimeAvailable();
+      } catch {
+        present = false;
+      }
+      if (!mounted) return;
+      runtime.set(present);
+      if (supported() && present) void model.checkInstalled();
+    })();
 
     cleanup(() => {
       mounted = false;

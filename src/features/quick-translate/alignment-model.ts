@@ -7,24 +7,17 @@ export type AlignmentModelStatus = "checking" | "missing" | "downloading" | "rea
 export type AlignmentModelDownloadOutcome = "ready" | "cancelled" | "error";
 
 /** The process's architecture, or "" where the runtime does not report one. */
-function hostArch(): string {
-  try {
-    return (globalThis as { process?: { arch?: string } }).process?.arch ?? "";
-  } catch {
-    return "";
-  }
-}
-
 /**
- * The offline alignment model runs on ONNX Runtime, so it needs the same builds as
- * local OCR: every Windows target, and Apple Silicon macOS alone.
+ * The offline alignment model runs on ONNX Runtime, so it needs the same hosts as
+ * local OCR: Windows and Apple Silicon link it, and an Intel Mac loads the copy its
+ * bundle carries.
  */
-export function canUseLocalAlignment(os: string, arch: string = hostArch()): boolean {
-  if (os === "windows") return true;
-  return os === "macos" && arch === "arm64";
+export function canUseLocalAlignment(os: string): boolean {
+  return os === "windows" || os === "macos";
 }
 
 export interface AlignmentModelNative {
+  runtimeAvailable: () => boolean;
   modelAssets: () => SemanticModelAsset[];
   modelReady: () => Promise<boolean>;
   appendModelChunk: (id: number, offset: number, chunk: Uint8Array) => Promise<void>;
@@ -36,7 +29,6 @@ export interface CreateAlignmentModelOptions {
   native?: AlignmentModelNative;
   fetchImpl?: FetchLike;
   platformOs?: string | (() => string);
-  platformArch?: string;
   timeoutMs?: number;
 }
 
@@ -54,7 +46,7 @@ export function createAlignmentModel(options: CreateAlignmentModelOptions = {}) 
     native: options.native ?? SentenceAlignmentNative,
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     currentOs,
-    canRun: (os) => canUseLocalAlignment(os, options.platformArch),
+    canRun: canUseLocalAlignment,
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
   });
 

@@ -15,7 +15,7 @@ Langnext is a desktop application for translation.
 - **Screenshot Translate.** Translate text in a screen region on Windows and macOS. Recognition can use a model, Baidu OCR, or Google Cloud Vision.
 - **Double-copy.** Translate copied text after two quick copies on Windows and macOS.
 - **Drag button.** Show a translate button after you drag over text.
-- **Sentence alignment.** Match a translated sentence to its source sentence. Alignment runs on this computer, on Windows and on Apple Silicon Macs.
+- **Sentence alignment.** Match a translated sentence to its source sentence. Alignment runs on this computer on Windows and macOS.
 - **History.** Open a recent translation again.
 - **Text-to-speech.** Read a translation aloud through Google Cloud TTS or Azure Speech.
 - **Back-translation.** Translate a result back toward the source language.
