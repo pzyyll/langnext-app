@@ -354,7 +354,10 @@ test("quick popup: renders streamed text while translating and keeps partial tex
   expect(app.texts()).not.toContain(t("quickTranslate.translating"));
 
   // A stream that stops after partial text keeps that text beside the error.
+  // Clearing empties the field, and the popup rebuilds its native editor between two frames
+  // to drop the old line box: wait for it before typing into the gap.
   await app.clear("id:quick-translate-source");
+  await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "Hello again");
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().includes("Bon"));
