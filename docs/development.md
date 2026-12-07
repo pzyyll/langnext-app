@@ -114,6 +114,8 @@ In **Settings → Actions → General → Workflow permissions**, enable **Allow
 
 The initial manifest records version `0.1.0`. The bootstrap commit marks the end of its history so the first release PR lists only newer changes.
 
+The `main-protection` ruleset rejects force pushes and deletion of `main`. Direct pushes stay allowed.
+
 ## Checks before distribution
 
 The bundle identifier is a development placeholder. Set it before distribution.
