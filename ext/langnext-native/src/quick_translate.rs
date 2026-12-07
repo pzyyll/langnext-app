@@ -11,6 +11,9 @@ use nsh_core::prelude::*;
 
 pub mod selection_gesture;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 #[cfg(windows)]
 use selection_gesture::{
     CursorShape, DragPhase, DragSample, DragThreshold, PhysicalPoint, SelectionDragRecognizer,
@@ -1037,9 +1040,14 @@ fn platform_start_double_copy(session: Arc<WorkerSession>) -> Result<Box<dyn FnO
     })
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn platform_start_double_copy(session: Arc<WorkerSession>) -> Result<Box<dyn FnOnce()>, String> {
+    macos::start_double_copy(session)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_start_double_copy(_session: Arc<WorkerSession>) -> Result<Box<dyn FnOnce()>, String> {
-    Err("Double copy is only supported on Windows.".to_owned())
+    Err("Double copy is not available on this platform.".to_owned())
 }
 
 #[cfg(windows)]

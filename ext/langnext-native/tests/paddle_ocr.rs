@@ -1,13 +1,13 @@
+use std::path::Path;
 #[cfg(windows)]
 use std::path::PathBuf;
-use std::path::Path;
 
+#[cfg(windows)]
+use langnext_native::paddle_ocr::{PaddleOcrError, PaddleOcrRuntime};
 use langnext_native::{
     model_files::{MAX_CHUNK_BYTES, ModelAssetSpec},
     paddle_ocr::{installer, pinned_model_assets},
 };
-#[cfg(windows)]
-use langnext_native::paddle_ocr::{PaddleOcrError, PaddleOcrRuntime};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
