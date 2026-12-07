@@ -94,9 +94,23 @@ fn platform_open_folder(folder: &std::path::Path) -> Result<(), String> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn platform_open_folder(folder: &std::path::Path) -> Result<(), String> {
+    // Finder opens the folder through LaunchServices, which needs no window state of its own.
+    let status = std::process::Command::new("open")
+        .arg(folder)
+        .status()
+        .map_err(|error| error.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("`open` exited with {status}"))
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_open_folder(_folder: &std::path::Path) -> Result<(), String> {
-    Err("Only Windows opens a folder in the file manager.".to_owned())
+    Err("Only Windows and macOS open a folder in the file manager.".to_owned())
 }
 
 #[cfg(test)]

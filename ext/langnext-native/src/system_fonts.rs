@@ -8,6 +8,9 @@ use nsh_core::prelude::*;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 /// The fonts the system has installed, for the app's font setting.
 #[module]
 pub struct SystemFontsNative;
@@ -29,12 +32,15 @@ impl SystemFontsNative {
 #[cfg(windows)]
 use windows::families;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+use macos::families;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn families() -> Vec<String> {
     Vec::new()
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     #[test]
     fn lists_sorted_unique_family_names() {

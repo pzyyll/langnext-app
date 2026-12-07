@@ -3,9 +3,9 @@ import { createLogger } from "../services/log";
 
 const log = createLogger("platform/folders");
 
-/** A folder opens in the system file manager on Windows only. */
+/** A folder opens in the system file manager on the desktops. */
 export function canOpenFolder(os: string): boolean {
-  return os === "windows";
+  return os === "windows" || os === "macos";
 }
 
 /** Opens an existing folder in the system file manager; false when it could not. */

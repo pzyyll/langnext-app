@@ -3,9 +3,9 @@ import { createLogger } from "../services/log";
 
 const log = createLogger("platform/system-fonts");
 
-/** Where the system lists its own fonts: Windows only, where the renderer reads DirectWrite. */
+/** Where the system lists its own fonts: Windows reads DirectWrite, macOS reads CoreText. */
 export function canListSystemFonts(os: string): boolean {
-  return os === "windows";
+  return os === "windows" || os === "macos";
 }
 
 /** The family names of the fonts installed on this system; empty where it cannot list them. */
