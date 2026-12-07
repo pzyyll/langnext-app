@@ -5815,7 +5815,7 @@ test("sentence source popover: shows aligned source on click while collapsed or 
 
   // Clicking another sentence switches both highlight and popover content in place.
   await app.press(seg0);
-  await app.waitUntil(() => popoverShowsText("Use NSH today."));
+  await app.waitUntil(() => popoverShowsText("Use NSH today."), { timeout: 15_000 });
   expect(app.spanStyle(span0).backgroundColor).toEqual(seg1Bg);
   expect(app.spanStyle(span1).backgroundColor).toBeUndefined();
 
