@@ -150,7 +150,7 @@ export function ScreenSelectionSurface(props: ScreenSelectionSurfaceProps) {
               style={{ backgroundColor: withAlpha(props.backdropColor, "66") }}
               onPressDown={(event) => begin(display(), event.pagePosition)}
               onMouseMove={(event) => move(display(), event.pagePosition)}
-              onPressUp={(event) => end(display(), event.pagePosition)}
+              onMouseUp={(event) => end(display(), event.pagePosition)}
             >
               <View
                 class="absolute top-4 self-center rounded-full px-3 py-1"
