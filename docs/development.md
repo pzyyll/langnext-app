@@ -100,6 +100,8 @@ The floating panel is 420 by 360 points.
 
 Global shortcuts are Carbon hot keys on macOS and your global shortcut service on Windows. Pointer anchoring is per display in physical pixels: Raw Input and monitor rectangles on Windows, the event tap and Core Graphics displays on macOS. Double-copy monitoring is Raw Input on Windows and a `CGEventTap` on macOS; the drag button adds pointer and drag samples to the same tap.
 
+Local PaddleOCR and sentence alignment need an ONNX Runtime build, so they run on every Windows target and on Apple Silicon Macs alone. An Intel Mac keeps the cloud OCR channels and hides the alignment switch. `cargo check --manifest-path ext/langnext-native/Cargo.toml --target aarch64-apple-darwin --tests` compiles that path from an Intel Mac; running it needs the target machine.
+
 Quick Translate preferences stay in NSH `Storage` under `quickTranslate.preferences.v1`: `doubleCopyEnabled`, `autoTranslate`, `sourceLanguage`, `targetLanguage`, and ordered `{ id, presetId, templateId, collapsed }` cards. The app does not save pin state. Provider keys stay in NSH `Storage`. A DeepL preset references its key, which the app stores separately.
 
 The app database keeps translation history. It is local and is not encrypted.
