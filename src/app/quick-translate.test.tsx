@@ -516,6 +516,9 @@ test("alignment window: the model loads when the popup opens and is released whe
     },
     modules: {
       "langnext-native": {
+        "SentenceAlignmentNative.modelAssets": () => [
+          { id: 0, bytes: 471_000_000, url: "https://models.test/alignment.onnx" },
+        ],
         "SentenceAlignmentNative.modelReady": () => true,
         "SentenceAlignmentNative.prepareSemanticModel": () => {
           prepareCalls += 1;
