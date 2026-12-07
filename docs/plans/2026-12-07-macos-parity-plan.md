@@ -165,6 +165,7 @@ Verified on this machine:
 
 Still needs the grants and a second machine:
 
-4. Grant Screen Recording and Input Monitoring, then run the capture and the double-copy by hand against one native app (TextEdit), one Electron app (VS Code), and one browser (Safari). The Accessibility half is done: selection reads 35 characters from TextEdit and 26 from Safari.
-5. Run local OCR and sentence alignment on an Apple Silicon Mac. This machine is Intel, so `ort-sys` has no prebuilt runtime to link.
-6. Confirm Windows still passes `mise run verify` after the shared gates change.
+4. **Screen capture.** Grant Screen Recording in **System Settings → Privacy & Security → Screen Recording** for the host binary that runs the app — `mise run dev` builds `target/debug/nsh-app-langnext-native-macos-host`, a packaged copy needs the `.app`'s own entry. Then press ⇧⌘S, drag a region on the Retina display and on a display placed left of or above the primary one, and confirm the recognized text is the region's. The code refuses before the window server when the grant is missing (`CGPreflightScreenCaptureAccess`), so a missing grant shows the settings card instead of a black capture.
+5. **Double-copy and drag button.** Grant Input Monitoring in **Privacy & Security → Input Monitoring** for the same binary, enable the setting, then press ⌘C twice quickly over a selection in TextEdit and in Safari, and drag over a paragraph to make the button appear. The event tap answers "not permitted" until the grant lands, and the card links to the pane.
+6. **Local OCR and sentence alignment.** Run on an Apple Silicon Mac: `cargo test --test paddle_ocr -- --ignored` with `LANGNEXT_PADDLE_OCR_TEST_MODEL_DIR` set to the verified PP-OCRv6 Small assets, then download the alignment model from **Settings → Quick Translate** and enable the switch. This Mac is Intel, so `ort-sys` has no prebuilt runtime to link and neither test can run here; the Apple Silicon build itself is `cargo check --target aarch64-apple-darwin --tests`, which passes.
+7. Confirm Windows still passes `mise run verify` after the shared gates change.
