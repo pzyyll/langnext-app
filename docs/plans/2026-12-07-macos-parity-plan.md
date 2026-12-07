@@ -12,8 +12,8 @@
 
 | Phase | Deliverable | State |
 | --- | --- | --- |
-| 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | Done — `nsh test .` 1208/1208, `mise run verify` green, `.app` launches |
-| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, local OCR, sentence alignment run on macOS. System fonts and folder opening already run on both. | Open — shortcut registration and the selection reader landed; local inference is Apple Silicon only |
+| 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | Done — `nsh test .` 1221/1221, `mise run verify` green, `.app` launches |
+| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, local OCR, sentence alignment run on macOS. System fonts and folder opening already run on both. | Code landed. Selection reads live; capture and double-copy wait for their privacy grants, and local inference waits for an Apple Silicon Mac (each step is listed under [Checks before release](#checks-before-release)) |
 
 Nothing in phase 1 changes Windows behavior.
 
