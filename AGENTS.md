@@ -28,6 +28,11 @@ Langnext is a desktop application built with:
 - Use `style` only for values computed at run time: platform metrics (`titleBar()`), theme colors (`token()`), or animation. Say why in a comment when you do.
 - Avoid concrete pixel numbers (`16`, `824`, `max-w-[824px]`). Take the nearest scale step (`p-4`, `max-w-4xl`) before inventing an arbitrary value; if a number is genuinely required, define it in the design system (`theme.json`) and reuse it.
 
+### Design system
+
+- `DESIGN.md` is the Stitch design-system specification: visual theme, palette, typography, component styling, and layout. Read it before changing a screen, and regenerate it from `theme.json` and the shared components when those rules change. It is not a feature log; feature decisions belong in the plan or the commit.
+- Keep it in the six-section Stitch format and upload it with `stitch upload design DESIGN.md`. `.stitch/` holds local Stitch state only and is ignored.
+
 ## Logging
 
 - Log through `createLogger` from `services/log.ts`: `const log = createLogger("<area>/<module>")`, then `log.warn("Could not ...", error)`. Do not call `console.*` outside that module.
