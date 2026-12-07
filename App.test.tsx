@@ -62,6 +62,106 @@ test("dismisses the app menu and can reopen About after Escape", async () => {
   expect(app.shows("id:models-page")).toBe(true);
 });
 
+test("lists Check for Updates before About and closes the menu when selected", async () => {
+  const app = await open("./App.tsx", {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+  expect(app.shows("id:about-dialog")).toBe(false);
+  expect(app.shows("role:menuitem[Check for Updates…]")).toBe(false);
+
+  await app.press("role:button[App menu]");
+  await app.waitFor("role:menuitem[Check for Updates…]");
+  await app.waitFor("role:menuitem[About]");
+
+  const texts = app.texts();
+  const updateIndex = texts.indexOf("Check for Updates…");
+  const aboutIndex = texts.indexOf("About");
+  expect(updateIndex).toBeGreaterThanOrEqual(0);
+  expect(aboutIndex).toBeGreaterThan(updateIndex);
+
+  const updateLayout = app.layout("role:menuitem[Check for Updates…]");
+  const aboutLayout = app.layout("role:menuitem[About]");
+  expect(updateLayout).not.toBeNull();
+  expect(aboutLayout).not.toBeNull();
+  expect(updateLayout!.y).toBeLessThan(aboutLayout!.y);
+
+  await app.keyboard.press("escape");
+  await app.waitUntil(
+    () => !app.shows("role:menuitem[Check for Updates…]") && !app.shows("role:menuitem[About]"),
+  );
+  expect(app.shows("id:about-dialog")).toBe(false);
+
+  await app.press("role:button[App menu]");
+  await app.waitFor("role:menuitem[Check for Updates…]");
+  await app.press("role:menuitem[Check for Updates…]");
+  await app.waitUntil(
+    () => !app.shows("role:menuitem[Check for Updates…]") && !app.shows("role:menuitem[About]"),
+  );
+  expect(app.shows("id:about-dialog")).toBe(false);
+
+  await app.press("role:button[App menu]");
+  await app.waitFor("role:menuitem[Check for Updates…]");
+  await app.keyboard.press("arrowdown");
+  await app.keyboard.press("enter");
+  await app.waitUntil(
+    () => !app.shows("role:menuitem[Check for Updates…]") && !app.shows("role:menuitem[About]"),
+  );
+  expect(app.shows("id:about-dialog")).toBe(false);
+
+  await app.press("role:button[App menu]");
+  await app.waitFor("role:menuitem[About]");
+  await app.press("role:menuitem[About]");
+  await app.waitFor("role:dialog[About Langnext]");
+  await app.press("role:button[OK]");
+  await app.waitUntil(() => !app.shows("id:about-dialog"));
+});
+
+test("supports keyboard selection and Chinese menu order in the app menu", async () => {
+  const app = await open("./App.tsx", {
+    ...viewport,
+    locale: "zh-CN",
+    storage: { "settings.language": "zh-CN" },
+  });
+  await app.press("role:button[应用菜单]");
+  await app.waitFor("role:menuitem[检查更新…]");
+  await app.waitFor("role:menuitem[关于]");
+
+  const texts = app.texts();
+  const updateIndex = texts.indexOf("检查更新…");
+  const aboutIndex = texts.indexOf("关于");
+  expect(updateIndex).toBeGreaterThanOrEqual(0);
+  expect(aboutIndex).toBeGreaterThan(updateIndex);
+
+  const updateLayout = app.layout("role:menuitem[检查更新…]");
+  const aboutLayout = app.layout("role:menuitem[关于]");
+  expect(updateLayout).not.toBeNull();
+  expect(aboutLayout).not.toBeNull();
+  expect(updateLayout!.y).toBeLessThan(aboutLayout!.y);
+
+  await app.keyboard.press("escape");
+  await app.waitUntil(
+    () => !app.shows("role:menuitem[检查更新…]") && !app.shows("role:menuitem[关于]"),
+  );
+  expect(app.shows("id:about-dialog")).toBe(false);
+
+  await app.press("role:button[应用菜单]");
+  await app.waitFor("role:menuitem[检查更新…]");
+  await app.keyboard.press("arrowdown");
+  await app.keyboard.press("enter");
+  await app.waitUntil(
+    () => !app.shows("role:menuitem[检查更新…]") && !app.shows("role:menuitem[关于]"),
+  );
+  expect(app.shows("id:about-dialog")).toBe(false);
+
+  await app.press("role:button[应用菜单]");
+  await app.waitFor("role:menuitem[关于]");
+  await app.press("role:menuitem[关于]");
+  await app.waitFor("role:dialog[关于 Langnext]");
+  await app.press("role:button[确定]");
+  await app.waitUntil(() => !app.shows("id:about-dialog"));
+});
+
 test("does not switch sidebar destinations with removed keyboard shortcuts", async () => {
   const app = await open("./App.tsx", viewport);
   for (const shortcut of ["mod+,", "mod+1"]) {

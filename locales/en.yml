@@ -2,6 +2,7 @@ app:
   name: Langnext
   menu:
     label: App menu
+    checkForUpdates: Check for Updates…
     about: About
   about:
     title: About Langnext
