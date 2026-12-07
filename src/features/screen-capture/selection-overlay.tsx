@@ -135,7 +135,7 @@ export function ScreenSelectionSurface(props: ScreenSelectionSurfaceProps) {
                 style={{ backgroundColor: props.backdropColor }}
               >
                 <Text class="text-xs" style={{ color: props.textColor }}>
-                  {t("ocr.capture.instruction")}
+                  {t("ocr.capture.instructionMacos")}
                 </Text>
               </View>
               <If when={local() !== null}>

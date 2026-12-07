@@ -559,6 +559,7 @@ settings:
 ocr:
   capture:
     instruction: 拖动选择区域 · Tab 切换显示器 · 空格与回车确认 · Esc 取消
+    instructionMacos: 拖动选择区域 · Esc 取消
   failure:
     unconfigured: 请先在设置中配置 OCR，或换一种方式获取文本。
     invalidImage: 无法读取截取的图片，请重新选择区域。
