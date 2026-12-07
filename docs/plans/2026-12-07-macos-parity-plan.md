@@ -180,6 +180,10 @@ synthetic pointer input while the screen was unlocked in short windows:
   origin at the primary display's top left and Y growing down, the same space the app's displays
   report, so the rectangle now passes through unchanged. `screencapture -R30,200,260,260` shows
   exactly the region the drag selects, which is the check for it.
+- The last run confirms the whole path on the 1440×900 primary display: dragging (30, 200) →
+  (290, 460) logged `capture rect=30,200,260,260 px=520x520` — the drag's own rectangle, at the
+  display's 2× scale — and Baidu OCR answered the text in it, which reached the Quick Translate
+  source field.
 - `nsh test src/features/screen-capture/selection-overlay.test.tsx --target macos` passes in a
   real macOS window: the test agent drags the surface and reads the confirmed rectangle, which
   is the drag path without synthetic CGEvent input.
