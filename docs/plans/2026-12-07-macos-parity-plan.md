@@ -1,0 +1,104 @@
+# Implementation Plan: macOS Parity
+
+**Goal:** Langnext builds, runs, packages, and behaves on macOS as it does on Windows. Windows remains the reference for every platform-specific feature.
+
+**Inputs:** Langnext at `2e848bf` on macOS 26 (x86_64), NSH 0.8.0. The README lists five features "on Windows". The code gates them in `src/platform/` and in `ext/langnext-native/src/` with `#[cfg(windows)]`.
+
+**Assumptions:** The project stays in its Demo stage, so no migration or compatibility work. Apple Silicon is the distribution target; this machine builds `x86_64` for development.
+
+---
+
+## Phases
+
+| Phase | Deliverable | State |
+| --- | --- | --- |
+| 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | In progress |
+| 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, system fonts, local OCR, sentence alignment run on macOS. | Open |
+
+Nothing in phase 1 changes Windows behavior.
+
+## Verified environment facts
+
+- **Cargo source.** `~/.cargo/config.toml` replaced crates.io with `git://mirrors.ustc.edu.cn/crates.io-index`, a protocol the mirror no longer serves; every fetch failed with `Eof (-20)`. The file now uses `sparse+https://mirrors.ustc.edu.cn/crates.io-index/`. The previous file is kept beside it.
+- **Task files.** `.mise/tasks/*` need the executable bit on macOS and Linux. The mode is now committed, so `chmod +x` after checkout is no longer necessary.
+- **Headless `platform`.** `nsh test` opens a headless app as `ios` unless `open(entry, { platform })` says otherwise, and its key steps (`mod+…`) follow the **host** modifier, not the pinned one. A suite pinned to `"windows"` that presses `mod+a` therefore fails on a macOS host: the app expects Ctrl, the harness sends Command. Phase 2 moves such suites to `process.platform`, which reports the host (`process` exists in the test runtime but has no TS declaration).
+- **Rust tests.** `cargo test --manifest-path ext/langnext-native/Cargo.toml` passes on macOS. `screen_capture` and `selection_gesture` already keep their rectangle and gesture math platform-neutral, so only the Win32 adapters are Windows-only.
+
+## Phase 1 progress
+
+Landed:
+
+| Area | Change | File |
+| --- | --- | --- |
+| Open folder | Finder opens folders with `open`; the logs folder opens too. | `ext/langnext-native/src/app_paths.rs`, `src/platform/folders.ts`, `src/platform/logs.ts` |
+| System fonts | CoreText lists the enabled families; `canListSystemFonts` accepts `macos`. | `ext/langnext-native/src/system_fonts/macos.rs`, `src/platform/system-fonts.ts` |
+| Dictionary full entry | WKWebView qualifies like WebView2, read-only and interactive. | `src/features/quick-translate/dictionary-full-entry-policy.ts` |
+| Task files | Executable mode committed. | `.mise/tasks/*` |
+
+Open:
+
+- `mise run build` and `mise run package` on macOS: unverified until the first host build finishes (the first `mise run dev` takes over an hour on this machine).
+- `nsh test` exits with 16 failures of 1195 on a macOS host. Their causes are listed below.
+
+## Test failures on macOS
+
+| Suite | Failing tests | Cause |
+| --- | ---: | --- |
+| `src/features/quick-translate/popup.test.tsx` | 10 | Pinned `platform: "windows"`; `mod+a` reaches the app as Ctrl+A under that pin but the harness sends Command+A, so select-all and `app.clear` do nothing. |
+| `src/features/quick-translate/sentence-highlight.test.tsx` | 1 | Same `mod+a` mismatch. |
+| `src/features/settings/settings.test.tsx` | 4 | Assert the double-copy listener and local PaddleOCR, which start only on Windows today. |
+| `src/app/quick-translate.test.tsx` | 1 | Asserts the sentence alignment model loads and releases; the alignment runtime is Windows-only today. |
+
+The suites that pin `"windows"` for Windows-only UI must keep doing so and stop pressing `mod`. Suites that test platform-neutral UI move to the host platform in phase 2, once the macOS paths exist.
+
+## Phase 2 designs
+
+### Selection Translate
+
+Windows reads UI Automation and falls back to a simulated copy. macOS reads the Accessibility API and falls back to the same simulated copy.
+
+- **Snapshot.** `AXUIElementCreateSystemWide` with `kAXFocusedApplicationAttribute`, then `kAXFocusedUIElementAttribute` on that application. Encode `pid`, the focused element's `AXRole`, `AXSubrole`, `AXIdentifier`, and `AXWindow` title as the target string; `is_current` compares a fresh snapshot with it. Keep the `v1` prefix convention of `selection_text/windows.rs:677`.
+- **Read.** `kAXSelectedTextAttribute` on the focused element. Where only a range is exposed, read `kAXSelectedTextRangeAttribute` and ask for `kAXStringForRangeAttribute`. Empty text with the element focused is `noSelection`; a refused attribute is `unavailable`.
+- **Copy fallback.** Post ⌘C as a `CGEvent` pair to `kCGHIDEventTap`, then poll `NSPasteboard.changeCount` for at most the budget `copy.rs` uses. Restore the previous pasteboard contents when the read fails.
+- **Permission.** `AXIsProcessTrusted()` gates the read. When it is false, the settings section shows the system prompt (`AXIsProcessTrustedWithOptions` with `kAXTrustedCheckOptionPrompt`) and links to **System Settings → Privacy & Security → Accessibility**.
+- **TS changes.** `canReadSelectionText` accepts `macos`; the "Simulate Copy to Get Text" setting keeps its meaning.
+- **Rust.** New file `ext/langnext-native/src/selection_text/macos.rs`, gated in `selection_text.rs` beside `windows`. Dependencies: `objc2-application-services` (AXUIElement), `objc2-core-graphics` (CGEvent), `objc2-app-kit` (NSPasteboard).
+
+### Screenshot Translate
+
+Windows draws one topmost overlay per display and captures the region. macOS can keep the same shape with an NSWindow-level overlay per `NSScreen` and CGWindowListCreateImage (no Screen Recording exception list needed below macOS 15; the system asks once).
+
+- **Overlay.** One borderless `NSPanel` per display at `CGShieldingWindowLevel`, transparent, ignoring the mouse, drawn by the existing selection math (`screen_capture.rs`).
+- **Capture.** `CGWindowListCreateImage` for the union rectangle, then crop per display; the PNG encode path and `MAX_PNG_BYTES` already exist.
+- **Coordinates.** Keep `MonitorRect` in physical pixels: multiply the AppKit point rectangle by `backingScaleFactor` per display, as the Windows adapter does with DPI.
+- **Permission.** `CGPreflightScreenCaptureAccess()` decides the `unavailable` answer; the settings section links to **Privacy & Security → Screen Recording**.
+
+### Double-copy and the drag button
+
+Windows uses Raw Input. macOS needs a global event tap.
+
+- **Tap.** `CGEventTapCreate` at `kCGHIDEventTap` for `keyDown`, `leftMouseDown`, and `leftMouseDragged`, in a dedicated thread with a run loop. Reuse `quick_translate/selection_gesture.rs` unchanged: it already takes drag samples and cursor shapes.
+- **Double copy.** ⌘C twice within `MAX_DOUBLE_COPY_INTERVAL`, using the same clipboard `changeCount` settle logic.
+- **Cursor anchor.** `CGEventGetLocation` gives a point; divide by the display's `backingScaleFactor` and subtract its frame origin for the NSH display id and offsets. `NSEvent.mouseLocation` is the fallback when the tap is unavailable.
+- **Permission.** Input Monitoring (event tap) plus Accessibility (the pasted copy). Both belong in the settings section with a link to their privacy pane.
+
+### Local OCR and sentence alignment
+
+Both are ONNX Runtime work today behind `#[cfg(windows)]` in `paddle_ocr.rs` and `sentence_alignment.rs`.
+
+- **Check first.** `oar-ocr 0.11.2` must build for `target_os = "macos"`; `fastembed` ships `ort-download-binaries-native-tls` for both Apple architectures. Confirm with `cargo check --target aarch64-apple-darwin` before changing the gates.
+- **Then** move the two crates into an `any(windows, target_os = "macos")` dependency block and replace each `cfg(windows)` with a shared `cfg(any(...))` alias in the crate root.
+- **Settings copy.** `settings.ocr.windowsOnly` becomes a platform-neutral name, and `canUsePaddleOcr` accepts `macos`.
+
+## App-level macOS work
+
+- **Title bar.** `titleBar() `already reports the traffic-light area; check that `TITLE_BAR_HEIGHT` and the sidebar leave room on the left.
+- **Shortcuts.** The stored chords use `ctrl`/`alt`/`shift`/`win`; on macOS `win` should read as Control and the defaults should use ⌘. Decide the chord vocabulary before shipping the port: `settings/shortcuts.ts` parses and formats it, so this is one module.
+- **Menus and tray.** The application menu needs the macOS shape (app menu with Quit/Hide, Edit with the standard responder actions) instead of the Windows menu bar.
+- **Packaging.** `mise run package -- --target macos` writes an `.app`; distribution needs a Developer ID signature and notarization. Both need credentials that do not belong in the repository.
+
+## Checks before release
+
+1. `mise run verify` on macOS.
+2. Grant Accessibility, Screen Recording, and Input Monitoring, then run each ported feature by hand against one native app (TextEdit), one Electron app (VS Code), and one browser (Safari).
+3. Confirm Windows still passes `mise run verify` after the shared gates change.
