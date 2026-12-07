@@ -188,6 +188,9 @@ settings:
   doubleCopy:
     label: 双击 Ctrl+C 快速翻译
     description: 连续按两次 Ctrl+C 会读取复制的文本，并使用已启用的预设进行翻译。
+    labelMacos: 双击 ⌘C 快速翻译
+    descriptionMacos: 连续按两次 ⌘C 会读取复制的文本，并使用已启用的预设进行翻译。
+    enableErrorMacos: 无法启动双击复制监听。请在系统设置的「输入监视」中允许 Langnext 后重试。
     enableError: 无法启动 Windows 双击复制监听，该功能已保持关闭。
     saveError: 无法保存双击复制设置，请重试。
   ocr:

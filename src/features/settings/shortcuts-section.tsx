@@ -318,6 +318,21 @@ function SystemPermissionCard(props: { platformOs: string }) {
   );
 }
 
+/** The double-copy copy names the chord the platform listens for. */
+function doubleCopyLabel(
+  os: string,
+): "settings.doubleCopy.label" | "settings.doubleCopy.labelMacos" {
+  return os === "macos" ? "settings.doubleCopy.labelMacos" : "settings.doubleCopy.label";
+}
+
+function doubleCopyDescription(
+  os: string,
+): "settings.doubleCopy.description" | "settings.doubleCopy.descriptionMacos" {
+  return os === "macos"
+    ? "settings.doubleCopy.descriptionMacos"
+    : "settings.doubleCopy.description";
+}
+
 export function ShortcutsSection(props: {
   compact: boolean;
   platformOs: string;
@@ -360,8 +375,8 @@ export function ShortcutsSection(props: {
             <Switch
               testID="settings-double-copy-switch"
               labelTestID="settings-double-copy-label"
-              label={t("settings.doubleCopy.label")}
-              tooltip={t("settings.doubleCopy.description")}
+              label={t(doubleCopyLabel(props.platformOs))}
+              tooltip={t(doubleCopyDescription(props.platformOs))}
               checked={doubleCopyEnabled()}
               onChange={(checked) => void selectDoubleCopy(checked)}
             />

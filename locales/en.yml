@@ -188,6 +188,9 @@ settings:
   doubleCopy:
     label: Double-copy Quick Translate (Ctrl+C × 2)
     description: Reads copied text after two quick Ctrl+C presses and translates it with your enabled presets.
+    labelMacos: Double-copy Quick Translate (⌘C × 2)
+    descriptionMacos: Reads copied text after two quick Command+C presses and translates it with your enabled presets.
+    enableErrorMacos: Could not start the double-copy listener. Allow Input Monitoring in System Settings, then try again.
     enableError: Could not start the Windows double-copy listener. The listener stays off.
     saveError: Could not save the double-copy setting. Check storage and try again.
   ocr:
