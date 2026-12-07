@@ -171,7 +171,7 @@ What the remaining three tasks need, in one place — none of it can be done fro
 
 | Item | Why it waits | Where it is |
 | --- | --- | --- |
-| Retina and negative-origin capture | Screen Recording is not granted (`TCC.db` holds Accessibility only), and the session has been screen-locked, so no capture can be checked | `SystemPermissionsNative.screenRecording` answers `denied`; `capture_png` refuses before the window server |
+| The captured pixels, and a Retina or negative-origin display | Screen Recording is granted to `com.dev.langnext` for one build only: the ad hoc signature's `cdhash` changes on the next `mise run package`, so the stored grant stops matching the binary and `CGPreflightScreenCaptureAccess` answers false again. Only the pixels are left; the surface, the drag, and the refusal were checked live on 2026-12-07 — ⇧⌘S put one surface on the 1440×900 display, a synthetic drag closed it, and the capture refused with the grant row showing | `TCC.db`'s `csreq` holds the earlier `cdhash` (`febd321b…`) while the current app signs as `bb274852…`; `capture_png` logs `Screen Recording is not allowed for this app.` |
 | A live double-⌘C and drag release | Input Monitoring is not granted, so the event tap cannot start | `settings.doubleCopy.enableErrorMacos` names the pane |
 | Local OCR fixtures and the alignment model | This machine is Intel; `ort-sys 2.0.0-rc.15` ships no `x86_64-apple-darwin` runtime and Homebrew no longer bottles `onnxruntime` for Intel | `cargo check --target aarch64-apple-darwin --tests` passes, which is everything this Mac can do |
 
