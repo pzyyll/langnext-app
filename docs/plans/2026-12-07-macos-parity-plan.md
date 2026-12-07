@@ -146,6 +146,7 @@ Landed:
 - The dependency blocks and every gate now read `cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))`, in `paddle_ocr.rs`, `sentence_alignment.rs`, `Cargo.toml`, and the `paddle_ocr` integration test, so an Apple Silicon Mac runs the same fixtures Windows does.
 - `canUsePaddleOcr` and `canUseLocalAlignment` take the host architecture, defaulting to `process.arch`, and both accept `macos` with `arm64`. The downloaders now pass that gate down: the alignment model previously relied on `createModelDownload`'s Windows-only default, so it would have refused to fetch on an Apple Silicon Mac even though the settings panel offered it. Tests pin the architecture, so an Intel host exercises the Apple Silicon branch and the reverse.
 - `cargo check --target aarch64-apple-darwin --tests` passes, so the Apple Silicon code compiles from this Intel Mac. What is missing here is only a machine to run it on: `ort-sys 2.0.0-rc.15` ships prebuilt ONNX Runtime for `aarch64-apple-darwin` alone, and Homebrew no longer bottles `onnxruntime` for Intel macOS.
+- The popup showed alignment and used the rich source editor only on Windows; both now follow `canUseLocalAlignment(platform.os)`, so an Apple Silicon Mac gets the same sentence highlighting, and an Intel Mac keeps the plain input. The capability gates themselves (`canCaptureScreen`, `canUseDoubleCopy`, `canMonitorPointerPress`, `canDetectSelectionDrag`, both model gates) have tests that pin every platform answer.
 
 ## App-level macOS work
 
