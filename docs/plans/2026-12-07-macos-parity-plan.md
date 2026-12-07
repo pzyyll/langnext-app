@@ -101,7 +101,7 @@ Windows uses Raw Input. macOS needs a global event tap.
 
 Both are ONNX Runtime work today behind `#[cfg(windows)]` in `paddle_ocr.rs` and `sentence_alignment.rs`.
 
-- **Check first.** `oar-ocr 0.11.2` must build for `target_os = "macos"`; `fastembed` ships `ort-download-binaries-native-tls` for both Apple architectures. Confirm with `cargo check --target aarch64-apple-darwin` before changing the gates.
+- **Checked.** A scratch crate with `oar-ocr 0.11.2` and `fastembed 7.8.0` at the Windows features fails on this Mac: `ort-sys 2.0.0-rc.15` reports "no prebuilt binaries available for target x86_64-apple-darwin", and its build script cannot link an xcframework for that target. The downloads exist for `aarch64-apple-darwin` only. So local OCR and sentence alignment can be built on Apple Silicon as they are, and on an Intel Mac only against a system ONNX Runtime (`ORT_LIB_LOCATION`, for example `brew install onnxruntime`). Decide which of the two this project supports before changing the gates.
 - **Then** move the two crates into an `any(windows, target_os = "macos")` dependency block and replace each `cfg(windows)` with a shared `cfg(any(...))` alias in the crate root.
 - **Settings copy.** `settings.ocr.windowsOnly` becomes a platform-neutral name, and `canUsePaddleOcr` accepts `macos`.
 
