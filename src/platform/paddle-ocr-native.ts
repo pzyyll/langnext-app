@@ -16,9 +16,22 @@ export interface PaddleOcrNativePort {
   recognize: (png: Uint8Array) => Promise<PaddleOcrResult>;
 }
 
-/** Local PaddleOCR uses ONNX Runtime CPU inference on Windows only. */
+/** The process's architecture, or "" where the runtime does not report one. */
+function hostArch(): string {
+  try {
+    return (globalThis as { process?: { arch?: string } }).process?.arch ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Local PaddleOCR needs an ONNX Runtime build: every Windows target has one, and
+ * macOS only Apple Silicon does.
+ */
 export function canUsePaddleOcr(os: string): boolean {
-  return os === "windows";
+  if (os === "windows") return true;
+  return os === "macos" && hostArch() === "arm64";
 }
 
 /** Creates an explicit, cancellable downloader controller for PaddleOCR's PP-OCRv6 Small assets. */
