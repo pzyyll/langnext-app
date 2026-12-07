@@ -9,19 +9,30 @@ export const DEFAULT_SELECTION_TRANSLATE_SHORTCUT = "alt+d";
 export const SELECTION_TRANSLATE_SHORTCUT_STORAGE_KEY = "settings.shortcuts.selectionTranslate";
 const UNASSIGNED_SHORTCUT = "";
 
+/**
+ * macOS takes Command chords: a global Command+S or Command+D would take Save and
+ * Don't Save from every application, so each action gets its own shifted letter.
+ */
+const APPLE_QUICK_TRANSLATE_SHORTCUT = "shift+win+d";
+const APPLE_SCREENSHOT_TRANSLATE_SHORTCUT = "shift+win+s";
+const APPLE_SELECTION_TRANSLATE_SHORTCUT = "shift+win+t";
+
 export const TRANSLATION_SHORTCUTS = {
   "quick-translate": {
     defaultChord: DEFAULT_QUICK_TRANSLATE_SHORTCUT,
+    appleChord: APPLE_QUICK_TRANSLATE_SHORTCUT,
     storageKey: QUICK_TRANSLATE_SHORTCUT_STORAGE_KEY,
     labelKey: "settings.shortcuts.quickTranslate",
   },
   "screenshot-translate": {
     defaultChord: DEFAULT_SCREENSHOT_TRANSLATE_SHORTCUT,
+    appleChord: APPLE_SCREENSHOT_TRANSLATE_SHORTCUT,
     storageKey: SCREENSHOT_TRANSLATE_SHORTCUT_STORAGE_KEY,
     labelKey: "settings.shortcuts.screenshotTranslate",
   },
   "selection-translate": {
     defaultChord: DEFAULT_SELECTION_TRANSLATE_SHORTCUT,
+    appleChord: APPLE_SELECTION_TRANSLATE_SHORTCUT,
     storageKey: SELECTION_TRANSLATE_SHORTCUT_STORAGE_KEY,
     labelKey: "settings.shortcuts.selectionTranslate",
   },
@@ -29,17 +40,38 @@ export const TRANSLATION_SHORTCUTS = {
 
 export type TranslationShortcutId = keyof typeof TRANSLATION_SHORTCUTS;
 
+/** Apple platforms draw their shortcuts as glyphs, which the app's labels follow. */
+export function usesAppleKeys(os: string): boolean {
+  return os === "macos" || os === "ios";
+}
+
+/** The chord an action starts with on `os`. */
+export function defaultTranslationShortcut(id: TranslationShortcutId, os: string): string {
+  const definition = TRANSLATION_SHORTCUTS[id];
+  return usesAppleKeys(os) ? definition.appleChord : definition.defaultChord;
+}
+
 const MODIFIERS = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", win: "Win" } as const;
 const MODIFIER_ORDER = Object.keys(MODIFIERS) as (keyof typeof MODIFIERS)[];
 
-export function formatShortcut(shortcut: string): string {
-  return shortcut
-    .split("+")
-    .map((part) => MODIFIERS[part as keyof typeof MODIFIERS] ?? part.toUpperCase())
-    .join("+");
+/** Apple writes its modifiers in this order, and loses the plain ones to glyphs. */
+const APPLE_MODIFIERS = { ctrl: "\u2303", alt: "\u2325", shift: "\u21e7", win: "\u2318" } as const;
+
+/** `Alt+Shift+D` on Windows, `⇧⌘D` on macOS. */
+export function formatShortcut(shortcut: string, os: string): string {
+  const parts = shortcut.split("+");
+  const key = parts.pop()?.toUpperCase() ?? "";
+  if (!usesAppleKeys(os)) {
+    const modifiers = parts.map(
+      (part) => MODIFIERS[part as keyof typeof MODIFIERS] ?? part.toUpperCase(),
+    );
+    return [...modifiers, key].join("+");
+  }
+  const modifiers = MODIFIER_ORDER.filter((modifier) => parts.includes(modifier));
+  return `${modifiers.map((modifier) => APPLE_MODIFIERS[modifier]).join("")}${key}`;
 }
 
-/** Normalizes a single Windows chord. Ctrl+C belongs to the fixed double-copy trigger. */
+/** Normalizes a single chord. The copy chord belongs to the fixed double-copy trigger. */
 export function parseQuickTranslateShortcut(value: string): string | null {
   const parts = value
     .toLowerCase()
@@ -55,7 +87,8 @@ export function parseQuickTranslateShortcut(value: string): string | null {
     return null;
   }
   const chord = [...modifiers, key].join("+");
-  return chord === "ctrl+c" ? null : chord;
+  // Ctrl+C copies on Windows and Linux; Command+C does on Apple platforms.
+  return chord === "ctrl+c" || chord === "win+c" ? null : chord;
 }
 
 export function recordQuickTranslateShortcut(event: KeyEvent): string | null | undefined {
@@ -85,12 +118,13 @@ type ShortcutSaveError = "invalid" | "unavailable" | "saveError";
 /** Owns the chosen chord and its native registration for one action. */
 export function createTranslationShortcutSetting(
   id: TranslationShortcutId,
+  defaultChord: string,
   binding: TranslationShortcutBinding,
   onPress: () => void,
   shouldSuppress: () => boolean,
   claimed: Set<string>,
 ) {
-  const { defaultChord, storageKey } = TRANSLATION_SHORTCUTS[id];
+  const { storageKey } = TRANSLATION_SHORTCUTS[id];
   const shortcut = signal<string | null>(defaultChord);
   const busy = signal(true);
   const unavailable = signal(false);

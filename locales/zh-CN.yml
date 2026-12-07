@@ -160,6 +160,7 @@ settings:
     clear: 删除「%{action}」快捷键
     reset: 恢复「%{action}」默认快捷键
     invalid: 请用 Ctrl、Alt 或 Win（可加 Shift）搭配字母、数字或 F1–F11。Ctrl+C 保留用于复制。
+    invalidMacos: 请用 ⌘、⌥ 或 ⇧ 搭配字母、数字或 F1–F11。⌘C 保留用于复制。
     unavailable: 此快捷键不可用，请试试其他组合。
     inactive: 此快捷键未生效，请录制其他组合。
     saveError: 无法保存快捷键，请检查存储后重试。

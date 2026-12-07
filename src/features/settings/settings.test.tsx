@@ -394,15 +394,17 @@ test("logs: opens the logs folder and reports a folder that cannot open", async 
   await narrow.press("id:nav-settings");
   expect(narrow.shows("id:settings-open-logs")).toBe(true);
 
+  // Finder opens the folder too, so macOS keeps the action.
   const mac = await open(APP_ENTRY, {
     ...viewport,
     platform: "macos",
     storage: { "settings.language": "en" },
+    modules: { "langnext-native": { "AppPathsNative.openLogsFolder": () => true } },
   });
   await mac.press("id:nav-settings");
   expect(mac.shows("id:settings-general-options-card")).toBe(true);
   expect(mac.shows("id:settings-log-level")).toBe(true);
-  expect(mac.shows("id:settings-open-logs")).toBe(false);
+  expect(mac.shows("id:settings-open-logs")).toBe(true);
 });
 
 test("log level: warns by default and keeps the level the user chooses", async () => {

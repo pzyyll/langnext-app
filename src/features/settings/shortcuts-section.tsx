@@ -24,9 +24,11 @@ import {
   selectionHintSaving,
 } from "./selection-hint";
 import {
+  defaultTranslationShortcut,
   formatShortcut,
   recordQuickTranslateShortcut,
   TRANSLATION_SHORTCUTS,
+  usesAppleKeys,
   type TranslationShortcutId,
   type TranslationShortcutSetting,
 } from "./shortcuts";
@@ -34,11 +36,16 @@ import {
 const RECORDING_CAPTURE_KEYS = ["escape"] as const;
 const SHORTCUT_IDS = Object.keys(TRANSLATION_SHORTCUTS) as TranslationShortcutId[];
 
-function ShortcutRow(props: { id: TranslationShortcutId; setting: TranslationShortcutSetting }) {
+function ShortcutRow(props: {
+  id: TranslationShortcutId;
+  platformOs: string;
+  setting: TranslationShortcutSetting;
+}) {
   const error = signal<Awaited<ReturnType<TranslationShortcutSetting["save"]>>>(null);
   const recording = () => props.setting.recording();
   const chord = () => props.setting.shortcut();
   const definition = () => TRANSLATION_SHORTCUTS[props.id];
+  const defaultChord = () => defaultTranslationShortcut(props.id, props.platformOs);
   const label = () => t(definition().labelKey);
   const testID = () => `settings-${props.id}-shortcut`;
   const editLabel = () => t("settings.shortcuts.edit", { action: label() });
@@ -64,6 +71,9 @@ function ShortcutRow(props: { id: TranslationShortcutId; setting: TranslationSho
   const alertMessage = () => {
     const current = alert();
     if (current === null) return null;
+    if (current === "invalid" && usesAppleKeys(props.platformOs)) {
+      return t("settings.shortcuts.invalidMacos");
+    }
     return t(`settings.shortcuts.${current}`);
   };
 
@@ -74,7 +84,7 @@ function ShortcutRow(props: { id: TranslationShortcutId; setting: TranslationSho
         <View class="flex-1 basis-36 flex-row flex-wrap items-center gap-1">
           <If when={!recording()}>
             <If when={chord() !== null}>
-              <Badge testID={testID()} label={formatShortcut(chord()!)} />
+              <Badge testID={testID()} label={formatShortcut(chord()!, props.platformOs)} />
             </If>
             <If when={chord() === null}>
               <Text testID={`${testID()}-unassigned`} class="text-sm text-muted-foreground">
@@ -147,7 +157,7 @@ function ShortcutRow(props: { id: TranslationShortcutId; setting: TranslationSho
                 <Icon name="delete" tone="muted-foreground" />
               </Button>
             </If>
-            <If when={chord() !== definition().defaultChord}>
+            <If when={chord() !== defaultChord()}>
               <Button
                 testID={`${testID()}-reset`}
                 size="icon-sm"
@@ -155,7 +165,7 @@ function ShortcutRow(props: { id: TranslationShortcutId; setting: TranslationSho
                 accessibilityLabel={resetLabel()}
                 tooltip={resetLabel()}
                 disabled={props.setting.busy()}
-                onPress={() => void save(definition().defaultChord, true)}
+                onPress={() => void save(defaultChord(), true)}
               >
                 <Icon name="refresh" tone="muted-foreground" />
               </Button>
@@ -193,7 +203,11 @@ export function ShortcutsSection(props: {
                 <If when={index() > 0}>
                   <View class="h-px bg-border" />
                 </If>
-                <ShortcutRow id={id()} setting={props.shortcuts![id()]} />
+                <ShortcutRow
+                  id={id()}
+                  platformOs={props.platformOs}
+                  setting={props.shortcuts![id()]}
+                />
               </>
             )}
           </Each>

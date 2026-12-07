@@ -1385,7 +1385,7 @@ test("desktop: quick window warns and keeps tray fallback when global shortcut r
   await denied.waitUntil(() =>
     denied.texts().includes(
       t("quickTranslate.shortcutUnavailable", {
-        shortcut: formatShortcut(DEFAULT_QUICK_TRANSLATE_SHORTCUT),
+        shortcut: formatShortcut(DEFAULT_QUICK_TRANSLATE_SHORTCUT, viewport.platform),
       }),
     ),
   );
@@ -3087,7 +3087,9 @@ test("selection hint lifetime: a pointer resting on it holds it open, and leavin
     t("settings.shortcuts.selectionTranslate"),
   );
   expect(app.texts()).not.toContain(t("settings.shortcuts.selectionTranslate"));
-  expect(app.texts()).not.toContain(formatShortcut(DEFAULT_SELECTION_TRANSLATE_SHORTCUT));
+  expect(app.texts()).not.toContain(
+    formatShortcut(DEFAULT_SELECTION_TRANSLATE_SHORTCUT, viewport.platform),
+  );
 
   // A pointer resting on the hint pauses the countdown, so it stays past its three seconds.
   await app.hover("id:selection-hint-translate");

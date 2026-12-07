@@ -57,6 +57,7 @@ import {
 import { selectionCopyEnabled } from "../features/settings/selection-copy";
 import {
   createTranslationShortcutSetting,
+  defaultTranslationShortcut,
   formatShortcut,
   type TranslationShortcutBinding,
   type TranslationShortcutId,
@@ -128,7 +129,14 @@ export function registerTranslationShortcuts(
     Window.get("main")?.state()?.focused === true &&
     Object.values(settings).some((setting) => setting.recording());
   const createSetting = (id: TranslationShortcutId, onPress: () => void) =>
-    createTranslationShortcutSetting(id, binding, onPress, isRecordingInForeground, claimed);
+    createTranslationShortcutSetting(
+      id,
+      defaultTranslationShortcut(id, currentOs),
+      binding,
+      onPress,
+      isRecordingInForeground,
+      claimed,
+    );
   const settings = {
     "quick-translate": createSetting("quick-translate", controller.open),
     "screenshot-translate": createSetting("screenshot-translate", () => void controller.startOcr()),
@@ -155,7 +163,9 @@ export function registerTranslationShortcuts(
       const setting = settings["quick-translate"];
       const chord = setting.shortcut();
       if (!released && chord !== null && setting.unavailable()) {
-        toast.warning(t("quickTranslate.shortcutUnavailable", { shortcut: formatShortcut(chord) }));
+        toast.warning(
+          t("quickTranslate.shortcutUnavailable", { shortcut: formatShortcut(chord, currentOs) }),
+        );
       }
     });
     void settings["screenshot-translate"].start();

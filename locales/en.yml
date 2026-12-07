@@ -160,6 +160,7 @@ settings:
     clear: Clear shortcut for %{action}
     reset: Restore default shortcut for %{action}
     invalid: Use Ctrl, Alt, or Win (with optional Shift) and a letter, digit, or F1–F11. Ctrl+C is reserved for copying.
+    invalidMacos: Use Command, Option, or Shift and a letter, digit, or F1–F11. Command+C is reserved for copying.
     unavailable: This shortcut is unavailable. Try another combination.
     inactive: This shortcut is inactive. Record another combination.
     saveError: Could not save the shortcut. Check storage and try again.
