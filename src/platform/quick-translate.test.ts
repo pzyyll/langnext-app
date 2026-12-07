@@ -2,6 +2,9 @@ import type { Display } from "nsh/desktop";
 import { expect, test } from "nsh/test";
 import {
   boundsContainPoint,
+  canDetectSelectionDrag,
+  canMonitorPointerPress,
+  canUseDoubleCopy,
   resolveAnchoredDisplayPoint,
   resolvePopupContentFit,
   resolvePopupPlacement,
@@ -295,4 +298,17 @@ test("quick press: popup bounds include their left and top edges and exclude rig
   expect(boundsContainPoint(bounds, { x: 610, y: 660 })).toBe(false);
   expect(boundsContainPoint(bounds, { x: 399.5, y: 480 })).toBe(false);
   expect(boundsContainPoint(bounds, { x: 610, y: 299.5 })).toBe(false);
+});
+
+test("double copy: both desktops read the copy and the pointer, and nothing else does", () => {
+  for (const os of ["windows", "macos"]) {
+    expect(canUseDoubleCopy(os)).toBe(true);
+    expect(canMonitorPointerPress(os)).toBe(true);
+    expect(canDetectSelectionDrag(os)).toBe(true);
+  }
+  for (const os of ["linux", "ios", "android"]) {
+    expect(canUseDoubleCopy(os)).toBe(false);
+    expect(canMonitorPointerPress(os)).toBe(false);
+    expect(canDetectSelectionDrag(os)).toBe(false);
+  }
 });

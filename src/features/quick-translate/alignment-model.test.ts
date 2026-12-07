@@ -1,7 +1,11 @@
 import type { SemanticModelAsset } from "langnext-native";
 import { expect, test } from "nsh/test";
 import type { FetchLike } from "../../services/http";
-import { createAlignmentModel, type AlignmentModelNative } from "./alignment-model";
+import {
+  canUseLocalAlignment,
+  createAlignmentModel,
+  type AlignmentModelNative,
+} from "./alignment-model";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -387,4 +391,11 @@ test("alignment download: failed verification never reports ready and recheck ke
   expect(await partialModel.checkInstalled()).toBe(false);
   expect(partialModel.status()).toBe("missing");
   expect(partialRequests.length).toBe(requestsBeforeRecheck);
+});
+
+test("alignment platform gate: Windows always, Apple Silicon macOS only", () => {
+  expect(canUseLocalAlignment("windows", "x86_64")).toBe(true);
+  expect(canUseLocalAlignment("macos", "arm64")).toBe(true);
+  expect(canUseLocalAlignment("macos", "x86_64")).toBe(false);
+  expect(canUseLocalAlignment("linux", "x86_64")).toBe(false);
 });
