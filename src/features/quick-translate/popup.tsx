@@ -49,6 +49,7 @@ import { isDictionaryConfigured } from "../dictionary/lookup";
 import { dictionaryChannels } from "../dictionary/store";
 import { presetChannelMark } from "../presets/model-choices";
 import type { TranslationPreset } from "../presets/types";
+import { canUseLocalAlignment } from "./alignment-model";
 import { AlignedTranslation, type SentenceSegment } from "./aligned-translation";
 import {
   finalizeMarkdownAlignment,
@@ -1225,7 +1226,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   ): card is CardViewItem & {
     result: Extract<CardResultState, { status: "success" }>;
   } => {
-    if (platform.os !== "windows" || !alignmentEnabled()) return false;
+    if (!canUseLocalAlignment(platform.os) || !alignmentEnabled()) return false;
     if (showingHistory() || isComposing() || !isPreviewWindowVisible()) {
       return false;
     }
@@ -2254,7 +2255,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
               <View class="relative min-w-0 flex-1">
                 <If when={editorAlive()} else={<View class="h-10 w-full" />}>
                   <If
-                    when={platform.os === "windows"}
+                    when={canUseLocalAlignment(platform.os)}
                     else={
                       <Textarea
                         testID="quick-translate-source"
