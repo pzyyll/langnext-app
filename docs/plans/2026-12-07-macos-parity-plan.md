@@ -103,6 +103,7 @@ Landed:
 - `ScreenCaptureNative.captureRect(x, y, width, height)` exposes it; the other platforms answer `None`.
 - The selection surface is the app's own: `src/features/screen-capture/selection-overlay.tsx` opens one transparent `<Window kind="overlay" level="floating">` per display, dims it, draws the selection, and answers the pending request through `src/app/screen-selection.ts`. `ScreenCapture.capture` on macOS waits for that answer and then captures `toCaptureRect`'s rectangle (the window server's flipped Y).
 - `canCaptureScreen("macos")` is on, so the tray and the Quick Translate OCR action appear, and `settings.ocr.windowsOnly` now overstates: it means "screen capture", which macOS has too.
+- The surface opens only when `nsh.json` grants it: `"capabilities.windows": { "overlay": true }`. Without that, every `<Window kind="overlay">` throws. A headless test now drags on the surface and reads the confirmed rectangle, so the capability cannot silently go missing again.
 
 Open: the Screen Recording grant (`SystemPermissionsNative.screenRecording`), then a Retina and a negative-origin display check. Windows keeps its own Win32 surface.
 
