@@ -23,6 +23,26 @@ export interface ScreenSelectionSurfaceProps {
   onCancel: () => void;
 }
 
+/**
+ * The same color at a given alpha, for the surface's dimming.
+ *
+ * A theme token arrives as `#rrggbb` or `#rrggbbaa`; appending a suffix to the latter would
+ * build a ten-digit value the renderer rejects, so the alpha is replaced instead.
+ */
+export function withAlpha(color: string, alpha: string): string {
+  const match = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(color.trim());
+  if (match === null) return color;
+  const hex = color.trim().slice(1);
+  const rgb =
+    hex.length === 3
+      ? hex
+          .split("")
+          .map((part) => part + part)
+          .join("")
+      : hex.slice(0, 6);
+  return `#${rgb}${alpha}`;
+}
+
 /** The animated outline of a drag: normalized so either direction reads the same. */
 function selectionBounds(drag: SelectionDrag): Bounds {
   const left = Math.min(drag.start.x, drag.current.x);
@@ -125,7 +145,7 @@ export function ScreenSelectionSurface(props: ScreenSelectionSurfaceProps) {
               testID={`screen-selection-surface-${display().id}`}
               class="relative h-full w-full"
               // The dimming, the crosshair and the selection outline are pointer-driven colors.
-              style={{ backgroundColor: `${props.backdropColor}66` }}
+              style={{ backgroundColor: withAlpha(props.backdropColor, "66") }}
               onPressDown={(event) => begin(display(), event.pagePosition)}
               onMouseMove={(event) => move(display(), event.pagePosition)}
               onPressUp={(event) => end(display(), event.pagePosition)}
