@@ -1413,6 +1413,12 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
 
 test("provider channels: switching saved channels and editing connection mid-request drop stale responses", async () => {
   const pendingResolvers: Array<(response: StubResponse) => void> = [];
+  // Settle every request in flight: the assertions below cover all of them, and an
+  // index-based lookup breaks as soon as the panel issues one request more than the
+  // test predicted.
+  function settlePending(response: StubResponse) {
+    for (const resolve of pendingResolvers.splice(0)) resolve(response);
+  }
   const openai = makeChannel({
     id: "ch-openai",
     presetId: "openai",
@@ -1464,9 +1470,9 @@ test("provider channels: switching saved channels and editing connection mid-req
   await app.type("id:connection-token-input", "sk-replacement");
   await app.waitUntil(() => app.enabled("id:get-models-button"));
 
-  // Resolve the first two stale responses with errors/models: neither should apply.
-  pendingResolvers[0]?.({ status: 401, body: { error: { message: "Stale 401" } } });
-  pendingResolvers[1]?.({ status: 200, body: { data: [{ id: "stale-mid-edit" }] } });
+  // Resolve the stale responses with errors and models: none should apply.
+  settlePending({ status: 401, body: { error: { message: "Stale 401" } } });
+  settlePending({ status: 200, body: { data: [{ id: "stale-mid-edit" }] } });
   await Promise.all([firstFetch, secondFetch]);
   await app.wait(50);
   expect(app.shows("id:model-row-stale-mid-edit")).toBe(false);
@@ -1478,7 +1484,7 @@ test("provider channels: switching saved channels and editing connection mid-req
   await app.press("id:channel-item-ch-anthropic");
   await app.waitUntil(() => app.value("id:connection-url-input") === "https://api.anthropic.com");
 
-  pendingResolvers[2]?.({
+  settlePending({
     status: 200,
     body: { data: [{ id: "stale-after-switch" }] },
   });
