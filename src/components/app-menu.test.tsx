@@ -1,3 +1,4 @@
+import { appInfo } from "nsh";
 import { expect, open, test } from "nsh/test";
 import type { AppUpdate } from "nsh/updater";
 
@@ -63,7 +64,8 @@ test("app menu: calls checkForUpdate only on selection and renders compact up-to
   expect(headerBox!.width).toBeLessThanOrEqual(340);
   expect(okBox!.width).toBeGreaterThanOrEqual(headerBox!.width - 48);
   expect(okBox!.height).toBeGreaterThanOrEqual(34);
-  expect(app.texts()).toContain("Current version: 0.1.0");
+  // The version comes from nsh.json, which release-please bumps on every release.
+  expect(app.texts()).toContain(`Current version: ${appInfo().version}`);
 
   await app.press("id:update-ok-button");
   await app.waitUntil(() => !app.shows("id:update-dialog"));
@@ -88,7 +90,7 @@ test("app menu: forwards explicit language preference to checkForUpdate", async 
   await zhApp.press("role:menuitem[检查更新…]");
   await zhApp.waitFor("role:button[确定]");
   expect(zhCalls).toEqual([{ locale: "zh-CN" }]);
-  expect(zhApp.texts()).toContain("当前版本：0.1.0");
+  expect(zhApp.texts()).toContain(`当前版本：${appInfo().version}`);
   await zhApp.press("role:button[确定]");
   await zhApp.waitUntil(() => !zhApp.shows("id:update-dialog"));
 
