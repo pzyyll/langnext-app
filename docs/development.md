@@ -144,7 +144,7 @@ The bundle identifier is a development placeholder. Set it before distribution.
 
 Headless tests do not verify native dragging, caption buttons, tooltips, or platform permissions. Check those in a desktop window before release. On Windows, `mise run test-desktop` also checks that the native cursor's monitor ID matches a display reported by NSH; on macOS the same command cannot yet link the native crate into the test bundle (see the parity plan).
 
-macOS asks for Accessibility, Screen Recording and Input Monitoring in System Settings. The app shows a row for each missing grant under **Settings → Shortcuts**, and the grant belongs to the binary that runs it: `mise run dev` builds its own, so it needs its own entry, and a packaged `.app` needs another.
+macOS asks for Accessibility, Screen Recording and Input Monitoring in System Settings. **Settings → Shortcuts** lists all three with an `Allowed` or `Not allowed` badge; a missing one adds what it unlocks, **Open Settings** and **Check Again**. The grant belongs to the binary that runs it: `mise run dev` builds its own, so it needs its own entry, and a packaged `.app` needs another.
 
 A grant is stored against the binary's exact code signature, and an ad hoc signature changes with every build. Rebuild the packaged app, or restart `mise run dev` after the host changes, and the old grant no longer matches: the app reports the permission as denied and offers the pane again. Approve it once more after the last build you test, not before it. A Developer ID signature does not have this problem because its designated requirement names the team, not a hash.
 

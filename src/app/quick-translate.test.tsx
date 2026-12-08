@@ -2390,6 +2390,23 @@ test("double copy: shell seam delivers copied text to a newly mounted popup, tra
   await failed.press("id:harness-trigger-double-copy-valid");
   expect(failed.window("quick-translate").state()).toBeNull();
   expect(failed.texts().join(" ")).toContain("dcReads=0|");
+
+  // The same refusal on macOS names Input Monitoring instead of Windows, so the message
+  // tells the user which grant to switch on.
+  const refusedMac = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      "__test.qt.platformOs": "macos",
+      "quickTranslate.preferences.v1": JSON.stringify({ version: 1, doubleCopyEnabled: true }),
+      "__test.qt.doubleCopyMode": "throw",
+      "__test.qt.doubleCopyClipboard": "Should not be read",
+    },
+  });
+  await refusedMac.waitUntil(() =>
+    refusedMac.texts().includes(t("settings.doubleCopy.enableErrorMacos")),
+  );
+  expect(refusedMac.texts()).not.toContain(t("settings.doubleCopy.enableError"));
 });
 
 test("quick window: reopening preserves completed and background in-flight translation without extra requests", async () => {

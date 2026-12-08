@@ -370,7 +370,13 @@ export function createQuickTranslatePreferencesStore(
       } catch {
         activeStop = null;
         doubleCopyActiveSignal.set(false);
-        doubleCopyErrorSignal.set(t("settings.doubleCopy.enableError"));
+        doubleCopyErrorSignal.set(
+          t(
+            runtime.os === "macos"
+              ? "settings.doubleCopy.enableErrorMacos"
+              : "settings.doubleCopy.enableError",
+          ),
+        );
         return false;
       }
 
