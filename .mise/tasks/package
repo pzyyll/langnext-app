@@ -32,13 +32,19 @@ fi
 
 nsh package . "${args[@]}"
 
-# nsh names the files after the app; the release assets use lowercase names.
+# nsh names the files after the app. The release assets also carry the platform and the
+# version: a release page lists every release's assets side by side, and a bare
+# `langnext-portable.zip` cannot say which release someone downloaded. The release check
+# owns those names, so ask it for each one instead of writing the pattern twice.
 out=.nsh/out
+asset_path() {
+  node .mise/scripts/verify-windows-release.mjs --out "$out" --print-asset "$1"
+}
 if [ -f "$out/Langnext.zip" ]; then
-  mv "$out/Langnext.zip" "$out/langnext-portable.zip"
+  mv "$out/Langnext.zip" "$(asset_path portable)"
 fi
 if [ -f "$out/Langnext-setup.exe" ]; then
-  mv "$out/Langnext-setup.exe" "$out/langnext-setup.exe"
+  mv "$out/Langnext-setup.exe" "$(asset_path setup)"
 fi
 
 # Intel Macs have no prebuilt ONNX Runtime for `ort` to link, so the app loads the

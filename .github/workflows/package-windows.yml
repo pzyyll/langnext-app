@@ -96,9 +96,11 @@ jobs:
         run: |
           set -euo pipefail
           archive="$(node .mise/scripts/verify-windows-release.mjs --stage manifest --tag "$TAG" --print-archive)"
+          portable="$(node .mise/scripts/verify-windows-release.mjs --print-asset portable)"
+          setup="$(node .mise/scripts/verify-windows-release.mjs --print-asset setup)"
           gh release upload "$TAG" \
-            .nsh/out/langnext-portable.zip \
-            .nsh/out/langnext-setup.exe \
+            "$portable" \
+            "$setup" \
             "$archive" \
             .nsh/out/latest.json.sig \
             --clobber

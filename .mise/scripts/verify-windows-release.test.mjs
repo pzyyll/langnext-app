@@ -8,6 +8,7 @@ import {
   validateArtifacts,
   validateManifest,
   validateMetadata,
+  windowsAssetName,
 } from "./verify-windows-release.mjs";
 
 function makeTempFixture() {
@@ -31,8 +32,8 @@ function writeValidFixture({ dir, outDir, rawPublicKey, privateKey }) {
     },
   };
   fs.writeFileSync(path.join(dir, "nsh.json"), JSON.stringify(cfg, null, 2));
-  fs.writeFileSync(path.join(outDir, "langnext-portable.zip"), "portable");
-  fs.writeFileSync(path.join(outDir, "langnext-setup.exe"), "setup");
+  fs.writeFileSync(path.join(outDir, windowsAssetName("0.2.0", "portable")), "portable");
+  fs.writeFileSync(path.join(outDir, windowsAssetName("0.2.0", "setup")), "setup");
   const archiveName = "Langnext-0.2.0-windows-x86_64.zip";
   const archiveBytes = Buffer.from("update-archive-bytes");
   const archivePath = path.join(outDir, archiveName);
@@ -59,6 +60,30 @@ function writeValidFixture({ dir, outDir, rawPublicKey, privateKey }) {
   );
   fs.writeFileSync(path.join(outDir, "latest.json.sig"), sig.toString("base64"));
 }
+
+test("names the portable archive and installer after the release version", () => {
+  assert.equal(windowsAssetName("0.2.0", "portable"), "langnext-windows-portable-0.2.0.zip");
+  assert.equal(windowsAssetName("0.2.0", "setup"), "langnext-windows-setup-0.2.0.exe");
+  assert.throws(() => windowsAssetName("0.2.0", "dmg"), /Expected asset kind/);
+  assert.throws(() => windowsAssetName("", "portable"), /version must be a nonempty string/);
+});
+
+test("rejects the unversioned portable and setup names", () => {
+  const fixture = makeTempFixture();
+  try {
+    writeValidFixture(fixture);
+    fs.renameSync(
+      path.join(fixture.outDir, windowsAssetName("0.2.0", "portable")),
+      path.join(fixture.outDir, "langnext-portable.zip"),
+    );
+    assert.throws(
+      () => validateArtifacts({ entryDir: fixture.dir, outDir: fixture.outDir, tag: "v0.2.0" }),
+      /Missing portable archive/,
+    );
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
 
 test("rejects portable and setup artifacts alone without the versioned update archive", () => {
   const fixture = makeTempFixture();

@@ -6,8 +6,30 @@ const EXPECTED_GITHUB_REPO = "pzyyll/langnext-app";
 const MANIFEST_SIGNING_CONTEXT = Buffer.from("nsh-updater-manifest\0");
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
+const WINDOWS_ASSETS = {
+  portable: (version) => `langnext-windows-portable-${version}.zip`,
+  setup: (version) => `langnext-windows-setup-${version}.exe`,
+};
+
 function fail(message) {
   throw new Error(message);
+}
+
+/**
+ * The file a Windows release publishes for `kind`. The version is part of the name because a
+ * release page lists every release's assets side by side, and `langnext-portable.zip` alone
+ * cannot say which release someone downloaded. `nsh package` names its output after the app,
+ * so `.mise/tasks/package` asks for this name before it renames.
+ */
+export function windowsAssetName(version, kind) {
+  const build = WINDOWS_ASSETS[kind];
+  if (!build) {
+    fail(`Expected asset kind "portable" or "setup", got ${JSON.stringify(kind)}.`);
+  }
+  if (typeof version !== "string" || version.trim().length === 0) {
+    fail("nsh.json.version must be a nonempty string.");
+  }
+  return build(version.trim());
 }
 
 function escapeRegExp(text) {
@@ -95,8 +117,14 @@ export function validateArtifacts({
 }) {
   const { cfg, publicKey } = validateMetadata({ entryDir, tag, expectedGithub });
 
-  assertNonEmptyFile(path.join(outDir, "langnext-portable.zip"), "portable archive");
-  assertNonEmptyFile(path.join(outDir, "langnext-setup.exe"), "Windows installer");
+  assertNonEmptyFile(
+    path.join(outDir, windowsAssetName(cfg.version, "portable")),
+    "portable archive",
+  );
+  assertNonEmptyFile(
+    path.join(outDir, windowsAssetName(cfg.version, "setup")),
+    "Windows installer",
+  );
 
   const pattern = new RegExp(
     `^${escapeRegExp(cfg.name)}-${escapeRegExp(cfg.version)}-windows-([^/\\\\]+)\\.zip$`,
@@ -213,6 +241,7 @@ function parseArgs(argv) {
     outDir: ".nsh/out",
     baseUrl: undefined,
     printArchive: false,
+    printAsset: "",
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -228,6 +257,8 @@ function parseArgs(argv) {
       options.baseUrl = argv[++i];
     } else if (arg === "--print-archive") {
       options.printArchive = true;
+    } else if (arg === "--print-asset") {
+      options.printAsset = argv[++i] ?? "";
     } else {
       fail(`Unknown argument: ${arg}`);
     }
@@ -240,7 +271,12 @@ const isMain =
 if (isMain) {
   try {
     const opts = parseArgs(process.argv.slice(2));
-    if (opts.stage === "metadata") {
+    if (opts.printAsset) {
+      const cfg = readJson(path.join(opts.entryDir, "nsh.json"));
+      process.stdout.write(
+        path.join(opts.outDir, windowsAssetName(cfg.version, opts.printAsset)).replace(/\\/g, "/"),
+      );
+    } else if (opts.stage === "metadata") {
       validateMetadata(opts);
     } else if (opts.stage === "artifacts") {
       const result = validateArtifacts(opts);
