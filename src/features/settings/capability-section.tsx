@@ -797,12 +797,6 @@ function CapabilityDetail(props: CapabilityDetailProps) {
           }}
         </If>
 
-        <If when={props.definition.credential !== null}>
-          <Text testID={`${props.testIdPrefix}-plaintext`} class="text-xs text-muted-foreground">
-            {t("settings.capabilities.plaintextCredential")}
-          </Text>
-        </If>
-
         <If when={error() !== null}>
           <Text
             testID={`${props.testIdPrefix}-error`}

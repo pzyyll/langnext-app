@@ -104,7 +104,6 @@ settings:
     emptyAdd: Add %{name}
     skipped: "%{count} saved channels are not available in this build and were skipped."
     skippedOne: One saved channel is not available in this build and was skipped.
-    plaintextCredential: This credential is stored as plain text on this device.
     role:
       primary: Primary
       backup: Backup

@@ -104,7 +104,6 @@ settings:
     emptyAdd: 添加 %{name}
     skipped: "%{count} 个已保存的渠道在当前版本中不可用，已跳过。"
     skippedOne: 有 1 个已保存的渠道在当前版本中不可用，已跳过。
-    plaintextCredential: 此凭证以明文形式保存在本机。
     role:
       primary: 首选
       backup: 备用
