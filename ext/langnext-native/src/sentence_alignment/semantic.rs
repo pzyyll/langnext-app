@@ -607,7 +607,8 @@ mod tests {
         let root = Path::new("app-data");
         assert_eq!(
             directory(root),
-            root.join("models").join("sentence-alignment-e5-small-int8-v1")
+            root.join("models")
+                .join("sentence-alignment-e5-small-int8-v1")
         );
     }
 

@@ -1,5 +1,3 @@
 {
-  "rust-analyzer.linkedProjects": [
-    "ext/langnext-native/Cargo.toml"
-  ]
+  "rust-analyzer.linkedProjects": ["ext/langnext-native/Cargo.toml"]
 }
