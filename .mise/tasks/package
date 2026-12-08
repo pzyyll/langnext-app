@@ -63,3 +63,20 @@ if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = x86_64 ]; then
     echo "package: no ONNX Runtime at $runtime; local OCR and alignment stay off" >&2
   fi
 fi
+
+# macOS ships a disk image so the bundle drags into Applications. Intel and arm64 are
+# separate builds: run this on each host, or let the release workflow's matrix do it.
+if [ "$(uname -s)" = Darwin ] && [ -d "$out/Langnext.app" ]; then
+  version="$(node -p 'require("./nsh.json").version')"
+  arch="$(uname -m)"
+  dmg="$out/langnext-macos-$arch-$version.dmg"
+  staging="$out/.dmg-staging"
+  rm -rf "$staging"
+  mkdir -p "$staging"
+  cp -R "$out/Langnext.app" "$staging/Langnext.app"
+  ln -s /Applications "$staging/Applications"
+  rm -f "$dmg"
+  hdiutil create -volname "Langnext" -srcfolder "$staging" -ov -format UDZO "$dmg" > /dev/null
+  rm -rf "$staging"
+  echo "package: wrote $(basename "$dmg")"
+fi
