@@ -1,7 +1,11 @@
 {
   "name": "Langnext",
   "id": "com.langnext",
-  "icon": "assets/logos/icon.png",
+  "icon": {
+    "macos": "assets/logos/icon-macos.png",
+    "windows": "assets/logos/icon.png",
+    "linux": "assets/logos/icon.png"
+  },
   "singleInstance": true,
   "version": "0.1.1",
   "build": 1,

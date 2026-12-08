@@ -89,7 +89,7 @@ App code logs through `createLogger` in `services/log.ts`. Native code logs thro
 
 - `App.tsx`: load settings and mount the application once.
 - `src/app/`: application shell, navigation, and the system tray.
-- `assets/logos/`: app icon assets. `icon.png` is the tile that NSH packages. `icon.svg` is the glyph that the system tray draws.
+- `assets/logos/`: app icon assets. `icon.png` is the full-bleed tile for Windows and Linux, and `icon-macos.png` is the 824×824 inset squircle on a 1024×1024 transparent canvas for macOS. `icon.svg` is the glyph that the system tray draws.
 - `src/components/`: styled controls built on NSH base components.
 - `src/features/settings/`: appearance state and the settings screen.
 - `src/services/`: the models.dev catalog client and the app's scoped logger.

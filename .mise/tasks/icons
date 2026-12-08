@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-#MISE description="Render the app icon PNG from assets/logos/icon-rounded.svg."
+#MISE description="Render the app icon PNGs from their SVG sources."
 set -euo pipefail
 
-# NSH reads `nsh.json` `icon` with its image decoder, so that key takes a square
-# raster, not an SVG. At package time NSH embeds the PNG in the runner and writes
-# `nsh/icon.ico` (16, 20, 24, 32, 40, 48, 64 and 256 px frames) beside the
-# bundle, which is what the window, the taskbar and Explorer draw: this task never
-# writes a `.ico` of its own. The tray is a separate one-colour SVG the app hands
+# NSH reads `nsh.json` `icon` with its image decoder, so those keys take square
+# rasters, not SVGs: `assets/logos/icon.png` (full-bleed tile for Windows and Linux)
+# and `assets/logos/icon-macos.png` (824x824 inset squircle on a 1024x1024
+# transparent canvas for macOS). At package time NSH embeds `icon.png` in the
+# Windows runner and writes `nsh/icon.ico` (16, 20, 24, 32, 40, 48, 64 and 256 px
+# frames) beside the bundle, and converts `icon-macos.png` via `sips` and
+# `iconutil` to `AppIcon.icns`. The tray is a separate one-colour SVG the app hands
 # NSH through `Tray.set`, so it is used as-is and is not generated here.
 #
-# The packager resizes the PNG with its RGBA channels filtered on their own
-# (`image` 0.25 `imageops::resize`, which assumes a premultiplied input), so
-# whatever sits under the transparent corners bleeds into the rounded tile edge.
+# For `icon.png`, the packager resizes the PNG with its RGBA channels filtered on
+# their own (`image` 0.25 `imageops::resize`, which assumes a premultiplied input),
+# so whatever sits under the transparent corners bleeds into the rounded tile edge.
 # Rendered as-is that under-colour is black and the packaged icon shows a dark
 # fringe at its four corners; carrying the tile colour there makes the fringe
 # come out white, which is the tile itself.
@@ -22,8 +24,10 @@ cd "$root"
 # Relative paths keep ImageMagick's Windows build, which does not read the
 # POSIX paths a shell prints for the drive, off the path translation.
 source_svg=assets/logos/icon-rounded.svg
+macos_svg=assets/logos/icon-macos.svg
 tray_svg=assets/logos/icon.svg
 icon_png=assets/logos/icon.png
+macos_png=assets/logos/icon-macos.png
 tile_colour=white
 size=1024
 
@@ -56,6 +60,19 @@ magick_bin() {
 if [ ! -f "$source_svg" ]; then
   fail "missing $source_svg"
 fi
+if [ ! -f "$macos_svg" ]; then
+  fail "missing $macos_svg"
+fi
+
+# Prefer `rsvg-convert` for the macOS icon when available so `<feDropShadow>` matches librsvg.
+if command -v rsvg-convert >/dev/null 2>&1; then
+  rsvg-convert -w "$size" -h "$size" "$macos_svg" -o "$macos_png"
+else
+  magick="$(magick_bin)"
+  "$magick" -background none "$macos_svg" -resize "${size}x${size}" -alpha on \
+    -type TrueColorAlpha "PNG32:$macos_png"
+fi
+
 magick="$(magick_bin)"
 
 "$magick" -background none "$source_svg" -resize "${size}x${size}" -alpha on \
@@ -63,7 +80,12 @@ magick="$(magick_bin)"
 
 dims="$("$magick" identify -format "%wx%h" "$icon_png")"
 if [ "$dims" != "${size}x${size}" ]; then
-  fail "rendered $dims, expected ${size}x${size}"
+  fail "rendered $dims for $icon_png, expected ${size}x${size}"
+fi
+
+macos_dims="$("$magick" identify -format "%wx%h" "$macos_png")"
+if [ "$macos_dims" != "${size}x${size}" ]; then
+  fail "rendered $macos_dims for $macos_png, expected ${size}x${size}"
 fi
 
 # `-alpha background` writes the background colour into the fully transparent
@@ -95,10 +117,23 @@ awk -v a="$corner" 'BEGIN { exit !(a < 0.01) }' ||
 awk -v a="$coverage" 'BEGIN { exit !(a > 0.9) }' ||
   fail "the tile covers only $coverage of the square; check the source SVG"
 
+macos_centre="$("$magick" identify -format "%[fx:p{$((size / 2)),$((size / 2))}.a]" "$macos_png")"
+macos_corner="$("$magick" identify -format "%[fx:p{0,0}.a]" "$macos_png")"
+macos_margin="$("$magick" identify -format "%[fx:p{40,$((size / 2))}.a]" "$macos_png")"
+
+awk -v a="$macos_centre" 'BEGIN { exit !(a > 0.99) }' ||
+  fail "the macOS icon is transparent at its centre"
+awk -v a="$macos_corner" 'BEGIN { exit !(a < 0.01) }' ||
+  fail "the macOS icon corners are opaque"
+awk -v a="$macos_margin" 'BEGIN { exit !(a < 0.01) }' ||
+  fail "the macOS icon lacks its outer transparent margin"
+
 if [ ! -f "$tray_svg" ]; then
   echo "icons: warning: missing $tray_svg, the tray icon the app sets at run time" >&2
 fi
 
 bytes="$(wc -c <"$icon_png" | tr -d ' ')"
+macos_bytes="$(wc -c <"$macos_png" | tr -d ' ')"
 echo "icons: wrote $icon_png (${size}x${size}, ${bytes} bytes)"
-echo "icons: NSH embeds it and writes nsh/icon.ico at package time; no .ico is committed."
+echo "icons: wrote $macos_png (${size}x${size}, ${macos_bytes} bytes)"
+echo "icons: NSH embeds $icon_png on Windows and converts $macos_png to AppIcon.icns on macOS."
