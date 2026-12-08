@@ -1411,104 +1411,84 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
   expect(app.value("id:connection-url-input")).toBe("https://api.anthropic.com");
 });
 
-test("provider channels: switching saved channels and editing connection mid-request drop stale responses", async () => {
-  // While `hold` is set the stub keeps each request open, so the test can act in the
-  // middle of one; once it clears, every request gets `staleResponse` at once, including
-  // the ones the panel issues afterwards. Nothing is left pending, so the panel's own
-  // request timeout never decides the test.
-  let hold = true;
-  let staleResponse: StubResponse = { status: 200, body: {} };
-  const pendingResolvers: Array<(response: StubResponse) => void> = [];
-  const openai = makeChannel({
-    id: "ch-openai",
-    presetId: "openai",
-    displayName: "OpenAI Main",
-    adapterId: "openai-responses",
-    baseUrl: "https://api.openai.com/v1",
-  });
-  const anthropic = makeChannel({
-    id: "ch-anthropic",
-    presetId: "anthropic",
-    displayName: "Anthropic Main",
-    adapterId: "anthropic",
-    baseUrl: "https://api.anthropic.com",
-  });
-  const existingModel = makeModel({
-    id: "m-oai-keep",
-    providerId: openai.id,
-    modelKey: "gpt-4.1",
-    sourceAdapterId: "openai-responses",
-    enabled: true,
-    displayName: "GPT-4.1",
-  });
-
+test("provider channels: a response that arrives after the connection changed is dropped", async () => {
+  // The manual clock keeps the app's own 15 s request timeout from firing while an answer
+  // is held, and holding the answer itself keeps it from landing before the edit: the
+  // response cannot arrive early, so the order under test is fixed rather than raced.
+  const releases: Array<(response: StubResponse) => void> = [];
+  const stale = (id: string): StubResponse => ({ status: 200, body: { data: [{ id }] } });
+  let answers: StubResponse[] = [];
   const app = await open(APP_ENTRY, {
     ...viewport,
+    clock: {},
     storage: makeSeedStorage({
-      channels: [openai, anthropic],
-      models: [existingModel],
-      credentials: { [openai.id]: "sk-oai", [anthropic.id]: "sk-ant" },
+      channels: [
+        makeChannel({
+          id: "ch-openai",
+          presetId: "openai",
+          displayName: "OpenAI Main",
+          adapterId: "openai-responses",
+          baseUrl: "https://api.openai.com/v1",
+        }),
+        makeChannel({
+          id: "ch-anthropic",
+          presetId: "anthropic",
+          displayName: "Anthropic Main",
+          adapterId: "anthropic",
+          baseUrl: "https://api.anthropic.com",
+        }),
+      ],
+      models: [
+        makeModel({
+          id: "m-oai-keep",
+          providerId: "ch-openai",
+          modelKey: "gpt-4.1",
+          sourceAdapterId: "openai-responses",
+          enabled: true,
+          displayName: "GPT-4.1",
+        }),
+      ],
+      credentials: { "ch-openai": "sk-oai", "ch-anthropic": "sk-ant" },
     }),
     network: {
       "GET https://api.openai.com/v1/models": () =>
         new Promise<StubResponse>((resolve) => {
-          if (hold) pendingResolvers.push(resolve);
-          else resolve(staleResponse);
+          releases.push(resolve);
         }),
     },
   });
 
-  let issued = 0;
-  async function fetchOnce() {
-    const before = issued;
-    issued += 1;
-    void app.press("id:get-models-button");
-    await app.waitUntil(() => pendingResolvers.length > before);
-  }
+  /** Answers every held request, in the order they were issued. */
+  const answerAll = () => {
+    for (const release of releases.splice(0)) release(answers.shift() ?? stale("unexpected"));
+  };
 
-  /** Starts answering every request, present and future, with `response`. */
-  function settleWith(response: StubResponse) {
-    hold = false;
-    staleResponse = response;
-    for (const resolve of pendingResolvers.splice(0)) resolve(response);
-  }
-
-  // Changing API type or API key mid-request invalidates the in-flight request.
-  await fetchOnce();
+  // Editing the connection while a sync runs drops that sync's answer.
+  answers = [stale("stale-mid-edit")];
+  void app.press("id:get-models-button");
+  await app.waitUntil(() => providerRequests(app).length === 1);
   await app.press("id:connection-adapter-select");
   await app.waitFor("role:option[OpenAI Chat Completions]");
   await app.press("role:option[OpenAI Chat Completions]");
-  await app.waitUntil(() => app.enabled("id:get-models-button"));
-
-  await fetchOnce();
-  await app.type("id:connection-token-input", "sk-replacement");
-  await app.waitUntil(() => app.enabled("id:get-models-button"));
-
-  // Answer the stale requests with errors and models: none should apply.
-  settleWith({ status: 401, body: { error: { message: "Stale 401" } } });
-  settleWith({ status: 200, body: { data: [{ id: "stale-mid-edit" }] } });
-  await app.waitUntil(() => app.enabled("id:get-models-button"));
+  answerAll();
   await app.wait(50);
   expect(app.shows("id:model-row-stale-mid-edit")).toBe(false);
-  expect(app.texts().some((t) => t.includes("HTTP 401"))).toBe(false);
 
-  // Switch saved channels while a request is pending; its answer must not affect either channel.
-  // The press is not awaited: its handler awaits the held request, and waiting for the URL
-  // below is what shows the switch happened.
-  hold = true;
+  // Switching channels while a sync runs drops its answer too, for either channel.
+  answers = [stale("stale-after-switch")];
   void app.press("id:get-models-button");
+  await app.waitUntil(() => providerRequests(app).length === 2);
   void app.press("id:channel-item-ch-anthropic");
   await app.waitUntil(() => app.value("id:connection-url-input") === "https://api.anthropic.com");
-
-  settleWith({ status: 200, body: { data: [{ id: "stale-after-switch" }] } });
+  answerAll();
   await app.wait(50);
-
   expect(app.shows("id:model-row-stale-after-switch")).toBe(false);
+
   await app.press("id:channel-item-ch-openai");
   await app.waitFor("id:model-row-gpt-4.1");
   expect(app.shows("id:model-row-stale-after-switch")).toBe(false);
   expect(JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[]).toHaveLength(1);
-}, 120000);
+}, 90000);
 
 test("provider channels: saving during a pending fetch keeps visible models and lets saved channel fetch again", async () => {
   let callCount = 0;

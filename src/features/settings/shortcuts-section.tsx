@@ -1,5 +1,5 @@
 import { cleanup, effect, openUrl, signal, Text, View, type ViewRef } from "nsh";
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { Badge } from "../../components/ui/badge";
 import { Button, KeyboardButton } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
@@ -17,7 +17,6 @@ import {
 import {
   requestSelectionPermission,
   selectionPermission,
-  usesAppleSelectionPermission,
   type SelectionPermission,
 } from "../../platform/selection-text";
 import {
@@ -200,76 +199,39 @@ function ShortcutRow(props: {
   );
 }
 
-/** The system's grant the Accessibility read needs; there is nothing to decide once it is on. */
-function SelectionPermissionCard() {
-  const permission = signal<SelectionPermission | null>(null);
-
-  effect(() => {
-    let live = true;
-    void selectionPermission().then((state) => {
-      if (live) permission.set(state);
-    });
-    return () => {
-      live = false;
-    };
-  });
-
-  const openSettings = () => {
-    // The request adds the app to the pane's list, so the user only has to switch it on.
-    void requestSelectionPermission().then((state) => permission.set(state));
-    void openUrl("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
-  };
-
-  return (
-    <If when={permission() === "denied"}>
-      <Card testID="settings-selection-permission-card" class="gap-3 p-4">
-        <Text testID="settings-selection-permission-denied" class="text-sm">
-          {t("settings.selectionPermission.denied")}
-        </Text>
-        <View class="flex-row flex-wrap items-center gap-2">
-          <Button
-            testID="settings-selection-permission-open"
-            size="sm"
-            variant="outline"
-            label={t("settings.selectionPermission.open")}
-            onPress={openSettings}
-          />
-          <Button
-            testID="settings-selection-permission-recheck"
-            size="sm"
-            variant="ghost"
-            label={t("settings.selectionPermission.recheck")}
-            onPress={() => void selectionPermission().then((state) => permission.set(state))}
-          />
-        </View>
-      </Card>
-    </If>
-  );
+/** One system grant: what it allows, whether the system gives it, and how to grant it. */
+interface PermissionRow {
+  /** The `testID` stem: `settings-<key>-permission-…`. */
+  key: string;
+  /** The access as the system names it. */
+  nameKey: TranslationKey;
+  /** What the access unlocks, shown while it is missing. */
+  detailKey: TranslationKey;
+  state: () => "granted" | "denied" | null;
+  open: () => void;
+  recheck: () => void;
 }
 
-/** The grants the capture and event features need; a granted row leaves the list. */
-function SystemPermissionCard(props: { platformOs: string }) {
-  const [recording, monitoring] = [
-    signal<SystemPermissionState | null>(null),
-    signal<SystemPermissionState | null>(null),
-  ];
-  const states: Record<SystemPermission, () => SystemPermissionState | null> = {
-    screenRecording: () => recording(),
-    inputMonitoring: () => monitoring(),
-  };
-  const setters: Record<SystemPermission, (state: SystemPermissionState) => void> = {
-    screenRecording: (state) => recording.set(state),
-    inputMonitoring: (state) => monitoring.set(state),
-  };
-  const denied = (permission: SystemPermission) =>
-    usesSystemPermission(props.platformOs) && states[permission]() === "denied";
+/**
+ * The grants macOS asks for, each with its state.
+ *
+ * A granted access is a status row and nothing else; a missing one adds what it unlocks
+ * and the two ways to fix it, so a refusal never fails silently.
+ */
+function PermissionsCard() {
+  const accessibility = signal<SelectionPermission | null>(null);
+  const recording = signal<SystemPermissionState | null>(null);
+  const monitoring = signal<SystemPermissionState | null>(null);
 
   effect(() => {
-    if (!usesSystemPermission(props.platformOs)) return;
     let live = true;
-    for (const permission of ["screenRecording", "inputMonitoring"] as const) {
-      void systemPermissionState(permission).then((state) => {
-        if (live) setters[permission](state);
+    for (const [read, set] of [
+      [selectionPermission, accessibility.set],
+      [() => systemPermissionState("screenRecording"), recording.set],
+      [() => systemPermissionState("inputMonitoring"), monitoring.set],
+    ] as const) {
+      void read().then((state) => {
+        if (live) set(state);
       });
     }
     return () => {
@@ -277,44 +239,100 @@ function SystemPermissionCard(props: { platformOs: string }) {
     };
   });
 
-  const open = (permission: SystemPermission) => {
-    void requestSystemPermission(permission).then((state) => setters[permission](state));
-    void openUrl(SYSTEM_PERMISSION_PANES[permission]);
-  };
-  const recheck = (permission: SystemPermission) => {
-    void systemPermissionState(permission).then((state) => setters[permission](state));
-  };
+  const rows = (): PermissionRow[] => [
+    {
+      key: "selection",
+      nameKey: "settings.permissions.accessibility",
+      detailKey: "settings.selectionPermission.denied",
+      state: () => accessibility(),
+      // The request adds the app to the pane's list, so the user only has to switch it on.
+      open: () => void requestSelectionPermission().then((state) => accessibility.set(state)),
+      recheck: () => void selectionPermission().then((state) => accessibility.set(state)),
+    },
+    {
+      key: "screenRecording",
+      nameKey: "settings.permissions.screenRecording",
+      detailKey: "settings.systemPermissions.screenRecording",
+      state: () => recording(),
+      open: () =>
+        void requestSystemPermission("screenRecording").then((state) => recording.set(state)),
+      recheck: () =>
+        void systemPermissionState("screenRecording").then((state) => recording.set(state)),
+    },
+    {
+      key: "inputMonitoring",
+      nameKey: "settings.permissions.inputMonitoring",
+      detailKey: "settings.systemPermissions.inputMonitoring",
+      state: () => monitoring(),
+      open: () =>
+        void requestSystemPermission("inputMonitoring").then((state) => monitoring.set(state)),
+      recheck: () =>
+        void systemPermissionState("inputMonitoring").then((state) => monitoring.set(state)),
+    },
+  ];
+
+  const paneOf = (key: string): string | null =>
+    key === "selection"
+      ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+      : (SYSTEM_PERMISSION_PANES[key as SystemPermission] ?? null);
 
   return (
-    <>
-      <Each of={["screenRecording", "inputMonitoring"] as const} key={(permission) => permission}>
-        {(permission) => (
-          <If when={denied(permission())}>
-            <Card testID={`settings-${permission()}-permission-card`} class="gap-3 p-4">
-              <Text testID={`settings-${permission()}-permission-denied`} class="text-sm">
-                {t(`settings.systemPermissions.${permission()}`)}
-              </Text>
-              <View class="flex-row flex-wrap items-center gap-2">
-                <Button
-                  testID={`settings-${permission()}-permission-open`}
-                  size="sm"
-                  variant="outline"
-                  label={t("settings.systemPermissions.open")}
-                  onPress={() => open(permission())}
+    <Card testID="settings-permissions-card" class="gap-3 p-4">
+      <Each of={rows()} key={(row) => row.key}>
+        {(row) => (
+          <>
+            <View
+              testID={`settings-${row().key}-permission-card`}
+              class="flex-row flex-wrap items-center justify-between gap-2"
+            >
+              <Text class="text-sm">{t(row().nameKey)}</Text>
+              <If when={row().state() !== null}>
+                <Badge
+                  testID={`settings-${row().key}-permission-status`}
+                  tone={row().state() === "granted" ? "success" : "warning"}
+                  dot={true}
+                  label={t(
+                    row().state() === "granted"
+                      ? "settings.permissions.allowed"
+                      : "settings.permissions.notAllowed",
+                  )}
                 />
-                <Button
-                  testID={`settings-${permission()}-permission-recheck`}
-                  size="sm"
-                  variant="ghost"
-                  label={t("settings.systemPermissions.recheck")}
-                  onPress={() => recheck(permission())}
-                />
+              </If>
+            </View>
+            <If when={row().state() === "denied"}>
+              <View class="gap-2">
+                <Text
+                  testID={`settings-${row().key}-permission-denied`}
+                  class="text-sm text-muted-foreground"
+                >
+                  {t(row().detailKey)}
+                </Text>
+                <View class="flex-row flex-wrap items-center gap-2">
+                  <Button
+                    testID={`settings-${row().key}-permission-open`}
+                    size="sm"
+                    variant="outline"
+                    label={t("settings.systemPermissions.open")}
+                    onPress={() => {
+                      row().open();
+                      const pane = paneOf(row().key);
+                      if (pane !== null) void openUrl(pane);
+                    }}
+                  />
+                  <Button
+                    testID={`settings-${row().key}-permission-recheck`}
+                    size="sm"
+                    variant="ghost"
+                    label={t("settings.systemPermissions.recheck")}
+                    onPress={() => row().recheck()}
+                  />
+                </View>
               </View>
-            </Card>
-          </If>
+            </If>
+          </>
         )}
       </Each>
-    </>
+    </Card>
   );
 }
 
@@ -365,10 +383,9 @@ export function ShortcutsSection(props: {
           </Each>
         </Card>
       </If>
-      <If when={usesAppleSelectionPermission(props.platformOs)}>
-        <SelectionPermissionCard />
+      <If when={usesSystemPermission(props.platformOs)}>
+        <PermissionsCard />
       </If>
-      <SystemPermissionCard platformOs={props.platformOs} />
       <If when={canUseDoubleCopy(props.platformOs)}>
         <Card testID="settings-copy-card" class={props.compact ? "gap-2 p-2" : "gap-2 p-3"}>
           <View class="gap-2">

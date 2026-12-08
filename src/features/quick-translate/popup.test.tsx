@@ -201,10 +201,11 @@ test("desktop: quick popup translates on Enter, preserves Shift+Enter newline, a
   expect(app.clipboard()).toBe("Bonjour");
   expect(app.shows(`role:button[${t("quickTranslate.copied")}]`)).toBe(true);
 
-  // Shift+Enter inserts a newline without submitting.
-  await app.type("id:quick-translate-source", "");
-  await app.keyboard.press("mod+a");
-  await app.keyboard.press("backspace");
+  // Shift+Enter inserts a newline without submitting. Emptying the field rebuilds the
+  // native editor between two frames to drop the old line box, so wait for the rebuilt
+  // one before typing into it.
+  await app.clear("id:quick-translate-source");
+  await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "Line 1");
   await app.keyboard.press("shift+enter");
   await app.type("id:quick-translate-source", "Line 2");

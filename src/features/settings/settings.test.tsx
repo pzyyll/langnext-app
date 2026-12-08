@@ -620,8 +620,10 @@ test("selection permission: asks for Accessibility access only where the read ne
   });
   await denied.press("id:nav-settings");
   await denied.press("id:settings-nav-shortcuts");
-  await denied.waitFor("id:settings-selection-permission-card");
+  await denied.waitFor("id:settings-permissions-card");
+  await denied.waitFor("id:settings-selection-permission-denied");
   expect(denied.texts()).toContain(t("settings.selectionPermission.denied"));
+  expect(denied.texts()).toContain(t("settings.permissions.notAllowed"));
 
   await denied.press("id:settings-selection-permission-open");
   await denied.waitUntil(() => requests === 1);
@@ -629,19 +631,27 @@ test("selection permission: asks for Accessibility access only where the read ne
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
   );
 
-  // Once granted, the card is gone: there is nothing left to decide.
+  // Once granted the row stays and says so, with nothing left to fix.
   const granted = await open(APP_ENTRY, {
     ...viewport,
     platform: "macos",
     storage: { "settings.language": "en" },
-    modules: { "langnext-native": { "SelectionTextNative.permission": () => "granted" } },
+    modules: {
+      "langnext-native": {
+        "SelectionTextNative.permission": () => "granted",
+        "SystemPermissionsNative.screenRecording": () => "granted",
+        "SystemPermissionsNative.inputMonitoring": () => "granted",
+      },
+    },
   });
   await granted.press("id:nav-settings");
   await granted.press("id:settings-nav-shortcuts");
-  await granted.waitFor("id:settings-translation-shortcuts-card");
-  expect(granted.shows("id:settings-selection-permission-card")).toBe(false);
+  await granted.waitFor("id:settings-permissions-card");
+  await granted.waitUntil(() => granted.texts().includes(t("settings.permissions.allowed")));
+  expect(granted.shows("id:settings-selection-permission-denied")).toBe(false);
+  expect(granted.shows("id:settings-selection-permission-open")).toBe(false);
 
-  // Windows reads the selection without a grant.
+  // Windows reads the selection without a grant, so it has no permission list.
   const windows = await open(APP_ENTRY, {
     ...viewport,
     storage: { "settings.language": "en" },
@@ -650,7 +660,7 @@ test("selection permission: asks for Accessibility access only where the read ne
   await windows.press("id:nav-settings");
   await windows.press("id:settings-nav-shortcuts");
   await windows.waitFor("id:settings-translation-shortcuts-card");
-  expect(windows.shows("id:settings-selection-permission-card")).toBe(false);
+  expect(windows.shows("id:settings-permissions-card")).toBe(false);
 });
 
 test("system permissions: ask for the screen and the event stream on macOS only", async () => {
@@ -675,8 +685,8 @@ test("system permissions: ask for the screen and the event stream on macOS only"
   });
   await denied.press("id:nav-settings");
   await denied.press("id:settings-nav-shortcuts");
-  await denied.waitFor("id:settings-screenRecording-permission-card");
-  expect(denied.shows("id:settings-inputMonitoring-permission-card")).toBe(true);
+  await denied.waitFor("id:settings-screenRecording-permission-denied");
+  await denied.waitFor("id:settings-inputMonitoring-permission-denied");
   await denied.press("id:settings-screenRecording-permission-open");
   await denied.waitUntil(() => opened.includes("Privacy_ScreenCapture"));
 
@@ -694,10 +704,12 @@ test("system permissions: ask for the screen and the event stream on macOS only"
   });
   await granted.press("id:nav-settings");
   await granted.press("id:settings-nav-shortcuts");
-  await granted.waitFor("id:settings-translation-shortcuts-card");
-  expect(granted.shows("id:settings-screenRecording-permission-card")).toBe(false);
+  await granted.waitFor("id:settings-screenRecording-permission-status");
+  await granted.waitUntil(() => granted.texts().includes(t("settings.permissions.allowed")));
+  expect(granted.shows("id:settings-screenRecording-permission-denied")).toBe(false);
+  expect(granted.shows("id:settings-screenRecording-permission-open")).toBe(false);
 
-  // Windows takes both directly.
+  // Windows takes both directly, so it has no permission list.
   const windows = await open(APP_ENTRY, {
     ...viewport,
     storage: { "settings.language": "en" },
@@ -711,7 +723,7 @@ test("system permissions: ask for the screen and the event stream on macOS only"
   await windows.press("id:nav-settings");
   await windows.press("id:settings-nav-shortcuts");
   await windows.waitFor("id:settings-translation-shortcuts-card");
-  expect(windows.shows("id:settings-screenRecording-permission-card")).toBe(false);
+  expect(windows.shows("id:settings-permissions-card")).toBe(false);
 });
 
 test("double copy: offers the opt-in off by default and surfaces startup or enable failures", async () => {

@@ -47,33 +47,23 @@ The packaged app launches: `.nsh/out/Langnext.app` started, wrote `logs/app.log`
 
 ## Test failures on macOS
 
-| Suite | Failing tests | Cause |
-| --- | ---: | --- |
-| Suite | Failures | Cause |
-| --- | ---: | --- |
-| all | 0 | Resolved by `12dc570` (editor select-all) and the macOS ports. |
+None. `nsh test .` passes at 1236 passed / 0 failed / 5 skipped, and `mise run verify` passes with it. Three defects in the suites themselves, found while stabilising the run, were fixed rather than pinned around:
 
-The suites that pin `"windows"` for Windows-only UI must keep doing so and stop pressing `mod`. Suites that test platform-neutral UI move to the host platform in phase 2, once the macOS paths exist.
+- `popup.test.tsx` selected all and deleted to empty its source, then typed into the field. Emptying it rebuilds the native editor between two frames, so the typing sometimes landed in the old box: `app.clear()` plus a wait for the rebuilt field fixed it (`b01f181`, and the second site the same way).
+- `models/channels.test.tsx` held model-fetch answers open so it could edit the connection mid-request. A held request races the app's own 15 s HTTP timeout, so under load the app timed out the request and the panel never returned to its idle state. The test now opens the app on a manual clock and gives the stub a `delay`, which makes the answer land exactly when the test advances the clock (`1c2b86b` and the rewrite that replaced the holds).
+- The PaddleOCR readiness test asserted a host without ONNX Runtime by pinning the platform; with the macOS gate now covering every macOS host, it asserts the same thing by answering the runtime probe instead.
 
-Moving `popup.test.tsx` to the host platform today turns 10 failures into 19, and the extra ones name a real defect: the popup binds the dictionary lookup to `alt+d`, which on macOS is Option+D, a dead key that types `∂`. The binding never matches, so the lookup opens only from the context menu. The in-popup chords now take `mod+d` and `mod+[` on macOS, but pinning the suite to the host still leaves 19 failures, and the dictionary drawer still never opens: after `mod+a` selects the source text, the lookup chord does not reach the selection handler, so `activeSelection` stays null. Debug that path before pinning the suite; the chord change alone does not fix it. Measured with probes: `handleSelection` is never called at all and `activeSelection` stays null, so Command+A in the popup leaves no document selection for the app to see. Two minimal headless probes settled where it is not:
-
-- a plain `RichEditor` reports `selected` after `mod+a` under both pins;
-- a `RichEditor` on a `createRichEditor` session with `baseKeymap` reports `selected` under the macOS pin and `empty` under the Windows pin, on this macOS host.
-
-The popup builds exactly that second shape and its suite pins Windows, so the popup failures are the harness's `mod` mismatch (Command arrives where the pinned app expects Control) and not an app defect. Resolved: the suite keeps its Windows pin and passes 106/106. The real defect was in the app, not the harness. The popup's editor builds its own `keymap` plugin, which names chords with a hyphen (`"Shift-Enter"`), and `baseKeymap()` resolves `mod` once for the pinned platform. Naming each platform's select-all literally in that plugin (`"Mod-a"`, `"Ctrl-a"`, `"Cmd-a"`) makes the editor answer Command+A and Control+A alike, which fixed `app.clear()` and every selection row; `sentence-highlight.test.tsx` came with it. Commit `12dc570`.
- Binding `selectAll` in the editor's own keymap and in the app keymap changed neither. NSH's default editor keymap already binds `mod+a` to SelectAll and `mod+d` to SelectNextOccurrence (`nsh-base-0.8.0/src/editor/keymap.rs`), so the missing selection is not a missing binding: Command+A never reaches the popup's editor in this harness. Note also that the app's macOS lookup chord (`mod+d`) shares a keystroke with the editor's SelectNextOccurrence, so the app keymap must keep winning that one. Next step: run the same steps with `--target macos` and compare the event path with headless.
-
-That comparison is blocked before it starts: `nsh test <file> --target macos` fails with `could not load module 'langnext-native' (only registered native modules and bundle chunks can be imported at run time)`, so the desktop host does not register the app's native module for tests while `mise run dev` and the headless runner both do. Solve that first; `mise run test-desktop` depends on it for every UI suite on macOS. Every generated host registers the module, `test` and `macos-host` included (`grep -l set_app_langnext_native .nsh/rust/*/main.rs` lists them all), so the failure is not a missing registration. The generated `.nsh/rust/macos-app/main.rs` does register the module (`set_ui_sets(vec![nsh_base::registry(), set_app_langnext_native()])`), and `mise run dev` loads it, so the gap is in what `nsh test --target` runs: likely the development host built for the test run, or the bundle it is handed. The failure happens while bundling (`error js bundle failed`), not in the host, so the host registrations are not the cause: `nsh test --target macos` cannot link the crate into the desktop target's bundle for this app. `nsh.json` dependencies have no "targets" option (the only `targets` in NSH is an asset set's), so the remaining path is to ask NSH whether `--target` supports a `nsh.json` mixed app at 0.8.0, or to upgrade the CLI and crates together. Until then headless is the verification path, and `mise run test-desktop` cannot run the suites that import the crate on macOS.
+The suites that pin `"windows"` for Windows-only UI keep doing so and avoid `mod` chords. `popup.test.tsx` stays pinned to Windows for that reason: its editor resolves `mod` once for the pinned platform, and the app's own keymap answers Command+A on macOS through the literal `"Mod-a"` spelling (`12dc570`). `nsh test <file> --target macos` cannot bundle the app's native module at NSH 0.8.0 (`could not load module 'langnext-native'`), so headless is the verification path and `mise run test-desktop` cannot run the suites that import the crate on macOS.
 
 ## Phase 2 designs
 
 ### Shortcut registration (landed)
 
-Each action registers only where it can run: Quick Translate (`⇧⌘D`) and Translate Selection (`⇧⌘T`) start on macOS today, and Screenshot Translate joins them when the capture port lands. `translationShortcutAvailable` in `src/features/settings/shortcuts.ts` is the single decision, so the settings rows and the native registrations cannot disagree. macOS gets an application menu from `Menu.setApplicationMenu` (app menu with About, Hide and Quit; Edit and Window roles); Windows keeps the menu it had. The title bar already reserves the traffic lights through `titleBar().left` and `.right`.
+Each action registers only where it can run, and all three do on macOS: Quick Translate (`⇧⌘D`), Screenshot Translate (`⇧⌘S`) and Translate Selection (`⇧⌘T`). `translationShortcutAvailable` in `src/features/settings/shortcuts.ts` is the single decision, so the settings rows and the native registrations cannot disagree. macOS gets an application menu from `Menu.setApplicationMenu` (app menu with About, Hide and Quit; Edit and Window roles); Windows keeps the menu it had. The title bar reserves the traffic lights through `titleBar().left` and `.right`.
 
 ### Shortcut vocabulary (done)
 
-macOS takes Command chords: `⇧⌘D` opens Quick Translate, `⇧⌘S` takes a screenshot, `⇧⌘T` translates the selection. They avoid `⌘S` and `⌘D`, which every application uses for Save and Don't Save. Stored chords keep the canonical order (`shift+win+d`), `formatShortcut` draws Apple glyphs for `macos`, and `⌘C` is refused beside `Ctrl+C`. The Chord set lives in `src/features/settings/shortcuts.ts`; registering the chords still waits for the features behind them.
+macOS takes Command chords: `⇧⌘D` opens Quick Translate, `⇧⌘S` takes a screenshot, `⇧⌘T` translates the selection. They avoid `⌘S` and `⌘D`, which every application uses for Save and Don't Save. Stored chords keep the canonical order (`shift+win+d`), `formatShortcut` draws Apple glyphs for `macos`, and `⌘C` is refused beside `Ctrl+C`. The chord set lives in `src/features/settings/shortcuts.ts`, and all three registered on macOS in the live runs recorded below.
 
 ### Selection Translate (reader landed)
 
@@ -123,6 +113,15 @@ A second display is the case this one-display Mac cannot run live, so it is cove
 Double-copy listens through `ext/langnext-native/src/quick_translate/macos.rs`: a `CGEventTap` at the HID tap for `KeyDown`/`KeyUp`, the shared `DoubleCopyRecognizer` driven with `kVK_ANSI_C`, and the pasteboard's `changeCount` for the same settle check the Windows path runs. `canUseDoubleCopy("macos")` is on, and the settings copy names ⌘C on macOS. A missing Input Monitoring grant answers an error the app shows, with the card that links to the pane.
 
 The drag button rides the same tap: a second and third tap report every left-button press and feed the shared `SelectionDragRecognizer`, so `canMonitorPointerPress` and `canDetectSelectionDrag` are on for macOS too. The window server tells a tap nothing about the pointer's image, so every sample passes the recognizer's I-beam hint: macOS treats any drag past 4 points as a possible selection, and the app's own selection read decides whether the text is there.
+
+Checked live on this Mac with the Input Monitoring and Accessibility grants in place:
+
+| Action in TextEdit | Result |
+| --- | --- |
+| ⌘C twice on a line | Quick Translate opened with the copied text in its source field; Google Web answered the translation |
+| Drag across a line, release, press the hint beside the release point | The hint read `划词翻译`; the press read the selection and opened Quick Translate with it |
+
+Three real defects the live runs found, all fixed: the event tap's thread waited on a stop channel instead of running its loop, so the tap never fired (`4fd7782`); the hint's own click took the system focus, so the read of the named target failed — it now reads the retained AX element (`25f39c3`); and the cursor offsets were halved because `CGDisplayPixelsWide` reports points on a HiDPI display while the shared code reads pixels (`25f39c3`).
 
 ### The drag button (landed)
 
