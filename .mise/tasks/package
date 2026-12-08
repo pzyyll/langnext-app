@@ -42,10 +42,18 @@ if [ -f "$out/Langnext-setup.exe" ]; then
 fi
 
 # Intel Macs have no prebuilt ONNX Runtime for `ort` to link, so the app loads the
-# library at run time. Copy the one this host has into the bundle and re-sign.
+# library at run time. Copy it into the bundle and re-sign: an explicit path wins, then
+# the pinned build this repository publishes (cached after the first run), then Homebrew.
 if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = x86_64 ]; then
   app="$out/Langnext.app"
-  runtime="$(brew --prefix onnxruntime 2>/dev/null || true)/lib/libonnxruntime.dylib"
+  runtime=""
+  if [ -n "${ORT_DYLIB_PATH:-}" ] && [ -f "$ORT_DYLIB_PATH" ]; then
+    runtime="$ORT_DYLIB_PATH"
+  elif runtime="$(node .mise/scripts/fetch-onnxruntime.mjs 2>/dev/null)" && [ -f "$runtime" ]; then
+    :
+  else
+    runtime="$(brew --prefix onnxruntime 2>/dev/null || true)/lib/libonnxruntime.dylib"
+  fi
   if [ -d "$app" ] && [ -f "$runtime" ]; then
     cp -L "$runtime" "$app/Contents/MacOS/libonnxruntime.dylib"
     codesign --force --sign - "$app/Contents/MacOS/libonnxruntime.dylib"

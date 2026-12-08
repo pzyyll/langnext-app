@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Fetch the pinned Intel macOS ONNX Runtime into .nsh/cache."
+set -euo pipefail
+
+node .mise/scripts/fetch-onnxruntime.mjs "$@"
