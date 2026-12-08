@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.1](https://github.com/pzyyll/langnext-app/compare/v0.2.0...v0.2.1) (2026-12-08)
+
+
+### Features
+
+* **update:** enable signed in-app updates: the app reads `latest.json` from the newest GitHub release, checks it with the packaged public key, and installs the platform archive on restart or quit
+
+### Build System
+
+* name the Windows release assets after their version and sign the update manifest in the release job
+
 ## [0.2.0](https://github.com/pzyyll/langnext-app/compare/v0.1.1...v0.2.0) (2026-12-08)
 
 
