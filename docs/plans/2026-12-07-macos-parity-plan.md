@@ -12,7 +12,7 @@
 
 | Phase | Deliverable | State |
 | --- | --- | --- |
-| 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | Done — `nsh test .` 1225/1225, `mise run verify` green, `.app` launches |
+| 1 | The app checks, tests, builds, launches, and packages on macOS. Windows-only features stay hidden. | Done — `nsh test .` 1236/1236, `mise run verify` green, `.app` launches |
 | 2 | Selection Translate, Screenshot Translate, Double-copy, drag button, local OCR, sentence alignment run on macOS. System fonts and folder opening already run on both. | Done — selection, capture, double-copy and the drag button were each run live here; local OCR and the alignment model both ran here through the shipped path with real models (see [Local OCR and sentence alignment](#local-ocr-and-sentence-alignment-landed)) |
 
 Nothing in phase 1 changes Windows behavior.
