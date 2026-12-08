@@ -32,22 +32,24 @@ function writeValidFixture({ dir, outDir, rawPublicKey, privateKey }) {
     },
   };
   fs.writeFileSync(path.join(dir, "nsh.json"), JSON.stringify(cfg, null, 2));
-  fs.writeFileSync(path.join(outDir, windowsAssetName("0.2.0", "portable")), "portable");
+  const portableName = windowsAssetName("0.2.0", "portable");
+  const portableBytes = Buffer.from("portable");
+  fs.writeFileSync(path.join(outDir, portableName), portableBytes);
   fs.writeFileSync(path.join(outDir, windowsAssetName("0.2.0", "setup")), "setup");
   const archiveName = "Langnext-0.2.0-windows-x86_64.zip";
   const archiveBytes = Buffer.from("update-archive-bytes");
   const archivePath = path.join(outDir, archiveName);
   fs.writeFileSync(archivePath, archiveBytes);
 
-  const sha256 = crypto.createHash("sha256").update(archiveBytes).digest("hex");
+  const sha256 = crypto.createHash("sha256").update(portableBytes).digest("hex");
   const manifest = {
     id: "com.langnext",
     version: "0.2.0",
     platforms: {
       "windows-x86_64": {
-        url: `https://github.com/pzyyll/langnext-app/releases/download/v0.2.0/${archiveName}`,
+        url: `https://github.com/pzyyll/langnext-app/releases/download/v0.2.0/${portableName}`,
         sha256,
-        size: archiveBytes.length,
+        size: portableBytes.length,
       },
     },
   };
@@ -126,15 +128,15 @@ test("accepts valid signed manifest and rejects tampered archive, url, or signat
     const ok = validateManifest({ entryDir: fixture.dir, outDir: fixture.outDir, tag: "v0.2.0" });
     assert.equal(ok.manifest.version, "0.2.0");
 
-    // Tampered archive bytes fail hash/size verification.
-    const archivePath = path.join(fixture.outDir, "Langnext-0.2.0-windows-x86_64.zip");
-    const original = fs.readFileSync(archivePath);
-    fs.writeFileSync(archivePath, Buffer.from("modified-bytes-of-diff"));
+    // Tampered portable bytes fail hash/size verification.
+    const portablePath = path.join(fixture.outDir, windowsAssetName("0.2.0", "portable"));
+    const original = fs.readFileSync(portablePath);
+    fs.writeFileSync(portablePath, Buffer.from("modified-bytes-of-diff"));
     assert.throws(
       () => validateManifest({ entryDir: fixture.dir, outDir: fixture.outDir, tag: "v0.2.0" }),
-      /does not match archive/,
+      /does not match portable archive/,
     );
-    fs.writeFileSync(archivePath, original);
+    fs.writeFileSync(portablePath, original);
 
     // Bad signature fails fail-closed.
     const sigPath = path.join(fixture.outDir, "latest.json.sig");
@@ -145,6 +147,31 @@ test("accepts valid signed manifest and rejects tampered archive, url, or signat
     assert.throws(
       () => validateManifest({ entryDir: fixture.dir, outDir: fixture.outDir, tag: "v0.2.0" }),
       /does not match nsh\.json updater\.publicKey/,
+    );
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test("rejects a manifest that names the updater archive instead of the portable zip", () => {
+  const fixture = makeTempFixture();
+  try {
+    writeValidFixture(fixture);
+    const manifestPath = path.join(fixture.outDir, "latest.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    manifest.platforms["windows-x86_64"].url =
+      "https://github.com/pzyyll/langnext-app/releases/download/v0.2.0/Langnext-0.2.0-windows-x86_64.zip";
+    const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2));
+    fs.writeFileSync(manifestPath, manifestBytes);
+    const sig = crypto.sign(
+      null,
+      Buffer.concat([Buffer.from("nsh-updater-manifest\0"), manifestBytes]),
+      fixture.privateKey,
+    );
+    fs.writeFileSync(path.join(fixture.outDir, "latest.json.sig"), sig.toString("base64"));
+    assert.throws(
+      () => validateManifest({ entryDir: fixture.dir, outDir: fixture.outDir, tag: "v0.2.0" }),
+      /does not match expected/,
     );
   } finally {
     fs.rmSync(fixture.dir, { recursive: true, force: true });

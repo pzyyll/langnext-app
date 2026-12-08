@@ -165,6 +165,12 @@ export function validateManifest({
   expectedGithub = EXPECTED_GITHUB_REPO,
 }) {
   const artifacts = validateArtifacts({ entryDir, outDir, tag, expectedGithub });
+  // The release publishes one zip: the portable archive the manifest names. nsh package
+  // still writes the updater archive, but only as nsh update-manifest's input, so the
+  // manifest's URL, size and SHA-256 must describe the portable file.
+  const portableName = windowsAssetName(artifacts.cfg.version, "portable");
+  const portablePath = path.join(outDir, portableName);
+  const portableStat = assertNonEmptyFile(portablePath, "portable archive");
   const manifestPath = path.join(outDir, "latest.json");
   const sigPath = path.join(outDir, "latest.json.sig");
 
@@ -211,22 +217,22 @@ export function validateManifest({
 
   const expectedBaseUrl =
     baseUrl ?? `https://github.com/${artifacts.cfg.updater.github}/releases/download/${tag}`;
-  const expectedAssetUrl = `${expectedBaseUrl.replace(/\/+$/, "")}/${artifacts.archiveName}`;
+  const expectedAssetUrl = `${expectedBaseUrl.replace(/\/+$/, "")}/${portableName}`;
   if (asset.url !== expectedAssetUrl) {
     fail(`Manifest asset URL "${asset.url}" does not match expected "${expectedAssetUrl}".`);
   }
 
-  if (asset.size !== artifacts.archiveStat.size) {
+  if (asset.size !== portableStat.size) {
     fail(
-      `Manifest asset size ${asset.size} does not match archive size ${artifacts.archiveStat.size}.`,
+      `Manifest asset size ${asset.size} does not match portable archive size ${portableStat.size}.`,
     );
   }
 
-  const archiveBytes = fs.readFileSync(artifacts.archivePath);
-  const actualSha256 = crypto.createHash("sha256").update(archiveBytes).digest("hex");
+  const portableBytes = fs.readFileSync(portablePath);
+  const actualSha256 = crypto.createHash("sha256").update(portableBytes).digest("hex");
   if (asset.sha256 !== actualSha256) {
     fail(
-      `Manifest asset sha256 "${asset.sha256}" does not match archive sha256 "${actualSha256}".`,
+      `Manifest asset sha256 "${asset.sha256}" does not match portable archive sha256 "${actualSha256}".`,
     );
   }
 

@@ -83,6 +83,12 @@ jobs:
             --notes .nsh/out/release-notes.md \
             --base-url "https://github.com/pzyyll/langnext-app/releases/download/$TAG" \
             --out .nsh/out
+          portable="$(node .mise/scripts/verify-windows-release.mjs --print-asset portable)"
+          node .mise/scripts/sign-windows-manifest.mjs \
+            --manifest .nsh/out/latest.json \
+            --asset "$portable" \
+            --base-url "https://github.com/pzyyll/langnext-app/releases/download/$TAG" \
+            --key "$keyfile"
 
       - name: Verify update manifest and signature
         shell: bash
@@ -97,13 +103,11 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          archive="$(node .mise/scripts/verify-windows-release.mjs --stage manifest --tag "$TAG" --print-archive)"
           portable="$(node .mise/scripts/verify-windows-release.mjs --print-asset portable)"
           setup="$(node .mise/scripts/verify-windows-release.mjs --print-asset setup)"
           gh release upload "$TAG" \
             "$portable" \
             "$setup" \
-            "$archive" \
             .nsh/out/latest.json.sig \
             --clobber
           gh release upload "$TAG" \
