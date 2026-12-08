@@ -1,0 +1,77 @@
+name: Package macOS
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to package and attach
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to package and attach
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    # macOS builds are architecture-specific: `nsh package` builds the runner on the host
+    # it runs on, and only an x86_64 host produces the Intel app. This is GitHub's last
+    # x86_64 macOS image, scheduled for retirement in August 2027.
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+
+      - name: Check release metadata
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: node .mise/scripts/verify-macos-release.mjs --stage metadata --tag "$TAG"
+
+      - name: Install development dependencies
+        shell: bash
+        run: mise trust && mise run setup
+
+      # `mise run package` fetches the pinned Intel ONNX Runtime (sha256-checked) into
+      # `.nsh/cache/` when the machine has none, so this host needs no Homebrew and no
+      # 16-minute source build.
+      - name: Package the macOS build
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .nsh/out
+          mise run package -- --target macos
+
+      - name: Check the macOS artifacts
+        shell: bash
+        run: node .mise/scripts/verify-macos-release.mjs --stage artifacts
+
+      - name: Archive the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$(node .mise/scripts/verify-macos-release.mjs --stage artifacts --print-archive)"
+          # `ditto` keeps the bundle's metadata and signature intact; `zip` loses extended
+          # attributes and the app stops verifying.
+          ditto -c -k --sequesterRsrc --keepParent .nsh/out/Langnext.app ".nsh/out/$archive"
+          ls -l ".nsh/out/$archive"
+
+      - name: Upload the macOS artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          archive="$(node .mise/scripts/verify-macos-release.mjs --stage artifacts --print-archive)"
+          gh release upload "$TAG" ".nsh/out/$archive" --clobber
