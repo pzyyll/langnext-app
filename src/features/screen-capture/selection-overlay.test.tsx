@@ -44,3 +44,20 @@ test("screen selection: a drag on a display left of the primary reports screen c
   expect(x).toBeGreaterThanOrEqual(-1600);
   expect(y).toBeGreaterThanOrEqual(-200);
 });
+
+test("screen selection: a reverse drag confirms a positive rectangle", async () => {
+  const app = await open(HARNESS, { width: 480, height: 140, platform: "macos" });
+  await app.waitFor("id:selection-display");
+  const display =
+    app
+      .texts()
+      .find((line) => line.startsWith("display:"))
+      ?.slice("display:".length) ?? "";
+
+  await app.drag(`id:screen-selection-surface-${display}`, { x: -100, y: -50 });
+  await app.waitUntil(() => app.texts().some((line) => line.startsWith("confirm:")));
+  const answer = app.texts().find((line) => line.startsWith("confirm:"))!;
+  const [, , width, height] = answer.slice("confirm:".length).split(",").map(Number);
+  expect(width).toBeGreaterThan(0);
+  expect(height).toBeGreaterThan(0);
+});

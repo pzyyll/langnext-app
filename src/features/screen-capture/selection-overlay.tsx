@@ -1,6 +1,23 @@
-import { signal, Text, View, type Bounds, type Point } from "nsh";
+import {
+  Canvas,
+  signal,
+  Text,
+  token,
+  View,
+  type Bounds,
+  type CanvasPaint,
+  type CanvasSize,
+  type Point,
+} from "nsh";
 import { Window, type Display } from "nsh/desktop";
 import { t } from "nsh/i18n";
+
+/** Minimal 2D drawing target used by the selection overlay and its unit tests. */
+export interface SelectionCanvasContext {
+  fillStyle: CanvasPaint;
+  clearRect(x: number, y: number, w: number, h: number): void;
+  fillRect(x: number, y: number, w: number, h: number): void;
+}
 
 /** One drag in progress: where it started and where the pointer is, in the surface's own points. */
 interface SelectionDrag {
@@ -23,24 +40,95 @@ export interface ScreenSelectionSurfaceProps {
   onCancel: () => void;
 }
 
+/** Thickness and dash length of the selection frame, aligned with Win32 `screen_capture/windows.rs`. */
+const FRAME_STROKE = 1;
+const FRAME_DASH = 6;
+// Pure black and white raster dashes keep the boundary readable over any screen content.
+const FRAME_DARK_DASH = "#000000";
+const FRAME_LIGHT_DASH = "#ffffff";
+
 /**
- * The same color at a given alpha, for the surface's dimming.
- *
- * A theme token arrives as `#rrggbb` or `#rrggbbaa`; appending a suffix to the latter would
- * build a ten-digit value the renderer rejects, so the alpha is replaced instead.
+ * Paints the selection edge as alternating dark and light dashes, matching Windows
+ * `draw_selection_frame`. Dash positions come from the display origin, so resizing reveals or
+ * hides dashes instead of sliding them.
  */
-export function withAlpha(color: string, alpha: string): string {
-  const match = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(color.trim());
-  if (match === null) return color;
-  const hex = color.trim().slice(1);
-  const rgb =
-    hex.length === 3
-      ? hex
-          .split("")
-          .map((part) => part + part)
-          .join("")
-      : hex.slice(0, 6);
-  return `#${rgb}${alpha}`;
+function drawSelectionFrame(
+  cx: SelectionCanvasContext,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): void {
+  const width = right - left;
+  const height = bottom - top;
+  if (width <= 0 || height <= 0) return;
+  const stroke = Math.max(1, Math.min(FRAME_STROKE, width / 2, height / 2));
+
+  const edges: readonly [from: number, to: number, horizontal: boolean, band: number][] = [
+    [left, right, true, top],
+    [top, bottom, false, right - stroke],
+    [left, right, true, bottom - stroke],
+    [top, bottom, false, left],
+  ];
+
+  for (const [from, to, horizontal, band] of edges) {
+    let index = Math.floor(from / FRAME_DASH);
+    while (index * FRAME_DASH < to) {
+      const dashStart = Math.max(index * FRAME_DASH, from);
+      const dashEnd = Math.min((index + 1) * FRAME_DASH, to);
+      if (dashEnd > dashStart) {
+        cx.fillStyle = ((index % 2) + 2) % 2 === 0 ? FRAME_DARK_DASH : FRAME_LIGHT_DASH;
+        if (horizontal) {
+          cx.fillRect(dashStart, band, dashEnd - dashStart, stroke);
+        } else {
+          cx.fillRect(band, dashStart, stroke, dashEnd - dashStart);
+        }
+      }
+      index += 1;
+    }
+  }
+}
+
+/**
+ * Paints the non-selection black transparent mask around `selection` and the dashed frame around
+ * the selection edge, keeping the interior completely clear.
+ */
+export function drawSelectionOverlay(
+  cx: SelectionCanvasContext,
+  size: CanvasSize,
+  selection: Bounds | null,
+  maskColor: string,
+): void {
+  const width = Math.max(0, size.width);
+  const height = Math.max(0, size.height);
+  cx.clearRect(0, 0, width, height);
+  if (width <= 0 || height <= 0) return;
+
+  cx.fillStyle = maskColor;
+  if (selection === null || selection.size.width < 1 || selection.size.height < 1) {
+    cx.fillRect(0, 0, width, height);
+    return;
+  }
+
+  const left = Math.max(0, Math.min(width, Math.round(selection.origin.x)));
+  const top = Math.max(0, Math.min(height, Math.round(selection.origin.y)));
+  const right = Math.max(0, Math.min(width, Math.round(selection.origin.x + selection.size.width)));
+  const bottom = Math.max(
+    0,
+    Math.min(height, Math.round(selection.origin.y + selection.size.height)),
+  );
+  if (right - left < 1 || bottom - top < 1) {
+    cx.fillRect(0, 0, width, height);
+    return;
+  }
+
+  // Four non-overlapping outer bands leave the selected rectangle completely unmasked.
+  if (top > 0) cx.fillRect(0, 0, width, top);
+  if (bottom < height) cx.fillRect(0, bottom, width, height - bottom);
+  if (left > 0) cx.fillRect(0, top, left, bottom - top);
+  if (right < width) cx.fillRect(right, top, width - right, bottom - top);
+
+  drawSelectionFrame(cx, left, top, right, bottom);
 }
 
 /** The animated outline of a drag: normalized so either direction reads the same. */
@@ -86,6 +174,7 @@ export function ScreenSelectionSurface(props: ScreenSelectionSurfaceProps) {
     const current = drag();
     // A drag belongs to the display it started on, as the capture does.
     if (!current || current.display !== display.id) return;
+    if (current.current.x === point.x && current.current.y === point.y) return;
     drag.set({ ...current, current: point });
   };
 
@@ -148,9 +237,7 @@ export function ScreenSelectionSurface(props: ScreenSelectionSurfaceProps) {
           >
             <View
               testID={`screen-selection-surface-${display().id}`}
-              class="relative flex-1"
-              // The dimming, the crosshair and the selection outline are pointer-driven colors.
-              style={{ backgroundColor: withAlpha(props.backdropColor, "66") }}
+              class="relative flex-1 cursor-crosshair"
               onPressDown={(event) => {
                 mouseDrag = false;
                 begin(display(), event.pagePosition);
@@ -164,26 +251,21 @@ export function ScreenSelectionSurface(props: ScreenSelectionSurfaceProps) {
                 if (!mouseDrag) end(display(), event.pagePosition);
               }}
             >
+              <Canvas
+                testID={`screen-selection-canvas-${display().id}`}
+                class="pointer-events-none absolute inset-0"
+                draw={(cx, size) => {
+                  drawSelectionOverlay(cx, size, local(), token("overlay"));
+                }}
+              />
               <View
-                class="absolute top-4 self-center rounded-full px-3 py-1"
+                class="pointer-events-none absolute top-4 self-center rounded-full px-3 py-1"
                 style={{ backgroundColor: props.backdropColor }}
               >
                 <Text class="text-xs" style={{ color: props.textColor }}>
                   {t("ocr.capture.instructionMacos")}
                 </Text>
               </View>
-              <If when={local() !== null}>
-                <View
-                  class="absolute border-2"
-                  style={{
-                    left: local()?.origin.x ?? 0,
-                    top: local()?.origin.y ?? 0,
-                    width: local()?.size.width ?? 0,
-                    height: local()?.size.height ?? 0,
-                    borderColor: props.accentColor,
-                  }}
-                />
-              </If>
             </View>
           </Window>
         );
