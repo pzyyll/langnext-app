@@ -207,10 +207,14 @@ test("provider storage: credential write failure leaves storage empty until retr
 test("provider storage: delayed duplicate Save disables resubmission without duplicate records", async () => {
   let resolveProvidersWrite!: () => void;
   let providerWriteCount = 0;
+  // The hold starts only once the test asks for it: a write held during draft preparation
+  // would block the preparation itself, which is the same deadlock one step earlier.
+  let holdProvidersWrite = false;
   const mock = createStorageMock({ "settings.language": "en" }, (key) => {
     if (key === PROVIDERS_STORAGE_KEY) {
       providerWriteCount += 1;
-      if (providerWriteCount === 1) {
+      if (holdProvidersWrite) {
+        holdProvidersWrite = false;
         return new Promise<void>((resolve) => {
           resolveProvidersWrite = resolve;
         });
@@ -227,6 +231,7 @@ test("provider storage: delayed duplicate Save disables resubmission without dup
 
   await prepareOpenAIDraftWithModel(app, "OpenAI Slow Save", "sk-slow", "m-slow");
 
+  holdProvidersWrite = true;
   const firstSave = app.press("id:save-channel-button");
   await app.waitUntil(() => providerWriteCount === 1);
   expect(app.enabled("id:save-channel-button")).toBe(false);
