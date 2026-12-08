@@ -13,6 +13,11 @@ on:
         description: Existing release tag to package and attach
         required: true
         type: string
+      ref:
+        description: Commit, branch or tag to package (defaults to the release tag)
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -27,7 +32,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag }}
+          # A release tag created before this workflow existed cannot build itself, so a
+          # manual dispatch may name the ref to package while still attaching to `tag`.
+          ref: ${{ inputs.ref || inputs.tag }}
           persist-credentials: false
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
