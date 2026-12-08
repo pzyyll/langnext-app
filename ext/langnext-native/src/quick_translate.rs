@@ -11,6 +11,9 @@ use nsh_core::prelude::*;
 
 pub mod selection_gesture;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 #[cfg(windows)]
 use selection_gesture::{
     CursorShape, DragPhase, DragSample, DragThreshold, PhysicalPoint, SelectionDragRecognizer,
@@ -92,6 +95,8 @@ pub struct SelectionGestureEvent {
 }
 
 /// At most this many gestures wait for the engine thread; older ones are dropped.
+/// The Windows event source is its only caller until the macOS tap lands.
+#[cfg_attr(not(windows), allow(dead_code))]
 const MAX_PENDING_GESTURES: usize = 4;
 
 /// Raw Input mouse button-down flags: left, right, middle, back (4) and forward (5).
@@ -224,6 +229,21 @@ impl DoubleCopyRecognizer {
             *mask |= bit;
         } else {
             *mask &= !bit;
+        }
+    }
+
+    /// Sets the modifiers a platform reports as flags rather than as their own keys.
+    ///
+    /// macOS reports Command through the event's flags, so its tap syncs the same bits the
+    /// Windows path sets from `VK_CONTROL` transitions; the pair then needs `Command+C` twice.
+    #[cfg(target_os = "macos")]
+    pub fn set_platform_modifiers(&mut self, ctrl: bool, alt: bool, shift: bool) {
+        self.ctrl_mask = if ctrl { 0b100 } else { 0 };
+        self.alt_mask = if alt { 0b100 } else { 0 };
+        self.shift_mask = if shift { 0b100 } else { 0 };
+        self.win_mask = 0;
+        if alt || shift {
+            self.pending = None;
         }
     }
 
@@ -423,6 +443,8 @@ impl<T> LatestSignal<T> {
         })
     }
 
+    /// The Windows Raw Input path is the only caller until the macOS tap lands.
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn send_latest(&self, value: T) {
         let waker = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -537,6 +559,8 @@ impl GestureQueue {
         })
     }
 
+    /// The Windows Raw Input path is its only caller until the macOS tap lands.
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn send(&self, event: SelectionGestureEvent) {
         let waker = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1031,9 +1055,14 @@ fn platform_start_double_copy(session: Arc<WorkerSession>) -> Result<Box<dyn FnO
     })
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn platform_start_double_copy(session: Arc<WorkerSession>) -> Result<Box<dyn FnOnce()>, String> {
+    macos::start_double_copy(session)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_start_double_copy(_session: Arc<WorkerSession>) -> Result<Box<dyn FnOnce()>, String> {
-    Err("Double copy is only supported on Windows.".to_owned())
+    Err("Double copy is not available on this platform.".to_owned())
 }
 
 #[cfg(windows)]
@@ -1085,9 +1114,14 @@ fn platform_start_pointer_press(session: Arc<PressSession>) -> Result<Box<dyn Fn
     })
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn platform_start_pointer_press(session: Arc<PressSession>) -> Result<Box<dyn FnOnce()>, String> {
+    macos::start_pointer_press(session)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_start_pointer_press(_session: Arc<PressSession>) -> Result<Box<dyn FnOnce()>, String> {
-    Err("Pointer press monitoring is only supported on Windows.".to_owned())
+    Err("Pointer press monitoring is not available on this platform.".to_owned())
 }
 
 /// One press-owning mouse hook, with the recognizer and cursor it compares against.
@@ -1340,7 +1374,14 @@ fn platform_start_selection_gesture(
     }))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn platform_start_selection_gesture(
+    session: Arc<GestureSession>,
+) -> Result<Box<dyn FnOnce()>, String> {
+    macos::start_selection_gesture(session)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_start_selection_gesture(
     _session: Arc<GestureSession>,
 ) -> Result<Box<dyn FnOnce()>, String> {
@@ -1615,6 +1656,66 @@ mod tests {
             stop();
             assert!(session.is_stopped());
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_command_plus_c_twice_reports_one_pair() {
+        let mut recognizer = DoubleCopyRecognizer::new();
+        let start = Instant::now();
+        recognizer.set_platform_modifiers(true, false, false);
+        assert!(recognizer.handle_raw_key(VK_C, true, start, 7).is_none());
+        assert!(
+            recognizer
+                .handle_raw_key(VK_C, false, start + Duration::from_millis(20), 7)
+                .is_none()
+        );
+        let decision = recognizer
+            .handle_raw_key(VK_C, true, start + Duration::from_millis(80), 9)
+            .expect("a second Command+C inside the window is a pair");
+        assert_eq!(decision.seq_before_first, 7);
+        assert_eq!(decision.seq_at_second, 9);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_a_shifted_or_slow_copy_is_not_a_pair() {
+        let mut recognizer = DoubleCopyRecognizer::new();
+        let start = Instant::now();
+        // Shift stays down: the chord is Command+Shift+C, which is not the copy trigger.
+        for _ in 0..2 {
+            recognizer.set_platform_modifiers(true, false, true);
+            assert!(
+                recognizer
+                    .handle_raw_key(VK_C, true, start + Duration::from_millis(10), 7)
+                    .is_none()
+            );
+            assert!(
+                recognizer
+                    .handle_raw_key(VK_C, false, start + Duration::from_millis(20), 7)
+                    .is_none()
+            );
+        }
+
+        // Two plain presses further apart than the window are two first presses, not a pair.
+        let mut recognizer = DoubleCopyRecognizer::new();
+        recognizer.set_platform_modifiers(true, false, false);
+        assert!(recognizer.handle_raw_key(VK_C, true, start, 7).is_none());
+        assert!(
+            recognizer
+                .handle_raw_key(VK_C, false, start + Duration::from_millis(20), 7)
+                .is_none()
+        );
+        assert!(
+            recognizer
+                .handle_raw_key(
+                    VK_C,
+                    true,
+                    start + MAX_DOUBLE_COPY_INTERVAL + Duration::from_millis(1),
+                    9,
+                )
+                .is_none()
+        );
     }
 
     #[test]

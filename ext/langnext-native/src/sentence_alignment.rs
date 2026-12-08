@@ -5,7 +5,7 @@ use std::{borrow::Cow, collections::HashMap};
 use nsh_core::prelude::*;
 use unicode_segmentation::UnicodeSegmentation;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod semantic;
 
 /// Matched UTF-16 ranges between the source text and one visible target prose block.
@@ -34,7 +34,7 @@ pub struct SemanticModelAsset {
     pub url: String,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 async fn semantic_worker<T: Send + 'static>(
     operation: impl FnOnce(&std::path::Path) -> T + Send + 'static,
 ) -> Result<T, String> {
@@ -58,28 +58,33 @@ impl SentenceAlignmentNative {
         align_blocks(&source_text, &target_blocks)
     }
 
+    /// Whether the host can load ONNX Runtime, so the local model can run at all.
+    pub fn runtime_available() -> bool {
+        crate::onnx_runtime::load()
+    }
+
     /// Lists the Windows offline model files without issuing any requests.
     pub fn model_assets() -> Vec<SemanticModelAsset> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         return semantic::assets();
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         Vec::new()
     }
 
     /// Whether the pinned model files are present with their expected sizes, without hashing them.
     pub async fn model_ready() -> bool {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         return semantic_worker(semantic::ready).await.unwrap_or(false);
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         false
     }
 
     /// Writes a bounded chunk to the temporary file for a model asset.
     pub async fn append_model_chunk(id: u32, offset: u32, chunk: Vec<u8>) -> Result<(), String> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         return semantic_worker(move |directory| semantic::append(directory, id, offset, &chunk))
             .await?;
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = (id, offset, chunk);
             Err("Semantic alignment is not available on this platform.".into())
@@ -88,9 +93,9 @@ impl SentenceAlignmentNative {
 
     /// Checks the downloaded file against the pinned digest before publishing it.
     pub async fn finish_model_asset(id: u32) -> Result<(), String> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         return semantic_worker(move |directory| semantic::finish(directory, id)).await?;
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = id;
             Err("Semantic alignment is not available on this platform.".into())
@@ -99,21 +104,21 @@ impl SentenceAlignmentNative {
 
     /// Removes interrupted temporary downloads without removing installed files.
     pub async fn clean_model_download() {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         let _ = semantic_worker(semantic::cleanup).await;
     }
 
     /// Prepares the verified local semantic model runtime without network access.
     pub async fn prepare_semantic_model() -> bool {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         return semantic_worker(semantic::prepare).await.unwrap_or(false);
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         false
     }
 
     /// Frees the prepared semantic model runtime; the next alignment prepares it again.
     pub async fn release_semantic_model() {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         let _ = blocking(semantic::release).await;
     }
 
@@ -122,12 +127,12 @@ impl SentenceAlignmentNative {
         source_text: String,
         target_blocks: Vec<Option<String>>,
     ) -> Result<Option<Vec<SentenceAlignmentPair>>, String> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         return semantic_worker(move |directory| {
             semantic::align(directory, &source_text, &target_blocks)
         })
         .await?;
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = (source_text, target_blocks);
             Ok(None)

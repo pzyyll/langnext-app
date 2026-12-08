@@ -13,6 +13,7 @@ import { Select, type SelectItem } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { buildTooltip } from "../../components/ui/tooltip";
 import { canOpenLogsFolder, openLogsFolder } from "../../platform/logs";
+import { canCaptureScreen } from "../../platform/screen-capture";
 import { logLevel, type LogLevel } from "../../services/log";
 import {
   getIntegrationRegistry,
@@ -35,7 +36,7 @@ import { QuickTranslateSection } from "./quick-translate-section";
 import { ShortcutsSection } from "./shortcuts-section";
 import { WordbookSection } from "./wordbook-section";
 import { selectSilentLaunch, silentLaunch, silentLaunchError } from "./silent-launch";
-import type { TranslationShortcutId, TranslationShortcutSetting } from "./shortcuts";
+import type { TranslationShortcutSettings } from "./shortcuts";
 import { selectTransparency, transparency, transparencyError } from "./transparency";
 
 export type SettingsSection =
@@ -433,7 +434,7 @@ export function SettingsPage(props: {
   platformOs?: string;
   onNavigateToModels?: () => void;
   onRegisterLeaveGuard?: (guard: NavigationLeaveGuard) => () => void;
-  shortcuts?: Record<TranslationShortcutId, TranslationShortcutSetting>;
+  shortcuts?: TranslationShortcutSettings;
 }) {
   const compact = () => windowSize().width < 860;
   const currentOs = () => props.platformOs ?? platform.os;
@@ -804,12 +805,12 @@ export function SettingsPage(props: {
                     selected={selectedChannel()}
                     onSelect={(id) => selectedChannel.set(id)}
                     notice={() =>
-                      currentOs() !== "windows" ? (
+                      !canCaptureScreen(currentOs()) ? (
                         <Text
-                          testID="settings-ocr-windows-only"
+                          testID="settings-ocr-capture-unavailable"
                           class="px-1 text-xs text-muted-foreground"
                         >
-                          {t("settings.ocr.windowsOnly")}
+                          {t("settings.ocr.captureUnavailable")}
                         </Text>
                       ) : null
                     }

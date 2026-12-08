@@ -394,15 +394,17 @@ test("logs: opens the logs folder and reports a folder that cannot open", async 
   await narrow.press("id:nav-settings");
   expect(narrow.shows("id:settings-open-logs")).toBe(true);
 
+  // Finder opens the folder too, so macOS keeps the action.
   const mac = await open(APP_ENTRY, {
     ...viewport,
     platform: "macos",
     storage: { "settings.language": "en" },
+    modules: { "langnext-native": { "AppPathsNative.openLogsFolder": () => true } },
   });
   await mac.press("id:nav-settings");
   expect(mac.shows("id:settings-general-options-card")).toBe(true);
   expect(mac.shows("id:settings-log-level")).toBe(true);
-  expect(mac.shows("id:settings-open-logs")).toBe(false);
+  expect(mac.shows("id:settings-open-logs")).toBe(true);
 });
 
 test("log level: warns by default and keeps the level the user chooses", async () => {
@@ -593,19 +595,154 @@ test("selection copy: a failed write keeps the fallback off and can be retried",
   expect(app.shows("id:settings-selection-copy-error")).toBe(false);
 });
 
-test("double copy: shows Windows-only opt-in off by default, hides outside Windows, and surfaces startup or enable failures", async () => {
+test("selection permission: asks for Accessibility access only where the read needs it", async () => {
+  let requests = 0;
+  let opened = "";
+  const denied = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "SelectionTextNative.permission": () => "denied",
+        "SelectionTextNative.requestPermission": () => {
+          requests += 1;
+          return "denied";
+        },
+      },
+      nsh: {
+        openUrl: (url: string) => {
+          opened = url;
+          return { opened: true };
+        },
+      },
+    },
+  });
+  await denied.press("id:nav-settings");
+  await denied.press("id:settings-nav-shortcuts");
+  await denied.waitFor("id:settings-permissions-card");
+  await denied.waitFor("id:settings-selection-permission-denied");
+  expect(denied.texts()).toContain(t("settings.selectionPermission.denied"));
+  expect(denied.texts()).toContain(t("settings.permissions.notAllowed"));
+
+  await denied.press("id:settings-selection-permission-open");
+  await denied.waitUntil(() => requests === 1);
+  expect(opened).toBe(
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+  );
+
+  // Once granted the row stays and says so, with nothing left to fix.
+  const granted = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "SelectionTextNative.permission": () => "granted",
+        "SystemPermissionsNative.screenRecording": () => "granted",
+        "SystemPermissionsNative.inputMonitoring": () => "granted",
+      },
+    },
+  });
+  await granted.press("id:nav-settings");
+  await granted.press("id:settings-nav-shortcuts");
+  await granted.waitFor("id:settings-permissions-card");
+  await granted.waitUntil(() => granted.texts().includes(t("settings.permissions.allowed")));
+  expect(granted.shows("id:settings-selection-permission-denied")).toBe(false);
+  expect(granted.shows("id:settings-selection-permission-open")).toBe(false);
+
+  // Windows reads the selection without a grant, so it has no permission list.
+  const windows = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules: { "langnext-native": { "SelectionTextNative.permission": () => "denied" } },
+  });
+  await windows.press("id:nav-settings");
+  await windows.press("id:settings-nav-shortcuts");
+  await windows.waitFor("id:settings-translation-shortcuts-card");
+  expect(windows.shows("id:settings-permissions-card")).toBe(false);
+});
+
+test("system permissions: ask for the screen and the event stream on macOS only", async () => {
+  let opened = "";
+  const denied = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "SelectionTextNative.permission": () => "granted",
+        "SystemPermissionsNative.screenRecording": () => "denied",
+        "SystemPermissionsNative.inputMonitoring": () => "denied",
+      },
+      nsh: {
+        openUrl: (url: string) => {
+          opened = url;
+          return { opened: true };
+        },
+      },
+    },
+  });
+  await denied.press("id:nav-settings");
+  await denied.press("id:settings-nav-shortcuts");
+  await denied.waitFor("id:settings-screenRecording-permission-denied");
+  await denied.waitFor("id:settings-inputMonitoring-permission-denied");
+  await denied.press("id:settings-screenRecording-permission-open");
+  await denied.waitUntil(() => opened.includes("Privacy_ScreenCapture"));
+
+  const granted = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "SelectionTextNative.permission": () => "granted",
+        "SystemPermissionsNative.screenRecording": () => "granted",
+        "SystemPermissionsNative.inputMonitoring": () => "granted",
+      },
+    },
+  });
+  await granted.press("id:nav-settings");
+  await granted.press("id:settings-nav-shortcuts");
+  await granted.waitFor("id:settings-screenRecording-permission-status");
+  await granted.waitUntil(() => granted.texts().includes(t("settings.permissions.allowed")));
+  expect(granted.shows("id:settings-screenRecording-permission-denied")).toBe(false);
+  expect(granted.shows("id:settings-screenRecording-permission-open")).toBe(false);
+
+  // Windows takes both directly, so it has no permission list.
+  const windows = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "SystemPermissionsNative.screenRecording": () => "denied",
+        "SystemPermissionsNative.inputMonitoring": () => "denied",
+      },
+    },
+  });
+  await windows.press("id:nav-settings");
+  await windows.press("id:settings-nav-shortcuts");
+  await windows.waitFor("id:settings-translation-shortcuts-card");
+  expect(windows.shows("id:settings-permissions-card")).toBe(false);
+});
+
+test("double copy: offers the opt-in off by default and surfaces startup or enable failures", async () => {
   const macApp = await open(APP_ENTRY, {
     ...viewport,
     platform: "macos",
     storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": { "QuickTranslateNative.onDoubleCopy": () => () => {} },
+    },
   });
   await macApp.press("id:nav-settings");
   await macApp.press("id:settings-nav-shortcuts");
-  await macApp.waitFor("id:settings-shortcuts-windows-only");
-  expect(macApp.shows("id:settings-copy-card")).toBe(false);
-  expect(macApp.shows("id:settings-selection-copy-switch")).toBe(false);
-  expect(macApp.shows("id:settings-quick-translate-shortcut")).toBe(false);
-  expect(macApp.shows("id:settings-translation-shortcuts-card")).toBe(false);
+  await macApp.waitFor("id:settings-translation-shortcuts-card");
+  // macOS listens through its event tap, so the opt-in is there too.
+  expect(macApp.shows("id:settings-copy-card")).toBe(true);
+  expect(macApp.shows("id:settings-quick-translate-shortcut")).toBe(true);
+  expect(macApp.shows("id:settings-selection-translate-shortcut")).toBe(true);
+  expect(macApp.shows("id:settings-screenshot-translate-shortcut")).toBe(true);
 
   const winApp = await open(APP_ENTRY, {
     ...viewport,
@@ -1642,11 +1779,17 @@ test("ocr settings: an open priority tooltip does not swallow Escape for the rem
   expect(app.shows("id:settings-ocr-row-baidu")).toBe(true);
 });
 
-test("ocr settings: explains the capture platform on simulated macOS", async () => {
-  const app = await open(APP_ENTRY, { ...viewport, platform: "macos" });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
-  await app.waitFor("id:settings-ocr-windows-only");
+test("ocr settings: only a platform without capture explains itself", async () => {
+  const mac = await open(APP_ENTRY, { ...viewport, platform: "macos" });
+  await mac.press("id:nav-settings");
+  await mac.press("id:settings-nav-ocr");
+  await mac.waitFor("id:settings-ocr-empty");
+  expect(mac.shows("id:settings-ocr-capture-unavailable")).toBe(false);
+
+  const linux = await open(APP_ENTRY, { ...viewport, platform: "linux" });
+  await linux.press("id:nav-settings");
+  await linux.press("id:settings-nav-ocr");
+  await linux.waitFor("id:settings-ocr-capture-unavailable");
 });
 
 test("ocr settings: keeps an unavailable saved model and offers Models recovery", async () => {
@@ -4313,14 +4456,38 @@ function fakePaddleModules(options: {
   };
 }
 
+/** The pinned PP-OCRv6 Small manifest the channel ships: 31.1 MB in three files. */
+const PADDLE_PINNED_ASSETS = [
+  {
+    id: 0,
+    bytes: 9_880_512,
+    sha256: "d".repeat(64),
+    url: "https://paddle.test/pp-ocrv6_small_det.onnx",
+  },
+  {
+    id: 1,
+    bytes: 21_159_378,
+    sha256: "e".repeat(64),
+    url: "https://paddle.test/pp-ocrv6_small_rec.onnx",
+  },
+  {
+    id: 2,
+    bytes: 74_947,
+    sha256: "f".repeat(64),
+    url: "https://paddle.test/ppocrv6_dict.txt",
+  },
+];
+
 test("PaddleOCR settings: adds unconfigured on Windows, downloads with progress, cancels, retries, and enables automatically", async () => {
   // Default pinned manifest reports 31.1 MB offline with 0 requests on add/open.
+  // The size line comes from the pinned manifest, not from the host binary.
   const pinnedApp = await open(APP_ENTRY, {
     ...viewport,
     platform: "windows",
     storage: { "settings.language": "en" },
     modules: {
       "langnext-native": {
+        "PaddleOcrNative.modelAssets": () => PADDLE_PINNED_ASSETS,
         "PaddleOcrNative.modelReady": async () => false,
       },
     },
@@ -4614,20 +4781,29 @@ test("PaddleOCR settings: retry recovery, re-add offline reuse, save error retry
   expect(installed).toBe(false);
 });
 
-test("PaddleOCR settings: hides download on non-Windows hosts and localizes copy in zh-CN", async () => {
-  const macApp = await open(APP_ENTRY, {
+test("PaddleOCR settings: hides download where ONNX Runtime is missing and localizes copy in zh-CN", async () => {
+  // A host without ONNX Runtime has to say why instead of offering the download.
+  const unsupported = await open(APP_ENTRY, {
     ...viewport,
     platform: "macos",
     storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.runtimeAvailable": () => false,
+        "PaddleOcrNative.modelAssets": () => PADDLE_PINNED_ASSETS,
+        "PaddleOcrNative.modelReady": async () => false,
+      },
+    },
   });
-  await macApp.press("id:nav-settings");
-  await macApp.press("id:settings-nav-ocr");
-  await macApp.press("id:settings-ocr-add");
-  await macApp.waitFor("id:settings-ocr-option-paddle");
-  await macApp.press("id:settings-ocr-option-paddle");
-  await macApp.waitFor("id:settings-paddle-unsupported");
-  expect(macApp.shows("id:settings-paddle-download")).toBe(false);
-  expect(macApp.texts()).toContain("PaddleOCR works on Windows only.");
+  await unsupported.press("id:nav-settings");
+  await unsupported.press("id:settings-nav-ocr");
+  await unsupported.press("id:settings-ocr-add");
+  await unsupported.waitFor("id:settings-ocr-option-paddle");
+  await unsupported.press("id:settings-ocr-option-paddle");
+  await unsupported.waitFor("id:settings-ocr-detail-card");
+  await unsupported.waitFor("id:settings-paddle-unsupported");
+  expect(unsupported.shows("id:settings-paddle-download")).toBe(false);
+  expect(unsupported.texts()).toContain("On-device recognition needs Windows or macOS.");
 
   const zhApp = await open(APP_ENTRY, {
     ...viewport,
@@ -4649,6 +4825,7 @@ test("PaddleOCR settings: hides download on non-Windows hosts and localizes copy
     },
     modules: {
       "langnext-native": {
+        "PaddleOcrNative.modelAssets": () => PADDLE_PINNED_ASSETS,
         "PaddleOcrNative.modelReady": async () => false,
       },
     },
@@ -4683,6 +4860,12 @@ test("PaddleOCR desktop: renders detail panel cleanly in light and dark appearan
             },
           },
         }),
+      },
+      modules: {
+        "langnext-native": {
+          "PaddleOcrNative.modelAssets": () => PADDLE_PINNED_ASSETS,
+          "PaddleOcrNative.modelReady": async () => false,
+        },
       },
     });
     await app.press("id:nav-settings");

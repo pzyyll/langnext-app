@@ -5,6 +5,9 @@ use nsh_core::prelude::*;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 #[cfg(all(windows, test))]
 mod desktop_tests;
 
@@ -60,6 +63,15 @@ impl SelectionTextResult {
     }
 }
 
+/// Whether the system lets this app read other apps' selections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum SelectionPermission {
+    /// The system grants the read.
+    Granted,
+    /// The user has to allow the app in the system's privacy settings.
+    Denied,
+}
+
 /// Native selection reader: one on-demand read of the foreground control.
 #[module]
 pub struct SelectionTextNative;
@@ -71,7 +83,7 @@ impl SelectionTextNative {
     /// # Rust
     ///
     /// The string identifies the top-level window and its focused control. It is not a
-    /// numeric handle. Outside Windows there is never a target.
+    /// numeric handle. Outside Windows and macOS there is never a target.
     pub fn snapshot() -> Option<String> {
         platform_snapshot()
     }
@@ -81,12 +93,31 @@ impl SelectionTextNative {
         platform_is_current(&target)
     }
 
-    /// Reads the selection captured in `target`. If allowed, try Copy when UI Automation lacks selection support.
+    /// Whether the system lets this app read other apps' selections.
     ///
     /// # Rust
     ///
-    /// The read runs on a blocking worker so UI Automation stays off the engine thread.
-    /// A worker failure is `unavailable`.
+    /// Windows reads UI Automation without a grant, so it is always [`SelectionPermission::Granted`].
+    pub fn permission() -> SelectionPermission {
+        platform_permission()
+    }
+
+    /// Asks the system for the grant `permission` reports, once per launch.
+    ///
+    /// # Rust
+    ///
+    /// Windows needs no grant, so the answer stays [`SelectionPermission::Granted`].
+    pub fn request_permission() -> SelectionPermission {
+        platform_request_permission()
+    }
+
+    /// Reads the selection captured in `target`. If allowed, try Copy when the platform's
+    /// selection API lacks the text.
+    ///
+    /// # Rust
+    ///
+    /// The read runs on a blocking worker so UI Automation and the Accessibility API stay off
+    /// the engine thread. A worker failure is `unavailable`.
     pub async fn read(target: String, allow_copy_fallback: bool) -> SelectionTextResult {
         let joined = blocking(move || read_target(&target, allow_copy_fallback)).await;
         match joined {
@@ -99,12 +130,46 @@ impl SelectionTextNative {
     }
 }
 
+fn platform_permission() -> SelectionPermission {
+    #[cfg(target_os = "macos")]
+    {
+        if macos::permission() {
+            SelectionPermission::Granted
+        } else {
+            SelectionPermission::Denied
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        SelectionPermission::Granted
+    }
+}
+
+fn platform_request_permission() -> SelectionPermission {
+    #[cfg(target_os = "macos")]
+    {
+        if macos::request_permission() {
+            SelectionPermission::Granted
+        } else {
+            SelectionPermission::Denied
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        SelectionPermission::Granted
+    }
+}
+
 fn platform_snapshot() -> Option<String> {
     #[cfg(windows)]
     {
         windows::snapshot()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::snapshot()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
     }
@@ -115,7 +180,11 @@ fn platform_is_current(target: &str) -> bool {
     {
         windows::is_current(target)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::is_current(target)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = target;
         false
@@ -127,7 +196,11 @@ pub(crate) fn read_target(target: &str, allow_copy_fallback: bool) -> SelectionT
     {
         windows::read_target(target, allow_copy_fallback)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::read_target(target, allow_copy_fallback)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (target, allow_copy_fallback);
         SelectionTextResult::unavailable()

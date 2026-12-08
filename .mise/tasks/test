@@ -3,4 +3,5 @@
 set -euo pipefail
 
 cargo test --manifest-path ext/langnext-native/Cargo.toml
+node --test .mise/scripts/*.test.mjs
 nsh test . "$@"

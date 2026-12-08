@@ -1,6 +1,8 @@
 app:
   name: Langnext
   menu:
+    edit: 编辑
+    window: 窗口
     label: 应用菜单
     checkForUpdates: 检查更新…
     about: 关于
@@ -133,7 +135,7 @@ settings:
     alignmentPendingEnable: 下载完成后自动开启
     alignmentPrepareFailed: 无法加载对齐模型。
     alignmentSaveError: 无法保存译文对照设置，请重试。
-    windowsOnly: 译文对照仅在 Windows 上可用。
+    localOnly: 本地句对齐需要 Windows 或 macOS。
   theme:
     title: 主题
   appearance:
@@ -184,10 +186,26 @@ settings:
     clear: 删除「%{action}」快捷键
     reset: 恢复「%{action}」默认快捷键
     invalid: 请用 Ctrl、Alt 或 Win（可加 Shift）搭配字母、数字或 F1–F11。Ctrl+C 保留用于复制。
+    invalidMacos: 请用 ⌘、⌥ 或 ⇧ 搭配字母、数字或 F1–F11。⌘C 保留用于复制。
     unavailable: 此快捷键不可用，请试试其他组合。
     inactive: 此快捷键未生效，请录制其他组合。
     saveError: 无法保存快捷键，请检查存储后重试。
-    windowsOnly: 全局快捷键仅在 Windows 上可用。
+    unavailableOnPlatform: 此平台不提供翻译快捷键。
+  permissions:
+    accessibility: 辅助功能
+    screenRecording: 屏幕录制
+    inputMonitoring: 输入监视
+    allowed: 已允许
+    notAllowed: 未允许
+  systemPermissions:
+    screenRecording: 请允许“屏幕录制”，Langnext 才能翻译屏幕区域。
+    inputMonitoring: 请允许“输入监视”，Langnext 才能读取双击复制与拖选。
+    open: 打开设置
+    recheck: 重新检查
+  selectionPermission:
+    denied: 请允许“辅助功能”访问，Langnext 才能读取选中的文字。
+    open: 打开辅助功能设置
+    recheck: 重新检查
   selectionCopy:
     label: 模拟复制获取文本
     description: 无法直接读取选区时尝试复制。这可能替换剪贴板内容；终端里没有选区时会收到 Ctrl+C。
@@ -200,6 +218,9 @@ settings:
   doubleCopy:
     label: 双击 Ctrl+C 快速翻译
     description: 连续按两次 Ctrl+C 会读取复制的文本，并使用已启用的预设进行翻译。
+    labelMacos: 双击 ⌘C 快速翻译
+    descriptionMacos: 连续按两次 ⌘C 会读取复制的文本，并使用已启用的预设进行翻译。
+    enableErrorMacos: 无法启动双击复制监听。请在系统设置的「输入监视」中允许 Langnext 后重试。
     enableError: 无法启动 Windows 双击复制监听，该功能已保持关闭。
     saveError: 无法保存双击复制设置，请重试。
   ocr:
@@ -252,7 +273,7 @@ settings:
       accurate_basic: 高精度版
       general: 标准含位置版
       accurate: 高精度含位置版
-    windowsOnly: 屏幕截取仅支持 Windows。
+    captureUnavailable: 此平台不支持屏幕截取。
     emptyTitle: 暂未添加任何 OCR 识别渠道
     emptyChannels: 可添加的渠道
     emptyAdd: 添加 %{name}
@@ -568,6 +589,7 @@ settings:
 ocr:
   capture:
     instruction: 拖动选择区域 · Tab 切换显示器 · 空格与回车确认 · Esc 取消
+    instructionMacos: 拖动选择区域 · Esc 取消
   failure:
     unconfigured: 请先在设置中配置 OCR，或换一种方式获取文本。
     invalidImage: 无法读取截取的图片，请重新选择区域。
@@ -583,7 +605,7 @@ ocr:
     googleFailed: Google Cloud Vision 失败。请重试。
     noText: 所选区域未发现文字。
     timeout: OCR 超时，请重试。
-    paddleUnsupported: PaddleOCR 仅支持 Windows。
+    paddleUnsupported: 本地识别需要 Windows 或 macOS。
     paddleUnavailable: PaddleOCR 需要先在设置中下载本地模型。
     paddleBusy: PaddleOCR 正忙，请重试。
     paddleFailed: PaddleOCR 识别失败，请重试。

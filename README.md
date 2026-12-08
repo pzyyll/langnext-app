@@ -15,20 +15,19 @@ Langnext is a desktop translation and dictionary app built around a floating Qui
 
 ### Quick Translate & Selection Capture
 
-- **Floating Workspace.** Summon Quick Translate (`Alt+Shift+D` on Windows or from the system tray) even while the main window stays hidden.
-- **Windows Selection Triggers.** Capture text via the Translate Selection shortcut (`Alt+D`, using UI Automation with optional `Ctrl+C` fallback), a floating translate button after dragging over text, or double-copy (`Ctrl+C × 2`).
-- **Reading & Verification.** Use offline sentence alignment on Windows (Multilingual E5 Small) to highlight matching source and translated sentences, toggle Markdown rendering, and back-translate results.
+- **Floating Workspace.** Summon Quick Translate (`Alt+Shift+D` on Windows, `⇧⌘D` on macOS, or from the tray) even while the main window stays hidden.
+- **Selection & Copy Triggers.** Capture text on Windows and macOS via the Translate Selection shortcut (`Alt+D` on Windows via UI Automation, `⇧⌘T` on macOS via the Accessibility API, both with optional simulated copy fallback), a floating translate button after dragging over text, or double-copy (`Ctrl+C × 2` on Windows, `⌘C × 2` on macOS).
+- **Reading & Verification.** Use local offline sentence alignment on Windows and macOS (Multilingual E5 Small) to highlight matching source and translated sentences, toggle Markdown rendering, and back-translate results.
 
 ### OCR & Screenshot Translation
 
-- **Screen & Image Input.** Capture a screen region on Windows (`Alt+S` or from the tray) or paste an image directly into Quick Translate.
-- **Multi-Channel Recognition.** Run ordered OCR channels with automatic backup fallback across Windows built-in offline **PaddleOCR** (`PP-OCRv6 Small`), multimodal vision models, Baidu OCR, and Google Cloud Vision.
+- **Screen & Image Input.** Capture a screen region on Windows (`Alt+S`) or macOS (`⇧⌘S`), launch from the tray, or paste an image directly into Quick Translate.
+- **Multi-Channel Recognition.** Run ordered OCR channels with automatic backup fallback across built-in offline **PaddleOCR** (`PP-OCRv6 Small`, on Windows and macOS), multimodal vision models, Baidu OCR, and Google Cloud Vision.
 
 ### Local MDX & AI Dictionary
 
 - **Offline MDX/MDD Dictionaries.** Import local `.mdx` files or folders with companion `.mdd` resources and local indexing to view full HTML entries, images, and audio offline.
 - **Contextual AI Dictionary.** Look up selected words together with their surrounding sentence using an AI model.
-- **Unified Lookup Drawer.** Preview phonetics and open the dictionary inline for single-word queries, or select text across Quick Translate (`Alt+D` in the popup) to compare local books and online tabs in a docked drawer (`Alt+Left` to go back, `Esc` to dismiss).
 
 ### Text-to-Speech
 

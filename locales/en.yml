@@ -1,6 +1,8 @@
 app:
   name: Langnext
   menu:
+    edit: Edit
+    window: Window
     label: App menu
     checkForUpdates: Check for Updates…
     about: About
@@ -133,7 +135,7 @@ settings:
     alignmentPendingEnable: Turns on after download
     alignmentPrepareFailed: Could not load the alignment model.
     alignmentSaveError: Could not save sentence alignment. Try again.
-    windowsOnly: Sentence alignment is available on Windows only.
+    localOnly: Sentence alignment needs Windows or macOS.
   theme:
     title: Theme
   appearance:
@@ -184,10 +186,26 @@ settings:
     clear: Clear shortcut for %{action}
     reset: Restore default shortcut for %{action}
     invalid: Use Ctrl, Alt, or Win (with optional Shift) and a letter, digit, or F1–F11. Ctrl+C is reserved for copying.
+    invalidMacos: Use Command, Option, or Shift and a letter, digit, or F1–F11. Command+C is reserved for copying.
     unavailable: This shortcut is unavailable. Try another combination.
     inactive: This shortcut is inactive. Record another combination.
     saveError: Could not save the shortcut. Check storage and try again.
-    windowsOnly: Global shortcuts are available on Windows only.
+    unavailableOnPlatform: Translation shortcuts are not available on this platform.
+  permissions:
+    accessibility: Accessibility
+    screenRecording: Screen Recording
+    inputMonitoring: Input Monitoring
+    allowed: Allowed
+    notAllowed: Not allowed
+  systemPermissions:
+    screenRecording: Allow Screen Recording so Langnext can translate a screen region.
+    inputMonitoring: Allow Input Monitoring so Langnext can read a double copy or a dragged selection.
+    open: Open Settings
+    recheck: Check Again
+  selectionPermission:
+    denied: Allow Accessibility access so Langnext can read the selected text.
+    open: Open Accessibility Settings
+    recheck: Check Again
   selectionCopy:
     label: Simulate Copy to Get Text
     description: When the selection cannot be read directly, try copying it. This can replace your clipboard contents, and a terminal without a selection receives Ctrl+C.
@@ -200,6 +218,9 @@ settings:
   doubleCopy:
     label: Double-copy Quick Translate (Ctrl+C × 2)
     description: Reads copied text after two quick Ctrl+C presses and translates it with your enabled presets.
+    labelMacos: Double-copy Quick Translate (⌘C × 2)
+    descriptionMacos: Reads copied text after two quick Command+C presses and translates it with your enabled presets.
+    enableErrorMacos: Could not start the double-copy listener. Allow Input Monitoring in System Settings, then try again.
     enableError: Could not start the Windows double-copy listener. The listener stays off.
     saveError: Could not save the double-copy setting. Check storage and try again.
   ocr:
@@ -252,7 +273,7 @@ settings:
       accurate_basic: Accurate Basic
       general: General with Location
       accurate: Accurate with Location
-    windowsOnly: Screen capture works on Windows only.
+    captureUnavailable: Screen capture is not available on this platform.
     emptyTitle: No OCR channels yet
     emptyChannels: Available channels
     emptyAdd: Add %{name}
@@ -568,6 +589,7 @@ settings:
 ocr:
   capture:
     instruction: Drag to select · Tab switches display · Space and Enter confirm · Esc cancels
+    instructionMacos: Drag to select · Esc cancels
   failure:
     unconfigured: Configure OCR in Settings, or choose another way to get the text.
     invalidImage: The captured image could not be read. Select the area again.
@@ -583,7 +605,7 @@ ocr:
     googleFailed: Google Cloud Vision failed. Try again.
     noText: No text was found in the selected area.
     timeout: OCR timed out. Try again.
-    paddleUnsupported: PaddleOCR works on Windows only.
+    paddleUnsupported: On-device recognition needs Windows or macOS.
     paddleUnavailable: PaddleOCR needs the local model downloaded in Settings.
     paddleBusy: PaddleOCR is busy. Try again.
     paddleFailed: PaddleOCR failed. Try again.

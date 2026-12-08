@@ -20,7 +20,7 @@ import {
   type LocalDictionaryRuntime,
 } from "../../platform/dictionary-native";
 import { appFontStyle } from "../settings/font";
-import { resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
+import { canEmbedFullEntry, resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
 import { createDictionaryAudio, type DictionaryAudio } from "./dictionary-audio";
 import {
   buildIsolatedEntryDocument,
@@ -33,6 +33,7 @@ const READY_TIMEOUT_MS = 2_000;
 
 export {
   FULL_ENTRY_JAVASCRIPT_APPROVED,
+  canEmbedFullEntry,
   resolveFullEntryAvailability,
   type FullEntryAvailability,
 } from "./dictionary-full-entry-policy";
@@ -405,7 +406,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     loadedKey = key;
     const checkAvailable = props.webViewAvailable ?? (() => WebView.available());
     if (props.readOnly) {
-      if (platform.os !== "windows") {
+      if (!canEmbedFullEntry(platform.os)) {
         fallback("unavailable");
         return;
       }

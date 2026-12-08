@@ -102,6 +102,26 @@ test("local dictionary settings: adds, previews, removes, and persists sources",
   });
 });
 
+test("local dictionary settings: macOS offers the native picker too", async () => {
+  const app = await open(APP_ENTRY, {
+    ...VIEWPORT,
+    platform: "macos",
+    storage: { "settings.language": "en" },
+  });
+
+  await app.press("id:settings-local-add");
+  await app.waitFor("id:settings-local-add-dialog");
+  await app.press("id:settings-local-option-local");
+  await app.waitFor("id:settings-local-detail-card");
+
+  await app.press("id:settings-dictionary-local-browse");
+  await app.waitFor("id:settings-dictionary-local-browse-file");
+  await app.press("id:settings-dictionary-local-browse-file");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("/picked/one.mdx")), {
+    timeout: 3000,
+  });
+});
+
 test("local dictionary settings: a dictionary with scripts asks before it is imported", async () => {
   const app = await open(APP_ENTRY, {
     ...VIEWPORT,
@@ -655,13 +675,17 @@ test("local dictionary settings: opens the dictionary folder for a folder or an 
   await failed.waitFor("id:settings-dictionary-local-error");
   expect(failed.texts()).toContain("Could not open this dictionary folder.");
 
+  // Finder opens the folder too, so macOS keeps the action.
   const mac = await open(APP_ENTRY, {
     ...VIEWPORT,
     platform: "macos",
     storage: seededLocalStorage(),
+    modules: {
+      "langnext-native": { "AppPathsNative.openFolder": () => true },
+    },
   });
   await mac.press("id:settings-local-open-local");
   await mac.waitFor("id:settings-dictionary-local-import");
-  expect(mac.shows("id:settings-dictionary-local-open-folder-/dicts")).toBe(false);
+  expect(mac.shows("id:settings-dictionary-local-open-folder-/dicts")).toBe(true);
   expect(mac.shows("id:settings-dictionary-local-remove-folder-/dicts")).toBe(true);
 });

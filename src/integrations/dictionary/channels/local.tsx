@@ -350,7 +350,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
     return saved.enabled ? scanKey(saved.config) : null;
   });
   const total = () => sourceCount(config());
-  const canBrowse = () => platform.os === "windows";
+  const canBrowse = () => platform.os === "windows" || platform.os === "macos";
   const previewRows = computed(() => {
     const state = preview();
     return state.status === "ready" ? state.rows : [];

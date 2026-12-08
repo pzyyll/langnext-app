@@ -75,6 +75,11 @@ export function createPaddleOcrChannel(
     if (!canUsePaddleOcr(currentOs())) {
       return { ready: false, reason: t("ocr.failure.paddleUnsupported") };
     }
+    // `ort` links Windows and Apple Silicon at build time; an Intel Mac loads the
+    // library its bundle carries, so ask before offering the model.
+    if (!(await native.runtimeAvailable())) {
+      return { ready: false, reason: t("ocr.failure.paddleUnsupported") };
+    }
     if (!isPaddleOcrConfigured(config)) {
       return { ready: false, reason: t("ocr.failure.unconfigured") };
     }
@@ -90,7 +95,11 @@ export function createPaddleOcrChannel(
   }
 
   function OcrPaddleSettings(props: ChannelSettingsProps<PaddleOcrConfig>) {
-    const windows = () => canUsePaddleOcr(currentOs());
+    const supported = () => canUsePaddleOcr(currentOs());
+    const runtime = signal<boolean | null>(null);
+    // `ort` links Windows and Apple Silicon at build time; an Intel Mac loads the
+    // library its bundle carries, so ask before offering the model.
+    const windows = () => supported() && runtime() === true;
     const configured = () => isPaddleOcrConfigured(props.savedBinding.config);
     const status = () => model.status();
     const committing = signal(false);
@@ -101,9 +110,17 @@ export function createPaddleOcrChannel(
     let cancelNode: ViewRef | null = null;
     let retryNode: ViewRef | null = null;
 
-    if (windows()) {
-      void model.checkInstalled();
-    }
+    void (async () => {
+      let present = false;
+      try {
+        present = await native.runtimeAvailable();
+      } catch {
+        present = false;
+      }
+      if (!mounted) return;
+      runtime.set(present);
+      if (supported() && present) void model.checkInstalled();
+    })();
 
     cleanup(() => {
       mounted = false;

@@ -15,7 +15,9 @@ mise run setup
 mise run dev
 ```
 
-Mixed builds need a native Rust toolchain. On Windows, install Git for Windows (for Bash), Visual Studio Build Tools with Desktop development with C++, the Windows SDK, and LLVM. On macOS and Linux, make the file tasks executable with `chmod +x .mise/tasks/*` after checkout. See [NSH installation](https://nsh.dev/docs/installation).
+Mixed builds need a native Rust toolchain. On Windows, install Git for Windows (for Bash), Visual Studio Build Tools with Desktop development with C++, the Windows SDK, and LLVM. On macOS, install Xcode and its command line tools. On Linux, follow [NSH installation](https://nsh.dev/docs/installation).
+
+The first `mise run dev` on macOS compiles the desktop host at `opt-level = 3` and takes hours on an older Mac. Later starts reuse it.
 
 If MSVC reports `D8050` or `LNK1104` for temporary files, create `.nsh/tmp/`. Set `TEMP` and `TMP` to that directory's absolute path in the ignored `mise.local.toml`, under `[env]`. Keep this machine-specific override out of Git.
 
@@ -35,10 +37,38 @@ All project commands are in `.mise/tasks/`.
 | `mise run test-desktop` | Run the UI tests in desktop windows. |
 | `mise run verify` | Run formatting, lint, type checks, tests, and build. |
 | `mise run package -- --target windows` | Package the app for Windows. |
+| `mise run package` | Package the app for the platform it runs on. |
 
 The Windows package writes `.nsh/out/langnext-portable.zip` and, with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`), `.nsh/out/langnext-setup.exe`. Without Inno Setup the installer is skipped with a warning; the app directory, the zip, and `.nsh/out/Langnext.iss` are still written. The installer is not code-signed, so Windows shows an unknown-publisher prompt.
 
+The macOS package writes `.nsh/out/Langnext.app`, ad hoc signed unless `--sign` names an identity. See [macOS distribution](#macos-distribution).
+
 The first NSH check or build generates editor types in `.nsh/`. Do not edit or commit that directory. Keep the NSH CLI and Rust crate versions aligned. pnpm provides development tools only. It is not the app runtime.
+
+## macOS distribution
+
+`mise run package -- --target macos` writes an ad hoc signed `.app` that runs on this Mac only. Distribution needs a Developer ID Application certificate in the login keychain, and the app is signed with it:
+
+```sh
+mise run package -- --target macos --sign "Developer ID Application: <Team Name> (<TEAM ID>)"
+```
+
+Notarization is a separate step, and it needs an Apple ID with an app-specific password. Store the credentials in the Keychain profile `langnext-notary` once:
+
+```sh
+xcrun notarytool store-credentials langnext-notary \
+  --apple-id <Apple ID> --team-id <TEAM ID> --password <app-specific password>
+```
+
+Then submit the signed app, wait for the result, and staple the ticket:
+
+```sh
+ditto -c -k --keepParent .nsh/out/Langnext.app Langnext.zip
+xcrun notarytool submit Langnext.zip --keychain-profile langnext-notary --wait
+xcrun stapler staple .nsh/out/Langnext.app
+```
+
+Credentials never go into the repository: the Keychain profile holds them, and the identity is a command-line argument.
 
 ## Logging
 
@@ -60,7 +90,7 @@ App code logs through `createLogger` in `services/log.ts`. Native code logs thro
 - `src/features/settings/`: appearance state and the settings screen.
 - `src/services/`: the models.dev catalog client and the app's scoped logger.
 - `theme.json`: semantic light and dark tokens from the design system.
-- `ext/langnext-native/`: the app's Rust nshm. `src/lib.rs` registers native exports (`langnext-native`) for Windows cursor monitor anchor lookup and Raw Input double-copy detection.
+- `ext/langnext-native/`: the app's Rust nshm. `src/lib.rs` registers native exports (`langnext-native`): the selection reader (UI Automation on Windows, the Accessibility API on macOS), screen capture (a Win32 surface on Windows, the app's own selection windows on macOS), the system fonts, the privacy grants macOS asks for, and the Windows cursor and Raw Input helpers.
 - `ext/langnext-native/src/database/`: shared SQLite access and ordered schema migrations for `langnext.sqlite3` in the app data directory. Native features own their queries.
 - `src/platform/`: cross-display popup placement helpers and a thin wrapper over `langnext-native`.
 
@@ -68,7 +98,13 @@ App code logs through `createLogger` in `services/log.ts`. Native code logs thro
 
 The floating panel is 420 by 360 points.
 
-Global shortcut registration, mixed-DPI physical cursor anchor placement, and Raw Input (`RIDEV_INPUTSINK`, keyboard only) double-copy monitoring target Windows.
+Global shortcuts are Carbon hot keys on macOS and your global shortcut service on Windows. Pointer anchoring is per display in physical pixels: Raw Input and monitor rectangles on Windows, the event tap and Core Graphics displays on macOS. Double-copy monitoring is Raw Input on Windows and a `CGEventTap` on macOS; the drag button adds pointer and drag samples to the same tap.
+
+Local PaddleOCR and sentence alignment need ONNX Runtime. Windows and Apple Silicon Macs link the copy `ort` ships; an Intel Mac loads it at run time from `ORT_DYLIB_PATH`, the `libonnxruntime.dylib` beside the executable, or a Homebrew install. `mise run package` copies that library into `Contents/MacOS` and re-signs the bundle, so a packaged Intel build carries what it needs. When no library is found the app logs one warning and reports both features unavailable instead of failing at inference.
+
+On Intel macOS the library comes from a pinned release asset, because neither `ort` nor Homebrew offers an x86_64 build: `mise run package` reads `ORT_DYLIB_PATH`, then the copy `mise run fetch-onnxruntime` caches under `.nsh/cache/onnxruntime/`, then a Homebrew install. The fetch downloads `https://github.com/pzyyll/langnext-app/releases/download/onnxruntime-x86_64-1.32.0/libonnxruntime.dylib` once and checks its size and SHA-256 (`d8d38c8a…`), so a CI job needs no Homebrew and no 16-minute source build. Publish a new build with `mise run publish-onnxruntime`, which verifies the local library and uploads it under that tag.
+
+The same rule covers running the real-model tests: `cargo test --manifest-path ext/langnext-native/Cargo.toml --test paddle_ocr -- --ignored` with `LANGNEXT_PADDLE_OCR_TEST_MODEL_DIR`, and `cargo test --manifest-path ext/langnext-native/Cargo.toml --lib -- --ignored` with `LANGNEXT_ALIGNMENT_MODEL_DIR`. On an Intel Mac, point `ORT_DYLIB_PATH` at the fetched copy (`.nsh/cache/onnxruntime/1.32.0/libonnxruntime.dylib`) or install the runtime (`brew install onnxruntime`); `fastembed` needs ONNX Runtime 1.24 or newer.
 
 Quick Translate preferences stay in NSH `Storage` under `quickTranslate.preferences.v1`: `doubleCopyEnabled`, `autoTranslate`, `sourceLanguage`, `targetLanguage`, and ordered `{ id, presetId, templateId, collapsed }` cards. The app does not save pin state. Provider keys stay in NSH `Storage`. A DeepL preset references its key, which the app stores separately.
 
@@ -124,7 +160,11 @@ The `main-protection` ruleset rejects force pushes and deletion of `main`. Direc
 
 The bundle identifier is a development placeholder. Set it before distribution.
 
-Headless tests do not verify native dragging, caption buttons, tooltips, or platform permissions. Check those in a desktop window before release. On Windows, `mise run test-desktop` also checks that the native cursor's monitor ID matches a display reported by NSH.
+Headless tests do not verify native dragging, caption buttons, tooltips, or platform permissions. Check those in a desktop window before release. On Windows, `mise run test-desktop` also checks that the native cursor's monitor ID matches a display reported by NSH; on macOS the same command cannot yet link the native crate into the test bundle (see the parity plan).
+
+macOS asks for Accessibility, Screen Recording and Input Monitoring in System Settings. **Settings → Shortcuts** lists all three with an `Allowed` or `Not allowed` badge; a missing one adds what it unlocks, **Open Settings** and **Check Again**. The grant belongs to the binary that runs it: `mise run dev` builds its own, so it needs its own entry, and a packaged `.app` needs another.
+
+A grant is stored against the binary's exact code signature, and an ad hoc signature changes with every build. Rebuild the packaged app, or restart `mise run dev` after the host changes, and the old grant no longer matches: the app reports the permission as denied and offers the pane again. Approve it once more after the last build you test, not before it. A Developer ID signature does not have this problem because its designated requirement names the team, not a hash.
 
 ## License
 

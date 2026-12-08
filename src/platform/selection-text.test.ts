@@ -1,5 +1,9 @@
 import { expect, test } from "nsh/test";
-import { readSelectionRetrying, type SelectionTextRead } from "./selection-text";
+import {
+  canReadSelectionText,
+  readSelectionRetrying,
+  type SelectionTextRead,
+} from "./selection-text";
 
 /** Reads `answers` in order, keeping the last one, and records each read and wait. */
 function scripted(...answers: SelectionTextRead[]) {
@@ -64,4 +68,12 @@ test("selection read: text or a lost target never waits for a repeat", async () 
   expect(await readSelectionRetrying(stale.read, stale.wait)).toEqual({ status: "stale" });
   expect(stale.reads).toHaveLength(1);
   expect(stale.waits).toHaveLength(0);
+});
+
+test("selection read: the desktops that read a foreground selection offer it", () => {
+  expect(canReadSelectionText("windows")).toBe(true);
+  expect(canReadSelectionText("macos")).toBe(true);
+  expect(canReadSelectionText("linux")).toBe(false);
+  expect(canReadSelectionText("ios")).toBe(false);
+  expect(canReadSelectionText("web")).toBe(false);
 });

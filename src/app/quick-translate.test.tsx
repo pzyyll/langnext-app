@@ -516,6 +516,9 @@ test("alignment window: the model loads when the popup opens and is released whe
     },
     modules: {
       "langnext-native": {
+        "SentenceAlignmentNative.modelAssets": () => [
+          { id: 0, bytes: 471_000_000, url: "https://models.test/alignment.onnx" },
+        ],
         "SentenceAlignmentNative.modelReady": () => true,
         "SentenceAlignmentNative.prepareSemanticModel": () => {
           prepareCalls += 1;
@@ -1374,7 +1377,7 @@ test("desktop: quick window unregisters the global shortcuts on shell disposal",
   await app.waitUntil(() => app.texts().some((text) => text.includes("|unreg=3|")));
 });
 
-test("desktop: quick window warns and keeps tray fallback when global shortcut returns false or rejects, and skips non-Windows", async () => {
+test("desktop: quick window warns and keeps tray fallback when global shortcut returns false or rejects, and registers only the macOS actions", async () => {
   const denied = await open(HARNESS_ENTRY, {
     ...viewport,
     storage: {
@@ -1385,7 +1388,7 @@ test("desktop: quick window warns and keeps tray fallback when global shortcut r
   await denied.waitUntil(() =>
     denied.texts().includes(
       t("quickTranslate.shortcutUnavailable", {
-        shortcut: formatShortcut(DEFAULT_QUICK_TRANSLATE_SHORTCUT),
+        shortcut: formatShortcut(DEFAULT_QUICK_TRANSLATE_SHORTCUT, viewport.platform),
       }),
     ),
   );
@@ -1413,9 +1416,11 @@ test("desktop: quick window warns and keeps tray fallback when global shortcut r
     },
   });
   await nonWindows.waitFor("id:harness-metrics");
-  expect(nonWindows.texts().join(" ")).toContain("reg=0|");
-  // Screen selection is Windows-only, so the tray offers no Screenshot Translate item.
-  expect(nonWindows.texts().join(" ")).toContain("tray=Quick Translate,Exit");
+  // macOS registers the actions it can run, with its own Command chords.
+  expect(nonWindows.texts().join(" ")).toContain("reg=3|");
+  expect(nonWindows.texts().join(" ")).toContain("shortcuts=shift+win+d,shift+win+s,shift+win+t|");
+  // Screen capture runs on macOS too now, so the tray offers its action.
+  expect(nonWindows.texts().join(" ")).toContain("tray=Quick Translate,Screenshot Translate,Exit");
 });
 
 test("quick placement: window controller corrects shifted initial bounds once and never moves after user drag", async () => {
@@ -2385,6 +2390,23 @@ test("double copy: shell seam delivers copied text to a newly mounted popup, tra
   await failed.press("id:harness-trigger-double-copy-valid");
   expect(failed.window("quick-translate").state()).toBeNull();
   expect(failed.texts().join(" ")).toContain("dcReads=0|");
+
+  // The same refusal on macOS names Input Monitoring instead of Windows, so the message
+  // tells the user which grant to switch on.
+  const refusedMac = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      "__test.qt.platformOs": "macos",
+      "quickTranslate.preferences.v1": JSON.stringify({ version: 1, doubleCopyEnabled: true }),
+      "__test.qt.doubleCopyMode": "throw",
+      "__test.qt.doubleCopyClipboard": "Should not be read",
+    },
+  });
+  await refusedMac.waitUntil(() =>
+    refusedMac.texts().includes(t("settings.doubleCopy.enableErrorMacos")),
+  );
+  expect(refusedMac.texts()).not.toContain(t("settings.doubleCopy.enableError"));
 });
 
 test("quick window: reopening preserves completed and background in-flight translation without extra requests", async () => {
@@ -3087,7 +3109,9 @@ test("selection hint lifetime: a pointer resting on it holds it open, and leavin
     t("settings.shortcuts.selectionTranslate"),
   );
   expect(app.texts()).not.toContain(t("settings.shortcuts.selectionTranslate"));
-  expect(app.texts()).not.toContain(formatShortcut(DEFAULT_SELECTION_TRANSLATE_SHORTCUT));
+  expect(app.texts()).not.toContain(
+    formatShortcut(DEFAULT_SELECTION_TRANSLATE_SHORTCUT, viewport.platform),
+  );
 
   // A pointer resting on the hint pauses the countdown, so it stays past its three seconds.
   await app.hover("id:selection-hint-translate");
@@ -3210,7 +3234,7 @@ test("selection hint setting: a refused start or a failed write keeps the featur
   expect(failing.texts().join(" ")).toContain("sgReg=2|");
 });
 
-test("selection hint setting: outside Windows the switch is hidden and no listener starts", async () => {
+test("selection hint setting: macOS keeps the switch and starts its own listener", async () => {
   const app = await open(HARNESS_ENTRY, {
     ...viewport,
     platform: "macos",
@@ -3220,12 +3244,9 @@ test("selection hint setting: outside Windows the switch is hidden and no listen
 
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-shortcuts");
-  // A desktop target runs its own platform; only a headless run can substitute macOS.
-  if (app.shows("id:settings-copy-card")) return;
-  await app.waitFor("id:settings-shortcuts-windows-only");
-  expect(app.shows("id:settings-selection-hint-switch")).toBe(false);
-  expect(app.texts().join(" ")).toContain("sgReg=0|");
-  expect(app.window("selection-hint").state()).toBeNull();
+  await app.waitFor("id:settings-translation-shortcuts-card");
+  expect(app.shows("id:settings-selection-hint-switch")).toBe(true);
+  expect(app.texts().join(" ")).toContain("sgReg=1|");
 });
 
 test("selection controller: recognition keeps the first delivery", async () => {
@@ -3718,17 +3739,26 @@ test("quick ocr: an unsaved service shows recovery and never captures", async ()
   expect(app.requests()).toHaveLength(0);
 });
 
-test("quick ocr: no OCR action outside Windows", async () => {
-  const app = await open(HARNESS_ENTRY, {
+test("quick ocr: macOS offers the capture action, a platform without capture does not", async () => {
+  const mac = await open(HARNESS_ENTRY, {
     ...viewport,
     platform: "macos",
     storage: ocrSeed(),
     network: ocrRoutes(JSON.stringify({ text: OCR_TEXT })),
   });
+  await mac.press("id:harness-tray-quick-translate");
+  await mac.waitFor("id:quick-translate-source");
+  expect(mac.shows(OCR_BUTTON)).toBe(true);
 
-  await app.press("id:harness-tray-quick-translate");
-  await app.waitFor("id:quick-translate-source");
-  expect(app.shows(OCR_BUTTON)).toBe(false);
+  const linux = await open(HARNESS_ENTRY, {
+    ...viewport,
+    platform: "linux",
+    storage: ocrSeed(),
+    network: ocrRoutes(JSON.stringify({ text: OCR_TEXT })),
+  });
+  await linux.press("id:harness-tray-quick-translate");
+  await linux.waitFor("id:quick-translate-source");
+  expect(linux.shows(OCR_BUTTON)).toBe(false);
 });
 
 const BAIDU_REF = "qt-baidu-ref";

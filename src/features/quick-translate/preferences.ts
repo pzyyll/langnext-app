@@ -315,7 +315,11 @@ export function createQuickTranslatePreferencesStore(
       } catch {
         activeStop = null;
         doubleCopyActiveSignal.set(false);
-        const message = t("settings.doubleCopy.enableError");
+        const message = t(
+          runtime.os === "macos"
+            ? "settings.doubleCopy.enableErrorMacos"
+            : "settings.doubleCopy.enableError",
+        );
         doubleCopyErrorSignal.set(message);
         runtime.onStartupError?.(message);
       }
@@ -351,7 +355,13 @@ export function createQuickTranslatePreferencesStore(
 
       const runtime = activeRuntime;
       if (!runtime || !canUseDoubleCopy(runtime.os)) {
-        doubleCopyErrorSignal.set(t("settings.doubleCopy.enableError"));
+        doubleCopyErrorSignal.set(
+          t(
+            runtime?.os === "macos"
+              ? "settings.doubleCopy.enableErrorMacos"
+              : "settings.doubleCopy.enableError",
+          ),
+        );
         return false;
       }
 
@@ -360,7 +370,13 @@ export function createQuickTranslatePreferencesStore(
       } catch {
         activeStop = null;
         doubleCopyActiveSignal.set(false);
-        doubleCopyErrorSignal.set(t("settings.doubleCopy.enableError"));
+        doubleCopyErrorSignal.set(
+          t(
+            runtime.os === "macos"
+              ? "settings.doubleCopy.enableErrorMacos"
+              : "settings.doubleCopy.enableError",
+          ),
+        );
         return false;
       }
 

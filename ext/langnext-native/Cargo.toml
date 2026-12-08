@@ -27,6 +27,7 @@ sha2 = "0.10.9"
 unicode-casefold = "0.2.0"
 unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13.3"
+png = "0.18"
 walkdir = "2.5.1"
 
 [target.'cfg(windows)'.dependencies]
@@ -59,7 +60,41 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
 ] }
-png = "0.18"
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+# Local inference needs ort's prebuilt binaries, which exist for Apple Silicon alone.
+fastembed = { version = "7.8.0", default-features = false, features = [
+  "ort-download-binaries-native-tls",
+  "fancy-regex",
+] }
+oar-ocr = { version = "0.11.2", default-features = false }
+serde_json = "1"
+
+[target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
+# Intel Macs have no ort prebuilt binaries, so the app loads ONNX Runtime from the
+# signed copy in its bundle (or a local install) at run time.
+fastembed = { version = "7.8.0", default-features = false, features = [
+  "ort-load-dynamic",
+  "fancy-regex",
+] }
+oar-ocr = { version = "0.11.2", default-features = false }
+ort = { version = "=2.0.0-rc.15", features = ["load-dynamic"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+accessibility-sys = "0.2"
+# The directory and file pickers are native panels on both desktops.
+rfd = { version = "0.18", default-features = false }
+core-foundation = "0.10"
+objc2-app-kit = { version = "0.3.2", features = ["NSPasteboard"] }
+objc2-core-foundation = { version = "0.3.2", features = ["CFArray", "CFString"] }
+objc2-core-graphics = { version = "0.3.2", features = [
+  "CGEvent",
+  "CGEventTypes",
+  "CGRemoteOperation",
+] }
+objc2-core-text = { version = "0.3.2", features = ["CTFontManager"] }
+objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 
 [dev-dependencies]
 tempfile = "3"

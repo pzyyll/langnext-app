@@ -484,6 +484,7 @@ test("ocr channel: forwards resolved channel maxTokens to image generation", asy
 
 function fakePaddleNative(overrides: Partial<PaddleOcrNativePort> = {}): PaddleOcrNativePort {
   return {
+    runtimeAvailable: () => true,
     modelAssets: () => [],
     modelReady: async () => true,
     appendModelChunk: async () => {},
@@ -528,15 +529,44 @@ test("ocr channel: PaddleOCR checks readiness, maps outcomes, and discards late 
   ready = true;
   expect(await channel.readiness(configured, services())).toEqual({ ready: true });
 
-  // Non-Windows hosts report unsupported offline without running native OCR.
-  const macChannel = createPaddleOcrChannel({
+  // A host without ONNX Runtime reports unsupported without running native OCR.
+  const noRuntime = createPaddleOcrChannel({
     currentOs: () => "macos",
-    native: fakePaddleNative(),
+    native: fakePaddleNative({ runtimeAvailable: () => false }),
   });
-  expect(await macChannel.readiness(configured, services())).toEqual({
+  expect(await noRuntime.readiness(configured, services())).toEqual({
     ready: false,
     reason: t("ocr.failure.paddleUnsupported"),
   });
+
+  // Linux never runs local OCR.
+  const linux = createPaddleOcrChannel({
+    currentOs: () => "linux",
+    native: fakePaddleNative(),
+  });
+  expect(await linux.readiness(configured, services())).toEqual({
+    ready: false,
+    reason: t("ocr.failure.paddleUnsupported"),
+  });
+
+  // macOS has the runtime, so it runs native OCR.
+  let macRecognized = 0;
+  const macChannel = createPaddleOcrChannel({
+    currentOs: () => "macos",
+    native: fakePaddleNative({
+      modelReady: async () => true,
+      recognize: async () => {
+        macRecognized += 1;
+        return { status: "recognized", text: "macOS text" };
+      },
+    }),
+  });
+  expect(await macChannel.readiness(configured, services())).toEqual({ ready: true });
+  expect(await macChannel.execute(configured, { png: PNG }, services())).toEqual({
+    status: "recognized",
+    text: "macOS text",
+  });
+  expect(macRecognized).toBe(1);
 
   // Cancel aborts caller immediately, blocks concurrent overlap with busy, discards late text, then recovers.
   const abort = new AbortController();

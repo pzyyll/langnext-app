@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { appInfo } from "nsh";
 
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 const transparencySwitch = "role:switch[Transparent title bar]";
@@ -32,7 +33,8 @@ test("opens About from the app menu and closes it with OK", async () => {
   await app.waitFor("role:dialog[About Langnext]");
   expect(app.shows("role:menuitem[About]")).toBe(false);
   expect(app.texts()).toContain("Langnext");
-  expect(app.texts()).toContain("Version 0.1.0");
+  // The version comes from nsh.json, which release-please bumps on every release.
+  expect(app.texts()).toContain(`Version ${appInfo().version}`);
 
   await app.press("role:button[OK]");
   await app.waitUntil(() => !app.shows("id:about-dialog"));

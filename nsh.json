@@ -40,8 +40,10 @@
     "audio": true,
     "application": true,
     "homeDir": true,
-    "openUrl": true,
-    "windows": true,
+    "openUrl": { "schemes": ["https", "x-apple.systempreferences"] },
+    "windows": {
+      "overlay": true
+    },
     "fs": {
       "read": [
         "${dataDir}"

@@ -1,5 +1,10 @@
 import { platform } from "nsh";
+import { displays, Window } from "nsh/desktop";
 import { ScreenCaptureNative } from "langnext-native";
+import { createLogger } from "../services/log";
+import { finishScreenSelection, requestScreenSelection } from "../app/screen-selection";
+
+const log = createLogger("platform/screen-capture");
 
 /** Instruction line and theme colors the native selection overlay draws. */
 export interface ScreenCaptureOverlayConfig {
@@ -29,9 +34,73 @@ export interface ScreenCapturePort {
   }): Promise<ScreenCaptureOutcome>;
 }
 
-/** Screen selection uses Win32 surfaces and snapshots, so only Windows offers it. */
+/** Windows draws its own Win32 surface; macOS draws one with the app's views. */
 export function canCaptureScreen(os: string): boolean {
-  return os === "windows";
+  return os === "windows" || os === "macos";
+}
+
+/** A rectangle in the app's screen coordinates: points, origin at the primary display's top left. */
+export interface ScreenRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The rectangle to capture for a selection.
+ *
+ * `CGWindowListCreateImage` takes screen coordinates with the origin at the primary display's
+ * top left and Y growing down, which is the same space the app's displays report, so the
+ * rectangle passes through unchanged. The `primaryHeight` argument stays in the signature
+ * because the platform's own coordinate flip is the one thing this adapter owns.
+ */
+export function toCaptureRect(selection: ScreenRect, _primaryHeight: number): ScreenRect {
+  return {
+    x: selection.x,
+    y: selection.y,
+    width: selection.width,
+    height: selection.height,
+  };
+}
+
+/**
+ * Captures one rectangle of the screen as a PNG on macOS, where the selection surface is the
+ * app's own; the other desktops answer `null` and keep their native surface.
+ */
+export async function captureScreenRect(
+  selection: ScreenRect,
+  primaryHeight: number,
+): Promise<Uint8Array | null> {
+  if (platform.os !== "macos") return null;
+  const rect = toCaptureRect(selection, primaryHeight);
+  try {
+    return (await ScreenCaptureNative.captureRect(rect.x, rect.y, rect.width, rect.height)) ?? null;
+  } catch (error) {
+    log.warn("Could not capture the screen region.", error);
+    return null;
+  }
+}
+
+/** The overlay closes before the capture, so the pixels never include the surface itself. */
+const OVERLAY_CLOSE_TIMEOUT_MS = 400;
+const OVERLAY_CLOSE_POLL_MS = 8;
+
+/** Waits for every selection window to be gone, or gives up after a short bound. */
+async function waitForSelectionSurfaceClosed(displayIds: readonly string[]): Promise<void> {
+  const deadline = Date.now() + OVERLAY_CLOSE_TIMEOUT_MS;
+  const stillOpen = () =>
+    displayIds.some((id) => {
+      const state = Window.get(`screen-selection-${id}`)?.state();
+      return state !== null && state !== undefined && state.visible !== false;
+    });
+  while (stillOpen()) {
+    if (Date.now() >= deadline) {
+      log.warn("The selection surface was still visible when the capture began.");
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, OVERLAY_CLOSE_POLL_MS));
+  }
 }
 
 /** Requests are numbered so one cancellation can never end another session. */
@@ -41,6 +110,25 @@ export const ScreenCapture: ScreenCapturePort = {
   async capture({ signal, overlay }) {
     if (!canCaptureScreen(platform.os)) return { status: "unavailable" };
     if (signal?.aborted) return { status: "cancelled" };
+    if (platform.os === "macos") {
+      const selection = await requestScreenSelection(overlay);
+      if (signal?.aborted || selection === null) {
+        finishScreenSelection(null);
+        return { status: "cancelled" };
+      }
+      const primary = displays().find((display) => display.primary);
+      await waitForSelectionSurfaceClosed(displays().map((display) => display.id));
+      const png = await captureScreenRect(
+        {
+          x: selection.origin.x,
+          y: selection.origin.y,
+          width: selection.size.width,
+          height: selection.size.height,
+        },
+        primary?.bounds.size.height ?? 0,
+      );
+      return png === null ? { status: "failed" } : { status: "captured", png };
+    }
 
     const requestId = nextRequestId;
     nextRequestId += 1;

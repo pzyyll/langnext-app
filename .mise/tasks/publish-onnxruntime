@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#MISE description="Publish the pinned Intel macOS ONNX Runtime as a release asset."
+set -euo pipefail
+
+# The x86_64 macOS ONNX Runtime is built once on an Intel Mac and published here, because
+# `ort` ships no such binary and Homebrew has no bottle for it. `mise run package` reads
+# this asset; see docs/development.md.
+tag="$(node .mise/scripts/fetch-onnxruntime.mjs --publish-hint | sed -n 's/^tag: //p')"
+source_file="${1:-$(brew --prefix onnxruntime 2>/dev/null || true)/lib/libonnxruntime.dylib}"
+
+if [ ! -f "$source_file" ]; then
+  echo "publish-onnxruntime: no library at $source_file" >&2
+  echo "publish-onnxruntime: build one first (brew install onnxruntime on an Intel Mac)" >&2
+  exit 1
+fi
+
+node .mise/scripts/fetch-onnxruntime.mjs --verify "$source_file" > /dev/null
+echo "publish-onnxruntime: verified $source_file"
+
+if ! gh release view "$tag" > /dev/null 2>&1; then
+  gh release create "$tag" \
+    --title "ONNX Runtime 1.32.0 (x86_64 macOS)" \
+    --notes "Pinned ONNX Runtime for Langnext's local OCR and sentence alignment on Intel Macs. \`mise run package\` downloads and sha256-verifies this asset."
+fi
+gh release upload "$tag" "$source_file#libonnxruntime.dylib" --clobber
+gh release view "$tag" --json assets --jq '.assets[].name' | sed 's/^/publish-onnxruntime: asset /'

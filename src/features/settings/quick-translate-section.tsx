@@ -1,4 +1,4 @@
-import { setAccessibilityFocus, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, setAccessibilityFocus, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -8,7 +8,8 @@ import { Icon } from "../../components/ui/icon";
 import { Progress } from "../../components/ui/progress";
 import { Switch } from "../../components/ui/switch";
 import { buildTooltip } from "../../components/ui/tooltip";
-import { alignmentModel } from "../quick-translate/alignment-model";
+import { SentenceAlignmentNative } from "langnext-native";
+import { alignmentModel, canUseLocalAlignment } from "../quick-translate/alignment-model";
 import {
   cancelAlignmentModelDownload,
   confirmDownloadAndEnableSentenceAlignment,
@@ -32,15 +33,32 @@ export function QuickTranslateSection(props: { compact: boolean; platformOs: str
   const hint = () => t("settings.quickTranslate.alignmentHelp");
   const modelStatus = () => alignmentModel.status();
   const downloadDialogOpen = signal(false);
+  const runtime = signal<boolean | null>(null);
+  // Apple Silicon links ONNX Runtime at build time; an Intel Mac loads the library
+  // its bundle carries, so the row appears only once the library answers.
+  const available = () => canUseLocalAlignment(props.platformOs) && runtime() === true;
   let switchNode: ViewRef | null = null;
   let dialogCancelNode: ViewRef | null = null;
   let downloadCancelNode: ViewRef | null = null;
   let downloadRetryNode: ViewRef | null = null;
   let confirmedDownload = false;
 
-  if (props.platformOs === "windows" && modelStatus() === "checking") {
-    void alignmentModel.checkInstalled();
-  }
+  let mounted = true;
+  cleanup(() => {
+    mounted = false;
+  });
+
+  void (async () => {
+    let present = false;
+    try {
+      present = await SentenceAlignmentNative.runtimeAvailable();
+    } catch {
+      present = false;
+    }
+    if (!mounted) return;
+    runtime.set(present);
+    if (available() && modelStatus() === "checking") void alignmentModel.checkInstalled();
+  })();
 
   const handleSwitchChange = async (checked: boolean) => {
     if (!checked) {
@@ -55,11 +73,11 @@ export function QuickTranslateSection(props: { compact: boolean; platformOs: str
 
   return (
     <If
-      when={props.platformOs === "windows"}
+      when={available()}
       else={
         <Card class={props.compact ? "p-4" : "p-6"}>
           <Text class="text-sm text-muted-foreground">
-            {t("settings.quickTranslate.windowsOnly")}
+            {t("settings.quickTranslate.localOnly")}
           </Text>
         </Card>
       }

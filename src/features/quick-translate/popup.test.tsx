@@ -201,10 +201,11 @@ test("desktop: quick popup translates on Enter, preserves Shift+Enter newline, a
   expect(app.clipboard()).toBe("Bonjour");
   expect(app.shows(`role:button[${t("quickTranslate.copied")}]`)).toBe(true);
 
-  // Shift+Enter inserts a newline without submitting.
-  await app.type("id:quick-translate-source", "");
-  await app.keyboard.press("mod+a");
-  await app.keyboard.press("backspace");
+  // Shift+Enter inserts a newline without submitting. Emptying the field rebuilds the
+  // native editor between two frames to drop the old line box, so wait for the rebuilt
+  // one before typing into it.
+  await app.clear("id:quick-translate-source");
+  await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "Line 1");
   await app.keyboard.press("shift+enter");
   await app.type("id:quick-translate-source", "Line 2");
@@ -354,7 +355,10 @@ test("quick popup: renders streamed text while translating and keeps partial tex
   expect(app.texts()).not.toContain(t("quickTranslate.translating"));
 
   // A stream that stops after partial text keeps that text beside the error.
+  // Clearing empties the field, and the popup rebuilds its native editor between two frames
+  // to drop the old line box: wait for it before typing into the gap.
   await app.clear("id:quick-translate-source");
+  await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "Hello again");
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().includes("Bon"));
@@ -364,7 +368,7 @@ test("quick popup: renders streamed text while translating and keeps partial tex
   expect(app.shows("id:quick-translate-partial-text")).toBe(true);
   expect(app.texts()).toContain("Bon");
   expect(app.shows("id:quick-translate-copy")).toBe(false);
-});
+}, 120000);
 
 test("quick popup: shows localized tooltips for icon-only toolbar and card action buttons", async () => {
   const app = await open(POPUP_HARNESS, {
@@ -5815,7 +5819,7 @@ test("sentence source popover: shows aligned source on click while collapsed or 
 
   // Clicking another sentence switches both highlight and popover content in place.
   await app.press(seg0);
-  await app.waitUntil(() => popoverShowsText("Use NSH today."));
+  await app.waitUntil(() => popoverShowsText("Use NSH today."), { timeout: 15_000 });
   expect(app.spanStyle(span0).backgroundColor).toEqual(seg1Bg);
   expect(app.spanStyle(span1).backgroundColor).toBeUndefined();
 

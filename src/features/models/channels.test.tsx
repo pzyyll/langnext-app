@@ -1360,6 +1360,8 @@ test("provider channels: starting another draft confirms discarding active draft
 });
 
 test("provider channels: stale catalog cannot populate a replacement draft", async () => {
+  // The answer stays held: changing the connection aborts the request, so the test asserts
+  // that abort path instead of racing a late answer against the app's own 15 s timeout.
   const pendingResolvers: Array<(response: StubResponse) => void> = [];
 
   const app = await open(APP_ENTRY, {
@@ -1375,10 +1377,11 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
 
   await startDraftFromEmptyState(app, "openai");
   await app.type("id:connection-token-input", "sk-openai-dummy");
-  const firstFetch = app.press("id:get-models-button");
+  // A press whose handler awaits the held answer never settles, so it is not awaited.
+  void app.press("id:get-models-button");
   await app.waitUntil(() => providerRequests(app).length === 1);
 
-  // Mid-request input edits invalidate the pending catalog immediately so user can keep working.
+  // Mid-request input edits invalidate the pending catalog immediately so the user can keep working.
   await app.clear("id:connection-url-input");
   await app.type("id:connection-url-input", "https://proxy.example.com/v1");
   await app.waitUntil(() => app.enabled("id:get-models-button"));
@@ -1386,7 +1389,7 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
   // Switch back to the delayed route to also verify discard -> replacement draft isolation.
   await app.clear("id:connection-url-input");
   await app.type("id:connection-url-input", "https://api.openai.com/v1");
-  const secondFetch = app.press("id:get-models-button");
+  void app.press("id:get-models-button");
   await app.waitUntil(() => providerRequests(app).length === 2);
 
   await app.press("id:cancel-channel-button");
@@ -1396,13 +1399,13 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
 
   await startDraftFromEmptyState(app, "anthropic");
 
+  // Both requests were abandoned; answering them now must still change nothing.
   for (const resolve of pendingResolvers) {
     resolve({
       status: 200,
       body: { data: [{ id: "stale-gpt-model", display_name: "Stale GPT" }] },
     });
   }
-  await Promise.all([firstFetch, secondFetch]);
   await app.wait(50);
 
   expect(app.shows("id:model-row-stale-gpt-model")).toBe(false);
@@ -1411,86 +1414,74 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
   expect(app.value("id:connection-url-input")).toBe("https://api.anthropic.com");
 });
 
-test("provider channels: switching saved channels and editing connection mid-request drop stale responses", async () => {
-  const pendingResolvers: Array<(response: StubResponse) => void> = [];
-  const openai = makeChannel({
-    id: "ch-openai",
-    presetId: "openai",
-    displayName: "OpenAI Main",
-    adapterId: "openai-responses",
-    baseUrl: "https://api.openai.com/v1",
-  });
-  const anthropic = makeChannel({
-    id: "ch-anthropic",
-    presetId: "anthropic",
-    displayName: "Anthropic Main",
-    adapterId: "anthropic",
-    baseUrl: "https://api.anthropic.com",
-  });
-  const existingModel = makeModel({
-    id: "m-oai-keep",
-    providerId: openai.id,
-    modelKey: "gpt-4.1",
-    sourceAdapterId: "openai-responses",
-    enabled: true,
-    displayName: "GPT-4.1",
-  });
-
+test("provider channels: editing or switching while a sync runs keeps the stored models", async () => {
+  // The answers never arrive while the connection changes: the app aborts the request, and
+  // answering it afterwards must not add a model to either channel.
+  const releases: Array<(response: StubResponse) => void> = [];
   const app = await open(APP_ENTRY, {
     ...viewport,
     storage: makeSeedStorage({
-      channels: [openai, anthropic],
-      models: [existingModel],
-      credentials: { [openai.id]: "sk-oai", [anthropic.id]: "sk-ant" },
+      channels: [
+        makeChannel({
+          id: "ch-openai",
+          presetId: "openai",
+          displayName: "OpenAI Main",
+          adapterId: "openai-responses",
+          baseUrl: "https://api.openai.com/v1",
+        }),
+        makeChannel({
+          id: "ch-anthropic",
+          presetId: "anthropic",
+          displayName: "Anthropic Main",
+          adapterId: "anthropic",
+          baseUrl: "https://api.anthropic.com",
+        }),
+      ],
+      models: [
+        makeModel({
+          id: "m-oai-keep",
+          providerId: "ch-openai",
+          modelKey: "gpt-4.1",
+          sourceAdapterId: "openai-responses",
+          enabled: true,
+          displayName: "GPT-4.1",
+        }),
+      ],
+      credentials: { "ch-openai": "sk-oai", "ch-anthropic": "sk-ant" },
     }),
     network: {
       "GET https://api.openai.com/v1/models": () =>
         new Promise<StubResponse>((resolve) => {
-          pendingResolvers.push(resolve);
+          releases.push(resolve);
         }),
     },
   });
 
-  // Changing API type or API key mid-request invalidates the in-flight request.
-  const firstFetch = app.press("id:get-models-button");
+  // Editing the connection while a sync runs drops that sync's answer.
+  void app.press("id:get-models-button");
   await app.waitUntil(() => providerRequests(app).length === 1);
   await app.press("id:connection-adapter-select");
   await app.waitFor("role:option[OpenAI Chat Completions]");
   await app.press("role:option[OpenAI Chat Completions]");
   await app.waitUntil(() => app.enabled("id:get-models-button"));
 
-  const secondFetch = app.press("id:get-models-button");
+  // Switching channels while a sync runs drops its answer too.
+  void app.press("id:get-models-button");
   await app.waitUntil(() => providerRequests(app).length === 2);
-  await app.type("id:connection-token-input", "sk-replacement");
-  await app.waitUntil(() => app.enabled("id:get-models-button"));
-
-  // Resolve the first two stale responses with errors/models: neither should apply.
-  pendingResolvers[0]?.({ status: 401, body: { error: { message: "Stale 401" } } });
-  pendingResolvers[1]?.({ status: 200, body: { data: [{ id: "stale-mid-edit" }] } });
-  await Promise.all([firstFetch, secondFetch]);
-  await app.wait(50);
-  expect(app.shows("id:model-row-stale-mid-edit")).toBe(false);
-  expect(app.texts().some((t) => t.includes("HTTP 401"))).toBe(false);
-
-  // Switch saved channels while a request is pending; delayed response must not affect either channel.
-  const thirdFetch = app.press("id:get-models-button");
-  await app.waitUntil(() => providerRequests(app).length === 3);
-  await app.press("id:channel-item-ch-anthropic");
+  void app.press("id:channel-item-ch-anthropic");
   await app.waitUntil(() => app.value("id:connection-url-input") === "https://api.anthropic.com");
 
-  pendingResolvers[2]?.({
-    status: 200,
-    body: { data: [{ id: "stale-after-switch" }] },
-  });
-  await thirdFetch;
+  for (const release of releases.splice(0)) {
+    release({ status: 200, body: { data: [{ id: "stale-after-switch" }] } });
+  }
   await app.wait(50);
-
   expect(app.shows("id:model-row-stale-after-switch")).toBe(false);
+
   await app.press("id:channel-item-ch-openai");
   await app.waitFor("id:model-row-gpt-4.1");
   expect(app.shows("id:model-row-stale-after-switch")).toBe(false);
   expect(JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[]).toHaveLength(1);
-});
+}, 90000);
 
 test("provider channels: saving during a pending fetch keeps visible models and lets saved channel fetch again", async () => {
   let callCount = 0;

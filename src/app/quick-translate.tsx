@@ -57,9 +57,13 @@ import {
 import { selectionCopyEnabled } from "../features/settings/selection-copy";
 import {
   createTranslationShortcutSetting,
+  defaultTranslationShortcut,
   formatShortcut,
+  translationShortcutAvailable,
   type TranslationShortcutBinding,
   type TranslationShortcutId,
+  type TranslationShortcutRegistration,
+  type TranslationShortcutSettings,
 } from "../features/settings/shortcuts";
 import { canCaptureScreen, ScreenCapture } from "../platform/screen-capture";
 import { canReadSelectionText, createSelectionTextPort } from "../platform/selection-text";
@@ -114,28 +118,40 @@ export function createQuickTranslateController(
   });
 }
 
-/** Registers the Windows translation shortcuts and releases them with the shell. */
+/** Registers the translation shortcuts the platform can run, and releases them with the shell. */
 export function registerTranslationShortcuts(
   controller: QuickTranslateController,
   binding: TranslationShortcutBinding = GlobalShortcut,
   currentOs: string = platform.os,
-) {
-  // Selection does not depend on screen capture. All three actions are Windows-only.
-  if (currentOs !== "windows") return undefined;
+): TranslationShortcutRegistration | undefined {
+  // A shortcut without its action would swallow the chord and do nothing.
+  const actions: [TranslationShortcutId, () => void][] = [];
+  if (translationShortcutAvailable("quick-translate", currentOs)) {
+    actions.push(["quick-translate", controller.open]);
+  }
+  if (translationShortcutAvailable("screenshot-translate", currentOs)) {
+    actions.push(["screenshot-translate", () => void controller.startOcr()]);
+  }
+  if (translationShortcutAvailable("selection-translate", currentOs)) {
+    actions.push(["selection-translate", () => void controller.activateSelectionTranslate()]);
+  }
+  if (actions.length === 0) return undefined;
 
   const claimed = new Set<string>();
   const isRecordingInForeground = (): boolean =>
     Window.get("main")?.state()?.focused === true &&
     Object.values(settings).some((setting) => setting.recording());
   const createSetting = (id: TranslationShortcutId, onPress: () => void) =>
-    createTranslationShortcutSetting(id, binding, onPress, isRecordingInForeground, claimed);
-  const settings = {
-    "quick-translate": createSetting("quick-translate", controller.open),
-    "screenshot-translate": createSetting("screenshot-translate", () => void controller.startOcr()),
-    "selection-translate": createSetting("selection-translate", () => {
-      void controller.activateSelectionTranslate();
-    }),
-  };
+    createTranslationShortcutSetting(
+      id,
+      defaultTranslationShortcut(id, currentOs),
+      binding,
+      onPress,
+      isRecordingInForeground,
+      claimed,
+    );
+  const settings: TranslationShortcutSettings = {};
+  for (const [id, onPress] of actions) settings[id] = createSetting(id, onPress);
   const entries = Object.values(settings);
   let released = false;
   const release = () => {
@@ -148,18 +164,20 @@ export function registerTranslationShortcuts(
   const stopQuitListener = Application.on("quit", release);
   cleanup(release);
 
-  // In case a saved Quick Translate chord matches the new screenshot default, keep the
-  // existing shortcut. Each start claims its chord before awaiting native registration.
+  // In case a saved chord matches another action's new default, each start claims its chord
+  // before awaiting native registration, so the first one keeps it.
   void Promise.all(entries.map((setting) => setting.load())).then(() => {
-    void settings["quick-translate"].start().then(() => {
-      const setting = settings["quick-translate"];
-      const chord = setting.shortcut();
-      if (!released && chord !== null && setting.unavailable()) {
-        toast.warning(t("quickTranslate.shortcutUnavailable", { shortcut: formatShortcut(chord) }));
-      }
-    });
-    void settings["screenshot-translate"].start();
-    void settings["selection-translate"].start();
+    for (const [id, setting] of entries.entries()) {
+      void setting.start().then(() => {
+        if (id !== 0) return;
+        const chord = setting.shortcut();
+        if (!released && chord !== null && setting.unavailable()) {
+          toast.warning(
+            t("quickTranslate.shortcutUnavailable", { shortcut: formatShortcut(chord, currentOs) }),
+          );
+        }
+      });
+    }
   });
 
   return { settings, isRecordingInForeground };

@@ -9,6 +9,7 @@ import {
   defineSchema,
   history,
   keymap,
+  selectAll,
 } from "nsh/base";
 import { View, cleanup, effect, fontScale, keymap as appKeymap, signal, type Bounds } from "nsh";
 import { Menu } from "nsh/desktop";
@@ -272,6 +273,14 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
     "Shift-Enter": command("splitBlock"),
   });
 
+  // The editor's keymap names chords with a hyphen, and it resolves `Mod` once: naming each
+  // platform's select-all keeps the editor responding when the window runs another key map.
+  const selectAllPlugin = keymap({
+    "Mod-a": selectAll(),
+    "Ctrl-a": selectAll(),
+    "Cmd-a": selectAll(),
+  });
+
   const enterPlugin = new RichEditorPlugin("quick-translate-source-enter");
   enterPlugin.captureKeys(["Enter"], (key) => {
     if (disposed || key !== "Enter") return;
@@ -285,7 +294,14 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
     schema: SOURCE_SCHEMA,
     content: buildPlainDocJson(activeProjection.paragraphs),
     format: "json",
-    plugins: [shiftEnterPlugin, enterPlugin, highlightPlugin, history(), baseKeymap()],
+    plugins: [
+      selectAllPlugin,
+      shiftEnterPlugin,
+      enterPlugin,
+      highlightPlugin,
+      history(),
+      baseKeymap(),
+    ],
   });
 
   const syncExternalValue = (nextRaw: string) => {

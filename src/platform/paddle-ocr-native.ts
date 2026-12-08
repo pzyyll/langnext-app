@@ -7,6 +7,7 @@ export const PADDLE_OCR_MODEL_REVISION = "pp-ocrv6-small-v1";
 export const PADDLE_OCR_TOTAL_BYTES = 31_114_837;
 
 export interface PaddleOcrNativePort {
+  runtimeAvailable: () => boolean;
   modelAssets: () => PaddleOcrModelAsset[] | Promise<PaddleOcrModelAsset[]>;
   modelReady: () => Promise<boolean>;
   appendModelChunk: (id: number, offset: number, chunk: Uint8Array) => Promise<void>;
@@ -16,9 +17,12 @@ export interface PaddleOcrNativePort {
   recognize: (png: Uint8Array) => Promise<PaddleOcrResult>;
 }
 
-/** Local PaddleOCR uses ONNX Runtime CPU inference on Windows only. */
+/**
+ * Local PaddleOCR needs ONNX Runtime: Windows and Apple Silicon link it, and an
+ * Intel Mac loads the copy its bundle carries.
+ */
 export function canUsePaddleOcr(os: string): boolean {
-  return os === "windows";
+  return os === "windows" || os === "macos";
 }
 
 /** Creates an explicit, cancellable downloader controller for PaddleOCR's PP-OCRv6 Small assets. */

@@ -23,6 +23,15 @@ jobs:
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
 
+  package-macos:
+    needs: release
+    if: needs.release.outputs.release_created == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      tag: ${{ needs.release.outputs.tag_name }}
+
   package-windows:
     needs: release
     if: needs.release.outputs.release_created == 'true'

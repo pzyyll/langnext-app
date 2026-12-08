@@ -21,9 +21,37 @@ export interface SelectionTextPort {
   read(target: string): Promise<SelectionTextRead>;
 }
 
-/** Foreground selection uses UI Automation, so only Windows offers it. */
+/** Foreground selection reads UI Automation on Windows and the Accessibility API on macOS. */
 export function canReadSelectionText(os: string): boolean {
-  return os === "windows";
+  return os === "windows" || os === "macos";
+}
+
+/** Whether the system lets this app read other apps' selections. */
+export type SelectionPermission = "granted" | "denied";
+
+/** The read needs the user's grant on macOS; Windows reads without one. */
+export function usesAppleSelectionPermission(os: string): boolean {
+  return os === "macos";
+}
+
+/** The system's answer for this app; Windows needs no grant, so it is always granted. */
+export async function selectionPermission(): Promise<SelectionPermission> {
+  try {
+    return await SelectionTextNative.permission();
+  } catch (error) {
+    log.debug("Could not read the selection permission", error);
+    return "denied";
+  }
+}
+
+/** Asks the system for the grant once; the user answers in System Settings. */
+export async function requestSelectionPermission(): Promise<SelectionPermission> {
+  try {
+    return await SelectionTextNative.requestPermission();
+  } catch (error) {
+    log.debug("Could not request the selection permission", error);
+    return "denied";
+  }
 }
 
 /** How long the reader waits before asking again: providers build their tree asynchronously. */
