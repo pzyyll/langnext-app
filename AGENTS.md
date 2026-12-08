@@ -62,6 +62,8 @@ All project commands are in `.mise/tasks/`.
 | `mise run verify`                      | Run formatting, lint, type checks, tests, and build. |
 | `mise run package -- --target windows` | Package the app for Windows.                         |
 
+For edits limited to prose or plain-text files (such as Markdown or `.txt` docs with no code, locale, or config changes), run `mise run format-check` as the sole verification step and stop there; reserve `mise run check`, `mise run test`, and `mise run verify` for code, locale, or configuration changes.
+
 File tasks run under the `bash` mise picks, and on Windows that shell must come from the same MSYS installation as the `sed`, `grep` and `tr` on `PATH`: when the two differ, backslashes in task arguments are dropped and `sed -n 's/a\.b/X/p'` silently matches nothing. `mise.local.toml` pins `MISE_BASH_PATH` for this machine.
 
 ## Commits
