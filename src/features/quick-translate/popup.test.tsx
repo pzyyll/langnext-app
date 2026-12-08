@@ -5523,22 +5523,22 @@ test("sentence highlight markdown: highlights formatted spans across TextView bl
   await app.waitFor("id:quick-translate-card-card-1 >> text:const raw = 42;");
   expect(aiCalls).toBe(1);
 
-  await app.hover("id:quick-translate-card-card-1 >> id:result-seg-1");
-  const fragBg = app.viewStyle(
-    "id:quick-translate-card-card-1 >> id:result-seg-1",
-  )?.backgroundColor;
+  await app.hover(
+    "id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:First ",
+  );
+  const fragBg = app.spanStyle("id:quick-translate-card-card-1 >> id:result-seg-1").backgroundColor;
   expect(fragBg).toBeTruthy();
   expect(
-    app.viewStyle("id:quick-translate-card-card-1 >> id:result-seg-1-frag-1")?.backgroundColor,
+    app.spanStyle("id:quick-translate-card-card-1 >> id:result-seg-1-frag-1").backgroundColor,
   ).toEqual(fragBg);
   expect(
-    app.viewStyle("id:quick-translate-card-card-1 >> id:result-seg-1-frag-3")?.backgroundColor,
+    app.spanStyle("id:quick-translate-card-card-1 >> id:result-seg-1-frag-3").backgroundColor,
   ).toEqual(fragBg);
   expect(
-    app.viewStyle("id:quick-translate-card-card-1 >> id:result-seg-1-frag-5")?.backgroundColor,
+    app.spanStyle("id:quick-translate-card-card-1 >> id:result-seg-1-frag-5").backgroundColor,
   ).toEqual(fragBg);
   expect(
-    app.viewStyle("id:quick-translate-card-card-1 >> id:result-seg-2")?.backgroundColor,
+    app.spanStyle("id:quick-translate-card-card-1 >> id:result-seg-2").backgroundColor,
   ).toBeUndefined();
   expect(
     app.spanStyle(
@@ -5549,12 +5549,16 @@ test("sentence highlight markdown: highlights formatted spans across TextView bl
     app.spanStyle("id:quick-translate-source >> text:Second sentence follows.").backgroundColor,
   ).toBeUndefined();
 
-  await app.hover("id:quick-translate-card-card-1 >> id:result-seg-3");
+  await app.hover(
+    "id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:List point A1. >> nth=1",
+  );
   expect(app.spanStyle("id:quick-translate-source >> text:List point A1.").backgroundColor).toEqual(
     fragBg,
   );
 
-  await app.hover("id:quick-translate-card-card-1 >> id:result-seg-4");
+  await app.hover(
+    "id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:Table cell B2. >> nth=1",
+  );
   expect(app.spanStyle("id:quick-translate-source >> text:Table cell B2.").backgroundColor).toEqual(
     fragBg,
   );
@@ -5573,7 +5577,9 @@ test("sentence highlight markdown: highlights formatted spans across TextView bl
   expect(aiCalls).toBe(1);
 
   await app.press("id:harness-toggle-markdown");
-  await app.hover("id:quick-translate-card-card-1 >> id:result-seg-0");
+  await app.hover(
+    "id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:Summary V1 >> nth=1",
+  );
   expect(app.spanStyle("id:quick-translate-source >> text:Summary V1").backgroundColor).toEqual(
     fragBg,
   );
@@ -5685,7 +5691,9 @@ test("sentence highlight keyboard: tabs to eligible results, steps Left/Right wi
   await app.press("id:harness-toggle-markdown");
   await app.type("id:quick-translate-source", "");
   await app.keyboard.press("enter");
-  await app.waitFor("id:quick-translate-card-card-1 >> id:result-seg-1");
+  await app.waitUntil(
+    () => app.spanStyle("id:quick-translate-card-card-1 >> id:result-seg-0").fontWeight >= 600,
+  );
   let reachedMarkdownPreview = false;
   for (let i = 0; i < 16; i += 1) {
     await app.keyboard.press("tab");
@@ -5916,20 +5924,24 @@ test("sentence source popover: opens on non-link Markdown fragments, preserves l
     "First sentence has bold link 42. Second sentence follows.",
   );
   await app.keyboard.press("enter");
-  await app.waitFor("id:quick-translate-card-card-1 >> id:result-seg-1");
+  await app.waitFor(
+    "id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:Second sentence follows.",
+  );
 
   const popover = "id:quick-translate-sentence-popover";
   const popoverShowsText = (expected: string) => app.shows(`${popover} >> text:${expected}`);
 
   // Clicking a non-link formatted fragment opens the popover with the aligned source sentence.
-  await app.press("id:quick-translate-card-card-1 >> id:result-seg-0-frag-1");
+  await app.press("id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:bold");
   await app.waitFor(popover);
   expect(popoverShowsText("First sentence has bold link 42.")).toBe(true);
 
   // Close popover, then verify clicking a link fragment does not open the popover.
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows(popover));
-  await app.press("id:quick-translate-card-card-1 >> id:result-seg-0-frag-3");
+  await app.press(
+    "id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:link 42 >> nth=0",
+  );
   expect(app.shows(popover)).toBe(false);
 
   // Keyboard flow: Tab to preview, ArrowRight + Enter opens popover, ArrowRight updates in place, Escape closes.

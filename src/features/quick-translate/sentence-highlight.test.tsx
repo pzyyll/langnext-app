@@ -210,22 +210,18 @@ test("sentence highlight markdown: aligns formatted spans, preserves links and f
   const brandSoft = app.spanStyle("id:ref-brand-soft").backgroundColor;
   expect(brandSoft).toBeTruthy();
 
-  const segmentBg = (id: string, text: string) =>
-    app.viewStyle(`id:${id}`)?.backgroundColor ??
-    app.spanStyle(`id:${id} >> text:${text}`).backgroundColor;
+  const segmentBg = (id: string) => app.spanStyle(`id:${id}`).backgroundColor;
 
   // Hovering a non-link fragment highlights plain, bold, italic, link label, and source sentence together.
-  await app.hover("id:result-seg-1");
-  expect(segmentBg("result-seg-1", "First ")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1-frag-1", "bold")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1-frag-3", "italic")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1-frag-5", "link 42")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-2", "Second sentence ")).toBeUndefined();
-  expect(app.spanStyle("id:result-seg-1-frag-1 >> text:bold").fontWeight).toBeGreaterThanOrEqual(
-    600,
-  );
-  expect(app.spanStyle("id:result-seg-1-frag-3 >> text:italic").italic).toBe(true);
-  expect(app.spanStyle("id:result-seg-1-frag-5 >> text:link 42").underline).toBe(true);
+  await app.hover("id:quick-translate-result-text >> text:First ");
+  expect(segmentBg("result-seg-1")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-1-frag-1")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-1-frag-3")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-1-frag-5")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-2")).toBeUndefined();
+  expect(app.spanStyle("id:result-seg-1-frag-1").fontWeight).toBeGreaterThanOrEqual(600);
+  expect(app.spanStyle("id:result-seg-1-frag-3").italic).toBe(true);
+  expect(app.spanStyle("id:result-seg-1-frag-5").underline).toBe(true);
   expect(
     app.spanStyle(
       "id:quick-translate-source >> text:First sentence has bold italic link details 42.",
@@ -237,9 +233,9 @@ test("sentence highlight markdown: aligns formatted spans, preserves links and f
 
   // Narrow viewport keeps wrapped formatted sentence and source synchronized.
   await app.setViewport(220, 960);
-  await app.hover("id:result-seg-1-frag-3");
-  expect(segmentBg("result-seg-1", "First ")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1-frag-5", "link 42")).toEqual(brandSoft);
+  await app.hover("id:quick-translate-result-text >> text:italic");
+  expect(segmentBg("result-seg-1")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-1-frag-5")).toEqual(brandSoft);
   expect(
     app.spanStyle(
       "id:quick-translate-source >> text:First sentence has bold italic link details 42.",
@@ -248,34 +244,67 @@ test("sentence highlight markdown: aligns formatted spans, preserves links and f
   await app.setViewport(viewport.size.width, viewport.size.height);
 
   // Hovering the link fragment highlights the whole sentence, and clicking it still emits onLinkPress.
-  await app.hover("id:result-seg-1-frag-5");
-  expect(segmentBg("result-seg-1", "First ")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1-frag-5", "link 42")).toEqual(brandSoft);
-  await app.press("id:result-seg-1-frag-5", { position: { x: 4, y: 8 } });
+  await app.hover("id:quick-translate-result-text >> text:link 42 >> nth=0");
+  expect(segmentBg("result-seg-1")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-1-frag-5")).toEqual(brandSoft);
+  await app.press("id:quick-translate-result-text >> text:link 42 >> nth=0");
   expect(app.texts()).toContain("linkPressed:https://example.com");
 
   // Moving to the adjacent sentence switches both result and source highlight.
-  await app.hover("id:result-seg-2");
-  expect(segmentBg("result-seg-2", "Second sentence ")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1", "First ")).toBeUndefined();
+  await app.hover("id:quick-translate-result-text >> text:Second sentence follows.");
+  expect(segmentBg("result-seg-2")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-1")).toBeUndefined();
   expect(
     app.spanStyle("id:quick-translate-source >> text:Second sentence follows.").backgroundColor,
   ).toEqual(brandSoft);
 
   // Heading, list, and table cell align while fenced code block stays plain.
-  await app.hover("id:result-seg-0");
+  await app.hover("id:quick-translate-result-text >> text:Summary V1 >> nth=1");
   expect(app.spanStyle("id:quick-translate-source >> text:Summary V1").backgroundColor).toEqual(
     brandSoft,
   );
-  await app.hover("id:result-seg-3");
+  await app.hover("id:quick-translate-result-text >> text:List point A1. >> nth=1");
   expect(app.spanStyle("id:quick-translate-source >> text:List point A1.").backgroundColor).toEqual(
     brandSoft,
   );
-  await app.hover("id:result-seg-4");
+  await app.hover("id:quick-translate-result-text >> text:Table cell B2. >> nth=1");
   expect(app.spanStyle("id:quick-translate-source >> text:Table cell B2.").backgroundColor).toEqual(
     brandSoft,
   );
 
   await app.hover("id:outside-gap");
-  expect(segmentBg("result-seg-4", "Table cell B2.")).toBeUndefined();
+  expect(segmentBg("result-seg-4")).toBeUndefined();
+});
+
+test("sentence highlight markdown: long CJK sentence stays a single inline span without chunking and wraps naturally", async () => {
+  const cjk =
+    "自动语言检测会在你的主要语言和首选语言之间进行路由，句子对齐会高亮显示匹配的源句子和译句子，回译功能可快速检查含义。";
+  const prepared = prepareMarkdownAlignment(cjk);
+  expect(prepared).not.toBeNull();
+  const built = finalizeMarkdownAlignment("Source sentence.", prepared!, [
+    { sourceStart: 0, sourceEnd: 16, targetBlockIndex: 0, targetStart: 0, targetEnd: cjk.length },
+  ]);
+  expect(built).not.toBeNull();
+  const para = built!.document.blocks[0];
+  expect(para?.type).toBe("paragraph");
+  if (para?.type === "paragraph") {
+    expect(para.content).toHaveLength(1);
+    expect(para.content[0]?.type).toBe("custom");
+    if (para.content[0]?.type === "custom") {
+      expect((para.content[0].data as { testID?: string }).testID).toBe("result-seg-0");
+    }
+  }
+
+  const app = await open(HARNESS, viewport);
+  await app.waitFor("id:fixture-cjk-markdown");
+  await app.press("id:fixture-cjk-markdown");
+  await app.waitFor("id:quick-translate-result-text");
+
+  const brandSoft = app.spanStyle("id:ref-brand-soft").backgroundColor;
+  expect(brandSoft).toBeTruthy();
+
+  await app.setViewport(260, 960);
+  await app.hover(`id:quick-translate-result-text >> text:${cjk} >> nth=1`);
+  expect(app.spanStyle("id:result-seg-0").backgroundColor).toEqual(brandSoft);
+  expect(app.viewStyle("id:result-seg-0")).toBeNull();
 });

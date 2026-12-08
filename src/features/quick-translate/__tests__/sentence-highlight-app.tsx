@@ -4,7 +4,11 @@ import { TextView, type TextViewDocument, type TextViewLinkPressEvent } from "ns
 import { FONT_SIZE_STEPS } from "../../../components/ui/font-step";
 import { Button } from "../../../components/ui/button";
 import { AlignedTranslation, type SentenceSegment } from "../aligned-translation";
-import { buildAlignedMarkdownDocument } from "../alignment-document";
+import {
+  buildAlignedMarkdownDocument,
+  finalizeMarkdownAlignment,
+  prepareMarkdownAlignment,
+} from "../alignment-document";
 import {
   QuickTranslateSourceEditor,
   type QuickTranslateSourceHandle,
@@ -121,6 +125,33 @@ function makeMarkdownFixture(): Fixture {
   };
 }
 
+function makeCjkMarkdownFixture(): Fixture {
+  const source =
+    "Automatic language detection routes between your primary and preferred languages, sentence alignment highlights matching source and translated sentences, and back-translation quickly checks meaning.";
+  const result =
+    "自动语言检测会在你的主要语言和首选语言之间进行路由，句子对齐会高亮显示匹配的源句子和译句子，回译功能可快速检查含义。";
+  const prepared = prepareMarkdownAlignment(result)!;
+  const built = finalizeMarkdownAlignment(source, prepared, [
+    {
+      sourceStart: 0,
+      sourceEnd: source.length,
+      targetBlockIndex: 0,
+      targetStart: 0,
+      targetEnd: result.length,
+    },
+  ])!;
+  return {
+    id: `cjk-markdown:seg=${built.segments.length}`,
+    source,
+    result,
+    document: built.document,
+    pairs: built.segments.map((seg) => ({
+      segment: { id: seg.id, testID: seg.testID, start: 0, end: 0 },
+      sourceRange: { start: seg.sourceStart, end: seg.sourceEnd },
+    })),
+  };
+}
+
 function SentenceHighlightApp() {
   const fixture = signal<Fixture>(DEFAULT_FIXTURE);
   const sourceText = signal(DEFAULT_FIXTURE.source);
@@ -165,6 +196,11 @@ function SentenceHighlightApp() {
             testID="fixture-markdown"
             label="Markdown"
             onPress={() => applyFixture(makeMarkdownFixture())}
+          />
+          <Button
+            testID="fixture-cjk-markdown"
+            label="CJK Markdown"
+            onPress={() => applyFixture(makeCjkMarkdownFixture())}
           />
           <Button
             testID="focus-end"

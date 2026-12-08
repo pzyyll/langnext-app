@@ -47,10 +47,13 @@ test("dictionary selection native: emits selection text across source, output, a
   const infoLine = app.texts().find((line) => line.startsWith("mdDoc:"))!;
   expect(infoLine.startsWith("mdDoc:true:")).toBe(true);
   await app.waitFor("id:seam-aligned-md");
-  await app.drag("id:seam-aligned-md >> text:Summary V1", { x: 40, y: 0 });
+  await app.drag("id:seam-aligned-md >> text:First ephemeral sentence. Second segment follows.", {
+    x: 80,
+    y: 0,
+  });
   await app.waitUntil(() => !app.texts().includes("alignedMd:none"));
   expect(app.texts().find((line) => line.startsWith("alignedMd:"))).toContain("|true");
-  await app.press("id:result-seg-0");
+  await app.press("id:seam-aligned-md >> text:Summary V1 >> nth=1", { position: { x: 20, y: 10 } });
   await app.waitUntil(() =>
     app.texts().some((line) => line.startsWith("pressed:") && line.split(",").length >= 2),
   );

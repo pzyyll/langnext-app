@@ -4795,12 +4795,14 @@ test("alignment window: collapsed Markdown preview opens a sentence popover that
   await app.waitFor("id:quick-translate-card-card-1 >> id:quick-translate-result-preview");
   expect(app.shows("id:quick-translate-source")).toBe(false);
 
-  const seg1 = "id:quick-translate-card-card-1 >> id:result-seg-1";
+  const seg1Text =
+    "id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:他走了进去。";
+  const seg1Span = "id:quick-translate-card-card-1 >> id:result-seg-1";
   const popover = "id:quick-translate-sentence-popover";
-  await app.hover(seg1);
-  expect(app.viewStyle(seg1)?.backgroundColor).toBeTruthy();
+  await app.hover(seg1Text);
+  expect(app.spanStyle(seg1Span).backgroundColor).toBeTruthy();
 
-  await app.press(seg1);
+  await app.press(seg1Text);
   await app.waitFor(popover);
   expect(app.shows(`${popover} >> text:He stepped inside.`)).toBe(true);
 

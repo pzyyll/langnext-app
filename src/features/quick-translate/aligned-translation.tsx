@@ -156,7 +156,6 @@ export function AlignedTranslation(props: AlignedTranslationProps) {
     return (
       <Text
         testID={data?.testID}
-        copyText={text}
         role={linkUrl ? "link" : undefined}
         focusable={linkUrl ? undefined : false}
         accessibilityHint={linkUrl ? (linkTitle ?? linkUrl) : undefined}

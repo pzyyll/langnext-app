@@ -10,7 +10,6 @@ import {
 } from "./alignment-ranges";
 
 export const ALIGNMENT_SEGMENT_NODE_NAME = "sentenceAlignmentSegment";
-const MAX_CUSTOM_TEXT_RUN_CHARS = 18;
 
 export type SentenceAligner = (
   sourceText: string,
@@ -164,34 +163,6 @@ function getInlinePlainLength(node: TextViewInline): number {
   }
 }
 
-function chunkWrapFriendlyText(text: string): string[] {
-  if (text.length <= MAX_CUSTOM_TEXT_RUN_CHARS) return [text];
-  const chunks: string[] = [];
-  let start = 0;
-  while (start < text.length) {
-    const remaining = text.length - start;
-    if (remaining <= MAX_CUSTOM_TEXT_RUN_CHARS) {
-      chunks.push(text.slice(start));
-      break;
-    }
-    let end = start + MAX_CUSTOM_TEXT_RUN_CHARS;
-    const windowStr = text.slice(start, end + 1);
-    const spaceIdx = windowStr.lastIndexOf(" ");
-    if (spaceIdx > 0) {
-      end = start + spaceIdx + 1;
-    } else if (end < text.length) {
-      const code = text.charCodeAt(end - 1);
-      if (code >= 0xd800 && code <= 0xdbff) {
-        end -= 1;
-      }
-      if (end <= start) end = start + 2;
-    }
-    chunks.push(text.slice(start, end));
-    start = end;
-  }
-  return chunks;
-}
-
 function makeSegmentNode(
   fragment: SentenceFragment,
   fragmentCounters: Map<string, number>,
@@ -240,9 +211,7 @@ function splitTextInline(
     }
     if (overlapEnd > overlapStart) {
       const slice = text.slice(overlapStart - baseOffset, overlapEnd - baseOffset);
-      for (const chunk of chunkWrapFriendlyText(slice)) {
-        result.push(makeSegmentNode(seg, fragmentCounters, [{ type: "text", text: chunk }], marks));
-      }
+      result.push(makeSegmentNode(seg, fragmentCounters, [{ type: "text", text: slice }], marks));
       cursor = overlapEnd;
     }
   }
