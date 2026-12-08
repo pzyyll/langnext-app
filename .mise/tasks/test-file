@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+#MISE description="Run the headless UI tests of the given test files only."
+set -euo pipefail
+
+# `mise run test` runs the whole suite plus the Rust and node tests. While changing one
+# area, narrow the UI tests to a path or a name filter instead:
+#
+#   mise run test-file -- src/features/settings/capability-section.test.tsx
+#   mise run test-file -- src/features/settings
+#   mise run test-file -- --filter "capability detail"
+#
+# `nsh test` takes one path, a test file or a directory of them, and runs the crate's
+# `cargo test` first whatever the path is; every option passes through unmapped.
+
+if [ "$#" -eq 0 ]; then
+  echo "test-file: pass a test file, a directory of them, or --filter <name>." >&2
+  exit 1
+fi
+
+nsh test "$@"

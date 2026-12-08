@@ -58,6 +58,7 @@ All project commands are in `.mise/tasks/`.
 | `mise run icons`                       | Render app icon PNGs from their SVG sources.         |
 | `mise run catalog`                     | Refresh the models.dev snapshot the app ships.       |
 | `mise run test`                        | Run Rust tests and headless NSH tests.               |
+| `mise run test-file -- <path>`         | Run only the given test files.                       |
 | `mise run test-desktop`                | Run the UI tests in desktop windows.                 |
 | `mise run verify`                      | Run formatting, lint, type checks, tests, and build. |
 | `mise run package -- --target windows` | Package the app for Windows.                         |
