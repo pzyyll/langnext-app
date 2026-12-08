@@ -726,6 +726,48 @@ test("system permissions: ask for the screen and the event stream on macOS only"
   expect(windows.shows("id:settings-permissions-card")).toBe(false);
 });
 
+test("permissions card: matches card foreground color across light and dark appearances", async () => {
+  const openShortcuts = async (colorScheme: "light" | "dark") => {
+    const app = await open(APP_ENTRY, {
+      ...viewport,
+      platform: "macos",
+      colorScheme,
+      storage: { "settings.language": "en" },
+      modules: {
+        "langnext-native": {
+          "SelectionTextNative.permission": () => "denied",
+          "SystemPermissionsNative.screenRecording": () => "denied",
+          "SystemPermissionsNative.inputMonitoring": () => "denied",
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-shortcuts");
+    await app.waitFor("id:settings-permissions-card");
+    await app.waitFor("id:settings-selection-permission-denied");
+    return app;
+  };
+
+  const light = await openShortcuts("light");
+  const dark = await openShortcuts("dark");
+  const referenceSelector = `id:settings-translation-shortcuts-card >> text:${t("settings.shortcuts.quickTranslate")}`;
+  const expectedLightCardForeground = light.spanStyle(referenceSelector).color;
+  const expectedDarkCardForeground = dark.spanStyle(referenceSelector).color;
+
+  for (const [rowKey, nameKey] of [
+    ["selection", "settings.permissions.accessibility"],
+    ["screenRecording", "settings.permissions.screenRecording"],
+    ["inputMonitoring", "settings.permissions.inputMonitoring"],
+  ] as const) {
+    const selector = `id:settings-${rowKey}-permission-card >> text:${t(nameKey)}`;
+    const darkStyle = dark.spanStyle(selector);
+    const lightStyle = light.spanStyle(selector);
+    expect(lightStyle.color).toBe(expectedLightCardForeground);
+    expect(darkStyle.color).toBe(expectedDarkCardForeground);
+    expect(darkStyle.color).not.toBe(lightStyle.color);
+  }
+});
+
 test("double copy: offers the opt-in off by default and surfaces startup or enable failures", async () => {
   const macApp = await open(APP_ENTRY, {
     ...viewport,

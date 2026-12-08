@@ -285,7 +285,7 @@ function PermissionsCard() {
               testID={`settings-${row().key}-permission-card`}
               class="flex-row flex-wrap items-center justify-between gap-2"
             >
-              <Text class="text-sm">{t(row().nameKey)}</Text>
+              <Text class="text-sm font-medium text-card-foreground">{t(row().nameKey)}</Text>
               <If when={row().state() !== null}>
                 <Badge
                   testID={`settings-${row().key}-permission-status`}
