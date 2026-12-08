@@ -69,7 +69,7 @@ macOS takes Command chords: `⇧⌘D` opens Quick Translate, `⇧⌘S` takes a s
 
 Windows reads UI Automation and falls back to a simulated copy. macOS reads the Accessibility API and falls back to the same simulated copy.
 
-The macOS reader is `ext/langnext-native/src/selection_text/macos.rs` (landed): the focused application and control name the target, `AXSelectedText` gives the text, `kAXStringForRange` covers controls that expose only a range, and ⌘C through a HID event tap fills the gap when the control answers neither. `SelectionTextNative.permission`/`requestPermission` report and ask for the Accessibility grant, and the Shortcuts settings section shows the grant while it is missing. Checked on this Mac after the user added the running binary to Accessibility:
+The macOS reader is `ext/langnext-native/src/selection_text/macos.rs` (landed): the focused application and control name the target, `AXSelectedText` gives the text, `kAXStringForRange` covers controls that expose only a range, and ⌘C through a HID event tap fills the gap when the control answers neither. `SelectionTextNative.permission`/`requestPermission` report and ask for the Accessibility grant, and the Shortcuts section lists it with the other two grants (see [Permissions](#permissions-card-landed)). Checked on this Mac after the user added the running binary to Accessibility:
 
 | App | ⇧⌘T with the text selected | Result |
 | --- | --- | --- |
@@ -107,6 +107,12 @@ A second display is the case this one-display Mac cannot run live, so it is cove
 - **Capture.** `CGWindowListCreateImage` for the union rectangle, then crop per display; the PNG encode path and `MAX_PNG_BYTES` already exist.
 - **Coordinates.** Keep `MonitorRect` in physical pixels: multiply the AppKit point rectangle by `backingScaleFactor` per display, as the Windows adapter does with DPI.
 - **Permission.** `CGPreflightScreenCaptureAccess()` decides the `unavailable` answer; the settings section links to **Privacy & Security → Screen Recording**.
+
+### Permissions card (landed)
+
+`src/features/settings/shortcuts-section.tsx` renders one card on macOS with a row for each grant the app needs: Accessibility, Screen Recording, Input Monitoring. A row names the access and carries its state as a badge (`Allowed` / `Not allowed`), read from `SelectionTextNative.permission` and `SystemPermissionsNative.screenRecording`/`inputMonitoring`. A missing one adds what it unlocks, `Open Settings` (which also registers the app in that pane's list) and `Check Again`. Nothing is ever silently unavailable: a refused read or a native error counts as `Not allowed` and the row says so. Windows needs no grants and shows no card.
+
+Checked in the headless suites: `settings.test.tsx` covers denied rows with both buttons, the `openUrl` pane each one targets, granted rows that say `Allowed` and drop the recovery actions, and Windows with no card at all. `locales/en.yml` and `locales/zh-CN.yml` carry every string (`settings.permissions.*`).
 
 ### Double-copy (landed)
 
