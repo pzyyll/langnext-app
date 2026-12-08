@@ -64,19 +64,31 @@ if [ ! -f "$macos_svg" ]; then
   fail "missing $macos_svg"
 fi
 
-# Prefer `rsvg-convert` for the macOS icon when available so `<feDropShadow>` matches librsvg.
-if command -v rsvg-convert >/dev/null 2>&1; then
-  rsvg-convert -w "$size" -h "$size" "$macos_svg" -o "$macos_png"
-else
+# Both PNGs go through a real SVG renderer: `rsvg-convert`, then `resvg`, then
+# ImageMagick. The first two antialias curves and draw `<feDropShadow>`; the
+# `magick` the Windows mise installs carries ImageMagick's own SVG parser, which
+# leaves stepped edges and drops the shadow, so it is the last resort.
+# `cargo install resvg` adds the middle one.
+render_svg() {
+  local src="$1" out="$2" magick
+  if command -v rsvg-convert >/dev/null 2>&1; then
+    rsvg-convert -w "$size" -h "$size" "$src" -o "$out"
+    return 0
+  fi
+  if command -v resvg >/dev/null 2>&1; then
+    resvg --width "$size" --height "$size" "$src" "$out"
+    return 0
+  fi
+  echo "icons: neither rsvg-convert nor resvg is installed, and ImageMagick's own SVG renderer draws no antialiasing; run 'cargo install resvg'." >&2
   magick="$(magick_bin)"
-  "$magick" -background none "$macos_svg" -resize "${size}x${size}" -alpha on \
-    -type TrueColorAlpha "PNG32:$macos_png"
-fi
+  "$magick" -background none "$src" -resize "${size}x${size}" -alpha on \
+    -type TrueColorAlpha "PNG32:$out"
+}
+
+render_svg "$macos_svg" "$macos_png"
+render_svg "$source_svg" "$icon_png"
 
 magick="$(magick_bin)"
-
-"$magick" -background none "$source_svg" -resize "${size}x${size}" -alpha on \
-  -type TrueColorAlpha "PNG32:$icon_png"
 
 dims="$("$magick" identify -format "%wx%h" "$icon_png")"
 if [ "$dims" != "${size}x${size}" ]; then
