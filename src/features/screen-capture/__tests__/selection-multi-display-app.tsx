@@ -11,6 +11,7 @@ const DISPLAYS: Display[] = [
     primary: true,
     name: "Primary",
     scaleFactor: 2,
+    cutouts: [],
   },
   {
     id: "left",
@@ -19,6 +20,7 @@ const DISPLAYS: Display[] = [
     primary: false,
     name: "Left",
     scaleFactor: 2,
+    cutouts: [],
   },
 ];
 
