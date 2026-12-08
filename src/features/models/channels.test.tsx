@@ -1412,13 +1412,13 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
 });
 
 test("provider channels: switching saved channels and editing connection mid-request drop stale responses", async () => {
+  // While `hold` is set the stub keeps each request open, so the test can act in the
+  // middle of one; once it clears, every request gets `staleResponse` at once, including
+  // the ones the panel issues afterwards. Nothing is left pending, so the panel's own
+  // request timeout never decides the test.
+  let hold = true;
+  let staleResponse: StubResponse = { status: 200, body: {} };
   const pendingResolvers: Array<(response: StubResponse) => void> = [];
-  // Settle every request in flight: the assertions below cover all of them, and an
-  // index-based lookup breaks as soon as the panel issues one request more than the
-  // test predicted.
-  function settlePending(response: StubResponse) {
-    for (const resolve of pendingResolvers.splice(0)) resolve(response);
-  }
   const openai = makeChannel({
     id: "ch-openai",
     presetId: "openai",
@@ -1452,43 +1452,55 @@ test("provider channels: switching saved channels and editing connection mid-req
     network: {
       "GET https://api.openai.com/v1/models": () =>
         new Promise<StubResponse>((resolve) => {
-          pendingResolvers.push(resolve);
+          if (hold) pendingResolvers.push(resolve);
+          else resolve(staleResponse);
         }),
     },
   });
 
+  let issued = 0;
+  async function fetchOnce() {
+    const before = issued;
+    issued += 1;
+    void app.press("id:get-models-button");
+    await app.waitUntil(() => pendingResolvers.length > before);
+  }
+
+  /** Starts answering every request, present and future, with `response`. */
+  function settleWith(response: StubResponse) {
+    hold = false;
+    staleResponse = response;
+    for (const resolve of pendingResolvers.splice(0)) resolve(response);
+  }
+
   // Changing API type or API key mid-request invalidates the in-flight request.
-  const firstFetch = app.press("id:get-models-button");
-  await app.waitUntil(() => providerRequests(app).length === 1);
+  await fetchOnce();
   await app.press("id:connection-adapter-select");
   await app.waitFor("role:option[OpenAI Chat Completions]");
   await app.press("role:option[OpenAI Chat Completions]");
   await app.waitUntil(() => app.enabled("id:get-models-button"));
 
-  const secondFetch = app.press("id:get-models-button");
-  await app.waitUntil(() => providerRequests(app).length === 2);
+  await fetchOnce();
   await app.type("id:connection-token-input", "sk-replacement");
   await app.waitUntil(() => app.enabled("id:get-models-button"));
 
-  // Resolve the stale responses with errors and models: none should apply.
-  settlePending({ status: 401, body: { error: { message: "Stale 401" } } });
-  settlePending({ status: 200, body: { data: [{ id: "stale-mid-edit" }] } });
-  await Promise.all([firstFetch, secondFetch]);
+  // Answer the stale requests with errors and models: none should apply.
+  settleWith({ status: 401, body: { error: { message: "Stale 401" } } });
+  settleWith({ status: 200, body: { data: [{ id: "stale-mid-edit" }] } });
+  await app.waitUntil(() => app.enabled("id:get-models-button"));
   await app.wait(50);
   expect(app.shows("id:model-row-stale-mid-edit")).toBe(false);
   expect(app.texts().some((t) => t.includes("HTTP 401"))).toBe(false);
 
-  // Switch saved channels while a request is pending; delayed response must not affect either channel.
-  const thirdFetch = app.press("id:get-models-button");
-  await app.waitUntil(() => providerRequests(app).length === 3);
-  await app.press("id:channel-item-ch-anthropic");
+  // Switch saved channels while a request is pending; its answer must not affect either channel.
+  // The press is not awaited: its handler awaits the held request, and waiting for the URL
+  // below is what shows the switch happened.
+  hold = true;
+  void app.press("id:get-models-button");
+  void app.press("id:channel-item-ch-anthropic");
   await app.waitUntil(() => app.value("id:connection-url-input") === "https://api.anthropic.com");
 
-  settlePending({
-    status: 200,
-    body: { data: [{ id: "stale-after-switch" }] },
-  });
-  await thirdFetch;
+  settleWith({ status: 200, body: { data: [{ id: "stale-after-switch" }] } });
   await app.wait(50);
 
   expect(app.shows("id:model-row-stale-after-switch")).toBe(false);
