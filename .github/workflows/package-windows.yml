@@ -68,6 +68,7 @@ jobs:
             exit 1
           fi
           archive="$(node .mise/scripts/verify-windows-release.mjs --stage artifacts --tag "$TAG" --print-archive)"
+          node .mise/scripts/release-notes.mjs --tag "$TAG" --out .nsh/out/release-notes.md
           keyfile="$(mktemp "${RUNNER_TEMP:-/tmp}/nsh-update-key.XXXXXX")"
           trap 'rm -f "$keyfile"' EXIT
           node -e '
@@ -79,6 +80,7 @@ jobs:
           mise exec -- nsh update-manifest "$archive" \
             --entry . \
             --key "$keyfile" \
+            --notes .nsh/out/release-notes.md \
             --base-url "https://github.com/pzyyll/langnext-app/releases/download/$TAG" \
             --out .nsh/out
 

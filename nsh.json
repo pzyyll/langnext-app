@@ -9,6 +9,10 @@
   "singleInstance": true,
   "version": "0.2.0",
   "build": 1,
+  "updater": {
+    "github": "pzyyll/langnext-app",
+    "publicKey": "EdwP5flk1Y+xzHZDIgYRr2hizF4lYfG9IZTZRaufMVg="
+  },
   "theme": "theme.json",
   "dependencies": {
     "langnext-native": {
