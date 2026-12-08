@@ -1,6 +1,5 @@
-import { cleanup, effect, signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text } from "nsh";
 import { t } from "nsh/i18n";
-import { Button } from "../../../components/ui/button";
 import type {
   CapabilityChannelDefinition,
   ChannelBinding,
@@ -27,6 +26,10 @@ export interface TtsSamplePreviewProps<C> {
   labelTestID?: string;
 }
 
+/**
+ * Publishes the Play sample control to the host's action row, where it sits left of Save, and
+ * renders the voice line and playback failure above that row.
+ */
 export function TtsSamplePreview<C>(props: TtsSamplePreviewProps<C>) {
   const phase = signal<PreviewPhase>("idle");
   const error = signal<string | null>(null);
@@ -73,6 +76,21 @@ export function TtsSamplePreview<C>(props: TtsSamplePreviewProps<C>) {
     if (phase() === "playing") return t("settings.tts.stop");
     return t("settings.tts.preview");
   };
+
+  const previewTooltip = (): string | undefined => (previewDisabled() ? previewNote() : undefined);
+
+  // The host owns the action row, so the preview registers a control instead of rendering a
+  // second row of its own beside Save.
+  effect(() => {
+    props.host.onActionControlChange?.({
+      testID: "settings-tts-preview",
+      label: previewLabel,
+      disabled: previewDisabled,
+      tooltip: previewTooltip,
+      press: () => void play(),
+    });
+  });
+  cleanup(() => props.host.onActionControlChange?.(null));
 
   const cancel = () => {
     token += 1;
@@ -175,17 +193,6 @@ export function TtsSamplePreview<C>(props: TtsSamplePreviewProps<C>) {
           {props.label?.()}
         </Text>
       </If>
-      <View class="flex-row justify-end">
-        <Button
-          testID="settings-tts-preview"
-          variant="outline"
-          size="sm"
-          label={previewLabel()}
-          disabled={previewDisabled()}
-          tooltip={previewDisabled() ? previewNote() : undefined}
-          onPress={() => void play()}
-        />
-      </View>
     </>
   );
 }

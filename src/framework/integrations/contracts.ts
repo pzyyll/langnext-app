@@ -120,10 +120,26 @@ export interface ChannelAudioHost {
   ): { stop(): void; result: Promise<{ status: "ended" | "stopped" | "failed" }> };
 }
 
+/** A secondary control a definition adds to the host's action row, before the primary action. */
+export interface ChannelActionControl {
+  /** Test id for the rendered button, as the panel names it in tests. */
+  readonly testID?: string;
+  /** Label the button shows now, such as a Play sample that becomes Stop while playing. */
+  label(): string;
+  /** Whether the control refuses input; the host disables the button. */
+  disabled(): boolean;
+  /** Reason shown while disabled, such as why a sample cannot play yet. */
+  tooltip?(): string | undefined;
+  /** Runs the control's action. */
+  press(): void;
+}
+
 /** Host-owned controls a definition's Settings component may use. */
 export interface ChannelSettingsHost {
   /** Reports whether a sample preview holds playback; the host locks editing and Save. */
   onPreviewBusyChange?: (busy: boolean) => void;
+  /** Publishes a control the host renders in its action row before Save; null when the panel leaves. */
+  onActionControlChange?: (control: ChannelActionControl | null) => void;
   modelChoices?: () => readonly ModelChoiceOption[];
   resolveModelBinding?: (modelId: string, purpose: ModelPurpose) => ModelBindingStatus;
   onManageModels?: () => void;

@@ -2951,6 +2951,25 @@ test("tts preview: plays the saved sample and ignores drafts, saves, and toggles
   expect(app.requests()).toHaveLength(1);
 });
 
+test("tts preview: the sample and Save share one action row", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: savedTtsStorage(true),
+  });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-tts");
+  await app.press("id:settings-tts-open-google-cloud");
+  await app.waitFor("id:settings-tts-preview");
+
+  const sample = app.layout("id:settings-tts-preview");
+  const save = app.layout("id:settings-tts-save");
+  expect(sample).not.toBeNull();
+  expect(save).not.toBeNull();
+  // One row: the secondary sample action sits on Save's line, to its left.
+  expect(Math.abs(sample!.y - save!.y)).toBeLessThan(1);
+  expect(sample!.x + sample!.width).toBeLessThanOrEqual(save!.x);
+});
+
 test("tts preview: reports an auth failure without opening a player", async () => {
   const app = await open(APP_ENTRY, {
     ...viewport,

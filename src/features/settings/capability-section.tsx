@@ -26,6 +26,7 @@ import { createVerticalReorder } from "../../components/vertical-reorder";
 import type {
   CapabilityChannelDefinition,
   CapabilityId,
+  ChannelActionControl,
   ChannelAudioHost,
   ChannelBinding,
   ChannelCollection,
@@ -613,6 +614,7 @@ function CapabilityDetail(props: CapabilityDetailProps) {
   const credentialAction = signal<"keep" | "clear">("keep");
   const credentialState = signal<CredentialState>("unknown");
   const previewBusy = signal(false);
+  const actionControl = signal<ChannelActionControl | null>(null);
   const error = signal<string | null>(null);
   const saving = signal(false);
   let mounted = true;
@@ -711,6 +713,7 @@ function CapabilityDetail(props: CapabilityDetailProps) {
     ...props.hostServices,
     onDialogOpenChange: props.onDialogOpenChange,
     onPreviewBusyChange: (busy) => previewBusy.set(busy),
+    onActionControlChange: (control) => actionControl.set(control),
     readSavedCredential: () => props.collection.readCredential(binding()?.credentialRef ?? null),
   });
 
@@ -807,16 +810,31 @@ function CapabilityDetail(props: CapabilityDetailProps) {
           </Text>
         </If>
 
-        <If when={!automatic()}>
-          <View class="flex-row justify-end gap-2">
-            <Button
-              testID={`${props.testIdPrefix}-save`}
-              variant="primary"
-              size="sm"
-              label={saving() ? t("common.saving") : t("common.save")}
-              disabled={saving() || previewBusy() || !saveAvailable()}
-              onPress={() => void save()}
-            />
+        <If when={!automatic() || actionControl() !== null}>
+          <View class="flex-row items-center justify-end gap-2">
+            <If when={actionControl()}>
+              {(control) => (
+                <Button
+                  testID={control().testID}
+                  variant="outline"
+                  size="sm"
+                  label={control().label()}
+                  disabled={control().disabled()}
+                  tooltip={control().tooltip?.()}
+                  onPress={() => control().press()}
+                />
+              )}
+            </If>
+            <If when={!automatic()}>
+              <Button
+                testID={`${props.testIdPrefix}-save`}
+                variant="primary"
+                size="sm"
+                label={saving() ? t("common.saving") : t("common.save")}
+                disabled={saving() || previewBusy() || !saveAvailable()}
+                onPress={() => void save()}
+              />
+            </If>
           </View>
         </If>
       </Card>
