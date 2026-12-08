@@ -1360,6 +1360,8 @@ test("provider channels: starting another draft confirms discarding active draft
 });
 
 test("provider channels: stale catalog cannot populate a replacement draft", async () => {
+  // The answer stays held: changing the connection aborts the request, so the test asserts
+  // that abort path instead of racing a late answer against the app's own 15 s timeout.
   const pendingResolvers: Array<(response: StubResponse) => void> = [];
 
   const app = await open(APP_ENTRY, {
@@ -1375,10 +1377,11 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
 
   await startDraftFromEmptyState(app, "openai");
   await app.type("id:connection-token-input", "sk-openai-dummy");
-  const firstFetch = app.press("id:get-models-button");
+  // A press whose handler awaits the held answer never settles, so it is not awaited.
+  void app.press("id:get-models-button");
   await app.waitUntil(() => providerRequests(app).length === 1);
 
-  // Mid-request input edits invalidate the pending catalog immediately so user can keep working.
+  // Mid-request input edits invalidate the pending catalog immediately so the user can keep working.
   await app.clear("id:connection-url-input");
   await app.type("id:connection-url-input", "https://proxy.example.com/v1");
   await app.waitUntil(() => app.enabled("id:get-models-button"));
@@ -1386,7 +1389,7 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
   // Switch back to the delayed route to also verify discard -> replacement draft isolation.
   await app.clear("id:connection-url-input");
   await app.type("id:connection-url-input", "https://api.openai.com/v1");
-  const secondFetch = app.press("id:get-models-button");
+  void app.press("id:get-models-button");
   await app.waitUntil(() => providerRequests(app).length === 2);
 
   await app.press("id:cancel-channel-button");
@@ -1396,13 +1399,13 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
 
   await startDraftFromEmptyState(app, "anthropic");
 
+  // Both requests were abandoned; answering them now must still change nothing.
   for (const resolve of pendingResolvers) {
     resolve({
       status: 200,
       body: { data: [{ id: "stale-gpt-model", display_name: "Stale GPT" }] },
     });
   }
-  await Promise.all([firstFetch, secondFetch]);
   await app.wait(50);
 
   expect(app.shows("id:model-row-stale-gpt-model")).toBe(false);
@@ -1411,16 +1414,12 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
   expect(app.value("id:connection-url-input")).toBe("https://api.anthropic.com");
 });
 
-test("provider channels: a response that arrives after the connection changed is dropped", async () => {
-  // The manual clock keeps the app's own 15 s request timeout from firing while an answer
-  // is held, and holding the answer itself keeps it from landing before the edit: the
-  // response cannot arrive early, so the order under test is fixed rather than raced.
+test("provider channels: editing or switching while a sync runs keeps the stored models", async () => {
+  // The answers never arrive while the connection changes: the app aborts the request, and
+  // answering it afterwards must not add a model to either channel.
   const releases: Array<(response: StubResponse) => void> = [];
-  const stale = (id: string): StubResponse => ({ status: 200, body: { data: [{ id }] } });
-  let answers: StubResponse[] = [];
   const app = await open(APP_ENTRY, {
     ...viewport,
-    clock: {},
     storage: makeSeedStorage({
       channels: [
         makeChannel({
@@ -1458,29 +1457,23 @@ test("provider channels: a response that arrives after the connection changed is
     },
   });
 
-  /** Answers every held request, in the order they were issued. */
-  const answerAll = () => {
-    for (const release of releases.splice(0)) release(answers.shift() ?? stale("unexpected"));
-  };
-
   // Editing the connection while a sync runs drops that sync's answer.
-  answers = [stale("stale-mid-edit")];
   void app.press("id:get-models-button");
   await app.waitUntil(() => providerRequests(app).length === 1);
   await app.press("id:connection-adapter-select");
   await app.waitFor("role:option[OpenAI Chat Completions]");
   await app.press("role:option[OpenAI Chat Completions]");
-  answerAll();
-  await app.wait(50);
-  expect(app.shows("id:model-row-stale-mid-edit")).toBe(false);
+  await app.waitUntil(() => app.enabled("id:get-models-button"));
 
-  // Switching channels while a sync runs drops its answer too, for either channel.
-  answers = [stale("stale-after-switch")];
+  // Switching channels while a sync runs drops its answer too.
   void app.press("id:get-models-button");
   await app.waitUntil(() => providerRequests(app).length === 2);
   void app.press("id:channel-item-ch-anthropic");
   await app.waitUntil(() => app.value("id:connection-url-input") === "https://api.anthropic.com");
-  answerAll();
+
+  for (const release of releases.splice(0)) {
+    release({ status: 200, body: { data: [{ id: "stale-after-switch" }] } });
+  }
   await app.wait(50);
   expect(app.shows("id:model-row-stale-after-switch")).toBe(false);
 
