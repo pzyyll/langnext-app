@@ -1,6 +1,5 @@
 .nsh/
-.stitch/*
-!.stitch/DESIGN.md
+.stitch/
 .agents/skills/stitch/
 target/
 node_modules/

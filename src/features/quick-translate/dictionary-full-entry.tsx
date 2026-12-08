@@ -81,6 +81,8 @@ export interface DictionaryFullEntryProps {
   onReady?: () => void;
   /** False while the containing window is hidden. */
   windowVisible?: Accessor<boolean>;
+  /** Override for WebView availability checks in tests. */
+  webViewAvailable?: () => Promise<boolean>;
 }
 
 export function dictionaryEntryTheme(canvas: "page" | "drawer" = "page"): EntryDocumentTheme {
@@ -111,6 +113,8 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   let web: WebViewRef | null = null;
   let generation = 0;
   let soundRequest = 0;
+  let loadedKey: string | null = null;
+  let disposed = false;
   let readyDocumentId: string | null = null;
   let pendingAnchor: string | null = null;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -395,12 +399,19 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   effect(() => {
     const reference = props.reference;
+    const key = `${props.readOnly ? "1" : "0"}\u0000${reference.dictionary}\u0000${reference.term}`;
+    // Skip re-rendering when sibling tab state (such as Anki status) updates the
+    // parent signal without changing which dictionary entry is displayed.
+    if (key === loadedKey) return;
+    loadedKey = key;
+    const checkAvailable = props.webViewAvailable ?? (() => WebView.available());
     if (props.readOnly) {
       if (!canEmbedFullEntry(platform.os)) {
         fallback("unavailable");
         return;
       }
-      void WebView.available().then((available) => {
+      void checkAvailable().then((available) => {
+        if (disposed || key !== loadedKey) return;
         if (!available) {
           fallback("unavailable");
           return;
@@ -413,7 +424,8 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
       fallback("unavailable");
       return;
     }
-    void WebView.available().then((available) => {
+    void checkAvailable().then((available) => {
+      if (disposed || key !== loadedKey) return;
       if (!available) {
         fallback("unavailable");
         return;
@@ -423,6 +435,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   });
 
   cleanup(() => {
+    disposed = true;
     generation++;
     clearReadyTimer();
     audio.dispose();

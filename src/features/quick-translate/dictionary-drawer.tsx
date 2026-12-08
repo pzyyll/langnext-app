@@ -14,11 +14,12 @@ import { t } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
+import { InlineNotice } from "../../components/ui/inline-notice";
 import { Skeleton } from "../../components/ui/skeleton";
 import type { LanguageId } from "../../framework/languages";
 import type { DictionaryEntry, DictionaryFullEntryReference } from "../../integrations/dictionary";
 import type { LocalDictionaryRuntime } from "../../platform/dictionary-native";
-import { AnkiAddButton, AnkiStatusText, type CardAnkiState } from "./anki-control";
+import { AnkiAddButton, type CardAnkiState } from "./anki-control";
 import { DictionaryEntryView } from "./dictionary-entry";
 import { DictionarySourceTabs } from "./dictionary-source-tabs";
 import { resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
@@ -110,6 +111,7 @@ export interface DockedDictionaryDrawerProps {
   onLayoutHeight?: (height: number) => void;
   ankiEnabled?: boolean;
   onAddToAnki?: () => void;
+  onDismissAnkiError?: () => void;
   /** Show the dictionary's sanitized HTML/CSS entry instead of the summary when possible. */
   preferHtmlEntry?: boolean;
   runtime?: LocalDictionaryRuntime;
@@ -244,6 +246,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const topSectionHeight = signal(INITIAL_DRAWER_TOP_HEIGHT);
   const sourceRowHeight = signal(0);
   const tabRowHeight = signal(0);
+  const noticeRowHeight = signal(0);
   const bodyContentHeight = signal(INITIAL_DRAWER_BODY_HEIGHT);
   const fullEntry = signal<DictionaryFullEntryReference | null>(null);
   const fullEntryReadOnly = signal(false);
@@ -280,6 +283,12 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   const interactiveFullEntry = () => isFullEntry() && !fullEntryReadOnly();
   // Read-only HTML still describes the same lookup, so speak, Anki, and history stay.
   const keepsDrawerActions = () => !isFullEntry() || fullEntryReadOnly();
+  const ankiErrorMessage = () => {
+    const anki = selectedAnki();
+    return anki.status === "error" && keepsDrawerActions() ? anki.message : null;
+  };
+  const speechErrorMessage = () => props.speech.drawerDictionaryError();
+  const hasTopNotice = () => ankiErrorMessage() !== null || speechErrorMessage() !== null;
   let fullEntryOpener: ViewRef | null = null;
   let hasResolvedOpenEntry = false;
   let summaryKey = "";
@@ -461,12 +470,19 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   });
 
   effect(() => {
+    if (!hasTopNotice()) {
+      noticeRowHeight.set(0);
+    }
+  });
+
+  effect(() => {
     const current = active();
     if (!props.state.open || current === null) {
       hasResolvedOpenEntry = false;
       topSectionHeight.set(INITIAL_DRAWER_TOP_HEIGHT);
       sourceRowHeight.set(0);
       tabRowHeight.set(0);
+      noticeRowHeight.set(0);
       bodyContentHeight.set(INITIAL_DRAWER_BODY_HEIGHT);
       fullEntryContentHeight.set(null);
       props.onLayoutHeight?.(MIN_DICTIONARY_ASIDE_HEIGHT);
@@ -483,7 +499,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       mode: full ? "full" : "summary",
       summaryBodyHeight: bodyContentHeight(),
       fullEntryBodyHeight: fullEntryContentHeight(),
-      controlsHeight: topSectionHeight() + sourceRowHeight() + tabRowHeight(),
+      controlsHeight: topSectionHeight() + sourceRowHeight() + tabRowHeight() + noticeRowHeight(),
     });
     props.onLayoutHeight?.(natural);
   });
@@ -573,24 +589,6 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               </Button>
             </View>
           </View>
-
-          <If when={selectedAnki().status === "error" && keepsDrawerActions()}>
-            <AnkiStatusText
-              testID="quick-translate-dictionary-drawer-anki-status"
-              anki={selectedAnki()}
-              class="px-4 pt-1.5"
-            />
-          </If>
-
-          <If when={props.speech.drawerDictionaryError() !== null}>
-            <Text
-              testID="quick-translate-dictionary-drawer-speak-error"
-              role="alert"
-              class="px-4 pt-1.5 text-xs text-destructive"
-            >
-              {props.speech.drawerDictionaryError() ?? ""}
-            </Text>
-          </If>
         </View>
 
         <If
@@ -651,6 +649,32 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               onMenuOpenChange={props.onOverlayOpenChange}
               windowVisible={props.windowVisible}
             />
+          </View>
+        </If>
+
+        <If when={hasTopNotice()}>
+          <View
+            class={
+              (compareTabs()?.length ?? 0) > 1 || effectiveEntries().length > 1
+                ? "shrink-0 gap-2 px-4 pt-3 pb-1"
+                : "shrink-0 gap-2 px-4 pt-2 pb-1"
+            }
+            onLayout={({ bounds }) => noticeRowHeight.set(bounds.size.height)}
+          >
+            <If when={ankiErrorMessage() !== null}>
+              <InlineNotice
+                testID="quick-translate-dictionary-drawer-anki-status"
+                message={ankiErrorMessage() ?? ""}
+                onDismiss={props.onDismissAnkiError}
+              />
+            </If>
+            <If when={speechErrorMessage() !== null}>
+              <InlineNotice
+                testID="quick-translate-dictionary-drawer-speak-error"
+                message={speechErrorMessage() ?? ""}
+                onDismiss={props.speech.dismissDrawerDictionaryError}
+              />
+            </If>
           </View>
         </If>
 

@@ -5630,9 +5630,11 @@ test("quick anki dictionary: adds drawer entry with context sentence, hides when
 
   await app.press("id:quick-translate-dictionary-drawer-add-anki");
   await app.waitFor(
-    "id:quick-translate-dictionary-drawer >> text:This source already exists. Its translation was not changed.",
+    "id:quick-translate-dictionary-drawer-anki-status >> text:This source already exists. Its translation was not changed.",
   );
   expect(app.shows("id:quick-translate-dictionary-drawer >> text:Added to Anki")).toBe(false);
+  await app.press("id:quick-translate-dictionary-drawer-anki-status-dismiss");
+  expect(app.shows("id:quick-translate-dictionary-drawer-anki-status")).toBe(false);
 
   await app.press("id:quick-translate-dictionary-drawer-add-anki");
   await app.waitUntil(

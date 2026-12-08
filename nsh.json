@@ -1,9 +1,9 @@
 {
   "name": "Langnext",
-  "id": "com.dev.langnext",
+  "id": "com.langnext",
   "icon": "assets/logos/icon.png",
   "singleInstance": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "build": 1,
   "theme": "theme.json",
   "dependencies": {
@@ -24,7 +24,9 @@
   "appearance": "system",
   "capabilities": {
     "network": {
-      "hosts": ["*"]
+      "hosts": [
+        "*"
+      ]
     },
     "webview": {
       "hosts": []
@@ -43,8 +45,12 @@
       "overlay": true
     },
     "fs": {
-      "read": ["${dataDir}"],
-      "write": ["${dataDir}"]
+      "read": [
+        "${dataDir}"
+      ],
+      "write": [
+        "${dataDir}"
+      ]
     }
   },
   "window": {

@@ -32,10 +32,19 @@ fi
 
 nsh package . "${args[@]}"
 
+# nsh names the files after the app; the release assets use lowercase names.
+out=.nsh/out
+if [ -f "$out/Langnext.zip" ]; then
+  mv "$out/Langnext.zip" "$out/langnext-portable.zip"
+fi
+if [ -f "$out/Langnext-setup.exe" ]; then
+  mv "$out/Langnext-setup.exe" "$out/langnext-setup.exe"
+fi
+
 # Intel Macs have no prebuilt ONNX Runtime for `ort` to link, so the app loads the
 # library at run time. Copy the one this host has into the bundle and re-sign.
 if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = x86_64 ]; then
-  app=".nsh/out/Langnext.app"
+  app="$out/Langnext.app"
   runtime="$(brew --prefix onnxruntime 2>/dev/null || true)/lib/libonnxruntime.dylib"
   if [ -d "$app" ] && [ -f "$runtime" ]; then
     cp -L "$runtime" "$app/Contents/MacOS/libonnxruntime.dylib"

@@ -2246,7 +2246,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   );
 
   return (
-    <View class="bg-background">
+    <View class="bg-surface-subtle">
       <View testID="quick-translate-source-section" class="bg-background px-4 pt-4 pb-3">
         <If
           when={isSourceCollapsed()}
@@ -2461,7 +2461,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
       </If>
 
       <If when={!showingHistory() && props.session.cards().length > 0}>
-        <View testID="quick-translate-stream" class="border-t border-border/70">
+        <View testID="quick-translate-stream" class="border-t border-border/70 bg-surface-subtle">
           <Each of={props.session.cards()} key={(card) => card.id}>
             {(card) => {
               const cardId = () => card().id;
@@ -2474,7 +2474,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                     });
                   }}
                   style={{ translate: [0, cardOffset(cardId())] }}
-                  class="border-b border-border/70 bg-surface-subtle/85 last:border-b-0"
+                  class="border-b border-border/70 bg-surface-subtle"
                   classList={{
                     "z-10 cursor-grabbing bg-card! shadow-md": draggingCardId() === cardId(),
                   }}

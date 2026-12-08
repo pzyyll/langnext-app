@@ -39,7 +39,7 @@ All project commands are in `.mise/tasks/`.
 | `mise run package -- --target windows` | Package the app for Windows. |
 | `mise run package` | Package the app for the platform it runs on. |
 
-The Windows package needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) to write `.nsh/out/Langnext-setup.exe`. Without it, the app directory, the `.zip`, and `.nsh/out/Langnext.iss` are written and the setup program is skipped with a warning. The setup program is not code-signed, so Windows shows an unknown-publisher prompt.
+The Windows package writes `.nsh/out/langnext-portable.zip` and, with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`), `.nsh/out/langnext-setup.exe`. Without Inno Setup the installer is skipped with a warning; the app directory, the zip, and `.nsh/out/Langnext.iss` are still written. The installer is not code-signed, so Windows shows an unknown-publisher prompt.
 
 The macOS package writes `.nsh/out/Langnext.app`, ad hoc signed unless `--sign` names an identity. See [macOS distribution](#macos-distribution).
 
@@ -74,7 +74,7 @@ Credentials never go into the repository: the Keychain profile holds them, and t
 
 App code logs through `createLogger` in `services/log.ts`. Native code logs through the `log` crate. A packaged build writes the kept lines to the app's rolling log and to the platform log. A development host prints them to the terminal.
 
-- **File**: `logs/app.log` in the app data directory (`%APPDATA%\com.dev.langnext\logs\app.log` on Windows). It rolls over at 5 MiB and keeps three older files, `app.1.log` through `app.3.log`.
+- **File**: `logs/app.log` in the app data directory (`%APPDATA%\com.langnext\logs\app.log` on Windows). It rolls over at 5 MiB and keeps three older files, `app.1.log` through `app.3.log`.
 - **Levels**: **Settings → General → Log level** sets the lowest level that the app's TypeScript log calls write: **Error**, **Warning**, or **Info** (**Warning** by default). `debug` lines stay outside that setting. NSH keeps them only with `RUST_LOG=debug`, in a packaged build.
 - **Native lines**: Rust lines follow NSH's own filter, not the setting. NSH uses `RUST_LOG` where it reads that variable. Otherwise a packaged build keeps `warn` and `error`.
 - **Development**: `nsh run` (`mise run dev`) prints the kept lines to the terminal. The Windows development host caps its log at `info` and does not read `RUST_LOG`, so `debug` lines do not appear there.
@@ -137,6 +137,22 @@ DeepLX is a preset engine for a DLX v1 server the user configures. The app neith
 - **Limit**: 1,500 UTF-16 code units, matching DLX v1.3.1. The client rejects longer text; it never splits or truncates.
 - **Transport and privacy**: `createJsonHttpClient` with `privatePayloads` keeps request and response bodies out of the log, does not read a failed answer to log it, and reports transport failures with generic copy. Redirects are refused. `401` asks the user to check the server token; `403` and `429` are access denied and rate limited. There is no retry or provider fallback.
 - **Storage**: the preset record keeps the endpoint and a non-secret token reference in `presets.v1.items`; the token lives in `presets.v1.deeplxTokens.<ref>` like other preset secrets, which are not protected by the OS keychain.
+
+## Release a version
+
+In **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**. The workflow uses the built-in token. A maintainer reviews and merges the PR.
+
+1. Push Conventional Commits to `main`. Release Please opens or updates a release PR when it finds a releasable change. To run the same workflow from a terminal, use `gh workflow run release-please.yml --ref main`.
+2. Review the proposed version in `package.json` and `nsh.json`. Read the release notes in `CHANGELOG.md`. Leave the PR open to collect more changes.
+3. Merge the release PR to create the `vX.Y.Z` tag and GitHub Release. The same run then calls `.github/workflows/package-windows.yml`, which checks out that tag, packages on a Windows runner, signs `latest.json` (`latest.json.sig`) with the `NSH_UPDATE_SIGNING_KEY` Actions secret, verifies the manifest against the versioned `Langnext-<version>-windows-<arch>.zip` archive, and uploads `langnext-portable.zip`, `langnext-setup.exe`, the update archive, `latest.json.sig`, and `latest.json` (last) to the release. The workflows do not publish to npm or change the NSH build number.
+
+To package and attach the Windows artifacts again for an existing release, run `gh workflow run package-windows.yml --ref main -f tag=v0.1.1`. The job fails closed if the tag version mismatches `nsh.json`, `updater.publicKey` or `NSH_UPDATE_SIGNING_KEY` is missing, any expected artifact is missing, or the signed manifest does not match the archive.
+
+Release Please calls the packaging workflow directly. A separate `on: release` trigger would not fire, because a release created with the built-in `GITHUB_TOKEN` starts no workflow run.
+
+The initial manifest records version `0.1.0`. The bootstrap commit marks the end of its history so the first release PR lists only newer changes.
+
+The `main-protection` ruleset rejects force pushes and deletion of `main`. Direct pushes stay allowed.
 
 ## Checks before distribution
 

@@ -615,6 +615,7 @@ function QuickTranslateWindowBody(props: {
             onSelectCompareTab={session.handleSelectDictionarySource}
             ankiEnabled={session.ankiEnabled()}
             onAddToAnki={session.handleAddDrawerDictionaryToAnki}
+            onDismissAnkiError={session.handleDismissDrawerDictionaryAnkiError}
             preferHtmlEntry
             onFollowLink={(current, term) => session.handleFollowDictionaryLink(current, term)}
             onOverlayOpenChange={(open) => setHeaderOverlay("dictionary-sources", open)}

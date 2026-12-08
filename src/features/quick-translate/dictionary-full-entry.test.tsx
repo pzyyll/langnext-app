@@ -48,3 +48,25 @@ test("full entry: an unqualified platform keeps the summary without an action", 
   expect(app.shows("id:quick-translate-dictionary-drawer-entry")).toBe(true);
   expect(app.texts()).not.toContain("This entry cannot be shown.");
 });
+
+test("full entry: sibling tab state updates do not reload the active HTML document", async () => {
+  const app = await open("./__tests__/dictionary-notice-stability-app.tsx", {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: { "settings.language": "en" },
+  });
+  await app.waitUntil(() => app.texts().includes("1"));
+
+  await app.press("id:stability-set-error");
+  await app.waitFor("id:stability-notice");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(app.texts()).toContain("1");
+
+  await app.press("id:stability-dismiss-error");
+  await app.waitUntil(() => !app.shows("id:stability-notice"));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(app.texts()).toContain("1");
+
+  await app.press("id:stability-switch-term");
+  await app.waitUntil(() => app.texts().includes("2"));
+});

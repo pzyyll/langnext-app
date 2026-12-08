@@ -2,8 +2,12 @@ import { appInfo, Image, signal, Text, token, View } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
 import appIcon from "../../assets/logos/icon.svg";
+import { language, type LanguagePreference } from "../features/settings/language";
 import { motion } from "./motion";
+import { createUpdateController, UpdateDialog } from "./update-dialog";
 import { Menu, MenuItem } from "./ui/menu";
+
+type PendingAction = { kind: "about" } | { kind: "update"; language: LanguagePreference } | null;
 
 interface AboutDialogProps {
   open: boolean;
@@ -60,18 +64,26 @@ function AboutDialog(props: AboutDialogProps) {
 export function AppMenu() {
   const menuOpen = signal(false);
   const aboutOpen = signal(false);
-  let aboutPending = false;
+  const updater = createUpdateController();
+  let pendingAction: PendingAction = null;
 
   return (
     <View desktop={{ windowDrag: false }}>
       <Menu
         open={menuOpen()}
-        onOpenChange={(open) => menuOpen.set(open)}
+        onOpenChange={(open) => {
+          if (open) pendingAction = null;
+          menuOpen.set(open);
+        }}
         onClose={() => {
-          if (aboutPending) {
-            aboutPending = false;
+          const action = pendingAction;
+          pendingAction = null;
+          if (action === null) return;
+          if (action.kind === "about") {
             aboutOpen.set(true);
+            return;
           }
+          updater.startCheck(action.language);
         }}
         placement="bottom"
         align="start"
@@ -94,14 +106,22 @@ export function AppMenu() {
         }
       >
         <MenuItem
+          accessibilityLabel={t("app.menu.checkForUpdates")}
+          label={t("app.menu.checkForUpdates")}
+          onSelect={() => {
+            pendingAction = { kind: "update", language: language() };
+          }}
+        />
+        <MenuItem
           accessibilityLabel={t("app.menu.about")}
           label={t("app.menu.about")}
           onSelect={() => {
-            aboutPending = true;
+            pendingAction = { kind: "about" };
           }}
         />
       </Menu>
       <AboutDialog open={aboutOpen()} onOpenChange={(open) => aboutOpen.set(open)} />
+      <UpdateDialog controller={updater} />
     </View>
   );
 }

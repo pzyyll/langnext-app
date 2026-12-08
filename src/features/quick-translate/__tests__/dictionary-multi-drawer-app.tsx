@@ -1,6 +1,9 @@
 import { mount, signal, Text, View } from "nsh";
+import { t } from "nsh/i18n";
 import { DictionaryNative } from "langnext-native";
+import { Button } from "../../../components/ui/button";
 import type { DictionaryEntry } from "../../../integrations/dictionary";
+import { loadAppearance } from "../../settings/appearance";
 import { loadLanguage } from "../../settings/language";
 import { DockedDictionaryDrawer, type DictionaryDrawerState } from "../dictionary-drawer";
 import type { QuickSpeechCoordinator } from "../speech";
@@ -8,10 +11,13 @@ import type { QuickSpeechCoordinator } from "../speech";
 const FIRST = "ext/langnext-native/tests/fixtures/mdict/langnext-v2.mdx";
 const SECOND = "ext/langnext-native/tests/fixtures/mdict/engine-v3.mdx";
 
+const speechError = signal<string | null>(null);
+
 const speech = {
   control: () => ({ disabled: true, label: "Speak", icon: "mdi:volume-high", busy: false }),
   toggle: () => {},
-  drawerDictionaryError: () => null,
+  drawerDictionaryError: () => speechError(),
+  dismissDrawerDictionaryError: () => speechError.set(null),
 } as unknown as QuickSpeechCoordinator;
 
 function toEntry(
@@ -59,9 +65,35 @@ function App() {
       status.set("error:" + String(error));
     }
   })();
+  const setAnkiError = (message: string | null) => {
+    state.update((current) => {
+      if (!current.active || current.active.status !== "entry") return current;
+      return {
+        ...current,
+        active: {
+          ...current.active,
+          anki: message === null ? { status: "idle" } : { status: "error", message },
+        },
+      };
+    });
+  };
   return (
     <View class="h-[720px] flex-col bg-background">
-      <Text testID="multi-drawer-status">{status()}</Text>
+      <View class="flex-row items-center gap-2">
+        <Text testID="multi-drawer-status">{status()}</Text>
+        <Button
+          testID="multi-drawer-trigger-anki-error"
+          size="xs"
+          label="Anki error"
+          onPress={() => setAnkiError(t("quickTranslate.ankiError.duplicate"))}
+        />
+        <Button
+          testID="multi-drawer-trigger-speech-error"
+          size="xs"
+          label="Speech error"
+          onPress={() => speechError.set("Speech failed.")}
+        />
+      </View>
       <If when={ready()}>
         <DockedDictionaryDrawer
           state={state()}
@@ -71,6 +103,7 @@ function App() {
           onPromote={() => {}}
           onClose={() => state.update((current) => ({ ...current, open: false }))}
           onRetry={() => {}}
+          onDismissAnkiError={() => setAnkiError(null)}
           onDrillDown={() => {}}
           onLayoutHeight={() => {}}
         />
@@ -80,6 +113,7 @@ function App() {
 }
 
 void (async () => {
+  await loadAppearance();
   await loadLanguage();
   mount(App);
 })();

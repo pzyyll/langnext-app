@@ -161,6 +161,7 @@ function PopupSessionView(
             onSelectCompareTab={session.handleSelectDictionarySource}
             ankiEnabled={session.ankiEnabled()}
             onAddToAnki={session.handleAddDrawerDictionaryToAnki}
+            onDismissAnkiError={session.handleDismissDrawerDictionaryAnkiError}
             onOverlayOpenChange={(open) =>
               session.notifyOverlayOpenChange("dictionary-sources", open)
             }

@@ -4,7 +4,7 @@ import { t } from "nsh/i18n";
 import { motion } from "../motion";
 import { Button, type ButtonVariant } from "./button";
 
-export type DialogSize = "sm" | "md" | "lg";
+export type DialogSize = "xs" | "sm" | "md" | "lg";
 
 interface AppDialogProps {
   open: boolean;
@@ -23,6 +23,7 @@ interface AppDialogProps {
 }
 
 const SIZE_CLASSES: Record<DialogSize, string> = {
+  xs: "w-80",
   sm: "w-96",
   md: "w-112",
   lg: "w-128",
@@ -46,7 +47,10 @@ export function AppDialog(props: AppDialogProps) {
       backdropClass="bg-overlay"
       class={`m-auto max-w-full overflow-hidden rounded-2xl border border-border bg-background shadow-xl ${SIZE_CLASSES[props.size ?? "sm"]}`}
     >
-      <View class="border-b border-border px-5 py-3">
+      <View
+        testID={props.testID ? `${props.testID}-header` : undefined}
+        class="border-b border-border px-5 py-3"
+      >
         <Text role="header" class="text-sm font-medium text-foreground">
           {props.title}
         </Text>
