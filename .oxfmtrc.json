@@ -5,6 +5,7 @@
     ".agents/**",
     ".claude/**",
     "skills-lock.json",
+    "nsh.json",
     "CHANGELOG.md",
     "target/**",
     "node_modules/**",
