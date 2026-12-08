@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { archiveName, validateArtifacts, validateMetadata } from "./verify-macos-release.mjs";
+import { dmgName, validateArtifacts, validateMetadata } from "./verify-macos-release.mjs";
 
 /** A scratch app directory whose `nsh.json` names `version` and `id`. */
 function scratchApp({ version = "0.1.1", id = "com.langnext" } = {}) {
@@ -35,12 +35,30 @@ test("a different bundle id is refused", () => {
   fs.rmSync(entryDir, { recursive: true, force: true });
 });
 
-test("the asset name carries the platform, the architecture and the version", () => {
-  assert.equal(archiveName("0.1.1"), "langnext-macos-x86_64-0.1.1.zip");
+test("each architecture gets its own disk image", () => {
+  assert.equal(dmgName("0.1.1", "x86_64"), "langnext-macos-x86_64-0.1.1.dmg");
+  assert.equal(dmgName("0.1.1", "arm64"), "langnext-macos-arm64-0.1.1.dmg");
 });
 
 test("artifacts fail before any upload when the app is missing", () => {
   const entryDir = scratchApp();
-  assert.throws(() => validateArtifacts({ entryDir }), /Missing the packaged app at/);
+  assert.throws(
+    () => validateArtifacts({ entryDir, arch: "x86_64" }),
+    /Missing the packaged app at/,
+  );
+  assert.throws(
+    () => validateArtifacts({ entryDir, arch: "arm64" }),
+    /Missing the packaged app at/,
+  );
+  fs.rmSync(entryDir, { recursive: true, force: true });
+});
+
+test("an unknown architecture is refused", () => {
+  const entryDir = scratchApp();
+  assert.throws(
+    () => validateArtifacts({ entryDir, arch: "ppc" }),
+    /Expected --arch x86_64\|arm64/,
+  );
+  assert.throws(() => validateArtifacts({ entryDir, arch: "" }), /Expected --arch x86_64\|arm64/);
   fs.rmSync(entryDir, { recursive: true, force: true });
 });

@@ -41,13 +41,17 @@ All project commands are in `.mise/tasks/`.
 
 The Windows package writes `.nsh/out/langnext-portable.zip` and, with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`), `.nsh/out/langnext-setup.exe`. Without Inno Setup the installer is skipped with a warning; the app directory, the zip, and `.nsh/out/Langnext.iss` are still written. The installer is not code-signed, so Windows shows an unknown-publisher prompt.
 
-The macOS package writes `.nsh/out/Langnext.app`, ad hoc signed unless `--sign` names an identity. See [macOS distribution](#macos-distribution).
+The macOS package writes `.nsh/out/Langnext.app` and a disk image named `langnext-macos-<arch>-<version>.dmg` (the app plus an `Applications` link), ad hoc signed unless `--sign` names an identity. A macOS build belongs to the machine that made it, so Intel and Apple Silicon are two separate runs. See [macOS distribution](#macos-distribution).
 
 The first NSH check or build generates editor types in `.nsh/`. Do not edit or commit that directory. Keep the NSH CLI and Rust crate versions aligned. pnpm provides development tools only. It is not the app runtime.
 
 ## macOS distribution
 
-`mise run package -- --target macos` writes an ad hoc signed `.app` that runs on this Mac only. Distribution needs a Developer ID Application certificate in the login keychain, and the app is signed with it:
+`mise run package -- --target macos` writes an ad hoc signed `.app` and its disk image, both built for the machine that ran it only. Intel and Apple Silicon need their own run: `nsh package` builds the runner on the host, and `ort` links the ONNX Runtime statically on Apple Silicon but loads a shared library on Intel (see [Local inference](#local-inference)). The release workflow does both on a matrix of `macos-15-intel` and `macos-15`, and attaches `langnext-macos-x86_64-<version>.dmg` and `langnext-macos-arm64-<version>.dmg` to the release.
+
+Each run checks its own result: `node .mise/scripts/verify-macos-release.mjs --stage artifacts --arch x86_64` (or `--arch arm64`) confirms the executable's architecture, the signature, that an Intel build carries `libonnxruntime.dylib` while an arm64 build carries none, and that the app inside the disk image still verifies.
+
+Distribution needs a Developer ID Application certificate in the login keychain, and the app is signed with it:
 
 ```sh
 mise run package -- --target macos --sign "Developer ID Application: <Team Name> (<TEAM ID>)"
