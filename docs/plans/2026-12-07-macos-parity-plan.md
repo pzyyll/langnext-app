@@ -47,11 +47,12 @@ The packaged app launches: `.nsh/out/Langnext.app` started, wrote `logs/app.log`
 
 ## Test failures on macOS
 
-None. `nsh test .` passes at 1236 passed / 0 failed / 5 skipped, and `mise run verify` passes with it. Three defects in the suites themselves, found while stabilising the run, were fixed rather than pinned around:
+None. `nsh test .` passes at 1236 passed / 0 failed / 5 skipped, and `mise run verify` passed on five consecutive runs. Four defects in the suites themselves, found while stabilising the run, were fixed rather than pinned around:
 
 - `popup.test.tsx` selected all and deleted to empty its source, then typed into the field. Emptying it rebuilds the native editor between two frames, so the typing sometimes landed in the old box: `app.clear()` plus a wait for the rebuilt field fixed it (`b01f181`, and the second site the same way).
 - `models/channels.test.tsx` held model-fetch answers open so it could edit the connection mid-request. A held request races the app's own 15 s HTTP timeout, so under load the app timed out the request and the panel never returned to its idle state. The test now opens the app on a manual clock and gives the stub a `delay`, which makes the answer land exactly when the test advances the clock (`1c2b86b` and the rewrite that replaced the holds).
 - The PaddleOCR readiness test asserted a host without ONNX Runtime by pinning the platform; with the macOS gate now covering every macOS host, it asserts the same thing by answering the runtime probe instead.
+- `models/storage.test.ts` held the first providers write open from the start, so a write made while the draft was still being prepared could block the preparation itself. The hold now starts only once the draft exists, which is the write the test means to slow down.
 
 The suites that pin `"windows"` for Windows-only UI keep doing so and avoid `mod` chords. `popup.test.tsx` stays pinned to Windows for that reason: its editor resolves `mod` once for the pinned platform, and the app's own keymap answers Command+A on macOS through the literal `"Mod-a"` spelling (`12dc570`). `nsh test <file> --target macos` cannot bundle the app's native module at NSH 0.8.0 (`could not load module 'langnext-native'`), so headless is the verification path and `mise run test-desktop` cannot run the suites that import the crate on macOS.
 
@@ -221,7 +222,7 @@ Local OCR and sentence alignment were checked on this Intel Mac through the ship
 
 Verified on this machine:
 
-1. `mise run verify` passes: formatting, lint, type checks, `nsh test .` at 1236 passed / 0 failed / 5 skipped, and the build. Three consecutive full runs were green after the two timing defects below were fixed.
+1. `mise run verify` passes: formatting, lint, type checks, `nsh test .` at 1236 passed / 0 failed / 5 skipped, and the build. Five consecutive full runs were green after the four timing defects above were fixed.
 2. The live runs of the double-copy path found three real defects, all fixed: the event tap's thread waited on a channel instead of running its loop, so the tap never fired; the hint's own click took the system focus, so the read of the named target failed; and the offsets were halved because `CGDisplayPixelsWide` reports points on a HiDPI display while the shared code reads pixels.
    Two suites also failed intermittently and both were test defects, not product ones: `features/models/channels.test.tsx` left a fetch answer ungiven, so the panel's own request timeout outlasted the test, and `integrations/ocr/channels/paddle.tsx` was checked against a host without ONNX Runtime. The stub now answers every request it holds, and the readiness check asks the module whether the runtime loaded.
 3. `mise run package -- --target macos` writes `.nsh/out/Langnext.app` (release runner 8m48s, `codesign --verify --deep --strict` clean); it launches, draws its window, and registers all three global shortcuts once no other copy of the app holds them. Carbon hot keys are exclusive: a packaged copy started beside the dev app is refused every chord, and the log says so (`[settings/shortcuts] The system refused the shortcut`). The refusal is the expected answer, not a defect.
