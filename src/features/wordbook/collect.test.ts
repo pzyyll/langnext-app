@@ -29,6 +29,7 @@ interface FakeOptions {
   ready?: boolean;
   outcome?: WordbookResult;
   afterReady?: () => void;
+  afterSubmit?: () => Promise<void>;
 }
 
 interface FakeDestination {
@@ -75,6 +76,7 @@ function fakeChannel(options: FakeOptions): FakeDestination {
           return { ok: false, failure: "notCurrent", message: "The destination changed." };
         }
         options.submissions.push(options.id);
+        await options.afterSubmit?.();
         return options.outcome ?? { ok: true };
       },
       failureKey: () => null,
@@ -160,6 +162,24 @@ test("wordbook collect: a selection that changes during preflight submits nothin
 
   expect(result).toMatchObject({ ok: false, failure: "notCurrent" });
   expect(submissions).toEqual([]);
+});
+
+test("wordbook collect: a late reply does not mark the replacement target as collected", async () => {
+  const submissions: string[] = [];
+  const destinations = await load([
+    {
+      id: "anki",
+      binding: binding(true),
+      submissions,
+      afterSubmit: async () => {
+        destinations.get("anki")!.setBinding({ ...binding(true), config: { deck: "other" } });
+        await wordbookDestinations.load();
+      },
+    },
+  ]);
+
+  expect(await collectWordbookEntry(entry())).toMatchObject({ ok: false, failure: "notCurrent" });
+  expect(submissions).toEqual(["anki"]);
 });
 
 test("wordbook collect: an unready destination submits nothing", async () => {

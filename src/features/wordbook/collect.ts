@@ -59,8 +59,9 @@ export async function collectWordbookEntry(
 
   const stillCurrent = async () =>
     (await wordbookDestinations.isCurrent(selected.id, identity)) && (await input.isCurrent());
+  let result: WordbookResult;
   try {
-    return (await selected.definition.execute(
+    result = (await selected.definition.execute(
       selected.binding,
       {
         sourceText: input.sourceText,
@@ -71,6 +72,13 @@ export async function collectWordbookEntry(
     )) as WordbookResult;
   } catch (cause) {
     log.warn("A Wordbook destination failed unexpectedly.", cause);
-    return failure("unavailable", t("quickTranslate.collectUnavailable"));
+    result = failure("unavailable", t("quickTranslate.collectUnavailable"));
   }
+  if (
+    wordbookDestinations.selected()?.id !== selected.id ||
+    wordbookDestinations.identity(selected.id) !== identity
+  ) {
+    return failure("notCurrent", t("quickTranslate.collectNotCurrent"));
+  }
+  return result;
 }
