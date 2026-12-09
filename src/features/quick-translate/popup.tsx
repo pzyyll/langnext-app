@@ -505,6 +505,7 @@ interface PresetCardRowProps {
   onRetry: (cardId: string) => void;
   onCopy: (cardId: string) => void;
   ankiEnabled: Accessor<boolean>;
+  ankiDestination: Accessor<string | null>;
   onAddToAnki: (cardId: string) => void;
   onBackTranslate: (cardId: string) => void;
   onCloseBackTranslation: (cardId: string) => void;
@@ -974,6 +975,7 @@ function PresetCardRow(props: PresetCardRowProps) {
                   <AnkiAddButton
                     testID="quick-translate-add-anki"
                     anki={props.card().anki}
+                    destination={props.ankiDestination()}
                     onPress={() => props.onAddToAnki(props.card().id)}
                   />
                 </If>
@@ -1038,7 +1040,11 @@ function PresetCardRow(props: PresetCardRowProps) {
             </If>
             <If when={props.card().anki.status !== "idle"}>
               <View class="px-4 pb-2.5">
-                <AnkiStatusText testID="quick-translate-anki-status" anki={props.card().anki} />
+                <AnkiStatusText
+                  testID="quick-translate-anki-status"
+                  anki={props.card().anki}
+                  destination={props.ankiDestination()}
+                />
               </View>
             </If>
             <If when={props.card().copyError !== null}>
@@ -2514,6 +2520,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                     onRetry={(id) => props.session.handleRetryCard(id)}
                     onCopy={(id) => props.session.handleCopyCard(id)}
                     ankiEnabled={props.session.ankiEnabled}
+                    ankiDestination={props.session.ankiDestination}
                     onAddToAnki={(id) => props.session.handleAddToAnki(id)}
                     onBackTranslate={(id) => props.session.handleBackTranslate(id)}
                     onCloseBackTranslation={(id) => props.session.handleCloseBackTranslation(id)}

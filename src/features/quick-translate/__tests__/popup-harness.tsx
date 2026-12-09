@@ -27,7 +27,7 @@ import {
 } from "../../language-detection/detect";
 import { languageDetectionPreferences } from "../../language-detection/preferences";
 import type { DictionaryChannelLookup, LookupWordOutcome } from "../../dictionary/lookup";
-import type { AnkiAddFailure, AnkiTarget } from "../../wordbook/anki-client";
+import type { WordbookResult } from "../../../integrations/wordbook/types";
 import { dictionaryChannels } from "../../dictionary/store";
 import { detectChannels } from "../../language-detection/store";
 import { loadModelsState } from "../../models/store";
@@ -191,14 +191,7 @@ function PopupHarnessApp(props: {
   const sourceDelivery = signal<SourceDelivery | null>(null);
   let deliverySeq = 0;
   const ankiNote = signal("");
-  let ankiDeferred: Deferred<{ ok: true } | { ok: false; failure: AnkiAddFailure }> | null = null;
-  const ankiTarget: AnkiTarget = {
-    profile: "User 1",
-    deckId: "1",
-    noteTypeId: "2",
-    sourceField: "Front",
-    translationField: "Back",
-  };
+  let ankiDeferred: Deferred<WordbookResult> | null = null;
   const ocrState = signal<QuickTranslateOcrStatus>({ phase: "idle", message: null });
   const presetsErrorFail = signal(props.mode === "preset-load-error-then-recover");
   const translateCalls = signal<string[]>([]);
@@ -739,11 +732,11 @@ function PopupHarnessApp(props: {
           translate={translateStub}
           detectSource={detectStub}
           clipboard={clipboardStub}
-          ankiEnabled={props.mode === "dictionary-compare-actions" ? () => true : undefined}
-          currentAnkiBinding={
-            props.mode === "dictionary-compare-actions" ? () => ankiTarget : undefined
+          wordbookAvailable={props.mode === "dictionary-compare-actions" ? () => true : undefined}
+          wordbookDestination={
+            props.mode === "dictionary-compare-actions" ? () => "Anki" : undefined
           }
-          addToAnki={
+          collectWordbook={
             props.mode === "dictionary-compare-actions"
               ? (input) => {
                   ankiNote.set(`${input.sourceText}|${input.translatedText}`);

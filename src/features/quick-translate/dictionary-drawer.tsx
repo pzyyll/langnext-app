@@ -110,6 +110,8 @@ export interface DockedDictionaryDrawerProps {
   selectionMenu?: QuickTranslateSelectionMenu;
   onLayoutHeight?: (height: number) => void;
   ankiEnabled?: boolean;
+  /** The selected destination's localized name, or null when nothing is selected. */
+  ankiDestination?: string | null;
   onAddToAnki?: () => void;
   onDismissAnkiError?: () => void;
   /** Show the dictionary's sanitized HTML/CSS entry instead of the summary when possible. */
@@ -574,6 +576,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                 <AnkiAddButton
                   testID="quick-translate-dictionary-drawer-add-anki"
                   anki={selectedAnki()}
+                  destination={props.ankiDestination}
                   onPress={() => props.onAddToAnki?.()}
                 />
               </If>

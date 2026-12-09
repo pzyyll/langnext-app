@@ -26,12 +26,9 @@ import type {
 } from "../../platform/quick-translate";
 import type { ScreenCaptureOutcome } from "../../platform/screen-capture";
 import type { SelectionTextRead } from "../../platform/selection-text";
-import { initializeAiModules } from "../ai-setup";
-import { builtinFeatureModules } from "../builtin-features";
-import { loadFeatureModules, setFeatureModules } from "../feature-modules";
+import { wordbookDestinations } from "../../features/wordbook/destinations";
+import { initializeIntegrations, registerCoreIntegrations } from "../integrations-setup";
 import { AppShell } from "../shell";
-
-initializeAiModules();
 
 export const HARNESS_SHORTCUT_MODE_KEY = "__test.qt.shortcutMode";
 export const HARNESS_PLATFORM_OS_KEY = "__test.qt.platformOs";
@@ -39,7 +36,8 @@ export const HARNESS_DOUBLE_COPY_MODE_KEY = "__test.qt.doubleCopyMode";
 export const HARNESS_DOUBLE_COPY_CLIPBOARD_KEY = "__test.qt.doubleCopyClipboard";
 export const HARNESS_OCR_CAPTURE_KEY = "__test.qt.ocrCapture";
 export const HARNESS_SELECTION_HINT_MODE_KEY = "__test.qt.selectionHintMode";
-export const HARNESS_FEATURE_MODULES_KEY = "__test.qt.featureModules";
+/** "none" registers every integration except the Wordbook destinations. */
+export const HARNESS_WORDBOOK_KEY = "__test.qt.wordbook";
 
 /** 16×16 PNG: large enough for Baidu's minimum side, still a valid AI crop. */
 const HARNESS_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAAAAAA6mKC9AAAAAElFTkSuQmCC";
@@ -477,7 +475,7 @@ void Promise.all([
   Storage.getItem(SCREENSHOT_TRANSLATE_SHORTCUT_STORAGE_KEY),
   Storage.getItem(SELECTION_TRANSLATE_SHORTCUT_STORAGE_KEY),
   ttsChannels.load(),
-  Storage.getItem(HARNESS_FEATURE_MODULES_KEY),
+  Storage.getItem(HARNESS_WORDBOOK_KEY),
   loadSelectionHint(),
   Storage.getItem(HARNESS_SELECTION_HINT_MODE_KEY),
   Storage.getItem("__test.qt.openNearWorkAreaBottom"),
@@ -502,14 +500,13 @@ void Promise.all([
     screenshotSaved,
     selectionSaved,
     ,
-    featureModulesRaw,
+    wordbookRaw,
     ,
     selectionHintModeRaw,
     openNearWorkAreaBottom,
   ]) => {
-    setFeatureModules(
-      await loadFeatureModules(featureModulesRaw === "none" ? [] : builtinFeatureModules),
-    );
+    initializeIntegrations(wordbookRaw === "none" ? registerCoreIntegrations : undefined);
+    await wordbookDestinations.load();
     const shortcutMode =
       modeRaw === "false" || modeRaw === "reject" || modeRaw === "conflict" ? modeRaw : "ok";
     const doubleCopyMode = dcModeRaw === "throw" ? "throw" : "ok";

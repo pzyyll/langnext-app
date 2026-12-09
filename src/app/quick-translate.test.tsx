@@ -4512,7 +4512,7 @@ test("quick anki: offers no collection action when Wordbook is not in the build"
     ...viewport,
     storage: {
       ...dictionaryAnkiStorage(true, dictBaseUrl),
-      "__test.qt.featureModules": "none",
+      "__test.qt.wordbook": "none",
     },
     network: {
       "POST https://api.openai.com/v1/chat/completions": {

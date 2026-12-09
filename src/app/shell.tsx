@@ -16,7 +16,6 @@ import { PageSurface } from "../components/layout/page-surface";
 import type { NavigationLeaveGuard } from "../components/layout/navigation-leave-guard";
 import { Sidebar, type SidebarPage } from "../components/sidebar";
 import { toast, ToastViewport } from "../components/ui/toast";
-import { getFeatureModules } from "./feature-modules";
 import { ModelsPage } from "../features/models/page";
 import { PresetsPage } from "../features/presets/page";
 import { SettingsPage } from "../features/settings/page";
@@ -254,7 +253,7 @@ export function AppShell(props: AppShellProps) {
       }}
       onDismiss={() => selectionHint.set(null)}
     />,
-    <QuickTranslateWindow controller={quickTranslate} wordbook={getFeatureModules().wordbook} />,
+    <QuickTranslateWindow controller={quickTranslate} />,
     <If when={screenSelectionOpen()}>
       <ScreenSelectionSurface
         displays={displays()}
@@ -355,7 +354,6 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
         <If when={page() === "settings"}>
           <PageSurface testID="settings-page" layout="split">
             <SettingsPage
-              sections={getFeatureModules().settingsSections}
               platformOs={props.platformOs}
               onNavigateToModels={selectModels}
               onRegisterLeaveGuard={registerLeaveGuard}

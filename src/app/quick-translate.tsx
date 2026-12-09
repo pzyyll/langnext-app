@@ -72,7 +72,8 @@ import {
   readCursorAnchor,
 } from "../platform/quick-translate-native";
 import { logLevel } from "../services/log";
-import type { WordbookFeatureService } from "./feature-modules";
+import { collectWordbookEntry } from "../features/wordbook/collect";
+import { wordbookDestinations } from "../features/wordbook/destinations";
 import {
   createQuickTranslateController as createPureQuickTranslateController,
   POPUP_MIN_SIZE,
@@ -613,6 +614,7 @@ function QuickTranslateWindowBody(props: {
             onRetry={session.handleRetryDictionaryDrawer}
             onSelectCompareTab={session.handleSelectDictionarySource}
             ankiEnabled={session.ankiEnabled()}
+            ankiDestination={session.ankiDestination()}
             onAddToAnki={session.handleAddDrawerDictionaryToAnki}
             onDismissAnkiError={session.handleDismissDrawerDictionaryAnkiError}
             preferHtmlEntry
@@ -639,14 +641,10 @@ function QuickTranslateWindowBody(props: {
 
 /**
  * Floating Quick Translate window with a session that survives native window
- * close. A build without the Wordbook module passes no service, which leaves
- * both collection actions out instead of offering one that fails.
+ * close. Collection asks the registry-backed destinations for one selected
+ * destination, so a build without one leaves both actions out.
  */
-export function QuickTranslateWindow(props: {
-  controller: QuickTranslateController;
-  wordbook?: WordbookFeatureService | null;
-}) {
-  const wordbook = props.wordbook;
+export function QuickTranslateWindow(props: { controller: QuickTranslateController }) {
   const session = createQuickTranslateSession({
     windowOpen: props.controller.isOpen,
     sourceText: props.controller.sourceText,
@@ -656,9 +654,9 @@ export function QuickTranslateWindow(props: {
     beginHistoryAction,
     autoTranslate: props.controller.autoTranslate,
     onOverlayOpenChange: (menuId, open) => props.controller.setMenuOpen(menuId, open),
-    ankiEnabled: wordbook ? () => wordbook.ankiEnabled() : undefined,
-    currentAnkiBinding: wordbook ? () => wordbook.currentAnkiBinding() : undefined,
-    addToAnki: wordbook ? (input) => wordbook.addToAnki(input) : undefined,
+    wordbookAvailable: () => wordbookDestinations.selected() !== null,
+    wordbookDestination: wordbookDestinations.selectedLabel,
+    collectWordbook: collectWordbookEntry,
   });
 
   effect(() => {
