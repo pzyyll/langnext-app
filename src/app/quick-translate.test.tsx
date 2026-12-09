@@ -4410,10 +4410,11 @@ test("quick anki: adds only the pressed card and blocks a second write", async (
   expect(created.params.fields.Back).toBe("Beta");
 });
 
-function wordbookBinding(enabled: boolean): string {
+function wordbookBinding(enabled: boolean, credentialRef?: string): string {
   return JSON.stringify({
     version: 1,
     enabled,
+    credentialRef,
     profile: "User 1",
     deckId: "1550000000000",
     deckName: "Vocabulary",
@@ -4478,7 +4479,7 @@ function ankiReadNetwork(create: {
   };
 }
 
-test("quick anki: stays hidden when Wordbook is disabled", async () => {
+async function expectQuickAnkiHidden(savedBinding: string) {
   const app = await open(HARNESS_ENTRY, {
     ...viewport,
     storage: {
@@ -4492,7 +4493,7 @@ test("quick anki: stays hidden when Wordbook is disabled", async () => {
       "quickTranslate.preferences.v1": popupPreferences({
         cards: [{ id: "card-1", presetId: quickPreset.id }],
       }),
-      "settings.wordbook.anki.v1": wordbookBinding(false),
+      "settings.wordbook.anki.v1": savedBinding,
     },
     network: {
       "POST https://api.openai.com/v1/chat/completions": {
@@ -4506,6 +4507,14 @@ test("quick anki: stays hidden when Wordbook is disabled", async () => {
   await app.waitFor("text:Alpha");
   expect(app.shows("id:quick-translate-add-anki")).toBe(false);
   expect(app.requests().filter((request) => request.url.includes("8765"))).toEqual([]);
+}
+
+test("quick anki: stays hidden when Wordbook is disabled", async () => {
+  await expectQuickAnkiHidden(wordbookBinding(false));
+});
+
+test("quick anki: stays hidden when the saved credential is unreadable", async () => {
+  await expectQuickAnkiHidden(wordbookBinding(true, "missing-key"));
 });
 
 test("quick anki: offers no collection action when Wordbook is not in the build", async () => {

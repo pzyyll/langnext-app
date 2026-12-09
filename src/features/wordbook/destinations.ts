@@ -62,8 +62,9 @@ function selected(): WordbookDestination | null {
   });
   if (enabled.length !== 1) return null;
   const definition = enabled[0]!;
-  const binding = stateOf(definition.id)?.binding ?? null;
-  if (binding === null) return null;
+  const state = stateOf(definition.id);
+  if (!state?.binding || state.error !== null) return null;
+  const binding = state.binding;
   return { id: definition.id, definition, binding };
 }
 
