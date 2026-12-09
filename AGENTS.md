@@ -9,6 +9,10 @@ Langnext is a desktop application built with:
 
 - **Project is currently in the Demo stage, so there’s no need to consider compatibility with old data or formats when iterating on requirements. Assume all updates are breaking changes by default; just focus on fully implementing the requirements.**
 
+## Documentation
+
+Unless the user specifies another path, save new documents under `docs/` and implementation plans under `docs/plans/`.
+
 ## UI/UX
 
 - Icons: [Material Design Icons](https://icon-sets.iconify.design/mdi/)
