@@ -50,7 +50,7 @@ export interface FeatureModule {
   wordbook?: WordbookFeatureService;
 }
 
-/** What startup assembled from one list, passed unchanged to every consumer. */
+/** What startup assembled from one list; every consumer reads this same instance. */
 export interface AssembledFeatureModules {
   modules: readonly FeatureModule[];
   settingsSections: readonly FeatureSettingsSectionEntry[];
