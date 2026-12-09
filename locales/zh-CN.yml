@@ -1201,6 +1201,7 @@ deepl:
     auth: DeepL 拒绝了该 API 密钥。
     rejected: DeepL 拒绝了该请求。
     tooLarge: 文本对于 DeepL 来说过长。
+    documentTooLarge: 译后的文档过大。
     rateLimited: DeepL 正在限制请求频率，请稍后重试。
     quota: 该 DeepL API 密钥的额度已用完。
     server: DeepL 当前不可用。

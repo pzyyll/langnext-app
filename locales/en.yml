@@ -1201,6 +1201,7 @@ deepl:
     auth: DeepL rejected the API key.
     rejected: DeepL rejected the request.
     tooLarge: This text is too long for DeepL.
+    documentTooLarge: The translated document is too large.
     rateLimited: DeepL is rate limiting requests. Try again shortly.
     quota: This DeepL API key has used its quota.
     server: DeepL is unavailable right now.
