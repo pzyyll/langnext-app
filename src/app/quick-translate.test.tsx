@@ -3306,10 +3306,12 @@ test("selection controller: recognition keeps the first delivery", async () => {
   expect(hasQuickSource(lateSelection, OCR_TEXT)).toBe(true);
   expect(lateSelection.texts().join("\n")).not.toContain(selected);
 
+  // The OCR answer must still be pending when the empty selection resolves,
+  // so the test sees the recognizing state rather than a finished request.
   const emptySelection = await open(HARNESS_ENTRY, {
     ...viewport,
     storage: ocrSeed(),
-    network: ocrRoutes(JSON.stringify({ text: OCR_TEXT }), 400),
+    network: ocrRoutes(JSON.stringify({ text: OCR_TEXT }), 2000),
   });
   await emptySelection.press("id:harness-tray-quick-translate");
   await emptySelection.waitFor("id:quick-translate-source");
