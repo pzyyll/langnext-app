@@ -456,13 +456,15 @@ const SAVED_ANKI_TARGET = JSON.stringify({
   translationField: "Back",
 });
 
-/** Play storage and keep every key the app reads, so a test can prove one was never read. */
+/** Play storage and keep every key the app reads or removes, so a test proves neither happened. */
 function recordingStorage(initial: Record<string, string>) {
   const backing: Record<string, string> = { ...initial };
   const reads: string[] = [];
+  const removals: string[] = [];
   return {
     backing,
     reads,
+    removals,
     modules: {
       nsh: {
         "Storage.getItem": (key: string) => {
@@ -473,6 +475,7 @@ function recordingStorage(initial: Record<string, string>) {
           backing[key] = value;
         },
         "Storage.removeItem": (key: string) => {
+          removals.push(key);
           delete backing[key];
         },
       },
@@ -480,7 +483,7 @@ function recordingStorage(initial: Record<string, string>) {
   };
 }
 
-test("built-in modules: a build without Wordbook starts, hides it, and never reads its settings", async () => {
+test("integrations: a build without Wordbook destinations starts, hides them, and never reads the record", async () => {
   const storage = recordingStorage({
     "settings.language": "en",
     "settings.wordbook.anki.v1": SAVED_ANKI_TARGET,
@@ -498,10 +501,14 @@ test("built-in modules: a build without Wordbook starts, hides it, and never rea
   expect(app.shows("id:settings-nav-wordbook")).toBe(false);
   expect(app.texts()).not.toContain("Wordbook");
   expect(storage.reads).not.toContain("settings.wordbook.anki.v1");
+  expect(storage.reads.some((key) => key.startsWith("settings.wordbook.anki.credentials."))).toBe(
+    false,
+  );
+  expect(storage.removals.some((key) => key.startsWith("settings.wordbook.anki."))).toBe(false);
   expect(storage.backing["settings.wordbook.anki.v1"]).toBe(SAVED_ANKI_TARGET);
 });
 
-test("built-in modules: the production list restores a saved Wordbook target without migration", async () => {
+test("integrations: registering Anki restores a saved Wordbook target without another check", async () => {
   const storage = recordingStorage({
     "settings.language": "en",
     "settings.wordbook.anki.v1": SAVED_ANKI_TARGET,
@@ -514,7 +521,7 @@ test("built-in modules: the production list restores a saved Wordbook target wit
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-page");
   await app.press("id:settings-nav-wordbook");
-  await app.waitFor("id:settings-wordbook-card");
+  await app.waitFor("id:settings-wordbook-detail-card");
 
   expect(storage.reads).toContain("settings.wordbook.anki.v1");
   expect(storage.backing["settings.wordbook.anki.v1"]).toBe(SAVED_ANKI_TARGET);
