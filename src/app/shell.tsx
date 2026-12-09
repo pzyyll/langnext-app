@@ -16,7 +16,7 @@ import { PageSurface } from "../components/layout/page-surface";
 import type { NavigationLeaveGuard } from "../components/layout/navigation-leave-guard";
 import { Sidebar, type SidebarPage } from "../components/sidebar";
 import { toast, ToastViewport } from "../components/ui/toast";
-import type { AssembledFeatureModules } from "./feature-modules";
+import { getFeatureModules } from "./feature-modules";
 import { ModelsPage } from "../features/models/page";
 import { PresetsPage } from "../features/presets/page";
 import { SettingsPage } from "../features/settings/page";
@@ -73,8 +73,6 @@ const MAIN_WINDOW_SIZE = { width: 1040, height: 720 };
 const MAIN_WINDOW_MIN_SIZE = { width: 720, height: 520 };
 
 export interface AppShellProps {
-  /** The modules this build assembled at startup, passed to every consumer. */
-  features: AssembledFeatureModules;
   globalShortcut?: TranslationShortcutBinding;
   doubleCopy?: DoubleCopyBinding;
   /** Left-button presses and possible text drags; unregistered until the opt-in is on. */
@@ -357,6 +355,7 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
         <If when={page() === "settings"}>
           <PageSurface testID="settings-page" layout="split">
             <SettingsPage
+              sections={getFeatureModules().settingsSections}
               platformOs={props.platformOs}
               onNavigateToModels={selectModels}
               onRegisterLeaveGuard={registerLeaveGuard}

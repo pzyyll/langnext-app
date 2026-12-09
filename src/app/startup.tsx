@@ -20,22 +20,14 @@ import { loadTransparency } from "../features/settings/transparency";
 import { cleanupTtsPlaybackFiles } from "../features/tts/playback";
 import { ttsChannels } from "../features/tts/store";
 import { createLogger, logFile } from "../services/log";
-import {
-  loadFeatureModules,
-  type AssembledFeatureModules,
-  type FeatureModule,
-} from "./feature-modules";
+import { loadFeatureModules, setFeatureModules, type FeatureModule } from "./feature-modules";
 import { initializeIntegrations } from "./integrations-setup";
 import { AppShell } from "./shell";
 import { StartupError, startupFailureMessage } from "./startup-error";
 
 const log = createLogger("app");
 
-type StartupState =
-  | "idle"
-  | "loading"
-  | { features: AssembledFeatureModules }
-  | { message: string };
+type StartupState = "idle" | "loading" | "ready" | { message: string };
 
 const startup = signal<StartupState>("idle");
 
@@ -78,7 +70,8 @@ async function startWork(featureModules: readonly FeatureModule[]) {
       features,
       loadSplitRailWidths(),
     ]);
-    startup.set({ features: await features });
+    setFeatureModules(await features);
+    startup.set("ready");
   } catch (error) {
     startup.set({ message: reportStartupFailure(error) });
   }
@@ -89,17 +82,12 @@ function App() {
     const state = startup();
     return typeof state === "object" && "message" in state ? state.message : null;
   };
-  const readyFeatures = () => {
-    const state = startup();
-    return typeof state === "object" && "features" in state ? state.features : null;
-  };
-
   // Declaring the closed error window keeps NSH from opening an implicit window while settings load.
   return [
     <StartupError message={startupError()} />,
-    <If when={readyFeatures() !== null}>
+    <If when={startup() === "ready"}>
       <ErrorBoundary fallback={(error) => <StartupError message={reportStartupFailure(error)} />}>
-        <AppShell features={readyFeatures()!} />
+        <AppShell />
       </ErrorBoundary>
     </If>,
   ];

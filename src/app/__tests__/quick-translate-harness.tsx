@@ -28,7 +28,7 @@ import type { ScreenCaptureOutcome } from "../../platform/screen-capture";
 import type { SelectionTextRead } from "../../platform/selection-text";
 import { initializeAiModules } from "../ai-setup";
 import { builtinFeatureModules } from "../builtin-features";
-import { loadFeatureModules, type AssembledFeatureModules } from "../feature-modules";
+import { loadFeatureModules, setFeatureModules } from "../feature-modules";
 import { AppShell } from "../shell";
 
 initializeAiModules();
@@ -57,7 +57,6 @@ function isActionMenuItem(entry: MenuItem | null | undefined | false): entry is 
 }
 
 function QuickTranslateHarness(config: {
-  features: AssembledFeatureModules;
   shortcutMode: "ok" | "false" | "reject" | "conflict";
   doubleCopyMode: "ok" | "throw";
   selectionHintMode: "ok" | "throw";
@@ -122,7 +121,6 @@ function QuickTranslateHarness(config: {
   return [
     <If when={shellMounted()}>
       <AppShell
-        features={config.features}
         platformOs={config.platformOs}
         quickTranslateOptions={{
           readCursorAnchor: () => {
@@ -509,8 +507,8 @@ void Promise.all([
     selectionHintModeRaw,
     openNearWorkAreaBottom,
   ]) => {
-    const features = await loadFeatureModules(
-      featureModulesRaw === "none" ? [] : builtinFeatureModules,
+    setFeatureModules(
+      await loadFeatureModules(featureModulesRaw === "none" ? [] : builtinFeatureModules),
     );
     const shortcutMode =
       modeRaw === "false" || modeRaw === "reject" || modeRaw === "conflict" ? modeRaw : "ok";
@@ -529,7 +527,6 @@ void Promise.all([
     );
     mount(() => (
       <QuickTranslateHarness
-        features={features}
         shortcutMode={shortcutMode}
         doubleCopyMode={doubleCopyMode}
         selectionHintMode={selectionHintModeRaw === "throw" ? "throw" : "ok"}

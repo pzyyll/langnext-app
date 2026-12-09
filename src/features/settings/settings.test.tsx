@@ -115,6 +115,7 @@ function ttsRecord(
 }
 
 const APP_ENTRY = "../../../App.tsx";
+const NO_WORDBOOK_ENTRY = "../../app/__tests__/app-without-wordbook.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 const COPY_SWITCH_HELP = {
   selectionCopy:
@@ -3590,6 +3591,20 @@ test("tts google: cancelling the overrides dialog keeps the page draft", async (
   expect(app.shows("id:settings-tts-google-override-fr")).toBe(false);
 });
 
+test("settings page: a build without Wordbook keeps the other integrations", async () => {
+  const app = await open(NO_WORDBOOK_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings-page");
+  expect(app.shows("id:settings-nav-ocr")).toBe(true);
+  expect(app.shows("id:settings-nav-tts")).toBe(true);
+  expect(app.shows("id:settings-nav-wordbook")).toBe(false);
+  expect(app.texts()).not.toContain("Wordbook");
+  expect(app.texts()).toContain("Integrations");
+});
+
 test("wordbook page: opens Anki settings under Integrations without calling Anki", async () => {
   const app = await open(APP_ENTRY, {
     ...viewport,
@@ -4149,14 +4164,39 @@ test("wordbook page: asks before leaving unsaved Anki choices", async () => {
   await app.waitFor("text:User 1");
   await app.press("id:settings-wordbook-deck");
   await app.press("role:option[Vocabulary]");
+
+  // Switching sections asks first; Cancel keeps the draft and the section.
   await app.press("id:settings-nav-general");
   await app.waitFor("id:settings-wordbook-discard");
   await app.press("id:settings-wordbook-discard >> role:button[Cancel]");
   await app.waitUntil(() => !app.shows("id:settings-wordbook-discard"));
   expect(app.shows("id:settings-wordbook-card")).toBe(true);
+  expect(app.shows("id:settings-general-card")).toBe(false);
   expect(app.texts()).toContain("Vocabulary");
   expect(app.storage()["settings.wordbook.anki.v1"]).toBeUndefined();
 
+  // Discard navigates once, to the section that was pressed, without saving.
+  await app.press("id:settings-nav-general");
+  await app.waitFor("id:settings-wordbook-discard");
+  await app.press("id:settings-wordbook-discard >> role:button[Discard]");
+  await app.waitUntil(() => !app.shows("id:settings-wordbook-card"));
+  expect(app.shows("id:settings-general-card")).toBe(true);
+  expect(app.storage()["settings.wordbook.anki.v1"]).toBeUndefined();
+
+  // An unchanged section leaves without asking.
+  await app.press("id:settings-nav-wordbook");
+  await app.waitFor("id:settings-wordbook-card");
+  await app.press("id:settings-nav-general");
+  await app.waitFor("id:settings-general-card");
+  expect(app.shows("id:settings-wordbook-discard")).toBe(false);
+
+  // Leaving Settings for another page asks too; Discard leaves it once.
+  await app.press("id:settings-nav-wordbook");
+  await app.waitFor("id:settings-wordbook-check");
+  await app.press("id:settings-wordbook-check");
+  await app.waitFor("text:User 1");
+  await app.press("id:settings-wordbook-deck");
+  await app.press("role:option[Vocabulary]");
   await app.press("id:nav-models");
   await app.waitFor("id:settings-wordbook-discard");
   await app.press("id:settings-wordbook-discard >> role:button[Discard]");

@@ -130,3 +130,19 @@ export async function loadFeatureModules(
   await Promise.all(assembled.modules.map((module) => module.load?.()));
   return assembled;
 }
+
+let assembledFeatures: AssembledFeatureModules = {
+  modules: [],
+  settingsSections: [],
+  wordbook: null,
+};
+
+/** The modules startup assembled; the shell and its pages read the same instance. */
+export function getFeatureModules(): AssembledFeatureModules {
+  return assembledFeatures;
+}
+
+/** Replaces the assembled modules: startup sets them before the shell mounts. */
+export function setFeatureModules(features: AssembledFeatureModules | null): void {
+  assembledFeatures = features ?? { modules: [], settingsSections: [], wordbook: null };
+}

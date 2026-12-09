@@ -34,10 +34,13 @@ import { fontError, fontPreference, installedFonts, selectFont, SYSTEM_FONT } fr
 import { logLevelError, selectLogLevel } from "./log-level";
 import { QuickTranslateSection } from "./quick-translate-section";
 import { ShortcutsSection } from "./shortcuts-section";
-import { WordbookSection } from "./wordbook-section";
 import { selectSilentLaunch, silentLaunch, silentLaunchError } from "./silent-launch";
 import type { TranslationShortcutSettings } from "./shortcuts";
 import { selectTransparency, transparency, transparencyError } from "./transparency";
+import type {
+  FeatureSettingsDraftKeys,
+  FeatureSettingsSectionEntry,
+} from "../../app/feature-modules";
 
 export type SettingsSection =
   | "general"
@@ -47,11 +50,10 @@ export type SettingsSection =
   | "language-detection"
   | "dictionary"
   | "ocr"
-  | "tts"
-  | "wordbook";
+  | "tts";
 
 interface SettingsSectionEntry {
-  id: SettingsSection;
+  id: string;
   labelKey: TranslationKey;
 }
 
@@ -81,20 +83,40 @@ const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       { id: "dictionary", labelKey: "settings.sections.dictionary" },
       { id: "ocr", labelKey: "settings.sections.ocr" },
       { id: "tts", labelKey: "settings.sections.tts" },
-      { id: "wordbook", labelKey: "settings.sections.wordbook" },
     ],
   },
 ];
 
-const SETTINGS_SECTIONS = SETTINGS_GROUPS.flatMap((group) => group.sections);
-
-function sectionLabelKey(section: SettingsSection) {
-  return (
-    SETTINGS_SECTIONS.find((item) => item.id === section)?.labelKey ?? "settings.sections.general"
+/** Rail order with the assembled module sections appended to Integrations, in list order. */
+function settingsGroups(
+  featureSections: readonly FeatureSettingsSectionEntry[],
+): readonly SettingsGroup[] {
+  if (featureSections.length === 0) return SETTINGS_GROUPS;
+  return SETTINGS_GROUPS.map((group) =>
+    group.id === "integrations"
+      ? {
+          ...group,
+          sections: [
+            ...group.sections,
+            ...featureSections.map((section) => ({
+              id: section.id,
+              labelKey: section.titleKey,
+            })),
+          ],
+        }
+      : group,
   );
 }
 
-const selectedSection = signal<SettingsSection>("general");
+function sectionLabelKey(groups: readonly SettingsGroup[], section: string): TranslationKey {
+  for (const group of groups) {
+    const entry = group.sections.find((item) => item.id === section);
+    if (entry) return entry.labelKey;
+  }
+  return "settings.sections.general";
+}
+
+const selectedSection = signal<string>("general");
 
 type CapabilitySectionId = "language-detection" | "dictionary" | "ocr" | "tts";
 
@@ -148,7 +170,7 @@ const CAPABILITY_SECTIONS: Record<CapabilitySectionId, CapabilitySectionMeta> = 
   },
 };
 
-function isCapabilitySection(section: SettingsSection): section is CapabilitySectionId {
+function isCapabilitySection(section: string): section is CapabilitySectionId {
   return (
     section === "language-detection" ||
     section === "dictionary" ||
@@ -430,7 +452,18 @@ function AddChannelHeaderButton(props: {
   );
 }
 
+/** Renders one module's settings section with the host's props; the module owns the form. */
+function FeatureSectionHost(props: {
+  section: FeatureSettingsSectionEntry;
+  compact: boolean;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
+  const Section = props.section.Component;
+  return <Section compact={props.compact} onDirtyChange={props.onDirtyChange} />;
+}
+
 export function SettingsPage(props: {
+  sections: readonly FeatureSettingsSectionEntry[];
   platformOs?: string;
   onNavigateToModels?: () => void;
   onRegisterLeaveGuard?: (guard: NavigationLeaveGuard) => () => void;
@@ -438,33 +471,50 @@ export function SettingsPage(props: {
 }) {
   const compact = () => windowSize().width < 860;
   const currentOs = () => props.platformOs ?? platform.os;
-  const activeSectionLabelKey = () => sectionLabelKey(selectedSection());
+  const groups = settingsGroups(props.sections);
+  const activeSectionLabelKey = () => sectionLabelKey(groups, selectedSection());
   const selectedChannel = signal<string | null>(null);
   const detectionAddBusy = signal(false);
   const dictionaryAddBusy = signal(false);
   const ocrAddBusy = signal(false);
   const ttsAddBusy = signal(false);
   const sectionDialogOpen = signal(false);
-  const wordbookDirty = signal(false);
-  const pendingWordbookLeave = signal<(() => void) | null>(null);
-  let wordbookDiscardConfirmed = false;
+  const sectionDirty = signal(false);
+  // The prompt keeps its text after it closes, so a closing dialog still reads.
+  const leavePrompt = signal<{
+    id: string;
+    keys: FeatureSettingsDraftKeys;
+    proceed: (() => void) | null;
+  } | null>(null);
+
+  const activeFeatureSection = () =>
+    props.sections.find((section) => section.id === selectedSection()) ?? null;
+  const setSectionDirty = (dirty: boolean) => sectionDirty.set(dirty);
+
+  /** Either lets the navigation happen, or asks about the active section's draft. */
+  const requestLeave = (proceed: () => void): boolean => {
+    const section = activeFeatureSection();
+    if (section === null || section.draft === undefined || !sectionDirty()) return true;
+    leavePrompt.set({ id: section.id, keys: section.draft, proceed });
+    return false;
+  };
+  const closeLeavePrompt = () => {
+    const prompt = leavePrompt();
+    if (prompt === null) return;
+    leavePrompt.set({ id: prompt.id, keys: prompt.keys, proceed: null });
+  };
+  const confirmLeave = () => {
+    const prompt = leavePrompt();
+    if (prompt === null || prompt.proceed === null) return;
+    leavePrompt.set({ id: prompt.id, keys: prompt.keys, proceed: null });
+    sectionDirty.set(false);
+    prompt.proceed();
+  };
 
   if (props.onRegisterLeaveGuard) {
-    const unregister = props.onRegisterLeaveGuard((proceed) => {
-      if (selectedSection() !== "wordbook" || !wordbookDirty()) return true;
-      pendingWordbookLeave.set(proceed);
-      return false;
-    });
+    const unregister = props.onRegisterLeaveGuard((proceed) => requestLeave(proceed));
     cleanup(unregister);
   }
-
-  const confirmWordbookDiscard = () => {
-    const proceed = pendingWordbookLeave();
-    wordbookDiscardConfirmed = true;
-    pendingWordbookLeave.set(null);
-    wordbookDirty.set(false);
-    proceed?.();
-  };
   let detectionAddButtonNode: ViewRef | null = null;
   let dictionaryAddButtonNode: ViewRef | null = null;
   let ocrAddButtonNode: ViewRef | null = null;
@@ -552,7 +602,7 @@ export function SettingsPage(props: {
                 accessibilityLabel={t("settings.navLabel")}
                 class="gap-5 px-2.5 py-3"
               >
-                <Each of={SETTINGS_GROUPS} key={(group) => group.id}>
+                <Each of={groups} key={(group) => group.id}>
                   {(group) => (
                     <View class="gap-1.5">
                       <Text
@@ -579,14 +629,8 @@ export function SettingsPage(props: {
                                     selectedChannel.set(null);
                                     sectionDialogOpen.set(false);
                                   };
-                                  if (
-                                    item().id !== selectedSection() &&
-                                    selectedSection() === "wordbook" &&
-                                    wordbookDirty()
-                                  ) {
-                                    pendingWordbookLeave.set(apply);
+                                  if (item().id !== selectedSection() && !requestLeave(apply))
                                     return;
-                                  }
                                   apply();
                                 }}
                                 class="w-full"
@@ -848,10 +892,11 @@ export function SettingsPage(props: {
                     onDialogOpenChange={(open) => sectionDialogOpen.set(open)}
                   />
                 </If>
-                <If when={selectedSection() === "wordbook"}>
-                  <WordbookSection
+                <If when={activeFeatureSection() !== null}>
+                  <FeatureSectionHost
+                    section={activeFeatureSection()!}
                     compact={compact()}
-                    onDirtyChange={(dirty) => wordbookDirty.set(dirty)}
+                    onDirtyChange={setSectionDirty}
                   />
                 </If>
               </View>
@@ -860,18 +905,15 @@ export function SettingsPage(props: {
         }
       />
       <ConfirmDialog
-        testID="settings-wordbook-discard"
-        open={pendingWordbookLeave() !== null}
-        title={t("settings.wordbook.discardTitle")}
-        description={t("settings.wordbook.discardDescription")}
-        confirmLabel={t("settings.wordbook.discardConfirm")}
+        testID={leavePrompt() ? `settings-${leavePrompt()!.id}-discard` : undefined}
+        open={leavePrompt()?.proceed != null}
+        title={leavePrompt() ? t(leavePrompt()!.keys.titleKey) : ""}
+        description={leavePrompt() ? t(leavePrompt()!.keys.descriptionKey) : ""}
+        confirmLabel={leavePrompt() ? t(leavePrompt()!.keys.confirmKey) : undefined}
         onOpenChange={(open) => {
-          if (!open) pendingWordbookLeave.set(null);
+          if (!open) closeLeavePrompt();
         }}
-        onClose={() => {
-          if (wordbookDiscardConfirmed) wordbookDiscardConfirmed = false;
-        }}
-        onConfirm={confirmWordbookDiscard}
+        onConfirm={confirmLeave}
       />
     </>
   );
