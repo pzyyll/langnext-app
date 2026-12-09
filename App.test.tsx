@@ -441,3 +441,86 @@ test("keeps the app running in the background when the main window closes", asyn
   await main.pressClose();
   expect(main.state()?.visible).toBe(false);
 });
+const NO_WORDBOOK_ENTRY = "./src/app/__tests__/app-without-wordbook.tsx";
+
+/** One saved, enabled Anki destination; no credential reference, so no key is read. */
+const SAVED_ANKI_TARGET = JSON.stringify({
+  version: 1,
+  enabled: true,
+  profile: "User 1",
+  deckId: "1550000000000",
+  deckName: "Vocabulary",
+  noteTypeId: "1550000000003",
+  noteTypeName: "Basic",
+  sourceField: "Front",
+  translationField: "Back",
+});
+
+/** Play storage and keep every key the app reads, so a test can prove one was never read. */
+function recordingStorage(initial: Record<string, string>) {
+  const backing: Record<string, string> = { ...initial };
+  const reads: string[] = [];
+  return {
+    backing,
+    reads,
+    modules: {
+      nsh: {
+        "Storage.getItem": (key: string) => {
+          reads.push(key);
+          return backing[key] ?? null;
+        },
+        "Storage.setItem": (key: string, value: string) => {
+          backing[key] = value;
+        },
+        "Storage.removeItem": (key: string) => {
+          delete backing[key];
+        },
+      },
+    },
+  };
+}
+
+test("built-in modules: a build without Wordbook starts, hides it, and never reads its settings", async () => {
+  const storage = recordingStorage({
+    "settings.language": "en",
+    "settings.wordbook.anki.v1": SAVED_ANKI_TARGET,
+  });
+  const app = await open(NO_WORDBOOK_ENTRY, {
+    ...viewport,
+    storage: storage.backing,
+    modules: storage.modules,
+  });
+  expect(app.shows("id:models-page")).toBe(true);
+
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings-page");
+  expect(app.shows("id:settings-nav-ocr")).toBe(true);
+  expect(app.shows("id:settings-nav-wordbook")).toBe(false);
+  expect(app.texts()).not.toContain("Wordbook");
+  expect(storage.reads).not.toContain("settings.wordbook.anki.v1");
+  expect(storage.backing["settings.wordbook.anki.v1"]).toBe(SAVED_ANKI_TARGET);
+});
+
+test("built-in modules: the production list restores a saved Wordbook target without migration", async () => {
+  const storage = recordingStorage({
+    "settings.language": "en",
+    "settings.wordbook.anki.v1": SAVED_ANKI_TARGET,
+  });
+  const app = await open("./App.tsx", {
+    ...viewport,
+    storage: storage.backing,
+    modules: storage.modules,
+  });
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings-page");
+  await app.press("id:settings-nav-wordbook");
+  await app.waitFor("id:settings-wordbook-card");
+
+  expect(storage.reads).toContain("settings.wordbook.anki.v1");
+  expect(storage.backing["settings.wordbook.anki.v1"]).toBe(SAVED_ANKI_TARGET);
+  expect(app.texts()).toContain("Vocabulary");
+  expect(app.texts()).toContain("Basic");
+  expect(app.texts()).toContain("Front");
+  expect(app.texts()).toContain("Back");
+  expect(app.requests()).toEqual([]);
+});
