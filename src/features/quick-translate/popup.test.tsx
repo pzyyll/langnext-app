@@ -5126,7 +5126,9 @@ test("back-translation alignment: highlights a formatted translation even withou
   expect(highlight).toBeTruthy();
   expect(app.viewStyle(matchingTranslation)?.backgroundColor).toEqual(highlight);
   expect(app.viewStyle("id:comparison-seg-0")?.backgroundColor).toBeUndefined();
-  await app.press(formatted);
+  // Inline fragments share the paragraph's frame; press near its start so the
+  // point lands on this fragment's glyphs, not the one painted after it.
+  await app.press(formatted, { position: { x: 4, y: 8 } });
   const popover = "id:quick-translate-sentence-popover";
   await app.waitFor(`${popover} >> text:Bonjour NSH !`);
   expect(app.accessibility(popover)?.label).toBe("Matched translation");
@@ -5922,14 +5924,18 @@ test("sentence source popover: opens on non-link Markdown fragments, preserves l
   const popoverShowsText = (expected: string) => app.shows(`${popover} >> text:${expected}`);
 
   // Clicking a non-link formatted fragment opens the popover with the aligned source sentence.
-  await app.press("id:quick-translate-card-card-1 >> id:result-seg-0-frag-1");
+  await app.press("id:quick-translate-card-card-1 >> id:result-seg-0-frag-1", {
+    position: { x: 4, y: 8 },
+  });
   await app.waitFor(popover);
   expect(popoverShowsText("First sentence has bold link 42.")).toBe(true);
 
   // Close popover, then verify clicking a link fragment does not open the popover.
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows(popover));
-  await app.press("id:quick-translate-card-card-1 >> id:result-seg-0-frag-3");
+  await app.press("id:quick-translate-card-card-1 >> id:result-seg-0-frag-3", {
+    position: { x: 4, y: 8 },
+  });
   expect(app.shows(popover)).toBe(false);
 
   // Keyboard flow: Tab to preview, ArrowRight + Enter opens popover, ArrowRight updates in place, Escape closes.

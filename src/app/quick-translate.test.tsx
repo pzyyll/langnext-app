@@ -419,15 +419,18 @@ test("alignment settings: consent asks before downloading and recovers from canc
   const pendingEnable = "id:settings-alignment-pending-enable";
   const progressBar = "id:settings-alignment-download-progress-bar";
   const errorText = "id:settings-alignment-download-error";
+  // The switch's model check settles off the manual clock and then opens the
+  // dialog; let it settle before waiting for a view that does not exist yet.
+  const waitForDownloadDialog = async () => {
+    await app.wait(300);
+    await app.waitFor(dialog);
+  };
 
   await app.waitFor(toggle);
   expect(app.accessibility(toggle)?.checked).toBe("false");
-  await app.hover("id:settings-sentence-alignment-info");
-  await app.waitFor(t("settings.quickTranslate.alignmentHelp"));
-  expect(app.requests()).toHaveLength(0);
 
   await app.press(toggle);
-  await app.waitFor(dialog);
+  await waitForDownloadDialog();
   expect(app.texts()).toContain("Multilingual E5 Small");
   expect(app.texts().some((line) => line.includes("135 MB"))).toBe(true);
   expect(app.shows(dialogCancel)).toBe(true);
@@ -443,14 +446,15 @@ test("alignment settings: consent asks before downloading and recovers from canc
 
   // Focus returns to the switch so Space reopens the confirmation dialog without a pointer.
   await app.keyboard.press("space");
-  await app.waitFor(dialog);
+  await waitForDownloadDialog();
   await app.press(dialogCancel);
   await app.waitUntil(() => !app.shows(dialog));
   expect(app.requests()).toHaveLength(0);
   expect(app.accessibility(toggle)?.checked).toBe("false");
 
-  await app.keyboard.press("space");
-  await app.waitFor(dialog);
+  // A Cancel press keeps focus on the closed dialog, so reopen from the switch.
+  await app.press(toggle);
+  await waitForDownloadDialog();
   await app.keyboard.press("tab");
   await app.keyboard.press("space");
   await app.waitUntil(() => !app.shows(dialog));
@@ -475,6 +479,12 @@ test("alignment settings: consent asks before downloading and recovers from canc
   expect(app.shows(pendingEnable)).toBe(false);
   expect(app.accessibility(toggle)?.checked).toBe("false");
   expect(app.storage()[SENTENCE_ALIGNMENT_STORAGE_KEY]).toBeUndefined();
+
+  // Hovering the info view explains the download without starting one.
+  const requestsBeforeHover = app.requests().length;
+  await app.hover("id:settings-sentence-alignment-info");
+  await app.waitFor(t("settings.quickTranslate.alignmentHelp"));
+  expect(app.requests()).toHaveLength(requestsBeforeHover);
 });
 
 test("alignment settings: enabling a verified model stores the choice without loading it", async () => {
@@ -3589,13 +3599,16 @@ test("quick ocr: the source waits for the answer, and the answer replaces the dr
   // One OCR session at a time: neither the action nor the source takes input until the answer.
   expect(app.enabled(OCR_BUTTON)).toBe(false);
   expect(app.enabled(source)).toBe(false);
-  await app.type(source, "typed instead");
+  await expect(app.type(source, "typed instead")).rejects.toThrow("not editable");
   expect(app.texts().some((text) => text.includes("typed instead"))).toBe(false);
   expect(hasQuickSource(app, "kept draft")).toBe(true);
 
   await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
   expect(app.enabled(source)).toBe(true);
   expect(app.enabled(OCR_BUTTON)).toBe(true);
+  await app.waitUntil(() =>
+    app.requests().some((request) => request.url.includes("api.openai.com")),
+  );
   const translations = app.requests().filter((request) => request.url.includes("api.openai.com"));
   expect(translations).toHaveLength(1);
   expect(JSON.parse(translations[0]!.body!).messages[1].content).toBe(OCR_TEXT);

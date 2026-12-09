@@ -264,7 +264,6 @@ test("update dialog: tracks live byte progress and supports cancelling an active
   await harness.press("id:update-install-button");
   await harness.waitFor("id:update-download-progress");
 
-  await harness.press("id:harness-progress");
   await harness.waitUntil(() => harness.texts().includes("5.0 MB / 10.0 MB"));
 
   await harness.press("id:update-cancel-button");

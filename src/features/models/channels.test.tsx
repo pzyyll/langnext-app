@@ -1762,10 +1762,11 @@ test("provider channels: keyboard completes the provider draft flow", async () =
   await app.waitUntil(() => !app.shows("id:add-channel-dialog"));
   expect(app.shows("id:draft-channel-card")).toBe(false);
 
-  // Reopen picker, verify each preset card renders its decorative Avatar without duplicating the label, and choose OpenAI.
+  // Reopen picker, verify each decorative Avatar stays out of the accessibility
+  // tree, and choose OpenAI.
   await app.press("id:empty-add-channel-button");
   await app.waitFor("id:add-channel-dialog");
-  expect(app.count("id:add-channel-dialog >> role:image")).toBe(5);
+  expect(app.count("id:add-channel-dialog >> role:image")).toBe(0);
   for (const label of ["OpenAI", "Google Gemini", "Anthropic", "DeepSeek", "Custom"]) {
     expect(app.shows(`id:add-channel-dialog >> role:image[${label}]`)).toBe(false);
     expect(app.shows(`id:add-channel-dialog >> role:button[${label}]`)).toBe(true);
