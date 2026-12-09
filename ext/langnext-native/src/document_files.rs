@@ -1,0 +1,262 @@
+//! Bounded local read and no-overwrite save for one PDF or DOCX.
+//!
+//! Errors stay as status codes. Paths and document bytes never enter a log line.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use nsh_core::prelude::*;
+
+/// Largest document the native reader will return.
+pub const DOCUMENT_INPUT_LIMIT_BYTES: u64 = 10_000_000;
+
+const READ_CHUNK: usize = 64 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum DocumentReadStatus {
+    Read,
+    Empty,
+    TooLarge,
+    Unsupported,
+    Directory,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct DocumentReadResult {
+    pub status: DocumentReadStatus,
+    pub bytes: Option<Vec<u8>>,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum DocumentWriteStatus {
+    Saved,
+    Exists,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct DocumentWriteResult {
+    pub status: DocumentWriteStatus,
+}
+
+#[module]
+pub struct DocumentFilesNative;
+
+#[module]
+impl DocumentFilesNative {
+    /// Reads one local document up to `limit` bytes, or a status when it cannot.
+    pub fn read_document(path: String, limit: u64) -> DocumentReadResult {
+        read_document_file(Path::new(&path), limit)
+    }
+
+    /// Shows the platform save dialog. `None` means the user cancelled.
+    pub async fn choose_save_path(suggested_name: String) -> Option<String> {
+        choose_save_path_dialog(&suggested_name)
+            .await
+            .map(|path| path.to_string_lossy().into_owned())
+    }
+
+    /// Writes a new file. An existing path is left unchanged.
+    pub fn write_document(path: String, bytes: Vec<u8>) -> DocumentWriteResult {
+        DocumentWriteResult {
+            status: write_new_document(Path::new(&path), &bytes),
+        }
+    }
+}
+
+fn failed_read() -> DocumentReadResult {
+    DocumentReadResult {
+        status: DocumentReadStatus::Failed,
+        bytes: None,
+        name: None,
+    }
+}
+
+fn named(status: DocumentReadStatus, name: String) -> DocumentReadResult {
+    DocumentReadResult {
+        status,
+        bytes: None,
+        name: Some(name),
+    }
+}
+
+fn document_extension(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".pdf") || lower.ends_with(".docx")
+}
+
+/// Reads at most `limit` bytes. A longer stream is refused and its bytes are dropped.
+pub fn read_limited_bytes(
+    reader: &mut impl Read,
+    limit: u64,
+) -> Result<Vec<u8>, DocumentReadStatus> {
+    let mut buffer = Vec::new();
+    let mut chunk = [0_u8; READ_CHUNK];
+    loop {
+        let read = match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(_) => {
+                log::warn!("Could not read the document.");
+                return Err(DocumentReadStatus::Failed);
+            }
+        };
+        if buffer.len() as u64 + read as u64 > limit {
+            return Err(DocumentReadStatus::TooLarge);
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+    }
+    if buffer.is_empty() {
+        Err(DocumentReadStatus::Empty)
+    } else {
+        Ok(buffer)
+    }
+}
+
+/// Reads one PDF or DOCX. The result names the file, never its folder.
+pub fn read_document_file(path: &Path, limit: u64) -> DocumentReadResult {
+    if path.as_os_str().is_empty() {
+        return failed_read();
+    }
+    let Some(name) = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .map(str::to_owned)
+    else {
+        return failed_read();
+    };
+    let meta = match fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(_) => {
+            log::warn!("Could not read the document.");
+            return failed_read();
+        }
+    };
+    if meta.is_dir() {
+        return named(DocumentReadStatus::Directory, name);
+    }
+    if !document_extension(&name) || !meta.is_file() {
+        return named(DocumentReadStatus::Unsupported, name);
+    }
+    if meta.len() == 0 {
+        return named(DocumentReadStatus::Empty, name);
+    }
+    if meta.len() > limit {
+        return named(DocumentReadStatus::TooLarge, name);
+    }
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(_) => {
+            log::warn!("Could not read the document.");
+            return failed_read();
+        }
+    };
+    match read_limited_bytes(&mut file, limit) {
+        Ok(bytes) => DocumentReadResult {
+            status: DocumentReadStatus::Read,
+            bytes: Some(bytes),
+            name: Some(name),
+        },
+        Err(status) => named(status, name),
+    }
+}
+
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn publish_complete(temp: &Path, destination: &Path) -> Result<(), DocumentWriteStatus> {
+    if destination.exists() {
+        return Err(DocumentWriteStatus::Exists);
+    }
+    #[cfg(windows)]
+    {
+        fs::rename(temp, destination).map_err(|_| {
+            if destination.exists() {
+                DocumentWriteStatus::Exists
+            } else {
+                log::warn!("Could not save the document.");
+                DocumentWriteStatus::Failed
+            }
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        fs::hard_link(temp, destination).map_err(|_| {
+            if destination.exists() {
+                DocumentWriteStatus::Exists
+            } else {
+                log::warn!("Could not save the document.");
+                DocumentWriteStatus::Failed
+            }
+        })?;
+        Ok(())
+    }
+}
+
+/// Writes `bytes` only when `path` does not exist. A failure leaves that path absent or unchanged.
+pub fn write_new_document(path: &Path, bytes: &[u8]) -> DocumentWriteStatus {
+    if path.as_os_str().is_empty() || path.exists() {
+        return if path.as_os_str().is_empty() {
+            DocumentWriteStatus::Failed
+        } else {
+            DocumentWriteStatus::Exists
+        };
+    }
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if !parent.is_dir() {
+        log::warn!("Could not save the document.");
+        return DocumentWriteStatus::Failed;
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let temp = TempFile(parent.join(format!(".{}.{nanos}.partial", std::process::id())));
+    let written = (|| {
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temp.0)?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    if written.is_err() {
+        log::warn!("Could not save the document.");
+        return DocumentWriteStatus::Failed;
+    }
+    match publish_complete(&temp.0, path) {
+        Ok(()) => DocumentWriteStatus::Saved,
+        Err(status) => status,
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+async fn choose_save_path_dialog(suggested_name: &str) -> Option<PathBuf> {
+    let dialog = rfd::AsyncFileDialog::new().set_file_name(suggested_name);
+    let dialog = if suggested_name.to_ascii_lowercase().ends_with(".docx") {
+        dialog.add_filter("DOCX", &["docx"])
+    } else {
+        dialog.add_filter("PDF", &["pdf"])
+    };
+    dialog
+        .save_file()
+        .await
+        .map(|handle| handle.path().to_path_buf())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+async fn choose_save_path_dialog(_suggested_name: &str) -> Option<PathBuf> {
+    None
+}

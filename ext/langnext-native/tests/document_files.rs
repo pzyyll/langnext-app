@@ -1,0 +1,85 @@
+use std::fs;
+use std::io::Cursor;
+
+use langnext_native::document_files::{
+    DocumentReadStatus, DocumentWriteStatus, read_document_file, read_limited_bytes,
+    write_new_document,
+};
+
+#[test]
+fn reads_a_document_and_stops_when_the_stream_grows_past_the_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = dir.path().join("季度 报告.pdf");
+    fs::write(&pdf, b"%PDF-1").unwrap();
+    let read = read_document_file(&pdf, 10);
+    assert_eq!(read.status, DocumentReadStatus::Read);
+    assert_eq!(read.bytes.as_deref(), Some(&b"%PDF-1"[..]));
+    assert_eq!(read.name.as_deref(), Some("季度 报告.pdf"));
+    assert!(!format!("{read:?}").contains("deepl-secret"));
+
+    let big = dir.path().join("big.pdf");
+    fs::write(&big, vec![1, 2, 3, 4, 5]).unwrap();
+    let limited = read_document_file(&big, 4);
+    assert_eq!(limited.status, DocumentReadStatus::TooLarge);
+    assert!(limited.bytes.is_none());
+
+    let mut growing = Cursor::new(vec![9, 9, 9, 9, 9]);
+    assert_eq!(
+        read_limited_bytes(&mut growing, 4).unwrap_err(),
+        DocumentReadStatus::TooLarge
+    );
+
+    let empty = dir.path().join("empty.docx");
+    fs::write(&empty, b"").unwrap();
+    assert_eq!(
+        read_document_file(&empty, 10).status,
+        DocumentReadStatus::Empty
+    );
+
+    let notes = dir.path().join("secret.txt");
+    fs::write(&notes, b"deepl-secret-key").unwrap();
+    let rejected = read_document_file(&notes, 100);
+    assert_eq!(rejected.status, DocumentReadStatus::Unsupported);
+    assert!(rejected.bytes.is_none());
+    assert!(!format!("{rejected:?}").contains("deepl-secret-key"));
+    assert!(!format!("{rejected:?}").contains(&dir.path().display().to_string()));
+
+    assert_eq!(
+        read_document_file(dir.path(), 10).status,
+        DocumentReadStatus::Directory
+    );
+}
+
+#[test]
+fn save_writes_exact_bytes_and_leaves_existing_files_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("notes.pdf");
+    fs::write(&source, b"original").unwrap();
+    let existing = dir.path().join("taken.pdf");
+    fs::write(&existing, b"keep").unwrap();
+
+    assert_eq!(
+        write_new_document(&existing, b"new"),
+        DocumentWriteStatus::Exists
+    );
+    assert_eq!(fs::read(&existing).unwrap(), b"keep");
+    assert_eq!(fs::read(&source).unwrap(), b"original");
+
+    let missing = dir.path().join("missing").join("out.pdf");
+    assert_eq!(
+        write_new_document(&missing, b"%PDF"),
+        DocumentWriteStatus::Failed
+    );
+    assert!(!missing.exists());
+    assert_eq!(fs::read(&source).unwrap(), b"original");
+    assert!(!format!("{:?}", DocumentWriteStatus::Failed).contains("original"));
+
+    let saved = dir.path().join("notes.zh.pdf");
+    assert_eq!(
+        write_new_document(&saved, b"%PDF-new"),
+        DocumentWriteStatus::Saved
+    );
+    assert_eq!(fs::read(&saved).unwrap(), b"%PDF-new");
+    assert_eq!(fs::read(&source).unwrap(), b"original");
+    assert_eq!(fs::read(&existing).unwrap(), b"keep");
+}

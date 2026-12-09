@@ -1207,6 +1207,7 @@ deepl:
     server: DeepL is unavailable right now.
     invalidResponse: DeepL returned an unreadable response.
     unsupportedLanguage: DeepL does not support this language.
+  documentFileFilter: PDF and DOCX
 deeplx:
   error:
     invalidEndpoint: Check the DeepLX endpoint URL in Presets.

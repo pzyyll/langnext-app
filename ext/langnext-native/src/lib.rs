@@ -5,6 +5,7 @@ use nsh_core::prelude::*;
 pub mod app_paths;
 mod database;
 pub mod dictionary;
+pub mod document_files;
 pub mod model_files;
 pub mod onnx_runtime;
 pub mod paddle_ocr;
@@ -24,6 +25,7 @@ fn native(registry: &mut Registry) {
     let _ = onnx_runtime::load();
     registry.module::<app_paths::AppPathsNative>();
     registry.module::<dictionary::DictionaryNative>();
+    registry.module::<document_files::DocumentFilesNative>();
     registry.register::<dictionary::DictionaryResourceView>();
     registry.module::<paddle_ocr::PaddleOcrNative>();
     registry.module::<quick_translate::QuickTranslateNative>();

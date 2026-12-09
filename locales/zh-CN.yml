@@ -1207,6 +1207,7 @@ deepl:
     server: DeepL 当前不可用。
     invalidResponse: DeepL 返回了无法解析的响应。
     unsupportedLanguage: DeepL 不支持该语言。
+  documentFileFilter: PDF 和 DOCX
 deeplx:
   error:
     invalidEndpoint: 请在预设中检查 DeepLX 服务地址。
