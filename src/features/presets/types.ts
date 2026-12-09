@@ -20,6 +20,11 @@ export interface AiPresetEngine {
 export interface DeepLPresetEngine {
   kind: "deepl";
   credentialRef: string;
+  /**
+   * Opts this account into document translation. Missing on older records, which stay off.
+   * Text translation does not read this flag.
+   */
+  documentTranslationEnabled?: boolean;
 }
 
 export interface DeepLXPresetEngine {
@@ -69,6 +74,8 @@ export interface SaveDeepLPresetEngineInput {
   kind: "deepl";
   /** New or replacement key; a blank value on an edit keeps the stored key. */
   apiKey?: string | null;
+  /** Omitted on an edit keeps the stored choice. A new preset defaults to off. */
+  documentTranslationEnabled?: boolean;
 }
 
 export interface SaveDeepLXPresetEngineInput {

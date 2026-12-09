@@ -429,6 +429,77 @@ test("presets ui: DeepL editor", async () => {
   expect(reopened.requests()[1]!.headers.authorization).toBe("DeepL-Auth-Key deepl-replacement:fx");
 });
 
+test("presets ui: document translation switch is DeepL-only and cancel keeps the saved value", async () => {
+  const deepl = makeDeepLPresetRecord("p-deepl", "DeepL Free", "ref-docs");
+  if (deepl.engine.kind === "deepl") deepl.engine.documentTranslationEnabled = true;
+  const google = makeGoogleCloudPresetRecord("p-google", "Google Cloud", "ref-google");
+  const ai = makePresetRecord("p-ai", "AI Preset", ["m-1"]);
+  const deeplx: TranslationPreset = {
+    id: "p-deeplx",
+    name: "DeepLX Local",
+    enabled: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    engine: { kind: "deeplx", endpointUrl: "http://localhost:1188/translate", credentialRef: null },
+  };
+  const stored = JSON.stringify({ version: 1, items: [deepl, ai, google, deeplx] });
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    locale: "en-US",
+    storage: makeSeedStorage({
+      channels: [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })],
+      models: [
+        makeModel({
+          id: "m-1",
+          providerId: "ch-openai",
+          modelKey: "gpt-4.1-mini",
+          enabled: true,
+        }),
+      ],
+      extra: {
+        [PRESETS_STORAGE_KEY]: stored,
+        [deepLCredentialStorageKey("ref-docs")]: "deepl-test:fx",
+        [googleCloudCredentialStorageKey("ref-google")]: "google-test-key",
+      },
+    }),
+    network: {
+      [DEEPL_USAGE_ROUTE]: { status: 200, body: { character_count: 1, character_limit: 10 } },
+    },
+  });
+
+  await app.press("id:nav-presets");
+  await app.waitFor("id:preset-document-translation");
+  expect(app.texts()).toContain(t("presets.deepl.documentTranslation"));
+  expect(app.accessibility("id:preset-document-translation")?.checked).toBe("true");
+
+  await app.press("id:preset-document-translation");
+  expect(app.accessibility("id:preset-document-translation")?.checked).toBe("false");
+  await app.press("id:preset-cancel");
+  await app.waitFor("id:preset-discard-dialog");
+  await app.press("id:preset-discard-confirm");
+  await app.waitUntil(() => !app.shows("id:preset-discard-dialog"));
+  expect(app.accessibility("id:preset-document-translation")?.checked).toBe("true");
+  expect(app.storage()[PRESETS_STORAGE_KEY]).toBe(stored);
+
+  await app.press("id:preset-item-p-ai");
+  await app.waitFor("id:preset-primary-model");
+  expect(app.shows("id:preset-document-translation")).toBe(false);
+
+  await app.press("id:preset-item-p-google");
+  await app.waitFor("id:preset-google-cloud-api-key");
+  expect(app.shows("id:preset-document-translation")).toBe(false);
+
+  await app.press("id:preset-item-p-deeplx");
+  await app.waitFor("id:preset-deeplx-endpoint");
+  expect(app.shows("id:preset-document-translation")).toBe(false);
+
+  await app.press("id:add-preset-button");
+  await choosePresetType(app, "deepl");
+  await app.waitFor("id:preset-document-translation");
+  expect(app.accessibility("id:preset-document-translation")?.checked).toBe("false");
+  expect(app.requests().every((request) => !request.url.includes("/v2/document"))).toBe(true);
+});
+
 test("presets ui: DeepL usage", async () => {
   const preset = makeDeepLPresetRecord("p-deepl", "DeepL Free", "ref-usage");
   let reads = 0;

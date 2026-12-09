@@ -7,6 +7,7 @@ import {
   deepLCredentialStorageKey,
   DEEPLX_TOKEN_KEY_PREFIX,
   deeplxTokenStorageKey,
+  eligibleDocumentTranslationPresets,
   GOOGLE_CLOUD_CREDENTIAL_KEY_PREFIX,
   googleCloudCredentialStorageKey,
   PRESETS_STORAGE_KEY,
@@ -773,6 +774,126 @@ test("presets store: keeps, replaces, and removes DeepL keys with the record", a
   await store.remove(replaced.id);
   expect(store.records()).toEqual([]);
   expect(mem.backing[deepLCredentialStorageKey(secondRef)]).toBeUndefined();
+});
+
+function deeplEngine(preset: TranslationPreset) {
+  if (preset.engine.kind !== "deepl") throw new Error("expected a DeepL preset");
+  return preset.engine;
+}
+
+test("presets store: opts a DeepL preset into document translation and filters eligibility", async () => {
+  const mem = createMemoryStorage();
+  const store = createPresetsStore(mem.storage, () => {
+    throw new Error("Models must not be read for a DeepL preset");
+  });
+  await store.load();
+
+  const optedIn = await store.save(
+    makeDeepLInput({
+      name: "Docs",
+      engine: { kind: "deepl", apiKey: "docs-key:fx", documentTranslationEnabled: true },
+    }),
+  );
+  expect(deeplEngine(optedIn).documentTranslationEnabled).toBe(true);
+  expect(deeplRef(optedIn).length).toBeGreaterThan(0);
+  expect(mem.backing[deepLCredentialStorageKey(deeplRef(optedIn))]).toBe("docs-key:fx");
+  expect(mem.backing[PRESETS_STORAGE_KEY]).not.toContain("docs-key:fx");
+
+  const textOnly = await store.save(
+    makeDeepLInput({
+      name: "Text",
+      engine: { kind: "deepl", apiKey: "text-key:fx", documentTranslationEnabled: false },
+    }),
+  );
+  expect(textOnly.enabled).toBe(true);
+  expect(textOnly.engine.kind).toBe("deepl");
+  expect(deeplEngine(textOnly).documentTranslationEnabled).toBe(false);
+  expect(await store.readDeepLCredential(textOnly.id)).toBe("text-key:fx");
+
+  const disabled = await store.save(
+    makeDeepLInput({
+      name: "Off",
+      enabled: false,
+      engine: { kind: "deepl", apiKey: "off-key:fx", documentTranslationEnabled: true },
+    }),
+  );
+  const google = await store.save(makeGoogleCloudInput());
+
+  const reloaded = createPresetsStore(mem.storage, () => []);
+  await reloaded.load();
+  expect(eligibleDocumentTranslationPresets(reloaded.records()).map((item) => item.id)).toEqual([
+    optedIn.id,
+  ]);
+  expect(reloaded.records().some((item) => item.id === textOnly.id && item.enabled)).toBe(true);
+  expect(reloaded.records().map((item) => item.id)).toEqual([
+    optedIn.id,
+    textOnly.id,
+    disabled.id,
+    google.id,
+  ]);
+
+  const legacy = {
+    id: "legacy-deepl",
+    name: "Legacy",
+    enabled: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    engine: { kind: "deepl" as const, credentialRef: "legacy-ref" },
+  };
+  const legacyMem = createMemoryStorage({
+    [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [legacy] }),
+    [deepLCredentialStorageKey("legacy-ref")]: "legacy-key:fx",
+  });
+  const legacyStore = createPresetsStore(legacyMem.storage, () => []);
+  await legacyStore.load();
+  expect(legacyStore.status()).toEqual({ kind: "ready", skippedCount: 0 });
+  expect(legacyStore.records()).toEqual([legacy]);
+  expect(await legacyStore.readDeepLCredential("legacy-deepl")).toBe("legacy-key:fx");
+  expect(eligibleDocumentTranslationPresets(legacyStore.records())).toEqual([]);
+
+  const kept = await reloaded.save(
+    makeDeepLInput({
+      id: optedIn.id,
+      name: "Docs renamed",
+      engine: { kind: "deepl", apiKey: "   ", documentTranslationEnabled: true },
+    }),
+  );
+  expect(deeplRef(kept)).toBe(deeplRef(optedIn));
+  expect(deeplEngine(kept).documentTranslationEnabled).toBe(true);
+  expect(mem.backing[deepLCredentialStorageKey(deeplRef(optedIn))]).toBe("docs-key:fx");
+
+  const keptByOmission = await reloaded.save(
+    makeDeepLInput({
+      id: optedIn.id,
+      engine: { kind: "deepl", apiKey: "" },
+    }),
+  );
+  expect(deeplRef(keptByOmission)).toBe(deeplRef(optedIn));
+  expect(deeplEngine(keptByOmission).documentTranslationEnabled).toBe(true);
+
+  const turnedOff = await reloaded.save(
+    makeDeepLInput({
+      id: optedIn.id,
+      engine: { kind: "deepl", apiKey: "", documentTranslationEnabled: false },
+    }),
+  );
+  expect(deeplRef(turnedOff)).toBe(deeplRef(optedIn));
+  expect(deeplEngine(turnedOff).documentTranslationEnabled).toBe(false);
+  expect(eligibleDocumentTranslationPresets(reloaded.records())).toEqual([]);
+
+  const badFlag = {
+    ...legacy,
+    id: "bad-flag",
+    engine: { kind: "deepl" as const, credentialRef: "bad-ref", documentTranslationEnabled: "yes" },
+  };
+  const badMem = createMemoryStorage({
+    [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [badFlag, legacy] }),
+  });
+  const badStore = createPresetsStore(badMem.storage, () => []);
+  await badStore.load();
+  expect(badStore.status()).toEqual({ kind: "ready", skippedCount: 1 });
+  expect(badStore.records()).toEqual([legacy]);
+  expect(eligibleDocumentTranslationPresets(badStore.records())).toEqual([]);
 });
 
 test("preset recovery: skips invalid entries and preserves them when modifying valid presets", async () => {

@@ -7,8 +7,6 @@ import { readAvailableModelChoices } from "./model-choices";
 import { isTemperature } from "./temperature";
 import {
   PresetsStoreError,
-  type DeepLPresetEngine,
-  type GoogleCloudPresetEngine,
   type SavePresetInput,
   type ModelChoiceId,
   type PresetsStorage,
@@ -96,6 +94,29 @@ function isValidCredentialEngine(
   );
 }
 
+/** A DeepL record may omit the opt-in; only a real boolean is otherwise accepted. */
+function isValidDeepLEngine(engine: Record<string, unknown>): boolean {
+  if (!isValidCredentialEngine(engine, "deepl")) return false;
+  const flag = engine.documentTranslationEnabled;
+  return flag === undefined || typeof flag === "boolean";
+}
+
+/**
+ * Enabled DeepL presets the user opted into document translation.
+ * A missing flag is off. This does not read the key or contact the network.
+ */
+export function eligibleDocumentTranslationPresets(
+  records: readonly TranslationPreset[],
+): TranslationPreset[] {
+  return records.filter(
+    (preset) =>
+      preset.enabled &&
+      preset.engine.kind === "deepl" &&
+      preset.engine.documentTranslationEnabled === true &&
+      preset.engine.credentialRef.trim().length > 0,
+  );
+}
+
 function isValidStoredPreset(value: unknown): value is TranslationPreset {
   if (!isPlainObject(value)) return false;
   if (typeof value.id !== "string" || value.id.trim().length === 0) return false;
@@ -104,7 +125,7 @@ function isValidStoredPreset(value: unknown): value is TranslationPreset {
   if (typeof value.createdAt !== "string" || typeof value.updatedAt !== "string") return false;
   if (!isPlainObject(value.engine)) return false;
   if (value.engine.kind === "ai") return isValidAiEngine(value.engine);
-  if (value.engine.kind === "deepl") return isValidCredentialEngine(value.engine, "deepl");
+  if (value.engine.kind === "deepl") return isValidDeepLEngine(value.engine);
   if (value.engine.kind === "deeplx") {
     if (typeof value.engine.endpointUrl !== "string") return false;
     if (normalizeDeepLXEndpoint(value.engine.endpointUrl) === null) return false;
@@ -166,15 +187,6 @@ async function writePresets(storage: PresetsStorage, items: unknown[]): Promise<
 /** Storage key for one engine's credential, addressed by its non-secret reference. */
 function credentialStorageKey(kind: CredentialEngineKind, ref: string): string {
   return kind === "deepl" ? deepLCredentialStorageKey(ref) : googleCloudCredentialStorageKey(ref);
-}
-
-function credentialEngine(
-  kind: CredentialEngineKind,
-  credentialRef: string,
-): DeepLPresetEngine | GoogleCloudPresetEngine {
-  return kind === "deepl"
-    ? { kind: "deepl", credentialRef }
-    : { kind: "google-cloud", credentialRef };
 }
 
 /** Removes a deleted preset's monthly usage; it is a local counter, not preset data. */
@@ -240,7 +252,9 @@ export function createPresetsStore(
   const saveCredentialPreset = async (
     existing: TranslationPreset | null,
     meta: Pick<ValidatedPresetPayload, "name" | "enabled">,
-    engine: { kind: CredentialEngineKind; apiKey: string | null },
+    engine:
+      | { kind: "deepl"; apiKey: string | null; documentTranslationEnabled: boolean }
+      | { kind: "google-cloud"; apiKey: string | null },
     now: string,
   ): Promise<TranslationPreset> => {
     const previousRef =
@@ -277,7 +291,14 @@ export function createPresetsStore(
       enabled: meta.enabled,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
-      engine: credentialEngine(engine.kind, nextRef),
+      engine:
+        engine.kind === "deepl"
+          ? {
+              kind: "deepl",
+              credentialRef: nextRef,
+              documentTranslationEnabled: engine.documentTranslationEnabled,
+            }
+          : { kind: "google-cloud", credentialRef: nextRef },
     };
     const next = replaceItems(existing, record);
 

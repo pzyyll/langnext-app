@@ -19,6 +19,8 @@ export interface PresetDraft {
   deepLApiKey: string;
   /** True when the saved preset references a stored key; only a placeholder is shown. */
   deepLApiKeyStored: boolean;
+  /** DeepL document translation opt-in. Off until the user turns it on. */
+  documentTranslationEnabled: boolean;
   /** Replacement or new Google Cloud key typed in the editor; empty keeps a stored key. */
   googleCloudApiKey: string;
   /** True when the saved preset references a stored key; only a placeholder is shown. */
@@ -59,6 +61,7 @@ export function createEmptyDraft(engineKind: PresetEngine["kind"] = "ai"): Prese
     defaultTemplateId,
     deepLApiKey: "",
     deepLApiKeyStored: false,
+    documentTranslationEnabled: false,
     googleCloudApiKey: "",
     googleCloudApiKeyStored: false,
     deepLXEndpointUrl: "",
@@ -85,6 +88,8 @@ export function createDraftFromPreset(preset: TranslationPreset): PresetDraft {
     defaultTemplateId: ai?.defaultTemplateId ?? "",
     deepLApiKey: "",
     deepLApiKeyStored: preset.engine.kind === "deepl",
+    documentTranslationEnabled:
+      preset.engine.kind === "deepl" && preset.engine.documentTranslationEnabled === true,
     googleCloudApiKey: "",
     googleCloudApiKeyStored: preset.engine.kind === "google-cloud",
     deepLXEndpointUrl: preset.engine.kind === "deeplx" ? preset.engine.endpointUrl : "",
@@ -117,6 +122,7 @@ export function isDraftDirty(current: PresetDraft, baseline: PresetDraft): boole
     current.defaultTemplateId !== baseline.defaultTemplateId ||
     current.deepLApiKey !== baseline.deepLApiKey ||
     current.deepLApiKeyStored !== baseline.deepLApiKeyStored ||
+    current.documentTranslationEnabled !== baseline.documentTranslationEnabled ||
     current.googleCloudApiKey !== baseline.googleCloudApiKey ||
     current.googleCloudApiKeyStored !== baseline.googleCloudApiKeyStored ||
     current.deepLXEndpointUrl !== baseline.deepLXEndpointUrl ||
@@ -157,7 +163,11 @@ export function draftToSaveInput(draft: PresetDraft): SavePresetInput {
       id: draft.sourceId,
       name: draft.name,
       enabled: draft.enabled,
-      engine: { kind: "deepl", apiKey: draft.deepLApiKey },
+      engine: {
+        kind: "deepl",
+        apiKey: draft.deepLApiKey,
+        documentTranslationEnabled: draft.documentTranslationEnabled,
+      },
     };
   }
 

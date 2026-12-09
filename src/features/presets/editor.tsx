@@ -445,6 +445,18 @@ export function PresetEditor(props: PresetEditorProps) {
                   onChange={(deepLApiKey) => props.onChange({ deepLApiKey })}
                 />
               </FormField>
+              <View class="flex-row items-center justify-between gap-3">
+                <Text class="text-sm font-medium text-foreground">
+                  {t("presets.deepl.documentTranslation")}
+                </Text>
+                <Switch
+                  testID="preset-document-translation"
+                  checked={props.draft.documentTranslationEnabled}
+                  disabled={props.saving}
+                  accessibilityLabel={t("presets.deepl.documentTranslation")}
+                  onChange={(checked) => props.onChange({ documentTranslationEnabled: checked })}
+                />
+              </View>
             </Card>
 
             <If when={props.draft.sourceId !== null}>

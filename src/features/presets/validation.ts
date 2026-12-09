@@ -108,7 +108,7 @@ function validatePromptBody(
 /** A validated engine plus the plaintext key the store persists outside the preset record. */
 export type ValidatedPresetEngine =
   | { kind: "ai"; engine: AiPresetEngine }
-  | { kind: "deepl"; apiKey: string | null }
+  | { kind: "deepl"; apiKey: string | null; documentTranslationEnabled: boolean }
   | { kind: "deeplx"; endpointUrl: string; token: string | null | undefined }
   | { kind: "google-cloud"; apiKey: string | null }
   | { kind: "google-web" };
@@ -191,10 +191,19 @@ export function validatePresetForSave(
         field: "deeplKey",
       });
     }
+    const requested = input.engine.documentTranslationEnabled;
+    const existingFlag =
+      existing !== null &&
+      existing.engine.kind === "deepl" &&
+      existing.engine.documentTranslationEnabled === true;
     return {
       name,
       enabled: Boolean(input.enabled),
-      engine: { kind: "deepl", apiKey },
+      engine: {
+        kind: "deepl",
+        apiKey,
+        documentTranslationEnabled: typeof requested === "boolean" ? requested : existingFlag,
+      },
     };
   }
 

@@ -946,6 +946,7 @@ presets:
     keyLabel: API key
     keyPlaceholder: Paste your DeepL API key
     keyStored: A key is stored. Enter a new key to replace it.
+    documentTranslation: Document translation
     usage:
       title: Usage
       refresh: Refresh usage
