@@ -1,0 +1,322 @@
+import { expect, test } from "nsh/test";
+import { AUTO_LANGUAGE } from "../../framework/languages";
+import type { HostServices } from "../../framework/integrations";
+import type {
+  DocumentTranslationInput,
+  DocumentTranslationJob,
+  DocumentTranslationPhase,
+} from "../../integrations/document-translation";
+import type { TranslationPreset } from "../presets/types";
+import {
+  DOCUMENT_STATUS_DELAY_MS,
+  createDocumentSession,
+  type DocumentSessionFile,
+  type DocumentSessionPorts,
+} from "./session";
+
+const PDF = Uint8Array.from([0x25, 0x50, 0x44, 0x46]);
+const TRANSLATED = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x32]);
+
+function preset(id: string, credentialRef = `${id}-ref`): TranslationPreset {
+  return {
+    id,
+    name: id,
+    enabled: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    engine: { kind: "deepl", credentialRef, documentTranslationEnabled: true },
+  };
+}
+
+function file(name = "notes.pdf"): DocumentSessionFile {
+  return { name, bytes: PDF, mediaType: "application/pdf", sourcePath: "C:\\Docs\\notes.pdf" };
+}
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+async function flush() {
+  for (let step = 0; step < 8; step += 1) await Promise.resolve();
+}
+
+function harness(options?: {
+  presets?: TranslationPreset[];
+  execute?: DocumentSessionPorts["channel"] extends infer _
+    ? (
+        input: DocumentTranslationInput,
+        credential: HostServices["credential"],
+      ) => Promise<DocumentTranslationJob>
+    : never;
+}) {
+  const presets = options?.presets ?? [preset("account")];
+  const calls = {
+    reads: [] as string[],
+    uploads: 0,
+    downloads: 0,
+    delays: [] as number[],
+    credentials: [] as string[],
+  };
+  let channel: {
+    execute: (
+      binding: { credentialRef: string | null },
+      input: DocumentTranslationInput,
+      host: HostServices,
+    ) => Promise<DocumentTranslationJob>;
+  } | null = {
+    execute: async (binding, input, host) => {
+      calls.uploads += 1;
+      calls.credentials.push(host.credential?.apiKey ?? "");
+      if (binding.credentialRef !== "account-ref") {
+        throw new Error("unexpected account");
+      }
+      if (options?.execute) return options.execute(input, host.credential);
+      return {
+        status: async () => ({ status: "done", billedCharacters: 1 }),
+        download: async () => {
+          calls.downloads += 1;
+          return TRANSLATED;
+        },
+      };
+    },
+  };
+  const ports: DocumentSessionPorts = {
+    presets: () => presets,
+    readCredential: async (presetId) => {
+      calls.reads.push(presetId);
+      return "secret-key";
+    },
+    channel: () => channel,
+    sleep: async (ms) => {
+      calls.delays.push(ms);
+    },
+    save: async () => ({ ok: true, path: "C:\\Out\\notes.en.pdf" }),
+    log: { warn() {} },
+  };
+  return {
+    presets,
+    calls,
+    ports,
+    hideChannel() {
+      channel = null;
+    },
+  };
+}
+
+test("document session: choosing a file does not read a key or upload", async () => {
+  const { ports, calls } = harness();
+  const session = createDocumentSession(ports);
+  session.setPreset("account");
+  session.select(file());
+  expect(session.view()).toMatchObject({ phase: "selected", fileName: "notes.pdf", failure: null });
+  expect(calls.reads).toEqual([]);
+  expect(calls.uploads).toBe(0);
+
+  session.setSource("en");
+  session.setTarget("en");
+  await session.start();
+  expect(session.view().failure).toBe("same-language");
+  expect(calls.reads).toEqual([]);
+
+  session.setTarget("bn");
+  await session.start();
+  expect(session.view().failure).toBe("unsupported-language");
+  expect(calls.uploads).toBe(0);
+});
+
+test("document session: one start uploads once and a changed account uploads nothing", async () => {
+  const gate = deferred<string | null>();
+  const { ports, calls, presets } = harness();
+  ports.readCredential = (presetId) => {
+    calls.reads.push(presetId);
+    return gate.promise;
+  };
+  const session = createDocumentSession(ports);
+  session.setPreset("account");
+  session.setTarget("de");
+  session.select(file());
+  const first = session.start();
+  const second = session.start();
+  expect(calls.uploads).toBe(0);
+  gate.resolve("secret-key");
+  await first;
+  await second;
+  expect(session.view().phase).toBe("ready");
+  expect(calls.uploads).toBe(1);
+  expect(calls.reads).toEqual(["account"]);
+  expect(calls.credentials).toEqual(["secret-key"]);
+  expect(JSON.stringify(session.view())).not.toContain("secret-key");
+
+  const raced = harness();
+  const credential = deferred<string | null>();
+  raced.ports.readCredential = (presetId) => {
+    raced.calls.reads.push(presetId);
+    return credential.promise;
+  };
+  const race = createDocumentSession(raced.ports);
+  race.setPreset("account");
+  race.setTarget("de");
+  race.select(file());
+  const pending = race.start();
+  race.setPreset("other");
+  raced.presets.splice(0, 1, preset("other", "other-ref"));
+  credential.resolve("secret-key");
+  await pending;
+  expect(raced.calls.uploads).toBe(0);
+  expect(race.view().failure).toBe("changed");
+});
+
+test("document session: polls one job, keeps the download across save failures, and drops a stale result", async () => {
+  const phases: DocumentTranslationPhase[] = [
+    { status: "queued", retryAfterMs: 1500 },
+    { status: "translating", retryAfterMs: null },
+    { status: "done", billedCharacters: 42 },
+  ];
+  const seen: DocumentTranslationInput[] = [];
+  const { ports, calls } = harness({
+    execute: async (input) => {
+      seen.push(input);
+      let index = 0;
+      return {
+        status: async () => phases[index++] ?? phases[phases.length - 1]!,
+        download: async () => {
+          calls.downloads += 1;
+          return TRANSLATED;
+        },
+      };
+    },
+  });
+  const saves: Array<"cancelled" | "failed" | "saved"> = ["cancelled", "failed", "saved"];
+  ports.save = async (_input) => {
+    const next = saves.shift();
+    if (next === "saved") return { ok: true, path: "C:\\Out\\notes.en.pdf" };
+    return { ok: false, reason: next === "failed" ? "failed" : "cancelled" };
+  };
+  const session = createDocumentSession(ports);
+  session.setPreset("account");
+  session.setSource(AUTO_LANGUAGE);
+  session.setTarget("en");
+  session.select(file("季度 报告.pdf"));
+  await session.start();
+  expect(seen[0]?.sourceLanguage).toBe(AUTO_LANGUAGE);
+  expect(seen[0]?.targetLanguage).toBe("en");
+  expect(Object.hasOwn(seen[0] ?? {}, "apiKey")).toBe(false);
+  expect(calls.delays).toEqual([1500, DOCUMENT_STATUS_DELAY_MS]);
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    billedCharacters: 42,
+    fileName: "季度 报告.pdf",
+  });
+  expect(calls.uploads).toBe(1);
+  expect(calls.downloads).toBe(1);
+
+  await session.save();
+  expect(session.view().phase).toBe("ready");
+  await session.save();
+  expect(session.view()).toMatchObject({ phase: "ready", failure: "save" });
+  await session.save();
+  expect(session.view()).toMatchObject({ phase: "saved", savedPath: "C:\\Out\\notes.en.pdf" });
+  expect(calls.uploads).toBe(1);
+  expect(calls.downloads).toBe(1);
+
+  const lost = harness({
+    execute: async () => {
+      throw new Error("socket closed");
+    },
+  });
+  const lostSession = createDocumentSession(lost.ports);
+  lostSession.setPreset("account");
+  lostSession.setTarget("de");
+  lostSession.select(file());
+  await lostSession.start();
+  await flush();
+  expect(lost.calls.uploads).toBe(1);
+  expect(lostSession.view().failure).toBe("upload-unknown");
+
+  const lateGate = deferred<DocumentTranslationJob>();
+  const late = harness({
+    execute: () => lateGate.promise,
+  });
+  const lateSession = createDocumentSession(late.ports);
+  lateSession.setPreset("account");
+  lateSession.setTarget("de");
+  lateSession.select(file("first.pdf"));
+  const lateStart = lateSession.start();
+  await flush();
+  lateSession.discard();
+  lateSession.setPreset("account");
+  lateSession.setTarget("de");
+  lateSession.select(file("second.pdf"));
+  lateGate.resolve({
+    status: async () => ({ status: "done", billedCharacters: 9 }),
+    download: async () => {
+      late.calls.downloads += 1;
+      return TRANSLATED;
+    },
+  });
+  await lateStart;
+  expect(lateSession.view()).toMatchObject({
+    phase: "selected",
+    fileName: "second.pdf",
+    failure: null,
+  });
+  expect(late.calls.uploads).toBe(1);
+  expect(late.calls.downloads).toBe(0);
+});
+
+test("document session: a missing key uploads nothing and a poll failure rechecks the same job", async () => {
+  const missing = harness();
+  missing.ports.readCredential = async (presetId) => {
+    missing.calls.reads.push(presetId);
+    return null;
+  };
+  const missingSession = createDocumentSession(missing.ports);
+  missingSession.setPreset("account");
+  missingSession.setTarget("de");
+  missingSession.select(file());
+  await missingSession.start();
+  expect(missing.calls.uploads).toBe(0);
+  expect(missingSession.view().failure).toBe("missing-key");
+
+  const denied = harness();
+  denied.ports.readCredential = async () => {
+    throw new Error("denied");
+  };
+  const deniedSession = createDocumentSession(denied.ports);
+  deniedSession.setPreset("account");
+  deniedSession.setTarget("de");
+  deniedSession.select(file());
+  await deniedSession.start();
+  expect(denied.calls.uploads).toBe(0);
+  expect(deniedSession.view().failure).toBe("storage");
+
+  let polls = 0;
+  const retry = harness({
+    execute: async () => ({
+      status: async () => {
+        polls += 1;
+        if (polls === 1) throw new Error("temporary");
+        return { status: "done", billedCharacters: 3 };
+      },
+      download: async () => {
+        retry.calls.downloads += 1;
+        return TRANSLATED;
+      },
+    }),
+  });
+  const retrySession = createDocumentSession(retry.ports);
+  retrySession.setPreset("account");
+  retrySession.setTarget("de");
+  retrySession.select(file());
+  await retrySession.start();
+  expect(retrySession.view()).toMatchObject({ failure: "poll", retry: "status" });
+  expect(retry.calls.uploads).toBe(1);
+  await retrySession.checkAgain();
+  expect(retrySession.view()).toMatchObject({ phase: "ready", billedCharacters: 3, failure: null });
+  expect(retry.calls.uploads).toBe(1);
+  expect(retry.calls.downloads).toBe(1);
+});
