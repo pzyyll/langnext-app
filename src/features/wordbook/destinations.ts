@@ -9,9 +9,6 @@ import {
   type CredentialRecord,
   type Result,
 } from "../../framework/integrations";
-import { createLogger } from "../../services/log";
-
-const log = createLogger("wordbook/destinations");
 
 export type WordbookDestinationDefinition = CapabilityChannelDefinition<unknown, unknown, unknown>;
 
@@ -74,21 +71,10 @@ async function load(): Promise<void> {
   for (const definition of definitions()) {
     const store = definition.bindingStore;
     if (store === undefined) continue;
-    try {
-      next[definition.id] = {
-        binding: (await store.load()) as ChannelBinding | null,
-        error: store.loadError(),
-      };
-    } catch (cause) {
-      log.warn("Could not load a Wordbook destination.", cause);
-      next[definition.id] = {
-        binding: null,
-        error: {
-          key: "storage_read_failed",
-          message: t("settings.wordbook.error.storageReadFailed"),
-        },
-      };
-    }
+    next[definition.id] = {
+      binding: (await store.load()) as ChannelBinding | null,
+      error: store.loadError(),
+    };
   }
   stateSignal.set(next);
 }

@@ -483,6 +483,13 @@ function recordingStorage(initial: Record<string, string>) {
   };
 }
 
+test("integrations: a rejected Wordbook loader shows the startup error instead of the shell", async () => {
+  const app = await open("./src/app/__tests__/app-with-failing-wordbook.tsx", viewport);
+  await app.waitFor("text:Destination loader failed");
+  expect(app.shows("id:startup-error")).toBe(true);
+  expect(app.shows("id:models-page")).toBe(false);
+});
+
 test("integrations: a build without Wordbook destinations starts, hides them, and never reads the record", async () => {
   const storage = recordingStorage({
     "settings.language": "en",
