@@ -8,7 +8,7 @@ import type { Logger } from "../../services/log";
 export type IntegrationAxis = "protocol" | "provider" | "provider-presentation" | "capability";
 
 /** Capability domains that render through one shared settings host. */
-export type CapabilityId = "tts" | "ocr" | "detect" | "dictionary";
+export type CapabilityId = "tts" | "ocr" | "detect" | "dictionary" | "wordbook";
 
 export type ModelPurpose = "text" | "image";
 
@@ -42,6 +42,30 @@ export interface ChannelBinding<C = unknown> {
   configured: boolean;
   config: C;
   credentialRef: string | null;
+}
+
+/** What a channel's own saved record reported when it could not be used. */
+export interface ChannelStoreError {
+  key: string;
+  message: string;
+}
+
+/**
+ * A destination's own saved record, for a channel that keeps its storage
+ * outside a capability collection. The host reads bindings and hands drafts
+ * back without parsing the record itself.
+ */
+export interface ChannelBindingStore<C = unknown> {
+  /** The saved binding, or null when nothing is saved; it never contacts the destination. */
+  load(): Promise<ChannelBinding<C> | null>;
+  /** Writes a draft the host holds, with the credential change it collected. */
+  save(config: C, credential: CredentialInput): Promise<Result>;
+  /** Turns the saved destination on or off. */
+  setEnabled(enabled: boolean): Promise<Result>;
+  /** The credential record the saved binding references, or null when it is absent or unreadable. */
+  readCredential(ref: string | null): Promise<CredentialRecord | null>;
+  /** What the last load reported, such as an unreadable credential. */
+  loadError(): ChannelStoreError | null;
 }
 
 /** One saved model the host offers to a channel's Settings component. */
@@ -217,6 +241,8 @@ export interface CapabilityChannelDefinition<
   credential: readonly CredentialField[] | null;
   /** Existing recovery message for an unreadable saved credential; the host renders it once. */
   credentialUnreadableKey?: TranslationKey;
+  /** Present when the destination keeps its own record instead of a capability collection. */
+  bindingStore?: ChannelBindingStore<C>;
   describe(binding: ChannelBinding<C>, host?: ChannelDescribeHost): string;
   signature?(binding: ChannelBinding<C>): string;
   validate?(draft: {

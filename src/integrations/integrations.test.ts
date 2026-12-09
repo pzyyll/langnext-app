@@ -1,9 +1,16 @@
 import { expect, test } from "nsh/test";
-import type { CapabilityChannelDefinition } from "../framework/integrations";
+import { initializeIntegrations } from "../app/integrations-setup";
+import {
+  createIntegrationRegistry,
+  getIntegrationRegistry,
+  IntegrationError,
+  type CapabilityChannelDefinition,
+} from "../framework/integrations";
 import { detectChannelDefinitions } from "./detect";
 import { dictionaryChannelDefinitions } from "./dictionary";
 import { ocrChannelDefinitions } from "./ocr";
 import { ttsChannelDefinitions } from "./tts";
+import { registerWordbookIntegrations, wordbookChannelDefinitions } from "./wordbook";
 
 type ErasedChannel = CapabilityChannelDefinition<unknown, unknown, unknown>;
 
@@ -13,6 +20,7 @@ function builtInChannels(): ErasedChannel[] {
     ...(ocrChannelDefinitions as unknown as ErasedChannel[]),
     ...(detectChannelDefinitions as unknown as ErasedChannel[]),
     ...(dictionaryChannelDefinitions as unknown as ErasedChannel[]),
+    ...(wordbookChannelDefinitions as unknown as ErasedChannel[]),
   ];
 }
 
@@ -29,4 +37,32 @@ test("integrations: every built-in channel id is unique within its capability", 
     expect(seen.has(key)).toBe(false);
     seen.add(key);
   }
+});
+
+test("wordbook: the production registry resolves the Anki destination", () => {
+  initializeIntegrations();
+  const definition = getIntegrationRegistry().findCapability("wordbook", "anki");
+  expect(definition).not.toBeNull();
+  expect(definition).toMatchObject({ id: "anki", capability: "wordbook" });
+});
+
+test("wordbook: a registry without the registration resolves no destination", () => {
+  const registry = createIntegrationRegistry();
+  expect(registry.findCapability("wordbook", "anki")).toBeNull();
+  registerWordbookIntegrations(registry);
+  expect(registry.findCapability("wordbook", "anki")?.id).toBe("anki");
+});
+
+test("wordbook: registering the same destination twice fails", () => {
+  const registry = createIntegrationRegistry();
+  registerWordbookIntegrations(registry);
+  const anki = registry.findCapability("wordbook", "anki")!;
+  let caught: unknown = null;
+  try {
+    registry.registerCapability(anki);
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught instanceof IntegrationError).toBe(true);
+  expect(caught).toMatchObject({ name: "IntegrationError", axis: "capability", id: "anki" });
 });

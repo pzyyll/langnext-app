@@ -4,6 +4,7 @@ import { registerDetectIntegrations } from "../integrations/detect";
 import { registerDictionaryIntegrations } from "../integrations/dictionary";
 import { registerOcrIntegrations } from "../integrations/ocr";
 import { ttsChannelDefinitions } from "../integrations/tts";
+import { registerWordbookIntegrations } from "../integrations/wordbook";
 import { createLogger } from "../services/log";
 
 const log = createLogger("app/integrations");
@@ -28,6 +29,7 @@ export function initializeIntegrations(): void {
   for (const definition of ttsChannelDefinitions) {
     registry.registerCapability(definition);
   }
+  registerWordbookIntegrations(registry);
   const diagnostics = registry.diagnostics();
   if (diagnostics.length > 0) {
     log.error("Integration registry is inconsistent", diagnostics);
