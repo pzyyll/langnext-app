@@ -3,7 +3,7 @@ import type {
   IntegrationRegistry,
 } from "../../framework/integrations";
 import { getIntegrationRegistry } from "../../framework/integrations";
-import { deeplDocumentDefinition } from "./deepl";
+import { deeplDocumentDefinition } from "./channels/deepl";
 
 type ErasedChannel = CapabilityChannelDefinition<unknown, unknown, unknown>;
 
@@ -19,9 +19,11 @@ export function registerDocumentTranslationIntegrations(registry: IntegrationReg
   registry.registerCapability(deeplDocumentDefinition as unknown as ErasedChannel);
 }
 
-export { deeplDocumentDefinition } from "./deepl";
+export { deeplDocumentDefinition } from "./channels/deepl";
+export type { DeepLDocumentConfig } from "./channels/deepl";
 export type {
-  DeepLDocumentConfig,
-  DeepLDocumentTranslationInput,
-  DeepLDocumentTranslationResult,
-} from "./deepl";
+  DocumentTranslationCall,
+  DocumentTranslationInput,
+  DocumentTranslationJob,
+  DocumentTranslationPhase,
+} from "./types";

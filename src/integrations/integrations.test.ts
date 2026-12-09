@@ -46,6 +46,18 @@ test("wordbook: the production registry resolves the Anki destination", () => {
   expect(definition).toMatchObject({ id: "anki", capability: "wordbook" });
 });
 
+test("document translation: production resolves DeepL and a fresh registry does not", () => {
+  const fresh = createIntegrationRegistry();
+  expect(fresh.findCapability("document-translation", "deepl")).toBeNull();
+  expect(fresh.diagnostics()).toEqual([]);
+  initializeIntegrations();
+  expect(getIntegrationRegistry().findCapability("document-translation", "deepl")).toMatchObject({
+    id: "deepl",
+    capability: "document-translation",
+  });
+  expect(getIntegrationRegistry().diagnostics()).toEqual([]);
+});
+
 test("wordbook: a registry without the registration resolves no destination", () => {
   const registry = createIntegrationRegistry();
   expect(registry.findCapability("wordbook", "anki")).toBeNull();

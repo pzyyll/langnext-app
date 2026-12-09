@@ -45,13 +45,14 @@ import { CapabilitySectionAddDialog } from "./capability-section-add-dialog";
 type ErasedChannelDefinition = CapabilityChannelDefinition<unknown, unknown, unknown>;
 type CredentialState = "unknown" | "readable" | "missing";
 
-const EMPTY_ICONS: Record<CapabilityId, IconName> = {
+type SettingsCapabilityId = Exclude<CapabilityId, "document-translation">;
+
+const EMPTY_ICONS: Record<SettingsCapabilityId, IconName> = {
   tts: "mdi:tts",
   ocr: "mdi:ocr",
   detect: "mdi:translate",
   dictionary: "mdi:book-open-variant-outline",
   wordbook: "mdi:book-open-variant-outline",
-  "document-translation": "mdi:file-document-outline",
 };
 
 /** Domain titles and copy the shared host cannot infer from a definition. */
@@ -73,7 +74,7 @@ export interface CapabilitySectionHostServices {
 }
 
 export interface CapabilitySectionProps {
-  capability: CapabilityId;
+  capability: SettingsCapabilityId;
   testIdPrefix: string;
   registry: IntegrationRegistry;
   collection: ChannelCollection;
