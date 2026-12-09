@@ -33,7 +33,10 @@ test("the release tag and URL name the pinned Intel build", () => {
     releaseUrl(),
     `https://github.com/pzyyll/langnext-app/releases/download/onnxruntime-x86_64-${ONNXRUNTIME_VERSION}/libonnxruntime.dylib`,
   );
-  assert.match(cachePath("/repo"), /\/\.nsh\/cache\/onnxruntime\/[^/]+\/libonnxruntime\.dylib$/);
+  assert.match(
+    cachePath("/repo").split(path.sep).join("/"),
+    /\/\.nsh\/cache\/onnxruntime\/[^/]+\/libonnxruntime\.dylib$/,
+  );
 });
 
 test("verification reports a missing file, a wrong size and a wrong digest", () => {
