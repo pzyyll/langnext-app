@@ -1146,6 +1146,8 @@ quickTranslate:
   ankiAdd: Add to Anki
   ankiAdding: Adding…
   ankiAdded: Added to Anki
+  collectUnavailable: Choose a Wordbook destination in Settings before adding entries.
+  collectNotCurrent: The entry or its destination changed. Try again.
   ankiError:
     unreachable: Start Anki Desktop and check that AnkiConnect is enabled.
     unauthorized: Check the API key.

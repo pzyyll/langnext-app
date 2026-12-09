@@ -1146,6 +1146,8 @@ quickTranslate:
   ankiAdd: 加入 Anki
   ankiAdding: 正在加入…
   ankiAdded: 已加入 Anki
+  collectUnavailable: 请先在设置中选择生词本目的地。
+  collectNotCurrent: 词条或目的地已变化，请重试。
   ankiError:
     unreachable: 请启动 Anki Desktop，并确认已启用 AnkiConnect。
     unauthorized: 请检查 API 密钥。
