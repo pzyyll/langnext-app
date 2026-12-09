@@ -1,12 +1,24 @@
-import { createHttpLog, HTTP_LOG_PAYLOAD_LIMIT, type HttpLog } from "./http-log";
+import {
+  createHttpLog,
+  httpLogTarget,
+  HTTP_LOG_PAYLOAD_LIMIT,
+  isCredentialName,
+  type HttpLog,
+} from "./http-log";
 
-/** What one call sends; every field maps onto `RequestInit`. */
+/** What one call sends. `logLabel` stays here; every other field maps onto `RequestInit`. */
 export interface HttpRequestInit {
   method: string;
   headers: Record<string, string>;
-  body?: string;
+  /** Text, or multipart form data whose boundary the runtime sets. */
+  body?: string | FormData;
   redirect?: "follow" | "manual" | "error";
   signal: AbortSignal;
+  /**
+   * Static route used in place of the URL. Document calls set it so ids in the
+   * path, and the body, never reach the log.
+   */
+  logLabel?: string;
 }
 
 /** Minimal response shape the app reads; a real `Response` satisfies it. */
@@ -52,21 +64,38 @@ export function createHttpFetch(options: CreateHttpFetchOptions): FetchLike {
     options.fetchImpl ?? ((url: string, init: HttpRequestInit) => fetch(url, init));
   return async (url, init) => {
     const logged = NETWORK_URL.test(url);
-    if (logged) httpLog.request(init.method, url, logBodies ? init.body : undefined);
+    const labeled = init.logLabel !== undefined;
+    const target = httpLogTarget(url, init.logLabel);
+    const textBody = !labeled && logBodies && typeof init.body === "string" ? init.body : undefined;
+    if (logged) httpLog.request(init.method, target, textBody);
     let response: HttpResponseLike;
     try {
-      response = await send(url, init);
+      response = await send(url, requestInit(init));
     } catch (error) {
       if (!logged) throw error;
-      if (init.signal.aborted) httpLog.aborted(init.method, url);
-      else if (options.logFailures !== false) httpLog.failure(init.method, url, error);
+      if (init.signal.aborted) httpLog.aborted(init.method, target);
+      else if (options.logFailures !== false) httpLog.failure(init.method, target, error, labeled);
       throw error;
     }
     if (!logged) return response;
-    httpLog.response(init.method, url, response.status);
-    if (!logBodies) return response;
-    return watchResponse(response, init.method, url, httpLog);
+    httpLog.response(init.method, target, response.status);
+    // A labeled document call never logs a body, even when other callers do.
+    if (labeled || !logBodies) return response;
+    return watchResponse(response, init.method, target, httpLog);
   };
+}
+
+function hasCredentialHeader(headers: Record<string, string>): boolean {
+  return Object.keys(headers).some((name) => isCredentialName(name));
+}
+
+/** Drops the log label and refuses to follow a redirect that could carry a document credential. */
+function requestInit(init: HttpRequestInit): HttpRequestInit {
+  const { logLabel, ...request } = init;
+  if (logLabel !== undefined && hasCredentialHeader(init.headers) && init.redirect !== "manual") {
+    return { ...request, redirect: "error" };
+  }
+  return request;
 }
 
 /** Wraps the response so the log sees the body once the caller reads it. */

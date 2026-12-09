@@ -238,3 +238,102 @@ test("http transport: a bundled asset read stays out of the log", async () => {
   expect(info.calls).toEqual([]);
   expect(debug.calls).toEqual([]);
 });
+
+test("http transport: a document call keeps bytes and omits names, keys, and ids", async () => {
+  const info = capture("info");
+  const debug = capture("debug");
+  const error = capture("error");
+  const filename = "quarterly report.pdf";
+  const apiKey = "deepl-secret-key:fx";
+  const documentId = "doc-id-9f3a";
+  const documentKey = "doc-key-secret";
+  const fileBytes = Uint8Array.from([0, 1, 2, 255, 10, 13]);
+  const resultBytes = Uint8Array.from([9, 8, 250, 0, 7]);
+  const uploadUrl = "https://api-free.deepl.com/v2/document";
+  const resultUrl = `https://api-free.deepl.com/v2/document/${documentId}/result`;
+  const sent: HttpRequestInit[] = [];
+
+  const client = createHttpFetch({
+    scope: "deepl/document",
+    logBodies: false,
+    fetchImpl: async (_url, init) => {
+      sent.push(init);
+      if (sent.length === 1) {
+        throw new Error(`upload lost ${documentId} key=${documentKey} file=${filename}`);
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/pdf" },
+        json: async () => ({ document_id: documentId, document_key: documentKey }),
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(resultBytes);
+            controller.close();
+          },
+        }),
+      };
+    },
+  });
+
+  const form = new FormData();
+  form.append("file", new Blob([fileBytes], { type: "application/pdf" }), filename);
+  form.append("target_lang", "ZH");
+
+  let downloaded: number[] = [];
+  try {
+    await client(uploadUrl, {
+      method: "POST",
+      headers: { Authorization: `DeepL-Auth-Key ${apiKey}` },
+      body: form,
+      redirect: "follow",
+      signal: new AbortController().signal,
+      logLabel: "/v2/document",
+    }).catch((thrown: unknown) => {
+      expect(thrown instanceof Error).toBe(true);
+    });
+
+    const response = await client(resultUrl, {
+      method: "POST",
+      headers: { Authorization: `DeepL-Auth-Key ${apiKey}` },
+      body: JSON.stringify({ document_key: documentKey }),
+      signal: new AbortController().signal,
+      logLabel: "/v2/document/result",
+    });
+    const reader = response.body!.getReader();
+    while (true) {
+      const step = await reader.read();
+      if (step.done) break;
+      downloaded.push(...step.value);
+    }
+  } finally {
+    info.restore();
+    debug.restore();
+    error.restore();
+  }
+
+  expect(downloaded).toEqual([...resultBytes]);
+  expect(sent[0]!.body).toBe(form);
+  expect(sent[0]!.headers["Content-Type"]).toBeUndefined();
+  expect(sent[0]!.redirect).toBe("error");
+  expect(sent[1]!.body).toBe(JSON.stringify({ document_key: documentKey }));
+  expect(sent[1]!.redirect).toBe("error");
+  const file = form.get("file");
+  expect(file instanceof Blob).toBe(true);
+  expect([...new Uint8Array(await (file as Blob).arrayBuffer())]).toEqual([...fileBytes]);
+
+  const logged = [...info.calls, ...debug.calls, ...error.calls]
+    .flat()
+    .map((line) => String(line))
+    .join("\n");
+  for (const secret of [filename, apiKey, documentId, documentKey, uploadUrl, resultUrl]) {
+    expect(logged.includes(secret)).toBe(false);
+  }
+  expect(info.calls).toEqual([
+    ["[deepl/document] request POST /v2/document"],
+    ["[deepl/document] request POST /v2/document/result"],
+    ["[deepl/document] response 200 POST /v2/document/result"],
+  ]);
+  expect(error.calls).toEqual([["[deepl/document] failure POST /v2/document"]]);
+  expect(debug.calls).toEqual([]);
+});
