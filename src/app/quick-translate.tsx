@@ -45,8 +45,6 @@ import {
   createQuickTranslateSession,
   type QuickTranslateSession,
 } from "../features/quick-translate/session";
-import { createAnkiClient } from "../features/wordbook/anki-client";
-import { wordbookSettingsStore } from "../features/wordbook/settings";
 import { appFontStyle } from "../features/settings/font";
 import {
   sentenceAlignmentEnabled,
@@ -74,6 +72,7 @@ import {
   readCursorAnchor,
 } from "../platform/quick-translate-native";
 import { logLevel } from "../services/log";
+import type { WordbookFeatureService } from "./feature-modules";
 import {
   createQuickTranslateController as createPureQuickTranslateController,
   POPUP_MIN_SIZE,
@@ -638,8 +637,16 @@ function QuickTranslateWindowBody(props: {
   );
 }
 
-/** Floating Quick Translate window with a session that survives native window close. */
-export function QuickTranslateWindow(props: { controller: QuickTranslateController }) {
+/**
+ * Floating Quick Translate window with a session that survives native window
+ * close. A build without the Wordbook module passes no service, which leaves
+ * both collection actions out instead of offering one that fails.
+ */
+export function QuickTranslateWindow(props: {
+  controller: QuickTranslateController;
+  wordbook?: WordbookFeatureService | null;
+}) {
+  const wordbook = props.wordbook;
   const session = createQuickTranslateSession({
     windowOpen: props.controller.isOpen,
     sourceText: props.controller.sourceText,
@@ -649,25 +656,9 @@ export function QuickTranslateWindow(props: { controller: QuickTranslateControll
     beginHistoryAction,
     autoTranslate: props.controller.autoTranslate,
     onOverlayOpenChange: (menuId, open) => props.controller.setMenuOpen(menuId, open),
-    ankiEnabled: () => {
-      const state = wordbookSettingsStore.view();
-      return state.enabled && state.target !== null && state.error === null;
-    },
-    currentAnkiBinding: () => {
-      const binding = wordbookSettingsStore.activeBinding();
-      if (!binding) return null;
-      return {
-        profile: binding.profile,
-        deckId: binding.deckId,
-        noteTypeId: binding.noteTypeId,
-        sourceField: binding.sourceField,
-        translationField: binding.translationField,
-      };
-    },
-    addToAnki: async (input) => {
-      const key = await wordbookSettingsStore.readApiKey();
-      return createAnkiClient(key ? { apiKey: key } : {}).addTranslation(input);
-    },
+    ankiEnabled: wordbook ? () => wordbook.ankiEnabled() : undefined,
+    currentAnkiBinding: wordbook ? () => wordbook.currentAnkiBinding() : undefined,
+    addToAnki: wordbook ? (input) => wordbook.addToAnki(input) : undefined,
   });
 
   effect(() => {

@@ -4506,6 +4506,65 @@ test("quick anki: stays hidden when Wordbook is disabled", async () => {
   expect(app.requests().filter((request) => request.url.includes("8765"))).toEqual([]);
 });
 
+test("quick anki: offers no collection action when Wordbook is not in the build", async () => {
+  const dictBaseUrl = "https://dict.test/v1";
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: {
+      ...dictionaryAnkiStorage(true, dictBaseUrl),
+      "__test.qt.featureModules": "none",
+    },
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        body: { choices: [{ message: { content: "短暂的" } }] },
+      },
+      [`POST ${dictBaseUrl}/chat/completions`]: {
+        status: 200,
+        body: {
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify({
+                  found: true,
+                  term: "ephemeral",
+                  phonetics: [{ label: "US", ipa: "/ɪˈfɛmərəl/" }],
+                  senses: [
+                    {
+                      partOfSpeech: "adj.",
+                      glosses: ["短暂的", "转瞬即逝的"],
+                      example: "Fashion is by nature ephemeral.",
+                      exampleTranslation: "时尚本质上是转瞬即逝的。",
+                    },
+                  ],
+                  forms: [],
+                  synonyms: [],
+                  contextSenseSummary: "",
+                  contextNote: "",
+                }),
+              },
+            },
+          ],
+        },
+      },
+      ["POST " + ANKI_URL]: ankiReadNetwork({ body: {} }),
+    },
+  });
+
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "ephemeral");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:quick-translate-card-card-1 >> text:短暂的");
+  // The saved destination is valid and enabled, but this build has no Wordbook module.
+  expect(app.shows("id:quick-translate-card-card-1 >> id:quick-translate-add-anki")).toBe(false);
+
+  await app.press("id:quick-translate-dictionary-open");
+  await app.waitFor("id:quick-translate-dictionary-drawer-phonetics >> text:/ɪˈfɛmərəl/");
+  expect(app.shows("id:quick-translate-dictionary-drawer-add-anki")).toBe(false);
+  expect(app.requests().filter((request) => request.url.includes("8765"))).toEqual([]);
+});
+
 test("quick anki: a duplicate write is not marked added", async () => {
   const duplicate = {
     jsonrpc: "2.0",

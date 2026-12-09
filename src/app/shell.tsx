@@ -254,7 +254,7 @@ export function AppShell(props: AppShellProps) {
       }}
       onDismiss={() => selectionHint.set(null)}
     />,
-    <QuickTranslateWindow controller={quickTranslate} />,
+    <QuickTranslateWindow controller={quickTranslate} wordbook={getFeatureModules().wordbook} />,
     <If when={screenSelectionOpen()}>
       <ScreenSelectionSurface
         displays={displays()}
