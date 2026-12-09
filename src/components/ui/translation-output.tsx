@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 import { TextView } from "nsh/base";
+import { StreamingCaret } from "./streaming-caret";
 import type {
   QuickTranslateSelectionMenu,
   TextSelectionEventPayload,
@@ -51,6 +52,7 @@ export function TranslationOutput(props: {
           class={outputClass()}
           markdown={props.text}
           options={{ streaming: props.streaming, html: false, math: false }}
+          streamingCaret={props.streaming ? <StreamingCaret /> : undefined}
           selectable
           links="report"
           renderImage={({ alt }) => <Text>{alt}</Text>}

@@ -48,4 +48,8 @@ export const motion = {
     maxOpacity: 1,
     reducedOpacity: 1,
   },
+  /** How long one frame of a streaming reply's block cursor shows (an interval, not a transition). */
+  streamingCaret: {
+    interval: 420,
+  },
 };
