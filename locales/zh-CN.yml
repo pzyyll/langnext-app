@@ -46,6 +46,7 @@ tray:
 nav:
   label: 主导航
   models: 模型
+  documentTranslation: 文档翻译
   presets: 预设
   settings: 设置
 common:
@@ -1208,6 +1209,48 @@ deepl:
     invalidResponse: DeepL 返回了无法解析的响应。
     unsupportedLanguage: DeepL 不支持该语言。
   documentFileFilter: PDF 和 DOCX
+documentTranslation:
+  title: 文档翻译
+  account: 账户
+  source: 源语言
+  target: 目标语言
+  open: 打开
+  start: 开始
+  saveAs: 另存为
+  translateAnother: 翻译另一个
+  checkAgain: 重新查询
+  openResult: 打开
+  openPresets: 预设
+  characterLimit: 50,000 个字符
+  empty: 打开一个 PDF 或 DOCX
+  noPreset: 先设置 DeepL 账户
+  bytes: 字节
+  phases:
+    uploading: 正在上传
+    processing: 正在翻译
+    ready: 已完成
+    saving: 正在保存
+    saved: 已保存
+    failed: 未能翻译
+  failures:
+    missing-key: 读不到 DeepL 密钥
+    storage: 读不到 DeepL 密钥
+    changed: 账户已更改。要再翻译，请重新开始。
+    unsupported-language: DeepL 不支持该语言
+    same-language: 请选择不同的目标语言
+    upload-unknown: DeepL 可能已经接收了这个文件。只有确实要再次提交时才重新开始。
+    poll: 查询状态失败。可以再次查询同一个任务。
+    provider: DeepL 未能翻译这个文件
+    download-unknown: 翻译已完成，但文件没有下载。可以再次下载。
+    save: 文件没有保存。请再次另存。
+  files:
+    empty: 这个文件是空的
+    tooLarge: 这个文件太大
+    unsupported: 只能翻译 PDF 和 DOCX
+    multiple: 一次翻译一个文件
+    directory: 不能翻译文件夹
+    link: 不能翻译网页链接
+    failed: 打不开这个文件
 deeplx:
   error:
     invalidEndpoint: 请在预设中检查 DeepLX 服务地址。

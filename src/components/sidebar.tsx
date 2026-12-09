@@ -5,15 +5,17 @@ import cubeOutlineIcon from "../../assets/icons/mdi--cube-outline.svg";
 import cubeSolidIcon from "../../assets/icons/mdi--cube.svg";
 import profileOutlineIcon from "../../assets/icons/mdi--list-box-outline.svg";
 import profileSolidIcon from "../../assets/icons/mdi--list-box.svg";
+import documentIcon from "../../assets/icons/mdi--file-outline.svg";
 import settingsOutlineIcon from "../../assets/icons/mdi--settings-outline.svg";
 import settingsSolidIcon from "../../assets/icons/mdi--settings.svg";
 import { motion } from "./motion";
 
-export type SidebarPage = "models" | "presets" | "settings";
+export type SidebarPage = "models" | "document-translation" | "presets" | "settings";
 
 interface SidebarProps {
   page: SidebarPage;
   onSelectModels: () => void;
+  onSelectDocuments: () => void;
   onSelectPresets: () => void;
   onSelectSettings: () => void;
 }
@@ -94,6 +96,14 @@ export function Sidebar(props: SidebarProps) {
             solid={cubeSolidIcon}
             selected={props.page === "models"}
           />
+        </SidebarItem>
+        <SidebarItem
+          destination="document-translation"
+          label={t("nav.documentTranslation")}
+          selected={props.page === "document-translation"}
+          onPress={() => props.onSelectDocuments()}
+        >
+          <NavIcon outline={documentIcon} selected={props.page === "document-translation"} />
         </SidebarItem>
         <SidebarItem
           destination="presets"

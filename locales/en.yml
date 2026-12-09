@@ -46,6 +46,7 @@ tray:
 nav:
   label: Main navigation
   models: Models
+  documentTranslation: Document translation
   presets: Presets
   settings: Settings
 common:
@@ -1208,6 +1209,48 @@ deepl:
     invalidResponse: DeepL returned an unreadable response.
     unsupportedLanguage: DeepL does not support this language.
   documentFileFilter: PDF and DOCX
+documentTranslation:
+  title: Document translation
+  account: Account
+  source: Source
+  target: Target
+  open: Open
+  start: Start
+  saveAs: Save as
+  translateAnother: Translate another
+  checkAgain: Check again
+  openResult: Open
+  openPresets: Presets
+  characterLimit: 50,000 characters
+  empty: Open a PDF or DOCX
+  noPreset: Set up a DeepL account
+  bytes: bytes
+  phases:
+    uploading: Uploading
+    processing: Translating
+    ready: Ready
+    saving: Saving
+    saved: Saved
+    failed: Could not translate
+  failures:
+    missing-key: The DeepL key could not be read
+    storage: The DeepL key could not be read
+    changed: The account changed. Start again to translate.
+    unsupported-language: DeepL does not support this language
+    same-language: Choose a different target
+    upload-unknown: DeepL may already have accepted this file. Start again only to submit it again.
+    poll: The status check failed. Check the same job again.
+    provider: DeepL could not translate this file
+    download-unknown: The translation finished, but the file did not download. Download it again.
+    save: The file was not saved. Try Save as again.
+  files:
+    empty: This file is empty
+    tooLarge: This file is too large
+    unsupported: Only PDF and DOCX files can be translated
+    multiple: Translate one file at a time
+    directory: Folders cannot be translated
+    link: Web links cannot be translated
+    failed: This file could not be opened
 deeplx:
   error:
     invalidEndpoint: Check the DeepLX endpoint URL in Presets.

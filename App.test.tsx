@@ -538,3 +538,42 @@ test("integrations: registering Anki restores a saved Wordbook target without an
   expect(app.texts()).toContain("Back");
   expect(app.requests()).toEqual([]);
 });
+
+test("document translation: opening the page does not read a DeepL key or start a job", async () => {
+  const preset = JSON.stringify({
+    version: 1,
+    items: [
+      {
+        id: "account",
+        name: "Work",
+        enabled: true,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        engine: {
+          kind: "deepl",
+          credentialRef: "account-ref",
+          documentTranslationEnabled: true,
+        },
+      },
+    ],
+  });
+  const key = "presets.v1.deeplKeys.account-ref";
+  for (const entry of ["./App.tsx", "./src/app/__tests__/app-without-wordbook.tsx"]) {
+    const storage = recordingStorage({
+      "settings.language": "en",
+      "presets.v1.items": preset,
+      [key]: "test-key:fx",
+    });
+    const app = await open(entry, {
+      ...viewport,
+      storage: storage.backing,
+      modules: storage.modules,
+    });
+    expect(app.shows("id:models-page")).toBe(true);
+    await app.press("id:nav-document-translation");
+    await app.waitFor("id:document-translation-page");
+    expect(app.texts()).toContain("50,000 characters");
+    expect(storage.reads).not.toContain(key);
+    expect(app.requests().some((item) => item.url.includes("/v2/document"))).toBe(false);
+  }
+});

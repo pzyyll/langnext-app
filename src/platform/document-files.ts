@@ -157,7 +157,7 @@ export function createPlatformDocumentFiles() {
   return createDocumentFiles({
     pickFiles: (options) => Picker.pickFiles(options),
     readDocument: async (path, limit) => {
-      const result = DocumentFilesNative.readDocument(path, limit);
+      const result = await DocumentFilesNative.readDocument(path, limit);
       return {
         status: result.status,
         bytes: result.bytes ?? undefined,
@@ -165,6 +165,7 @@ export function createPlatformDocumentFiles() {
       };
     },
     chooseSavePath: (suggestedName) => DocumentFilesNative.chooseSavePath(suggestedName),
-    writeNewFile: async (path, bytes) => DocumentFilesNative.writeDocument(path, bytes).status,
+    writeNewFile: async (path, bytes) =>
+      (await DocumentFilesNative.writeDocument(path, bytes)).status,
   });
 }

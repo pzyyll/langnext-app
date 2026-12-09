@@ -16,6 +16,9 @@ import { PageSurface } from "../components/layout/page-surface";
 import type { NavigationLeaveGuard } from "../components/layout/navigation-leave-guard";
 import { Sidebar, type SidebarPage } from "../components/sidebar";
 import { toast, ToastViewport } from "../components/ui/toast";
+import { DocumentTranslationPage } from "../features/document-translation/page";
+import { createPlatformDocumentSession } from "../features/document-translation/platform";
+import type { DocumentSessionView } from "../features/document-translation/session";
 import { ModelsPage } from "../features/models/page";
 import { PresetsPage } from "../features/presets/page";
 import { SettingsPage } from "../features/settings/page";
@@ -286,6 +289,12 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
   });
 
   const page = signal<SidebarPage>("models");
+  let publishDocument: (view: DocumentSessionView) => void = () => {};
+  const documents = createPlatformDocumentSession(() => {
+    publishDocument(documents.session.view());
+  });
+  const documentView = signal(documents.session.view());
+  publishDocument = (view) => documentView.set(view);
   let activeLeaveGuard: NavigationLeaveGuard | null = null;
 
   const registerLeaveGuard = (guard: NavigationLeaveGuard) => {
@@ -307,6 +316,7 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
   };
 
   const selectModels = () => navigateTo("models");
+  const selectDocuments = () => navigateTo("document-translation");
   const selectPresets = () => navigateTo("presets");
   const selectSettings = () => navigateTo("settings");
 
@@ -335,12 +345,23 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
         <Sidebar
           page={page()}
           onSelectModels={selectModels}
+          onSelectDocuments={selectDocuments}
           onSelectPresets={selectPresets}
           onSelectSettings={selectSettings}
         />
         <If when={page() === "models"}>
           <PageSurface testID="models-page" layout="split">
             <ModelsPage onRegisterLeaveGuard={registerLeaveGuard} />
+          </PageSurface>
+        </If>
+        <If when={page() === "document-translation"}>
+          <PageSurface testID="document-translation-page">
+            <DocumentTranslationPage
+              view={documentView()}
+              session={documents.session}
+              files={documents.files}
+              onOpenPresets={selectPresets}
+            />
           </PageSurface>
         </If>
         <If when={page() === "presets"}>

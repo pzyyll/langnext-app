@@ -77,6 +77,7 @@ export interface DocumentSessionPorts {
     targetLanguage: string;
   }): Promise<DocumentSaveResult>;
   log?: Pick<Logger, "warn">;
+  onChange?: () => void;
 }
 
 interface Snapshot {
@@ -123,8 +124,24 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     return current === token;
   }
 
+  function touch() {
+    ports.onChange?.();
+  }
+
   function showIdle() {
-    phase = idlePhase();
+    const nextPhase = idlePhase();
+    const nextFile = file?.name ?? null;
+    const changed =
+      phase !== nextPhase ||
+      failure !== null ||
+      retry !== null ||
+      billedCharacters !== null ||
+      savedPath !== null ||
+      shownPreset !== presetId ||
+      shownSource !== source ||
+      shownTarget !== target ||
+      shownFile !== nextFile;
+    phase = nextPhase;
     failure = null;
     retry = null;
     billedCharacters = null;
@@ -132,7 +149,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     shownPreset = presetId;
     shownSource = source;
     shownTarget = target;
-    shownFile = file?.name ?? null;
+    shownFile = nextFile;
+    if (changed) touch();
   }
 
   function fail(
@@ -146,6 +164,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     failure = reason;
     retry = next;
     log.warn("Document translation needs attention.");
+    touch();
   }
 
   function matches(snapshot: Snapshot): boolean {
@@ -170,6 +189,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     phase = "processing";
     failure = null;
     retry = null;
+    touch();
     while (live(current)) {
       let status: DocumentTranslationPhase;
       try {
@@ -205,6 +225,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     phase = "ready";
     failure = null;
     retry = null;
+    touch();
   }
 
   async function start() {
@@ -213,6 +234,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     if (problem) {
       phase = "failed";
       failure = problem;
+      touch();
       return;
     }
     const channel = ports.channel();
@@ -220,6 +242,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     if (!file || !target || !channel || !preset || preset.engine.kind !== "deepl") {
       phase = "failed";
       failure = "no-preset";
+      touch();
       return;
     }
     const current = token;
@@ -242,6 +265,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     shownSource = source;
     shownTarget = target;
     shownFile = startedFile.name;
+    touch();
     let key: string | null = null;
     try {
       key = await ports.readCredential(preset.id);
@@ -310,15 +334,29 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     },
     setPreset(id: string) {
       presetId = id;
-      if (!running) shownPreset = id;
+      if (!running) {
+        shownPreset = id;
+        touch();
+      }
     },
     setSource(language: LanguageId | typeof AUTO_LANGUAGE) {
       source = language;
-      if (!running) shownSource = language;
+      if (!running) {
+        shownSource = language;
+        touch();
+      }
     },
     setTarget(language: LanguageId) {
       target = language;
-      if (!running) shownTarget = language;
+      if (!running) {
+        shownTarget = language;
+        touch();
+      }
+    },
+    refresh() {
+      if (running) return;
+      if (phase === "ready" || phase === "saved" || phase === "failed") return;
+      showIdle();
     },
     select(next: DocumentSessionFile) {
       token += 1;
@@ -359,6 +397,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         phase = "ready";
         failure = null;
         retry = null;
+        touch();
         return;
       }
       await poll(current, job);
@@ -368,6 +407,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       const current = token;
       const bytes = downloaded;
       phase = "saving";
+      touch();
       const result = await ports.save({
         name: shownFile,
         bytes,
@@ -378,12 +418,14 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       if (!result.ok) {
         phase = "ready";
         failure = result.reason === "cancelled" ? null : "save";
+        touch();
         return;
       }
       downloaded = null;
       phase = "saved";
       failure = null;
       savedPath = result.path;
+      touch();
     },
   };
 }
