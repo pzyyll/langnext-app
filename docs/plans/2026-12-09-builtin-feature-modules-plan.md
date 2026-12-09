@@ -1,77 +1,65 @@
-# Implementation Plan: Built-in Feature Modules
+# Implementation Plan: Wordbook Destinations in Integrations
 
-**Goal:** Make Wordbook optional at build time. Removing its entry from the built-in module list must remove its startup work, settings section, and Quick Translate actions, even if storage contains an enabled Anki target.
+**Goal:** Register Anki as a destination of the `wordbook` capability. Settings and Quick Translate must use the same integration registry. Removing the Anki registration must remove only Anki, not another registered destination.
 
-**Inputs:** The [feature architecture analysis](../analysis/2026-11-26-feature-plugin-architecture.md) provides historical context. This plan uses the current startup, settings, and Quick Translate code as its baseline.
+**Baseline:** This revision supersedes the separate `FeatureModule` design. That design is already in the code: `App.tsx` passes `builtinFeatureModules` to startup, and `src/features/wordbook/module.ts` exports an Anki-specific service. This is a migration of working software, not a second plugin system to build alongside it. See the [original architecture analysis](../analysis/2026-11-26-feature-plugin-architecture.md) for context.
 
-**Assumptions:** Modules ship with the application. The first module is Wordbook, and Anki remains its only destination. A user can turn off Anki without removing the settings needed to turn it on again.
+**Scope:** TypeScript and NSH TSX. Anki remains the only production destination. Keep the existing setup, collection actions, and storage behavior. Do not add a second destination, third-party loading, a generic page registry, or a Rust dependency.
 
-**Architecture:** Assemble one explicit list of trusted modules at startup. Pass the same result through `AppShell` to Settings and Quick Translate. Keep `src/framework/integrations/` for protocols, providers, and capability channels: an OCR channel is not an application feature module.
+## Ownership and contracts
 
-**Tech stack:** TypeScript, NSH TSX, the existing NSH test runner, and mise. No new dependency or Rust change is required.
-
-## File map
-
-| File | Change |
+| Boundary | Decision |
 | --- | --- |
-| `src/app/feature-modules.ts` | Create the `FeatureModule` contract and the pure `assembleFeatureModules()` function. |
-| `src/app/builtin-features.ts` | Create the production module list. Include Wordbook here, not in individual consumers. |
-| `src/features/wordbook/module.ts` | Create the Wordbook definition. Connect the existing store, settings component, and Anki client. |
-| `App.tsx` | Replace the direct Wordbook load with a load of the assembled modules. |
-| `src/app/shell.tsx` | Pass settings sections and the optional Wordbook service to their consumers. |
-| `src/features/settings/page.tsx` | Build navigation and content from the same section list. Protect unsaved changes in the active section. |
-| `src/app/quick-translate.tsx` | Use the optional service instead of importing the Wordbook store and Anki client. |
-| `src/app/feature-modules.test.ts` | Create tests for assembly, validation, and loading. |
-| `src/features/settings/settings.test.tsx` | Extend navigation and unsaved-change coverage. |
-| `src/app/quick-translate.test.tsx` | Cover both collection actions when Wordbook is absent. |
-| `App.test.tsx` | Cover startup and navigation with an empty list and saved Anki settings. |
+| Identity and discovery | Add `wordbook` to `CapabilityId`. Register `(wordbook, anki)` through `initializeIntegrations()` and `registerCapability()`. Use `capabilities("wordbook")` to discover destinations and `findCapability("wordbook", id)` to resolve one. Do not add a registry axis or a second list of installed features. |
+| Settings | The application owns the Wordbook navigation entry, layout, and leave guard. A registered channel supplies its editor through `CapabilityChannelDefinition.Settings`. Anki owns connection checks, profile, deck, note type, field mapping, and key handling. Opening Settings does not contact Anki. |
+| Selection | Registration makes a destination configurable, not active. Resolve the explicitly configured, enabled destination by ID. For the existing Anki binding, its saved target and enabled flag represent selection of `anki`. Never pick the first registered or first ready channel as a substitute. |
+| Collection | Both Quick Translate surfaces pass source and translated text to a Wordbook service. The service resolves one binding and invokes that channel only. The session can check that the entry and destination are still current without receiving an `AnkiTarget`. The Anki adapter maps domain input to the existing client and returns a domain result. |
+| Persistence | Retain `settings.wordbook.anki.v1` and its credential references for this change. Adapt the existing Anki store at the channel boundary; do not require the host to parse its record. Use registry definitions to determine which binding to load, never saved keys to discover installed destinations. Do not change other capabilities' stores. |
 
-## Interfaces under test
-
-- **Assembly and startup:** A module has a stable `id`, an optional `load()`, at most one settings section, and an optional Wordbook service. Assembly accepts a read-only list. It returns the ordered modules, settings sections, and optional service. Assembly does not read storage or run a loader.
-- **Settings:** A section uses its module ID. It supplies a translated title key, a component, and the discard-dialog text keys when it supports drafts. The host supplies `compact` and `onDirtyChange`. Append sections to Integrations in list order; keep core sections where they are.
-- **Quick Translate:** Adapt the service to the existing `ankiEnabled`, `currentAnkiBinding`, and `addToAnki` session callbacks. The service owns binding validation and credential access. No service means no action, not an action that fails when pressed.
+A collection action is a **write**, not a search. Do not use `runChain`, retry a submission automatically, or fall back to another destination. A timeout after submission means that the outcome is unknown, not that no note was created. The guarantee is **at most one submission per user action**, not exactly-once delivery. Read-only preflight calls do not count as submissions.
 
 ## Implementation sequence
 
-Follow the `/tdd` red-green loop for each new behavior. Run the command for that step before and after its change. The new test must first fail for the stated reason and then pass. Keep existing regression tests green.
+Use the `/tdd` red-green loop in each step. Run the listed command before and after the change. The new test must fail for the stated behavior and then pass. Preserve existing regressions when moving tests to a new boundary.
 
-### 1. Assemble modules and load their state
+### 1. Register the Anki destination
 
-- **Red:** In `src/app/feature-modules.test.ts`, verify that an empty list loads nothing and a valid module loads once per startup. A duplicate ID, a section ID that conflicts with a core section, or two Wordbook services must fail before any loader runs. A rejected loader must reach the startup caller.
-- **Green:** Add the contract, assembly function, production list, and Wordbook definition. In `App.tsx`, validate the list inside the existing startup error boundary before invoking loaders. Replace only `wordbookSettingsStore.load()` in the parallel startup work. Preserve the existing `StartupError` path for rejected loads. Loading Wordbook must not connect to Anki.
-- **Check:** `mise run test-file -- src/app/feature-modules.test.ts`
+- **Test:** Extend `src/integrations/integrations.test.ts`. The production registry must resolve `findCapability("wordbook", "anki")`. A registry without that registration must not resolve it. Registering the same capability and ID twice must fail through the existing duplicate check.
+- **Implement:** Update `src/framework/integrations/contracts.ts` and the allowed capability IDs in `src/framework/integrations/registry.ts`. Add `src/integrations/wordbook/index.ts` and `src/integrations/wordbook/channels/anki.tsx`. Register the definition from `src/app/integrations-setup.ts` before existing diagnostics run. Reuse the generic channel contract for metadata, configuration, credentials, readiness, execution, and the editor. Registration must not read storage or contact Anki.
+- **Check:** `mise run test-file -- src/integrations/integrations.test.ts`
 
-### 2. Render settings from the assembled list
+### 2. Dispatch collection to one selected destination
 
-- **Red:** Open Settings with an empty list. OCR and TTS must remain visible, but Wordbook must not appear. Keep the existing production-list test: Wordbook appears after Text-to-Speech, and opening it makes no Anki request.
-- **Green:** Pass sections through `AppShell`. Remove the fixed Wordbook ID, navigation entry, and content branch from `src/features/settings/page.tsx`. Register the existing `WordbookSection` in the module definition. Keep `settings-nav-wordbook`, existing locale keys, and the form behavior. Do not copy the form into the host.
+- **Test:** Create `src/features/wordbook/collect.test.ts`. Use two test-only channel definitions and select the second by ID. Assert one submission to that channel and none to the first. Repeat with an unregistered selection, a disabled binding, a binding changed during preflight, and an unconfirmed write. Verify zero submissions for an invalid or stale selection and no second submission after an unconfirmed result.
+- **Implement:** Add the domain input and result types in `src/integrations/wordbook/types.ts` and the dispatcher in `src/features/wordbook/collect.ts`. Check readiness for the selected binding only. Capture its identity at the start and check it again before submission. Adapt `src/features/wordbook/settings.ts` at the Anki boundary. The channel uses `src/features/wordbook/anki-client.ts` for preflight and submission; preserve its `isCurrent` check. Map failures to domain outcomes or localized errors in the adapter. No Anki target, failure enum, or API key crosses into Quick Translate.
+- **Check:** `mise run test-file -- src/features/wordbook/collect.test.ts`
+
+### 3. Let Settings host the capability, not the vendor
+
+- **Test:** Extend `src/features/settings/settings.test.tsx`. With no registered destinations, Wordbook is absent but OCR and TTS remain. With Anki registered but disabled, Wordbook appears after TTS and users can configure and enable it. With only a test destination registered, the Wordbook section still exists and does not render the Anki form. Keep tests for connection, save, masked credentials, cancellation, and discard on both section and page changes.
+- **Implement:** In `src/features/settings/page.tsx`, show one Wordbook section when the registry has at least one Wordbook channel. Render the registered editor, not a hard-coded Anki component. Adapt the existing form in `src/features/settings/wordbook-section.tsx` as the Anki channel editor; retain its explicit connection check and save behavior. Keep compact layout, dirty-state reporting, and navigation confirmation at the page boundary. Do not expose channel priority or a fallback chain. Keep user-facing strings in `locales/en.yml` and `locales/zh-CN.yml`.
 - **Check:** `mise run test-file -- src/features/settings/settings.test.tsx`
 
-### 3. Preserve both routes out of an unsaved draft
+### 4. Switch both Quick Translate actions
 
-- **Red:** Use the existing test `wordbook page: asks before leaving unsaved Anki choices` as the baseline. Cover both switching sections and leaving Settings for another page. Cancel must retain the draft. Discard must navigate once without saving. A clean section must not prompt.
-- **Green:** Replace the Wordbook-specific dirty flag and pending navigation with state for the active module section. Both navigation paths use the same decision. The host owns the dialog and clears the state when the section closes; the module supplies its text keys. Reuse the existing dismiss and confirm behavior.
-- **Check:** `mise run test-file -- src/features/settings/settings.test.tsx`
-
-### 4. Remove the direct Anki dependency from Quick Translate
-
-- **Red:** Seed a valid, enabled Anki target but omit the module. Open the translation result and the dictionary drawer. Neither surface may offer collection or send an Anki request. Keep the existing enabled, disabled, success, and failure cases for the production list.
-- **Green:** Move the three callback implementations into `src/features/wordbook/module.ts`. Pass the optional service to the window. Preserve reactive reads of the enabled flag and binding; do not take a startup snapshot. Read the API key only inside a module operation that needs it. Never place the key in the list, assembly result, or logs.
+- **Test:** Extend `src/app/quick-translate.test.tsx`. Cover the translation result and the dictionary drawer. A saved Anki target without a registered Anki definition enables neither action. A valid selected destination receives the current text once. Keep coverage for repeated presses while pending, changed entries, duplicate notes, and uncertain outcomes. A late response must not mark a different entry as collected.
+- **Implement:** Replace `ankiEnabled`, `currentAnkiBinding`, and `addToAnki` in `src/app/quick-translate.tsx` and `src/features/quick-translate/session.ts` with the Wordbook availability and collection interface from step 2. Keep the session's in-flight and stale-entry guards. Update the collection control in `src/features/quick-translate/anki-control.tsx` and its callers in `popup.tsx`, `dictionary-drawer.tsx`, and `dictionary-full-entry.tsx` in the same directory. Display the selected destination's localized name where needed; do not label every destination Anki. A missing or disabled selection hides the action without reading a credential.
 - **Check:** `mise run test-file -- src/app/quick-translate.test.tsx`
 
-### 5. Verify removal at the application boundary
+### 5. Cut over startup and retire the parallel module list
 
-- **Red:** In `App.test.tsx`, use the production startup path with an empty module list and a saved enabled target. Observe storage reads, not just the final contents: the app must open, omit Wordbook from Settings, and never read `settings.wordbook.anki.v1`.
-- **Green:** Supply the list at the application entry boundary so the test can replace only that input. Do not add a production switch or a second startup path. Restore the production list in a separate test run: the saved target must work without migration or another setup step.
+- **Test:** Update `App.test.tsx` and `src/app/__tests__/app-without-wordbook.tsx`. Use the real startup path with the usual integrations except the Anki registration. Seed a valid, enabled Anki record. Observe storage calls: startup must not read or delete that record or its credential. Restore registration and verify the saved configuration works without a new connection check. Keep the existing startup error path for invalid registrations or rejected loads.
+- **Implement:** In `App.tsx` and `src/app/startup.tsx`, initialize integrations once before loading destination state. Pass the registration input to the test entry instead of using `startApp([])` to override feature modules. Load only registered destinations. Keep other startup work parallel. Update `src/app/shell.tsx`, `src/app/__tests__/quick-translate-harness.tsx`, and `src/features/settings/__tests__/double-copy-settings-harness.tsx` to use the same registry-backed behavior. Do not introduce a production toggle for tests.
+- **Retire:** After all consumers use integrations, remove `src/app/builtin-features.ts`, `src/app/feature-modules.ts`, and `src/features/wordbook/module.ts`. Replace `src/app/feature-modules.test.ts` with the registry, host, and startup coverage above. Remove only unused feature-module locale keys. Keep the existing Anki client and its protocol tests.
 - **Check:** `mise run test-file -- App.test.tsx`
 
 ## Release acceptance
 
-| Wordbook state | Read settings at startup | Settings entry | Quick Translate collection |
-| --- | --- | --- | --- |
-| Not in the list, saved enabled target present | No | Hidden | Hidden; no Anki request |
-| In the list, disabled by the user | Yes | Visible; can enable | Hidden |
-| In the list, enabled with a valid target | Yes | Visible | Available; submit only on user action |
+| Registry and configuration | Settings | Quick Translate and storage |
+| --- | --- | --- |
+| No destinations; saved enabled Anki target | No Wordbook entry | No collection action, Anki storage read, or Anki request. Leave saved data intact. |
+| Another destination only; stale Anki selection | Wordbook remains; no Anki editor | No implicit selection, Anki reads, or fallback write. |
+| Anki registered, disabled or unconfigured | Wordbook remains configurable | No collection action. Opening Settings makes no Anki request. |
+| Anki registered, enabled, valid target | Existing target and field choices remain usable | Both surfaces can submit to the selected binding. No automatic retry or second destination on failure. |
 
-Run `mise run verify` after implementation. Formatting, lint, type checks, tests, and the build must pass. Keep existing storage keys and credentials intact when a build omits Wordbook. Do not add third-party installation, runtime unloading, permissions, a general command bus, or a toolbar extension API in this change.
+Run `mise run verify` after the code migration. Formatting, lint, type checks, tests, and build must pass. Confirm that the integration registry is the only source of destination registrations and that Quick Translate imports no Anki client types. Never log credentials; keep network calls on the existing HTTP transport. Do not expand this change into a general feature lifecycle framework.
