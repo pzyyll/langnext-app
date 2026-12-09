@@ -50,6 +50,13 @@ export interface ChannelStoreError {
   message: string;
 }
 
+/** What an editor host needs from the store behind one destination. */
+export interface ChannelBindingHost {
+  binding(id: string): ChannelBinding | null;
+  save(id: string, config: unknown, credential: CredentialInput): Promise<Result>;
+  readCredential(ref: string | null): Promise<CredentialRecord | null>;
+}
+
 /**
  * A destination's own saved record, for a channel that keeps its storage
  * outside a capability collection. The host reads bindings and hands drafts

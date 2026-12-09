@@ -14,6 +14,7 @@ import {
   type AnkiTarget,
 } from "../../../features/wordbook/anki-client";
 import { ankiBindingStore, isCompleteAnkiConfig } from "../../../features/wordbook/settings";
+import { AnkiSettings } from "./anki-settings";
 import {
   EMPTY_ANKI_CONFIG,
   type AnkiDestinationConfig,
@@ -105,6 +106,7 @@ export const ankiDestination: CapabilityChannelDefinition<
     defaults: () => ({ ...EMPTY_ANKI_CONFIG }),
   },
   isConfigured: (config) => isCompleteAnkiConfig(config),
+  saveAvailable: (draft) => isCompleteAnkiConfig(draft.config as AnkiDestinationConfig),
   credential: [{ key: "apiKey", labelKey: "settings.wordbook.key", masked: true }],
   credentialUnreadableKey: "settings.wordbook.error.credentialUnreadable",
   describe: (binding) => binding.config.deckName,
@@ -124,4 +126,5 @@ export const ankiDestination: CapabilityChannelDefinition<
   // The adapter reports a localized message with each outcome, so no key is left to map.
   failureKey: () => null,
   bindingStore: ankiBindingStoreForChannel,
+  Settings: AnkiSettings,
 };

@@ -116,6 +116,7 @@ function ttsRecord(
 
 const APP_ENTRY = "../../../App.tsx";
 const NO_WORDBOOK_ENTRY = "../../app/__tests__/app-without-wordbook.tsx";
+const TEST_WORDBOOK_ENTRY = "../../app/__tests__/app-with-test-wordbook.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 const COPY_SWITCH_HELP = {
   selectionCopy:
@@ -3605,6 +3606,20 @@ test("settings page: a build without Wordbook keeps the other integrations", asy
   expect(app.texts()).toContain("Integrations");
 });
 
+test("settings page: a registered test destination replaces the Anki editor", async () => {
+  const app = await open(TEST_WORDBOOK_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings-page");
+  await app.press("id:settings-nav-wordbook");
+  await app.waitFor("id:settings-wordbook-test-editor");
+  expect(app.texts()).toContain("Wordbook");
+  expect(app.shows("id:settings-wordbook-check")).toBe(false);
+  expect(app.shows("id:settings-wordbook-key")).toBe(false);
+});
+
 test("wordbook page: opens Anki settings under Integrations without calling Anki", async () => {
   const app = await open(APP_ENTRY, {
     ...viewport,
@@ -3618,7 +3633,7 @@ test("wordbook page: opens Anki settings under Integrations without calling Anki
   expect(labels.indexOf("Wordbook")).toBeGreaterThan(labels.indexOf("Integrations"));
   expect(labels.indexOf("Wordbook")).toBeGreaterThan(labels.indexOf("Text-to-Speech"));
   await app.press("id:settings-nav-wordbook");
-  await app.waitFor("id:settings-wordbook-card");
+  await app.waitFor("id:settings-wordbook-detail-card");
   expect(app.texts()).toContain("Wordbook");
   expect(app.texts()).toContain("Anki");
   expect(app.texts()).not.toContain("Eudic");
@@ -4170,7 +4185,7 @@ test("wordbook page: asks before leaving unsaved Anki choices", async () => {
   await app.waitFor("id:settings-wordbook-discard");
   await app.press("id:settings-wordbook-discard >> role:button[Cancel]");
   await app.waitUntil(() => !app.shows("id:settings-wordbook-discard"));
-  expect(app.shows("id:settings-wordbook-card")).toBe(true);
+  expect(app.shows("id:settings-wordbook-detail-card")).toBe(true);
   expect(app.shows("id:settings-general-card")).toBe(false);
   expect(app.texts()).toContain("Vocabulary");
   expect(app.storage()["settings.wordbook.anki.v1"]).toBeUndefined();
@@ -4179,13 +4194,13 @@ test("wordbook page: asks before leaving unsaved Anki choices", async () => {
   await app.press("id:settings-nav-general");
   await app.waitFor("id:settings-wordbook-discard");
   await app.press("id:settings-wordbook-discard >> role:button[Discard]");
-  await app.waitUntil(() => !app.shows("id:settings-wordbook-card"));
+  await app.waitUntil(() => !app.shows("id:settings-wordbook-detail-card"));
   expect(app.shows("id:settings-general-card")).toBe(true);
   expect(app.storage()["settings.wordbook.anki.v1"]).toBeUndefined();
 
   // An unchanged section leaves without asking.
   await app.press("id:settings-nav-wordbook");
-  await app.waitFor("id:settings-wordbook-card");
+  await app.waitFor("id:settings-wordbook-detail-card");
   await app.press("id:settings-nav-general");
   await app.waitFor("id:settings-general-card");
   expect(app.shows("id:settings-wordbook-discard")).toBe(false);
@@ -4267,6 +4282,7 @@ test("wordbook page: keeps a masked key out of the binding and can remove it", a
   });
   expect(app.storage()["settings.wordbook.anki.credentials." + ref]).toBe("test-key");
   await app.press("id:settings-wordbook-remove-key");
+  await app.press("id:settings-wordbook-save");
   await app.waitUntil(
     () => app.storage()["settings.wordbook.anki.credentials." + ref] === undefined,
   );

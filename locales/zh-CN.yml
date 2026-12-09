@@ -550,7 +550,7 @@ settings:
       channelUnconfigured: 请先配置此渠道再启用。
   wordbook:
     provider: Anki
-    enable: 启用 Anki
+    enableDestination: "启用%{destination}"
     prerequisite: 请先启动 Anki Desktop 并启用 AnkiConnect，再测试连接。
     key: API 密钥
     keyPlaceholder: 可选
@@ -852,11 +852,6 @@ framework:
     missingPresentation: "提供方“%{id}”缺少提供方展示。"
     unknownProvider: "提供方展示“%{id}”引用了未注册的提供方。"
     invalidCapability: "能力渠道“%{id}”声明了未知能力“%{capability}”。"
-  featureModule:
-    invalidId: "ID 为“%{id}”的功能模块无效。"
-    duplicate: "ID 为“%{id}”的功能模块已装配。"
-    reservedSection: "功能模块“%{id}”使用了核心设置拥有的分区 ID。"
-    duplicateWordbook: "功能模块“%{id}”重复提供了生词本服务。"
 ai:
   protocol:
     openaiChat: OpenAI Chat Completions
@@ -1146,6 +1141,8 @@ quickTranslate:
   ankiAdd: 加入 Anki
   ankiAdding: 正在加入…
   ankiAdded: 已加入 Anki
+  addToDestination: "加入%{destination}"
+  addedToDestination: "已加入%{destination}"
   collectUnavailable: 请先在设置中选择生词本目的地。
   collectNotCurrent: 词条或目的地已变化，请重试。
   ankiError:

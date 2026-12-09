@@ -20,7 +20,8 @@ import { loadTransparency } from "../features/settings/transparency";
 import { cleanupTtsPlaybackFiles } from "../features/tts/playback";
 import { ttsChannels } from "../features/tts/store";
 import { createLogger, logFile } from "../services/log";
-import { loadFeatureModules, setFeatureModules, type FeatureModule } from "./feature-modules";
+import type { IntegrationRegistry } from "../framework/integrations";
+import { wordbookDestinations } from "../features/wordbook/destinations";
 import { initializeIntegrations } from "./integrations-setup";
 import { AppShell } from "./shell";
 import { StartupError, startupFailureMessage } from "./startup-error";
@@ -36,19 +37,21 @@ function reportStartupFailure(error: unknown): string {
   return startupFailureMessage(error);
 }
 
-async function startWork(featureModules: readonly FeatureModule[]) {
+export interface StartAppOptions {
+  /** Which integrations this build registers; the entry supplies it and nothing else decides. */
+  registerIntegrations?: (registry: IntegrationRegistry) => void;
+}
+
+async function startWork(options: StartAppOptions) {
   try {
     await loadLogLevel();
     log.info(`Started on ${platform.os}; logs go to ${logFile() ?? "the platform's log"}`);
-    initializeIntegrations();
+    initializeIntegrations(options.registerIntegrations);
     try {
       await cleanupTtsPlaybackFiles();
     } catch {
       // Best-effort. A missing data directory must not keep the shell from mounting.
     }
-    // Assembly validates the list and reads no storage, so a bad list fails
-    // before the module loaders start; their results join the same startup work.
-    const features = loadFeatureModules(featureModules);
     await Promise.all([
       loadAppearance(),
       loadFontSettings(),
@@ -67,10 +70,10 @@ async function startWork(featureModules: readonly FeatureModule[]) {
       dictionaryChannels.load(),
       ocrChannels.load(),
       ttsChannels.load(),
-      features,
+      // Registrations are in the registry already, so this reads only the destinations this build has.
+      wordbookDestinations.load(),
       loadSplitRailWidths(),
     ]);
-    setFeatureModules(await features);
     startup.set("ready");
   } catch (error) {
     startup.set({ message: reportStartupFailure(error) });
@@ -94,14 +97,14 @@ function App() {
 }
 
 /**
- * Mounts the shell and starts the startup work for one list of feature modules.
- * The entry calls it at module load: NSH reuses a synchronous mount during hot
- * reload, while a mount after an await is disposed first, which can close the
- * last window and exit the Windows host.
+ * Mounts the shell and starts the startup work for the integrations the entry
+ * supplies. The entry calls it at module load: NSH reuses a synchronous mount
+ * during hot reload, while a mount after an await is disposed first, which can
+ * close the last window and exit the Windows host.
  */
-export function startApp(featureModules: readonly FeatureModule[]): void {
+export function startApp(options: StartAppOptions = {}): void {
   mount(App);
   if (startup() !== "idle") return;
   startup.set("loading");
-  void startWork(featureModules);
+  void startWork(options);
 }

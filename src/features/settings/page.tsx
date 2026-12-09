@@ -37,10 +37,7 @@ import { ShortcutsSection } from "./shortcuts-section";
 import { selectSilentLaunch, silentLaunch, silentLaunchError } from "./silent-launch";
 import type { TranslationShortcutSettings } from "./shortcuts";
 import { selectTransparency, transparency, transparencyError } from "./transparency";
-import type {
-  FeatureSettingsDraftKeys,
-  FeatureSettingsSectionEntry,
-} from "../../app/feature-modules";
+import { WordbookSection } from "./wordbook-section";
 
 export type SettingsSection =
   | "general"
@@ -87,26 +84,28 @@ const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   },
 ];
 
-/** Rail order with the assembled module sections appended to Integrations, in list order. */
-function settingsGroups(
-  featureSections: readonly FeatureSettingsSectionEntry[],
-): readonly SettingsGroup[] {
-  if (featureSections.length === 0) return SETTINGS_GROUPS;
+/** The Wordbook section exists only while the registry has a destination for it. */
+const WORD_BOOK_SECTION: SettingsSectionEntry = {
+  id: "wordbook",
+  labelKey: "settings.sections.wordbook",
+};
+
+/** Rail order, with Wordbook appended to Integrations only when it is registered. */
+function settingsGroups(wordbook: boolean): readonly SettingsGroup[] {
+  if (!wordbook) return SETTINGS_GROUPS;
   return SETTINGS_GROUPS.map((group) =>
     group.id === "integrations"
-      ? {
-          ...group,
-          sections: [
-            ...group.sections,
-            ...featureSections.map((section) => ({
-              id: section.id,
-              labelKey: section.titleKey,
-            })),
-          ],
-        }
+      ? { ...group, sections: [...group.sections, WORD_BOOK_SECTION] }
       : group,
   );
 }
+
+/** The discard dialog for the Wordbook draft the page owns. */
+const WORD_BOOK_DRAFT = {
+  titleKey: "settings.wordbook.discardTitle",
+  descriptionKey: "settings.wordbook.discardDescription",
+  confirmKey: "settings.wordbook.discardConfirm",
+} as const;
 
 function sectionLabelKey(groups: readonly SettingsGroup[], section: string): TranslationKey {
   for (const group of groups) {
@@ -452,18 +451,7 @@ function AddChannelHeaderButton(props: {
   );
 }
 
-/** Renders one module's settings section with the host's props; the module owns the form. */
-function FeatureSectionHost(props: {
-  section: FeatureSettingsSectionEntry;
-  compact: boolean;
-  onDirtyChange: (dirty: boolean) => void;
-}) {
-  const Section = props.section.Component;
-  return <Section compact={props.compact} onDirtyChange={props.onDirtyChange} />;
-}
-
 export function SettingsPage(props: {
-  sections: readonly FeatureSettingsSectionEntry[];
   platformOs?: string;
   onNavigateToModels?: () => void;
   onRegisterLeaveGuard?: (guard: NavigationLeaveGuard) => () => void;
@@ -471,7 +459,9 @@ export function SettingsPage(props: {
 }) {
   const compact = () => windowSize().width < 860;
   const currentOs = () => props.platformOs ?? platform.os;
-  const groups = settingsGroups(props.sections);
+  // Registration alone decides whether the Wordbook section exists.
+  const wordbook = getIntegrationRegistry().capabilities("wordbook").length > 0;
+  const groups = settingsGroups(wordbook);
   const activeSectionLabelKey = () => sectionLabelKey(groups, selectedSection());
   const selectedChannel = signal<string | null>(null);
   const detectionAddBusy = signal(false);
@@ -483,19 +473,16 @@ export function SettingsPage(props: {
   // The prompt keeps its text after it closes, so a closing dialog still reads.
   const leavePrompt = signal<{
     id: string;
-    keys: FeatureSettingsDraftKeys;
+    keys: typeof WORD_BOOK_DRAFT;
     proceed: (() => void) | null;
   } | null>(null);
 
-  const activeFeatureSection = () =>
-    props.sections.find((section) => section.id === selectedSection()) ?? null;
   const setSectionDirty = (dirty: boolean) => sectionDirty.set(dirty);
 
-  /** Either lets the navigation happen, or asks about the active section's draft. */
+  /** Either lets the navigation happen, or asks about the Wordbook draft. */
   const requestLeave = (proceed: () => void): boolean => {
-    const section = activeFeatureSection();
-    if (section === null || section.draft === undefined || !sectionDirty()) return true;
-    leavePrompt.set({ id: section.id, keys: section.draft, proceed });
+    if (!wordbook || selectedSection() !== "wordbook" || !sectionDirty()) return true;
+    leavePrompt.set({ id: "wordbook", keys: WORD_BOOK_DRAFT, proceed });
     return false;
   };
   const closeLeavePrompt = () => {
@@ -892,12 +879,8 @@ export function SettingsPage(props: {
                     onDialogOpenChange={(open) => sectionDialogOpen.set(open)}
                   />
                 </If>
-                <If when={activeFeatureSection() !== null}>
-                  <FeatureSectionHost
-                    section={activeFeatureSection()!}
-                    compact={compact()}
-                    onDirtyChange={setSectionDirty}
-                  />
+                <If when={selectedSection() === "wordbook"}>
+                  <WordbookSection compact={compact()} onDirtyChange={setSectionDirty} />
                 </If>
               </View>
             </Scroll>

@@ -550,7 +550,7 @@ settings:
       channelUnconfigured: Configure this channel before enabling it.
   wordbook:
     provider: Anki
-    enable: Enable Anki
+    enableDestination: "Enable %{destination}"
     prerequisite: Start Anki Desktop with AnkiConnect before testing the connection.
     key: API key
     keyPlaceholder: Optional
@@ -852,11 +852,6 @@ framework:
     missingPresentation: 'Provider "%{id}" has no provider presentation.'
     unknownProvider: 'Presentation "%{id}" references an unregistered provider.'
     invalidCapability: 'Capability channel "%{id}" declares an unknown capability "%{capability}".'
-  featureModule:
-    invalidId: 'A feature module with the ID "%{id}" is invalid.'
-    duplicate: 'A feature module with the ID "%{id}" is already assembled.'
-    reservedSection: 'Feature module "%{id}" takes a settings section the core settings own.'
-    duplicateWordbook: 'Feature module "%{id}" provides Wordbook after another module already did.'
 ai:
   protocol:
     openaiChat: OpenAI Chat Completions
@@ -1146,6 +1141,8 @@ quickTranslate:
   ankiAdd: Add to Anki
   ankiAdding: Adding…
   ankiAdded: Added to Anki
+  addToDestination: "Add to %{destination}"
+  addedToDestination: "Added to %{destination}"
   collectUnavailable: Choose a Wordbook destination in Settings before adding entries.
   collectNotCurrent: The entry or its destination changed. Try again.
   ankiError:

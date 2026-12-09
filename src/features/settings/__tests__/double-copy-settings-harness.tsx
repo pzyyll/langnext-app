@@ -1,8 +1,6 @@
 import { mount, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { initializeAiModules } from "../../../app/ai-setup";
-import { builtinFeatureModules } from "../../../app/builtin-features";
-import { loadFeatureModules, setFeatureModules } from "../../../app/feature-modules";
+import { initializeIntegrations } from "../../../app/integrations-setup";
 import { AppShell } from "../../../app/shell";
 import { Button } from "../../../components/ui/button";
 import { loadSplitRailWidths } from "../../../components/layout/split-rail";
@@ -17,7 +15,7 @@ import { loadAppearance } from "../appearance";
 import { loadLanguage } from "../language";
 import { loadTransparency } from "../transparency";
 
-initializeAiModules();
+initializeIntegrations();
 
 function SettingsDoubleCopyHarness(props: { failMode: "ok" | "throw" }) {
   let listener: ((event: DoubleCopyActivationEvent) => void) | null = null;
@@ -69,8 +67,6 @@ void Promise.all([
   presetsStore.load(),
   loadSplitRailWidths(),
   Storage.getItem("__test.dc.failMode"),
-  loadFeatureModules(builtinFeatureModules),
-]).then(([, , , , , , , failMode, features]) => {
-  setFeatureModules(features);
+]).then(([, , , , , , , failMode]) => {
   mount(() => <SettingsDoubleCopyHarness failMode={failMode === "throw" ? "throw" : "ok"} />);
 });
