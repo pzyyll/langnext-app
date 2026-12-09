@@ -1,3 +1,4 @@
+import type { JSX } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import type { AnkiAddInput, AnkiAddResult, AnkiTarget } from "../features/wordbook/anki-client";
 
