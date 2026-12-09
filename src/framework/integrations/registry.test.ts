@@ -4,7 +4,12 @@ import cubeIcon from "../../../assets/icons/cube-outline.svg";
 import type { ProtocolDefinition } from "../../modules/ai/contracts/protocol";
 import type { ProviderDefinition } from "../../modules/ai/contracts/provider";
 import type { ProviderPresentation } from "../../modules/ai/ui/contracts";
-import type { CapabilityChannelDefinition, CapabilityId } from "./contracts";
+import { AUTO_LANGUAGE } from "../languages";
+import {
+  documentTranslationAvailable,
+  registerDocumentTranslationIntegrations,
+} from "../../integrations/document-translation";
+import type { CapabilityChannelDefinition, CapabilityId, HostServices } from "./contracts";
 import { IntegrationError, createIntegrationRegistry } from "./registry";
 
 function exampleProtocol(id = "example:protocol"): ProtocolDefinition {
@@ -165,4 +170,53 @@ test("integration registry: capability lookup is scoped to one capability", () =
   expect(registry.findCapability("ocr", "google-cloud")).toBe(ocr);
   expect(registry.findCapability("detect", "google-cloud")).toBeNull();
   expect(registry.capabilities("detect")).toEqual([]);
+});
+
+test("integration registry: document translation exists only in a build that registers DeepL", async () => {
+  const absent = createIntegrationRegistry();
+  expect(absent.capabilities("document-translation")).toEqual([]);
+  expect(documentTranslationAvailable(absent)).toBe(false);
+
+  const registry = createIntegrationRegistry();
+  registerDocumentTranslationIntegrations(registry);
+  const channel = registry.findCapability("document-translation", "deepl");
+  expect(channel).not.toBeNull();
+  expect(registry.capabilities("document-translation").map((entry) => entry.id)).toEqual(["deepl"]);
+  expect(documentTranslationAvailable(registry)).toBe(true);
+  expect(registry.diagnostics()).toEqual([]);
+  expect(channel!.credential).toBeNull();
+  expect(channel!.bindingStore).toBeUndefined();
+  expect(channel!.Settings).toBeUndefined();
+  expect(channel!.configurable).toBe(false);
+
+  const file = Uint8Array.from([0x25, 0x50, 0x44, 0x46]);
+  let requested = "";
+  const host = {
+    credential: null,
+    fetchImpl: async (url: string) => {
+      requested = url;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => ({ document_id: "doc-1", document_key: "key-1" }),
+      };
+    },
+    log: { debug() {}, info() {}, warn() {}, error() {} },
+  } as unknown as HostServices;
+  const uploaded = await channel!.execute(
+    { enabled: true, configured: true, config: {}, credentialRef: null },
+    {
+      action: "upload",
+      apiKey: "free-key:fx",
+      filename: "notes.pdf",
+      bytes: file,
+      sourceLanguage: AUTO_LANGUAGE,
+      targetLanguage: "en",
+    },
+    host,
+  );
+  expect(requested).toBe("https://api-free.deepl.com/v2/document");
+  expect(uploaded).toEqual({ documentId: "doc-1", documentKey: "key-1" });
+  expect(host.credential).toBeNull();
 });

@@ -51,6 +51,7 @@ const EMPTY_ICONS: Record<CapabilityId, IconName> = {
   detect: "mdi:translate",
   dictionary: "mdi:book-open-variant-outline",
   wordbook: "mdi:book-open-variant-outline",
+  "document-translation": "mdi:file-document-outline",
 };
 
 /** Domain titles and copy the shared host cannot infer from a definition. */

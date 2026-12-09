@@ -8,7 +8,13 @@ import type { Logger } from "../../services/log";
 export type IntegrationAxis = "protocol" | "provider" | "provider-presentation" | "capability";
 
 /** Capability domains that render through one shared settings host. */
-export type CapabilityId = "tts" | "ocr" | "detect" | "dictionary" | "wordbook";
+export type CapabilityId =
+  | "tts"
+  | "ocr"
+  | "detect"
+  | "dictionary"
+  | "wordbook"
+  | "document-translation";
 
 export type ModelPurpose = "text" | "image";
 

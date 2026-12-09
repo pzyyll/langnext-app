@@ -2,6 +2,7 @@ import { getIntegrationRegistry, type Diagnostic } from "../framework/integratio
 import type { IntegrationRegistry } from "../framework/integrations";
 import { registerAiIntegrations } from "../integrations/ai";
 import { registerDetectIntegrations } from "../integrations/detect";
+import { registerDocumentTranslationIntegrations } from "../integrations/document-translation";
 import { registerDictionaryIntegrations } from "../integrations/dictionary";
 import { registerOcrIntegrations } from "../integrations/ocr";
 import { ttsChannelDefinitions } from "../integrations/tts";
@@ -22,6 +23,7 @@ export function registerCoreIntegrations(registry: IntegrationRegistry): void {
   registerOcrIntegrations(registry);
   registerDetectIntegrations(registry);
   registerDictionaryIntegrations(registry);
+  registerDocumentTranslationIntegrations(registry);
   for (const definition of ttsChannelDefinitions) {
     registry.registerCapability(definition);
   }

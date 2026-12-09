@@ -821,9 +821,10 @@ test("presets store: opts a DeepL preset into document translation and filters e
 
   const reloaded = createPresetsStore(mem.storage, () => []);
   await reloaded.load();
-  expect(eligibleDocumentTranslationPresets(reloaded.records()).map((item) => item.id)).toEqual([
-    optedIn.id,
-  ]);
+  expect(eligibleDocumentTranslationPresets(reloaded.records(), false)).toEqual([]);
+  expect(
+    eligibleDocumentTranslationPresets(reloaded.records(), true).map((item) => item.id),
+  ).toEqual([optedIn.id]);
   expect(reloaded.records().some((item) => item.id === textOnly.id && item.enabled)).toBe(true);
   expect(reloaded.records().map((item) => item.id)).toEqual([
     optedIn.id,
@@ -849,7 +850,7 @@ test("presets store: opts a DeepL preset into document translation and filters e
   expect(legacyStore.status()).toEqual({ kind: "ready", skippedCount: 0 });
   expect(legacyStore.records()).toEqual([legacy]);
   expect(await legacyStore.readDeepLCredential("legacy-deepl")).toBe("legacy-key:fx");
-  expect(eligibleDocumentTranslationPresets(legacyStore.records())).toEqual([]);
+  expect(eligibleDocumentTranslationPresets(legacyStore.records(), true)).toEqual([]);
 
   const kept = await reloaded.save(
     makeDeepLInput({
@@ -879,7 +880,7 @@ test("presets store: opts a DeepL preset into document translation and filters e
   );
   expect(deeplRef(turnedOff)).toBe(deeplRef(optedIn));
   expect(deeplEngine(turnedOff).documentTranslationEnabled).toBe(false);
-  expect(eligibleDocumentTranslationPresets(reloaded.records())).toEqual([]);
+  expect(eligibleDocumentTranslationPresets(reloaded.records(), true)).toEqual([]);
 
   const badFlag = {
     ...legacy,
@@ -893,7 +894,7 @@ test("presets store: opts a DeepL preset into document translation and filters e
   await badStore.load();
   expect(badStore.status()).toEqual({ kind: "ready", skippedCount: 1 });
   expect(badStore.records()).toEqual([legacy]);
-  expect(eligibleDocumentTranslationPresets(badStore.records())).toEqual([]);
+  expect(eligibleDocumentTranslationPresets(badStore.records(), true)).toEqual([]);
 });
 
 test("preset recovery: skips invalid entries and preserves them when modifying valid presets", async () => {

@@ -7,6 +7,7 @@ import { Icon } from "../../components/ui/icon";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";
 import { toast } from "../../components/ui/toast";
+import { documentTranslationAvailable } from "../../integrations/document-translation";
 import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
 import { FormField } from "../../modules/ai/ui/form-field";
 import { DeepLUsageSection } from "./deepl-usage-section";
@@ -445,18 +446,20 @@ export function PresetEditor(props: PresetEditorProps) {
                   onChange={(deepLApiKey) => props.onChange({ deepLApiKey })}
                 />
               </FormField>
-              <View class="flex-row items-center justify-between gap-3">
-                <Text class="text-sm font-medium text-foreground">
-                  {t("presets.deepl.documentTranslation")}
-                </Text>
-                <Switch
-                  testID="preset-document-translation"
-                  checked={props.draft.documentTranslationEnabled}
-                  disabled={props.saving}
-                  accessibilityLabel={t("presets.deepl.documentTranslation")}
-                  onChange={(checked) => props.onChange({ documentTranslationEnabled: checked })}
-                />
-              </View>
+              <If when={documentTranslationAvailable()}>
+                <View class="flex-row items-center justify-between gap-3">
+                  <Text class="text-sm font-medium text-foreground">
+                    {t("presets.deepl.documentTranslation")}
+                  </Text>
+                  <Switch
+                    testID="preset-document-translation"
+                    checked={props.draft.documentTranslationEnabled}
+                    disabled={props.saving}
+                    accessibilityLabel={t("presets.deepl.documentTranslation")}
+                    onChange={(checked) => props.onChange({ documentTranslationEnabled: checked })}
+                  />
+                </View>
+              </If>
             </Card>
 
             <If when={props.draft.sourceId !== null}>

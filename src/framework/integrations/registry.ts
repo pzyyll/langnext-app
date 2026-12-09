@@ -59,7 +59,14 @@ export interface IntegrationRegistry {
   diagnostics(): Diagnostic[];
 }
 
-const CAPABILITY_IDS: readonly string[] = ["tts", "ocr", "detect", "dictionary", "wordbook"];
+const CAPABILITY_IDS: readonly string[] = [
+  "tts",
+  "ocr",
+  "detect",
+  "dictionary",
+  "wordbook",
+  "document-translation",
+];
 
 function blankId(value: unknown): boolean {
   return typeof value !== "string" || value.trim().length === 0;

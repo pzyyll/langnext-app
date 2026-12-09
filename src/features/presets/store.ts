@@ -1,5 +1,6 @@
 import { computed, signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
+import { documentTranslationAvailable } from "../../integrations/document-translation";
 import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
 import { createLogger } from "../../services/log";
 import { googleCloudUsageStorageKey } from "./google-cloud-usage";
@@ -107,7 +108,9 @@ function isValidDeepLEngine(engine: Record<string, unknown>): boolean {
  */
 export function eligibleDocumentTranslationPresets(
   records: readonly TranslationPreset[],
+  available = documentTranslationAvailable(),
 ): TranslationPreset[] {
+  if (!available) return [];
   return records.filter(
     (preset) =>
       preset.enabled &&
