@@ -9,7 +9,6 @@ import { ocrChannels } from "../../features/ocr/store";
 import { presetsStore } from "../../features/presets/store";
 import { loadQuickTranslatePreferences } from "../../features/quick-translate/preferences";
 import { ttsChannels } from "../../features/tts/store";
-import { wordbookSettingsStore } from "../../features/wordbook/settings";
 import { loadAppearance } from "../../features/settings/appearance";
 import { loadLanguage } from "../../features/settings/language";
 import { loadSentenceAlignment } from "../../features/settings/quick-translate";
@@ -28,6 +27,8 @@ import type {
 import type { ScreenCaptureOutcome } from "../../platform/screen-capture";
 import type { SelectionTextRead } from "../../platform/selection-text";
 import { initializeAiModules } from "../ai-setup";
+import { builtinFeatureModules } from "../builtin-features";
+import { loadFeatureModules, type AssembledFeatureModules } from "../feature-modules";
 import { AppShell } from "../shell";
 
 initializeAiModules();
@@ -38,6 +39,7 @@ export const HARNESS_DOUBLE_COPY_MODE_KEY = "__test.qt.doubleCopyMode";
 export const HARNESS_DOUBLE_COPY_CLIPBOARD_KEY = "__test.qt.doubleCopyClipboard";
 export const HARNESS_OCR_CAPTURE_KEY = "__test.qt.ocrCapture";
 export const HARNESS_SELECTION_HINT_MODE_KEY = "__test.qt.selectionHintMode";
+export const HARNESS_FEATURE_MODULES_KEY = "__test.qt.featureModules";
 
 /** 16×16 PNG: large enough for Baidu's minimum side, still a valid AI crop. */
 const HARNESS_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAAAAAA6mKC9AAAAAElFTkSuQmCC";
@@ -55,6 +57,7 @@ function isActionMenuItem(entry: MenuItem | null | undefined | false): entry is 
 }
 
 function QuickTranslateHarness(config: {
+  features: AssembledFeatureModules;
   shortcutMode: "ok" | "false" | "reject" | "conflict";
   doubleCopyMode: "ok" | "throw";
   selectionHintMode: "ok" | "throw";
@@ -119,6 +122,7 @@ function QuickTranslateHarness(config: {
   return [
     <If when={shellMounted()}>
       <AppShell
+        features={config.features}
         platformOs={config.platformOs}
         quickTranslateOptions={{
           readCursorAnchor: () => {
@@ -475,14 +479,14 @@ void Promise.all([
   Storage.getItem(SCREENSHOT_TRANSLATE_SHORTCUT_STORAGE_KEY),
   Storage.getItem(SELECTION_TRANSLATE_SHORTCUT_STORAGE_KEY),
   ttsChannels.load(),
-  wordbookSettingsStore.load(),
+  Storage.getItem(HARNESS_FEATURE_MODULES_KEY),
   loadSelectionHint(),
   Storage.getItem(HARNESS_SELECTION_HINT_MODE_KEY),
   Storage.getItem("__test.qt.openNearWorkAreaBottom"),
   loadSentenceAlignment(),
   dictionaryChannels.load(),
 ]).then(
-  ([
+  async ([
     ,
     ,
     ,
@@ -500,11 +504,14 @@ void Promise.all([
     screenshotSaved,
     selectionSaved,
     ,
-    ,
+    featureModulesRaw,
     ,
     selectionHintModeRaw,
     openNearWorkAreaBottom,
   ]) => {
+    const features = await loadFeatureModules(
+      featureModulesRaw === "none" ? [] : builtinFeatureModules,
+    );
     const shortcutMode =
       modeRaw === "false" || modeRaw === "reject" || modeRaw === "conflict" ? modeRaw : "ok";
     const doubleCopyMode = dcModeRaw === "throw" ? "throw" : "ok";
@@ -522,6 +529,7 @@ void Promise.all([
     );
     mount(() => (
       <QuickTranslateHarness
+        features={features}
         shortcutMode={shortcutMode}
         doubleCopyMode={doubleCopyMode}
         selectionHintMode={selectionHintModeRaw === "throw" ? "throw" : "ok"}

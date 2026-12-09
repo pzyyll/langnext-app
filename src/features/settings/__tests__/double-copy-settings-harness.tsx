@@ -1,6 +1,8 @@
 import { mount, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { initializeAiModules } from "../../../app/ai-setup";
+import { builtinFeatureModules } from "../../../app/builtin-features";
+import { loadFeatureModules, type AssembledFeatureModules } from "../../../app/feature-modules";
 import { AppShell } from "../../../app/shell";
 import { Button } from "../../../components/ui/button";
 import { loadSplitRailWidths } from "../../../components/layout/split-rail";
@@ -17,12 +19,16 @@ import { loadTransparency } from "../transparency";
 
 initializeAiModules();
 
-function SettingsDoubleCopyHarness(props: { failMode: "ok" | "throw" }) {
+function SettingsDoubleCopyHarness(props: {
+  features: AssembledFeatureModules;
+  failMode: "ok" | "throw";
+}) {
   let listener: ((event: DoubleCopyActivationEvent) => void) | null = null;
   const reads = signal(0);
 
   return [
     <AppShell
+      features={props.features}
       platformOs="windows"
       quickTranslateOptions={{
         readClipboardText: async () => {
@@ -67,6 +73,12 @@ void Promise.all([
   presetsStore.load(),
   loadSplitRailWidths(),
   Storage.getItem("__test.dc.failMode"),
-]).then(([, , , , , , , failMode]) => {
-  mount(() => <SettingsDoubleCopyHarness failMode={failMode === "throw" ? "throw" : "ok"} />);
+  loadFeatureModules(builtinFeatureModules),
+]).then(([, , , , , , , failMode, features]) => {
+  mount(() => (
+    <SettingsDoubleCopyHarness
+      features={features}
+      failMode={failMode === "throw" ? "throw" : "ok"}
+    />
+  ));
 });

@@ -852,6 +852,11 @@ framework:
     missingPresentation: 'Provider "%{id}" has no provider presentation.'
     unknownProvider: 'Presentation "%{id}" references an unregistered provider.'
     invalidCapability: 'Capability channel "%{id}" declares an unknown capability "%{capability}".'
+  featureModule:
+    invalidId: 'A feature module with the ID "%{id}" is invalid.'
+    duplicate: 'A feature module with the ID "%{id}" is already assembled.'
+    reservedSection: 'Feature module "%{id}" takes a settings section the core settings own.'
+    duplicateWordbook: 'Feature module "%{id}" provides Wordbook after another module already did.'
 ai:
   protocol:
     openaiChat: OpenAI Chat Completions
