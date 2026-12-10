@@ -1224,6 +1224,7 @@ documentTranslation:
   characterLimit: 50,000 characters
   empty: Open a PDF or DOCX
   noPreset: Set up a DeepL account
+  optIn: Turn on document translation
   bytes: bytes
   phases:
     uploading: Uploading

@@ -107,6 +107,15 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     (props.view.phase === "no-preset" ||
       props.view.phase === "empty" ||
       props.view.phase === "selected");
+  const hasDeepLAccount = () =>
+    presetsStore
+      .records()
+      .some(
+        (preset) =>
+          preset.enabled &&
+          preset.engine.kind === "deepl" &&
+          preset.engine.credentialRef.trim().length > 0,
+      );
 
   effect(() => {
     if (presetsStore.status().kind !== "ready") return;
@@ -334,7 +343,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
       >
         <View class="max-w-md gap-4 rounded-xl border border-border bg-surface-subtle p-6">
           <Text role="header" class="text-base font-semibold text-foreground">
-            {t("documentTranslation.noPreset")}
+            {hasDeepLAccount() ? t("documentTranslation.optIn") : t("documentTranslation.noPreset")}
           </Text>
           <Button
             testID="document-open-presets"

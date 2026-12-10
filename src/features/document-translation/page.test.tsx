@@ -43,9 +43,30 @@ test("document page: without an account, start is absent and presets opens", asy
   expect(app.shows("id:models-page")).toBe(true);
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-open-presets");
+  expect(app.texts()).toContain("Set up a DeepL account");
   expect(app.shows("id:document-start")).toBe(false);
   await app.press("id:document-open-presets");
   await app.waitFor("id:presets-page");
+});
+
+test("document page: an account with document translation off asks for the switch", async () => {
+  const textOnly = {
+    ...ACCOUNT,
+    engine: { kind: "deepl", credentialRef: "account-ref" },
+  };
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [textOnly] }),
+      [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("text:Turn on document translation");
+  expect(app.texts()).not.toContain("Set up a DeepL account");
+  expect(app.shows("id:document-start")).toBe(false);
+  expect(documentUploads(app)).toBe(0);
 });
 
 test("document page: start is explicit, one job survives navigation, and save can be retried", async () => {

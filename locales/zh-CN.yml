@@ -1224,6 +1224,7 @@ documentTranslation:
   characterLimit: 50,000 个字符
   empty: 打开一个 PDF 或 DOCX
   noPreset: 先设置 DeepL 账户
+  optIn: 打开文档翻译
   bytes: 字节
   phases:
     uploading: 正在上传
