@@ -89,19 +89,75 @@ fn is_openable_document_extension(path: &std::path::Path) -> bool {
     )
 }
 
+fn is_markdown_path(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+}
+
 fn open_existing_document_file(path: &str) -> bool {
     let file = std::path::PathBuf::from(path.trim());
     if file.as_os_str().is_empty() || !file.is_file() || !is_openable_document_extension(&file) {
         log::warn!("There is no supported document file to open.");
         return false;
     }
-    match platform_open_path(&file) {
+    let opened = if is_markdown_path(&file) {
+        platform_open_text_path(&file)
+    } else {
+        platform_open_path(&file)
+    };
+    match opened {
         Ok(()) => true,
         Err(error) => {
             log::warn!("Could not open the document file: {error}");
             false
         }
     }
+}
+
+#[cfg(windows)]
+fn platform_open_text_path(target: &std::path::Path) -> Result<(), String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+
+    // Notepad avoids a broken Markdown association that could execute the file as code.
+    let parameters = format!("\"{}\"", target.display());
+    // SAFETY: plain call with NUL-terminated strings that stay alive during it.
+    let instance = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from("notepad.exe"),
+            &HSTRING::from(parameters),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if instance.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(windows::core::Error::from_thread().to_string())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn platform_open_text_path(target: &std::path::Path) -> Result<(), String> {
+    let status = std::process::Command::new("open")
+        .arg("-t")
+        .arg(target)
+        .status()
+        .map_err(|error| error.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("open -t exited with {status}"))
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn platform_open_text_path(_target: &std::path::Path) -> Result<(), String> {
+    Err("Only Windows and macOS open paths in the system shell.".to_owned())
 }
 
 #[cfg(windows)]
@@ -151,7 +207,8 @@ fn platform_open_path(_target: &std::path::Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        is_openable_document_extension, open_existing_document_file, open_existing_folder,
+        is_markdown_path, is_openable_document_extension, open_existing_document_file,
+        open_existing_folder,
     };
     use std::path::Path;
 
@@ -187,6 +244,9 @@ mod tests {
         assert!(is_openable_document_extension(Path::new("deck.pptx")));
         assert!(is_openable_document_extension(Path::new("notes.txt")));
         assert!(is_openable_document_extension(Path::new("Home.zh.md")));
+        assert!(is_markdown_path(Path::new("Home.zh.md")));
+        assert!(is_markdown_path(Path::new("README.MD")));
+        assert!(!is_markdown_path(Path::new("notes.txt")));
         assert!(!is_openable_document_extension(Path::new("legacy.doc")));
         assert!(!is_openable_document_extension(Path::new("script.ps1")));
     }
