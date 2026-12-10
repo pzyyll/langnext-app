@@ -89,7 +89,7 @@ test("deepl document channel: a missing registration reads no key and lists no c
     await channel.execute(
       { enabled: true, configured: true, config: {}, credentialRef: null },
       {},
-      { credential: { apiKey: "unread-key:fx" } } as HostServices,
+      { credential: { apiKey: "unread-key:fx" } } as unknown as HostServices,
     );
   }
   expect(channel).toBeNull();

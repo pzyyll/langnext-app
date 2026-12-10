@@ -51,7 +51,7 @@ function createHarness(fetchImpl?: FetchLike): Harness {
       url,
       method: init.method,
       headers: init.headers,
-      ...(init.body !== undefined ? { body: init.body } : {}),
+      ...(typeof init.body === "string" ? { body: init.body } : {}),
       ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
     });
     return { ok: true, status: 200, json: async () => ({ data: [{ id: "model-a" }] }) };
@@ -295,7 +295,7 @@ function createBuiltInHarness(
       url,
       method: init.method,
       headers: init.headers,
-      ...(init.body !== undefined ? { body: init.body } : {}),
+      ...(typeof init.body === "string" ? { body: init.body } : {}),
       ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
     });
     if (fetchImpl) return fetchImpl(url, init);

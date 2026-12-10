@@ -1064,7 +1064,10 @@ test("dictionary lookup: prompt output succeeds in one HTTP call and returns not
 
   const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
   const fetchImpl: FetchLike = async (url, init) => {
-    const body = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
+    const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as Record<
+      string,
+      unknown
+    >;
     requests.push({ url, body });
     const payload =
       requests.length === 1
@@ -1167,7 +1170,10 @@ test("dictionary lookup: prompt-only request omits response_format on Chat Compl
         },
       }),
       fetchImpl: async (url, init) => {
-        const body = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
+        const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as Record<
+          string,
+          unknown
+        >;
         deepseekRequests.push({ url, body });
         return {
           ok: true,
@@ -1346,7 +1352,9 @@ test("dictionary lookup: Anthropic channel model sends configured channel maxTok
         },
       }),
       fetchImpl: async (_url, init) => {
-        sentBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+        sentBodies.push(
+          JSON.parse(typeof init.body === "string" ? init.body : "{}") as Record<string, unknown>,
+        );
         return {
           ok: true,
           status: 200,

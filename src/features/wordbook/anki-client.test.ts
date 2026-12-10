@@ -30,7 +30,7 @@ test("anki read: lists the open profile, normal decks, and note types", async ()
   const client = createAnkiClient({
     fetchImpl: async (url, init) => {
       calls.push({ url, init });
-      const request = JSON.parse(init.body ?? "") as RpcBody;
+      const request = JSON.parse(typeof init.body === "string" ? init.body : "") as RpcBody;
       if (request.method === "collection.get") {
         return json({
           jsonrpc: "2.0",
@@ -79,7 +79,9 @@ test("anki read: lists the open profile, normal decks, and note types", async ()
     ],
   });
   expect(calls.map((call) => call.url)).toEqual([ENDPOINT, ENDPOINT, ENDPOINT]);
-  const bodies = calls.map((call) => JSON.parse(call.init.body ?? "") as RpcBody);
+  const bodies = calls.map(
+    (call) => JSON.parse(typeof call.init.body === "string" ? call.init.body : "") as RpcBody,
+  );
   const byMethod = new Map(bodies.map((body) => [body.method, body]));
   expect([...byMethod.keys()].sort()).toEqual(["collection.get", "decks.list", "noteTypes.list"]);
   expect(byMethod.get("collection.get")?.params).toEqual({});
@@ -105,7 +107,7 @@ test("anki read: reads ordered fields for a non-English note type", async () => 
   const client = createAnkiClient({
     fetchImpl: async (url, init) => {
       calls.push({ url, init });
-      const request = JSON.parse(init.body ?? "") as RpcBody;
+      const request = JSON.parse(typeof init.body === "string" ? init.body : "") as RpcBody;
       return json({
         jsonrpc: "2.0",
         id: request.id,
@@ -145,7 +147,9 @@ test("anki read: reads ordered fields for a non-English note type", async () => 
     hasDeckOverride: false,
   });
   expect(calls.map((call) => call.url)).toEqual([ENDPOINT]);
-  const body = JSON.parse(calls[0]?.init.body ?? "") as RpcBody;
+  const body = JSON.parse(
+    typeof calls[0]?.init.body === "string" ? calls[0].init.body : "",
+  ) as RpcBody;
   expect(body.method).toBe("noteTypes.get");
   expect(body.params).toEqual({
     noteType: { id: "1550000000003" },
@@ -215,7 +219,7 @@ test("anki read: reports no open collection and a stale session", async () => {
   const methods: string[] = [];
   const closed = createAnkiClient({
     fetchImpl: async (_url, init) => {
-      const request = JSON.parse(init.body ?? "") as RpcBody;
+      const request = JSON.parse(typeof init.body === "string" ? init.body : "") as RpcBody;
       methods.push(request.method);
       return json({
         jsonrpc: "2.0",
@@ -230,7 +234,7 @@ test("anki read: reports no open collection and a stale session", async () => {
   });
   const stale = createAnkiClient({
     fetchImpl: async (_url, init) => {
-      const request = JSON.parse(init.body ?? "") as RpcBody;
+      const request = JSON.parse(typeof init.body === "string" ? init.body : "") as RpcBody;
       if (request.method === "collection.get") {
         return json({
           jsonrpc: "2.0",
@@ -292,7 +296,7 @@ test("anki add: creates one escaped note for the saved target", async () => {
   const client = createAnkiClient({
     fetchImpl: async (_url, init) => {
       calls.push(init);
-      const request = JSON.parse(init.body ?? "") as RpcBody;
+      const request = JSON.parse(typeof init.body === "string" ? init.body : "") as RpcBody;
       methods.push(request.method);
       if (request.method === "collection.get") {
         return json({
@@ -362,7 +366,9 @@ test("anki add: creates one escaped note for the saved target", async () => {
     "current",
     "notes.create",
   ]);
-  const bodies = calls.map((call) => JSON.parse(call.body ?? "") as RpcBody);
+  const bodies = calls.map(
+    (call) => JSON.parse(typeof call.body === "string" ? call.body : "") as RpcBody,
+  );
   expect(bodies.map((body) => body.method)).toEqual([
     "collection.get",
     "decks.get",
@@ -389,7 +395,11 @@ test("anki add: creates one escaped note for the saved target", async () => {
     },
   });
   expect(
-    calls.filter((call) => (JSON.parse(call.body ?? "") as RpcBody).method === "notes.create"),
+    calls.filter(
+      (call) =>
+        (JSON.parse(typeof call.body === "string" ? call.body : "") as RpcBody).method ===
+        "notes.create",
+    ),
   ).toHaveLength(1);
 });
 
@@ -428,7 +438,7 @@ function addHarness(
   const methods: string[] = [];
   const client = createAnkiClient({
     fetchImpl: async (_url, init) => {
-      const request = JSON.parse(init.body ?? "") as RpcBody;
+      const request = JSON.parse(typeof init.body === "string" ? init.body : "") as RpcBody;
       methods.push(request.method);
       return route(request);
     },

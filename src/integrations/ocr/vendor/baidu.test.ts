@@ -116,7 +116,7 @@ function createHarness(
       url,
       method: init.method,
       headers: init.headers,
-      ...(init.body !== undefined ? { body: init.body } : {}),
+      ...(typeof init.body === "string" ? { body: init.body } : {}),
       ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
       signal: init.signal,
     };
@@ -654,7 +654,7 @@ test("baidu ocr: abort while waiting for a token does not upload", async () => {
       url,
       method: init.method,
       headers: init.headers,
-      ...(init.body !== undefined ? { body: init.body } : {}),
+      ...(typeof init.body === "string" ? { body: init.body } : {}),
       ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
       signal: init.signal,
     });

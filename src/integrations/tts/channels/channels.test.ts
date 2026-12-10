@@ -79,7 +79,7 @@ function capture(response: HttpResponseLike) {
     requests.push({
       url,
       headers: init.headers,
-      ...(init.body !== undefined ? { body: init.body } : {}),
+      ...(typeof init.body === "string" ? { body: init.body } : {}),
     });
     return response;
   };

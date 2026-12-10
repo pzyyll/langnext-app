@@ -78,7 +78,12 @@ function hostWithModels(
 
 interface FetchCall {
   url: string;
-  init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal };
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body?: string | FormData;
+    signal: AbortSignal;
+  };
 }
 
 const GOOGLE_CLOUD_DETECT_URL = "https://translation.googleapis.com/language/translate/v2/detect";
@@ -487,7 +492,9 @@ test("detect channel: Google Cloud validates its key and runs with the host cred
   expect(cloud.calls).toHaveLength(1);
   expect(cloud.calls[0]!.url).toBe(GOOGLE_CLOUD_DETECT_URL);
   expect(cloud.calls[0]!.init.headers["x-goog-api-key"]).toBe("cloud-key");
-  expect(JSON.parse(cloud.calls[0]!.init.body ?? "null")).toEqual({ q: ["你好，世界"] });
+  expect(
+    JSON.parse(typeof cloud.calls[0]!.init.body === "string" ? cloud.calls[0]!.init.body : "null"),
+  ).toEqual({ q: ["你好，世界"] });
 });
 
 test("detect channel: Cloud uses the host fetch boundary", async () => {
@@ -515,7 +522,11 @@ test("detect channel: Cloud uses the host fetch boundary", async () => {
     expect(cloud.calls[0]!.url).toBe(GOOGLE_CLOUD_DETECT_URL);
     expect(cloud.calls[0]!.init.method).toBe("POST");
     expect(cloud.calls[0]!.init.headers["x-goog-api-key"]).toBe("synthetic-cloud-key");
-    expect(JSON.parse(cloud.calls[0]!.init.body ?? "null")).toEqual({ q: ["こんにちは"] });
+    expect(
+      JSON.parse(
+        typeof cloud.calls[0]!.init.body === "string" ? cloud.calls[0]!.init.body : "null",
+      ),
+    ).toEqual({ q: ["こんにちは"] });
 
     const free = googleFetch({ payload: [["Hello", "fr"]] });
     const freeHost: HostServices = {

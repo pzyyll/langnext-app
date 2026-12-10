@@ -501,7 +501,9 @@ function googleCloudHarness(
         return key === null ? null : { apiKey: key };
       },
       fetchImpl: async (_url, init) => {
-        const request = JSON.parse(init.body ?? "null") as { q?: unknown[] };
+        const request = JSON.parse(typeof init.body === "string" ? init.body : "null") as {
+          q?: unknown[];
+        };
         calls.push({
           apiKey: init.headers["x-goog-api-key"] ?? "",
           text: String(request.q?.[0] ?? ""),

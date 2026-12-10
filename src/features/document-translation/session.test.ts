@@ -130,7 +130,7 @@ test("document session: choosing a file does not read a key or upload", async ()
 
 test("document session: one start uploads once and a changed account uploads nothing", async () => {
   const gate = deferred<string | null>();
-  const { ports, calls, presets } = harness();
+  const { ports, calls } = harness();
   ports.readCredential = (presetId) => {
     calls.reads.push(presetId);
     return gate.promise;

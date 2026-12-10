@@ -30,7 +30,7 @@ function fixedFetch(body: unknown, log?: RequestLog[]): FetchLike {
       url,
       headers: init.headers,
       ...(init.method !== "GET" ? { method: init.method } : {}),
-      ...(init.body !== undefined ? { body: init.body } : {}),
+      ...(typeof init.body === "string" ? { body: init.body } : {}),
       ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
     });
     return jsonResponse(body);
@@ -895,7 +895,7 @@ function sseFetch(events: readonly string[], log?: RequestLog[]): FetchLike {
       url,
       method: init.method,
       headers: init.headers,
-      ...(init.body !== undefined ? { body: init.body } : {}),
+      ...(typeof init.body === "string" ? { body: init.body } : {}),
       ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
     });
     const encoder = new TextEncoder();

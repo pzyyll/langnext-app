@@ -23,8 +23,6 @@ function ports(
   const reads: string[] = [];
   const writes: string[] = [];
   return {
-    reads,
-    writes,
     pickFiles: async () => [],
     readDocument: async (path) => {
       reads.push(path);

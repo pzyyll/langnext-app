@@ -12,7 +12,10 @@ import {
 import { fileUriToPath } from "../../platform/file-uri";
 import { openFolder } from "../../platform/folders";
 import { eligibleDocumentTranslationPresets, presetsStore } from "../presets/store";
-import type { createPlatformDocumentFiles } from "../../platform/document-files";
+import type {
+  createPlatformDocumentFiles,
+  DocumentFileFailure,
+} from "../../platform/document-files";
 import type { createDocumentSession, DocumentSessionFailure, DocumentSessionView } from "./session";
 
 type Session = ReturnType<typeof createDocumentSession>;
@@ -41,6 +44,28 @@ function phaseLabel(phase: DocumentSessionView["phase"]): string | null {
     return t(`documentTranslation.phases.${phase}`);
   }
   return null;
+}
+
+function fileFailureLabel(reason: DocumentFileFailure): string | null {
+  switch (reason) {
+    case "cancelled":
+      return null;
+    case "empty":
+      return t("documentTranslation.files.empty");
+    case "tooLarge":
+      return t("documentTranslation.files.tooLarge");
+    case "unsupported":
+      return t("documentTranslation.files.unsupported");
+    case "multiple":
+      return t("documentTranslation.files.multiple");
+    case "directory":
+      return t("documentTranslation.files.directory");
+    case "link":
+      return t("documentTranslation.files.link");
+    case "failed":
+    case "exists":
+      return t("documentTranslation.files.failed");
+  }
 }
 
 function failureLabel(failure: DocumentSessionFailure | null): string | null {
@@ -100,8 +125,9 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     try {
       const result = await props.files.open();
       if (result.ok) remember(result);
-      else if (result.reason !== "cancelled") {
-        fileError.set(t(`documentTranslation.files.${result.reason}`));
+      else {
+        const message = fileFailureLabel(result.reason);
+        if (message) fileError.set(message);
       }
     } finally {
       choosing = false;
@@ -112,9 +138,8 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     if (locked()) return;
     const result = await props.files.acceptDrop({ uris, links: [], files: [] });
     if (!result.ok) {
-      if (result.reason !== "cancelled") {
-        fileError.set(t(`documentTranslation.files.${result.reason}`));
-      }
+      const message = fileFailureLabel(result.reason);
+      if (message) fileError.set(message);
       return;
     }
     const sourcePath = uris.length === 1 ? fileUriToPath(uris[0] ?? "") : null;
