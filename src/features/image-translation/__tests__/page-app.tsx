@@ -12,6 +12,7 @@ import { loadLanguage } from "../../settings/language";
 import { ocrChannels } from "../../ocr/store";
 import { ImageTranslationPage } from "../page";
 import { createPlatformImageSession, imageHistory } from "../platform";
+import { imagePreferences } from "../preferences";
 
 initializeAiModules();
 
@@ -64,6 +65,12 @@ function HarnessApp() {
     await loadModelsState();
     await presetsStore.load();
     await ocrChannels.load();
+    // The shell applies the saved toolbar choices before it renders the page.
+    await imagePreferences.load();
+    const saved = imagePreferences.snapshot();
+    if (saved.presetId !== null) images.session.setPreset(saved.presetId);
+    images.session.setSource(saved.sourceLanguage);
+    images.session.setTarget(saved.targetLanguage);
     if (params.fileBase64) {
       // A picked file arrives through the picker double; the page reads it the same way.
       void params.fileBase64;

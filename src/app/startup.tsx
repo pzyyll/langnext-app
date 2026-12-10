@@ -5,6 +5,7 @@ import { languageDetectionPreferences } from "../features/language-detection/pre
 import { detectChannels } from "../features/language-detection/store";
 import { loadModelsState } from "../features/models/store";
 import { ocrChannels } from "../features/ocr/store";
+import { imagePreferences } from "../features/image-translation/preferences";
 import { loadSkippedNoticeDismissal } from "../features/presets/skipped-notice";
 import { presetsStore } from "../features/presets/store";
 import { loadQuickTranslatePreferences } from "../features/quick-translate/preferences";
@@ -66,6 +67,7 @@ async function startWork(options: StartAppOptions) {
       presetsStore.load(),
       loadSkippedNoticeDismissal(),
       languageDetectionPreferences.load(),
+      imagePreferences.load(),
       detectChannels.load(),
       dictionaryChannels.load(),
       ocrChannels.load(),

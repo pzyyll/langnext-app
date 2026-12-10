@@ -27,6 +27,7 @@ import { presetsStore } from "../presets/store";
 import type { ImageHistoryEntry } from "./history";
 import { ImageHistorySection } from "./history-section";
 import { imageHistory } from "./platform";
+import { imagePreferences } from "./preferences";
 import type { ImageSession, ImageSessionFailure, ImageSessionView } from "./session";
 import { isPasteShortcut } from "./shortcuts";
 
@@ -503,7 +504,9 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                   disabled={locked()}
                   labelTooltip
                   onChange={(value) => {
-                    if (value) props.session.setPreset(value);
+                    if (!value) return;
+                    props.session.setPreset(value);
+                    void imagePreferences.setPreset(value);
                   }}
                 />
               </If>
@@ -527,6 +530,7 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                 onChange={(value) => {
                   if (value === AUTO_LANGUAGE || LANGUAGE_IDS.includes(value as never)) {
                     props.session.setSource(value as SourceLanguageId);
+                    void imagePreferences.setSource(value as SourceLanguageId);
                   }
                 }}
               />
@@ -545,6 +549,7 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                 onChange={(value) => {
                   if (value === AUTO_LANGUAGE || LANGUAGE_IDS.includes(value as never)) {
                     props.session.setTarget(value as TargetLanguageId);
+                    void imagePreferences.setTarget(value as TargetLanguageId);
                   }
                 }}
               />

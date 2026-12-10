@@ -21,6 +21,7 @@ import { createPlatformDocumentSession } from "../features/document-translation/
 import type { DocumentSessionView } from "../features/document-translation/session";
 import { ImageTranslationPage } from "../features/image-translation/page";
 import { createPlatformImageSession, imageHistory } from "../features/image-translation/platform";
+import { imagePreferences } from "../features/image-translation/preferences";
 import type { ImageSessionView } from "../features/image-translation/session";
 import { ModelsPage } from "../features/models/page";
 import { PresetsPage } from "../features/presets/page";
@@ -308,6 +309,13 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
   const images = createPlatformImageSession(imageHistory(), () => {
     publishImage(images.session.view());
   });
+  // Startup loaded the saved choices before this shell mounted.
+  const savedImagePreferences = imagePreferences.snapshot();
+  if (savedImagePreferences.presetId !== null) {
+    images.session.setPreset(savedImagePreferences.presetId);
+  }
+  images.session.setSource(savedImagePreferences.sourceLanguage);
+  images.session.setTarget(savedImagePreferences.targetLanguage);
   const imageView = signal(images.session.view());
   publishImage = (view) => imageView.set(view);
   let activeLeaveGuard: NavigationLeaveGuard | null = null;

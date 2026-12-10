@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { OCR_CHANNELS_STORAGE_KEY, OCR_CREDENTIAL_NAMESPACE } from "../ocr/store";
+import { IMAGE_PREFERENCES_STORAGE_KEY } from "./preferences";
 import { PRESETS_STORAGE_KEY } from "../presets/store";
 
 const APP = "./__tests__/page-app.tsx";
@@ -191,6 +192,29 @@ test("images page: pasting starts the run and history reopens the comparison off
   expect(app.clipboard()).toBe("File\nEdit");
   await app.press("label:Copy translated text");
   expect(app.clipboard()).toBe("文件\n编辑");
+});
+
+test("images page: the saved preset and language pair come back after a relaunch", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    host: { params: { clipboardUrl: CLIPBOARD_URL } },
+    storage: {
+      ...seed(),
+      [IMAGE_PREFERENCES_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        presetId: "web",
+        sourceLanguage: "zh",
+        targetLanguage: "en",
+      }),
+    },
+    modules: MODULES,
+    network: routes(),
+  });
+  await app.waitFor("id:image-drop");
+  expect(app.texts()).toContain("Chinese");
+  expect(app.texts()).toContain("English");
+  expect(app.texts()).toContain("Google Web");
+  expect(app.requests()).toHaveLength(0);
 });
 
 test("images page: a text-only Baidu mode and a missing preset point at their settings", async () => {
