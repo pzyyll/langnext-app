@@ -52,4 +52,13 @@ export const motion = {
   streamingCaret: {
     interval: 420,
   },
+  progressIndeterminate: {
+    duration: 1400,
+    easing: "easeInOut" as const,
+    indicatorWidthRatio: 1 / 3,
+  },
+  progressValue: "transition-all duration-200 ease-out motion-reduce:duration-0",
+  shimmerSweep: {
+    speed: 0.55,
+  },
 };

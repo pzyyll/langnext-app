@@ -279,3 +279,43 @@ test("images page: a running import shows the original and can be cancelled", as
   expect(app.shows("id:image-compare")).toBe(false);
   expect(app.texts()).toContain("Translation stopped before it finished.");
 });
+
+test("images page: unified translating stage advances from indeterminate to percentage without 3-stage labels", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    host: { params: { clipboardUrl: CLIPBOARD_URL } },
+    storage: seed(),
+    modules: MODULES,
+    network: {
+      [TOKEN]: { status: 200, body: { access_token: "fixture-token" } },
+      [OCR]: { status: 200, delay: 180, body: twoLines() },
+      [TRANSLATE]: async (request: { body?: string | null }) => {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        const text = new URLSearchParams(request.body ?? "").get("q") ?? "";
+        return { status: 200, body: [text === "File" ? "文件" : "编辑"] };
+      },
+    },
+  });
+  await app.waitFor("id:image-paste");
+  await chooseLanguages(app);
+  await app.press("id:image-paste");
+
+  await app.waitFor("id:image-processing");
+  expect(app.shows("id:image-progress")).toBe(true);
+  expect(app.shows("id:image-progress-percent")).toBe(false);
+  expect(app.texts()).toContain("Translating");
+  expect(app.texts()).not.toContain("Recognizing text");
+  expect(app.texts()).not.toContain("Translating text");
+  expect(app.texts()).not.toContain("Composing the image");
+
+  await app.waitFor("id:image-progress-percent");
+  expect(app.texts()).toContain("Translating");
+  expect(app.texts().some((text) => /^\d+%$/.test(text))).toBe(true);
+  expect(app.texts()).not.toContain("Recognizing text");
+  expect(app.texts()).not.toContain("Translating text");
+  expect(app.texts()).not.toContain("Composing the image");
+
+  await app.waitFor("id:image-compare");
+  expect(app.shows("id:image-processing")).toBe(false);
+  expect(app.shows("id:image-result-preview")).toBe(true);
+});

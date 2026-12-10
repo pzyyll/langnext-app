@@ -59,7 +59,7 @@ Every color is an OKLCH token in `theme.json`; the hex values below are sRGB ref
 - **Selects, menus, popovers**: a 16px-radius floating `popover` surface with a hairline and card shadow, 4px padding, and 12px-radius items with 12px horizontal and 8px vertical padding; open and close fade with a 4px rise over 150ms.
 - **Switches**: a 40×20 track (32×18 small) in the input fill with a 16px thumb; the checked track uses `primary`, and the thumb slides in 150ms.
 - **Badges**: 12px medium text in a 6px-radius chip or a full pill, with a 1px 40% tone border over a 15% tone fill and an optional 6px dot.
-- **Progress**: an 8px `muted` track with a `primary` indicator; indeterminate shows a third-width pulse, and status text is 12px tabular.
+- **Progress**: an 8px (`md`) or 6px (`sm`) `muted` track with a `primary` indicator; indeterminate sweeps a third-width bar continuously across the track (resting under reduced motion), and status text is 12px tabular.
 - **Navigation rail**: 56px wide, with 36px square icon buttons at a 12px radius and 20px icons; hover is `sidebar-foreground` at 10%, press at 15%, and the selected destination becomes a `sidebar-accent` card with a control shadow. Labels appear in right-side tooltips.
 - **Shared interaction states**: hover `accent`, press `border` or a 90% fill, focus the 2px `ring`, selection `selection` or `brand-soft`, disabled 50%; color and opacity transitions run 150ms ease-out, page content fades in over 200ms, and reduced motion makes all of it instant.
 

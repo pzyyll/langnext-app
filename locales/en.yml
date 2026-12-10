@@ -1381,7 +1381,8 @@ imageTranslation:
   noImage: No image selected yet
   status:
     ready: Ready to translate
-    complete: Recognition, translation, and composition are done
+    translating: Translating
+    complete: Translation complete
     cancelled: Translation stopped
   originalImage: Original
   translatedImage: Translated image

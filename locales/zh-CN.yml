@@ -1381,7 +1381,8 @@ imageTranslation:
   noImage: 尚未选择图片
   status:
     ready: 等待开始翻译
-    complete: OCR 识别 → 翻译 → 原图排版合成已完成
+    translating: 正在翻译
+    complete: 翻译已完成
     cancelled: 翻译已中止
   originalImage: 原图片
   translatedImage: 翻译后图片

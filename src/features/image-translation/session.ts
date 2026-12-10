@@ -87,8 +87,16 @@ export interface ImageSessionResult {
   targetText: string;
 }
 
+export interface ImageSessionProgress {
+  /** Whole-run percentage (0..100) once region count is known; null while extent is unknown. */
+  percent: number | null;
+  completed: number;
+  total: number;
+}
+
 export interface ImageSessionView {
   phase: ImageSessionPhase;
+  progress: ImageSessionProgress | null;
   failure: ImageSessionFailure | null;
   stage: ImageSessionStage | null;
   /** The failed step's own message, already localized; null when the page owns the copy. */
@@ -159,6 +167,16 @@ const EMPTY_DETECTION_SNAPSHOT: LanguageDetectionSnapshot = {
   preferredTranslationLanguage: null,
 };
 
+const RECOGNIZE_COMPLETE_PERCENT = 15;
+const TRANSLATE_SPAN_PERCENT = 77;
+const COMPOSE_PERCENT = 95;
+
+function translationPercent(completed: number, total: number): number {
+  if (total <= 0) return RECOGNIZE_COMPLETE_PERCENT;
+  const ratio = Math.min(1, Math.max(0, completed / total));
+  return Math.round(RECOGNIZE_COMPLETE_PERCENT + ratio * TRANSLATE_SPAN_PERCENT);
+}
+
 function detectionMessage(code: LanguageResolutionFailureCode): string {
   return languageResolutionErrorMessage(code);
 }
@@ -186,6 +204,7 @@ export function createImageSession(ports: ImageSessionPorts) {
   let source: SourceLanguageId = AUTO_LANGUAGE;
   let target: TargetLanguageId = AUTO_LANGUAGE;
   let phase: ImageSessionPhase = "empty";
+  let progress: ImageSessionProgress | null = null;
   let failure: ImageSessionFailure | null = null;
   let stage: ImageSessionStage | null = null;
   let detail: string | null = null;
@@ -241,6 +260,7 @@ export function createImageSession(ports: ImageSessionPorts) {
     failure = null;
     stage = null;
     detail = null;
+    progress = null;
     phase = idlePhase();
   }
 
@@ -254,6 +274,7 @@ export function createImageSession(ports: ImageSessionPorts) {
     running = false;
     abort = null;
     phase = "failed";
+    progress = null;
     failure = reason;
     stage = at;
     detail = message;
@@ -323,6 +344,7 @@ export function createImageSession(ports: ImageSessionPorts) {
     ocrLabel = chosen.label;
     presetId = preset.id;
     phase = "recognizing";
+    progress = { percent: null, completed: 0, total: 0 };
     touch();
 
     const layout = await ports.recognizeLayout(startedImage.png, signal);
@@ -354,6 +376,11 @@ export function createImageSession(ports: ImageSessionPorts) {
 
     phase = "translating";
     sourceText = recognizedText;
+    progress = {
+      percent: translationPercent(0, regions.length),
+      completed: 0,
+      total: regions.length,
+    };
     touch();
 
     let concreteSource: LanguageId;
@@ -411,9 +438,20 @@ export function createImageSession(ports: ImageSessionPorts) {
         return;
       }
       translations.push(translated.text.trim());
+      progress = {
+        percent: translationPercent(translations.length, regions.length),
+        completed: translations.length,
+        total: regions.length,
+      };
+      touch();
     }
 
     phase = "composing";
+    progress = {
+      percent: COMPOSE_PERCENT,
+      completed: regions.length,
+      total: regions.length,
+    };
     touch();
     const composed = await ports.compose(
       { bytes: startedImage.bytes, format: startedImage.format, regions, translations },
@@ -442,6 +480,7 @@ export function createImageSession(ports: ImageSessionPorts) {
       height: composed.height,
     };
     targetText = translations.join("\n");
+    progress = null;
     phase = "complete";
     touch();
 
@@ -475,6 +514,7 @@ export function createImageSession(ports: ImageSessionPorts) {
     view(): ImageSessionView {
       return {
         phase,
+        progress,
         failure,
         stage,
         detail,
@@ -550,6 +590,7 @@ export function createImageSession(ports: ImageSessionPorts) {
       failure = null;
       stage = null;
       detail = null;
+      progress = null;
       phase = "complete";
       touch();
     },
@@ -576,6 +617,7 @@ export function createImageSession(ports: ImageSessionPorts) {
       running = false;
       abort?.abort();
       abort = null;
+      progress = null;
       phase = "failed";
       failure = "cancelled";
       detail = null;

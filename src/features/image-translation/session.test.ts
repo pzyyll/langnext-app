@@ -349,3 +349,57 @@ test("image session: a non-DeepL text preset is translated like any other", asyn
   expect(session.view()).toMatchObject({ phase: "complete", presetId: "web" });
   expect(calls.completed[0]).toMatchObject({ presetId: "web", presetName: "Google Web" });
 });
+
+test("image session: reports unified whole-run progress across recognition, translation, and composition", async () => {
+  const layoutGate = deferred<ImageLayoutOutcome>();
+  const firstGate = deferred<TranslateWithPresetResult>();
+  const secondGate = deferred<TranslateWithPresetResult>();
+  const composeGate = deferred<ComposeOutcome>();
+
+  const { session } = harness({
+    layout: () => layoutGate.promise,
+    translate: (_text, index) => (index === 0 ? firstGate.promise : secondGate.promise),
+    compose: () => composeGate.promise,
+  });
+
+  session.select(image());
+  session.setSource("en");
+  session.setTarget("zh");
+  expect(session.view().progress).toBeNull();
+
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  const running = session.start();
+  expect(session.view()).toMatchObject({
+    phase: "recognizing",
+    progress: { percent: null, completed: 0, total: 0 },
+  });
+
+  layoutGate.resolve(twoLines());
+  await flush();
+  expect(session.view()).toMatchObject({
+    phase: "translating",
+    progress: { percent: 15, completed: 0, total: 2 },
+  });
+
+  firstGate.resolve({ ok: true, text: "文件", modelId: null, templateId: null });
+  await flush();
+  expect(session.view()).toMatchObject({
+    phase: "translating",
+    progress: { percent: 54, completed: 1, total: 2 },
+  });
+
+  secondGate.resolve({ ok: true, text: "编辑", modelId: null, templateId: null });
+  await flush();
+  expect(session.view()).toMatchObject({
+    phase: "composing",
+    progress: { percent: 95, completed: 2, total: 2 },
+  });
+
+  composeGate.resolve({ ok: true, bytes: RESULT, format: "png", width: 120, height: 60 });
+  await running;
+  expect(session.view()).toMatchObject({
+    phase: "complete",
+    progress: null,
+  });
+});

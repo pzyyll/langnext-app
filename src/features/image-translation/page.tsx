@@ -11,7 +11,6 @@ import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
 import { InlineNotice } from "../../components/ui/inline-notice";
 import { Menu, MenuItem } from "../../components/ui/menu";
-import { Progress } from "../../components/ui/progress";
 import { Select } from "../../components/ui/select";
 import { toast } from "../../components/ui/toast";
 import {
@@ -30,6 +29,7 @@ import { imageHistory } from "./platform";
 import { imagePreferences } from "./preferences";
 import type { ImageSession, ImageSessionFailure, ImageSessionView } from "./session";
 import { isPasteShortcut } from "./shortcuts";
+import { TranslatingPreview } from "./translating-preview";
 
 type ImageFiles = Pick<
   ReturnType<typeof createImageFiles>,
@@ -121,23 +121,6 @@ function stageLabel(stage: ImageSessionView["stage"]): string | null {
   }
 }
 
-function phaseLabel(phase: ImageSessionView["phase"]): string | null {
-  switch (phase) {
-    case "recognizing":
-      return t("imageTranslation.phases.recognizing");
-    case "translating":
-      return t("imageTranslation.phases.translating");
-    case "composing":
-      return t("imageTranslation.phases.composing");
-    case "complete":
-      return t("imageTranslation.phases.complete");
-    case "failed":
-      return t("imageTranslation.phases.failed");
-    default:
-      return null;
-  }
-}
-
 function settingsFailure(failure: ImageSessionFailure | null): boolean {
   return failure === "ocr" || failure === "ocr-mode";
 }
@@ -159,7 +142,7 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
     phase() === "recognizing" || phase() === "translating" || phase() === "composing";
   const hasImage = () => props.view.image !== null;
   const complete = () => phase() === "complete" && props.view.comparison !== null;
-  const busyStage = () => phaseLabel(phase());
+  const translatingLabel = () => t("imageTranslation.status.translating");
 
   const focusRoot = () => {
     // The page keeps the keyboard so Ctrl/Cmd+V works after a picker or menu closes.
@@ -219,7 +202,9 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
           ? props.view.failure === "cancelled"
             ? t("imageTranslation.status.cancelled")
             : t("imageTranslation.phases.failed")
-          : (busyStage() ?? t("imageTranslation.status.ready"));
+          : locked()
+            ? translatingLabel()
+            : t("imageTranslation.status.ready");
     return t("imageTranslation.currentImage", { name: image.name, status });
   };
 
@@ -702,49 +687,10 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
             />
           </If>
 
-          <If when={locked() && hasImage()}>
+          <If when={(locked() && hasImage()) || complete()}>
             <View
-              testID="image-processing"
-              class="overflow-hidden rounded-xl border border-border bg-card"
-            >
-              <View class="h-12 flex-row items-center justify-between gap-2 border-b border-border px-4">
-                <View class="min-w-0 flex-row items-center gap-2">
-                  <Text class="text-sm font-semibold text-foreground">
-                    {t("imageTranslation.originalImage")}
-                  </Text>
-                  <Badge label={dimensions(props.view.image)} pill />
-                </View>
-                <Badge label={busyStage() ?? ""} tone="primary" pill />
-              </View>
-              <View class="items-center justify-center bg-surface-subtle p-3">
-                <Image
-                  testID="image-original"
-                  src={imageDataUrl(props.view.image!.bytes, props.view.image!.format)}
-                  class="h-64 w-full rounded-lg border border-border object-contain"
-                />
-              </View>
-              <View class="flex-row flex-wrap items-center gap-3 border-t border-border px-4 py-3">
-                <View class="min-w-24 flex-1">
-                  <Progress
-                    testID="image-progress"
-                    indeterminate
-                    accessibilityLabel={busyStage() ?? ""}
-                  />
-                </View>
-                <Button
-                  testID="image-cancel"
-                  variant="outline"
-                  size="sm"
-                  label={t("imageTranslation.cancel")}
-                  onPress={() => props.session.cancel()}
-                />
-              </View>
-            </View>
-          </If>
-          <If when={complete()}>
-            <View
-              testID="image-compare"
-              class="flex-row flex-wrap overflow-hidden rounded-xl border border-border bg-card"
+              testID={complete() ? "image-compare" : "image-processing"}
+              class={`overflow-hidden rounded-xl border border-border bg-card ${compact() ? "flex-col" : "flex-row"}`}
             >
               <View
                 class={`min-w-0 flex-1 flex-col ${compact() ? "border-b border-border" : "border-r border-border"}`}
@@ -756,27 +702,29 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                     </Text>
                     <Badge label={dimensions(props.view.image)} pill />
                   </View>
-                  <Button
-                    testID="image-copy-original"
-                    variant="outline"
-                    size="sm"
-                    disabled={props.view.sourceText.trim().length === 0}
-                    accessibilityLabel={t("imageTranslation.copyOriginal")}
-                    onPress={() => void copyText(props.view.sourceText)}
-                  >
-                    <Icon
-                      name="mdi:content-copy"
-                      tone="muted-foreground"
-                      class="size-3.5 shrink-0"
-                    />
-                    <Text class="text-xs font-medium text-foreground">
-                      {t("imageTranslation.copyText")}
-                    </Text>
-                  </Button>
+                  <If when={complete()}>
+                    <Button
+                      testID="image-copy-original"
+                      variant="outline"
+                      size="sm"
+                      disabled={props.view.sourceText.trim().length === 0}
+                      accessibilityLabel={t("imageTranslation.copyOriginal")}
+                      onPress={() => void copyText(props.view.sourceText)}
+                    >
+                      <Icon
+                        name="mdi:content-copy"
+                        tone="muted-foreground"
+                        class="size-3.5 shrink-0"
+                      />
+                      <Text class="text-xs font-medium text-foreground">
+                        {t("imageTranslation.copyText")}
+                      </Text>
+                    </Button>
+                  </If>
                 </View>
                 <View class="flex-1 items-center justify-center bg-surface-subtle p-3">
                   <Image
-                    testID="image-original-preview"
+                    testID={complete() ? "image-original-preview" : "image-original"}
                     src={imageDataUrl(props.view.image!.bytes, props.view.image!.format)}
                     class="h-64 w-full rounded-lg border border-border object-contain"
                   />
@@ -789,54 +737,90 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                     <Text class="shrink-0 text-sm font-semibold text-foreground">
                       {t("imageTranslation.translatedImage")}
                     </Text>
-                    <Badge
-                      icon="mdi:check"
-                      label={t("imageTranslation.composed")}
-                      tone="primary"
-                      pill
-                    />
-                  </View>
-                  <View class="shrink-0 flex-row items-center gap-1.5">
-                    <Button
-                      testID="image-copy-translated"
-                      variant="primary"
-                      size="sm"
-                      disabled={props.view.targetText.trim().length === 0}
-                      accessibilityLabel={t("imageTranslation.copyTranslated")}
-                      onPress={() => void copyText(props.view.targetText)}
+                    <If
+                      when={complete()}
+                      else={<Badge label={translatingLabel()} tone="primary" dot pill />}
                     >
-                      <Icon
-                        name="mdi:content-copy"
-                        tone="primary-foreground"
-                        class="size-3.5 shrink-0"
+                      <Badge
+                        icon="mdi:check"
+                        label={t("imageTranslation.composed")}
+                        tone="primary"
+                        pill
                       />
-                      <Text class="text-xs font-medium text-primary-foreground">
-                        {t("imageTranslation.copyText")}
-                      </Text>
-                    </Button>
-                    <Button
-                      testID="image-save-copy"
-                      variant="outline"
-                      size="sm"
-                      disabled={saving()}
-                      accessibilityLabel={t("imageTranslation.saveImage")}
-                      tooltip={t("imageTranslation.saveImage")}
-                      onPress={() => void saveCopy()}
-                      class="size-8 p-0"
-                    >
-                      <Icon name="mdi:download-outline" tone="foreground" class="size-4 shrink-0" />
-                    </Button>
+                    </If>
                   </View>
+                  <If
+                    when={complete()}
+                    else={
+                      <Button
+                        testID="image-cancel"
+                        variant="outline"
+                        size="sm"
+                        label={t("imageTranslation.cancel")}
+                        onPress={() => props.session.cancel()}
+                      />
+                    }
+                  >
+                    <View class="shrink-0 flex-row items-center gap-1.5">
+                      <Button
+                        testID="image-copy-translated"
+                        variant="primary"
+                        size="sm"
+                        disabled={props.view.targetText.trim().length === 0}
+                        accessibilityLabel={t("imageTranslation.copyTranslated")}
+                        onPress={() => void copyText(props.view.targetText)}
+                      >
+                        <Icon
+                          name="mdi:content-copy"
+                          tone="primary-foreground"
+                          class="size-3.5 shrink-0"
+                        />
+                        <Text class="text-xs font-medium text-primary-foreground">
+                          {t("imageTranslation.copyText")}
+                        </Text>
+                      </Button>
+                      <Button
+                        testID="image-save-copy"
+                        variant="outline"
+                        size="sm"
+                        disabled={saving()}
+                        accessibilityLabel={t("imageTranslation.saveImage")}
+                        tooltip={t("imageTranslation.saveImage")}
+                        onPress={() => void saveCopy()}
+                        class="size-8 p-0"
+                      >
+                        <Icon
+                          name="mdi:download-outline"
+                          tone="foreground"
+                          class="size-4 shrink-0"
+                        />
+                      </Button>
+                    </View>
+                  </If>
                 </View>
                 <View class="flex-1 items-center justify-center bg-surface-subtle p-3">
-                  <Image
-                    testID="image-result-preview"
-                    src={imageDataUrl(props.view.comparison!.bytes, props.view.comparison!.format)}
-                    onLoad={() => resultReady.set(true)}
-                    class={`h-64 w-full rounded-lg border border-border object-contain ${motion.avatarImage} ${
-                      resultReady() ? "opacity-100" : "opacity-0"
-                    }`}
-                  />
+                  <If
+                    when={complete()}
+                    else={
+                      <TranslatingPreview
+                        sourceUrl={imageDataUrl(props.view.image!.bytes, props.view.image!.format)}
+                        label={translatingLabel()}
+                        percent={props.view.progress?.percent ?? null}
+                      />
+                    }
+                  >
+                    <Image
+                      testID="image-result-preview"
+                      src={imageDataUrl(
+                        props.view.comparison!.bytes,
+                        props.view.comparison!.format,
+                      )}
+                      onLoad={() => resultReady.set(true)}
+                      class={`h-64 w-full rounded-lg border border-border object-contain ${motion.avatarImage} ${
+                        resultReady() ? "opacity-100" : "opacity-0"
+                      }`}
+                    />
+                  </If>
                 </View>
               </View>
             </View>
@@ -860,7 +844,10 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                   variant="primary"
                   size="sm"
                   accessibilityLabel={t("imageTranslation.retry")}
-                  onPress={() => void props.session.start()}
+                  onPress={() => {
+                    resultReady.set(false);
+                    void props.session.start();
+                  }}
                 >
                   <Icon name="mdi:refresh" tone="primary-foreground" class="size-3.5 shrink-0" />
                   <Text class="text-xs font-medium text-primary-foreground">
