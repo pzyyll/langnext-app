@@ -7,7 +7,10 @@ use rusqlite::{Connection, TransactionBehavior};
 
 const DATABASE_FILE: &str = "langnext.sqlite3";
 const USER_VERSION_PRAGMA: &str = "user_version";
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_translation_history.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_translation_history.sql"),
+    include_str!("migrations/0002_document_history.sql"),
+];
 
 /// Runs a database operation on a blocking worker with an up-to-date schema.
 pub(crate) async fn run<T: Send + 'static>(

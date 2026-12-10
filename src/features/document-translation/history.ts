@@ -1,10 +1,9 @@
-import { signal, Storage } from "nsh";
+import { DocumentHistoryNative } from "langnext-native";
+import { signal } from "nsh";
 import { AUTO_LANGUAGE, isLanguageId, type LanguageId } from "../../framework/languages";
 import { createLogger } from "../../services/log";
 
-export const DOCUMENT_HISTORY_STORAGE_KEY = "documentTranslation.history.v1";
 export const MAX_DOCUMENT_HISTORY_ITEMS = 20;
-const STORAGE_VERSION = 1;
 
 const log = createLogger("document-translation/history");
 
@@ -30,9 +29,12 @@ export interface RecordDocumentHistoryInput {
   translatedAt?: string;
 }
 
-export interface DocumentHistoryStorage {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
+/** SQLite-backed history operations, injected for isolated tests. */
+export interface DocumentHistoryPort {
+  list(): Promise<DocumentHistoryEntry[]>;
+  record(entry: DocumentHistoryEntry): Promise<void>;
+  remove(id: string): Promise<void>;
+  clear(): Promise<void>;
 }
 
 export type DocumentHistoryStatus = "idle" | "loading" | "ready" | "error";
@@ -87,50 +89,19 @@ function parseEntry(value: unknown): DocumentHistoryEntry | null {
   };
 }
 
-function parseStoredHistory(raw: string | null): DocumentHistoryEntry[] {
-  if (raw === null) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  if (
-    !isPlainObject(parsed) ||
-    parsed.version !== STORAGE_VERSION ||
-    !Array.isArray(parsed.items)
-  ) {
-    return [];
-  }
-  const entries: DocumentHistoryEntry[] = [];
-  for (const item of parsed.items) {
-    const valid = parseEntry(item);
-    if (valid) entries.push(valid);
-    if (entries.length >= MAX_DOCUMENT_HISTORY_ITEMS) break;
-  }
-  return entries;
-}
-
 function baseName(path: string): string {
   const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return slash >= 0 ? path.slice(slash + 1) : path;
 }
 
 export function createDocumentHistoryStore(
-  storage: DocumentHistoryStorage,
+  port: DocumentHistoryPort,
   now: () => Date = () => new Date(),
 ): DocumentHistoryStore {
   const entriesSignal = signal<DocumentHistoryEntry[]>([]);
   const statusSignal = signal<DocumentHistoryStatus>("idle");
   let writeQueue = Promise.resolve();
   let loadPromise: Promise<void> | null = null;
-
-  const persist = async (items: DocumentHistoryEntry[]) => {
-    await storage.setItem(
-      DOCUMENT_HISTORY_STORAGE_KEY,
-      JSON.stringify({ version: STORAGE_VERSION, items }),
-    );
-  };
 
   const enqueue = (task: () => Promise<void>): Promise<void> => {
     const next = writeQueue.then(task, task);
@@ -144,8 +115,10 @@ export function createDocumentHistoryStore(
     statusSignal.set("loading");
     loadPromise = (async () => {
       try {
-        const raw = await storage.getItem(DOCUMENT_HISTORY_STORAGE_KEY);
-        entriesSignal.set(parseStoredHistory(raw));
+        const rows = await port.list();
+        entriesSignal.set(
+          rows.map(parseEntry).filter((entry): entry is DocumentHistoryEntry => entry !== null),
+        );
         statusSignal.set("ready");
       } catch (error) {
         log.warn("Could not load document translation history.", error);
@@ -174,22 +147,15 @@ export function createDocumentHistoryStore(
     };
     let committed: DocumentHistoryEntry | null = null;
     await enqueue(async () => {
-      if (statusSignal() !== "ready") {
-        try {
-          const raw = await storage.getItem(DOCUMENT_HISTORY_STORAGE_KEY);
-          entriesSignal.set(parseStoredHistory(raw));
-        } catch {
-          // Keep current in-memory list when storage cannot be read before updating.
-        }
-      }
-      const next = [entry, ...entriesSignal().filter((item) => item.id !== entry.id)].slice(
-        0,
-        MAX_DOCUMENT_HISTORY_ITEMS,
-      );
-      entriesSignal.set(next);
-      statusSignal.set("ready");
       try {
-        await persist(next);
+        await port.record(entry);
+        entriesSignal.set(
+          [entry, ...entriesSignal().filter((item) => item.id !== entry.id)].slice(
+            0,
+            MAX_DOCUMENT_HISTORY_ITEMS,
+          ),
+        );
+        statusSignal.set("ready");
         committed = entry;
       } catch (error) {
         log.warn("Could not save document translation history.", error);
@@ -200,10 +166,9 @@ export function createDocumentHistoryStore(
 
   const remove = async (id: string): Promise<void> => {
     await enqueue(async () => {
-      const next = entriesSignal().filter((item) => item.id !== id);
-      entriesSignal.set(next);
       try {
-        await persist(next);
+        await port.remove(id);
+        entriesSignal.set(entriesSignal().filter((item) => item.id !== id));
       } catch (error) {
         log.warn("Could not update document translation history.", error);
       }
@@ -212,9 +177,9 @@ export function createDocumentHistoryStore(
 
   const clear = async (): Promise<void> => {
     await enqueue(async () => {
-      entriesSignal.set([]);
       try {
-        await persist([]);
+        await port.clear();
+        entriesSignal.set([]);
       } catch (error) {
         log.warn("Could not clear document translation history.", error);
       }
@@ -231,4 +196,23 @@ export function createDocumentHistoryStore(
   };
 }
 
-export const documentHistoryStore = createDocumentHistoryStore(Storage);
+const nativeDocumentHistory: DocumentHistoryPort = {
+  list: async () => {
+    const rows = await DocumentHistoryNative.listRecent();
+    return rows.map((row) => ({
+      id: row.id,
+      fileName: row.fileName,
+      savedPath: row.savedPath,
+      sourceLanguage: row.sourceLanguage as LanguageId | typeof AUTO_LANGUAGE,
+      targetLanguage: row.targetLanguage as LanguageId,
+      billedCharacters: row.billedCharacters ?? null,
+      fileBytes: row.fileBytes,
+      translatedAt: row.translatedAt,
+    }));
+  },
+  record: (entry) => DocumentHistoryNative.record(entry),
+  remove: (id) => DocumentHistoryNative.remove(id),
+  clear: () => DocumentHistoryNative.clear(),
+};
+
+export const documentHistoryStore = createDocumentHistoryStore(nativeDocumentHistory);

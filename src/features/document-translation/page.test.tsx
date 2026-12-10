@@ -3,11 +3,41 @@ import { GOOGLE_DETECTION_URL } from "../../integrations/detect";
 import { LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY } from "../language-detection/preferences";
 import { DETECT_COLLECTION_STORAGE_KEY } from "../language-detection/store";
 import { deepLCredentialStorageKey, PRESETS_STORAGE_KEY } from "../presets/store";
-import { DOCUMENT_HISTORY_STORAGE_KEY } from "./history";
 
 const APP = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 const PDF = Uint8Array.from([0x25, 0x50, 0x44, 0x46]);
+
+interface TestHistoryEntry {
+  id: string;
+  fileName: string;
+  savedPath: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  billedCharacters: number | null;
+  fileBytes: number;
+  translatedAt: string;
+}
+
+function testHistory(initial: TestHistoryEntry[] = []) {
+  const rows = [...initial];
+  return {
+    rows,
+    modules: {
+      "DocumentHistoryNative.listRecent": () => rows,
+      "DocumentHistoryNative.record": (entry: TestHistoryEntry) => {
+        rows.unshift(entry);
+      },
+      "DocumentHistoryNative.remove": (id: string) => {
+        const index = rows.findIndex((item) => item.id === id);
+        if (index >= 0) rows.splice(index, 1);
+      },
+      "DocumentHistoryNative.clear": () => {
+        rows.length = 0;
+      },
+    },
+  };
+}
 
 const ACCOUNT = {
   id: "account",
@@ -123,6 +153,7 @@ test("document page: start is explicit, one job survives navigation, and save ca
   const saveResults = ["failed", "saved"];
   let savePath = 0;
   let saveResult = 0;
+  const history = testHistory();
   const phase = (status: string, billed?: number) => ({
     headers: { "Retry-After": "0" },
     body: { document_id: "doc-1", status, billed_characters: billed },
@@ -133,6 +164,7 @@ test("document page: start is explicit, one job survives navigation, and save ca
     storage: accountStorage(),
     modules: {
       "langnext-native": {
+        ...history.modules,
         "DocumentFilesNative.chooseSavePath": () => savePaths[savePath++] ?? null,
         "DocumentFilesNative.writeDocument": () => ({
           status: saveResults[saveResult++] ?? "failed",
@@ -287,11 +319,13 @@ test("document page: existing DeepL preset can be opted in directly from the dia
 test("document page: quota chip, language swap, PPTX drop, and post-save history clear work", async () => {
   const pptxBytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04]);
   let polls = 0;
+  const history = testHistory();
   const app = await open(APP, {
     ...viewport,
     storage: accountStorage(),
     modules: {
       "langnext-native": {
+        ...history.modules,
         "DocumentFilesNative.readDocument": () => ({
           status: "read",
           name: "deck.pptx",
@@ -362,28 +396,31 @@ test("document page: quota chip, language swap, PPTX drop, and post-save history
 test("document page: seeded history entry opens file, reveals folder, and removes cleanly", async () => {
   const openedFiles: string[] = [];
   const openedFolders: string[] = [];
+  const history = [
+    {
+      id: "hist-1",
+      fileName: "Quarterly.pdf",
+      savedPath: "C:\\Out\\Quarterly.zh.pdf",
+      sourceLanguage: "en",
+      targetLanguage: "zh",
+      billedCharacters: 18_420,
+      fileBytes: 4096,
+      translatedAt: "2026-12-10T03:00:00.000Z",
+    },
+  ];
   const app = await open(APP, {
     ...viewport,
-    storage: {
-      ...accountStorage(),
-      [DOCUMENT_HISTORY_STORAGE_KEY]: JSON.stringify({
-        version: 1,
-        items: [
-          {
-            id: "hist-1",
-            fileName: "Quarterly.pdf",
-            savedPath: "C:\\Out\\Quarterly.zh.pdf",
-            sourceLanguage: "en",
-            targetLanguage: "zh",
-            billedCharacters: 18_420,
-            fileBytes: 4096,
-            translatedAt: "2026-12-10T03:00:00.000Z",
-          },
-        ],
-      }),
-    },
+    storage: accountStorage(),
     modules: {
       "langnext-native": {
+        "DocumentHistoryNative.listRecent": () => history,
+        "DocumentHistoryNative.remove": (id: string) => {
+          const index = history.findIndex((item) => item.id === id);
+          if (index >= 0) history.splice(index, 1);
+        },
+        "DocumentHistoryNative.clear": () => {
+          history.length = 0;
+        },
         "AppPathsNative.openFile": (path: string) => {
           openedFiles.push(path);
           return true;
@@ -458,6 +495,7 @@ test("document page: auto target detects document language and resolves like Qui
     },
     modules: {
       "langnext-native": {
+        ...testHistory().modules,
         "DocumentFilesNative.readDocument": () => ({
           status: "read",
           name: "bonjour.txt",
@@ -587,37 +625,39 @@ test("document page: onboarding and workspace align cleanly across light and dar
       await onboarding.screenshot(`${screenshotDir}/doc-onboarding-${theme}.png`);
     }
 
+    const visualHistory = [
+      {
+        id: "vis-1",
+        fileName: "Q4_Product_Roadmap.pdf",
+        savedPath: "C:\\Out\\Q4_Product_Roadmap.zh.pdf",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+        billedCharacters: 18_420,
+        fileBytes: 245_760,
+        translatedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      },
+      {
+        id: "vis-2",
+        fileName: "API_Integration_Guide.docx",
+        savedPath: "C:\\Out\\API_Integration_Guide.zh.docx",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+        billedCharacters: 9_150,
+        fileBytes: 98_304,
+        translatedAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+      },
+    ];
     const workspace = await open(APP, {
       ...viewport,
       storage: {
         ...accountStorage(),
         "settings.language": "zh-CN",
         "settings.appearance": theme,
-        [DOCUMENT_HISTORY_STORAGE_KEY]: JSON.stringify({
-          version: 1,
-          items: [
-            {
-              id: "vis-1",
-              fileName: "Q4_Product_Roadmap.pdf",
-              savedPath: "C:\\Out\\Q4_Product_Roadmap.zh.pdf",
-              sourceLanguage: "en",
-              targetLanguage: "zh",
-              billedCharacters: 18_420,
-              fileBytes: 245_760,
-              translatedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
-            },
-            {
-              id: "vis-2",
-              fileName: "API_Integration_Guide.docx",
-              savedPath: "C:\\Out\\API_Integration_Guide.zh.docx",
-              sourceLanguage: "en",
-              targetLanguage: "zh",
-              billedCharacters: 9_150,
-              fileBytes: 98_304,
-              translatedAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
-            },
-          ],
-        }),
+      },
+      modules: {
+        "langnext-native": {
+          "DocumentHistoryNative.listRecent": () => visualHistory,
+        },
       },
       network: {
         "GET https://api-free.deepl.com/v2/usage": () => ({
@@ -654,11 +694,16 @@ test("document page: text presets translate DOCX locally without DeepL and discl
   const docxBytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04]);
   const renderedBytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x05]);
   let savedName = "";
+  const savedHistory: Array<{ billedCharacters: number | null }> = [];
   const app = await open(APP, {
     ...viewport,
     storage: textPresetStorage(),
     modules: {
       "langnext-native": {
+        "DocumentHistoryNative.listRecent": () => savedHistory,
+        "DocumentHistoryNative.record": (entry: { billedCharacters: number | null }) => {
+          savedHistory.unshift(entry);
+        },
         "LocalDocumentNative.prepare": () => ({
           status: "ready",
           handle: 11,
@@ -732,12 +777,7 @@ test("document page: text presets translate DOCX locally without DeepL and discl
   await app.press("id:document-save");
   await app.waitFor("text:Saved");
   expect(savedName).toBe("body.zh.docx");
-  await app.waitUntil(() => {
-    const raw = app.storage()[DOCUMENT_HISTORY_STORAGE_KEY];
-    if (!raw) return false;
-    const history = JSON.parse(raw) as { items: Array<{ billedCharacters: number | null }> };
-    return history.items[0]?.billedCharacters === null;
-  });
+  await app.waitUntil(() => savedHistory[0]?.billedCharacters === null);
 });
 
 test("document page: selecting a real Markdown file makes DeepL whole-file upload unavailable", async () => {

@@ -6,6 +6,7 @@ pub mod app_paths;
 mod database;
 pub mod dictionary;
 pub mod document_files;
+pub mod document_history;
 mod document_sample;
 pub mod local_document;
 pub mod model_files;
@@ -28,6 +29,7 @@ fn native(registry: &mut Registry) {
     registry.module::<app_paths::AppPathsNative>();
     registry.module::<dictionary::DictionaryNative>();
     registry.module::<document_files::DocumentFilesNative>();
+    registry.module::<document_history::DocumentHistoryNative>();
     registry.module::<local_document::LocalDocumentNative>();
     registry.register::<dictionary::DictionaryResourceView>();
     registry.module::<paddle_ocr::PaddleOcrNative>();
