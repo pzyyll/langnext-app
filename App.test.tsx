@@ -21,13 +21,14 @@ test("orders the sidebar as documents, images, models, then presets", async () =
   expect(presets.y).toBeLessThan(settings.y);
 });
 
-test("opens Models by default and switches between sidebar destinations", async () => {
+test("opens the first sidebar destination and switches between destinations", async () => {
   const app = await open("./App.tsx", viewport);
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:document-translation-page")).toBe(true);
+  expect(app.shows("id:models-page")).toBe(false);
   expect(app.texts()).not.toContain("Appearance");
 
   await app.press("role:button[Settings]");
-  expect(app.shows("id:models-page")).toBe(false);
+  expect(app.shows("id:document-translation-page")).toBe(false);
   expect(app.texts()).toContain("Appearance");
 
   await app.press("role:button[Models]");
@@ -54,7 +55,7 @@ test("opens About from the app menu and closes it with OK", async () => {
 
   await app.press("role:button[OK]");
   await app.waitUntil(() => !app.shows("id:about-dialog"));
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:document-translation-page")).toBe(true);
 });
 
 test("dismisses the app menu and can reopen About after Escape", async () => {
@@ -77,7 +78,7 @@ test("dismisses the app menu and can reopen About after Escape", async () => {
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:about-dialog"));
   }
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:document-translation-page")).toBe(true);
 });
 
 test("lists Check for Updates before About and closes the menu when selected", async () => {
@@ -197,7 +198,8 @@ test("does not switch sidebar destinations with removed keyboard shortcuts", asy
   const app = await open("./App.tsx", viewport);
   for (const shortcut of ["mod+,", "mod+1"]) {
     await app.keyboard.press(shortcut);
-    expect(app.shows("id:models-page")).toBe(true);
+    expect(app.shows("id:document-translation-page")).toBe(true);
+    expect(app.shows("id:models-page")).toBe(false);
     expect(app.texts()).not.toContain("Appearance");
   }
 
@@ -216,7 +218,7 @@ test("switches pages at the minimum window size with reduced motion", async () =
     height: 520,
     reducedMotion: true,
   });
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:document-translation-page")).toBe(true);
   await app.press("id:nav-settings");
   expect(app.texts()).toContain("Appearance");
   await app.press("id:nav-models");
@@ -288,7 +290,8 @@ test("opens Images between Documents and Presets and keeps each history separate
       }),
     },
   });
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:document-translation-page")).toBe(true);
+  expect(app.shows("id:models-page")).toBe(false);
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-translation-page");
   expect(app.shows("id:image-history-section")).toBe(false);
@@ -354,7 +357,7 @@ test("restores the saved appearance before showing settings", async () => {
   const light = await open("./App.tsx", { ...viewport, colorScheme: "light" });
   await light.press("id:nav-settings");
 
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:document-translation-page")).toBe(true);
   await app.press("id:nav-settings");
   expect(app.spanStyle("text:Settings").color).not.toBe(light.spanStyle("text:Settings").color);
 });
@@ -432,8 +435,8 @@ test("switches the interface language and keeps the choice", async () => {
   expect(app.texts()).toContain("模型");
 
   const reopened = await open("./App.tsx", { ...viewport, storage: app.storage() });
-  expect(reopened.shows("id:models-page")).toBe(true);
-  expect(reopened.texts()).toContain("模型");
+  expect(reopened.shows("id:document-translation-page")).toBe(true);
+  expect(reopened.texts()).toContain("文档翻译");
 
   await reopened.press("id:nav-settings");
   expect(reopened.texts()).toContain("语言");
@@ -457,17 +460,17 @@ test("uses the system appearance when the saved value is invalid", async () => {
   expect(app.spanStyle("text:Settings").color).toBe(dark.spanStyle("text:Settings").color);
 });
 
-test("presets nav: opens the workspace from Models", async () => {
+test("presets nav: opens the workspace from the first destination", async () => {
   const app = await open("./App.tsx", {
     ...viewport,
     storage: { "settings.language": "en" },
   });
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:document-translation-page")).toBe(true);
   expect(app.shows("id:presets-page")).toBe(false);
 
   await app.press("id:nav-presets");
   await app.waitFor("id:presets-page");
-  expect(app.shows("id:models-page")).toBe(false);
+  expect(app.shows("id:document-translation-page")).toBe(false);
   expect(app.count("id:presets-page")).toBe(1);
   expect(app.texts()).toContain("Presets");
   expect(app.shows("id:empty-add-preset-button")).toBe(true);
@@ -482,29 +485,29 @@ test("page surface: keeps work-area background opaque across destination switche
     storage: { "settings.language": "en" },
   });
 
-  const modelsSurface = app.viewStyle("id:models-page");
-  expect(modelsSurface?.backgroundColor).toBeDefined();
-  expect(modelsSurface?.opacity).toBe(1);
-  expect(modelsSurface?.effectiveOpacity).toBe(1);
+  const startSurface = app.viewStyle("id:document-translation-page");
+  expect(startSurface?.backgroundColor).toBeDefined();
+  expect(startSurface?.opacity).toBe(1);
+  expect(startSurface?.effectiveOpacity).toBe(1);
 
   await app.press("id:nav-presets");
   await app.waitFor("id:presets-page");
   const presetsSurface = app.viewStyle("id:presets-page");
-  expect(presetsSurface?.backgroundColor).toBe(modelsSurface?.backgroundColor);
+  expect(presetsSurface?.backgroundColor).toBe(startSurface?.backgroundColor);
   expect(presetsSurface?.opacity).toBe(1);
   expect(presetsSurface?.effectiveOpacity).toBe(1);
 
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-page");
   const settingsSurface = app.viewStyle("id:settings-page");
-  expect(settingsSurface?.backgroundColor).toBe(modelsSurface?.backgroundColor);
+  expect(settingsSurface?.backgroundColor).toBe(startSurface?.backgroundColor);
   expect(settingsSurface?.opacity).toBe(1);
   expect(settingsSurface?.effectiveOpacity).toBe(1);
   expect(app.texts()).toContain("Appearance");
 
   await app.press("id:nav-models");
   await app.waitFor("id:models-page");
-  expect(app.viewStyle("id:models-page")).toEqual(modelsSurface);
+  expect(app.viewStyle("id:models-page")).toEqual(startSurface);
 });
 
 test("keeps the app running in the background when the main window closes", async () => {
@@ -581,7 +584,7 @@ test("integrations: a build without Wordbook destinations starts, hides them, an
     storage: storage.backing,
     modules: storage.modules,
   });
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:document-translation-page")).toBe(true);
 
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-page");
@@ -650,8 +653,6 @@ test("document translation: opening the page does not read a DeepL key or start 
       storage: storage.backing,
       modules: storage.modules,
     });
-    expect(app.shows("id:models-page")).toBe(true);
-    await app.press("id:nav-document-translation");
     await app.waitFor("id:document-translation-page");
     expect(app.texts()).toContain("Drop or choose a document");
     expect(storage.reads).not.toContain(key);

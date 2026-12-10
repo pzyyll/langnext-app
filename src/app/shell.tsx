@@ -14,7 +14,7 @@ import trayIcon from "../../assets/logos/icon.svg";
 import { AppMenu } from "../components/app-menu";
 import { PageSurface } from "../components/layout/page-surface";
 import type { NavigationLeaveGuard } from "../components/layout/navigation-leave-guard";
-import { Sidebar, type SidebarPage } from "../components/sidebar";
+import { Sidebar, startPage, type SidebarPage } from "../components/sidebar";
 import { toast, ToastViewport } from "../components/ui/toast";
 import { DocumentTranslationPage } from "../features/document-translation/page";
 import { createPlatformDocumentSession } from "../features/document-translation/platform";
@@ -293,7 +293,7 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
     else win.show();
   });
 
-  const page = signal<SidebarPage>("models");
+  const page = signal<SidebarPage>(startPage);
   let publishDocument: (view: DocumentSessionView) => void = () => {};
   const documents = createPlatformDocumentSession(() => {
     publishDocument(documents.session.view());

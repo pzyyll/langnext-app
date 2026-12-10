@@ -20,6 +20,56 @@ export type SidebarPage =
   | "presets"
   | "settings";
 
+/** Main rail, top to bottom. Settings stays pinned below this list. */
+export const railDestinations = [
+  "document-translation",
+  "image-translation",
+  "models",
+  "presets",
+] as const satisfies readonly SidebarPage[];
+
+type RailDestination = (typeof railDestinations)[number];
+
+/** The shell opens this destination, so the start page is always the first rail item. */
+export const startPage: SidebarPage = railDestinations[0];
+
+const railIcons: Record<RailDestination, { outline: ImageAsset; solid: ImageAsset }> = {
+  "document-translation": { outline: documentOutlineIcon, solid: documentSolidIcon },
+  "image-translation": { outline: imageOutlineIcon, solid: imageSolidIcon },
+  models: { outline: cubeOutlineIcon, solid: cubeSolidIcon },
+  presets: { outline: profileOutlineIcon, solid: profileSolidIcon },
+};
+
+function railLabel(destination: RailDestination): string {
+  switch (destination) {
+    case "document-translation":
+      return t("nav.documentTranslation");
+    case "image-translation":
+      return t("nav.images");
+    case "models":
+      return t("nav.models");
+    case "presets":
+      return t("nav.presets");
+  }
+}
+
+function selectRail(props: SidebarProps, destination: RailDestination) {
+  switch (destination) {
+    case "document-translation":
+      props.onSelectDocuments();
+      return;
+    case "image-translation":
+      props.onSelectImages();
+      return;
+    case "models":
+      props.onSelectModels();
+      return;
+    case "presets":
+      props.onSelectPresets();
+      return;
+  }
+}
+
 interface SidebarProps {
   page: SidebarPage;
   onSelectModels: () => void;
@@ -94,54 +144,22 @@ export function Sidebar(props: SidebarProps) {
       class="w-14 items-center py-3.5"
     >
       <View class="items-center gap-2">
-        <SidebarItem
-          destination="document-translation"
-          label={t("nav.documentTranslation")}
-          selected={props.page === "document-translation"}
-          onPress={() => props.onSelectDocuments()}
-        >
-          <NavIcon
-            outline={documentOutlineIcon}
-            solid={documentSolidIcon}
-            selected={props.page === "document-translation"}
-          />
-        </SidebarItem>
-        <SidebarItem
-          destination="image-translation"
-          label={t("nav.images")}
-          selected={props.page === "image-translation"}
-          onPress={() => props.onSelectImages()}
-        >
-          <NavIcon
-            outline={imageOutlineIcon}
-            solid={imageSolidIcon}
-            selected={props.page === "image-translation"}
-          />
-        </SidebarItem>
-        <SidebarItem
-          destination="models"
-          label={t("nav.models")}
-          selected={props.page === "models"}
-          onPress={() => props.onSelectModels()}
-        >
-          <NavIcon
-            outline={cubeOutlineIcon}
-            solid={cubeSolidIcon}
-            selected={props.page === "models"}
-          />
-        </SidebarItem>
-        <SidebarItem
-          destination="presets"
-          label={t("nav.presets")}
-          selected={props.page === "presets"}
-          onPress={() => props.onSelectPresets()}
-        >
-          <NavIcon
-            outline={profileOutlineIcon}
-            solid={profileSolidIcon}
-            selected={props.page === "presets"}
-          />
-        </SidebarItem>
+        <Each of={railDestinations} key={(destination) => destination}>
+          {(destination) => {
+            const id = destination();
+            const icons = railIcons[id];
+            return (
+              <SidebarItem
+                destination={id}
+                label={railLabel(id)}
+                selected={props.page === id}
+                onPress={() => selectRail(props, id)}
+              >
+                <NavIcon outline={icons.outline} solid={icons.solid} selected={props.page === id} />
+              </SidebarItem>
+            );
+          }}
+        </Each>
       </View>
       <View class="flex-1" />
       <SidebarItem
