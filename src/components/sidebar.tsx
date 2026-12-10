@@ -14,9 +14,9 @@ import settingsSolidIcon from "../../assets/icons/mdi--settings.svg";
 import { motion } from "./motion";
 
 export type SidebarPage =
-  | "models"
   | "document-translation"
   | "image-translation"
+  | "models"
   | "presets"
   | "settings";
 
@@ -95,18 +95,6 @@ export function Sidebar(props: SidebarProps) {
     >
       <View class="items-center gap-2">
         <SidebarItem
-          destination="models"
-          label={t("nav.models")}
-          selected={props.page === "models"}
-          onPress={() => props.onSelectModels()}
-        >
-          <NavIcon
-            outline={cubeOutlineIcon}
-            solid={cubeSolidIcon}
-            selected={props.page === "models"}
-          />
-        </SidebarItem>
-        <SidebarItem
           destination="document-translation"
           label={t("nav.documentTranslation")}
           selected={props.page === "document-translation"}
@@ -128,6 +116,18 @@ export function Sidebar(props: SidebarProps) {
             outline={imageOutlineIcon}
             solid={imageSolidIcon}
             selected={props.page === "image-translation"}
+          />
+        </SidebarItem>
+        <SidebarItem
+          destination="models"
+          label={t("nav.models")}
+          selected={props.page === "models"}
+          onPress={() => props.onSelectModels()}
+        >
+          <NavIcon
+            outline={cubeOutlineIcon}
+            solid={cubeSolidIcon}
+            selected={props.page === "models"}
           />
         </SidebarItem>
         <SidebarItem

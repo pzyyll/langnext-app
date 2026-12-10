@@ -7,6 +7,20 @@ const viewport = { width: 1040, height: 720, platform: "windows" as const };
 const transparencySwitch = "role:switch[Transparent title bar]";
 const transparencyKey = "settings.transparency";
 
+test("orders the sidebar as documents, images, models, then presets", async () => {
+  const app = await open("./App.tsx", viewport);
+  const documents = app.layout("id:nav-document-translation")!;
+  const images = app.layout("id:nav-image-translation")!;
+  const models = app.layout("id:nav-models")!;
+  const presets = app.layout("id:nav-presets")!;
+  const settings = app.layout("id:nav-settings")!;
+
+  expect(documents.y).toBeLessThan(images.y);
+  expect(images.y).toBeLessThan(models.y);
+  expect(models.y).toBeLessThan(presets.y);
+  expect(presets.y).toBeLessThan(settings.y);
+});
+
 test("opens Models by default and switches between sidebar destinations", async () => {
   const app = await open("./App.tsx", viewport);
   expect(app.shows("id:models-page")).toBe(true);
