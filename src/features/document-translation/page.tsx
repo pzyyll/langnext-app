@@ -38,7 +38,6 @@ import { fileUriToPath } from "../../platform/file-uri";
 import { canOpenFolder, openDocumentFile, openFolder } from "../../platform/folders";
 import { DEEPL_NO_CHARACTER_LIMIT } from "../../modules/deepl/client";
 import { languageResolutionErrorMessage } from "../language-detection/messages";
-import { languageDetectionPreferences } from "../language-detection/preferences";
 import { deepLUsageStore } from "../presets/deepl-usage";
 import { eligibleDocumentTranslationPresets, presetsStore } from "../presets/store";
 import {
@@ -187,7 +186,6 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
   const compact = isCompactPageLayout;
 
   void documentHistoryStore.load();
-  void languageDetectionPreferences.load();
 
   const phase = () => props.view.phase;
   const route = () => props.view.route;
@@ -678,15 +676,6 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                 </View>
               </View>
 
-              <InlineNotice
-                testID="document-route-note"
-                tone="neutral"
-                message={
-                  route() === "local"
-                    ? t("documentTranslation.routeNoteLocal")
-                    : t("documentTranslation.routeNoteDeepL")
-                }
-              />
               <If
                 when={
                   route() === "local" && (props.view.fileName ?? "").toLowerCase().endsWith(".docx")
@@ -698,20 +687,6 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                   message={t("documentTranslation.scopeDocx")}
                 />
               </If>
-              <If
-                when={
-                  route() === "local" &&
-                  props.view.sourceLanguage === AUTO_LANGUAGE &&
-                  languageDetectionPreferences.snapshot().detectors.length > 0
-                }
-              >
-                <InlineNotice
-                  testID="document-detection-note"
-                  tone="neutral"
-                  message={t("documentTranslation.detectionNote")}
-                />
-              </If>
-
               <Card testID="document-card" class="gap-0 overflow-hidden p-0">
                 <View class="gap-3 p-4">
                   <View

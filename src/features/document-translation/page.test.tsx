@@ -111,9 +111,8 @@ test("document page: a DeepL account with document translation off still unlocks
   expect(app.shows("id:document-onboarding")).toBe(false);
   expect(app.shows("id:document-route")).toBe(true);
   expect(app.shows("id:document-quota")).toBe(false);
-  expect(app.texts()).toContain(
-    "Document text is sent to the selected preset. The file stays on this device until you save.",
-  );
+  expect(app.shows("id:document-route-note")).toBe(false);
+  expect(app.shows("id:document-detection-note")).toBe(false);
   expect(app.enabled("id:document-start")).toBe(false);
   expect(documentUploads(app)).toBe(0);
 });
@@ -527,9 +526,6 @@ test("document page: turning off DeepL document translation keeps the local work
   await app.waitFor("id:document-workspace");
   expect(app.shows("id:document-onboarding")).toBe(false);
   expect(app.shows("id:document-quota")).toBe(false);
-  expect(app.texts()).toContain(
-    "Document text is sent to the selected preset. The file stays on this device until you save.",
-  );
 
   await app.press("id:nav-presets");
   await app.waitFor("id:preset-document-translation");
@@ -689,9 +685,6 @@ test("document page: text presets translate DOCX locally without DeepL and discl
   expect(app.shows("id:document-onboarding")).toBe(false);
   expect(app.shows("id:document-quota")).toBe(false);
   expect(app.shows("id:document-route")).toBe(true);
-  expect(app.texts()).toContain(
-    "Document text is sent to the selected preset. The file stays on this device until you save.",
-  );
 
   await app.press("id:document-preset");
   await app.waitFor("role:option[AI Translation]");
@@ -756,7 +749,6 @@ test("document page: selecting a real Markdown file makes DeepL whole-file uploa
 
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
-  expect(app.texts()).toContain("The whole file is uploaded to DeepL.");
   await app.press("id:document-route");
   await app.waitFor("role:option[Local · sends text]");
   await app.press("role:option[Local · sends text]");
@@ -764,9 +756,6 @@ test("document page: selecting a real Markdown file makes DeepL whole-file uploa
   app.onPick(() => [{ name: "real.md", type: "text/markdown", data: markdownBytes }]);
   await app.press("id:document-open");
   await app.waitFor("text:real.md");
-  expect(app.texts()).toContain(
-    "Document text is sent to the selected preset. The file stays on this device until you save.",
-  );
 
   await app.press("id:document-route");
   await app.waitFor("role:option[Local · sends text]");

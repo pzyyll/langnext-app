@@ -1216,10 +1216,7 @@ documentTranslation:
   route: Route
   routeLocal: Local · sends text
   routeDeepL: DeepL · uploads file
-  routeNoteLocal: Document text is sent to the selected preset. The file stays on this device until you save.
-  routeNoteDeepL: The whole file is uploaded to DeepL.
   scopeDocx: Only body text and table cells are translated. Headers, footers, comments, notes, fields, revisions, and drawing text stay unchanged.
-  detectionNote: Automatic language detection sends a text sample to the configured detector.
   localFileFilter: TXT, Markdown, DOCX
   source: Source
   target: Target language

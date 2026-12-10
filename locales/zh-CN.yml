@@ -1216,10 +1216,7 @@ documentTranslation:
   route: 翻译方式
   routeLocal: 本地 · 发送文本
   routeDeepL: DeepL · 上传整份文件
-  routeNoteLocal: 文档文本会发送给所选预设。文件在另存前一直保留在本机。
-  routeNoteDeepL: 整份文件将上传到 DeepL。
   scopeDocx: 仅翻译正文和表格单元格。页眉、页脚、批注、脚注、域、修订和绘图文本保持不变。
-  detectionNote: 自动语言识别会向已配置的识别服务发送文本样本。
   localFileFilter: TXT、Markdown 和 DOCX
   source: 源语言
   target: 目标语言

@@ -53,7 +53,7 @@ impl AppPathsNative {
     ///
     /// # Rust
     ///
-    /// Accepts existing regular files with `.pdf`, `.docx`, `.pptx`, or `.txt` extensions only.
+    /// Accepts existing regular files with `.pdf`, `.docx`, `.pptx`, `.txt`, or `.md` extensions only.
     /// Resolves false when missing, unsupported, a folder, or the platform cannot open it.
     pub fn open_file(path: String) -> bool {
         open_existing_document_file(&path)
@@ -85,7 +85,7 @@ fn is_openable_document_extension(path: &std::path::Path) -> bool {
     };
     matches!(
         ext.to_ascii_lowercase().as_str(),
-        "pdf" | "docx" | "pptx" | "txt"
+        "pdf" | "docx" | "pptx" | "txt" | "md"
     )
 }
 
@@ -186,6 +186,7 @@ mod tests {
         assert!(is_openable_document_extension(Path::new("guide.DOCX")));
         assert!(is_openable_document_extension(Path::new("deck.pptx")));
         assert!(is_openable_document_extension(Path::new("notes.txt")));
+        assert!(is_openable_document_extension(Path::new("Home.zh.md")));
         assert!(!is_openable_document_extension(Path::new("legacy.doc")));
         assert!(!is_openable_document_extension(Path::new("script.ps1")));
     }
