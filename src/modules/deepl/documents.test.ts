@@ -5,6 +5,8 @@ import { createDeepLDocumentClient, DEEPL_DOCUMENT_RESULT_LIMIT_BYTES } from "./
 
 const PDF = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
 const DOCX = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+const PPTX = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x01]);
+const TXT = Uint8Array.from([0x48, 0x65, 0x6c, 0x6c, 0x6f]);
 const TRANSLATED = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x32]);
 
 interface Sent {
@@ -50,9 +52,10 @@ function byteResponse(
 
 async function formFile(
   body: FormData,
-): Promise<{ name: string; bytes: number[]; fields: Record<string, string> }> {
+): Promise<{ name: string; type: string; bytes: number[]; fields: Record<string, string> }> {
   const fields: Record<string, string> = {};
   let name = "";
+  let type = "";
   let bytes: number[] = [];
   for (const [key, value] of body) {
     if (typeof value === "string") {
@@ -60,9 +63,10 @@ async function formFile(
       continue;
     }
     name = value instanceof File ? value.name : "";
+    type = value instanceof File ? value.type : "";
     bytes = [...new Uint8Array(await value.arrayBuffer())];
   }
-  return { name, bytes, fields };
+  return { name, type, bytes, fields };
 }
 
 test("deepl documents: uploads, polls, and downloads without turning an error into a file", async () => {
@@ -124,8 +128,39 @@ test("deepl documents: uploads, polls, and downloads without turning an error in
   expect(sent[1]!.url).toBe("https://api.deepl.com/v2/document");
   const uploadedDocx = await formFile(sent[1]!.init.body as FormData);
   expect(uploadedDocx.name).toBe("table.docx");
+  expect(uploadedDocx.type).toBe(
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  );
   expect(uploadedDocx.bytes).toEqual([...DOCX]);
   expect(uploadedDocx.fields).toEqual({ source_lang: "EN", target_lang: "DE" });
+
+  const pptxSent: { url: string; init: RequestInit }[] = [];
+  const pptxClient = createDeepLDocumentClient({
+    fetchImpl: async (url, init) => {
+      pptxSent.push({ url, init });
+      return jsonResponse(200, { document_id: "pptx-id", document_key: "pptx-key" });
+    },
+  });
+  await pptxClient.upload({
+    apiKey: "free-key:fx",
+    filename: "slides.pptx",
+    bytes: PPTX,
+    sourceLanguage: AUTO_LANGUAGE,
+    targetLanguage: "en",
+  });
+  const uploadedPptx = await formFile(pptxSent[0]!.init.body as FormData);
+  expect(uploadedPptx.type).toBe(
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  );
+  await pptxClient.upload({
+    apiKey: "free-key:fx",
+    filename: "notes.txt",
+    bytes: TXT,
+    sourceLanguage: AUTO_LANGUAGE,
+    targetLanguage: "en",
+  });
+  const uploadedTxt = await formFile(pptxSent[1]!.init.body as FormData);
+  expect(uploadedTxt.type).toBe("text/plain");
 
   const queued = await client.status({
     apiKey: "free-key:fx",

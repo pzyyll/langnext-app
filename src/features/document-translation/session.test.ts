@@ -320,3 +320,39 @@ test("document session: a missing key uploads nothing and a poll failure recheck
   expect(retry.calls.uploads).toBe(1);
   expect(retry.calls.downloads).toBe(1);
 });
+
+test("document session: auto-selects default preset, keeps fileBytes, swaps languages, and notifies on save", async () => {
+  const { ports } = harness();
+  const translatedPresets: string[] = [];
+  const savedEntries: Array<{ fileName: string; savedPath: string; fileBytes: number }> = [];
+  ports.onTranslated = (id) => translatedPresets.push(id);
+  ports.onSaved = (entry) => savedEntries.push(entry);
+
+  const session = createDocumentSession(ports);
+  session.refresh();
+  expect(session.view().presetId).toBe("account");
+
+  session.select(file("slides.pptx"));
+  expect(session.view().fileBytes).toBe(PDF.byteLength);
+
+  session.setSource("en");
+  session.setTarget("zh");
+  session.swapLanguages();
+  expect(session.view()).toMatchObject({ sourceLanguage: "zh", targetLanguage: "en" });
+
+  await session.start();
+  expect(translatedPresets).toEqual(["account"]);
+  expect(session.view().fileBytes).toBe(PDF.byteLength);
+
+  await session.save();
+  expect(savedEntries).toEqual([
+    {
+      fileName: "slides.pptx",
+      savedPath: "C:\\Out\\notes.en.pdf",
+      sourceLanguage: "zh",
+      targetLanguage: "en",
+      billedCharacters: 1,
+      fileBytes: PDF.byteLength,
+    },
+  ]);
+});

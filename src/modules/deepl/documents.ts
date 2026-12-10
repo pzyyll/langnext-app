@@ -17,6 +17,7 @@ export const DEEPL_DOCUMENT_RESULT_LIMIT_BYTES = 50_000_000;
 export const DEEPL_DOCUMENT_TIMEOUT_MS = 120_000;
 
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 export interface DeepLDocumentClientOptions {
   fetchImpl?: FetchLike;
@@ -82,7 +83,11 @@ function unsupportedLanguage(): never {
 }
 
 function fileType(filename: string): string {
-  return filename.toLowerCase().endsWith(".docx") ? DOCX_TYPE : "application/pdf";
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".docx")) return DOCX_TYPE;
+  if (lower.endsWith(".pptx")) return PPTX_TYPE;
+  if (lower.endsWith(".txt")) return "text/plain";
+  return "application/pdf";
 }
 
 function retryAfterMs(response: HttpResponseLike): number | null {

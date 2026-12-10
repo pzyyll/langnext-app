@@ -1,55 +1,106 @@
-import { effect, signal, Text, View } from "nsh";
+import { platform, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import { Button } from "../../components/ui/button";
-import { Icon } from "../../components/ui/icon";
-import { Select } from "../../components/ui/select";
 import { motion } from "../../components/motion";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Card } from "../../components/ui/card";
+import { Icon } from "../../components/ui/icon";
+import { InlineNotice } from "../../components/ui/inline-notice";
+import { Progress } from "../../components/ui/progress";
+import { Select } from "../../components/ui/select";
+import { toast } from "../../components/ui/toast";
 import { AUTO_LANGUAGE, getLanguageLabel, type LanguageId } from "../../framework/languages";
+import { DEEPL_NO_CHARACTER_LIMIT } from "../../modules/deepl/client";
 import {
   DEEPL_SOURCE_LANGUAGE_IDS,
   DEEPL_TARGET_LANGUAGE_IDS,
+  toDeepLSourceLanguage,
+  toDeepLTargetLanguage,
 } from "../../modules/deepl/languages";
+import type { createDocumentFiles, DocumentFileFailure } from "../../platform/document-files";
 import { fileUriToPath } from "../../platform/file-uri";
-import { openFolder } from "../../platform/folders";
+import { canOpenFolder, openDocumentFile, openFolder } from "../../platform/folders";
+import { deepLUsageStore } from "../presets/deepl-usage";
 import { eligibleDocumentTranslationPresets, presetsStore } from "../presets/store";
+import {
+  documentFileIconName,
+  documentFormatTag,
+  formatCharacterCount,
+  formatFileSize,
+} from "./format";
+import { documentHistoryStore } from "./history";
+import { DocumentHistorySection } from "./history-section";
 import type {
-  createPlatformDocumentFiles,
-  DocumentFileFailure,
-} from "../../platform/document-files";
-import type { createDocumentSession, DocumentSessionFailure, DocumentSessionView } from "./session";
+  createDocumentSession,
+  DocumentSessionFailure,
+  DocumentSessionFile,
+  DocumentSessionView,
+} from "./session";
+import { DeepLSetupDialog } from "./setup-dialog";
 
-type Session = ReturnType<typeof createDocumentSession>;
-type Files = ReturnType<typeof createPlatformDocumentFiles>;
-type ChosenFile = Parameters<Session["select"]>[0];
+type DocumentSession = ReturnType<typeof createDocumentSession>;
+type DocumentFiles = Pick<ReturnType<typeof createDocumentFiles>, "open" | "acceptDrop">;
 
 interface DocumentTranslationPageProps {
   view: DocumentSessionView;
-  session: Session;
-  files: Files;
+  session: DocumentSession;
+  files: DocumentFiles;
   onOpenPresets: () => void;
 }
 
+const SUPPORTED_FORMATS = ["PDF", "DOCX", "PPTX", "TXT"] as const;
 const SOURCE_IDS = new Set<string>(DEEPL_SOURCE_LANGUAGE_IDS);
 const TARGET_IDS = new Set<string>(DEEPL_TARGET_LANGUAGE_IDS);
+const DOCUMENT_MINIMUM_CHARGE = 50_000;
 
 function phaseLabel(phase: DocumentSessionView["phase"]): string | null {
-  if (
-    phase === "uploading" ||
-    phase === "processing" ||
-    phase === "ready" ||
-    phase === "saving" ||
-    phase === "saved" ||
-    phase === "failed"
-  ) {
-    return t(`documentTranslation.phases.${phase}`);
+  switch (phase) {
+    case "uploading":
+      return t("documentTranslation.phases.uploading");
+    case "processing":
+      return t("documentTranslation.phases.processing");
+    case "ready":
+      return t("documentTranslation.phases.ready");
+    case "saving":
+      return t("documentTranslation.phases.saving");
+    case "saved":
+      return t("documentTranslation.phases.saved");
+    case "failed":
+      return t("documentTranslation.phases.failed");
+    default:
+      return null;
   }
-  return null;
 }
 
-function fileFailureLabel(reason: DocumentFileFailure): string | null {
-  switch (reason) {
-    case "cancelled":
+function failureLabel(failure: DocumentSessionFailure | null): string | null {
+  switch (failure) {
+    case "missing-key":
+      return t("documentTranslation.failures.missing-key");
+    case "storage":
+      return t("documentTranslation.failures.storage");
+    case "changed":
+      return t("documentTranslation.failures.changed");
+    case "unsupported-language":
+      return t("documentTranslation.failures.unsupported-language");
+    case "same-language":
+      return t("documentTranslation.failures.same-language");
+    case "upload-unknown":
+      return t("documentTranslation.failures.upload-unknown");
+    case "poll":
+      return t("documentTranslation.failures.poll");
+    case "provider":
+      return t("documentTranslation.failures.provider");
+    case "download-unknown":
+      return t("documentTranslation.failures.download-unknown");
+    case "save":
+      return t("documentTranslation.failures.save");
+    default:
       return null;
+  }
+}
+
+function fileFailureLabel(failure: DocumentFileFailure): string | null {
+  switch (failure) {
     case "empty":
       return t("documentTranslation.files.empty");
     case "tooLarge":
@@ -65,76 +116,205 @@ function fileFailureLabel(reason: DocumentFileFailure): string | null {
     case "failed":
     case "exists":
       return t("documentTranslation.files.failed");
+    case "cancelled":
+      return null;
   }
 }
 
-function failureLabel(failure: DocumentSessionFailure | null): string | null {
-  if (!failure || failure === "no-preset") return null;
-  return t(`documentTranslation.failures.${failure}`);
+function parentDirectory(filePath: string): string {
+  const slash = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
+  return slash > 0 ? filePath.slice(0, slash) : filePath;
 }
 
-/** Document translation. The session and its job live with the window, not this page. */
+function phaseBadgeTone(phase: DocumentSessionView["phase"]) {
+  if (phase === "saved" || phase === "ready") return "success" as const;
+  if (phase === "failed") return "destructive" as const;
+  return "primary" as const;
+}
+
+/** Document translation workspace and DeepL account onboarding screen. */
 export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
-  const size = signal<number | null>(null);
-  const fileError = signal<string | null>(null);
   const dragging = signal(false);
+  const setupOpen = signal(false);
+  const fileError = signal<string | null>(null);
   let choosing = false;
 
-  const presets = () => eligibleDocumentTranslationPresets(presetsStore.records());
-  const locked = () =>
-    props.view.phase === "uploading" ||
-    props.view.phase === "processing" ||
-    props.view.phase === "saving" ||
-    props.view.phase === "ready" ||
-    props.view.phase === "saved";
-  const canStart = () => {
-    if (props.view.fileName === null || props.view.presetId === null) return false;
-    if (props.view.targetLanguage === null) return false;
-    if (props.view.phase === "selected") return true;
-    return (
-      props.view.phase === "failed" &&
-      (props.view.failure === "upload-unknown" ||
-        props.view.failure === "changed" ||
-        props.view.failure === "same-language" ||
-        props.view.failure === "unsupported-language" ||
-        props.view.failure === "missing-key" ||
-        props.view.failure === "storage" ||
-        props.view.failure === "provider")
-    );
-  };
-  const needsAccount = () =>
-    presets().length === 0 &&
-    (props.view.phase === "no-preset" ||
-      props.view.phase === "empty" ||
-      props.view.phase === "selected");
-  const hasDeepLAccount = () =>
+  void documentHistoryStore.load();
+
+  const phase = () => props.view.phase;
+  const locked = () => phase() === "uploading" || phase() === "processing" || phase() === "saving";
+  const hasFile = () => props.view.fileName !== null && phase() !== "empty";
+
+  const eligiblePresets = () => eligibleDocumentTranslationPresets(presetsStore.records(), true);
+
+  const unoptedDeepLAccounts = () =>
     presetsStore
       .records()
-      .some(
-        (preset) =>
-          preset.enabled &&
-          preset.engine.kind === "deepl" &&
-          preset.engine.credentialRef.trim().length > 0,
+      .filter(
+        (preset) => preset.engine.kind === "deepl" && !preset.engine.documentTranslationEnabled,
       );
 
-  effect(() => {
-    if (presetsStore.status().kind !== "ready") return;
-    props.session.refresh();
-  });
+  const hasDeepLAccount = () =>
+    presetsStore.records().some((preset) => preset.engine.kind === "deepl");
 
-  const remember = (file: ChosenFile) => {
-    fileError.set(null);
-    size.set(file.bytes.byteLength);
-    props.session.select(file);
+  const activePresetId = () => {
+    const list = eligiblePresets();
+    if (list.length === 0) return null;
+    if (props.view.presetId && list.some((item) => item.id === props.view.presetId)) {
+      return props.view.presetId;
+    }
+    return list[0]!.id;
   };
 
-  const openFile = async () => {
+  const quotaState = () => {
+    const id = activePresetId();
+    return id
+      ? (deepLUsageStore.state(id) ?? { kind: "idle" as const })
+      : { kind: "idle" as const };
+  };
+
+  const quotaLabel = () => {
+    const state = quotaState();
+    if (state.kind === "loading") return t("documentTranslation.quota.loading");
+    if (state.kind === "error") return t("documentTranslation.quota.unavailable");
+    if (state.kind === "ready") {
+      if (state.usage.characterLimit >= DEEPL_NO_CHARACTER_LIMIT) {
+        return t("documentTranslation.quota.usedUnlimited", {
+          count: formatCharacterCount(state.usage.characterCount),
+        });
+      }
+      const remaining = Math.max(0, state.usage.characterLimit - state.usage.characterCount);
+      return t("documentTranslation.quota.remaining", {
+        count: formatCharacterCount(remaining),
+      });
+    }
+    return t("documentTranslation.quota.check");
+  };
+
+  const isLowQuota = () => {
+    const state = quotaState();
+    if (state.kind !== "ready" || state.usage.characterLimit >= DEEPL_NO_CHARACTER_LIMIT) {
+      return false;
+    }
+    return state.usage.characterLimit - state.usage.characterCount < DOCUMENT_MINIMUM_CHARGE;
+  };
+
+  const quotaTooltip = () => {
+    const state = quotaState();
+    if (state.kind === "loading") return t("documentTranslation.quota.loading");
+    if (state.kind === "error") return t("documentTranslation.quota.refresh");
+    if (state.kind === "ready") {
+      if (state.usage.characterLimit >= DEEPL_NO_CHARACTER_LIMIT) {
+        return t("documentTranslation.quota.tooltipUnlimited");
+      }
+      const detail = t("documentTranslation.quota.tooltipDetail", {
+        used: formatCharacterCount(state.usage.characterCount),
+        limit: formatCharacterCount(state.usage.characterLimit),
+      });
+      return isLowQuota() ? `${detail} — ${t("documentTranslation.quota.tooltipLow")}` : detail;
+    }
+    return t("documentTranslation.quota.check");
+  };
+
+  const quotaChipClass = () => {
+    if (quotaState().kind === "error" || isLowQuota()) {
+      return "rounded-full border-warning/40 bg-warning/15 px-3 hover:bg-warning/20";
+    }
+    return "rounded-full bg-surface-subtle px-3";
+  };
+
+  const quotaTextClass = () => {
+    if (quotaState().kind === "error" || isLowQuota()) {
+      return "text-xs font-medium tabular-nums text-warning";
+    }
+    return "text-xs font-medium tabular-nums text-muted-foreground";
+  };
+
+  const handleQuotaPress = () => {
+    const id = activePresetId();
+    if (!id) return;
+    const state = quotaState();
+    if (state.kind === "loading") return;
+    if (state.kind === "ready" || state.kind === "error") {
+      void deepLUsageStore.load(id, { refresh: true });
+      return;
+    }
+    void deepLUsageStore.load(id);
+  };
+
+  const sourceLanguageItems = () => [
+    { value: AUTO_LANGUAGE, title: getLanguageLabel(AUTO_LANGUAGE) },
+    ...DEEPL_SOURCE_LANGUAGE_IDS.map((id) => ({
+      value: id,
+      title: getLanguageLabel(id),
+    })),
+  ];
+
+  const targetLanguageItems = () =>
+    DEEPL_TARGET_LANGUAGE_IDS.map((id) => ({
+      value: id,
+      title: getLanguageLabel(id),
+    }));
+
+  const canSwap = () => {
+    if (locked() || phase() === "ready" || phase() === "saved") return false;
+    const source = props.view.sourceLanguage;
+    const target = props.view.targetLanguage;
+    if (source === AUTO_LANGUAGE || target === null) return false;
+    return toDeepLSourceLanguage(target) !== null && toDeepLTargetLanguage(source) !== null;
+  };
+
+  const sameLanguageConflict = () =>
+    props.view.sourceLanguage !== AUTO_LANGUAGE &&
+    props.view.targetLanguage !== null &&
+    props.view.sourceLanguage === props.view.targetLanguage;
+
+  const canStart = () => {
+    const current = phase();
+    if (current !== "selected" && !(current === "failed" && props.view.retry === null)) {
+      return false;
+    }
+    return (
+      activePresetId() !== null &&
+      props.view.fileName !== null &&
+      props.view.targetLanguage !== null &&
+      !sameLanguageConflict()
+    );
+  };
+
+  const footerGuidance = () => {
+    const current = phase();
+    if (current === "uploading" || current === "processing" || current === "saving") {
+      return phaseLabel(current) ?? "";
+    }
+    if (current === "ready") return t("documentTranslation.footerReadySaveHint");
+    if (current === "saved") return t("documentTranslation.phases.saved");
+    if (current === "failed") {
+      return failureLabel(props.view.failure) ?? t("documentTranslation.phases.failed");
+    }
+    if (sameLanguageConflict()) return t("documentTranslation.failures.same-language");
+    if (activePresetId() === null) return t("documentTranslation.footerSelectAccountHint");
+    if (!hasFile() && props.view.targetLanguage === null) {
+      return t("documentTranslation.footerSelectHint");
+    }
+    if (!hasFile()) return t("documentTranslation.footerSelectFileHint");
+    if (props.view.targetLanguage === null) return t("documentTranslation.footerSelectTargetHint");
+    return t("documentTranslation.footerReadyHint");
+  };
+
+  const acceptChosenFile = (next: DocumentSessionFile) => {
+    fileError.set(null);
+    props.session.select(next);
+  };
+
+  const handleChooseFile = async () => {
     if (choosing || locked()) return;
     choosing = true;
     try {
       const result = await props.files.open();
-      if (result.ok) remember(result);
-      else {
+      if (result.ok) {
+        acceptChosenFile(result);
+      } else {
         const message = fileFailureLabel(result.reason);
         if (message) fileError.set(message);
       }
@@ -143,218 +323,596 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     }
   };
 
-  const acceptDrop = async (uris: readonly string[]) => {
+  const handleFileDrop = async (event: {
+    uris: string[];
+    links: string[];
+    files: {
+      file: File | null;
+      name: string;
+      type: string;
+      size: number;
+      status: "read" | "tooLarge";
+    }[];
+  }) => {
     if (locked()) return;
-    const result = await props.files.acceptDrop({ uris, links: [], files: [] });
+    const result = await props.files.acceptDrop({
+      uris: event.uris,
+      links: event.links,
+      files: event.files,
+    });
     if (!result.ok) {
       const message = fileFailureLabel(result.reason);
       if (message) fileError.set(message);
       return;
     }
-    const sourcePath = uris.length === 1 ? fileUriToPath(uris[0] ?? "") : null;
-    remember({ ...result, sourcePath });
+    const sourcePath = event.uris.length === 1 ? fileUriToPath(event.uris[0] ?? "") : null;
+    acceptChosenFile({ ...result, sourcePath });
   };
 
-  const openSaved = async () => {
-    const path = props.view.savedPath;
-    if (!path) return;
-    const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-    const folder = slash > 0 ? path.slice(0, slash) : path;
-    await openFolder(folder);
+  const openTranslatedPath = async (path: string) => {
+    const opened = await openDocumentFile(path);
+    if (!opened) toast.error(t("documentTranslation.history.missingFile"));
+  };
+
+  const openContainingFolder = async (path: string) => {
+    const opened = await openFolder(parentDirectory(path));
+    if (!opened) toast.error(t("documentTranslation.history.missingFile"));
   };
 
   return (
-    <View class="gap-8">
-      <Text role="header" class="text-lg font-semibold text-foreground">
-        {t("documentTranslation.title")}
-      </Text>
+    <View class="gap-6">
+      <View testID="document-page-header" class="flex-row flex-wrap items-center gap-2.5">
+        <Text role="header" class="text-lg font-semibold text-foreground">
+          {t("documentTranslation.title")}
+        </Text>
+        <View class="flex-row flex-wrap items-center gap-1.5">
+          {SUPPORTED_FORMATS.map((format) => (
+            <Badge label={format} tone="neutral" pill />
+          ))}
+        </View>
+      </View>
+
       <If
-        when={needsAccount()}
+        when={phase() !== "no-preset"}
         else={
-          <View class="gap-6">
-            <View class="flex-row flex-wrap items-end gap-3">
-              <Select
-                testID="document-preset"
-                accessibilityLabel={t("documentTranslation.account")}
-                placeholder={t("documentTranslation.account")}
-                items={presets().map((preset) => ({ value: preset.id, title: preset.name }))}
-                value={props.view.presetId}
-                disabled={locked()}
-                class="w-52"
-                onChange={(value) => {
-                  if (value) props.session.setPreset(value);
-                }}
-              />
-              <Select
-                testID="document-source"
-                accessibilityLabel={t("documentTranslation.source")}
-                items={[
-                  { value: AUTO_LANGUAGE, title: getLanguageLabel(AUTO_LANGUAGE) },
-                  ...DEEPL_SOURCE_LANGUAGE_IDS.map((id) => ({
-                    value: id,
-                    title: getLanguageLabel(id),
-                  })),
-                ]}
-                value={props.view.sourceLanguage}
-                disabled={locked()}
-                class="w-44"
-                onChange={(value) => {
-                  if (!value) return;
-                  if (value === AUTO_LANGUAGE || SOURCE_IDS.has(value)) {
-                    props.session.setSource(value as LanguageId | typeof AUTO_LANGUAGE);
-                  }
-                }}
-              />
-              <Select
-                testID="document-target"
-                accessibilityLabel={t("documentTranslation.target")}
-                placeholder={t("documentTranslation.target")}
-                items={DEEPL_TARGET_LANGUAGE_IDS.map((id) => ({
-                  value: id,
-                  title: getLanguageLabel(id),
-                }))}
-                value={props.view.targetLanguage}
-                disabled={locked()}
-                class="w-44"
-                onChange={(value) => {
-                  if (value && TARGET_IDS.has(value)) props.session.setTarget(value as LanguageId);
-                }}
-              />
-            </View>
-            <View
-              testID="document-drop"
-              accessibilityLabel={t("documentTranslation.empty")}
-              onFileDragEnter={() => {
-                if (!locked()) dragging.set(true);
-              }}
-              onFileDragLeave={() => dragging.set(false)}
-              onFileDrop={(event) => {
-                dragging.set(false);
-                if (event.uris.length > 0) void acceptDrop(event.uris);
-              }}
-              class={`gap-4 rounded-xl border p-6 ${
-                dragging() ? "border-brand bg-brand-soft/40" : "border-border bg-surface-subtle"
-              } ${motion.navigationFeedback}`}
-            >
-              <View class="flex-row items-center gap-3">
-                <View class="size-9 items-center justify-center rounded-lg bg-brand-soft">
-                  <Icon name="mdi:file-outline" tone="brand" class="size-5" />
-                </View>
-                <View class="min-w-0 flex-1 gap-0.5">
-                  <If
-                    when={props.view.fileName !== null}
-                    else={
-                      <Text class="text-sm text-foreground">{t("documentTranslation.empty")}</Text>
-                    }
-                  >
-                    <Text testID="document-file-name" class="text-sm font-medium text-foreground">
-                      {props.view.fileName}
-                    </Text>
-                  </If>
-                  <If when={props.view.fileName !== null && size() !== null}>
-                    <Text class="text-xs text-muted-foreground">
-                      {`${size()} ${t("documentTranslation.bytes")}`}
-                    </Text>
-                  </If>
-                </View>
-                <Button
-                  testID="document-open"
-                  variant="secondary"
-                  size="sm"
-                  label={t("documentTranslation.open")}
-                  accessibilityLabel={t("documentTranslation.open")}
-                  disabled={locked()}
-                  onPress={() => void openFile()}
-                />
+          <View testID="document-onboarding" class="items-center gap-5 py-4">
+            <Card testID="document-onboarding-card" class="w-full max-w-2xl items-center gap-5 p-7">
+              <View class="size-12 items-center justify-center rounded-xl bg-brand-soft">
+                <Icon name="mdi:file-upload-outline" tone="brand" class="size-6" />
               </View>
-              <Text class="text-xs text-muted-foreground">
-                {t("documentTranslation.characterLimit")}
-              </Text>
-            </View>
-            <If when={fileError() !== null}>
-              <Text class="text-sm text-destructive">{fileError()}</Text>
-            </If>
-            <If when={failureLabel(props.view.failure) !== null}>
-              <Text testID="document-failure" class="text-sm text-destructive">
-                {failureLabel(props.view.failure)}
-              </Text>
-            </If>
-            <If when={phaseLabel(props.view.phase) !== null}>
-              <Text testID="document-phase" class="text-sm text-muted-foreground">
-                {phaseLabel(props.view.phase)}
-              </Text>
-            </If>
-            <View class="flex-row flex-wrap gap-3">
-              <Button
-                testID="document-start"
-                variant="primary"
-                size="sm"
-                label={t("documentTranslation.start")}
-                accessibilityLabel={t("documentTranslation.start")}
-                disabled={!canStart()}
-                onPress={() => void props.session.start()}
-              />
-              <If when={props.view.retry !== null}>
+
+              <View class="max-w-md items-center gap-2">
+                <Text role="header" class="text-center text-lg font-semibold text-foreground">
+                  {hasDeepLAccount()
+                    ? t("documentTranslation.optIn")
+                    : t("documentTranslation.noPreset")}
+                </Text>
+                <Text class="text-center text-sm leading-5 text-muted-foreground">
+                  {hasDeepLAccount()
+                    ? t("documentTranslation.optInDescription")
+                    : t("documentTranslation.noPresetDescription")}
+                </Text>
+              </View>
+
+              <View class="flex-row flex-wrap items-center justify-center gap-3">
                 <Button
-                  testID="document-check"
-                  variant="secondary"
-                  size="sm"
-                  label={t("documentTranslation.checkAgain")}
-                  accessibilityLabel={t("documentTranslation.checkAgain")}
-                  onPress={() => void props.session.checkAgain()}
-                />
-              </If>
-              <If when={props.view.phase === "ready" || props.view.phase === "saved"}>
+                  testID="document-setup-deepl"
+                  variant="primary"
+                  size="md"
+                  accessibilityLabel={
+                    hasDeepLAccount()
+                      ? t("documentTranslation.enableDocumentTranslation")
+                      : t("documentTranslation.setupDeepL")
+                  }
+                  onPress={() => setupOpen.set(true)}
+                >
+                  <Icon name="mdi:key-outline" tone="primary-foreground" class="size-4 shrink-0" />
+                  <Text class="text-sm font-medium text-primary-foreground">
+                    {hasDeepLAccount()
+                      ? t("documentTranslation.enableDocumentTranslation")
+                      : t("documentTranslation.setupDeepL")}
+                  </Text>
+                </Button>
                 <Button
-                  testID="document-save"
-                  variant="secondary"
-                  size="sm"
-                  label={t("documentTranslation.saveAs")}
-                  accessibilityLabel={t("documentTranslation.saveAs")}
-                  disabled={props.view.phase !== "ready"}
-                  onPress={() => void props.session.save()}
-                />
-              </If>
-              <If when={props.view.phase === "saved"}>
-                <Button
-                  testID="document-open-result"
-                  variant="secondary"
-                  size="sm"
-                  label={t("documentTranslation.openResult")}
-                  accessibilityLabel={t("documentTranslation.openResult")}
-                  onPress={() => void openSaved()}
-                />
-                <Button
-                  testID="document-another"
-                  variant="ghost"
-                  size="sm"
-                  label={t("documentTranslation.translateAnother")}
-                  accessibilityLabel={t("documentTranslation.translateAnother")}
-                  onPress={() => {
-                    size.set(null);
-                    fileError.set(null);
-                    props.session.discard();
-                  }}
-                />
-              </If>
+                  testID="document-open-presets"
+                  variant="outline"
+                  size="md"
+                  accessibilityLabel={t("documentTranslation.openPresets")}
+                  onPress={() => props.onOpenPresets()}
+                >
+                  <Icon name="mdi:tune-variant" tone="foreground" class="size-4 shrink-0" />
+                  <Text class="text-sm font-medium text-foreground">
+                    {t("documentTranslation.openPresets")}
+                  </Text>
+                </Button>
+              </View>
+
+              <View
+                testID="document-locked-hint"
+                class="w-full flex-row items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-surface-subtle px-4 py-2.5"
+              >
+                <Icon name="mdi:lock-outline" tone="muted-foreground" class="size-4 shrink-0" />
+                <Text class="text-center text-xs text-muted-foreground">
+                  {t("documentTranslation.lockedHint")}
+                </Text>
+              </View>
+            </Card>
+
+            <View
+              testID="document-onboarding-steps"
+              class="w-full max-w-2xl flex-row flex-wrap gap-3"
+            >
+              <View class="min-w-44 flex-1 gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-control">
+                <View class="flex-row items-center gap-2">
+                  <Icon name="mdi:numeric-1-box-outline" tone="brand" class="size-4 shrink-0" />
+                  <Text class="text-xs font-semibold text-foreground">
+                    {t("documentTranslation.steps.bindTitle")}
+                  </Text>
+                </View>
+                <Text class="text-xs leading-4 text-muted-foreground">
+                  {t("documentTranslation.steps.bindDescription")}
+                </Text>
+              </View>
+
+              <View class="min-w-44 flex-1 gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-control">
+                <View class="flex-row items-center gap-2">
+                  <Icon name="mdi:numeric-2-box-outline" tone="brand" class="size-4 shrink-0" />
+                  <Text class="text-xs font-semibold text-foreground">
+                    {t("documentTranslation.steps.languageTitle")}
+                  </Text>
+                </View>
+                <Text class="text-xs leading-4 text-muted-foreground">
+                  {t("documentTranslation.steps.languageDescription")}
+                </Text>
+              </View>
+
+              <View class="min-w-44 flex-1 gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-control">
+                <View class="flex-row items-center gap-2">
+                  <Icon name="mdi:numeric-3-box-outline" tone="brand" class="size-4 shrink-0" />
+                  <Text class="text-xs font-semibold text-foreground">
+                    {t("documentTranslation.steps.exportTitle")}
+                  </Text>
+                </View>
+                <Text class="text-xs leading-4 text-muted-foreground">
+                  {t("documentTranslation.steps.exportDescription")}
+                </Text>
+              </View>
             </View>
           </View>
         }
       >
-        <View class="max-w-md gap-4 rounded-xl border border-border bg-surface-subtle p-6">
-          <Text role="header" class="text-base font-semibold text-foreground">
-            {hasDeepLAccount() ? t("documentTranslation.optIn") : t("documentTranslation.noPreset")}
-          </Text>
-          <Button
-            testID="document-open-presets"
-            variant="secondary"
-            size="sm"
-            label={t("documentTranslation.openPresets")}
-            accessibilityLabel={t("documentTranslation.openPresets")}
-            onPress={() => props.onOpenPresets()}
+        <View testID="document-workspace" class="gap-6">
+          <View class="flex-row flex-wrap items-center justify-between gap-3">
+            <View class="flex-row flex-wrap items-center gap-2.5">
+              <Select
+                testID="document-preset"
+                size="sm"
+                accessibilityLabel={t("documentTranslation.account")}
+                placeholder={t("documentTranslation.account")}
+                leading={<Icon name="deepl" tone="muted-foreground" class="size-4 shrink-0" />}
+                items={eligiblePresets().map((preset) => ({
+                  value: preset.id,
+                  title: preset.name,
+                }))}
+                value={activePresetId()}
+                disabled={locked()}
+                labelTooltip
+                onChange={(value) => {
+                  if (!value) return;
+                  const previous = activePresetId();
+                  props.session.setPreset(value);
+                  if (previous && deepLUsageStore.state(previous) !== null) {
+                    void deepLUsageStore.load(value);
+                  }
+                }}
+              />
+              <Button
+                testID="document-quota"
+                variant="outline"
+                size="sm"
+                class={quotaChipClass()}
+                disabled={activePresetId() === null || quotaState().kind === "loading"}
+                tooltip={quotaTooltip()}
+                accessibilityLabel={quotaLabel()}
+                onPress={handleQuotaPress}
+              >
+                <Text class={quotaTextClass()}>{quotaLabel()}</Text>
+              </Button>
+            </View>
+
+            <View
+              testID="document-language-bar"
+              class="flex-row items-center rounded-lg border border-border bg-card px-1.5 py-1 shadow-control"
+            >
+              <Select
+                testID="document-source"
+                variant="ghost-chip"
+                size="sm"
+                accessibilityLabel={t("documentTranslation.source")}
+                items={sourceLanguageItems()}
+                value={props.view.sourceLanguage}
+                disabled={locked()}
+                onChange={(value) => {
+                  if (value === AUTO_LANGUAGE || (value !== null && SOURCE_IDS.has(value))) {
+                    props.session.setSource(value as LanguageId | typeof AUTO_LANGUAGE);
+                  }
+                }}
+              />
+              <Button
+                testID="document-swap-languages"
+                variant="ghost"
+                size="icon-xs"
+                disabled={!canSwap()}
+                tooltip={canSwap() ? t("documentTranslation.swapLanguages") : undefined}
+                accessibilityLabel={t("documentTranslation.swapLanguages")}
+                onPress={() => props.session.swapLanguages()}
+              >
+                <Icon
+                  name={canSwap() ? "mdi:swap-horizontal" : "mdi:arrow-right"}
+                  tone={canSwap() ? "foreground" : "muted-foreground"}
+                  class="size-3.5 shrink-0"
+                />
+              </Button>
+              <Select
+                testID="document-target"
+                variant="ghost-chip"
+                size="sm"
+                align="end"
+                placeholder={t("documentTranslation.target")}
+                accessibilityLabel={t("documentTranslation.target")}
+                items={targetLanguageItems()}
+                value={props.view.targetLanguage}
+                disabled={locked()}
+                labelClass={
+                  props.view.targetLanguage === null
+                    ? "text-brand font-medium"
+                    : "text-foreground font-medium"
+                }
+                onChange={(value) => {
+                  if (value !== null && TARGET_IDS.has(value)) {
+                    props.session.setTarget(value as LanguageId);
+                  }
+                }}
+              />
+            </View>
+          </View>
+
+          <Card testID="document-card" class="gap-0 overflow-hidden p-0">
+            <View class="gap-3 p-4">
+              <View
+                testID="document-drop"
+                onFileDragEnter={() => {
+                  if (!locked()) dragging.set(true);
+                }}
+                onFileDragLeave={() => dragging.set(false)}
+                onFileDrop={(event) => {
+                  dragging.set(false);
+                  void handleFileDrop(event);
+                }}
+                class={`min-h-60 items-center justify-center gap-4 rounded-xl border border-dashed px-6 py-8 ${motion.navigationFeedback} ${
+                  dragging() && !locked()
+                    ? "border-brand bg-brand-soft"
+                    : "border-border bg-surface-subtle"
+                }`}
+              >
+                <If
+                  when={hasFile()}
+                  else={
+                    <>
+                      <View class="size-12 items-center justify-center rounded-xl border border-border bg-card shadow-control">
+                        <Icon name="mdi:file-upload-outline" tone="brand" class="size-6" />
+                      </View>
+                      <View class="items-center gap-1.5">
+                        <Text class="text-center text-base font-semibold text-foreground">
+                          {dragging()
+                            ? t("documentTranslation.dropHint")
+                            : t("documentTranslation.empty")}
+                        </Text>
+                        <Text class="text-center text-xs text-muted-foreground">
+                          {t("documentTranslation.emptySub")}
+                        </Text>
+                      </View>
+                      <Button
+                        testID="document-open"
+                        variant="outline"
+                        size="md"
+                        disabled={locked()}
+                        accessibilityLabel={t("documentTranslation.open")}
+                        onPress={() => void handleChooseFile()}
+                      >
+                        <Icon name="mdi:folder-outline" tone="brand" class="size-4 shrink-0" />
+                        <Text class="text-sm font-medium text-foreground">
+                          {t("documentTranslation.open")}
+                        </Text>
+                      </Button>
+                    </>
+                  }
+                >
+                  <View class="w-full max-w-lg items-center gap-4">
+                    <View class="size-12 items-center justify-center rounded-xl bg-brand-soft">
+                      <Icon
+                        name={documentFileIconName(props.view.fileName ?? "")}
+                        tone="brand"
+                        class="size-6"
+                      />
+                    </View>
+
+                    <View class="items-center gap-1.5">
+                      <Text
+                        testID="document-file-name"
+                        class="text-center text-base font-semibold text-foreground"
+                      >
+                        {props.view.fileName ?? ""}
+                      </Text>
+                      <View class="flex-row flex-wrap items-center justify-center gap-2">
+                        <If when={documentFormatTag(props.view.fileName ?? "") !== null}>
+                          <Badge
+                            label={documentFormatTag(props.view.fileName ?? "") ?? ""}
+                            tone="neutral"
+                            pill
+                          />
+                        </If>
+                        <If when={props.view.fileBytes !== null}>
+                          <Text class="text-xs tabular-nums text-muted-foreground">
+                            {formatFileSize(props.view.fileBytes ?? 0)}
+                          </Text>
+                        </If>
+                        <If when={phaseLabel(phase()) !== null}>
+                          <Badge
+                            label={phaseLabel(phase()) ?? ""}
+                            tone={phaseBadgeTone(phase())}
+                            pill
+                          />
+                        </If>
+                      </View>
+                    </View>
+
+                    <If when={locked()}>
+                      <View class="w-full max-w-sm items-center gap-2">
+                        <Progress
+                          testID="document-progress"
+                          indeterminate
+                          accessibilityLabel={phaseLabel(phase())}
+                        />
+                        <Text class="text-xs text-muted-foreground">{phaseLabel(phase())}</Text>
+                      </View>
+                    </If>
+
+                    <If when={props.view.billedCharacters !== null}>
+                      <Text class="text-xs tabular-nums text-muted-foreground">
+                        {t("documentTranslation.billedCharacters", {
+                          count: formatCharacterCount(props.view.billedCharacters ?? 0),
+                        })}
+                      </Text>
+                    </If>
+
+                    <If when={phase() === "saved" && props.view.savedPath !== null}>
+                      <Text class="max-w-full text-center text-xs text-muted-foreground">
+                        {props.view.savedPath}
+                      </Text>
+                    </If>
+
+                    <If when={!locked()}>
+                      <View class="flex-row flex-wrap items-center justify-center gap-2">
+                        <If when={phase() === "selected" || phase() === "failed"}>
+                          <Button
+                            testID="document-open"
+                            variant="outline"
+                            size="sm"
+                            label={t("documentTranslation.replaceFile")}
+                            onPress={() => void handleChooseFile()}
+                          />
+                          <Button
+                            testID="document-discard"
+                            variant="ghost"
+                            size="sm"
+                            label={t("documentTranslation.removeFile")}
+                            onPress={() => {
+                              fileError.set(null);
+                              props.session.discard();
+                            }}
+                          />
+                        </If>
+                        <If
+                          when={
+                            phase() === "saved" &&
+                            props.view.savedPath !== null &&
+                            canOpenFolder(platform.os)
+                          }
+                        >
+                          <Button
+                            testID="document-open-folder"
+                            variant="outline"
+                            size="sm"
+                            accessibilityLabel={t("documentTranslation.showInFolder")}
+                            onPress={() => {
+                              const savedPath = props.view.savedPath;
+                              if (savedPath) void openContainingFolder(savedPath);
+                            }}
+                          >
+                            <Icon
+                              name="mdi:folder-outline"
+                              tone="foreground"
+                              class="size-4 shrink-0"
+                            />
+                            <Text class="text-sm font-medium text-foreground">
+                              {t("documentTranslation.showInFolder")}
+                            </Text>
+                          </Button>
+                        </If>
+                        <If when={phase() === "ready" || phase() === "saved"}>
+                          <Button
+                            testID="document-another"
+                            variant="ghost"
+                            size="sm"
+                            label={t("documentTranslation.translateAnother")}
+                            onPress={() => {
+                              fileError.set(null);
+                              props.session.discard();
+                            }}
+                          />
+                        </If>
+                      </View>
+                    </If>
+                  </View>
+                </If>
+              </View>
+
+              <If when={fileError() !== null}>
+                <InlineNotice
+                  testID="document-file-error"
+                  tone="destructive"
+                  message={fileError() ?? ""}
+                  onDismiss={() => fileError.set(null)}
+                />
+              </If>
+
+              <If when={failureLabel(props.view.failure) !== null}>
+                <InlineNotice
+                  testID="document-failure"
+                  tone="destructive"
+                  message={failureLabel(props.view.failure) ?? ""}
+                />
+              </If>
+
+              <If when={sameLanguageConflict() && props.view.failure === null}>
+                <InlineNotice
+                  testID="document-language-warning"
+                  tone="warning"
+                  message={t("documentTranslation.failures.same-language")}
+                />
+              </If>
+            </View>
+
+            <View class="flex-row flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3.5">
+              <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                <Icon name="info" tone="muted-foreground" class="size-4 shrink-0" />
+                <Text testID="document-footer-hint" class="text-xs text-muted-foreground">
+                  {footerGuidance()}
+                </Text>
+              </View>
+
+              <If
+                when={locked()}
+                else={
+                  <If
+                    when={phase() === "ready"}
+                    else={
+                      <If
+                        when={phase() === "saved"}
+                        else={
+                          <If
+                            when={phase() === "failed" && props.view.retry !== null}
+                            else={
+                              <Button
+                                testID="document-start"
+                                variant="primary"
+                                size="md"
+                                disabled={!canStart()}
+                                accessibilityLabel={t("documentTranslation.start")}
+                                onPress={() => void props.session.start()}
+                              >
+                                <Icon
+                                  name="mdi:play"
+                                  tone="primary-foreground"
+                                  class="size-4 shrink-0"
+                                />
+                                <Text class="text-sm font-medium text-primary-foreground">
+                                  {t("documentTranslation.start")}
+                                </Text>
+                              </Button>
+                            }
+                          >
+                            <Button
+                              testID="document-retry"
+                              variant="primary"
+                              size="md"
+                              accessibilityLabel={t("documentTranslation.checkAgain")}
+                              onPress={() => void props.session.checkAgain()}
+                            >
+                              <Icon
+                                name="mdi:refresh"
+                                tone="primary-foreground"
+                                class="size-4 shrink-0"
+                              />
+                              <Text class="text-sm font-medium text-primary-foreground">
+                                {t("documentTranslation.checkAgain")}
+                              </Text>
+                            </Button>
+                          </If>
+                        }
+                      >
+                        <Button
+                          testID="document-open-result"
+                          variant="primary"
+                          size="md"
+                          disabled={props.view.savedPath === null}
+                          accessibilityLabel={t("documentTranslation.openResult")}
+                          onPress={() => {
+                            if (props.view.savedPath) void openTranslatedPath(props.view.savedPath);
+                          }}
+                        >
+                          <Icon
+                            name="mdi:open-in-new"
+                            tone="primary-foreground"
+                            class="size-4 shrink-0"
+                          />
+                          <Text class="text-sm font-medium text-primary-foreground">
+                            {t("documentTranslation.openResult")}
+                          </Text>
+                        </Button>
+                      </If>
+                    }
+                  >
+                    <Button
+                      testID="document-save"
+                      variant="primary"
+                      size="md"
+                      accessibilityLabel={t("documentTranslation.saveAs")}
+                      onPress={() => void props.session.save()}
+                    >
+                      <Icon
+                        name="mdi:download-outline"
+                        tone="primary-foreground"
+                        class="size-4 shrink-0"
+                      />
+                      <Text class="text-sm font-medium text-primary-foreground">
+                        {t("documentTranslation.saveAs")}
+                      </Text>
+                    </Button>
+                  </If>
+                }
+              >
+                <Button
+                  testID="document-busy"
+                  variant="primary"
+                  size="md"
+                  disabled
+                  label={phaseLabel(phase()) ?? t("documentTranslation.start")}
+                />
+              </If>
+            </View>
+          </Card>
+
+          <DocumentHistorySection
+            entries={documentHistoryStore.entries()}
+            onOpenFile={(entry) => void openTranslatedPath(entry.savedPath)}
+            onOpenFolder={(entry) => void openContainingFolder(entry.savedPath)}
+            onRemove={(id) => void documentHistoryStore.remove(id)}
+            onClear={() => void documentHistoryStore.clear()}
           />
         </View>
       </If>
+
+      <DeepLSetupDialog
+        open={setupOpen()}
+        existingAccounts={unoptedDeepLAccounts()}
+        onOpenChange={(nextOpen) => setupOpen.set(nextOpen)}
+        onConnected={(presetId) => {
+          props.session.refresh();
+          props.session.setPreset(presetId);
+        }}
+      />
     </View>
   );
 }

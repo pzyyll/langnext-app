@@ -64,7 +64,7 @@ test("document files: open and drop keep pdf and docx bytes and reject the rest"
   expect(options).toMatchObject({
     multiple: false,
     maxSize: DOCUMENT_INPUT_LIMIT_BYTES,
-    filters: [{ extensions: ["pdf", "docx"] }],
+    filters: [{ extensions: ["pdf", "docx", "pptx", "txt"] }],
   });
   expect(pdf).toEqual({
     ok: true,
@@ -90,6 +90,28 @@ test("document files: open and drop keep pdf and docx bytes and reject the rest"
     name: "季度报告.docx",
     mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     bytes: DOCX,
+  });
+
+  const pptx = await createDocumentFiles({
+    ...ports(),
+    readDocument: async () => ({ status: "read", name: "slides.pptx", bytes: DOCX }),
+  }).acceptDrop({ uris: ["file:///C:/Docs/slides.pptx"], links: [], files: [] });
+  expect(pptx).toEqual({
+    ok: true,
+    name: "slides.pptx",
+    mediaType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    bytes: DOCX,
+  });
+
+  const txt = await createDocumentFiles({
+    ...ports(),
+    readDocument: async () => ({ status: "read", name: "notes.txt", bytes: PDF }),
+  }).acceptDrop({ uris: ["file:///C:/Docs/notes.txt"], links: [], files: [] });
+  expect(txt).toEqual({
+    ok: true,
+    name: "notes.txt",
+    mediaType: "text/plain",
+    bytes: PDF,
   });
 
   const web = ports();

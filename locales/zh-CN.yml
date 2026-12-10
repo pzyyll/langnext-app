@@ -1208,23 +1208,87 @@ deepl:
     server: DeepL 当前不可用。
     invalidResponse: DeepL 返回了无法解析的响应。
     unsupportedLanguage: DeepL 不支持该语言。
-  documentFileFilter: PDF 和 DOCX
+  documentFileFilter: PDF、DOCX、PPTX 和 TXT
 documentTranslation:
   title: 文档翻译
-  account: 账户
+  account: DeepL 账户
   source: 源语言
   target: 目标语言
-  open: 打开
-  start: 开始
+  swapLanguages: 交换语言
+  open: 选择本地文件
+  replaceFile: 更换文件
+  removeFile: 移除
+  start: 开始翻译
   saveAs: 另存为
   translateAnother: 翻译另一个
   checkAgain: 重新查询
-  openResult: 打开
-  openPresets: 预设
+  openResult: 打开译文
+  showInFolder: 打开所在文件夹
+  openPresets: 管理翻译预设
+  setupDeepL: 前往设置 DeepL
+  enableDocumentTranslation: 开启文档翻译
   characterLimit: 50,000 个字符
-  empty: 打开一个 PDF 或 DOCX
+  empty: 打开或拖拽一个 PDF / DOCX / PPTX / TXT 文档
+  emptySub: 翻译后自动保留原排版与图表
+  dropHint: 松开以导入待译文档
+  footerSelectHint: 请先选择待译文档与目标语言
+  footerSelectTargetHint: 请选择目标语言
+  footerSelectFileHint: 请选择或拖入待译文档
+  footerSelectAccountHint: 请选择 DeepL 账户
+  footerReadyHint: 每次文档翻译至少消耗 50,000 字符
+  footerReadySaveHint: 翻译已完成，请点击「另存为」导出译文。
+  billedCharacters: "本次计费 %{count} 字符"
   noPreset: 先设置 DeepL 账户
-  optIn: 打开文档翻译
+  noPresetDescription: 文档翻译依赖 DeepL 文档接口。连接账户或 API 密钥后，即可拖入文件并保留原排版导出译文。
+  optIn: 开启文档翻译
+  optInDescription: 已检测到 DeepL 账户，开启文档翻译授权后即可拖入文件并保留原排版导出译文。
+  lockedHint: 完成账户配置后，可将 PDF / DOCX / PPTX / TXT 文档拖拽至此
+  steps:
+    bindTitle: 绑定引擎账户
+    bindDescription: 填入 DeepL Free 或 Pro 密钥
+    languageTitle: 选择目标语言
+    languageDescription: 支持自动识别源语言与多语种互译
+    exportTitle: 保留排版导出
+    exportDescription: 尽量保留图表、字体与段落
+  quota:
+    check: 查看剩余额度
+    loading: 正在读取额度…
+    remaining: "剩余额度 %{count} 字符"
+    usedUnlimited: "已用 %{count} 字符"
+    unavailable: 额度不可用
+    tooltipDetail: "已用 %{used} / %{limit} 字符"
+    tooltipUnlimited: 无月度字符上限
+    tooltipLow: 剩余额度低于单份文档 50,000 字符的最低计费
+    refresh: 刷新额度
+  setup:
+    createTitle: 设置 DeepL 账户
+    enableTitle: 开启文档翻译
+    defaultName: DeepL
+    nameLabel: 账户名称
+    namePlaceholder: 例如：DeepL 账户
+    keyLabel: API 密钥
+    keyPlaceholder: 粘贴 DeepL API 密钥
+    billingNote: DeepL 单份 PDF、DOCX 或 PPTX 文档翻译最低计费 50,000 字符。
+    selectAccountLabel: DeepL 账户
+    addAnother: 改用新的 API 密钥
+    saveAndConnect: 保存并连接
+    enableAction: 确认开启
+  history:
+    title: 最近翻译记录
+    countOne: 共 1 份文档
+    countMany: "共 %{count} 份文档"
+    empty: 完成并保存译文后，记录会显示在这里。
+    clear: 清空记录
+    remove: 移除记录
+    moreActions: "%{name} 的更多操作"
+    metaWithBilled: "%{source} → %{target} · %{billed} 字符 · %{time}"
+    metaWithSize: "%{source} → %{target} · %{size} · %{time}"
+    missingFile: 找不到该译文文件，可能已被移动或删除。
+    justNow: 刚刚
+    minutesAgo: "%{count} 分钟前"
+    hoursAgo: "%{count} 小时前"
+    yesterday: 昨天
+    daysAgo: "%{count} 天前"
   bytes: 字节
   phases:
     uploading: 正在上传
@@ -1247,7 +1311,7 @@ documentTranslation:
   files:
     empty: 这个文件是空的
     tooLarge: 这个文件太大
-    unsupported: 只能翻译 PDF 和 DOCX
+    unsupported: 只能翻译 PDF、DOCX、PPTX 和 TXT 文档
     multiple: 一次翻译一个文件
     directory: 不能翻译文件夹
     link: 不能翻译网页链接

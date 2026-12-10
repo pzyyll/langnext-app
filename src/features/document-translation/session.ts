@@ -49,6 +49,7 @@ export interface DocumentSessionView {
   phase: DocumentSessionPhase;
   failure: DocumentSessionFailure | null;
   fileName: string | null;
+  fileBytes: number | null;
   presetId: string | null;
   sourceLanguage: LanguageId | typeof AUTO_LANGUAGE;
   targetLanguage: LanguageId | null;
@@ -65,6 +66,15 @@ interface DocumentChannel {
   ): Promise<DocumentTranslationJob>;
 }
 
+export interface DocumentSessionSavedInfo {
+  fileName: string;
+  savedPath: string;
+  sourceLanguage: LanguageId | typeof AUTO_LANGUAGE;
+  targetLanguage: LanguageId;
+  billedCharacters: number | null;
+  fileBytes: number;
+}
+
 export interface DocumentSessionPorts {
   presets(): readonly TranslationPreset[];
   readCredential(presetId: string): Promise<string | null>;
@@ -76,6 +86,8 @@ export interface DocumentSessionPorts {
     sourcePath: string | null;
     targetLanguage: string;
   }): Promise<DocumentSaveResult>;
+  onTranslated?: (presetId: string) => void;
+  onSaved?: (entry: DocumentSessionSavedInfo) => void;
   log?: Pick<Logger, "warn">;
   onChange?: () => void;
 }
@@ -110,9 +122,21 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   let shownSource: LanguageId | typeof AUTO_LANGUAGE = AUTO_LANGUAGE;
   let shownTarget: LanguageId | null = null;
   let shownFile: string | null = null;
+  let shownBytes: number | null = null;
 
   function eligible() {
     return eligibleDocumentTranslationPresets(ports.presets(), ports.channel() !== null);
+  }
+
+  function syncDefaultPreset() {
+    const list = eligible();
+    if (list.length === 0) {
+      presetId = null;
+      return;
+    }
+    if (presetId === null || !list.some((item) => item.id === presetId)) {
+      presetId = list[0]!.id;
+    }
   }
 
   function idlePhase(): DocumentSessionPhase {
@@ -129,8 +153,10 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   }
 
   function showIdle() {
+    syncDefaultPreset();
     const nextPhase = idlePhase();
     const nextFile = file?.name ?? null;
+    const nextBytes = file ? file.bytes.byteLength : null;
     const changed =
       phase !== nextPhase ||
       failure !== null ||
@@ -140,7 +166,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       shownPreset !== presetId ||
       shownSource !== source ||
       shownTarget !== target ||
-      shownFile !== nextFile;
+      shownFile !== nextFile ||
+      shownBytes !== nextBytes;
     phase = nextPhase;
     failure = null;
     retry = null;
@@ -150,6 +177,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     shownSource = source;
     shownTarget = target;
     shownFile = nextFile;
+    shownBytes = nextBytes;
     if (changed) touch();
   }
 
@@ -225,6 +253,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     phase = "ready";
     failure = null;
     retry = null;
+    if (shownPreset) ports.onTranslated?.(shownPreset);
     touch();
   }
 
@@ -265,6 +294,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     shownSource = source;
     shownTarget = target;
     shownFile = startedFile.name;
+    shownBytes = startedFile.bytes.byteLength;
     touch();
     let key: string | null = null;
     try {
@@ -324,6 +354,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         phase,
         failure,
         fileName: shownFile,
+        fileBytes: shownBytes,
         presetId: shownPreset,
         sourceLanguage: shownSource,
         targetLanguage: shownTarget,
@@ -352,6 +383,27 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         shownTarget = language;
         touch();
       }
+    },
+    swapLanguages() {
+      if (
+        running ||
+        phase === "ready" ||
+        phase === "saving" ||
+        phase === "saved" ||
+        source === AUTO_LANGUAGE ||
+        target === null ||
+        toDeepLSourceLanguage(target) === null ||
+        toDeepLTargetLanguage(source) === null
+      ) {
+        return;
+      }
+      const nextSource = target;
+      const nextTarget = source;
+      source = nextSource;
+      target = nextTarget;
+      shownSource = nextSource;
+      shownTarget = nextTarget;
+      touch();
     },
     refresh() {
       if (running) return;
@@ -397,6 +449,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         phase = "ready";
         failure = null;
         retry = null;
+        if (shownPreset) ports.onTranslated?.(shownPreset);
         touch();
         return;
       }
@@ -425,6 +478,14 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       phase = "saved";
       failure = null;
       savedPath = result.path;
+      ports.onSaved?.({
+        fileName: shownFile,
+        savedPath: result.path,
+        sourceLanguage: shownSource,
+        targetLanguage: shownTarget,
+        billedCharacters,
+        fileBytes: shownBytes ?? 0,
+      });
       touch();
     },
   };

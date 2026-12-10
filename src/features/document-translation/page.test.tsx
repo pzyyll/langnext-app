@@ -1,5 +1,6 @@
 import { expect, open, test, type App } from "nsh/test";
 import { deepLCredentialStorageKey, PRESETS_STORAGE_KEY } from "../presets/store";
+import { DOCUMENT_HISTORY_STORAGE_KEY } from "./history";
 
 const APP = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
@@ -90,6 +91,7 @@ test("document page: start is explicit, one job survives navigation, and save ca
           status: saveResults[saveResult++] ?? "failed",
         }),
         "AppPathsNative.openFolder": () => true,
+        "AppPathsNative.openFile": () => true,
       },
     },
     network: {
@@ -112,7 +114,8 @@ test("document page: start is explicit, one job survives navigation, and save ca
   expect(app.shows("id:models-page")).toBe(true);
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-preset");
-  expect(app.texts()).toContain("50,000 characters");
+  expect(app.texts()).toContain("Open or drop a PDF, DOCX, PPTX, or TXT");
+  expect(app.texts()).toContain("Check quota");
 
   let rejected = false;
   try {
@@ -162,9 +165,11 @@ test("document page: start is explicit, one job survives navigation, and save ca
   expect(documentDownloads(app)).toBe(1);
   await app.press("id:document-save");
   await app.waitFor("text:Saved");
+  expect(app.texts()).toContain("1 document");
+  await app.press("id:document-open-folder");
   await app.press("id:document-open-result");
   await app.press("id:document-another");
-  await app.waitFor("text:Open a PDF or DOCX");
+  await app.waitFor("text:Open or drop a PDF, DOCX, PPTX, or TXT");
   expect(documentUploads(app)).toBe(1);
 });
 
@@ -187,4 +192,285 @@ test("document page: a dropped file is shown and not uploaded", async () => {
   await app.dropFiles("id:document-drop", ["file:///C:/Docs/dropped.pdf"]);
   await app.waitFor("text:dropped.pdf");
   expect(documentUploads(app)).toBe(0);
+});
+
+test("document page: quick DeepL setup creates a preset and unlocks the workspace", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-onboarding");
+  expect(app.shows("id:document-locked-hint")).toBe(true);
+  expect(app.shows("id:document-onboarding-steps")).toBe(true);
+  expect(app.texts()).toContain("Bind engine account");
+
+  await app.press("id:document-setup-deepl");
+  await app.waitFor("id:document-setup-dialog");
+  await app.type("id:document-setup-key", "new-key:fx");
+  await app.press("id:document-setup-save");
+  await app.waitFor("id:document-workspace");
+  expect(app.texts()).toContain("Open or drop a PDF, DOCX, PPTX, or TXT");
+});
+
+test("document page: existing DeepL preset can be opted in directly from the dialog", async () => {
+  const offAccount = {
+    ...ACCOUNT,
+    engine: { kind: "deepl", credentialRef: "account-ref", documentTranslationEnabled: false },
+  };
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [offAccount] }),
+      [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-setup-deepl");
+  await app.press("id:document-setup-deepl");
+  await app.waitFor("id:document-setup-enable-submit");
+  await app.press("id:document-setup-enable-submit");
+  await app.waitFor("id:document-workspace");
+});
+
+test("document page: quota chip, language swap, PPTX drop, and post-save history clear work", async () => {
+  const pptxBytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04]);
+  let polls = 0;
+  const app = await open(APP, {
+    ...viewport,
+    storage: accountStorage(),
+    modules: {
+      "langnext-native": {
+        "DocumentFilesNative.readDocument": () => ({
+          status: "read",
+          name: "deck.pptx",
+          bytes: pptxBytes,
+        }),
+        "DocumentFilesNative.chooseSavePath": () => "C:\\Out\\deck.zh.pptx",
+        "DocumentFilesNative.writeDocument": () => ({ status: "saved" }),
+        "AppPathsNative.openFolder": () => true,
+        "AppPathsNative.openFile": () => true,
+      },
+    },
+    network: {
+      "GET https://api-free.deepl.com/v2/usage": () => ({
+        body: { character_count: 50, character_limit: 50_000 },
+      }),
+      "POST https://api-free.deepl.com/v2/document": () => ({
+        body: { document_id: "doc-pptx", document_key: "doc-key" },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-pptx": () => {
+        polls += 1;
+        return polls === 1
+          ? { body: { document_id: "doc-pptx", status: "translating" } }
+          : { body: { document_id: "doc-pptx", status: "done", billed_characters: 420 } };
+      },
+      "POST https://api-free.deepl.com/v2/document/doc-pptx/result": () => ({
+        headers: {
+          "content-type":
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        },
+        body: "PK-out",
+      }),
+    },
+  });
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-quota");
+  expect(app.requests().some((item) => item.url.endsWith("/v2/usage"))).toBe(false);
+
+  await app.press("id:document-quota");
+  await app.waitFor("text:49,950 chars left");
+
+  await app.press("id:document-source");
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+  await app.press("id:document-target");
+  await app.waitFor("role:option[Chinese]");
+  await app.press("role:option[Chinese]");
+
+  await app.press("id:document-swap-languages");
+  expect(app.texts()).toContain("Chinese");
+  expect(app.texts()).toContain("English");
+  await app.press("id:document-swap-languages");
+
+  await app.dropFiles("id:document-drop", ["file:///C:/Docs/deck.pptx"]);
+  await app.waitFor("text:deck.pptx");
+  expect(app.texts()).toContain("PPTX");
+
+  await app.press("id:document-start");
+  await app.waitFor("text:Ready");
+  await app.press("id:document-save");
+  await app.waitFor("text:Saved");
+  expect(app.texts()).toContain("1 document");
+
+  await app.press("id:document-history-clear");
+  await app.waitFor("id:document-history-empty");
+});
+
+test("document page: seeded history entry opens file, reveals folder, and removes cleanly", async () => {
+  const openedFiles: string[] = [];
+  const openedFolders: string[] = [];
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      ...accountStorage(),
+      [DOCUMENT_HISTORY_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: "hist-1",
+            fileName: "Quarterly.pdf",
+            savedPath: "C:\\Out\\Quarterly.zh.pdf",
+            sourceLanguage: "en",
+            targetLanguage: "zh",
+            billedCharacters: 18_420,
+            fileBytes: 4096,
+            translatedAt: "2026-12-10T03:00:00.000Z",
+          },
+        ],
+      }),
+    },
+    modules: {
+      "langnext-native": {
+        "AppPathsNative.openFile": (path: string) => {
+          openedFiles.push(path);
+          return true;
+        },
+        "AppPathsNative.openFolder": (path: string) => {
+          openedFolders.push(path);
+          return true;
+        },
+      },
+    },
+  });
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-history-item-hist-1");
+  await app.press("id:document-history-open-hist-1");
+  expect(openedFiles).toEqual(["C:\\Out\\Quarterly.zh.pdf"]);
+
+  await app.press("id:document-history-menu-hist-1");
+  await app.waitFor("id:document-history-folder-hist-1");
+  await app.press("id:document-history-folder-hist-1");
+  expect(openedFolders).toEqual(["C:\\Out"]);
+
+  await app.press("id:document-history-menu-hist-1");
+  await app.waitFor("id:document-history-remove-hist-1");
+  await app.press("id:document-history-remove-hist-1");
+  await app.waitFor("id:document-history-empty");
+});
+
+test("document page: compact dark zh-CN layout renders cleanly with reducedMotion", async () => {
+  const compactDark = {
+    width: 720,
+    height: 520,
+    platform: "windows" as const,
+    colorScheme: "dark" as const,
+    locale: "zh-CN",
+    reducedMotion: true,
+  };
+
+  const onboardingApp = await open(APP, {
+    ...compactDark,
+    storage: { "settings.language": "zh-CN" },
+  });
+  await onboardingApp.press("id:nav-document-translation");
+  await onboardingApp.waitFor("id:document-onboarding");
+  expect(onboardingApp.texts()).toContain("先设置 DeepL 账户");
+  expect(onboardingApp.texts()).toContain("绑定引擎账户");
+
+  const workspaceApp = await open(APP, {
+    ...compactDark,
+    storage: {
+      ...accountStorage(),
+      "settings.language": "zh-CN",
+    },
+  });
+  await workspaceApp.press("id:nav-document-translation");
+  await workspaceApp.waitFor("id:document-workspace");
+  expect(workspaceApp.texts()).toContain("查看剩余额度");
+  expect(workspaceApp.texts()).toContain("最近翻译记录");
+});
+
+test("document page: onboarding and workspace align cleanly across light and dark themes", async () => {
+  const screenshotDir = process.env.LANGNEXT_VISUAL_DIR;
+  for (const theme of ["light", "dark"] as const) {
+    const onboarding = await open(APP, {
+      ...viewport,
+      storage: { "settings.language": "zh-CN", "settings.appearance": theme },
+    });
+    await onboarding.press("id:nav-document-translation");
+    await onboarding.waitFor("id:document-onboarding-steps");
+
+    const header = onboarding.layout("id:document-page-header")!;
+    const onboardingCard = onboarding.layout("id:document-onboarding-card")!;
+    const steps = onboarding.layout("id:document-onboarding-steps")!;
+    expect(onboardingCard.y).toBeGreaterThanOrEqual(header.y + header.height);
+    expect(steps.y).toBeGreaterThanOrEqual(onboardingCard.y + onboardingCard.height);
+    expect(onboardingCard.width).toBeLessThanOrEqual(viewport.width);
+    expect(steps.width).toBeLessThanOrEqual(viewport.width);
+    if (screenshotDir) {
+      await onboarding.screenshot(`${screenshotDir}/doc-onboarding-${theme}.png`);
+    }
+
+    const workspace = await open(APP, {
+      ...viewport,
+      storage: {
+        ...accountStorage(),
+        "settings.language": "zh-CN",
+        "settings.appearance": theme,
+        [DOCUMENT_HISTORY_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          items: [
+            {
+              id: "vis-1",
+              fileName: "Q4_Product_Roadmap.pdf",
+              savedPath: "C:\\Out\\Q4_Product_Roadmap.zh.pdf",
+              sourceLanguage: "en",
+              targetLanguage: "zh",
+              billedCharacters: 18_420,
+              fileBytes: 245_760,
+              translatedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+            },
+            {
+              id: "vis-2",
+              fileName: "API_Integration_Guide.docx",
+              savedPath: "C:\\Out\\API_Integration_Guide.zh.docx",
+              sourceLanguage: "en",
+              targetLanguage: "zh",
+              billedCharacters: 9_150,
+              fileBytes: 98_304,
+              translatedAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+            },
+          ],
+        }),
+      },
+      network: {
+        "GET https://api-free.deepl.com/v2/usage": () => ({
+          body: { character_count: 0, character_limit: 50_000 },
+        }),
+      },
+    });
+    await workspace.press("id:nav-document-translation");
+    await workspace.waitFor("id:document-history-item-vis-1");
+    await workspace.press("id:document-quota");
+    await workspace.waitFor("text:剩余额度 50,000 字符");
+
+    const preset = workspace.layout("id:document-preset")!;
+    const quota = workspace.layout("id:document-quota")!;
+    const langs = workspace.layout("id:document-language-bar")!;
+    const card = workspace.layout("id:document-card")!;
+    const drop = workspace.layout("id:document-drop")!;
+    const history = workspace.layout("id:document-history-section")!;
+    expect(quota.x).toBeGreaterThanOrEqual(preset.x + preset.width);
+    expect(langs.x).toBeGreaterThanOrEqual(quota.x + quota.width);
+    expect(card.y).toBeGreaterThanOrEqual(langs.y + langs.height);
+    expect(drop.y).toBeGreaterThanOrEqual(card.y);
+    expect(history.y).toBeGreaterThanOrEqual(card.y + card.height);
+    if (screenshotDir) {
+      await workspace.screenshot(`${screenshotDir}/doc-workspace-${theme}.png`);
+    }
+  }
 });

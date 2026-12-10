@@ -1,4 +1,4 @@
-//! Bounded local read and no-overwrite save for one PDF or DOCX.
+//! Bounded local read and no-overwrite save for PDF, DOCX, PPTX, and TXT documents.
 //!
 //! Errors stay as status codes. Paths and document bytes never enter a log line.
 
@@ -43,6 +43,7 @@ pub struct DocumentWriteResult {
     pub status: DocumentWriteStatus,
 }
 
+/// Native local document reading, save dialog selection, and no-overwrite writing.
 #[module]
 pub struct DocumentFilesNative;
 
@@ -86,7 +87,10 @@ fn named(status: DocumentReadStatus, name: String) -> DocumentReadResult {
 
 fn document_extension(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    lower.ends_with(".pdf") || lower.ends_with(".docx")
+    lower.ends_with(".pdf")
+        || lower.ends_with(".docx")
+        || lower.ends_with(".pptx")
+        || lower.ends_with(".txt")
 }
 
 /// Reads at most `limit` bytes. A longer stream is refused and its bytes are dropped.
@@ -117,7 +121,7 @@ pub fn read_limited_bytes(
     }
 }
 
-/// Reads one PDF or DOCX. The result names the file, never its folder.
+/// Reads one PDF, DOCX, PPTX, or TXT. The result names the file, never its folder.
 pub fn read_document_file(path: &Path, limit: u64) -> DocumentReadResult {
     if path.as_os_str().is_empty() {
         return failed_read();
@@ -245,8 +249,13 @@ pub fn write_new_document(path: &Path, bytes: &[u8]) -> DocumentWriteStatus {
 #[cfg(any(windows, target_os = "macos"))]
 async fn choose_save_path_dialog(suggested_name: &str) -> Option<PathBuf> {
     let dialog = rfd::AsyncFileDialog::new().set_file_name(suggested_name);
-    let dialog = if suggested_name.to_ascii_lowercase().ends_with(".docx") {
+    let lower = suggested_name.to_ascii_lowercase();
+    let dialog = if lower.ends_with(".docx") {
         dialog.add_filter("DOCX", &["docx"])
+    } else if lower.ends_with(".pptx") {
+        dialog.add_filter("PPTX", &["pptx"])
+    } else if lower.ends_with(".txt") {
+        dialog.add_filter("TXT", &["txt"])
     } else {
         dialog.add_filter("PDF", &["pdf"])
     };

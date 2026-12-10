@@ -1,6 +1,8 @@
 import { getIntegrationRegistry } from "../../framework/integrations";
 import { createPlatformDocumentFiles } from "../../platform/document-files";
+import { deepLUsageStore } from "../presets/deepl-usage";
 import { presetsStore } from "../presets/store";
+import { documentHistoryStore } from "./history";
 import { createDocumentSession, type DocumentSessionPorts } from "./session";
 
 type DocumentChannel = NonNullable<ReturnType<DocumentSessionPorts["channel"]>>;
@@ -20,6 +22,14 @@ export function createPlatformDocumentSession(onChange?: () => void) {
         setTimeout(resolve, ms);
       }),
     save: (input) => files.save(input),
+    onTranslated: (presetId) => {
+      if (deepLUsageStore.state(presetId) !== null) {
+        void deepLUsageStore.load(presetId, { refresh: true });
+      }
+    },
+    onSaved: (entry) => {
+      void documentHistoryStore.record(entry);
+    },
     onChange,
   });
   return { session, files };

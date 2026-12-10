@@ -8,6 +8,8 @@ export const DOCUMENT_INPUT_LIMIT_BYTES = 10_000_000;
 
 const PDF = "application/pdf";
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const TXT = "text/plain";
 
 export interface DocumentSelection {
   name: string;
@@ -66,6 +68,8 @@ export function documentMediaType(name: string): string | null {
   const lower = name.toLowerCase();
   if (lower.endsWith(".pdf")) return PDF;
   if (lower.endsWith(".docx")) return DOCX;
+  if (lower.endsWith(".pptx")) return PPTX;
+  if (lower.endsWith(".txt")) return TXT;
   return null;
 }
 
@@ -110,14 +114,16 @@ function fromRead(read: DocumentRead, fallbackName: string): DocumentFileChoice 
   return { ok: true, name, bytes: read.bytes, mediaType };
 }
 
-/** Opens, accepts a drop, and saves one PDF or DOCX. It does not upload. */
+/** Opens, accepts a drop, and saves one PDF, DOCX, PPTX, or TXT. It does not upload. */
 export function createDocumentFiles(ports: DocumentFilePorts) {
   return {
     open: async (): Promise<DocumentFileChoice> => {
       const picked = await ports.pickFiles({
         multiple: false,
         maxSize: DOCUMENT_INPUT_LIMIT_BYTES,
-        filters: [{ name: t("deepl.documentFileFilter"), extensions: ["pdf", "docx"] }],
+        filters: [
+          { name: t("deepl.documentFileFilter"), extensions: ["pdf", "docx", "pptx", "txt"] },
+        ],
       });
       if (picked.length === 0) return { ok: false, reason: "cancelled" };
       if (picked.length > 1) return { ok: false, reason: "multiple" };

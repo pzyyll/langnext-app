@@ -27,7 +27,7 @@ impl AppPathsNative {
             );
             return false;
         }
-        match platform_open_folder(&folder) {
+        match platform_open_path(&folder) {
             Ok(()) => true,
             Err(error) => {
                 log::warn!(
@@ -48,6 +48,16 @@ impl AppPathsNative {
     pub fn open_folder(path: String) -> bool {
         open_existing_folder(&path)
     }
+
+    /// Opens an existing supported document file in the system's default application.
+    ///
+    /// # Rust
+    ///
+    /// Accepts existing regular files with `.pdf`, `.docx`, `.pptx`, or `.txt` extensions only.
+    /// Resolves false when missing, unsupported, a folder, or the platform cannot open it.
+    pub fn open_file(path: String) -> bool {
+        open_existing_document_file(&path)
+    }
 }
 
 fn logs_folder() -> Option<std::path::PathBuf> {
@@ -60,7 +70,7 @@ fn open_existing_folder(path: &str) -> bool {
         log::warn!("There is no folder to open at `{}`.", folder.display());
         return false;
     }
-    match platform_open_folder(&folder) {
+    match platform_open_path(&folder) {
         Ok(()) => true,
         Err(error) => {
             log::warn!("Could not open the folder `{}`: {error}", folder.display());
@@ -69,8 +79,33 @@ fn open_existing_folder(path: &str) -> bool {
     }
 }
 
+fn is_openable_document_extension(path: &std::path::Path) -> bool {
+    let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "pdf" | "docx" | "pptx" | "txt"
+    )
+}
+
+fn open_existing_document_file(path: &str) -> bool {
+    let file = std::path::PathBuf::from(path.trim());
+    if file.as_os_str().is_empty() || !file.is_file() || !is_openable_document_extension(&file) {
+        log::warn!("There is no supported document file to open.");
+        return false;
+    }
+    match platform_open_path(&file) {
+        Ok(()) => true,
+        Err(error) => {
+            log::warn!("Could not open the document file: {error}");
+            false
+        }
+    }
+}
+
 #[cfg(windows)]
-fn platform_open_folder(folder: &std::path::Path) -> Result<(), String> {
+fn platform_open_path(target: &std::path::Path) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR, w};
@@ -80,7 +115,7 @@ fn platform_open_folder(folder: &std::path::Path) -> Result<(), String> {
         ShellExecuteW(
             None,
             w!("open"),
-            &HSTRING::from(folder.as_os_str()),
+            &HSTRING::from(target.as_os_str()),
             PCWSTR::null(),
             PCWSTR::null(),
             SW_SHOWNORMAL,
@@ -95,10 +130,10 @@ fn platform_open_folder(folder: &std::path::Path) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn platform_open_folder(folder: &std::path::Path) -> Result<(), String> {
-    // Finder opens the folder through LaunchServices, which needs no window state of its own.
+fn platform_open_path(target: &std::path::Path) -> Result<(), String> {
+    // LaunchServices opens the folder in Finder or the file in its default viewer.
     let status = std::process::Command::new("open")
-        .arg(folder)
+        .arg(target)
         .status()
         .map_err(|error| error.to_string())?;
     if status.success() {
@@ -109,13 +144,16 @@ fn platform_open_folder(folder: &std::path::Path) -> Result<(), String> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn platform_open_folder(_folder: &std::path::Path) -> Result<(), String> {
-    Err("Only Windows and macOS open a folder in the file manager.".to_owned())
+fn platform_open_path(_target: &std::path::Path) -> Result<(), String> {
+    Err("Only Windows and macOS open paths in the system shell.".to_owned())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::open_existing_folder;
+    use super::{
+        is_openable_document_extension, open_existing_document_file, open_existing_folder,
+    };
+    use std::path::Path;
 
     #[test]
     fn a_missing_or_non_folder_path_does_not_open() {
@@ -129,5 +167,26 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         assert!(!open_existing_folder(&file.to_string_lossy()));
         let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn document_open_file_rejects_missing_folders_and_unsupported_extensions() {
+        assert!(!open_existing_document_file(""));
+        assert!(!open_existing_document_file("   "));
+        assert!(!open_existing_document_file(
+            &std::env::temp_dir().to_string_lossy()
+        ));
+
+        let exe = std::env::temp_dir().join("langnext-disallowed-test.exe");
+        std::fs::write(&exe, b"mz").unwrap();
+        assert!(!open_existing_document_file(&exe.to_string_lossy()));
+        let _ = std::fs::remove_file(&exe);
+
+        assert!(is_openable_document_extension(Path::new("report.pdf")));
+        assert!(is_openable_document_extension(Path::new("guide.DOCX")));
+        assert!(is_openable_document_extension(Path::new("deck.pptx")));
+        assert!(is_openable_document_extension(Path::new("notes.txt")));
+        assert!(!is_openable_document_extension(Path::new("legacy.doc")));
+        assert!(!is_openable_document_extension(Path::new("script.ps1")));
     }
 }

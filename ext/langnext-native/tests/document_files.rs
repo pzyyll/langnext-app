@@ -36,7 +36,19 @@ fn reads_a_document_and_stops_when_the_stream_grows_past_the_limit() {
         DocumentReadStatus::Empty
     );
 
-    let notes = dir.path().join("secret.txt");
+    let pptx = dir.path().join("slides.pptx");
+    fs::write(&pptx, b"PK\x03\x04").unwrap();
+    let read_pptx = read_document_file(&pptx, 10);
+    assert_eq!(read_pptx.status, DocumentReadStatus::Read);
+    assert_eq!(read_pptx.name.as_deref(), Some("slides.pptx"));
+
+    let txt = dir.path().join("notes.txt");
+    fs::write(&txt, b"hello").unwrap();
+    let read_txt = read_document_file(&txt, 10);
+    assert_eq!(read_txt.status, DocumentReadStatus::Read);
+    assert_eq!(read_txt.name.as_deref(), Some("notes.txt"));
+
+    let notes = dir.path().join("secret.doc");
     fs::write(&notes, b"deepl-secret-key").unwrap();
     let rejected = read_document_file(&notes, 100);
     assert_eq!(rejected.status, DocumentReadStatus::Unsupported);

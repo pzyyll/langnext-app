@@ -1208,23 +1208,87 @@ deepl:
     server: DeepL is unavailable right now.
     invalidResponse: DeepL returned an unreadable response.
     unsupportedLanguage: DeepL does not support this language.
-  documentFileFilter: PDF and DOCX
+  documentFileFilter: PDF, DOCX, PPTX, TXT
 documentTranslation:
   title: Document translation
-  account: Account
+  account: DeepL account
   source: Source
-  target: Target
-  open: Open
-  start: Start
+  target: Target language
+  swapLanguages: Swap languages
+  open: Choose local file
+  replaceFile: Replace file
+  removeFile: Remove
+  start: Translate
   saveAs: Save as
   translateAnother: Translate another
   checkAgain: Check again
-  openResult: Open
-  openPresets: Presets
+  openResult: Open file
+  showInFolder: Show in folder
+  openPresets: Manage presets
+  setupDeepL: Set up DeepL
+  enableDocumentTranslation: Turn on document translation
   characterLimit: 50,000 characters
-  empty: Open a PDF or DOCX
+  empty: Open or drop a PDF, DOCX, PPTX, or TXT
+  emptySub: Preserves layout and formatting after translation
+  dropHint: Drop document here
+  footerSelectHint: Select a document and target language
+  footerSelectTargetHint: Select a target language
+  footerSelectFileHint: Choose or drop a document
+  footerSelectAccountHint: Select a DeepL account
+  footerReadyHint: Minimum charge 50,000 characters
+  footerReadySaveHint: Translation complete. Save a copy to keep the result.
+  billedCharacters: "%{count} characters billed"
   noPreset: Set up a DeepL account
+  noPresetDescription: Connect a DeepL account or API key to drop files and export layout-preserved translations.
   optIn: Turn on document translation
+  optInDescription: Enable document translation on a DeepL preset to drop files and export layout-preserved translations.
+  lockedHint: Complete account setup to drop PDF, DOCX, PPTX, or TXT files here
+  steps:
+    bindTitle: Bind engine account
+    bindDescription: Enter a DeepL Free or Pro key
+    languageTitle: Choose target language
+    languageDescription: Auto-detects source across supported languages
+    exportTitle: Keep layout on export
+    exportDescription: Preserves tables, fonts, and paragraphs
+  quota:
+    check: Check quota
+    loading: Reading quota…
+    remaining: "%{count} chars left"
+    usedUnlimited: "%{count} chars used"
+    unavailable: Quota unavailable
+    tooltipDetail: "Used %{used} / %{limit} characters"
+    tooltipUnlimited: No monthly character limit
+    tooltipLow: Remaining quota is below the 50,000-character document minimum
+    refresh: Refresh quota
+  setup:
+    createTitle: Set up DeepL account
+    enableTitle: Turn on document translation
+    defaultName: DeepL
+    nameLabel: Account name
+    namePlaceholder: e.g. DeepL Work
+    keyLabel: API key
+    keyPlaceholder: Paste your DeepL API key
+    billingNote: DeepL charges at least 50,000 characters per translated PDF, DOCX, or PPTX.
+    selectAccountLabel: DeepL account
+    addAnother: Set up a new API key instead
+    saveAndConnect: Save & connect
+    enableAction: Enable
+  history:
+    title: Recent translations
+    countOne: 1 document
+    countMany: "%{count} documents"
+    empty: Saved translations will appear here.
+    clear: Clear
+    remove: Remove from history
+    moreActions: "More actions for %{name}"
+    metaWithBilled: "%{source} → %{target} · %{billed} chars · %{time}"
+    metaWithSize: "%{source} → %{target} · %{size} · %{time}"
+    missingFile: The translated file could not be found. It may have been moved or deleted.
+    justNow: Just now
+    minutesAgo: "%{count}m ago"
+    hoursAgo: "%{count}h ago"
+    yesterday: Yesterday
+    daysAgo: "%{count}d ago"
   bytes: bytes
   phases:
     uploading: Uploading
@@ -1247,7 +1311,7 @@ documentTranslation:
   files:
     empty: This file is empty
     tooLarge: This file is too large
-    unsupported: Only PDF and DOCX files can be translated
+    unsupported: Only PDF, DOCX, PPTX, and TXT files can be translated
     multiple: Translate one file at a time
     directory: Folders cannot be translated
     link: Web links cannot be translated

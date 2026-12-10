@@ -27,6 +27,7 @@ import markdownOutlineIcon from "../../../assets/icons/markdown-outline.svg";
 import markdownSolidIcon from "../../../assets/icons/markdown-solid.svg";
 import mdiArrowCollapseIcon from "../../../assets/icons/mdi--arrow-collapse.svg";
 import mdiArrowLeftIcon from "../../../assets/icons/mdi--arrow-left.svg";
+import mdiArrowRightIcon from "../../../assets/icons/mdi--arrow-right.svg";
 import mdiArrowRightBottomIcon from "../../../assets/icons/mdi--arrow-right-bottom.svg";
 import mdiArrowTopLeftIcon from "../../../assets/icons/mdi--arrow-top-left.svg";
 import mdiArrowULeftTopIcon from "../../../assets/icons/mdi--arrow-u-left-top.svg";
@@ -39,20 +40,31 @@ import mdiCloseCircleIcon from "../../../assets/icons/mdi--close-circle.svg";
 import mdiCloseIcon from "../../../assets/icons/mdi--close.svg";
 import mdiContentCopyIcon from "../../../assets/icons/mdi--content-copy.svg";
 import mdiDeleteOutlineIcon from "../../../assets/icons/mdi--delete-outline.svg";
+import mdiDotsHorizontalIcon from "../../../assets/icons/mdi--dots-horizontal.svg";
+import mdiDownloadOutlineIcon from "../../../assets/icons/mdi--download-outline.svg";
+import mdiFileDocumentOutlineIcon from "../../../assets/icons/mdi--file-document-outline.svg";
 import mdiFileOutlineIcon from "../../../assets/icons/mdi--file-outline.svg";
+import mdiFileUploadOutlineIcon from "../../../assets/icons/mdi--file-upload-outline.svg";
 import mdiFlashIcon from "../../../assets/icons/mdi--flash.svg";
 import mdiFlashOutlineIcon from "../../../assets/icons/mdi--flash-outline.svg";
 import mdiFolderOutlineIcon from "../../../assets/icons/mdi--folder-outline.svg";
 import mdiFormatListBulletedIcon from "../../../assets/icons/mdi--format-list-bulleted.svg";
 import mdiHistoryIcon from "../../../assets/icons/mdi--history.svg";
+import mdiKeyOutlineIcon from "../../../assets/icons/mdi--key-outline.svg";
 import mdiLanguageMarkdownIcon from "../../../assets/icons/mdi--language-markdown.svg";
 import mdiLanguageMarkdownOutlineIcon from "../../../assets/icons/mdi--language-markdown-outline.svg";
 import mdiLightningBoltOutlineIcon from "../../../assets/icons/mdi--lightning-bolt-outline.svg";
+import mdiLockOutlineIcon from "../../../assets/icons/mdi--lock-outline.svg";
+import mdiNumeric1BoxOutlineIcon from "../../../assets/icons/mdi--numeric-1-box-outline.svg";
+import mdiNumeric2BoxOutlineIcon from "../../../assets/icons/mdi--numeric-2-box-outline.svg";
+import mdiNumeric3BoxOutlineIcon from "../../../assets/icons/mdi--numeric-3-box-outline.svg";
 import mdiOcrIcon from "../../../assets/icons/mdi--ocr.svg";
+import mdiOpenInNewIcon from "../../../assets/icons/mdi--open-in-new.svg";
 import mdiPauseIcon from "../../../assets/icons/mdi--pause.svg";
 import mdiPencilIcon from "../../../assets/icons/mdi--pencil.svg";
 import mdiPinOutlineIcon from "../../../assets/icons/mdi--pin-outline.svg";
 import mdiPinIcon from "../../../assets/icons/mdi--pin.svg";
+import mdiPlayIcon from "../../../assets/icons/mdi--play.svg";
 import mdiPlusIcon from "../../../assets/icons/mdi--plus.svg";
 import mdiRefreshIcon from "../../../assets/icons/mdi--refresh.svg";
 import mdiShareVariantOutlineIcon from "../../../assets/icons/mdi--share-variant-outline.svg";
@@ -62,6 +74,7 @@ import mdiSwapHorizontalIcon from "../../../assets/icons/mdi--swap-horizontal.sv
 import mdiTextRecognitionIcon from "../../../assets/icons/mdi--text-recognition.svg";
 import mdiTranslateIcon from "../../../assets/icons/mdi--translate.svg";
 import mdiTtsIcon from "../../../assets/icons/mdi--tts.svg";
+import mdiTuneVariantIcon from "../../../assets/icons/mdi--tune-variant.svg";
 import mdiVolumeHighIcon from "../../../assets/icons/mdi--volume-high.svg";
 import minusIcon from "../../../assets/icons/minus.svg";
 import pauseIcon from "../../../assets/icons/icon-park-outline--pause.svg";
@@ -105,6 +118,7 @@ const ICONS = {
   "markdown-solid": markdownSolidIcon,
   "mdi:arrow-collapse": mdiArrowCollapseIcon,
   "mdi:arrow-left": mdiArrowLeftIcon,
+  "mdi:arrow-right": mdiArrowRightIcon,
   "mdi:arrow-right-bottom": mdiArrowRightBottomIcon,
   "mdi:arrow-top-left": mdiArrowTopLeftIcon,
   "mdi:arrow-u-left-top": mdiArrowULeftTopIcon,
@@ -117,20 +131,31 @@ const ICONS = {
   "mdi:close-circle": mdiCloseCircleIcon,
   "mdi:content-copy": mdiContentCopyIcon,
   "mdi:delete-outline": mdiDeleteOutlineIcon,
+  "mdi:dots-horizontal": mdiDotsHorizontalIcon,
+  "mdi:download-outline": mdiDownloadOutlineIcon,
+  "mdi:file-document-outline": mdiFileDocumentOutlineIcon,
   "mdi:file-outline": mdiFileOutlineIcon,
+  "mdi:file-upload-outline": mdiFileUploadOutlineIcon,
   "mdi:flash": mdiFlashIcon,
   "mdi:flash-outline": mdiFlashOutlineIcon,
   "mdi:folder-outline": mdiFolderOutlineIcon,
   "mdi:format-list-bulleted": mdiFormatListBulletedIcon,
   "mdi:history": mdiHistoryIcon,
+  "mdi:key-outline": mdiKeyOutlineIcon,
   "mdi:language-markdown": mdiLanguageMarkdownIcon,
   "mdi:language-markdown-outline": mdiLanguageMarkdownOutlineIcon,
   "mdi:lightning-bolt-outline": mdiLightningBoltOutlineIcon,
+  "mdi:lock-outline": mdiLockOutlineIcon,
+  "mdi:numeric-1-box-outline": mdiNumeric1BoxOutlineIcon,
+  "mdi:numeric-2-box-outline": mdiNumeric2BoxOutlineIcon,
+  "mdi:numeric-3-box-outline": mdiNumeric3BoxOutlineIcon,
   "mdi:ocr": mdiOcrIcon,
+  "mdi:open-in-new": mdiOpenInNewIcon,
   "mdi:pause": mdiPauseIcon,
   "mdi:pencil": mdiPencilIcon,
   "mdi:pin": mdiPinIcon,
   "mdi:pin-outline": mdiPinOutlineIcon,
+  "mdi:play": mdiPlayIcon,
   "mdi:plus": mdiPlusIcon,
   "mdi:refresh": mdiRefreshIcon,
   "mdi:share-variant-outline": mdiShareVariantOutlineIcon,
@@ -140,6 +165,7 @@ const ICONS = {
   "mdi:text-recognition": mdiTextRecognitionIcon,
   "mdi:translate": mdiTranslateIcon,
   "mdi:tts": mdiTtsIcon,
+  "mdi:tune-variant": mdiTuneVariantIcon,
   "mdi:volume-high": mdiVolumeHighIcon,
   minus: minusIcon,
   pause: pauseIcon,
