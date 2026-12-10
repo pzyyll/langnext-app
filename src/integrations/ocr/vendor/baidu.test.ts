@@ -109,6 +109,7 @@ function createHarness(
     request: RecordedRequest,
     index: number,
   ) => HttpResponseLike | Promise<HttpResponseLike>,
+  clientOptions: { suppressContent?: boolean } = {},
 ) {
   const requests: RecordedRequest[] = [];
   const fetchImpl: FetchLike = async (url, init) => {
@@ -123,7 +124,7 @@ function createHarness(
     requests.push(request);
     return respond(request, requests.length - 1);
   };
-  return { requests, client: createBaiduOcrClient({ fetchImpl }) };
+  return { requests, client: createBaiduOcrClient({ fetchImpl, ...clientOptions }) };
 }
 
 function recognizedText(): unknown {
@@ -714,4 +715,41 @@ test("baidu ocr: times out during the OCR body without returning text", async ()
   expect(result).toEqual({ status: "failed", failure: "timeout" });
   expect(harness.requests).toHaveLength(2);
   expect(JSON.stringify(result).includes("Late")).toBe(false);
+});
+
+test("baidu ocr: a suppressed layout call logs neither the image nor the recognized text", async () => {
+  const sentinel = "Private layout line";
+  const previousLevel = logLevel();
+  setLogLevel("info");
+  const info = capture("info");
+  const debug = capture("debug");
+  const harness = createHarness(
+    (_request, index) => {
+      if (index === 0) return streamJsonResponse({ access_token: ACCESS_TOKEN });
+      return streamJsonResponse({
+        words_result: [{ words: sentinel, location: { left: 1, top: 1, width: 8, height: 8 } }],
+        words_result_num: 1,
+      });
+    },
+    { suppressContent: true },
+  );
+
+  try {
+    const result = await harness.client.recognizeLayout({
+      operation: "general",
+      credentials: { apiKey: API_KEY, secretKey: SECRET_KEY },
+      png: PNG,
+    });
+    expect(result).toMatchObject({ status: "recognized", text: sentinel });
+    const logged = [...info.calls, ...debug.calls]
+      .map((entry) => entry.map((value) => String(value)).join(" "))
+      .join("\n");
+    expect(logged).not.toContain(sentinel);
+    expect(logged).not.toContain(Buffer.from(PNG).toString("base64"));
+    expect(logged).not.toContain(ACCESS_TOKEN);
+  } finally {
+    info.restore();
+    debug.restore();
+    setLogLevel(previousLevel);
+  }
 });

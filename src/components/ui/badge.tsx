@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { Icon, type IconName, type IconTone } from "./icon";
 import { buildTooltip } from "./tooltip";
 
 export type BadgeTone = "neutral" | "primary" | "success" | "warning" | "destructive";
@@ -6,6 +7,8 @@ export type BadgeTone = "neutral" | "primary" | "success" | "warning" | "destruc
 interface BadgeProps {
   testID?: string;
   label: string;
+  /** A leading glyph, for a state that reads as verified (a composed result). */
+  icon?: IconName;
   tone?: BadgeTone;
   dot?: boolean;
   pill?: boolean;
@@ -31,6 +34,14 @@ const TEXT_CLASSES: Record<BadgeTone, string> = {
   destructive: "text-xs font-medium text-destructive",
 };
 
+const ICON_TONES: Record<BadgeTone, IconTone> = {
+  neutral: "secondary-foreground",
+  primary: "foreground",
+  success: "success",
+  warning: "warning",
+  destructive: "destructive",
+};
+
 const DOT_CLASSES: Record<BadgeTone, string> = {
   neutral: "bg-muted-foreground",
   primary: "bg-primary",
@@ -48,8 +59,13 @@ export function Badge(props: BadgeProps) {
       tooltip={props.tooltip ? buildTooltip(props.tooltip, "top") : undefined}
       class={`${props.truncate ? "min-w-0 shrink" : "shrink-0"} flex-row items-center gap-1.5 ${props.pill ? "rounded-full px-2" : "rounded-md px-1.5"} py-0.5 ${CONTAINER_CLASSES[tone()]} ${props.class ?? ""}`}
     >
-      <If when={props.dot}>
-        <View class={`size-1.5 shrink-0 rounded-full ${DOT_CLASSES[tone()]}`} />
+      <If when={props.dot || props.icon !== undefined}>
+        <If
+          when={props.icon !== undefined}
+          else={<View class={`size-1.5 shrink-0 rounded-full ${DOT_CLASSES[tone()]}`} />}
+        >
+          <Icon name={props.icon!} tone={ICON_TONES[tone()]} class="size-3 shrink-0" />
+        </If>
       </If>
       <Text class={`${TEXT_CLASSES[tone()]} ${props.truncate ? "truncate" : ""}`}>
         {props.label}

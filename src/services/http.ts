@@ -89,6 +89,91 @@ export function createHttpFetch(options: CreateHttpFetchOptions): FetchLike {
   };
 }
 
+/** A local resource URL: `data:` and `asset:` reads never leave the machine. */
+const DATA_RESOURCE_URL = /^data:/i;
+const ASSET_RESOURCE_URL = /^asset:/i;
+
+/**
+ * Reads one local resource URL with a byte bound, refusing every other scheme so a
+ * provider or vendor URL can never be reached through this path. A `data:` URL, such
+ * as the one `Clipboard.readImage` gives, is decoded here: it is never sent to the
+ * network stack. A shipped `asset:` file goes through the transport's asset read.
+ */
+export async function readLocalResourceBytes(
+  url: string,
+  limit: number,
+  options: { fetchImpl?: FetchLike } = {},
+): Promise<Uint8Array | "tooLarge" | "failed"> {
+  const trimmed = url.trim();
+  if (DATA_RESOURCE_URL.test(trimmed)) return decodeDataResource(trimmed, limit);
+  if (!ASSET_RESOURCE_URL.test(trimmed)) return "failed";
+  const send = createHttpFetch({
+    fetchImpl: options.fetchImpl,
+    scope: "services/local-resource",
+    logBodies: false,
+  });
+  const controller = new AbortController();
+  try {
+    const response = await send(trimmed, {
+      method: "GET",
+      headers: {},
+      redirect: "error",
+      signal: controller.signal,
+    });
+    if (!response.ok || !response.body) return "failed";
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const next = await reader.read();
+        if (next.done) break;
+        const value = next.value;
+        if (!value || value.byteLength === 0) continue;
+        total += value.byteLength;
+        if (total > limit) return "tooLarge";
+        chunks.push(value);
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    if (total === 0) return "failed";
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return bytes;
+  } catch {
+    return "failed";
+  }
+}
+
+/** Decodes one `data:` URL without allocating more than `limit` bytes. */
+function decodeDataResource(url: string, limit: number): Uint8Array | "tooLarge" | "failed" {
+  const comma = url.indexOf(",");
+  if (comma === -1) return "failed";
+  const meta = url.slice(5, comma);
+  const payload = url.slice(comma + 1);
+  const base64 = /;base64$/i.test(meta);
+  try {
+    if (base64) {
+      // Three bytes per four base64 characters: bound the decoded size first.
+      if (Math.floor((payload.length * 3) / 4) > limit + 2) return "tooLarge";
+      const bytes = Uint8Array.from(Buffer.from(payload, "base64"));
+      if (bytes.byteLength > limit) return "tooLarge";
+      return bytes.byteLength === 0 ? "failed" : bytes;
+    }
+    if (payload.length > limit) return "tooLarge";
+    const bytes = new TextEncoder().encode(decodeURIComponent(payload));
+    if (bytes.byteLength > limit) return "tooLarge";
+    return bytes.byteLength === 0 ? "failed" : bytes;
+  } catch {
+    return "failed";
+  }
+}
+
 function hasCredentialHeader(headers: Record<string, string>): boolean {
   return Object.keys(headers).some((name) => isCredentialName(name));
 }

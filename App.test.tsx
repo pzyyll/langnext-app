@@ -1,5 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { appInfo } from "nsh";
+import { IMAGE_HISTORY_STORAGE_KEY } from "./src/features/image-translation/history";
+import { deepLCredentialStorageKey, PRESETS_STORAGE_KEY } from "./src/features/presets/store";
 
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 const transparencySwitch = "role:switch[Transparent title bar]";
@@ -223,6 +225,71 @@ test("opens the models page from the sidebar", async () => {
   expect(app.shows("id:models-page")).toBe(true);
   expect(app.texts()).toContain("Models");
   expect(app.texts()).not.toContain("Appearance");
+});
+
+test("opens Images between Documents and Presets and keeps each history separate", async () => {
+  const app = await open("./App.tsx", {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: "account",
+            name: "Work",
+            enabled: true,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            engine: {
+              kind: "deepl",
+              credentialRef: "account-ref",
+              documentTranslationEnabled: true,
+            },
+          },
+        ],
+      }),
+      [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+      [IMAGE_HISTORY_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: "shot",
+            fileName: "menu.png",
+            ocrChannelLabel: "Baidu OCR",
+            presetId: null,
+            presetName: "Work",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            sourcePath: "C:\\Shots\\menu.png",
+            resultPath: "C:\\Shots\\menu.de.png",
+            format: "png",
+            width: 420,
+            height: 190,
+            sourceText: "File",
+            targetText: "Datei",
+            translatedAt: "2026-12-10T09:00:00.000Z",
+          },
+        ],
+      }),
+    },
+  });
+  expect(app.shows("id:models-page")).toBe(true);
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-translation-page");
+  expect(app.shows("id:image-history-section")).toBe(false);
+  expect(app.texts()).not.toContain("menu.png");
+  await app.press("id:nav-image-translation");
+  await app.waitFor("id:image-drop");
+  await app.waitFor("id:image-history-section");
+  expect(app.texts()).toContain("menu.png");
+  expect(app.shows("id:document-translation-page")).toBe(false);
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-translation-page");
+  expect(app.shows("id:image-history-section")).toBe(false);
+  await app.press("id:nav-presets");
+  await app.waitFor("id:presets-page");
+  expect(app.shows("id:image-history-section")).toBe(false);
 });
 
 test("shows the sidebar tooltip on hover", async () => {

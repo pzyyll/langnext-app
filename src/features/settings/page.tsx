@@ -122,6 +122,11 @@ function sectionLabelKey(groups: readonly SettingsGroup[], section: string): Tra
 
 const selectedSection = signal<string>("general");
 
+/** Opens Settings at `section` the next time it shows; the shell calls it before navigating. */
+export function selectSettingsSection(section: string): void {
+  selectedSection.set(section);
+}
+
 type CapabilitySectionId = "language-detection" | "dictionary" | "ocr" | "tts";
 
 interface CapabilitySectionMeta {

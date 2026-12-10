@@ -6,16 +6,23 @@ import cubeSolidIcon from "../../assets/icons/mdi--cube.svg";
 import profileOutlineIcon from "../../assets/icons/mdi--list-box-outline.svg";
 import profileSolidIcon from "../../assets/icons/mdi--list-box.svg";
 import documentIcon from "../../assets/icons/mdi--file-outline.svg";
+import imageIcon from "../../assets/icons/mdi--image-outline.svg";
 import settingsOutlineIcon from "../../assets/icons/mdi--settings-outline.svg";
 import settingsSolidIcon from "../../assets/icons/mdi--settings.svg";
 import { motion } from "./motion";
 
-export type SidebarPage = "models" | "document-translation" | "presets" | "settings";
+export type SidebarPage =
+  | "models"
+  | "document-translation"
+  | "image-translation"
+  | "presets"
+  | "settings";
 
 interface SidebarProps {
   page: SidebarPage;
   onSelectModels: () => void;
   onSelectDocuments: () => void;
+  onSelectImages: () => void;
   onSelectPresets: () => void;
   onSelectSettings: () => void;
 }
@@ -104,6 +111,14 @@ export function Sidebar(props: SidebarProps) {
           onPress={() => props.onSelectDocuments()}
         >
           <NavIcon outline={documentIcon} selected={props.page === "document-translation"} />
+        </SidebarItem>
+        <SidebarItem
+          destination="image-translation"
+          label={t("nav.images")}
+          selected={props.page === "image-translation"}
+          onPress={() => props.onSelectImages()}
+        >
+          <NavIcon outline={imageIcon} selected={props.page === "image-translation"} />
         </SidebarItem>
         <SidebarItem
           destination="presets"

@@ -1,22 +1,22 @@
 import { t, type TranslationKey } from "nsh/i18n";
-import type { OcrChannelOutcome, OcrRecognizeInput } from "../../integrations/ocr/recognition";
 import {
   runChain,
   type CapabilityChannelDefinition,
   type ChannelBinding,
   type ChainStepOutcome,
   type CredentialRecord,
-  type HostModels,
   type HostServices,
 } from "../../framework/integrations";
-import { aiClient } from "../../modules/ai/runtime/client";
+import {
+  OCR_MAX_IMAGE_BYTES,
+  type OcrChannelOutcome,
+  type OcrRecognizeInput,
+} from "../../integrations/ocr/recognition";
 import { createLogger } from "../../services/log";
-import { toResolvedModelRoute } from "../models/host-models";
-import { resolveSavedModelRequest } from "../models/store";
+import { ocrHostServices } from "./host";
 import { ocrChannels } from "./store";
 
-/** Largest PNG accepted for one upload; a bigger selection asks for a smaller region. */
-export const OCR_MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+export { OCR_MAX_IMAGE_BYTES };
 
 export type OcrRecognitionOutcome =
   | { status: "recognized"; text: string }
@@ -52,18 +52,8 @@ const log = createLogger("ocr/recognize");
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
-/** Saved-model access for one recognition call; the routes come from the models store. */
-const ocrHostModels: HostModels = {
-  resolveSaved: async (modelId, purpose) =>
-    toResolvedModelRoute(await resolveSavedModelRequest(modelId, purpose)),
-  generateText: (connection, request, options) =>
-    aiClient.generateText(connection, request, options),
-  generateTextFromImage: (connection, request, options) =>
-    aiClient.generateTextFromImage(connection, request, options),
-};
-
 function hostServices(credential: CredentialRecord | null): HostServices {
-  return { credential, models: ocrHostModels, log };
+  return ocrHostServices(credential, log);
 }
 
 function hasPngSignature(bytes: Uint8Array): boolean {
@@ -167,6 +157,9 @@ async function runEntry(
         kind: "failed",
         failure: definition.failureKey(result.failure) ?? "ocr.failure.failed",
       };
+    case "recognized_layout":
+      // Recognized positions cannot answer a text-only screenshot request.
+      return { kind: "done", value: { status: "recognized", text: result.text } };
   }
 }
 

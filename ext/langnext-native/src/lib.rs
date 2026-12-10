@@ -8,6 +8,7 @@ pub mod dictionary;
 pub mod document_files;
 pub mod document_history;
 mod document_sample;
+pub mod image_translation;
 pub mod local_document;
 pub mod model_files;
 pub mod onnx_runtime;
@@ -30,6 +31,7 @@ fn native(registry: &mut Registry) {
     registry.module::<dictionary::DictionaryNative>();
     registry.module::<document_files::DocumentFilesNative>();
     registry.module::<document_history::DocumentHistoryNative>();
+    registry.module::<image_translation::ImageTranslationNative>();
     registry.module::<local_document::LocalDocumentNative>();
     registry.register::<dictionary::DictionaryResourceView>();
     registry.module::<paddle_ocr::PaddleOcrNative>();

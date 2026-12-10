@@ -50,8 +50,11 @@ export interface TranslateWithPresetInput {
 }
 
 export interface TranslateWithPresetOptions {
-  /** Document text uses redacted transports; ordinary Quick Translate omits this policy. */
-  privacy?: "document";
+  /**
+   * Marks text that must stay out of logs: document jobs and image translation
+   * both use the redacted transports. Ordinary Quick Translate omits this policy.
+   */
+  privacy?: "document" | "image";
   signal?: AbortSignal;
   timeoutMs?: number;
   resolveModelRequest?: (modelId: string) => Promise<SavedModelRequestResolution>;
@@ -213,7 +216,7 @@ async function translateWithDeepL(
 
   const runDeepL =
     options.deepLTranslate ??
-    createDeepLClient({ privatePayloads: options.privacy === "document" }).translate;
+    createDeepLClient({ privatePayloads: options.privacy !== undefined }).translate;
   try {
     const text = await runDeepL(
       {
@@ -276,7 +279,7 @@ async function translateWithDeepLX(
 
   const runTranslate =
     options.deepLXTranslate ??
-    createDeepLXClient({ privatePayloads: options.privacy === "document" }).translate;
+    createDeepLXClient({ privatePayloads: options.privacy !== undefined }).translate;
   try {
     const text = await runTranslate(
       {
@@ -335,7 +338,7 @@ async function translateWithGoogleCloud(
   const runTranslate =
     options.googleCloudTranslate ??
     createGoogleCloudTranslateClient({
-      privatePayloads: options.privacy === "document",
+      privatePayloads: options.privacy !== undefined,
     }).translate;
   const recordUsage = options.recordGoogleCloudUsage ?? googleCloudUsageStore.record;
   try {
@@ -382,7 +385,7 @@ async function translateWithGoogleWeb(
 ): Promise<TranslateWithPresetResult> {
   const runTranslate =
     options.googleWebTranslate ??
-    createGoogleWebTranslateClient({ privatePayloads: options.privacy === "document" }).translate;
+    createGoogleWebTranslateClient({ privatePayloads: options.privacy !== undefined }).translate;
   try {
     const text = await runTranslate(
       {
@@ -470,7 +473,7 @@ async function executePresetTranslation(
   const resolveModel = options.resolveModelRequest ?? resolveSavedModelRequest;
   const runGeneration =
     options.streamText ??
-    (options.privacy === "document" ? privateAiClient.streamText : aiClient.streamText);
+    (options.privacy !== undefined ? privateAiClient.streamText : aiClient.streamText);
   let lastFailure: string | null = null;
   let lastFailureKind: ProviderErrorKind | undefined;
 
@@ -550,7 +553,7 @@ export async function translateWithPreset(
   options: TranslateWithPresetOptions = {},
 ): Promise<TranslateWithPresetResult> {
   const result = await executePresetTranslation(input, options);
-  if (options.privacy === "document" || result.ok || result.failureKind === undefined) {
+  if (options.privacy !== undefined || result.ok || result.failureKind === undefined) {
     return result;
   }
   // Preserve the exact ordinary Quick Translate result shape for existing callers.

@@ -38,7 +38,9 @@ import mdiChevronRightIcon from "../../../assets/icons/mdi--chevron-right.svg";
 import mdiChevronUpIcon from "../../../assets/icons/mdi--chevron-up.svg";
 import mdiCloseCircleIcon from "../../../assets/icons/mdi--close-circle.svg";
 import mdiCloseIcon from "../../../assets/icons/mdi--close.svg";
+import mdiCompareIcon from "../../../assets/icons/mdi--compare.svg";
 import mdiContentCopyIcon from "../../../assets/icons/mdi--content-copy.svg";
+import mdiContentPasteIcon from "../../../assets/icons/mdi--content-paste.svg";
 import mdiDeleteOutlineIcon from "../../../assets/icons/mdi--delete-outline.svg";
 import mdiDotsHorizontalIcon from "../../../assets/icons/mdi--dots-horizontal.svg";
 import mdiDownloadOutlineIcon from "../../../assets/icons/mdi--download-outline.svg";
@@ -50,6 +52,8 @@ import mdiFlashOutlineIcon from "../../../assets/icons/mdi--flash-outline.svg";
 import mdiFolderOutlineIcon from "../../../assets/icons/mdi--folder-outline.svg";
 import mdiFormatListBulletedIcon from "../../../assets/icons/mdi--format-list-bulleted.svg";
 import mdiHistoryIcon from "../../../assets/icons/mdi--history.svg";
+import mdiImageOutlineIcon from "../../../assets/icons/mdi--image-outline.svg";
+import mdiImagePlusIcon from "../../../assets/icons/mdi--image-plus.svg";
 import mdiKeyOutlineIcon from "../../../assets/icons/mdi--key-outline.svg";
 import mdiLanguageMarkdownIcon from "../../../assets/icons/mdi--language-markdown.svg";
 import mdiLanguageMarkdownOutlineIcon from "../../../assets/icons/mdi--language-markdown-outline.svg";
@@ -129,7 +133,9 @@ const ICONS = {
   "mdi:chevron-up": mdiChevronUpIcon,
   "mdi:close": mdiCloseIcon,
   "mdi:close-circle": mdiCloseCircleIcon,
+  "mdi:compare": mdiCompareIcon,
   "mdi:content-copy": mdiContentCopyIcon,
+  "mdi:content-paste": mdiContentPasteIcon,
   "mdi:delete-outline": mdiDeleteOutlineIcon,
   "mdi:dots-horizontal": mdiDotsHorizontalIcon,
   "mdi:download-outline": mdiDownloadOutlineIcon,
@@ -141,6 +147,8 @@ const ICONS = {
   "mdi:folder-outline": mdiFolderOutlineIcon,
   "mdi:format-list-bulleted": mdiFormatListBulletedIcon,
   "mdi:history": mdiHistoryIcon,
+  "mdi:image-outline": mdiImageOutlineIcon,
+  "mdi:image-plus": mdiImagePlusIcon,
   "mdi:key-outline": mdiKeyOutlineIcon,
   "mdi:language-markdown": mdiLanguageMarkdownIcon,
   "mdi:language-markdown-outline": mdiLanguageMarkdownOutlineIcon,

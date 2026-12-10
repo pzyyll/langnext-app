@@ -33,7 +33,10 @@ interface Harness {
   }>;
 }
 
-function createHarness(fetchImpl?: FetchLike): Harness {
+function createHarness(
+  fetchImpl?: FetchLike,
+  options: { privateFetchImpl?: FetchLike } = {},
+): Harness {
   const requests: Harness["requests"] = [];
   const registry = createAiRegistry();
   registry.registerProtocol(openAIChatProtocol);
@@ -61,6 +64,9 @@ function createHarness(fetchImpl?: FetchLike): Harness {
     client: createAiClient({
       registry,
       http: createJsonHttpClient({ fetchImpl: fetchImpl ?? capture }),
+      privateHttp: createJsonHttpClient({
+        fetchImpl: options.privateFetchImpl ?? fetchImpl ?? capture,
+      }),
     }),
     requests,
   };
@@ -1930,4 +1936,40 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
   expect(gatewayHarness.requests[0]!.url).toBe(
     "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=AIza-gw",
   );
+});
+
+test("ai client: a private-payload call keeps its content on the private transport", async () => {
+  const publicRequests: string[] = [];
+  const privateRequests: string[] = [];
+  const answer =
+    (target: string[]): FetchLike =>
+    async (url) => {
+      target.push(url);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/json" },
+        json: async () => ({ choices: [{ message: { content: "private answer" } }] }),
+      };
+    };
+  const harness = createHarness(answer(publicRequests), {
+    privateFetchImpl: answer(privateRequests),
+  });
+
+  const text = await harness.client.generateText(
+    input(),
+    { modelId: "model-a", system: "Translate", user: "Sentinel 4711" },
+    { privatePayloads: true },
+  );
+  expect(text).toBe("private answer");
+  expect(publicRequests).toEqual([]);
+  expect(privateRequests).toHaveLength(1);
+
+  await harness.client.generateText(input(), {
+    modelId: "model-a",
+    system: "Translate",
+    user: "Ordinary",
+  });
+  expect(publicRequests).toHaveLength(1);
+  expect(privateRequests).toHaveLength(1);
 });
