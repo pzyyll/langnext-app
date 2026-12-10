@@ -102,7 +102,7 @@ fn open_existing_document_file(path: &str) -> bool {
         return false;
     }
     let opened = if is_markdown_path(&file) {
-        platform_open_text_path(&file)
+        platform_open_markdown_path(&file)
     } else {
         platform_open_path(&file)
     };
@@ -113,6 +113,73 @@ fn open_existing_document_file(path: &str) -> bool {
             false
         }
     }
+}
+
+#[cfg(windows)]
+fn platform_open_markdown_path(target: &std::path::Path) -> Result<(), String> {
+    match platform_open_default_with_exit_check(target) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            log::warn!("Markdown default application failed: {error}; using a text editor.");
+            platform_open_text_path(target)
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn platform_open_markdown_path(target: &std::path::Path) -> Result<(), String> {
+    match platform_open_path(target) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            log::warn!("Markdown default application failed: {error}; using a text editor.");
+            platform_open_text_path(target)
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn platform_open_markdown_path(target: &std::path::Path) -> Result<(), String> {
+    platform_open_path(target)
+}
+
+#[cfg(windows)]
+fn platform_open_default_with_exit_check(target: &std::path::Path) -> Result<(), String> {
+    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+
+    let file = HSTRING::from(target.as_os_str());
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("open"),
+        lpFile: PCWSTR(file.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // SAFETY: info and file stay alive for the call and the returned process handle.
+    unsafe { ShellExecuteExW(&mut info) }.map_err(|error| error.to_string())?;
+    if info.hProcess.is_invalid() {
+        return Ok(());
+    }
+    // A broken Markdown association can start a script host that exits at once with an error.
+    let wait = unsafe { WaitForSingleObject(info.hProcess, 1_000) };
+    let result = if wait == WAIT_TIMEOUT {
+        Ok(())
+    } else if wait == WAIT_OBJECT_0 {
+        let mut code = 0_u32;
+        match unsafe { GetExitCodeProcess(info.hProcess, &mut code) } {
+            Ok(()) if code == 0 => Ok(()),
+            Ok(()) => Err(format!("default application exited with code {code}")),
+            Err(error) => Err(error.to_string()),
+        }
+    } else {
+        Err(format!("default application wait failed ({})", wait.0))
+    };
+    let _ = unsafe { CloseHandle(info.hProcess) };
+    result
 }
 
 #[cfg(windows)]
