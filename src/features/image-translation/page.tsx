@@ -550,70 +550,142 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
             </View>
           </View>
 
-          <View
-            testID="image-drop"
-            onFileDragEnter={() => {
-              if (!locked()) dragging.set(true);
-            }}
-            onFileDragLeave={() => dragging.set(false)}
-            onFileDrop={(event) => {
-              dragging.set(false);
-              void handleDrop(event);
-            }}
-            class={`${motion.navigationFeedback} rounded-xl border border-dashed px-4 py-3 ${
-              dragging() && !locked()
-                ? "border-brand bg-brand-soft"
-                : "border-border bg-surface-subtle"
-            }`}
-          >
-            <View class="flex-row flex-wrap items-center justify-between gap-3">
-              <View class="min-w-0 flex-row items-center gap-3">
-                <View class="size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card">
-                  <Icon name="mdi:image-plus" tone="brand" class="size-4 shrink-0" />
-                </View>
-                <View class="min-w-0 items-start gap-0.5">
-                  <Text class="truncate text-sm font-semibold text-foreground">
-                    {dragging()
-                      ? t("imageTranslation.dropHint")
-                      : t("imageTranslation.dropTitle", { shortcut: shortcutLabel() })}
-                  </Text>
-                  <Text
-                    testID="image-file-name"
-                    class="truncate text-xs text-muted-foreground tabular-nums"
-                  >
-                    {currentImageLine()}
-                  </Text>
+          <If
+            when={hasImage()}
+            else={
+              <View
+                testID="image-drop"
+                onFileDragEnter={() => dragging.set(true)}
+                onFileDragLeave={() => dragging.set(false)}
+                onFileDrop={(event) => {
+                  dragging.set(false);
+                  void handleDrop(event);
+                }}
+                class={`${motion.navigationFeedback} overflow-hidden rounded-xl border bg-card ${
+                  dragging() ? "border-brand" : "border-border"
+                }`}
+              >
+                <View
+                  class={`m-4 min-h-72 flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-6 py-8 ${
+                    dragging() ? "border-brand bg-brand-soft" : "border-border bg-surface-subtle"
+                  }`}
+                >
+                  <View class="size-12 items-center justify-center rounded-xl border border-border bg-card shadow-control">
+                    <Icon name="mdi:image-plus" tone="brand" class="size-6 shrink-0" />
+                  </View>
+                  <View class="max-w-md items-center gap-1">
+                    <Text class="text-center text-base font-semibold text-foreground">
+                      {t("imageTranslation.emptyTitle")}
+                    </Text>
+                    <Text class="text-center text-xs text-muted-foreground">
+                      {t("imageTranslation.emptyHint", { shortcut: shortcutLabel() })}
+                    </Text>
+                  </View>
+                  <View class="flex-row flex-wrap items-center justify-center gap-2">
+                    <Button
+                      testID="image-open"
+                      variant="primary"
+                      size="md"
+                      accessibilityLabel={t("imageTranslation.openFile")}
+                      onPress={() => void handleChoose()}
+                    >
+                      <Icon
+                        name="mdi:folder-outline"
+                        tone="primary-foreground"
+                        class="size-4 shrink-0"
+                      />
+                      <Text class="text-sm font-medium text-primary-foreground">
+                        {t("imageTranslation.openFile")}
+                      </Text>
+                    </Button>
+                    <Button
+                      testID="image-paste"
+                      variant="outline"
+                      size="md"
+                      accessibilityLabel={t("imageTranslation.pasteShortcut", {
+                        shortcut: shortcutLabel(),
+                      })}
+                      onPress={() => void handlePaste()}
+                    >
+                      <Icon name="mdi:content-paste" tone="brand" class="size-4 shrink-0" />
+                      <Text class="text-sm font-medium text-foreground">
+                        {t("imageTranslation.pasteShortcut", { shortcut: shortcutLabel() })}
+                      </Text>
+                    </Button>
+                  </View>
                 </View>
               </View>
+            }
+          >
+            <View
+              testID="image-drop"
+              onFileDragEnter={() => {
+                if (!locked()) dragging.set(true);
+              }}
+              onFileDragLeave={() => dragging.set(false)}
+              onFileDrop={(event) => {
+                dragging.set(false);
+                void handleDrop(event);
+              }}
+              class={`${motion.navigationFeedback} rounded-xl border border-dashed px-4 py-3 ${
+                dragging() && !locked()
+                  ? "border-brand bg-brand-soft"
+                  : "border-border bg-surface-subtle"
+              }`}
+            >
+              <View class="flex-row flex-wrap items-center justify-between gap-3">
+                <View class="min-w-0 flex-row items-center gap-3">
+                  <View class="size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card">
+                    <Icon name="mdi:image-plus" tone="brand" class="size-4 shrink-0" />
+                  </View>
+                  <View class="min-w-0 items-start gap-0.5">
+                    <Text class="truncate text-sm font-semibold text-foreground">
+                      {dragging()
+                        ? t("imageTranslation.dropHint")
+                        : t("imageTranslation.dropTitle", { shortcut: shortcutLabel() })}
+                    </Text>
+                    <Text
+                      testID="image-file-name"
+                      class="truncate text-xs text-muted-foreground tabular-nums"
+                    >
+                      {currentImageLine()}
+                    </Text>
+                  </View>
+                </View>
 
-              <View class="shrink-0 flex-row items-center gap-2">
-                <Button
-                  testID="image-open"
-                  variant="outline"
-                  size="sm"
-                  accessibilityLabel={t("imageTranslation.open")}
-                  onPress={() => void handleChoose()}
-                >
-                  <Icon name="mdi:folder-outline" tone="brand" class="size-4 shrink-0" />
-                  <Text class="text-xs font-medium text-foreground">
-                    {t("imageTranslation.open")}
-                  </Text>
-                </Button>
-                <Button
-                  testID="image-paste"
-                  variant="outline"
-                  size="sm"
-                  accessibilityLabel={t("imageTranslation.pasteFromClipboard")}
-                  onPress={() => void handlePaste()}
-                >
-                  <Icon name="mdi:content-paste" tone="muted-foreground" class="size-4 shrink-0" />
-                  <Text class="text-xs font-medium text-foreground">
-                    {t("imageTranslation.pasteFromClipboard")}
-                  </Text>
-                </Button>
+                <View class="shrink-0 flex-row items-center gap-2">
+                  <Button
+                    testID="image-open"
+                    variant="outline"
+                    size="sm"
+                    accessibilityLabel={t("imageTranslation.open")}
+                    onPress={() => void handleChoose()}
+                  >
+                    <Icon name="mdi:folder-outline" tone="brand" class="size-4 shrink-0" />
+                    <Text class="text-xs font-medium text-foreground">
+                      {t("imageTranslation.open")}
+                    </Text>
+                  </Button>
+                  <Button
+                    testID="image-paste"
+                    variant="outline"
+                    size="sm"
+                    accessibilityLabel={t("imageTranslation.pasteFromClipboard")}
+                    onPress={() => void handlePaste()}
+                  >
+                    <Icon
+                      name="mdi:content-paste"
+                      tone="muted-foreground"
+                      class="size-4 shrink-0"
+                    />
+                    <Text class="text-xs font-medium text-foreground">
+                      {t("imageTranslation.pasteFromClipboard")}
+                    </Text>
+                  </Button>
+                </View>
               </View>
             </View>
-          </View>
+          </If>
 
           <If when={fileError() !== null}>
             <InlineNotice

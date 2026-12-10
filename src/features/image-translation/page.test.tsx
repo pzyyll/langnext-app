@@ -131,10 +131,14 @@ test("images page: the empty state offers open and paste and starts nothing", as
     network: routes(),
   });
   await app.waitFor("id:image-drop");
-  expect(app.texts()).toContain(
-    "Drop an image here, open a file, or paste a screenshot with Ctrl+V",
-  );
-  expect(app.texts()).toContain("No image selected yet");
+  expect(app.texts()).toContain("Drop an image here, or paste from the clipboard");
+  expect(
+    app
+      .texts()
+      .some((text) => text.includes("OCR, translation, and composition run automatically")),
+  ).toBe(true);
+  expect(app.texts()).toContain("Open image file");
+  expect(app.texts()).toContain("Paste from clipboard (Ctrl+V)");
   expect(app.shows("id:image-open")).toBe(true);
   expect(app.shows("id:image-paste")).toBe(true);
   expect(app.shows("id:image-compare")).toBe(false);
