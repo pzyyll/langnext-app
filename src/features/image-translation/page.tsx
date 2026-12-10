@@ -8,9 +8,9 @@ import {
 import { motion } from "../../components/motion";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Card } from "../../components/ui/card";
 import { Icon } from "../../components/ui/icon";
 import { InlineNotice } from "../../components/ui/inline-notice";
+import { Menu, MenuItem } from "../../components/ui/menu";
 import { Progress } from "../../components/ui/progress";
 import { Select } from "../../components/ui/select";
 import { toast } from "../../components/ui/toast";
@@ -24,9 +24,9 @@ import {
 } from "../../framework/languages";
 import type { createImageFiles, ImageFileFailure } from "../../platform/image-files";
 import { presetsStore } from "../presets/store";
-import { imageHistory } from "./platform";
 import type { ImageHistoryEntry } from "./history";
 import { ImageHistorySection } from "./history-section";
+import { imageHistory } from "./platform";
 import type { ImageSession, ImageSessionFailure, ImageSessionView } from "./session";
 import { isPasteShortcut } from "./shortcuts";
 
@@ -137,12 +137,6 @@ function phaseLabel(phase: ImageSessionView["phase"]): string | null {
   }
 }
 
-function phaseTone(phase: ImageSessionView["phase"]) {
-  if (phase === "complete") return "success" as const;
-  if (phase === "failed") return "destructive" as const;
-  return "primary" as const;
-}
-
 function settingsFailure(failure: ImageSessionFailure | null): boolean {
   return failure === "ocr" || failure === "ocr-mode";
 }
@@ -182,13 +176,14 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
     return list[0]!.id;
   };
 
-  const detectedSource = () => props.view.detectedSourceLanguage;
+  const activePresetName = () =>
+    eligiblePresets().find((preset) => preset.id === activePresetId())?.name ?? "";
 
   const sourceDisplayLabel = () => {
     if (props.view.sourceLanguage !== AUTO_LANGUAGE) {
       return getLanguageLabel(props.view.sourceLanguage);
     }
-    const detected = detectedSource();
+    const detected = props.view.detectedSourceLanguage;
     if (detected !== null) {
       return t("quickTranslate.autoDetectDetected", { language: getLanguageLabel(detected) });
     }
@@ -206,12 +201,33 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
     ...LANGUAGE_IDS.map((id) => ({ value: id, title: getLanguageLabel(id) })),
   ];
 
-  const canStart = () => hasImage() && !locked();
+  const shortcutLabel = () =>
+    platform.os === "macos" ? t("imageTranslation.shortcutMacos") : t("imageTranslation.shortcut");
+
+  const hasOcr = () => props.view.selectedOcrLabel !== null;
+  const ocrTriggerLabel = () => props.view.selectedOcrLabel ?? t("imageTranslation.setup.openOcr");
+
+  /** The strip's second line: what the current image is, and where the run stands. */
+  const currentImageLine = () => {
+    const image = props.view.image;
+    if (image === null) return t("imageTranslation.noImage");
+    const status =
+      phase() === "complete"
+        ? t("imageTranslation.status.complete")
+        : phase() === "failed"
+          ? props.view.failure === "cancelled"
+            ? t("imageTranslation.status.cancelled")
+            : t("imageTranslation.phases.failed")
+          : (busyStage() ?? t("imageTranslation.status.ready"));
+    return t("imageTranslation.currentImage", { name: image.name, status });
+  };
 
   const acceptImage = (input: Parameters<ImageSession["select"]>[0]) => {
     fileError.set(null);
     resultReady.set(false);
     props.session.select(input);
+    // The import starts the run; changing a preset or language afterwards never uploads it again.
+    void props.session.start();
     focusRoot();
   };
 
@@ -374,11 +390,9 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
     if (!isPasteShortcut(event)) return;
     void handlePaste();
   };
+  const dimensions = (image: ImageSessionView["image"]) =>
+    t("imageTranslation.dimensions", { width: image?.width ?? 0, height: image?.height ?? 0 });
 
-  const pasteShortcut = () =>
-    platform.os === "macos"
-      ? t("imageTranslation.pasteShortcutMacos")
-      : t("imageTranslation.pasteShortcut");
   return (
     <View
       testID="image-page"
@@ -404,39 +418,53 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
       <Scroll class="min-h-0 flex-1">
         <View class={contentBodyClass(compact(), "gap-5", "max-w-5xl")}>
           <View class="flex-row flex-wrap items-center justify-between gap-3">
-            <View class="flex-row flex-wrap items-center gap-2.5">
-              <If
-                when={props.view.selectedOcrLabel !== null}
-                else={
+            <View class="flex-row flex-wrap items-center gap-2">
+              <Menu
+                align="start"
+                placement="bottom"
+                popupClass="w-64"
+                trigger={
                   <Button
-                    testID="image-ocr-setup"
+                    testID={hasOcr() ? "image-ocr" : "image-ocr-setup"}
                     variant="outline"
                     size="sm"
-                    accessibilityLabel={t("imageTranslation.setup.openOcr")}
-                    onPress={() => props.onOpenOcrSettings()}
+                    disabled={locked()}
+                    accessibilityLabel={ocrTriggerLabel()}
+                    tooltip={t("imageTranslation.setup.openOcr")}
                   >
-                    <Icon name="mdi:ocr" tone="warning" class="size-4 shrink-0" />
-                    <Text class="text-sm font-medium text-warning">
-                      {t("imageTranslation.setup.openOcr")}
+                    <Icon
+                      name="mdi:ocr"
+                      tone={hasOcr() ? "brand" : "warning"}
+                      class="size-4 shrink-0"
+                    />
+                    <Text
+                      class={`truncate text-xs font-medium ${hasOcr() ? "text-foreground" : "text-warning"}`}
+                    >
+                      {ocrTriggerLabel()}
                     </Text>
+                    <Icon
+                      name="mdi:chevron-down"
+                      tone="muted-foreground"
+                      class="size-3.5 shrink-0"
+                    />
                   </Button>
                 }
               >
-                <Button
-                  testID="image-ocr"
-                  variant="outline"
-                  size="sm"
-                  disabled={locked()}
-                  tooltip={t("imageTranslation.setup.openOcr")}
-                  accessibilityLabel={props.view.selectedOcrLabel ?? ""}
-                  onPress={() => props.onOpenOcrSettings()}
-                >
-                  <Icon name="mdi:ocr" tone="brand" class="size-4 shrink-0" />
-                  <Text class="truncate text-sm font-medium text-foreground">
-                    {props.view.selectedOcrLabel ?? ""}
-                  </Text>
-                </Button>
-              </If>
+                <MenuItem
+                  checked
+                  disabled
+                  label={ocrTriggerLabel()}
+                  leading={<Icon name="mdi:ocr" tone="brand" class="size-4 shrink-0" />}
+                />
+                <MenuItem
+                  testID="image-ocr-settings"
+                  label={t("imageTranslation.setup.openOcr")}
+                  leading={
+                    <Icon name="mdi:tune-variant" tone="muted-foreground" class="size-4 shrink-0" />
+                  }
+                  onSelect={() => props.onOpenOcrSettings()}
+                />
+              </Menu>
 
               <If
                 when={eligiblePresets().length > 0}
@@ -449,7 +477,7 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                     onPress={() => props.onOpenPresets()}
                   >
                     <Icon name="mdi:tune-variant" tone="warning" class="size-4 shrink-0" />
-                    <Text class="text-sm font-medium text-warning">
+                    <Text class="text-xs font-medium text-warning">
                       {t("imageTranslation.setup.openPresets")}
                     </Text>
                   </Button>
@@ -457,17 +485,20 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
               >
                 <Select
                   testID="image-preset"
+                  variant="outline"
                   size="sm"
                   accessibilityLabel={t("imageTranslation.preset")}
                   placeholder={t("imageTranslation.preset")}
+                  prefix={t("imageTranslation.preset")}
                   leading={
-                    <Icon name="mdi:translate" tone="muted-foreground" class="size-4 shrink-0" />
+                    <Icon name="mdi:tune-variant" tone="muted-foreground" class="size-4 shrink-0" />
                   }
                   items={eligiblePresets().map((preset) => ({
                     value: preset.id,
                     title: preset.name,
                   }))}
                   value={activePresetId()}
+                  displayLabel={activePresetName()}
                   disabled={locked()}
                   labelTooltip
                   onChange={(value) => {
@@ -479,7 +510,7 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
 
             <View
               testID="image-language-bar"
-              class="flex-row items-center rounded-lg border border-border bg-card px-1.5 py-1 shadow-control"
+              class="flex-row items-center gap-1 rounded-full border border-border bg-card px-2 py-1 shadow-control"
             >
               <Select
                 testID="image-source"
@@ -519,353 +550,286 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
             </View>
           </View>
 
-          <Card testID="image-card" class="gap-0 overflow-hidden p-0">
-            <View class="gap-3 p-4">
-              <View
-                testID="image-drop"
-                onFileDragEnter={() => {
-                  if (!locked()) dragging.set(true);
-                }}
-                onFileDragLeave={() => dragging.set(false)}
-                onFileDrop={(event) => {
-                  dragging.set(false);
-                  void handleDrop(event);
-                }}
-                class={`${motion.navigationFeedback} ${
-                  dragging() && !locked()
-                    ? "rounded-xl border border-brand bg-brand-soft"
-                    : "rounded-xl border border-dashed border-border bg-surface-subtle"
-                } ${hasImage() ? "p-3" : "min-h-60 items-center justify-center gap-4 px-6 py-8"}`}
-              >
-                <If
-                  when={hasImage()}
-                  else={
-                    <View class="w-full items-center justify-center gap-4">
-                      <View class="size-12 items-center justify-center rounded-xl border border-border bg-card shadow-control">
-                        <Icon name="mdi:image-outline" tone="brand" class="size-6" />
-                      </View>
-                      <View class="items-center gap-1">
-                        <Text class="text-center text-base font-semibold text-foreground">
-                          {dragging()
-                            ? t("imageTranslation.dropHint")
-                            : t("imageTranslation.empty")}
-                        </Text>
-                        <Text class="text-center text-xs text-muted-foreground">
-                          {t("imageTranslation.emptySub")}
-                        </Text>
-                      </View>
-                      <View class="flex-row flex-wrap items-center justify-center gap-2">
-                        <Button
-                          testID="image-open"
-                          variant="primary"
-                          size="md"
-                          accessibilityLabel={t("imageTranslation.open")}
-                          onPress={() => void handleChoose()}
-                        >
-                          <Icon
-                            name="mdi:folder-outline"
-                            tone="primary-foreground"
-                            class="size-4 shrink-0"
-                          />
-                          <Text class="text-sm font-medium text-primary-foreground">
-                            {t("imageTranslation.open")}
-                          </Text>
-                        </Button>
-                        <Button
-                          testID="image-paste"
-                          variant="outline"
-                          size="md"
-                          accessibilityLabel={t("imageTranslation.paste")}
-                          onPress={() => void handlePaste()}
-                        >
-                          <Icon name="mdi:content-copy" tone="brand" class="size-4 shrink-0" />
-                          <Text class="text-sm font-medium text-foreground">
-                            {t("imageTranslation.paste")}
-                          </Text>
-                        </Button>
-                      </View>
-                      <Text testID="image-paste-shortcut" class="text-xs text-muted-foreground">
-                        {pasteShortcut()}
-                      </Text>
-                    </View>
-                  }
-                >
-                  <View
-                    testID="image-file-strip"
-                    class={`flex-row items-center gap-3 ${motion.popup}`}
+          <View
+            testID="image-drop"
+            onFileDragEnter={() => {
+              if (!locked()) dragging.set(true);
+            }}
+            onFileDragLeave={() => dragging.set(false)}
+            onFileDrop={(event) => {
+              dragging.set(false);
+              void handleDrop(event);
+            }}
+            class={`${motion.navigationFeedback} rounded-xl border border-dashed px-4 py-3 ${
+              dragging() && !locked()
+                ? "border-brand bg-brand-soft"
+                : "border-border bg-surface-subtle"
+            }`}
+          >
+            <View class="flex-row flex-wrap items-center justify-between gap-3">
+              <View class="min-w-0 flex-row items-center gap-3">
+                <View class="size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card">
+                  <Icon name="mdi:image-plus" tone="brand" class="size-4 shrink-0" />
+                </View>
+                <View class="min-w-0 items-start gap-0.5">
+                  <Text class="truncate text-sm font-semibold text-foreground">
+                    {dragging()
+                      ? t("imageTranslation.dropHint")
+                      : t("imageTranslation.dropTitle", { shortcut: shortcutLabel() })}
+                  </Text>
+                  <Text
+                    testID="image-file-name"
+                    class="truncate text-xs text-muted-foreground tabular-nums"
                   >
-                    <View class="size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft">
-                      <Icon name="mdi:image-outline" tone="brand" class="size-5" />
-                    </View>
-                    <View class="min-w-0 flex-1 gap-0.5">
-                      <Text
-                        testID="image-file-name"
-                        class="truncate text-sm font-medium text-foreground"
-                      >
-                        {props.view.image?.name ?? ""}
-                      </Text>
-                      <Text class="text-xs tabular-nums text-muted-foreground">
-                        {t("imageTranslation.dimensions", {
-                          width: props.view.image?.width ?? 0,
-                          height: props.view.image?.height ?? 0,
-                        })}
-                      </Text>
-                    </View>
-                    <If when={phaseLabel(phase()) !== null}>
-                      <Badge label={phaseLabel(phase()) ?? ""} tone={phaseTone(phase())} pill />
-                    </If>
-                    <If when={!locked()}>
-                      <Button
-                        testID="image-discard"
-                        variant="ghost"
-                        size="sm"
-                        label={t("imageTranslation.another")}
-                        onPress={() => {
-                          fileError.set(null);
-                          resultReady.set(false);
-                          props.session.discard();
-                          focusRoot();
-                        }}
-                      />
-                    </If>
-                  </View>
-                </If>
+                    {currentImageLine()}
+                  </Text>
+                </View>
               </View>
 
-              <If when={fileError() !== null}>
-                <InlineNotice
-                  testID="image-file-error"
-                  tone="destructive"
-                  message={fileError() ?? ""}
-                  onDismiss={() => fileError.set(null)}
+              <View class="shrink-0 flex-row items-center gap-2">
+                <Button
+                  testID="image-open"
+                  variant="outline"
+                  size="sm"
+                  accessibilityLabel={t("imageTranslation.open")}
+                  onPress={() => void handleChoose()}
+                >
+                  <Icon name="mdi:folder-outline" tone="brand" class="size-4 shrink-0" />
+                  <Text class="text-xs font-medium text-foreground">
+                    {t("imageTranslation.open")}
+                  </Text>
+                </Button>
+                <Button
+                  testID="image-paste"
+                  variant="outline"
+                  size="sm"
+                  accessibilityLabel={t("imageTranslation.pasteFromClipboard")}
+                  onPress={() => void handlePaste()}
+                >
+                  <Icon name="mdi:content-paste" tone="muted-foreground" class="size-4 shrink-0" />
+                  <Text class="text-xs font-medium text-foreground">
+                    {t("imageTranslation.pasteFromClipboard")}
+                  </Text>
+                </Button>
+              </View>
+            </View>
+          </View>
+
+          <If when={fileError() !== null}>
+            <InlineNotice
+              testID="image-file-error"
+              tone="destructive"
+              message={fileError() ?? ""}
+              onDismiss={() => fileError.set(null)}
+            />
+          </If>
+
+          <If when={locked() && hasImage()}>
+            <View
+              testID="image-processing"
+              class="overflow-hidden rounded-xl border border-border bg-card"
+            >
+              <View class="h-12 flex-row items-center justify-between gap-2 border-b border-border px-4">
+                <View class="min-w-0 flex-row items-center gap-2">
+                  <Text class="text-sm font-semibold text-foreground">
+                    {t("imageTranslation.originalImage")}
+                  </Text>
+                  <Badge label={dimensions(props.view.image)} pill />
+                </View>
+                <Badge label={busyStage() ?? ""} tone="primary" pill />
+              </View>
+              <View class="items-center justify-center bg-surface-subtle p-3">
+                <Image
+                  testID="image-original"
+                  src={imageDataUrl(props.view.image!.bytes, props.view.image!.format)}
+                  class="h-64 w-full rounded-lg border border-border object-contain"
                 />
-              </If>
-
-              <If when={locked() && hasImage()}>
-                <View testID="image-processing" class="gap-3">
-                  <View class="items-center gap-2 rounded-xl border border-border bg-surface-subtle p-3">
-                    <Image
-                      testID="image-original"
-                      src={imageDataUrl(props.view.image!.bytes, props.view.image!.format)}
-                      class="h-56 w-full object-contain"
-                    />
-                  </View>
-                  <View class="w-full max-w-sm items-center gap-2">
-                    <Progress
-                      testID="image-progress"
-                      indeterminate
-                      accessibilityLabel={busyStage() ?? ""}
-                    />
-                    <Text testID="image-stage" class="text-xs text-muted-foreground">
-                      {busyStage() ?? ""}
-                    </Text>
-                  </View>
-                  <View class="flex-row justify-center">
-                    <Button
-                      testID="image-cancel"
-                      variant="outline"
-                      size="sm"
-                      label={t("imageTranslation.cancel")}
-                      onPress={() => props.session.cancel()}
-                    />
-                  </View>
+              </View>
+              <View class="flex-row flex-wrap items-center gap-3 border-t border-border px-4 py-3">
+                <View class="min-w-24 flex-1">
+                  <Progress
+                    testID="image-progress"
+                    indeterminate
+                    accessibilityLabel={busyStage() ?? ""}
+                  />
                 </View>
-              </If>
-              <If when={complete()}>
-                <View testID="image-compare" class="flex-row flex-wrap gap-3">
-                  <View
-                    class={`flex-1 ${compact() ? "min-w-64" : "min-w-72"} gap-2 rounded-xl border border-border bg-surface-subtle p-3`}
-                  >
-                    <View class="flex-row items-center justify-between gap-2">
-                      <Text class="text-xs font-medium text-muted-foreground">
-                        {t("imageTranslation.source")}
-                      </Text>
-                      <Text class="text-xs tabular-nums text-muted-foreground">
-                        {t("imageTranslation.dimensions", {
-                          width: props.view.image?.width ?? 0,
-                          height: props.view.image?.height ?? 0,
-                        })}
-                      </Text>
-                    </View>
-                    <Image
-                      testID="image-original-preview"
-                      src={imageDataUrl(props.view.image!.bytes, props.view.image!.format)}
-                      class="h-64 w-full rounded-lg object-contain"
-                    />
-                    <Button
-                      testID="image-copy-original"
-                      variant="outline"
-                      size="sm"
-                      disabled={props.view.sourceText.trim().length === 0}
-                      accessibilityLabel={t("imageTranslation.copyOriginal")}
-                      onPress={() => void copyText(props.view.sourceText)}
-                    >
-                      <Icon name="mdi:content-copy" tone="foreground" class="size-3.5 shrink-0" />
-                      <Text class="text-sm font-medium text-foreground">
-                        {t("imageTranslation.copyOriginal")}
-                      </Text>
-                    </Button>
-                  </View>
-
-                  <View
-                    class={`flex-1 ${compact() ? "min-w-64" : "min-w-72"} gap-2 rounded-xl border border-border bg-surface-subtle p-3`}
-                  >
-                    <View class="flex-row items-center justify-between gap-2">
-                      <Text class="text-xs font-medium text-muted-foreground">
-                        {t("imageTranslation.target")}
-                      </Text>
-                      <Badge label={t("imageTranslation.phases.complete")} tone="success" pill />
-                    </View>
-                    <Image
-                      testID="image-result-preview"
-                      src={imageDataUrl(
-                        props.view.comparison!.bytes,
-                        props.view.comparison!.format,
-                      )}
-                      onLoad={() => resultReady.set(true)}
-                      class={`h-64 w-full rounded-lg object-contain ${motion.avatarImage} ${
-                        resultReady() ? "opacity-100" : "opacity-0"
-                      }`}
-                    />
-                    <View class="flex-row flex-wrap items-center gap-2">
-                      <Button
-                        testID="image-copy-translated"
-                        variant="outline"
-                        size="sm"
-                        disabled={props.view.targetText.trim().length === 0}
-                        accessibilityLabel={t("imageTranslation.copyTranslated")}
-                        onPress={() => void copyText(props.view.targetText)}
-                      >
-                        <Icon name="mdi:content-copy" tone="foreground" class="size-3.5 shrink-0" />
-                        <Text class="text-sm font-medium text-foreground">
-                          {t("imageTranslation.copyTranslated")}
-                        </Text>
-                      </Button>
-                      <Button
-                        testID="image-save-copy"
-                        variant="primary"
-                        size="sm"
-                        disabled={saving()}
-                        accessibilityLabel={t("imageTranslation.saveCopy")}
-                        onPress={() => void saveCopy()}
-                      >
-                        <Icon
-                          name="mdi:download-outline"
-                          tone="primary-foreground"
-                          class="size-3.5 shrink-0"
-                        />
-                        <Text class="text-sm font-medium text-primary-foreground">
-                          {t("imageTranslation.saveCopy")}
-                        </Text>
-                      </Button>
-                    </View>
-                  </View>
-                </View>
-              </If>
-
-              <If when={phase() === "failed" && props.view.image !== null}>
-                <View testID="image-failure" class="gap-2">
-                  <View class="flex-row items-center gap-2">
-                    <If when={stageLabel(props.view.stage) !== null}>
-                      <Badge label={stageLabel(props.view.stage) ?? ""} tone="destructive" pill />
-                    </If>
-                    <Text class="min-w-0 flex-1 text-sm text-foreground">
-                      {failureMessage(props.view) ?? ""}
+                <Button
+                  testID="image-cancel"
+                  variant="outline"
+                  size="sm"
+                  label={t("imageTranslation.cancel")}
+                  onPress={() => props.session.cancel()}
+                />
+              </View>
+            </View>
+          </If>
+          <If when={complete()}>
+            <View
+              testID="image-compare"
+              class="flex-row flex-wrap overflow-hidden rounded-xl border border-border bg-card"
+            >
+              <View
+                class={`min-w-0 flex-1 flex-col ${compact() ? "border-b border-border" : "border-r border-border"}`}
+              >
+                <View class="h-12 flex-row items-center justify-between gap-2 border-b border-border px-4">
+                  <View class="min-w-0 flex-row items-center gap-2">
+                    <Text class="shrink-0 text-sm font-semibold text-foreground">
+                      {t("imageTranslation.originalImage")}
                     </Text>
+                    <Badge label={dimensions(props.view.image)} pill />
                   </View>
-                  <View class="flex-row flex-wrap items-center gap-2">
-                    <If when={settingsFailure(props.view.failure)}>
-                      <Button
-                        testID="image-open-ocr-settings"
-                        variant="outline"
-                        size="sm"
-                        accessibilityLabel={t("imageTranslation.setup.openOcr")}
-                        onPress={() => props.onOpenOcrSettings()}
-                      >
-                        <Icon name="mdi:ocr" tone="foreground" class="size-3.5 shrink-0" />
-                        <Text class="text-sm font-medium text-foreground">
-                          {t("imageTranslation.setup.openOcr")}
-                        </Text>
-                      </Button>
-                    </If>
-                    <If when={props.view.failure === "preset"}>
-                      <Button
-                        testID="image-open-presets-failure"
-                        variant="outline"
-                        size="sm"
-                        accessibilityLabel={t("imageTranslation.setup.openPresets")}
-                        onPress={() => props.onOpenPresets()}
-                      >
-                        <Icon name="mdi:tune-variant" tone="foreground" class="size-3.5 shrink-0" />
-                        <Text class="text-sm font-medium text-foreground">
-                          {t("imageTranslation.setup.openPresets")}
-                        </Text>
-                      </Button>
-                    </If>
+                  <Button
+                    testID="image-copy-original"
+                    variant="outline"
+                    size="sm"
+                    disabled={props.view.sourceText.trim().length === 0}
+                    accessibilityLabel={t("imageTranslation.copyOriginal")}
+                    onPress={() => void copyText(props.view.sourceText)}
+                  >
+                    <Icon
+                      name="mdi:content-copy"
+                      tone="muted-foreground"
+                      class="size-3.5 shrink-0"
+                    />
+                    <Text class="text-xs font-medium text-foreground">
+                      {t("imageTranslation.copyText")}
+                    </Text>
+                  </Button>
+                </View>
+                <View class="flex-1 items-center justify-center bg-surface-subtle p-3">
+                  <Image
+                    testID="image-original-preview"
+                    src={imageDataUrl(props.view.image!.bytes, props.view.image!.format)}
+                    class="h-64 w-full rounded-lg border border-border object-contain"
+                  />
+                </View>
+              </View>
+
+              <View class="min-w-0 flex-1 flex-col">
+                <View class="h-12 flex-row items-center justify-between gap-2 border-b border-border px-4">
+                  <View class="min-w-0 flex-row items-center gap-2">
+                    <Text class="shrink-0 text-sm font-semibold text-foreground">
+                      {t("imageTranslation.translatedImage")}
+                    </Text>
+                    <Badge
+                      icon="mdi:check"
+                      label={t("imageTranslation.composed")}
+                      tone="primary"
+                      pill
+                    />
+                  </View>
+                  <View class="shrink-0 flex-row items-center gap-1.5">
                     <Button
-                      testID="image-retry"
+                      testID="image-copy-translated"
                       variant="primary"
                       size="sm"
-                      accessibilityLabel={t("imageTranslation.retry")}
-                      onPress={() => void props.session.start()}
+                      disabled={props.view.targetText.trim().length === 0}
+                      accessibilityLabel={t("imageTranslation.copyTranslated")}
+                      onPress={() => void copyText(props.view.targetText)}
                     >
                       <Icon
-                        name="mdi:refresh"
+                        name="mdi:content-copy"
                         tone="primary-foreground"
                         class="size-3.5 shrink-0"
                       />
-                      <Text class="text-sm font-medium text-primary-foreground">
-                        {t("imageTranslation.retry")}
+                      <Text class="text-xs font-medium text-primary-foreground">
+                        {t("imageTranslation.copyText")}
                       </Text>
+                    </Button>
+                    <Button
+                      testID="image-save-copy"
+                      variant="outline"
+                      size="sm"
+                      disabled={saving()}
+                      accessibilityLabel={t("imageTranslation.saveImage")}
+                      tooltip={t("imageTranslation.saveImage")}
+                      onPress={() => void saveCopy()}
+                      class="size-8 p-0"
+                    >
+                      <Icon name="mdi:download-outline" tone="foreground" class="size-4 shrink-0" />
                     </Button>
                   </View>
                 </View>
-              </If>
-
-              <If when={props.view.historyFailed}>
-                <InlineNotice
-                  testID="image-history-failed"
-                  tone="warning"
-                  message={t("imageTranslation.failures.history")}
-                />
-              </If>
-            </View>
-
-            <View class="flex-row flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3.5">
-              <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                <If when={!hasImage()}>
-                  <Icon name="info" tone="muted-foreground" class="size-4 shrink-0" />
-                  <Text class="text-xs text-muted-foreground">{pasteShortcut()}</Text>
-                </If>
+                <View class="flex-1 items-center justify-center bg-surface-subtle p-3">
+                  <Image
+                    testID="image-result-preview"
+                    src={imageDataUrl(props.view.comparison!.bytes, props.view.comparison!.format)}
+                    onLoad={() => resultReady.set(true)}
+                    class={`h-64 w-full rounded-lg border border-border object-contain ${motion.avatarImage} ${
+                      resultReady() ? "opacity-100" : "opacity-0"
+                    }`}
+                  />
+                </View>
               </View>
-              <If
-                when={locked()}
-                else={
+            </View>
+          </If>
+
+          <If when={phase() === "failed" && hasImage()}>
+            <View
+              testID="image-failure"
+              class="gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3"
+            >
+              <View class="flex-row items-start gap-2">
+                <Icon name="alert-circle" tone="destructive" class="mt-0.5 size-4 shrink-0" />
+                <View class="min-w-0 flex-1 items-start gap-1">
+                  <If when={stageLabel(props.view.stage) !== null}>
+                    <Badge label={stageLabel(props.view.stage) ?? ""} tone="destructive" pill />
+                  </If>
+                  <Text class="text-sm text-foreground">{failureMessage(props.view) ?? ""}</Text>
+                </View>
+                <Button
+                  testID="image-retry"
+                  variant="primary"
+                  size="sm"
+                  accessibilityLabel={t("imageTranslation.retry")}
+                  onPress={() => void props.session.start()}
+                >
+                  <Icon name="mdi:refresh" tone="primary-foreground" class="size-3.5 shrink-0" />
+                  <Text class="text-xs font-medium text-primary-foreground">
+                    {t("imageTranslation.retry")}
+                  </Text>
+                </Button>
+              </View>
+              <View class="flex-row flex-wrap items-center gap-2 pl-6">
+                <If when={settingsFailure(props.view.failure)}>
                   <Button
-                    testID="image-start"
-                    variant="primary"
-                    size="md"
-                    disabled={!canStart() || eligiblePresets().length === 0}
-                    accessibilityLabel={t("imageTranslation.start")}
-                    onPress={() => void props.session.start()}
+                    testID="image-open-ocr-settings"
+                    variant="outline"
+                    size="sm"
+                    accessibilityLabel={t("imageTranslation.setup.openOcr")}
+                    onPress={() => props.onOpenOcrSettings()}
                   >
-                    <Icon name="mdi:play" tone="primary-foreground" class="size-4 shrink-0" />
-                    <Text class="text-sm font-medium text-primary-foreground">
-                      {t("imageTranslation.start")}
+                    <Icon name="mdi:ocr" tone="foreground" class="size-3.5 shrink-0" />
+                    <Text class="text-xs font-medium text-foreground">
+                      {t("imageTranslation.setup.openOcr")}
                     </Text>
                   </Button>
-                }
-              >
-                <Button
-                  testID="image-busy"
-                  variant="primary"
-                  size="md"
-                  disabled
-                  label={busyStage() ?? t("imageTranslation.start")}
-                />
-              </If>
+                </If>
+                <If when={props.view.failure === "preset"}>
+                  <Button
+                    testID="image-open-presets-failure"
+                    variant="outline"
+                    size="sm"
+                    accessibilityLabel={t("imageTranslation.setup.openPresets")}
+                    onPress={() => props.onOpenPresets()}
+                  >
+                    <Icon name="mdi:tune-variant" tone="foreground" class="size-3.5 shrink-0" />
+                    <Text class="text-xs font-medium text-foreground">
+                      {t("imageTranslation.setup.openPresets")}
+                    </Text>
+                  </Button>
+                </If>
+              </View>
             </View>
-          </Card>
+          </If>
+
+          <If when={props.view.historyFailed}>
+            <InlineNotice
+              testID="image-history-failed"
+              tone="warning"
+              message={t("imageTranslation.failures.history")}
+            />
+          </If>
 
           <ImageHistorySection
             entries={history.entries()}

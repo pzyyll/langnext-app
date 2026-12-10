@@ -24,7 +24,7 @@ function historyMetadata(entry: ImageHistoryEntry): string {
   });
 }
 
-/** Recent image comparisons, newest first; a row only reopens local artifacts. */
+/** Recent image comparisons as one divided list; a row only reopens local artifacts. */
 export function ImageHistorySection(props: ImageHistorySectionProps) {
   const countLabel = () => {
     const count = props.entries.length;
@@ -35,44 +35,47 @@ export function ImageHistorySection(props: ImageHistorySectionProps) {
 
   return (
     <If when={props.entries.length > 0}>
-      <View testID="image-history-section" class="gap-3">
-        <View class="flex-row items-center justify-between gap-3">
-          <Text role="header" class="text-base font-semibold text-foreground">
+      <View testID="image-history-section" class="gap-2">
+        <View class="flex-row items-center justify-between gap-3 px-1">
+          <Text role="header" class="text-sm font-semibold text-foreground">
             {t("imageTranslation.history.title")}
           </Text>
-          <View class="flex-row items-center gap-2">
+          <View class="flex-row items-center gap-1">
             <Text testID="image-history-count" class="text-xs tabular-nums text-muted-foreground">
               {countLabel()}
             </Text>
             <Button
               testID="image-history-clear"
               variant="ghost"
-              size="xs"
-              label={t("imageTranslation.history.clear")}
+              size="icon-sm"
               accessibilityLabel={t("imageTranslation.history.clear")}
+              tooltip={t("imageTranslation.history.clear")}
               onPress={() => props.onClear()}
-            />
+            >
+              <Icon name="mdi:delete-outline" tone="muted-foreground" class="size-4 shrink-0" />
+            </Button>
           </View>
         </View>
 
-        <View class="gap-2.5">
+        <View class="overflow-hidden rounded-xl border border-border bg-card">
           <Each of={props.entries} key={(entry) => entry.id}>
             {(entry) => (
               <View
                 testID={`image-history-item-${entry().id}`}
-                class="flex-row items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-control"
+                class="flex-row items-center justify-between gap-3 border-b border-border/60 px-4 py-3 last:border-b-0"
               >
-                <View class="size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft">
-                  <Icon name="mdi:image-outline" tone="brand" class="size-5" />
-                </View>
-
-                <View class="min-w-0 flex-1 gap-0.5">
-                  <Text class="truncate text-sm font-medium text-foreground">
-                    {entry().fileName}
-                  </Text>
-                  <Text class="truncate text-xs text-muted-foreground">
-                    {historyMetadata(entry())}
-                  </Text>
+                <View class="min-w-0 flex-row items-center gap-3">
+                  <View class="size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft">
+                    <Icon name="mdi:image-outline" tone="brand" class="size-4 shrink-0" />
+                  </View>
+                  <View class="min-w-0 items-start gap-0.5">
+                    <Text class="truncate text-sm font-medium text-foreground">
+                      {entry().fileName}
+                    </Text>
+                    <Text class="truncate text-xs text-muted-foreground tabular-nums">
+                      {historyMetadata(entry())}
+                    </Text>
+                  </View>
                 </View>
 
                 <View class="shrink-0 flex-row items-center gap-1.5">
@@ -83,8 +86,8 @@ export function ImageHistorySection(props: ImageHistorySectionProps) {
                     accessibilityLabel={`${t("imageTranslation.history.view")}: ${entry().fileName}`}
                     onPress={() => props.onOpen(entry())}
                   >
-                    <Icon name="mdi:image-outline" tone="foreground" class="size-3.5 shrink-0" />
-                    <Text class="text-sm font-medium text-foreground">
+                    <Icon name="mdi:compare" tone="brand" class="size-3.5 shrink-0" />
+                    <Text class="text-xs font-medium text-foreground">
                       {t("imageTranslation.history.view")}
                     </Text>
                   </Button>

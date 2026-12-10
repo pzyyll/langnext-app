@@ -34,10 +34,7 @@ function seed(options: { baidu?: unknown; presets?: unknown[]; googleCloud?: boo
   const order: string[] = [];
   const storage: Record<string, string> = {
     "settings.language": "en",
-    [PRESETS_STORAGE_KEY]: JSON.stringify({
-      version: 1,
-      items: options.presets ?? [WEB_PRESET],
-    }),
+    [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: options.presets ?? [WEB_PRESET] }),
   };
   const baiduBinding = options.baidu === undefined ? baidu() : options.baidu;
   if (baiduBinding !== null) {
@@ -113,6 +110,18 @@ function translations(requests: { url: string }[]): number {
   return requests.filter((request) => request.url.includes("translate_a/t")).length;
 }
 
+async function chooseLanguages(app: {
+  press: (target: string) => Promise<void>;
+  waitFor: (target: string) => Promise<void>;
+}) {
+  await app.press("id:image-source");
+  await app.waitFor("role:option[Chinese]");
+  await app.press("role:option[Chinese]");
+  await app.press("id:image-target");
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+}
+
 test("images page: the empty state offers open and paste and starts nothing", async () => {
   const app = await open(APP, {
     ...viewport,
@@ -122,18 +131,18 @@ test("images page: the empty state offers open and paste and starts nothing", as
     network: routes(),
   });
   await app.waitFor("id:image-drop");
-  expect(app.texts()).toContain("Drop or paste an image");
-  expect(app.texts()).toContain("PNG · JPEG · WebP");
-  expect(app.texts()).toContain("Paste (Ctrl+V)");
-  expect(app.shows("id:image-start")).toBe(true);
-  expect(app.requests()).toHaveLength(0);
-  await expect(app.press("id:image-start")).rejects.toMatchObject({
-    code: "ERR_NSH_TEST_DISABLED",
-  });
+  expect(app.texts()).toContain(
+    "Drop an image here, open a file, or paste a screenshot with Ctrl+V",
+  );
+  expect(app.texts()).toContain("No image selected yet");
+  expect(app.shows("id:image-open")).toBe(true);
+  expect(app.shows("id:image-paste")).toBe(true);
+  expect(app.shows("id:image-compare")).toBe(false);
+  expect(app.shows("id:image-start")).toBe(false);
   expect(app.requests()).toHaveLength(0);
 });
 
-test("images page: paste imports one image, the run compares both sides, and history reopens it offline", async () => {
+test("images page: pasting starts the run and history reopens the comparison offline", async () => {
   const app = await open(APP, {
     ...viewport,
     host: { params: { clipboardUrl: CLIPBOARD_URL } },
@@ -142,23 +151,16 @@ test("images page: paste imports one image, the run compares both sides, and his
     network: routes(),
   });
   await app.waitFor("id:image-paste");
-  await app.press("id:image-paste");
-  await app.waitFor("id:image-file-name");
-  expect(app.texts()).toContain("Clipboard image");
+  await chooseLanguages(app);
   expect(app.requests()).toHaveLength(0);
 
-  await app.press("id:image-source");
-  await app.waitFor("role:option[Chinese]");
-  await app.press("role:option[Chinese]");
-  await app.press("id:image-target");
-  await app.waitFor("role:option[English]");
-  await app.press("role:option[English]");
-
-  await app.press("id:image-start");
-  await app.waitFor("text:Translated");
+  await app.press("id:image-paste");
+  await app.waitFor("id:image-file-name");
+  // The import itself starts recognition, translation, and composition.
+  await app.waitFor("id:image-compare");
+  expect(app.texts().some((text) => text.includes("Clipboard image"))).toBe(true);
   expect(ocrRequests(app.requests())).toBe(1);
   expect(translations(app.requests())).toBe(2);
-  expect(app.shows("id:image-compare")).toBe(true);
   expect(app.shows("id:image-copy-original")).toBe(true);
   expect(app.shows("id:image-copy-translated")).toBe(true);
 
@@ -169,14 +171,12 @@ test("images page: paste imports one image, the run compares both sides, and his
 
   await app.press("id:image-save-copy");
   await app.waitFor("text:Copy saved.");
-  expect(app.requests().some((request) => request.url.includes("aip.baidubce.com"))).toBe(true);
 
   await app.waitFor("id:image-history-section");
   expect(app.texts()).toContain("1 image");
   const before = app.requests().length;
 
-  await app.press("id:image-discard");
-  await app.waitFor("text:Drop or paste an image");
+  // Reopening the row reads the stored comparison and contacts no provider.
   await app.press("label:View comparison: Clipboard image");
   await app.waitFor("id:image-compare");
   expect(app.requests()).toHaveLength(before);
@@ -200,13 +200,10 @@ test("images page: a text-only Baidu mode and a missing preset point at their se
   expect(app.texts()).toContain("Open OCR Settings");
   expect(app.texts()).toContain("Manage presets");
 
-  // The missing preset disables the run itself: the guidance is the recovery path.
   await app.press("id:image-paste");
-  await app.waitFor("id:image-file-name");
-  expect(app.shows("id:image-open-presets")).toBe(true);
-  await expect(app.press("id:image-start")).rejects.toMatchObject({
-    code: "ERR_NSH_TEST_DISABLED",
-  });
+  await app.waitFor("id:image-failure");
+  expect(app.texts()).toContain("Add a translation preset before translating an image.");
+  expect(app.shows("id:image-open-presets-failure")).toBe(true);
   expect(app.requests()).toHaveLength(0);
 });
 
@@ -221,8 +218,33 @@ test("images page: another OCR channel never receives the image", async () => {
   await app.waitFor("id:image-drop");
   expect(app.shows("id:image-ocr-setup")).toBe(true);
   await app.press("id:image-paste");
-  await app.waitFor("id:image-file-name");
-  await app.press("id:image-start");
   await app.waitFor("id:image-failure");
+  expect(app.shows("id:image-open-ocr-settings")).toBe(true);
   expect(app.requests()).toHaveLength(0);
+});
+
+test("images page: a running import shows the original and can be cancelled", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    host: { params: { clipboardUrl: CLIPBOARD_URL } },
+    storage: seed(),
+    modules: MODULES,
+    network: {
+      [TOKEN]: { status: 200, body: { access_token: "fixture-token" } },
+      [OCR]: { status: 200, delay: 2000, body: twoLines() },
+      [TRANSLATE]: { status: 200, body: ["文件"] },
+    },
+  });
+  await app.waitFor("id:image-paste");
+  await app.press("id:image-paste");
+  await app.waitFor("id:image-processing");
+  expect(app.shows("id:image-original")).toBe(true);
+  expect(app.shows("id:image-progress")).toBe(true);
+  expect(app.shows("id:image-compare")).toBe(false);
+
+  await app.press("id:image-cancel");
+  await app.waitFor("id:image-failure");
+  expect(app.shows("id:image-processing")).toBe(false);
+  expect(app.shows("id:image-compare")).toBe(false);
+  expect(app.texts()).toContain("Translation stopped before it finished.");
 });

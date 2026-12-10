@@ -1348,12 +1348,22 @@ imageTranslation:
   source: Source
   target: Target
   open: Open image
-  paste: Paste
-  pasteShortcut: Paste (Ctrl+V)
-  pasteShortcutMacos: Paste (⌘V)
-  dropHint: Drop the image to translate it
-  empty: Drop or paste an image
-  emptySub: PNG · JPEG · WebP
+  pasteFromClipboard: Paste from clipboard
+  shortcut: Ctrl+V
+  shortcutMacos: ⌘V
+  dropTitle: Drop an image here, open a file, or paste a screenshot with %{shortcut}
+  dropHint: Release to import the image
+  currentImage: "Current image: %{name} · %{status}"
+  noImage: No image selected yet
+  status:
+    ready: Ready to translate
+    complete: Recognition, translation, and composition are done
+    cancelled: Translation stopped
+  originalImage: Original
+  translatedImage: Translated image
+  composed: Composed
+  copyText: Copy Text
+  saveImage: Save translated image
   start: Translate
   retry: Try again
   cancel: Cancel
@@ -1399,7 +1409,7 @@ imageTranslation:
   saveExists: A file already exists there. Choose another name.
   saveFailed: Could not save the copy. Try again.
   history:
-    title: Recent images
+    title: Recent image translations
     meta: "%{ocr} · %{source} → %{target} · %{preset} · %{time}"
     countOne: 1 image
     countMany: "%{count} images"

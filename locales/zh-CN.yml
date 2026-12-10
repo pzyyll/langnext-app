@@ -1348,12 +1348,22 @@ imageTranslation:
   source: 源语言
   target: 目标语言
   open: 打开图片
-  paste: 粘贴
-  pasteShortcut: 粘贴（Ctrl+V）
-  pasteShortcutMacos: 粘贴（⌘V）
-  dropHint: 松开以翻译这张图片
-  empty: 拖入或粘贴一张图片
-  emptySub: PNG · JPEG · WebP
+  pasteFromClipboard: 剪贴板粘贴
+  shortcut: Ctrl+V
+  shortcutMacos: ⌘V
+  dropTitle: 拖拽图片至此、打开文件，或按 %{shortcut} 粘贴截图
+  dropHint: 松开以导入图片
+  currentImage: "当前图片：%{name} · %{status}"
+  noImage: 尚未选择图片
+  status:
+    ready: 等待开始翻译
+    complete: OCR 识别 → 翻译 → 原图排版合成已完成
+    cancelled: 翻译已中止
+  originalImage: 原图片
+  translatedImage: 翻译后图片
+  composed: 已合成
+  copyText: 复制文字
+  saveImage: 保存翻译后图片
   start: 开始翻译
   retry: 重试
   cancel: 取消
@@ -1399,10 +1409,10 @@ imageTranslation:
   saveExists: 该位置已有同名文件，请换一个名字。
   saveFailed: 保存副本失败，请重试。
   history:
-    title: 最近图片
+    title: 最近图片翻译记录
     meta: "%{ocr} · %{source} → %{target} · %{preset} · %{time}"
-    countOne: 1 张图片
-    countMany: "%{count} 张图片"
+    countOne: 共 1 张图片
+    countMany: "共 %{count} 张图片"
     clear: 清空
     remove: 移除
     view: 查看对比
