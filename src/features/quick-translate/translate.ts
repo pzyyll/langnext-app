@@ -51,6 +51,8 @@ export interface TranslateWithPresetInput {
 export interface TranslateWithPresetOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Keeps request, response, and streamed content out of the log for this call. */
+  privatePayloads?: boolean;
   resolveModelRequest?: (modelId: string) => Promise<SavedModelRequestResolution>;
   /** Translation seam: one streamed generation. */
   streamText?: (
@@ -204,7 +206,9 @@ async function translateWithDeepL(
     return failureResult(t("deepl.error.missingKey"));
   }
 
-  const runDeepL = options.deepLTranslate ?? createDeepLClient().translate;
+  const runDeepL =
+    options.deepLTranslate ??
+    createDeepLClient({ privatePayloads: options.privatePayloads }).translate;
   try {
     const text = await runDeepL(
       {
@@ -321,7 +325,9 @@ async function translateWithGoogleCloud(
     return failureResult(t("googleCloud.error.missingKey"));
   }
 
-  const runTranslate = options.googleCloudTranslate ?? createGoogleCloudTranslateClient().translate;
+  const runTranslate =
+    options.googleCloudTranslate ??
+    createGoogleCloudTranslateClient({ privatePayloads: options.privatePayloads }).translate;
   const recordUsage = options.recordGoogleCloudUsage ?? googleCloudUsageStore.record;
   try {
     const text = await runTranslate(
@@ -483,6 +489,7 @@ export async function translateWithPreset(
         {
           signal: options.signal,
           timeoutMs: options.timeoutMs,
+          privatePayloads: options.privatePayloads,
           onText: (partial) => options.onText?.(partial),
         },
       );

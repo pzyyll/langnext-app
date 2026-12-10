@@ -47,6 +47,7 @@ nav:
   label: 主导航
   models: 模型
   documentTranslation: 文档翻译
+  images: 图片翻译
   presets: 预设
   settings: 设置
 common:
@@ -1338,3 +1339,74 @@ googleWeb:
     rejected: Google 拒绝了此次翻译请求。
     server: Google 网页翻译当前不可用。
     invalidResponse: Google 网页翻译返回了无法读取的响应。
+imageTranslation:
+  title: 图片翻译
+  fileFilter: 图片
+  clipboardName: 剪贴板图片
+  ocr: OCR 渠道
+  preset: 翻译预设
+  source: 源语言
+  target: 目标语言
+  open: 打开图片
+  paste: 粘贴
+  pasteShortcut: 粘贴（Ctrl+V）
+  pasteShortcutMacos: 粘贴（⌘V）
+  dropHint: 松开以翻译这张图片
+  empty: 拖入或粘贴一张图片
+  emptySub: PNG · JPEG · WebP
+  start: 开始翻译
+  retry: 重试
+  cancel: 取消
+  another: 翻译另一张
+  saveCopy: 保存副本
+  copyOriginal: 复制原文
+  copyTranslated: 复制译文
+  dimensions: "%{width} × %{height} 像素"
+  phases:
+    recognizing: 正在识别文字
+    translating: 正在翻译文字
+    composing: 正在合成图片
+    complete: 已翻译
+    cancelled: 已取消
+    failed: 未翻译
+  steps:
+    recognize: 识别
+    translate: 翻译
+    compose: 合成
+  failures:
+    noOcr: 请先在设置中配置百度 OCR。
+    ocrDisabled: 请在设置中开启百度 OCR。
+    positionMode: 百度 OCR 需要在设置中选择通用或高精度模式才能返回文字位置。
+    ocr: 无法识别这张图片中的文字，请换一张图片。
+    noText: 这张图片中没有找到文字，请换一张图片。
+    noPreset: 翻译图片前请先添加翻译预设。
+    language: 无法确定翻译语言，请选择源语言。
+    translate: 有一行文字未能翻译，请重试。
+    compose: 无法把译文放回图片，请重试。
+    composeUnfittable: 部分译文在原位置放不下，请换用更短的译文。
+    composeInvalid: 识别区域与这张图片不匹配，请换一张图片。
+    file: 无法读取这张图片。
+    fileTooLarge: 这张图片太大。请选择 10 MB 以内的图片；缩放后工作图须在 3 MB 以内。
+    unsupported: 请选择 PNG、JPEG 或 WebP 格式的图片。
+    animated: 不支持动图，请选择静态图片。
+    multiple: 一次只能选择一张图片。
+    noClipboardImage: 剪贴板里没有图片。请先复制一张图片再粘贴。
+    cancelled: 翻译已中止。
+    history: 对比结果仍在页面上，但未能保存到最近图片。
+  copied: 已复制文字。
+  copyFailed: 复制文字失败，请重试。
+  savedCopy: 已保存副本。
+  saveExists: 该位置已有同名文件，请换一个名字。
+  saveFailed: 保存副本失败，请重试。
+  history:
+    title: 最近图片
+    meta: "%{ocr} · %{source} → %{target} · %{preset} · %{time}"
+    countOne: 1 张图片
+    countMany: "%{count} 张图片"
+    clear: 清空
+    remove: 移除
+    view: 查看对比
+    unavailable: 这张对比图已不可用。
+  setup:
+    openOcr: 打开 OCR 设置
+    openPresets: 管理预设

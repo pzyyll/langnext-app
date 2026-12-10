@@ -16,7 +16,7 @@ import type {
   TextGenerationRequest,
 } from "../contracts/protocol";
 import type { ProviderDefinition } from "../contracts/provider";
-import { jsonHttp } from "./http";
+import { createJsonHttpClient, jsonHttp } from "./http";
 import { enrichDiscoveredModels, lookupModelFacts } from "./model-metadata";
 import { aiRegistry, type AiRegistry } from "./registry";
 
@@ -30,6 +30,8 @@ export interface AiClientInput {
 export interface AiClientCallOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Keeps this call's request, response, and streamed text out of the log. */
+  privatePayloads?: boolean;
 }
 
 /** Streaming call options; `onText` receives the complete text generated so far. */
@@ -40,6 +42,8 @@ export interface AiClientStreamOptions extends AiClientCallOptions {
 export interface AiClientOptions {
   registry: AiRegistry;
   http: JsonHttpClient;
+  /** The transport a `privatePayloads` call uses; built over the real fetch when absent. */
+  privateHttp?: JsonHttpClient;
   /** Best-effort models.dev boundary; injected in isolated tests. */
   loadCatalog?: () => Promise<CatalogIndex | null>;
 }
@@ -184,10 +188,11 @@ async function runWithReasoningFallback<T extends TextGenerationRequest>(
 
 export function createAiClient(options: AiClientOptions): AiClient {
   const { registry, http } = options;
+  const privateHttp = options.privateHttp ?? createJsonHttpClient({ privatePayloads: true });
 
   function callContext(callOptions: AiClientCallOptions): ProtocolContext {
     return {
-      http,
+      http: callOptions.privatePayloads === true ? privateHttp : http,
       signal: callOptions.signal,
       timeoutMs: callOptions.timeoutMs,
     };

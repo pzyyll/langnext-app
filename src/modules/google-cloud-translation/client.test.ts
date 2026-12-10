@@ -486,3 +486,39 @@ test("google cloud client: keeps cancellation and timeout active while reading a
   expect(timedOut.kind).toBe("timeout");
   expect(timeoutHarness.requests).toHaveLength(1);
 });
+
+/** Replaces one `console` method so a test reads what the transport logged. */
+function captureLog(level: "debug" | "info") {
+  const calls: string[] = [];
+  const methods = console as unknown as Record<string, (...args: unknown[]) => void>;
+  const original = methods[level]!;
+  methods[level] = (...args: unknown[]) => {
+    calls.push(args.map((value) => String(value)).join(" "));
+  };
+  return {
+    calls,
+    restore: () => {
+      methods[level] = original;
+    },
+  };
+}
+
+test("google cloud client: private payloads keep the sent and returned text out of the log", async () => {
+  const sentinel = "Private image line 4711";
+  const translated = "Private translation 4711";
+  const fetchImpl: FetchLike = async () =>
+    jsonResponse({ data: { translations: [{ translatedText: translated }] } });
+  const info = captureLog("info");
+  const debug = captureLog("debug");
+  try {
+    const client = createGoogleCloudTranslateClient({ fetchImpl, privatePayloads: true });
+    const text = await client.translate({ ...baseInput, text: sentinel });
+    expect(text).toBe(translated);
+    const logged = [...info.calls, ...debug.calls].join("\n");
+    expect(logged).not.toContain(sentinel);
+    expect(logged).not.toContain(translated);
+  } finally {
+    info.restore();
+    debug.restore();
+  }
+});

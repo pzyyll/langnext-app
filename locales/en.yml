@@ -47,6 +47,7 @@ nav:
   label: Main navigation
   models: Models
   documentTranslation: Document translation
+  images: Images
   presets: Presets
   settings: Settings
 common:
@@ -1338,3 +1339,74 @@ googleWeb:
     rejected: Google rejected this translation request.
     server: Google Web translation is unavailable right now.
     invalidResponse: Google Web translation returned an unreadable response.
+imageTranslation:
+  title: Images
+  fileFilter: Images
+  clipboardName: Clipboard image
+  ocr: OCR channel
+  preset: Translation preset
+  source: Source
+  target: Target
+  open: Open image
+  paste: Paste
+  pasteShortcut: Paste (Ctrl+V)
+  pasteShortcutMacos: Paste (⌘V)
+  dropHint: Drop the image to translate it
+  empty: Drop or paste an image
+  emptySub: PNG · JPEG · WebP
+  start: Translate
+  retry: Try again
+  cancel: Cancel
+  another: Translate another
+  saveCopy: Save copy
+  copyOriginal: Copy original text
+  copyTranslated: Copy translated text
+  dimensions: "%{width} × %{height} px"
+  phases:
+    recognizing: Recognizing text
+    translating: Translating text
+    composing: Composing the image
+    complete: Translated
+    cancelled: Cancelled
+    failed: Not translated
+  steps:
+    recognize: Recognition
+    translate: Translation
+    compose: Composition
+  failures:
+    noOcr: Configure Baidu OCR in Settings.
+    ocrDisabled: Turn Baidu OCR on in Settings.
+    positionMode: Baidu OCR needs General or Accurate in Settings to return line positions.
+    ocr: The text in this image could not be recognized. Try another image.
+    noText: No text was found in this image. Try another image.
+    noPreset: Add a translation preset before translating an image.
+    language: The translation language could not be resolved. Choose the source language.
+    translate: A line could not be translated. Try again.
+    compose: The translation could not be placed in the image. Try again.
+    composeUnfittable: Some translated text is too long for its place in the image. Try a shorter translation.
+    composeInvalid: The recognized areas do not match this image. Try another image.
+    file: This image could not be read.
+    fileTooLarge: This image is too large. Choose one under 10 MB, or under 3 MB once resized.
+    unsupported: Choose a PNG, JPEG, or WebP image.
+    animated: Animated images are not supported. Choose a still image.
+    multiple: Choose one image at a time.
+    noClipboardImage: The clipboard holds no image. Copy an image, then paste again.
+    cancelled: Translation stopped before it finished.
+    history: The comparison stays here, but it was not saved to Recent images.
+  copied: Text copied.
+  copyFailed: Could not copy the text. Try again.
+  savedCopy: Copy saved.
+  saveExists: A file already exists there. Choose another name.
+  saveFailed: Could not save the copy. Try again.
+  history:
+    title: Recent images
+    meta: "%{ocr} · %{source} → %{target} · %{preset} · %{time}"
+    countOne: 1 image
+    countMany: "%{count} images"
+    clear: Clear
+    remove: Remove
+    view: View comparison
+    unavailable: This comparison is no longer available.
+  setup:
+    openOcr: Open OCR Settings
+    openPresets: Manage presets

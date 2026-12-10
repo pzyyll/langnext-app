@@ -19,10 +19,13 @@ import { toast, ToastViewport } from "../components/ui/toast";
 import { DocumentTranslationPage } from "../features/document-translation/page";
 import { createPlatformDocumentSession } from "../features/document-translation/platform";
 import type { DocumentSessionView } from "../features/document-translation/session";
+import { ImageTranslationPage } from "../features/image-translation/page";
+import { createPlatformImageSession, imageHistory } from "../features/image-translation/platform";
+import type { ImageSessionView } from "../features/image-translation/session";
 import { ModelsPage } from "../features/models/page";
 import { PresetsPage } from "../features/presets/page";
 import { presetsStore } from "../features/presets/store";
-import { SettingsPage } from "../features/settings/page";
+import { selectSettingsSection, SettingsPage } from "../features/settings/page";
 import type {
   TranslationShortcutBinding,
   TranslationShortcutSettings,
@@ -300,6 +303,13 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
     presetsStore.records();
     documents.session.refresh();
   });
+
+  let publishImage: (view: ImageSessionView) => void = () => {};
+  const images = createPlatformImageSession(imageHistory(), () => {
+    publishImage(images.session.view());
+  });
+  const imageView = signal(images.session.view());
+  publishImage = (view) => imageView.set(view);
   let activeLeaveGuard: NavigationLeaveGuard | null = null;
 
   const registerLeaveGuard = (guard: NavigationLeaveGuard) => {
@@ -324,6 +334,11 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
   const selectDocuments = () => {
     documents.session.refresh();
     navigateTo("document-translation");
+  };
+  const selectImages = () => navigateTo("image-translation");
+  const selectOcrSettings = () => {
+    selectSettingsSection("ocr");
+    navigateTo("settings");
   };
   const selectPresets = () => navigateTo("presets");
   const selectSettings = () => navigateTo("settings");
@@ -354,6 +369,7 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
           page={page()}
           onSelectModels={selectModels}
           onSelectDocuments={selectDocuments}
+          onSelectImages={selectImages}
           onSelectPresets={selectPresets}
           onSelectSettings={selectSettings}
         />
@@ -368,6 +384,17 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
               view={documentView()}
               session={documents.session}
               files={documents.files}
+              onOpenPresets={selectPresets}
+            />
+          </PageSurface>
+        </If>
+        <If when={page() === "image-translation"}>
+          <PageSurface testID="image-translation-page">
+            <ImageTranslationPage
+              view={imageView()}
+              session={images.session}
+              files={images.files}
+              onOpenOcrSettings={selectOcrSettings}
               onOpenPresets={selectPresets}
             />
           </PageSurface>

@@ -138,14 +138,34 @@ export const baiduOcrChannel: CapabilityChannelDefinition<
       return { status: "unavailable", reason: t("ocr.failure.unconfigured") };
     }
 
-    const result = await createBaiduOcrClient({ fetchImpl: host.fetchImpl }).recognize(
-      {
-        operation: binding.config.operation,
-        credentials: { apiKey, secretKey },
-        png: input.png,
-      },
-      { signal: input.signal, timeoutMs: input.timeoutMs ?? OCR_TIMEOUT_MS },
-    );
+    const client = createBaiduOcrClient({
+      fetchImpl: host.fetchImpl,
+      suppressContent: input.privatePayloads === true,
+    });
+    const request = {
+      operation: binding.config.operation,
+      credentials: { apiKey, secretKey },
+      png: input.png,
+    };
+    const options = { signal: input.signal, timeoutMs: input.timeoutMs ?? OCR_TIMEOUT_MS };
+
+    // The same one request answers both modes; a layout mode rejects any line
+    // whose rectangle is missing or impossible instead of guessing one.
+    if (input.layout === true) {
+      const layout = await client.recognizeLayout(request, options);
+      switch (layout.status) {
+        case "recognized":
+          return { status: "recognized_layout", text: layout.text, lines: layout.lines };
+        case "no_text":
+          return { status: "no_text" };
+        case "cancelled":
+          return { status: "cancelled" };
+        case "failed":
+          return { status: "failed", failure: layout.failure };
+      }
+    }
+
+    const result = await client.recognize(request, options);
 
     switch (result.status) {
       case "recognized":

@@ -261,6 +261,12 @@ async fn choose_save_path_dialog(suggested_name: &str) -> Option<PathBuf> {
         dialog.add_filter("PPTX", &["pptx"])
     } else if lower.ends_with(".txt") {
         dialog.add_filter("TXT", &["txt"])
+    } else if lower.ends_with(".png") {
+        dialog.add_filter("PNG", &["png"])
+    } else if lower.ends_with(".webp") {
+        dialog.add_filter("WebP", &["webp"])
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        dialog.add_filter("JPEG", &["jpg", "jpeg"])
     } else {
         dialog.add_filter("PDF", &["pdf"])
     };

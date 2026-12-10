@@ -1,0 +1,351 @@
+import { expect, test } from "nsh/test";
+import { AUTO_LANGUAGE } from "../../framework/languages";
+import type { LanguageDetectionResult } from "../language-detection/detect";
+import type { LanguageDetectionSnapshot } from "../language-detection/preferences";
+import type { ImageLayoutOutcome, ImageLayoutSelection } from "../ocr/layout";
+import type { TranslationPreset } from "../presets/types";
+import type { TranslateWithPresetResult } from "../quick-translate/translate";
+import {
+  createImageSession,
+  type ComposeOutcome,
+  type ImageSessionImage,
+  type ImageSessionPorts,
+  type ImageSessionResult,
+} from "./session";
+
+const SOURCE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+const WORKING = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 9, 9]);
+const RESULT = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 7, 7]);
+
+function image(name = "menu.png"): ImageSessionImage {
+  return {
+    name,
+    bytes: SOURCE,
+    format: "png",
+    width: 120,
+    height: 60,
+    png: WORKING,
+    sourcePath: null,
+  };
+}
+
+function deepLPreset(): TranslationPreset {
+  return {
+    id: "account",
+    name: "Work",
+    enabled: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    engine: { kind: "deepl", credentialRef: "account-ref", documentTranslationEnabled: false },
+  };
+}
+
+function webPreset(): TranslationPreset {
+  return {
+    id: "web",
+    name: "Google Web",
+    enabled: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    engine: { kind: "google-web" },
+  };
+}
+
+const SELECTED: ImageLayoutSelection = {
+  ok: true,
+  operation: "general",
+  binding: {
+    enabled: true,
+    configured: true,
+    config: { operation: "general" },
+    credentialRef: "r",
+  },
+  label: "Baidu OCR · General",
+};
+
+function twoLines(): ImageLayoutOutcome {
+  return {
+    status: "recognized",
+    text: "File\nEdit",
+    regions: [
+      { id: "0", text: "File", left: 4, top: 6, width: 22, height: 12 },
+      { id: "1", text: "Edit", left: 30, top: 6, width: 22, height: 12 },
+    ],
+  };
+}
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+function harness(
+  options: {
+    preset?: TranslationPreset;
+    layout?: () => Promise<ImageLayoutOutcome>;
+    translate?: (text: string, index: number) => Promise<TranslateWithPresetResult>;
+    compose?: (translations: readonly string[]) => Promise<ComposeOutcome>;
+    detect?: (text: string) => Promise<LanguageDetectionResult>;
+    detection?: LanguageDetectionSnapshot;
+    onComplete?: (result: ImageSessionResult) => Promise<void>;
+  } = {},
+) {
+  const preset = options.preset ?? deepLPreset();
+  const calls = {
+    layout: 0,
+    translated: [] as string[],
+    composed: [] as Array<readonly string[]>,
+    detected: [] as string[],
+    completed: [] as ImageSessionResult[],
+  };
+  const ports: ImageSessionPorts = {
+    presets: () => [preset],
+    layoutSelection: () => SELECTED,
+    recognizeLayout: async () => {
+      calls.layout += 1;
+      return options.layout ? options.layout() : twoLines();
+    },
+    translate: async (input) => {
+      const index = calls.translated.length;
+      calls.translated.push(input.sourceText);
+      if (options.translate) return options.translate(input.sourceText, index);
+      return { ok: true, text: `T:${input.sourceText}`, modelId: null, templateId: null };
+    },
+    compose: async (input) => {
+      calls.composed.push(input.translations);
+      if (options.compose) return options.compose(input.translations);
+      return { ok: true, bytes: RESULT, format: "png", width: 120, height: 60 };
+    },
+    detectionSnapshot: () =>
+      options.detection ?? {
+        detectors: [
+          {
+            id: "detect",
+            binding: { enabled: true, configured: true, config: {}, credentialRef: null },
+          },
+        ],
+        nativeLanguage: "zh",
+        preferredTranslationLanguage: "en",
+      },
+    detectSourceLanguage: async (text) => {
+      calls.detected.push(text);
+      if (options.detect) return options.detect(text);
+      return { ok: true, language: "en" };
+    },
+    onComplete: async (result) => {
+      calls.completed.push(result);
+      if (options.onComplete) await options.onComplete(result);
+    },
+    log: { warn() {} },
+  };
+  const session = createImageSession(ports);
+  return { session, calls };
+}
+
+test("image session: one run recognizes, translates each region, then composes once", async () => {
+  const { session, calls } = harness();
+  session.select(image());
+  session.setSource("zh");
+  session.setTarget("en");
+  expect(session.view()).toMatchObject({ phase: "ready", image: { name: "menu.png" } });
+  await session.start();
+
+  expect(calls.layout).toBe(1);
+  expect(calls.translated).toEqual(["File", "Edit"]);
+  expect(calls.composed).toEqual([["T:File", "T:Edit"]]);
+  expect(calls.detected).toEqual([]);
+  const view = session.view();
+  expect(view.phase).toBe("complete");
+  expect(view.failure).toBeNull();
+  expect(view.sourceText).toBe("File\nEdit");
+  expect(view.targetText).toBe("T:File\nT:Edit");
+  expect(view.resolvedTargetLanguage).toBe("en");
+  expect(view.ocrLabel).toBe("Baidu OCR · General");
+  expect(view.comparison).toMatchObject({ bytes: RESULT, format: "png", width: 120, height: 60 });
+  expect(calls.completed).toHaveLength(1);
+  expect(calls.completed[0]).toMatchObject({
+    fileName: "menu.png",
+    ocrChannelLabel: "Baidu OCR · General",
+    presetId: "account",
+    sourceLanguage: "zh",
+    targetLanguage: "en",
+    sourceText: "File\nEdit",
+    targetText: "T:File\nT:Edit",
+  });
+  expect(calls.completed[0]!.imageBytes).toEqual(SOURCE);
+  expect(calls.completed[0]!.resultBytes).toEqual(RESULT);
+});
+
+test("image session: an automatic source is detected once from the ordered text", async () => {
+  const { session, calls } = harness();
+  session.select(image());
+  session.setTarget(AUTO_LANGUAGE);
+  await session.start();
+  expect(calls.detected).toEqual(["File\nEdit"]);
+  expect(session.view().detectedSourceLanguage).toBe("en");
+  // An automatic target sends a non-native source to the native language.
+  expect(session.view().resolvedTargetLanguage).toBe("zh");
+  expect(calls.translated).toEqual(["File", "Edit"]);
+});
+
+test("image session: empty OCR never translates and never composes", async () => {
+  const { session, calls } = harness({
+    layout: async () => ({ status: "no_text" }),
+  });
+  session.select(image());
+  await session.start();
+  expect(calls.translated).toEqual([]);
+  expect(calls.composed).toEqual([]);
+  expect(session.view()).toMatchObject({
+    phase: "failed",
+    failure: "no-text",
+    stage: "recognize",
+    image: { name: "menu.png" },
+    comparison: null,
+  });
+});
+test("image session: the first failed or blank translation stops before composing", async () => {
+  const failed = harness({
+    translate: async (text) =>
+      text === "Edit"
+        ? { ok: false, cancelled: false, error: "Provider rejected the line." }
+        : { ok: true, text: `T:${text}`, modelId: null, templateId: null },
+  });
+  failed.session.select(image());
+  await failed.session.start();
+  expect(failed.calls.composed).toEqual([]);
+  expect(failed.calls.translated).toEqual(["File", "Edit"]);
+  expect(failed.session.view()).toMatchObject({
+    failure: "translate-failed",
+    stage: "translate",
+    detail: "Provider rejected the line.",
+    comparison: null,
+  });
+
+  const blank = harness({
+    translate: async () => ({ ok: true, text: "   ", modelId: null, templateId: null }),
+  });
+  blank.session.select(image());
+  await blank.session.start();
+  expect(blank.calls.translated).toEqual(["File"]);
+  expect(blank.calls.composed).toEqual([]);
+  expect(blank.session.view()).toMatchObject({ failure: "translate-failed", comparison: null });
+});
+
+test("image session: cancellation keeps the original and ignores the late reply", async () => {
+  const gate = deferred<TranslateWithPresetResult>();
+  const { session, calls } = harness({
+    translate: async () => gate.promise,
+  });
+  session.select(image());
+  const running = session.start();
+  await session.start();
+  expect(session.view().phase).toBe("translating");
+  session.cancel();
+  expect(session.view()).toMatchObject({
+    phase: "failed",
+    failure: "cancelled",
+    comparison: null,
+    image: { name: "menu.png" },
+  });
+  gate.resolve({ ok: true, text: "Late", modelId: null, templateId: null });
+  await running;
+  expect(session.view()).toMatchObject({ phase: "failed", failure: "cancelled", comparison: null });
+  expect(calls.composed).toEqual([]);
+  expect(calls.completed).toEqual([]);
+});
+
+test("image session: a replaced image drops the previous run", async () => {
+  const gate = deferred<ImageLayoutOutcome>();
+  const { session, calls } = harness({ layout: async () => gate.promise });
+  session.select(image("first.png"));
+  const running = session.start();
+  session.select(image("second.png"));
+  expect(session.view()).toMatchObject({ phase: "ready", image: { name: "second.png" } });
+  gate.resolve(twoLines());
+  await running;
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    image: { name: "second.png" },
+    comparison: null,
+  });
+  expect(calls.translated).toEqual([]);
+  expect(calls.completed).toEqual([]);
+});
+
+test("image session: preflight reports a missing preset or an unusable OCR mode", async () => {
+  const noPreset = createImageSession({
+    presets: () => [],
+    layoutSelection: () => SELECTED,
+    recognizeLayout: async () => twoLines(),
+    translate: async () => ({ ok: true, text: "", modelId: null, templateId: null }),
+    compose: async () => ({ ok: true, bytes: RESULT, format: "png", width: 1, height: 1 }),
+    log: { warn() {} },
+  });
+  noPreset.select(image());
+  await noPreset.start();
+  expect(noPreset.view()).toMatchObject({
+    failure: "preset",
+    stage: "preflight",
+    comparison: null,
+  });
+
+  const basic = createImageSession({
+    presets: () => [deepLPreset()],
+    layoutSelection: () => ({
+      ok: false,
+      reason: "position-mode",
+      message: "Switch to General or Accurate in Settings.",
+    }),
+    recognizeLayout: async () => twoLines(),
+    translate: async () => ({ ok: true, text: "x", modelId: null, templateId: null }),
+    compose: async () => ({ ok: true, bytes: RESULT, format: "png", width: 1, height: 1 }),
+    log: { warn() {} },
+  });
+  basic.select(image());
+  await basic.start();
+  expect(basic.view()).toMatchObject({
+    failure: "ocr-mode",
+    stage: "preflight",
+    detail: "Switch to General or Accurate in Settings.",
+  });
+});
+
+test("image session: an unfittable composition keeps the original and offers a retry", async () => {
+  const { session } = harness({
+    compose: async () => ({ ok: false, reason: "unfittable" }),
+  });
+  session.select(image());
+  await session.start();
+  expect(session.view()).toMatchObject({
+    failure: "compose-unfittable",
+    stage: "compose",
+    image: { name: "menu.png" },
+    comparison: null,
+  });
+});
+
+test("image session: a history write failure leaves the live comparison usable", async () => {
+  const { session } = harness({
+    onComplete: async () => {
+      throw new Error("disk full");
+    },
+  });
+  session.select(image());
+  await session.start();
+  expect(session.view()).toMatchObject({ phase: "complete", historyFailed: true });
+  expect(session.view().comparison).not.toBeNull();
+});
+
+test("image session: a non-DeepL text preset is translated like any other", async () => {
+  const { session, calls } = harness({ preset: webPreset() });
+  session.select(image());
+  session.setSource("ja");
+  session.setTarget("en");
+  await session.start();
+  expect(calls.translated).toEqual(["File", "Edit"]);
+  expect(session.view()).toMatchObject({ phase: "complete", presetId: "web" });
+  expect(calls.completed[0]).toMatchObject({ presetId: "web", presetName: "Google Web" });
+});

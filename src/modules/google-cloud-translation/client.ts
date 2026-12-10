@@ -16,6 +16,8 @@ export interface GoogleCloudTranslateClientOptions {
   /** Transport seam; a client is built from fetch when omitted. */
   http?: JsonHttpClient;
   fetchImpl?: FetchLike;
+  /** Keeps request and response text out of the log; an image workflow sets it. */
+  privatePayloads?: boolean;
 }
 
 export interface GoogleCloudTranslateInput {
@@ -187,6 +189,7 @@ export function createGoogleCloudTranslateClient(
     createJsonHttpClient({
       fetchImpl: options.fetchImpl,
       logScope: "google-cloud/translate",
+      privatePayloads: options.privatePayloads === true,
       classifyErrorResponse: classifyGoogleErrorResponse,
     });
 

@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { appInfo } from "nsh";
+import { deepLCredentialStorageKey, PRESETS_STORAGE_KEY } from "./src/features/presets/store";
 
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 const transparencySwitch = "role:switch[Transparent title bar]";
@@ -223,6 +224,62 @@ test("opens the models page from the sidebar", async () => {
   expect(app.shows("id:models-page")).toBe(true);
   expect(app.texts()).toContain("Models");
   expect(app.texts()).not.toContain("Appearance");
+});
+
+test("opens Images between Documents and Presets and keeps each history separate", async () => {
+  const app = await open("./App.tsx", {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: "account",
+            name: "Work",
+            enabled: true,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            engine: {
+              kind: "deepl",
+              credentialRef: "account-ref",
+              documentTranslationEnabled: true,
+            },
+          },
+        ],
+      }),
+      [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+      "documentTranslation.history.v1": JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: "doc",
+            fileName: "notes.en.pdf",
+            savedPath: "C:\\Out\\notes.en.pdf",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            billedCharacters: 12,
+            fileBytes: 4,
+            translatedAt: "2026-12-10T09:00:00.000Z",
+          },
+        ],
+      }),
+    },
+  });
+  expect(app.shows("id:models-page")).toBe(true);
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-history-section");
+  expect(app.texts()).toContain("notes.en.pdf");
+  await app.press("id:nav-image-translation");
+  await app.waitFor("id:image-drop");
+  expect(app.shows("id:document-translation-page")).toBe(false);
+  expect(app.shows("id:image-history-section")).toBe(false);
+  expect(app.texts()).not.toContain("notes.en.pdf");
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-history-section");
+  expect(app.texts()).toContain("notes.en.pdf");
+  await app.press("id:nav-presets");
+  await app.waitFor("id:presets-page");
 });
 
 test("shows the sidebar tooltip on hover", async () => {
