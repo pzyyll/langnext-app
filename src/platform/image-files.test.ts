@@ -54,8 +54,11 @@ function ports(overrides: Partial<ImageFilePorts> = {}) {
 
 test("image files: open and drop keep the validated input and never upload", async () => {
   expect(IMAGE_INPUT_LIMIT_BYTES).toBe(10_000_000);
-  expect(suggestedImageName("menu.png", "zh-CN")).toBe("menu.zh-CN.png");
-  expect(suggestedImageName("shot", "en")).toBe("shot.en");
+  expect(suggestedImageName("menu.png", "zh-CN", "png")).toBe("menu.zh-CN.png");
+  expect(suggestedImageName("photo.jpeg", "en", "jpeg")).toBe("photo.en.jpg");
+  expect(suggestedImageName("shot", "en", "png")).toBe("shot.en.png");
+  // A clipboard name has no extension at all: the result format supplies it.
+  expect(suggestedImageName("Clipboard image", "en", "png")).toBe("Clipboard image.en.png");
 
   let options:
     | {
@@ -205,6 +208,7 @@ test("image files: save refuses the source path and reports a cancelled or faile
     bytes,
     sourcePath: "c:/shots/menu.png",
     targetLanguage: "zh-CN",
+    format: "png",
   });
   expect(suggested).toBe("menu.zh-CN.png");
   expect(exists).toEqual({ ok: false, reason: "exists" });
@@ -217,6 +221,7 @@ test("image files: save refuses the source path and reports a cancelled or faile
       bytes,
       sourcePath: null,
       targetLanguage: "en",
+      format: "png",
     }),
   ).toEqual({ ok: false, reason: "cancelled" });
 
@@ -230,6 +235,7 @@ test("image files: save refuses the source path and reports a cancelled or faile
       bytes,
       sourcePath: null,
       targetLanguage: "en",
+      format: "png",
     }),
   ).toEqual({ ok: false, reason: "failed" });
 
@@ -240,6 +246,7 @@ test("image files: save refuses the source path and reports a cancelled or faile
       bytes,
       sourcePath: null,
       targetLanguage: "en",
+      format: "png",
     }),
   ).toEqual({ ok: true, path: "C:\\Out\\menu.en.png" });
   expect(saved.calls.saves).toEqual(["C:\\Out\\menu.en.png"]);

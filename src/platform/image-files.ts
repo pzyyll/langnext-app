@@ -73,6 +73,8 @@ export interface ImageSaveInput {
   sourcePath: string | null;
   /** The resolved target language, for the translated file name. */
   targetLanguage: string;
+  /** The source container the result was encoded in; the saved copy keeps it. */
+  format: string;
 }
 
 export type ImageSaveResult =
@@ -92,11 +94,25 @@ export interface ImageFilePorts {
 
 export { fileUriToPath } from "./file-uri";
 
-/** `<source-stem>.<target-language-id>.<original-extension>`. */
-export function suggestedImageName(name: string, language: string): string {
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
+
+/** The extension the chosen save path (and so its dialog filter) carries for one format. */
+function extensionOf(format: string): string {
+  if (format === "jpeg") return "jpg";
+  return format === "webp" ? "webp" : "png";
+}
+
+/**
+ * `<source-stem>.<target-language-id>.<image-extension>`. A name without an image
+ * extension (a clipboard name) keeps its whole text as the stem, and the extension
+ * always follows the encoded format, so the save dialog never defaults to a document.
+ */
+export function suggestedImageName(name: string, language: string, format: string): string {
+  const extension = extensionOf(format);
   const dot = name.lastIndexOf(".");
-  if (dot <= 0) return `${name}.${language}`;
-  return `${name.slice(0, dot)}.${language}${name.slice(dot)}`;
+  const candidate = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  const stem = IMAGE_EXTENSIONS.has(candidate) ? name.slice(0, dot) : name;
+  return `${stem}.${language}.${extension}`;
 }
 
 function samePath(left: string, right: string): boolean {
@@ -247,7 +263,7 @@ export function createImageFiles(ports: ImageFilePorts) {
     },
 
     save: async (input: ImageSaveInput): Promise<ImageSaveResult> => {
-      const suggested = suggestedImageName(input.name, input.targetLanguage);
+      const suggested = suggestedImageName(input.name, input.targetLanguage, input.format);
       const chosen = await ports.chooseSavePath(suggested);
       if (!chosen) return { ok: false, reason: "cancelled" };
       if (input.sourcePath && samePath(chosen, input.sourcePath)) {

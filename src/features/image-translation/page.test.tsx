@@ -80,6 +80,8 @@ function routes(translations: Record<string, string> = { File: "文件", Edit: "
   };
 }
 
+let suggestedSaveName = "";
+
 const MODULES = {
   "langnext-native": {
     "ImageTranslationNative.analyze": () => ({
@@ -95,7 +97,10 @@ const MODULES = {
       width: 16,
       height: 16,
     }),
-    "DocumentFilesNative.chooseSavePath": () => "C:\\Out\\menu.en.png",
+    "DocumentFilesNative.chooseSavePath": (name: string) => {
+      suggestedSaveName = name;
+      return "C:\\Out\\menu.en.png";
+    },
     "DocumentFilesNative.writeDocument": () => ({ status: "saved" }),
     "AppPathsNative.openFolder": () => true,
     "AppPathsNative.openFile": () => true,
@@ -171,6 +176,8 @@ test("images page: pasting starts the run and history reopens the comparison off
 
   await app.press("id:image-save-copy");
   await app.waitFor("text:Copy saved.");
+  // A clipboard name carries no extension: the result format supplies it for the dialog filter.
+  expect(suggestedSaveName).toBe("Clipboard image.en.png");
 
   await app.waitFor("id:image-history-section");
   expect(app.texts()).toContain("1 image");

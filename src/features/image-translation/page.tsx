@@ -337,6 +337,7 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
         bytes: comparison.bytes,
         sourcePath: image.sourcePath,
         targetLanguage,
+        format: comparison.format,
       });
       if (result.ok) toast.success(t("imageTranslation.savedCopy"));
       else if (result.reason === "exists") toast.error(t("imageTranslation.saveExists"));
