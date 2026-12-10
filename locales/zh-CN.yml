@@ -1352,7 +1352,7 @@ imageTranslation:
   shortcut: Ctrl+V
   shortcutMacos: ⌘V
   emptyTitle: 拖拽图片至此，或从剪贴板粘贴
-  emptyHint: 支持 PNG、JPG、WEBP 格式，或直接按 %{shortcut} 粘贴截图；系统将自动完成 OCR 识别、翻译并按原排版合成图片。
+  emptyHint: 支持 PNG、JPG、WEBP 格式
   openFile: 打开图片文件
   pasteShortcut: 剪贴板粘贴（%{shortcut}）
   dropTitle: 拖拽图片至此、打开文件，或按 %{shortcut} 粘贴截图

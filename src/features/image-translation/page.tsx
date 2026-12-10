@@ -578,7 +578,7 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                       {t("imageTranslation.emptyTitle")}
                     </Text>
                     <Text class="text-center text-xs text-muted-foreground">
-                      {t("imageTranslation.emptyHint", { shortcut: shortcutLabel() })}
+                      {t("imageTranslation.emptyHint")}
                     </Text>
                   </View>
                   <View class="flex-row flex-wrap items-center justify-center gap-2">

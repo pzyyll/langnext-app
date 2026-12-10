@@ -1352,7 +1352,7 @@ imageTranslation:
   shortcut: Ctrl+V
   shortcutMacos: ⌘V
   emptyTitle: Drop an image here, or paste from the clipboard
-  emptyHint: PNG, JPG, or WEBP, or paste a screenshot with %{shortcut}. OCR, translation, and composition run automatically.
+  emptyHint: PNG, JPG, or WEBP
   openFile: Open image file
   pasteShortcut: Paste from clipboard (%{shortcut})
   dropTitle: Drop an image here, open a file, or paste a screenshot with %{shortcut}

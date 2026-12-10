@@ -64,7 +64,7 @@ export function ImageHistorySection(props: ImageHistorySectionProps) {
                 testID={`image-history-item-${entry().id}`}
                 class="flex-row items-center justify-between gap-3 border-b border-border/60 px-4 py-3 last:border-b-0"
               >
-                <View class="min-w-0 flex-row items-center gap-3">
+                <View class="min-w-0 flex-1 flex-row items-center gap-3">
                   <View class="size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft">
                     <Icon name="mdi:image-outline" tone="brand" class="size-4 shrink-0" />
                   </View>
