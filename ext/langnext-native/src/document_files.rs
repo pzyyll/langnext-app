@@ -67,6 +67,11 @@ impl DocumentFilesNative {
             status: write_new_document(Path::new(&path), &bytes),
         }
     }
+
+    /// Extracts a bounded text sample for client-side language detection, or `None` if unreadable.
+    pub fn extract_sample(name: String, bytes: Vec<u8>) -> Option<String> {
+        crate::document_sample::extract_document_sample(&name, &bytes)
+    }
 }
 
 fn failed_read() -> DocumentReadResult {

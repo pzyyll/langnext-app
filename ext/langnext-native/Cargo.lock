@@ -1646,6 +1646,7 @@ dependencies = [
  "ego-tree",
  "fastembed",
  "file-id",
+ "flate2",
  "hound",
  "image",
  "log",
@@ -1677,6 +1678,7 @@ dependencies = [
  "walkdir",
  "windows",
  "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]

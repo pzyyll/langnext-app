@@ -1,48 +1,60 @@
-import { createMotion, Scroll, View, type JSX } from "nsh";
+import { createMotion, View, windowSize, type JSX } from "nsh";
 import { motion } from "../motion";
 
 interface PageSurfaceProps {
   testID?: string;
-  /** Layout mode: `"column"` wraps children in a scrolling centred column; `"split"` fills horizontally for master-detail pages. */
+  /** Layout mode: `"column"` gives a single work column; `"split"` fills horizontally for master-detail pages. */
   layout?: "column" | "split";
   children?: JSX.Element;
 }
 
-/** The one layout every sidebar destination shares: the work area is the panel
- * the chrome frames, so it carries the work surface's fill and its rounded
- * start-start corner, and it scrolls its own content column. The column fills
- * the window up to a reading width and stays centred, so a wide window grows
- * the margins rather than the lines. No page sets its own width, padding or
- * scrolling, so switching destinations never moves the leading edge. */
+const COMPACT_LAYOUT_WIDTH = 860;
+
+/** Shared compact breakpoint used by every page header, body column, and card container. */
+export const isCompactPageLayout = () => windowSize().width < COMPACT_LAYOUT_WIDTH;
+
+export type ContentMaxWidth = "max-w-4xl" | "max-w-5xl";
+
+/** Shared top header bar metrics across Models, Document Translation, Presets, and Settings. */
+export function contentHeaderClass(
+  compact = isCompactPageLayout(),
+  paddingOverride?: string,
+  maxWidth: ContentMaxWidth = "max-w-4xl",
+): string {
+  const horizontalPadding = paddingOverride ?? (compact ? "px-4" : "px-6");
+  return `mx-auto h-14 w-full ${maxWidth} flex-row items-center justify-between gap-3 ${horizontalPadding}`;
+}
+
+/** Shared scrolling body column metrics across Models, Document Translation, Presets, and Settings. */
+export function contentBodyClass(
+  compact = isCompactPageLayout(),
+  gap: "gap-5" | "gap-6" = "gap-5",
+  maxWidth: ContentMaxWidth = "max-w-4xl",
+): string {
+  return compact
+    ? `mx-auto w-full ${maxWidth} gap-4 px-4 pb-4 pt-1`
+    : `mx-auto w-full ${maxWidth} ${gap} px-6 pb-6 pt-2`;
+}
+
+/** Shared section card padding across detail pages. */
+export function contentCardClass(compact = isCompactPageLayout()): string {
+  return compact ? "gap-4 p-4" : "gap-5 p-6";
+}
+
+/** The one layout container every sidebar destination shares: opaque work surface with rounded
+ * corners, entrance fade, and uniform column/split sizing so switching tabs never shifts edges. */
 export function PageSurface(props: PageSurfaceProps) {
   const entrance = createMotion({ enter: motion.pageEnter });
 
   return (
-    <View
-      testID={props.layout === "split" ? props.testID : undefined}
-      class="min-w-0 flex-1 overflow-hidden rounded-xl bg-background"
-    >
-      <If
-        when={props.layout === "split"}
-        else={
-          <Scroll
-            testID={props.testID}
-            class="min-w-0 flex-1"
-            // Runtime native entrance animation fades page content without fading the opaque work-area background.
-            style={entrance.style}
-          >
-            <View class="mx-auto w-full max-w-5xl gap-8 p-8">{props.children}</View>
-          </Scroll>
-        }
+    <View testID={props.testID} class="min-w-0 flex-1 overflow-hidden rounded-xl bg-background">
+      <View
+        class={`min-w-0 flex-1 ${props.layout === "split" ? "flex-row" : ""}`}
+        // Runtime native entrance animation fades page content without fading the opaque work-area background.
+        style={entrance.style}
       >
-        <View
-          class="min-w-0 flex-1 flex-row"
-          // Runtime native entrance animation fades page content without fading the opaque work-area background.
-          style={entrance.style}
-        >
-          {props.children}
-        </View>
-      </If>
+        {props.children}
+      </View>
     </View>
   );
 }

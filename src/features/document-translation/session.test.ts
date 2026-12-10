@@ -356,3 +356,126 @@ test("document session: auto-selects default preset, keeps fileBytes, swaps lang
     },
   ]);
 });
+
+test("document session: resolves auto target with Quick Translate rules and caches detected source", async () => {
+  const seen: DocumentTranslationInput[] = [];
+  const detectCalls: string[] = [];
+  let savedTarget = "";
+  const savedHistory: Array<{ sourceLanguage: string; targetLanguage: string }> = [];
+  let snapshot = {
+    detectors: [
+      {
+        id: "google" as const,
+        binding: { enabled: true, configured: true, credentialRef: null, config: {} },
+      },
+    ],
+    nativeLanguage: null as "zh" | null,
+    preferredTranslationLanguage: "en" as const,
+  };
+
+  const { ports, calls } = harness({
+    execute: async (input) => {
+      seen.push(input);
+      return {
+        status: async () => ({ status: "done", billedCharacters: 25 }),
+        download: async () => TRANSLATED,
+      };
+    },
+  });
+  ports.detectionSnapshot = () => snapshot;
+  ports.detectSourceLanguage = async (doc) => {
+    detectCalls.push(doc.name);
+    return { ok: true, language: "zh" };
+  };
+  ports.save = async (input) => {
+    savedTarget = input.targetLanguage;
+    return { ok: true, path: `C:\\Out\\${input.name}.${input.targetLanguage}.pdf` };
+  };
+  ports.onSaved = (entry) =>
+    savedHistory.push({
+      sourceLanguage: entry.sourceLanguage,
+      targetLanguage: entry.targetLanguage,
+    });
+
+  const session = createDocumentSession(ports);
+  session.setPreset("account");
+  session.select(file("report.pdf"));
+
+  expect(session.view().targetLanguage).toBe(AUTO_LANGUAGE);
+  await session.start();
+  expect(session.view()).toMatchObject({
+    phase: "failed",
+    failure: "resolution",
+    resolutionFailure: "missing_native_language",
+  });
+  expect(detectCalls).toEqual([]);
+  expect(calls.reads).toEqual([]);
+  expect(calls.uploads).toBe(0);
+
+  snapshot = { ...snapshot, nativeLanguage: "zh" };
+  await session.start();
+  expect(detectCalls).toEqual(["report.pdf"]);
+  expect(seen[0]).toMatchObject({ sourceLanguage: "zh", targetLanguage: "en" });
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    detectedSourceLanguage: "zh",
+    resolvedTargetLanguage: "en",
+  });
+  await session.save();
+  expect(savedTarget).toBe("en");
+  expect(savedHistory).toEqual([{ sourceLanguage: "zh", targetLanguage: "en" }]);
+
+  // Concrete non-native source resolves directly to native language without invoking detector.
+  session.discard();
+  session.select(file("notes.txt"));
+  session.setSource("fr");
+  session.setTarget(AUTO_LANGUAGE);
+  await session.start();
+  expect(detectCalls).toEqual(["report.pdf"]);
+  expect(seen[1]).toMatchObject({ sourceLanguage: "fr", targetLanguage: "zh" });
+
+  // Unreadable document sample fails cleanly when both source and target are Auto.
+  const unreadable = harness();
+  unreadable.ports.detectionSnapshot = () => ({
+    ...snapshot,
+    detectors: snapshot.detectors,
+    nativeLanguage: "zh",
+  });
+  unreadable.ports.detectSourceLanguage = async () => ({
+    ok: false,
+    code: "unreadable-sample",
+  });
+  const badSession = createDocumentSession(unreadable.ports);
+  badSession.setPreset("account");
+  badSession.select(file("scan.pdf"));
+  await badSession.start();
+  expect(badSession.view()).toMatchObject({
+    phase: "failed",
+    failure: "resolution",
+    resolutionFailure: "unreadable-sample",
+  });
+  expect(unreadable.calls.uploads).toBe(0);
+});
+
+test("document session: refresh returns to no-preset when the last eligible preset turns off", async () => {
+  const { presets, ports } = harness();
+  const session = createDocumentSession(ports);
+  session.refresh();
+  expect(session.view()).toMatchObject({ phase: "empty", presetId: "account" });
+
+  presets.splice(0, 1);
+  session.refresh();
+  expect(session.view()).toMatchObject({ phase: "no-preset", presetId: null });
+
+  presets.push(preset("account"));
+  session.refresh();
+  expect(session.view()).toMatchObject({ phase: "empty", presetId: "account" });
+
+  session.select(file());
+  session.setTarget("en");
+  await session.start();
+  expect(session.view().phase).toBe("ready");
+  presets.splice(0, 1);
+  session.refresh();
+  expect(session.view()).toMatchObject({ phase: "no-preset", presetId: null, fileName: null });
+});

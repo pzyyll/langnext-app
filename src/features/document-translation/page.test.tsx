@@ -1,4 +1,7 @@
 import { expect, open, test, type App } from "nsh/test";
+import { GOOGLE_DETECTION_URL } from "../../integrations/detect";
+import { LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY } from "../language-detection/preferences";
+import { DETECT_COLLECTION_STORAGE_KEY } from "../language-detection/store";
 import { deepLCredentialStorageKey, PRESETS_STORAGE_KEY } from "../presets/store";
 import { DOCUMENT_HISTORY_STORAGE_KEY } from "./history";
 
@@ -114,8 +117,11 @@ test("document page: start is explicit, one job survives navigation, and save ca
   expect(app.shows("id:models-page")).toBe(true);
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-preset");
-  expect(app.texts()).toContain("Open or drop a PDF, DOCX, PPTX, or TXT");
+  expect(app.texts()).toContain("Drop or choose a document");
   expect(app.texts()).toContain("Check quota");
+  expect(app.texts()).toContain("Automatic");
+  expect(app.texts()).not.toContain("PDF");
+  expect(app.shows("id:document-history-section")).toBe(false);
 
   let rejected = false;
   try {
@@ -169,7 +175,7 @@ test("document page: start is explicit, one job survives navigation, and save ca
   await app.press("id:document-open-folder");
   await app.press("id:document-open-result");
   await app.press("id:document-another");
-  await app.waitFor("text:Open or drop a PDF, DOCX, PPTX, or TXT");
+  await app.waitFor("text:Drop or choose a document");
   expect(documentUploads(app)).toBe(1);
 });
 
@@ -201,16 +207,16 @@ test("document page: quick DeepL setup creates a preset and unlocks the workspac
   });
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-onboarding");
-  expect(app.shows("id:document-locked-hint")).toBe(true);
-  expect(app.shows("id:document-onboarding-steps")).toBe(true);
-  expect(app.texts()).toContain("Bind engine account");
+  expect(app.texts()).not.toContain("PDF");
+  expect(app.shows("id:document-locked-hint")).toBe(false);
+  expect(app.shows("id:document-onboarding-steps")).toBe(false);
 
   await app.press("id:document-setup-deepl");
   await app.waitFor("id:document-setup-dialog");
   await app.type("id:document-setup-key", "new-key:fx");
   await app.press("id:document-setup-save");
   await app.waitFor("id:document-workspace");
-  expect(app.texts()).toContain("Open or drop a PDF, DOCX, PPTX, or TXT");
+  expect(app.texts()).toContain("Drop or choose a document");
 });
 
 test("document page: existing DeepL preset can be opted in directly from the dialog", async () => {
@@ -306,7 +312,7 @@ test("document page: quota chip, language swap, PPTX drop, and post-save history
   expect(app.texts()).toContain("1 document");
 
   await app.press("id:document-history-clear");
-  await app.waitFor("id:document-history-empty");
+  await app.waitUntil(() => !app.shows("id:document-history-section"));
 });
 
 test("document page: seeded history entry opens file, reveals folder, and removes cleanly", async () => {
@@ -359,7 +365,132 @@ test("document page: seeded history entry opens file, reveals folder, and remove
   await app.press("id:document-history-menu-hist-1");
   await app.waitFor("id:document-history-remove-hist-1");
   await app.press("id:document-history-remove-hist-1");
-  await app.waitFor("id:document-history-empty");
+  await app.waitUntil(() => !app.shows("id:document-history-section"));
+});
+
+test("document page: auto target detects document language and resolves like Quick Translate", async () => {
+  const txtBytes = new TextEncoder().encode("Bonjour le monde");
+  let savedName = "";
+  const missingPrefApp = await open(APP, {
+    ...viewport,
+    storage: accountStorage(),
+    modules: {
+      "langnext-native": {
+        "DocumentFilesNative.readDocument": () => ({
+          status: "read",
+          name: "bonjour.txt",
+          bytes: txtBytes,
+        }),
+      },
+    },
+  });
+  await missingPrefApp.press("id:nav-document-translation");
+  await missingPrefApp.waitFor("id:document-drop");
+  await missingPrefApp.dropFiles("id:document-drop", ["file:///C:/Docs/bonjour.txt"]);
+  await missingPrefApp.waitFor("text:bonjour.txt");
+  await missingPrefApp.press("id:document-start");
+  await missingPrefApp.waitFor("id:document-failure");
+  expect(missingPrefApp.texts()).toContain(
+    "Set your primary language, or choose a concrete target language.",
+  );
+  expect(documentUploads(missingPrefApp)).toBe(0);
+
+  const autoApp = await open(APP, {
+    ...viewport,
+    storage: {
+      ...accountStorage(),
+      [DETECT_COLLECTION_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        order: ["google"],
+        channels: {
+          google: { enabled: true, configured: true, config: {}, credentialRef: null },
+        },
+      }),
+      [LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        nativeLanguage: "zh",
+        preferredTranslationLanguage: "en",
+      }),
+    },
+    modules: {
+      "langnext-native": {
+        "DocumentFilesNative.readDocument": () => ({
+          status: "read",
+          name: "bonjour.txt",
+          bytes: txtBytes,
+        }),
+        "DocumentFilesNative.chooseSavePath": (suggested: string) => {
+          savedName = suggested;
+          return `C:\\Out\\${suggested}`;
+        },
+        "DocumentFilesNative.writeDocument": () => ({ status: "saved" }),
+      },
+    },
+    network: {
+      [`POST ${GOOGLE_DETECTION_URL}`]: () => ({
+        body: [["Bonjour le monde", "fr"]],
+      }),
+      "POST https://api-free.deepl.com/v2/document": () => ({
+        body: { document_id: "doc-auto", document_key: "key-auto" },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-auto": () => ({
+        body: { document_id: "doc-auto", status: "done", billed_characters: 16 },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-auto/result": () => ({
+        headers: { "content-type": "text/plain" },
+        body: "你好，世界",
+      }),
+    },
+  });
+
+  await autoApp.press("id:nav-document-translation");
+  await autoApp.waitFor("id:document-drop");
+  await autoApp.dropFiles("id:document-drop", ["file:///C:/Docs/bonjour.txt"]);
+  await autoApp.waitFor("text:bonjour.txt");
+  await autoApp.press("id:document-start");
+  await autoApp.waitFor("text:Ready");
+  expect(autoApp.texts()).toContain("Auto (French)");
+  expect(autoApp.texts()).toContain("Chinese");
+
+  await autoApp.press("id:document-save");
+  await autoApp.waitFor("text:Saved");
+  expect(savedName).toBe("bonjour.zh.txt");
+  expect(autoApp.texts()).toContain("French → Chinese · 16 chars · Just now");
+});
+
+test("document page: returns to onboarding when document translation is turned off in Presets", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: accountStorage(),
+    network: {
+      "GET https://api-free.deepl.com/v2/usage": () => ({
+        body: { character_count: 100, character_limit: 500_000 },
+      }),
+    },
+  });
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  expect(app.shows("id:document-preset")).toBe(true);
+
+  await app.press("id:nav-presets");
+  await app.waitFor("id:preset-document-translation");
+  await app.press("id:preset-document-translation");
+  await app.press("id:preset-save");
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-onboarding");
+  expect(app.shows("id:document-workspace")).toBe(false);
+  expect(app.shows("id:document-preset")).toBe(false);
+  expect(app.texts()).toContain("Turn on document translation");
+
+  await app.press("id:nav-presets");
+  await app.waitFor("id:preset-document-translation");
+  await app.press("id:preset-document-translation");
+  await app.press("id:preset-save");
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
 });
 
 test("document page: compact dark zh-CN layout renders cleanly with reducedMotion", async () => {
@@ -379,7 +510,7 @@ test("document page: compact dark zh-CN layout renders cleanly with reducedMotio
   await onboardingApp.press("id:nav-document-translation");
   await onboardingApp.waitFor("id:document-onboarding");
   expect(onboardingApp.texts()).toContain("先设置 DeepL 账户");
-  expect(onboardingApp.texts()).toContain("绑定引擎账户");
+  expect(onboardingApp.texts()).not.toContain("PDF");
 
   const workspaceApp = await open(APP, {
     ...compactDark,
@@ -390,8 +521,9 @@ test("document page: compact dark zh-CN layout renders cleanly with reducedMotio
   });
   await workspaceApp.press("id:nav-document-translation");
   await workspaceApp.waitFor("id:document-workspace");
-  expect(workspaceApp.texts()).toContain("查看剩余额度");
-  expect(workspaceApp.texts()).toContain("最近翻译记录");
+  expect(workspaceApp.texts()).toContain("查看额度");
+  expect(workspaceApp.texts()).toContain("自动");
+  expect(workspaceApp.shows("id:document-history-section")).toBe(false);
 });
 
 test("document page: onboarding and workspace align cleanly across light and dark themes", async () => {
@@ -402,15 +534,12 @@ test("document page: onboarding and workspace align cleanly across light and dar
       storage: { "settings.language": "zh-CN", "settings.appearance": theme },
     });
     await onboarding.press("id:nav-document-translation");
-    await onboarding.waitFor("id:document-onboarding-steps");
+    await onboarding.waitFor("id:document-onboarding-card");
 
     const header = onboarding.layout("id:document-page-header")!;
     const onboardingCard = onboarding.layout("id:document-onboarding-card")!;
-    const steps = onboarding.layout("id:document-onboarding-steps")!;
     expect(onboardingCard.y).toBeGreaterThanOrEqual(header.y + header.height);
-    expect(steps.y).toBeGreaterThanOrEqual(onboardingCard.y + onboardingCard.height);
     expect(onboardingCard.width).toBeLessThanOrEqual(viewport.width);
-    expect(steps.width).toBeLessThanOrEqual(viewport.width);
     if (screenshotDir) {
       await onboarding.screenshot(`${screenshotDir}/doc-onboarding-${theme}.png`);
     }
@@ -458,12 +587,15 @@ test("document page: onboarding and workspace align cleanly across light and dar
     await workspace.press("id:document-quota");
     await workspace.waitFor("text:剩余额度 50,000 字符");
 
+    const pageBounds = workspace.layout("id:document-translation-page")!;
     const preset = workspace.layout("id:document-preset")!;
     const quota = workspace.layout("id:document-quota")!;
     const langs = workspace.layout("id:document-language-bar")!;
     const card = workspace.layout("id:document-card")!;
     const drop = workspace.layout("id:document-drop")!;
     const history = workspace.layout("id:document-history-section")!;
+    expect(preset.x - pageBounds.x).toBe(24);
+    expect(card.x - pageBounds.x).toBe(24);
     expect(quota.x).toBeGreaterThanOrEqual(preset.x + preset.width);
     expect(langs.x).toBeGreaterThanOrEqual(quota.x + quota.width);
     expect(card.y).toBeGreaterThanOrEqual(langs.y + langs.height);

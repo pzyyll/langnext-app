@@ -21,6 +21,7 @@ import { createPlatformDocumentSession } from "../features/document-translation/
 import type { DocumentSessionView } from "../features/document-translation/session";
 import { ModelsPage } from "../features/models/page";
 import { PresetsPage } from "../features/presets/page";
+import { presetsStore } from "../features/presets/store";
 import { SettingsPage } from "../features/settings/page";
 import type {
   TranslationShortcutBinding,
@@ -295,6 +296,10 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
   });
   const documentView = signal(documents.session.view());
   publishDocument = (view) => documentView.set(view);
+  effect(() => {
+    presetsStore.records();
+    documents.session.refresh();
+  });
   let activeLeaveGuard: NavigationLeaveGuard | null = null;
 
   const registerLeaveGuard = (guard: NavigationLeaveGuard) => {
@@ -316,7 +321,10 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
   };
 
   const selectModels = () => navigateTo("models");
-  const selectDocuments = () => navigateTo("document-translation");
+  const selectDocuments = () => {
+    documents.session.refresh();
+    navigateTo("document-translation");
+  };
   const selectPresets = () => navigateTo("presets");
   const selectSettings = () => navigateTo("settings");
 

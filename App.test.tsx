@@ -572,7 +572,7 @@ test("document translation: opening the page does not read a DeepL key or start 
     expect(app.shows("id:models-page")).toBe(true);
     await app.press("id:nav-document-translation");
     await app.waitFor("id:document-translation-page");
-    expect(app.texts()).toContain("Open or drop a PDF, DOCX, PPTX, or TXT");
+    expect(app.texts()).toContain("Drop or choose a document");
     expect(storage.reads).not.toContain(key);
     expect(app.requests().some((item) => item.url.includes("/v2/document"))).toBe(false);
   }

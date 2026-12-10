@@ -6,6 +6,7 @@ pub mod app_paths;
 mod database;
 pub mod dictionary;
 pub mod document_files;
+mod document_sample;
 pub mod model_files;
 pub mod onnx_runtime;
 pub mod paddle_ocr;

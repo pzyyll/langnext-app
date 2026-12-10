@@ -41,7 +41,7 @@ function historyMetadata(entry: DocumentHistoryEntry): string {
   });
 }
 
-/** Recent saved document translations with direct file launch and folder/remove commands. */
+/** Recent saved document translations, rendered only when at least one entry exists. */
 export function DocumentHistorySection(props: DocumentHistorySectionProps) {
   const countLabel = () => {
     const count = props.entries.length;
@@ -51,16 +51,19 @@ export function DocumentHistorySection(props: DocumentHistorySectionProps) {
   };
 
   return (
-    <View testID="document-history-section" class="gap-3">
-      <View class="flex-row items-center justify-between gap-3">
-        <Text role="header" class="text-base font-semibold text-foreground">
-          {t("documentTranslation.history.title")}
-        </Text>
-        <View class="flex-row items-center gap-2">
-          <Text testID="document-history-count" class="text-xs tabular-nums text-muted-foreground">
-            {countLabel()}
+    <If when={props.entries.length > 0}>
+      <View testID="document-history-section" class="gap-3">
+        <View class="flex-row items-center justify-between gap-3">
+          <Text role="header" class="text-base font-semibold text-foreground">
+            {t("documentTranslation.history.title")}
           </Text>
-          <If when={props.entries.length > 0}>
+          <View class="flex-row items-center gap-2">
+            <Text
+              testID="document-history-count"
+              class="text-xs tabular-nums text-muted-foreground"
+            >
+              {countLabel()}
+            </Text>
             <Button
               testID="document-history-clear"
               variant="ghost"
@@ -69,23 +72,9 @@ export function DocumentHistorySection(props: DocumentHistorySectionProps) {
               accessibilityLabel={t("documentTranslation.history.clear")}
               onPress={() => props.onClear()}
             />
-          </If>
-        </View>
-      </View>
-
-      <If
-        when={props.entries.length > 0}
-        else={
-          <View
-            testID="document-history-empty"
-            class="rounded-xl border border-border bg-surface-subtle px-4 py-4"
-          >
-            <Text class="text-center text-xs text-muted-foreground">
-              {t("documentTranslation.history.empty")}
-            </Text>
           </View>
-        }
-      >
+        </View>
+
         <View class="gap-2.5">
           <Each of={props.entries} key={(entry) => entry.id}>
             {(entry) => (
@@ -172,7 +161,7 @@ export function DocumentHistorySection(props: DocumentHistorySectionProps) {
             )}
           </Each>
         </View>
-      </If>
-    </View>
+      </View>
+    </If>
   );
 }

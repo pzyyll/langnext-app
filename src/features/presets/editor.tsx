@@ -1,5 +1,11 @@
-import { Scroll, signal, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
+import { Scroll, signal, Text, View, type InputRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import {
+  contentBodyClass,
+  contentCardClass,
+  contentHeaderClass,
+  isCompactPageLayout,
+} from "../../components/layout/page-surface";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
@@ -66,9 +72,9 @@ interface PresetEditorProps {
 }
 
 export function PresetEditor(props: PresetEditorProps) {
-  const compact = () => windowSize().width < 860;
-  const bodyPaddingClass = () => (compact() ? "px-4 pb-4 pt-1" : "px-6 pb-6 pt-2");
-  const cardClass = () => (compact() ? "gap-4 p-4" : "gap-5 p-6");
+  const compact = isCompactPageLayout;
+  const bodyClass = () => contentBodyClass(compact());
+  const cardClass = () => contentCardClass(compact());
 
   const fieldError = (field: PresetValidationField): string | null =>
     props.errorField === field ? props.errorMessage : null;
@@ -186,9 +192,7 @@ export function PresetEditor(props: PresetEditorProps) {
   return (
     <View testID="preset-editor" class="min-w-0 flex-1 bg-background">
       <View class="shrink-0">
-        <View
-          class={`mx-auto h-14 w-full max-w-4xl flex-row items-center justify-between gap-3 ${compact() ? "px-4" : "px-6"}`}
-        >
+        <View class={contentHeaderClass(compact())}>
           <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
             <If
               when={!isNew() && renaming()}
@@ -305,7 +309,7 @@ export function PresetEditor(props: PresetEditorProps) {
       </View>
 
       <Scroll class="min-h-0 flex-1">
-        <View class={`${bodyPaddingClass()} mx-auto w-full max-w-4xl gap-5`}>
+        <View class={bodyClass()}>
           <If when={Boolean(props.errorMessage) && props.errorField === null}>
             <View
               testID="preset-error-banner"

@@ -1215,7 +1215,7 @@ documentTranslation:
   source: 源语言
   target: 目标语言
   swapLanguages: 交换语言
-  open: 选择本地文件
+  open: 选择文件
   replaceFile: 更换文件
   removeFile: 移除
   start: 开始翻译
@@ -1228,30 +1228,17 @@ documentTranslation:
   setupDeepL: 前往设置 DeepL
   enableDocumentTranslation: 开启文档翻译
   characterLimit: 50,000 个字符
-  empty: 打开或拖拽一个 PDF / DOCX / PPTX / TXT 文档
-  emptySub: 翻译后自动保留原排版与图表
-  dropHint: 松开以导入待译文档
-  footerSelectHint: 请先选择待译文档与目标语言
-  footerSelectTargetHint: 请选择目标语言
-  footerSelectFileHint: 请选择或拖入待译文档
-  footerSelectAccountHint: 请选择 DeepL 账户
-  footerReadyHint: 每次文档翻译至少消耗 50,000 字符
-  footerReadySaveHint: 翻译已完成，请点击「另存为」导出译文。
+  empty: 拖入或选择文档
+  emptySub: PDF · DOCX · PPTX · TXT
+  dropHint: 松开以导入文档
+  footerReadyHint: 最低计费 50,000 字符
   billedCharacters: "本次计费 %{count} 字符"
   noPreset: 先设置 DeepL 账户
-  noPresetDescription: 文档翻译依赖 DeepL 文档接口。连接账户或 API 密钥后，即可拖入文件并保留原排版导出译文。
+  noPresetDescription: 支持 PDF、DOCX、PPTX、TXT，每份最低计费 50,000 字符。
   optIn: 开启文档翻译
-  optInDescription: 已检测到 DeepL 账户，开启文档翻译授权后即可拖入文件并保留原排版导出译文。
-  lockedHint: 完成账户配置后，可将 PDF / DOCX / PPTX / TXT 文档拖拽至此
-  steps:
-    bindTitle: 绑定引擎账户
-    bindDescription: 填入 DeepL Free 或 Pro 密钥
-    languageTitle: 选择目标语言
-    languageDescription: 支持自动识别源语言与多语种互译
-    exportTitle: 保留排版导出
-    exportDescription: 尽量保留图表、字体与段落
+  optInDescription: 在已有 DeepL 预设中启用文档翻译即可开始。
   quota:
-    check: 查看剩余额度
+    check: 查看额度
     loading: 正在读取额度…
     remaining: "剩余额度 %{count} 字符"
     usedUnlimited: "已用 %{count} 字符"
@@ -1275,10 +1262,9 @@ documentTranslation:
     enableAction: 确认开启
   history:
     title: 最近翻译记录
-    countOne: 共 1 份文档
-    countMany: "共 %{count} 份文档"
-    empty: 完成并保存译文后，记录会显示在这里。
-    clear: 清空记录
+    countOne: 1 份
+    countMany: "%{count} 份"
+    clear: 清空
     remove: 移除记录
     moreActions: "%{name} 的更多操作"
     metaWithBilled: "%{source} → %{target} · %{billed} 字符 · %{time}"
@@ -1291,6 +1277,7 @@ documentTranslation:
     daysAgo: "%{count} 天前"
   bytes: 字节
   phases:
+    detecting: 正在识别语言
     uploading: 正在上传
     processing: 正在翻译
     ready: 已完成
@@ -1303,6 +1290,7 @@ documentTranslation:
     changed: 账户已更改。要再翻译，请重新开始。
     unsupported-language: DeepL 不支持该语言
     same-language: 请选择不同的目标语言
+    unreadableSample: 无法从该文档提取文本以自动判断语言，请手动选择源语言或目标语言。
     upload-unknown: DeepL 可能已经接收了这个文件。只有确实要再次提交时才重新开始。
     poll: 查询状态失败。可以再次查询同一个任务。
     provider: DeepL 未能翻译这个文件

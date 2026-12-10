@@ -1215,7 +1215,7 @@ documentTranslation:
   source: Source
   target: Target language
   swapLanguages: Swap languages
-  open: Choose local file
+  open: Choose file
   replaceFile: Replace file
   removeFile: Remove
   start: Translate
@@ -1228,28 +1228,15 @@ documentTranslation:
   setupDeepL: Set up DeepL
   enableDocumentTranslation: Turn on document translation
   characterLimit: 50,000 characters
-  empty: Open or drop a PDF, DOCX, PPTX, or TXT
-  emptySub: Preserves layout and formatting after translation
+  empty: Drop or choose a document
+  emptySub: PDF · DOCX · PPTX · TXT
   dropHint: Drop document here
-  footerSelectHint: Select a document and target language
-  footerSelectTargetHint: Select a target language
-  footerSelectFileHint: Choose or drop a document
-  footerSelectAccountHint: Select a DeepL account
   footerReadyHint: Minimum charge 50,000 characters
-  footerReadySaveHint: Translation complete. Save a copy to keep the result.
   billedCharacters: "%{count} characters billed"
   noPreset: Set up a DeepL account
-  noPresetDescription: Connect a DeepL account or API key to drop files and export layout-preserved translations.
+  noPresetDescription: Translates PDF, DOCX, PPTX, and TXT (minimum 50,000 characters).
   optIn: Turn on document translation
-  optInDescription: Enable document translation on a DeepL preset to drop files and export layout-preserved translations.
-  lockedHint: Complete account setup to drop PDF, DOCX, PPTX, or TXT files here
-  steps:
-    bindTitle: Bind engine account
-    bindDescription: Enter a DeepL Free or Pro key
-    languageTitle: Choose target language
-    languageDescription: Auto-detects source across supported languages
-    exportTitle: Keep layout on export
-    exportDescription: Preserves tables, fonts, and paragraphs
+  optInDescription: Enable document translation on a DeepL preset to start.
   quota:
     check: Check quota
     loading: Reading quota…
@@ -1277,7 +1264,6 @@ documentTranslation:
     title: Recent translations
     countOne: 1 document
     countMany: "%{count} documents"
-    empty: Saved translations will appear here.
     clear: Clear
     remove: Remove from history
     moreActions: "More actions for %{name}"
@@ -1291,6 +1277,7 @@ documentTranslation:
     daysAgo: "%{count}d ago"
   bytes: bytes
   phases:
+    detecting: Detecting language
     uploading: Uploading
     processing: Translating
     ready: Ready
@@ -1303,6 +1290,7 @@ documentTranslation:
     changed: The account changed. Start again to translate.
     unsupported-language: DeepL does not support this language
     same-language: Choose a different target
+    unreadableSample: Could not extract text from this document for auto-detection. Choose a source or target language explicitly.
     upload-unknown: DeepL may already have accepted this file. Start again only to submit it again.
     poll: The status check failed. Check the same job again.
     provider: DeepL could not translate this file

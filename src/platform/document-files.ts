@@ -102,16 +102,35 @@ async function fromPicked(item: PickedFile): Promise<DocumentFileChoice> {
   return { ok: true, name: item.name, bytes, mediaType };
 }
 
+function normalizeReadBytes(raw: unknown): Uint8Array | null {
+  if (raw instanceof Uint8Array) return raw;
+  if (Array.isArray(raw)) return Uint8Array.from(raw);
+  if (typeof raw === "object" && raw !== null) {
+    const record = raw as Record<string, unknown>;
+    const collected: number[] = [];
+    for (let index = 0; Object.hasOwn(record, String(index)); index += 1) {
+      const value = record[String(index)];
+      if (typeof value !== "number") return null;
+      collected.push(value);
+    }
+    if (collected.length > 0 || Object.keys(record).length === 0) {
+      return Uint8Array.from(collected);
+    }
+  }
+  return null;
+}
+
 function fromRead(read: DocumentRead, fallbackName: string): DocumentFileChoice {
-  if (read.status !== "read" || !read.bytes) {
+  const bytes = read.status === "read" ? normalizeReadBytes(read.bytes) : null;
+  if (read.status !== "read" || !bytes) {
     return { ok: false, reason: read.status === "read" ? "failed" : read.status };
   }
   const name = read.name && read.name.length > 0 ? read.name : fallbackName;
   const mediaType = documentMediaType(name);
   if (!mediaType) return { ok: false, reason: "unsupported" };
-  if (read.bytes.byteLength === 0) return { ok: false, reason: "empty" };
-  if (read.bytes.byteLength > DOCUMENT_INPUT_LIMIT_BYTES) return { ok: false, reason: "tooLarge" };
-  return { ok: true, name, bytes: read.bytes, mediaType };
+  if (bytes.byteLength === 0) return { ok: false, reason: "empty" };
+  if (bytes.byteLength > DOCUMENT_INPUT_LIMIT_BYTES) return { ok: false, reason: "tooLarge" };
+  return { ok: true, name, bytes, mediaType };
 }
 
 /** Opens, accepts a drop, and saves one PDF, DOCX, PPTX, or TXT. It does not upload. */

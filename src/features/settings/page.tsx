@@ -1,6 +1,11 @@
-import { cleanup, platform, Scroll, signal, Text, View, windowSize, type ViewRef } from "nsh";
-import { Radio, RadioGroup } from "nsh/base";
+import { cleanup, platform, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
+import {
+  contentBodyClass,
+  contentHeaderClass,
+  isCompactPageLayout,
+} from "../../components/layout/page-surface";
+import { Radio, RadioGroup } from "nsh/base";
 import type { NavigationLeaveGuard } from "../../components/layout/navigation-leave-guard";
 import { SplitPane } from "../../components/layout/split-pane";
 import { motion } from "../../components/motion";
@@ -457,7 +462,7 @@ export function SettingsPage(props: {
   onRegisterLeaveGuard?: (guard: NavigationLeaveGuard) => () => void;
   shortcuts?: TranslationShortcutSettings;
 }) {
-  const compact = () => windowSize().width < 860;
+  const compact = isCompactPageLayout;
   const currentOs = () => props.platformOs ?? platform.os;
   // Registration alone decides whether the Wordbook section exists.
   const wordbook = getIntegrationRegistry().capabilities("wordbook").length > 0;
@@ -636,9 +641,7 @@ export function SettingsPage(props: {
         detail={
           <View testID="settings-detail" class="min-w-0 flex-1 bg-background">
             <View class="shrink-0">
-              <View
-                class={`mx-auto h-14 w-full max-w-4xl flex-row items-center justify-between gap-3 ${headerPaddingClass()}`}
-              >
+              <View class={contentHeaderClass(compact(), headerPaddingClass())}>
                 <If
                   when={headerBreadcrumb() !== null}
                   else={
@@ -761,9 +764,7 @@ export function SettingsPage(props: {
               </View>
             </View>
             <Scroll class="min-h-0 flex-1">
-              <View
-                class={`mx-auto w-full max-w-4xl ${compact() ? "gap-4 px-4 pb-4 pt-1" : "gap-5 px-6 pb-6 pt-2"}`}
-              >
+              <View class={contentBodyClass(compact())}>
                 <If when={selectedSection() === "general"}>
                   <GeneralSection compact={compact()} os={currentOs()} />
                 </If>
