@@ -14,6 +14,8 @@ export interface DeepLXClientOptions {
   /** Transport seam; a client is built from fetch when omitted. */
   http?: JsonHttpClient;
   fetchImpl?: FetchLike;
+  /** Suppresses endpoint details in addition to the default private payload policy. */
+  privatePayloads?: boolean;
 }
 
 export interface DeepLXTranslateInput {
@@ -88,6 +90,7 @@ export function createDeepLXClient(options: DeepLXClientOptions = {}): DeepLXCli
       fetchImpl: options.fetchImpl,
       logScope: "deeplx",
       privatePayloads: true,
+      logLabel: options.privatePayloads ? "POST /translate" : undefined,
     });
 
   return {

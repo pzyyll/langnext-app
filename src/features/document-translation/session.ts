@@ -1,6 +1,7 @@
 import { createLogger, type Logger } from "../../services/log";
 import {
   AUTO_LANGUAGE,
+  isLanguageId,
   type LanguageId,
   type SourceLanguageId,
   type TargetLanguageId,
@@ -24,6 +25,13 @@ import {
 } from "../language-detection/resolve";
 import { eligibleDocumentTranslationPresets } from "../presets/store";
 import type { TranslationPreset } from "../presets/types";
+import type {
+  LocalTextJob,
+  LocalTextJobDetection,
+  LocalTextJobProgress,
+  LocalTextJobResult,
+} from "./local-text-job";
+import { supportsDocumentFormat, type DocumentTranslationRoute } from "./route";
 
 /** Wait between status calls when DeepL does not send Retry-After. */
 export const DOCUMENT_STATUS_DELAY_MS = 2_000;
@@ -32,6 +40,7 @@ export type DocumentSessionPhase =
   | "no-preset"
   | "empty"
   | "selected"
+  | "preparing"
   | "detecting"
   | "uploading"
   | "processing"
@@ -52,7 +61,14 @@ export type DocumentSessionFailure =
   | "poll"
   | "provider"
   | "download-unknown"
-  | "save";
+  | "save"
+  | "prepare"
+  | "unsupported-format"
+  | "translation"
+  | "empty-response"
+  | "segment-too-large"
+  | "limit"
+  | "render";
 
 export type DocumentResolutionFailure = LanguageResolutionFailureCode | "unreadable-sample";
 
@@ -69,6 +85,7 @@ export interface DocumentSessionFile {
 
 export interface DocumentSessionView {
   phase: DocumentSessionPhase;
+  route: DocumentTranslationRoute;
   failure: DocumentSessionFailure | null;
   resolutionFailure: DocumentResolutionFailure | null;
   fileName: string | null;
@@ -80,7 +97,9 @@ export interface DocumentSessionView {
   resolvedTargetLanguage: LanguageId | null;
   billedCharacters: number | null;
   savedPath: string | null;
-  retry: "status" | "download" | null;
+  localProgress: { completedParts: number; totalParts: number } | null;
+  retry: "status" | "download" | "translate" | null;
+  retryMayCharge: boolean;
 }
 
 interface DocumentChannel {
@@ -117,6 +136,14 @@ export interface DocumentSessionPorts {
     detectors: readonly EnabledDetectionChannel[],
     signal: AbortSignal,
   ) => Promise<DocumentSourceDetectionResult>;
+  /** Local prose detection; receives the prepared sample, never raw file bytes. */
+  detectTextLanguage?: (
+    sample: string,
+    detectors: readonly EnabledDetectionChannel[],
+    signal: AbortSignal,
+  ) => Promise<LocalTextJobDetection>;
+  /** Creates one local translation operation with its progress callback. */
+  createLocalJob?: (onProgress?: (progress: LocalTextJobProgress) => void) => LocalTextJob;
   onTranslated?: (presetId: string) => void;
   onSaved?: (entry: DocumentSessionSavedInfo) => void;
   log?: Pick<Logger, "warn">;
@@ -126,6 +153,8 @@ export interface DocumentSessionPorts {
 interface Snapshot {
   presetId: string;
   credentialRef: string;
+  presetUpdatedAt: string;
+  route: DocumentTranslationRoute;
   fileVersion: number;
   source: SourceLanguageId;
   target: TargetLanguageId;
@@ -159,6 +188,9 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   let file: DocumentSessionFile | null = null;
   let downloaded: Uint8Array | null = null;
   let job: DocumentTranslationJob | null = null;
+  let localJob: LocalTextJob | null = null;
+  let localBytes: Uint8Array | null = null;
+  let localProgress: DocumentSessionView["localProgress"] = null;
   let detectAbort: AbortController | null = null;
   let detectedCache: { fileVersion: number; detectors: string; language: LanguageId } | null = null;
   let billedCharacters: number | null = null;
@@ -166,16 +198,32 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   let failure: DocumentSessionFailure | null = null;
   let resolutionFailure: DocumentResolutionFailure | null = null;
   let retry: DocumentSessionView["retry"] = null;
+  let retryMayCharge = false;
+  let route: DocumentTranslationRoute = eligibleFor("deepl").length > 0 ? "deepl" : "local";
+  let routeExplicit = false;
   let phase: DocumentSessionPhase = idlePhase();
   let shownPreset: string | null = null;
+  let shownRoute: DocumentTranslationRoute | null = null;
   let shownSource: SourceLanguageId = AUTO_LANGUAGE;
   let shownTarget: TargetLanguageId = AUTO_LANGUAGE;
   let shownResolvedTarget: LanguageId | null = null;
   let shownFile: string | null = null;
   let shownBytes: number | null = null;
 
-  function eligible() {
+  function eligibleDeepL() {
     return eligibleDocumentTranslationPresets(ports.presets(), ports.channel() !== null);
+  }
+
+  function eligibleLocal() {
+    return ports.presets().filter((preset) => preset.enabled);
+  }
+
+  function eligible() {
+    return route === "deepl" ? eligibleDeepL() : eligibleLocal();
+  }
+
+  function eligibleFor(next: DocumentTranslationRoute) {
+    return next === "deepl" ? eligibleDeepL() : eligibleLocal();
   }
 
   function detectionSnapshot(): LanguageDetectionSnapshot {
@@ -220,6 +268,20 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     }
   }
 
+  /** Stops the current operation and makes every pending callback stale. */
+  function resetOperation() {
+    token += 1;
+    abortDetection();
+    running = false;
+    job = null;
+    localJob?.cancel();
+    localJob = null;
+    downloaded = null;
+    localBytes = null;
+    localProgress = null;
+    retryMayCharge = false;
+  }
+
   function showIdle() {
     syncDefaultPreset();
     const nextPhase = idlePhase();
@@ -230,6 +292,10 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       failure !== null ||
       resolutionFailure !== null ||
       retry !== null ||
+      shownRoute !== route ||
+      localProgress !== null ||
+      retryMayCharge ||
+      localBytes !== null ||
       billedCharacters !== null ||
       savedPath !== null ||
       shownPreset !== presetId ||
@@ -242,9 +308,13 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     failure = null;
     resolutionFailure = null;
     retry = null;
+    localProgress = null;
+    retryMayCharge = false;
+    localBytes = null;
     billedCharacters = null;
     savedPath = null;
     shownPreset = presetId;
+    shownRoute = route;
     shownSource = source;
     shownTarget = target;
     shownResolvedTarget = null;
@@ -265,6 +335,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     failure = reason;
     resolutionFailure = nextResolution;
     retry = next;
+    localProgress = null;
+    if (next !== "translate") retryMayCharge = false;
     log.warn("Document translation needs attention.");
     touch();
   }
@@ -277,12 +349,19 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     failure = reason;
     resolutionFailure = nextResolution;
     retry = null;
+    localProgress = null;
+    retryMayCharge = false;
     touch();
   }
 
   function matches(snapshot: Snapshot): boolean {
+    if (route !== snapshot.route) return false;
     if (presetId !== snapshot.presetId || fileVersion !== snapshot.fileVersion) return false;
     if (source !== snapshot.source || target !== snapshot.target) return false;
+    if (snapshot.route === "local") {
+      const preset = eligibleLocal().find((item) => item.id === snapshot.presetId);
+      return preset?.updatedAt === snapshot.presetUpdatedAt;
+    }
     if (ports.channel() !== snapshot.channel) return false;
     const preset = eligible().find((item) => item.id === snapshot.presetId);
     return (
@@ -438,10 +517,163 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     touch();
   }
 
+  function applyLocalResult(
+    current: number,
+    result: LocalTextJobResult,
+    detection: LanguageDetectionSnapshot,
+  ) {
+    if (!live(current)) return;
+    running = false;
+    localProgress = null;
+    if (result.ok) {
+      localBytes = result.bytes;
+      localJob = null;
+      retryMayCharge = false;
+      billedCharacters = null;
+      phase = "ready";
+      failure = null;
+      resolutionFailure = null;
+      retry = null;
+      shownResolvedTarget = result.targetLanguage;
+      if (source === AUTO_LANGUAGE) {
+        detectedCache = {
+          fileVersion,
+          detectors: detectorSignature(detection.detectors),
+          language: result.sourceLanguage,
+        };
+      }
+      touch();
+      return;
+    }
+    if (result.cancelled) {
+      localJob = null;
+      retryMayCharge = false;
+      phase = file ? "selected" : "empty";
+      failure = null;
+      resolutionFailure = null;
+      retry = null;
+      touch();
+      return;
+    }
+
+    phase = "failed";
+    resolutionFailure = null;
+    retry = null;
+    retryMayCharge = false;
+    if (result.code === "resolution") {
+      localJob = null;
+      failure = "resolution";
+      resolutionFailure = result.resolutionFailure ?? null;
+    } else if (result.code === "same-language") {
+      localJob = null;
+      failure = "same-language";
+    } else if (result.code === "unsupported-format") {
+      localJob = null;
+      failure = "unsupported-format";
+    } else if (result.code === "segment-too-large") {
+      localJob = null;
+      failure = "segment-too-large";
+    } else if (result.code === "limit") {
+      localJob = null;
+      failure = "limit";
+    } else if (result.code === "empty-response") {
+      localJob = null;
+      failure = "empty-response";
+    } else if (result.code === "render") {
+      localJob = null;
+      failure = "render";
+    } else if (result.code === "changed") {
+      localJob = null;
+      failure = "changed";
+    } else if (result.code === "prepare") {
+      localJob = null;
+      failure = "prepare";
+    } else {
+      failure = "translation";
+      retry = result.retryable ? "translate" : null;
+      retryMayCharge = result.retryMayCharge ?? false;
+      if (!result.retryable) localJob = null;
+    }
+    log.warn("Local document translation needs attention.");
+    touch();
+  }
+
+  async function startLocal() {
+    const preset = eligibleLocal().find((item) => item.id === presetId);
+    if (!file || !preset) {
+      failIdle("no-preset");
+      return;
+    }
+    if (!supportsDocumentFormat(file.name, "local")) {
+      failIdle("unsupported-format");
+      return;
+    }
+    if (!ports.createLocalJob) {
+      failIdle("prepare");
+      return;
+    }
+    const detection = detectionSnapshot();
+    const startedFile = file;
+    const current = token;
+    running = true;
+    failure = null;
+    resolutionFailure = null;
+    retry = null;
+    retryMayCharge = false;
+    savedPath = null;
+    billedCharacters = null;
+    localBytes = null;
+    localProgress = null;
+    shownPreset = preset.id;
+    shownSource = source;
+    shownTarget = target;
+    shownResolvedTarget = target === AUTO_LANGUAGE ? null : target;
+    shownFile = startedFile.name;
+    shownBytes = startedFile.bytes.byteLength;
+    phase = "preparing";
+    touch();
+
+    const created = ports.createLocalJob((progress) => {
+      if (!live(current)) return;
+      localProgress =
+        progress.totalParts > 0
+          ? {
+              completedParts: progress.completedParts,
+              totalParts: progress.totalParts,
+            }
+          : null;
+      if (progress.stage === "prepare") phase = "preparing";
+      else if (progress.stage === "detect") phase = "detecting";
+      else if (progress.stage === "translate" || progress.stage === "render") phase = "processing";
+      touch();
+    });
+    localJob = created;
+    let result: LocalTextJobResult;
+    try {
+      result = await created.start({
+        name: startedFile.name,
+        bytes: startedFile.bytes,
+        preset,
+        sourceLanguage: source,
+        targetLanguage: target,
+        detection,
+        detectTextLanguage: ports.detectTextLanguage,
+      });
+    } catch (error) {
+      log.warn("Could not start the local document job.", error);
+      result = { ok: false, cancelled: false, code: "prepare", retryable: false };
+    }
+    applyLocalResult(current, result, detection);
+  }
+
   async function start() {
-    if (running || job) return;
+    if (running || job || localJob) return;
+    if (route === "local") {
+      await startLocal();
+      return;
+    }
     const channel = ports.channel();
-    const preset = eligible().find((item) => item.id === presetId);
+    const preset = eligibleDeepL().find((item) => item.id === presetId);
     if (!file || !channel || !preset || preset.engine.kind !== "deepl") {
       failIdle("no-preset");
       return;
@@ -464,6 +696,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     const snapshot: Snapshot = {
       presetId: preset.id,
       credentialRef: preset.engine.credentialRef,
+      presetUpdatedAt: preset.updatedAt,
+      route,
       fileVersion,
       source,
       target,
@@ -551,6 +785,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     view(): DocumentSessionView {
       return {
         phase,
+        route,
         failure,
         resolutionFailure,
         fileName: shownFile,
@@ -562,37 +797,135 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         resolvedTargetLanguage: shownResolvedTarget,
         billedCharacters,
         savedPath,
+        localProgress,
         retry,
+        retryMayCharge,
       };
     },
+    setRoute(next: DocumentTranslationRoute) {
+      if (running || job || localJob) return;
+      routeExplicit = true;
+      if (route === next) return;
+      resetOperation();
+      route = next;
+      syncDefaultPreset();
+      phase = idlePhase();
+      failure = null;
+      resolutionFailure = null;
+      retry = null;
+      retryMayCharge = false;
+      savedPath = null;
+      billedCharacters = null;
+      shownPreset = presetId;
+      shownSource = source;
+      shownTarget = target;
+      shownResolvedTarget = target === AUTO_LANGUAGE ? null : target;
+      shownFile = file?.name ?? null;
+      shownBytes = file?.bytes.byteLength ?? null;
+      touch();
+    },
     setPreset(id: string) {
+      if (route === "local" && (running || localJob)) {
+        resetOperation();
+        presetId = id;
+        syncDefaultPreset();
+        phase = idlePhase();
+        failure = null;
+        resolutionFailure = null;
+        retry = null;
+        retryMayCharge = false;
+        savedPath = null;
+        billedCharacters = null;
+        shownPreset = presetId;
+        shownSource = source;
+        shownTarget = target;
+        shownResolvedTarget = target === AUTO_LANGUAGE ? null : target;
+        shownFile = file?.name ?? null;
+        shownBytes = file?.bytes.byteLength ?? null;
+        touch();
+        return;
+      }
       presetId = id;
       if (!running) {
         shownPreset = id;
+        if (route === "local" && (phase === "ready" || phase === "saved")) {
+          localBytes = null;
+          phase = file ? "selected" : "empty";
+          failure = null;
+          resolutionFailure = null;
+          retry = null;
+          retryMayCharge = false;
+          savedPath = null;
+          billedCharacters = null;
+        }
         touch();
       }
     },
     setSource(language: SourceLanguageId) {
+      if (route === "local" && (running || localJob)) {
+        resetOperation();
+        phase = file ? "selected" : "empty";
+        failure = null;
+        resolutionFailure = null;
+        retry = null;
+        retryMayCharge = false;
+        savedPath = null;
+        billedCharacters = null;
+      }
       source = language;
       if (!running) {
         shownSource = language;
+        if (route === "local" && (phase === "ready" || phase === "saved")) {
+          localBytes = null;
+          phase = file ? "selected" : "empty";
+          failure = null;
+          resolutionFailure = null;
+          retry = null;
+          retryMayCharge = false;
+          savedPath = null;
+          billedCharacters = null;
+        }
         if (phase === "failed" && !job) {
           phase = file ? "selected" : "empty";
           failure = null;
           resolutionFailure = null;
+          retry = null;
+          retryMayCharge = false;
         }
         touch();
       }
     },
     setTarget(language: TargetLanguageId) {
+      if (route === "local" && (running || localJob)) {
+        resetOperation();
+        phase = file ? "selected" : "empty";
+        failure = null;
+        resolutionFailure = null;
+        retry = null;
+        retryMayCharge = false;
+        savedPath = null;
+        billedCharacters = null;
+      }
       target = language;
       if (!running) {
         shownTarget = language;
         shownResolvedTarget = language === AUTO_LANGUAGE ? null : language;
+        if (route === "local" && (phase === "ready" || phase === "saved")) {
+          localBytes = null;
+          phase = file ? "selected" : "empty";
+          failure = null;
+          resolutionFailure = null;
+          retry = null;
+          retryMayCharge = false;
+          savedPath = null;
+          billedCharacters = null;
+        }
         if (phase === "failed" && !job) {
           phase = file ? "selected" : "empty";
           failure = null;
           resolutionFailure = null;
+          retry = null;
+          retryMayCharge = false;
         }
         touch();
       }
@@ -604,8 +937,12 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       const effective = source !== AUTO_LANGUAGE ? source : currentDetectedSource();
       const nextSource = target;
       if (effective === null || effective === nextSource) return;
-      if (nextSource !== AUTO_LANGUAGE && toDeepLSourceLanguage(nextSource) === null) return;
-      if (toDeepLTargetLanguage(effective) === null) return;
+      if (route === "deepl") {
+        if (nextSource !== AUTO_LANGUAGE && toDeepLSourceLanguage(nextSource) === null) return;
+        if (toDeepLTargetLanguage(effective) === null) return;
+      } else if (nextSource !== AUTO_LANGUAGE && !isLanguageId(nextSource)) {
+        return;
+      }
       source = nextSource;
       target = effective;
       detectedCache = null;
@@ -616,16 +953,31 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         phase = file ? "selected" : "empty";
         failure = null;
         resolutionFailure = null;
+        retry = null;
+        retryMayCharge = false;
       }
       touch();
     },
     refresh() {
       if (running) return;
-      const list = eligible();
+      let list = eligible();
+      if (list.length === 0 && !routeExplicit) {
+        const other: DocumentTranslationRoute = route === "deepl" ? "local" : "deepl";
+        if (eligibleFor(other).length > 0) {
+          route = other;
+          presetId = null;
+          list = eligible();
+        }
+      }
       if (list.length === 0) {
         if (phase === "ready" || phase === "saved" || phase === "failed") {
+          localJob?.cancel();
+          localJob = null;
           job = null;
           downloaded = null;
+          localBytes = null;
+          localProgress = null;
+          retryMayCharge = false;
           file = null;
           fileVersion += 1;
           detectedCache = null;
@@ -633,7 +985,11 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         showIdle();
         return;
       }
-      if (phase === "ready" || phase === "saved" || (phase === "failed" && job !== null)) {
+      if (
+        phase === "ready" ||
+        phase === "saved" ||
+        (phase === "failed" && (job !== null || localJob !== null))
+      ) {
         const previousPreset = shownPreset;
         syncDefaultPreset();
         if (shownPreset !== presetId) {
@@ -645,22 +1001,14 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       showIdle();
     },
     select(next: DocumentSessionFile) {
-      token += 1;
-      abortDetection();
-      running = false;
-      job = null;
-      downloaded = null;
+      resetOperation();
       fileVersion += 1;
       detectedCache = null;
       file = next;
       showIdle();
     },
     discard() {
-      token += 1;
-      abortDetection();
-      running = false;
-      job = null;
-      downloaded = null;
+      resetOperation();
       file = null;
       fileVersion += 1;
       detectedCache = null;
@@ -668,6 +1016,22 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     },
     start,
     async checkAgain() {
+      if (retry === "translate" && localJob) {
+        const current = token;
+        running = true;
+        phase = "processing";
+        retryMayCharge = false;
+        touch();
+        let result: LocalTextJobResult;
+        try {
+          result = await localJob.retry();
+        } catch (error) {
+          log.warn("Could not retry the local document translation.", error);
+          result = { ok: false, cancelled: false, code: "translation", retryable: true };
+        }
+        applyLocalResult(current, result, detectionSnapshot());
+        return;
+      }
       if (!job || running) return;
       const current = token;
       running = true;
@@ -695,11 +1059,11 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       await poll(current, job);
     },
     async save() {
+      const bytes = route === "local" ? localBytes : downloaded;
       const saveTarget =
         shownResolvedTarget ?? (shownTarget !== AUTO_LANGUAGE ? shownTarget : null);
-      if (phase !== "ready" || !downloaded || !saveTarget || !shownFile) return;
+      if (phase !== "ready" || !bytes || !saveTarget || !shownFile) return;
       const current = token;
-      const bytes = downloaded;
       phase = "saving";
       touch();
       const result = await ports.save({
@@ -716,7 +1080,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         touch();
         return;
       }
-      downloaded = null;
+      if (route === "local") localBytes = null;
+      else downloaded = null;
       phase = "saved";
       failure = null;
       resolutionFailure = null;

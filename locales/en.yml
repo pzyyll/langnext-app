@@ -1212,6 +1212,15 @@ deepl:
 documentTranslation:
   title: Document translation
   account: DeepL account
+  preset: Preset
+  route: Route
+  routeLocal: Local · sends text
+  routeDeepL: DeepL · uploads file
+  routeNoteLocal: Document text is sent to the selected preset. The file stays on this device until you save.
+  routeNoteDeepL: The whole file is uploaded to DeepL.
+  scopeDocx: Only body text and table cells are translated. Headers, footers, comments, notes, fields, revisions, and drawing text stay unchanged.
+  detectionNote: Automatic language detection sends a text sample to the configured detector.
+  localFileFilter: TXT, Markdown, DOCX
   source: Source
   target: Target language
   swapLanguages: Swap languages
@@ -1220,6 +1229,7 @@ documentTranslation:
   removeFile: Remove
   start: Translate
   saveAs: Save as
+  retry: Retry
   translateAnother: Translate another
   checkAgain: Check again
   openResult: Open file
@@ -1230,9 +1240,11 @@ documentTranslation:
   characterLimit: 50,000 characters
   empty: Drop or choose a document
   emptySub: PDF · DOCX · PPTX · TXT
+  emptySubLocal: TXT · Markdown · DOCX
   dropHint: Drop document here
   footerReadyHint: Minimum charge 50,000 characters
   billedCharacters: "%{count} characters billed"
+  progress: "%{completed} of %{total} parts"
   noPreset: Set up a DeepL account
   noPresetDescription: Translates PDF, DOCX, PPTX, and TXT (minimum 50,000 characters).
   optIn: Turn on document translation
@@ -1278,6 +1290,8 @@ documentTranslation:
   bytes: bytes
   phases:
     detecting: Detecting language
+    preparing: Reading document
+    translating: Translating text
     uploading: Uploading
     processing: Translating
     ready: Ready
@@ -1285,11 +1299,20 @@ documentTranslation:
     saved: Saved
     failed: Could not translate
   failures:
+    no-preset: No enabled preset supports this route and file format
     missing-key: The DeepL key could not be read
     storage: The DeepL key could not be read
     changed: The account changed. Start again to translate.
     unsupported-language: DeepL does not support this language
     same-language: Choose a different target
+    prepare: This document could not be read. Choose another file.
+    unsupported-format: This route does not support this file format
+    translation: The selected preset could not translate this document. Retry from the failed part.
+    empty-response: The selected preset returned an empty translation. Start again with another preset.
+    segment-too-large: One text span exceeds the selected preset's request limit. Choose another preset.
+    limit: The selected preset rejected the document request. Choose another preset or shorten the document.
+    render: The translated document could not be written. Start again to retranslate it.
+    retry-charge: The request may have reached the provider. Retrying can incur another charge.
     unreadableSample: Could not extract text from this document for auto-detection. Choose a source or target language explicitly.
     upload-unknown: DeepL may already have accepted this file. Start again only to submit it again.
     poll: The status check failed. Check the same job again.
@@ -1299,7 +1322,7 @@ documentTranslation:
   files:
     empty: This file is empty
     tooLarge: This file is too large
-    unsupported: Only PDF, DOCX, PPTX, and TXT files can be translated
+    unsupported: This route does not support this file format
     multiple: Translate one file at a time
     directory: Folders cannot be translated
     link: Web links cannot be translated

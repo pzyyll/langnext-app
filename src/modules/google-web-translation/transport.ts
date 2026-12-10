@@ -27,6 +27,8 @@ export interface GoogleWebTransportOptions {
   logBodies?: boolean;
   /** Set false to log the failure category only, never the exception text. */
   logFailureDetail?: boolean;
+  /** Static route in place of the URL, including its query string. */
+  logLabel?: string;
 }
 
 export type GoogleWebTransport = (request: GoogleWebFormRequest) => Promise<unknown>;
@@ -72,6 +74,7 @@ export function createGoogleWebTransport(options: GoogleWebTransportOptions): Go
     logBodies: options.logBodies !== false,
     // The transport reports one sanitized line itself; the raw exception stays out.
     logFailures: false,
+    logLabel: options.logLabel,
   });
   const log = createLogger(options.scope);
 

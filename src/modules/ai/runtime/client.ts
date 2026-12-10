@@ -16,7 +16,7 @@ import type {
   TextGenerationRequest,
 } from "../contracts/protocol";
 import type { ProviderDefinition } from "../contracts/provider";
-import { jsonHttp } from "./http";
+import { createJsonHttpClient, jsonHttp } from "./http";
 import { enrichDiscoveredModels, lookupModelFacts } from "./model-metadata";
 import { aiRegistry, type AiRegistry } from "./registry";
 
@@ -318,5 +318,12 @@ export function createAiClient(options: AiClientOptions): AiClient {
 export const aiClient = createAiClient({
   registry: aiRegistry,
   http: jsonHttp,
+  loadCatalog,
+});
+
+/** Document-private generation: the same registry and protocols with a redacted HTTP boundary. */
+export const privateAiClient = createAiClient({
+  registry: aiRegistry,
+  http: createJsonHttpClient({ privatePayloads: true, logLabel: "POST /chat/completions" }),
   loadCatalog,
 });

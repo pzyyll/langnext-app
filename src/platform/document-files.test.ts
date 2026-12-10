@@ -1,8 +1,11 @@
 import { expect, test } from "nsh/test";
+import { documentFileIconName, documentFormatTag } from "../features/document-translation/format";
 import {
   DOCUMENT_INPUT_LIMIT_BYTES,
   createDocumentFiles,
+  documentMediaType,
   fileUriToPath,
+  supportsDocumentFormat,
   suggestedDocumentName,
   type DocumentDrop,
   type DocumentFilePorts,
@@ -38,6 +41,36 @@ function ports(
     writes,
   };
 }
+
+test("document formats: Markdown has its own badge and icon", () => {
+  expect(documentFormatTag("notes.md")).toBe("MD");
+  expect(documentFormatTag("NOTES.MD")).toBe("MD");
+  expect(documentFormatTag("notes.txt")).toBe("TXT");
+  expect(documentFileIconName("notes.md")).toBe("mdi:language-markdown-outline");
+  expect(documentFileIconName("notes.txt")).toBe("file-text");
+  expect(documentFormatTag("notes.doc")).toBeNull();
+});
+
+test("document formats: route support follows the filename extension", () => {
+  expect(documentMediaType("notes.md")).toBe("text/markdown");
+  const cases: Array<[string, boolean, boolean]> = [
+    ["notes.txt", true, true],
+    ["NOTES.MD", true, false],
+    ["notes.docx", true, true],
+    ["notes.pdf", false, true],
+    ["notes.pptx", false, true],
+    ["notes.doc", false, false],
+    ["notes", false, false],
+    ["notes.md.txt", true, true],
+    ["notes.txt.md", true, false],
+  ];
+  for (const [name, local, deepl] of cases) {
+    expect(supportsDocumentFormat(name, "local")).toBe(local);
+    expect(supportsDocumentFormat(name, "deepl")).toBe(deepl);
+  }
+  expect(supportsDocumentFormat("notes.pdf")).toBe(true);
+  expect(supportsDocumentFormat("notes.md")).toBe(false);
+});
 
 test("document files: open and drop keep pdf and docx bytes and reject the rest", async () => {
   expect(DOCUMENT_INPUT_LIMIT_BYTES).toBe(10_000_000);

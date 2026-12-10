@@ -6,16 +6,27 @@ import type {
   DocumentTranslationJob,
   DocumentTranslationPhase,
 } from "../../integrations/document-translation";
+import type { LanguageDetectionSnapshot } from "../language-detection/preferences";
 import type { TranslationPreset } from "../presets/types";
 import {
   DOCUMENT_STATUS_DELAY_MS,
   createDocumentSession,
+  type DocumentSessionSavedInfo,
   type DocumentSessionFile,
   type DocumentSessionPorts,
 } from "./session";
+import {
+  createLocalTextJob,
+  type LocalDocumentNativePort,
+  type LocalTextJobPorts,
+} from "./local-text-job";
 
 const PDF = Uint8Array.from([0x25, 0x50, 0x44, 0x46]);
 const TRANSLATED = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x32]);
+const TXT = new TextEncoder().encode("First paragraph.\n\nSecond paragraph.");
+const LOCAL_TRANSLATED = new TextEncoder().encode("translated document");
+
+type LocalTranslateResult = Awaited<ReturnType<NonNullable<LocalTextJobPorts["translate"]>>>;
 
 function preset(id: string, credentialRef = `${id}-ref`): TranslationPreset {
   return {
@@ -30,6 +41,27 @@ function preset(id: string, credentialRef = `${id}-ref`): TranslationPreset {
 
 function file(name = "notes.pdf"): DocumentSessionFile {
   return { name, bytes: PDF, mediaType: "application/pdf", sourcePath: "C:\\Docs\\notes.pdf" };
+}
+
+function webPreset(id = "web"): TranslationPreset {
+  return {
+    id,
+    name: id,
+    enabled: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    engine: { kind: "google-web" },
+  };
+}
+
+function textFile(name: string, bytes = TXT): DocumentSessionFile {
+  const lower = name.toLowerCase();
+  const mediaType = lower.endsWith(".md")
+    ? "text/markdown"
+    : lower.endsWith(".docx")
+      ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      : "text/plain";
+  return { name, bytes, mediaType, sourcePath: `C:\\Docs\\${name}` };
 }
 
 function deferred<T>() {
@@ -105,6 +137,94 @@ function harness(options?: {
       channel = null;
     },
   };
+}
+
+function localHarness(options?: {
+  presets?: TranslationPreset[];
+  channel?: boolean;
+  detection?: LanguageDetectionSnapshot;
+  prepare?: LocalDocumentNativePort["prepare"];
+  render?: LocalDocumentNativePort["render"];
+  translate?: LocalTextJobPorts["translate"];
+  save?: DocumentSessionPorts["save"];
+}) {
+  const base = harness({ presets: options?.presets ?? [webPreset()] });
+  if (!options?.channel) base.hideChannel();
+  const calls = {
+    translations: [] as Array<{
+      sourceText: string;
+      sourceLanguage: string;
+      targetLanguage: string;
+    }>,
+    saves: [] as Array<{ name: string; bytes: number[]; targetLanguage: string }>,
+    cancels: 0,
+    releases: 0,
+  };
+  base.ports.detectionSnapshot = () =>
+    options?.detection ?? {
+      detectors: [],
+      nativeLanguage: "zh",
+      preferredTranslationLanguage: "en",
+    };
+  base.ports.createLocalJob = (onProgress) => {
+    const job = createLocalTextJob({
+      native: {
+        prepare: async (name, bytes) => {
+          if (options?.prepare) return options.prepare(name, bytes);
+          return {
+            status: "ready",
+            handle: 7,
+            segments: [{ id: "p1", text: "Prepared prose." }],
+          };
+        },
+        render: async (handle, translations) => {
+          if (options?.render) return options.render(handle, translations);
+          return { status: "ready", bytes: LOCAL_TRANSLATED };
+        },
+        release: () => {
+          calls.releases += 1;
+        },
+      },
+      translate: async (input, translateOptions) => {
+        calls.translations.push({
+          sourceText: input.sourceText,
+          sourceLanguage: input.sourceLanguage,
+          targetLanguage: input.targetLanguage,
+        });
+        if (options?.translate) return options.translate(input, translateOptions);
+        return {
+          ok: true,
+          text: `Translated: ${input.sourceText}`,
+          modelId: null,
+          templateId: null,
+        };
+      },
+      onProgress,
+      log: { warn() {} },
+    });
+    return {
+      start: (input) => job.start(input),
+      retry: () => job.retry(),
+      cancel: () => {
+        calls.cancels += 1;
+        job.cancel();
+      },
+      release: () => {
+        calls.releases += 1;
+        job.release();
+      },
+    };
+  };
+  base.ports.save = async (input) => {
+    calls.saves.push({
+      name: input.name,
+      bytes: Array.from(input.bytes),
+      targetLanguage: input.targetLanguage,
+    });
+    if (options?.save) return options.save(input);
+    return { ok: true, path: "C:\\Out\\translated.txt" };
+  };
+  return { ...base, calls: base.calls, localCalls: calls };
 }
 
 test("document session: choosing a file does not read a key or upload", async () => {
@@ -478,4 +598,203 @@ test("document session: refresh returns to no-preset when the last eligible pres
   presets.splice(0, 1);
   session.refresh();
   expect(session.view()).toMatchObject({ phase: "no-preset", presetId: null, fileName: null });
+});
+
+test("document session: Google Web translates TXT locally and saves history without billed characters or DeepL", async () => {
+  const h = localHarness();
+  const saved: DocumentSessionSavedInfo[] = [];
+  h.ports.onSaved = (entry) => saved.push(entry);
+  const session = createDocumentSession(h.ports);
+  session.setRoute("local");
+  session.setPreset("web");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("notes.txt"));
+
+  await session.start();
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    route: "local",
+    fileName: "notes.txt",
+    billedCharacters: null,
+  });
+  expect(h.localCalls.translations).toEqual([
+    { sourceText: "Prepared prose.", sourceLanguage: "en", targetLanguage: "zh" },
+  ]);
+  expect(h.calls.reads).toEqual([]);
+  expect(h.calls.uploads).toBe(0);
+
+  await session.save();
+  expect(session.view()).toMatchObject({ phase: "saved", billedCharacters: null });
+  expect(saved).toEqual([
+    {
+      fileName: "notes.txt",
+      savedPath: "C:\\Out\\translated.txt",
+      sourceLanguage: "en",
+      targetLanguage: "zh",
+      billedCharacters: null,
+      fileBytes: TXT.byteLength,
+    },
+  ]);
+  expect(h.calls.uploads).toBe(0);
+});
+
+test("document session: local route accepts MD, DOCX, and TXT while DeepL never falls back from MD", async () => {
+  const h = localHarness({
+    presets: [preset("account"), webPreset()],
+    channel: true,
+  });
+
+  for (const name of ["notes.md", "notes.docx", "notes.txt"]) {
+    const session = createDocumentSession(h.ports);
+    session.setRoute("local");
+    session.setPreset("web");
+    session.setSource("en");
+    session.setTarget("zh");
+    session.select(textFile(name));
+    await session.start();
+    expect(session.view()).toMatchObject({ phase: "ready", route: "local", fileName: name });
+    session.discard();
+  }
+  expect(h.localCalls.translations).toHaveLength(3);
+  expect(h.calls.uploads).toBe(0);
+
+  const deepl = createDocumentSession(h.ports);
+  deepl.setRoute("deepl");
+  deepl.setPreset("account");
+  deepl.select(textFile("real.md"));
+  deepl.setRoute("local");
+  deepl.setRoute("deepl");
+  expect(deepl.view()).toMatchObject({ route: "deepl", fileName: "real.md" });
+  await deepl.start();
+  expect(deepl.view().route).toBe("deepl");
+  expect(deepl.view().phase).not.toBe("ready");
+  expect(h.calls.uploads).toBe(0);
+});
+
+test("document session: local auto-detection receives prepared prose and explicit languages skip detection", async () => {
+  const detection: LanguageDetectionSnapshot = {
+    detectors: [
+      {
+        id: "google",
+        binding: { enabled: true, configured: true, credentialRef: null, config: {} },
+      },
+    ],
+    nativeLanguage: "zh",
+    preferredTranslationLanguage: "en",
+  };
+  const detectedSamples: string[] = [];
+  let fileDetections = 0;
+  const h = localHarness({ detection });
+  h.ports.detectSourceLanguage = async () => {
+    fileDetections += 1;
+    return { ok: true, language: "fr" };
+  };
+  h.ports.detectTextLanguage = async (sample) => {
+    detectedSamples.push(sample);
+    return { ok: true, language: "fr" };
+  };
+  const session = createDocumentSession(h.ports);
+  session.setRoute("local");
+  session.setPreset("web");
+  session.setSource(AUTO_LANGUAGE);
+  session.setTarget("en");
+  session.select(textFile("raw.txt", new TextEncoder().encode("RAW FILE BYTES")));
+
+  await session.start();
+  expect(detectedSamples).toEqual(["Prepared prose."]);
+  expect(fileDetections).toBe(0);
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    detectedSourceLanguage: "fr",
+    resolvedTargetLanguage: "en",
+  });
+  expect(h.localCalls.translations).toEqual([
+    { sourceText: "Prepared prose.", sourceLanguage: "fr", targetLanguage: "en" },
+  ]);
+
+  let explicitDetections = 0;
+  const explicit = localHarness({ detection });
+  explicit.ports.detectTextLanguage = async () => {
+    explicitDetections += 1;
+    return { ok: true, language: "fr" };
+  };
+  const explicitSession = createDocumentSession(explicit.ports);
+  explicitSession.setRoute("local");
+  explicitSession.setPreset("web");
+  explicitSession.setSource("en");
+  explicitSession.setTarget("zh");
+  explicitSession.select(textFile("explicit.txt"));
+  await explicitSession.start();
+  expect(explicitDetections).toBe(0);
+  expect(explicit.localCalls.translations).toEqual([
+    { sourceText: "Prepared prose.", sourceLanguage: "en", targetLanguage: "zh" },
+  ]);
+});
+
+test("document session: cancelled and colliding local saves keep ready bytes without retranslating", async () => {
+  let attempt = 0;
+  const h = localHarness({
+    save: async () => {
+      attempt += 1;
+      if (attempt === 1) return { ok: false, reason: "cancelled" };
+      if (attempt === 2) return { ok: false, reason: "exists" };
+      return { ok: true, path: "C:\\Out\\notes.zh.txt" };
+    },
+  });
+  const session = createDocumentSession(h.ports);
+  session.setRoute("local");
+  session.setPreset("web");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("notes.txt"));
+  await session.start();
+
+  await session.save();
+  expect(session.view()).toMatchObject({ phase: "ready", failure: null });
+  await session.save();
+  expect(session.view()).toMatchObject({ phase: "ready", failure: "save" });
+  await session.save();
+  expect(session.view()).toMatchObject({ phase: "saved", failure: null });
+  expect(h.localCalls.translations).toHaveLength(1);
+  expect(h.localCalls.saves.map((save) => save.bytes)).toEqual([
+    Array.from(LOCAL_TRANSLATED),
+    Array.from(LOCAL_TRANSLATED),
+    Array.from(LOCAL_TRANSLATED),
+  ]);
+});
+
+test("document session: file, preset, and language changes cancel local work and discard stale bytes", async () => {
+  for (const change of ["file", "preset", "language"] as const) {
+    const gate = deferred<LocalTranslateResult>();
+    const began = deferred<void>();
+    const h = localHarness({
+      presets: [webPreset("web"), webPreset("other")],
+      translate: async () => {
+        began.resolve(undefined);
+        return gate.promise;
+      },
+    });
+    const session = createDocumentSession(h.ports);
+    session.setRoute("local");
+    session.setPreset("web");
+    session.setSource("en");
+    session.setTarget("zh");
+    session.select(textFile("first.txt"));
+    const pending = session.start();
+    await began.promise;
+    expect(h.localCalls.translations).toHaveLength(1);
+
+    if (change === "file") session.select(textFile("second.txt"));
+    if (change === "preset") session.setPreset("other");
+    if (change === "language") session.setTarget("fr");
+    expect(h.localCalls.cancels).toBe(1);
+
+    gate.resolve({ ok: true, text: "translated", modelId: null, templateId: null });
+    await pending;
+    expect(session.view().phase).not.toBe("ready");
+    expect(session.view().billedCharacters).toBeNull();
+    await session.save();
+    expect(h.localCalls.saves).toHaveLength(0);
+  }
 });

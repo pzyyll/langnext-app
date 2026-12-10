@@ -18,6 +18,8 @@ import {
   AUTO_LANGUAGE,
   getLanguageLabel,
   getTargetLanguageLabel,
+  isLanguageId,
+  LANGUAGE_IDS,
   type SourceLanguageId,
   type TargetLanguageId,
 } from "../../framework/languages";
@@ -28,10 +30,15 @@ import {
   toDeepLTargetLanguage,
 } from "../../modules/deepl/languages";
 import type { createDocumentFiles, DocumentFileFailure } from "../../platform/document-files";
+import {
+  supportsDocumentFormat,
+  type DocumentTranslationRoute,
+} from "../../platform/document-files";
 import { fileUriToPath } from "../../platform/file-uri";
 import { canOpenFolder, openDocumentFile, openFolder } from "../../platform/folders";
 import { DEEPL_NO_CHARACTER_LIMIT } from "../../modules/deepl/client";
 import { languageResolutionErrorMessage } from "../language-detection/messages";
+import { languageDetectionPreferences } from "../language-detection/preferences";
 import { deepLUsageStore } from "../presets/deepl-usage";
 import { eligibleDocumentTranslationPresets, presetsStore } from "../presets/store";
 import {
@@ -59,14 +66,21 @@ const SOURCE_IDS = new Set<string>(DEEPL_SOURCE_LANGUAGE_IDS);
 const TARGET_IDS = new Set<string>(DEEPL_TARGET_LANGUAGE_IDS);
 const DOCUMENT_MINIMUM_CHARGE = 50_000;
 
-function phaseLabel(phase: DocumentSessionView["phase"]): string | null {
+function phaseLabel(
+  phase: DocumentSessionView["phase"],
+  route: DocumentTranslationRoute,
+): string | null {
   switch (phase) {
     case "detecting":
       return t("documentTranslation.phases.detecting");
+    case "preparing":
+      return t("documentTranslation.phases.preparing");
     case "uploading":
       return t("documentTranslation.phases.uploading");
     case "processing":
-      return t("documentTranslation.phases.processing");
+      return route === "local"
+        ? t("documentTranslation.phases.translating")
+        : t("documentTranslation.phases.processing");
     case "ready":
       return t("documentTranslation.phases.ready");
     case "saving":
@@ -111,6 +125,20 @@ function failureLabel(view: DocumentSessionView): string | null {
       return t("documentTranslation.failures.download-unknown");
     case "save":
       return t("documentTranslation.failures.save");
+    case "prepare":
+      return t("documentTranslation.failures.prepare");
+    case "unsupported-format":
+      return t("documentTranslation.failures.unsupported-format");
+    case "translation":
+      return t("documentTranslation.failures.translation");
+    case "empty-response":
+      return t("documentTranslation.failures.empty-response");
+    case "segment-too-large":
+      return t("documentTranslation.failures.segment-too-large");
+    case "limit":
+      return t("documentTranslation.failures.limit");
+    case "render":
+      return t("documentTranslation.failures.render");
     default:
       return null;
   }
@@ -159,16 +187,30 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
   const compact = isCompactPageLayout;
 
   void documentHistoryStore.load();
+  void languageDetectionPreferences.load();
 
   const phase = () => props.view.phase;
+  const route = () => props.view.route;
   const locked = () =>
+    phase() === "preparing" ||
     phase() === "detecting" ||
     phase() === "uploading" ||
     phase() === "processing" ||
     phase() === "saving";
   const hasFile = () => props.view.fileName !== null && phase() !== "empty";
 
-  const eligiblePresets = () => eligibleDocumentTranslationPresets(presetsStore.records(), true);
+  const eligibleDeepLPresets = () =>
+    eligibleDocumentTranslationPresets(presetsStore.records(), true);
+  const eligibleLocalPresets = () => presetsStore.records().filter((preset) => preset.enabled);
+  const eligibleFor = (target: DocumentTranslationRoute) =>
+    target === "local" ? eligibleLocalPresets() : eligibleDeepLPresets();
+  const eligiblePresets = () => eligibleFor(route());
+
+  const routeUnavailable = (target: DocumentTranslationRoute) => {
+    if (eligibleFor(target).length === 0) return true;
+    const name = props.view.fileName;
+    return name !== null && !supportsDocumentFormat(name, target);
+  };
 
   const unoptedDeepLAccounts = () =>
     presetsStore
@@ -191,7 +233,8 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
 
   const quotaState = () => {
     const id = activePresetId();
-    return id
+    const preset = presetsStore.records().find((item) => item.id === id);
+    return id && preset?.engine.kind === "deepl"
       ? (deepLUsageStore.state(id) ?? { kind: "idle" as const })
       : { kind: "idle" as const };
   };
@@ -287,7 +330,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
 
   const sourceLanguageItems = () => [
     { value: AUTO_LANGUAGE, title: autoSourceTitle() },
-    ...DEEPL_SOURCE_LANGUAGE_IDS.map((id) => ({
+    ...(route() === "local" ? LANGUAGE_IDS : DEEPL_SOURCE_LANGUAGE_IDS).map((id) => ({
       value: id,
       title: getLanguageLabel(id),
     })),
@@ -295,7 +338,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
 
   const targetLanguageItems = () => [
     { value: AUTO_LANGUAGE, title: getTargetLanguageLabel(AUTO_LANGUAGE) },
-    ...DEEPL_TARGET_LANGUAGE_IDS.map((id) => ({
+    ...(route() === "local" ? LANGUAGE_IDS : DEEPL_TARGET_LANGUAGE_IDS).map((id) => ({
       value: id,
       title: getLanguageLabel(id),
     })),
@@ -309,6 +352,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
         : props.view.detectedSourceLanguage;
     const nextSource = props.view.targetLanguage;
     if (effective === null || effective === nextSource) return false;
+    if (route() === "local") return true;
     if (nextSource !== AUTO_LANGUAGE && toDeepLSourceLanguage(nextSource) === null) return false;
     return toDeepLTargetLanguage(effective) !== null;
   };
@@ -323,11 +367,16 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     if (current !== "selected" && !(current === "failed" && props.view.retry === null)) {
       return false;
     }
-    return activePresetId() !== null && props.view.fileName !== null && !sameLanguageConflict();
+    return (
+      activePresetId() !== null &&
+      props.view.fileName !== null &&
+      supportsDocumentFormat(props.view.fileName, route()) &&
+      !sameLanguageConflict()
+    );
   };
 
   const footerHint = () => {
-    if (canStart()) return t("documentTranslation.footerReadyHint");
+    if (canStart() && route() === "deepl") return t("documentTranslation.footerReadyHint");
     return null;
   };
 
@@ -340,7 +389,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     if (choosing || locked()) return;
     choosing = true;
     try {
-      const result = await props.files.open();
+      const result = await props.files.open(route());
       if (result.ok) {
         acceptChosenFile(result);
       } else {
@@ -364,11 +413,14 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     }[];
   }) => {
     if (locked()) return;
-    const result = await props.files.acceptDrop({
-      uris: event.uris,
-      links: event.links,
-      files: event.files,
-    });
+    const result = await props.files.acceptDrop(
+      {
+        uris: event.uris,
+        links: event.links,
+        files: event.files,
+      },
+      route(),
+    );
     if (!result.ok) {
       const message = fileFailureLabel(result.reason);
       if (message) fileError.set(message);
@@ -474,9 +526,15 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                   <Select
                     testID="document-preset"
                     size="sm"
-                    accessibilityLabel={t("documentTranslation.account")}
-                    placeholder={t("documentTranslation.account")}
-                    leading={<Icon name="deepl" tone="muted-foreground" class="size-4 shrink-0" />}
+                    accessibilityLabel={t("documentTranslation.preset")}
+                    placeholder={t("documentTranslation.preset")}
+                    leading={
+                      <Icon
+                        name={route() === "local" ? "mdi:translate" : "deepl"}
+                        tone="muted-foreground"
+                        class="size-4 shrink-0"
+                      />
+                    }
                     items={eligiblePresets().map((preset) => ({
                       value: preset.id,
                       title: preset.name,
@@ -493,18 +551,67 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       }
                     }}
                   />
-                  <Button
-                    testID="document-quota"
-                    variant="outline"
+                  <If when={route() === "deepl"}>
+                    <Button
+                      testID="document-quota"
+                      variant="outline"
+                      size="sm"
+                      class={quotaChipClass()}
+                      disabled={activePresetId() === null || quotaState().kind === "loading"}
+                      tooltip={quotaTooltip()}
+                      accessibilityLabel={quotaLabel()}
+                      onPress={handleQuotaPress}
+                    >
+                      <Text class={quotaTextClass()}>{quotaLabel()}</Text>
+                    </Button>
+                  </If>
+                  <Select
+                    testID="document-route"
                     size="sm"
-                    class={quotaChipClass()}
-                    disabled={activePresetId() === null || quotaState().kind === "loading"}
-                    tooltip={quotaTooltip()}
-                    accessibilityLabel={quotaLabel()}
-                    onPress={handleQuotaPress}
-                  >
-                    <Text class={quotaTextClass()}>{quotaLabel()}</Text>
-                  </Button>
+                    accessibilityLabel={t("documentTranslation.route")}
+                    placeholder={t("documentTranslation.route")}
+                    leading={
+                      <Icon
+                        name={route() === "local" ? "mdi:file-document-outline" : "deepl"}
+                        tone="muted-foreground"
+                        class="size-4 shrink-0"
+                      />
+                    }
+                    items={[
+                      {
+                        value: "local",
+                        title: t("documentTranslation.routeLocal"),
+                        disabled: routeUnavailable("local"),
+                      },
+                      {
+                        value: "deepl",
+                        title: t("documentTranslation.routeDeepL"),
+                        disabled: routeUnavailable("deepl"),
+                      },
+                    ]}
+                    value={route()}
+                    disabled={locked()}
+                    labelTooltip
+                    onChange={(value) => {
+                      if (value === "local" || value === "deepl") {
+                        props.session.setRoute(value);
+                      }
+                    }}
+                  />
+                  <If when={route() === "local" && unoptedDeepLAccounts().length > 0}>
+                    <Button
+                      testID="document-setup-deepl"
+                      variant="outline"
+                      size="sm"
+                      accessibilityLabel={t("documentTranslation.enableDocumentTranslation")}
+                      onPress={() => setupOpen.set(true)}
+                    >
+                      <Icon name="mdi:key-outline" tone="foreground" class="size-4 shrink-0" />
+                      <Text class="text-sm font-medium text-foreground">
+                        {t("documentTranslation.enableDocumentTranslation")}
+                      </Text>
+                    </Button>
+                  </If>
                 </View>
 
                 <View
@@ -523,7 +630,11 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     labelClass="font-medium text-foreground"
                     disabled={locked()}
                     onChange={(value) => {
-                      if (value === AUTO_LANGUAGE || (value !== null && SOURCE_IDS.has(value))) {
+                      if (
+                        value === AUTO_LANGUAGE ||
+                        (value !== null &&
+                          (route() === "local" ? isLanguageId(value) : SOURCE_IDS.has(value)))
+                      ) {
                         props.session.setSource(value as SourceLanguageId);
                       }
                     }}
@@ -555,13 +666,51 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     disabled={locked()}
                     labelClass="font-medium text-foreground"
                     onChange={(value) => {
-                      if (value === AUTO_LANGUAGE || (value !== null && TARGET_IDS.has(value))) {
+                      if (
+                        value === AUTO_LANGUAGE ||
+                        (value !== null &&
+                          (route() === "local" ? isLanguageId(value) : TARGET_IDS.has(value)))
+                      ) {
                         props.session.setTarget(value as TargetLanguageId);
                       }
                     }}
                   />
                 </View>
               </View>
+
+              <InlineNotice
+                testID="document-route-note"
+                tone="neutral"
+                message={
+                  route() === "local"
+                    ? t("documentTranslation.routeNoteLocal")
+                    : t("documentTranslation.routeNoteDeepL")
+                }
+              />
+              <If
+                when={
+                  route() === "local" && (props.view.fileName ?? "").toLowerCase().endsWith(".docx")
+                }
+              >
+                <InlineNotice
+                  testID="document-scope-note"
+                  tone="neutral"
+                  message={t("documentTranslation.scopeDocx")}
+                />
+              </If>
+              <If
+                when={
+                  route() === "local" &&
+                  props.view.sourceLanguage === AUTO_LANGUAGE &&
+                  languageDetectionPreferences.snapshot().detectors.length > 0
+                }
+              >
+                <InlineNotice
+                  testID="document-detection-note"
+                  tone="neutral"
+                  message={t("documentTranslation.detectionNote")}
+                />
+              </If>
 
               <Card testID="document-card" class="gap-0 overflow-hidden p-0">
                 <View class="gap-3 p-4">
@@ -595,7 +744,11 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                 : t("documentTranslation.empty")}
                             </Text>
                             <Text class="text-center text-xs text-muted-foreground">
-                              {t("documentTranslation.emptySub")}
+                              {t(
+                                route() === "local"
+                                  ? "documentTranslation.emptySubLocal"
+                                  : "documentTranslation.emptySub",
+                              )}
                             </Text>
                           </View>
                           <Button
@@ -656,9 +809,9 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                 pill
                               />
                             </If>
-                            <If when={phaseLabel(phase()) !== null}>
+                            <If when={phaseLabel(phase(), route()) !== null}>
                               <Badge
-                                label={phaseLabel(phase()) ?? ""}
+                                label={phaseLabel(phase(), route()) ?? ""}
                                 tone={phaseBadgeTone(phase())}
                                 pill
                               />
@@ -671,9 +824,22 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                             <Progress
                               testID="document-progress"
                               indeterminate
-                              accessibilityLabel={phaseLabel(phase())}
+                              accessibilityLabel={phaseLabel(phase(), route())}
                             />
-                            <Text class="text-xs text-muted-foreground">{phaseLabel(phase())}</Text>
+                            <Text class="text-xs text-muted-foreground">
+                              {phaseLabel(phase(), route())}
+                            </Text>
+                            <If when={props.view.localProgress !== null}>
+                              <Text
+                                testID="document-local-progress"
+                                class="text-xs tabular-nums text-muted-foreground"
+                              >
+                                {t("documentTranslation.progress", {
+                                  completed: props.view.localProgress?.completedParts ?? 0,
+                                  total: props.view.localProgress?.totalParts ?? 0,
+                                })}
+                              </Text>
+                            </If>
                           </View>
                         </If>
 
@@ -771,6 +937,14 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       testID="document-failure"
                       tone="destructive"
                       message={failureLabel(props.view) ?? ""}
+                    />
+                  </If>
+
+                  <If when={props.view.retryMayCharge}>
+                    <InlineNotice
+                      testID="document-retry-charge"
+                      tone="warning"
+                      message={t("documentTranslation.failures.retry-charge")}
                     />
                   </If>
 
@@ -890,7 +1064,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       variant="primary"
                       size="md"
                       disabled
-                      label={phaseLabel(phase()) ?? t("documentTranslation.start")}
+                      label={phaseLabel(phase(), route()) ?? t("documentTranslation.start")}
                     />
                   </If>
                 </View>

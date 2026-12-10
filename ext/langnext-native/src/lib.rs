@@ -7,6 +7,7 @@ mod database;
 pub mod dictionary;
 pub mod document_files;
 mod document_sample;
+pub mod local_document;
 pub mod model_files;
 pub mod onnx_runtime;
 pub mod paddle_ocr;
@@ -27,6 +28,7 @@ fn native(registry: &mut Registry) {
     registry.module::<app_paths::AppPathsNative>();
     registry.module::<dictionary::DictionaryNative>();
     registry.module::<document_files::DocumentFilesNative>();
+    registry.module::<local_document::LocalDocumentNative>();
     registry.register::<dictionary::DictionaryResourceView>();
     registry.module::<paddle_ocr::PaddleOcrNative>();
     registry.module::<quick_translate::QuickTranslateNative>();

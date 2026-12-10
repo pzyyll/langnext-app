@@ -2,7 +2,7 @@ import { locale } from "nsh";
 import { t } from "nsh/i18n";
 import type { IconName } from "../../components/ui/icon";
 
-export type DocumentFormatTag = "PDF" | "DOCX" | "PPTX" | "TXT";
+export type DocumentFormatTag = "PDF" | "DOCX" | "PPTX" | "TXT" | "MD";
 
 /** Returns the uppercase format badge tag for a supported document filename. */
 export function documentFormatTag(name: string): DocumentFormatTag | null {
@@ -11,6 +11,7 @@ export function documentFormatTag(name: string): DocumentFormatTag | null {
   if (lower.endsWith(".docx")) return "DOCX";
   if (lower.endsWith(".pptx")) return "PPTX";
   if (lower.endsWith(".txt")) return "TXT";
+  if (lower.endsWith(".md")) return "MD";
   return null;
 }
 
@@ -19,6 +20,7 @@ export function documentFileIconName(name: string): IconName {
   const tag = documentFormatTag(name);
   if (tag === "PDF") return "file-pdf";
   if (tag === "TXT") return "file-text";
+  if (tag === "MD") return "mdi:language-markdown-outline";
   return "mdi:file-document-outline";
 }
 

@@ -1212,6 +1212,15 @@ deepl:
 documentTranslation:
   title: 文档翻译
   account: DeepL 账户
+  preset: 翻译预设
+  route: 翻译方式
+  routeLocal: 本地 · 发送文本
+  routeDeepL: DeepL · 上传整份文件
+  routeNoteLocal: 文档文本会发送给所选预设。文件在另存前一直保留在本机。
+  routeNoteDeepL: 整份文件将上传到 DeepL。
+  scopeDocx: 仅翻译正文和表格单元格。页眉、页脚、批注、脚注、域、修订和绘图文本保持不变。
+  detectionNote: 自动语言识别会向已配置的识别服务发送文本样本。
+  localFileFilter: TXT、Markdown 和 DOCX
   source: 源语言
   target: 目标语言
   swapLanguages: 交换语言
@@ -1220,6 +1229,7 @@ documentTranslation:
   removeFile: 移除
   start: 开始翻译
   saveAs: 另存为
+  retry: 重试
   translateAnother: 翻译另一个
   checkAgain: 重新查询
   openResult: 打开译文
@@ -1230,9 +1240,11 @@ documentTranslation:
   characterLimit: 50,000 个字符
   empty: 拖入或选择文档
   emptySub: PDF · DOCX · PPTX · TXT
+  emptySubLocal: TXT · Markdown · DOCX
   dropHint: 松开以导入文档
   footerReadyHint: 最低计费 50,000 字符
   billedCharacters: "本次计费 %{count} 字符"
+  progress: "已完成 %{completed} / %{total} 段"
   noPreset: 先设置 DeepL 账户
   noPresetDescription: 支持 PDF、DOCX、PPTX、TXT，每份最低计费 50,000 字符。
   optIn: 开启文档翻译
@@ -1278,6 +1290,8 @@ documentTranslation:
   bytes: 字节
   phases:
     detecting: 正在识别语言
+    preparing: 正在读取文档
+    translating: 正在翻译文本
     uploading: 正在上传
     processing: 正在翻译
     ready: 已完成
@@ -1285,11 +1299,20 @@ documentTranslation:
     saved: 已保存
     failed: 未能翻译
   failures:
+    no-preset: 没有已启用的预设支持此翻译方式和文件格式
     missing-key: 读不到 DeepL 密钥
     storage: 读不到 DeepL 密钥
     changed: 账户已更改。要再翻译，请重新开始。
     unsupported-language: DeepL 不支持该语言
     same-language: 请选择不同的目标语言
+    prepare: 无法读取这个文档，请选择其他文件。
+    unsupported-format: 此翻译方式不支持该文件格式
+    translation: 所选预设未能翻译这个文档。可从失败的部分重试。
+    empty-response: 所选预设返回了空译文。请更换预设后重新开始。
+    segment-too-large: 有一段文本超出了所选预设的请求上限。请更换预设。
+    limit: 所选预设拒绝了文档请求。请更换预设或缩短文档。
+    render: 无法生成译文文档。请重新开始翻译。
+    retry-charge: 请求可能已到达服务商。重试可能会再次计费。
     unreadableSample: 无法从该文档提取文本以自动判断语言，请手动选择源语言或目标语言。
     upload-unknown: DeepL 可能已经接收了这个文件。只有确实要再次提交时才重新开始。
     poll: 查询状态失败。可以再次查询同一个任务。
@@ -1299,7 +1322,7 @@ documentTranslation:
   files:
     empty: 这个文件是空的
     tooLarge: 这个文件太大
-    unsupported: 只能翻译 PDF、DOCX、PPTX 和 TXT 文档
+    unsupported: 此翻译方式不支持该文件格式
     multiple: 一次翻译一个文件
     directory: 不能翻译文件夹
     link: 不能翻译网页链接

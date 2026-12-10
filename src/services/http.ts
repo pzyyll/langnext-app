@@ -45,6 +45,8 @@ export interface CreateHttpFetchOptions {
   logFailures?: boolean;
   /** Set false to keep request and response bodies out of the log. Defaults to true. */
   logBodies?: boolean;
+  /** Static route in place of a potentially sensitive URL on every log line. */
+  logLabel?: string;
 }
 
 /** Only network calls are logged; `asset:` and `data:` reads stay out of the log. */
@@ -63,14 +65,16 @@ export function createHttpFetch(options: CreateHttpFetchOptions): FetchLike {
   const send: FetchLike =
     options.fetchImpl ?? ((url: string, init: HttpRequestInit) => fetch(url, init));
   return async (url, init) => {
+    const request = options.logLabel === undefined ? init : { ...init, logLabel: options.logLabel };
     const logged = NETWORK_URL.test(url);
-    const labeled = init.logLabel !== undefined;
-    const target = httpLogTarget(url, init.logLabel);
-    const textBody = !labeled && logBodies && typeof init.body === "string" ? init.body : undefined;
+    const labeled = request.logLabel !== undefined;
+    const target = httpLogTarget(url, request.logLabel);
+    const textBody =
+      !labeled && logBodies && typeof request.body === "string" ? request.body : undefined;
     if (logged) httpLog.request(init.method, target, textBody);
     let response: HttpResponseLike;
     try {
-      response = await send(url, requestInit(init));
+      response = await send(url, requestInit(request));
     } catch (error) {
       if (!logged) throw error;
       if (init.signal.aborted) httpLog.aborted(init.method, target);

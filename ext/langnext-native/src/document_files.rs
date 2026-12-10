@@ -1,4 +1,4 @@
-//! Bounded local read and no-overwrite save for PDF, DOCX, PPTX, and TXT documents.
+//! Bounded local read and no-overwrite save for PDF, DOCX, PPTX, TXT, and Markdown documents.
 //!
 //! Errors stay as status codes. Paths and document bytes never enter a log line.
 
@@ -96,6 +96,7 @@ fn document_extension(name: &str) -> bool {
         || lower.ends_with(".docx")
         || lower.ends_with(".pptx")
         || lower.ends_with(".txt")
+        || lower.ends_with(".md")
 }
 
 /// Reads at most `limit` bytes. A longer stream is refused and its bytes are dropped.
@@ -126,7 +127,7 @@ pub fn read_limited_bytes(
     }
 }
 
-/// Reads one PDF, DOCX, PPTX, or TXT. The result names the file, never its folder.
+/// Reads one PDF, DOCX, PPTX, TXT, or Markdown file. The result names the file, never its folder.
 pub fn read_document_file(path: &Path, limit: u64) -> DocumentReadResult {
     if path.as_os_str().is_empty() {
         return failed_read();
@@ -261,6 +262,8 @@ async fn choose_save_path_dialog(suggested_name: &str) -> Option<PathBuf> {
         dialog.add_filter("PPTX", &["pptx"])
     } else if lower.ends_with(".txt") {
         dialog.add_filter("TXT", &["txt"])
+    } else if lower.ends_with(".md") {
+        dialog.add_filter("Markdown", &["md"])
     } else {
         dialog.add_filter("PDF", &["pdf"])
     };

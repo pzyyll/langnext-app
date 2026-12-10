@@ -48,6 +48,13 @@ fn reads_a_document_and_stops_when_the_stream_grows_past_the_limit() {
     assert_eq!(read_txt.status, DocumentReadStatus::Read);
     assert_eq!(read_txt.name.as_deref(), Some("notes.txt"));
 
+    let markdown = dir.path().join("notes.md");
+    fs::write(&markdown, b"# Title").unwrap();
+    let read_markdown = read_document_file(&markdown, 10);
+    assert_eq!(read_markdown.status, DocumentReadStatus::Read);
+    assert_eq!(read_markdown.bytes.as_deref(), Some(&b"# Title"[..]));
+    assert_eq!(read_markdown.name.as_deref(), Some("notes.md"));
+
     let notes = dir.path().join("secret.doc");
     fs::write(&notes, b"deepl-secret-key").unwrap();
     let rejected = read_document_file(&notes, 100);

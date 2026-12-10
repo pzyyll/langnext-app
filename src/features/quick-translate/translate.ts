@@ -1,8 +1,9 @@
 import { t } from "nsh/i18n";
-import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
+import { ProviderProtocolError, type ProviderErrorKind } from "../../modules/ai/contracts/errors";
 import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
 import {
   aiClient,
+  privateAiClient,
   type AiClientInput,
   type AiClientStreamOptions,
 } from "../../modules/ai/runtime/client";
@@ -49,6 +50,8 @@ export interface TranslateWithPresetInput {
 }
 
 export interface TranslateWithPresetOptions {
+  /** Document text uses redacted transports; ordinary Quick Translate omits this policy. */
+  privacy?: "document";
   signal?: AbortSignal;
   timeoutMs?: number;
   resolveModelRequest?: (modelId: string) => Promise<SavedModelRequestResolution>;
@@ -109,6 +112,8 @@ export type TranslateWithPresetResult =
       ok: false;
       cancelled: boolean;
       error: string;
+      /** Normalized provider category when the failure came from an engine. */
+      failureKind?: ProviderErrorKind;
     };
 
 /** Resolves a card template override against a saved preset, falling back to default when missing. */
@@ -170,14 +175,16 @@ function cancelledResult(): TranslateWithPresetResult {
     ok: false,
     cancelled: true,
     error: t("protocol.error.cancelled"),
+    failureKind: "cancelled",
   };
 }
 
-function failureResult(error: string): TranslateWithPresetResult {
+function failureResult(error: string, failureKind?: ProviderErrorKind): TranslateWithPresetResult {
   return {
     ok: false,
     cancelled: false,
     error,
+    ...(failureKind === undefined ? {} : { failureKind }),
   };
 }
 
@@ -204,7 +211,9 @@ async function translateWithDeepL(
     return failureResult(t("deepl.error.missingKey"));
   }
 
-  const runDeepL = options.deepLTranslate ?? createDeepLClient().translate;
+  const runDeepL =
+    options.deepLTranslate ??
+    createDeepLClient({ privatePayloads: options.privacy === "document" }).translate;
   try {
     const text = await runDeepL(
       {
@@ -227,9 +236,9 @@ async function translateWithDeepL(
       return cancelledResult();
     }
     if (error instanceof ProviderProtocolError) {
-      return failureResult(error.message);
+      return failureResult(error.message, error.kind);
     }
-    return failureResult(t("protocol.error.networkDefault"));
+    return failureResult(t("protocol.error.networkDefault"), "network");
   }
 }
 
@@ -265,7 +274,9 @@ async function translateWithDeepLX(
     }
   }
 
-  const runTranslate = options.deepLXTranslate ?? createDeepLXClient().translate;
+  const runTranslate =
+    options.deepLXTranslate ??
+    createDeepLXClient({ privatePayloads: options.privacy === "document" }).translate;
   try {
     const text = await runTranslate(
       {
@@ -289,9 +300,9 @@ async function translateWithDeepLX(
       return cancelledResult();
     }
     if (error instanceof ProviderProtocolError) {
-      return failureResult(error.message);
+      return failureResult(error.message, error.kind);
     }
-    return failureResult(t("protocol.error.networkDefault"));
+    return failureResult(t("protocol.error.networkDefault"), "network");
   }
 }
 
@@ -321,7 +332,11 @@ async function translateWithGoogleCloud(
     return failureResult(t("googleCloud.error.missingKey"));
   }
 
-  const runTranslate = options.googleCloudTranslate ?? createGoogleCloudTranslateClient().translate;
+  const runTranslate =
+    options.googleCloudTranslate ??
+    createGoogleCloudTranslateClient({
+      privatePayloads: options.privacy === "document",
+    }).translate;
   const recordUsage = options.recordGoogleCloudUsage ?? googleCloudUsageStore.record;
   try {
     const text = await runTranslate(
@@ -351,9 +366,9 @@ async function translateWithGoogleCloud(
       return cancelledResult();
     }
     if (error instanceof ProviderProtocolError) {
-      return failureResult(error.message);
+      return failureResult(error.message, error.kind);
     }
-    return failureResult(t("protocol.error.networkDefault"));
+    return failureResult(t("protocol.error.networkDefault"), "network");
   }
 }
 
@@ -365,7 +380,9 @@ async function translateWithGoogleWeb(
   input: TranslateWithPresetInput,
   options: TranslateWithPresetOptions,
 ): Promise<TranslateWithPresetResult> {
-  const runTranslate = options.googleWebTranslate ?? createGoogleWebTranslateClient().translate;
+  const runTranslate =
+    options.googleWebTranslate ??
+    createGoogleWebTranslateClient({ privatePayloads: options.privacy === "document" }).translate;
   try {
     const text = await runTranslate(
       {
@@ -387,16 +404,16 @@ async function translateWithGoogleWeb(
       return cancelledResult();
     }
     if (error instanceof ProviderProtocolError) {
-      return failureResult(error.message);
+      return failureResult(error.message, error.kind);
     }
-    return failureResult(t("protocol.error.networkDefault"));
+    return failureResult(t("protocol.error.networkDefault"), "network");
   }
 }
 
 /**
  * Executes a saved preset's model chain in order with single-pass prompt rendering.
  */
-export async function translateWithPreset(
+async function executePresetTranslation(
   input: TranslateWithPresetInput,
   options: TranslateWithPresetOptions = {},
 ): Promise<TranslateWithPresetResult> {
@@ -451,8 +468,11 @@ export async function translateWithPreset(
   );
 
   const resolveModel = options.resolveModelRequest ?? resolveSavedModelRequest;
-  const runGeneration = options.streamText ?? aiClient.streamText;
+  const runGeneration =
+    options.streamText ??
+    (options.privacy === "document" ? privateAiClient.streamText : aiClient.streamText);
   let lastFailure: string | null = null;
+  let lastFailureKind: ProviderErrorKind | undefined;
 
   for (const modelId of preset.engine.modelIds) {
     if (options.signal?.aborted) {
@@ -506,12 +526,13 @@ export async function translateWithPreset(
       if (error instanceof ProviderProtocolError) {
         if (RETRYABLE_ERROR_KINDS.has(error.kind)) {
           lastFailure = error.message;
+          lastFailureKind = error.kind;
           continue;
         }
-        return failureResult(error.message);
+        return failureResult(error.message, error.kind);
       }
 
-      return failureResult(t("protocol.error.networkDefault"));
+      return failureResult(t("protocol.error.networkDefault"), "network");
     }
   }
 
@@ -519,5 +540,20 @@ export async function translateWithPreset(
     lastFailure
       ? t("quickTranslate.error.translationFailed", { detail: lastFailure })
       : t("quickTranslate.error.noEligibleModel"),
+    lastFailureKind,
   );
+}
+
+/** Executes one saved preset; only document calls expose normalized engine failure categories. */
+export async function translateWithPreset(
+  input: TranslateWithPresetInput,
+  options: TranslateWithPresetOptions = {},
+): Promise<TranslateWithPresetResult> {
+  const result = await executePresetTranslation(input, options);
+  if (options.privacy === "document" || result.ok || result.failureKind === undefined) {
+    return result;
+  }
+  // Preserve the exact ordinary Quick Translate result shape for existing callers.
+  const { failureKind: _failureKind, ...ordinary } = result;
+  return ordinary;
 }

@@ -19,6 +19,8 @@ export interface DeepLClientOptions {
   /** Transport seam; a client is built from fetch when omitted. */
   http?: JsonHttpClient;
   fetchImpl?: FetchLike;
+  /** Suppresses payloads, endpoint details, and remote failure text. */
+  privatePayloads?: boolean;
 }
 
 export interface DeepLTranslateInput {
@@ -125,7 +127,13 @@ export function mapTransportError(error: unknown): never {
 /** Creates the DeepL client; it performs no I/O until a call. */
 export function createDeepLClient(options: DeepLClientOptions = {}): DeepLClient {
   const http =
-    options.http ?? createJsonHttpClient({ fetchImpl: options.fetchImpl, logScope: "deepl" });
+    options.http ??
+    createJsonHttpClient({
+      fetchImpl: options.fetchImpl,
+      logScope: "deepl",
+      privatePayloads: options.privatePayloads,
+      logLabel: options.privatePayloads ? "POST /v2/translate" : undefined,
+    });
 
   return {
     translate: async (input, callOptions = {}) => {

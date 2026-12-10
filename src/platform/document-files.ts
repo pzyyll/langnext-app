@@ -1,6 +1,12 @@
 import { DocumentFilesNative } from "langnext-native";
 import { Picker, type PickFilesOptions, type PickedFile } from "nsh";
 import { t } from "nsh/i18n";
+import {
+  DEEPL_DOCUMENT_EXTENSIONS,
+  LOCAL_DOCUMENT_EXTENSIONS,
+  supportsDocumentFormat,
+  type DocumentTranslationRoute,
+} from "../features/document-translation/route";
 import { fileUriToPath } from "./file-uri";
 
 /** Largest document this app will open. Decimal megabytes, not a provider limit. */
@@ -10,6 +16,7 @@ const PDF = "application/pdf";
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const TXT = "text/plain";
+const MD = "text/markdown";
 
 export interface DocumentSelection {
   name: string;
@@ -63,6 +70,8 @@ export type DocumentSaveResult =
   | { ok: false; reason: "cancelled" | "exists" | "failed" };
 
 export { fileUriToPath } from "./file-uri";
+export { supportsDocumentFormat };
+export type { DocumentTranslationRoute };
 
 export function documentMediaType(name: string): string | null {
   const lower = name.toLowerCase();
@@ -70,6 +79,7 @@ export function documentMediaType(name: string): string | null {
   if (lower.endsWith(".docx")) return DOCX;
   if (lower.endsWith(".pptx")) return PPTX;
   if (lower.endsWith(".txt")) return TXT;
+  if (lower.endsWith(".md")) return MD;
   return null;
 }
 
@@ -89,9 +99,13 @@ function baseName(path: string): string {
   return slash >= 0 ? path.slice(slash + 1) : path;
 }
 
-async function fromPicked(item: PickedFile): Promise<DocumentFileChoice> {
+async function fromPicked(
+  item: PickedFile,
+  route: DocumentTranslationRoute,
+): Promise<DocumentFileChoice> {
   const mediaType = documentMediaType(item.name);
   if (!mediaType) return { ok: false, reason: "unsupported" };
+  if (!supportsDocumentFormat(item.name, route)) return { ok: false, reason: "unsupported" };
   if (item.status === "tooLarge" || item.size > DOCUMENT_INPUT_LIMIT_BYTES) {
     return { ok: false, reason: "tooLarge" };
   }
@@ -120,7 +134,11 @@ function normalizeReadBytes(raw: unknown): Uint8Array | null {
   return null;
 }
 
-function fromRead(read: DocumentRead, fallbackName: string): DocumentFileChoice {
+function fromRead(
+  read: DocumentRead,
+  fallbackName: string,
+  route: DocumentTranslationRoute,
+): DocumentFileChoice {
   const bytes = read.status === "read" ? normalizeReadBytes(read.bytes) : null;
   if (read.status !== "read" || !bytes) {
     return { ok: false, reason: read.status === "read" ? "failed" : read.status };
@@ -128,28 +146,39 @@ function fromRead(read: DocumentRead, fallbackName: string): DocumentFileChoice 
   const name = read.name && read.name.length > 0 ? read.name : fallbackName;
   const mediaType = documentMediaType(name);
   if (!mediaType) return { ok: false, reason: "unsupported" };
+  if (!supportsDocumentFormat(name, route)) return { ok: false, reason: "unsupported" };
   if (bytes.byteLength === 0) return { ok: false, reason: "empty" };
   if (bytes.byteLength > DOCUMENT_INPUT_LIMIT_BYTES) return { ok: false, reason: "tooLarge" };
   return { ok: true, name, bytes, mediaType };
 }
 
-/** Opens, accepts a drop, and saves one PDF, DOCX, PPTX, or TXT. It does not upload. */
+/** Opens, accepts a drop, and saves one document for the chosen route. It does not upload. */
 export function createDocumentFiles(ports: DocumentFilePorts) {
   return {
-    open: async (): Promise<DocumentFileChoice> => {
+    open: async (route: DocumentTranslationRoute = "deepl"): Promise<DocumentFileChoice> => {
+      const extensions = route === "local" ? LOCAL_DOCUMENT_EXTENSIONS : DEEPL_DOCUMENT_EXTENSIONS;
       const picked = await ports.pickFiles({
         multiple: false,
         maxSize: DOCUMENT_INPUT_LIMIT_BYTES,
         filters: [
-          { name: t("deepl.documentFileFilter"), extensions: ["pdf", "docx", "pptx", "txt"] },
+          {
+            name:
+              route === "local"
+                ? t("documentTranslation.localFileFilter")
+                : t("deepl.documentFileFilter"),
+            extensions: [...extensions],
+          },
         ],
       });
       if (picked.length === 0) return { ok: false, reason: "cancelled" };
       if (picked.length > 1) return { ok: false, reason: "multiple" };
-      return fromPicked(picked[0]!);
+      return fromPicked(picked[0]!, route);
     },
 
-    acceptDrop: async (event: DocumentDrop): Promise<DocumentFileChoice> => {
+    acceptDrop: async (
+      event: DocumentDrop,
+      route: DocumentTranslationRoute = "deepl",
+    ): Promise<DocumentFileChoice> => {
       if (event.links.length > 0) return { ok: false, reason: "link" };
       if (event.uris.length > 1 || (event.uris.length === 0 && event.files.length > 1)) {
         return { ok: false, reason: "multiple" };
@@ -157,9 +186,13 @@ export function createDocumentFiles(ports: DocumentFilePorts) {
       if (event.uris.length === 1) {
         const path = fileUriToPath(event.uris[0] ?? "");
         if (!path) return { ok: false, reason: "unsupported" };
-        return fromRead(await ports.readDocument(path, DOCUMENT_INPUT_LIMIT_BYTES), baseName(path));
+        return fromRead(
+          await ports.readDocument(path, DOCUMENT_INPUT_LIMIT_BYTES),
+          baseName(path),
+          route,
+        );
       }
-      if (event.files.length === 1) return fromPicked(event.files[0]!);
+      if (event.files.length === 1) return fromPicked(event.files[0]!, route);
       return { ok: false, reason: "cancelled" };
     },
 
