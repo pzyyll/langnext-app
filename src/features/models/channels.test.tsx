@@ -19,12 +19,20 @@ const APP_ENTRY = "../../../App.tsx";
 const MODELS_DEV_REQUEST = "GET https://models.dev/models.json";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 
+/** Launch opens the documents page; every flow in this file starts on Models. */
+async function openModels(options?: Parameters<typeof open>[1]) {
+  const app = await open(APP_ENTRY, options);
+  await app.press("id:nav-models");
+  await app.waitFor("id:models-page");
+  return app;
+}
+
 function providerRequests<T extends { url: string }>(app: { requests(): T[] }): T[] {
   return app.requests().filter((request) => !request.url.includes("models.dev"));
 }
 
 test("provider channels: saves an empty OpenAI draft offline", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -47,7 +55,7 @@ test("provider channels: saves an empty OpenAI draft offline", async () => {
 
   expect(app.requests()).toHaveLength(0);
 
-  const reopened = await open(APP_ENTRY, {
+  const reopened = await openModels({
     ...viewport,
     storage: app.storage(),
   });
@@ -74,7 +82,7 @@ test("provider channels: rail subtitle shows the provider, not the API type", as
     sortOrder: 1,
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [openai, deepseek],
@@ -100,7 +108,7 @@ test("provider channels: repeated saved channel switches isolate connection fiel
     hasCredential: false,
     sortOrder: 1,
   });
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [openai, deepseek],
@@ -157,7 +165,7 @@ test("provider channels: repeated saved channel switches isolate connection fiel
 
 test("provider channels: same-channel updates retain pending connection edits", async () => {
   const channel = makeChannel();
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [channel],
@@ -185,7 +193,7 @@ test("provider channels: same-channel updates retain pending connection edits", 
 });
 
 test("provider channels: Gemini defaults to Gemini API and offers the v1beta protocol", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -214,7 +222,7 @@ test("provider channels: Gemini defaults to Gemini API and offers the v1beta pro
 });
 
 test("provider channels: Anthropic has one fixed default API", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -234,7 +242,7 @@ test("provider channels: Anthropic has one fixed default API", async () => {
 });
 
 test("provider channels: OpenAI defaults to Responses and allows only Chat and Responses", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -259,7 +267,7 @@ test("provider channels: OpenAI defaults to Responses and allows only Chat and R
 });
 
 test("provider channels: DeepSeek allows Chat, Responses, and Messages without DeepSeek protocol", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -283,7 +291,7 @@ test("provider channels: DeepSeek allows Chat, Responses, and Messages without D
 });
 
 test("provider channels: Custom allows every protocol with no preset URL", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -308,7 +316,7 @@ test("provider channels: Custom allows every protocol with no preset URL", async
 });
 
 test("provider channels: picker dismissal keeps selection and proxy URL keeps preset", async () => {
-  const emptyApp = await open(APP_ENTRY, {
+  const emptyApp = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -322,7 +330,7 @@ test("provider channels: picker dismissal keeps selection and proxy URL keeps pr
   expect(emptyApp.shows("id:provider-editor")).toBe(false);
 
   const savedChannel = makeChannel({ id: "ch-saved", displayName: "Saved OpenAI" });
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [savedChannel],
@@ -353,7 +361,7 @@ test("provider channels: picker dismissal keeps selection and proxy URL keeps pr
 });
 
 test("provider channels: edits manual models before first save", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -402,7 +410,7 @@ test("provider channels: edits manual models before first save", async () => {
 });
 
 test("provider channels: removes draft model entries without writing storage", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -441,7 +449,7 @@ test("provider channels: removes draft model entries without writing storage", a
 });
 
 test("provider channels: closing model dialogs keeps channel draft intact", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -481,7 +489,7 @@ test("provider channels: closing model dialogs keeps channel draft intact", asyn
 });
 
 test("provider channels: models inherit default API until overridden", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -531,7 +539,7 @@ test("provider channels: models inherit default API until overridden", async () 
 });
 
 test("provider channels: clearing a model override restores inheritance", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -594,7 +602,7 @@ test("provider channels: saved channel editor filters model overrides and preser
     enabled: true,
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [channel],
@@ -630,7 +638,7 @@ test("provider channels: saved channel editor filters model overrides and preser
     true,
   );
 
-  const reopened = await open(APP_ENTRY, {
+  const reopened = await openModels({
     ...viewport,
     storage: app.storage(),
   });
@@ -643,7 +651,7 @@ test("provider channels: saved channel editor filters model overrides and preser
 });
 
 test("provider channels: DeepSeek model allows Messages override without Gemini", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -684,7 +692,7 @@ test("provider channels: DeepSeek model allows Messages override without Gemini"
 });
 
 test("provider channels: draft discovery uses current proxy inputs", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
     network: {
@@ -730,7 +738,7 @@ test("provider channels: dirty saved editor tests and fetches with keep, replace
     hasCredential: true,
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [channel],
@@ -774,7 +782,7 @@ test("provider channels: dirty saved editor tests and fetches with keep, replace
 });
 
 test("provider channels: Custom without URL saves locally but rejects network actions", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -802,7 +810,7 @@ test("provider channels: Custom without URL saves locally but rejects network ac
   await app.waitUntil(() => app.storage()[PROVIDERS_STORAGE_KEY] !== undefined);
   expect(app.requests()).toHaveLength(0);
 
-  const reopened = await open(APP_ENTRY, {
+  const reopened = await openModels({
     ...viewport,
     storage: app.storage(),
   });
@@ -825,7 +833,7 @@ test("provider channels: resync preserves one configured model per ID", async ()
     baseUrl: "https://api.deepseek.com",
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [deepseek],
@@ -919,7 +927,7 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
     displayNameOverride: "Manual Custom",
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [deepseek],
@@ -974,7 +982,7 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
     app.texts().some((t) => t.includes("Provider returned server error (HTTP 500)")),
   );
 
-  const reopened = await open(APP_ENTRY, {
+  const reopened = await openModels({
     ...viewport,
     storage: app.storage(),
   });
@@ -995,7 +1003,7 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
 });
 
 test("provider channels: saves manual and fetched draft models locally", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
     network: {
@@ -1069,7 +1077,7 @@ test("provider channels: saves manual and fetched draft models locally", async (
   await app.press("role:button[Cancel]");
   expect(app.value("id:connection-url-input")).toBe("https://bad.example.com/ds");
 
-  const reopened = await open(APP_ENTRY, {
+  const reopened = await openModels({
     ...viewport,
     storage: app.storage(),
   });
@@ -1090,7 +1098,7 @@ test("provider channels: saves manual and fetched draft models locally", async (
 });
 
 test("provider channels: saves draft offline with empty key after network failure", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
     network: {
@@ -1121,7 +1129,7 @@ test("provider channels: saves draft offline with empty key after network failur
   expect(providerRequests(app)).toHaveLength(1);
   expect(app.shows("id:model-row-local-gguf")).toBe(true);
 
-  const reopened = await open(APP_ENTRY, {
+  const reopened = await openModels({
     ...viewport,
     storage: app.storage(),
   });
@@ -1145,7 +1153,7 @@ test("provider channels: channel switch retains draft until discard", async () =
     baseUrl: "https://api.anthropic.com",
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [openai, anthropic],
@@ -1203,7 +1211,7 @@ test("provider channels: draft Cancel returns to previous channel or empty state
     displayName: "OpenAI Main",
     baseUrl: "https://api.openai.com/v1",
   });
-  const appWithChannel = await open(APP_ENTRY, {
+  const appWithChannel = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [openai],
@@ -1240,7 +1248,7 @@ test("provider channels: draft Cancel returns to previous channel or empty state
   expect(JSON.stringify(appWithChannel.storage())).toBe(storageBefore);
 
   // Part 2: cancelling a draft started from empty state returns to empty state.
-  const emptyApp = await open(APP_ENTRY, {
+  const emptyApp = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -1260,7 +1268,7 @@ test("provider channels: draft Cancel returns to previous channel or empty state
 });
 
 test("provider channels: leaving Models waits for discard confirmation", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -1317,7 +1325,7 @@ test("provider channels: leaving Models waits for discard confirmation", async (
 
 test("provider channels: starting another draft confirms discarding active draft", async () => {
   const openai = makeChannel({ id: "ch-openai", presetId: "openai", displayName: "OpenAI Main" });
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [openai],
@@ -1364,7 +1372,7 @@ test("provider channels: stale catalog cannot populate a replacement draft", asy
   // that abort path instead of racing a late answer against the app's own 15 s timeout.
   const pendingResolvers: Array<(response: StubResponse) => void> = [];
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
     network: {
@@ -1418,7 +1426,7 @@ test("provider channels: editing or switching while a sync runs keeps the stored
   // The answers never arrive while the connection changes: the app aborts the request, and
   // answering it afterwards must not add a model to either channel.
   const releases: Array<(response: StubResponse) => void> = [];
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [
@@ -1487,7 +1495,7 @@ test("provider channels: saving during a pending fetch keeps visible models and 
   let callCount = 0;
   let resolveFirst!: (response: StubResponse) => void;
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
     network: {
@@ -1540,7 +1548,7 @@ test("provider channels: saving during a pending fetch keeps visible models and 
 });
 
 test("provider channels: draft HTTP consent follows the current root", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
     network: {
@@ -1612,7 +1620,7 @@ test("provider channels: draft HTTP consent follows the current root", async () 
 });
 
 test("provider channels: loopback HTTP, URL validation, and positive numeric limits", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
     network: {
@@ -1674,7 +1682,7 @@ test("provider channels: loopback HTTP, URL validation, and positive numeric lim
 });
 
 test("provider channels: keep, replace, and clear preserve credential isolation across reopen", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
     network: {
@@ -1704,7 +1712,7 @@ test("provider channels: keep, replace, and clear preserve credential isolation 
   await app.press("id:save-channel-button");
   await app.waitUntil(() => !app.shows("id:save-channel-button"));
 
-  const reopenedKeep = await open(APP_ENTRY, {
+  const reopenedKeep = await openModels({
     ...viewport,
     storage: app.storage(),
     network: {
@@ -1727,7 +1735,7 @@ test("provider channels: keep, replace, and clear preserve credential isolation 
   );
   expect(reopenedKeep.storage()[PROVIDERS_STORAGE_KEY]).not.toContain("sk-rotated-secret");
 
-  const reopenedReplace = await open(APP_ENTRY, {
+  const reopenedReplace = await openModels({
     ...viewport,
     storage: reopenedKeep.storage(),
   });
@@ -1741,7 +1749,7 @@ test("provider channels: keep, replace, and clear preserve credential isolation 
     () => reopenedReplace.storage()[credentialStorageKey(created.id)] === undefined,
   );
 
-  const reopenedClear = await open(APP_ENTRY, {
+  const reopenedClear = await openModels({
     ...viewport,
     storage: reopenedReplace.storage(),
   });
@@ -1750,7 +1758,7 @@ test("provider channels: keep, replace, and clear preserve credential isolation 
 });
 
 test("provider channels: keyboard completes the provider draft flow", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -1827,7 +1835,7 @@ test("provider channels: keyboard completes the provider draft flow", async () =
 });
 
 test("provider channels: renders zh-CN localization without missing keys", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "zh-CN" },
   });
@@ -1880,7 +1888,7 @@ test("provider channels: renders zh-CN localization without missing keys", async
 });
 
 test("provider channels: compact 720x520 layout supports reduced motion draft flow", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     width: 720,
     height: 520,
     platform: "windows" as const,
@@ -1912,7 +1920,7 @@ test("provider channels: toggling or renaming with dirty Connection shows no con
     displayName: "OpenAI Main",
     baseUrl: "https://api.openai.com/v1",
   });
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [openai],
@@ -1946,7 +1954,7 @@ test("provider channels: seeds capabilities and limits from the models.dev catal
     baseUrl: "https://api.openai.com/v1",
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: {
       "settings.language": "en",
@@ -1989,7 +1997,7 @@ test("provider channels: sync succeeds when the models.dev catalog is unreachabl
     baseUrl: "https://api.deepseek.com",
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: {
       "settings.language": "en",
@@ -2021,7 +2029,7 @@ test("provider channels: a manual model inherits models.dev facts without callin
     baseUrl: "https://api.anthropic.com",
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [channel],
@@ -2060,7 +2068,7 @@ test("ai workspace: unknown provider remains visible without requests", async ()
     displayName: "Legacy Proxy",
     adapterId: "openai-compatible",
   });
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [ghost],
@@ -2098,7 +2106,7 @@ test("ai workspace: unknown default protocol is corrected with a registered choi
     adapterId: "example:missing",
     baseUrl: "https://api.anthropic.com",
   });
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [legacy],
@@ -2133,7 +2141,7 @@ test("ai workspace: unknown model override keeps records and blocks only that sa
     apiTypeOverride: "example:missing",
     enabled: true,
   });
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [channel],
@@ -2174,7 +2182,7 @@ test("ai workspace: unknown discovery source never blocks operations", async () 
     sourceAdapterId: "example:missing-source",
     enabled: true,
   });
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [channel],

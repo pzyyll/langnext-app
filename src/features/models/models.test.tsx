@@ -8,6 +8,14 @@ const APP_ENTRY = "../../../App.tsx";
 
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 
+/** Launch opens the documents page; every flow in this file starts on Models. */
+async function openModels(options?: Parameters<typeof open>[1]) {
+  const app = await open(APP_ENTRY, options);
+  await app.press("id:nav-models");
+  await app.waitFor("id:models-page");
+  return app;
+}
+
 function sampleChannels(): ProviderChannel[] {
   return [
     {
@@ -121,7 +129,7 @@ function seededStorage(
 }
 
 test("creates a new channel with non-loopback HTTP confirmation and stores secrets separately", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
   });
@@ -164,7 +172,7 @@ test("creates a new channel with non-loopback HTTP confirmation and stores secre
 });
 
 test("supports inline rename, channel toggle, dirty guard, cancel/save, and token reset", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: seededStorage(),
   });
@@ -201,7 +209,7 @@ test("supports inline rename, channel toggle, dirty guard, cancel/save, and toke
 });
 
 test("reorders channels and deletes a channel with its models and credentials", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: seededStorage(),
   });
@@ -238,7 +246,7 @@ test("reorders channels and deletes a channel with its models and credentials", 
 
 test("reorders channels with the grip arrow keys and keeps the focus", async () => {
   // A Linux host delivers raw keys to the focused view, as a desktop does.
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     platform: "linux",
     storage: seededStorage(),
@@ -262,7 +270,7 @@ test("reorders channels with the grip arrow keys and keeps the focus", async () 
 });
 
 test("keeps the previous channel order when the reorder write fails", async () => {
-  const failing = await open(APP_ENTRY, {
+  const failing = await openModels({
     ...viewport,
     platform: "linux",
     storage: seededStorage(),
@@ -291,7 +299,7 @@ test("tests connection and syncs remote models while preserving overrides and ma
       ? { ...ch, presetId: "custom" as const, baseUrl: "https://api.openai.com/v1" }
       : ch,
   );
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: seededStorage(channels),
     network: {
@@ -383,7 +391,7 @@ test("tests connection and syncs remote models while preserving overrides and ma
 });
 
 test("records normalized sync errors without losing existing models", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: seededStorage(),
     network: {
@@ -402,7 +410,7 @@ test("records normalized sync errors without losing existing models", async () =
 });
 
 test("adds manual models, configures model overrides, searches, persists filter, and bulk deletes", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: seededStorage(),
     network: {
@@ -446,7 +454,7 @@ test("adds manual models, configures model overrides, searches, persists filter,
   expect(app.shows("id:model-row-legacy-gpt")).toBe(true);
   expect(app.shows("id:model-row-gpt-4o")).toBe(false);
 
-  const reopened = await open(APP_ENTRY, {
+  const reopened = await openModels({
     ...viewport,
     storage: app.storage(),
   });
@@ -463,7 +471,7 @@ test("adds manual models, configures model overrides, searches, persists filter,
 });
 
 test("renders cleanly at the minimum viewport in dark mode with reduced motion", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     width: 720,
     height: 520,
@@ -483,7 +491,7 @@ test("renders cleanly at the minimum viewport in dark mode with reduced motion",
 });
 
 test("resizes the channels split divider and persists width across page switches and restarts", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: seededStorage(),
   });
@@ -510,7 +518,7 @@ test("resizes the channels split divider and persists width across page switches
   expect(app.storage()[SPLIT_RAIL_STORAGE_KEYS.models]).toBe(String(narrowed));
   expect(app.storage()[SPLIT_RAIL_STORAGE_KEYS.presets]).toBeUndefined();
 
-  const reopened = await open(APP_ENTRY, {
+  const reopened = await openModels({
     ...viewport,
     storage: app.storage(),
   });

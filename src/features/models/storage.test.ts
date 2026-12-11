@@ -6,6 +6,14 @@ import type { ProviderModel } from "../../modules/ai/contracts/model";
 const APP_ENTRY = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 
+/** Launch opens the documents page; every flow in this file starts on Models. */
+async function openModels(options?: Parameters<typeof open>[1]) {
+  const app = await open(APP_ENTRY, options);
+  await app.press("id:nav-models");
+  await app.waitFor("id:models-page");
+  return app;
+}
+
 function createStorageMock(
   initial: Record<string, string> = { "settings.language": "en" },
   onSet?: (key: string, value: string, backing: Record<string, string>) => Promise<void> | void,
@@ -61,7 +69,7 @@ test("provider storage: partial draft save retains unsaved models", async () => 
     }
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: mock.backing,
     modules: mock.modules,
@@ -108,7 +116,7 @@ test("provider storage: discarding after partial save preserves already saved ch
     }
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: mock.backing,
     modules: mock.modules,
@@ -148,7 +156,7 @@ test("provider storage: channel write failure recovers cleanly on retry without 
     }
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: mock.backing,
     modules: mock.modules,
@@ -181,7 +189,7 @@ test("provider storage: credential write failure leaves storage empty until retr
     }
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: mock.backing,
     modules: mock.modules,
@@ -223,7 +231,7 @@ test("provider storage: delayed duplicate Save disables resubmission without dup
     return undefined;
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: mock.backing,
     modules: mock.modules,
@@ -259,7 +267,7 @@ test("provider storage: clearing key before channel retry removes orphaned crede
     }
   });
 
-  const app = await open(APP_ENTRY, {
+  const app = await openModels({
     ...viewport,
     storage: mock.backing,
     modules: mock.modules,

@@ -8,6 +8,8 @@ test("shell: no selection surface is up until a capture asks for one", async () 
     platform: "macos",
     storage: { "settings.language": "en" },
   });
+  // Launch opens the documents page, so the shell is up before this page shows.
+  await app.press("id:nav-models");
   await app.waitFor("id:models-page");
   expect(app.texts().some((line) => line.includes("Drag to select"))).toBe(false);
 });
