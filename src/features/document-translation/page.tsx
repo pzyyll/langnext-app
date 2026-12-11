@@ -48,6 +48,7 @@ import {
 } from "./format";
 import { documentHistoryStore } from "./history";
 import { DocumentHistorySection } from "./history-section";
+import { documentPreferences } from "./preferences";
 import type { createDocumentSession, DocumentSessionFile, DocumentSessionView } from "./session";
 import { DeepLSetupDialog } from "./setup-dialog";
 
@@ -196,6 +197,17 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     phase() === "processing" ||
     phase() === "saving";
   const hasFile = () => props.view.fileName !== null && phase() !== "empty";
+
+  /** Records what the toolbar now shows; a route change may also move the preset. */
+  const rememberChoices = () => {
+    const saved = props.session.view();
+    void documentPreferences.remember({
+      presetId: saved.presetId,
+      route: saved.route,
+      sourceLanguage: saved.sourceLanguage,
+      targetLanguage: saved.targetLanguage,
+    });
+  };
 
   const eligibleDeepLPresets = () =>
     eligibleDocumentTranslationPresets(presetsStore.records(), true);
@@ -547,6 +559,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       if (previous && deepLUsageStore.state(previous) !== null) {
                         void deepLUsageStore.load(value);
                       }
+                      rememberChoices();
                     }}
                   />
                   <If when={route() === "deepl"}>
@@ -593,6 +606,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     onChange={(value) => {
                       if (value === "local" || value === "deepl") {
                         props.session.setRoute(value);
+                        rememberChoices();
                       }
                     }}
                   />
@@ -634,6 +648,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                           (route() === "local" ? isLanguageId(value) : SOURCE_IDS.has(value)))
                       ) {
                         props.session.setSource(value as SourceLanguageId);
+                        rememberChoices();
                       }
                     }}
                   />
@@ -644,7 +659,10 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     disabled={!canSwap()}
                     tooltip={canSwap() ? t("documentTranslation.swapLanguages") : undefined}
                     accessibilityLabel={t("documentTranslation.swapLanguages")}
-                    onPress={() => props.session.swapLanguages()}
+                    onPress={() => {
+                      props.session.swapLanguages();
+                      rememberChoices();
+                    }}
                   >
                     <Icon
                       name="mdi:swap-horizontal"
@@ -670,6 +688,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                           (route() === "local" ? isLanguageId(value) : TARGET_IDS.has(value)))
                       ) {
                         props.session.setTarget(value as TargetLanguageId);
+                        rememberChoices();
                       }
                     }}
                   />

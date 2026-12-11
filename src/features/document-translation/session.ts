@@ -802,6 +802,51 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         retryMayCharge,
       };
     },
+    /**
+     * Applies the saved toolbar choices once, before the page first renders. A route no
+     * preset serves, a preset the route lost, or a language DeepL cannot read keeps the
+     * session default, so a saved record never strands the page.
+     */
+    restorePreferences(saved: {
+      presetId: string | null;
+      route: DocumentTranslationRoute | null;
+      sourceLanguage: SourceLanguageId;
+      targetLanguage: TargetLanguageId;
+    }) {
+      if (running || job || localJob) return;
+      // A route the presets cannot serve keeps the session default, so the page never
+      // opens on the onboarding card while the other route has a preset to use.
+      if (saved.route !== null && eligibleFor(saved.route).length > 0) {
+        route = saved.route;
+        presetId = null;
+      }
+      if (saved.presetId !== null) presetId = saved.presetId;
+      syncDefaultPreset();
+      const sourceSupported =
+        saved.sourceLanguage === AUTO_LANGUAGE ||
+        route === "local" ||
+        toDeepLSourceLanguage(saved.sourceLanguage) !== null;
+      const targetSupported =
+        saved.targetLanguage === AUTO_LANGUAGE ||
+        route === "local" ||
+        toDeepLTargetLanguage(saved.targetLanguage) !== null;
+      source = sourceSupported ? saved.sourceLanguage : AUTO_LANGUAGE;
+      target = targetSupported ? saved.targetLanguage : AUTO_LANGUAGE;
+      phase = idlePhase();
+      failure = null;
+      resolutionFailure = null;
+      retry = null;
+      retryMayCharge = false;
+      savedPath = null;
+      billedCharacters = null;
+      shownPreset = presetId;
+      shownSource = source;
+      shownTarget = target;
+      shownResolvedTarget = target === AUTO_LANGUAGE ? null : target;
+      shownFile = file?.name ?? null;
+      shownBytes = file?.bytes.byteLength ?? null;
+      touch();
+    },
     setRoute(next: DocumentTranslationRoute) {
       if (running || job || localJob) return;
       routeExplicit = true;

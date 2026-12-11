@@ -1,5 +1,6 @@
 import { ErrorBoundary, mount, platform, signal } from "nsh";
 import { loadSplitRailWidths } from "../components/layout/split-rail";
+import { documentPreferences } from "../features/document-translation/preferences";
 import { dictionaryChannels } from "../features/dictionary/store";
 import { languageDetectionPreferences } from "../features/language-detection/preferences";
 import { detectChannels } from "../features/language-detection/store";
@@ -67,6 +68,7 @@ async function startWork(options: StartAppOptions) {
       presetsStore.load(),
       loadSkippedNoticeDismissal(),
       languageDetectionPreferences.load(),
+      documentPreferences.load(),
       imagePreferences.load(),
       detectChannels.load(),
       dictionaryChannels.load(),

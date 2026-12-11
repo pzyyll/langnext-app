@@ -3,6 +3,7 @@ import { GOOGLE_DETECTION_URL } from "../../integrations/detect";
 import { LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY } from "../language-detection/preferences";
 import { DETECT_COLLECTION_STORAGE_KEY } from "../language-detection/store";
 import { deepLCredentialStorageKey, PRESETS_STORAGE_KEY } from "../presets/store";
+import { DOCUMENT_PREFERENCES_STORAGE_KEY } from "./preferences";
 
 const APP = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
@@ -114,7 +115,8 @@ test("document page: without an account, start is absent and presets opens", asy
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [] }),
     },
   });
-  expect(app.shows("id:models-page")).toBe(true);
+  // Launch opens the first rail destination, document translation itself.
+  expect(app.shows("id:document-page-header")).toBe(true);
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-open-presets");
   expect(app.texts()).toContain("Set up a DeepL account");
@@ -190,7 +192,7 @@ test("document page: start is explicit, one job survives navigation, and save ca
     },
   });
 
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:document-page-header")).toBe(true);
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-preset");
   expect(app.texts()).toContain("Drop or choose a document");
@@ -802,4 +804,70 @@ test("document page: selecting a real Markdown file makes DeepL whole-file uploa
   const deeplRoute = app.accessibility("role:option[DeepL · uploads file]");
   expect(deeplRoute === null || deeplRoute.disabled).toBe(true);
   expect(documentUploads(app)).toBe(0);
+});
+
+test("document page: the saved preset, route, and language pair come back after a relaunch", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      ...accountStorage(),
+      [DOCUMENT_PREFERENCES_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        presetId: "account",
+        route: "local",
+        sourceLanguage: "ja",
+        targetLanguage: "th",
+      }),
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  // An available DeepL account would make the local route the non-default one.
+  expect(app.texts()).toContain("Local · sends text");
+  expect(app.texts()).toContain("Work");
+  expect(app.texts()).toContain("Japanese");
+  expect(app.texts()).toContain("Thai");
+  expect(app.requests()).toHaveLength(0);
+});
+
+test("document page: toolbar picks are stored whole, keeping the other choices", async () => {
+  const personal = {
+    ...ACCOUNT,
+    id: "personal",
+    name: "Personal",
+    engine: { kind: "deepl", credentialRef: "personal-ref", documentTranslationEnabled: true },
+  };
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [ACCOUNT, personal] }),
+      [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+    },
+  });
+  const stored = () => JSON.parse(app.storage()[DOCUMENT_PREFERENCES_STORAGE_KEY] ?? "{}");
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[Personal]");
+  await app.press("role:option[Personal]");
+  await app.waitUntil(() => stored().presetId === "personal");
+
+  await app.press("id:document-target");
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+  await app.waitUntil(() => stored().targetLanguage === "en");
+
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local · sends text]");
+  await app.press("role:option[Local · sends text]");
+  await app.waitUntil(() => stored().route === "local");
+  expect(stored()).toEqual({
+    version: 1,
+    presetId: "personal",
+    route: "local",
+    sourceLanguage: "auto",
+    targetLanguage: "en",
+  });
 });

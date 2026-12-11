@@ -798,3 +798,92 @@ test("document session: file, preset, and language changes cancel local work and
     expect(h.localCalls.saves).toHaveLength(0);
   }
 });
+
+test("document session: saved toolbar choices restore before the first render", () => {
+  const h = localHarness({
+    presets: [preset("account"), preset("work"), webPreset("web")],
+    channel: true,
+  });
+  const session = createDocumentSession(h.ports);
+  session.restorePreferences({
+    presetId: "work",
+    route: "deepl",
+    sourceLanguage: "ja",
+    targetLanguage: "de",
+  });
+  expect(session.view()).toMatchObject({
+    phase: "empty",
+    route: "deepl",
+    presetId: "work",
+    sourceLanguage: "ja",
+    targetLanguage: "de",
+    detectedSourceLanguage: null,
+    resolvedTargetLanguage: "de",
+    failure: null,
+  });
+});
+
+test("document session: a saved route no preset serves keeps the available one", () => {
+  const h = localHarness({ presets: [webPreset("web")] });
+  const session = createDocumentSession(h.ports);
+  session.restorePreferences({
+    presetId: "account",
+    route: "deepl",
+    sourceLanguage: "vi",
+    targetLanguage: "th",
+  });
+  expect(session.view()).toMatchObject({
+    phase: "empty",
+    route: "local",
+    presetId: "web",
+    sourceLanguage: "vi",
+    targetLanguage: "th",
+  });
+});
+
+test("document session: a saved pair DeepL cannot read falls back to Automatic", () => {
+  const { ports } = harness({ presets: [preset("account")] });
+  const session = createDocumentSession(ports);
+  session.restorePreferences({
+    presetId: "account",
+    route: "deepl",
+    sourceLanguage: "vi",
+    targetLanguage: "th",
+  });
+  expect(session.view()).toMatchObject({
+    route: "deepl",
+    presetId: "account",
+    sourceLanguage: AUTO_LANGUAGE,
+    targetLanguage: AUTO_LANGUAGE,
+    resolvedTargetLanguage: null,
+  });
+});
+
+test("document session: a saved preset the route lost falls back to the first it offers", () => {
+  const { ports } = harness({ presets: [preset("account"), preset("work")] });
+  const session = createDocumentSession(ports);
+  session.restorePreferences({
+    presetId: "gone",
+    route: "deepl",
+    sourceLanguage: AUTO_LANGUAGE,
+    targetLanguage: AUTO_LANGUAGE,
+  });
+  expect(session.view()).toMatchObject({ route: "deepl", presetId: "account", phase: "empty" });
+});
+
+test("document session: restored local pair drives the next run", async () => {
+  const h = localHarness();
+  const session = createDocumentSession(h.ports);
+  session.restorePreferences({
+    presetId: "web",
+    route: "local",
+    sourceLanguage: "ko",
+    targetLanguage: "zh",
+  });
+  session.select(textFile("notes.txt"));
+  await session.start();
+  expect(session.view()).toMatchObject({ phase: "ready", route: "local" });
+  expect(h.localCalls.translations).toEqual([
+    { sourceText: "Prepared prose.", sourceLanguage: "ko", targetLanguage: "zh" },
+  ]);
+});

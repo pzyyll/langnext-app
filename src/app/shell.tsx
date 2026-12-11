@@ -18,6 +18,7 @@ import { Sidebar, startPage, type SidebarPage } from "../components/sidebar";
 import { toast, ToastViewport } from "../components/ui/toast";
 import { DocumentTranslationPage } from "../features/document-translation/page";
 import { createPlatformDocumentSession } from "../features/document-translation/platform";
+import { documentPreferences } from "../features/document-translation/preferences";
 import type { DocumentSessionView } from "../features/document-translation/session";
 import { ImageTranslationPage } from "../features/image-translation/page";
 import { createPlatformImageSession, imageHistory } from "../features/image-translation/platform";
@@ -298,6 +299,8 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
   const documents = createPlatformDocumentSession(() => {
     publishDocument(documents.session.view());
   });
+  // Startup loaded the saved choices before this shell mounted.
+  documents.session.restorePreferences(documentPreferences.snapshot());
   const documentView = signal(documents.session.view());
   publishDocument = (view) => documentView.set(view);
   effect(() => {
