@@ -1215,8 +1215,8 @@ documentTranslation:
   account: DeepL account
   preset: Preset
   route: Route
-  routeLocal: Local · sends text
-  routeDeepL: DeepL · uploads file
+  routeLocal: Local parsing
+  routeDeepL: Native API
   scopeDocx: Only body text and table cells are translated. Headers, footers, comments, notes, fields, revisions, and drawing text stay unchanged.
   localFileFilter: TXT, Markdown, DOCX
   source: Source

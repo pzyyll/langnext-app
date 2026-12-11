@@ -1215,8 +1215,8 @@ documentTranslation:
   account: DeepL 账户
   preset: 翻译预设
   route: 翻译方式
-  routeLocal: 本地 · 发送文本
-  routeDeepL: DeepL · 上传整份文件
+  routeLocal: 本地解析
+  routeDeepL: 原生 API
   scopeDocx: 仅翻译正文和表格单元格。页眉、页脚、批注、脚注、域、修订和绘图文本保持不变。
   localFileFilter: TXT、Markdown 和 DOCX
   source: 源语言

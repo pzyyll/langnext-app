@@ -887,3 +887,105 @@ test("document session: restored local pair drives the next run", async () => {
     { sourceText: "Prepared prose.", sourceLanguage: "ko", targetLanguage: "zh" },
   ]);
 });
+
+test("document session: preset-first routing derives native route support from the active preset", async () => {
+  const unoptedDeepL: TranslationPreset = {
+    id: "deepl-text",
+    name: "DeepL Text",
+    enabled: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    engine: { kind: "deepl", credentialRef: "text-ref", documentTranslationEnabled: false },
+  };
+  const h = localHarness({
+    presets: [preset("account"), webPreset("web"), unoptedDeepL],
+    channel: true,
+  });
+  let changes = 0;
+  h.ports.onChange = () => {
+    changes += 1;
+  };
+  const session = createDocumentSession(h.ports);
+  expect(session.view()).toMatchObject({
+    presetId: "account",
+    route: "deepl",
+    supportsNativeRoute: true,
+  });
+
+  // Switching to a non-document preset drops to local and ignores native route changes.
+  session.setPreset("web");
+  expect(session.view()).toMatchObject({
+    presetId: "web",
+    route: "local",
+    supportsNativeRoute: false,
+  });
+  session.setRoute("deepl");
+  expect(session.view()).toMatchObject({
+    presetId: "web",
+    route: "local",
+    supportsNativeRoute: false,
+  });
+
+  // Switching to an unopted DeepL preset stays on local and keeps supportsNativeRoute false.
+  session.setPreset("deepl-text");
+  expect(session.view()).toMatchObject({
+    presetId: "deepl-text",
+    route: "local",
+    supportsNativeRoute: false,
+  });
+  session.setRoute("deepl");
+  expect(session.view()).toMatchObject({
+    presetId: "deepl-text",
+    route: "local",
+    supportsNativeRoute: false,
+  });
+
+  // Enabling document translation in Presets while staying on local notifies the UI.
+  const beforeEnableChanges = changes;
+  h.presets[2] = {
+    ...unoptedDeepL,
+    engine: { kind: "deepl", credentialRef: "text-ref", documentTranslationEnabled: true },
+  };
+  session.refresh();
+  expect(changes).toBeGreaterThan(beforeEnableChanges);
+  expect(session.view()).toMatchObject({
+    presetId: "deepl-text",
+    route: "local",
+    supportsNativeRoute: true,
+  });
+
+  // Turning document translation back off while on native API drops back to local.
+  session.setPreset("account");
+  expect(session.view()).toMatchObject({
+    presetId: "account",
+    route: "local",
+    supportsNativeRoute: true,
+  });
+  session.setSource("vi");
+  session.setTarget("th");
+  session.setRoute("deepl");
+  expect(session.view()).toMatchObject({
+    presetId: "account",
+    route: "deepl",
+    supportsNativeRoute: true,
+    sourceLanguage: AUTO_LANGUAGE,
+    targetLanguage: AUTO_LANGUAGE,
+  });
+
+  session.setTarget("en");
+  session.select(file("report.pdf"));
+  await session.start();
+  expect(session.view()).toMatchObject({ phase: "ready", route: "deepl" });
+  expect(h.calls.uploads).toBe(1);
+
+  h.presets[0] = {
+    ...preset("account"),
+    engine: { kind: "deepl", credentialRef: "account-ref", documentTranslationEnabled: false },
+  };
+  session.refresh();
+  expect(session.view()).toMatchObject({
+    presetId: "account",
+    route: "local",
+    supportsNativeRoute: false,
+  });
+});

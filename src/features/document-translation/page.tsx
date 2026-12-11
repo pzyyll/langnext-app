@@ -37,9 +37,10 @@ import {
 import { fileUriToPath } from "../../platform/file-uri";
 import { canOpenFolder, openDocumentFile, openFolder } from "../../platform/folders";
 import { DEEPL_NO_CHARACTER_LIMIT } from "../../modules/deepl/client";
+import { documentTranslationAvailable } from "../../integrations/document-translation";
 import { languageResolutionErrorMessage } from "../language-detection/messages";
 import { deepLUsageStore } from "../presets/deepl-usage";
-import { eligibleDocumentTranslationPresets, presetsStore } from "../presets/store";
+import { presetsStore } from "../presets/store";
 import {
   documentFileIconName,
   documentFormatTag,
@@ -209,37 +210,63 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     });
   };
 
-  const eligibleDeepLPresets = () =>
-    eligibleDocumentTranslationPresets(presetsStore.records(), true);
-  const eligibleLocalPresets = () => presetsStore.records().filter((preset) => preset.enabled);
-  const eligibleFor = (target: DocumentTranslationRoute) =>
-    target === "local" ? eligibleLocalPresets() : eligibleDeepLPresets();
-  const eligiblePresets = () => eligibleFor(route());
-
-  const routeUnavailable = (target: DocumentTranslationRoute) => {
-    if (eligibleFor(target).length === 0) return true;
-    const name = props.view.fileName;
-    return name !== null && !supportsDocumentFormat(name, target);
-  };
-
-  const unoptedDeepLAccounts = () =>
-    presetsStore
-      .records()
-      .filter(
-        (preset) => preset.engine.kind === "deepl" && !preset.engine.documentTranslationEnabled,
-      );
-
-  const hasDeepLAccount = () =>
-    presetsStore.records().some((preset) => preset.engine.kind === "deepl");
+  const enabledPresets = () => presetsStore.records().filter((preset) => preset.enabled);
 
   const activePresetId = () => {
-    const list = eligiblePresets();
+    const list = enabledPresets();
     if (list.length === 0) return null;
     if (props.view.presetId && list.some((item) => item.id === props.view.presetId)) {
       return props.view.presetId;
     }
     return list[0]!.id;
   };
+
+  const activePreset = () => enabledPresets().find((item) => item.id === activePresetId()) ?? null;
+  const supportsNativeRoute = () => props.view.supportsNativeRoute;
+
+  const routeItems = () => {
+    const name = props.view.fileName;
+    const items = [
+      {
+        value: "local",
+        title: t("documentTranslation.routeLocal"),
+        disabled: route() !== "local" && name !== null && !supportsDocumentFormat(name, "local"),
+      },
+    ];
+    if (supportsNativeRoute()) {
+      items.push({
+        value: "deepl",
+        title: t("documentTranslation.routeDeepL"),
+        disabled: route() !== "deepl" && name !== null && !supportsDocumentFormat(name, "deepl"),
+      });
+    }
+    return items;
+  };
+
+  const unoptedDeepLAccounts = () => {
+    const currentId = activePresetId();
+    const list = presetsStore
+      .records()
+      .filter(
+        (preset) => preset.engine.kind === "deepl" && !preset.engine.documentTranslationEnabled,
+      );
+    if (!currentId) return list;
+    const currentIndex = list.findIndex((item) => item.id === currentId);
+    if (currentIndex <= 0) return list;
+    const current = list[currentIndex]!;
+    return [current, ...list.slice(0, currentIndex), ...list.slice(currentIndex + 1)];
+  };
+
+  const hasDeepLAccount = () =>
+    presetsStore.records().some((preset) => preset.engine.kind === "deepl");
+
+  const formatMismatch = () =>
+    hasFile() &&
+    !locked() &&
+    phase() !== "ready" &&
+    phase() !== "saved" &&
+    props.view.fileName !== null &&
+    !supportsDocumentFormat(props.view.fileName, route());
 
   const quotaState = () => {
     const id = activePresetId();
@@ -466,7 +493,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
       <Scroll class="min-h-0 flex-1">
         <View class={contentBodyClass(compact(), "gap-5", "max-w-5xl")}>
           <If
-            when={phase() !== "no-preset" && eligiblePresets().length > 0}
+            when={phase() !== "no-preset" && enabledPresets().length > 0}
             else={
               <View testID="document-onboarding" class="items-center py-6">
                 <Card
@@ -540,12 +567,12 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     placeholder={t("documentTranslation.preset")}
                     leading={
                       <Icon
-                        name={route() === "local" ? "mdi:translate" : "deepl"}
+                        name={activePreset()?.engine.kind === "deepl" ? "deepl" : "mdi:translate"}
                         tone="muted-foreground"
                         class="size-4 shrink-0"
                       />
                     }
-                    items={eligiblePresets().map((preset) => ({
+                    items={enabledPresets().map((preset) => ({
                       value: preset.id,
                       title: preset.name,
                     }))}
@@ -556,10 +583,42 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       if (!value) return;
                       const previous = activePresetId();
                       props.session.setPreset(value);
-                      if (previous && deepLUsageStore.state(previous) !== null) {
+                      const nextPreset = enabledPresets().find((item) => item.id === value);
+                      if (
+                        nextPreset?.engine.kind === "deepl" &&
+                        previous &&
+                        deepLUsageStore.state(previous) !== null
+                      ) {
                         void deepLUsageStore.load(value);
                       }
                       rememberChoices();
+                    }}
+                  />
+                  <Select
+                    testID="document-route"
+                    size="sm"
+                    accessibilityLabel={t("documentTranslation.route")}
+                    placeholder={t("documentTranslation.route")}
+                    leading={
+                      <Icon
+                        name={
+                          route() === "local"
+                            ? "mdi:file-document-outline"
+                            : "mdi:file-upload-outline"
+                        }
+                        tone="muted-foreground"
+                        class="size-4 shrink-0"
+                      />
+                    }
+                    items={routeItems()}
+                    value={route()}
+                    disabled={locked()}
+                    labelTooltip
+                    onChange={(value) => {
+                      if (value === "local" || value === "deepl") {
+                        props.session.setRoute(value);
+                        rememberChoices();
+                      }
                     }}
                   />
                   <If when={route() === "deepl"}>
@@ -576,41 +635,13 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       <Text class={quotaTextClass()}>{quotaLabel()}</Text>
                     </Button>
                   </If>
-                  <Select
-                    testID="document-route"
-                    size="sm"
-                    accessibilityLabel={t("documentTranslation.route")}
-                    placeholder={t("documentTranslation.route")}
-                    leading={
-                      <Icon
-                        name={route() === "local" ? "mdi:file-document-outline" : "deepl"}
-                        tone="muted-foreground"
-                        class="size-4 shrink-0"
-                      />
+                  <If
+                    when={
+                      activePreset()?.engine.kind === "deepl" &&
+                      !supportsNativeRoute() &&
+                      documentTranslationAvailable()
                     }
-                    items={[
-                      {
-                        value: "local",
-                        title: t("documentTranslation.routeLocal"),
-                        disabled: routeUnavailable("local"),
-                      },
-                      {
-                        value: "deepl",
-                        title: t("documentTranslation.routeDeepL"),
-                        disabled: routeUnavailable("deepl"),
-                      },
-                    ]}
-                    value={route()}
-                    disabled={locked()}
-                    labelTooltip
-                    onChange={(value) => {
-                      if (value === "local" || value === "deepl") {
-                        props.session.setRoute(value);
-                        rememberChoices();
-                      }
-                    }}
-                  />
-                  <If when={route() === "local" && unoptedDeepLAccounts().length > 0}>
+                  >
                     <Button
                       testID="document-setup-deepl"
                       variant="outline"
@@ -949,6 +980,14 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       message={t("documentTranslation.failures.same-language")}
                     />
                   </If>
+
+                  <If when={formatMismatch() && props.view.failure === null}>
+                    <InlineNotice
+                      testID="document-format-warning"
+                      tone="warning"
+                      message={t("documentTranslation.failures.unsupported-format")}
+                    />
+                  </If>
                 </View>
 
                 <View class="flex-row flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3.5">
@@ -1083,6 +1122,8 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
         onConnected={(presetId) => {
           props.session.refresh();
           props.session.setPreset(presetId);
+          props.session.setRoute("deepl");
+          rememberChoices();
         }}
       />
     </View>

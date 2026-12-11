@@ -604,6 +604,7 @@ test("document page: compact dark zh-CN layout renders cleanly with reducedMotio
   });
   await workspaceApp.press("id:nav-document-translation");
   await workspaceApp.waitFor("id:document-workspace");
+  expect(workspaceApp.texts()).toContain("原生 API");
   expect(workspaceApp.texts()).toContain("查看额度");
   expect(workspaceApp.texts()).toContain("自动");
   expect(workspaceApp.shows("id:document-history-section")).toBe(false);
@@ -674,6 +675,7 @@ test("document page: onboarding and workspace align cleanly across light and dar
 
     const pageBounds = workspace.layout("id:document-translation-page")!;
     const preset = workspace.layout("id:document-preset")!;
+    const route = workspace.layout("id:document-route")!;
     const quota = workspace.layout("id:document-quota")!;
     const langs = workspace.layout("id:document-language-bar")!;
     const card = workspace.layout("id:document-card")!;
@@ -681,7 +683,8 @@ test("document page: onboarding and workspace align cleanly across light and dar
     const history = workspace.layout("id:document-history-section")!;
     expect(preset.x - pageBounds.x).toBe(24);
     expect(card.x - pageBounds.x).toBe(24);
-    expect(quota.x).toBeGreaterThanOrEqual(preset.x + preset.width);
+    expect(route.x).toBeGreaterThanOrEqual(preset.x + preset.width);
+    expect(quota.x).toBeGreaterThanOrEqual(route.x + route.width);
     expect(langs.x).toBeGreaterThanOrEqual(quota.x + quota.width);
     expect(card.y).toBeGreaterThanOrEqual(langs.y + langs.height);
     expect(drop.y).toBeGreaterThanOrEqual(card.y);
@@ -737,9 +740,8 @@ test("document page: text presets translate DOCX locally without DeepL and discl
   await app.waitFor("role:option[AI Translation]");
   await app.press("role:option[Google Web]");
   await app.press("id:document-route");
-  await app.waitFor("role:option[Local · sends text]");
-  const deeplRoute = app.accessibility("role:option[DeepL · uploads file]");
-  expect(deeplRoute === null || deeplRoute.disabled).toBe(true);
+  await app.waitFor("role:option[Local parsing]");
+  expect(app.accessibility("role:option[Native API]")).toBeNull();
   await app.keyboard.press("escape");
 
   await app.press("id:document-source");
@@ -792,16 +794,16 @@ test("document page: selecting a real Markdown file makes DeepL whole-file uploa
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
   await app.press("id:document-route");
-  await app.waitFor("role:option[Local · sends text]");
-  await app.press("role:option[Local · sends text]");
+  await app.waitFor("role:option[Local parsing]");
+  await app.press("role:option[Local parsing]");
 
   app.onPick(() => [{ name: "real.md", type: "text/markdown", data: markdownBytes }]);
   await app.press("id:document-open");
   await app.waitFor("text:real.md");
 
   await app.press("id:document-route");
-  await app.waitFor("role:option[Local · sends text]");
-  const deeplRoute = app.accessibility("role:option[DeepL · uploads file]");
+  await app.waitFor("role:option[Local parsing]");
+  const deeplRoute = app.accessibility("role:option[Native API]");
   expect(deeplRoute === null || deeplRoute.disabled).toBe(true);
   expect(documentUploads(app)).toBe(0);
 });
@@ -823,7 +825,7 @@ test("document page: the saved preset, route, and language pair come back after 
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
   // An available DeepL account would make the local route the non-default one.
-  expect(app.texts()).toContain("Local · sends text");
+  expect(app.texts()).toContain("Local parsing");
   expect(app.texts()).toContain("Work");
   expect(app.texts()).toContain("Japanese");
   expect(app.texts()).toContain("Thai");
@@ -860,8 +862,8 @@ test("document page: toolbar picks are stored whole, keeping the other choices",
   await app.waitUntil(() => stored().targetLanguage === "en");
 
   await app.press("id:document-route");
-  await app.waitFor("role:option[Local · sends text]");
-  await app.press("role:option[Local · sends text]");
+  await app.waitFor("role:option[Local parsing]");
+  await app.press("role:option[Local parsing]");
   await app.waitUntil(() => stored().route === "local");
   expect(stored()).toEqual({
     version: 1,
@@ -870,4 +872,119 @@ test("document page: toolbar picks are stored whole, keeping the other choices",
     sourceLanguage: "auto",
     targetLanguage: "en",
   });
+});
+
+test("document page: preset list stays complete and route options follow document-translation support", async () => {
+  const textOnlyDeepL = {
+    ...ACCOUNT,
+    id: "deepl-text-only",
+    name: "DeepL Text Only",
+    engine: { kind: "deepl", credentialRef: "text-ref", documentTranslationEnabled: false },
+  };
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [ACCOUNT, textOnlyDeepL, GOOGLE_WEB, AI_PRESET],
+      }),
+      [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+      [deepLCredentialStorageKey("text-ref")]: "text-key:fx",
+    },
+    modules: {
+      "langnext-native": {
+        ...testHistory().modules,
+        "DocumentFilesNative.chooseSavePath": () => "C:\\Out\\notes.en.pdf",
+        "DocumentFilesNative.writeDocument": () => ({ status: "saved" }),
+      },
+    },
+    network: {
+      "POST https://api-free.deepl.com/v2/document": () => ({
+        body: { document_id: "doc-mixed", document_key: "doc-key" },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-mixed": () => ({
+        body: { document_id: "doc-mixed", status: "done", billed_characters: 20 },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-mixed/result": () => ({
+        headers: { "content-type": "application/pdf" },
+        body: "%PDF-1",
+      }),
+    },
+  });
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+
+  // All enabled presets stay visible in the preset selector even on Native API.
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[Work]");
+  expect(app.accessibility("role:option[DeepL Text Only]")).not.toBeNull();
+  expect(app.accessibility("role:option[Google Web]")).not.toBeNull();
+  expect(app.accessibility("role:option[AI Translation]")).not.toBeNull();
+  await app.keyboard.press("escape");
+
+  // Document-capable preset shows both Local parsing and Native API.
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Native API]");
+  expect(app.accessibility("role:option[Local parsing]")).not.toBeNull();
+  await app.keyboard.press("escape");
+
+  // Switching to Google Web moves to Local parsing with only 1 route option, while keeping all presets.
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[Google Web]");
+  await app.press("role:option[Google Web]");
+  await app.waitUntil(() => app.texts().includes("Local parsing"));
+  expect(app.shows("id:document-quota")).toBe(false);
+  expect(app.shows("id:document-setup-deepl")).toBe(false);
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  expect(app.accessibility("role:option[Native API]")).toBeNull();
+  await app.keyboard.press("escape");
+
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[DeepL Text Only]");
+  expect(app.accessibility("role:option[Work]")).not.toBeNull();
+  expect(app.accessibility("role:option[AI Translation]")).not.toBeNull();
+  await app.press("role:option[DeepL Text Only]");
+  await app.waitFor("id:document-setup-deepl");
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  expect(app.accessibility("role:option[Native API]")).toBeNull();
+  await app.keyboard.press("escape");
+
+  // Switching back to Work restores both options and Native API triggers the DeepL upload flow.
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[Work]");
+  await app.press("role:option[Work]");
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Native API]");
+  await app.press("role:option[Native API]");
+  await app.waitFor("id:document-quota");
+
+  await app.press("id:document-target");
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+
+  app.onPick(() => [{ name: "notes.pdf", type: "application/pdf", data: PDF }]);
+  await app.press("id:document-open");
+  await app.waitFor("text:notes.pdf");
+
+  await app.press("id:document-start");
+  await app.waitFor("text:Ready");
+  expect(documentUploads(app)).toBe(1);
+
+  // Switching a selected PDF to a non-document preset falls back to Local parsing and warns on format mismatch.
+  await app.press("id:document-another");
+  await app.waitFor("text:Drop or choose a document");
+  app.onPick(() => [{ name: "notes.pdf", type: "application/pdf", data: PDF }]);
+  await app.press("id:document-open");
+  await app.waitFor("text:notes.pdf");
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[AI Translation]");
+  await app.press("role:option[AI Translation]");
+  await app.waitFor("id:document-format-warning");
+  expect(app.texts()).toContain("Local parsing");
+  expect(app.enabled("id:document-start")).toBe(false);
+  expect(documentUploads(app)).toBe(1);
 });

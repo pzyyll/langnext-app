@@ -102,6 +102,20 @@ function isValidDeepLEngine(engine: Record<string, unknown>): boolean {
   return flag === undefined || typeof flag === "boolean";
 }
 
+/** Whether one preset is enabled and configured for provider-native document upload. */
+export function supportsNativeDocumentTranslation(
+  preset: TranslationPreset,
+  available = documentTranslationAvailable(),
+): boolean {
+  return (
+    available &&
+    preset.enabled &&
+    preset.engine.kind === "deepl" &&
+    preset.engine.documentTranslationEnabled === true &&
+    preset.engine.credentialRef.trim().length > 0
+  );
+}
+
 /**
  * Enabled DeepL presets the user opted into document translation.
  * A missing flag is off. This does not read the key or contact the network.
@@ -111,13 +125,7 @@ export function eligibleDocumentTranslationPresets(
   available = documentTranslationAvailable(),
 ): TranslationPreset[] {
   if (!available) return [];
-  return records.filter(
-    (preset) =>
-      preset.enabled &&
-      preset.engine.kind === "deepl" &&
-      preset.engine.documentTranslationEnabled === true &&
-      preset.engine.credentialRef.trim().length > 0,
-  );
+  return records.filter((preset) => supportsNativeDocumentTranslation(preset, true));
 }
 
 function isValidStoredPreset(value: unknown): value is TranslationPreset {

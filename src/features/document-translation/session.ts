@@ -23,7 +23,7 @@ import {
   resolveTargetLanguage,
   type LanguageResolutionFailureCode,
 } from "../language-detection/resolve";
-import { eligibleDocumentTranslationPresets } from "../presets/store";
+import { supportsNativeDocumentTranslation } from "../presets/store";
 import type { TranslationPreset } from "../presets/types";
 import type {
   LocalTextJob,
@@ -86,6 +86,7 @@ export interface DocumentSessionFile {
 export interface DocumentSessionView {
   phase: DocumentSessionPhase;
   route: DocumentTranslationRoute;
+  supportsNativeRoute: boolean;
   failure: DocumentSessionFailure | null;
   resolutionFailure: DocumentResolutionFailure | null;
   fileName: string | null;
@@ -199,31 +200,40 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   let resolutionFailure: DocumentResolutionFailure | null = null;
   let retry: DocumentSessionView["retry"] = null;
   let retryMayCharge = false;
-  let route: DocumentTranslationRoute = eligibleFor("deepl").length > 0 ? "deepl" : "local";
+  let route: DocumentTranslationRoute = "local";
   let routeExplicit = false;
+  syncSelection({ allowNativeDefault: true });
   let phase: DocumentSessionPhase = idlePhase();
-  let shownPreset: string | null = null;
-  let shownRoute: DocumentTranslationRoute | null = null;
+  let shownPreset: string | null = presetId;
+  let shownRoute: DocumentTranslationRoute | null = route;
+  let shownSupportsNative = supportsNative(findPreset(presetId));
   let shownSource: SourceLanguageId = AUTO_LANGUAGE;
   let shownTarget: TargetLanguageId = AUTO_LANGUAGE;
   let shownResolvedTarget: LanguageId | null = null;
   let shownFile: string | null = null;
   let shownBytes: number | null = null;
 
-  function eligibleDeepL() {
-    return eligibleDocumentTranslationPresets(ports.presets(), ports.channel() !== null);
-  }
-
-  function eligibleLocal() {
+  function enabledPresets(): TranslationPreset[] {
     return ports.presets().filter((preset) => preset.enabled);
   }
 
-  function eligible() {
-    return route === "deepl" ? eligibleDeepL() : eligibleLocal();
+  function supportsNative(preset: TranslationPreset | null | undefined): boolean {
+    return preset != null && supportsNativeDocumentTranslation(preset, ports.channel() !== null);
   }
 
-  function eligibleFor(next: DocumentTranslationRoute) {
-    return next === "deepl" ? eligibleDeepL() : eligibleLocal();
+  function findPreset(id: string | null): TranslationPreset | null {
+    if (id === null) return null;
+    return enabledPresets().find((item) => item.id === id) ?? null;
+  }
+
+  function sanitizeLanguagesForRoute(nextRoute: DocumentTranslationRoute) {
+    if (nextRoute !== "deepl") return;
+    if (source !== AUTO_LANGUAGE && toDeepLSourceLanguage(source) === null) {
+      source = AUTO_LANGUAGE;
+    }
+    if (target !== AUTO_LANGUAGE && toDeepLTargetLanguage(target) === null) {
+      target = AUTO_LANGUAGE;
+    }
   }
 
   function detectionSnapshot(): LanguageDetectionSnapshot {
@@ -237,19 +247,28 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     return detectedCache.language;
   }
 
-  function syncDefaultPreset() {
-    const list = eligible();
+  function syncSelection(options?: { allowNativeDefault?: boolean }) {
+    const list = enabledPresets();
     if (list.length === 0) {
       presetId = null;
+      route = "local";
       return;
     }
-    if (presetId === null || !list.some((item) => item.id === presetId)) {
-      presetId = list[0]!.id;
+    let current = findPreset(presetId);
+    if (current === null) {
+      current = list[0]!;
+      presetId = current.id;
+      if (options?.allowNativeDefault && !routeExplicit) {
+        route = supportsNative(current) ? "deepl" : "local";
+      }
+    }
+    if (route === "deepl" && !supportsNative(current)) {
+      route = "local";
     }
   }
 
   function idlePhase(): DocumentSessionPhase {
-    if (eligible().length === 0) return "no-preset";
+    if (enabledPresets().length === 0) return "no-preset";
     return file ? "selected" : "empty";
   }
 
@@ -283,8 +302,9 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   }
 
   function showIdle() {
-    syncDefaultPreset();
+    syncSelection();
     const nextPhase = idlePhase();
+    const nextSupportsNative = supportsNative(findPreset(presetId));
     const nextFile = file?.name ?? null;
     const nextBytes = file ? file.bytes.byteLength : null;
     const changed =
@@ -293,6 +313,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       resolutionFailure !== null ||
       retry !== null ||
       shownRoute !== route ||
+      shownSupportsNative !== nextSupportsNative ||
       localProgress !== null ||
       retryMayCharge ||
       localBytes !== null ||
@@ -315,6 +336,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     savedPath = null;
     shownPreset = presetId;
     shownRoute = route;
+    shownSupportsNative = nextSupportsNative;
     shownSource = source;
     shownTarget = target;
     shownResolvedTarget = null;
@@ -359,13 +381,16 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     if (presetId !== snapshot.presetId || fileVersion !== snapshot.fileVersion) return false;
     if (source !== snapshot.source || target !== snapshot.target) return false;
     if (snapshot.route === "local") {
-      const preset = eligibleLocal().find((item) => item.id === snapshot.presetId);
+      const preset = findPreset(snapshot.presetId);
       return preset?.updatedAt === snapshot.presetUpdatedAt;
     }
     if (ports.channel() !== snapshot.channel) return false;
-    const preset = eligible().find((item) => item.id === snapshot.presetId);
+    const preset = findPreset(snapshot.presetId);
     return (
-      preset?.engine.kind === "deepl" && preset.engine.credentialRef === snapshot.credentialRef
+      preset !== null &&
+      supportsNative(preset) &&
+      preset.engine.kind === "deepl" &&
+      preset.engine.credentialRef === snapshot.credentialRef
     );
   }
 
@@ -599,7 +624,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   }
 
   async function startLocal() {
-    const preset = eligibleLocal().find((item) => item.id === presetId);
+    const preset = findPreset(presetId);
     if (!file || !preset) {
       failIdle("no-preset");
       return;
@@ -673,9 +698,13 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       return;
     }
     const channel = ports.channel();
-    const preset = eligibleDeepL().find((item) => item.id === presetId);
-    if (!file || !channel || !preset || preset.engine.kind !== "deepl") {
+    const preset = findPreset(presetId);
+    if (!file || !channel || !preset || !supportsNative(preset) || preset.engine.kind !== "deepl") {
       failIdle("no-preset");
+      return;
+    }
+    if (!supportsDocumentFormat(file.name, "deepl")) {
+      failIdle("unsupported-format");
       return;
     }
     const detection = detectionSnapshot();
@@ -786,6 +815,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       return {
         phase,
         route,
+        supportsNativeRoute: supportsNative(findPreset(shownPreset ?? presetId)),
         failure,
         resolutionFailure,
         fileName: shownFile,
@@ -803,9 +833,9 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       };
     },
     /**
-     * Applies the saved toolbar choices once, before the page first renders. A route no
-     * preset serves, a preset the route lost, or a language DeepL cannot read keeps the
-     * session default, so a saved record never strands the page.
+     * Applies the saved toolbar choices once, before the page first renders. An unavailable
+     * preset, an unsupported route for the chosen preset, or a language DeepL cannot read
+     * falls back cleanly so a saved record never strands the page.
      */
     restorePreferences(saved: {
       presetId: string | null;
@@ -814,14 +844,23 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       targetLanguage: TargetLanguageId;
     }) {
       if (running || job || localJob) return;
-      // A route the presets cannot serve keeps the session default, so the page never
-      // opens on the onboarding card while the other route has a preset to use.
-      if (saved.route !== null && eligibleFor(saved.route).length > 0) {
-        route = saved.route;
+      const list = enabledPresets();
+      if (list.length === 0) {
         presetId = null;
+        route = "local";
+      } else {
+        const selected = (saved.presetId !== null ? findPreset(saved.presetId) : null) ?? list[0]!;
+        presetId = selected.id;
+        const canNative = supportsNative(selected);
+        if (saved.route === "deepl") {
+          route = canNative ? "deepl" : "local";
+        } else if (saved.route === "local") {
+          route = "local";
+          routeExplicit = true;
+        } else {
+          route = canNative ? "deepl" : "local";
+        }
       }
-      if (saved.presetId !== null) presetId = saved.presetId;
-      syncDefaultPreset();
       const sourceSupported =
         saved.sourceLanguage === AUTO_LANGUAGE ||
         route === "local" ||
@@ -840,6 +879,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       savedPath = null;
       billedCharacters = null;
       shownPreset = presetId;
+      shownRoute = route;
+      shownSupportsNative = supportsNative(findPreset(presetId));
       shownSource = source;
       shownTarget = target;
       shownResolvedTarget = target === AUTO_LANGUAGE ? null : target;
@@ -849,11 +890,14 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     },
     setRoute(next: DocumentTranslationRoute) {
       if (running || job || localJob) return;
+      syncSelection();
+      const current = findPreset(presetId);
+      if (next === "deepl" && !supportsNative(current)) return;
       routeExplicit = true;
       if (route === next) return;
       resetOperation();
       route = next;
-      syncDefaultPreset();
+      sanitizeLanguagesForRoute(route);
       phase = idlePhase();
       failure = null;
       resolutionFailure = null;
@@ -862,6 +906,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       savedPath = null;
       billedCharacters = null;
       shownPreset = presetId;
+      shownRoute = route;
+      shownSupportsNative = supportsNative(current);
       shownSource = source;
       shownTarget = target;
       shownResolvedTarget = target === AUTO_LANGUAGE ? null : target;
@@ -873,7 +919,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       if (route === "local" && (running || localJob)) {
         resetOperation();
         presetId = id;
-        syncDefaultPreset();
+        syncSelection();
         phase = idlePhase();
         failure = null;
         resolutionFailure = null;
@@ -882,6 +928,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         savedPath = null;
         billedCharacters = null;
         shownPreset = presetId;
+        shownRoute = route;
+        shownSupportsNative = supportsNative(findPreset(presetId));
         shownSource = source;
         shownTarget = target;
         shownResolvedTarget = target === AUTO_LANGUAGE ? null : target;
@@ -892,10 +940,23 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       }
       presetId = id;
       if (!running) {
-        shownPreset = id;
-        if (route === "local" && (phase === "ready" || phase === "saved")) {
+        const nextPreset = findPreset(presetId);
+        const routeChanged = route === "deepl" && !supportsNative(nextPreset);
+        if (routeChanged) {
+          resetOperation();
+          route = "local";
+        }
+        shownPreset = presetId;
+        shownRoute = route;
+        shownSupportsNative = supportsNative(nextPreset);
+        if (
+          routeChanged ||
+          (route === "local" && (phase === "ready" || phase === "saved")) ||
+          (phase === "failed" && !job && !localJob)
+        ) {
           localBytes = null;
-          phase = file ? "selected" : "empty";
+          downloaded = null;
+          phase = idlePhase();
           failure = null;
           resolutionFailure = null;
           retry = null;
@@ -1005,15 +1066,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     },
     refresh() {
       if (running) return;
-      let list = eligible();
-      if (list.length === 0 && !routeExplicit) {
-        const other: DocumentTranslationRoute = route === "deepl" ? "local" : "deepl";
-        if (eligibleFor(other).length > 0) {
-          route = other;
-          presetId = null;
-          list = eligible();
-        }
-      }
+      const list = enabledPresets();
       if (list.length === 0) {
         if (phase === "ready" || phase === "saved" || phase === "failed") {
           localJob?.cancel();
@@ -1030,18 +1083,30 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         showIdle();
         return;
       }
+      const previousRoute = route;
+      const previousSupportsNative = shownSupportsNative;
+      const hadNoPreset = presetId === null;
+      syncSelection({ allowNativeDefault: hadNoPreset });
+      const routeChanged = route !== previousRoute;
+      const nextSupportsNative = supportsNative(findPreset(presetId));
       if (
-        phase === "ready" ||
-        phase === "saved" ||
-        (phase === "failed" && (job !== null || localJob !== null))
+        !routeChanged &&
+        (phase === "ready" ||
+          phase === "saved" ||
+          (phase === "failed" && (job !== null || localJob !== null)))
       ) {
         const previousPreset = shownPreset;
-        syncDefaultPreset();
-        if (shownPreset !== presetId) {
+        if (shownPreset !== presetId || previousSupportsNative !== nextSupportsNative) {
           shownPreset = presetId;
-          if (previousPreset !== shownPreset) touch();
+          shownSupportsNative = nextSupportsNative;
+          if (previousPreset !== shownPreset || previousSupportsNative !== nextSupportsNative) {
+            touch();
+          }
         }
         return;
+      }
+      if (routeChanged) {
+        resetOperation();
       }
       showIdle();
     },
