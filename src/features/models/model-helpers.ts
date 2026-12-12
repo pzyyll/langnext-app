@@ -82,7 +82,8 @@ export function isEffectiveProtocolSupported(
       return false;
     }
     const protocol = aiRegistry.getProtocol(effectiveProtocol);
-    return purpose === "text" || protocol.generateTextFromImage !== undefined;
+    const capabilities = protocol.capabilities ?? { text: true, image: false };
+    return purpose === "text" ? capabilities.text : capabilities.image;
   } catch {
     return false;
   }

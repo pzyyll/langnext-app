@@ -26,6 +26,7 @@ import { DEEPSEEK_MODELS } from "@earendil-works/pi-ai/providers/deepseek.models
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
+import { GEMINI_INTERACTIONS_API, geminiInteractionsApi } from "../protocols/gemini/pi-api";
 import { ProviderProtocolError } from "../contracts/errors";
 import { requireModelId } from "../protocols/shared";
 import type { AiClientInput, AiClientCallOptions } from "./client";
@@ -140,21 +141,26 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
                 options?: SimpleStreamOptions,
               ) => AssistantMessageEventStream,
             }
-          : protocol.id === "gemini-v1beta"
+          : protocol.id === "gemini"
             ? {
-                api: "google-generative-ai" as const,
-                stream: googleStream as (
-                  model: Model<Api>,
-                  context: TranscriptContext,
-                  options?: StreamOptions,
-                ) => AssistantMessageEventStream,
-                streamSimple: googleStreamSimple as (
-                  model: Model<Api>,
-                  context: TranscriptContext,
-                  options?: SimpleStreamOptions,
-                ) => AssistantMessageEventStream,
+                api: GEMINI_INTERACTIONS_API as "gemini-interactions",
+                ...geminiInteractionsApi(),
               }
-            : null;
+            : protocol.id === "gemini-v1beta"
+              ? {
+                  api: "google-generative-ai" as const,
+                  stream: googleStream as (
+                    model: Model<Api>,
+                    context: TranscriptContext,
+                    options?: StreamOptions,
+                  ) => AssistantMessageEventStream,
+                  streamSimple: googleStreamSimple as (
+                    model: Model<Api>,
+                    context: TranscriptContext,
+                    options?: SimpleStreamOptions,
+                  ) => AssistantMessageEventStream,
+                }
+              : null;
   if (!binding) throw unsupportedProtocol();
   const { baseUrl, credential } = connection;
   if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));

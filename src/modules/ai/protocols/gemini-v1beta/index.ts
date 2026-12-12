@@ -139,6 +139,7 @@ function geminiImageBody(request: ImageTextGenerationRequest): Record<string, un
 export const geminiV1BetaProtocol: ProtocolDefinition = {
   id: "gemini-v1beta",
   labelKey: "ai.protocol.geminiV1Beta",
+  capabilities: { text: true, image: true },
 
   resolveTarget(
     connection: ProtocolConnection,

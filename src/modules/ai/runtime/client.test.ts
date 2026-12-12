@@ -1107,8 +1107,9 @@ test("text generation: preserves provider root policy, credential header, and mo
   expect(harness.requests[2]!.url).toBe(
     "https://generativelanguage.googleapis.com/v1/interactions",
   );
-  expect(harness.requests[2]!.headers["x-goog-api-key"]).toBe("AIza-gem");
-  expect(harness.requests[2]!.headers["Api-Revision"]).toBe("2026-05-20");
+  const geminiHeaders = new Headers(harness.requests[2]!.headers as HeadersInit);
+  expect(geminiHeaders.get("x-goog-api-key")).toBe("AIza-gem");
+  expect(geminiHeaders.get("api-revision")).toBe("2026-05-20");
 });
 
 test("text generation: keeps abort and timeout active through slow response parsing", async () => {
@@ -1962,8 +1963,9 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
   expect(officialHarness.requests[0]!.url).toBe(
     "https://generativelanguage.googleapis.com/v1/interactions",
   );
-  expect(officialHarness.requests[0]!.headers["x-goog-api-key"]).toBe("AIza-gem");
-  expect(officialHarness.requests[0]!.headers["Api-Revision"]).toBe("2026-05-20");
+  const officialHeaders = new Headers(officialHarness.requests[0]!.headers as HeadersInit);
+  expect(officialHeaders.get("x-goog-api-key")).toBe("AIza-gem");
+  expect(officialHeaders.get("api-revision")).toBe("2026-05-20");
   expect(JSON.parse(officialHarness.requests[0]!.body!)).toEqual({
     model: "gemini-3.8-flash",
     input: "Hi",

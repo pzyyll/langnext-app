@@ -126,6 +126,7 @@ function responsesImageBody(request: ImageTextGenerationRequest): Record<string,
 export const openAIResponsesProtocol: ProtocolDefinition = {
   id: "openai-responses",
   labelKey: "ai.protocol.openaiResponses",
+  capabilities: { text: true, image: true },
 
   resolveTarget(
     connection: ProtocolConnection,

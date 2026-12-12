@@ -99,32 +99,36 @@ export interface StreamContext extends ProtocolContext {
 }
 
 /** A registered wire API. It never receives provider identity, feature state, or UI. */
+export interface ProtocolCapabilities {
+  /** The API can generate text from a text prompt. */
+  readonly text: boolean;
+  /** The API can accept one image with the prompt. */
+  readonly image: boolean;
+}
+
 export interface ProtocolDefinition {
   id: ProtocolId;
   labelKey: TranslationKey;
+  /** Declared capabilities used to reject unsupported requests before any network call. */
+  capabilities?: ProtocolCapabilities;
   resolveTarget(connection: ProtocolConnection, operation: RequestOperation): ResolvedRequestTarget;
   listModels(
     connection: ProtocolConnection,
     context: ProtocolContext,
   ): Promise<RemoteModelRecord[]>;
+  /** @deprecated Generation is routed through Pi; retained for protocol-level compatibility tests. */
   generateText?(
     connection: ProtocolConnection,
     request: TextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string>;
-  /**
-   * Sends one buffered image and resolves with the answer text. Absent when the wire API cannot
-   * read images, so callers can reject the protocol before any request.
-   */
+  /** @deprecated Generation is routed through Pi. */
   generateTextFromImage?(
     connection: ProtocolConnection,
     request: ImageTextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string>;
-  /**
-   * Sends the same request as a stream, reports text through `context.onText` as it arrives,
-   * and resolves with the complete text. Rejects with `invalid_response` when no text arrives.
-   */
+  /** @deprecated Generation is routed through Pi. */
   streamText?(
     connection: ProtocolConnection,
     request: TextGenerationRequest,

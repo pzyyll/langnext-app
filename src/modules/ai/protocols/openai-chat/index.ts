@@ -139,6 +139,7 @@ function chatImageBody(request: ImageTextGenerationRequest): Record<string, unkn
 export const openAIChatProtocol: ProtocolDefinition = {
   id: "openai-compatible",
   labelKey: "ai.protocol.openaiChat",
+  capabilities: { text: true, image: true },
 
   resolveTarget(
     connection: ProtocolConnection,

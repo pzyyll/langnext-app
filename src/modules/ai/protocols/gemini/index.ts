@@ -137,7 +137,10 @@ function interactionModelOutputParts(payload: Record<string, unknown>): string[]
   return finalOutputStep ? interactionStepTextParts(finalOutputStep) : [];
 }
 
-function extractCompletedInteractionText(payload: Record<string, unknown>, model?: string): string {
+export function extractCompletedInteractionText(
+  payload: Record<string, unknown>,
+  model?: string,
+): string {
   requireCompletedInteraction(payload, model);
   if (!Array.isArray(payload.steps)) {
     logProtocolRejection(
@@ -184,7 +187,7 @@ function interactionsGenerationConfig(
   return Object.keys(config).length > 0 ? config : undefined;
 }
 
-function geminiInteractionsBody(
+export function geminiInteractionsBody(
   request: TextGenerationRequest,
   stream: boolean,
 ): Record<string, unknown> {
@@ -207,7 +210,9 @@ function geminiInteractionsBody(
   return body;
 }
 
-function geminiInteractionsImageBody(request: ImageTextGenerationRequest): Record<string, unknown> {
+export function geminiInteractionsImageBody(
+  request: ImageTextGenerationRequest,
+): Record<string, unknown> {
   const modelId = normalizeGeminiModelId(request.modelId);
   const body: Record<string, unknown> = {
     model: modelId,
@@ -339,6 +344,7 @@ async function streamInteractionsText(
 export const geminiProtocol: ProtocolDefinition = {
   id: "gemini",
   labelKey: "ai.protocol.gemini",
+  capabilities: { text: true, image: true },
 
   resolveTarget(
     connection: ProtocolConnection,

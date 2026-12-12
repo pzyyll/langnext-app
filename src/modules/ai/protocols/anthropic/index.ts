@@ -202,6 +202,7 @@ function cursorFrom(payload: Record<string, unknown>): {
 export const anthropicProtocol: ProtocolDefinition = {
   id: "anthropic",
   labelKey: "ai.protocol.anthropic",
+  capabilities: { text: true, image: true },
 
   resolveTarget(
     connection: ProtocolConnection,

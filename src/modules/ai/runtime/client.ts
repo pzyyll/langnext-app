@@ -116,14 +116,6 @@ async function runWithReasoningFallback(
 }
 
 export function createAiClient(options: AiClientOptions): AiClient {
-  function usesPiProtocol(protocolId: string): boolean {
-    return (
-      protocolId === "openai-compatible" ||
-      protocolId === "openai-responses" ||
-      protocolId === "anthropic" ||
-      protocolId === "gemini-v1beta"
-    );
-  }
   const { registry, http } = options;
   const privateHttp = options.privateHttp ?? createJsonHttpClient({ privatePayloads: true });
   const piChat = createPiChatGeneration({
@@ -190,29 +182,24 @@ export function createAiClient(options: AiClientOptions): AiClient {
         kind: "model",
         modelId: request.modelId,
       });
-      if (!resolved.protocol.generateText) {
+      if (resolved.protocol.capabilities?.text === false) {
         throw unsupportedProtocol();
       }
       if (callOptions.signal?.aborted) {
         throw cancelledError();
       }
-      if (usesPiProtocol(resolved.protocol.id)) {
-        const connection = {
-          ...input,
-          baseUrl: resolved.connection.baseUrl,
-          credential: resolved.connection.credential,
-        };
-        return runWithReasoningFallback(
-          request,
-          (next) => piChat.generateText(connection, next, callOptions),
-          () => false,
-          callOptions.signal,
-        );
-      }
       return runWithReasoningFallback(
         request,
         (next) =>
-          resolved.protocol.generateText!(resolved.connection, next, callContext(callOptions)),
+          piChat.generateText(
+            {
+              ...input,
+              baseUrl: resolved.connection.baseUrl,
+              credential: resolved.connection.credential,
+            },
+            next,
+            callOptions,
+          ),
         () => false,
         callOptions.signal,
       );
@@ -223,24 +210,17 @@ export function createAiClient(options: AiClientOptions): AiClient {
         kind: "model",
         modelId: request.modelId,
       });
-      if (!resolved.protocol.generateTextFromImage) {
+      if (resolved.protocol.capabilities?.image === false) {
         throw unsupportedProtocol();
       }
-      if (usesPiProtocol(resolved.protocol.id)) {
-        return piChat.generateTextFromImage(
-          {
-            ...input,
-            baseUrl: resolved.connection.baseUrl,
-            credential: resolved.connection.credential,
-          },
-          request,
-          callOptions,
-        );
-      }
-      return resolved.protocol.generateTextFromImage(
-        resolved.connection,
+      return piChat.generateTextFromImage(
+        {
+          ...input,
+          baseUrl: resolved.connection.baseUrl,
+          credential: resolved.connection.credential,
+        },
         request,
-        callContext(callOptions),
+        callOptions,
       );
     },
 
@@ -249,43 +229,25 @@ export function createAiClient(options: AiClientOptions): AiClient {
         kind: "model",
         modelId: request.modelId,
       });
-      if (!resolved.protocol.streamText) {
-        throw unsupportedProtocol();
-      }
       let delivered = false;
-      if (usesPiProtocol(resolved.protocol.id)) {
-        return runWithReasoningFallback(
-          request,
-          (next) =>
-            piChat.streamText(
-              {
-                ...input,
-                baseUrl: resolved.connection.baseUrl,
-                credential: resolved.connection.credential,
-              },
-              next,
-              {
-                ...callOptions,
-                onText: (text) => {
-                  delivered = true;
-                  callOptions.onText(text);
-                },
-              },
-            ),
-          () => delivered,
-          callOptions.signal,
-        );
-      }
       return runWithReasoningFallback(
         request,
         (next) =>
-          resolved.protocol.streamText!(resolved.connection, next, {
-            ...callContext(callOptions),
-            onText: (text) => {
-              delivered = true;
-              callOptions.onText(text);
+          piChat.streamText(
+            {
+              ...input,
+              baseUrl: resolved.connection.baseUrl,
+              credential: resolved.connection.credential,
             },
-          }),
+            next,
+            {
+              ...callOptions,
+              onText: (text) => {
+                delivered = true;
+                callOptions.onText(text);
+              },
+            },
+          ),
         () => delivered,
         callOptions.signal,
       );
