@@ -3064,7 +3064,13 @@ function seedGoogleCards(options: GoogleCardSeedOptions = {}): Record<string, st
     collapsed: false,
   }));
   const storage = makeSeedStorage({
-    ...(options.aiModels === false ? {} : { channels: [detectChannel], models: [detector] }),
+    ...(options.aiModels === false
+      ? {}
+      : {
+          channels: [detectChannel],
+          models: [detector],
+          credentials: { "ch-detect": "sk-test" },
+        }),
     extra: {
       [PRESETS_STORAGE_KEY]: JSON.stringify({
         version: 1,
@@ -3379,7 +3385,13 @@ function seedGoogleWebCards(options: GoogleWebCardSeedOptions = {}): Record<stri
     collapsed: false,
   }));
   const storage = makeSeedStorage({
-    ...(options.aiModels === false ? {} : { channels: [detectChannel], models: [detector] }),
+    ...(options.aiModels === false
+      ? {}
+      : {
+          channels: [detectChannel],
+          models: [detector],
+          credentials: { "ch-detect": "sk-test" },
+        }),
     extra: {
       [PRESETS_STORAGE_KEY]: JSON.stringify({
         version: 1,
