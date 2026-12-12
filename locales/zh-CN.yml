@@ -844,6 +844,7 @@ protocol:
     missingGeneratedText: 服务商响应中缺少生成文本。
     outputTruncated: 服务商在文本完整前停止了输出。
     streamInterrupted: 服务商在文本生成完成前中断了流式响应。
+    streamFailed: 服务商以错误结束了流式响应。
 framework:
   integration:
     duplicate: "ID 为“%{id}”的 %{axis} 注册项已注册。"

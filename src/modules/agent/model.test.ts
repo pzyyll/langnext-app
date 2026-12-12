@@ -1,0 +1,429 @@
+import type { AssistantMessage, Message, Tool, Usage } from "@earendil-works/pi-ai";
+import { expect, test } from "nsh/test";
+import { t } from "nsh/i18n";
+import { initializeAiModules } from "../../app/ai-setup";
+import type { FetchLike, HttpResponseLike } from "../../services/http";
+import { logLevel, setLogLevel } from "../../services/log";
+import { createAgentModel } from "./model";
+
+initializeAiModules();
+
+const CREDENTIAL = "CREDENTIAL-agent-private";
+const SOURCE = "SOURCE-agent-private";
+const TRANSLATION = "TRANSLATION-agent-private";
+const REMOTE_ERROR = "REMOTE-ERROR-agent-private";
+const ARGUMENTS = "ARGUMENTS-agent-private";
+const SENSITIVE_ROUTE = "SENSITIVE-agent-route";
+const BASE_URL = `https://agent-private.example.test/${SENSITIVE_ROUTE}/v1`;
+
+const EMPTY_USAGE: Usage = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+const TEXT_TOOL: Tool = {
+  name: "translate_segment",
+  description: "Translate one authorized segment",
+  parameters: {
+    type: "object",
+    properties: { segmentId: { type: "string" } },
+    required: ["segmentId"],
+    additionalProperties: false,
+  },
+};
+
+function userMessage(text: string): Message {
+  return { role: "user", content: text, timestamp: 1 };
+}
+
+function sseResponse(payloads: readonly string[]): HttpResponseLike {
+  const encoder = new TextEncoder();
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    json: async () => ({}),
+    text: async () => payloads.join("\n"),
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const payload of payloads) controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+        controller.close();
+      },
+    }),
+  };
+}
+
+function errorResponse(status: number, body: unknown): HttpResponseLike {
+  return {
+    ok: false,
+    status,
+    headers: { get: () => "application/json" },
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  };
+}
+
+function captureLogs(): { readonly text: string; restore: () => void } {
+  const previousLevel = logLevel();
+  setLogLevel("info");
+  const calls: unknown[][] = [];
+  const methods = console as unknown as Record<
+    "debug" | "info" | "warn" | "error",
+    (...data: unknown[]) => void
+  >;
+  const originals = new Map<string, (...data: unknown[]) => void>();
+  for (const level of ["debug", "info", "warn", "error"] as const) {
+    originals.set(level, methods[level]);
+    methods[level] = (...data: unknown[]) => calls.push(data);
+  }
+  return {
+    get text() {
+      return calls
+        .map((call) =>
+          call
+            .map((value) =>
+              value instanceof Error
+                ? `${value.name}: ${value.message}`
+                : typeof value === "string"
+                  ? value
+                  : JSON.stringify(value),
+            )
+            .join(" "),
+        )
+        .join("\n");
+    },
+    restore: () => {
+      for (const [level, original] of originals) methods[level as "debug"] = original;
+      setLogLevel(previousLevel);
+    },
+  };
+}
+
+function harness(
+  respond: FetchLike,
+  options: { timeoutMs?: number } = {},
+): {
+  agent: ReturnType<typeof createAgentModel>;
+  requests: Array<{ url: string; body?: string; headers: Record<string, string> }>;
+} {
+  const requests: Array<{ url: string; body?: string; headers: Record<string, string> }> = [];
+  const fetchImpl: FetchLike = async (url, init) => {
+    requests.push({
+      url,
+      body: typeof init.body === "string" ? init.body : undefined,
+      headers: init.headers,
+    });
+    return respond(url, init);
+  };
+  return {
+    agent: createAgentModel({
+      providerTypeId: "openai",
+      protocolId: "openai-compatible",
+      baseUrl: BASE_URL,
+      credential: CREDENTIAL,
+      modelId: "agent-model",
+      fetchImpl,
+      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    }),
+    requests,
+  };
+}
+
+async function collect(
+  stream: ReturnType<ReturnType<typeof createAgentModel>["models"]["streamSimple"]>,
+) {
+  const events = [];
+  for await (const event of stream) events.push(event);
+  return { events, message: await stream.result() };
+}
+
+test("agent model: assembles one tool call split across SSE events", async () => {
+  const args = JSON.stringify({ segmentId: "seg-1" });
+  const { agent, requests } = harness(async () =>
+    sseResponse([
+      JSON.stringify({ choices: [{ delta: { role: "assistant", content: "" } }] }),
+      JSON.stringify({
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call-abc",
+                  type: "function",
+                  function: { name: "translate_segment", arguments: args.slice(0, 5) },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      JSON.stringify({
+        choices: [
+          { delta: { tool_calls: [{ index: 0, function: { arguments: args.slice(5) } }] } },
+        ],
+      }),
+      JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }),
+      JSON.stringify({ usage: { prompt_tokens: 12, completion_tokens: 4, total_tokens: 16 } }),
+      "[DONE]",
+    ]),
+  );
+
+  const { events, message } = await collect(
+    agent.models.streamSimple(agent.model, { messages: [userMessage(SOURCE)], tools: [TEXT_TOOL] }),
+  );
+
+  const ends = events.filter((event) => event.type === "toolcall_end");
+  expect(ends).toHaveLength(1);
+  const end = ends[0];
+  if (end?.type !== "toolcall_end") throw new Error("no tool call end");
+  expect(end.toolCall).toEqual({
+    type: "toolCall",
+    id: "call-abc",
+    name: "translate_segment",
+    arguments: { segmentId: "seg-1" },
+  });
+  expect(message.stopReason).toBe("toolUse");
+  expect(message.content).toEqual([
+    {
+      type: "toolCall",
+      id: "call-abc",
+      name: "translate_segment",
+      arguments: { segmentId: "seg-1" },
+    },
+  ]);
+  expect(message.usage).toMatchObject({ input: 12, output: 4, totalTokens: 16 });
+
+  const body = JSON.parse(requests[0]!.body!) as Record<string, unknown>;
+  expect(body.model).toBe("agent-model");
+  expect(body.stream).toBe(true);
+  expect(body.messages).toEqual([{ role: "user", content: SOURCE }]);
+  expect(body.tools).toEqual([
+    {
+      type: "function",
+      function: {
+        name: TEXT_TOOL.name,
+        description: TEXT_TOOL.description,
+        parameters: TEXT_TOOL.parameters,
+      },
+    },
+  ]);
+  expect(requests[0]!.headers.Authorization).toBe(`Bearer ${CREDENTIAL}`);
+  expect(JSON.stringify(agent.model)).not.toContain(CREDENTIAL);
+});
+
+test("agent model: returns the tool result to the next request by call id", async () => {
+  const { agent, requests } = harness(async () =>
+    sseResponse([
+      JSON.stringify({ choices: [{ delta: { content: TRANSLATION } }] }),
+      JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }),
+      JSON.stringify({ usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 } }),
+      "[DONE]",
+    ]),
+  );
+
+  const toolCall = {
+    role: "assistant",
+    content: [
+      {
+        type: "toolCall",
+        id: "call-1",
+        name: "translate_segment",
+        arguments: { segmentId: "seg-1" },
+      },
+    ],
+    api: "openai-compatible",
+    provider: "langnext",
+    model: "agent-model",
+    usage: EMPTY_USAGE,
+    stopReason: "toolUse",
+    timestamp: 2,
+  } as AssistantMessage;
+  const toolResult: Message = {
+    role: "toolResult",
+    toolCallId: "call-1",
+    toolName: "translate_segment",
+    content: [{ type: "text", text: TRANSLATION }],
+    isError: false,
+    timestamp: 3,
+  };
+
+  const { message } = await collect(
+    agent.models.streamSimple(agent.model, {
+      messages: [userMessage(SOURCE), toolCall, toolResult],
+      tools: [TEXT_TOOL],
+    }),
+  );
+
+  expect(message.stopReason).toBe("stop");
+  expect(message.content).toEqual([{ type: "text", text: TRANSLATION }]);
+  expect(message.usage).toMatchObject({ input: 10, output: 3, totalTokens: 13 });
+
+  const body = JSON.parse(requests[0]!.body!) as Record<string, unknown>;
+  expect(body.messages).toEqual([
+    { role: "user", content: SOURCE },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "call-1",
+          type: "function",
+          function: {
+            name: "translate_segment",
+            arguments: JSON.stringify({ segmentId: "seg-1" }),
+          },
+        },
+      ],
+    },
+    { role: "tool", tool_call_id: "call-1", content: TRANSLATION },
+  ]);
+});
+
+test("agent model: malformed tool arguments are reported only after the call ends", async () => {
+  const { agent } = harness(async () =>
+    sseResponse([
+      JSON.stringify({
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call-broken",
+                  type: "function",
+                  function: { name: "translate_segment", arguments: '{"segmentId":' },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }),
+      "[DONE]",
+    ]),
+  );
+
+  const { events, message } = await collect(
+    agent.models.streamSimple(agent.model, { messages: [userMessage(SOURCE)] }),
+  );
+  const ends = events.filter((event) => event.type === "toolcall_end");
+  expect(ends).toHaveLength(1);
+  const end = ends[0];
+  if (end?.type !== "toolcall_end") throw new Error("no tool call end");
+  expect(end.toolCall.arguments).toEqual({});
+  expect(typeof end.toolCall.argumentsError).toBe("string");
+  expect(message.stopReason).toBe("toolUse");
+});
+
+test("agent model: an aborted signal ends the stream without a request", async () => {
+  const { agent, requests } = harness(async () => sseResponse(["[DONE]"]));
+  const controller = new AbortController();
+  controller.abort();
+  const { message } = await collect(
+    agent.models.streamSimple(
+      agent.model,
+      { messages: [userMessage(SOURCE)] },
+      { signal: controller.signal },
+    ),
+  );
+  expect(message.stopReason).toBe("aborted");
+  expect(requests).toHaveLength(0);
+});
+
+test("agent model: a request timeout ends the stream with an error", async () => {
+  const { agent } = harness(() => new Promise(() => {}), { timeoutMs: 10 });
+  const { message } = await collect(
+    agent.models.streamSimple(agent.model, { messages: [userMessage(SOURCE)] }),
+  );
+  expect(message.stopReason).toBe("error");
+  expect(message.errorMessage).toBe(t("protocol.error.timeout"));
+});
+
+test("agent model: a remote error is reported without its body", async () => {
+  const logs = captureLogs();
+  try {
+    const { agent } = harness(async () => errorResponse(503, { error: { message: REMOTE_ERROR } }));
+    const { message } = await collect(
+      agent.models.streamSimple(agent.model, { messages: [userMessage(SOURCE)] }),
+    );
+    expect(message.stopReason).toBe("error");
+    expect(message.errorMessage).not.toContain(REMOTE_ERROR);
+    expect(logs.text).not.toContain(REMOTE_ERROR);
+    expect(logs.text).not.toContain(SOURCE);
+    expect(logs.text).not.toContain(CREDENTIAL);
+    expect(logs.text).not.toContain(SENSITIVE_ROUTE);
+  } finally {
+    logs.restore();
+  }
+});
+
+test("agent model: the request and its logs carry no private payload", async () => {
+  const logs = captureLogs();
+  try {
+    const { agent, requests } = harness(async () =>
+      sseResponse([
+        JSON.stringify({ choices: [{ delta: { content: TRANSLATION } }] }),
+        JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]),
+    );
+    const assistant: Message = {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "call-private",
+          name: "translate_segment",
+          arguments: { segmentId: ARGUMENTS },
+        },
+      ],
+      api: "openai-compatible",
+      provider: "langnext",
+      model: "agent-model",
+      usage: EMPTY_USAGE,
+      stopReason: "toolUse",
+      timestamp: 2,
+    };
+    const result: Message = {
+      role: "toolResult",
+      toolCallId: "call-private",
+      toolName: "translate_segment",
+      content: [{ type: "text", text: TRANSLATION }],
+      isError: false,
+      timestamp: 3,
+    };
+    const { message } = await collect(
+      agent.models.streamSimple(agent.model, {
+        messages: [userMessage(SOURCE), assistant, result],
+      }),
+    );
+    expect(message.stopReason).toBe("stop");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.body).toContain(SOURCE);
+    expect(requests[0]!.body).toContain(ARGUMENTS);
+    expect(requests[0]!.body).toContain(TRANSLATION);
+    expect(requests[0]!.headers.Authorization).toContain(CREDENTIAL);
+    for (const marker of [SOURCE, TRANSLATION, ARGUMENTS, CREDENTIAL, SENSITIVE_ROUTE]) {
+      expect(logs.text).not.toContain(marker);
+    }
+  } finally {
+    logs.restore();
+  }
+});
+
+test("agent model: an unsupported protocol is rejected", () => {
+  expect(() =>
+    createAgentModel({
+      providerTypeId: "anthropic",
+      protocolId: "anthropic-messages",
+      baseUrl: BASE_URL,
+      credential: CREDENTIAL,
+      modelId: "agent-model",
+    }),
+  ).toThrow(t("models.error.unsupportedProtocol"));
+});

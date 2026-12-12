@@ -844,6 +844,7 @@ protocol:
     missingGeneratedText: Provider response contained no generated text.
     outputTruncated: Provider stopped before the text was complete.
     streamInterrupted: Provider stopped the stream before the text was complete.
+    streamFailed: Provider ended the stream with an error.
 framework:
   integration:
     duplicate: 'A %{axis} entry with the ID "%{id}" is already registered.'
