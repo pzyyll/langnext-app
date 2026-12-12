@@ -20,7 +20,8 @@
 - `src/modules/agent/model.test.ts`：12 passed（含 Chat、Responses、Anthropic、Gemini v1beta 工具调用与 Gemini Interactions 预检拒绝）。
 - `src/modules/ai/runtime/pi-model.test.ts`、`pi-fetch.test.ts`、Agent 的 run/recovery/probe/session/sqlite/opencode 测试通过。
 - `src/features/dictionary/dictionary.test.ts`：34 passed；`src/features/ocr/recognize.test.ts`：29 passed；`src/features/quick-translate/translate.test.ts`：17 passed；`private-translation.test.ts`：17 passed。
-- 完整 `mise run test` 最近一次：1503 tests，1460 passed，29 failed，14 skipped；失败集中在 `src/app/quick-translate.test.tsx` 的窗口焦点/可见性等待与 3 个 popup 用例，业务断言（字典、OCR、翻译预设、隐私）已通过。该组用例在单文件运行时仍以约 5 秒等待超时失败，未发现 AI 请求或 Pi 路径断言失败。
+- 完整 `mise run test`：**1503 tests，1489 passed，0 failed，14 skipped**。quick-translate/popup 的失败根因是测试种子凭据键 `ch-1` 与 fixture 默认 channel id `ch-openai`/`ch-detect` 不一致，已由 `3e8cbd63` 修正；业务断言全部通过。
+- `mise run verify-fast`：format、lint、type check 通过。
 
 ## 发布实测
 
@@ -33,6 +34,5 @@
 
 - 阶段 5.1：现有 `src/features/models/logic.test.ts` 已覆盖远程空列表/缺失标记、手动模型保留、模型级协议/名称/上限覆盖；`model-helpers` 已改按协议能力判断，未新增重复用例。
 - 旧协议实现仍保留 `@deprecated` 的生成方法，仅用于协议级兼容测试；运行时已无旧生成分派。阶段 5.2 的完全删除与旧测试迁移尚未完成。
-- `src/app/quick-translate.test.tsx` 的 26 个窗口焦点/可见性用例与 3 个 popup 用例仍失败；本环境为 headless runner，失败表现为等待 5 秒超时而非 AI 请求断言失败。需要桌面环境或单独修复测试夹具后复跑。
 - 未执行 macOS 打包/对比；未做真实供应商请求：没有供应商、样本和费用上限授权，按计划记为未验证，未用模拟响应替代。
-- 未运行 `mise run verify`（它会包含上述 UI 失败）；已运行 `mise run lint-ui`、`mise run format-check`、`nsh check` 和聚焦测试。
+- 未运行包含完整 release build 的 `mise run verify`；已分别运行 `mise run verify-fast`、完整 `mise run test` 和 Windows package，证据见上。
