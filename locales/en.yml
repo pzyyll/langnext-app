@@ -1446,3 +1446,24 @@ imageTranslation:
   setup:
     openOcr: Open OCR Settings
     openPresets: Manage presets
+agent:
+  probe:
+    title: Document agent probe
+    model: Model
+    preset: Preset
+    scope: Authorized segments
+    scopeValue: "%{authorized} of %{total} · %{source} → %{target}"
+    start: Start
+    cancel: Cancel
+    loading: Loading…
+    unconfigured: Choose a text model and an enabled preset first.
+    status:
+      idle: Ready
+      running: Running
+      done: Done
+      failed: Failed
+      cancelled: Cancelled
+    calls: "%{count} model requests"
+    translated: "%{count} segments translated"
+    elapsed: "%{ms} ms"
+    failure: The task did not finish. Check the model and preset, then try again.

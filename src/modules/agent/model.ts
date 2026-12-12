@@ -52,6 +52,8 @@ export interface CreateAgentModelOptions {
   fetchImpl?: FetchLike;
   /** Target resolver; defaults to the app's private AI client. */
   client?: Pick<AiClient, "resolveRequestTarget">;
+  /** Called once before each outbound model request, for call counting without payloads. */
+  onSend?: () => void;
 }
 
 export interface AgentModel {
@@ -140,6 +142,7 @@ export function createAgentModel(options: CreateAgentModelOptions): AgentModel {
         });
         const replaced = await streamOptions?.onPayload?.(body, chatModel);
         const payload = isPlainObject(replaced) ? replaced : body;
+        options.onSend?.();
         await http.postEventStream(target, payload, {
           signal: streamOptions?.signal,
           timeoutMs: options.timeoutMs,

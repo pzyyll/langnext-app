@@ -1446,3 +1446,24 @@ imageTranslation:
   setup:
     openOcr: 打开 OCR 设置
     openPresets: 管理预设
+agent:
+  probe:
+    title: 文档代理试验
+    model: 模型
+    preset: 预设
+    scope: 授权片段
+    scopeValue: "共 %{total} 段，授权 %{authorized} 段 · %{source} → %{target}"
+    start: 开始
+    cancel: 取消
+    loading: 正在加载…
+    unconfigured: 请先选择一个文本模型和一个已启用的预设。
+    status:
+      idle: 就绪
+      running: 运行中
+      done: 已完成
+      failed: 未完成
+      cancelled: 已取消
+    calls: "模型请求 %{count} 次"
+    translated: "已翻译 %{count} 段"
+    elapsed: "%{ms} 毫秒"
+    failure: 任务未完成。请检查模型与预设后重试。
