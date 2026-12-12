@@ -8,6 +8,7 @@ import { getLanguageLabel, type LanguageId } from "../../../../framework/languag
 import { loadModelsState, modelsStore, resolveSavedModelRequest } from "../../../models/store";
 import type { TranslationPreset } from "../../../presets/types";
 import { presetsStore } from "../../../presets/store";
+import { loadLanguage } from "../../../settings/language";
 import { resumeDocumentAgent, startDocumentAgent } from "../recovery";
 import type { RunDocumentAgentResult } from "../run";
 
@@ -89,7 +90,7 @@ export function ProbeApp() {
 
   void (async () => {
     try {
-      await Promise.all([loadModelsState(), presetsStore.load()]);
+      await Promise.all([loadModelsState(), presetsStore.load(), loadLanguage()]);
     } finally {
       loaded.set(true);
     }
