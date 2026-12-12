@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { createRegistry, defineExtension, defineTool } from "@earendil-works/pi-durable";
+import type { Storage } from "@earendil-works/pi-durable";
 import { LocalDocumentNative } from "langnext-native";
 import type { LanguageId } from "../../../framework/languages";
 import {
@@ -28,11 +29,59 @@ export type DocumentAgentFailureCode =
   | "model"
   | "translation"
   | "incomplete"
-  | "turn-limit";
+  | "turn-limit"
+  | "needs-confirmation"
+  | "configuration"
+  | "unknown-task";
 
 export type RunDocumentAgentResult =
   | { ok: true; translations: DocumentAgentTranslation[] }
-  | { ok: false; cancelled: boolean; code: DocumentAgentFailureCode };
+  | {
+      ok: false;
+      cancelled: boolean;
+      code: DocumentAgentFailureCode;
+      /** For `needs-confirmation`: requests that may already have been sent. */
+      unknownSegmentIds?: readonly string[];
+    };
+
+/**
+ * Translation state that must survive a session, so a resumed task never silently
+ * pays for the same segment twice.
+ */
+export interface TranslationJournal {
+  /** A committed translation for this segment, if any. */
+  committed(segmentId: string): Promise<string | null>;
+  /**
+   * Records the intent to send before the request goes out. `unknown` means an earlier
+   * attempt may still have been delivered, so this invocation must not send again.
+   */
+  begin(segmentId: string): Promise<"ready" | "unknown">;
+  /** Commits the translation and settles the request in one durable step. */
+  complete(segmentId: string, text: string): Promise<void>;
+  /** Settles a request that definitely failed, so a later attempt may send again. */
+  failed(segmentId: string): Promise<void>;
+}
+
+/** A fresh journal for a run that must not persist anything. */
+export function memoryJournal(): TranslationJournal {
+  const translations = new Map<string, string>();
+  const sending = new Set<string>();
+  return {
+    committed: async (segmentId) => translations.get(segmentId) ?? null,
+    begin: async (segmentId) => {
+      if (sending.has(segmentId)) return "unknown";
+      sending.add(segmentId);
+      return "ready";
+    },
+    complete: async (segmentId, text) => {
+      sending.delete(segmentId);
+      translations.set(segmentId, text);
+    },
+    failed: async (segmentId) => {
+      sending.delete(segmentId);
+    },
+  };
+}
 
 export interface RunDocumentAgentInput {
   /** File name, used only to select the native parser. */
@@ -44,6 +93,12 @@ export interface RunDocumentAgentInput {
   targetLanguage: LanguageId;
   /** Source segment IDs the tool may translate; IDs outside it are refused. */
   authorizedSegmentIds: readonly string[];
+  /** Segment IDs to ask the model for; defaults to every authorized ID. */
+  requestedSegmentIds?: readonly string[];
+  /** Durable recovery state; defaults to a fresh in-memory journal. */
+  journal?: TranslationJournal;
+  /** Session persistence; defaults to a private MemoryStorage. */
+  storage?: Storage;
   /** The model and the app channel that reach it. */
   model: CreateAgentModelOptions;
   signal?: AbortSignal;
@@ -57,9 +112,7 @@ interface Segment {
 interface TranslationState {
   readonly segments: Map<string, Segment>;
   readonly authorized: Set<string>;
-  readonly translations: Map<string, string>;
-  /** Segments a preset request was sent for, whether it succeeded or not. */
-  readonly attempted: Set<string>;
+  readonly journal: TranslationJournal;
   translatedCount: number;
   cancelled: boolean;
 }
@@ -109,19 +162,30 @@ function createTranslateTool(
       if (state.cancelled) {
         return { isError: true, output: [textContent("Translation was stopped.")] };
       }
-      const committed = state.translations.get(segmentId);
-      if (committed !== undefined) {
+      const committed = await state.journal.committed(segmentId);
+      if (committed !== null) {
         return {
           output: [textContent(`Segment ${segmentId} already has a committed translation.`)],
         };
       }
-      if (state.attempted.has(segmentId) || state.translatedCount >= 1) {
+      if (state.translatedCount >= 1) {
         return {
           isError: true,
           output: [textContent("No further translation is allowed for this task.")],
         };
       }
-      state.attempted.add(segmentId);
+      const intent = await state.journal.begin(segmentId);
+      if (intent === "unknown") {
+        return {
+          isError: true,
+          output: [
+            textContent(
+              "An earlier attempt for this segment may have been sent; confirm before retrying.",
+            ),
+          ],
+          details: { segmentId, reason: "unknown" },
+        };
+      }
       const result = await translateWithPreset(
         {
           preset,
@@ -132,6 +196,7 @@ function createTranslateTool(
         { privacy: "document", signal: context.abortSignal },
       );
       if (!result.ok) {
+        await state.journal.failed(segmentId);
         if (result.cancelled) state.cancelled = true;
         return {
           isError: true,
@@ -142,18 +207,18 @@ function createTranslateTool(
           ],
         };
       }
-      state.translations.set(segmentId, result.text);
+      await state.journal.complete(segmentId, result.text);
       state.translatedCount += 1;
       return { output: [textContent(`Segment ${segmentId} was translated and committed.`)] };
     },
   });
 }
 
-function promptFor(input: RunDocumentAgentInput, authorized: readonly string[]): string {
+function promptFor(input: RunDocumentAgentInput, requested: readonly string[]): string {
   return [
     "Translate one local document.",
     `Source language: ${input.sourceLanguage}. Target language: ${input.targetLanguage}.`,
-    `Authorized segment IDs: ${authorized.join(", ")}.`,
+    `Authorized segment IDs: ${requested.join(", ")}.`,
     "Call translate_segment once for each authorized segment ID.",
     "Do not translate, quote, or invent text yourself; the tool commits each translation.",
     'Reply "done" after the tool calls.',
@@ -167,9 +232,9 @@ function prepareFailure(status: string): DocumentAgentFailureCode {
 }
 
 /**
- * Runs one bounded document task in memory: the native parser owns the source, the tool
- * translates only authorized segments through the configured preset, and the model only
- * chooses which segment IDs to translate.
+ * Runs one bounded document task: the native parser owns the source, the tool
+ * translates only authorized segments through the configured preset, and the model
+ * only chooses which segment IDs to translate.
  */
 export async function runDocumentAgent(
   input: RunDocumentAgentInput,
@@ -187,15 +252,36 @@ export async function runDocumentAgent(
     LocalDocumentNative.release(handle);
     return failure("unauthorized");
   }
+  const requested = input.requestedSegmentIds ?? authorized;
+  if (requested.some((id) => !authorized.includes(id))) {
+    LocalDocumentNative.release(handle);
+    return failure("unauthorized");
+  }
 
+  const journal = input.journal ?? memoryJournal();
   const state: TranslationState = {
     segments,
     authorized: new Set(authorized),
-    translations: new Map(),
-    attempted: new Set(),
+    journal,
     translatedCount: 0,
     cancelled: false,
   };
+
+  const finish = async (): Promise<RunDocumentAgentResult> => {
+    const translations = await Promise.all(
+      authorized.map(async (id) => ({ id, text: (await journal.committed(id)) ?? "" })),
+    );
+    if (translations.some((translation) => translation.text.length === 0)) {
+      return failure("incomplete");
+    }
+    return { ok: true, translations };
+  };
+
+  if (requested.length === 0) {
+    LocalDocumentNative.release(handle);
+    return finish();
+  }
+
   const tool = createTranslateTool(state, input.preset, input.sourceLanguage, input.targetLanguage);
   const registry = createRegistry();
   registry.install(defineExtension({ name: "document-translation-agent", tools: [tool] }));
@@ -208,6 +294,7 @@ export async function runDocumentAgent(
     session = await openAgentSession({
       registry,
       models: agentModel.models,
+      ...(input.storage ? { storage: input.storage } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
     });
     session.resume();
@@ -221,7 +308,7 @@ export async function runDocumentAgent(
       },
     });
     const submission = await root.submit(
-      { type: "input", content: promptFor(input, authorized) },
+      { type: "input", content: promptFor(input, requested) },
       context,
     );
     const settled = await submission.wait(context);
@@ -229,11 +316,7 @@ export async function runDocumentAgent(
     if (settled.status !== "done") {
       return failure(settled.reason === "turn_limit" ? "turn-limit" : "model");
     }
-    const translations = authorized.map((id) => ({ id, text: state.translations.get(id) ?? "" }));
-    if (translations.some((translation) => translation.text.length === 0)) {
-      return failure("incomplete");
-    }
-    return { ok: true, translations };
+    return await finish();
   } catch {
     return failure("model", input.signal?.aborted === true || state.cancelled);
   } finally {

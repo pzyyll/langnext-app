@@ -1455,6 +1455,8 @@ agent:
     scopeValue: "%{authorized} of %{total} · %{source} → %{target}"
     start: Start
     cancel: Cancel
+    resume: Resume
+    confirm: Confirm resend
     loading: Loading…
     unconfigured: Choose a text model and an enabled preset first.
     status:
@@ -1463,7 +1465,9 @@ agent:
       done: Done
       failed: Failed
       cancelled: Cancelled
+      needsConfirmation: Needs confirmation
     calls: "%{count} model requests"
     translated: "%{count} segments translated"
     elapsed: "%{ms} ms"
+    pending: "%{count} requests may already have been sent"
     failure: The task did not finish. Check the model and preset, then try again.

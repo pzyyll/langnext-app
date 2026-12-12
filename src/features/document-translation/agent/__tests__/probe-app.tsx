@@ -8,7 +8,8 @@ import { getLanguageLabel, type LanguageId } from "../../../../framework/languag
 import { loadModelsState, modelsStore, resolveSavedModelRequest } from "../../../models/store";
 import type { TranslationPreset } from "../../../presets/types";
 import { presetsStore } from "../../../presets/store";
-import { runDocumentAgent } from "../run";
+import { resumeDocumentAgent, startDocumentAgent } from "../recovery";
+import type { RunDocumentAgentResult } from "../run";
 
 initializeAiModules();
 
@@ -20,7 +21,7 @@ const SAMPLE_BYTES = new TextEncoder().encode(SAMPLE);
 const SOURCE_LANGUAGE = "en" as LanguageId;
 const TARGET_LANGUAGE = "zh" as LanguageId;
 
-type ProbeStatus = "idle" | "running" | "done" | "failed" | "cancelled";
+type ProbeStatus = "idle" | "running" | "done" | "failed" | "cancelled" | "needs-confirmation";
 
 function engineLabel(preset: TranslationPreset): string {
   switch (preset.engine.kind) {
@@ -39,9 +40,11 @@ function engineLabel(preset: TranslationPreset): string {
 
 function ProbeApp() {
   const loaded = signal(false);
+  const databasePath = `${process.dataDir ?? "target/agent-probe"}/agent-probe/probe-${crypto.randomUUID()}.sqlite3`;
   const status = signal<ProbeStatus>("idle");
   const modelRequests = signal(0);
   const translated = signal(0);
+  const pending = signal(0);
   const elapsed = signal(0);
   const totalSegments = signal(0);
   let controller: AbortController | null = null;
@@ -63,7 +66,7 @@ function ProbeApp() {
     const current = preset();
     return current ? `${current.name} · ${engineLabel(current)}` : null;
   });
-  const authorized = computed(() => (totalSegments() > 0 ? 1 : 0));
+  const authorized = computed(() => totalSegments());
   const canStart = computed(
     () => loaded() && model() !== null && preset() !== null && status() !== "running",
   );
@@ -77,6 +80,8 @@ function ProbeApp() {
         return t("agent.probe.status.failed");
       case "cancelled":
         return t("agent.probe.status.cancelled");
+      case "needs-confirmation":
+        return t("agent.probe.status.needsConfirmation");
       default:
         return t("agent.probe.status.idle");
     }
@@ -95,27 +100,93 @@ function ProbeApp() {
     }
   })();
 
-  async function start() {
+  async function configuration() {
     const currentModel = model();
     const currentPreset = preset();
-    if (!loaded() || !currentModel || !currentPreset || status() === "running") return;
+    if (!loaded() || !currentModel || !currentPreset) return null;
     const resolution = await resolveSavedModelRequest(currentModel.id);
-    if (!resolution.ok) {
-      status.set("failed");
-      return;
-    }
+    if (!resolution.ok) return null;
     const prepared = await LocalDocumentNative.prepare(SAMPLE_NAME, SAMPLE_BYTES);
     if (prepared.status !== "ready" || prepared.handle == null || prepared.segments == null) {
-      status.set("failed");
-      return;
+      return null;
     }
     const ids = prepared.segments.map((segment) => segment.id);
     LocalDocumentNative.release(prepared.handle);
-    if (ids.length === 0) {
+    if (ids.length === 0) return null;
+    return {
+      ids,
+      preset: currentPreset,
+      model: {
+        providerTypeId: resolution.connection.providerTypeId,
+        protocolId: resolution.connection.protocolId,
+        baseUrl: resolution.connection.baseUrl,
+        credential: resolution.connection.credential,
+        modelId: resolution.modelKey,
+        maxOutputTokens: resolution.maxTokens ?? null,
+        onSend: () => modelRequests.update((count) => count + 1),
+      },
+    };
+  }
+
+  function finish(result: RunDocumentAgentResult, startedAt: number) {
+    elapsed.set(Date.now() - startedAt);
+    if (result.ok) {
+      translated.set(result.translations.length);
+      pending.set(0);
+      status.set("done");
+      return;
+    }
+    if (result.code === "needs-confirmation") {
+      pending.set(result.unknownSegmentIds?.length ?? 0);
+      status.set("needs-confirmation");
+      return;
+    }
+    status.set(result.cancelled ? "cancelled" : "failed");
+  }
+
+  async function start() {
+    if (status() === "running") return;
+    const current = await configuration();
+    if (!current) {
       status.set("failed");
       return;
     }
+    status.set("running");
+    modelRequests.set(0);
+    translated.set(0);
+    pending.set(0);
+    elapsed.set(0);
+    controller = new AbortController();
+    const startedAt = Date.now();
+    try {
+      finish(
+        await startDocumentAgent({
+          databasePath,
+          name: SAMPLE_NAME,
+          bytes: SAMPLE_BYTES,
+          preset: current.preset,
+          sourceLanguage: SOURCE_LANGUAGE,
+          targetLanguage: TARGET_LANGUAGE,
+          authorizedSegmentIds: current.ids.slice(0, 1),
+          signal: controller.signal,
+          model: current.model,
+        }),
+        startedAt,
+      );
+    } catch {
+      status.set("failed");
+    } finally {
+      controller = null;
+    }
+  }
 
+  async function resume(confirmUnknown: boolean) {
+    if (status() === "running") return;
+    const current = await configuration();
+    if (!current) {
+      status.set("failed");
+      return;
+    }
     status.set("running");
     modelRequests.set(0);
     translated.set(0);
@@ -123,31 +194,21 @@ function ProbeApp() {
     controller = new AbortController();
     const startedAt = Date.now();
     try {
-      const result = await runDocumentAgent({
-        name: SAMPLE_NAME,
-        bytes: SAMPLE_BYTES,
-        preset: currentPreset,
-        sourceLanguage: SOURCE_LANGUAGE,
-        targetLanguage: TARGET_LANGUAGE,
-        authorizedSegmentIds: ids.slice(0, 1),
-        signal: controller.signal,
-        model: {
-          providerTypeId: resolution.connection.providerTypeId,
-          protocolId: resolution.connection.protocolId,
-          baseUrl: resolution.connection.baseUrl,
-          credential: resolution.connection.credential,
-          modelId: resolution.modelKey,
-          maxOutputTokens: resolution.maxTokens ?? null,
-          onSend: () => modelRequests.update((count) => count + 1),
-        },
-      });
-      elapsed.set(Date.now() - startedAt);
-      if (result.ok) {
-        translated.set(result.translations.length);
-        status.set("done");
-      } else {
-        status.set(result.cancelled ? "cancelled" : "failed");
-      }
+      finish(
+        await resumeDocumentAgent({
+          databasePath,
+          name: SAMPLE_NAME,
+          bytes: SAMPLE_BYTES,
+          preset: current.preset,
+          sourceLanguage: SOURCE_LANGUAGE,
+          targetLanguage: TARGET_LANGUAGE,
+          authorizedSegmentIds: current.ids,
+          confirmUnknown,
+          signal: controller.signal,
+          model: current.model,
+        }),
+        startedAt,
+      );
     } catch {
       status.set("failed");
     } finally {
@@ -214,7 +275,25 @@ function ProbeApp() {
         >
           <Text>{t("agent.probe.cancel")}</Text>
         </Button>
+        <Button
+          testID="probe-resume"
+          variant="outline"
+          disabled={!canStart()}
+          onPress={() => void resume(false)}
+        >
+          <Text>{t("agent.probe.resume")}</Text>
+        </Button>
       </View>
+      <If when={status() === "needs-confirmation"}>
+        <Button
+          testID="probe-confirm"
+          variant="primary"
+          disabled={!canStart()}
+          onPress={() => void resume(true)}
+        >
+          <Text>{t("agent.probe.confirm")}</Text>
+        </Button>
+      </If>
       <Card variant="subtle" class="gap-2 p-4">
         <Text testID="probe-status" class="text-sm font-medium text-foreground">
           {statusText()}
@@ -228,6 +307,11 @@ function ProbeApp() {
         <Text testID="probe-elapsed" class="text-sm text-muted-foreground">
           {t("agent.probe.elapsed", { ms: elapsed() })}
         </Text>
+        <If when={status() === "needs-confirmation"}>
+          <Text testID="probe-pending" class="text-sm text-destructive">
+            {t("agent.probe.pending", { count: pending() })}
+          </Text>
+        </If>
       </Card>
       <If when={status() === "failed"}>
         <Text testID="probe-failure" class="text-sm text-destructive">
