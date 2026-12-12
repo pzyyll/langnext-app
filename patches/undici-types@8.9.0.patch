@@ -1,0 +1,57 @@
+diff --git a/content-type.d.ts b/content-type.d.ts
+index f2a87f1b7518f72d94894b21fbfe96b7d0264ab3..0b1956c68caa85ba072511dac2e356689df78967 100644
+--- a/content-type.d.ts
++++ b/content-type.d.ts
+@@ -1,4 +1,3 @@
+-/// <reference types="node" />
+ 
+ interface MIMEType {
+   type: string
+diff --git a/cookies.d.ts b/cookies.d.ts
+index d8dc1f60c572019b49e6bceedc028f9b9c880576..86bae6f7dc824188bd2da289d206c31a79d64144 100644
+--- a/cookies.d.ts
++++ b/cookies.d.ts
+@@ -1,4 +1,3 @@
+-/// <reference types="node" />
+ 
+ import type { Headers } from './fetch'
+ 
+diff --git a/fetch.d.ts b/fetch.d.ts
+index df9218ada5073b6aedcf18a8140051acc6c50482..9c8ca1705a06394483e66a369385ffd62d141edb 100644
+--- a/fetch.d.ts
++++ b/fetch.d.ts
+@@ -1,6 +1,5 @@
+ // based on https://github.com/Ethan-Arrowood/undici-fetch/blob/249269714db874351589d2d364a0645d5160ae71/index.d.ts (MIT license)
+ // and https://github.com/node-fetch/node-fetch/blob/914ce6be5ec67a8bab63d68510aabf07cb818b6d/index.d.ts (MIT license)
+-/// <reference types="node" />
+ 
+ import { Blob } from 'node:buffer'
+ import { URL, URLSearchParams } from 'node:url'
+diff --git a/formdata.d.ts b/formdata.d.ts
+index b9819a7e725d49044f46696be590d332a58cfca7..4e7ada8f9afdde877ced756006dc42f7980c2469 100644
+--- a/formdata.d.ts
++++ b/formdata.d.ts
+@@ -1,5 +1,4 @@
+ // Based on https://github.com/octet-stream/form-data/blob/2d0f0dc371517444ce1f22cdde13f51995d0953a/lib/FormData.ts (MIT)
+-/// <reference types="node" />
+ 
+ import { File } from 'node:buffer'
+ import { SpecIterableIterator } from './fetch'
+diff --git a/patch.d.ts b/patch.d.ts
+index 8f7acbb069eb7249b7cc75bb7decd843e6471ebb..9f000a1854ca6ced2034b6db2cfd540b8172da92 100644
+--- a/patch.d.ts
++++ b/patch.d.ts
+@@ -1,4 +1,3 @@
+-/// <reference types="node" />
+ 
+ // See https://github.com/nodejs/undici/issues/1740
+ 
+diff --git a/websocket.d.ts b/websocket.d.ts
+index d48b9dadc0129a6d41991744fec2cb63a84b3355..d4f7bef337a2d1c140361710aba705e7fbd2249a 100644
+--- a/websocket.d.ts
++++ b/websocket.d.ts
+@@ -1,4 +1,3 @@
+-/// <reference types="node" />
+ 
+ import type { Blob } from 'node:buffer'
+ import type { ReadableStream, WritableStream } from 'node:stream/web'

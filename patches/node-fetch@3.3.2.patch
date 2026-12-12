@@ -1,0 +1,9 @@
+diff --git a/@types/index.d.ts b/@types/index.d.ts
+index 274ca03a837fbbf88f6be7d59dfdd4b67c2c1bca..9feee9e8888703a4d8742c4d82e7695eb7d4ffa9 100644
+--- a/@types/index.d.ts
++++ b/@types/index.d.ts
+@@ -1,4 +1,3 @@
+-/// <reference types="node" />
+ 
+ import {RequestOptions} from 'http';
+ import {FormData} from 'formdata-polyfill/esm.min.js';
