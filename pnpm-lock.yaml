@@ -163,6 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@earendil-works/pi-ai@1.10.0': 047101d44a1a797668e218c4c866f86dc7778c4a928afbffad879fb48bf137c8
   node-fetch@3.3.2: d71f247802796c33ecbd37dea13b9dafb58ac93f7908eff850f27b4f7ff12f99
   undici-types@8.9.0: 310e18094e0cfacdd9aaa0470a16c0d18d4e21a01db1c5c5d8618d103713caaf
 
@@ -175,7 +176,7 @@ importers:
         version: 1.10.0(ws@8.23.2)
       '@earendil-works/pi-ai':
         specifier: 1.10.0
-        version: 1.10.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.2)
+        version: 1.10.0(patch_hash=047101d44a1a797668e218c4c866f86dc7778c4a928afbffad879fb48bf137c8)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.2)
       '@earendil-works/pi-durable':
         specifier: 1.10.0
         version: 1.10.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.2)
@@ -1103,7 +1104,7 @@ snapshots:
     optionalDependencies:
       ws: 8.23.2
 
-  '@earendil-works/pi-ai@1.10.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.2)':
+  '@earendil-works/pi-ai@1.10.0(patch_hash=047101d44a1a797668e218c4c866f86dc7778c4a928afbffad879fb48bf137c8)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.2)':
     dependencies:
       '@anthropic-ai/sdk': 0.129.0
       '@aws-sdk/client-bedrock-runtime': 3.1127.0
@@ -1136,7 +1137,7 @@ snapshots:
   '@earendil-works/pi-durable@1.10.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.2)':
     dependencies:
       '@earendil-works/chord': 1.10.0(ws@8.23.2)
-      '@earendil-works/pi-ai': 1.10.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.2)
+      '@earendil-works/pi-ai': 1.10.0(patch_hash=047101d44a1a797668e218c4c866f86dc7778c4a928afbffad879fb48bf137c8)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.2)
       '@earendil-works/pi-codemode': 1.10.0
       '@earendil-works/pi-images': 0.1.1
       '@earendil-works/pi-schema': 1.10.0
