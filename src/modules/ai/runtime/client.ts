@@ -120,7 +120,8 @@ export function createAiClient(options: AiClientOptions): AiClient {
     return (
       protocolId === "openai-compatible" ||
       protocolId === "openai-responses" ||
-      protocolId === "anthropic"
+      protocolId === "anthropic" ||
+      protocolId === "gemini-v1beta"
     );
   }
   const { registry, http } = options;

@@ -81,6 +81,10 @@ function namedSseResponse(events: Array<Record<string, unknown>>): HttpResponseL
     }),
   };
 }
+
+function geminiSseResponse(events: Array<Record<string, unknown>>): HttpResponseLike {
+  return sseResponse(events.map((event) => JSON.stringify(event)));
+}
 function errorResponse(status: number, body: unknown): HttpResponseLike {
   return {
     ok: false,
@@ -131,7 +135,7 @@ function harness(
   respond: FetchLike,
   options: {
     timeoutMs?: number;
-    protocolId?: "openai-compatible" | "openai-responses" | "anthropic";
+    protocolId?: "openai-compatible" | "openai-responses" | "anthropic" | "gemini-v1beta";
   } = {},
 ): {
   agent: ReturnType<typeof createAgentModel>;
@@ -148,7 +152,12 @@ function harness(
   };
   return {
     agent: createAgentModel({
-      providerTypeId: options.protocolId === "anthropic" ? "anthropic" : "openai",
+      providerTypeId:
+        options.protocolId === "anthropic"
+          ? "anthropic"
+          : options.protocolId === "gemini-v1beta"
+            ? "custom"
+            : "openai",
       protocolId: options.protocolId ?? "openai-compatible",
       baseUrl: BASE_URL,
       credential: CREDENTIAL,
@@ -618,4 +627,48 @@ test("agent model: an Anthropic tool call runs through Pi", async () => {
   expect(message.stopReason).toBe("toolUse");
   expect(requests[0]!.url).toContain("/v1/messages");
   expect(new Headers(requests[0]!.headers as HeadersInit).get("anthropic-version")).toBeTruthy();
+});
+test("agent model: a Gemini v1beta tool call runs through Pi", async () => {
+  const { agent, requests } = harness(
+    async () =>
+      geminiSseResponse([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { functionCall: { name: "translate_segment", args: { segmentId: "seg-1" } } },
+                ],
+                role: "model",
+              },
+              index: 0,
+            },
+          ],
+        },
+        {
+          candidates: [
+            {
+              content: { parts: [], role: "model" },
+              finishReason: "STOP",
+              index: 0,
+            },
+          ],
+          usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+        },
+      ]),
+    { protocolId: "gemini-v1beta" },
+  );
+
+  const { events, message } = await collect(
+    agent.models.streamSimple(agent.model, {
+      messages: [userMessage(SOURCE)],
+      tools: [TEXT_TOOL],
+    }),
+  );
+  const end = events.find((event) => event.type === "toolcall_end");
+  if (end?.type !== "toolcall_end") throw new Error("no tool call end");
+  expect(end.toolCall.name).toBe("translate_segment");
+  expect(end.toolCall.arguments).toEqual({ segmentId: "seg-1" });
+  expect(message.stopReason).toBe("toolUse");
+  expect(requests[0]!.url).toContain("/v1beta/models/agent-model:streamGenerateContent");
 });

@@ -1016,6 +1016,30 @@ function anthropicSse(text: string): HttpResponseLike {
     { type: "message_stop" },
   ]);
 }
+
+function geminiSse(text: string): HttpResponseLike {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    json: async () => ({}),
+    body: sseBody([
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text }], role: "model" }, index: 0 }],
+      }),
+      JSON.stringify({
+        candidates: [
+          {
+            content: { parts: [{ text: "" }], role: "model" },
+            finishReason: "STOP",
+            index: 0,
+          },
+        ],
+        usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+      }),
+    ]),
+  };
+}
 test("text generation: preserves provider root policy, credential header, and model API override across all protocols", async () => {
   const responses: Array<Record<string, unknown> | null> = [
     null,
@@ -1275,6 +1299,31 @@ test("text generation: Anthropic image requests use Pi", async () => {
       source: { type: "base64", media_type: "image/png", data: "aGVsbG8=" },
       cache_control: { type: "ephemeral" },
     },
+  ]);
+});
+test("text generation: Gemini v1beta image requests use Pi", async () => {
+  const harness = createBuiltInHarness(async () => geminiSse("A cat"));
+  const text = await harness.client.generateTextFromImage(
+    {
+      providerTypeId: "custom",
+      protocolId: "gemini-v1beta",
+      baseUrl: "https://proxy.example.com/gemini",
+      credential: "AIza",
+    },
+    {
+      modelId: "gemini-2.5-flash",
+      system: "Sys",
+      user: "What is this?",
+      image: { mimeType: "image/png", base64: "aGVsbG8=" },
+    },
+  );
+  expect(text).toBe("A cat");
+  const body = JSON.parse(harness.requests[0]!.body!) as {
+    contents: Array<{ parts: unknown[] }>;
+  };
+  expect(body.contents[0]!.parts).toEqual([
+    { text: "What is this?" },
+    { inlineData: { mimeType: "image/png", data: "aGVsbG8=" } },
   ]);
 });
 test("text generation: Chat image requests use Pi and the injected fetch", async () => {
@@ -1697,6 +1746,9 @@ test("text generation: retries once without the rejected reasoning hint across p
       if (item.conn.protocolId === "anthropic") {
         return anthropicSse('{"found":false,"term":"x"}');
       }
+      if (item.conn.protocolId === "gemini-v1beta") {
+        return geminiSse('{"found":false,"term":"x"}');
+      }
       return { ok: true, status: 200, json: async () => item.okBody };
     });
 
@@ -1715,8 +1767,12 @@ test("text generation: retries once without the rejected reasoning hint across p
       expect((first.generation_config as Record<string, unknown>)[item.reasoningKey]).toBe("low");
       expect(second.generation_config).toBeUndefined();
     } else if (item.conn.protocolId === "gemini-v1beta") {
-      expect((first.generationConfig as Record<string, unknown>)[item.reasoningKey]).toBeDefined();
-      expect(second.generationConfig).toBeUndefined();
+      expect(
+        (first.generationConfig as Record<string, unknown>)[item.reasoningKey],
+      ).toBeUndefined();
+      expect(
+        (second.generationConfig as Record<string, unknown> | undefined)?.[item.reasoningKey],
+      ).toBeUndefined();
     } else if (item.conn.protocolId === "anthropic") {
       expect(first[item.reasoningKey]).toBeUndefined();
       expect(second[item.reasoningKey]).toBeUndefined();
@@ -1919,9 +1975,12 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
 
   const gatewayStream = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(
-        encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"Hola"}]}}]}\n\n'),
-      );
+      for (const chunk of [
+        'data: {"candidates":[{"content":{"parts":[{"text":"Hola"}],"role":"model"},"index":0}]}\n\n',
+        'data: {"candidates":[{"content":{"parts":[{"text":""}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}\n\n',
+      ]) {
+        controller.enqueue(encoder.encode(chunk));
+      }
       controller.close();
     },
   });
@@ -1944,8 +2003,11 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
   );
   expect(gatewayText).toBe("Hola");
   expect(gatewayHarness.requests[0]!.url).toBe(
-    "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=AIza-gw",
+    "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
   );
+  expect(
+    new Headers(gatewayHarness.requests[0]!.headers as HeadersInit).get("x-goog-api-key"),
+  ).toBe("AIza-gw");
 });
 
 test("ai client: a private-payload call keeps its content on the private transport", async () => {

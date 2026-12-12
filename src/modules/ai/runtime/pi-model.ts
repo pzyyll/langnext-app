@@ -17,6 +17,10 @@ import {
   stream as anthropicStream,
   streamSimple as anthropicStreamSimple,
 } from "@earendil-works/pi-ai/api/anthropic-messages";
+import {
+  stream as googleStream,
+  streamSimple as googleStreamSimple,
+} from "@earendil-works/pi-ai/api/google-generative-ai";
 import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { DEEPSEEK_MODELS } from "@earendil-works/pi-ai/providers/deepseek.models";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
@@ -83,6 +87,11 @@ function protectedStream(
 }
 
 /** Each route owns its provider and transport, even when two channels share an id in Pi. */
+function googleBaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  return /\/v1beta$/i.test(trimmed) ? trimmed : `${trimmed}/v1beta`;
+}
+
 export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = aiRegistry) {
   installStructuredClone();
   const operation = { kind: "model", modelId: options.modelId } as const;
@@ -131,7 +140,21 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
                 options?: SimpleStreamOptions,
               ) => AssistantMessageEventStream,
             }
-          : null;
+          : protocol.id === "gemini-v1beta"
+            ? {
+                api: "google-generative-ai" as const,
+                stream: googleStream as (
+                  model: Model<Api>,
+                  context: TranscriptContext,
+                  options?: StreamOptions,
+                ) => AssistantMessageEventStream,
+                streamSimple: googleStreamSimple as (
+                  model: Model<Api>,
+                  context: TranscriptContext,
+                  options?: SimpleStreamOptions,
+                ) => AssistantMessageEventStream,
+              }
+            : null;
   if (!binding) throw unsupportedProtocol();
   const { baseUrl, credential } = connection;
   if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
@@ -147,7 +170,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     id,
     name: options.displayName ?? known?.name ?? id,
     provider: provider.id,
-    baseUrl,
+    baseUrl: binding.api === "google-generative-ai" ? googleBaseUrl(baseUrl) : baseUrl,
     input: known?.input ?? ["text", "image"],
     reasoning: known?.reasoning ?? false,
     cost: known?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -174,7 +197,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
   models.setProvider(
     createProvider<Api>({
       id: model.provider,
-      baseUrl,
+      baseUrl: model.baseUrl,
       models: [model],
       auth: {
         apiKey: {
