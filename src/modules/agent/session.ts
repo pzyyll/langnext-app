@@ -12,6 +12,7 @@ import type {
   Report,
   SessionEnd,
   SetTimer,
+  Storage,
 } from "@earendil-works/pi-durable";
 
 /** The message an aborted session open rejects with. */
@@ -25,10 +26,12 @@ export class AgentSessionCancelledError extends Error {
   }
 }
 
-/** Host options for one in-memory agent session; every one but `signal` has a built-in default. */
+/** Host options for one agent session; every one but `signal` has a built-in default. */
 export interface OpenAgentSessionOptions {
   /** Cancels opening and later conversation creation; closing still runs. */
   signal?: AbortSignal;
+  /** Persistence; defaults to a private `MemoryStorage`. The session closes it. */
+  storage?: Storage;
   /** Model access; defaults to an empty pi-ai collection. */
   models?: Models | (() => Models);
   /** Extension registry; defaults to the built-in tasks only. */
@@ -41,10 +44,7 @@ export interface OpenAgentSessionOptions {
   onReport?: (report: Report) => void;
 }
 
-/**
- * One open agent session over its own private `MemoryStorage`. Nothing is persisted, and a
- * closed session is never reopened: a caller that needs a new session opens a new one.
- */
+/** One open agent session over its own storage; a closed session is never reopened. */
 export interface AgentSession {
   readonly harness: Harness;
   /** The reserved root conversation, created on first use. */
@@ -58,8 +58,8 @@ export interface AgentSession {
 }
 
 /**
- * Opens a session that runs entirely in memory. It holds its own storage, so two sessions
- * never share state, and a cancellation or a failure closes what was opened.
+ * Opens a session over `storage` (memory by default). Each call owns its storage, so two
+ * sessions never share state, and a cancellation or a failure closes what was opened.
  */
 export async function openAgentSession(
   options: OpenAgentSessionOptions = {},
@@ -68,7 +68,7 @@ export async function openAgentSession(
   if (signal?.aborted) throw new AgentSessionCancelledError();
   installStructuredClone();
 
-  const storage = new MemoryStorage();
+  const storage = options.storage ?? new MemoryStorage();
   const context = signal ? withAbortSignal(signal, BACKGROUND_CONTEXT) : BACKGROUND_CONTEXT;
   const harnessOptions: HarnessOptions = {
     models: options.models ?? createModels(),
