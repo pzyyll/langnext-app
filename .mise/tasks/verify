@@ -3,8 +3,6 @@
 set -euo pipefail
 
 node .mise/scripts/generate-dictionary-validator.mjs --check
-mise run format-check
-mise run lint
-mise run check
+mise run verify-fast
 mise run test
 mise run build

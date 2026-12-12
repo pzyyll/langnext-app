@@ -67,7 +67,19 @@ All project commands are in `.mise/tasks/`.
 | `mise run verify`                      | Run formatting, lint, type checks, tests, and build. |
 | `mise run package -- --target windows` | Package the app for Windows.                         |
 
-For edits limited to prose or plain-text files (such as Markdown or `.txt` docs with no code, locale, or config changes), run `mise run format-check` as the sole verification step and stop there; reserve `mise run check`, `mise run test`, and `mise run verify` for code, locale, or configuration changes.
+### Verification
+
+Choose checks by impact, not by commit. Use the smallest set that covers all changes. Repeat a passed check only if a later edit affects its result.
+
+- Prose or plain text only: run `mise run format-check` and stop.
+- UI copy or locales: run `mise run format-check` and `mise run check`. Test affected behavior if labels or keys changed.
+- Local TS or TSX changes: run `mise run lint-ui`, `mise run check`, and `mise run test-file -- <file-or-directory>` for the affected area. NSH also runs Cargo tests.
+- Local Rust changes: run `mise run format-check`, `mise run lint-native`, and `mise run test-native -- <filter>`. Confirm that the filter ran the intended tests. Omit the filter to run all native tests.
+- Task or script changes: check syntax and exercise the affected commands. Run the relevant script tests.
+- Shared code, cross-module changes, or unclear impact: run `mise run verify-fast` (format, lint, and type checks), then `mise run test`.
+- Dictionary validator inputs: also run `node .mise/scripts/generate-dictionary-validator.mjs --check`.
+
+Reserve `mise run verify` for build, dependency, or packaging changes, release preparation, or an explicit request. It includes the validator check, `verify-fast`, tests, and a release build. Report checks run and material coverage gaps.
 
 File tasks run under the `bash` mise picks, and on Windows that shell must come from the same MSYS installation as the `sed`, `grep` and `tr` on `PATH`: when the two differ, backslashes in task arguments are dropped and `sed -n 's/a\.b/X/p'` silently matches nothing. `mise.local.toml` pins `MISE_BASH_PATH` for this machine.
 

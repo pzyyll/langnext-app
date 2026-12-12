@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Check formatting, lint, and types without tests or a release build."
+set -euo pipefail
+
+mise run format-check
+mise run lint
+mise run check
