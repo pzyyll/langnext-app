@@ -1,6 +1,5 @@
 import type { TranslationKey } from "nsh/i18n";
 import type { ProviderProtocolError } from "./errors";
-import type { StructuredOutputRequest } from "./json-schema";
 import type { RemoteModelRecord } from "./model";
 
 /** An open wire-protocol identifier, validated when a module registers and when used. */
@@ -24,11 +23,6 @@ export interface TextGenerationRequest {
   maxOutputTokens?: number | null;
   /** Asks the model to skip reasoning or thinking where the protocol can turn it off. */
   disableReasoning?: boolean;
-}
-
-/** Buffered text-generation request that may ask the provider for native JSON Schema output. */
-export interface BufferedTextGenerationRequest extends TextGenerationRequest {
-  structuredOutput?: StructuredOutputRequest;
 }
 
 export interface ImageInput {
@@ -115,7 +109,7 @@ export interface ProtocolDefinition {
   ): Promise<RemoteModelRecord[]>;
   generateText?(
     connection: ProtocolConnection,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string>;
   /**

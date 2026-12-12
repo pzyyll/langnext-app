@@ -1,6 +1,5 @@
 import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
-import type { StructuredOutputRequest } from "../contracts/json-schema";
 import { createJsonHttpClient } from "../runtime/http";
 import type { FetchLike, HttpResponseLike } from "../../../services/http";
 import { anthropicProtocol } from "./anthropic";
@@ -432,53 +431,11 @@ test("text generation: Chat Completions sends messages and returns Bonjour", asy
   });
 });
 
-const TEST_STRUCTURED_OUTPUT: StructuredOutputRequest = {
-  name: "dictionary_entry",
-  schema: {
-    type: "object",
-    additionalProperties: false,
-    required: ["found", "term"],
-    properties: {
-      found: { type: "boolean" },
-      term: { type: "string" },
-    },
-  },
+const legacyOptions = {
+  structuredOutput: { name: "entry", schema: { type: "object" } },
 };
 
-test("text generation: Chat Completions sends a strict json_schema response_format", async () => {
-  const log: RequestLog[] = [];
-  const http = createJsonHttpClient({
-    fetchImpl: fixedFetch(
-      {
-        choices: [{ message: { content: '{"found":false,"term":"x"}' }, finish_reason: "stop" }],
-      },
-      log,
-    ),
-  });
-
-  const text = await openAIChatProtocol.generateText!(
-    { baseUrl: "https://proxy.example.com/ai/v1", credential: "sk-dummy" },
-    {
-      modelId: "gpt-4.1",
-      system: "Lookup",
-      user: "x",
-      structuredOutput: TEST_STRUCTURED_OUTPUT,
-    },
-    { http },
-  );
-
-  expect(text).toBe('{"found":false,"term":"x"}');
-  expect(JSON.parse(log[0]!.body!).response_format).toEqual({
-    type: "json_schema",
-    json_schema: {
-      name: "dictionary_entry",
-      schema: TEST_STRUCTURED_OUTPUT.schema,
-      strict: true,
-    },
-  });
-});
-
-test("text generation: Chat Completions omits response_format when structuredOutput is undefined", async () => {
+test("text generation: Chat ignores legacy response format options", async () => {
   const log: RequestLog[] = [];
   const http = createJsonHttpClient({
     fetchImpl: fixedFetch({ choices: [{ message: { content: "Bonjour" } }] }, log),
@@ -486,7 +443,7 @@ test("text generation: Chat Completions omits response_format when structuredOut
 
   await openAIChatProtocol.generateText!(
     { baseUrl: "https://proxy.example.com/ai/v1", credential: "sk-dummy" },
-    { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
+    { modelId: "gpt-4.1", system: "Sys", user: "Hello", ...legacyOptions },
     { http },
   );
 
@@ -544,47 +501,7 @@ test("text generation: Responses sends instructions and input and returns Bonjou
   });
 });
 
-test("text generation: Responses sends a strict text.format", async () => {
-  const log: RequestLog[] = [];
-  const http = createJsonHttpClient({
-    fetchImpl: fixedFetch(
-      {
-        status: "completed",
-        output: [
-          {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "output_text", text: '{"found":false,"term":"x"}' }],
-          },
-        ],
-      },
-      log,
-    ),
-  });
-
-  const text = await openAIResponsesProtocol.generateText!(
-    { baseUrl: "https://gateway.example.com/ai/v1", credential: "sk-dummy" },
-    {
-      modelId: "gpt-4.1",
-      system: "Lookup",
-      user: "x",
-      structuredOutput: TEST_STRUCTURED_OUTPUT,
-    },
-    { http },
-  );
-
-  expect(text).toBe('{"found":false,"term":"x"}');
-  expect(JSON.parse(log[0]!.body!).text).toEqual({
-    format: {
-      type: "json_schema",
-      name: "dictionary_entry",
-      schema: TEST_STRUCTURED_OUTPUT.schema,
-      strict: true,
-    },
-  });
-});
-
-test("text generation: Responses omits text.format when structuredOutput is undefined", async () => {
+test("text generation: Responses ignores legacy response format options", async () => {
   const log: RequestLog[] = [];
   const http = createJsonHttpClient({
     fetchImpl: fixedFetch(
@@ -595,7 +512,7 @@ test("text generation: Responses omits text.format when structuredOutput is unde
 
   await openAIResponsesProtocol.generateText!(
     { baseUrl: "https://gateway.example.com/ai/v1", credential: "sk-dummy" },
-    { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
+    { modelId: "gpt-4.1", system: "Sys", user: "Hello", ...legacyOptions },
     { http },
   );
 
@@ -646,7 +563,7 @@ test("text generation: Messages sends system, user, and default max_tokens 64000
   });
 });
 
-test("Anthropic native schema: sends output_config.format on 2023-06-01 without beta header", async () => {
+test("text generation: Messages ignores legacy output format on 2023-06-01", async () => {
   const log: RequestLog[] = [];
   const http = createJsonHttpClient({
     fetchImpl: fixedFetch(
@@ -665,7 +582,7 @@ test("Anthropic native schema: sends output_config.format on 2023-06-01 without 
       system: "Lookup",
       user: "x",
       temperature: 0.2,
-      structuredOutput: TEST_STRUCTURED_OUTPUT,
+      ...legacyOptions,
     },
     { http },
   );
@@ -675,12 +592,7 @@ test("Anthropic native schema: sends output_config.format on 2023-06-01 without 
   expect(log[0]!.headers["anthropic-beta"]).toBeUndefined();
   const body = JSON.parse(log[0]!.body!) as Record<string, unknown>;
   expect(body.temperature).toBe(0.2);
-  expect(body.output_config).toEqual({
-    format: {
-      type: "json_schema",
-      schema: TEST_STRUCTURED_OUTPUT.schema,
-    },
-  });
+  expect(body.output_config).toBeUndefined();
 });
 
 test("Anthropic 2026-10-21: official root updates version across list, text, stream, and image and omits temperature", async () => {
@@ -708,19 +620,13 @@ test("Anthropic 2026-10-21: official root updates version across list, text, str
       system: "Lookup",
       user: "x",
       temperature: 0.2,
-      structuredOutput: TEST_STRUCTURED_OUTPUT,
     },
     { http },
   );
   expect(log[1]!.headers["anthropic-version"]).toBe("2026-10-21");
   const bufferedBody = JSON.parse(log[1]!.body!) as Record<string, unknown>;
   expect("temperature" in bufferedBody).toBe(false);
-  expect(bufferedBody.output_config).toEqual({
-    format: {
-      type: "json_schema",
-      schema: TEST_STRUCTURED_OUTPUT.schema,
-    },
-  });
+  expect(bufferedBody.output_config).toBeUndefined();
 
   await anthropicProtocol.generateTextFromImage!(
     official,
@@ -743,21 +649,6 @@ test("Anthropic 2026-10-21: official root updates version across list, text, str
   );
   expect(streamLog[0]!.headers["anthropic-version"]).toBe("2026-10-21");
   expect("temperature" in JSON.parse(streamLog[0]!.body!)).toBe(false);
-});
-
-test("Anthropic native schema: omits output_config when structuredOutput is undefined", async () => {
-  const log: RequestLog[] = [];
-  const http = createJsonHttpClient({
-    fetchImpl: fixedFetch({ content: [{ type: "text", text: "Bonjour" }] }, log),
-  });
-
-  await anthropicProtocol.generateText!(
-    { baseUrl: "https://proxy.example.com/claude", credential: "sk-ant-dummy" },
-    { modelId: "claude-sonnet-4", system: "Sys", user: "Hello" },
-    { http },
-  );
-
-  expect("output_config" in JSON.parse(log[0]!.body!)).toBe(false);
 });
 
 test("text generation: Gemini sends systemInstruction and contents and excludes thought/tool blocks", async () => {
@@ -826,7 +717,7 @@ test("text generation: Gemini sends systemInstruction and contents and excludes 
   });
 });
 
-test("Gemini native schema: sends generationConfig.responseFormat on generateContent", async () => {
+test("text generation: GenerateContent ignores legacy response format options", async () => {
   const log: RequestLog[] = [];
   const http = createJsonHttpClient({
     fetchImpl: fixedFetch(
@@ -851,7 +742,7 @@ test("Gemini native schema: sends generationConfig.responseFormat on generateCon
       temperature: 0.4,
       maxOutputTokens: 512,
       disableReasoning: true,
-      structuredOutput: TEST_STRUCTURED_OUTPUT,
+      ...legacyOptions,
     },
     { http },
   );
@@ -864,29 +755,7 @@ test("Gemini native schema: sends generationConfig.responseFormat on generateCon
     temperature: 0.4,
     maxOutputTokens: 512,
     thinkingConfig: { thinkingBudget: 0 },
-    responseFormat: {
-      text: {
-        mimeType: "APPLICATION_JSON",
-        schema: TEST_STRUCTURED_OUTPUT.schema,
-      },
-    },
   });
-});
-
-test("Gemini native schema: omits responseFormat when structuredOutput is undefined", async () => {
-  const log: RequestLog[] = [];
-  const http = createJsonHttpClient({
-    fetchImpl: fixedFetch({ candidates: [{ content: { parts: [{ text: "Bonjour" }] } }] }, log),
-  });
-
-  await geminiV1BetaProtocol.generateText!(
-    { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" },
-    { modelId: "gemini-2.5-flash", system: "Sys", user: "Hello", temperature: 0.4 },
-    { http },
-  );
-
-  const body = JSON.parse(log[0]!.body!) as { generationConfig?: Record<string, unknown> };
-  expect(body.generationConfig?.responseFormat).toBeUndefined();
 });
 
 function sseFetch(events: readonly string[], log?: RequestLog[]): FetchLike {
@@ -1079,7 +948,7 @@ test("text streaming: reports an interrupted provider stream as invalid_response
   });
 });
 
-test("text generation: rejects missing or blank text output as invalid_response", async () => {
+test("text generation: rejects blank, refused, or blocked output without text", async () => {
   const connection = { baseUrl: "https://proxy.example.com/v1", credential: "sk-dummy" };
   const cases = [
     { protocol: openAIChatProtocol, body: { choices: [{ message: { content: "   " } }] } },
@@ -1096,6 +965,22 @@ test("text generation: rejects missing or blank text output as invalid_response"
       body: { candidates: [{ content: { parts: [{ thought: true, text: "x" }] } }] },
     },
     { protocol: geminiV1BetaProtocol, body: { candidates: [] } },
+    {
+      protocol: openAIChatProtocol,
+      body: {
+        choices: [{ message: { content: null, refusal: "Cannot answer" }, finish_reason: "stop" }],
+      },
+    },
+    {
+      protocol: openAIResponsesProtocol,
+      body: {
+        status: "completed",
+        output: [{ type: "message", content: [{ type: "refusal", refusal: "Refused" }] }],
+      },
+    },
+    { protocol: anthropicProtocol, body: { stop_reason: "refusal", content: [] } },
+    { protocol: geminiV1BetaProtocol, body: { promptFeedback: { blockReason: "SAFETY" } } },
+    { protocol: geminiV1BetaProtocol, body: { candidates: [{ finishReason: "SAFETY" }] } },
   ];
 
   for (const item of cases) {
@@ -1108,266 +993,23 @@ test("text generation: rejects missing or blank text output as invalid_response"
 
 const VALID_JSON_TEXT = '{"found":false,"term":"x"}';
 
-test("native response status: Chat Completions accepts stop and rejects refusal, truncation, and non-stop", async () => {
-  const connection = { baseUrl: "https://proxy.example.com/v1", credential: "sk-dummy" };
-  const request = {
-    modelId: "gpt-4.1",
-    system: "Lookup",
-    user: "x",
-    structuredOutput: TEST_STRUCTURED_OUTPUT,
-  };
-
-  const okHttp = createJsonHttpClient({
+test("text generation: Messages rejects truncated text", async () => {
+  const http = createJsonHttpClient({
     fetchImpl: fixedFetch({
-      choices: [{ message: { content: VALID_JSON_TEXT, refusal: null }, finish_reason: "stop" }],
+      stop_reason: "max_tokens",
+      content: [{ type: "text", text: "partial" }],
     }),
   });
-  expect(await openAIChatProtocol.generateText!(connection, request, { http: okHttp })).toBe(
-    VALID_JSON_TEXT,
-  );
-
-  const rejectedCases = [
-    {
-      body: {
-        choices: [
-          {
-            message: { content: VALID_JSON_TEXT, refusal: "Cannot answer" },
-            finish_reason: "stop",
-          },
-        ],
-      },
-      message: t("protocol.error.unexpectedShape"),
-    },
-    {
-      body: {
-        choices: [{ message: { content: VALID_JSON_TEXT }, finish_reason: "length" }],
-      },
-      message: t("protocol.error.outputTruncated"),
-    },
-    {
-      body: {
-        choices: [{ message: { content: VALID_JSON_TEXT }, finish_reason: "content_filter" }],
-      },
-      message: t("protocol.error.unexpectedShape"),
-    },
-    {
-      body: {
-        choices: [{ message: { content: VALID_JSON_TEXT } }],
-      },
-      message: t("protocol.error.unexpectedShape"),
-    },
-  ];
-
-  for (const item of rejectedCases) {
-    const http = createJsonHttpClient({ fetchImpl: fixedFetch(item.body) });
-    await expect(
-      openAIChatProtocol.generateText!(connection, request, { http }),
-    ).rejects.toMatchObject({
-      kind: "invalid_response",
-      message: item.message,
-    });
-  }
-});
-
-test("native response status: Responses accepts completed and rejects refusal, incomplete, and nonterminal status", async () => {
-  const connection = { baseUrl: "https://gateway.example.com/v1", credential: "sk-dummy" };
-  const request = {
-    modelId: "gpt-4.1",
-    system: "Lookup",
-    user: "x",
-    structuredOutput: TEST_STRUCTURED_OUTPUT,
-  };
-
-  const okHttp = createJsonHttpClient({
-    fetchImpl: fixedFetch({
-      status: "completed",
-      output: [
-        {
-          type: "message",
-          role: "assistant",
-          content: [{ type: "output_text", text: VALID_JSON_TEXT }],
-        },
-      ],
-    }),
+  await expect(
+    anthropicProtocol.generateText!(
+      { baseUrl: "https://proxy.example.com/claude", credential: "sk-ant-dummy" },
+      { modelId: "claude-sonnet-4", system: "Sys", user: "Hello" },
+      { http },
+    ),
+  ).rejects.toMatchObject({
+    kind: "invalid_response",
+    message: t("protocol.error.outputTruncated"),
   });
-  expect(await openAIResponsesProtocol.generateText!(connection, request, { http: okHttp })).toBe(
-    VALID_JSON_TEXT,
-  );
-
-  const rejectedCases = [
-    {
-      body: {
-        status: "completed",
-        output: [
-          {
-            type: "message",
-            role: "assistant",
-            content: [
-              { type: "output_text", text: VALID_JSON_TEXT },
-              { type: "refusal", refusal: "Refused" },
-            ],
-          },
-        ],
-      },
-      message: t("protocol.error.unexpectedShape"),
-    },
-    {
-      body: {
-        status: "incomplete",
-        output: [
-          {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "output_text", text: VALID_JSON_TEXT }],
-          },
-        ],
-      },
-      message: t("protocol.error.outputTruncated"),
-    },
-    {
-      body: {
-        status: "in_progress",
-        output: [
-          {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "output_text", text: VALID_JSON_TEXT }],
-          },
-        ],
-      },
-      message: t("protocol.error.unexpectedShape"),
-    },
-    {
-      body: {
-        output: [
-          {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "output_text", text: VALID_JSON_TEXT }],
-          },
-        ],
-      },
-      message: t("protocol.error.unexpectedShape"),
-    },
-  ];
-
-  for (const item of rejectedCases) {
-    const http = createJsonHttpClient({ fetchImpl: fixedFetch(item.body) });
-    await expect(
-      openAIResponsesProtocol.generateText!(connection, request, { http }),
-    ).rejects.toMatchObject({
-      kind: "invalid_response",
-      message: item.message,
-    });
-  }
-});
-
-test("native response status: Anthropic accepts end_turn and rejects max_tokens, refusal, and nonterminal output", async () => {
-  const connection = { baseUrl: "https://proxy.example.com/claude", credential: "sk-ant-dummy" };
-  const request = {
-    modelId: "claude-sonnet-4",
-    system: "Lookup",
-    user: "x",
-    structuredOutput: TEST_STRUCTURED_OUTPUT,
-  };
-
-  const okHttp = createJsonHttpClient({
-    fetchImpl: fixedFetch({
-      stop_reason: "end_turn",
-      content: [{ type: "text", text: VALID_JSON_TEXT }],
-    }),
-  });
-  expect(await anthropicProtocol.generateText!(connection, request, { http: okHttp })).toBe(
-    VALID_JSON_TEXT,
-  );
-
-  const rejectedCases = [
-    {
-      body: { stop_reason: "max_tokens", content: [{ type: "text", text: VALID_JSON_TEXT }] },
-      message: t("protocol.error.outputTruncated"),
-    },
-    {
-      body: { stop_reason: "refusal", content: [{ type: "text", text: VALID_JSON_TEXT }] },
-      message: t("protocol.error.unexpectedShape"),
-    },
-    {
-      body: { stop_reason: "pause_turn", content: [{ type: "text", text: VALID_JSON_TEXT }] },
-      message: t("protocol.error.unexpectedShape"),
-    },
-    {
-      body: { content: [{ type: "text", text: VALID_JSON_TEXT }] },
-      message: t("protocol.error.unexpectedShape"),
-    },
-  ];
-
-  for (const item of rejectedCases) {
-    const http = createJsonHttpClient({ fetchImpl: fixedFetch(item.body) });
-    await expect(
-      anthropicProtocol.generateText!(connection, request, { http }),
-    ).rejects.toMatchObject({
-      kind: "invalid_response",
-      message: item.message,
-    });
-  }
-});
-
-test("native response status: Gemini v1beta accepts STOP and rejects prompt blocks, MAX_TOKENS, safety, and missing finishReason", async () => {
-  const connection = { baseUrl: "https://proxy.example.com/gemini", credential: "AIza-dummy" };
-  const request = {
-    modelId: "gemini-2.5-flash",
-    system: "Lookup",
-    user: "x",
-    structuredOutput: TEST_STRUCTURED_OUTPUT,
-  };
-
-  const okHttp = createJsonHttpClient({
-    fetchImpl: fixedFetch({
-      candidates: [{ finishReason: "STOP", content: { parts: [{ text: VALID_JSON_TEXT }] } }],
-    }),
-  });
-  expect(await geminiV1BetaProtocol.generateText!(connection, request, { http: okHttp })).toBe(
-    VALID_JSON_TEXT,
-  );
-
-  const rejectedCases = [
-    {
-      body: {
-        promptFeedback: { blockReason: "SAFETY" },
-        candidates: [{ finishReason: "STOP", content: { parts: [{ text: VALID_JSON_TEXT }] } }],
-      },
-      message: t("protocol.error.unexpectedShape"),
-    },
-    {
-      body: {
-        candidates: [
-          { finishReason: "MAX_TOKENS", content: { parts: [{ text: VALID_JSON_TEXT }] } },
-        ],
-      },
-      message: t("protocol.error.outputTruncated"),
-    },
-    {
-      body: {
-        candidates: [{ finishReason: "SAFETY", content: { parts: [{ text: VALID_JSON_TEXT }] } }],
-      },
-      message: t("protocol.error.unexpectedShape"),
-    },
-    {
-      body: {
-        candidates: [{ content: { parts: [{ text: VALID_JSON_TEXT }] } }],
-      },
-      message: t("protocol.error.unexpectedShape"),
-    },
-  ];
-
-  for (const item of rejectedCases) {
-    const http = createJsonHttpClient({ fetchImpl: fixedFetch(item.body) });
-    await expect(
-      geminiV1BetaProtocol.generateText!(connection, request, { http }),
-    ).rejects.toMatchObject({
-      kind: "invalid_response",
-      message: item.message,
-    });
-  }
 });
 
 /** Smallest valid PNG payload; the protocols treat the bytes as opaque. */
@@ -1802,7 +1444,7 @@ test("Gemini Interactions buffered: sends Interactions body, maps thinking_level
       temperature: 0.2,
       maxOutputTokens: 256,
       disableReasoning: true,
-      structuredOutput: TEST_STRUCTURED_OUTPUT,
+      ...legacyOptions,
     },
     { http: okHttp },
   );
@@ -1820,11 +1462,6 @@ test("Gemini Interactions buffered: sends Interactions body, maps thinking_level
       temperature: 0.2,
       max_output_tokens: 256,
       thinking_level: "low",
-    },
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema: TEST_STRUCTURED_OUTPUT.schema,
     },
   });
 

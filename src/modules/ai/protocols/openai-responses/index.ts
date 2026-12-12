@@ -1,7 +1,6 @@
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
 import type {
-  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   ProtocolConnection,
   ProtocolContext,
@@ -28,14 +27,11 @@ import {
   requireCompleteOutput,
   requireGeneratedText,
   requireModelId,
-  requireValidNativeStatus,
 } from "../shared";
 
 const RESPONSES_ERROR_SPEC = {
   reasoningParams: ["reasoning", "reasoning.effort", "reasoning_effort"],
   reasoningPattern: /\breasoning(?:\.effort|_effort)?\b/i,
-  formatParams: ["text.format", "text"],
-  formatPattern: /\b(?:text\.format|json_schema|structured\s+outputs?)\b/i,
 } as const;
 
 function responsesTextParts(payload: Record<string, unknown>): string[] {
@@ -64,7 +60,7 @@ function responsesOutputTypes(payload: Record<string, unknown>): string[] {
 function extractResponsesText(
   payload: Record<string, unknown>,
   model: string,
-  options: { rejectIncomplete?: boolean; strictNativeStatus?: boolean } = {},
+  options: { rejectIncomplete?: boolean } = {},
 ): string {
   const partTypes = responsesOutputTypes(payload);
   const meta = { protocol: "openai-responses", model, status: payload.status, partTypes };
@@ -72,17 +68,9 @@ function extractResponsesText(
     logProtocolRejection({ ...meta, reason: "output_truncated" }, payload);
     requireCompleteOutput(true);
   }
-  if (options.strictNativeStatus && payload.status !== "completed") {
-    logProtocolRejection({ ...meta, reason: "non_completed_status" }, payload);
-    requireValidNativeStatus(false);
-  }
   if (!Array.isArray(payload.output)) {
     logProtocolRejection({ ...meta, reason: "missing_output" }, payload);
     throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
-  }
-  if (options.strictNativeStatus && hasResponsesRefusal(payload)) {
-    logProtocolRejection({ ...meta, reason: "model_refusal" }, payload);
-    requireValidNativeStatus(false);
   }
   const parts = responsesTextParts(payload);
   if (parts.join("").trim().length === 0) {
@@ -91,25 +79,7 @@ function extractResponsesText(
   return requireGeneratedText(parts);
 }
 
-function hasResponsesRefusal(payload: Record<string, unknown>): boolean {
-  if (!Array.isArray(payload.output)) return false;
-  for (const item of payload.output) {
-    if (!isPlainObject(item) || item.type !== "message" || !Array.isArray(item.content)) {
-      continue;
-    }
-    for (const part of item.content) {
-      if (isPlainObject(part) && part.type === "refusal") {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-function responsesBody(
-  request: BufferedTextGenerationRequest,
-  stream: boolean,
-): Record<string, unknown> {
+function responsesBody(request: TextGenerationRequest, stream: boolean): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: requireModelId({ kind: "model", modelId: request.modelId }),
     input: request.user,
@@ -124,16 +94,6 @@ function responsesBody(
   assignOptionalMaxTokens(body, "max_output_tokens", request.maxOutputTokens);
   if (request.disableReasoning) {
     body.reasoning = { effort: "none" };
-  }
-  if (!stream && request.structuredOutput) {
-    body.text = {
-      format: {
-        type: "json_schema",
-        name: request.structuredOutput.name,
-        schema: request.structuredOutput.schema,
-        strict: true,
-      },
-    };
   }
   return body;
 }
@@ -196,7 +156,7 @@ export const openAIResponsesProtocol: ProtocolDefinition = {
 
   async generateText(
     connection: ProtocolConnection,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
     const target = openAIResponsesProtocol.resolveTarget(connection, {
@@ -209,10 +169,7 @@ export const openAIResponsesProtocol: ProtocolDefinition = {
       redirect: "error",
       classifyErrorResponse: createOpenAiErrorClassifier(request, RESPONSES_ERROR_SPEC),
     });
-    return extractResponsesText(payload, request.modelId, {
-      rejectIncomplete: Boolean(request.structuredOutput),
-      strictNativeStatus: Boolean(request.structuredOutput),
-    });
+    return extractResponsesText(payload, request.modelId);
   },
 
   async generateTextFromImage(

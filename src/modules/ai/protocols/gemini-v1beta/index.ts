@@ -1,7 +1,6 @@
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
 import type {
-  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   ProtocolConnection,
   ProtocolContext,
@@ -20,7 +19,6 @@ import {
   requireCompleteOutput,
   requireGeneratedText,
   requireModelId,
-  requireValidNativeStatus,
 } from "../shared";
 import {
   classifyGeminiError,
@@ -60,21 +58,8 @@ function geminiTextParts(payload: Record<string, unknown>): string[] {
 function extractGeminiCandidateText(
   payload: Record<string, unknown>,
   model: string,
-  options: { rejectMaxTokens?: boolean; strictNativeStatus?: boolean } = {},
+  options: { rejectMaxTokens?: boolean } = {},
 ): string {
-  const blockReason =
-    isPlainObject(payload.promptFeedback) &&
-    typeof payload.promptFeedback.blockReason === "string" &&
-    payload.promptFeedback.blockReason.trim().length > 0
-      ? payload.promptFeedback.blockReason
-      : undefined;
-  if (options.strictNativeStatus && blockReason) {
-    logProtocolRejection(
-      { protocol: "gemini-v1beta", model, blockReason, reason: "prompt_blocked" },
-      payload,
-    );
-    requireValidNativeStatus(false);
-  }
   if (!Array.isArray(payload.candidates) || payload.candidates.length === 0) {
     logProtocolRejection(
       { protocol: "gemini-v1beta", model, reason: "missing_candidates" },
@@ -91,13 +76,6 @@ function extractGeminiCandidateText(
     );
     requireCompleteOutput(true);
   }
-  if (options.strictNativeStatus && finishReason !== "STOP") {
-    logProtocolRejection(
-      { protocol: "gemini-v1beta", model, finishReason, reason: "unexpected_finish_reason" },
-      payload,
-    );
-    requireValidNativeStatus(false);
-  }
   const parts = geminiTextParts(payload);
   if (parts.join("").trim().length === 0) {
     logProtocolRejection(
@@ -108,11 +86,7 @@ function extractGeminiCandidateText(
   return requireGeneratedText(parts);
 }
 
-/** Builds the legacy `generateContent` body; `stream` only changes how the caller reads it. */
-function geminiBody(
-  request: BufferedTextGenerationRequest,
-  stream: boolean,
-): Record<string, unknown> {
+function geminiBody(request: TextGenerationRequest): Record<string, unknown> {
   const body: Record<string, unknown> = {
     contents: [{ role: "user", parts: [{ text: request.user }] }],
   };
@@ -127,14 +101,6 @@ function geminiBody(
   if (request.disableReasoning) {
     // Models that cannot turn thinking off reject this budget; the client retries without it.
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
-  }
-  if (!stream && request.structuredOutput) {
-    generationConfig.responseFormat = {
-      text: {
-        mimeType: "APPLICATION_JSON",
-        schema: request.structuredOutput.schema,
-      },
-    };
   }
   if (Object.keys(generationConfig).length > 0) {
     body.generationConfig = generationConfig;
@@ -204,23 +170,20 @@ export const geminiV1BetaProtocol: ProtocolDefinition = {
 
   async generateText(
     connection: ProtocolConnection,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
     const target = geminiV1BetaProtocol.resolveTarget(connection, {
       kind: "model",
       modelId: request.modelId,
     });
-    const payload = await context.http.postJson(target, geminiBody(request, false), {
+    const payload = await context.http.postJson(target, geminiBody(request), {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
       redirect: "error",
       classifyErrorResponse: (status, body) => classifyGeminiError(status, body, request),
     });
-    return extractGeminiCandidateText(payload, request.modelId, {
-      rejectMaxTokens: Boolean(request.structuredOutput),
-      strictNativeStatus: Boolean(request.structuredOutput),
-    });
+    return extractGeminiCandidateText(payload, request.modelId);
   },
 
   async generateTextFromImage(
@@ -251,7 +214,7 @@ export const geminiV1BetaProtocol: ProtocolDefinition = {
       stream: true,
     });
     let text = "";
-    await context.http.postEventStream(target, geminiBody(request, true), {
+    await context.http.postEventStream(target, geminiBody(request), {
       signal: context.signal,
       timeoutMs: context.timeoutMs,
       redirect: "error",

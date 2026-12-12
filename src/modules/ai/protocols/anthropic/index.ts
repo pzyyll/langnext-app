@@ -2,7 +2,6 @@ import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
 import type { RemoteModelRecord } from "../../contracts/model";
 import type {
-  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   ProtocolConnection,
   ProtocolContext,
@@ -24,7 +23,6 @@ import {
   requireCompleteOutput,
   requireGeneratedText,
   requireModelId,
-  requireValidNativeStatus,
 } from "../shared";
 
 /** Anthropic API version sent with gateway and compatible Messages requests. */
@@ -72,17 +70,13 @@ function anthropicTextParts(payload: Record<string, unknown>): string[] {
 function classifyAnthropicError(
   status: number,
   body: unknown,
-  request: BufferedTextGenerationRequest,
+  request: TextGenerationRequest,
 ): ProviderProtocolError | null {
   return classifyInvalidRequestError(status, body, {
     allowReasoningUnsupported: Boolean(request.disableReasoning),
-    allowStructuredOutputUnsupported: Boolean(request.structuredOutput),
     matchesReasoningUnsupported: ({ message }) =>
       /\bthinking\b/i.test(message) &&
       (hasUnsupportedDiagnostic(message) || /\bcannot\s+be\s+disabled\b/i.test(message)),
-    matchesStructuredOutputUnsupported: ({ message }) =>
-      /\b(?:output_config(?:\.format)?|structured\s+outputs?)\b/i.test(message) &&
-      hasUnsupportedDiagnostic(message),
   });
 }
 
@@ -93,11 +87,7 @@ function anthropicBlockTypes(payload: Record<string, unknown>): string[] {
   );
 }
 
-function extractAnthropicText(
-  payload: Record<string, unknown>,
-  model: string,
-  options: { rejectMaxTokens: boolean; strictNativeStatus: boolean },
-): string {
+function extractAnthropicText(payload: Record<string, unknown>, model: string): string {
   const partTypes = anthropicBlockTypes(payload);
   const meta = {
     protocol: "anthropic",
@@ -105,13 +95,9 @@ function extractAnthropicText(
     stopReason: payload.stop_reason,
     partTypes,
   };
-  if (options.rejectMaxTokens && payload.stop_reason === "max_tokens") {
+  if (payload.stop_reason === "max_tokens") {
     logProtocolRejection({ ...meta, reason: "output_truncated" }, payload);
     requireCompleteOutput(true);
-  }
-  if (options.strictNativeStatus && payload.stop_reason !== "end_turn") {
-    logProtocolRejection({ ...meta, reason: "unexpected_stop_reason" }, payload);
-    requireValidNativeStatus(false);
   }
   const parts = anthropicTextParts(payload);
   if (parts.join("").trim().length === 0) {
@@ -121,7 +107,7 @@ function extractAnthropicText(
 }
 
 function anthropicBody(
-  request: BufferedTextGenerationRequest,
+  request: TextGenerationRequest,
   stream: boolean,
   officialRoot: boolean,
 ): Record<string, unknown> {
@@ -140,14 +126,6 @@ function anthropicBody(
   if (request.disableReasoning) {
     // Extended thinking is opt-in, but disabled states keep the intent explicit.
     body.thinking = { type: "disabled" };
-  }
-  if (!stream && request.structuredOutput) {
-    body.output_config = {
-      format: {
-        type: "json_schema",
-        schema: request.structuredOutput.schema,
-      },
-    };
   }
   return body;
 }
@@ -266,7 +244,7 @@ export const anthropicProtocol: ProtocolDefinition = {
 
   async generateText(
     connection: ProtocolConnection,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
     const target = anthropicProtocol.resolveTarget(connection, {
@@ -283,10 +261,7 @@ export const anthropicProtocol: ProtocolDefinition = {
         classifyErrorResponse: (status, body) => classifyAnthropicError(status, body, request),
       },
     );
-    return extractAnthropicText(payload, request.modelId, {
-      rejectMaxTokens: true,
-      strictNativeStatus: Boolean(request.structuredOutput),
-    });
+    return extractAnthropicText(payload, request.modelId);
   },
 
   async generateTextFromImage(
@@ -303,10 +278,7 @@ export const anthropicProtocol: ProtocolDefinition = {
       timeoutMs: context.timeoutMs,
       redirect: "error",
     });
-    return extractAnthropicText(payload, request.modelId, {
-      rejectMaxTokens: true,
-      strictNativeStatus: false,
-    });
+    return extractAnthropicText(payload, request.modelId);
   },
 
   async streamText(

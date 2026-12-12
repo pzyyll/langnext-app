@@ -10,7 +10,7 @@ export type ProviderErrorKind =
   | "cancelled";
 
 /** Specific sub-classification for `invalid_request` failures. */
-export type InvalidRequestReason = "structured_output_unsupported" | "reasoning_unsupported";
+export type InvalidRequestReason = "reasoning_unsupported";
 
 /** Structured error thrown across protocol, registry, and provider boundaries. */
 export class ProviderProtocolError extends Error {

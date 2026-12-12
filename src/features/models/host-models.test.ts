@@ -1,26 +1,12 @@
 import { expect, test } from "nsh/test";
-import type { StructuredOutputRequest } from "../../modules/ai/contracts/json-schema";
-import type { BufferedTextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
 import type { AiClientCallOptions, AiClientInput } from "../../modules/ai/runtime/client";
 import { createTextHostModels } from "./host-models";
 
-const TEST_SCHEMA: StructuredOutputRequest = {
-  name: "dictionary_entry",
-  schema: {
-    type: "object",
-    additionalProperties: false,
-    required: ["found", "term"],
-    properties: {
-      found: { type: "boolean" },
-      term: { type: "string" },
-    },
-  },
-};
-
-test("host models: buffered schema forwarding", async () => {
+test("host models: forwards only supported text parameters", async () => {
   const received: Array<{
     connection: AiClientInput;
-    request: BufferedTextGenerationRequest;
+    request: TextGenerationRequest;
     options?: AiClientCallOptions;
   }> = [];
 
@@ -32,6 +18,13 @@ test("host models: buffered schema forwarding", async () => {
   });
 
   const controller = new AbortController();
+  const request = {
+    modelId: "gpt-4.1-mini",
+    system: "System prompt",
+    user: "User prompt",
+    disableReasoning: true,
+    structuredOutput: { name: "legacy", schema: { type: "object" } },
+  };
   const result = await hostModels.generateText(
     {
       providerTypeId: "openai",
@@ -39,13 +32,7 @@ test("host models: buffered schema forwarding", async () => {
       baseUrl: "https://api.example.com/v1",
       credential: "sk-test",
     },
-    {
-      modelId: "gpt-4.1-mini",
-      system: "System prompt",
-      user: "User prompt",
-      disableReasoning: true,
-      structuredOutput: TEST_SCHEMA,
-    },
+    request,
     { signal: controller.signal, timeoutMs: 4321 },
   );
 
@@ -62,7 +49,6 @@ test("host models: buffered schema forwarding", async () => {
     system: "System prompt",
     user: "User prompt",
     disableReasoning: true,
-    structuredOutput: TEST_SCHEMA,
   });
   expect(received[0]!.options).toEqual({
     signal: controller.signal,
@@ -71,7 +57,7 @@ test("host models: buffered schema forwarding", async () => {
 });
 
 test("host models: resolves and forwards channel maxTokens and request maxOutputTokens", async () => {
-  const received: BufferedTextGenerationRequest[] = [];
+  const received: TextGenerationRequest[] = [];
   const hostModels = createTextHostModels({
     resolveSavedModelRequest: async (modelId) => ({
       ok: true,

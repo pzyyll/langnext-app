@@ -1,7 +1,6 @@
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
 import type {
-  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   ProtocolConnection,
   ProtocolContext,
@@ -28,14 +27,11 @@ import {
   requireCompleteOutput,
   requireGeneratedText,
   requireModelId,
-  requireValidNativeStatus,
 } from "../shared";
 
 const CHAT_ERROR_SPEC = {
   reasoningParams: ["reasoning_effort"],
   reasoningPattern: /\breasoning[._]effort\b/i,
-  formatParams: ["response_format"],
-  formatPattern: /\b(?:response_format|json_schema|structured\s+outputs?)\b/i,
 } as const;
 
 function chatContentText(content: unknown): string {
@@ -53,7 +49,7 @@ function chatContentText(content: unknown): string {
 function extractChatText(
   payload: Record<string, unknown>,
   model: string,
-  options: { rejectLength?: boolean; strictNativeStatus?: boolean } = {},
+  options: { rejectLength?: boolean } = {},
 ): string {
   const firstChoice = Array.isArray(payload.choices) ? payload.choices[0] : undefined;
   const finishReason = isPlainObject(firstChoice) ? firstChoice.finish_reason : undefined;
@@ -64,26 +60,12 @@ function extractChatText(
     );
     throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
   }
-  const refusal = firstChoice.message.refusal;
-  const hasRefusal = typeof refusal === "string" && refusal.trim().length > 0;
   if (options.rejectLength && finishReason === "length") {
     logProtocolRejection(
       { protocol: "openai-compatible", model, finishReason, reason: "output_truncated" },
       payload,
     );
     requireCompleteOutput(true);
-  }
-  if (options.strictNativeStatus && (finishReason !== "stop" || hasRefusal)) {
-    logProtocolRejection(
-      {
-        protocol: "openai-compatible",
-        model,
-        finishReason,
-        reason: hasRefusal ? "model_refusal" : "unexpected_finish_reason",
-      },
-      payload,
-    );
-    requireValidNativeStatus(false);
   }
   const text = chatContentText(firstChoice.message.content);
   if (text.trim().length === 0) {
@@ -105,10 +87,7 @@ function extractChatPart(payload: Record<string, unknown>): string {
 }
 
 /** Builds the Chat request body; `stream` selects the delivery mode, not the endpoint. */
-function chatBody(
-  request: BufferedTextGenerationRequest,
-  stream: boolean,
-): Record<string, unknown> {
+function chatBody(request: TextGenerationRequest, stream: boolean): Record<string, unknown> {
   const modelId = requireModelId({ kind: "model", modelId: request.modelId });
   const messages: Array<{ role: "system" | "user"; content: string }> = [];
   if (request.system.trim().length > 0) {
@@ -127,16 +106,6 @@ function chatBody(
   assignOptionalMaxTokens(body, "max_completion_tokens", request.maxOutputTokens);
   if (request.disableReasoning) {
     body.reasoning_effort = "none";
-  }
-  if (!stream && request.structuredOutput) {
-    body.response_format = {
-      type: "json_schema",
-      json_schema: {
-        name: request.structuredOutput.name,
-        schema: request.structuredOutput.schema,
-        strict: true,
-      },
-    };
   }
   return body;
 }
@@ -200,7 +169,7 @@ export const openAIChatProtocol: ProtocolDefinition = {
 
   async generateText(
     connection: ProtocolConnection,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
     const target = openAIChatProtocol.resolveTarget(connection, {
@@ -213,10 +182,7 @@ export const openAIChatProtocol: ProtocolDefinition = {
       redirect: "error",
       classifyErrorResponse: createOpenAiErrorClassifier(request, CHAT_ERROR_SPEC),
     });
-    return extractChatText(payload, request.modelId, {
-      rejectLength: Boolean(request.structuredOutput),
-      strictNativeStatus: Boolean(request.structuredOutput),
-    });
+    return extractChatText(payload, request.modelId);
   },
 
   async generateTextFromImage(

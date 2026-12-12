@@ -13,7 +13,6 @@ export interface ProtocolRejectionDetails {
   stopReason?: unknown;
   finishReason?: unknown;
   status?: unknown;
-  blockReason?: unknown;
   partTypes?: readonly string[];
 }
 
@@ -101,13 +100,6 @@ export function requireCompleteOutput(truncated: boolean): void {
   }
 }
 
-/** Rejects a native structured response when the provider marks it refused, blocked, or incomplete. */
-export function requireValidNativeStatus(valid: boolean): void {
-  if (!valid) {
-    throw new ProviderProtocolError("invalid_response", t("protocol.error.unexpectedShape"));
-  }
-}
-
 export interface ErrorBodyFields {
   code: string;
   param: string;
@@ -117,16 +109,11 @@ export interface ErrorBodyFields {
 
 export interface InvalidRequestRules {
   allowReasoningUnsupported: boolean;
-  allowStructuredOutputUnsupported: boolean;
   matchesReasoningUnsupported: (fields: ErrorBodyFields) => boolean;
-  matchesStructuredOutputUnsupported: (fields: ErrorBodyFields) => boolean;
 }
 
 const UNSUPPORTED_DIAGNOSTIC_RE =
   /\b(?:not\s+supported|unsupported|does\s+not\s+support|unknown\s+parameter|unknown\s+name|unknown\s+field|cannot\s+find\s+field|unrecognized|extra\s+inputs\s+are\s+not\s+permitted|is\s+not\s+enabled)\b/i;
-
-const INVALID_SCHEMA_DIAGNOSTIC_RE =
-  /\binvalid\s+(?:json\s+)?schema\b|\bschema\b[^.]*\b(?:invalid|too\s+complex|too\s+deep|too\s+many|exceeds|must\s+have|missing|required|unsupported)\b|\bunsupported\s+(?:json\s+schema\s+)?keyword\b|\.schema\b/i;
 
 /** Returns true when a provider message explicitly says a parameter or feature is unsupported. */
 export function hasUnsupportedDiagnostic(message: string): boolean {
@@ -145,7 +132,7 @@ function readErrorFields(body: unknown): ErrorBodyFields | null {
 }
 
 /**
- * Classifies explicit 400/422 rejections of reasoning or structured-output support without
+ * Classifies explicit 400/422 rejections of reasoning options without
  * exposing raw provider text in the returned error.
  */
 export function classifyInvalidRequestError(
@@ -163,19 +150,6 @@ export function classifyInvalidRequestError(
       t("protocol.error.reasoningUnsupported"),
       status,
       "reasoning_unsupported",
-    );
-  }
-
-  if (
-    rules.allowStructuredOutputUnsupported &&
-    !INVALID_SCHEMA_DIAGNOSTIC_RE.test(fields.message) &&
-    rules.matchesStructuredOutputUnsupported(fields)
-  ) {
-    return new ProviderProtocolError(
-      "invalid_request",
-      t("protocol.error.structuredOutputUnsupported"),
-      status,
-      "structured_output_unsupported",
     );
   }
 

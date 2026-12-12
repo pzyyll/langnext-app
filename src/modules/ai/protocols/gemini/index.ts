@@ -1,7 +1,6 @@
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
 import type {
-  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   ProtocolConnection,
   ProtocolContext,
@@ -20,7 +19,6 @@ import {
   requireCompleteOutput,
   requireGeneratedText,
   requireModelId,
-  requireValidNativeStatus,
 } from "../shared";
 import {
   classifyGeminiError,
@@ -68,6 +66,10 @@ function interactionThinkingLevel(modelId: string): "minimal" | "low" | undefine
   return undefined;
 }
 
+function invalidInteraction(): ProviderProtocolError {
+  return new ProviderProtocolError("invalid_response", t("protocol.error.unexpectedShape"));
+}
+
 function geminiStepTypes(payload: Record<string, unknown>): string[] {
   if (!Array.isArray(payload.steps)) return [];
   return payload.steps.map((step) =>
@@ -88,7 +90,7 @@ function requireCompletedInteraction(payload: Record<string, unknown>, model?: s
       },
       payload,
     );
-    requireValidNativeStatus(false);
+    throw invalidInteraction();
   }
   if (payload.status === "incomplete") {
     logProtocolRejection(
@@ -108,7 +110,7 @@ function requireCompletedInteraction(payload: Record<string, unknown>, model?: s
       },
       payload,
     );
-    requireValidNativeStatus(false);
+    throw invalidInteraction();
   }
 }
 
@@ -183,7 +185,7 @@ function interactionsGenerationConfig(
 }
 
 function geminiInteractionsBody(
-  request: BufferedTextGenerationRequest,
+  request: TextGenerationRequest,
   stream: boolean,
 ): Record<string, unknown> {
   const modelId = normalizeGeminiModelId(request.modelId);
@@ -201,13 +203,6 @@ function geminiInteractionsBody(
   const generationConfig = interactionsGenerationConfig(request, modelId);
   if (generationConfig) {
     body.generation_config = generationConfig;
-  }
-  if (!stream && request.structuredOutput) {
-    body.response_format = {
-      type: "text",
-      mime_type: "application/json",
-      schema: request.structuredOutput.schema,
-    };
   }
   return body;
 }
@@ -319,8 +314,7 @@ async function streamInteractionsText(
       }
       if (eventType === "interaction.completed") {
         if (!isPlainObject(payload.interaction)) {
-          requireValidNativeStatus(false);
-          return;
+          throw invalidInteraction();
         }
         requireCompletedInteraction(payload.interaction, request.modelId);
         if (text.length === 0 && Array.isArray(payload.interaction.steps)) {
@@ -378,7 +372,7 @@ export const geminiProtocol: ProtocolDefinition = {
 
   async generateText(
     connection: ProtocolConnection,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     context: ProtocolContext,
   ): Promise<string> {
     const target = geminiProtocol.resolveTarget(connection, {

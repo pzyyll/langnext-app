@@ -1,6 +1,3 @@
-import type { JsonSchema, StructuredOutputRequest } from "../../modules/ai/contracts/json-schema";
-
-/** Closed, portable JSON Schema shared across native structured-output requests and validation. */
 export const DICTIONARY_ENTRY_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -65,9 +62,4 @@ export const DICTIONARY_ENTRY_SCHEMA = {
     contextSenseSummary: { type: "string" },
     contextNote: { type: "string" },
   },
-} as const satisfies JsonSchema;
-
-export const DICTIONARY_RESPONSE_FORMAT: StructuredOutputRequest = {
-  name: "dictionary_entry",
-  schema: DICTIONARY_ENTRY_SCHEMA,
-};
+} as const;

@@ -4,7 +4,6 @@ import type { ProviderTypeId } from "../contracts/channel";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { DiscoveredRemoteModel, ModelFacts } from "../contracts/model";
 import type {
-  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   JsonHttpClient,
   ProtocolConnection,
@@ -64,7 +63,7 @@ export interface AiClient {
   }): Promise<ModelFacts | null>;
   generateText(
     input: AiClientInput,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     options?: AiClientCallOptions,
   ): Promise<string>;
   /**
@@ -163,22 +162,19 @@ function resolveOperation(
 
 /**
  * Runs one generation. When the provider rejects the reasoning hint before any text arrived,
- * retries once without that hint; native schema requests retry only on explicit reasoning rejection.
+ * retries once without that hint.
  */
-async function runWithReasoningFallback<T extends TextGenerationRequest>(
-  request: T,
-  run: (request: T) => Promise<string>,
+async function runWithReasoningFallback(
+  request: TextGenerationRequest,
+  run: (request: TextGenerationRequest) => Promise<string>,
   delivered: () => boolean,
   signal?: AbortSignal,
 ): Promise<string> {
   try {
     return await run(request);
   } catch (error) {
-    const hasSchema = "structuredOutput" in request && request.structuredOutput !== undefined;
     const reasoningRejected =
-      error instanceof ProviderProtocolError &&
-      error.kind === "invalid_request" &&
-      (!hasSchema || error.reason === "reasoning_unsupported");
+      error instanceof ProviderProtocolError && error.kind === "invalid_request";
     const retryable = request.disableReasoning === true && reasoningRejected && !delivered();
     if (!retryable) throw error;
     if (signal?.aborted) throw cancelledError();
@@ -252,22 +248,6 @@ export function createAiClient(options: AiClientOptions): AiClient {
       }
       if (callOptions.signal?.aborted) {
         throw cancelledError();
-      }
-      if (request.structuredOutput && resolved.provider.supportsStructuredOutput) {
-        const target = resolved.protocol.resolveTarget(resolved.connection, resolved.operation);
-        if (
-          !resolved.provider.supportsStructuredOutput({
-            protocolId: resolved.protocol.id,
-            targetUrl: target.url,
-          })
-        ) {
-          throw new ProviderProtocolError(
-            "invalid_request",
-            t("protocol.error.structuredOutputUnsupported"),
-            undefined,
-            "structured_output_unsupported",
-          );
-        }
       }
       return runWithReasoningFallback(
         request,

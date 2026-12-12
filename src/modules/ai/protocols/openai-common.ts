@@ -2,7 +2,7 @@ import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { RemoteModelRecord } from "../contracts/model";
 import type {
-  BufferedTextGenerationRequest,
+  TextGenerationRequest,
   ErrorResponseClassifier,
   ProtocolConnection,
   RequestOperation,
@@ -89,21 +89,18 @@ export function dedupeRemoteModels(records: readonly RemoteModelRecord[]): Remot
 export interface OpenAiErrorRuleSpec {
   reasoningParams: readonly string[];
   reasoningPattern: RegExp;
-  formatParams: readonly string[];
-  formatPattern: RegExp;
 }
 
 const OPENAI_UNSUPPORTED_PARAM_CODES = new Set(["unsupported_parameter", "unknown_parameter"]);
 
 /** Creates a buffered HTTP error classifier shared by OpenAI wire adapters. */
 export function createOpenAiErrorClassifier(
-  request: BufferedTextGenerationRequest,
+  request: TextGenerationRequest,
   spec: OpenAiErrorRuleSpec,
 ): ErrorResponseClassifier {
   return (status, body) =>
     classifyInvalidRequestError(status, body, {
       allowReasoningUnsupported: Boolean(request.disableReasoning),
-      allowStructuredOutputUnsupported: Boolean(request.structuredOutput),
       matchesReasoningUnsupported: (fields) => {
         const paramMatches = spec.reasoningParams.includes(fields.param);
         const textMatches = spec.reasoningPattern.test(fields.message);
@@ -111,15 +108,6 @@ export function createOpenAiErrorClassifier(
         return (
           OPENAI_UNSUPPORTED_PARAM_CODES.has(fields.code) ||
           fields.code === "unsupported_value" ||
-          hasUnsupportedDiagnostic(fields.message)
-        );
-      },
-      matchesStructuredOutputUnsupported: (fields) => {
-        const paramMatches = spec.formatParams.includes(fields.param);
-        const textMatches = spec.formatPattern.test(fields.message);
-        if (!paramMatches && !textMatches) return false;
-        return (
-          OPENAI_UNSUPPORTED_PARAM_CODES.has(fields.code) ||
           hasUnsupportedDiagnostic(fields.message)
         );
       },

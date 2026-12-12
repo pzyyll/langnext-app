@@ -1,6 +1,5 @@
 import type { ImageAsset, JSX } from "nsh";
 import type { TranslationKey } from "nsh/i18n";
-import type { StructuredOutputRequest } from "../../modules/ai/contracts/json-schema";
 import type { FetchLike } from "../../services/http";
 import type { Logger } from "../../services/log";
 
@@ -117,7 +116,6 @@ export interface HostTextRequest {
   user: string;
   maxOutputTokens?: number | null;
   disableReasoning?: boolean;
-  structuredOutput?: StructuredOutputRequest;
 }
 
 export interface HostImageRequest {

@@ -4,7 +4,7 @@ import type {
   ModelPurpose,
   ResolvedModelRoute,
 } from "../../framework/integrations";
-import type { BufferedTextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
 import {
   aiClient,
   type AiClientCallOptions,
@@ -17,7 +17,7 @@ export interface TextHostModelsOptions {
   resolveSavedModelRequest?: (modelId: string) => Promise<SavedModelRequestResolution>;
   generateText?: (
     connection: AiClientInput,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     options?: AiClientCallOptions,
   ) => Promise<string>;
 }
@@ -76,9 +76,6 @@ export function createTextHostModels(options: TextHostModelsOptions = {}): HostM
             ? { maxOutputTokens: request.maxOutputTokens }
             : {}),
           disableReasoning: request.disableReasoning,
-          ...(request.structuredOutput !== undefined
-            ? { structuredOutput: request.structuredOutput }
-            : {}),
         },
         callOptions,
       ),
