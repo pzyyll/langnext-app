@@ -58,14 +58,16 @@ function rowObject(row: { columns: string[]; values: NativeValue[] }): Record<st
 }
 
 /**
- * Chord `SqliteDatabase` over the app-owned native connection. Operations run one at a
- * time in order; a transaction callback gets a handle bound to that transaction, and a
- * rejecting callback rolls the transaction back before its error reaches the caller.
+ * Chord `SqliteDatabase` over the app-owned native connection. Independent calls run one at
+ * a time in order. A transaction callback gets a handle bound to it; while that transaction is
+ * open, a call on the database itself runs in the same transaction, which is how pi-durable
+ * reads its own documents during a commit. A rejecting callback rolls back before its error
+ * reaches the caller.
  */
 export class AgentSqliteDatabase implements SqliteDatabase {
   private tail: Promise<unknown> = Promise.resolve();
   private closed = false;
-  private inTransaction = false;
+  private activeTransaction: number | null = null;
 
   constructor(private readonly handle: number) {}
 
@@ -113,91 +115,76 @@ export class AgentSqliteDatabase implements SqliteDatabase {
   }
 
   private executor(transaction: number | null): SqliteExecutor {
-    const isTransaction = transaction !== null;
-    const guard = (): void => {
-      // Outside a transaction, calls wait for the active one; inside it, a call on the
-      // database itself would wait forever, so reject it instead.
-      if (!isTransaction && this.inTransaction) throw new Error("database is in a transaction");
-    };
+    const inTransaction = transaction !== null;
+    const queued = <T>(read: () => Promise<T>): Promise<T> =>
+      inTransaction ? read() : this.enqueue(read);
     return {
       exec: async (sql: string) => {
-        guard();
-        if (isTransaction) {
-          const result = AgentDatabaseNative.execInTransaction(this.handle, transaction!, sql);
-          if (!result.ok) throw nativeError(result, "database statement failed");
-          return;
-        }
-        await this.enqueue(async () => {
+        const write = async () => {
           this.assertOpen();
-          const result = AgentDatabaseNative.exec(this.handle, sql);
+          const result = inTransaction
+            ? AgentDatabaseNative.execInTransaction(this.handle, transaction!, sql)
+            : AgentDatabaseNative.exec(this.handle, sql);
           if (!result.ok) throw nativeError(result, "database statement failed");
-        });
+        };
+        await queued(write);
       },
       run: async (sql: string, ...params: SqliteValue[]) => {
-        guard();
-        if (isTransaction) {
-          await this.execute(transaction, sql, params);
-          return;
-        }
-        await this.enqueue(() => this.execute(null, sql, params));
+        await queued(() => this.execute(transaction, sql, params));
       },
       runCounted: async (sql: string, ...params: SqliteValue[]) => {
-        guard();
-        if (isTransaction) return this.execute(transaction, sql, params);
-        return this.enqueue(() => this.execute(null, sql, params));
+        return queued(() => this.execute(transaction, sql, params));
       },
       get: async <T extends object>(sql: string, ...params: SqliteValue[]) => {
-        guard();
         const read = async () => {
           const result = await this.rows(transaction, sql, params);
           const row = result.rows[0];
           return row === undefined ? undefined : (rowObject(row) as T);
         };
-        if (isTransaction) return read();
-        return this.enqueue(read);
+        return queued(read);
       },
       all: async <T extends object>(sql: string, ...params: SqliteValue[]) => {
-        guard();
         const read = async () => {
           const result = await this.rows(transaction, sql, params);
           return result.rows.map((row) => rowObject(row) as T);
         };
-        if (isTransaction) return read();
-        return this.enqueue(read);
+        return queued(read);
       },
     };
   }
 
   exec(sql: string): Promise<void> {
-    return this.executor(null).exec(sql);
+    return this.executor(this.activeTransaction).exec(sql);
   }
 
   run(sql: string, ...params: SqliteValue[]): Promise<void> {
-    return this.executor(null).run(sql, ...params);
+    return this.executor(this.activeTransaction).run(sql, ...params);
   }
 
   runCounted(sql: string, ...params: SqliteValue[]): Promise<number> {
-    return this.executor(null).runCounted(sql, ...params);
+    return this.executor(this.activeTransaction).runCounted(sql, ...params);
   }
 
   get<T extends object>(sql: string, ...params: SqliteValue[]): Promise<T | undefined> {
-    return this.executor(null).get<T>(sql, ...params);
+    return this.executor(this.activeTransaction).get<T>(sql, ...params);
   }
 
   all<T extends object>(sql: string, ...params: SqliteValue[]): Promise<T[]> {
-    return this.executor(null).all<T>(sql, ...params);
+    return this.executor(this.activeTransaction).all<T>(sql, ...params);
   }
 
   transaction<T>(callback: (transaction: SqliteExecutor) => Promise<T>): Promise<T> {
     return this.enqueue(async () => {
       this.assertOpen();
-      if (this.inTransaction) throw new Error("database is already in a transaction");
+      if (this.activeTransaction !== null) {
+        throw new Error("database is already in a transaction");
+      }
       const begun = AgentDatabaseNative.begin(this.handle);
       if (!begun.ok || begun.transaction == null) {
         throw nativeError(begun, "could not begin a transaction");
       }
       const transaction = begun.transaction;
-      this.inTransaction = true;
+      this.activeTransaction = transaction;
       try {
         const result = await callback(this.executor(transaction));
         const committed = AgentDatabaseNative.commit(this.handle, transaction);
@@ -216,7 +203,7 @@ export class AgentSqliteDatabase implements SqliteDatabase {
         }
         throw error;
       } finally {
-        this.inTransaction = false;
+        this.activeTransaction = null;
       }
     });
   }
