@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/pzyyll/langnext-app/compare/v0.3.0...v0.3.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **selection:** read focused windowless documents and allow copy fallback ([8119d83](https://github.com/pzyyll/langnext-app/commit/8119d83d965162bf92a96e2da9252e800117ee3e))
+
 ## [0.3.0](https://github.com/pzyyll/langnext-app/compare/v0.2.1...v0.3.0) (2026-12-10)
 
 
