@@ -23,7 +23,7 @@ import {
 import { privateAiClient, type AiClient, type AiClientInput } from "../ai/runtime/client";
 import { createJsonHttpClient } from "../ai/runtime/http";
 import { requireModelId } from "../ai/protocols/shared";
-import { installStructuredClone } from "./runtime";
+import { installStructuredClone } from "../ai/runtime/quickjs";
 
 /** pi-ai provider id the document agent registers; it is not one of the app's channels. */
 export const AGENT_PROVIDER_ID = "langnext";

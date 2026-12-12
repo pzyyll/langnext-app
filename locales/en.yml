@@ -827,6 +827,7 @@ models:
     addModel: Could not add the model.
 protocol:
   error:
+    keyRequired: Enter an API key for this channel.
     cancelled: Request cancelled.
     timeout: Request timed out while contacting provider.
     network: "Network error: %{detail}"

@@ -827,6 +827,7 @@ models:
     addModel: 无法添加模型。
 protocol:
   error:
+    keyRequired: 请为此渠道填写 API 密钥。
     cancelled: 请求已取消。
     timeout: 联系服务商时请求超时。
     network: 网络错误：%{detail}

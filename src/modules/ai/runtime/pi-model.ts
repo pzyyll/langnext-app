@@ -1,0 +1,126 @@
+import type { AssistantMessageEventStream, Model } from "@earendil-works/pi-ai";
+import { stream, streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
+import { createModels, createProvider } from "@earendil-works/pi-ai/models";
+import { DEEPSEEK_MODELS } from "@earendil-works/pi-ai/providers/deepseek.models";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { t } from "nsh/i18n";
+import type { FetchLike } from "../../../services/http";
+import { ProviderProtocolError } from "../contracts/errors";
+import { requireModelId } from "../protocols/shared";
+import type { AiClientInput, AiClientCallOptions } from "./client";
+import { createPiFetch, type PiFetchOptions } from "./pi-fetch";
+import { installStructuredClone } from "./quickjs";
+import { aiRegistry, type AiRegistry } from "./registry";
+import { resolveOperation, unsupportedProtocol } from "./route";
+
+const DEFAULT_CONTEXT_WINDOW = 128_000;
+const DEFAULT_MAX_TOKENS = 8_192;
+
+export interface PiModelOptions extends AiClientInput, AiClientCallOptions {
+  modelId: string;
+  displayName?: string | null;
+  contextWindow?: number;
+  maxTokens?: number;
+  fetchImpl?: FetchLike;
+  onSend?: () => void;
+  onError?: (error: ProviderProtocolError) => void;
+}
+
+// Capture the transport failure per stream. Pi may include provider diagnostics in error events.
+function protectedStream(
+  options: PiFetchOptions,
+  start: (policy: {
+    fetch: typeof globalThis.fetch;
+    maxRetries: number;
+  }) => AssistantMessageEventStream,
+): AssistantMessageEventStream {
+  let failure: ProviderProtocolError | undefined;
+  const transport = createPiFetch({
+    ...options,
+    onError(error) {
+      failure = error;
+      options.onError?.(error);
+    },
+  });
+  const source = start({ fetch: transport, maxRetries: 0 });
+  const events = createAssistantMessageEventStream();
+  void (async () => {
+    for await (const event of source) {
+      if (event.type === "error") {
+        if (!failure) {
+          failure =
+            event.reason === "aborted"
+              ? new ProviderProtocolError("cancelled", t("protocol.error.cancelled"))
+              : new ProviderProtocolError("invalid_response", t("protocol.error.unexpectedShape"));
+          options.onError?.(failure);
+        }
+        event.error.errorMessage = failure.message;
+      }
+      events.push(event);
+    }
+    events.end();
+  })();
+  return events;
+}
+
+/** Each route owns its provider and transport, even when two channels share an id in Pi. */
+export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = aiRegistry) {
+  installStructuredClone();
+  const operation = { kind: "model", modelId: options.modelId } as const;
+  const id = requireModelId(operation);
+  const { connection, protocol, provider } = resolveOperation(registry, options, operation);
+  if (protocol.id !== "openai-compatible") throw unsupportedProtocol();
+  const { baseUrl, credential } = connection;
+  if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
+  const known =
+    provider.id === "deepseek" && baseUrl === provider.defaultBaseUrl
+      ? Object.values(DEEPSEEK_MODELS).find((entry) => entry.id === id)
+      : undefined;
+  const model: Model<"openai-completions"> = {
+    ...known,
+    api: "openai-completions",
+    id,
+    name: options.displayName ?? known?.name ?? id,
+    provider: provider.id,
+    baseUrl,
+    input: known?.input ?? ["text", "image"],
+    reasoning: known?.reasoning ?? false,
+    cost: known?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: options.contextWindow ?? known?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+    maxTokens: options.maxTokens ?? known?.maxTokens ?? DEFAULT_MAX_TOKENS,
+  };
+  const transport: PiFetchOptions = {
+    baseUrl,
+    signal: options.signal,
+    timeoutMs: options.timeoutMs,
+    privatePayloads: options.privatePayloads,
+    fetchImpl: options.fetchImpl,
+    onSend: options.onSend,
+    onError: options.onError,
+  };
+  const models = createModels();
+  models.setProvider(
+    createProvider<"openai-completions">({
+      id: model.provider,
+      baseUrl,
+      models: [model],
+      auth: {
+        apiKey: {
+          name: "Langnext",
+          resolve: async () => ({ auth: { apiKey: credential }, source: "configured" }),
+        },
+      },
+      api: {
+        stream: (_selected, context, settings) =>
+          protectedStream(transport, (policy) =>
+            stream(model, context, { ...settings, ...policy }),
+          ),
+        streamSimple: (_selected, context, settings) =>
+          protectedStream(transport, (policy) =>
+            streamSimple(model, context, { ...settings, ...policy }),
+          ),
+      },
+    }),
+  );
+  return { models, model, providerId: model.provider };
+}

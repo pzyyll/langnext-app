@@ -1,11 +1,11 @@
 import { expect, test } from "nsh/test";
-import { installStructuredClone } from "./runtime";
+import { installStructuredClone } from "./quickjs";
 
 interface CloneScope {
   structuredClone?: <T>(value: T) => T;
 }
 
-test("agent runtime: installs structuredClone when the host lacks one", () => {
+test("QuickJS: installs structuredClone when the host lacks one", () => {
   const scope = globalThis as unknown as CloneScope;
   const original = scope.structuredClone;
   try {
