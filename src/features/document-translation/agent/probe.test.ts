@@ -113,7 +113,7 @@ function answerRound(): ReturnType<typeof sse> {
 
 test("document agent probe: opening the entry makes no request; starting completes one task", async () => {
   let modelCalls = 0;
-  const app = await open("./__tests__/probe-app.tsx", {
+  const app = await open("./__tests__/probe-entry.tsx", {
     storage,
     network: {
       [`POST ${MODEL_URL}/chat/completions`]: () => {
@@ -143,7 +143,7 @@ test("document agent probe: opening the entry makes no request; starting complet
 });
 
 test("document agent probe: cancel stops the task and never shows success", async () => {
-  const app = await open("./__tests__/probe-app.tsx", {
+  const app = await open("./__tests__/probe-entry.tsx", {
     storage,
     network: {
       [`POST ${MODEL_URL}/chat/completions`]: {

@@ -1,5 +1,5 @@
 import { LocalDocumentNative } from "langnext-native";
-import { computed, mount, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { initializeAiModules } from "../../../../app/ai-setup";
 import { Button } from "../../../../components/ui/button";
@@ -38,7 +38,7 @@ function engineLabel(preset: TranslationPreset): string {
   }
 }
 
-function ProbeApp() {
+export function ProbeApp() {
   const loaded = signal(false);
   const databasePath = `${process.dataDir ?? "target/agent-probe"}/agent-probe/probe-${crypto.randomUUID()}.sqlite3`;
   const status = signal<ProbeStatus>("idle");
@@ -321,5 +321,3 @@ function ProbeApp() {
     </View>
   );
 }
-
-mount(ProbeApp);
