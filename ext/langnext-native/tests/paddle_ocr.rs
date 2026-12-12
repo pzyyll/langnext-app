@@ -43,10 +43,23 @@ fn paddle_ocr_real() {
         .unwrap_or_else(|error| panic!("Failed to open PaddleOCR runtime: {error:?}"));
 
     let multiline = read_fixture("multiline-en-zh-ja.png");
-    let recognized = runtime
-        .recognize_png(&multiline)
-        .expect("multiline recognition should succeed")
-        .expect("multiline fixture should produce recognized text");
+    let lines = runtime
+        .recognize_lines(&multiline)
+        .expect("multiline recognition");
+    assert_eq!(lines.len(), 3);
+    assert!(lines.windows(2).all(|pair| pair[0].top < pair[1].top));
+    let (width, height) = image::load_from_memory(&multiline)
+        .map(|im| (im.width(), im.height()))
+        .unwrap();
+    for line in &lines {
+        assert!(line.width > 0 && line.height > 0);
+        assert!(line.left + line.width <= width && line.top + line.height <= height);
+    }
+    let recognized = lines
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
     let en = recognized.find("Hello world from Langnext");
     let zh = recognized.find("本地文字识别测试");
     let ja = recognized.find("日本語の認識テスト");

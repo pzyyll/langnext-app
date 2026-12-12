@@ -16,6 +16,7 @@ import {
   type ImageHistoryFiles,
   type ImageHistoryStore,
 } from "./history";
+import { imagePreferences } from "./preferences";
 import { createImageSession, type ImageSessionPorts } from "./session";
 
 const log = createLogger("image-translation/platform");
@@ -90,7 +91,11 @@ export function imageHistory(): ImageHistoryStore {
   return sharedHistory;
 }
 
-/** The app session: Baidu layout, one preset per line, native composition, local history. */
+export function selectedImageOcr() {
+  return selectImageLayoutBinding(undefined, imagePreferences.snapshot().ocrId);
+}
+
+/** The app session: positioned OCR, one preset per line, native composition, local history. */
 export function createPlatformImageSession(
   history: ImageHistoryStore,
   onChange?: () => void,
@@ -98,8 +103,8 @@ export function createPlatformImageSession(
 ) {
   const ports: ImageSessionPorts = {
     presets: () => presetsStore.records(),
-    layoutSelection: () => selectImageLayoutBinding(),
-    recognizeLayout: (png, signal) => recognizeImageLayout(png, { signal }),
+    layoutSelection: selectedImageOcr,
+    recognizeLayout: (png, signal, channelId) => recognizeImageLayout(png, { signal, channelId }),
     // Image text never reaches a log: the translation runs with private payloads.
     translate: (input, options) => translateWithPreset(input, { ...options, privacy: "image" }),
     compose: async (input) => {

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { PADDLE_OCR_MODEL_REVISION } from "../../platform/paddle-ocr-native";
 import { OCR_CHANNELS_STORAGE_KEY, OCR_CREDENTIAL_NAMESPACE } from "../ocr/store";
 import { IMAGE_PREFERENCES_STORAGE_KEY } from "./preferences";
 import { PRESETS_STORAGE_KEY } from "../presets/store";
@@ -30,7 +31,9 @@ function baidu(operation = "accurate") {
   };
 }
 
-function seed(options: { baidu?: unknown; presets?: unknown[]; googleCloud?: boolean } = {}) {
+function seed(
+  options: { baidu?: unknown; paddle?: boolean; presets?: unknown[]; googleCloud?: boolean } = {},
+) {
   const channels: Record<string, unknown> = {};
   const order: string[] = [];
   const storage: Record<string, string> = {
@@ -45,6 +48,15 @@ function seed(options: { baidu?: unknown; presets?: unknown[]; googleCloud?: boo
       apiKey: "api-key",
       secretKey: "secret-key",
     });
+  }
+  if (options.paddle) {
+    channels.paddle = {
+      enabled: true,
+      configured: true,
+      config: { modelRevision: PADDLE_OCR_MODEL_REVISION },
+      credentialRef: null,
+    };
+    order.push("paddle");
   }
   if (options.googleCloud) {
     channels["google-cloud"] = {
@@ -146,6 +158,37 @@ test("images page: the empty state offers open and paste and starts nothing", as
   expect(app.shows("id:image-compare")).toBe(false);
   expect(app.shows("id:image-start")).toBe(false);
   expect(app.requests()).toHaveLength(0);
+});
+
+test("images page: switching to PaddleOCR translates local lines without uploading the image", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    host: { params: { clipboardUrl: CLIPBOARD_URL } },
+    storage: seed({ paddle: true }),
+    modules: {
+      "langnext-native": {
+        ...MODULES["langnext-native"],
+        "PaddleOcrNative.runtimeAvailable": () => true,
+        "PaddleOcrNative.modelReady": () => true,
+        "PaddleOcrNative.recognize": () => ({
+          status: "recognized",
+          text: "File",
+          lines: [{ text: "File", left: 1, top: 1, width: 8, height: 6 }],
+        }),
+      },
+    },
+    network: routes(),
+  });
+  await app.waitFor("id:image-ocr");
+  await app.press("id:image-ocr");
+  await app.waitFor("id:image-ocr-paddle");
+  await app.press("id:image-ocr-paddle");
+  await chooseLanguages(app);
+  await app.press("id:image-paste");
+  await app.waitFor("id:image-compare");
+  expect(ocrRequests(app.requests())).toBe(0);
+  expect(translations(app.requests())).toBe(1);
+  expect(app.texts()).toContain("PaddleOCR");
 });
 
 test("images page: pasting starts the run and history reopens the comparison offline", async () => {

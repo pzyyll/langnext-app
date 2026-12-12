@@ -77,6 +77,28 @@ pub struct PaddleOcrResult {
     pub status: PaddleOcrStatus,
     /// Recognized text lines joined with `\n`, present only for `Recognized`.
     pub text: Option<String>,
+    /// Positioned text in the submitted PNG's pixel coordinates.
+    pub lines: Option<Vec<PaddleOcrLine>>,
+}
+
+impl PaddleOcrResult {
+    fn empty(status: PaddleOcrStatus) -> Self {
+        Self {
+            status,
+            text: None,
+            lines: None,
+        }
+    }
+}
+
+/// Axis-aligned bounds of a recognized text region.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct PaddleOcrLine {
+    pub text: String,
+    pub left: u32,
+    pub top: u32,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// One pinned file in the PP-OCRv6 Small model bundle.
@@ -220,19 +242,13 @@ impl PaddleOcrNative {
         #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = png;
-            PaddleOcrResult {
-                status: PaddleOcrStatus::Unsupported,
-                text: None,
-            }
+            PaddleOcrResult::empty(PaddleOcrStatus::Unsupported)
         }
         #[cfg(any(windows, target_os = "macos"))]
         {
             paddle_worker(move |root| platform::recognize_in_root(root, &png))
                 .await
-                .unwrap_or(PaddleOcrResult {
-                    status: PaddleOcrStatus::Failed,
-                    text: None,
-                })
+                .unwrap_or(PaddleOcrResult::empty(PaddleOcrStatus::Failed))
         }
     }
 }
@@ -403,8 +419,8 @@ mod platform {
     };
 
     use super::{
-        ASSETS, DET_FILE, DICT_FILE, PaddleOcrError, PaddleOcrResult, PaddleOcrStatus, REC_FILE,
-        decode_png_rgb, installer, join_recognized_lines,
+        ASSETS, DET_FILE, DICT_FILE, PaddleOcrError, PaddleOcrLine, PaddleOcrResult,
+        PaddleOcrStatus, REC_FILE, decode_png_rgb, installer, join_recognized_lines,
     };
 
     static RUNTIME_SLOT: Mutex<Option<(PathBuf, PaddleOcrRuntime)>> = Mutex::new(None);
@@ -488,15 +504,47 @@ mod platform {
 
         /// Recognizes trimmed text lines in geometric reading order from encoded PNG bytes.
         pub fn recognize_png(&mut self, png: &[u8]) -> Result<Option<String>, PaddleOcrError> {
+            let lines = self.recognize_lines(png)?;
+            Ok(join_recognized_lines(
+                lines.iter().map(|line| line.text.as_str()),
+            ))
+        }
+
+        pub fn recognize_lines(
+            &mut self,
+            png: &[u8],
+        ) -> Result<Vec<PaddleOcrLine>, PaddleOcrError> {
             let rgb = decode_png_rgb(png)?;
+            let (width, height) = rgb.dimensions();
             let mut results = self.engine.predict(vec![rgb]).map_err(|error| {
                 log::warn!("PaddleOCR inference failed: {error}");
                 PaddleOcrError::InferenceFailed
             })?;
             let Some(page) = results.pop() else {
-                return Ok(None);
+                return Ok(Vec::new());
             };
-            Ok(join_recognized_lines(page.all_text()))
+            Ok(page
+                .text_regions
+                .iter()
+                .filter_map(|region| {
+                    let text = region.text.as_deref()?.trim();
+                    if text.is_empty() {
+                        return None;
+                    }
+                    let (x0, y0, x1, y1) = region.bounding_box.aabb();
+                    let left = x0.floor() as u32;
+                    let top = y0.floor() as u32;
+                    let right = (x1.ceil() as u32).min(width);
+                    let bottom = (y1.ceil() as u32).min(height);
+                    (left < right && top < bottom).then(|| PaddleOcrLine {
+                        text: text.to_owned(),
+                        left,
+                        top,
+                        width: right - left,
+                        height: bottom - top,
+                    })
+                })
+                .collect())
         }
     }
 
@@ -504,10 +552,7 @@ mod platform {
         let mut guard = match RUNTIME_SLOT.try_lock() {
             Ok(guard) => guard,
             Err(TryLockError::WouldBlock) => {
-                return PaddleOcrResult {
-                    status: PaddleOcrStatus::Busy,
-                    text: None,
-                };
+                return PaddleOcrResult::empty(PaddleOcrStatus::Busy);
             }
             Err(TryLockError::Poisoned(poisoned)) => {
                 let mut inner = poisoned.into_inner();
@@ -518,10 +563,7 @@ mod platform {
 
         if !installer::ready(root, ASSETS) {
             *guard = None;
-            return PaddleOcrResult {
-                status: PaddleOcrStatus::Unavailable,
-                text: None,
-            };
+            return PaddleOcrResult::empty(PaddleOcrStatus::Unavailable);
         }
 
         let published = installer::published_dir(root);
@@ -533,59 +575,37 @@ mod platform {
             match PaddleOcrRuntime::open(&published) {
                 Ok(runtime) => *guard = Some((published.clone(), runtime)),
                 Err(PaddleOcrError::MissingModel) => {
-                    return PaddleOcrResult {
-                        status: PaddleOcrStatus::Unavailable,
-                        text: None,
-                    };
+                    return PaddleOcrResult::empty(PaddleOcrStatus::Unavailable);
                 }
                 Err(_) => {
-                    return PaddleOcrResult {
-                        status: PaddleOcrStatus::Failed,
-                        text: None,
-                    };
+                    return PaddleOcrResult::empty(PaddleOcrStatus::Failed);
                 }
             }
         }
 
         let Some((_, runtime)) = guard.as_mut() else {
-            return PaddleOcrResult {
-                status: PaddleOcrStatus::Failed,
-                text: None,
-            };
+            return PaddleOcrResult::empty(PaddleOcrStatus::Failed);
         };
 
-        match runtime.recognize_png(png) {
-            Ok(Some(text)) => PaddleOcrResult {
+        match runtime.recognize_lines(png) {
+            Ok(lines) if !lines.is_empty() => PaddleOcrResult {
                 status: PaddleOcrStatus::Recognized,
-                text: Some(text),
+                text: join_recognized_lines(lines.iter().map(|line| line.text.as_str())),
+                lines: Some(lines),
             },
-            Ok(None) => PaddleOcrResult {
-                status: PaddleOcrStatus::NoText,
-                text: None,
-            },
-            Err(PaddleOcrError::InvalidImage) => PaddleOcrResult {
-                status: PaddleOcrStatus::InvalidImage,
-                text: None,
-            },
+            Ok(_) => PaddleOcrResult::empty(PaddleOcrStatus::NoText),
+            Err(PaddleOcrError::InvalidImage) => {
+                PaddleOcrResult::empty(PaddleOcrStatus::InvalidImage)
+            }
             Err(PaddleOcrError::MissingModel) => {
                 *guard = None;
-                PaddleOcrResult {
-                    status: PaddleOcrStatus::Unavailable,
-                    text: None,
-                }
+                PaddleOcrResult::empty(PaddleOcrStatus::Unavailable)
             }
-            Err(PaddleOcrError::Unsupported) => PaddleOcrResult {
-                status: PaddleOcrStatus::Unsupported,
-                text: None,
-            },
-            Err(PaddleOcrError::Busy) => PaddleOcrResult {
-                status: PaddleOcrStatus::Busy,
-                text: None,
-            },
-            Err(PaddleOcrError::InferenceFailed) => PaddleOcrResult {
-                status: PaddleOcrStatus::Failed,
-                text: None,
-            },
+            Err(PaddleOcrError::Unsupported) => {
+                PaddleOcrResult::empty(PaddleOcrStatus::Unsupported)
+            }
+            Err(PaddleOcrError::Busy) => PaddleOcrResult::empty(PaddleOcrStatus::Busy),
+            Err(PaddleOcrError::InferenceFailed) => PaddleOcrResult::empty(PaddleOcrStatus::Failed),
         }
     }
 
@@ -715,6 +735,7 @@ mod tests {
             super::PaddleOcrResult {
                 status: super::PaddleOcrStatus::Unavailable,
                 text: None,
+                lines: None,
             }
         );
         assert!(!super::platform::is_runtime_cached_for(temp.path()));
@@ -731,6 +752,7 @@ mod tests {
             super::PaddleOcrResult {
                 status: super::PaddleOcrStatus::Busy,
                 text: None,
+                lines: None,
             }
         );
     }

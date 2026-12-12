@@ -482,6 +482,27 @@ test("ocr channel: forwards resolved channel maxTokens to image generation", asy
   expect(seenMaxTokens).toEqual([65_536]);
 });
 
+test("PaddleOCR keeps the line rectangles only for image translation", async () => {
+  const line = { text: "Local", left: 12, top: 20, width: 42, height: 18 };
+  const channel = createPaddleOcrChannel({
+    currentOs: () => "windows",
+    native: fakePaddleNative({
+      modelReady: async () => true,
+      recognize: async () => ({ status: "recognized", text: line.text, lines: [line] }),
+    }),
+  });
+  const binding = bindingOf({ modelRevision: PADDLE_OCR_MODEL_REVISION });
+  expect(await channel.execute(binding, { png: PNG, layout: true }, services())).toEqual({
+    status: "recognized_layout",
+    text: line.text,
+    lines: [{ ...line, id: "0" }],
+  });
+  expect(await channel.execute(binding, { png: PNG }, services())).toEqual({
+    status: "recognized",
+    text: line.text,
+  });
+});
+
 function fakePaddleNative(overrides: Partial<PaddleOcrNativePort> = {}): PaddleOcrNativePort {
   return {
     runtimeAvailable: () => true,

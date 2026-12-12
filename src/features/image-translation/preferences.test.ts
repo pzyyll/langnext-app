@@ -33,6 +33,7 @@ test("image preferences: choices survive a relaunch through storage", async () =
   const storage = memoryStorage();
   const first = createImagePreferencesStore(storage);
   await first.load();
+  await first.setOcr("paddle");
   await first.setPreset("llm");
   await first.setSource("zh");
   await first.setTarget("en");
@@ -40,12 +41,14 @@ test("image preferences: choices survive a relaunch through storage", async () =
   const relaunched = createImagePreferencesStore(storage);
   await relaunched.load();
   expect(relaunched.snapshot()).toEqual({
+    ocrId: "paddle",
     presetId: "llm",
     sourceLanguage: "zh",
     targetLanguage: "en",
   });
   expect(JSON.parse(storage.values.get(IMAGE_PREFERENCES_STORAGE_KEY) ?? "{}")).toEqual({
     version: 1,
+    ocrId: "paddle",
     presetId: "llm",
     sourceLanguage: "zh",
     targetLanguage: "en",

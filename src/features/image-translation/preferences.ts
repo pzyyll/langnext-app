@@ -1,4 +1,5 @@
 import { signal, Storage } from "nsh";
+import type { ImageLayoutChannel } from "../ocr/layout";
 import {
   AUTO_LANGUAGE,
   isSourceLanguageId,
@@ -16,6 +17,7 @@ const STORAGE_VERSION = 1;
 export interface ImageTranslationPreferences {
   /** The chosen translation preset; null falls back to the first enabled one. */
   presetId: string | null;
+  ocrId?: ImageLayoutChannel;
   sourceLanguage: SourceLanguageId;
   targetLanguage: TargetLanguageId;
 }
@@ -28,6 +30,7 @@ export interface ImagePreferencesStorage {
 export interface ImagePreferencesStore {
   load(): Promise<void>;
   snapshot(): ImageTranslationPreferences;
+  setOcr(id: ImageLayoutChannel): Promise<void>;
   setPreset(presetId: string | null): Promise<void>;
   setSource(language: SourceLanguageId): Promise<void>;
   setTarget(language: TargetLanguageId): Promise<void>;
@@ -56,6 +59,7 @@ function parse(raw: string | null): ImageTranslationPreferences {
   const record = value as Record<string, unknown>;
   if (record.version !== STORAGE_VERSION) return defaults();
   return {
+    ...(record.ocrId === "baidu" || record.ocrId === "paddle" ? { ocrId: record.ocrId } : {}),
     presetId:
       typeof record.presetId === "string" && record.presetId.length > 0 ? record.presetId : null,
     sourceLanguage: isSourceLanguageId(record.sourceLanguage)
@@ -99,6 +103,7 @@ export function createImagePreferencesStore(
       }
     },
     snapshot: () => ({ ...preferencesSignal() }),
+    setOcr: (ocrId) => update({ ocrId }),
     setPreset: (presetId) => update({ presetId }),
     setSource: (sourceLanguage) => update({ sourceLanguage }),
     setTarget: (targetLanguage) => update({ targetLanguage }),

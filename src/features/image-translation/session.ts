@@ -16,7 +16,12 @@ import type {
   LanguageDetectionSnapshot,
 } from "../language-detection/preferences";
 import type { TranslationPreset } from "../presets/types";
-import type { ImageLayoutOutcome, ImageLayoutRegion, ImageLayoutSelection } from "../ocr/layout";
+import type {
+  ImageLayoutChannel,
+  ImageLayoutOutcome,
+  ImageLayoutRegion,
+  ImageLayoutSelection,
+} from "../ocr/layout";
 
 /** One image run: recognizing, translating, composing, then the comparison. */
 export type ImageSessionPhase =
@@ -33,7 +38,7 @@ export type ImageSessionStage = "preflight" | "recognize" | "translate" | "compo
 
 export type ImageSessionFailure =
   | "file"
-  /** No usable Baidu OCR binding, or one that cannot run now. */
+  /** No usable layout OCR binding, or one that cannot run now. */
   | "ocr"
   /** The saved Baidu mode returns text only, so it has no line positions. */
   | "ocr-mode"
@@ -106,8 +111,6 @@ export interface ImageSessionView {
   presetId: string | null;
   /** The channel and mode the run used, already localized. */
   ocrLabel: string | null;
-  /** The channel and mode the toolbar offers for the next run. */
-  selectedOcrLabel: string | null;
   sourceLanguage: SourceLanguageId;
   targetLanguage: TargetLanguageId;
   detectedSourceLanguage: LanguageId | null;
@@ -130,7 +133,11 @@ export interface ImageSessionPorts {
   presets(): readonly TranslationPreset[];
   /** The saved OCR binding an image may go to; read again at the start of every run. */
   layoutSelection(): ImageLayoutSelection;
-  recognizeLayout(png: Uint8Array, signal: AbortSignal): Promise<ImageLayoutOutcome>;
+  recognizeLayout(
+    png: Uint8Array,
+    signal: AbortSignal,
+    id: ImageLayoutChannel,
+  ): Promise<ImageLayoutOutcome>;
   translate(
     input: TranslateWithPresetInput,
     options: { signal: AbortSignal },
@@ -228,15 +235,6 @@ export function createImageSession(ports: ImageSessionPorts) {
     return image ? "ready" : "empty";
   }
 
-  function selection() {
-    return ports.layoutSelection();
-  }
-
-  function selectedOcrLabel(): string | null {
-    const chosen = selection();
-    return chosen.ok ? chosen.label : null;
-  }
-
   function activePreset(): TranslationPreset | null {
     const list = ports.presets();
     if (presetId !== null) {
@@ -327,7 +325,7 @@ export function createImageSession(ports: ImageSessionPorts) {
       fail(current, "preset", "preflight");
       return;
     }
-    const chosen = selection();
+    const chosen = ports.layoutSelection();
     if (!chosen.ok) {
       fail(
         current,
@@ -347,7 +345,7 @@ export function createImageSession(ports: ImageSessionPorts) {
     progress = { percent: null, completed: 0, total: 0 };
     touch();
 
-    const layout = await ports.recognizeLayout(startedImage.png, signal);
+    const layout = await ports.recognizeLayout(startedImage.png, signal, chosen.id);
     if (!live(current) || signal.aborted) return;
     if (layout.status === "cancelled") {
       fail(current, "cancelled", "recognize");
@@ -522,7 +520,6 @@ export function createImageSession(ports: ImageSessionPorts) {
         comparison,
         presetId,
         ocrLabel,
-        selectedOcrLabel: selectedOcrLabel(),
         sourceLanguage: source,
         targetLanguage: target,
         detectedSourceLanguage: detected,

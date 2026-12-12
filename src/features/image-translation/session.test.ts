@@ -53,7 +53,7 @@ function webPreset(): TranslationPreset {
 
 const SELECTED: ImageLayoutSelection = {
   ok: true,
-  operation: "general",
+  id: "baidu",
   binding: {
     enabled: true,
     configured: true,

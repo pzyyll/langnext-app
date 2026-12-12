@@ -25,8 +25,9 @@ import type { createImageFiles, ImageFileFailure } from "../../platform/image-fi
 import { presetsStore } from "../presets/store";
 import type { ImageHistoryEntry } from "./history";
 import { ImageHistorySection } from "./history-section";
-import { imageHistory } from "./platform";
+import { imageHistory, selectedImageOcr } from "./platform";
 import { imagePreferences } from "./preferences";
+import { imageLayoutChoices } from "../ocr/layout";
 import type { ImageSession, ImageSessionFailure, ImageSessionView } from "./session";
 import { isPasteShortcut } from "./shortcuts";
 import { TranslatingPreview } from "./translating-preview";
@@ -188,8 +189,12 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
   const shortcutLabel = () =>
     platform.os === "macos" ? t("imageTranslation.shortcutMacos") : t("imageTranslation.shortcut");
 
-  const hasOcr = () => props.view.selectedOcrLabel !== null;
-  const ocrTriggerLabel = () => props.view.selectedOcrLabel ?? t("imageTranslation.setup.openOcr");
+  const selectedOcr = () => {
+    const selection = selectedImageOcr();
+    return selection.ok ? selection : null;
+  };
+  const hasOcr = () => selectedOcr() !== null;
+  const ocrTriggerLabel = () => selectedOcr()?.label ?? t("imageTranslation.setup.openOcr");
 
   /** The strip's second line: what the current image is, and where the run stands. */
   const currentImageLine = () => {
@@ -437,12 +442,17 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                   </Button>
                 }
               >
-                <MenuItem
-                  checked
-                  disabled
-                  label={ocrTriggerLabel()}
-                  leading={<Icon name="mdi:ocr" tone="brand" class="size-4 shrink-0" />}
-                />
+                <Each of={imageLayoutChoices()} key={(choice) => choice.id}>
+                  {(choice) => (
+                    <MenuItem
+                      testID={`image-ocr-${choice().id}`}
+                      checked={choice().id === selectedOcr()?.id}
+                      label={choice().label}
+                      leading={<Icon name="mdi:ocr" tone="brand" class="size-4 shrink-0" />}
+                      onSelect={() => void imagePreferences.setOcr(choice().id)}
+                    />
+                  )}
+                </Each>
                 <MenuItem
                   testID="image-ocr-settings"
                   label={t("imageTranslation.setup.openOcr")}

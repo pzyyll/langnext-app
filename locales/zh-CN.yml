@@ -1409,8 +1409,8 @@ imageTranslation:
     translate: 翻译
     compose: 合成
   failures:
-    noOcr: 请先在设置中配置百度 OCR。
-    ocrDisabled: 请在设置中开启百度 OCR。
+    noOcr: 请先在设置中配置 PaddleOCR 或百度 OCR。
+    ocrDisabled: 请在设置中开启所选的 OCR 通道。
     positionMode: 百度 OCR 需要在设置中选择通用或高精度模式才能返回文字位置。
     ocr: 无法识别这张图片中的文字，请换一张图片。
     noText: 这张图片中没有找到文字，请换一张图片。

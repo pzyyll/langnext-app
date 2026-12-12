@@ -1409,8 +1409,8 @@ imageTranslation:
     translate: Translation
     compose: Composition
   failures:
-    noOcr: Configure Baidu OCR in Settings.
-    ocrDisabled: Turn Baidu OCR on in Settings.
+    noOcr: Configure PaddleOCR or Baidu OCR in Settings.
+    ocrDisabled: Turn on the selected OCR channel in Settings.
     positionMode: Baidu OCR needs General or Accurate in Settings to return line positions.
     ocr: The text in this image could not be recognized. Try another image.
     noText: No text was found in this image. Try another image.

@@ -219,6 +219,20 @@ function collection(bindings: Record<string, unknown>): ImageLayoutChannels {
   };
 }
 
+test("image layout: select local OCR without falling back to a cloud upload", () => {
+  const paddle = { enabled: true, configured: true, config: {}, credentialRef: null };
+  const baidu = { ...paddle, config: { operation: "general" }, credentialRef: "r" };
+  expect(selectImageLayoutBinding(collection({ paddle }))).toMatchObject({
+    ok: true,
+    id: "paddle",
+  });
+  expect(selectImageLayoutBinding(collection({ baidu, paddle }), "paddle")).toMatchObject({
+    ok: true,
+    id: "paddle",
+  });
+  expect(selectImageLayoutBinding(collection({ baidu }), "paddle")).toMatchObject({ ok: false });
+});
+
 test("image layout: selection reads the saved mode without contacting anything", () => {
   const selected = selectImageLayoutBinding(
     collection({
@@ -230,7 +244,11 @@ test("image layout: selection reads the saved mode without contacting anything",
       },
     }),
   );
-  expect(selected).toMatchObject({ ok: true, operation: "accurate" });
+  expect(selected).toMatchObject({
+    ok: true,
+    id: "baidu",
+    binding: { config: { operation: "accurate" } },
+  });
 
   expect(selectImageLayoutBinding(collection({}))).toMatchObject({
     ok: false,

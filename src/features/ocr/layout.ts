@@ -1,4 +1,4 @@
-import { t, type TranslationKey } from "nsh/i18n";
+import { t } from "nsh/i18n";
 import {
   type CapabilityChannelDefinition,
   type ChannelBinding,
@@ -14,10 +14,7 @@ import { createLogger } from "../../services/log";
 import { ocrHostServices } from "./host";
 import { ocrChannels } from "./store";
 
-/** The Baidu modes that return line rectangles; the `_basic` modes return text only. */
-export const IMAGE_LAYOUT_OPERATIONS = ["general", "accurate"] as const;
-
-export type ImageLayoutOperation = (typeof IMAGE_LAYOUT_OPERATIONS)[number];
+export type ImageLayoutChannel = "baidu" | "paddle";
 
 /** One recognized line: its text and the rectangle it occupies in the image. */
 export interface ImageLayoutRegion {
@@ -31,13 +28,9 @@ export interface ImageLayoutRegion {
 }
 
 export type ImageLayoutUnavailableReason =
-  /** No Baidu OCR channel is saved at all. */
   | "no-channel"
-  /** Baidu OCR is saved but turned off. */
   | "not-enabled"
-  /** Baidu is saved in a text-only mode that returns no rectangles. */
   | "position-mode"
-  /** Baidu is saved without readable keys. */
   | "unavailable";
 
 export type ImageLayoutOutcome =
@@ -56,8 +49,8 @@ export type ImageLayoutOutcome =
 export type ImageLayoutSelection =
   | {
       ok: true;
-      operation: ImageLayoutOperation;
-      binding: ChannelBinding<OcrBaiduConfig>;
+      id: ImageLayoutChannel;
+      binding: ChannelBinding<unknown>;
       /** The channel and mode, already localized, as the row and history show it. */
       label: string;
     }
@@ -76,40 +69,17 @@ export interface RecognizeImageLayoutOptions {
   timeoutMs?: number;
   /** The collection to read; the shared OCR store by default. */
   channels?: ImageLayoutChannels;
+  channelId?: ImageLayoutChannel;
 }
 
 const log = createLogger("ocr/layout");
 
-const BAIDU_LAYOUT_FAILURES: Record<string, TranslationKey> = {
-  invalid_image: "ocr.failure.invalidImage",
-  image_too_small: "ocr.failure.imageTooSmall",
-  image_too_large: "ocr.failure.imageTooLarge",
-  credentials: "ocr.failure.baiduCredentials",
-  rate_limited: "ocr.failure.baiduLater",
-  quota: "ocr.failure.baiduQuota",
-  malformed: "ocr.failure.baiduResponse",
-  timeout: "ocr.failure.timeout",
-  service: "ocr.failure.failed",
-};
-
-function positionMode(): ImageLayoutSelection {
-  return {
-    ok: false,
-    reason: "position-mode",
-    message: t("imageTranslation.failures.positionMode"),
-  };
-}
-
-/**
- * Chooses the one channel an image may go to, without uploading it: Baidu must be saved,
- * on, and in a position-bearing mode. Another channel never receives a copy and the
- * saved operation is never changed.
- */
-export function selectImageLayoutBinding(
-  channels: ImageLayoutChannels = ocrChannels,
+function selectChannel(
+  channels: ImageLayoutChannels,
+  id: ImageLayoutChannel,
 ): ImageLayoutSelection {
-  const binding = channels.binding("baidu");
-  if (binding === null || !binding.configured) {
+  const binding = channels.binding(id);
+  if (!binding?.configured) {
     return { ok: false, reason: "no-channel", message: t("imageTranslation.failures.noOcr") };
   }
   if (!binding.enabled) {
@@ -119,20 +89,51 @@ export function selectImageLayoutBinding(
       message: t("imageTranslation.failures.ocrDisabled"),
     };
   }
-  const config = binding.config as OcrBaiduConfig;
-  if (config.operation === "general_basic" || config.operation === "accurate_basic") {
-    return positionMode();
+  if (id === "paddle") return { ok: true, id, binding, label: t("settings.ocr.paddle") };
+
+  const { operation } = binding.config as OcrBaiduConfig;
+  if (operation !== "general" && operation !== "accurate") {
+    return {
+      ok: false,
+      reason: "position-mode",
+      message: t("imageTranslation.failures.positionMode"),
+    };
   }
-  const definition = channels.definition("baidu");
+  const definition = channels.definition(id);
   const label = definition
     ? `${t(definition.labelKey)} · ${definition.describe(binding)}`
     : t("settings.ocr.baidu");
-  return {
-    ok: true,
-    operation: config.operation,
-    binding: binding as ChannelBinding<OcrBaiduConfig>,
-    label,
-  };
+  return { ok: true, id, binding, label };
+}
+
+function layoutSelections(channels: ImageLayoutChannels) {
+  return channels
+    .order()
+    .filter((id) => id === "baidu" || id === "paddle")
+    .map((id) => selectChannel(channels, id));
+}
+
+export function imageLayoutChoices(channels: ImageLayoutChannels = ocrChannels) {
+  return layoutSelections(channels).flatMap((choice) =>
+    choice.ok ? [{ id: choice.id, label: choice.label }] : [],
+  );
+}
+
+/** Respect an explicit choice even when unavailable: never retry a local image in the cloud. */
+export function selectImageLayoutBinding(
+  channels: ImageLayoutChannels = ocrChannels,
+  id?: ImageLayoutChannel,
+): ImageLayoutSelection {
+  if (id) return selectChannel(channels, id);
+  const selections = layoutSelections(channels);
+  return (
+    selections.find((item) => item.ok) ??
+    selections.find((item) => !item.ok && item.reason !== "no-channel") ?? {
+      ok: false,
+      reason: "no-channel",
+      message: t("imageTranslation.failures.noOcr"),
+    }
+  );
 }
 
 function mapRegions(lines: readonly OcrLayoutLine[]): ImageLayoutRegion[] {
@@ -146,18 +147,6 @@ function mapRegions(lines: readonly OcrLayoutLine[]): ImageLayoutRegion[] {
   }));
 }
 
-function baiduDefinition(
-  channels: ImageLayoutChannels,
-): CapabilityChannelDefinition<OcrBaiduConfig, OcrRecognizeInput, OcrChannelOutcome> | null {
-  const definition = channels.definition("baidu");
-  if (definition === null) return null;
-  return definition as unknown as CapabilityChannelDefinition<
-    OcrBaiduConfig,
-    OcrRecognizeInput,
-    OcrChannelOutcome
-  >;
-}
-
 function sameBinding(left: ChannelBinding<unknown>, right: ChannelBinding<unknown>): boolean {
   return (
     left.enabled === right.enabled &&
@@ -168,7 +157,7 @@ function sameBinding(left: ChannelBinding<unknown>, right: ChannelBinding<unknow
 }
 
 /**
- * Recognizes positioned lines in one working PNG, through the selected Baidu mode only.
+ * Recognizes positioned lines in one working PNG, through the selected channel only.
  * The binding is re-read before the upload so a settings change mid-start sends nothing.
  */
 export async function recognizeImageLayout(
@@ -177,11 +166,15 @@ export async function recognizeImageLayout(
 ): Promise<ImageLayoutOutcome> {
   const channels = options.channels ?? ocrChannels;
   if (options.signal?.aborted) return { status: "cancelled" };
-  const selection = selectImageLayoutBinding(channels);
+  const selection = selectImageLayoutBinding(channels, options.channelId);
   if (!selection.ok)
     return { status: "unavailable", reason: selection.reason, message: selection.message };
 
-  const definition = baiduDefinition(channels);
+  const definition = channels.definition(selection.id) as CapabilityChannelDefinition<
+    unknown,
+    OcrRecognizeInput,
+    OcrChannelOutcome
+  > | null;
   if (definition === null) {
     return {
       status: "unavailable",
@@ -189,17 +182,20 @@ export async function recognizeImageLayout(
       message: t("imageTranslation.failures.noOcr"),
     };
   }
-  const credential = await channels.readCredential(selection.binding.credentialRef);
+  const credential =
+    selection.id === "paddle"
+      ? null
+      : await channels.readCredential(selection.binding.credentialRef);
   const readiness = await definition.readiness(selection.binding, ocrHostServices(credential, log));
   if (!readiness.ready) {
     return {
       status: "unavailable",
-      reason: selection.binding.credentialRef === null ? "no-channel" : "unavailable",
+      reason: "unavailable",
       message: readiness.reason ?? t("imageTranslation.failures.noOcr"),
     };
   }
 
-  const current = channels.binding("baidu");
+  const current = channels.binding(selection.id);
   if (current === null || !sameBinding(current, selection.binding)) {
     return {
       status: "unavailable",
@@ -222,7 +218,7 @@ export async function recognizeImageLayout(
       ocrHostServices(credential, log),
     );
   } catch {
-    log.warn("The Baidu layout request failed unexpectedly.");
+    log.warn("The OCR layout request failed unexpectedly.");
     return { status: "failed", message: t("ocr.failure.failed") };
   }
 
@@ -238,11 +234,16 @@ export async function recognizeImageLayout(
     case "failed": {
       return {
         status: "failed",
-        message: t(BAIDU_LAYOUT_FAILURES[outcome.failure] ?? "ocr.failure.failed"),
+        message: t(definition.failureKey(outcome.failure) ?? "ocr.failure.failed"),
       };
     }
     case "recognized":
       // A channel that ignored the layout request returns no rectangles: refuse to guess.
-      return { status: "failed", message: t("ocr.failure.baiduResponse") };
+      return {
+        status: "failed",
+        message: t(
+          selection.id === "baidu" ? "ocr.failure.baiduResponse" : "ocr.failure.paddleFailed",
+        ),
+      };
   }
 }
