@@ -3432,7 +3432,7 @@ test("quick ocr: replaces the draft with the recognized text and translates once
   expect(vision).toHaveLength(1);
   const sent = JSON.parse(vision[0]!.body!);
   expect(sent.model).toBe("gpt-4.1");
-  expect(sent.input[0].content[1].type).toBe("input_image");
+  expect(sent.input[1].content[1].type).toBe("input_image");
   expect(app.texts().some((line) => line.includes(`ocrCaption=${OCR_CAPTION}`))).toBe(true);
 
   await app.waitUntil(() =>
@@ -3474,7 +3474,7 @@ test("quick translate: a pasted image is recognized without a screen capture", a
   const vision = app.requests().filter((request) => request.url.includes("vision.example.com"));
   expect(vision).toHaveLength(1);
   const sent = JSON.parse(vision[0]!.body!);
-  expect(sent.input[0].content[1].type).toBe("input_image");
+  expect(sent.input[1].content[1].type).toBe("input_image");
   const translation = app.requests().find((request) => request.url.includes("api.openai.com"));
   expect(JSON.parse(translation!.body!).messages[1].content).toBe(OCR_TEXT);
   expect(app.window("quick-translate").state()?.visible).toBe(true);

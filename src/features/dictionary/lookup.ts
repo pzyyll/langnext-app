@@ -268,6 +268,7 @@ async function executeLookupChain(
       ? createAiClient({
           registry: aiRegistry,
           http: createJsonHttpClient({ fetchImpl: options.fetchImpl }),
+          fetchImpl: options.fetchImpl,
         }).generateText
       : undefined);
 
@@ -505,6 +506,7 @@ function textHostModels(options: LookupWordOptions): HostModels {
       ? createAiClient({
           registry: aiRegistry,
           http: createJsonHttpClient({ fetchImpl: options.fetchImpl }),
+          fetchImpl: options.fetchImpl,
         }).generateText
       : undefined);
   return createTextHostModels({

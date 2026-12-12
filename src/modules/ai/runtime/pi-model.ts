@@ -93,6 +93,13 @@ function googleBaseUrl(baseUrl: string): string {
   return /\/v1beta$/i.test(trimmed) ? trimmed : `${trimmed}/v1beta`;
 }
 
+function stripAnthropicBeta(fetch: typeof globalThis.fetch): typeof globalThis.fetch {
+  return (input, init) => {
+    if (typeof input !== "string") return fetch(input, init);
+    return fetch(input.replace(/\?beta=true$/, ""), init);
+  };
+}
+
 export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = aiRegistry) {
   installStructuredClone();
   const operation = { kind: "model", modelId: options.modelId } as const;
@@ -170,6 +177,12 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     baseUrl === provider.defaultBaseUrl
       ? Object.values(DEEPSEEK_MODELS).find((entry) => entry.id === id)
       : undefined;
+  const contextWindow = options.contextWindow ?? known?.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
+  const maxTokens = options.maxTokens ?? known?.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const effectiveContextWindow =
+    binding.api === "anthropic-messages" && options.maxTokens !== undefined
+      ? Math.max(contextWindow, maxTokens + DEFAULT_CONTEXT_WINDOW)
+      : contextWindow;
   const model: Model<Api> = {
     ...known,
     api: binding.api,
@@ -180,8 +193,8 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     input: known?.input ?? ["text", "image"],
     reasoning: known?.reasoning ?? false,
     cost: known?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: options.contextWindow ?? known?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    maxTokens: options.maxTokens ?? known?.maxTokens ?? DEFAULT_MAX_TOKENS,
+    contextWindow: effectiveContextWindow,
+    maxTokens,
     headers:
       binding.api === "anthropic-messages" &&
       provider.id === "anthropic" &&
@@ -197,7 +210,10 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     fetchImpl: options.fetchImpl,
     onSend: options.onSend,
     onError: options.onError,
-    wrapFetch: options.wrapFetch,
+    wrapFetch: (fetch) => {
+      const base = binding.api === "anthropic-messages" ? stripAnthropicBeta(fetch) : fetch;
+      return options.wrapFetch ? options.wrapFetch(base) : base;
+    },
   };
   const models = createModels();
   models.setProvider(

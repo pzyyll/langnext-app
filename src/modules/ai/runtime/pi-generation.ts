@@ -60,12 +60,137 @@ function chatJsonAsSse(payload: JsonRecord, text: string): string {
   return "data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n";
 }
 
+function outputText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  const parts: string[] = [];
+  for (const part of content) {
+    if (!isRecord(part)) continue;
+    if ((part.type === "output_text" || part.type === "text") && typeof part.text === "string") {
+      parts.push(part.text);
+    } else if (part.type === "refusal" && typeof part.refusal === "string") {
+      parts.push(part.refusal);
+    }
+  }
+  return parts.join("");
+}
+
+function responsesJsonAsSse(payload: JsonRecord): string | null {
+  if (!Array.isArray(payload.output)) return null;
+  const events: JsonRecord[] = [];
+  for (let index = 0; index < payload.output.length; index += 1) {
+    const item = payload.output[index];
+    if (!isRecord(item)) continue;
+    if (item.type === "message") {
+      events.push({
+        type: "response.output_item.added",
+        output_index: index,
+        item: { ...item, status: "in_progress", content: [] },
+      });
+      const text = outputText(item.content);
+      if (text.length > 0) {
+        events.push({
+          type: "response.output_text.delta",
+          output_index: index,
+          content_index: 0,
+          delta: text,
+        });
+      }
+      events.push({ type: "response.output_item.done", output_index: index, item });
+      continue;
+    }
+    if (item.type === "function_call") {
+      events.push({
+        type: "response.output_item.added",
+        output_index: index,
+        item: { ...item, arguments: "" },
+      });
+      if (typeof item.arguments === "string" && item.arguments.length > 0) {
+        events.push({
+          type: "response.function_call_arguments.delta",
+          output_index: index,
+          delta: item.arguments,
+        });
+      }
+      events.push({ type: "response.output_item.done", output_index: index, item });
+      continue;
+    }
+    events.push({ type: "response.output_item.done", output_index: index, item });
+  }
+  events.push({
+    type: "response.completed",
+    response: {
+      ...payload,
+      status: typeof payload.status === "string" ? payload.status : "completed",
+    },
+  });
+  return events.map((event) => "data: " + JSON.stringify(event) + "\n\n").join("");
+}
+
+function anthropicJsonAsSse(payload: JsonRecord): string | null {
+  if (!Array.isArray(payload.content)) return null;
+  const events: JsonRecord[] = [
+    {
+      type: "message_start",
+      message: {
+        id: "msg_compat",
+        type: "message",
+        role: "assistant",
+        model: "",
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 0, output_tokens: 0 },
+      },
+    },
+  ];
+  payload.content.forEach((block, index) => {
+    if (!isRecord(block)) return;
+    if (block.type === "text" && typeof block.text === "string") {
+      events.push({
+        type: "content_block_start",
+        index,
+        content_block: { type: "text", text: "" },
+      });
+      events.push({
+        type: "content_block_delta",
+        index,
+        delta: { type: "text_delta", text: block.text },
+      });
+      events.push({ type: "content_block_stop", index });
+    }
+  });
+  events.push({
+    type: "message_delta",
+    delta: {
+      stop_reason: typeof payload.stop_reason === "string" ? payload.stop_reason : "end_turn",
+      stop_sequence: null,
+    },
+    usage: { output_tokens: 0 },
+  });
+  events.push({ type: "message_stop" });
+  return events
+    .map((event) => "event: " + event.type + "\ndata: " + JSON.stringify(event) + "\n\n")
+    .join("");
+}
+
+function geminiJsonAsSse(payload: JsonRecord): string | null {
+  if (!Array.isArray(payload.candidates)) return null;
+  return "data: " + JSON.stringify(payload) + "\n\n";
+}
 function chatJsonCompatibilityFetch(transport: typeof globalThis.fetch): typeof globalThis.fetch {
   return async (input, init) => {
     const response = await transport(input, init);
     const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
-    if (!contentType.includes("application/json")) return response;
+    const textual =
+      contentType.includes("application/json") ||
+      contentType.startsWith("text/plain") ||
+      contentType === "";
+    if (!textual) return response;
     const raw = await response.text();
+    if (raw.trimStart().startsWith("data:")) {
+      return new Response(raw, { status: response.status, headers: response.headers });
+    }
     let payload: unknown;
     try {
       payload = JSON.parse(raw);
@@ -73,10 +198,17 @@ function chatJsonCompatibilityFetch(transport: typeof globalThis.fetch): typeof 
       return new Response(raw, { status: response.status, headers: response.headers });
     }
     const text = chatTextFromJson(payload);
-    if (text === null) {
+    const record = isRecord(payload) ? payload : null;
+    const sse =
+      text !== null
+        ? chatJsonAsSse(record ?? {}, text)
+        : record
+          ? (responsesJsonAsSse(record) ?? anthropicJsonAsSse(record) ?? geminiJsonAsSse(record))
+          : null;
+    if (sse === null) {
       return new Response(raw, { status: response.status, headers: response.headers });
     }
-    return new Response(chatJsonAsSse(payload as JsonRecord, text), {
+    return new Response(sse, {
       status: response.status,
       headers: { "content-type": "text/event-stream" },
     });
@@ -154,7 +286,11 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
         signal: call.signal,
         temperature: temperature ?? undefined,
         maxTokens: request.maxOutputTokens ?? undefined,
-        reasoning: disableReasoning ? ("off" as never) : undefined,
+        reasoning:
+          disableReasoning &&
+          (model.api === "gemini-interactions" || model.api === "google-generative-ai")
+            ? ("off" as never)
+            : undefined,
         samplingParams,
         maxRetries: 0,
       },

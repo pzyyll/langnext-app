@@ -192,8 +192,9 @@ test("ocr recognize: returns the recognized lines from a saved image model", asy
   expect(requests[0]!.headers?.authorization).toBe("Bearer sk-vision");
   const sent = JSON.parse(requests[0]!.body!);
   expect(sent.model).toBe("gpt-4.1");
-  expect(sent.input[0].content[1]).toEqual({
+  expect(sent.input[1].content[1]).toEqual({
     type: "input_image",
+    detail: "auto",
     image_url: `data:image/png;base64,${PNG_BASE64}`,
   });
 });

@@ -1116,7 +1116,7 @@ test("dictionary lookup: prompt output succeeds in one HTTP call and returns not
   expect(requests).toHaveLength(1);
   expect(requests[0]!.url).toBe("https://api.openai.com/v1/responses");
   expect("text" in requests[0]!.body).toBe(false);
-  expect(String(requests[0]!.body.instructions)).toContain(
+  expect(JSON.stringify(requests[0]!.body)).toContain(
     "Respond with a single valid JSON object ONLY.",
   );
   expect(requests[0]!.body.reasoning).toEqual({ effort: "none" });

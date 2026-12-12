@@ -1088,9 +1088,7 @@ test("text generation: preserves provider root policy, credential header, and mo
     { modelId: "deepseek-chat", system: "Sys", user: "Hello", maxOutputTokens: 500 },
   );
   expect(deepseekMessages).toBe("Bonjour");
-  expect(harness.requests[1]!.url).toBe(
-    "https://proxy.example.com/deepseek/anthropic/v1/messages?beta=true",
-  );
+  expect(harness.requests[1]!.url).toBe("https://proxy.example.com/deepseek/anthropic/v1/messages");
   expect(new Headers(harness.requests[1]!.headers as HeadersInit).get("x-api-key")).toBe("sk-ds");
   expect(JSON.parse(harness.requests[1]!.body!)).toMatchObject({ max_tokens: 500 });
 
