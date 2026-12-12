@@ -13,6 +13,10 @@ import {
   stream as responsesStream,
   streamSimple as responsesStreamSimple,
 } from "@earendil-works/pi-ai/api/openai-responses";
+import {
+  stream as anthropicStream,
+  streamSimple as anthropicStreamSimple,
+} from "@earendil-works/pi-ai/api/anthropic-messages";
 import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { DEEPSEEK_MODELS } from "@earendil-works/pi-ai/providers/deepseek.models";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
@@ -113,7 +117,21 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
               options?: SimpleStreamOptions,
             ) => AssistantMessageEventStream,
           }
-        : null;
+        : protocol.id === "anthropic"
+          ? {
+              api: "anthropic-messages" as const,
+              stream: anthropicStream as (
+                model: Model<Api>,
+                context: TranscriptContext,
+                options?: StreamOptions,
+              ) => AssistantMessageEventStream,
+              streamSimple: anthropicStreamSimple as (
+                model: Model<Api>,
+                context: TranscriptContext,
+                options?: SimpleStreamOptions,
+              ) => AssistantMessageEventStream,
+            }
+          : null;
   if (!binding) throw unsupportedProtocol();
   const { baseUrl, credential } = connection;
   if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
@@ -135,6 +153,12 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     cost: known?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: options.contextWindow ?? known?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
     maxTokens: options.maxTokens ?? known?.maxTokens ?? DEFAULT_MAX_TOKENS,
+    headers:
+      binding.api === "anthropic-messages" &&
+      provider.id === "anthropic" &&
+      baseUrl === provider.defaultBaseUrl
+        ? { "anthropic-version": "2026-10-21" }
+        : undefined,
   };
   const transport: PiFetchOptions = {
     baseUrl,

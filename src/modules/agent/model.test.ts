@@ -129,7 +129,10 @@ function captureLogs(): { readonly text: string; restore: () => void } {
 
 function harness(
   respond: FetchLike,
-  options: { timeoutMs?: number; protocolId?: "openai-compatible" | "openai-responses" } = {},
+  options: {
+    timeoutMs?: number;
+    protocolId?: "openai-compatible" | "openai-responses" | "anthropic";
+  } = {},
 ): {
   agent: ReturnType<typeof createAgentModel>;
   requests: Array<{ url: string; body?: string; headers: Record<string, string> }>;
@@ -145,7 +148,7 @@ function harness(
   };
   return {
     agent: createAgentModel({
-      providerTypeId: "openai",
+      providerTypeId: options.protocolId === "anthropic" ? "anthropic" : "openai",
       protocolId: options.protocolId ?? "openai-compatible",
       baseUrl: BASE_URL,
       credential: CREDENTIAL,
@@ -562,4 +565,57 @@ test("agent model: an OpenAI Responses tool call runs through Pi", async () => {
   expect(message.stopReason).toBe("toolUse");
   expect(requests[0]!.url).toBe(`${BASE_URL}/responses`);
   expect(JSON.parse(requests[0]!.body!)).toMatchObject({ stream: true });
+});
+test("agent model: an Anthropic tool call runs through Pi", async () => {
+  const args = JSON.stringify({ segmentId: "seg-1" });
+  const { agent, requests } = harness(
+    async () =>
+      namedSseResponse([
+        {
+          type: "message_start",
+          message: {
+            id: "msg_1",
+            type: "message",
+            role: "assistant",
+            model: "agent-model",
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 0 },
+          },
+        },
+        {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "tool_use", id: "toolu_1", name: "translate_segment", input: {} },
+        },
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "input_json_delta", partial_json: args },
+        },
+        { type: "content_block_stop", index: 0 },
+        {
+          type: "message_delta",
+          delta: { stop_reason: "tool_use", stop_sequence: null },
+          usage: { output_tokens: 1 },
+        },
+        { type: "message_stop" },
+      ]),
+    { protocolId: "anthropic" },
+  );
+
+  const { events, message } = await collect(
+    agent.models.streamSimple(agent.model, {
+      messages: [userMessage(SOURCE)],
+      tools: [TEXT_TOOL],
+    }),
+  );
+  const end = events.find((event) => event.type === "toolcall_end");
+  if (end?.type !== "toolcall_end") throw new Error("no tool call end");
+  expect(end.toolCall.name).toBe("translate_segment");
+  expect(end.toolCall.arguments).toEqual({ segmentId: "seg-1" });
+  expect(message.stopReason).toBe("toolUse");
+  expect(requests[0]!.url).toContain("/v1/messages");
+  expect(new Headers(requests[0]!.headers as HeadersInit).get("anthropic-version")).toBeTruthy();
 });

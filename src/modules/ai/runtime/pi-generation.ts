@@ -138,7 +138,9 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
       options.registry,
     );
     const image = "image" in request ? request.image : undefined;
-    const temperature = "temperature" in request ? request.temperature : undefined;
+    const officialAnthropic = model.headers?.["anthropic-version"] === "2026-10-21";
+    const temperature =
+      !officialAnthropic && "temperature" in request ? request.temperature : undefined;
     const disableReasoning = "disableReasoning" in request ? request.disableReasoning : undefined;
     const samplingParams = disableReasoning
       ? model.api === "openai-responses"

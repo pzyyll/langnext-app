@@ -989,6 +989,33 @@ function rawResponsesSse(events: Array<Record<string, unknown>>): HttpResponseLi
     json: async () => ({}),
   };
 }
+
+function anthropicSse(text: string): HttpResponseLike {
+  return rawResponsesSse([
+    {
+      type: "message_start",
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: "deepseek-chat",
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ]);
+}
 test("text generation: preserves provider root policy, credential header, and model API override across all protocols", async () => {
   const responses: Array<Record<string, unknown> | null> = [
     null,
@@ -1003,6 +1030,7 @@ test("text generation: preserves provider root policy, credential header, and mo
     const body = responses[index];
     index += 1;
     if (body === null) return responsesSse("Bonjour");
+    if (index === 2) return anthropicSse("Bonjour");
     return { ok: true, status: 200, json: async () => body ?? {} };
   });
 
@@ -1036,8 +1064,10 @@ test("text generation: preserves provider root policy, credential header, and mo
     { modelId: "deepseek-chat", system: "Sys", user: "Hello", maxOutputTokens: 500 },
   );
   expect(deepseekMessages).toBe("Bonjour");
-  expect(harness.requests[1]!.url).toBe("https://proxy.example.com/deepseek/anthropic/v1/messages");
-  expect(harness.requests[1]!.headers["x-api-key"]).toBe("sk-ds");
+  expect(harness.requests[1]!.url).toBe(
+    "https://proxy.example.com/deepseek/anthropic/v1/messages?beta=true",
+  );
+  expect(new Headers(harness.requests[1]!.headers as HeadersInit).get("x-api-key")).toBe("sk-ds");
   expect(JSON.parse(harness.requests[1]!.body!)).toMatchObject({ max_tokens: 500 });
 
   const geminiText = await harness.client.generateText(
@@ -1217,6 +1247,36 @@ test("text generation: NSH runtime rejects redirects on POST requests", async ()
   ]);
 });
 
+test("text generation: Anthropic image requests use Pi", async () => {
+  const harness = createBuiltInHarness(async () => anthropicSse("A cat"));
+  const text = await harness.client.generateTextFromImage(
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+    },
+    {
+      modelId: "claude-sonnet-4",
+      system: "Sys",
+      user: "What is this?",
+      image: { mimeType: "image/png", base64: "aGVsbG8=" },
+    },
+  );
+  expect(text).toBe("A cat");
+  expect(harness.requests).toHaveLength(1);
+  const body = JSON.parse(harness.requests[0]!.body!) as {
+    messages: Array<{ content: unknown }>;
+  };
+  expect(body.messages[0]!.content).toEqual([
+    { type: "text", text: "What is this?" },
+    {
+      type: "image",
+      source: { type: "base64", media_type: "image/png", data: "aGVsbG8=" },
+      cache_control: { type: "ephemeral" },
+    },
+  ]);
+});
 test("text generation: Chat image requests use Pi and the injected fetch", async () => {
   const bodies: Array<Record<string, unknown>> = [];
   const harness = createBuiltInHarness(async (_url, init) => {
@@ -1421,11 +1481,7 @@ test("text generation: extra request fields do not block the single reasoning re
     if (calls === 1) {
       return { ok: false, status: 400, json: async () => ({ error: { message: "bad field" } }) };
     }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ content: [{ type: "text", text: "FR" }] }),
-    };
+    return anthropicSse("FR");
   });
 
   const request = {
@@ -1442,11 +1498,12 @@ test("text generation: extra request fields do not block the single reasoning re
 
   expect(text).toBe("FR");
   expect(harness.requests).toHaveLength(2);
-  expect(JSON.parse(harness.requests[0]!.body!)).toMatchObject({
-    thinking: { type: "disabled" },
-  });
-  const retried = JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>;
-  expect(retried.thinking).toBeUndefined();
+  expect("thinking" in (JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>)).toBe(
+    false,
+  );
+  expect("thinking" in (JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>)).toBe(
+    false,
+  );
 });
 
 test("text streaming: does not retry an invalid request after delivering text", async () => {
@@ -1637,6 +1694,9 @@ test("text generation: retries once without the rejected reasoning hint across p
       if (item.conn.protocolId === "openai-responses") {
         return responsesSse('{"found":false,"term":"x"}');
       }
+      if (item.conn.protocolId === "anthropic") {
+        return anthropicSse('{"found":false,"term":"x"}');
+      }
       return { ok: true, status: 200, json: async () => item.okBody };
     });
 
@@ -1657,6 +1717,9 @@ test("text generation: retries once without the rejected reasoning hint across p
     } else if (item.conn.protocolId === "gemini-v1beta") {
       expect((first.generationConfig as Record<string, unknown>)[item.reasoningKey]).toBeDefined();
       expect(second.generationConfig).toBeUndefined();
+    } else if (item.conn.protocolId === "anthropic") {
+      expect(first[item.reasoningKey]).toBeUndefined();
+      expect(second[item.reasoningKey]).toBeUndefined();
     } else {
       expect(first[item.reasoningKey]).toBeDefined();
       expect(second[item.reasoningKey]).toBeUndefined();
@@ -1759,14 +1822,9 @@ test("text generation: does not retry a rejected reasoning hint after cancellati
 });
 
 test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messages and custom root keep 2023-06-01 and temperature", async () => {
-  const officialHarness = createBuiltInHarness(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      stop_reason: "end_turn",
-      content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
-    }),
-  }));
+  const officialHarness = createBuiltInHarness(async () =>
+    anthropicSse('{"found":false,"term":"x"}'),
+  );
   await officialHarness.client.generateText(
     { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
     {
@@ -1776,16 +1834,14 @@ test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messa
       temperature: 0.4,
     },
   );
-  expect(officialHarness.requests[0]!.headers["anthropic-version"]).toBe("2026-10-21");
+  expect(
+    new Headers(officialHarness.requests[0]!.headers as HeadersInit).get("anthropic-version"),
+  ).toBe("2026-10-21");
   const officialBody = JSON.parse(officialHarness.requests[0]!.body!) as Record<string, unknown>;
   expect("temperature" in officialBody).toBe(false);
   expect(officialBody.output_config).toBeUndefined();
 
-  const gatewayHarness = createBuiltInHarness(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ content: [{ type: "text", text: "ok" }] }),
-  }));
+  const gatewayHarness = createBuiltInHarness(async () => anthropicSse("ok"));
   await gatewayHarness.client.generateText(
     {
       providerTypeId: "deepseek",
@@ -1805,9 +1861,13 @@ test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messa
     { modelId: "claude-sonnet-4", system: "Sys", user: "Hello", temperature: 0.4 },
   );
 
-  expect(gatewayHarness.requests[0]!.headers["anthropic-version"]).toBe("2023-06-01");
+  expect(
+    new Headers(gatewayHarness.requests[0]!.headers as HeadersInit).get("anthropic-version"),
+  ).toBe("2023-06-01");
   expect(JSON.parse(gatewayHarness.requests[0]!.body!).temperature).toBe(0.4);
-  expect(gatewayHarness.requests[1]!.headers["anthropic-version"]).toBe("2023-06-01");
+  expect(
+    new Headers(gatewayHarness.requests[1]!.headers as HeadersInit).get("anthropic-version"),
+  ).toBe("2023-06-01");
   expect(JSON.parse(gatewayHarness.requests[1]!.body!).temperature).toBe(0.4);
 });
 

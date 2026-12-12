@@ -117,7 +117,11 @@ async function runWithReasoningFallback(
 
 export function createAiClient(options: AiClientOptions): AiClient {
   function usesPiProtocol(protocolId: string): boolean {
-    return protocolId === "openai-compatible" || protocolId === "openai-responses";
+    return (
+      protocolId === "openai-compatible" ||
+      protocolId === "openai-responses" ||
+      protocolId === "anthropic"
+    );
   }
   const { registry, http } = options;
   const privateHttp = options.privateHttp ?? createJsonHttpClient({ privatePayloads: true });
