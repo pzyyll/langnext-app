@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/conte
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, Harness, MemoryStorage } from "@earendil-works/pi-durable";
 import type { Models } from "@earendil-works/pi-ai/models";
+import { installStructuredClone } from "./runtime";
 import type {
   AgentChange,
   Conversation,
@@ -65,6 +66,7 @@ export async function openAgentSession(
 ): Promise<AgentSession> {
   const { signal } = options;
   if (signal?.aborted) throw new AgentSessionCancelledError();
+  installStructuredClone();
 
   const storage = new MemoryStorage();
   const context = signal ? withAbortSignal(signal, BACKGROUND_CONTEXT) : BACKGROUND_CONTEXT;

@@ -23,6 +23,7 @@ import {
 import { privateAiClient, type AiClient, type AiClientInput } from "../ai/runtime/client";
 import { createJsonHttpClient } from "../ai/runtime/http";
 import { requireModelId } from "../ai/protocols/shared";
+import { installStructuredClone } from "./runtime";
 
 /** pi-ai provider id the document agent registers; it is not one of the app's channels. */
 export const AGENT_PROVIDER_ID = "langnext";
@@ -76,6 +77,7 @@ function failureOf(error: unknown): { reason: "aborted" | "error"; message: stri
  * private HTTP boundary. Tool calls and results keep their provider ids across turns.
  */
 export function createAgentModel(options: CreateAgentModelOptions): AgentModel {
+  installStructuredClone();
   if (options.protocolId !== AGENT_CHAT_PROTOCOL) {
     throw new ProviderProtocolError("invalid_request", t("models.error.unsupportedProtocol"));
   }
