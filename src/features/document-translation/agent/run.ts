@@ -3,11 +3,7 @@ import { createRegistry, defineExtension, defineTool } from "@earendil-works/pi-
 import type { Storage } from "@earendil-works/pi-durable";
 import { LocalDocumentNative } from "langnext-native";
 import type { LanguageId } from "../../../framework/languages";
-import {
-  AGENT_PROVIDER_ID,
-  createAgentModel,
-  type CreateAgentModelOptions,
-} from "../../../modules/agent/model";
+import { createAgentModel, type CreateAgentModelOptions } from "../../../modules/agent/model";
 import { openAgentSession, type AgentSession } from "../../../modules/agent/session";
 import type { TranslationPreset } from "../../presets/types";
 import { translateWithPreset } from "../../quick-translate/translate";
@@ -300,7 +296,7 @@ export async function runDocumentAgent(
     session.resume();
     const root = await session.root({
       agent: {
-        model: { provider: AGENT_PROVIDER_ID, modelId: agentModel.model.id },
+        model: { provider: agentModel.providerId, modelId: agentModel.model.id },
         tools: [tool],
         instructions:
           "Use only the translate_segment tool. Never translate text yourself, and only use IDs the user authorized.",

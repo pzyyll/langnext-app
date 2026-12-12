@@ -4,6 +4,10 @@ import { t } from "nsh/i18n";
 import { initializeAiModules } from "../../app/ai-setup";
 import type { FetchLike, HttpResponseLike } from "../../services/http";
 import { logLevel, setLogLevel } from "../../services/log";
+import { openAIChatProtocol } from "../ai/protocols/openai-chat";
+import { createAiClient } from "../ai/runtime/client";
+import { createJsonHttpClient } from "../ai/runtime/http";
+import { createAiRegistry } from "../ai/runtime/registry";
 import { createAgentModel } from "./model";
 
 initializeAiModules();
@@ -115,7 +119,7 @@ function harness(
     requests.push({
       url,
       body: typeof init.body === "string" ? init.body : undefined,
-      headers: init.headers,
+      headers: Object.fromEntries(new Headers(init.headers as HeadersInit).entries()),
     });
     return respond(url, init);
   };
@@ -212,7 +216,7 @@ test("agent model: assembles one tool call split across SSE events", async () =>
       },
     },
   ]);
-  expect(requests[0]!.headers.Authorization).toBe(`Bearer ${CREDENTIAL}`);
+  expect(requests[0]!.headers.authorization).toBe(`Bearer ${CREDENTIAL}`);
   expect(JSON.stringify(agent.model)).not.toContain(CREDENTIAL);
 });
 
@@ -407,7 +411,7 @@ test("agent model: the request and its logs carry no private payload", async () 
     expect(requests[0]!.body).toContain(SOURCE);
     expect(requests[0]!.body).toContain(ARGUMENTS);
     expect(requests[0]!.body).toContain(TRANSLATION);
-    expect(requests[0]!.headers.Authorization).toContain(CREDENTIAL);
+    expect(requests[0]!.headers.authorization).toContain(CREDENTIAL);
     for (const marker of [SOURCE, TRANSLATION, ARGUMENTS, CREDENTIAL, SENSITIVE_ROUTE]) {
       expect(logs.text).not.toContain(marker);
     }
@@ -426,4 +430,66 @@ test("agent model: an unsupported protocol is rejected", () => {
       modelId: "agent-model",
     }),
   ).toThrow(t("models.error.unsupportedProtocol"));
+});
+test("agent model: the Agent and AiClient share one channel target and credential", async () => {
+  const requests: Array<{ url: string; authorization: string }> = [];
+  const registry = createAiRegistry();
+  registry.registerProtocol(openAIChatProtocol);
+  registry.registerProvider({
+    id: "custom",
+    labelKey: "models.preset.custom",
+    allowedProtocolIds: ["openai-compatible"],
+    defaultProtocolId: "openai-compatible",
+    defaultBaseUrl: BASE_URL,
+    catalogProviderId: null,
+  });
+  const fetchImpl: FetchLike = async (url, init) => {
+    requests.push({
+      url,
+      authorization: new Headers(init.headers as HeadersInit).get("authorization") ?? "",
+    });
+    return sseResponse([
+      JSON.stringify({
+        id: "1",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "agent-model",
+        choices: [{ index: 0, delta: { role: "assistant", content: "Hi" }, finish_reason: "stop" }],
+      }),
+      "[DONE]",
+    ]);
+  };
+  const client = createAiClient({
+    registry,
+    http: createJsonHttpClient({ fetchImpl }),
+    fetchImpl,
+  });
+  const agent = createAgentModel({
+    providerTypeId: "custom",
+    protocolId: "openai-compatible",
+    baseUrl: BASE_URL,
+    credential: CREDENTIAL,
+    modelId: "agent-model",
+    fetchImpl,
+  });
+
+  const text = await client.generateText(
+    {
+      providerTypeId: "custom",
+      protocolId: "openai-compatible",
+      baseUrl: BASE_URL,
+      credential: CREDENTIAL,
+    },
+    { modelId: "agent-model", system: "", user: SOURCE },
+  );
+  const { message } = await collect(
+    agent.models.streamSimple(agent.model, { messages: [userMessage(SOURCE)] }),
+  );
+
+  expect(text).toBe("Hi");
+  expect(message.stopReason).toBe("stop");
+  expect(requests).toHaveLength(2);
+  expect(requests[0]!.url).toBe(requests[1]!.url);
+  expect(requests[0]!.authorization).toBe(`Bearer ${CREDENTIAL}`);
+  expect(requests[1]!.authorization).toBe(`Bearer ${CREDENTIAL}`);
 });
