@@ -22,6 +22,19 @@ import { createJsonHttpClient } from "./http";
 import type { FetchLike, HttpResponseLike } from "../../../services/http";
 import { createAiRegistry } from "./registry";
 
+function withContentType(response: HttpResponseLike): HttpResponseLike {
+  if (response.headers) return response;
+  const contentType = response.body ? "text/event-stream" : "application/json";
+  return {
+    ...response,
+    headers: {
+      get(name: string) {
+        return name.toLowerCase() === "content-type" ? contentType : null;
+      },
+    },
+  };
+}
+
 interface Harness {
   client: ReturnType<typeof createAiClient>;
   requests: Array<{
@@ -57,7 +70,12 @@ function createHarness(
       ...(typeof init.body === "string" ? { body: init.body } : {}),
       ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
     });
-    return { ok: true, status: 200, json: async () => ({ data: [{ id: "model-a" }] }) };
+    if (fetchImpl) return withContentType(await fetchImpl(url, init));
+    return withContentType({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ id: "model-a" }] }),
+    });
   };
 
   return {
@@ -67,6 +85,8 @@ function createHarness(
       privateHttp: createJsonHttpClient({
         fetchImpl: options.privateFetchImpl ?? fetchImpl ?? capture,
       }),
+      fetchImpl: fetchImpl ?? capture,
+      privateFetchImpl: options.privateFetchImpl ?? fetchImpl ?? capture,
     }),
     requests,
   };
@@ -304,14 +324,19 @@ function createBuiltInHarness(
       ...(typeof init.body === "string" ? { body: init.body } : {}),
       ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
     });
-    if (fetchImpl) return fetchImpl(url, init);
-    return { ok: true, status: 200, json: async () => ({ data: [{ id: "model-a" }] }) };
+    if (fetchImpl) return withContentType(await fetchImpl(url, init));
+    return withContentType({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ id: "model-a" }] }),
+    });
   };
   return {
     client: createAiClient({
       registry,
       http: createJsonHttpClient({ fetchImpl: capture }),
       loadCatalog,
+      fetchImpl: capture,
     }),
     requests,
   };
@@ -905,7 +930,9 @@ test("text generation: Chat Completions returns Bonjour from model endpoint", as
       { role: "system", content: "Translate to French" },
       { role: "user", content: "Hello" },
     ],
-    stream: false,
+    stream: true,
+    stream_options: { include_usage: true },
+    store: false,
     temperature: 0.2,
     max_completion_tokens: 256,
   });
@@ -1131,6 +1158,39 @@ test("text generation: NSH runtime rejects redirects on POST requests", async ()
   ]);
 });
 
+test("text generation: Chat image requests use Pi and the injected fetch", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: "A cat" } }] }),
+    };
+  });
+
+  const text = await harness.client.generateTextFromImage(
+    { providerTypeId: "openai", protocolId: "openai-compatible", baseUrl: null, credential: "sk" },
+    {
+      modelId: "gpt-4.1",
+      system: "",
+      user: "What is this?",
+      image: { mimeType: "image/png", base64: "aGVsbG8=" },
+    },
+  );
+
+  expect(text).toBe("A cat");
+  expect(harness.requests).toHaveLength(1);
+  expect(bodies[0]!.messages).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "What is this?" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },
+      ],
+    },
+  ]);
+});
 function sseBody(payloads: readonly string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({
@@ -1149,8 +1209,9 @@ test("text streaming: the client forwards deltas and resolves with the full text
     status: 200,
     json: async () => ({}),
     body: sseBody([
-      '{"choices":[{"delta":{"content":"Bon"}}]}',
-      '{"choices":[{"delta":{"content":"jour"}}]}',
+      '{"id":"1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","content":"Bon"},"finish_reason":null}]}',
+      '{"id":"1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"content":"jour"},"finish_reason":"stop"}]}',
+      '{"id":"1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}',
       "[DONE]",
     ]),
   }));

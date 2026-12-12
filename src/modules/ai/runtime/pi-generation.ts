@@ -1,0 +1,197 @@
+import type { AssistantMessage, Message, Model } from "@earendil-works/pi-ai";
+import { t } from "nsh/i18n";
+import type { FetchLike } from "../../../services/http";
+import { ProviderProtocolError } from "../contracts/errors";
+import type { ImageTextGenerationRequest, TextGenerationRequest } from "../contracts/protocol";
+import type { AiClientCallOptions, AiClientInput } from "./client";
+import { resolvePiModel } from "./pi-model";
+import type { AiRegistry } from "./registry";
+
+export interface PiChatGenerationOptions {
+  registry: AiRegistry;
+  fetchImpl?: FetchLike;
+  privateFetchImpl?: FetchLike;
+  privatePayloads?: boolean;
+  onSend?: () => void;
+}
+
+interface PiChatCallOptions extends AiClientCallOptions {
+  onText?: (text: string) => void;
+}
+
+type JsonRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is JsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function contentText(content: unknown): string | null {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return null;
+  const parts: string[] = [];
+  for (const part of content) {
+    if (isRecord(part) && part.type === "text" && typeof part.text === "string") {
+      parts.push(part.text);
+    }
+  }
+  return parts.length > 0 ? parts.join("") : null;
+}
+
+function chatTextFromJson(payload: unknown): string | null {
+  if (!isRecord(payload) || !Array.isArray(payload.choices)) return null;
+  const first = payload.choices[0];
+  if (!isRecord(first) || !isRecord(first.message)) return null;
+  return contentText(first.message.content);
+}
+
+function chatJsonAsSse(payload: JsonRecord, text: string): string {
+  const first = Array.isArray(payload.choices) ? payload.choices[0] : undefined;
+  const finishReason =
+    isRecord(first) && typeof first.finish_reason === "string" ? first.finish_reason : "stop";
+  const chunk = {
+    id: typeof payload.id === "string" ? payload.id : "chatcmpl-compat",
+    object: "chat.completion.chunk",
+    created: typeof payload.created === "number" ? payload.created : Math.floor(Date.now() / 1000),
+    model: typeof payload.model === "string" ? payload.model : "",
+    choices: [
+      { index: 0, delta: { role: "assistant", content: text }, finish_reason: finishReason },
+    ],
+  };
+  return "data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n";
+}
+
+function chatJsonCompatibilityFetch(transport: typeof globalThis.fetch): typeof globalThis.fetch {
+  return async (input, init) => {
+    const response = await transport(input, init);
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (!contentType.includes("application/json")) return response;
+    const raw = await response.text();
+    let payload: unknown;
+    try {
+      payload = JSON.parse(raw);
+    } catch {
+      return new Response(raw, { status: response.status, headers: response.headers });
+    }
+    const text = chatTextFromJson(payload);
+    if (text === null) {
+      return new Response(raw, { status: response.status, headers: response.headers });
+    }
+    return new Response(chatJsonAsSse(payload as JsonRecord, text), {
+      status: response.status,
+      headers: { "content-type": "text/event-stream" },
+    });
+  };
+}
+
+function messageText(message: AssistantMessage): string {
+  return message.content
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("");
+}
+
+function chatMessages(request: {
+  system: string;
+  user: string;
+  image?: ImageTextGenerationRequest["image"];
+}): Message[] {
+  const messages: Message[] = [];
+  if (request.system.trim().length > 0) {
+    messages.push({ role: "system", content: request.system, timestamp: Date.now() });
+  }
+  const content = request.image
+    ? [
+        { type: "text" as const, text: request.user },
+        { type: "image" as const, data: request.image.base64, mimeType: request.image.mimeType },
+      ]
+    : request.user;
+  messages.push({ role: "user", content, timestamp: Date.now() });
+  return messages;
+}
+
+export function createPiChatGeneration(options: PiChatGenerationOptions) {
+  async function run(
+    input: AiClientInput,
+    request: TextGenerationRequest | ImageTextGenerationRequest,
+    call: PiChatCallOptions,
+  ): Promise<string> {
+    let captured: ProviderProtocolError | undefined;
+    const privatePayloads = options.privatePayloads === true || call.privatePayloads === true;
+    const fetchImpl = privatePayloads
+      ? (options.privateFetchImpl ?? options.fetchImpl)
+      : options.fetchImpl;
+    const { models, model } = resolvePiModel(
+      {
+        ...input,
+        modelId: request.modelId,
+        maxTokens: request.maxOutputTokens ?? undefined,
+        signal: call.signal,
+        timeoutMs: call.timeoutMs,
+        privatePayloads,
+        fetchImpl,
+        onSend: options.onSend,
+        onError: (error) => {
+          captured = error;
+        },
+        wrapFetch: chatJsonCompatibilityFetch,
+      },
+      options.registry,
+    );
+    const image = "image" in request ? request.image : undefined;
+    const temperature = "temperature" in request ? request.temperature : undefined;
+    const disableReasoning = "disableReasoning" in request ? request.disableReasoning : undefined;
+    const stream = models.streamSimple(
+      model as Model<"openai-completions">,
+      { messages: chatMessages({ system: request.system, user: request.user, image }) },
+      {
+        signal: call.signal,
+        temperature: temperature ?? undefined,
+        maxTokens: request.maxOutputTokens ?? undefined,
+        reasoning: disableReasoning ? ("off" as never) : undefined,
+        samplingParams: disableReasoning ? { reasoning_effort: "none" } : undefined,
+        maxRetries: 0,
+      },
+    );
+    let text = "";
+    let failure = "";
+    for await (const event of stream) {
+      if (event.type === "text_delta") {
+        text += event.delta;
+        call.onText?.(text);
+      } else if (event.type === "error") {
+        failure = event.error.errorMessage ?? t("protocol.error.unexpectedShape");
+      } else if (event.type === "done" && text.length === 0) {
+        text = messageText(event.message);
+        if (text.length > 0) call.onText?.(text);
+      }
+    }
+    if (captured) throw captured;
+    if (failure.length > 0) {
+      throw new ProviderProtocolError("invalid_response", failure);
+    }
+    if (text.trim().length === 0) {
+      throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
+    }
+    return text;
+  }
+
+  return {
+    generateText(
+      input: AiClientInput,
+      request: TextGenerationRequest,
+      call: AiClientCallOptions = {},
+    ) {
+      return run(input, request, call);
+    },
+    streamText(input: AiClientInput, request: TextGenerationRequest, call: PiChatCallOptions) {
+      return run(input, request, call);
+    },
+    generateTextFromImage(
+      input: AiClientInput,
+      request: ImageTextGenerationRequest,
+      call: AiClientCallOptions = {},
+    ) {
+      return run(input, request, call);
+    },
+  };
+}

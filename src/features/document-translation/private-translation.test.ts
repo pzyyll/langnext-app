@@ -82,7 +82,7 @@ async function withBoundary(
     requests.push({
       url,
       body: init.body as string | undefined,
-      headers: init.headers as Record<string, string>,
+      headers: Object.fromEntries(new Headers(init.headers as HeadersInit).entries()),
     });
     return respond(url, init as never);
   }) as typeof fetch;
@@ -113,7 +113,9 @@ test("document private translation: DeepL production transport does not log payl
         expect(result).toMatchObject({ ok: true, text: TRANSLATION });
         expect(requests).toHaveLength(1);
         expect(requests[0]!.body).toContain(SOURCE);
-        expect(requests[0]!.headers.Authorization).toContain(CREDENTIAL);
+        const authorization =
+          requests[0]!.headers.authorization ?? requests[0]!.headers.Authorization;
+        expect(authorization).toContain(CREDENTIAL);
       },
     );
     for (const marker of [SOURCE, TRANSLATION, CREDENTIAL, REMOTE_ERROR]) {
@@ -279,8 +281,22 @@ function eventResponse(events: string[]): HttpResponseLike {
 }
 
 const translatedEvents = (text = TRANSLATION): string[] => [
-  JSON.stringify({ choices: [{ delta: { content: text.slice(0, 3) } }] }),
-  JSON.stringify({ choices: [{ delta: { content: text.slice(3) } }] }),
+  JSON.stringify({
+    id: "1",
+    object: "chat.completion.chunk",
+    created: 1,
+    model: "selected-model",
+    choices: [
+      { index: 0, delta: { role: "assistant", content: text.slice(0, 3) }, finish_reason: null },
+    ],
+  }),
+  JSON.stringify({
+    id: "1",
+    object: "chat.completion.chunk",
+    created: 1,
+    model: "selected-model",
+    choices: [{ index: 0, delta: { content: text.slice(3) }, finish_reason: "stop" }],
+  }),
   "[DONE]",
 ];
 
@@ -321,7 +337,9 @@ test("document private translation: AI uses the selected template, streams, and 
           },
           { role: "user", content: `USER-TEMPLATE ${SOURCE}` },
         ]);
-        expect(requests[0]!.headers.Authorization).toContain(CREDENTIAL);
+        const authorization =
+          requests[0]!.headers.authorization ?? requests[0]!.headers.Authorization;
+        expect(authorization).toContain(CREDENTIAL);
       },
     );
     expect(partials).toEqual([TRANSLATION.slice(0, 3), TRANSLATION]);

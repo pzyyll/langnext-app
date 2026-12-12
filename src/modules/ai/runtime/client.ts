@@ -1,4 +1,5 @@
 import { t } from "nsh/i18n";
+import type { FetchLike } from "../../../services/http";
 import { loadCatalog, type CatalogIndex } from "../../../services/models-dev/catalog";
 import type { ProviderTypeId } from "../contracts/channel";
 import { ProviderProtocolError } from "../contracts/errors";
@@ -16,6 +17,7 @@ import { resolveOperation, unsupportedProtocol } from "./route";
 import { createJsonHttpClient, jsonHttp } from "./http";
 import { enrichDiscoveredModels, lookupModelFacts } from "./model-metadata";
 import { aiRegistry, type AiRegistry } from "./registry";
+import { createPiChatGeneration } from "./pi-generation";
 
 export interface AiClientInput {
   providerTypeId: ProviderTypeId;
@@ -43,6 +45,12 @@ export interface AiClientOptions {
   privateHttp?: JsonHttpClient;
   /** Best-effort models.dev boundary; injected in isolated tests. */
   loadCatalog?: () => Promise<CatalogIndex | null>;
+  /** Standard Fetch boundary for migrated protocols; injected in isolated tests. */
+  fetchImpl?: FetchLike;
+  /** Transport for private-payload calls; falls back to `fetchImpl`. */
+  privateFetchImpl?: FetchLike;
+  /** Keeps migrated requests and responses out of the log. */
+  privatePayloads?: boolean;
 }
 
 export interface AiClient {
@@ -110,6 +118,12 @@ async function runWithReasoningFallback(
 export function createAiClient(options: AiClientOptions): AiClient {
   const { registry, http } = options;
   const privateHttp = options.privateHttp ?? createJsonHttpClient({ privatePayloads: true });
+  const piChat = createPiChatGeneration({
+    registry,
+    fetchImpl: options.fetchImpl,
+    privateFetchImpl: options.privateFetchImpl,
+    privatePayloads: options.privatePayloads,
+  });
 
   function callContext(callOptions: AiClientCallOptions): ProtocolContext {
     return {
@@ -174,6 +188,19 @@ export function createAiClient(options: AiClientOptions): AiClient {
       if (callOptions.signal?.aborted) {
         throw cancelledError();
       }
+      if (resolved.protocol.id === "openai-compatible") {
+        const connection = {
+          ...input,
+          baseUrl: resolved.connection.baseUrl,
+          credential: resolved.connection.credential,
+        };
+        return runWithReasoningFallback(
+          request,
+          (next) => piChat.generateText(connection, next, callOptions),
+          () => false,
+          callOptions.signal,
+        );
+      }
       return runWithReasoningFallback(
         request,
         (next) =>
@@ -191,6 +218,17 @@ export function createAiClient(options: AiClientOptions): AiClient {
       if (!resolved.protocol.generateTextFromImage) {
         throw unsupportedProtocol();
       }
+      if (resolved.protocol.id === "openai-compatible") {
+        return piChat.generateTextFromImage(
+          {
+            ...input,
+            baseUrl: resolved.connection.baseUrl,
+            credential: resolved.connection.credential,
+          },
+          request,
+          callOptions,
+        );
+      }
       return resolved.protocol.generateTextFromImage(
         resolved.connection,
         request,
@@ -207,6 +245,29 @@ export function createAiClient(options: AiClientOptions): AiClient {
         throw unsupportedProtocol();
       }
       let delivered = false;
+      if (resolved.protocol.id === "openai-compatible") {
+        return runWithReasoningFallback(
+          request,
+          (next) =>
+            piChat.streamText(
+              {
+                ...input,
+                baseUrl: resolved.connection.baseUrl,
+                credential: resolved.connection.credential,
+              },
+              next,
+              {
+                ...callOptions,
+                onText: (text) => {
+                  delivered = true;
+                  callOptions.onText(text);
+                },
+              },
+            ),
+          () => delivered,
+          callOptions.signal,
+        );
+      }
       return runWithReasoningFallback(
         request,
         (next) =>
@@ -236,4 +297,5 @@ export const privateAiClient = createAiClient({
   registry: aiRegistry,
   http: createJsonHttpClient({ privatePayloads: true, logLabel: "POST /chat/completions" }),
   loadCatalog,
+  privatePayloads: true,
 });

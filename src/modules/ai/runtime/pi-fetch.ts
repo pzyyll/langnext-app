@@ -13,6 +13,8 @@ export interface PiFetchOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
   privatePayloads?: boolean;
+  /** Wraps the standard Fetch boundary, for protocol-specific compatibility shims. */
+  wrapFetch?: (fetch: typeof globalThis.fetch) => typeof globalThis.fetch;
   /** Pi translates fetch rejections into provider events. Keep the original category for callers. */
   onError?: (error: ProviderProtocolError) => void;
   onSend?: () => void;
@@ -66,9 +68,9 @@ export function createPiFetch(options: PiFetchOptions): typeof fetch {
       failure = error;
       finish();
       output?.error(error);
+      options.onError?.(error);
       controller.abort();
       reader?.cancel().catch(() => {});
-      options.onError?.(error);
       log.failure(
         request.method,
         httpLogTarget(request.url, logLabel),
@@ -116,7 +118,13 @@ export function createPiFetch(options: PiFetchOptions): typeof fetch {
       }
       const metadata = {
         status: response.status,
-        headers: response.headers instanceof Headers ? response.headers : undefined,
+        headers:
+          response.headers instanceof Headers
+            ? response.headers
+            : (() => {
+                const contentType = response.headers?.get("content-type");
+                return contentType ? { "content-type": contentType } : undefined;
+              })(),
       };
       arm();
       if (!response.body) {

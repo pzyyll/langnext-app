@@ -24,6 +24,7 @@ export interface PiModelOptions extends AiClientInput, AiClientCallOptions {
   fetchImpl?: FetchLike;
   onSend?: () => void;
   onError?: (error: ProviderProtocolError) => void;
+  wrapFetch?: (fetch: typeof globalThis.fetch) => typeof globalThis.fetch;
 }
 
 // Capture the transport failure per stream. Pi may include provider diagnostics in error events.
@@ -42,7 +43,8 @@ function protectedStream(
       options.onError?.(error);
     },
   });
-  const source = start({ fetch: transport, maxRetries: 0 });
+  const wrapped = options.wrapFetch ? options.wrapFetch(transport) : transport;
+  const source = start({ fetch: wrapped, maxRetries: 0 });
   const events = createAssistantMessageEventStream();
   void (async () => {
     for await (const event of source) {
@@ -97,6 +99,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     fetchImpl: options.fetchImpl,
     onSend: options.onSend,
     onError: options.onError,
+    wrapFetch: options.wrapFetch,
   };
   const models = createModels();
   models.setProvider(
