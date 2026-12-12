@@ -36,6 +36,53 @@ function fixedFetch(body: unknown, log?: RequestLog[]): FetchLike {
   };
 }
 
+function responsesTextSse(text: string, log?: RequestLog[]): FetchLike {
+  return async (url, init) => {
+    log?.push({
+      url,
+      headers: init.headers,
+      ...(init.method !== "GET" ? { method: init.method } : {}),
+      ...(typeof init.body === "string" ? { body: init.body } : {}),
+      ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
+    });
+    const newline = String.fromCharCode(10);
+    const item = {
+      id: "msg_1",
+      type: "message",
+      role: "assistant",
+      status: "completed",
+      content: [{ type: "output_text", text }],
+    };
+    const events = [
+      { type: "response.output_item.added", output_index: 0, item: { ...item, content: [] } },
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: text },
+      { type: "response.output_item.done", output_index: 0, item },
+      {
+        type: "response.completed",
+        response: { id: "resp_1", status: "completed", output: [item] },
+      },
+    ];
+    const raw = events
+      .map(
+        (event) =>
+          `event: ${event.type}${newline}data: ${JSON.stringify(event)}${newline}${newline}`,
+      )
+      .join("");
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(raw));
+          controller.close();
+        },
+      }),
+    };
+  };
+}
+
 function countingFetch(makeBody: (call: number) => unknown, log?: RequestLog[]): FetchLike {
   let calls = 0;
   return async (url, init) => {
@@ -419,7 +466,7 @@ test("text generation: Chat Completions sends messages and returns Bonjour", asy
   expect(log).toHaveLength(1);
   expect(log[0]!.method).toBe("POST");
   expect(log[0]!.url).toBe("https://proxy.example.com/ai/v1/chat/completions");
-  expect(log[0]!.headers.Authorization).toBe("Bearer sk-dummy");
+  expect(new Headers(log[0]!.headers as HeadersInit).get("authorization")).toBe("Bearer sk-dummy");
   expect(log[0]!.redirect).toBe("error");
   expect(JSON.parse(log[0]!.body!)).toEqual({
     model: "gpt-4.1",
@@ -489,7 +536,7 @@ test("text generation: Responses sends instructions and input and returns Bonjou
   expect(log).toHaveLength(1);
   expect(log[0]!.method).toBe("POST");
   expect(log[0]!.url).toBe("https://gateway.example.com/ai/v1/responses");
-  expect(log[0]!.headers.Authorization).toBe("Bearer sk-dummy");
+  expect(new Headers(log[0]!.headers as HeadersInit).get("authorization")).toBe("Bearer sk-dummy");
   expect(log[0]!.redirect).toBe("error");
   expect(JSON.parse(log[0]!.body!)).toEqual({
     model: "gpt-4.1",
@@ -1033,20 +1080,8 @@ test("protocol image input: the client sends a PNG through the Responses adapter
   });
   const client = createAiClient({
     registry,
-    http: createJsonHttpClient({
-      fetchImpl: fixedFetch(
-        {
-          output: [
-            {
-              type: "message",
-              role: "assistant",
-              content: [{ type: "output_text", text: IMAGE_ANSWER }],
-            },
-          ],
-        },
-        log,
-      ),
-    }),
+    http: createJsonHttpClient({ fetchImpl: responsesTextSse(IMAGE_ANSWER, log) }),
+    fetchImpl: responsesTextSse(IMAGE_ANSWER, log),
   });
 
   const text = await client.generateTextFromImage(
@@ -1068,21 +1103,23 @@ test("protocol image input: the client sends a PNG through the Responses adapter
   expect(log).toHaveLength(1);
   expect(log[0]!.method).toBe("POST");
   expect(log[0]!.url).toBe("https://gateway.example.com/ai/v1/responses");
-  expect(log[0]!.headers.Authorization).toBe("Bearer sk-dummy");
+  expect(new Headers(log[0]!.headers as HeadersInit).get("authorization")).toBe("Bearer sk-dummy");
   expect(log[0]!.redirect).toBe("error");
   expect(JSON.parse(log[0]!.body!)).toEqual({
     model: "gpt-4.1",
-    instructions: "Transcribe.",
     input: [
+      { role: "system", content: "Transcribe." },
       {
         role: "user",
         content: [
           { type: "input_text", text: "Read the text in this image." },
-          { type: "input_image", image_url: PNG_DATA_URL },
+          { type: "input_image", detail: "auto", image_url: PNG_DATA_URL },
         ],
       },
     ],
-    stream: false,
+    stream: true,
+    store: false,
+    max_output_tokens: 8192,
   });
 });
 

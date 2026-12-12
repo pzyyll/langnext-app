@@ -938,9 +938,60 @@ test("text generation: Chat Completions returns Bonjour from model endpoint", as
   });
 });
 
+function responsesSse(text: string): HttpResponseLike {
+  const item = {
+    id: "msg_1",
+    type: "message",
+    role: "assistant",
+    status: "completed",
+    phase: "final_answer",
+    content: [{ type: "output_text", text }],
+  };
+  const events = [
+    {
+      type: "response.output_item.added",
+      output_index: 0,
+      item: { ...item, status: "in_progress", content: [] },
+    },
+    { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: text },
+    { type: "response.output_item.done", output_index: 0, item },
+    {
+      type: "response.completed",
+      response: {
+        id: "resp_1",
+        status: "completed",
+        output: [item],
+        usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+      },
+    },
+  ];
+  return rawResponsesSse(events);
+}
+
+function rawResponsesSse(events: Array<Record<string, unknown>>): HttpResponseLike {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        const newline = String.fromCharCode(10);
+        const raw = events
+          .map(
+            (event) =>
+              `event: ${event.type}${newline}data: ${JSON.stringify(event)}${newline}${newline}`,
+          )
+          .join("");
+        controller.enqueue(new TextEncoder().encode(raw));
+        controller.close();
+      },
+    }),
+    json: async () => ({}),
+  };
+}
 test("text generation: preserves provider root policy, credential header, and model API override across all protocols", async () => {
-  const responses: Array<Record<string, unknown>> = [
-    { output: [{ type: "message", content: [{ type: "output_text", text: "Bonjour" }] }] },
+  const responses: Array<Record<string, unknown> | null> = [
+    null,
     { content: [{ type: "text", text: "Bonjour" }] },
     {
       status: "completed",
@@ -949,23 +1000,31 @@ test("text generation: preserves provider root policy, credential header, and mo
   ];
   let index = 0;
   const harness = createBuiltInHarness(async () => {
-    const body = responses[index] ?? {};
+    const body = responses[index];
     index += 1;
-    return { ok: true, status: 200, json: async () => body };
+    if (body === null) return responsesSse("Bonjour");
+    return { ok: true, status: 200, json: async () => body ?? {} };
   });
 
-  const openaiResp = await harness.client.generateText(
-    {
-      providerTypeId: "openai",
-      protocolId: "openai-responses",
-      baseUrl: null,
-      credential: "sk-oai",
-    },
-    { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
-  );
+  let openaiResp = "";
+  try {
+    openaiResp = await harness.client.generateText(
+      {
+        providerTypeId: "openai",
+        protocolId: "openai-responses",
+        baseUrl: null,
+        credential: "sk-oai",
+      },
+      { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
+    );
+  } catch (error) {
+    throw new Error(`${String(error)} body=${JSON.stringify(harness.requests[0]?.body)}`);
+  }
   expect(openaiResp).toBe("Bonjour");
   expect(harness.requests[0]!.url).toBe("https://api.openai.com/v1/responses");
-  expect(harness.requests[0]!.headers.Authorization).toBe("Bearer sk-oai");
+  expect(new Headers(harness.requests[0]!.headers as HeadersInit).get("authorization")).toBe(
+    "Bearer sk-oai",
+  );
 
   const deepseekMessages = await harness.client.generateText(
     {
@@ -1190,6 +1249,97 @@ test("text generation: Chat image requests use Pi and the injected fetch", async
       ],
     },
   ]);
+});
+test("text generation: Responses refusals and incomplete replies keep their text", async () => {
+  const refusal = createBuiltInHarness(async () =>
+    rawResponsesSse([
+      {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { id: "msg_1", type: "message", role: "assistant", content: [] },
+      },
+      { type: "response.refusal.delta", output_index: 0, content_index: 0, delta: "Cannot answer" },
+      {
+        type: "response.output_item.done",
+        output_index: 0,
+        item: {
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          content: [{ type: "refusal", refusal: "Cannot answer" }],
+        },
+      },
+      {
+        type: "response.completed",
+        response: { id: "resp_1", status: "completed", output: [] },
+      },
+    ]),
+  );
+  expect(
+    await refusal.client.generateText(
+      { providerTypeId: "openai", protocolId: "openai-responses", baseUrl: null, credential: "sk" },
+      { modelId: "gpt-4.1", system: "", user: "Hello" },
+    ),
+  ).toBe("Cannot answer");
+
+  const incomplete = createBuiltInHarness(async () =>
+    rawResponsesSse([
+      {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { id: "msg_1", type: "message", role: "assistant", content: [] },
+      },
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "Par" },
+      {
+        type: "response.incomplete",
+        response: {
+          id: "resp_1",
+          status: "incomplete",
+          incomplete_details: { reason: "max_output_tokens" },
+          output: [
+            {
+              id: "msg_1",
+              type: "message",
+              role: "assistant",
+              content: [{ type: "output_text", text: "Par" }],
+            },
+          ],
+        },
+      },
+    ]),
+  );
+  expect(
+    await incomplete.client.generateText(
+      { providerTypeId: "openai", protocolId: "openai-responses", baseUrl: null, credential: "sk" },
+      { modelId: "gpt-4.1", system: "", user: "Hello" },
+    ),
+  ).toBe("Par");
+});
+
+test("text generation: a Responses stream without a terminal event is rejected", async () => {
+  const harness = createBuiltInHarness(async () =>
+    rawResponsesSse([
+      {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { id: "msg_1", type: "message", role: "assistant", content: [] },
+      },
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "Par" },
+    ]),
+  );
+  await expectClientError(
+    () =>
+      harness.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-responses",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "", user: "Hello" },
+      ),
+    { kind: "invalid_response", message: t("protocol.error.unexpectedShape") },
+  );
 });
 function sseBody(payloads: readonly string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -1484,6 +1634,9 @@ test("text generation: retries once without the rejected reasoning hint across p
     const harness = createBuiltInHarness(async () => {
       calls += 1;
       if (calls === 1) return errorResponse(400, item.errorBody);
+      if (item.conn.protocolId === "openai-responses") {
+        return responsesSse('{"found":false,"term":"x"}');
+      }
       return { ok: true, status: 200, json: async () => item.okBody };
     });
 

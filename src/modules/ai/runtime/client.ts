@@ -116,6 +116,9 @@ async function runWithReasoningFallback(
 }
 
 export function createAiClient(options: AiClientOptions): AiClient {
+  function usesPiProtocol(protocolId: string): boolean {
+    return protocolId === "openai-compatible" || protocolId === "openai-responses";
+  }
   const { registry, http } = options;
   const privateHttp = options.privateHttp ?? createJsonHttpClient({ privatePayloads: true });
   const piChat = createPiChatGeneration({
@@ -188,7 +191,7 @@ export function createAiClient(options: AiClientOptions): AiClient {
       if (callOptions.signal?.aborted) {
         throw cancelledError();
       }
-      if (resolved.protocol.id === "openai-compatible") {
+      if (usesPiProtocol(resolved.protocol.id)) {
         const connection = {
           ...input,
           baseUrl: resolved.connection.baseUrl,
@@ -218,7 +221,7 @@ export function createAiClient(options: AiClientOptions): AiClient {
       if (!resolved.protocol.generateTextFromImage) {
         throw unsupportedProtocol();
       }
-      if (resolved.protocol.id === "openai-compatible") {
+      if (usesPiProtocol(resolved.protocol.id)) {
         return piChat.generateTextFromImage(
           {
             ...input,
@@ -245,7 +248,7 @@ export function createAiClient(options: AiClientOptions): AiClient {
         throw unsupportedProtocol();
       }
       let delivered = false;
-      if (resolved.protocol.id === "openai-compatible") {
+      if (usesPiProtocol(resolved.protocol.id)) {
         return runWithReasoningFallback(
           request,
           (next) =>

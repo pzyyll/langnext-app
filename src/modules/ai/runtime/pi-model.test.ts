@@ -61,7 +61,9 @@ test("Pi keeps the explicit model limit and official DeepSeek Chat compatibility
     maxTokens: 4096,
   });
   expect(model.maxTokens).toBe(4096);
-  expect(model.compat?.maxTokensField).toBe("max_tokens");
+  expect((model.compat as { maxTokensField?: string } | undefined)?.maxTokensField).toBe(
+    "max_tokens",
+  );
   expect(model.provider).toBe("deepseek");
 });
 

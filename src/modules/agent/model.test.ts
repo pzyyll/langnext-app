@@ -61,6 +61,26 @@ function sseResponse(payloads: readonly string[]): HttpResponseLike {
   };
 }
 
+function namedSseResponse(events: Array<Record<string, unknown>>): HttpResponseLike {
+  const newline = String.fromCharCode(10);
+  const raw = events
+    .map(
+      (event) => `event: ${event.type}${newline}data: ${JSON.stringify(event)}${newline}${newline}`,
+    )
+    .join("");
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    json: async () => ({}),
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(raw));
+        controller.close();
+      },
+    }),
+  };
+}
 function errorResponse(status: number, body: unknown): HttpResponseLike {
   return {
     ok: false,
@@ -109,7 +129,7 @@ function captureLogs(): { readonly text: string; restore: () => void } {
 
 function harness(
   respond: FetchLike,
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; protocolId?: "openai-compatible" | "openai-responses" } = {},
 ): {
   agent: ReturnType<typeof createAgentModel>;
   requests: Array<{ url: string; body?: string; headers: Record<string, string> }>;
@@ -126,7 +146,7 @@ function harness(
   return {
     agent: createAgentModel({
       providerTypeId: "openai",
-      protocolId: "openai-compatible",
+      protocolId: options.protocolId ?? "openai-compatible",
       baseUrl: BASE_URL,
       credential: CREDENTIAL,
       modelId: "agent-model",
@@ -492,4 +512,54 @@ test("agent model: the Agent and AiClient share one channel target and credentia
   expect(requests[0]!.url).toBe(requests[1]!.url);
   expect(requests[0]!.authorization).toBe(`Bearer ${CREDENTIAL}`);
   expect(requests[1]!.authorization).toBe(`Bearer ${CREDENTIAL}`);
+});
+test("agent model: an OpenAI Responses tool call runs through Pi", async () => {
+  const args = JSON.stringify({ segmentId: "seg-1" });
+  const toolItem = {
+    id: "fc_1",
+    type: "function_call",
+    call_id: "call-1",
+    name: "translate_segment",
+    arguments: args,
+  };
+  const { agent, requests } = harness(
+    async () =>
+      namedSseResponse([
+        {
+          type: "response.output_item.added",
+          output_index: 0,
+          item: { ...toolItem, arguments: "" },
+        },
+        {
+          type: "response.function_call_arguments.delta",
+          output_index: 0,
+          delta: args,
+        },
+        { type: "response.output_item.done", output_index: 0, item: toolItem },
+        {
+          type: "response.completed",
+          response: {
+            id: "resp_1",
+            status: "completed",
+            output: [toolItem],
+            usage: { input_tokens: 12, output_tokens: 4, total_tokens: 16 },
+          },
+        },
+      ]),
+    { protocolId: "openai-responses" },
+  );
+
+  const { events, message } = await collect(
+    agent.models.streamSimple(agent.model, {
+      messages: [userMessage(SOURCE)],
+      tools: [TEXT_TOOL],
+    }),
+  );
+  const end = events.find((event) => event.type === "toolcall_end");
+  if (end?.type !== "toolcall_end") throw new Error("no tool call end");
+  expect(end.toolCall.name).toBe("translate_segment");
+  expect(end.toolCall.arguments).toEqual({ segmentId: "seg-1" });
+  expect(message.stopReason).toBe("toolUse");
+  expect(requests[0]!.url).toBe(`${BASE_URL}/responses`);
+  expect(JSON.parse(requests[0]!.body!)).toMatchObject({ stream: true });
 });

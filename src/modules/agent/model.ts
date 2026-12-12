@@ -1,7 +1,6 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
-import { t } from "nsh/i18n";
 import type { FetchLike } from "../../services/http";
-import { ProviderProtocolError } from "../ai/contracts/errors";
+import type { ProviderProtocolError } from "../ai/contracts/errors";
 import type { ProviderTypeId } from "../ai/contracts/channel";
 import type { ProtocolId } from "../ai/contracts/protocol";
 import { resolvePiModel } from "../ai/runtime/pi-model";
@@ -50,8 +49,5 @@ export function createAgentModel(options: CreateAgentModelOptions): AgentModel {
     onError: options.onError,
     privatePayloads: true,
   });
-  if (model.provider === "") {
-    throw new ProviderProtocolError("invalid_request", t("models.error.unsupportedProtocol"));
-  }
   return { models, model, providerId: model.provider };
 }

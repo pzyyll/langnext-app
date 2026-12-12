@@ -1,4 +1,4 @@
-import type { AssistantMessage, Message, Model } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
 import { ProviderProtocolError } from "../contracts/errors";
@@ -140,15 +140,20 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
     const image = "image" in request ? request.image : undefined;
     const temperature = "temperature" in request ? request.temperature : undefined;
     const disableReasoning = "disableReasoning" in request ? request.disableReasoning : undefined;
+    const samplingParams = disableReasoning
+      ? model.api === "openai-responses"
+        ? { reasoning: { effort: "none" } }
+        : { reasoning_effort: "none" }
+      : undefined;
     const stream = models.streamSimple(
-      model as Model<"openai-completions">,
+      model,
       { messages: chatMessages({ system: request.system, user: request.user, image }) },
       {
         signal: call.signal,
         temperature: temperature ?? undefined,
         maxTokens: request.maxOutputTokens ?? undefined,
         reasoning: disableReasoning ? ("off" as never) : undefined,
-        samplingParams: disableReasoning ? { reasoning_effort: "none" } : undefined,
+        samplingParams,
         maxRetries: 0,
       },
     );

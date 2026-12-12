@@ -1,5 +1,18 @@
 import type { AssistantMessageEventStream, Model } from "@earendil-works/pi-ai";
-import { stream, streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
+import type {
+  Api,
+  SimpleStreamOptions,
+  StreamOptions,
+  TranscriptContext,
+} from "@earendil-works/pi-ai";
+import {
+  stream as chatStream,
+  streamSimple as chatStreamSimple,
+} from "@earendil-works/pi-ai/api/openai-completions";
+import {
+  stream as responsesStream,
+  streamSimple as responsesStreamSimple,
+} from "@earendil-works/pi-ai/api/openai-responses";
 import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { DEEPSEEK_MODELS } from "@earendil-works/pi-ai/providers/deepseek.models";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
@@ -71,16 +84,48 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
   const operation = { kind: "model", modelId: options.modelId } as const;
   const id = requireModelId(operation);
   const { connection, protocol, provider } = resolveOperation(registry, options, operation);
-  if (protocol.id !== "openai-compatible") throw unsupportedProtocol();
+  const binding =
+    protocol.id === "openai-compatible"
+      ? {
+          api: "openai-completions" as const,
+          stream: chatStream as (
+            model: Model<Api>,
+            context: TranscriptContext,
+            options?: StreamOptions,
+          ) => AssistantMessageEventStream,
+          streamSimple: chatStreamSimple as (
+            model: Model<Api>,
+            context: TranscriptContext,
+            options?: SimpleStreamOptions,
+          ) => AssistantMessageEventStream,
+        }
+      : protocol.id === "openai-responses"
+        ? {
+            api: "openai-responses" as const,
+            stream: responsesStream as (
+              model: Model<Api>,
+              context: TranscriptContext,
+              options?: StreamOptions,
+            ) => AssistantMessageEventStream,
+            streamSimple: responsesStreamSimple as (
+              model: Model<Api>,
+              context: TranscriptContext,
+              options?: SimpleStreamOptions,
+            ) => AssistantMessageEventStream,
+          }
+        : null;
+  if (!binding) throw unsupportedProtocol();
   const { baseUrl, credential } = connection;
   if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
   const known =
-    provider.id === "deepseek" && baseUrl === provider.defaultBaseUrl
+    binding.api === "openai-completions" &&
+    provider.id === "deepseek" &&
+    baseUrl === provider.defaultBaseUrl
       ? Object.values(DEEPSEEK_MODELS).find((entry) => entry.id === id)
       : undefined;
-  const model: Model<"openai-completions"> = {
+  const model: Model<Api> = {
     ...known,
-    api: "openai-completions",
+    api: binding.api,
     id,
     name: options.displayName ?? known?.name ?? id,
     provider: provider.id,
@@ -103,7 +148,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
   };
   const models = createModels();
   models.setProvider(
-    createProvider<"openai-completions">({
+    createProvider<Api>({
       id: model.provider,
       baseUrl,
       models: [model],
@@ -116,11 +161,11 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
       api: {
         stream: (_selected, context, settings) =>
           protectedStream(transport, (policy) =>
-            stream(model, context, { ...settings, ...policy }),
+            binding.stream(model, context, { ...settings, ...policy }),
           ),
         streamSimple: (_selected, context, settings) =>
           protectedStream(transport, (policy) =>
-            streamSimple(model, context, { ...settings, ...policy }),
+            binding.streamSimple(model, context, { ...settings, ...policy }),
           ),
       },
     }),
