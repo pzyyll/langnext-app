@@ -13,6 +13,7 @@ import type { ThinkingLevelMap } from "../../modules/ai/runtime/thinking-levels"
 import {
   getModelApiTypeItems,
   MODEL_DEFAULT_API_VALUE,
+  resolveEffectiveApiType,
   resolveEffectiveCapabilities,
 } from "./model-helpers";
 import {
@@ -39,6 +40,8 @@ export interface EditModelSubmission {
 interface EditModelDialogProps {
   open: boolean;
   presetId: ProviderTypeId;
+  channelDefaultAdapterId: ProtocolId;
+  channelBaseUrl?: string | null;
   model: ProviderModel | null;
   onOpenChange: (open: boolean) => void;
   onSubmit: (input: EditModelSubmission) => Promise<void> | void;
@@ -129,10 +132,24 @@ export function EditModelDialog(props: EditModelDialogProps) {
     thinkingSummaryError.set(null);
   };
 
-  /** Blocks a save until every initialized row has a level and a usable value. */
-  const validateThinking = (): boolean => {
+  /** Blocks a save until every initialized row has a level and a protocol-valid value. */
+  const validateThinking = (model: ProviderModel): boolean => {
     if (!thinkingInitialized()) return true;
-    const errors = validateThinkingLevelRows(thinkingRows());
+    const effectiveProtocol = resolveEffectiveApiType(
+      {
+        apiTypeOverride:
+          apiTypeOverride() === MODEL_DEFAULT_API_VALUE
+            ? null
+            : (apiTypeOverride() as ProtocolId),
+      },
+      props.channelDefaultAdapterId,
+    );
+    const errors = validateThinkingLevelRows(thinkingRows(), {
+      protocolId: effectiveProtocol,
+      providerTypeId: props.presetId,
+      baseUrl: props.channelBaseUrl ?? null,
+      modelId: model.modelKey,
+    });
     if (errors.length === 0) {
       thinkingRowErrors.set({});
       thinkingSummaryError.set(null);
@@ -166,7 +183,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
       return;
     }
 
-    if (!validateThinking()) return;
+    if (!validateThinking(model)) return;
 
     submitting.set(true);
     submitError.set(null);
@@ -262,7 +279,11 @@ export function EditModelDialog(props: EditModelDialogProps) {
                 items={getModelApiTypeItems(props.presetId, props.model?.apiTypeOverride ?? null)}
                 value={apiTypeOverride()}
                 onChange={(v) => {
-                  if (v) apiTypeOverride.set(v);
+                  if (v) {
+                    apiTypeOverride.set(v);
+                    thinkingRowErrors.set({});
+                    thinkingSummaryError.set(null);
+                  }
                 }}
               />
             </FormField>

@@ -9,6 +9,7 @@ import type { AiRegistry } from "./registry";
 import {
   resolveThinkingBudgetOverride,
   usesGoogleThinkingLevel,
+  validateThinkingLevelEntry,
   type ThinkingLevelMap,
 } from "./thinking-levels";
 
@@ -311,6 +312,26 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
       },
       options.registry,
     );
+    if (thinkingLevel !== undefined) {
+      const mapped = model.thinkingLevelMap?.[thinkingLevel];
+      const validationError = validateThinkingLevelEntry(
+        {
+          protocolId: input.protocolId,
+          providerTypeId: input.providerTypeId,
+          baseUrl: model.baseUrl,
+          modelId: model.id,
+          compat: (model.compat as Record<string, unknown> | undefined) ?? null,
+        },
+        {
+          level: thinkingLevel,
+          value: mapped,
+          native: mapped === undefined,
+        },
+      );
+      if (validationError) {
+        throw new ProviderProtocolError("invalid_request", validationError);
+      }
+    }
     const image = "image" in request ? request.image : undefined;
     const officialAnthropic = model.headers?.["anthropic-version"] === "2026-10-21";
     const temperature =

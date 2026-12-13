@@ -813,3 +813,192 @@ test("model editor: uncataloged manual model (reasoning=false) persists custom l
   await reopened.waitFor("id:edit-model-thinking-levels-table");
   expect(reopened.value("id:edit-model-thinking-level-value-medium")).toBe("high");
 });
+
+test("model editor: validates thinking level values per protocol, focuses invalid row, and respects unsaved protocol override", async () => {
+  const channels: ProviderChannel[] = [
+    {
+      ...sampleChannels()[0]!,
+      id: "ch-resp",
+      displayName: "OpenAI Responses",
+      adapterId: "openai-responses",
+    },
+    {
+      ...sampleChannels()[1]!,
+      id: "ch-claude",
+      enabled: true,
+    },
+    {
+      id: "ch-gem",
+      presetId: "gemini",
+      displayName: "Gemini",
+      adapterId: "gemini",
+      baseUrl: null,
+      hasCredential: true,
+      enabled: true,
+      sortOrder: 2,
+      revision: 1,
+      insecureHttpConfirmedAt: null,
+      modelsLastSyncedAt: null,
+      modelsLastSyncError: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    },
+    {
+      id: "ch-gw",
+      presetId: "custom",
+      displayName: "Custom Gateway",
+      adapterId: "openai-compatible",
+      baseUrl: "https://gateway.example.test/v1",
+      hasCredential: true,
+      enabled: true,
+      sortOrder: 3,
+      revision: 1,
+      insecureHttpConfirmedAt: null,
+      modelsLastSyncedAt: null,
+      modelsLastSyncError: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    },
+  ];
+  const models: ProviderModel[] = [
+    {
+      ...sampleModels()[0]!,
+      id: "m-resp",
+      providerId: "ch-resp",
+      modelKey: "gpt-5.2",
+      sourceAdapterId: "openai-responses",
+      displayName: "GPT-5.2",
+      displayNameOverride: null,
+      reasoning: true,
+      thinkingLevels: ["low", "medium", "high"],
+      thinkingLevelMap: { low: "low", medium: "medium", high: "high" },
+    },
+    {
+      ...sampleModels()[0]!,
+      id: "m-haiku",
+      providerId: "ch-claude",
+      modelKey: "claude-haiku-4-5",
+      sourceAdapterId: "anthropic",
+      displayName: "Claude Haiku 4.5",
+      displayNameOverride: null,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: {},
+    },
+    {
+      ...sampleModels()[0]!,
+      id: "m-gem",
+      providerId: "ch-gem",
+      modelKey: "gemini-2.5-flash",
+      sourceAdapterId: "gemini",
+      displayName: "Gemini 2.5 Flash",
+      displayNameOverride: null,
+      reasoning: true,
+      thinkingLevels: ["medium"],
+      thinkingLevelMap: { medium: "medium" },
+    },
+    {
+      ...sampleModels()[2]!,
+      id: "m-gw",
+      providerId: "ch-gw",
+      modelKey: "vendor-reasoner",
+      sourceAdapterId: "openai-compatible",
+      displayNameOverride: "Vendor Reasoner",
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+    },
+  ];
+  const storage = {
+    ...seededStorage(channels, models),
+    "models.v2.credentials.ch-gem": "AIza-gem",
+    "models.v2.credentials.ch-gw": "sk-gw",
+  };
+  const app = await openModels({ ...viewport, storage });
+
+  // 1. Fixed enum model (OpenAI Responses gpt-5.2): rejects syntactically valid "bogus", preserves draft, focuses row, then accepts "high".
+  await app.press("id:configure-model-gpt-5.2");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.waitFor("id:edit-model-thinking-level-value-medium");
+  await app.clear("id:edit-model-thinking-level-value-medium");
+  await app.type("id:edit-model-thinking-level-value-medium", "bogus");
+  await app.press("id:confirm-edit-model");
+  expect(app.shows("id:edit-model-dialog")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-level-error-medium")).toBe(true);
+  expect(app.value("id:edit-model-thinking-level-value-medium")).toBe("bogus");
+
+  await app.clear("id:edit-model-thinking-level-value-medium");
+  await app.type("id:edit-model-thinking-level-value-medium", "high");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  // 2. Budget & fixed-toggle model (Anthropic claude-haiku-4-5): rejects non-numeric budget "high" and unsupported off "bogus".
+  await app.press("text:Claude Team");
+  await app.waitFor("id:configure-model-claude-haiku-4-5");
+  await app.press("id:configure-model-claude-haiku-4-5");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.waitFor("id:edit-model-thinking-level-value-medium");
+  await app.type("id:edit-model-thinking-level-value-medium", "high");
+  await app.type("id:edit-model-thinking-level-value-off", "bogus");
+  await app.press("id:confirm-edit-model");
+  expect(app.shows("id:edit-model-dialog")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-level-error-medium")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-level-error-off")).toBe(true);
+  expect(app.value("id:edit-model-thinking-level-value-medium")).toBe("high");
+  expect(app.value("id:edit-model-thinking-level-value-off")).toBe("bogus");
+
+  await app.clear("id:edit-model-thinking-level-value-medium");
+  await app.type("id:edit-model-thinking-level-value-medium", "4096");
+  await app.clear("id:edit-model-thinking-level-value-off");
+  await app.type("id:edit-model-thinking-level-value-off", "disabled");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  // 3. Unsaved protocol switch inside EditModelDialog: numeric budget "4096" fails on Gemini Interactions, passes after switching API Type to Gemini V1 Beta.
+  await app.press("text:Gemini");
+  await app.waitFor("id:configure-model-gemini-2.5-flash");
+  await app.press("id:configure-model-gemini-2.5-flash");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.waitFor("id:edit-model-thinking-level-value-medium");
+  await app.clear("id:edit-model-thinking-level-value-medium");
+  await app.type("id:edit-model-thinking-level-value-medium", "4096");
+  await app.press("id:confirm-edit-model");
+  expect(app.shows("id:edit-model-dialog")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-level-error-medium")).toBe(true);
+
+  await app.press("id:edit-model-api-select");
+  await app.waitFor("role:option[Gemini V1 Beta]");
+  await app.press("role:option[Gemini V1 Beta]");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  // 4. Custom OpenAI-compatible gateway keeps open string values (does not enforce one vendor's enum).
+  await app.press("text:Custom Gateway");
+  await app.waitFor("id:configure-model-vendor-reasoner");
+  await app.press("id:configure-model-vendor-reasoner");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.press("id:edit-model-thinking-level-add");
+  await app.waitFor("id:edit-model-thinking-level-row-new-0");
+  await app.press("id:edit-model-thinking-level-select-new-0");
+  await app.waitFor("role:option[Medium]");
+  await app.press("role:option[Medium]");
+  await app.type("id:edit-model-thinking-level-value-medium", "vendor_fast");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  const saved = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  expect(saved.find((m) => m.id === "m-resp")!.customThinkingLevelMap?.medium).toBe("high");
+  expect(saved.find((m) => m.id === "m-haiku")!.customThinkingLevelMap).toEqual({
+    off: "disabled",
+    medium: "4096",
+  });
+  expect(saved.find((m) => m.id === "m-gem")!.apiTypeOverride).toBe("gemini-v1beta");
+  expect(saved.find((m) => m.id === "m-gem")!.customThinkingLevelMap).toEqual({ medium: "4096" });
+  expect(saved.find((m) => m.id === "m-gw")!.customThinkingLevelMap).toEqual({
+    medium: "vendor_fast",
+  });
+}, 120000);

@@ -853,6 +853,11 @@ models:
     thinkingLevelDuplicate: 'Level "%{level}" is already used.'
     thinkingLevelValueRequired: Enter an API parameter value.
     thinkingLevelValueInvalid: Enter one parameter value without spaces or JSON.
+    thinkingLevelUnsupported: "%{level} is not supported by this protocol and model."
+    thinkingLevelValueNotAllowed: "Unsupported value. Allowed: %{allowed}."
+    thinkingLevelBudgetInvalid: "Enter a whole token budget of at least %{min}."
+    thinkingLevelBudgetOffInvalid: Use 0 or leave native conversion to turn reasoning off.
+    thinkingLevelFixedToggleInvalid: "This protocol only supports a fixed toggle here (%{allowed})."
     thinkingLevelsHiddenIncomplete: Turn on reasoning levels to fix the incomplete rows before saving.
 protocol:
   error:

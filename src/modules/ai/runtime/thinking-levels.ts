@@ -1,5 +1,10 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { t } from "nsh/i18n";
+import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
+import type { ProtocolId } from "../contracts/protocol";
+import { resolveOfficialPiProvider } from "./pi-providers";
+import { aiRegistry } from "./registry";
 
 export const MODEL_THINKING_LEVELS: readonly ModelThinkingLevel[] = [
   "off",
@@ -10,6 +15,24 @@ export const MODEL_THINKING_LEVELS: readonly ModelThinkingLevel[] = [
   "xhigh",
   "max",
 ];
+
+const LEVEL_LABEL_KEYS = {
+  off: "common.thinkingLevels.off",
+  minimal: "common.thinkingLevels.minimal",
+  low: "common.thinkingLevels.low",
+  medium: "common.thinkingLevels.medium",
+  high: "common.thinkingLevels.high",
+  xhigh: "common.thinkingLevels.xhigh",
+  max: "common.thinkingLevels.max",
+} as const;
+
+export function thinkingLevelLabel(level: ModelThinkingLevel): string {
+  return t(LEVEL_LABEL_KEYS[level]);
+}
+
+export function isThinkingLevelToken(value: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(value);
+}
 
 export type ThinkingLevelMap = Partial<Record<ModelThinkingLevel, string | null>>;
 
@@ -171,4 +194,256 @@ export function resolveThinkingBudgetOverride(
   if (!Number.isSafeInteger(budget) || budget <= 0) return undefined;
   const key = thinkingLevel === "xhigh" || thinkingLevel === "max" ? "high" : thinkingLevel;
   return { [key]: budget };
+}
+
+export interface ThinkingLevelRuleContext {
+  protocolId: ProtocolId;
+  providerTypeId?: ProviderTypeId;
+  baseUrl?: string | null;
+  modelId: string;
+  compat?: Record<string, unknown> | null;
+}
+
+export type ThinkingValueRule =
+  | { kind: "enum"; values: readonly string[]; caseInsensitive?: boolean; allowNative: boolean }
+  | { kind: "open-string"; allowNative: boolean }
+  | { kind: "budget"; min: number; zeroForOff?: boolean; allowNative: boolean }
+  | { kind: "fixed-toggle"; acceptedValues: readonly string[]; allowNative: boolean }
+  | { kind: "unsupported" };
+
+const OPENAI_EFFORT_VALUES = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const ANTHROPIC_ADAPTIVE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+const GOOGLE_LEVEL_VALUES = ["minimal", "low", "medium", "high", "xhigh"] as const;
+
+function resolveEffectiveBaseUrl(context: ThinkingLevelRuleContext): string {
+  const raw = context.baseUrl?.trim();
+  if (raw) return raw;
+  if (!context.providerTypeId) return "";
+  try {
+    return aiRegistry.getProvider(context.providerTypeId).defaultBaseUrl ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function resolveEffectiveCompat(
+  context: ThinkingLevelRuleContext,
+  effectiveBaseUrl: string,
+): Record<string, unknown> | undefined {
+  if (context.compat) return context.compat;
+  if (!context.providerTypeId || !effectiveBaseUrl) return undefined;
+  const official = resolveOfficialPiProvider({
+    providerTypeId: context.providerTypeId,
+    protocolId: context.protocolId,
+    baseUrl: effectiveBaseUrl,
+    modelId: context.modelId.trim(),
+  });
+  return official?.model.compat as Record<string, unknown> | undefined;
+}
+
+function resolveOpenAICompatibleRule(
+  context: ThinkingLevelRuleContext,
+  level: ModelThinkingLevel,
+  effectiveBaseUrl: string,
+  compat: Record<string, unknown> | undefined,
+): ThinkingValueRule {
+  const provider = context.providerTypeId ?? "";
+  const url = effectiveBaseUrl.toLowerCase();
+  const isZai =
+    provider === "zai" ||
+    provider === "zai-coding-cn" ||
+    url.includes("api.z.ai") ||
+    url.includes("open.bigmodel.cn");
+  const isTogether =
+    provider === "together" || url.includes("api.together.ai") || url.includes("api.together.xyz");
+  const isMoonshot =
+    provider === "moonshotai" || provider === "moonshotai-cn" || url.includes("api.moonshot.");
+  const isOpenRouter = provider === "openrouter" || url.includes("openrouter.ai");
+  const isCloudflareAiGateway = url.includes("gateway.ai.cloudflare.com");
+  const isNvidia = provider === "nvidia" || url.includes("integrate.api.nvidia.com");
+  const isAntLing = provider === "ant-ling" || url.includes("api.ant-ling.com");
+  const isDeepSeek = provider === "deepseek" || url.includes("deepseek.com");
+  const isGrok = provider === "xai" || url.includes("api.x.ai");
+  const isOpenAI = provider === "openai" && url.includes("api.openai.com");
+
+  const supportsReasoningEffort =
+    typeof compat?.supportsReasoningEffort === "boolean"
+      ? compat.supportsReasoningEffort
+      : !isGrok &&
+        !isZai &&
+        !isMoonshot &&
+        !isTogether &&
+        !isCloudflareAiGateway &&
+        !isNvidia &&
+        !isAntLing;
+
+  const detectedFormat = isDeepSeek || isAntLing
+    ? "deepseek"
+    : isZai
+      ? "zai"
+      : isTogether
+        ? "together"
+        : isOpenRouter
+          ? "openrouter"
+          : "openai";
+  const rawFormat = typeof compat?.thinkingFormat === "string" ? compat.thinkingFormat : detectedFormat;
+  const thinkingFormat = rawFormat === "ant-ling" ? "deepseek" : rawFormat;
+
+  if (thinkingFormat === "deepseek") {
+    if (level === "off") {
+      return { kind: "fixed-toggle", acceptedValues: ["disabled"], allowNative: true };
+    }
+    return supportsReasoningEffort
+      ? { kind: "enum", values: OPENAI_EFFORT_VALUES, allowNative: true }
+      : { kind: "fixed-toggle", acceptedValues: ["enabled"], allowNative: true };
+  }
+  if (thinkingFormat === "zai") {
+    if (level === "off") {
+      return { kind: "fixed-toggle", acceptedValues: ["disabled"], allowNative: true };
+    }
+    return supportsReasoningEffort
+      ? { kind: "open-string", allowNative: true }
+      : { kind: "fixed-toggle", acceptedValues: ["enabled"], allowNative: true };
+  }
+  if (thinkingFormat === "together" || thinkingFormat === "qwen" || thinkingFormat === "qwen-chat-template") {
+    if (level === "off") {
+      return {
+        kind: "fixed-toggle",
+        acceptedValues: ["false", "disabled", "off"],
+        allowNative: true,
+      };
+    }
+    return supportsReasoningEffort && thinkingFormat === "qwen"
+      ? { kind: "open-string", allowNative: true }
+      : {
+          kind: "fixed-toggle",
+          acceptedValues: ["true", "enabled", "on"],
+          allowNative: true,
+        };
+  }
+  if (thinkingFormat === "openrouter" || thinkingFormat === "string-thinking") {
+    return { kind: "open-string", allowNative: true };
+  }
+  if (!supportsReasoningEffort) {
+    return { kind: "unsupported" };
+  }
+  if (isOpenAI) {
+    return level === "off"
+      ? { kind: "enum", values: ["none"], allowNative: true }
+      : { kind: "enum", values: OPENAI_EFFORT_VALUES, allowNative: true };
+  }
+  return { kind: "open-string", allowNative: true };
+}
+
+/**
+ * Resolves what values a protocol and model can express for a standard level,
+ * matching the installed `@earendil-works/pi-ai` 1.10.0 adapters and Gemini Interactions v1 schema.
+ */
+export function resolveThinkingValueRule(
+  context: ThinkingLevelRuleContext,
+  level: ModelThinkingLevel,
+): ThinkingValueRule {
+  const effectiveBaseUrl = resolveEffectiveBaseUrl(context);
+  const compat = resolveEffectiveCompat(context, effectiveBaseUrl);
+
+  if (context.protocolId === "openai-responses") {
+    return level === "off"
+      ? { kind: "enum", values: ["none"], allowNative: true }
+      : { kind: "enum", values: OPENAI_EFFORT_VALUES, allowNative: true };
+  }
+  if (context.protocolId === "openai-compatible") {
+    return resolveOpenAICompatibleRule(context, level, effectiveBaseUrl, compat);
+  }
+  if (context.protocolId === "anthropic") {
+    if (level === "off") {
+      return { kind: "fixed-toggle", acceptedValues: ["disabled"], allowNative: true };
+    }
+    if (compat?.forceAdaptiveThinking === true) {
+      return { kind: "enum", values: ANTHROPIC_ADAPTIVE_EFFORTS, allowNative: true };
+    }
+    return { kind: "budget", min: 1024, allowNative: true };
+  }
+  if (context.protocolId === "gemini-v1beta") {
+    if (usesGoogleThinkingLevel(context.modelId)) {
+      return level === "off"
+        ? { kind: "unsupported" }
+        : {
+            kind: "enum",
+            values: GOOGLE_LEVEL_VALUES,
+            caseInsensitive: true,
+            allowNative: level !== "max",
+          };
+    }
+    return level === "off"
+      ? { kind: "budget", min: 0, zeroForOff: true, allowNative: true }
+      : { kind: "budget", min: 1, allowNative: true };
+  }
+  if (context.protocolId === "gemini") {
+    return level === "off"
+      ? { kind: "unsupported" }
+      : {
+          kind: "enum",
+          values: GOOGLE_LEVEL_VALUES,
+          caseInsensitive: true,
+          allowNative: level !== "max",
+        };
+  }
+  return { kind: "unsupported" };
+}
+
+export function validateThinkingLevelEntry(
+  context: ThinkingLevelRuleContext,
+  input: {
+    level: ModelThinkingLevel;
+    value: string | null | undefined;
+    native?: boolean;
+  },
+): string | null {
+  const rule = resolveThinkingValueRule(context, input.level);
+  if (rule.kind === "unsupported" || input.value === null) {
+    return t("models.error.thinkingLevelUnsupported", {
+      level: thinkingLevelLabel(input.level),
+    });
+  }
+  const raw = (input.value ?? "").trim();
+  if (raw === "") {
+    if (input.native === false || !rule.allowNative) {
+      return t("models.error.thinkingLevelValueRequired");
+    }
+    return null;
+  }
+  if (!isThinkingLevelToken(raw)) {
+    return t("models.error.thinkingLevelValueInvalid");
+  }
+  if (rule.kind === "open-string") {
+    return null;
+  }
+  if (rule.kind === "enum") {
+    const candidate = rule.caseInsensitive ? raw.toLowerCase() : raw;
+    if (!rule.values.includes(candidate)) {
+      return t("models.error.thinkingLevelValueNotAllowed", {
+        allowed: rule.values.join(", "),
+      });
+    }
+    return null;
+  }
+  if (rule.kind === "fixed-toggle") {
+    if (!rule.acceptedValues.includes(raw.toLowerCase())) {
+      return t("models.error.thinkingLevelFixedToggleInvalid", {
+        allowed: rule.acceptedValues.join(", "),
+      });
+    }
+    return null;
+  }
+  if (rule.zeroForOff) {
+    return raw === "0" ? null : t("models.error.thinkingLevelBudgetOffInvalid");
+  }
+  if (!/^\d+$/.test(raw)) {
+    return t("models.error.thinkingLevelBudgetInvalid", { min: rule.min });
+  }
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < rule.min) {
+    return t("models.error.thinkingLevelBudgetInvalid", { min: rule.min });
+  }
+  return null;
 }

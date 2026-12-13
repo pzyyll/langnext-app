@@ -11,8 +11,12 @@ import type { ProviderModel } from "../../modules/ai/contracts/model";
 import {
   effectiveThinkingLevels,
   isModelThinkingLevel,
+  isThinkingLevelToken,
   MODEL_THINKING_LEVELS,
+  thinkingLevelLabel,
+  validateThinkingLevelEntry,
   type ThinkingLevelMap,
+  type ThinkingLevelRuleContext,
 } from "../../modules/ai/runtime/thinking-levels";
 
 /** One editable row of the custom reasoning table; `native` rows may keep an empty value. */
@@ -23,19 +27,7 @@ export interface ThinkingLevelRow {
   native: boolean;
 }
 
-const LEVEL_LABEL_KEYS = {
-  off: "common.thinkingLevels.off",
-  minimal: "common.thinkingLevels.minimal",
-  low: "common.thinkingLevels.low",
-  medium: "common.thinkingLevels.medium",
-  high: "common.thinkingLevels.high",
-  xhigh: "common.thinkingLevels.xhigh",
-  max: "common.thinkingLevels.max",
-} as const;
-
-export function thinkingLevelLabel(level: ModelThinkingLevel): string {
-  return t(LEVEL_LABEL_KEYS[level]);
-}
+export { thinkingLevelLabel };
 
 /** Pi levels copied from the saved snapshot; a missing map entry converts natively in Pi. */
 export function createBuiltInThinkingLevelRows(model: ProviderModel): ThinkingLevelRow[] {
@@ -77,6 +69,7 @@ export interface ThinkingLevelRowError {
 
 export function validateThinkingLevelRows(
   rows: readonly ThinkingLevelRow[],
+  context?: ThinkingLevelRuleContext,
 ): ThinkingLevelRowError[] {
   const errors: ThinkingLevelRowError[] = [];
   const seen = new Set<ModelThinkingLevel>();
@@ -95,6 +88,15 @@ export function validateThinkingLevelRows(
       continue;
     }
     seen.add(row.level);
+    if (context) {
+      const message = validateThinkingLevelEntry(context, {
+        level: row.level,
+        value: row.value,
+        native: row.native,
+      });
+      if (message) errors.push({ rowId: row.id, message });
+      continue;
+    }
     const value = row.value.trim();
     if (!value) {
       if (!row.native) {
@@ -102,16 +104,11 @@ export function validateThinkingLevelRows(
       }
       continue;
     }
-    if (!isThinkingLevelValue(value)) {
+    if (!isThinkingLevelToken(value)) {
       errors.push({ rowId: row.id, message: t("models.error.thinkingLevelValueInvalid") });
     }
   }
   return errors;
-}
-
-/** A single API token such as `none`, `high` or a budget; never a JSON fragment or field name. */
-function isThinkingLevelValue(value: string): boolean {
-  return /^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(value);
 }
 
 export function thinkingLevelsExhausted(rows: readonly ThinkingLevelRow[]): boolean {

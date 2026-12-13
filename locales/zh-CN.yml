@@ -853,6 +853,11 @@ models:
     thinkingLevelDuplicate: "%{level} 档位已使用。"
     thinkingLevelValueRequired: 请填写 API 参数值。
     thinkingLevelValueInvalid: 请填写单个参数值，不要包含空格或 JSON。
+    thinkingLevelUnsupported: "当前协议和模型不支持 %{level} 档位。"
+    thinkingLevelValueNotAllowed: "不支持的参数值。可选值：%{allowed}。"
+    thinkingLevelBudgetInvalid: "请填写不小于 %{min} 的整数令牌预算。"
+    thinkingLevelBudgetOffInvalid: 请填写 0 或留空以使用原生关闭。
+    thinkingLevelFixedToggleInvalid: "当前协议在此仅支持固定开关（%{allowed}）。"
     thinkingLevelsHiddenIncomplete: 请先开启推理等级，修正未完成的档位后再保存。
 protocol:
   error:

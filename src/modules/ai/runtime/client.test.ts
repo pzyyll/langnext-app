@@ -2400,10 +2400,10 @@ test("text generation: Anthropic maps explicit levels and off independently", as
     modelFacts: {
       capabilities: { text: true, image: true, pdf: false, video: false },
       contextLimit: 200_000,
-      maxTokens: 512,
+      maxTokens: 16_384,
       reasoning: true,
       thinkingLevels: ["off", "high"],
-      thinkingLevelMap: { off: null, high: "high" },
+      thinkingLevelMap: { off: "disabled", high: "8192" },
     },
   } as const;
   for (const thinkingLevel of ["high", "off", undefined] as const) {
@@ -2415,8 +2415,8 @@ test("text generation: Anthropic maps explicit levels and off independently", as
     });
   }
   expect(bodies).toHaveLength(3);
-  expect(bodies[0]!.thinking).toMatchObject({ type: "enabled" });
-  expect(bodies[1]!.thinking).toBeUndefined();
+  expect(bodies[0]!.thinking).toMatchObject({ type: "enabled", budget_tokens: 8192 });
+  expect(bodies[1]!.thinking).toEqual({ type: "disabled" });
   expect(bodies[2]!.thinking).toBeUndefined();
 });
 
@@ -2434,10 +2434,10 @@ test("text generation: Gemini GenerateContent maps explicit levels and off", asy
     modelFacts: {
       capabilities: { text: true, image: true, pdf: false, video: false },
       contextLimit: 1_000_000,
-      maxTokens: 512,
+      maxTokens: 16_384,
       reasoning: true,
       thinkingLevels: ["off", "high"],
-      thinkingLevelMap: { off: null, high: "high" },
+      thinkingLevelMap: { off: "0", high: "8192" },
     },
   } as const;
   for (const thinkingLevel of ["high", "off", undefined] as const) {
@@ -2449,7 +2449,9 @@ test("text generation: Gemini GenerateContent maps explicit levels and off", asy
     });
   }
   expect(bodies).toHaveLength(3);
-  expect((bodies[0]!.generationConfig as Record<string, unknown>).thinkingConfig).toBeDefined();
+  expect((bodies[0]!.generationConfig as Record<string, unknown>).thinkingConfig).toMatchObject({
+    thinkingBudget: 8192,
+  });
   expect((bodies[1]!.generationConfig as Record<string, unknown>).thinkingConfig).toMatchObject({
     thinkingBudget: 0,
   });
@@ -3043,4 +3045,169 @@ test("text generation: Default -> explicit -> off -> Default separates plain Ope
     (gemBodies[2]!.generationConfig as Record<string, unknown>).thinkingConfig,
   ).toMatchObject({ thinkingBudget: 0 });
   expect((gemBodies[3]!.generationConfig as Record<string, unknown>).thinkingConfig).toBeUndefined();
+});
+
+test("text generation: rejects unexpressible thinking mappings before any HTTP request", async () => {
+  const invalidCases: Array<{
+    label: string;
+    input: AiClientInput;
+    modelId: string;
+    thinkingLevel: "off" | "medium";
+  }> = [
+    {
+      label: "Responses bogus enum",
+      input: {
+        providerTypeId: "openai",
+        protocolId: "openai-responses",
+        baseUrl: null,
+        credential: "sk",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 200_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "bogus" },
+        },
+      },
+      modelId: "gpt-5.2",
+      thinkingLevel: "medium",
+    },
+    {
+      label: "Anthropic budget non-numeric",
+      input: {
+        providerTypeId: "anthropic",
+        protocolId: "anthropic",
+        baseUrl: null,
+        credential: "sk-ant",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 200_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "high" },
+        },
+      },
+      modelId: "claude-haiku-4-5",
+      thinkingLevel: "medium",
+    },
+    {
+      label: "DeepSeek fixed-toggle off invalid",
+      input: {
+        providerTypeId: "deepseek",
+        protocolId: "openai-compatible",
+        baseUrl: null,
+        credential: "sk-ds",
+        modelFacts: {
+          capabilities: { text: true, image: false, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["off"],
+          thinkingLevelMap: { off: "bogus" },
+        },
+      },
+      modelId: "deepseek-v4-pro",
+      thinkingLevel: "off",
+    },
+    {
+      label: "Gemini Interactions off unsupported",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini",
+        baseUrl: null,
+        credential: "AIza",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["off", "high"],
+          thinkingLevelMap: { high: "high" },
+        },
+      },
+      modelId: "gemini-3.8-flash",
+      thinkingLevel: "off",
+    },
+    {
+      label: "Gemini Interactions bogus enum",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini",
+        baseUrl: null,
+        credential: "AIza",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "bogus" },
+        },
+      },
+      modelId: "gemini-3.8-flash",
+      thinkingLevel: "medium",
+    },
+    {
+      label: "Gemini v1beta level-based off unsupported",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini-v1beta",
+        baseUrl: null,
+        credential: "AIza",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["off", "high"],
+          thinkingLevelMap: { high: "high" },
+        },
+      },
+      modelId: "gemini-3.8-flash",
+      thinkingLevel: "off",
+    },
+    {
+      label: "Gemini 2.5 budget non-numeric",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini-v1beta",
+        baseUrl: null,
+        credential: "AIza",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "high" },
+        },
+      },
+      modelId: "gemini-2.5-flash",
+      thinkingLevel: "medium",
+    },
+  ];
+
+  for (const item of invalidCases) {
+    const harness = createBuiltInHarness(async () => {
+      throw new Error(`${item.label}: must not send HTTP request`);
+    });
+    let caught: unknown = null;
+    try {
+      await harness.client.generateText(item.input, {
+        modelId: item.modelId,
+        system: "Sys",
+        user: "Hi",
+        thinkingLevel: item.thinkingLevel,
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught, item.label).toMatchObject({
+      name: "ProviderProtocolError",
+      kind: "invalid_request",
+    });
+    expect(harness.requests, item.label).toHaveLength(0);
+  }
 });
