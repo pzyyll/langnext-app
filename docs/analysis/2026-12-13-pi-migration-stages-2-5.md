@@ -34,5 +34,6 @@
 ## 未完成/未验证
 
 - 阶段 5.1：`src/features/models/logic.test.ts` 覆盖远程空列表/缺失标记、手动模型保留、模型级协议/名称/上限覆盖；`model-helpers` 按协议能力判断。
-- 未执行 macOS 打包/对比；未做真实供应商请求：没有供应商、样本和费用上限授权，按计划记为未验证，未用模拟响应替代。
+- 已用主目录 `.env` 的 `OPENCODEGO_KEY` 对 `deepseek-v4.1-flash` 做真实 pi-ai `opencode-go` 直连验证：文本、取消、两轮工具调用均通过；详见 [opencode-go 真实请求验证](./2026-12-13-opencode-go-real-verification.md)。该验证走 pi-ai 内置 provider（自动发送 `x-opencode-session`），不是应用通用 OpenAI-compatible 通道。
+- 未执行 macOS 打包/对比；其他供应商的真实请求仍需授权，按计划保留为未验证。
 - 未运行包含完整 release build 的 `mise run verify`；已分别运行 `mise run verify-fast`、完整 `mise run test` 和 Windows package，证据见上。
