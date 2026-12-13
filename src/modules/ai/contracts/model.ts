@@ -1,4 +1,5 @@
 import type { ProtocolId } from "./protocol";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 
 export interface CapabilityFlags {
   text: boolean;
@@ -20,6 +21,9 @@ export interface ModelFacts {
   capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;
+  reasoning: boolean;
+  thinkingLevels: readonly ModelThinkingLevel[];
+  thinkingLevelMap: Partial<Record<ModelThinkingLevel, string | null>> | null;
 }
 
 export type ProviderModelOrigin = "remote" | "manual";
@@ -38,9 +42,16 @@ export interface ProviderModel {
   displayNameOverride: string | null;
   apiTypeOverride: ProtocolId | null;
   capabilities: CapabilityFlags;
-  capabilitiesOverride: CapabilityOverrides | null;
   contextLimit: number | null;
   maxTokens: number | null;
+  /** Pi snapshot at initialization; user edits replace the effective values below. */
+  reasoning: boolean;
+  thinkingLevels: readonly ModelThinkingLevel[];
+  thinkingLevelMap: Partial<Record<ModelThinkingLevel, string | null>> | null;
+  /** When false, the built-in levels and map above are used. */
+  thinkingLevelsCustomized: boolean;
+  /** null means no custom table has ever been initialized. */
+  customThinkingLevelMap: Partial<Record<ModelThinkingLevel, string | null>> | null;
   lastSeenAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -56,6 +67,9 @@ export interface RemoteModelRecord {
   contextLimit: number | null;
   maxTokens: number | null;
   capabilities: CapabilityFlags | null;
+  reasoning?: boolean | null;
+  thinkingLevels?: readonly ModelThinkingLevel[] | null;
+  thinkingLevelMap?: Partial<Record<ModelThinkingLevel, string | null>> | null;
 }
 
 /** Normalized remote model returned by the AI client after metadata enrichment. */
@@ -65,6 +79,9 @@ export interface DiscoveredRemoteModel {
   contextLimit: number | null;
   maxTokens: number | null;
   capabilities: CapabilityFlags;
+  reasoning: boolean;
+  thinkingLevels: readonly ModelThinkingLevel[];
+  thinkingLevelMap: Partial<Record<ModelThinkingLevel, string | null>> | null;
 }
 
 /** Summary of merging a fetched remote catalog into a channel's model collection. */

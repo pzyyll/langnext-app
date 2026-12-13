@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
 import { ProviderProtocolError, type ProviderErrorKind } from "../../modules/ai/contracts/errors";
+import { resolveRequestThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
 import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
 import {
   aiClient,
@@ -492,6 +493,11 @@ async function executePresetTranslation(
     }
 
     try {
+      const selectedLevel = preset.engine.thinkingLevelsByModelId?.[resolved.modelId];
+      const thinkingLevel =
+        selectedLevel && resolved.facts
+          ? resolveRequestThinkingLevel(selectedLevel, resolved.facts)
+          : undefined;
       const text = await runGeneration(
         resolved.connection,
         {
@@ -501,6 +507,7 @@ async function executePresetTranslation(
           temperature: preset.engine.temperature,
           maxOutputTokens:
             preset.engine.maxOutputTokens ?? positiveModelMaxTokens(resolved.maxTokens),
+          ...(thinkingLevel ? { thinkingLevel } : {}),
         },
         {
           signal: options.signal,

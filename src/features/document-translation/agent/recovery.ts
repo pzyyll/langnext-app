@@ -70,6 +70,10 @@ export function presetFingerprint(preset: TranslationPreset): string {
       ? {
           kind: engine.kind,
           modelIds: engine.modelIds,
+          thinkingLevels: engine.modelIds.map((modelId) => [
+            modelId,
+            engine.thinkingLevelsByModelId?.[modelId] ?? null,
+          ]),
           temperature: engine.temperature,
           maxOutputTokens: engine.maxOutputTokens,
           templates: engine.templates.map((template) => [

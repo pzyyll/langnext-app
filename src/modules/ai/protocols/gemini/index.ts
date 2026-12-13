@@ -130,12 +130,15 @@ export function extractCompletedInteractionText(
 function interactionsGenerationConfig(request: {
   temperature?: number | null;
   maxOutputTokens?: number | null;
+  thinkingLevel?: TextGenerationRequest["thinkingLevel"];
 }): Record<string, unknown> | undefined {
   const config: Record<string, unknown> = {};
   if (request.temperature !== null && request.temperature !== undefined) {
     config.temperature = request.temperature;
   }
   assignOptionalMaxTokens(config, "max_output_tokens", request.maxOutputTokens);
+  if (request.thinkingLevel === "off") config.thinking_budget = 0;
+  else if (request.thinkingLevel) config.thinking_level = request.thinkingLevel;
   return Object.keys(config).length > 0 ? config : undefined;
 }
 

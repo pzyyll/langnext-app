@@ -63,6 +63,12 @@ function bodyFromContext(
     user: text,
     maxOutputTokens: options.maxTokens ?? null,
     temperature: options.temperature ?? null,
+    thinkingLevel:
+      typeof options.samplingParams?.thinking_level === "string"
+        ? (options.samplingParams.thinking_level as TextGenerationRequest["thinkingLevel"])
+        : "reasoning" in options
+          ? (options.reasoning as TextGenerationRequest["thinkingLevel"])
+          : undefined,
   };
   return image
     ? geminiInteractionsImageBody({ ...request, image })

@@ -18,13 +18,14 @@ import { createJsonHttpClient, jsonHttp } from "./http";
 import { enrichDiscoveredModels, lookupModelFacts } from "./model-metadata";
 import { aiRegistry, type AiRegistry } from "./registry";
 import { createPiChatGeneration } from "./pi-generation";
+import { officialModelFacts } from "./pi-providers";
 
 export interface AiClientInput {
   providerTypeId: ProviderTypeId;
   protocolId: ProtocolId;
   baseUrl: string | null;
   credential: string | null;
-  /** Facts resolved for this saved model before the call; official Pi facts still win at runtime. */
+  /** Effective saved facts for this call; the resolver uses them before any catalog fallback. */
   modelFacts?: ModelFacts;
 }
 
@@ -139,21 +140,24 @@ export function createAiClient(options: AiClientOptions): AiClient {
 
     async discoverModels(input, callOptions = {}) {
       const resolved = resolveOperation(registry, input, { kind: "catalog" });
-      // Start the catalog lookup and the listing together so neither waits.
-      const catalogPromise = loadCatalogSafely();
       const records = await resolved.protocol.listModels(
         resolved.connection,
         callContext(callOptions),
       );
       if (callOptions.signal?.aborted) throw cancelledError();
-      const index = await catalogPromise;
+      const needsCatalog = records.some(
+        (record) =>
+          officialModelFacts(resolved.provider.catalogProviderId, record.modelKey) === null,
+      );
+      const index = needsCatalog ? await loadCatalogSafely() : null;
       if (callOptions.signal?.aborted) throw cancelledError();
       return enrichDiscoveredModels(records, index, resolved.provider.catalogProviderId);
     },
 
     async resolveModelFacts(input) {
       const provider = registry.getProvider(input.providerTypeId);
-      const index = await loadCatalogSafely();
+      const official = officialModelFacts(provider.catalogProviderId, input.modelKey);
+      const index = official ? null : await loadCatalogSafely();
       return lookupModelFacts(index, input.modelKey, provider.catalogProviderId);
     },
 

@@ -44,12 +44,14 @@ export function enrichDiscoveredModels(
     return {
       modelKey: record.modelKey,
       displayName: record.displayName,
-      contextLimit: record.contextLimit ?? official?.contextLimit ?? facts?.contextLimit ?? null,
-      maxTokens: record.maxTokens ?? official?.maxTokens ?? facts?.maxTokens ?? null,
+      contextLimit: official?.contextLimit ?? facts?.contextLimit ?? record.contextLimit ?? null,
+      maxTokens: official?.maxTokens ?? facts?.maxTokens ?? record.maxTokens ?? null,
       capabilities:
-        record.capabilities ??
         official?.capabilities ??
-        capabilityFacts(facts ?? UNDESCRIBED_FACTS),
+        capabilityFacts(facts ?? record.capabilities ?? UNDESCRIBED_FACTS),
+      reasoning: official?.reasoning ?? record.reasoning ?? false,
+      thinkingLevels: official?.thinkingLevels ?? record.thinkingLevels ?? [],
+      thinkingLevelMap: official?.thinkingLevelMap ?? record.thinkingLevelMap ?? null,
     };
   });
 }
@@ -67,5 +69,8 @@ export function lookupModelFacts(
     capabilities: official?.capabilities ?? capabilityFacts(facts!),
     contextLimit: official?.contextLimit ?? facts!.contextLimit,
     maxTokens: official?.maxTokens ?? facts!.maxTokens,
+    reasoning: official?.reasoning ?? false,
+    thinkingLevels: official?.thinkingLevels ?? [],
+    thinkingLevelMap: official?.thinkingLevelMap ?? null,
   };
 }

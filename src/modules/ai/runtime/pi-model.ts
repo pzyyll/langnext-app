@@ -147,7 +147,7 @@ function withPayloadPolicy<T extends StreamOptions | SimpleStreamOptions>(
   return {
     ...settings,
     onPayload: (payload: unknown, selected: Model<Api>) => {
-      stripReasoningPayload(api, payload);
+      if (!("reasoning" in settings) || !settings.reasoning) stripReasoningPayload(api, payload);
       return previous?.(payload, selected as never);
     },
   } as T;
@@ -230,10 +230,10 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
   const binding: PiBinding | null = official
     ? {
         api: official.model.api,
-        stream: (_model, context, settings) =>
-          official.provider.stream(official.model, context, { ...settings, apiKey: credential }),
-        streamSimple: (_model, context, settings) =>
-          official.provider.streamSimple(official.model, context, {
+        stream: (selected, context, settings) =>
+          official.provider.stream(selected, context, { ...settings, apiKey: credential }),
+        streamSimple: (selected, context, settings) =>
+          official.provider.streamSimple(selected, context, {
             ...settings,
             apiKey: credential,
           }),
@@ -260,7 +260,8 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
         ? googleBaseUrl(official?.model.baseUrl ?? baseUrl)
         : (official?.model.baseUrl ?? baseUrl),
     input: inputModalities(facts?.capabilities, official?.model.input ?? ["text"]),
-    reasoning: official?.model.reasoning ?? false,
+    reasoning: facts?.reasoning ?? official?.model.reasoning ?? false,
+    thinkingLevelMap: facts?.thinkingLevelMap ?? official?.model.thinkingLevelMap,
     cost: official?.model.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens,

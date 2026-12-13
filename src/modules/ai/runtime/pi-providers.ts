@@ -1,4 +1,5 @@
 import type { Api, Model, Provider } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import { googleProvider } from "@earendil-works/pi-ai/providers/google";
@@ -105,6 +106,9 @@ function factsFromModel(model: Model<Api>): ModelFacts {
     },
     contextLimit: model.contextWindow,
     maxTokens: model.maxTokens,
+    reasoning: model.reasoning,
+    thinkingLevels: model.reasoning ? getSupportedThinkingLevels(model) : [],
+    thinkingLevelMap: model.thinkingLevelMap ? { ...model.thinkingLevelMap } : null,
   };
 }
 

@@ -329,3 +329,32 @@ test("Pi keeps two official channels with the same model isolated under concurre
     "https://api.openai.com/v1/responses Bearer sk-second",
   ]);
 });
+
+test("Pi official Anthropic stream uses the saved effective max_tokens", async () => {
+  const requests: Array<{ body: Record<string, unknown> }> = [];
+  const { model, models } = resolvePiModel({
+    providerTypeId: "anthropic",
+    protocolId: "anthropic",
+    baseUrl: null,
+    credential: "sk-ant",
+    modelId: "claude-haiku-4-5",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 12_000,
+      maxTokens: 512,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+    },
+    fetchImpl: async (_url, init) => {
+      requests.push({ body: JSON.parse(String(init.body)) as Record<string, unknown> });
+      return anthropicSseResponse();
+    },
+  });
+  const message = await models
+    .stream(model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+    .result();
+  expect(message.stopReason).toBe("stop");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]!.body.max_tokens).toBe(512);
+});

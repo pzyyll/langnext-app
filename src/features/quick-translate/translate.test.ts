@@ -1129,3 +1129,62 @@ test("preset translation app: a length-stopped reply is not returned as a succes
   expect(result.error).toBe(t("protocol.error.outputTruncated"));
   expect(app.requests()).toHaveLength(1);
 });
+
+test("preset translation: each fallback model uses its own preset thinking level", async () => {
+  const preset = makePreset({
+    engine: {
+      kind: "ai",
+      modelIds: ["m-high", "m-low"],
+      thinkingLevelsByModelId: { "m-high": "high", "m-low": "low" },
+      temperature: null,
+      maxOutputTokens: null,
+      templates: [
+        {
+          id: "tpl-default",
+          name: "Default",
+          systemTemplate: "Translate.",
+          userTemplate: "{{text}}",
+        },
+      ],
+      defaultTemplateId: "tpl-default",
+    },
+  });
+  const calls: Array<{ id: string; level?: string }> = [];
+  const result = await translateWithPreset(
+    { preset, sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      resolveModelRequest: async (id) =>
+        ({
+          ok: true,
+          modelId: id,
+          modelKey: `key-${id}`,
+          facts: {
+            capabilities: { text: true, image: false, pdf: false, video: false },
+            contextLimit: 100_000,
+            maxTokens: 512,
+            reasoning: true,
+            thinkingLevels: ["low", "high"],
+            thinkingLevelMap: { low: "low", high: "high" },
+          },
+          connection: {
+            providerTypeId: "custom",
+            protocolId: "openai-compatible",
+            baseUrl: "https://proxy.test/v1",
+            credential: "key",
+          },
+        }) as SavedModelRequestResolution,
+      streamText: async (_connection, request) => {
+        calls.push({ id: request.modelId, level: request.thinkingLevel });
+        if (calls.length === 1) {
+          throw new ProviderProtocolError("rate_limited", "retry");
+        }
+        return "你好";
+      },
+    },
+  );
+  expect(result).toMatchObject({ ok: true, text: "你好", modelId: "m-low" });
+  expect(calls).toEqual([
+    { id: "key-m-high", level: "high" },
+    { id: "key-m-low", level: "low" },
+  ]);
+});

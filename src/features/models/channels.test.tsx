@@ -1985,7 +1985,8 @@ test("provider channels: official Pi facts seed capabilities and limits before m
   expect(app.shows("id:model-row-gpt-4.1-mini >> text:32768 out")).toBe(true);
   expect(app.shows("id:model-row-gpt-4.1-mini >> label:Image")).toBe(true);
   expect(app.shows("id:model-row-gpt-4.1-mini >> label:PDF")).toBe(false);
-  expect(app.requests().filter((request) => request.url.includes("models.dev"))).toHaveLength(1);
+  // Pi facts are complete for this ID, so discovery never asks models.dev.
+  expect(app.requests().filter((request) => request.url.includes("models.dev"))).toHaveLength(0);
 });
 
 test("provider channels: sync succeeds when the models.dev catalog is unreachable", async () => {

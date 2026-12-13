@@ -726,9 +726,80 @@ test("agent model: unknown input stays text and explicit capability overrides wi
       capabilities: { text: true, image: false, pdf: false, video: false },
       contextLimit: 500_000,
       maxTokens: 20_000,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
     },
   });
   expect(overridden.model.input).toEqual(["text"]);
   expect(overridden.model.contextWindow).toBe(500_000);
   expect(overridden.model.maxTokens).toBe(20_000);
+});
+
+test("agent model: official Anthropic sends each saved maxTokens without cross-instance leakage", async () => {
+  const requests: Array<{ url: string; body: Record<string, unknown>; headers: Headers }> = [];
+  const respond: FetchLike = async (url, init) => {
+    requests.push({
+      url,
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+      headers: new Headers(init.headers),
+    });
+    return namedSseResponse([
+      {
+        type: "message_start",
+        message: {
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          model: "claude-haiku-4-5",
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 0 },
+        },
+      },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: { output_tokens: 1 },
+      },
+      { type: "message_stop" },
+    ]);
+  };
+  const make = (maxTokens: number) =>
+    createAgentModel({
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelId: "claude-haiku-4-5",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: 12_000,
+        maxTokens,
+        reasoning: false,
+        thinkingLevels: [],
+        thinkingLevelMap: null,
+      },
+      fetchImpl: respond,
+    });
+  const first = make(512);
+  const second = make(256);
+  for (const agent of [first, second, first]) {
+    const message = await agent.models
+      .streamSimple(agent.model, { messages: [userMessage(SOURCE)] })
+      .result();
+    expect(message.stopReason).toBe("stop");
+  }
+  expect(requests).toHaveLength(3);
+  expect(requests.map((request) => request.body.max_tokens)).toEqual([512, 256, 512]);
+  for (const request of requests) {
+    expect(request.url).toBe("https://api.anthropic.com/v1/messages");
+    expect(request.headers.get("anthropic-version")).toBe("2026-10-21");
+    expect(request.body.thinking).toBeUndefined();
+    expect(request.body.output_config).toBeUndefined();
+  }
 });

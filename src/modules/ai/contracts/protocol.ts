@@ -1,4 +1,5 @@
 import type { TranslationKey } from "nsh/i18n";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ProviderProtocolError } from "./errors";
 import type { RemoteModelRecord } from "./model";
 
@@ -21,6 +22,8 @@ export interface TextGenerationRequest {
   user: string;
   temperature?: number | null;
   maxOutputTokens?: number | null;
+  /** Selected level for this request; omitted means the provider default. */
+  thinkingLevel?: ModelThinkingLevel;
 }
 
 export interface ImageInput {

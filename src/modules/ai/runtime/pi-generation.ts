@@ -1,4 +1,4 @@
-import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, ThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
 import { ProviderProtocolError } from "../contracts/errors";
@@ -232,6 +232,31 @@ function isRefusalEvent(event: unknown): boolean {
   );
 }
 
+function applyOffPayload(api: string, payload: Record<string, unknown>): void {
+  if (api === "openai-completions") {
+    payload.thinking = { type: "disabled" };
+    return;
+  }
+  if (api === "openai-responses") {
+    payload.reasoning = { effort: "none" };
+    return;
+  }
+  if (api === "anthropic-messages") {
+    return;
+  }
+  if (api === "google-generative-ai") {
+    for (const key of ["config", "generationConfig"]) {
+      const config = payload[key];
+      if (isRecord(config)) config.thinkingConfig = { thinkingBudget: 0 };
+    }
+    return;
+  }
+  if (api === "gemini-interactions") {
+    const config = payload.generation_config;
+    if (isRecord(config)) config.thinking_budget = 0;
+  }
+}
+
 function chatMessages(request: {
   system: string;
   user: string;
@@ -283,6 +308,11 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
     const officialAnthropic = model.headers?.["anthropic-version"] === "2026-10-21";
     const temperature =
       !officialAnthropic && "temperature" in request ? request.temperature : undefined;
+    const thinkingLevel = "thinkingLevel" in request ? request.thinkingLevel : undefined;
+    const reasoning =
+      thinkingLevel !== undefined && thinkingLevel !== "off"
+        ? (thinkingLevel as ThinkingLevel)
+        : undefined;
     let refused = false;
     const stream = models.streamSimple(
       model,
@@ -291,7 +321,15 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
         signal: call.signal,
         temperature: temperature ?? undefined,
         maxTokens: request.maxOutputTokens ?? undefined,
+        reasoning,
+        samplingParams:
+          model.api === "gemini-interactions" && thinkingLevel
+            ? { thinking_level: thinkingLevel }
+            : undefined,
         maxRetries: 0,
+        onPayload: (payload) => {
+          if (thinkingLevel === "off" && isRecord(payload)) applyOffPayload(model.api, payload);
+        },
         onProviderStreamEvent: (event) => {
           if (isRefusalEvent(event)) refused = true;
         },
