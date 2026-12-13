@@ -5,8 +5,8 @@ import type { FetchLike } from "../../services/http";
 import type { Logger } from "../../services/log";
 import type { ModelFacts } from "../../modules/ai/contracts/model";
 
-/** The four definition axes the app assembles at startup. */
-export type IntegrationAxis = "protocol" | "provider" | "provider-presentation" | "capability";
+/** The three definition axes the app assembles at startup. */
+export type IntegrationAxis = "provider" | "provider-presentation" | "capability";
 
 /** Capability domains that render through one shared settings host. */
 export type CapabilityId =

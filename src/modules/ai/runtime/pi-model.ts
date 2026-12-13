@@ -25,9 +25,8 @@ import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
-import { GEMINI_INTERACTIONS_API, geminiInteractionsApi } from "../protocols/gemini/pi-api";
+import { GEMINI_INTERACTIONS_API, geminiInteractionsApi } from "../apis/gemini-interactions/pi-api";
 import { ProviderProtocolError } from "../contracts/errors";
-import { requireModelId } from "../protocols/shared";
 import type { AiClientInput, AiClientCallOptions } from "./client";
 import { createPiFetch, type PiFetchOptions } from "./pi-fetch";
 import { installStructuredClone } from "./quickjs";
@@ -97,6 +96,10 @@ function protectedStream(
 function googleBaseUrl(baseUrl: string): string {
   const trimmed = baseUrl.replace(/\/+$/, "");
   return /\/v1beta$/i.test(trimmed) ? trimmed : `${trimmed}/v1beta`;
+}
+
+function anthropicBaseUrl(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, "").replace(/\/v1$/i, "");
 }
 
 function stripAnthropicBeta(fetch: typeof globalThis.fetch): typeof globalThis.fetch {
@@ -230,17 +233,25 @@ function inputModalities(
   return values;
 }
 
+function requireModelId(rawModelId: string): string {
+  const modelId = rawModelId.trim();
+  if (!modelId) {
+    throw new ProviderProtocolError("invalid_request", t("models.error.modelIdRequired"));
+  }
+  return modelId;
+}
+
 export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = aiRegistry) {
   installStructuredClone();
-  const operation = { kind: "model", modelId: options.modelId } as const;
-  const id = requireModelId(operation);
-  const { connection, protocol, provider } = resolveOperation(registry, options, operation);
+  const id = requireModelId(options.modelId);
+  const operation = { kind: "model", modelId: id } as const;
+  const { connection, api, provider } = resolveOperation(registry, options, operation);
   const { baseUrl, credential } = connection;
   if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
 
   const official = resolveOfficialPiProvider({
     provider,
-    api: protocol.id,
+    api,
     baseUrl,
     modelId: id,
   });
@@ -255,7 +266,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
             apiKey: credential,
           }),
       }
-    : apiBinding(protocol.id);
+    : apiBinding(api);
   if (!binding) throw unsupportedProtocol();
 
   const facts = options.modelFacts;
@@ -267,16 +278,20 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     facts !== undefined
       ? (facts.maxTokens ?? DEFAULT_MAX_TOKENS)
       : (options.maxTokens ?? official?.model.maxTokens ?? DEFAULT_MAX_TOKENS);
+  const rawModelBaseUrl = official?.model.baseUrl ?? baseUrl;
+  const resolvedModelBaseUrl =
+    binding.api === "google-generative-ai"
+      ? googleBaseUrl(rawModelBaseUrl)
+      : binding.api === "anthropic-messages"
+        ? anthropicBaseUrl(rawModelBaseUrl)
+        : rawModelBaseUrl;
   const model: Model<Api> = {
     ...official?.model,
     api: binding.api,
     id,
     name: options.displayName ?? official?.model.name ?? id,
     provider: official?.model.provider ?? provider.id,
-    baseUrl:
-      binding.api === "google-generative-ai"
-        ? googleBaseUrl(official?.model.baseUrl ?? baseUrl)
-        : (official?.model.baseUrl ?? baseUrl),
+    baseUrl: resolvedModelBaseUrl,
     input: inputModalities(facts?.capabilities, official?.model.input ?? ["text"]),
     reasoning: facts !== undefined ? facts.reasoning : (official?.model.reasoning ?? false),
     thinkingLevelMap:

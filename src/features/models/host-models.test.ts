@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { TextGenerationRequest } from "../../modules/ai/contracts/generation";
 import type { AiClientCallOptions, AiClientInput } from "../../modules/ai/runtime/client";
 import { createTextHostModels } from "./host-models";
 

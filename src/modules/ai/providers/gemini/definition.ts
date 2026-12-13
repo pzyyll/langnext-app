@@ -2,7 +2,7 @@ import { googleProvider as createGooglePiProvider } from "@earendil-works/pi-ai/
 import type { ProviderDefinition } from "../../contracts/provider";
 import { discoverGoogleModels } from "../../discovery/google";
 import { normalizeDiscoveryRoot } from "../../discovery/shared";
-import { GEMINI_INTERACTIONS_API } from "../../protocols/gemini/shared";
+import { GEMINI_INTERACTIONS_API } from "../../apis/gemini-interactions/shared";
 
 const GEMINI_OFFICIAL_ROOT = "https://generativelanguage.googleapis.com";
 

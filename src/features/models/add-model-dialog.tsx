@@ -32,8 +32,13 @@ interface AddModelDialogProps {
 }
 
 export function AddModelDialog(props: AddModelDialogProps) {
-  const usesNativeApiInit = () =>
-    aiRegistry.getProvider(props.presetId).modelApiInitialization === "native";
+  const usesNativeApiInit = () => {
+    try {
+      return aiRegistry.getProvider(props.presetId).modelApiInitialization === "native";
+    } catch {
+      return false;
+    }
+  };
   const initialApiChoice = () =>
     usesNativeApiInit() ? MODEL_AUTO_NATIVE_API_VALUE : MODEL_DEFAULT_API_VALUE;
 

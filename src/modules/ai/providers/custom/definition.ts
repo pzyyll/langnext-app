@@ -1,5 +1,5 @@
 import type { ProviderDefinition } from "../../contracts/provider";
-import { GEMINI_INTERACTIONS_API } from "../../protocols/gemini/shared";
+import { GEMINI_INTERACTIONS_API } from "../../apis/gemini-interactions/shared";
 
 /** Custom provider policy: no default root, no fixed protocol, model-ID-only catalog. */
 export const customProvider: ProviderDefinition = {

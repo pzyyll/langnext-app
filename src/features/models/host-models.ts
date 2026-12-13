@@ -4,7 +4,7 @@ import type {
   ModelPurpose,
   ResolvedModelRoute,
 } from "../../framework/integrations";
-import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { TextGenerationRequest } from "../../modules/ai/contracts/generation";
 import {
   aiClient,
   type AiClientCallOptions,

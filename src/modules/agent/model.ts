@@ -4,7 +4,7 @@ import type { FetchLike } from "../../services/http";
 import { ProviderProtocolError } from "../ai/contracts/errors";
 import type { ProviderTypeId } from "../ai/contracts/channel";
 import type { ModelFacts } from "../ai/contracts/model";
-import { GEMINI_INTERACTIONS_API } from "../ai/protocols/gemini/shared";
+import { GEMINI_INTERACTIONS_API } from "../ai/apis/gemini-interactions/shared";
 import { resolvePiModel } from "../ai/runtime/pi-model";
 import { installStructuredClone } from "../ai/runtime/quickjs";
 

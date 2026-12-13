@@ -6,7 +6,7 @@ import { selectableThinkingLevels } from "../../modules/ai/runtime/thinking-leve
 import type { ProviderPresentation } from "../../modules/ai/ui/contracts";
 import { providerSettingsRegistry } from "../../modules/ai/ui/registry";
 import {
-  isEffectiveProtocolSupported,
+  isEffectiveApiSupported,
   resolveEffectiveCapabilities,
   resolveEffectiveDisplayName,
   resolveEffectiveApi,
@@ -45,7 +45,7 @@ export function readAvailableModelChoices(purpose: ModelPurpose = "text"): Model
     const channel = channelById.get(model.providerId);
     if (!channel || !channel.enabled) continue;
     if (!resolveEffectiveCapabilities(model)[purpose]) continue;
-    if (!isEffectiveProtocolSupported(channel, model, purpose)) continue;
+    if (!isEffectiveApiSupported(channel, model, purpose)) continue;
 
     choices.push({
       sortOrder: channel.sortOrder,
@@ -138,7 +138,7 @@ export function resolveModelBindingInfo(
 
   const label = formatChoiceLabel(channel, model);
 
-  if (!isEffectiveProtocolSupported(channel, model, purpose)) {
+  if (!isEffectiveApiSupported(channel, model, purpose)) {
     return {
       id: modelId,
       label,

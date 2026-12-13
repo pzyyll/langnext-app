@@ -949,7 +949,7 @@ test("model editor: validates thinking level values per protocol, focuses invali
   await app.press("id:confirm-edit-model");
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
 
-  // 3. Unsaved protocol switch inside EditModelDialog: numeric budget "4096" fails on Gemini Interactions, passes after switching API Type to Gemini V1 Beta.
+  // 3. Unsaved API switch inside EditModelDialog: numeric budget "4096" fails on Gemini Interactions, passes after switching API Type to Google GenerateContent.
   await app.press("text:Gemini");
   await app.waitFor("id:configure-model-gemini-2.5-flash");
   await app.press("id:configure-model-gemini-2.5-flash");
@@ -964,8 +964,8 @@ test("model editor: validates thinking level values per protocol, focuses invali
   expect(app.shows("id:edit-model-thinking-level-error-medium")).toBe(true);
 
   await app.press("id:edit-model-api-select");
-  await app.waitFor("role:option[Gemini V1 Beta]");
-  await app.press("role:option[Gemini V1 Beta]");
+  await app.waitFor("role:option[Google GenerateContent]");
+  await app.press("role:option[Google GenerateContent]");
   await app.press("id:confirm-edit-model");
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
 

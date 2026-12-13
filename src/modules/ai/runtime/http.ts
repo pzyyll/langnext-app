@@ -2,13 +2,53 @@ import { t } from "nsh/i18n";
 import { createHttpFetch, type FetchLike, type HttpResponseLike } from "../../../services/http";
 import { createHttpLog } from "../../../services/http-log";
 import { ProviderProtocolError } from "../contracts/errors";
-import type {
-  ErrorResponseClassifier,
-  JsonEventStreamOptions,
-  JsonHttpClient,
-  JsonHttpOptions,
-  ResolvedRequestTarget,
-} from "../contracts/protocol";
+
+export interface ResolvedRequestTarget {
+  method: "GET" | "POST";
+  url: string;
+  headers: Record<string, string>;
+}
+
+/** Optional classifier for buffered non-2xx responses; returning null falls back to defaults. */
+export type ErrorResponseClassifier = (
+  status: number,
+  body: unknown,
+) => ProviderProtocolError | null;
+
+export interface JsonHttpOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  redirect?: "follow" | "manual" | "error";
+  classifyErrorResponse?: ErrorResponseClassifier;
+}
+
+/** Event-stream call options; `timeoutMs` bounds inactivity between events, not the whole run. */
+export interface JsonEventStreamOptions extends JsonHttpOptions {
+  /**
+   * Receives one `data:` payload from a server-sent event stream. When the response is a
+   * single buffered body instead of an event stream, it receives that body once.
+   */
+  onEvent: (data: string) => void;
+}
+
+/** Shared JSON HTTP boundary used by AI discovery and translation provider clients. */
+export interface JsonHttpClient {
+  getJson(
+    target: ResolvedRequestTarget,
+    options?: JsonHttpOptions,
+  ): Promise<Record<string, unknown>>;
+  postJson(
+    target: ResolvedRequestTarget,
+    body: Record<string, unknown>,
+    options?: JsonHttpOptions,
+  ): Promise<Record<string, unknown>>;
+  /** Posts a body and reads the response as server-sent events, letting the caller consume as it arrives. */
+  postEventStream(
+    target: ResolvedRequestTarget,
+    body: Record<string, unknown>,
+    options: JsonEventStreamOptions,
+  ): Promise<void>;
+}
 
 /** Default timeout shared by every AI HTTP request; event streams measure it as inactivity. */
 export const DEFAULT_HTTP_TIMEOUT_MS = 15_000;

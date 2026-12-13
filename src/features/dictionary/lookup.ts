@@ -18,7 +18,7 @@ import {
   type DictionaryLookupInput,
   type DictionaryLookupResult,
 } from "../../integrations/dictionary";
-import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { TextGenerationRequest } from "../../modules/ai/contracts/generation";
 import {
   createAiClient,
   type AiClientCallOptions,

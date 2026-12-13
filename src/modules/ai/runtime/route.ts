@@ -1,18 +1,21 @@
+import type { Api } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../contracts/errors";
-import type {
-  ProtocolConnection,
-  ProtocolDefinition,
-  RequestOperation,
-} from "../contracts/protocol";
+import type { RequestOperation } from "../contracts/generation";
 import type { ProviderDefinition } from "../contracts/provider";
 import type { AiClientInput } from "./client";
+import { isExecutableApi } from "./executable-apis";
 import type { AiRegistry } from "./registry";
+
+export interface ResolvedConnection {
+  baseUrl: string;
+  credential: string | null;
+}
 
 interface ResolvedOperation {
   provider: ProviderDefinition;
-  protocol: ProtocolDefinition;
-  connection: ProtocolConnection;
+  api: Api;
+  connection: ResolvedConnection;
   operation: RequestOperation;
 }
 
@@ -40,8 +43,8 @@ export function assertSameOrigin(configuredRoot: string, adjustedRoot: string): 
 }
 
 /**
- * Resolves the provider policy before calling a protocol: validate the selected
- * protocol, pick the catalog protocol for discovery, and apply the root policy.
+ * Resolves the provider policy before calling discovery or generation: validate the selected
+ * wire API against the provider's allowlist and integrated bindings, and apply the root policy.
  */
 export function resolveOperation(
   registry: AiRegistry,
@@ -49,12 +52,10 @@ export function resolveOperation(
   operation: RequestOperation,
 ): ResolvedOperation {
   const provider: ProviderDefinition = registry.getProvider(input.providerTypeId);
-  if (!provider.supportedApis.includes(input.api)) {
+  const api = input.api;
+  if (!provider.supportedApis.includes(api) || !isExecutableApi(api)) {
     throw unsupportedProtocol();
   }
-
-  const api = input.api;
-  const protocol = registry.getProtocol(api);
 
   const isBuiltinCatalog = operation.kind === "catalog" && provider.discovery?.kind === "builtin";
   const root = normalizedRoot(input.baseUrl) ?? normalizedRoot(provider.defaultBaseUrl);
@@ -71,7 +72,7 @@ export function resolveOperation(
 
   return {
     provider,
-    protocol,
+    api,
     connection: {
       baseUrl,
       credential: input.credential?.trim() || null,

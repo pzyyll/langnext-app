@@ -11,14 +11,13 @@ import type {
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
-import type { ImageTextGenerationRequest, TextGenerationRequest } from "../../contracts/protocol";
-import { isPlainObject } from "../shared";
+import type { ImageTextGenerationRequest, TextGenerationRequest } from "../../contracts/generation";
 import {
   extractCompletedInteractionText,
   geminiInteractionsBody,
   geminiInteractionsImageBody,
-} from "./index";
-import { GEMINI_INTERACTIONS_API, geminiRoot } from "./shared";
+} from "./payload";
+import { GEMINI_INTERACTIONS_API, interactionsRoot, isPlainObject } from "./shared";
 
 export { GEMINI_INTERACTIONS_API };
 export const GEMINI_INTERACTIONS_API_REVISION = "2026-05-20";
@@ -96,7 +95,7 @@ async function requestFor(model: Model<Api>, context: TranscriptContext, options
   };
   if (token) headers["x-goog-api-key"] = token;
   return {
-    url: `${geminiRoot(model.baseUrl)}/v1/interactions`,
+    url: `${interactionsRoot(model.baseUrl)}/v1/interactions`,
     init: {
       method: "POST",
       headers,
@@ -291,6 +290,7 @@ function streamInteractions(
   return stream;
 }
 
+/** Standard Gemini Interactions (API Key + `/v1/interactions`) Pi API adapter. */
 export function geminiInteractionsApi() {
   return {
     stream: (model: Model<Api>, context: TranscriptContext, options: StreamOptions = {}) =>

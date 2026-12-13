@@ -1,6 +1,6 @@
 import type { AnyModel } from "@earendil-works/pi-ai";
+import type { JsonHttpClient } from "../runtime/http";
 import type { RemoteModelRecord } from "./model";
-import type { JsonHttpClient } from "./protocol";
 
 /** Transient endpoint and credential used by remote catalog discovery. */
 export interface DiscoveryConnection {

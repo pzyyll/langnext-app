@@ -1,6 +1,6 @@
 import type { DiscoveryConnection, DiscoveryContext } from "../contracts/discovery";
 import type { RemoteModelRecord } from "../contracts/model";
-import type { ResolvedRequestTarget } from "../contracts/protocol";
+import type { ResolvedRequestTarget } from "../runtime/http";
 import {
   decodeOpenAICatalogPage,
   normalizeDiscoveryCredential,

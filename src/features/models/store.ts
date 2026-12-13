@@ -13,7 +13,7 @@ import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { createLogger } from "../../services/log";
 import { inspectBaseUrl } from "./connection";
 import {
-  isEffectiveProtocolSupported,
+  isEffectiveApiSupported,
   resolveEffectiveApi,
   resolveEffectiveCapabilities,
   type ModelPurpose,
@@ -860,7 +860,7 @@ export async function resolveSavedModelRequest(
   }
 
   const effectiveApi = resolveEffectiveApi(model, channel.defaultApi);
-  if (!isEffectiveProtocolSupported(channel, model, purpose)) {
+  if (!isEffectiveApiSupported(channel, model, purpose)) {
     return { ok: false, reason: t("presets.model.reasonUnsupported") };
   }
   let providerDefaultBaseUrl: string | null = null;

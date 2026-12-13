@@ -8,16 +8,13 @@ import {
 } from "../../../framework/integrations/registry";
 import type { ProviderTypeId } from "../contracts/channel";
 import { ProviderProtocolError } from "../contracts/errors";
-import type { ProtocolDefinition, ProtocolId } from "../contracts/protocol";
 import type { ProviderDefinition } from "../contracts/provider";
+import { isExecutableApi } from "./executable-apis";
 
 /** Explicit module lookup and validation over registered AI integrations. */
 export interface AiRegistry {
-  registerProtocol(definition: ProtocolDefinition): void;
   registerProvider(definition: ProviderDefinition): void;
-  getProtocol(id: ProtocolId): ProtocolDefinition;
   getProvider(id: ProviderTypeId): ProviderDefinition;
-  listProtocols(): ProtocolDefinition[];
   listProviders(): ProviderDefinition[];
   isApiSupported(providerTypeId: ProviderTypeId, api: Api): boolean;
 }
@@ -35,18 +32,6 @@ function buildAiRegistryView(resolveBackend: () => IntegrationRegistry): AiRegis
     return invalidRequest(t("ai.error.invalidProvider", { id }));
   }
 
-  function registerProtocol(definition: ProtocolDefinition): void {
-    const registry = resolveBackend();
-    const id = definition.id;
-    if (isBlankId(id)) {
-      throw invalidRequest(t("ai.error.unknownProtocol", { id: String(id) }));
-    }
-    if (registry.find("protocol", id) !== null) {
-      throw invalidRequest(t("ai.error.duplicateModule", { id }));
-    }
-    registry.registerProtocol(definition);
-  }
-
   function registerProvider(definition: ProviderDefinition): void {
     const registry = resolveBackend();
     const id = definition.id;
@@ -56,24 +41,13 @@ function buildAiRegistryView(resolveBackend: () => IntegrationRegistry): AiRegis
     if (registry.find("provider", id) !== null) {
       throw invalidRequest(t("ai.error.duplicateModule", { id }));
     }
-    for (const issue of collectProviderDefinitionIssues(
-      definition,
-      (api) => registry.find("protocol", api) !== null,
-    )) {
+    for (const issue of collectProviderDefinitionIssues(definition, isExecutableApi)) {
       if (issue.code === "unknown_protocol" && issue.api !== undefined) {
         throw invalidRequest(t("ai.error.unknownProtocol", { id: issue.api }));
       }
       throw invalidProvider(id);
     }
     registry.registerProvider(definition);
-  }
-
-  function getProtocol(id: ProtocolId): ProtocolDefinition {
-    const found = resolveBackend().find("protocol", id);
-    if (found === null) {
-      throw invalidRequest(t("ai.error.unknownProtocol", { id }));
-    }
-    return found;
   }
 
   function getProvider(id: ProviderTypeId): ProviderDefinition {
@@ -85,14 +59,11 @@ function buildAiRegistryView(resolveBackend: () => IntegrationRegistry): AiRegis
   }
 
   return {
-    registerProtocol,
     registerProvider,
-    getProtocol,
     getProvider,
-    listProtocols: () => resolveBackend().list("protocol"),
     listProviders: () => resolveBackend().list("provider"),
     isApiSupported: (providerTypeId, api) =>
-      getProvider(providerTypeId).supportedApis.includes(api),
+      isExecutableApi(api) && getProvider(providerTypeId).supportedApis.includes(api),
   };
 }
 

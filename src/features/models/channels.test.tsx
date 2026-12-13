@@ -192,7 +192,7 @@ test("provider channels: same-channel updates retain pending connection edits", 
   expect(app.requests()).toHaveLength(0);
 });
 
-test("provider channels: Gemini defaults to Gemini API and offers the v1beta protocol", async () => {
+test("provider channels: Gemini defaults to Gemini Interactions and offers Google GenerateContent", async () => {
   const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
@@ -208,17 +208,20 @@ test("provider channels: Gemini defaults to Gemini API and offers the v1beta pro
   expect(app.value("id:connection-url-input")).toBe("https://generativelanguage.googleapis.com");
   expect(app.shows("id:connection-fixed-api-type")).toBe(false);
   expect(app.shows("id:connection-adapter-select")).toBe(true);
-  expect(app.texts()).toContain("Gemini API");
+  expect(app.texts()).toContain("Gemini Interactions");
   expect(app.texts()).not.toContain("OpenAI Chat Completions");
   expect(app.texts()).not.toContain("OpenAI Responses");
   expect(app.texts()).not.toContain("Anthropic Messages");
 
   await app.press("id:connection-adapter-select");
-  await app.waitFor("role:option[Gemini V1 Beta]");
-  expect(app.shows("role:option[Gemini API]")).toBe(true);
+  await app.waitFor("role:option[Google GenerateContent]");
+  expect(app.shows("role:option[Gemini Interactions]")).toBe(true);
   expect(app.shows("role:option[OpenAI Chat Completions]")).toBe(false);
   expect(app.shows("role:option[OpenAI Responses]")).toBe(false);
   expect(app.shows("role:option[Anthropic Messages]")).toBe(false);
+  expect(app.shows("role:option[bedrock-converse-stream]")).toBe(false);
+  expect(app.shows("role:option[google-vertex]")).toBe(false);
+  expect(app.shows("role:option[google-interactions]")).toBe(false);
 });
 
 test("provider channels: Anthropic has one fixed default API", async () => {
@@ -238,7 +241,7 @@ test("provider channels: Anthropic has one fixed default API", async () => {
   expect(app.shows("id:connection-adapter-select")).toBe(false);
   expect(app.texts()).toContain("Anthropic Messages");
   expect(app.texts()).not.toContain("OpenAI Chat Completions");
-  expect(app.texts()).not.toContain("Gemini API");
+  expect(app.texts()).not.toContain("Gemini Interactions");
 });
 
 test("provider channels: OpenAI defaults to Responses and allows only Chat and Responses", async () => {
@@ -262,7 +265,7 @@ test("provider channels: OpenAI defaults to Responses and allows only Chat and R
   await app.waitFor("role:option[OpenAI Chat Completions]");
   expect(app.shows("role:option[OpenAI Responses]")).toBe(true);
   expect(app.shows("role:option[Anthropic Messages]")).toBe(false);
-  expect(app.shows("role:option[Gemini API]")).toBe(false);
+  expect(app.shows("role:option[Gemini Interactions]")).toBe(false);
   expect(app.shows("role:option[DeepSeek]")).toBe(false);
 });
 
@@ -286,7 +289,7 @@ test("provider channels: DeepSeek allows Chat, Responses, and Messages without D
   await app.waitFor("role:option[OpenAI Chat Completions]");
   expect(app.shows("role:option[OpenAI Responses]")).toBe(true);
   expect(app.shows("role:option[Anthropic Messages]")).toBe(true);
-  expect(app.shows("role:option[Gemini API]")).toBe(false);
+  expect(app.shows("role:option[Gemini Interactions]")).toBe(false);
   expect(app.shows("role:option[DeepSeek]")).toBe(false);
 });
 
@@ -310,9 +313,12 @@ test("provider channels: Custom allows every protocol with no preset URL", async
   await app.waitFor("role:option[OpenAI Chat Completions]");
   expect(app.shows("role:option[OpenAI Responses]")).toBe(true);
   expect(app.shows("role:option[Anthropic Messages]")).toBe(true);
-  expect(app.shows("role:option[Gemini API]")).toBe(true);
-  expect(app.shows("role:option[Gemini V1 Beta]")).toBe(true);
+  expect(app.shows("role:option[Gemini Interactions]")).toBe(true);
+  expect(app.shows("role:option[Google GenerateContent]")).toBe(true);
   expect(app.shows("role:option[DeepSeek]")).toBe(false);
+  expect(app.shows("role:option[bedrock-converse-stream]")).toBe(false);
+  expect(app.shows("role:option[google-vertex]")).toBe(false);
+  expect(app.shows("role:option[google-interactions]")).toBe(false);
 });
 
 test("provider channels: picker dismissal keeps selection and proxy URL keeps preset", async () => {
@@ -357,7 +363,7 @@ test("provider channels: picker dismissal keeps selection and proxy URL keeps pr
   await app.waitFor("role:option[OpenAI Chat Completions]");
   expect(app.shows("role:option[OpenAI Responses]")).toBe(true);
   expect(app.shows("role:option[Anthropic Messages]")).toBe(false);
-  expect(app.shows("role:option[Gemini API]")).toBe(false);
+  expect(app.shows("role:option[Gemini Interactions]")).toBe(false);
 });
 
 test("provider channels: edits manual models before first save", async () => {
@@ -503,7 +509,7 @@ test("provider channels: models inherit default API until overridden", async () 
   expect(app.shows("role:option[Use channel default]")).toBe(true);
   expect(app.shows("role:option[OpenAI Responses]")).toBe(true);
   expect(app.shows("role:option[Anthropic Messages]")).toBe(false);
-  expect(app.shows("role:option[Gemini API]")).toBe(false);
+  expect(app.shows("role:option[Gemini Interactions]")).toBe(false);
   await app.press("role:option[Use channel default]");
   await app.type("id:add-model-key-input", "model-inherited");
   await app.press("id:confirm-add-model");
@@ -563,7 +569,7 @@ test("provider channels: clearing a model override restores inheritance", async 
   expect(app.shows("role:option[OpenAI Chat Completions]")).toBe(true);
   expect(app.shows("role:option[OpenAI Responses]")).toBe(true);
   expect(app.shows("role:option[Anthropic Messages]")).toBe(false);
-  expect(app.shows("role:option[Gemini API]")).toBe(false);
+  expect(app.shows("role:option[Gemini Interactions]")).toBe(false);
   await app.press("role:option[Use channel default]");
   await app.press("id:confirm-edit-model");
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
@@ -680,7 +686,7 @@ test("provider channels: DeepSeek model allows Messages override without Gemini"
   expect(app.shows("role:option[Use channel default]")).toBe(true);
   expect(app.shows("role:option[OpenAI Chat Completions]")).toBe(true);
   expect(app.shows("role:option[OpenAI Responses]")).toBe(true);
-  expect(app.shows("role:option[Gemini API]")).toBe(false);
+  expect(app.shows("role:option[Gemini Interactions]")).toBe(false);
   expect(app.shows("role:option[DeepSeek]")).toBe(false);
   await app.press("role:option[Anthropic Messages]");
   await app.press("id:confirm-add-model");

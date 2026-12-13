@@ -6,7 +6,7 @@ import {
 import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
-import { GEMINI_INTERACTIONS_API } from "../protocols/gemini/shared";
+import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
 import { resolveOfficialPiModelForRules } from "./pi-providers";
 import { aiRegistry, type AiRegistry } from "./registry";
 

@@ -1,7 +1,7 @@
+import type { Api } from "@earendil-works/pi-ai";
 import type { TranslationKey } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import cubeIcon from "../../../assets/icons/cube-outline.svg";
-import type { ProtocolDefinition } from "../../modules/ai/contracts/protocol";
 import type { ProviderDefinition } from "../../modules/ai/contracts/provider";
 import type { ProviderPresentation } from "../../modules/ai/ui/contracts";
 import {
@@ -11,21 +11,12 @@ import {
 import type { CapabilityChannelDefinition, CapabilityId } from "./contracts";
 import { IntegrationError, createIntegrationRegistry } from "./registry";
 
-function exampleProtocol(id = "example:protocol"): ProtocolDefinition {
-  return {
-    id,
-    labelKey: "ai.protocol.example" as TranslationKey,
-    resolveTarget: () => ({ method: "GET", url: "https://example.test/v1/models", headers: {} }),
-    listModels: async () => [],
-  };
-}
-
 function exampleProvider(overrides: Partial<ProviderDefinition> = {}): ProviderDefinition {
   return {
     id: "example:provider",
     labelKey: "models.preset.custom",
-    supportedApis: ["example:protocol"],
-    defaultApi: "example:protocol",
+    supportedApis: ["openai-completions"],
+    defaultApi: "openai-completions",
     defaultBaseUrl: "https://example.test/v1",
     catalogProviderId: null,
     ...overrides,
@@ -76,21 +67,18 @@ function expectIntegrationError(run: () => void, axis: string, id: string): void
   expect(caught).toMatchObject({ name: "IntegrationError", axis, id });
 }
 
-test("integration registry: registers and reads the four axes", () => {
+test("integration registry: registers and reads the three axes", () => {
   const registry = createIntegrationRegistry();
-  const protocol = exampleProtocol();
   const provider = exampleProvider();
   const presentation = examplePresentation();
   const tts = exampleChannel("google-cloud", "tts");
   const ocr = exampleChannel("baidu", "ocr");
 
-  registry.registerProtocol(protocol);
   registry.registerProvider(provider);
   registry.registerPresentation(presentation);
   registry.registerCapability(tts);
   registry.registerCapability(ocr);
 
-  expect(registry.get("protocol", "example:protocol")).toBe(protocol);
   expect(registry.get("provider", "example:provider")).toBe(provider);
   expect(registry.get("provider-presentation", "example:provider")).toBe(presentation);
   expect(registry.capabilities("tts").map((entry) => entry.id)).toEqual(["google-cloud"]);
@@ -100,13 +88,17 @@ test("integration registry: registers and reads the four axes", () => {
 
 test("integration registry: rejects blank and duplicate ids", () => {
   const registry = createIntegrationRegistry();
-  registry.registerProtocol(exampleProtocol());
+  registry.registerProvider(exampleProvider());
 
-  expectIntegrationError(() => registry.registerProtocol(exampleProtocol("  ")), "protocol", "  ");
   expectIntegrationError(
-    () => registry.registerProtocol(exampleProtocol()),
-    "protocol",
-    "example:protocol",
+    () => registry.registerProvider(exampleProvider({ id: "  " })),
+    "provider",
+    "  ",
+  );
+  expectIntegrationError(
+    () => registry.registerProvider(exampleProvider()),
+    "provider",
+    "example:provider",
   );
   expectIntegrationError(() => registry.registerCapability(exampleChannel("")), "capability", "");
   registry.registerCapability(exampleChannel("google-cloud"));
@@ -120,7 +112,7 @@ test("integration registry: rejects blank and duplicate ids", () => {
 test("integration registry: unknown lookups name the axis and id", () => {
   const registry = createIntegrationRegistry();
 
-  expectIntegrationError(() => registry.get("protocol", "missing"), "protocol", "missing");
+  expectIntegrationError(() => registry.get("provider", "missing"), "provider", "missing");
   expect(registry.find("provider", "missing")).toBeNull();
   expectIntegrationError(
     () => registry.get("provider-presentation", "missing"),
@@ -131,10 +123,13 @@ test("integration registry: unknown lookups name the axis and id", () => {
 
 test("integration registry: diagnostics report cross-axis inconsistencies", () => {
   const registry = createIntegrationRegistry();
-  registry.registerProtocol(exampleProtocol());
   registry.registerProvider(
     exampleProvider({
-      supportedApis: ["example:protocol", "example:missing"],
+      supportedApis: [
+        "openai-completions",
+        "bedrock-converse-stream" as Api,
+        "google-interactions" as Api,
+      ],
     }),
   );
   registry.registerCapability(exampleChannel("orphan", "audio" as unknown as CapabilityId));
@@ -144,13 +139,13 @@ test("integration registry: diagnostics report cross-axis inconsistencies", () =
   expect(codes.includes("unknown_protocol")).toBe(true);
   expect(codes.includes("missing_presentation")).toBe(true);
   expect(codes.includes("invalid_capability")).toBe(true);
-  expect(diagnostics.some((entry) => entry.message.includes("example:missing"))).toBe(true);
+  expect(diagnostics.some((entry) => entry.message.includes("bedrock-converse-stream"))).toBe(true);
+  expect(diagnostics.some((entry) => entry.message.includes("google-interactions"))).toBe(true);
   expect(diagnostics.some((entry) => entry.id === "orphan")).toBe(true);
 });
 
 test("integration registry: consistent assembly reports no diagnostics", () => {
   const registry = createIntegrationRegistry();
-  registry.registerProtocol(exampleProtocol());
   registry.registerProvider(exampleProvider());
   registry.registerPresentation(examplePresentation());
   registry.registerCapability(exampleChannel("google-cloud"));

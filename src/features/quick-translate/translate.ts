@@ -1,7 +1,7 @@
 import { t } from "nsh/i18n";
 import { ProviderProtocolError, type ProviderErrorKind } from "../../modules/ai/contracts/errors";
 import { resolveRequestThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
-import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { TextGenerationRequest } from "../../modules/ai/contracts/generation";
 import {
   aiClient,
   privateAiClient,

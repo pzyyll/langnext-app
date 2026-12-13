@@ -1,8 +1,11 @@
 import { t } from "nsh/i18n";
 import type { LanguageId } from "../../framework/languages";
 import { ProviderProtocolError } from "../ai/contracts/errors";
-import type { JsonHttpClient, ResolvedRequestTarget } from "../ai/contracts/protocol";
-import { createJsonHttpClient } from "../ai/runtime/http";
+import {
+  createJsonHttpClient,
+  type JsonHttpClient,
+  type ResolvedRequestTarget,
+} from "../ai/runtime/http";
 import type { FetchLike } from "../../services/http";
 import { toDeepLSourceLanguage, toDeepLTargetLanguage } from "./languages";
 

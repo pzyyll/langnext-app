@@ -1,7 +1,7 @@
 import type { Api } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
-import type { ProtocolDefinition } from "../../modules/ai/contracts/protocol";
 import type { ProviderDefinition } from "../../modules/ai/contracts/provider";
+import { isExecutableApi } from "../../modules/ai/runtime/executable-apis";
 import type { ProviderPresentation } from "../../modules/ai/ui/contracts";
 import type { CapabilityChannelDefinition, CapabilityId, IntegrationAxis } from "./contracts";
 
@@ -61,17 +61,14 @@ export interface Diagnostic {
 }
 
 /** The registered object for one axis. */
-export type IntegrationOf<A extends IntegrationAxis> = A extends "protocol"
-  ? ProtocolDefinition
-  : A extends "provider"
-    ? ProviderDefinition
-    : A extends "provider-presentation"
-      ? ProviderPresentation
-      : CapabilityChannelDefinition<unknown, unknown, unknown>;
+export type IntegrationOf<A extends IntegrationAxis> = A extends "provider"
+  ? ProviderDefinition
+  : A extends "provider-presentation"
+    ? ProviderPresentation
+    : CapabilityChannelDefinition<unknown, unknown, unknown>;
 
 /** Every definition the app assembled, with lookup and consistency checks. */
 export interface IntegrationRegistry {
-  registerProtocol(definition: ProtocolDefinition): void;
   registerProvider(definition: ProviderDefinition): void;
   registerPresentation(presentation: ProviderPresentation): void;
   registerCapability<C, In, Out>(definition: CapabilityChannelDefinition<C, In, Out>): void;
@@ -121,17 +118,9 @@ interface CapabilityEntry {
 
 /** Creates an empty registry. Callers register definitions explicitly. */
 export function createIntegrationRegistry(): IntegrationRegistry {
-  const protocols = new Map<string, ProtocolDefinition>();
   const providers = new Map<string, ProviderDefinition>();
   const presentations = new Map<string, ProviderPresentation>();
   const capabilityEntries: CapabilityEntry[] = [];
-
-  function registerProtocol(definition: ProtocolDefinition): void {
-    const id = definition.id;
-    if (blankId(id)) throw invalidId("protocol", String(id));
-    if (protocols.has(id)) throw duplicate("protocol", id);
-    protocols.set(id, definition);
-  }
 
   function registerProvider(definition: ProviderDefinition): void {
     const id = definition.id;
@@ -180,7 +169,6 @@ export function createIntegrationRegistry(): IntegrationRegistry {
   }
 
   function find<A extends IntegrationAxis>(axis: A, id: string): IntegrationOf<A> | null {
-    if (axis === "protocol") return (protocols.get(id) ?? null) as IntegrationOf<A> | null;
     if (axis === "provider") return (providers.get(id) ?? null) as IntegrationOf<A> | null;
     if (axis === "provider-presentation") {
       return (presentations.get(id) ?? null) as IntegrationOf<A> | null;
@@ -195,7 +183,6 @@ export function createIntegrationRegistry(): IntegrationRegistry {
   }
 
   function list<A extends IntegrationAxis>(axis: A): IntegrationOf<A>[] {
-    if (axis === "protocol") return Array.from(protocols.values()) as IntegrationOf<A>[];
     if (axis === "provider") return Array.from(providers.values()) as IntegrationOf<A>[];
     if (axis === "provider-presentation") {
       return Array.from(presentations.values()) as IntegrationOf<A>[];
@@ -214,7 +201,7 @@ export function createIntegrationRegistry(): IntegrationRegistry {
 
     for (const provider of providers.values()) {
       const id = provider.id;
-      for (const issue of collectProviderDefinitionIssues(provider, (api) => protocols.has(api))) {
+      for (const issue of collectProviderDefinitionIssues(provider, isExecutableApi)) {
         if (issue.code === "unknown_protocol" && issue.api !== undefined) {
           found.push({
             code: "unknown_protocol",
@@ -269,7 +256,6 @@ export function createIntegrationRegistry(): IntegrationRegistry {
   }
 
   return {
-    registerProtocol,
     registerProvider,
     registerPresentation,
     registerCapability,

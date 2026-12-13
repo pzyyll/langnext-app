@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from "nsh/test";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
-import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { TextGenerationRequest } from "../../modules/ai/contracts/generation";
 import type { AiClientInput } from "../../modules/ai/runtime/client";
 import { detectLanguage, type DetectLanguageOptions } from "./detect";
 import { GOOGLE_DETECTION_URL, registerDetectIntegrations } from "../../integrations/detect";

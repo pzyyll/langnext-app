@@ -1,46 +1,45 @@
 import type { Api } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
-import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
-import type { ProviderChannel } from "../../modules/ai/contracts/channel";
+import type { ProviderChannel, ProviderTypeId } from "../../modules/ai/contracts/channel";
 import type { CapabilityFlags, ProviderModel } from "../../modules/ai/contracts/model";
+import type { ProviderDefinition } from "../../modules/ai/contracts/provider";
+import { getApiCapabilities, isExecutableApi } from "../../modules/ai/runtime/executable-apis";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
+import { getApiLabel } from "../../modules/ai/ui/labels";
 
 export const MODEL_DEFAULT_API_VALUE = "__default__";
 export const MODEL_AUTO_NATIVE_API_VALUE = "__auto_native__";
-
-/** Resolves a translated API label, tolerating a reference this build lacks. */
-export function getProtocolLabel(api: Api): string {
-  try {
-    return t(aiRegistry.getProtocol(api).labelKey);
-  } catch {
-    return api;
-  }
-}
 
 export function getModelApiTypeItems(
   presetId: ProviderTypeId,
   currentValue?: string | null,
   options: { includeAutoNative?: boolean } = {},
 ): Array<{ value: string; title: string }> {
-  const provider = aiRegistry.getProvider(presetId);
+  let provider: ProviderDefinition | null = null;
+  try {
+    provider = aiRegistry.getProvider(presetId);
+  } catch {
+    provider = null;
+  }
+  const selectableApis = provider ? provider.supportedApis.filter(isExecutableApi) : [];
   const items = [
-    ...(options.includeAutoNative && provider.modelApiInitialization === "native"
+    ...(options.includeAutoNative && provider?.modelApiInitialization === "native"
       ? [{ value: MODEL_AUTO_NATIVE_API_VALUE, title: t("models.model.autoNativeApi") }]
       : []),
     { value: MODEL_DEFAULT_API_VALUE, title: t("models.model.useChannelDefault") },
-    ...provider.supportedApis.map((id) => ({
+    ...selectableApis.map((id) => ({
       value: id,
-      title: getProtocolLabel(id),
+      title: getApiLabel(id),
     })),
   ];
   if (
     currentValue &&
     currentValue !== MODEL_DEFAULT_API_VALUE &&
     currentValue !== MODEL_AUTO_NATIVE_API_VALUE &&
-    !provider.supportedApis.includes(currentValue as Api)
+    !selectableApis.includes(currentValue as Api)
   ) {
     // Keep an unsupported stored override visible so the user can replace it.
-    items.push({ value: currentValue, title: getProtocolLabel(currentValue as Api) });
+    items.push({ value: currentValue, title: getApiLabel(currentValue as Api) });
   }
   return items;
 }
@@ -70,7 +69,7 @@ export type ModelPurpose = "text" | "image";
  * Returns whether the channel's effective API for this model is supported, registered, and
  * able to serve the purpose. Model listing and runtime resolution share this one rule.
  */
-export function isEffectiveProtocolSupported(
+export function isEffectiveApiSupported(
   channel: ProviderChannel,
   model: ProviderModel,
   purpose: ModelPurpose = "text",
@@ -81,8 +80,10 @@ export function isEffectiveProtocolSupported(
     if (!provider.supportedApis.includes(effectiveApi)) {
       return false;
     }
-    const protocol = aiRegistry.getProtocol(effectiveApi);
-    const capabilities = protocol.capabilities ?? { text: true, image: false };
+    const capabilities = getApiCapabilities(effectiveApi);
+    if (!capabilities) {
+      return false;
+    }
     return purpose === "text" ? capabilities.text : capabilities.image;
   } catch {
     return false;
@@ -92,9 +93,9 @@ export function isEffectiveProtocolSupported(
 export function formatModelApiTypeDisplay(model: ProviderModel, channelDefaultApi: Api): string {
   const effectiveApi = resolveEffectiveApi(model, channelDefaultApi);
   if (model.apiOverride) {
-    return getProtocolLabel(effectiveApi);
+    return getApiLabel(effectiveApi);
   }
-  return t("models.api.default", { name: getProtocolLabel(effectiveApi) });
+  return t("models.api.default", { name: getApiLabel(effectiveApi) });
 }
 
 export function formatTokenCount(count: number | null): string | null {

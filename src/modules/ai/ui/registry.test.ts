@@ -1,19 +1,10 @@
 import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import cubeIcon from "../../../../assets/icons/cube-outline.svg";
-import type { ProtocolDefinition } from "../contracts/protocol";
 import { createAiRegistry } from "../runtime/registry";
 import type { ProviderPresentation } from "./contracts";
+import { getApiLabel } from "./labels";
 import { createProviderSettingsRegistry } from "./registry";
-
-function exampleProtocol(): ProtocolDefinition {
-  return {
-    id: "example:protocol",
-    labelKey: "ai.protocol.openaiChat",
-    resolveTarget: () => ({ method: "GET", url: "https://example.test/models", headers: {} }),
-    listModels: async () => [],
-  };
-}
 
 function examplePresentation(providerTypeId = "example:provider"): ProviderPresentation {
   return {
@@ -25,12 +16,11 @@ function examplePresentation(providerTypeId = "example:provider"): ProviderPrese
 
 function createRuntime() {
   const runtime = createAiRegistry();
-  runtime.registerProtocol(exampleProtocol());
   runtime.registerProvider({
     id: "example:provider",
     labelKey: "models.preset.custom",
-    supportedApis: ["example:protocol"],
-    defaultApi: "example:protocol",
+    supportedApis: ["openai-completions"],
+    defaultApi: "openai-completions",
     defaultBaseUrl: "https://example.test/v1",
     catalogProviderId: null,
   });
@@ -83,4 +73,14 @@ test("ai registry: rejects a presentation without a runtime provider", () => {
     () => presentations.get("example:missing"),
     t("ai.error.unknownPresentation", { id: "example:missing" }),
   );
+});
+
+test("ai ui: resolves localized API labels from native Pi Api values without protocol registrations", () => {
+  expect(getApiLabel("openai-completions")).toBe("OpenAI Chat Completions");
+  expect(getApiLabel("openai-responses")).toBe("OpenAI Responses");
+  expect(getApiLabel("anthropic-messages")).toBe("Anthropic Messages");
+  expect(getApiLabel("gemini-interactions")).toBe("Gemini Interactions");
+  expect(getApiLabel("google-generative-ai")).toBe("Google GenerateContent");
+  expect(getApiLabel("bedrock-converse-stream")).toBe("bedrock-converse-stream");
+  expect(getApiLabel("google-interactions")).toBe("google-interactions");
 });

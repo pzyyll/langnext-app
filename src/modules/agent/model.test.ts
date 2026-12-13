@@ -4,7 +4,6 @@ import { t } from "nsh/i18n";
 import { initializeAiModules } from "../../app/ai-setup";
 import type { FetchLike, HttpResponseLike } from "../../services/http";
 import { logLevel, setLogLevel } from "../../services/log";
-import { openAIChatProtocol } from "../ai/protocols/openai-chat";
 import { createAiClient } from "../ai/runtime/client";
 import { createJsonHttpClient } from "../ai/runtime/http";
 import { createAiRegistry } from "../ai/runtime/registry";
@@ -501,7 +500,6 @@ test("agent model: an unsupported protocol is rejected", () => {
 test("agent model: the Agent and AiClient share one channel target and credential", async () => {
   const requests: Array<{ url: string; authorization: string }> = [];
   const registry = createAiRegistry();
-  registry.registerProtocol(openAIChatProtocol);
   registry.registerProvider({
     id: "custom",
     labelKey: "models.preset.custom",

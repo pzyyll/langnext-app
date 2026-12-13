@@ -888,12 +888,12 @@ framework:
     unknownProvider: 'Presentation "%{id}" references an unregistered provider.'
     invalidCapability: 'Capability channel "%{id}" declares an unknown capability "%{capability}".'
 ai:
-  protocol:
-    openaiChat: OpenAI Chat Completions
+  api:
+    openaiCompletions: OpenAI Chat Completions
     openaiResponses: OpenAI Responses
-    anthropic: Anthropic Messages
-    gemini: Gemini API
-    geminiV1Beta: Gemini V1 Beta
+    anthropicMessages: Anthropic Messages
+    geminiInteractions: Gemini Interactions
+    googleGenerativeAi: Google GenerateContent
   error:
     duplicateModule: 'A module with the ID "%{id}" is already registered.'
     unknownProvider: 'Unknown or invalid provider type "%{id}".'

@@ -2,7 +2,7 @@ import type { Api, AssistantMessage, Message, Model, ThinkingLevel } from "@eare
 import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
 import { ProviderProtocolError } from "../contracts/errors";
-import type { ImageTextGenerationRequest, TextGenerationRequest } from "../contracts/protocol";
+import type { ImageTextGenerationRequest, TextGenerationRequest } from "../contracts/generation";
 import type { AiClientCallOptions, AiClientInput } from "./client";
 import { resolvePiModel } from "./pi-model";
 import type { AiRegistry } from "./registry";

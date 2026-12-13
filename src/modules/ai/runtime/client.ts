@@ -6,24 +6,18 @@ import type { ProviderTypeId } from "../contracts/channel";
 import type { DiscoveryContext, RemoteDiscoveryFn } from "../contracts/discovery";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { DiscoveredRemoteModel, ModelFacts } from "../contracts/model";
-import type {
-  ImageTextGenerationRequest,
-  JsonHttpClient,
-  ResolvedRequestTarget,
-  RequestOperation,
-  TextGenerationRequest,
-} from "../contracts/protocol";
-import { anthropicCatalogTarget, discoverAnthropicModels } from "../discovery/anthropic";
+import type { ImageTextGenerationRequest, TextGenerationRequest } from "../contracts/generation";
+import { discoverAnthropicModels } from "../discovery/anthropic";
 import { discoverBuiltinModels, findBuiltinModelFacts } from "../discovery/builtin";
-import { discoverGoogleModels, googleCatalogTarget } from "../discovery/google";
-import { discoverOpenAIModels, openAICatalogTarget } from "../discovery/openai";
-import { GEMINI_INTERACTIONS_API } from "../protocols/gemini/shared";
+import { discoverGoogleModels } from "../discovery/google";
+import { discoverOpenAIModels } from "../discovery/openai";
+import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
 import { resolveOperation, unsupportedProtocol } from "./route";
-import { createJsonHttpClient, jsonHttp } from "./http";
+import { createJsonHttpClient, jsonHttp, type JsonHttpClient } from "./http";
 import { enrichDiscoveredModels, lookupModelFacts } from "./model-metadata";
 import { aiRegistry, type AiRegistry } from "./registry";
 import { createPiChatGeneration } from "./pi-generation";
-import { isExecutableApi } from "./pi-model";
+import { getApiCapabilities, isExecutableApi } from "./executable-apis";
 import { officialModelCatalog, officialModelFacts } from "./pi-providers";
 
 export interface AiClientInput {
@@ -63,7 +57,6 @@ export interface AiClientOptions {
 }
 
 export interface AiClient {
-  resolveRequestTarget(input: AiClientInput, operation: RequestOperation): ResolvedRequestTarget;
   testConnection(
     input: AiClientInput,
     options?: AiClientCallOptions,
@@ -115,20 +108,6 @@ function remoteDiscoveryForApi(api: Api): RemoteDiscoveryFn {
   throw unsupportedProtocol();
 }
 
-function catalogTargetForRemote(
-  discover: RemoteDiscoveryFn,
-  connection: { baseUrl: string; credential: string | null },
-  extras?: Record<string, string>,
-): ResolvedRequestTarget {
-  if (discover === discoverAnthropicModels) {
-    return anthropicCatalogTarget(connection, extras);
-  }
-  if (discover === discoverGoogleModels) {
-    return googleCatalogTarget(connection, extras);
-  }
-  return openAICatalogTarget(connection, extras);
-}
-
 export function createAiClient(options: AiClientOptions): AiClient {
   const { registry, http } = options;
   const privateHttp = options.privateHttp ?? createJsonHttpClient({ privatePayloads: true });
@@ -157,25 +136,6 @@ export function createAiClient(options: AiClientOptions): AiClient {
   }
 
   return {
-    resolveRequestTarget(input, operation) {
-      const resolved = resolveOperation(registry, input, operation);
-      if (resolved.operation.kind === "catalog") {
-        if (resolved.provider.discovery?.kind === "builtin") {
-          throw new ProviderProtocolError(
-            "invalid_request",
-            t("models.error.builtinTestUnsupported"),
-          );
-        }
-        const discover = resolved.provider.discovery?.discover ?? remoteDiscoveryForApi(input.api);
-        return catalogTargetForRemote(
-          discover,
-          resolved.connection,
-          resolved.operation.queryExtras,
-        );
-      }
-      return resolved.protocol.resolveTarget(resolved.connection, resolved.operation);
-    },
-
     async testConnection(input, callOptions = {}) {
       const resolved = resolveOperation(registry, input, { kind: "catalog" });
       if (resolved.provider.discovery?.kind === "builtin") {
@@ -251,7 +211,7 @@ export function createAiClient(options: AiClientOptions): AiClient {
         kind: "model",
         modelId: request.modelId,
       });
-      if (resolved.protocol.capabilities?.text === false) {
+      if (getApiCapabilities(resolved.api)?.text !== true) {
         throw unsupportedProtocol();
       }
       if (callOptions.signal?.aborted) {
@@ -273,7 +233,7 @@ export function createAiClient(options: AiClientOptions): AiClient {
         kind: "model",
         modelId: request.modelId,
       });
-      if (resolved.protocol.capabilities?.image === false) {
+      if (getApiCapabilities(resolved.api)?.image !== true) {
         throw unsupportedProtocol();
       }
       return piChat.generateTextFromImage(
@@ -292,6 +252,12 @@ export function createAiClient(options: AiClientOptions): AiClient {
         kind: "model",
         modelId: request.modelId,
       });
+      if (getApiCapabilities(resolved.api)?.text !== true) {
+        throw unsupportedProtocol();
+      }
+      if (callOptions.signal?.aborted) {
+        throw cancelledError();
+      }
       return piChat.streamText(
         {
           ...input,

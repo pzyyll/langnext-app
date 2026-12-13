@@ -17,13 +17,6 @@ test("ai setup: initializing twice keeps one ordered built-in set", () => {
   initializeAiModules();
   initializeAiModules();
 
-  expect(aiRegistry.listProtocols().map((protocol) => protocol.id)).toEqual([
-    "openai-completions",
-    "openai-responses",
-    "anthropic-messages",
-    "gemini-interactions",
-    "google-generative-ai",
-  ]);
   expect(aiRegistry.listProviders().map((provider) => provider.id)).toEqual([
     "openai",
     "gemini",
@@ -41,18 +34,11 @@ test("ai setup: initializing twice keeps one ordered built-in set", () => {
   expect(aiRegistry.getProvider("gemini").labelKey).toBe("models.preset.gemini");
 });
 
-test("ai setup: registers built-in protocols, providers, and presentations in a fresh registry", () => {
+test("ai setup: registers built-in providers and presentations in a fresh registry", () => {
   const fresh = createIntegrationRegistry();
 
   registerAiIntegrations(fresh);
 
-  expect(fresh.list("protocol").map((protocol) => protocol.id)).toEqual([
-    "openai-completions",
-    "openai-responses",
-    "anthropic-messages",
-    "gemini-interactions",
-    "google-generative-ai",
-  ]);
   expect(fresh.list("provider").map((provider) => provider.id)).toEqual([
     "openai",
     "gemini",

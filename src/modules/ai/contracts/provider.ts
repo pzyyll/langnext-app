@@ -2,7 +2,7 @@ import type { Api, Provider } from "@earendil-works/pi-ai";
 import type { TranslationKey } from "nsh/i18n";
 import type { ProviderTypeId } from "./channel";
 import type { ProviderDiscoveryStrategy } from "./discovery";
-import type { RequestOperation } from "./protocol";
+import type { RequestOperation } from "./generation";
 
 /** Input for an optional provider root-path policy. It receives no credential. */
 export interface ProviderBaseUrlInput {

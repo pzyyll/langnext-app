@@ -1,7 +1,7 @@
 import { deepseekProvider as createDeepSeekPiProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import type { ProviderDefinition } from "../../contracts/provider";
 import { discoverOpenAIModels } from "../../discovery/openai";
-import { normalizeRequestRoot } from "../../protocols/shared";
+import { normalizeDiscoveryRoot } from "../../discovery/shared";
 
 /**
  * DeepSeek provider policy. Its catalog stays fixed to OpenAI-style `GET /models`
@@ -20,7 +20,7 @@ export const deepseekProvider: ProviderDefinition = {
     if (operation.kind !== "model" || api !== "anthropic-messages") {
       return baseUrl;
     }
-    const base = normalizeRequestRoot(baseUrl)
+    const base = normalizeDiscoveryRoot(baseUrl)
       .replace(/\/anthropic(?:\/v1)?$/, "")
       .replace(/\/v1$/, "");
     return `${base}/anthropic`;

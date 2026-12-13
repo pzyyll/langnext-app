@@ -469,7 +469,7 @@ test("preset translation: follows fallback chain unavailable -> 429 -> success a
     error: t("protocol.error.cancelled"),
   });
   expect(abortAttempted).toEqual(["key-m-unavail"]);
-  expect(aiRegistry.listProtocols().length).toBeGreaterThan(0);
+  expect(aiRegistry.listProviders().length).toBeGreaterThan(0);
 });
 
 test("preset translation: returns localized actionable failure when all chain models fail", async () => {

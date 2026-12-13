@@ -4,31 +4,34 @@ import { Button } from "../../../components/ui/button";
 import { Checkbox } from "../../../components/ui/checkbox";
 import { Input } from "../../../components/ui/input";
 import { Select, type SelectItem } from "../../../components/ui/select";
+import { isExecutableApi } from "../runtime/executable-apis";
 import type { ProviderCredentialMode, ProviderSettingsProps } from "./contracts";
 import { FormField } from "./form-field";
-import { getProtocolLabel } from "./labels";
+import { getApiLabel } from "./labels";
 
 /**
- * The shared controlled connection fields: protocol, URL, insecure-HTTP consent,
+ * The shared controlled connection fields: wire API, URL, insecure-HTTP consent,
  * and credential input. Card actions, persistence, and request status stay with
  * the common editor.
  */
 export function ConnectionFields(props: ProviderSettingsProps) {
-  const currentApiSupported = () => props.provider.supportedApis.includes(props.api);
+  const supportedExecutableApis = () => props.provider.supportedApis.filter(isExecutableApi);
+  const currentApiSupported = () =>
+    isExecutableApi(props.api) && props.provider.supportedApis.includes(props.api);
 
   const apiItems = (): SelectItem[] => {
-    const items: SelectItem[] = props.provider.supportedApis.map((id) => ({
+    const items: SelectItem[] = supportedExecutableApis().map((id) => ({
       value: id,
-      title: getProtocolLabel(id),
+      title: getApiLabel(id),
     }));
     if (!currentApiSupported()) {
       // Keep an unsupported stored value visible so the user can replace it.
-      items.unshift({ value: props.api, title: getProtocolLabel(props.api) });
+      items.unshift({ value: props.api, title: getApiLabel(props.api) });
     }
     return items;
   };
 
-  const hasFixedApiType = () => currentApiSupported() && props.provider.supportedApis.length <= 1;
+  const hasFixedApiType = () => currentApiSupported() && supportedExecutableApis().length <= 1;
 
   const urlPlaceholder = () =>
     props.provider.defaultBaseUrl ?? t("models.connection.baseUrlPlaceholder");
@@ -72,7 +75,7 @@ export function ConnectionFields(props: ProviderSettingsProps) {
               testID="connection-fixed-api-type"
               class="h-9 flex-row items-center rounded-xl border border-border bg-muted px-3"
             >
-              <Text class="truncate text-sm text-foreground">{getProtocolLabel(props.api)}</Text>
+              <Text class="truncate text-sm text-foreground">{getApiLabel(props.api)}</Text>
             </View>
           </If>
         </FormField>

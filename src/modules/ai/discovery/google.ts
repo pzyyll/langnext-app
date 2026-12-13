@@ -2,7 +2,7 @@ import { t } from "nsh/i18n";
 import type { DiscoveryConnection, DiscoveryContext } from "../contracts/discovery";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { RemoteModelRecord } from "../contracts/model";
-import type { ResolvedRequestTarget } from "../contracts/protocol";
+import type { ResolvedRequestTarget } from "../runtime/http";
 import {
   dedupeRemoteModels,
   normalizeDiscoveryCredential,

@@ -1,10 +1,5 @@
 import { t } from "nsh/i18n";
 import { expect, open, test } from "nsh/test";
-import { anthropicProtocol } from "../protocols/anthropic";
-import { geminiProtocol } from "../protocols/gemini";
-import { geminiV1BetaProtocol } from "../protocols/gemini-v1beta";
-import { openAIChatProtocol } from "../protocols/openai-chat";
-import { openAIResponsesProtocol } from "../protocols/openai-responses";
 import { anthropicProvider } from "../providers/anthropic/definition";
 import { customProvider } from "../providers/custom/definition";
 import { deepseekProvider } from "../providers/deepseek/definition";
@@ -52,7 +47,6 @@ function createHarness(
 ): Harness {
   const requests: Harness["requests"] = [];
   const registry = createAiRegistry();
-  registry.registerProtocol(openAIChatProtocol);
   registry.registerProvider({
     id: "example:provider",
     labelKey: "models.preset.custom",
@@ -81,12 +75,12 @@ function createHarness(
   return {
     client: createAiClient({
       registry,
-      http: createJsonHttpClient({ fetchImpl: fetchImpl ?? capture }),
+      http: createJsonHttpClient({ fetchImpl: capture }),
       privateHttp: createJsonHttpClient({
-        fetchImpl: options.privateFetchImpl ?? fetchImpl ?? capture,
+        fetchImpl: options.privateFetchImpl ?? capture,
       }),
-      fetchImpl: fetchImpl ?? capture,
-      privateFetchImpl: options.privateFetchImpl ?? fetchImpl ?? capture,
+      fetchImpl: capture,
+      privateFetchImpl: options.privateFetchImpl ?? capture,
     }),
     requests,
   };
@@ -140,16 +134,25 @@ test("ai client: testConnection uses the configured root and the provider defaul
   });
 });
 
-test("ai client: resolves a model target through the selected protocol", () => {
-  const harness = createHarness();
-  const target = harness.client.resolveRequestTarget(input(), {
-    kind: "model",
+test("ai client: routes model requests through the selected wire API", async () => {
+  const harness = createHarness(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ choices: [{ message: { content: "OK" } }] }),
+  }));
+  const text = await harness.client.generateText(input(), {
     modelId: "gpt-4.1",
+    system: "Sys",
+    user: "Hi",
   });
 
-  expect(target.method).toBe("POST");
-  expect(target.url).toBe("https://proxy.example.com/ai/v1/chat/completions");
-  expect(target.headers.Authorization).toBe("Bearer sk-dummy");
+  expect(text).toBe("OK");
+  expect(harness.requests).toHaveLength(1);
+  expect(harness.requests[0]!.method).toBe("POST");
+  expect(harness.requests[0]!.url).toBe("https://proxy.example.com/ai/v1/chat/completions");
+  expect(new Headers(harness.requests[0]!.headers as HeadersInit).get("authorization")).toBe(
+    "Bearer sk-dummy",
+  );
 });
 
 test("ai client: rejects a protocol the provider does not allow", async () => {
@@ -166,7 +169,6 @@ test("ai client: rejects a protocol the provider does not allow", async () => {
 
 test("ai client: requires a root when the provider has no default", async () => {
   const registry = createAiRegistry();
-  registry.registerProtocol(openAIChatProtocol);
   registry.registerProvider({
     id: "example:custom",
     labelKey: "models.preset.custom",
@@ -300,11 +302,6 @@ test("ai client: cancels an external request", async () => {
   });
 });
 function registerBuiltIns(registry: ReturnType<typeof createAiRegistry>): void {
-  registry.registerProtocol(openAIChatProtocol);
-  registry.registerProtocol(openAIResponsesProtocol);
-  registry.registerProtocol(anthropicProtocol);
-  registry.registerProtocol(geminiProtocol);
-  registry.registerProtocol(geminiV1BetaProtocol);
   registry.registerProvider(openaiProvider);
   registry.registerProvider(geminiProvider);
   registry.registerProvider(anthropicProvider);
@@ -365,32 +362,53 @@ test("ai client: DeepSeek catalog stays shared with Messages selected", async ()
   ]);
 });
 
-test("ai client: DeepSeek Messages preserves its proxy origin", () => {
-  const harness = createBuiltInHarness();
+test("ai client: DeepSeek Messages preserves its proxy origin", async () => {
+  const harness = createBuiltInHarness(async () => anthropicSse("Bonjour"));
 
-  for (const baseUrl of [
+  const urls = [
     "https://proxy.example.com/deepseek",
     "https://proxy.example.com/deepseek/v1",
     "https://proxy.example.com/deepseek/anthropic",
     "https://proxy.example.com/deepseek/anthropic/v1",
-  ]) {
-    const target = harness.client.resolveRequestTarget(
+  ];
+  for (const [index, baseUrl] of urls.entries()) {
+    const text = await harness.client.generateText(
       {
         providerTypeId: "deepseek",
         api: "anthropic-messages",
         baseUrl,
         credential: "sk-ds-dummy",
       },
-      { kind: "model", modelId: "deepseek-chat" },
+      { modelId: "deepseek-chat", system: "Sys", user: "Hi" },
     );
-    expect(target.url).toBe("https://proxy.example.com/deepseek/anthropic/v1/messages");
-    expect(target.headers["x-api-key"]).toBe("sk-ds-dummy");
-    expect(target.headers["anthropic-version"]).toBe("2023-06-01");
+    expect(text).toBe("Bonjour");
+    const request = harness.requests[index]!;
+    expect(request.url).toBe("https://proxy.example.com/deepseek/anthropic/v1/messages");
+    const headers = new Headers(request.headers as HeadersInit);
+    expect(headers.get("x-api-key")).toBe("sk-ds-dummy");
+    expect(headers.get("anthropic-version")).toBe("2023-06-01");
   }
 });
 
-test("ai client: provider policy sets defaults, fixed choices, and real roots", () => {
-  const harness = createBuiltInHarness();
+test("ai client: provider policy sets defaults, fixed choices, and real roots", async () => {
+  const harness = createBuiltInHarness(async (url) => {
+    if (url.endsWith("/models")) {
+      return { ok: true, status: 200, json: async () => ({ data: [{ id: "model-a" }] }) };
+    }
+    if (url.includes("/responses")) return responsesSse("Bonjour");
+    if (url.includes("/interactions")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: "completed",
+          steps: [{ type: "model_output", content: [{ type: "text", text: "Bonjour" }] }],
+        }),
+      };
+    }
+    if (url.includes(":streamGenerateContent")) return geminiSse("Bonjour");
+    return anthropicSse("Bonjour");
+  });
   const registry = createAiRegistry();
   registerBuiltIns(registry);
 
@@ -410,72 +428,79 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
   ]);
   expect(registry.getProvider("gemini").catalogProviderId).toBe("google");
 
-  const openaiModel = harness.client.resolveRequestTarget(
+  await harness.client.generateText(
     { providerTypeId: "openai", api: "openai-responses", baseUrl: null, credential: "sk" },
-    { kind: "model", modelId: "gpt-4.1" },
+    { modelId: "gpt-4.1", system: "Sys", user: "Hi" },
   );
-  expect(openaiModel.url).toBe("https://api.openai.com/v1/responses");
+  expect(harness.requests[0]!.url).toBe("https://api.openai.com/v1/responses");
 
-  const geminiModel = harness.client.resolveRequestTarget(
+  await harness.client.generateText(
     {
       providerTypeId: "gemini",
       api: "gemini-interactions",
       baseUrl: null,
       credential: "AIza",
     },
-    { kind: "model", modelId: "gemini-3.8-flash" },
+    { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi" },
   );
-  expect(geminiModel.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
-  expect(geminiModel.headers["x-goog-api-key"]).toBe("AIza");
-  expect(geminiModel.headers["Api-Revision"]).toBe("2026-05-20");
+  expect(harness.requests[1]!.url).toBe(
+    "https://generativelanguage.googleapis.com/v1/interactions",
+  );
+  const interactionsHeaders = new Headers(harness.requests[1]!.headers as HeadersInit);
+  expect(interactionsHeaders.get("x-goog-api-key")).toBe("AIza");
+  expect(interactionsHeaders.get("api-revision")).toBe("2026-05-20");
 
-  const geminiRelayModel = harness.client.resolveRequestTarget(
+  await harness.client.generateText(
     {
       providerTypeId: "gemini",
       api: "gemini-interactions",
       baseUrl: "https://proxy.example.com/gemini",
       credential: "AIza",
     },
-    { kind: "model", modelId: "gemini-3.8-flash" },
+    { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi" },
   );
-  expect(geminiRelayModel.url).toBe("https://proxy.example.com/gemini/v1/interactions");
+  expect(harness.requests[2]!.url).toBe("https://proxy.example.com/gemini/v1/interactions");
 
-  const geminiV1BetaModel = harness.client.resolveRequestTarget(
+  await harness.client.generateText(
     {
       providerTypeId: "gemini",
       api: "google-generative-ai",
       baseUrl: "https://proxy.example.com/gemini",
       credential: "AIza",
     },
-    { kind: "model", modelId: "gemini-2.5-flash" },
+    { modelId: "gemini-2.5-flash", system: "Sys", user: "Hi" },
   );
-  expect(geminiV1BetaModel.url).toBe(
-    "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:generateContent?key=AIza",
+  expect(harness.requests[3]!.url).toBe(
+    "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+  );
+  expect(new Headers(harness.requests[3]!.headers as HeadersInit).get("x-goog-api-key")).toBe(
+    "AIza",
   );
 
-  const anthropicModel = harness.client.resolveRequestTarget(
+  await harness.client.generateText(
     {
       providerTypeId: "anthropic",
       api: "anthropic-messages",
       baseUrl: null,
       credential: "sk-ant",
     },
-    { kind: "model", modelId: "claude-sonnet-4" },
+    { modelId: "claude-sonnet-4", system: "Sys", user: "Hi" },
   );
-  expect(anthropicModel.url).toBe("https://api.anthropic.com/v1/messages");
-  expect(anthropicModel.headers["anthropic-version"]).toBe("2026-10-21");
+  expect(harness.requests[4]!.url).toBe("https://api.anthropic.com/v1/messages");
+  expect(new Headers(harness.requests[4]!.headers as HeadersInit).get("anthropic-version")).toBe(
+    "2026-10-21",
+  );
 
-  const anthropicCatalog = harness.client.resolveRequestTarget(
-    {
-      providerTypeId: "anthropic",
-      api: "anthropic-messages",
-      baseUrl: null,
-      credential: "sk-ant",
-    },
-    { kind: "catalog" },
+  await harness.client.testConnection({
+    providerTypeId: "anthropic",
+    api: "anthropic-messages",
+    baseUrl: null,
+    credential: "sk-ant",
+  });
+  expect(harness.requests[5]!.url).toBe("https://api.anthropic.com/v1/models");
+  expect(new Headers(harness.requests[5]!.headers as HeadersInit).get("anthropic-version")).toBe(
+    "2026-10-21",
   );
-  expect(anthropicCatalog.url).toBe("https://api.anthropic.com/v1/models");
-  expect(anthropicCatalog.headers["anthropic-version"]).toBe("2026-10-21");
 });
 
 test("ai client: a disallowed protocol rejects even for fixed-catalog discovery", async () => {
@@ -510,7 +535,6 @@ test("ai client: Custom has no default root", async () => {
 
 test("ai client: provider root policy cannot switch the configured origin", async () => {
   const registry = createAiRegistry();
-  registry.registerProtocol(openAIChatProtocol);
   registry.registerProvider({
     id: "example:redirect",
     labelKey: "models.preset.custom",
@@ -754,188 +778,275 @@ test("ai client: cancellation after metadata prevents a result", async () => {
   });
 });
 
-test("provider routing: OpenAI Chat Completions catalog and model targets preserve prefix", () => {
-  const harness = createBuiltInHarness();
+test("provider routing: OpenAI Chat Completions catalog and model targets preserve prefix", async () => {
+  const harness = createBuiltInHarness(async (url) => {
+    if (url.endsWith("/models")) {
+      return { ok: true, status: 200, json: async () => ({ data: [{ id: "gpt-4.1" }] }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: "Bonjour" } }] }),
+    };
+  });
 
-  const catalog = harness.client.resolveRequestTarget(
-    {
-      providerTypeId: "openai",
-      api: "openai-completions",
-      baseUrl: "https://proxy.example.com/openai/v1/",
-      credential: "sk-dummy",
-    },
-    { kind: "catalog" },
+  await harness.client.discoverModels({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    baseUrl: "https://proxy.example.com/openai/v1/",
+    credential: "sk-dummy",
+  });
+  expect(harness.requests[0]!.method).toBe("GET");
+  expect(harness.requests[0]!.url).toBe("https://proxy.example.com/openai/v1/models");
+  expect(new Headers(harness.requests[0]!.headers as HeadersInit).get("authorization")).toBe(
+    "Bearer sk-dummy",
   );
-  expect(catalog.method).toBe("GET");
-  expect(catalog.url).toBe("https://proxy.example.com/openai/v1/models");
-  expect(catalog.headers.Authorization).toBe("Bearer sk-dummy");
 
-  const model = harness.client.resolveRequestTarget(
+  await harness.client.generateText(
     {
       providerTypeId: "openai",
       api: "openai-completions",
       baseUrl: "https://proxy.example.com/openai/v1",
       credential: "sk-dummy",
     },
-    { kind: "model", modelId: "gpt-4.1" },
+    { modelId: "gpt-4.1", system: "Sys", user: "Hi" },
   );
-  expect(model.method).toBe("POST");
-  expect(model.url).toBe("https://proxy.example.com/openai/v1/chat/completions");
-  expect(model.headers.Authorization).toBe("Bearer sk-dummy");
+  expect(harness.requests[1]!.method).toBe("POST");
+  expect(harness.requests[1]!.url).toBe("https://proxy.example.com/openai/v1/chat/completions");
+  expect(new Headers(harness.requests[1]!.headers as HeadersInit).get("authorization")).toBe(
+    "Bearer sk-dummy",
+  );
 });
 
-test("provider routing: OpenAI Responses catalog and model targets preserve prefix", () => {
-  const harness = createBuiltInHarness();
+test("provider routing: OpenAI Responses catalog and model targets preserve prefix", async () => {
+  const harness = createBuiltInHarness(async (url) => {
+    if (url.endsWith("/models")) {
+      return { ok: true, status: 200, json: async () => ({ data: [{ id: "gpt-4.1" }] }) };
+    }
+    return responsesSse("Bonjour");
+  });
 
-  const catalog = harness.client.resolveRequestTarget(
-    {
-      providerTypeId: "openai",
-      api: "openai-responses",
-      baseUrl: null,
-      credential: "sk-dummy",
-    },
-    { kind: "catalog" },
+  await harness.client.discoverModels({
+    providerTypeId: "openai",
+    api: "openai-responses",
+    baseUrl: null,
+    credential: "sk-dummy",
+  });
+  expect(harness.requests[0]!.method).toBe("GET");
+  expect(harness.requests[0]!.url).toBe("https://api.openai.com/v1/models");
+  expect(new Headers(harness.requests[0]!.headers as HeadersInit).get("authorization")).toBe(
+    "Bearer sk-dummy",
   );
-  expect(catalog.method).toBe("GET");
-  expect(catalog.url).toBe("https://api.openai.com/v1/models");
-  expect(catalog.headers.Authorization).toBe("Bearer sk-dummy");
 
-  const model = harness.client.resolveRequestTarget(
+  await harness.client.generateText(
     {
       providerTypeId: "openai",
       api: "openai-responses",
       baseUrl: "https://gateway.example.com/ai/v1",
       credential: "sk-dummy",
     },
-    { kind: "model", modelId: "gpt-4.1" },
+    { modelId: "gpt-4.1", system: "Sys", user: "Hi" },
   );
-  expect(model.method).toBe("POST");
-  expect(model.url).toBe("https://gateway.example.com/ai/v1/responses");
-  expect(model.headers.Authorization).toBe("Bearer sk-dummy");
-});
-
-test("provider routing: Anthropic Messages catalog and model targets preserve prefix", () => {
-  const harness = createBuiltInHarness();
-
-  const catalog = harness.client.resolveRequestTarget(
-    {
-      providerTypeId: "anthropic",
-      api: "anthropic-messages",
-      baseUrl: "https://proxy.example.com/claude/v1",
-      credential: "sk-ant-dummy",
-    },
-    { kind: "catalog", queryExtras: { after_id: "claude-3-7" } },
-  );
-  expect(catalog.method).toBe("GET");
-  expect(catalog.url).toBe("https://proxy.example.com/claude/v1/models?after_id=claude-3-7");
-  expect(catalog.headers["x-api-key"]).toBe("sk-ant-dummy");
-  expect(catalog.headers["anthropic-version"]).toBe("2023-06-01");
-
-  const model = harness.client.resolveRequestTarget(
-    {
-      providerTypeId: "anthropic",
-      api: "anthropic-messages",
-      baseUrl: "https://proxy.example.com/claude",
-      credential: "sk-ant-dummy",
-    },
-    { kind: "model", modelId: "claude-sonnet-4-20250514" },
-  );
-  expect(model.method).toBe("POST");
-  expect(model.url).toBe("https://proxy.example.com/claude/v1/messages");
-  expect(model.headers["x-api-key"]).toBe("sk-ant-dummy");
-  expect(model.headers["anthropic-version"]).toBe("2023-06-01");
-});
-
-test("provider routing: Gemini API catalog and model targets preserve prefix", () => {
-  const harness = createBuiltInHarness();
-
-  const catalog = harness.client.resolveRequestTarget(
-    {
-      providerTypeId: "gemini",
-      api: "gemini-interactions",
-      baseUrl: "https://proxy.example.com/gemini/v1beta",
-      credential: "AIza-dummy",
-    },
-    { kind: "catalog", queryExtras: { pageToken: "next-page" } },
-  );
-  expect(catalog.method).toBe("GET");
-  expect(catalog.url).toBe(
-    "https://proxy.example.com/gemini/v1beta/models?pageToken=next-page&key=AIza-dummy",
-  );
-
-  const model = harness.client.resolveRequestTarget(
-    {
-      providerTypeId: "custom",
-      api: "google-generative-ai",
-      baseUrl: "https://proxy.example.com/gemini",
-      credential: "AIza-dummy",
-    },
-    { kind: "model", modelId: "gemini-2.5-flash" },
-  );
-  expect(model.method).toBe("POST");
-  expect(model.url).toBe(
-    "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:generateContent?key=AIza-dummy",
+  expect(harness.requests[1]!.method).toBe("POST");
+  expect(harness.requests[1]!.url).toBe("https://gateway.example.com/ai/v1/responses");
+  expect(new Headers(harness.requests[1]!.headers as HeadersInit).get("authorization")).toBe(
+    "Bearer sk-dummy",
   );
 });
 
-test("provider routing: DeepSeek shares GET /models and routes Messages to /anthropic/v1/messages", () => {
-  const harness = createBuiltInHarness();
+test("provider routing: Anthropic Messages catalog and model targets preserve prefix", async () => {
+  const harness = createBuiltInHarness(async (url) => {
+    if (url.endsWith("/models")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: "claude-sonnet-4-20250514" }] }),
+      };
+    }
+    return anthropicSse("Bonjour");
+  });
 
-  const catalogWithMessages = harness.client.resolveRequestTarget(
-    {
-      providerTypeId: "deepseek",
-      api: "anthropic-messages",
-      baseUrl: null,
-      credential: "sk-ds-dummy",
-    },
-    { kind: "catalog" },
+  await harness.client.discoverModels({
+    providerTypeId: "anthropic",
+    api: "anthropic-messages",
+    baseUrl: "https://proxy.example.com/claude/v1",
+    credential: "sk-ant-dummy",
+  });
+  expect(harness.requests[0]!.method).toBe("GET");
+  expect(harness.requests[0]!.url).toBe("https://proxy.example.com/claude/v1/models");
+  const catalogHeaders = new Headers(harness.requests[0]!.headers as HeadersInit);
+  expect(catalogHeaders.get("x-api-key")).toBe("sk-ant-dummy");
+  expect(catalogHeaders.get("anthropic-version")).toBe("2023-06-01");
+
+  for (const [index, baseUrl] of [
+    "https://proxy.example.com/claude",
+    "https://proxy.example.com/claude/v1",
+  ].entries()) {
+    await harness.client.generateText(
+      {
+        providerTypeId: "anthropic",
+        api: "anthropic-messages",
+        baseUrl,
+        credential: "sk-ant-dummy",
+      },
+      { modelId: "claude-sonnet-4-20250514", system: "Sys", user: "Hi" },
+    );
+    const request = harness.requests[1 + index]!;
+    expect(request.method).toBe("POST");
+    expect(request.url).toBe("https://proxy.example.com/claude/v1/messages");
+    const headers = new Headers(request.headers as HeadersInit);
+    expect(headers.get("x-api-key")).toBe("sk-ant-dummy");
+    expect(headers.get("anthropic-version")).toBe("2023-06-01");
+  }
+});
+
+test("provider routing: Gemini catalog and GenerateContent targets preserve prefix", async () => {
+  const harness = createBuiltInHarness(async (url) => {
+    if (url.includes("/v1beta/models?")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ models: [{ name: "models/gemini-2.5-flash" }] }),
+      };
+    }
+    return geminiSse("Bonjour");
+  });
+
+  await harness.client.discoverModels({
+    providerTypeId: "gemini",
+    api: "gemini-interactions",
+    baseUrl: "https://proxy.example.com/gemini/v1beta",
+    credential: "AIza-dummy",
+  });
+  expect(harness.requests[0]!.method).toBe("GET");
+  expect(harness.requests[0]!.url).toBe(
+    "https://proxy.example.com/gemini/v1beta/models?key=AIza-dummy",
   );
-  expect(catalogWithMessages.method).toBe("GET");
-  expect(catalogWithMessages.url).toBe("https://api.deepseek.com/models");
-  expect(catalogWithMessages.headers.Authorization).toBe("Bearer sk-ds-dummy");
 
-  const messagesTarget = harness.client.resolveRequestTarget(
+  for (const [index, baseUrl] of [
+    "https://proxy.example.com/gemini",
+    "https://proxy.example.com/gemini/v1beta",
+  ].entries()) {
+    await harness.client.generateText(
+      {
+        providerTypeId: "custom",
+        api: "google-generative-ai",
+        baseUrl,
+        credential: "AIza-dummy",
+      },
+      { modelId: "gemini-2.5-flash", system: "Sys", user: "Hi" },
+    );
+    expect(harness.requests[1 + index]!.method).toBe("POST");
+    expect(harness.requests[1 + index]!.url).toBe(
+      "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+    );
+    expect(
+      new Headers(harness.requests[1 + index]!.headers as HeadersInit).get("x-goog-api-key"),
+    ).toBe("AIza-dummy");
+  }
+});
+
+test("provider routing: DeepSeek shares GET /models and routes Messages to /anthropic/v1/messages", async () => {
+  const harness = createBuiltInHarness(async (url) => {
+    if (url.endsWith("/models")) {
+      return { ok: true, status: 200, json: async () => ({ data: [{ id: "deepseek-chat" }] }) };
+    }
+    if (url.includes("/responses")) return responsesSse("Bonjour");
+    return anthropicSse("Bonjour");
+  });
+
+  await harness.client.testConnection({
+    providerTypeId: "deepseek",
+    api: "anthropic-messages",
+    baseUrl: null,
+    credential: "sk-ds-dummy",
+  });
+  expect(harness.requests[0]!.method).toBe("GET");
+  expect(harness.requests[0]!.url).toBe("https://api.deepseek.com/models");
+  expect(new Headers(harness.requests[0]!.headers as HeadersInit).get("authorization")).toBe(
+    "Bearer sk-ds-dummy",
+  );
+
+  await harness.client.generateText(
     {
       providerTypeId: "deepseek",
       api: "anthropic-messages",
       baseUrl: "https://proxy.example.com/deepseek",
       credential: "sk-ds-dummy",
     },
-    { kind: "model", modelId: "deepseek-chat" },
+    { modelId: "deepseek-chat", system: "Sys", user: "Hi" },
   );
-  expect(messagesTarget.method).toBe("POST");
-  expect(messagesTarget.url).toBe("https://proxy.example.com/deepseek/anthropic/v1/messages");
-  expect(messagesTarget.headers["x-api-key"]).toBe("sk-ds-dummy");
-  expect(messagesTarget.headers["anthropic-version"]).toBe("2023-06-01");
+  expect(harness.requests[1]!.method).toBe("POST");
+  expect(harness.requests[1]!.url).toBe("https://proxy.example.com/deepseek/anthropic/v1/messages");
+  const messagesHeaders = new Headers(harness.requests[1]!.headers as HeadersInit);
+  expect(messagesHeaders.get("x-api-key")).toBe("sk-ds-dummy");
+  expect(messagesHeaders.get("anthropic-version")).toBe("2023-06-01");
 
-  const responsesTarget = harness.client.resolveRequestTarget(
+  await harness.client.generateText(
     {
       providerTypeId: "deepseek",
       api: "openai-responses",
       baseUrl: null,
       credential: "sk-ds-dummy",
     },
-    { kind: "model", modelId: "deepseek-reasoner" },
+    { modelId: "deepseek-reasoner", system: "Sys", user: "Hi" },
   );
-  expect(responsesTarget.method).toBe("POST");
-  expect(responsesTarget.url).toBe("https://api.deepseek.com/responses");
-  expect(responsesTarget.headers.Authorization).toBe("Bearer sk-ds-dummy");
+  expect(harness.requests[2]!.method).toBe("POST");
+  expect(harness.requests[2]!.url).toBe("https://api.deepseek.com/responses");
+  expect(new Headers(harness.requests[2]!.headers as HeadersInit).get("authorization")).toBe(
+    "Bearer sk-ds-dummy",
+  );
 });
 
-test("provider routing: Custom without base URL rejects instead of falling back", () => {
+test("provider routing: Custom without base URL and blank model IDs reject before any HTTP request", async () => {
   const harness = createBuiltInHarness();
 
-  expect(() =>
-    harness.client.resolveRequestTarget(
-      {
+  await expectClientError(
+    () =>
+      harness.client.discoverModels({
         providerTypeId: "custom",
         api: "openai-completions",
         baseUrl: "   ",
         credential: "sk-dummy",
-      },
-      { kind: "catalog" },
-    ),
-  ).toThrow("Base URL is required");
+      }),
+    { kind: "invalid_request", message: t("models.error.baseUrlRequired") },
+  );
+  await expectClientError(
+    () =>
+      harness.client.generateText(
+        {
+          providerTypeId: "custom",
+          api: "openai-completions",
+          baseUrl: "   ",
+          credential: "sk-dummy",
+        },
+        { modelId: "gpt-4.1", system: "Sys", user: "Hi" },
+      ),
+    { kind: "invalid_request", message: t("models.error.baseUrlRequired") },
+  );
+
+  for (const api of [
+    "openai-completions",
+    "openai-responses",
+    "anthropic-messages",
+    "gemini-interactions",
+    "google-generative-ai",
+  ] as const) {
+    await expectClientError(
+      () =>
+        harness.client.generateText(
+          {
+            providerTypeId: "custom",
+            api,
+            baseUrl: "https://proxy.example.com/v1",
+            credential: "sk-dummy",
+          },
+          { modelId: "   ", system: "Sys", user: "Hi" },
+        ),
+      { kind: "invalid_request", message: t("models.error.modelIdRequired") },
+    );
+  }
+  expect(harness.requests).toEqual([]);
 });
 
 test("discovery: one remote strategy serves multiple generation APIs and never falls back to builtin on failure", async () => {
@@ -1022,8 +1133,6 @@ test("discovery: one remote strategy serves multiple generation APIs and never f
 test("discovery: builtin catalog mode returns chat models with zero HTTP and rejects testConnection", async () => {
   const requests: string[] = [];
   const registry = createAiRegistry();
-  registry.registerProtocol(openAIChatProtocol);
-  registry.registerProtocol(anthropicProtocol);
   registry.registerProvider({
     id: "example:builtin",
     labelKey: "models.preset.custom",
@@ -2980,7 +3089,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
 
   // 5a. Gemini GenerateContent level-based (gemini-3.8-flash)
   await runCase(
-    "gemini-v1beta-level-high",
+    "google-generative-ai-level-high",
     {
       providerTypeId: "gemini",
       api: "google-generative-ai",
@@ -2992,7 +3101,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     () => geminiSse("ok"),
   );
   await runCase(
-    "gemini-v1beta-level-low",
+    "google-generative-ai-level-low",
     {
       providerTypeId: "gemini",
       api: "google-generative-ai",
@@ -3006,7 +3115,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
 
   // 5b. Gemini GenerateContent budget-based (gemini-2.5-flash)
   await runCase(
-    "gemini-v1beta-budget-4096",
+    "google-generative-ai-budget-4096",
     {
       providerTypeId: "gemini",
       api: "google-generative-ai",
@@ -3018,7 +3127,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     () => geminiSse("ok"),
   );
   await runCase(
-    "gemini-v1beta-budget-2048",
+    "google-generative-ai-budget-2048",
     {
       providerTypeId: "gemini",
       api: "google-generative-ai",
@@ -3058,26 +3167,26 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
 
   expect(
     (
-      (byProtocol["gemini-v1beta-level-high"]!.generationConfig as Record<string, unknown>)
+      (byProtocol["google-generative-ai-level-high"]!.generationConfig as Record<string, unknown>)
         .thinkingConfig as Record<string, unknown>
     ).thinkingLevel,
   ).toBe("HIGH");
   expect(
     (
-      (byProtocol["gemini-v1beta-level-low"]!.generationConfig as Record<string, unknown>)
+      (byProtocol["google-generative-ai-level-low"]!.generationConfig as Record<string, unknown>)
         .thinkingConfig as Record<string, unknown>
     ).thinkingLevel,
   ).toBe("LOW");
 
   expect(
     (
-      (byProtocol["gemini-v1beta-budget-4096"]!.generationConfig as Record<string, unknown>)
+      (byProtocol["google-generative-ai-budget-4096"]!.generationConfig as Record<string, unknown>)
         .thinkingConfig as Record<string, unknown>
     ).thinkingBudget,
   ).toBe(4096);
   expect(
     (
-      (byProtocol["gemini-v1beta-budget-2048"]!.generationConfig as Record<string, unknown>)
+      (byProtocol["google-generative-ai-budget-2048"]!.generationConfig as Record<string, unknown>)
         .thinkingConfig as Record<string, unknown>
     ).thinkingBudget,
   ).toBe(2048);

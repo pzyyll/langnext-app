@@ -3,35 +3,21 @@ import {
   stream as chatStream,
   streamSimple as chatStreamSimple,
 } from "@earendil-works/pi-ai/api/openai-completions";
-import { t, type TranslationKey } from "nsh/i18n";
+import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import type { FetchLike } from "../../../services/http";
-import type { ProtocolDefinition } from "../contracts/protocol";
 import type { ProviderDefinition } from "../contracts/provider";
-import { openAIChatProtocol } from "../protocols/openai-chat";
 import { createAiClient } from "./client";
+import { EXECUTABLE_APIS } from "./executable-apis";
 import { createJsonHttpClient } from "./http";
 import { createAiRegistry } from "./registry";
-
-function exampleProtocol(id = "example:protocol"): ProtocolDefinition {
-  return {
-    id,
-    labelKey: "ai.protocol.example" as TranslationKey,
-    resolveTarget: () => ({
-      method: "GET",
-      url: "https://example.test/v1/models",
-      headers: { Accept: "application/json" },
-    }),
-    listModels: async () => [],
-  };
-}
 
 function exampleProvider(overrides: Partial<ProviderDefinition> = {}): ProviderDefinition {
   return {
     id: "example:provider",
     labelKey: "models.preset.custom",
-    supportedApis: ["example:protocol"],
-    defaultApi: "example:protocol",
+    supportedApis: ["openai-completions"],
+    defaultApi: "openai-completions",
     defaultBaseUrl: "https://example.test/v1",
     catalogProviderId: null,
     ...overrides,
@@ -52,46 +38,40 @@ function expectInvalidRequest(run: () => void, message: string): void {
   });
 }
 
-test("ai registry: accepts an external protocol and provider ID", () => {
+test("ai registry: accepts providers referencing integrated Pi APIs", () => {
   const registry = createAiRegistry();
-  const protocol = exampleProtocol();
-  const provider = exampleProvider();
+  const provider = exampleProvider({
+    supportedApis: [...EXECUTABLE_APIS],
+    defaultApi: "gemini-interactions",
+  });
 
-  registry.registerProtocol(protocol);
   registry.registerProvider(provider);
 
-  expect(registry.getProtocol("example:protocol")).toBe(protocol);
   expect(registry.getProvider("example:provider")).toEqual(provider);
-  expect(registry.getProvider("example:provider").defaultApi).toBe("example:protocol");
-  expect(registry.listProtocols()).toEqual([protocol]);
+  expect(registry.getProvider("example:provider").defaultApi).toBe("gemini-interactions");
   expect(registry.listProviders()).toEqual([provider]);
-  expect(registry.isApiSupported("example:provider", "example:protocol")).toBe(true);
-  expect(registry.isApiSupported("example:provider", "openai-completions")).toBe(false);
+  expect(registry.isApiSupported("example:provider", "openai-completions")).toBe(true);
+  expect(registry.isApiSupported("example:provider", "gemini-interactions")).toBe(true);
+  expect(registry.isApiSupported("example:provider", "bedrock-converse-stream")).toBe(false);
 });
 
-test("ai registry: lists definitions in registration order", () => {
+test("ai registry: lists providers in registration order", () => {
   const registry = createAiRegistry();
-  registry.registerProtocol(exampleProtocol("example:first"));
-  registry.registerProtocol(exampleProtocol("example:second"));
   registry.registerProvider(
     exampleProvider({
       id: "example:one",
-      supportedApis: ["example:first"],
-      defaultApi: "example:first",
+      supportedApis: ["openai-completions"],
+      defaultApi: "openai-completions",
     }),
   );
   registry.registerProvider(
     exampleProvider({
       id: "example:two",
-      supportedApis: ["example:second"],
-      defaultApi: "example:second",
+      supportedApis: ["openai-responses"],
+      defaultApi: "openai-responses",
     }),
   );
 
-  expect(registry.listProtocols().map((item) => item.id)).toEqual([
-    "example:first",
-    "example:second",
-  ]);
   expect(registry.listProviders().map((item) => item.id)).toEqual(["example:one", "example:two"]);
 });
 
@@ -99,24 +79,14 @@ test("ai registry: rejects empty module IDs", () => {
   const registry = createAiRegistry();
 
   expectInvalidRequest(
-    () => registry.registerProtocol(exampleProtocol("")),
-    t("ai.error.unknownProtocol", { id: "" }),
-  );
-  expectInvalidRequest(
     () => registry.registerProvider(exampleProvider({ id: "   " })),
     t("ai.error.invalidProvider", { id: "   " }),
   );
-  expect(registry.listProtocols()).toEqual([]);
   expect(registry.listProviders()).toEqual([]);
 });
 
-test("ai registry: rejects duplicate protocol and provider IDs", () => {
+test("ai registry: rejects duplicate provider IDs", () => {
   const registry = createAiRegistry();
-  registry.registerProtocol(exampleProtocol());
-  expectInvalidRequest(
-    () => registry.registerProtocol(exampleProtocol()),
-    t("ai.error.duplicateModule", { id: "example:protocol" }),
-  );
 
   registry.registerProvider(exampleProvider());
   expectInvalidRequest(
@@ -127,43 +97,40 @@ test("ai registry: rejects duplicate protocol and provider IDs", () => {
 
 test("ai registry: unknown lookups fail explicitly", () => {
   const registry = createAiRegistry();
-  registry.registerProtocol(exampleProtocol());
   registry.registerProvider(exampleProvider());
 
-  expectInvalidRequest(
-    () => registry.getProtocol("example:missing"),
-    t("ai.error.unknownProtocol", { id: "example:missing" }),
-  );
   expectInvalidRequest(
     () => registry.getProvider("example:missing"),
     t("ai.error.unknownProvider", { id: "example:missing" }),
   );
   expectInvalidRequest(
-    () => registry.isApiSupported("example:missing", "example:protocol"),
+    () => registry.isApiSupported("example:missing", "openai-completions"),
     t("ai.error.unknownProvider", { id: "example:missing" }),
   );
 });
 
-test("ai registry: rejects unknown protocol references", () => {
+test("ai registry: rejects unintegrated Pi API references", () => {
   const registry = createAiRegistry();
-  registry.registerProtocol(exampleProtocol());
 
-  expectInvalidRequest(
-    () =>
-      registry.registerProvider(
-        exampleProvider({ supportedApis: ["example:protocol", "example:missing"] }),
-      ),
-    t("ai.error.unknownProtocol", { id: "example:missing" }),
-  );
+  for (const api of [
+    "bedrock-converse-stream",
+    "google-vertex",
+    "google-interactions",
+    "example:missing",
+  ]) {
+    expectInvalidRequest(
+      () =>
+        registry.registerProvider(exampleProvider({ supportedApis: ["openai-completions", api] })),
+      t("ai.error.unknownProtocol", { id: api }),
+    );
+  }
 });
 
-test("ai registry: rejects an invalid default protocol and an empty allowlist", () => {
+test("ai registry: rejects an invalid default API and an empty allowlist", () => {
   const registry = createAiRegistry();
-  registry.registerProtocol(exampleProtocol());
-  registry.registerProtocol(exampleProtocol("example:other"));
 
   expectInvalidRequest(
-    () => registry.registerProvider(exampleProvider({ defaultApi: "example:other" })),
+    () => registry.registerProvider(exampleProvider({ defaultApi: "openai-responses" })),
     t("ai.error.invalidProvider", { id: "example:provider" }),
   );
   expectInvalidRequest(
@@ -173,7 +140,7 @@ test("ai registry: rejects an invalid default protocol and an empty allowlist", 
   expectInvalidRequest(
     () =>
       registry.registerProvider(
-        exampleProvider({ supportedApis: ["example:protocol", "bedrock-converse-stream"] }),
+        exampleProvider({ supportedApis: ["openai-completions", "bedrock-converse-stream"] }),
       ),
     t("ai.error.unknownProtocol", { id: "bedrock-converse-stream" }),
   );
@@ -181,7 +148,6 @@ test("ai registry: rejects an invalid default protocol and an empty allowlist", 
 
 test("ai registry: isolated provider with createPiProvider lazily discovers and sends without editing pi-providers", async () => {
   const registry = createAiRegistry();
-  registry.registerProtocol(openAIChatProtocol);
   let factoryCalls = 0;
 
   registry.registerProvider({

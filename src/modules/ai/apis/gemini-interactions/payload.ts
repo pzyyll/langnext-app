@@ -1,33 +1,15 @@
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
-import type {
-  ImageTextGenerationRequest,
-  ProtocolConnection,
-  ProtocolContext,
-  ProtocolDefinition,
-  RequestOperation,
-  ResolvedRequestTarget,
-  TextGenerationRequest,
-} from "../../contracts/protocol";
+import type { ImageTextGenerationRequest, TextGenerationRequest } from "../../contracts/generation";
 import {
   assignOptionalMaxTokens,
+  GEMINI_INTERACTIONS_API,
   isPlainObject,
-  logProtocolRejection,
-  normalizeCredential,
+  logInteractionsRejection,
+  normalizeGeminiModelId,
   requireCompleteOutput,
   requireGeneratedText,
-  requireModelId,
-} from "../shared";
-import {
-  GEMINI_INTERACTIONS_API,
-  geminiCatalogTarget,
-  geminiRoot,
-  listGeminiModels,
-  normalizeGeminiModelId,
 } from "./shared";
-
-/** Current Gemini Interactions API revision pinned for `steps`-based payloads. */
-export const GEMINI_INTERACTIONS_API_REVISION = "2026-05-20";
 
 function invalidInteraction(): ProviderProtocolError {
   return new ProviderProtocolError("invalid_response", t("protocol.error.unexpectedShape"));
@@ -43,7 +25,7 @@ function geminiStepTypes(payload: Record<string, unknown>): string[] {
 function requireCompletedInteraction(payload: Record<string, unknown>, model?: string): void {
   const partTypes = geminiStepTypes(payload);
   if (Array.isArray(payload.errors) && payload.errors.length > 0) {
-    logProtocolRejection(
+    logInteractionsRejection(
       {
         protocol: GEMINI_INTERACTIONS_API,
         model,
@@ -56,7 +38,7 @@ function requireCompletedInteraction(payload: Record<string, unknown>, model?: s
     throw invalidInteraction();
   }
   if (payload.status === "incomplete") {
-    logProtocolRejection(
+    logInteractionsRejection(
       {
         protocol: GEMINI_INTERACTIONS_API,
         model,
@@ -69,7 +51,7 @@ function requireCompletedInteraction(payload: Record<string, unknown>, model?: s
     requireCompleteOutput(true);
   }
   if (payload.status !== "completed") {
-    logProtocolRejection(
+    logInteractionsRejection(
       {
         protocol: GEMINI_INTERACTIONS_API,
         model,
@@ -106,13 +88,14 @@ function interactionModelOutputParts(payload: Record<string, unknown>): string[]
   return finalOutputStep ? interactionStepTextParts(finalOutputStep) : [];
 }
 
+/** Validates a completed Interaction object and returns generated text from `model_output`. */
 export function extractCompletedInteractionText(
   payload: Record<string, unknown>,
   model?: string,
 ): string {
   requireCompletedInteraction(payload, model);
   if (!Array.isArray(payload.steps)) {
-    logProtocolRejection(
+    logInteractionsRejection(
       {
         protocol: GEMINI_INTERACTIONS_API,
         model,
@@ -125,7 +108,7 @@ export function extractCompletedInteractionText(
   }
   const parts = interactionModelOutputParts(payload);
   if (parts.join("").trim().length === 0) {
-    logProtocolRejection(
+    logInteractionsRejection(
       {
         protocol: GEMINI_INTERACTIONS_API,
         model,
@@ -212,44 +195,3 @@ export function geminiInteractionsImageBody(
   }
   return body;
 }
-
-/**
- * Gemini API wire protocol. It always targets the Interactions API, whatever root the
- * connection uses: a relay must forward that API, and the legacy `generateContent` surface
- * lives in the separate `google-generative-ai` protocol.
- */
-export const geminiProtocol: ProtocolDefinition = {
-  id: GEMINI_INTERACTIONS_API,
-  labelKey: "ai.protocol.gemini",
-  capabilities: { text: true, image: true },
-
-  resolveTarget(
-    connection: ProtocolConnection,
-    operation: RequestOperation,
-  ): ResolvedRequestTarget {
-    if (operation.kind === "catalog") {
-      return geminiCatalogTarget(connection, operation.queryExtras ?? {});
-    }
-
-    requireModelId(operation);
-    const stream = operation.stream === true;
-    const headers: Record<string, string> = {
-      Accept: stream ? "text/event-stream" : "application/json",
-      "Content-Type": "application/json",
-      "Api-Revision": GEMINI_INTERACTIONS_API_REVISION,
-    };
-    const token = normalizeCredential(connection.credential);
-    if (token) {
-      headers["x-goog-api-key"] = token;
-    }
-    return {
-      method: "POST",
-      url: `${geminiRoot(connection.baseUrl)}/v1/interactions`,
-      headers,
-    };
-  },
-
-  async listModels(connection: ProtocolConnection, context: ProtocolContext) {
-    return listGeminiModels(connection, context);
-  },
-};

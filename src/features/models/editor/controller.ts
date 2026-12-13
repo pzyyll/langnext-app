@@ -4,6 +4,7 @@ import { t } from "nsh/i18n";
 import { toast } from "../../../components/ui/toast";
 import type { ProviderDefinition } from "../../../modules/ai/contracts/provider";
 import { aiClient } from "../../../modules/ai/runtime/client";
+import { isExecutableApi } from "../../../modules/ai/runtime/executable-apis";
 import { officialModelNativeApi } from "../../../modules/ai/runtime/pi-providers";
 import { aiRegistry } from "../../../modules/ai/runtime/registry";
 import type { ProviderCredentialMode } from "../../../modules/ai/ui/contracts";
@@ -210,15 +211,8 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       : savedProviderDefinition();
   const providerLabel = () => getProviderTypeLabel(currentPresetId()) ?? currentPresetId();
   const providerPresentation = () => providerSettingsRegistry.find(currentPresetId());
-  const isApiSupported = (provider: ProviderDefinition, api: Api) => {
-    if (!provider.supportedApis.includes(api)) return false;
-    try {
-      aiRegistry.getProtocol(api);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const isApiSupported = (provider: ProviderDefinition, api: Api) =>
+    isExecutableApi(api) && provider.supportedApis.includes(api);
   const providerSupported = () => providerDefinition() !== null;
   const connectionBlocked = () => {
     const provider = providerDefinition();
