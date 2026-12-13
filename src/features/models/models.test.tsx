@@ -1055,3 +1055,111 @@ test("models: configuring a legacy stored model without thinking fields opens wi
   await app.waitFor("id:edit-model-dialog");
   expect(app.shows("id:edit-model-thinking-levels-table")).toBe(false);
 });
+
+test("models: builtin discovery imports bundled chat models with zero HTTP in draft and saved editors", async () => {
+  const app = await open("./__tests__/builtin-app.tsx", {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    network: {},
+  });
+  await app.press("id:nav-models");
+  await app.waitFor("id:models-page");
+
+  await startDraftFromEmptyState(app, "example:builtin");
+
+  expect(app.shows("id:test-connection-button")).toBe(false);
+  expect(app.shows("id:builtin-catalog-note")).toBe(true);
+  expect(app.texts()).toContain("Import built-in models");
+
+  await app.type("id:connection-token-input", "sk-builtin-dummy");
+  await app.press("id:get-models-button");
+  await app.waitFor("id:model-row-builtin-chat");
+
+  expect(app.shows("id:model-row-builtin-claude")).toBe(true);
+  expect(app.shows("id:model-row-builtin-classifier")).toBe(false);
+  expect(app.shows("id:model-row-builtin-image")).toBe(false);
+  expect(app.shows("id:connection-status")).toBe(false);
+  expect(app.texts().some((text) => text.includes("API key not verified"))).toBe(true);
+  expect(app.requests()).toEqual([]);
+
+  await app.press("id:save-channel-button");
+  await app.waitUntil(() => !app.shows("id:cancel-channel-button"));
+
+  expect(app.shows("id:test-connection-button")).toBe(false);
+  expect(app.shows("id:builtin-catalog-note")).toBe(true);
+  expect(app.texts()).toContain("Import built-in models");
+
+  await app.press("id:get-models-button");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("Imported 2 built-in models")),
+  );
+  expect(app.shows("id:connection-status")).toBe(false);
+  expect(app.requests()).toEqual([]);
+});
+
+test("models: remote discovery failure preserves prior models and records sync error without builtin fallback", async () => {
+  const channel: ProviderChannel = {
+    id: "ch-remote-fail",
+    presetId: "openai",
+    displayName: "OpenAI Remote Fail",
+    defaultApi: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    hasCredential: true,
+    enabled: true,
+    sortOrder: 0,
+    revision: 1,
+    insecureHttpConfirmedAt: null,
+    modelsLastSyncedAt: null,
+    modelsLastSyncError: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const existingModel: ProviderModel = {
+    id: "m-existing-openai",
+    providerId: channel.id,
+    modelKey: "gpt-4o",
+    origin: "remote",
+    syncStatus: "active",
+    enabled: true,
+    displayName: "GPT-4o",
+    displayNameOverride: null,
+    apiOverride: null,
+    capabilities: { text: true, image: true, pdf: false, video: false },
+    contextLimit: 128_000,
+    maxTokens: 16_384,
+    reasoning: false,
+    thinkingLevels: [],
+    thinkingLevelMap: null,
+    thinkingLevelsCustomized: false,
+    customThinkingLevelMap: null,
+    lastSeenAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+
+  const app = await openModels({
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PROVIDERS_STORAGE_KEY]: JSON.stringify([channel]),
+      [MODELS_STORAGE_KEY]: JSON.stringify([existingModel]),
+      [credentialStorageKey(channel.id)]: "sk-openai-fail",
+    },
+    network: {
+      "GET https://models.dev/models.json": { status: 404, body: {} },
+      "GET https://api.openai.com/v1/models": { status: 500, body: { error: "down" } },
+    },
+  });
+
+  await app.waitFor("id:model-row-gpt-4o");
+  expect(app.shows("id:test-connection-button")).toBe(true);
+  expect(app.texts()).toContain("Get models");
+
+  await app.press("id:get-models-button");
+  await app.waitUntil(() => app.texts().some((text) => text.startsWith("Sync error:")));
+
+  expect(app.shows("id:model-row-gpt-4o")).toBe(true);
+  expect(app.shows("id:model-row-gpt-4.1")).toBe(false);
+  const storedModels = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  expect(storedModels.map((m) => m.modelKey)).toEqual(["gpt-4o"]);
+});

@@ -1,3 +1,4 @@
+import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
 import type { CatalogIndex } from "../../../services/models-dev/catalog";
 import type {
   CapabilityFlags,
@@ -5,6 +6,7 @@ import type {
   ModelFacts,
   RemoteModelRecord,
 } from "../contracts/model";
+import { normalizePositiveInt } from "../discovery/shared";
 import { officialModelFacts } from "./pi-providers";
 
 /**
@@ -27,20 +29,40 @@ function capabilityFacts(facts: CapabilityFlags): CapabilityFlags {
   };
 }
 
+/** Converts one Pi catalog chat model into normalized Langnext `ModelFacts`. */
+export function factsFromPiModel(model: Model<Api>): ModelFacts {
+  const input = new Set(model.input);
+  return {
+    capabilities: {
+      text: input.has("text"),
+      image: input.has("image"),
+      pdf: false,
+      video: false,
+    },
+    contextLimit: normalizePositiveInt(model.contextWindow),
+    maxTokens: normalizePositiveInt(model.maxTokens),
+    reasoning: model.reasoning,
+    thinkingLevels: model.reasoning ? getSupportedThinkingLevels(model) : [],
+    thinkingLevelMap: model.thinkingLevelMap ? { ...model.thinkingLevelMap } : null,
+  };
+}
+
 /**
- * Turns raw protocol records into complete discovery results. Catalog
- * capabilities win when known; a model the catalog does not describe keeps text
- * only rather than guessing from its name. The endpoint's own token limits win
- * because it describes the deployment.
+ * Turns raw remote or builtin discovery records into complete discovery results.
+ * Channel-matched Pi facts lead when known; missing fields fall back to
+ * `models.dev`, and an undescribed model stays text-only rather than guessing.
  */
 export function enrichDiscoveredModels(
   records: readonly RemoteModelRecord[],
   index: CatalogIndex | null,
   catalogProviderId: string | null,
+  officialFactsByKey?: ReadonlyMap<string, ModelFacts>,
 ): DiscoveredRemoteModel[] {
   return records.map((record) => {
     const facts = index?.lookup(record.modelKey, catalogProviderId) ?? null;
-    const official = officialModelFacts(catalogProviderId, record.modelKey);
+    const official =
+      officialFactsByKey?.get(record.modelKey) ??
+      officialModelFacts(catalogProviderId, record.modelKey);
     return {
       modelKey: record.modelKey,
       displayName: record.displayName,
@@ -61,14 +83,15 @@ export function lookupModelFacts(
   index: CatalogIndex | null,
   modelKey: string,
   catalogProviderId: string | null,
+  officialOverride: ModelFacts | null = null,
 ): ModelFacts | null {
   const facts = index?.lookup(modelKey, catalogProviderId) ?? null;
-  const official = officialModelFacts(catalogProviderId, modelKey);
+  const official = officialOverride ?? officialModelFacts(catalogProviderId, modelKey);
   if (!facts && !official) return null;
   return {
     capabilities: official?.capabilities ?? capabilityFacts(facts!),
-    contextLimit: official?.contextLimit ?? facts!.contextLimit,
-    maxTokens: official?.maxTokens ?? facts!.maxTokens,
+    contextLimit: official?.contextLimit ?? facts?.contextLimit ?? null,
+    maxTokens: official?.maxTokens ?? facts?.maxTokens ?? null,
     reasoning: official?.reasoning ?? false,
     thinkingLevels: official?.thinkingLevels ?? [],
     thinkingLevelMap: official?.thinkingLevelMap ?? null,

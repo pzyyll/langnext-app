@@ -730,6 +730,10 @@ models:
     testing: Testing…
     getModels: Get models
     fetching: Fetching…
+    importBuiltin: Import built-in models
+    importingBuiltin: Importing…
+    importedBuiltin: Imported %{count} built-in models (%{added} added; API key not verified)
+    builtinUnverifiedNotice: Uses the bundled model catalog; importing models does not verify your API key or account permissions.
     connected: Connected (%{count} models reachable)
     connectedOne: Connected (%{count} model reachable)
     synced: Synced %{count} models (%{added} added)
@@ -809,6 +813,7 @@ models:
   error:
     displayNameRequired: Display name is required.
     unsupportedProtocol: Selected API protocol is not supported by this provider.
+    builtinTestUnsupported: Built-in model catalogs cannot test credentials without a billable request.
     invalidBaseUrl: Invalid base URL.
     baseUrlRequired: Base URL is required before testing or fetching models.
     baseUrlInvalid: Enter a valid http:// or https:// base URL.

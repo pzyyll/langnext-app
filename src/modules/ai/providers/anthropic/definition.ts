@@ -1,4 +1,5 @@
 import type { ProviderDefinition } from "../../contracts/provider";
+import { discoverAnthropicModels } from "../../discovery/anthropic";
 
 /** Anthropic provider policy: one fixed Messages protocol. */
 export const anthropicProvider: ProviderDefinition = {
@@ -7,5 +8,6 @@ export const anthropicProvider: ProviderDefinition = {
   supportedApis: ["anthropic-messages"],
   defaultApi: "anthropic-messages",
   defaultBaseUrl: "https://api.anthropic.com",
+  discovery: { kind: "remote", discover: discoverAnthropicModels },
   catalogProviderId: "anthropic",
 };

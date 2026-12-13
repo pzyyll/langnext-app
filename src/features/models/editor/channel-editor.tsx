@@ -24,6 +24,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
     providerLabel,
     providerPresentation,
     providerSupported,
+    usesBuiltinDiscovery,
     currentDisplayName,
     currentEnabled,
     currentDefaultApi,
@@ -329,21 +330,23 @@ export function ChannelEditor(props: ChannelEditorProps) {
                     onPress={() => void handleSaveSaved()}
                   />
                 </If>
-                <Button
-                  testID="test-connection-button"
-                  variant="outline"
-                  size="sm"
-                  accessibilityLabel={
-                    testing() ? t("models.connection.testing") : t("models.connection.test")
-                  }
-                  disabled={testing() || syncing() || connectionBlocked()}
-                  onPress={() => void handleTest()}
-                >
-                  <Icon name="mdi:lightning-bolt-outline" tone="foreground" class="size-3.5" />
-                  <Text class="text-sm font-medium text-foreground">
-                    {testing() ? t("models.connection.testing") : t("models.connection.test")}
-                  </Text>
-                </Button>
+                <If when={!usesBuiltinDiscovery()}>
+                  <Button
+                    testID="test-connection-button"
+                    variant="outline"
+                    size="sm"
+                    accessibilityLabel={
+                      testing() ? t("models.connection.testing") : t("models.connection.test")
+                    }
+                    disabled={testing() || syncing() || connectionBlocked()}
+                    onPress={() => void handleTest()}
+                  >
+                    <Icon name="mdi:lightning-bolt-outline" tone="foreground" class="size-3.5" />
+                    <Text class="text-sm font-medium text-foreground">
+                      {testing() ? t("models.connection.testing") : t("models.connection.test")}
+                    </Text>
+                  </Button>
+                </If>
               </View>
             </View>
 
@@ -369,6 +372,12 @@ export function ChannelEditor(props: ChannelEditorProps) {
               />
             </If>
 
+            <If when={usesBuiltinDiscovery()}>
+              <Text testID="builtin-catalog-note" class="text-xs text-muted-foreground">
+                {t("models.connection.builtinUnverifiedNotice")}
+              </Text>
+            </If>
+
             <If when={saveError() !== null}>
               <Text role="alert" class="text-xs text-destructive">
                 {saveError()}
@@ -381,6 +390,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
               channel={tableChannelView()}
               models={props.mode === "draft" ? props.draft.models() : props.models}
               enabledFilter={props.enabledFilter}
+              builtinDiscovery={usesBuiltinDiscovery()}
               testing={testing()}
               syncing={syncing()}
               disabled={!providerSupported()}

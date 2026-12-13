@@ -5,12 +5,8 @@ import type {
   RequestOperation,
   ResolvedRequestTarget,
 } from "../../contracts/protocol";
-import {
-  decodeOpenAICatalogPage,
-  dedupeRemoteModels,
-  resolveOpenAICatalogTarget,
-  withBearer,
-} from "../openai-common";
+import { discoverOpenAIModels } from "../../discovery/openai";
+import { resolveOpenAICatalogTarget, withBearer } from "../openai-common";
 import { normalizeRequestRoot, requireModelId } from "../shared";
 
 /**
@@ -41,11 +37,6 @@ export const openAIChatProtocol: ProtocolDefinition = {
   },
 
   async listModels(connection: ProtocolConnection, context: ProtocolContext) {
-    const target = resolveOpenAICatalogTarget(connection, { kind: "catalog" });
-    const payload = await context.http.getJson(target, {
-      signal: context.signal,
-      timeoutMs: context.timeoutMs,
-    });
-    return dedupeRemoteModels(decodeOpenAICatalogPage(payload));
+    return discoverOpenAIModels(connection, context);
   },
 };

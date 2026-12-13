@@ -1,11 +1,11 @@
 import type { Api, Model, Provider } from "@earendil-works/pi-ai";
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import { googleProvider } from "@earendil-works/pi-ai/providers/google";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import type { ProviderTypeId } from "../contracts/channel";
 import type { ModelFacts } from "../contracts/model";
+import { factsFromPiModel } from "./model-metadata";
 
 export interface OfficialPiMatch {
   readonly provider: Provider;
@@ -89,23 +89,6 @@ export function resolveOfficialPiProvider(input: {
   return { provider: providerFor(route), model };
 }
 
-function factsFromModel(model: Model<Api>): ModelFacts {
-  const input = new Set(model.input);
-  return {
-    capabilities: {
-      text: input.has("text"),
-      image: input.has("image"),
-      pdf: false,
-      video: false,
-    },
-    contextLimit: model.contextWindow,
-    maxTokens: model.maxTokens,
-    reasoning: model.reasoning,
-    thinkingLevels: model.reasoning ? getSupportedThinkingLevels(model) : [],
-    thinkingLevelMap: model.thinkingLevelMap ? { ...model.thinkingLevelMap } : null,
-  };
-}
-
 /** Official Pi facts used by selection and discovery when the remote/catalog data lacks a field. */
 export function officialModelFacts(
   catalogProviderId: string | null,
@@ -117,7 +100,7 @@ export function officialModelFacts(
   const model = providerFor(route)
     .getModels()
     .find((entry) => entry.id === modelId);
-  return model ? factsFromModel(model) : null;
+  return model ? factsFromPiModel(model) : null;
 }
 
 export function officialModelCatalog(providerTypeId: ProviderTypeId): readonly Model<Api>[] {

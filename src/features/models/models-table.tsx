@@ -73,6 +73,7 @@ interface ModelsTableProps {
   channel: ProviderChannel;
   models: ProviderModel[];
   enabledFilter: ModelsEnabledFilter;
+  builtinDiscovery?: boolean;
   testing: boolean;
   syncing: boolean;
   /** The channel's provider is unavailable: hide actions no registered module can serve. */
@@ -217,14 +218,26 @@ export function ModelsTable(props: ModelsTableProps) {
               variant="outline"
               size="sm"
               accessibilityLabel={
-                props.syncing ? t("models.connection.fetching") : t("models.connection.getModels")
+                props.builtinDiscovery
+                  ? props.syncing
+                    ? t("models.connection.importingBuiltin")
+                    : t("models.connection.importBuiltin")
+                  : props.syncing
+                    ? t("models.connection.fetching")
+                    : t("models.connection.getModels")
               }
               disabled={props.syncing || props.testing || props.connectionBlocked || props.disabled}
               onPress={() => props.onGetModels()}
             >
               <Icon name="mdi:refresh" tone="foreground" class="size-3.5" />
               <Text class="text-sm font-medium text-foreground">
-                {props.syncing ? t("models.connection.fetching") : t("models.connection.getModels")}
+                {props.builtinDiscovery
+                  ? props.syncing
+                    ? t("models.connection.importingBuiltin")
+                    : t("models.connection.importBuiltin")
+                  : props.syncing
+                    ? t("models.connection.fetching")
+                    : t("models.connection.getModels")}
               </Text>
             </Button>
           </View>

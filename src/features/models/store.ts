@@ -582,7 +582,11 @@ async function resolveConnectionRequestParams(
   if (!urlCheck.ok) {
     throw new Error(urlCheck.error ?? t("models.error.invalidBaseUrl"));
   }
-  if (!urlCheck.normalizedBaseUrl && !provider.defaultBaseUrl) {
+  if (
+    !urlCheck.normalizedBaseUrl &&
+    !provider.defaultBaseUrl &&
+    !(action === "fetch" && provider.discovery?.kind === "builtin")
+  ) {
     throw new Error(t("models.error.baseUrlRequired"));
   }
   if (urlCheck.isInsecureHttp && !snapshot.allowInsecureHttp) {

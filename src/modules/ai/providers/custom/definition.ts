@@ -14,5 +14,6 @@ export const customProvider: ProviderDefinition = {
   ],
   defaultApi: "openai-completions",
   defaultBaseUrl: null,
+  discovery: { kind: "remote" },
   catalogProviderId: null,
 };

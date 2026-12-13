@@ -232,6 +232,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       (model) => model.apiOverride !== null && !isApiSupported(provider, model.apiOverride),
     );
   };
+  const usesBuiltinDiscovery = () => providerDefinition()?.discovery?.kind === "builtin";
   const hasUnsupportedConfiguration = () =>
     !providerSupported() || connectionBlocked() || unsupportedModels().length > 0;
   const currentDisplayName = () =>
@@ -570,7 +571,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
   };
 
   const handleTest = async () => {
-    if (testing() || syncing() || connectionBlocked()) return;
+    if (testing() || syncing() || connectionBlocked() || usesBuiltinDiscovery()) return;
     const snapshot = buildConnectionSnapshot();
     const request = startConnectionRequest();
     testing.set(true);
@@ -611,19 +612,29 @@ export function createChannelEditorController(props: ChannelEditorProps) {
         if (!request.isCurrent()) return;
         const summary = props.draft.applyDiscoveredModels(discovered);
         toast.success(
-          t("models.connection.synced", {
-            count: summary.discoveredCount,
-            added: summary.addedCount,
-          }),
+          t(
+            usesBuiltinDiscovery()
+              ? "models.connection.importedBuiltin"
+              : "models.connection.synced",
+            {
+              count: summary.discoveredCount,
+              added: summary.addedCount,
+            },
+          ),
         );
       } else {
         const summary = await syncChannelModels(props.channel.id, snapshot, request.signal);
         if (!request.isCurrent()) return;
         toast.success(
-          t("models.connection.synced", {
-            count: summary.discoveredCount,
-            added: summary.addedCount,
-          }),
+          t(
+            usesBuiltinDiscovery()
+              ? "models.connection.importedBuiltin"
+              : "models.connection.synced",
+            {
+              count: summary.discoveredCount,
+              added: summary.addedCount,
+            },
+          ),
         );
       }
     } catch (error) {
@@ -737,6 +748,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
     providerLabel,
     providerPresentation,
     providerSupported,
+    usesBuiltinDiscovery,
     currentDisplayName,
     currentEnabled,
     currentDefaultApi,

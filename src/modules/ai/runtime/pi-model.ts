@@ -181,6 +181,18 @@ interface PiBinding {
   ) => AssistantMessageEventStream;
 }
 
+export const EXECUTABLE_APIS: readonly Api[] = [
+  "openai-completions",
+  "openai-responses",
+  "anthropic-messages",
+  GEMINI_INTERACTIONS_API,
+  "google-generative-ai",
+];
+
+export function isExecutableApi(api: Api): boolean {
+  return EXECUTABLE_APIS.includes(api);
+}
+
 function apiBinding(api: Api): PiBinding | null {
   if (api === "openai-completions") {
     return {

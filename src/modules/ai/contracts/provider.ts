@@ -1,7 +1,8 @@
 import type { Api } from "@earendil-works/pi-ai";
 import type { TranslationKey } from "nsh/i18n";
 import type { ProviderTypeId } from "./channel";
-import type { ProtocolId, RequestOperation } from "./protocol";
+import type { ProviderDiscoveryStrategy } from "./discovery";
+import type { RequestOperation } from "./protocol";
 
 /** Input for an optional provider root-path policy. It receives no credential. */
 export interface ProviderBaseUrlInput {
@@ -20,8 +21,8 @@ export interface ProviderDefinition {
   supportedApis: readonly Api[];
   defaultApi: Api;
   defaultBaseUrl: string | null;
-  /** Fixed discovery protocol; omit it to use the selected default protocol. */
-  catalogProtocolId?: ProtocolId | null;
+  /** Catalog discovery strategy; defaults to remote discovery selected by `api`. */
+  discovery?: ProviderDiscoveryStrategy;
   /** models.dev provider ID, or `null` for model-ID-only lookup. */
   catalogProviderId: string | null;
   resolveBaseUrl?: (input: ProviderBaseUrlInput) => string;

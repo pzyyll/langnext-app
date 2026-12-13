@@ -8,6 +8,7 @@ import {
   setIntegrationRegistry,
 } from "../framework/integrations";
 import { initializeIntegrations } from "./integrations-setup";
+import { discoverOpenAIModels } from "../modules/ai/discovery/openai";
 import { aiRegistry } from "../modules/ai/runtime/registry";
 import { providerSettingsRegistry } from "../modules/ai/ui/registry";
 import { initializeAiModules } from "./ai-setup";
@@ -33,7 +34,10 @@ test("ai setup: initializing twice keeps one ordered built-in set", () => {
   expect(
     providerSettingsRegistry.list().map((presentation) => presentation.providerTypeId),
   ).toEqual(["openai", "gemini", "anthropic", "deepseek", "custom"]);
-  expect(aiRegistry.getProvider("deepseek").catalogProtocolId).toBe("openai-completions");
+  expect(aiRegistry.getProvider("deepseek").discovery).toEqual({
+    kind: "remote",
+    discover: discoverOpenAIModels,
+  });
   expect(aiRegistry.getProvider("gemini").labelKey).toBe("models.preset.gemini");
 });
 

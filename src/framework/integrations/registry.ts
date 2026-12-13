@@ -211,18 +211,6 @@ export function createIntegrationRegistry(): IntegrationRegistry {
           message: t("framework.integration.invalidProvider", { id }),
         });
       }
-      const catalogProtocolId = provider.catalogProtocolId;
-      if (catalogProtocolId != null && !protocols.has(catalogProtocolId)) {
-        found.push({
-          code: "unknown_protocol",
-          axis: "provider",
-          id,
-          message: t("framework.integration.unknownProtocol", {
-            id,
-            protocol: catalogProtocolId,
-          }),
-        });
-      }
       if (!presentations.has(id)) {
         found.push({
           code: "missing_presentation",

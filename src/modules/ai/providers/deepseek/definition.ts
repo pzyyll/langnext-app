@@ -1,9 +1,10 @@
 import type { ProviderDefinition } from "../../contracts/provider";
+import { discoverOpenAIModels } from "../../discovery/openai";
 import { normalizeRequestRoot } from "../../protocols/shared";
 
 /**
- * DeepSeek provider policy. Its catalog stays fixed to Chat Completions even
- * when Messages is selected, and Messages keeps its `/anthropic` path segment.
+ * DeepSeek provider policy. Its catalog stays fixed to OpenAI-style `GET /models`
+ * even when Messages is selected, and Messages keeps its `/anthropic` path segment.
  */
 export const deepseekProvider: ProviderDefinition = {
   id: "deepseek",
@@ -11,7 +12,7 @@ export const deepseekProvider: ProviderDefinition = {
   supportedApis: ["openai-completions", "openai-responses", "anthropic-messages"],
   defaultApi: "openai-completions",
   defaultBaseUrl: "https://api.deepseek.com",
-  catalogProtocolId: "openai-completions",
+  discovery: { kind: "remote", discover: discoverOpenAIModels },
   catalogProviderId: "deepseek",
   resolveBaseUrl({ baseUrl, api, operation }) {
     if (operation.kind !== "model" || api !== "anthropic-messages") {

@@ -53,19 +53,17 @@ export function resolveOperation(
     throw unsupportedProtocol();
   }
 
-  const api =
-    operation.kind === "catalog" && provider.catalogProtocolId
-      ? provider.catalogProtocolId
-      : input.api;
+  const api = input.api;
   const protocol = registry.getProtocol(api);
 
+  const isBuiltinCatalog = operation.kind === "catalog" && provider.discovery?.kind === "builtin";
   const root = normalizedRoot(input.baseUrl) ?? normalizedRoot(provider.defaultBaseUrl);
-  if (!root) {
+  if (!root && !isBuiltinCatalog) {
     throw new ProviderProtocolError("invalid_request", t("models.error.baseUrlRequired"));
   }
 
-  let baseUrl = root;
-  if (provider.resolveBaseUrl) {
+  let baseUrl = root ?? "";
+  if (root && provider.resolveBaseUrl) {
     const adjusted = provider.resolveBaseUrl({ baseUrl: root, api, operation });
     assertSameOrigin(root, adjusted);
     baseUrl = normalizedRoot(adjusted) ?? root;

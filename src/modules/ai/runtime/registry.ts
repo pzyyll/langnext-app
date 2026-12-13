@@ -85,10 +85,6 @@ export function createAiRegistry(): AiRegistry {
     if (!allowed.includes(definition.defaultApi)) {
       throw invalidProvider(id);
     }
-    const catalogProtocolId = definition.catalogProtocolId;
-    if (catalogProtocolId != null && !protocols.has(catalogProtocolId)) {
-      throw invalidRequest(t("ai.error.unknownProtocol", { id: catalogProtocolId }));
-    }
 
     providers.set(id, definition);
   }
@@ -140,10 +136,6 @@ export const aiRegistry: AiRegistry = {
     }
     if (!allowed.includes(definition.defaultApi)) {
       throw invalidRequest(t("ai.error.invalidProvider", { id }));
-    }
-    const catalogProtocolId = definition.catalogProtocolId;
-    if (catalogProtocolId != null && registry.find("protocol", catalogProtocolId) === null) {
-      throw invalidRequest(t("ai.error.unknownProtocol", { id: catalogProtocolId }));
     }
     registry.registerProvider(definition);
   },

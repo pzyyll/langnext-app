@@ -135,7 +135,6 @@ test("integration registry: diagnostics report cross-axis inconsistencies", () =
   registry.registerProvider(
     exampleProvider({
       supportedApis: ["example:protocol", "example:missing"],
-      catalogProtocolId: "example:catalog-missing",
     }),
   );
   registry.registerCapability(exampleChannel("orphan", "audio" as unknown as CapabilityId));

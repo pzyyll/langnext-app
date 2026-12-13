@@ -1,10 +1,10 @@
 import type { ProviderDefinition } from "../../contracts/provider";
+import { discoverGoogleModels } from "../../discovery/google";
 import { GEMINI_INTERACTIONS_API } from "../../protocols/gemini/shared";
 
 /**
- * Gemini provider policy: the official root, two wire protocols, and the `google` catalog
- * mapping. Interactions stays the default; `google-generative-ai` lets a relay that only speaks
- * `generateContent` back the same channel.
+ * Gemini provider policy: the official root, two wire APIs sharing Google catalog
+ * discovery, and the `google` models.dev mapping.
  */
 export const geminiProvider: ProviderDefinition = {
   id: "gemini",
@@ -12,5 +12,6 @@ export const geminiProvider: ProviderDefinition = {
   supportedApis: [GEMINI_INTERACTIONS_API, "google-generative-ai"],
   defaultApi: GEMINI_INTERACTIONS_API,
   defaultBaseUrl: "https://generativelanguage.googleapis.com",
+  discovery: { kind: "remote", discover: discoverGoogleModels },
   catalogProviderId: "google",
 };

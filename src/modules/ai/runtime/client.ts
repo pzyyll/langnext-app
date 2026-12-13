@@ -3,22 +3,28 @@ import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
 import { loadCatalog, type CatalogIndex } from "../../../services/models-dev/catalog";
 import type { ProviderTypeId } from "../contracts/channel";
+import type { DiscoveryContext, RemoteDiscoveryFn } from "../contracts/discovery";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { DiscoveredRemoteModel, ModelFacts } from "../contracts/model";
 import type {
   ImageTextGenerationRequest,
   JsonHttpClient,
-  ProtocolContext,
   ResolvedRequestTarget,
   RequestOperation,
   TextGenerationRequest,
 } from "../contracts/protocol";
+import { anthropicCatalogTarget, discoverAnthropicModels } from "../discovery/anthropic";
+import { discoverBuiltinModels, findBuiltinModelFacts } from "../discovery/builtin";
+import { discoverGoogleModels, googleCatalogTarget } from "../discovery/google";
+import { discoverOpenAIModels, openAICatalogTarget } from "../discovery/openai";
+import { GEMINI_INTERACTIONS_API } from "../protocols/gemini/shared";
 import { resolveOperation, unsupportedProtocol } from "./route";
 import { createJsonHttpClient, jsonHttp } from "./http";
 import { enrichDiscoveredModels, lookupModelFacts } from "./model-metadata";
 import { aiRegistry, type AiRegistry } from "./registry";
 import { createPiChatGeneration } from "./pi-generation";
-import { officialModelFacts } from "./pi-providers";
+import { isExecutableApi } from "./pi-model";
+import { officialModelCatalog, officialModelFacts } from "./pi-providers";
 
 export interface AiClientInput {
   providerTypeId: ProviderTypeId;
@@ -96,6 +102,33 @@ function cancelledError(): ProviderProtocolError {
   return new ProviderProtocolError("cancelled", t("protocol.error.cancelled"));
 }
 
+function remoteDiscoveryForApi(api: Api): RemoteDiscoveryFn {
+  if (api === "openai-completions" || api === "openai-responses") {
+    return discoverOpenAIModels;
+  }
+  if (api === "anthropic-messages") {
+    return discoverAnthropicModels;
+  }
+  if (api === "google-generative-ai" || api === GEMINI_INTERACTIONS_API) {
+    return discoverGoogleModels;
+  }
+  throw unsupportedProtocol();
+}
+
+function catalogTargetForRemote(
+  discover: RemoteDiscoveryFn,
+  connection: { baseUrl: string; credential: string | null },
+  extras?: Record<string, string>,
+): ResolvedRequestTarget {
+  if (discover === discoverAnthropicModels) {
+    return anthropicCatalogTarget(connection, extras);
+  }
+  if (discover === discoverGoogleModels) {
+    return googleCatalogTarget(connection, extras);
+  }
+  return openAICatalogTarget(connection, extras);
+}
+
 export function createAiClient(options: AiClientOptions): AiClient {
   const { registry, http } = options;
   const privateHttp = options.privateHttp ?? createJsonHttpClient({ privatePayloads: true });
@@ -106,7 +139,7 @@ export function createAiClient(options: AiClientOptions): AiClient {
     privatePayloads: options.privatePayloads,
   });
 
-  function callContext(callOptions: AiClientCallOptions): ProtocolContext {
+  function callContext(callOptions: AiClientCallOptions): DiscoveryContext {
     return {
       http: callOptions.privatePayloads === true ? privateHttp : http,
       signal: callOptions.signal,
@@ -126,24 +159,63 @@ export function createAiClient(options: AiClientOptions): AiClient {
   return {
     resolveRequestTarget(input, operation) {
       const resolved = resolveOperation(registry, input, operation);
+      if (resolved.operation.kind === "catalog") {
+        if (resolved.provider.discovery?.kind === "builtin") {
+          throw new ProviderProtocolError(
+            "invalid_request",
+            t("models.error.builtinTestUnsupported"),
+          );
+        }
+        const discover = resolved.provider.discovery?.discover ?? remoteDiscoveryForApi(input.api);
+        return catalogTargetForRemote(
+          discover,
+          resolved.connection,
+          resolved.operation.queryExtras,
+        );
+      }
       return resolved.protocol.resolveTarget(resolved.connection, resolved.operation);
     },
 
     async testConnection(input, callOptions = {}) {
       const resolved = resolveOperation(registry, input, { kind: "catalog" });
-      const models = await resolved.protocol.listModels(
-        resolved.connection,
-        callContext(callOptions),
-      );
+      if (resolved.provider.discovery?.kind === "builtin") {
+        throw new ProviderProtocolError(
+          "invalid_request",
+          t("models.error.builtinTestUnsupported"),
+        );
+      }
+      const discover = resolved.provider.discovery?.discover ?? remoteDiscoveryForApi(input.api);
+      const models = await discover(resolved.connection, callContext(callOptions));
       return { modelCount: models.length };
     },
 
     async discoverModels(input, callOptions = {}) {
       const resolved = resolveOperation(registry, input, { kind: "catalog" });
-      const records = await resolved.protocol.listModels(
-        resolved.connection,
-        callContext(callOptions),
-      );
+      if (resolved.provider.discovery?.kind === "builtin") {
+        const rawModels = resolved.provider.discovery.getModels
+          ? resolved.provider.discovery.getModels()
+          : officialModelCatalog(resolved.provider.id);
+        const { records, factsByKey } = discoverBuiltinModels({
+          models: rawModels,
+          supportedApis: resolved.provider.supportedApis,
+          isExecutableApi,
+        });
+        if (callOptions.signal?.aborted) throw cancelledError();
+        const needsCatalog =
+          Boolean(resolved.provider.catalogProviderId) &&
+          records.some((record) => record.contextLimit === null || record.maxTokens === null);
+        const index = needsCatalog ? await loadCatalogSafely() : null;
+        if (callOptions.signal?.aborted) throw cancelledError();
+        return enrichDiscoveredModels(
+          records,
+          index,
+          resolved.provider.catalogProviderId,
+          factsByKey,
+        );
+      }
+
+      const discover = resolved.provider.discovery?.discover ?? remoteDiscoveryForApi(input.api);
+      const records = await discover(resolved.connection, callContext(callOptions));
       if (callOptions.signal?.aborted) throw cancelledError();
       const needsCatalog = records.some(
         (record) =>
@@ -156,6 +228,22 @@ export function createAiClient(options: AiClientOptions): AiClient {
 
     async resolveModelFacts(input) {
       const provider = registry.getProvider(input.providerTypeId);
+      if (provider.discovery?.kind === "builtin") {
+        const rawModels = provider.discovery.getModels
+          ? provider.discovery.getModels()
+          : officialModelCatalog(provider.id);
+        const official = findBuiltinModelFacts(
+          rawModels,
+          input.modelKey,
+          provider.supportedApis,
+          isExecutableApi,
+        );
+        const needsCatalog =
+          official === null || official.contextLimit === null || official.maxTokens === null;
+        const index = needsCatalog && provider.catalogProviderId ? await loadCatalogSafely() : null;
+        return lookupModelFacts(index, input.modelKey, provider.catalogProviderId, official);
+      }
+
       const official = officialModelFacts(provider.catalogProviderId, input.modelKey);
       const index = official ? null : await loadCatalogSafely();
       return lookupModelFacts(index, input.modelKey, provider.catalogProviderId);

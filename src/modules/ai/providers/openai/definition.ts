@@ -1,4 +1,5 @@
 import type { ProviderDefinition } from "../../contracts/provider";
+import { discoverOpenAIModels } from "../../discovery/openai";
 
 /** OpenAI provider policy: Chat Completions and Responses over the official root. */
 export const openaiProvider: ProviderDefinition = {
@@ -7,5 +8,6 @@ export const openaiProvider: ProviderDefinition = {
   supportedApis: ["openai-completions", "openai-responses"],
   defaultApi: "openai-responses",
   defaultBaseUrl: "https://api.openai.com/v1",
+  discovery: { kind: "remote", discover: discoverOpenAIModels },
   catalogProviderId: "openai",
 };

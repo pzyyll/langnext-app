@@ -162,13 +162,3 @@ test("ai registry: rejects an invalid default protocol and an empty allowlist", 
     t("ai.error.invalidProvider", { id: "example:provider" }),
   );
 });
-
-test("ai registry: rejects an unregistered fixed catalog protocol", () => {
-  const registry = createAiRegistry();
-  registry.registerProtocol(exampleProtocol());
-
-  expectInvalidRequest(
-    () => registry.registerProvider(exampleProvider({ catalogProtocolId: "example:chat" })),
-    t("ai.error.unknownProtocol", { id: "example:chat" }),
-  );
-});

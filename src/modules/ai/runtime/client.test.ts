@@ -938,6 +938,224 @@ test("provider routing: Custom without base URL rejects instead of falling back"
   ).toThrow("Base URL is required");
 });
 
+test("discovery: one remote strategy serves multiple generation APIs and never falls back to builtin on failure", async () => {
+  const dsHarness = createBuiltInHarness(async (url) => {
+    if (url.endsWith("/models")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: "deepseek-chat" }] }),
+      };
+    }
+    return anthropicSse("Bonjour");
+  });
+
+  const dsModels = await dsHarness.client.discoverModels({
+    providerTypeId: "deepseek",
+    api: "anthropic-messages",
+    baseUrl: null,
+    credential: "sk-ds",
+  });
+  expect(dsModels.map((m) => m.modelKey)).toEqual(["deepseek-chat"]);
+  const dsText = await dsHarness.client.generateText(
+    {
+      providerTypeId: "deepseek",
+      api: "anthropic-messages",
+      baseUrl: null,
+      credential: "sk-ds",
+    },
+    { modelId: "deepseek-chat", system: "Sys", user: "Hi" },
+  );
+  expect(dsText).toBe("Bonjour");
+  expect(dsHarness.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+    "GET https://api.deepseek.com/models",
+    "POST https://api.deepseek.com/anthropic/v1/messages",
+  ]);
+
+  const customHarness = createBuiltInHarness(async (url) => {
+    if (url.includes("/v1beta/models")) {
+      return { ok: true, status: 200, json: async () => ({ models: [{ name: "models/gem" }] }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ data: [{ id: "custom-a" }] }) };
+  });
+  await customHarness.client.discoverModels({
+    providerTypeId: "custom",
+    api: "openai-responses",
+    baseUrl: "https://relay.example.test/v1",
+    credential: "sk",
+  });
+  await customHarness.client.discoverModels({
+    providerTypeId: "custom",
+    api: "anthropic-messages",
+    baseUrl: "https://relay.example.test",
+    credential: "sk-ant",
+  });
+  await customHarness.client.discoverModels({
+    providerTypeId: "custom",
+    api: "gemini-interactions",
+    baseUrl: "https://relay.example.test",
+    credential: "AIza",
+  });
+  expect(customHarness.requests.map((r) => r.url)).toEqual([
+    "https://relay.example.test/v1/models",
+    "https://relay.example.test/v1/models",
+    "https://relay.example.test/v1beta/models?key=AIza",
+  ]);
+
+  const failingOpenAI = createBuiltInHarness(async () => ({
+    ok: false,
+    status: 500,
+    json: async () => ({ error: "down" }),
+  }));
+  await expectClientError(
+    () =>
+      failingOpenAI.client.discoverModels({
+        providerTypeId: "openai",
+        api: "openai-responses",
+        baseUrl: null,
+        credential: "sk",
+      }),
+    { kind: "server", message: t("protocol.error.server", { status: 500 }) },
+  );
+});
+
+test("discovery: builtin catalog mode returns chat models with zero HTTP and rejects testConnection", async () => {
+  const requests: string[] = [];
+  const registry = createAiRegistry();
+  registry.registerProtocol(openAIChatProtocol);
+  registry.registerProtocol(anthropicProtocol);
+  registry.registerProvider({
+    id: "example:builtin",
+    labelKey: "models.preset.custom",
+    supportedApis: ["openai-completions", "anthropic-messages"],
+    defaultApi: "openai-completions",
+    defaultBaseUrl: "https://builtin.example.test/go",
+    catalogProviderId: null,
+    discovery: {
+      kind: "builtin",
+      getModels: () => [
+        {
+          id: "builtin-chat",
+          name: "Builtin Chat",
+          api: "openai-completions",
+          provider: "example:builtin",
+          baseUrl: "https://builtin.example.test/go/openai/v1",
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 64_000,
+          maxTokens: 4_096,
+          reasoning: false,
+        },
+        {
+          id: "builtin-claude",
+          name: "Builtin Claude",
+          api: "anthropic-messages",
+          provider: "example:builtin",
+          baseUrl: "https://builtin.example.test/go/anthropic",
+          input: ["text", "image"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 200_000,
+          maxTokens: 8_192,
+          reasoning: true,
+        },
+        {
+          id: "unsupported-api-chat",
+          name: "Excluded Api",
+          api: "openai-responses",
+          provider: "example:builtin",
+          baseUrl: "https://builtin.example.test/go/openai/v1",
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 64_000,
+          maxTokens: 4_096,
+          reasoning: false,
+        },
+        {
+          id: "unintegrated-bedrock-chat",
+          name: "Bedrock Chat",
+          api: "bedrock-converse-stream",
+          provider: "example:builtin",
+          baseUrl: "https://builtin.example.test",
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 64_000,
+          maxTokens: 4_096,
+          reasoning: false,
+        },
+        {
+          id: "builtin-classifier",
+          type: "classifier",
+          name: "Classifier",
+          api: "typesafe-system-one",
+          provider: "example:builtin",
+          baseUrl: "https://builtin.example.test",
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 8_192,
+        },
+        {
+          id: "builtin-image",
+          type: "image",
+          name: "Image Gen",
+          api: "openai-images",
+          provider: "example:builtin",
+          baseUrl: "https://builtin.example.test",
+          input: ["text"],
+          output: ["image"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        },
+      ],
+    },
+  });
+
+  const fetchImpl: FetchLike = async (url) => {
+    requests.push(url);
+    throw new Error(`unexpected request: ${url}`);
+  };
+  const client = createAiClient({
+    registry,
+    http: createJsonHttpClient({ fetchImpl }),
+    fetchImpl,
+  });
+
+  const discovered = await client.discoverModels({
+    providerTypeId: "example:builtin",
+    api: "openai-completions",
+    baseUrl: null,
+    credential: "sk-dummy",
+  });
+  expect(requests).toEqual([]);
+  expect(discovered.map((m) => m.modelKey)).toEqual(["builtin-chat", "builtin-claude"]);
+  expect(discovered[0]).toMatchObject({
+    modelKey: "builtin-chat",
+    displayName: "Builtin Chat",
+    contextLimit: 64_000,
+    maxTokens: 4_096,
+    capabilities: { text: true, image: false, pdf: false, video: false },
+    reasoning: false,
+  });
+  expect(discovered[1]).toMatchObject({
+    modelKey: "builtin-claude",
+    displayName: "Builtin Claude",
+    contextLimit: 200_000,
+    maxTokens: 8_192,
+    capabilities: { text: true, image: true, pdf: false, video: false },
+    reasoning: true,
+  });
+
+  await expectClientError(
+    () =>
+      client.testConnection({
+        providerTypeId: "example:builtin",
+        api: "openai-completions",
+        baseUrl: null,
+        credential: "sk-dummy",
+      }),
+    { kind: "invalid_request", message: t("models.error.builtinTestUnsupported") },
+  );
+  expect(requests).toEqual([]);
+});
+
 test("text generation: Chat Completions returns Bonjour from model endpoint", async () => {
   const harness = createBuiltInHarness(async () => ({
     ok: true,
