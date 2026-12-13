@@ -3,7 +3,11 @@ import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import type { DiscoveredRemoteModel } from "../../modules/ai/contracts/model";
 import type { ModelFacts } from "../../modules/ai/contracts/model";
-import { effectiveThinkingFacts } from "../../modules/ai/runtime/thinking-levels";
+import {
+  effectiveThinkingFacts,
+  normalizeThinkingLevelMap,
+  normalizeThinkingLevels,
+} from "../../modules/ai/runtime/thinking-levels";
 import { aiClient, type AiClientInput } from "../../modules/ai/runtime/client";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { createLogger } from "../../services/log";
@@ -100,6 +104,20 @@ function parseJsonArray<T>(raw: string | null): T[] {
   }
 }
 
+/** Backfills optional fields that may be absent in stored `models.v2.items` snapshots. */
+function normalizeStoredModel(raw: ProviderModel): ProviderModel {
+  return {
+    ...raw,
+    contextLimit: typeof raw.contextLimit === "number" ? raw.contextLimit : null,
+    maxTokens: typeof raw.maxTokens === "number" ? raw.maxTokens : null,
+    reasoning: typeof raw.reasoning === "boolean" ? raw.reasoning : false,
+    thinkingLevels: normalizeThinkingLevels(raw.thinkingLevels),
+    thinkingLevelMap: normalizeThinkingLevelMap(raw.thinkingLevelMap),
+    thinkingLevelsCustomized: raw.thinkingLevelsCustomized === true,
+    customThinkingLevelMap: normalizeThinkingLevelMap(raw.customThinkingLevelMap),
+  };
+}
+
 function sortChannels(list: ProviderChannel[]): ProviderChannel[] {
   return [...list].sort((a, b) => a.sortOrder - b.sortOrder);
 }
@@ -158,7 +176,7 @@ export async function loadModelsState(): Promise<void> {
     ]);
 
     const sortedProviders = sortChannels(parseJsonArray<ProviderChannel>(providersRaw));
-    const loadedModels = parseJsonArray<ProviderModel>(modelsRaw);
+    const loadedModels = parseJsonArray<ProviderModel>(modelsRaw).map(normalizeStoredModel);
     const filterValue = isEnabledFilter(filterRaw) ? filterRaw : "all";
 
     batch(() => {

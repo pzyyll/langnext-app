@@ -96,18 +96,17 @@ export function effectiveThinkingFacts(
   thinkingLevels: ModelThinkingLevel[];
   thinkingLevelMap: ThinkingLevelMap | null;
 } {
-  if (model.thinkingLevelsCustomized && model.customThinkingLevelMap !== null) {
+  const customMap = model.customThinkingLevelMap ?? null;
+  if (model.thinkingLevelsCustomized && customMap !== null) {
     const thinkingLevels = MODEL_THINKING_LEVELS.filter(
-      (level) =>
-        model.customThinkingLevelMap?.[level] !== undefined &&
-        model.customThinkingLevelMap[level] !== null,
+      (level) => customMap[level] !== undefined && customMap[level] !== null,
     );
     if (thinkingLevels.length === 0) {
       return { reasoning: false, thinkingLevels: [], thinkingLevelMap: null };
     }
     const thinkingLevelMap: ThinkingLevelMap = {};
     for (const level of MODEL_THINKING_LEVELS) {
-      const value = model.customThinkingLevelMap[level];
+      const value = customMap[level];
       if (value === null) {
         thinkingLevelMap[level] = null;
       } else if (typeof value === "string") {

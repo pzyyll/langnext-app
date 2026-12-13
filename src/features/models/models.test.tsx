@@ -1002,3 +1002,63 @@ test("model editor: validates thinking level values per protocol, focuses invali
     medium: "vendor_fast",
   });
 }, 120000);
+
+test("models: configuring a legacy stored model without thinking fields opens without crashing", async () => {
+  const legacyDeepSeekChannel: ProviderChannel = {
+    id: "ch-deepseek-legacy",
+    presetId: "deepseek",
+    displayName: "DeepSeek Legacy",
+    adapterId: "openai-compatible",
+    baseUrl: "https://api.deepseek.com",
+    hasCredential: true,
+    enabled: true,
+    sortOrder: 0,
+    revision: 1,
+    insecureHttpConfirmedAt: null,
+    modelsLastSyncedAt: null,
+    modelsLastSyncError: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  // Stored records from earlier app versions may omit thinking fields completely.
+  const legacyModelRecord = {
+    id: "m-ds-flash-legacy",
+    providerId: legacyDeepSeekChannel.id,
+    modelKey: "deepseek-flash",
+    sourceAdapterId: "openai-compatible",
+    origin: "remote",
+    syncStatus: "active",
+    enabled: true,
+    displayName: "deepseek-flash",
+    displayNameOverride: null,
+    apiTypeOverride: null,
+    capabilities: { text: true, image: false, pdf: false, video: false },
+    contextLimit: null,
+    maxTokens: null,
+    lastSeenAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+
+  const app = await openModels({
+    ...viewport,
+    storage: {
+      [PROVIDERS_STORAGE_KEY]: JSON.stringify([legacyDeepSeekChannel]),
+      [MODELS_STORAGE_KEY]: JSON.stringify([legacyModelRecord]),
+      [credentialStorageKey(legacyDeepSeekChannel.id)]: "sk-deepseek-legacy",
+    },
+  });
+
+  await app.waitFor("id:configure-model-deepseek-flash");
+  await app.press("id:configure-model-deepseek-flash");
+  await app.waitFor("id:edit-model-dialog");
+  expect(app.shows("id:edit-model-thinking-levels-switch")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-levels-table")).toBe(false);
+
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  await app.press("id:configure-model-deepseek-flash");
+  await app.waitFor("id:edit-model-dialog");
+  expect(app.shows("id:edit-model-thinking-levels-table")).toBe(false);
+});

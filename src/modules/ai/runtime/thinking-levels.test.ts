@@ -116,3 +116,47 @@ test("an uncataloged model with built-in reasoning=false honors its custom think
     thinkingLevelMap: {},
   });
 });
+
+test("effectiveThinkingFacts safely handles omitted or undefined thinking fields on legacy records", () => {
+  expect(
+    effectiveThinkingFacts({
+      reasoning: false,
+      thinkingLevels: undefined,
+      thinkingLevelMap: undefined,
+      thinkingLevelsCustomized: undefined,
+      customThinkingLevelMap: undefined,
+    } as unknown as Parameters<typeof effectiveThinkingFacts>[0]),
+  ).toEqual({
+    reasoning: false,
+    thinkingLevels: [],
+    thinkingLevelMap: null,
+  });
+
+  expect(
+    effectiveThinkingFacts({
+      reasoning: false,
+      thinkingLevels: undefined,
+      thinkingLevelMap: undefined,
+      thinkingLevelsCustomized: true,
+      customThinkingLevelMap: undefined,
+    } as unknown as Parameters<typeof effectiveThinkingFacts>[0]),
+  ).toEqual({
+    reasoning: false,
+    thinkingLevels: [],
+    thinkingLevelMap: null,
+  });
+
+  expect(
+    effectiveThinkingFacts({
+      reasoning: true,
+      thinkingLevels: undefined,
+      thinkingLevelMap: undefined,
+      thinkingLevelsCustomized: undefined,
+      customThinkingLevelMap: undefined,
+    } as unknown as Parameters<typeof effectiveThinkingFacts>[0]),
+  ).toEqual({
+    reasoning: true,
+    thinkingLevels: [],
+    thinkingLevelMap: null,
+  });
+});

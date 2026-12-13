@@ -43,7 +43,10 @@ export function createBuiltInThinkingLevelRows(model: ProviderModel): ThinkingLe
 }
 
 /** Restores a saved custom table; an empty value keeps its Pi-native conversion. */
-export function restoreThinkingLevelRows(map: ThinkingLevelMap): ThinkingLevelRow[] {
+export function restoreThinkingLevelRows(
+  map: ThinkingLevelMap | null | undefined,
+): ThinkingLevelRow[] {
+  if (!map) return [];
   return MODEL_THINKING_LEVELS.filter((level) => typeof map[level] === "string").map((level) => ({
     id: crypto.randomUUID(),
     level,

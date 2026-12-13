@@ -94,16 +94,16 @@ export function EditModelDialog(props: EditModelDialogProps) {
       capImage.set(caps.image);
       capPdf.set(caps.pdf);
       capVideo.set(caps.video);
-      contextLimit.set(model.contextLimit !== null ? String(model.contextLimit) : "");
-      maxTokens.set(model.maxTokens !== null ? String(model.maxTokens) : "");
-      thinkingCustomized.set(model.thinkingLevelsCustomized);
-      thinkingInitialized.set(
-        model.customThinkingLevelMap !== null || model.thinkingLevelsCustomized,
-      );
+      contextLimit.set(model.contextLimit != null ? String(model.contextLimit) : "");
+      maxTokens.set(model.maxTokens != null ? String(model.maxTokens) : "");
+      const customMap = model.customThinkingLevelMap ?? null;
+      const customized = Boolean(model.thinkingLevelsCustomized);
+      thinkingCustomized.set(customized);
+      thinkingInitialized.set(customMap !== null || customized);
       thinkingRows.set(
-        model.customThinkingLevelMap !== null
-          ? restoreThinkingLevelRows(model.customThinkingLevelMap)
-          : model.thinkingLevelsCustomized
+        customMap !== null
+          ? restoreThinkingLevelRows(customMap)
+          : customized
             ? createBuiltInThinkingLevelRows(model)
             : [],
       );
