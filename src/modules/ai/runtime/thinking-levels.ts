@@ -171,7 +171,9 @@ export function isBudgetBasedThinkingModel(model: {
   return false;
 }
 
-export type ThinkingBudgetsOverride = Partial<Record<"minimal" | "low" | "medium" | "high", number>>;
+export type ThinkingBudgetsOverride = Partial<
+  Record<"minimal" | "low" | "medium" | "high", number>
+>;
 
 /** Extracts numeric token budget overrides for budget-based Anthropic and Gemini 2.5 models. */
 export function resolveThinkingBudgetOverride(
@@ -277,16 +279,18 @@ function resolveOpenAICompatibleRule(
         !isNvidia &&
         !isAntLing;
 
-  const detectedFormat = isDeepSeek || isAntLing
-    ? "deepseek"
-    : isZai
-      ? "zai"
-      : isTogether
-        ? "together"
-        : isOpenRouter
-          ? "openrouter"
-          : "openai";
-  const rawFormat = typeof compat?.thinkingFormat === "string" ? compat.thinkingFormat : detectedFormat;
+  const detectedFormat =
+    isDeepSeek || isAntLing
+      ? "deepseek"
+      : isZai
+        ? "zai"
+        : isTogether
+          ? "together"
+          : isOpenRouter
+            ? "openrouter"
+            : "openai";
+  const rawFormat =
+    typeof compat?.thinkingFormat === "string" ? compat.thinkingFormat : detectedFormat;
   const thinkingFormat = rawFormat === "ant-ling" ? "deepseek" : rawFormat;
 
   if (thinkingFormat === "deepseek") {
@@ -305,7 +309,11 @@ function resolveOpenAICompatibleRule(
       ? { kind: "open-string", allowNative: true }
       : { kind: "fixed-toggle", acceptedValues: ["enabled"], allowNative: true };
   }
-  if (thinkingFormat === "together" || thinkingFormat === "qwen" || thinkingFormat === "qwen-chat-template") {
+  if (
+    thinkingFormat === "together" ||
+    thinkingFormat === "qwen" ||
+    thinkingFormat === "qwen-chat-template"
+  ) {
     if (level === "off") {
       return {
         kind: "fixed-toggle",

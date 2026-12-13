@@ -1238,7 +1238,7 @@ test("preset translation app: primary 429 falls back to backup with independent 
     enabled: true,
   });
 
-  const runCase = async (thinkingLevelsByModelId: Record<string, string>) => {
+  const runCase = async (thinkingLevelsByModelId: AiPresetEngine["thinkingLevelsByModelId"]) => {
     const preset = makePreset({
       id: "preset-fallback-isolation",
       engine: {

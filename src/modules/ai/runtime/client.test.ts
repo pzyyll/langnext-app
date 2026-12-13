@@ -3037,14 +3037,18 @@ test("text generation: Default -> explicit -> off -> Default separates plain Ope
     });
   }
   expect(gemBodies).toHaveLength(4);
-  expect((gemBodies[0]!.generationConfig as Record<string, unknown>).thinkingConfig).toBeUndefined();
   expect(
-    (gemBodies[1]!.generationConfig as Record<string, unknown>).thinkingConfig,
-  ).toMatchObject({ thinkingBudget: 2048 });
+    (gemBodies[0]!.generationConfig as Record<string, unknown>).thinkingConfig,
+  ).toBeUndefined();
+  expect((gemBodies[1]!.generationConfig as Record<string, unknown>).thinkingConfig).toMatchObject({
+    thinkingBudget: 2048,
+  });
+  expect((gemBodies[2]!.generationConfig as Record<string, unknown>).thinkingConfig).toMatchObject({
+    thinkingBudget: 0,
+  });
   expect(
-    (gemBodies[2]!.generationConfig as Record<string, unknown>).thinkingConfig,
-  ).toMatchObject({ thinkingBudget: 0 });
-  expect((gemBodies[3]!.generationConfig as Record<string, unknown>).thinkingConfig).toBeUndefined();
+    (gemBodies[3]!.generationConfig as Record<string, unknown>).thinkingConfig,
+  ).toBeUndefined();
 });
 
 test("text generation: rejects unexpressible thinking mappings before any HTTP request", async () => {
@@ -3204,11 +3208,17 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
     } catch (error) {
       caught = error;
     }
-    expect(caught, item.label).toMatchObject({
-      name: "ProviderProtocolError",
-      kind: "invalid_request",
+    expect({ label: item.label, error: caught }).toMatchObject({
+      label: item.label,
+      error: {
+        name: "ProviderProtocolError",
+        kind: "invalid_request",
+      },
     });
-    expect(harness.requests, item.label).toHaveLength(0);
+    expect({ label: item.label, count: harness.requests.length }).toEqual({
+      label: item.label,
+      count: 0,
+    });
   }
 });
 

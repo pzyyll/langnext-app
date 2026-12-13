@@ -82,11 +82,7 @@ function bodyFromContext(
     : geminiInteractionsBody(request, true, thinkingLevelValue);
 }
 
-async function requestFor(
-  model: Model<Api>,
-  context: TranscriptContext,
-  options: StreamOptions,
-) {
+async function requestFor(model: Model<Api>, context: TranscriptContext, options: StreamOptions) {
   let body = bodyFromContext(context, options, model);
   const nextBody = await options.onPayload?.(body, model);
   if (isPlainObject(nextBody)) {

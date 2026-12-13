@@ -138,9 +138,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
     const effectiveProtocol = resolveEffectiveApiType(
       {
         apiTypeOverride:
-          apiTypeOverride() === MODEL_DEFAULT_API_VALUE
-            ? null
-            : (apiTypeOverride() as ProtocolId),
+          apiTypeOverride() === MODEL_DEFAULT_API_VALUE ? null : (apiTypeOverride() as ProtocolId),
       },
       props.channelDefaultAdapterId,
     );
