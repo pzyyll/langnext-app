@@ -1,5 +1,7 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { expect, test } from "nsh/test";
 import { t } from "nsh/i18n";
+import { cloneDraft, createDraftFromPreset, draftToSaveInput, isDraftDirty } from "./draft";
 import { googleCloudUsageStorageKey } from "./google-cloud-usage";
 import {
   createPresetsStore,
@@ -63,7 +65,6 @@ function makeAiEngine(overrides: Partial<SaveAiPresetEngineInput> = {}): SaveAiP
     modelIds: ["m-1"],
     temperature: null,
     maxOutputTokens: null,
-    disableReasoning: true,
     templates: [
       {
         id: "tpl-1",
@@ -1461,4 +1462,147 @@ test("DeepLX preset: reports an unreadable token with localized copy and deletes
   await store.remove(saved.id);
   expect(store.records()).toEqual([]);
   expect(mem.backing[deeplxTokenStorageKey(ref)]).toBeUndefined();
+});
+
+test("presets store: keeps one sparse thinking level per bound model", async () => {
+  const mem = createMemoryStorage();
+  const choices = (): ModelChoiceId[] => [{ id: "m-1" }, { id: "m-2" }, { id: "m-3" }];
+  const levels = (): readonly ModelThinkingLevel[] => ["off", "low", "medium", "high"];
+  const store = createPresetsStore(mem.storage, choices, levels);
+  await store.load();
+
+  const saved = await store.save(
+    makeBaseInput({
+      engine: {
+        ...makeAiEngine(),
+        modelIds: ["m-1", "m-2", "m-3"],
+        thinkingLevelsByModelId: { "m-1": "high", "m-2": "low" },
+      },
+    }),
+  );
+  expect(aiEngine(saved).modelIds).toEqual(["m-1", "m-2", "m-3"]);
+  expect(aiEngine(saved).thinkingLevelsByModelId).toEqual({ "m-1": "high", "m-2": "low" });
+
+  // Only bound IDs are keys, values are standard levels, and Default is an absent key.
+  const raw = mem.backing[PRESETS_STORAGE_KEY]!;
+  const stored = (JSON.parse(raw) as { items: TranslationPreset[] }).items[0]!;
+  expect(stored.engine).toMatchObject({
+    modelIds: ["m-1", "m-2", "m-3"],
+    thinkingLevelsByModelId: { "m-1": "high", "m-2": "low" },
+  });
+  const spilled = aiEngine(stored).thinkingLevelsByModelId!;
+  expect(Object.keys(spilled)).toEqual(["m-1", "m-2"]);
+  expect(Object.values(spilled)).not.toContain("Default");
+  expect(raw).not.toContain("thinkingLevelMap");
+
+  const reloaded = createPresetsStore(mem.storage, choices, levels);
+  await reloaded.load();
+  expect(reloaded.records()).toEqual([saved]);
+  expect(aiEngine(reloaded.records()[0]!).thinkingLevelsByModelId).toEqual({
+    "m-1": "high",
+    "m-2": "low",
+  });
+
+  // The draft, dirty check, and save input share the same sparse convention.
+  const draft = createDraftFromPreset(saved);
+  expect(draft.thinkingLevelsByModelId).toEqual({ "m-1": "high", "m-2": "low" });
+  expect(isDraftDirty(draft, cloneDraft(draft))).toBe(false);
+  const edited = cloneDraft(draft);
+  edited.thinkingLevelsByModelId["m-1"] = "medium";
+  expect(isDraftDirty(edited, draft)).toBe(true);
+  expect(draftToSaveInput(edited).engine).toMatchObject({
+    kind: "ai",
+    modelIds: ["m-1", "m-2", "m-3"],
+    thinkingLevelsByModelId: { "m-1": "medium", "m-2": "low" },
+  });
+  const cleared = cloneDraft(draft);
+  delete cleared.thinkingLevelsByModelId["m-2"];
+  expect(draftToSaveInput(cleared).engine).toMatchObject({
+    thinkingLevelsByModelId: { "m-1": "high" },
+  });
+});
+
+test("presets store: clears removed or unbound thinking levels on save", async () => {
+  const mem = createMemoryStorage();
+  const choices = (): ModelChoiceId[] => [{ id: "m-1" }, { id: "m-2" }, { id: "m-3" }];
+  let levelsByModel: Record<string, readonly ModelThinkingLevel[] | null> = {
+    "m-1": ["off", "low"],
+    "m-2": null,
+  };
+  const store = createPresetsStore(
+    mem.storage,
+    choices,
+    (modelId) => levelsByModel[modelId] ?? null,
+  );
+  await store.load();
+
+  // m-1 no longer offers high; m-2 cannot be resolved so its level is kept; m-3 is unbound.
+  const saved = await store.save(
+    makeBaseInput({
+      engine: {
+        ...makeAiEngine(),
+        modelIds: ["m-1", "m-2"],
+        thinkingLevelsByModelId: { "m-1": "high", "m-2": "low", "m-3": "medium" },
+      },
+    }),
+  );
+  expect(aiEngine(saved).thinkingLevelsByModelId).toEqual({ "m-2": "low" });
+
+  // A level the model offers again survives; an unbound one never does.
+  levelsByModel = { "m-1": ["high"], "m-2": ["low"] };
+  const restored = await store.save(
+    makeBaseInput({
+      id: saved.id,
+      engine: {
+        ...makeAiEngine(),
+        modelIds: ["m-1", "m-2"],
+        thinkingLevelsByModelId: { "m-1": "high", "m-2": "low", "m-3": "medium" },
+      },
+    }),
+  );
+  expect(aiEngine(restored).thinkingLevelsByModelId).toEqual({ "m-1": "high", "m-2": "low" });
+
+  // A non-standard value cannot reach storage; clearing the last level removes the field.
+  const cleaned = await store.save(
+    makeBaseInput({
+      id: saved.id,
+      engine: {
+        ...makeAiEngine(),
+        modelIds: ["m-2"],
+        thinkingLevelsByModelId: { "m-2": "extreme" as ModelThinkingLevel },
+      },
+    }),
+  );
+  expect("thinkingLevelsByModelId" in aiEngine(cleaned)).toBe(false);
+});
+
+test("presets store: skips stored presets with malformed thinking levels", async () => {
+  const base = {
+    ...makeBaseInput(),
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const valid = {
+    ...base,
+    id: "p-valid",
+    engine: { ...makeAiEngine(), thinkingLevelsByModelId: { "m-1": "high" } },
+  };
+  const unknownLevel = {
+    ...base,
+    id: "p-unknown-level",
+    engine: { ...makeAiEngine(), thinkingLevelsByModelId: { "m-1": "extreme" } },
+  };
+  const notObject = {
+    ...base,
+    id: "p-not-object",
+    engine: { ...makeAiEngine(), thinkingLevelsByModelId: ["high"] },
+  };
+  const mem = createMemoryStorage({
+    [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [unknownLevel, valid, notObject] }),
+  });
+  const store = createPresetsStore(mem.storage, () => [{ id: "m-1" }]);
+
+  await store.load();
+  expect(store.status()).toEqual({ kind: "ready", skippedCount: 2 });
+  expect(store.records()).toEqual([valid]);
 });

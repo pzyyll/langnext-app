@@ -294,8 +294,6 @@ test("dictionary channel: AI sends a prompt-only request and parses the entry or
     modelId: string;
     system: string;
     user: string;
-    disableReasoning?: boolean;
-    structuredOutput?: unknown;
   }> = [];
   const host = makeHost({
     generateText: async (_conn, req) => {
@@ -327,8 +325,6 @@ test("dictionary channel: AI sends a prompt-only request and parses the entry or
   );
   expect(calls.length).toBe(1);
   expect(calls[0]!.modelId).toBe("gpt-4o-mini");
-  expect(calls[0]!.disableReasoning).toBe(true);
-  expect(calls[0]!.structuredOutput).toBeUndefined();
   expect(calls[0]!.system).toContain("Respond with a single valid JSON object ONLY.");
   expect(calls[0]!.system).toContain('"phonetics": [{');
   expect(calls[0]!.user).toContain("Fame is ephemeral.");
@@ -381,18 +377,6 @@ test("dictionary channel: never retries a rejected request or invalid output", a
       label: "unrelated 400",
       run: async () => {
         throw new ProviderProtocolError("invalid_request", "bad request", 400);
-      },
-      expectedFailure: "unsupported",
-    },
-    {
-      label: "structured output rejection from a relay",
-      run: async () => {
-        throw new ProviderProtocolError(
-          "invalid_request",
-          "unsupported",
-          400,
-          "structured_output_unsupported",
-        );
       },
       expectedFailure: "unsupported",
     },
@@ -554,7 +538,7 @@ test("dictionary channel: logs specific invalid-response reasons at warn and raw
 });
 
 test("dictionary channel: forwards the resolved channel maxTokens on the prompt request", async () => {
-  const seenRequests: Array<{ maxOutputTokens?: number | null; structuredOutput?: unknown }> = [];
+  const seenRequests: Array<{ maxOutputTokens?: number | null }> = [];
   const host: HostServices = {
     ...makeHost({
       resolveSaved: async (modelId) => ({
@@ -589,5 +573,4 @@ test("dictionary channel: forwards the resolved channel maxTokens on the prompt 
   expect(result.kind).toBe("entry");
   expect(seenRequests).toHaveLength(1);
   expect(seenRequests[0]!.maxOutputTokens).toBe(393_216);
-  expect(seenRequests[0]!.structuredOutput).toBeUndefined();
 });

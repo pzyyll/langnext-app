@@ -2,6 +2,12 @@ import { batch, signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import type { DiscoveredRemoteModel } from "../../modules/ai/contracts/model";
+import type { ModelFacts } from "../../modules/ai/contracts/model";
+import {
+  effectiveThinkingFacts,
+  normalizeThinkingLevelMap,
+  normalizeThinkingLevels,
+} from "../../modules/ai/runtime/thinking-levels";
 import { aiClient, type AiClientInput } from "../../modules/ai/runtime/client";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { createLogger } from "../../services/log";
@@ -98,6 +104,20 @@ function parseJsonArray<T>(raw: string | null): T[] {
   }
 }
 
+/** Backfills optional fields that may be absent in stored `models.v2.items` snapshots. */
+function normalizeStoredModel(raw: ProviderModel): ProviderModel {
+  return {
+    ...raw,
+    contextLimit: typeof raw.contextLimit === "number" ? raw.contextLimit : null,
+    maxTokens: typeof raw.maxTokens === "number" ? raw.maxTokens : null,
+    reasoning: typeof raw.reasoning === "boolean" ? raw.reasoning : false,
+    thinkingLevels: normalizeThinkingLevels(raw.thinkingLevels),
+    thinkingLevelMap: normalizeThinkingLevelMap(raw.thinkingLevelMap),
+    thinkingLevelsCustomized: raw.thinkingLevelsCustomized === true,
+    customThinkingLevelMap: normalizeThinkingLevelMap(raw.customThinkingLevelMap),
+  };
+}
+
 function sortChannels(list: ProviderChannel[]): ProviderChannel[] {
   return [...list].sort((a, b) => a.sortOrder - b.sortOrder);
 }
@@ -156,7 +176,7 @@ export async function loadModelsState(): Promise<void> {
     ]);
 
     const sortedProviders = sortChannels(parseJsonArray<ProviderChannel>(providersRaw));
-    const loadedModels = parseJsonArray<ProviderModel>(modelsRaw);
+    const loadedModels = parseJsonArray<ProviderModel>(modelsRaw).map(normalizeStoredModel);
     const filterValue = isEnabledFilter(filterRaw) ? filterRaw : "all";
 
     batch(() => {
@@ -752,9 +772,11 @@ export async function updateModelConfig(input: UpdateModelConfigInput): Promise<
         presetId: channel.presetId,
         displayNameOverride: input.displayNameOverride ?? null,
         apiTypeOverride: input.apiTypeOverride,
-        capabilitiesOverride: input.capabilitiesOverride,
+        capabilities: input.capabilities,
         contextLimit: input.contextLimit,
         maxTokens: input.maxTokens,
+        thinkingLevelsCustomized: input.thinkingLevelsCustomized,
+        customThinkingLevelMap: input.customThinkingLevelMap,
       },
       nowIso(),
     );
@@ -782,6 +804,7 @@ export type SavedModelRequestResolution =
       modelId: string;
       modelKey: string;
       maxTokens?: number | null;
+      facts?: ModelFacts;
       connection: AiClientInput;
     }
   | {
@@ -855,17 +878,25 @@ export async function resolveSavedModelRequest(
   }
 
   const credential = await readSavedChannelCredential(channel.id);
+  const facts: ModelFacts = {
+    capabilities: resolveEffectiveCapabilities(model),
+    contextLimit: model.contextLimit,
+    maxTokens: model.maxTokens,
+    ...effectiveThinkingFacts(model),
+  };
 
   return {
     ok: true,
     modelId: model.id,
     modelKey: model.modelKey,
     maxTokens: model.maxTokens,
+    facts,
     connection: {
       providerTypeId: channel.presetId,
       protocolId: effectiveProtocol,
       baseUrl: urlCheck.normalizedBaseUrl,
       credential,
+      modelFacts: facts,
     },
   };
 }

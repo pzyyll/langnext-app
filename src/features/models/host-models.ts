@@ -4,7 +4,7 @@ import type {
   ModelPurpose,
   ResolvedModelRoute,
 } from "../../framework/integrations";
-import type { BufferedTextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
 import {
   aiClient,
   type AiClientCallOptions,
@@ -17,7 +17,7 @@ export interface TextHostModelsOptions {
   resolveSavedModelRequest?: (modelId: string) => Promise<SavedModelRequestResolution>;
   generateText?: (
     connection: AiClientInput,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     options?: AiClientCallOptions,
   ) => Promise<string>;
 }
@@ -29,11 +29,13 @@ export function toResolvedModelRoute(resolved: SavedModelRequestResolution): Res
     modelId: resolved.modelId,
     modelKey: resolved.modelKey,
     ...(resolved.maxTokens !== undefined ? { maxTokens: resolved.maxTokens } : {}),
+    ...(resolved.facts ? { facts: resolved.facts } : {}),
     connection: {
       providerTypeId: resolved.connection.providerTypeId,
       protocolId: resolved.connection.protocolId,
       baseUrl: resolved.connection.baseUrl,
       credential: resolved.connection.credential,
+      ...(resolved.connection.modelFacts ? { facts: resolved.connection.modelFacts } : {}),
     },
   };
 }
@@ -44,6 +46,7 @@ export function toAiClientInput(connection: ModelConnectionRoute): AiClientInput
     protocolId: connection.protocolId as AiClientInput["protocolId"],
     baseUrl: connection.baseUrl,
     credential: connection.credential,
+    ...(connection.facts ? { modelFacts: connection.facts } : {}),
   };
 }
 
@@ -74,10 +77,6 @@ export function createTextHostModels(options: TextHostModelsOptions = {}): HostM
           user: request.user,
           ...(request.maxOutputTokens !== undefined
             ? { maxOutputTokens: request.maxOutputTokens }
-            : {}),
-          disableReasoning: request.disableReasoning,
-          ...(request.structuredOutput !== undefined
-            ? { structuredOutput: request.structuredOutput }
             : {}),
         },
         callOptions,

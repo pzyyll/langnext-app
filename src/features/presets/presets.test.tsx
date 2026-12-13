@@ -1,3 +1,4 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import { expect, open, test, type App } from "nsh/test";
 import { SPLIT_RAIL_STORAGE_KEYS } from "../../components/layout/split-rail";
@@ -131,7 +132,6 @@ test("presets ui: saves a new preset", async () => {
       modelIds: ["m-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
     },
   });
   const savedEngine = aiEngine(parsed.items[0]!);
@@ -372,6 +372,7 @@ test("presets ui: DeepL editor", async () => {
   expect(app.shows("id:preset-source-language")).toBe(false);
   expect(app.shows("id:preset-target-language")).toBe(false);
   expect(app.shows("id:preset-primary-model")).toBe(false);
+  expect(app.shows("id:preset-primary-thinking-level")).toBe(false);
   expect(app.shows("id:preset-temperature")).toBe(false);
   expect(app.shows("id:preset-template-name")).toBe(false);
   expect(app.shows("id:preset-manage-models")).toBe(false);
@@ -402,6 +403,7 @@ test("presets ui: DeepL editor", async () => {
   expect(app.texts()).toContain("DeepL API");
   const raw = app.storage()[PRESETS_STORAGE_KEY]!;
   expect(raw).not.toContain("deepl-test:fx");
+  expect(raw).not.toContain("thinkingLevelsByModelId");
   const savedItems = JSON.parse(raw).items as TranslationPreset[];
   expect(savedItems[0]!.engine.kind).toBe("deepl");
 
@@ -856,7 +858,12 @@ test("presets ui: reorders fallbacks and restores them", async () => {
   });
 });
 
-function makePresetRecord(id: string, name: string, modelIds: string[]): TranslationPreset {
+function makePresetRecord(
+  id: string,
+  name: string,
+  modelIds: string[],
+  thinkingLevelsByModelId?: Record<string, ModelThinkingLevel>,
+): TranslationPreset {
   return {
     id,
     name,
@@ -866,9 +873,9 @@ function makePresetRecord(id: string, name: string, modelIds: string[]): Transla
     engine: {
       kind: "ai",
       modelIds,
+      ...(thinkingLevelsByModelId === undefined ? {} : { thinkingLevelsByModelId }),
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: `${id}-tpl-1`,
@@ -882,7 +889,7 @@ function makePresetRecord(id: string, name: string, modelIds: string[]): Transla
   };
 }
 
-test("presets ui: toggles the reasoning switch and saves it", async () => {
+test("presets ui: saves the AI preset without a reasoning switch", async () => {
   const preset = makePresetRecord("preset-a", "Reasoning", ["m-1"]);
   const app = await open(APP_ENTRY, {
     ...viewport,
@@ -901,29 +908,21 @@ test("presets ui: toggles the reasoning switch and saves it", async () => {
   });
 
   await app.press("id:nav-presets");
-  await app.waitFor("id:preset-disable-reasoning");
-  await app.press("id:preset-disable-reasoning");
+  expect(app.shows("id:preset-disable-reasoning")).toBe(false);
+  await app.type("id:preset-temperature", "0.2");
   await app.press("id:preset-save");
 
   await app.waitUntil(() => {
     const raw = app.storage()[PRESETS_STORAGE_KEY];
     if (!raw) return false;
     const data = JSON.parse(raw) as { items: TranslationPreset[] };
-    return aiEngine(data.items[0]!).disableReasoning === false;
+    const engine = aiEngine(data.items[0]!);
+    return engine.modelIds[0] === "m-1" && !("disableReasoning" in engine);
   });
-
-  // Reopening shows the stored choice and saving it again keeps it.
-  const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-presets");
-  await reopened.waitFor("id:preset-disable-reasoning");
-  await reopened.press("id:preset-disable-reasoning");
-  await reopened.press("id:preset-save");
-  await reopened.waitUntil(() => {
-    const raw = reopened.storage()[PRESETS_STORAGE_KEY];
-    if (!raw) return false;
-    const data = JSON.parse(raw) as { items: TranslationPreset[] };
-    return aiEngine(data.items[0]!).disableReasoning === true;
-  });
+  const saved = JSON.parse(app.storage()[PRESETS_STORAGE_KEY]!) as {
+    items: TranslationPreset[];
+  };
+  expect("disableReasoning" in aiEngine(saved.items[0]!)).toBe(false);
 });
 
 test("presets ui: retains unavailable bindings", async () => {
@@ -1104,7 +1103,7 @@ test("presets ui: saves multiple prompts and the chosen default", async () => {
   // Mark Formal as default; only one Default badge appears.
   await app.press("id:preset-template-set-default");
   expect(app.count("id:preset-template-default-badge")).toBe(1);
-  expect(app.texts().filter((label) => label === "Default")).toHaveLength(1);
+  expect(app.shows("id:preset-template-default-badge >> text:Default")).toBe(true);
 
   // Validation error in a non-active template selects it and focuses its invalid field.
   await app.press("id:preset-template-item-0");
@@ -1165,7 +1164,6 @@ test("presets ui: removes only a nondefault prompt", async () => {
       modelIds: ["m-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-1",
@@ -1888,4 +1886,317 @@ test("presets ui: DeepLX token removal, replacement, and endpoint change persist
     credentialRef: null,
   });
   expect(app.requests()).toHaveLength(0);
+});
+
+test("presets ui: each model picks its own thinking level", async () => {
+  const channels = [
+    makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true }),
+    makeChannel({
+      id: "ch-alt",
+      presetId: "openai",
+      displayName: "OpenAI Alt",
+      adapterId: "openai-responses",
+      enabled: true,
+    }),
+  ];
+  const models = [
+    makeModel({
+      id: "m-a",
+      providerId: "ch-openai",
+      modelKey: "gpt-4.1",
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["off", "low", "high"],
+    }),
+    makeModel({
+      id: "m-b",
+      providerId: "ch-openai",
+      modelKey: "gpt-4o",
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["minimal", "medium"],
+    }),
+    makeModel({
+      id: "m-c",
+      providerId: "ch-openai",
+      modelKey: "gpt-4o-mini",
+      enabled: true,
+      reasoning: false,
+      thinkingLevels: [],
+    }),
+    makeModel({
+      id: "m-alt",
+      providerId: "ch-alt",
+      modelKey: "gpt-4.1",
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["low", "max"],
+    }),
+  ];
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: makeSeedStorage({
+      channels,
+      models,
+      extra: {
+        [PRESETS_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          items: [makePresetRecord("p-levels", "Per-model Levels", ["m-a", "m-b", "m-c"])],
+        }),
+      },
+    }),
+  });
+  const primary = "id:preset-primary-thinking-level";
+  const firstFallback = "id:preset-fallback-thinking-level-0";
+  const secondFallback = "id:preset-fallback-thinking-level-1";
+  const levelOf = (target: App, testID: string) => target.accessibility(testID)?.value ?? "";
+  const readEngine = (target: App): AiPresetEngine =>
+    aiEngine(
+      (JSON.parse(target.storage()[PRESETS_STORAGE_KEY]!) as { items: TranslationPreset[] })
+        .items[0]!,
+    );
+
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+  expect(presetTitle(app)).toBe("Per-model Levels");
+
+  // Every bound model gets its own control; a model without levels offers Default only.
+  expect(app.shows(primary)).toBe(true);
+  expect(app.shows(firstFallback)).toBe(true);
+  expect(app.shows(secondFallback)).toBe(true);
+  expect(levelOf(app, primary)).toBe(t("common.thinkingLevels.default"));
+  expect(levelOf(app, firstFallback)).toBe(t("common.thinkingLevels.default"));
+  expect(levelOf(app, secondFallback)).toBe(t("common.thinkingLevels.default"));
+  expect(app.enabled(primary)).toBe(true);
+  expect(app.enabled(firstFallback)).toBe(true);
+  expect(app.enabled(secondFallback)).toBe(false);
+
+  // The primary lists only m-a's levels, not every model's union or intersection.
+  await app.press(primary);
+  await app.waitFor("role:option[high]");
+  expect(app.shows(`role:option[${t("common.thinkingLevels.default")}]`)).toBe(true);
+  expect(app.shows("role:option[off]")).toBe(true);
+  expect(app.shows("role:option[low]")).toBe(true);
+  expect(app.shows("role:option[minimal]")).toBe(false);
+  expect(app.shows("role:option[medium]")).toBe(false);
+  expect(app.shows("role:option[max]")).toBe(false);
+  await app.press("role:option[high]");
+  expect(levelOf(app, primary)).toBe("high");
+
+  // Each fallback lists its own model's levels.
+  await app.press(firstFallback);
+  await app.waitFor("role:option[medium]");
+  expect(app.shows("role:option[minimal]")).toBe(true);
+  expect(app.shows("role:option[low]")).toBe(false);
+  expect(app.shows("role:option[high]")).toBe(false);
+  await app.press("role:option[medium]");
+  expect(levelOf(app, firstFallback)).toBe("medium");
+
+  await app.press("id:preset-save");
+  await app.waitUntil(() => readEngine(app).thinkingLevelsByModelId?.["m-b"] === "medium");
+  expect(readEngine(app).modelIds).toEqual(["m-a", "m-b", "m-c"]);
+  expect(readEngine(app).thinkingLevelsByModelId).toEqual({ "m-a": "high", "m-b": "medium" });
+
+  // Reload restores each row's own selection.
+  const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
+  await reopened.press("id:nav-presets");
+  await waitForPresetEditor(reopened);
+  expect(levelOf(reopened, primary)).toBe("high");
+  expect(levelOf(reopened, firstFallback)).toBe("medium");
+  expect(levelOf(reopened, secondFallback)).toBe(t("common.thinkingLevels.default"));
+
+  // Reordering keeps a selection with its local model ID.
+  await reopened.press("id:preset-fallback-down-0");
+  await reopened.waitUntil(() => levelOf(reopened, secondFallback) === "medium");
+  expect(levelOf(reopened, firstFallback)).toBe(t("common.thinkingLevels.default"));
+  await reopened.press("id:preset-save");
+  await reopened.waitUntil(() => readEngine(reopened).modelIds.join(",") === "m-a,m-c,m-b");
+  expect(readEngine(reopened).thinkingLevelsByModelId).toEqual({
+    "m-a": "high",
+    "m-b": "medium",
+  });
+
+  // Picking a same-key model from another channel starts Default and lists its own levels.
+  await reopened.press("id:preset-primary-model");
+  await reopened.waitFor("role:option[OpenAI Alt · gpt-4.1]");
+  await reopened.press("role:option[OpenAI Alt · gpt-4.1]");
+  await reopened.waitUntil(() => levelOf(reopened, primary) === t("common.thinkingLevels.default"));
+  await reopened.press(primary);
+  await reopened.waitFor("role:option[max]");
+  expect(reopened.shows("role:option[low]")).toBe(true);
+  expect(reopened.shows("role:option[high]")).toBe(false);
+  expect(reopened.shows("role:option[off]")).toBe(false);
+  await reopened.press("role:option[max]");
+  await reopened.press("id:preset-save");
+  await reopened.waitUntil(() => readEngine(reopened).thinkingLevelsByModelId?.["m-alt"] === "max");
+  expect(readEngine(reopened).modelIds).toEqual(["m-alt", "m-c", "m-b"]);
+  expect(readEngine(reopened).thinkingLevelsByModelId).toEqual({
+    "m-alt": "max",
+    "m-b": "medium",
+  });
+
+  // Removing a model clears its binding; the remaining rows keep theirs.
+  await reopened.press("id:preset-fallback-remove-1");
+  await reopened.waitUntil(() => !reopened.shows(secondFallback));
+  await reopened.press("id:preset-save");
+  await reopened.waitUntil(() => readEngine(reopened).modelIds.join(",") === "m-alt,m-c");
+  expect(readEngine(reopened).thinkingLevelsByModelId).toEqual({ "m-alt": "max" });
+  expect(levelOf(reopened, firstFallback)).toBe(t("common.thinkingLevels.default"));
+  expect(reopened.enabled(firstFallback)).toBe(false);
+
+  // An empty row has no model to resolve, so its control is disabled too.
+  await reopened.press("id:preset-add-fallback");
+  await reopened.waitUntil(() => reopened.shows("id:preset-fallback-thinking-level-1"));
+  expect(reopened.enabled("id:preset-fallback-thinking-level-1")).toBe(false);
+});
+
+test("presets ui: a removed thinking level falls back to Default and saves cleared", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: makeSeedStorage({
+      channels: [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })],
+      models: [
+        makeModel({
+          id: "m-a",
+          providerId: "ch-openai",
+          modelKey: "gpt-4.1",
+          enabled: true,
+          reasoning: true,
+          thinkingLevels: ["low", "high"],
+        }),
+      ],
+      extra: {
+        [PRESETS_STORAGE_KEY]: JSON.stringify({
+          version: 1,
+          items: [makePresetRecord("p-stale", "Stale Level", ["m-a"], { "m-a": "max" })],
+        }),
+      },
+    }),
+  });
+  const primary = "id:preset-primary-thinking-level";
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+
+  // The removed level shows Default with the stale hint, and is not offered again.
+  expect(app.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
+  expect(app.texts()).toContain(t("presets.model.thinkingLevelStale"));
+  await app.press(primary);
+  await app.waitFor("role:option[high]");
+  expect(app.shows("role:option[max]")).toBe(false);
+
+  // Choosing Default is a real change: it clears the draft, then saves the sparse map away.
+  await app.press(`role:option[${t("common.thinkingLevels.default")}]`);
+  expect(app.shows("id:preset-save")).toBe(true);
+  await app.press("id:preset-save");
+  await app.waitUntil(() => {
+    const raw = app.storage()[PRESETS_STORAGE_KEY];
+    if (!raw) return false;
+    const engine = aiEngine((JSON.parse(raw) as { items: TranslationPreset[] }).items[0]!);
+    return engine.thinkingLevelsByModelId === undefined;
+  });
+  expect(app.texts()).not.toContain(t("presets.model.thinkingLevelStale"));
+});
+
+test("presets ui: thinking choices respect the model protocol override and mapped values", async () => {
+  const channel = makeChannel({
+    presetId: "gemini",
+    adapterId: "gemini-v1beta",
+    baseUrl: null,
+  });
+  const model = makeModel({
+    providerId: channel.id,
+    modelKey: "gemini-3.1-pro-preview",
+    apiTypeOverride: "gemini",
+    reasoning: true,
+    thinkingLevelsCustomized: true,
+    customThinkingLevelMap: { off: "", low: "minimal", medium: "high" },
+  });
+  const storage = makeSeedStorage({
+    channels: [channel],
+    models: [model],
+    extra: {
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [makePresetRecord("p-gem", "Gemini", [model.id])],
+      }),
+    },
+  });
+  const app = await open(APP_ENTRY, { ...viewport, storage });
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+  await app.press("id:preset-primary-thinking-level");
+  await app.waitFor("role:option[medium]");
+  expect(app.shows("role:option[off]")).toBe(false);
+  expect(app.shows("role:option[low]")).toBe(false);
+});
+
+test("presets ui: uncataloged model with custom thinking table toggles between Default/medium and Default only", async () => {
+  const channel = makeChannel({ id: "ch-custom", displayName: "Custom GW", enabled: true });
+  const uncatalogedCustomOn = makeModel({
+    id: "m-uncat",
+    providerId: "ch-custom",
+    modelKey: "uncataloged-reasoner",
+    enabled: true,
+    reasoning: false,
+    thinkingLevels: [],
+    thinkingLevelMap: null,
+    thinkingLevelsCustomized: true,
+    customThinkingLevelMap: { medium: "high" },
+  });
+  const seedEnabled = makeSeedStorage({
+    channels: [channel],
+    models: [uncatalogedCustomOn],
+    extra: {
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [makePresetRecord("p-uncat", "Uncataloged Preset", ["m-uncat"])],
+      }),
+    },
+  });
+
+  const primary = "id:preset-primary-thinking-level";
+  const app = await open(APP_ENTRY, { ...viewport, storage: seedEnabled });
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+
+  // Customization ON: dropdown is enabled and lists Default and medium.
+  expect(app.enabled(primary)).toBe(true);
+  await app.press(primary);
+  await app.waitFor("role:option[medium]");
+  expect(app.shows(`role:option[${t("common.thinkingLevels.default")}]`)).toBe(true);
+  expect(app.shows("role:option[high]")).toBe(false);
+  expect(app.shows("role:option[low]")).toBe(false);
+  await app.press("role:option[medium]");
+  await app.press("id:preset-save");
+  await app.waitUntil(() => {
+    const raw = app.storage()[PRESETS_STORAGE_KEY];
+    if (!raw) return false;
+    const engine = aiEngine((JSON.parse(raw) as { items: TranslationPreset[] }).items[0]!);
+    return engine.thinkingLevelsByModelId?.["m-uncat"] === "medium";
+  });
+
+  // Customization OFF (built-in reasoning=false): dropdown is disabled and offers Default only.
+  const seedDisabled = makeSeedStorage({
+    channels: [channel],
+    models: [{ ...uncatalogedCustomOn, thinkingLevelsCustomized: false }],
+    extra: {
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [makePresetRecord("p-uncat", "Uncataloged Preset", ["m-uncat"])],
+      }),
+    },
+  });
+  const appDisabled = await open(APP_ENTRY, { ...viewport, storage: seedDisabled });
+  await appDisabled.press("id:nav-presets");
+  await waitForPresetEditor(appDisabled);
+  expect(appDisabled.enabled(primary)).toBe(false);
+  expect(appDisabled.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
+
+  // Customization re-enabled: medium is offered again.
+  const appReenabled = await open(APP_ENTRY, { ...viewport, storage: seedEnabled });
+  await appReenabled.press("id:nav-presets");
+  await waitForPresetEditor(appReenabled);
+  expect(appReenabled.enabled(primary)).toBe(true);
+  await appReenabled.press(primary);
+  await appReenabled.waitFor("role:option[medium]");
 });

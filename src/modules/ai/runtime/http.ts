@@ -46,7 +46,7 @@ function isTimeoutError(error: unknown): boolean {
 }
 
 /** Maps an unsuccessful HTTP status onto the shared error categories. */
-function statusError(status: number): ProviderProtocolError {
+export function statusError(status: number): ProviderProtocolError {
   if (status === 401 || status === 403) {
     return new ProviderProtocolError("auth", t("protocol.error.auth", { status }), status);
   }

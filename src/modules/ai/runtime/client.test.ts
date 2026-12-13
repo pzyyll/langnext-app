@@ -16,11 +16,24 @@ import {
   type CatalogIndex,
   type DownloadedCatalog,
 } from "../../../services/models-dev/catalog";
-import type { StructuredOutputRequest } from "../contracts/json-schema";
+import { ProviderProtocolError } from "../contracts/errors";
 import { createAiClient, type AiClientInput } from "./client";
 import { createJsonHttpClient } from "./http";
 import type { FetchLike, HttpResponseLike } from "../../../services/http";
 import { createAiRegistry } from "./registry";
+
+function withContentType(response: HttpResponseLike): HttpResponseLike {
+  if (response.headers) return response;
+  const contentType = response.body ? "text/event-stream" : "application/json";
+  return {
+    ...response,
+    headers: {
+      get(name: string) {
+        return name.toLowerCase() === "content-type" ? contentType : null;
+      },
+    },
+  };
+}
 
 interface Harness {
   client: ReturnType<typeof createAiClient>;
@@ -57,7 +70,12 @@ function createHarness(
       ...(typeof init.body === "string" ? { body: init.body } : {}),
       ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
     });
-    return { ok: true, status: 200, json: async () => ({ data: [{ id: "model-a" }] }) };
+    if (fetchImpl) return withContentType(await fetchImpl(url, init));
+    return withContentType({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ id: "model-a" }] }),
+    });
   };
 
   return {
@@ -67,6 +85,8 @@ function createHarness(
       privateHttp: createJsonHttpClient({
         fetchImpl: options.privateFetchImpl ?? fetchImpl ?? capture,
       }),
+      fetchImpl: fetchImpl ?? capture,
+      privateFetchImpl: options.privateFetchImpl ?? fetchImpl ?? capture,
     }),
     requests,
   };
@@ -304,14 +324,19 @@ function createBuiltInHarness(
       ...(typeof init.body === "string" ? { body: init.body } : {}),
       ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
     });
-    if (fetchImpl) return fetchImpl(url, init);
-    return { ok: true, status: 200, json: async () => ({ data: [{ id: "model-a" }] }) };
+    if (fetchImpl) return withContentType(await fetchImpl(url, init));
+    return withContentType({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ id: "model-a" }] }),
+    });
   };
   return {
     client: createAiClient({
       registry,
       http: createJsonHttpClient({ fetchImpl: capture }),
       loadCatalog,
+      fetchImpl: capture,
     }),
     requests,
   };
@@ -575,9 +600,12 @@ test("ai client: discovery uses the provider catalog mapping", async () => {
       modelKey: "gemini-2.5-flash",
       displayName: null,
       // The endpoint reports the deployment limit; the catalog fills what it omits.
-      contextLimit: 500_000,
+      contextLimit: 1_048_576,
       maxTokens: 65_536,
-      capabilities: { text: true, image: true, pdf: true, video: true },
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      reasoning: true,
+      thinkingLevels: ["off", "minimal", "low", "medium", "high"],
+      thinkingLevelMap: null,
     },
   ]);
 });
@@ -593,9 +621,12 @@ test("ai client: discovery falls back when the catalog is unavailable", async ()
       modelKey: "gemini-2.5-flash",
       displayName: null,
       // The bundled snapshot answers when the network and the download do not.
-      contextLimit: 262_144,
-      maxTokens: 32_768,
+      contextLimit: 1_048_576,
+      maxTokens: 65_536,
       capabilities: { text: true, image: true, pdf: false, video: false },
+      reasoning: true,
+      thinkingLevels: ["off", "minimal", "low", "medium", "high"],
+      thinkingLevelMap: null,
     },
   ]);
 
@@ -619,7 +650,10 @@ test("ai client: discovery falls back when the catalog is unavailable", async ()
       displayName: null,
       contextLimit: 1_048_576,
       maxTokens: 65_536,
-      capabilities: { text: true, image: true, pdf: true, video: false },
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      reasoning: true,
+      thinkingLevels: ["off", "minimal", "low", "medium", "high"],
+      thinkingLevelMap: null,
     },
   ]);
 });
@@ -642,6 +676,9 @@ test("ai client: a model the catalog does not describe keeps text only", async (
       contextLimit: null,
       maxTokens: null,
       capabilities: { text: true, image: false, pdf: false, video: false },
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
     },
   ]);
 });
@@ -655,9 +692,12 @@ test("ai client: a manual model resolves best-effort catalog facts", async () =>
       modelKey: "gemini-2.5-flash",
     }),
   ).toEqual({
-    capabilities: { text: true, image: true, pdf: true, video: true },
+    capabilities: { text: true, image: true, pdf: false, video: false },
     contextLimit: 1_048_576,
     maxTokens: 65_536,
+    reasoning: true,
+    thinkingLevels: ["off", "minimal", "low", "medium", "high"],
+    thinkingLevelMap: null,
   });
 
   expect(
@@ -670,7 +710,14 @@ test("ai client: cancellation after metadata prevents a result", async () => {
   const pendingCatalog = new Promise<null>((resolve) => {
     release = () => resolve(null);
   });
-  const harness = createBuiltInHarness(geminiListing(), () => pendingCatalog);
+  const harness = createBuiltInHarness(
+    async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ models: [{ name: "models/unknown-model" }] }),
+    }),
+    () => pendingCatalog,
+  );
 
   const controller = new AbortController();
   const call = harness.client.discoverModels(geminiDiscoveryInput, {
@@ -905,15 +952,119 @@ test("text generation: Chat Completions returns Bonjour from model endpoint", as
       { role: "system", content: "Translate to French" },
       { role: "user", content: "Hello" },
     ],
-    stream: false,
+    stream: true,
+    stream_options: { include_usage: true },
+    store: false,
     temperature: 0.2,
     max_completion_tokens: 256,
   });
 });
 
+function responsesSse(text: string): HttpResponseLike {
+  const item = {
+    id: "msg_1",
+    type: "message",
+    role: "assistant",
+    status: "completed",
+    phase: "final_answer",
+    content: [{ type: "output_text", text }],
+  };
+  const events = [
+    {
+      type: "response.output_item.added",
+      output_index: 0,
+      item: { ...item, status: "in_progress", content: [] },
+    },
+    { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: text },
+    { type: "response.output_item.done", output_index: 0, item },
+    {
+      type: "response.completed",
+      response: {
+        id: "resp_1",
+        status: "completed",
+        output: [item],
+        usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+      },
+    },
+  ];
+  return rawResponsesSse(events);
+}
+
+function rawResponsesSse(events: Array<Record<string, unknown>>): HttpResponseLike {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        const newline = String.fromCharCode(10);
+        const raw = events
+          .map(
+            (event) =>
+              `event: ${event.type}${newline}data: ${JSON.stringify(event)}${newline}${newline}`,
+          )
+          .join("");
+        controller.enqueue(new TextEncoder().encode(raw));
+        controller.close();
+      },
+    }),
+    json: async () => ({}),
+  };
+}
+
+function anthropicSse(text: string): HttpResponseLike {
+  return rawResponsesSse([
+    {
+      type: "message_start",
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: "deepseek-chat",
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ]);
+}
+
+function geminiSse(text: string): HttpResponseLike {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    json: async () => ({}),
+    body: sseBody([
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text }], role: "model" }, index: 0 }],
+      }),
+      JSON.stringify({
+        candidates: [
+          {
+            content: { parts: [{ text: "" }], role: "model" },
+            finishReason: "STOP",
+            index: 0,
+          },
+        ],
+        usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+      }),
+    ]),
+  };
+}
 test("text generation: preserves provider root policy, credential header, and model API override across all protocols", async () => {
-  const responses: Array<Record<string, unknown>> = [
-    { output: [{ type: "message", content: [{ type: "output_text", text: "Bonjour" }] }] },
+  const responses: Array<Record<string, unknown> | null> = [
+    null,
     { content: [{ type: "text", text: "Bonjour" }] },
     {
       status: "completed",
@@ -922,23 +1073,32 @@ test("text generation: preserves provider root policy, credential header, and mo
   ];
   let index = 0;
   const harness = createBuiltInHarness(async () => {
-    const body = responses[index] ?? {};
+    const body = responses[index];
     index += 1;
-    return { ok: true, status: 200, json: async () => body };
+    if (body === null) return responsesSse("Bonjour");
+    if (index === 2) return anthropicSse("Bonjour");
+    return { ok: true, status: 200, json: async () => body ?? {} };
   });
 
-  const openaiResp = await harness.client.generateText(
-    {
-      providerTypeId: "openai",
-      protocolId: "openai-responses",
-      baseUrl: null,
-      credential: "sk-oai",
-    },
-    { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
-  );
+  let openaiResp = "";
+  try {
+    openaiResp = await harness.client.generateText(
+      {
+        providerTypeId: "openai",
+        protocolId: "openai-responses",
+        baseUrl: null,
+        credential: "sk-oai",
+      },
+      { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
+    );
+  } catch (error) {
+    throw new Error(`${String(error)} body=${JSON.stringify(harness.requests[0]?.body)}`);
+  }
   expect(openaiResp).toBe("Bonjour");
   expect(harness.requests[0]!.url).toBe("https://api.openai.com/v1/responses");
-  expect(harness.requests[0]!.headers.Authorization).toBe("Bearer sk-oai");
+  expect(new Headers(harness.requests[0]!.headers as HeadersInit).get("authorization")).toBe(
+    "Bearer sk-oai",
+  );
 
   const deepseekMessages = await harness.client.generateText(
     {
@@ -951,7 +1111,7 @@ test("text generation: preserves provider root policy, credential header, and mo
   );
   expect(deepseekMessages).toBe("Bonjour");
   expect(harness.requests[1]!.url).toBe("https://proxy.example.com/deepseek/anthropic/v1/messages");
-  expect(harness.requests[1]!.headers["x-api-key"]).toBe("sk-ds");
+  expect(new Headers(harness.requests[1]!.headers as HeadersInit).get("x-api-key")).toBe("sk-ds");
   expect(JSON.parse(harness.requests[1]!.body!)).toMatchObject({ max_tokens: 500 });
 
   const geminiText = await harness.client.generateText(
@@ -967,8 +1127,9 @@ test("text generation: preserves provider root policy, credential header, and mo
   expect(harness.requests[2]!.url).toBe(
     "https://generativelanguage.googleapis.com/v1/interactions",
   );
-  expect(harness.requests[2]!.headers["x-goog-api-key"]).toBe("AIza-gem");
-  expect(harness.requests[2]!.headers["Api-Revision"]).toBe("2026-05-20");
+  const geminiHeaders = new Headers(harness.requests[2]!.headers as HeadersInit);
+  expect(geminiHeaders.get("x-goog-api-key")).toBe("AIza-gem");
+  expect(geminiHeaders.get("api-revision")).toBe("2026-05-20");
 });
 
 test("text generation: keeps abort and timeout active through slow response parsing", async () => {
@@ -1131,6 +1292,226 @@ test("text generation: NSH runtime rejects redirects on POST requests", async ()
   ]);
 });
 
+test("text generation: Anthropic image requests use Pi", async () => {
+  const harness = createBuiltInHarness(async () => anthropicSse("A cat"));
+  const text = await harness.client.generateTextFromImage(
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+        reasoning: false,
+        thinkingLevels: [],
+        thinkingLevelMap: null,
+      },
+    },
+    {
+      modelId: "claude-sonnet-4",
+      system: "Sys",
+      user: "What is this?",
+      image: { mimeType: "image/png", base64: "aGVsbG8=" },
+    },
+  );
+  expect(text).toBe("A cat");
+  expect(harness.requests).toHaveLength(1);
+  const body = JSON.parse(harness.requests[0]!.body!) as {
+    messages: Array<{ content: unknown }>;
+  };
+  expect(body.messages[0]!.content).toEqual([
+    { type: "text", text: "What is this?" },
+    {
+      type: "image",
+      source: { type: "base64", media_type: "image/png", data: "aGVsbG8=" },
+      cache_control: { type: "ephemeral" },
+    },
+  ]);
+});
+test("text generation: Gemini v1beta image requests use Pi", async () => {
+  const harness = createBuiltInHarness(async () => geminiSse("A cat"));
+  const text = await harness.client.generateTextFromImage(
+    {
+      providerTypeId: "custom",
+      protocolId: "gemini-v1beta",
+      baseUrl: "https://proxy.example.com/gemini",
+      credential: "AIza",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+        reasoning: false,
+        thinkingLevels: [],
+        thinkingLevelMap: null,
+      },
+    },
+    {
+      modelId: "gemini-2.5-flash",
+      system: "Sys",
+      user: "What is this?",
+      image: { mimeType: "image/png", base64: "aGVsbG8=" },
+    },
+  );
+  expect(text).toBe("A cat");
+  const body = JSON.parse(harness.requests[0]!.body!) as {
+    contents: Array<{ parts: unknown[] }>;
+  };
+  expect(body.contents[0]!.parts).toEqual([
+    { text: "What is this?" },
+    { inlineData: { mimeType: "image/png", data: "aGVsbG8=" } },
+  ]);
+});
+test("text generation: Chat image requests use Pi and the injected fetch", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: "A cat" } }] }),
+    };
+  });
+
+  const text = await harness.client.generateTextFromImage(
+    {
+      providerTypeId: "openai",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+        reasoning: false,
+        thinkingLevels: [],
+        thinkingLevelMap: null,
+      },
+    },
+    {
+      modelId: "gpt-4.1",
+      system: "",
+      user: "What is this?",
+      image: { mimeType: "image/png", base64: "aGVsbG8=" },
+    },
+  );
+
+  expect(text).toBe("A cat");
+  expect(harness.requests).toHaveLength(1);
+  expect(bodies[0]!.messages).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "What is this?" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },
+      ],
+    },
+  ]);
+});
+test("text generation: a Responses refusal is rejected", async () => {
+  const refusal = createBuiltInHarness(async () =>
+    rawResponsesSse([
+      {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { id: "msg_1", type: "message", role: "assistant", content: [] },
+      },
+      { type: "response.refusal.delta", output_index: 0, content_index: 0, delta: "Cannot answer" },
+      {
+        type: "response.output_item.done",
+        output_index: 0,
+        item: {
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          content: [{ type: "refusal", refusal: "Cannot answer" }],
+        },
+      },
+      { type: "response.completed", response: { id: "resp_1", status: "completed", output: [] } },
+    ]),
+  );
+  await expectClientError(
+    () =>
+      refusal.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-responses",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "", user: "Hello" },
+      ),
+    { kind: "invalid_response", message: t("protocol.error.outputTruncated") },
+  );
+});
+
+test("text generation: an incomplete Responses reply is rejected", async () => {
+  const incomplete = createBuiltInHarness(async () =>
+    rawResponsesSse([
+      {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { id: "msg_1", type: "message", role: "assistant", content: [] },
+      },
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "Par" },
+      {
+        type: "response.incomplete",
+        response: {
+          id: "resp_1",
+          status: "incomplete",
+          incomplete_details: { reason: "max_output_tokens" },
+          output: [
+            {
+              id: "msg_1",
+              type: "message",
+              role: "assistant",
+              content: [{ type: "output_text", text: "Par" }],
+            },
+          ],
+        },
+      },
+    ]),
+  );
+  await expectClientError(
+    () =>
+      incomplete.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-responses",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "", user: "Hello" },
+      ),
+    { kind: "invalid_response", message: t("protocol.error.outputTruncated") },
+  );
+});
+test("text generation: a Responses stream without a terminal event is rejected", async () => {
+  const harness = createBuiltInHarness(async () =>
+    rawResponsesSse([
+      {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { id: "msg_1", type: "message", role: "assistant", content: [] },
+      },
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "Par" },
+    ]),
+  );
+  await expectClientError(
+    () =>
+      harness.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-responses",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "", user: "Hello" },
+      ),
+    { kind: "invalid_response", message: t("protocol.error.unexpectedShape") },
+  );
+});
 function sseBody(payloads: readonly string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({
@@ -1143,14 +1524,15 @@ function sseBody(payloads: readonly string[]): ReadableStream<Uint8Array> {
   });
 }
 
-test("text streaming: the client forwards deltas and resolves with the full text", async () => {
+test("text streaming: the client forwards deltas without reasoning controls", async () => {
   const harness = createBuiltInHarness(async () => ({
     ok: true,
     status: 200,
     json: async () => ({}),
     body: sseBody([
-      '{"choices":[{"delta":{"content":"Bon"}}]}',
-      '{"choices":[{"delta":{"content":"jour"}}]}',
+      '{"id":"1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","content":"Bon"},"finish_reason":null}]}',
+      '{"id":"1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"content":"jour"},"finish_reason":"stop"}]}',
+      '{"id":"1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}',
       "[DONE]",
     ]),
   }));
@@ -1158,77 +1540,71 @@ test("text streaming: the client forwards deltas and resolves with the full text
   const partials: string[] = [];
   const text = await harness.client.streamText(
     { providerTypeId: "openai", protocolId: "openai-compatible", baseUrl: null, credential: "sk" },
-    { modelId: "gpt-4.1", system: "Sys", user: "Hello", disableReasoning: true },
+    { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
     { onText: (next) => partials.push(next) },
   );
 
   expect(text).toBe("Bonjour");
   expect(partials).toEqual(["Bon", "Bonjour"]);
   expect(harness.requests[0]!.url).toBe("https://api.openai.com/v1/chat/completions");
-  expect(JSON.parse(harness.requests[0]!.body!)).toMatchObject({
-    stream: true,
-    reasoning_effort: "none",
-  });
+  const body = JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>;
+  expect(body.stream).toBe(true);
+  expect(body.reasoning_effort).toBeUndefined();
+  expect(body.reasoning).toBeUndefined();
+  expect(body.thinking).toBeUndefined();
+  expect(body.enable_thinking).toBeUndefined();
 });
 
-test("text streaming: a rejected reasoning hint is retried once without it", async () => {
-  let calls = 0;
-  const harness = createBuiltInHarness(async () => {
-    calls += 1;
-    if (calls === 1) {
-      return {
-        ok: false,
-        status: 400,
-        json: async () => ({ error: { message: "Unsupported parameter: reasoning_effort" } }),
-      };
-    }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({}),
-      text: async () => JSON.stringify({ choices: [{ message: { content: "Bonjour" } }] }),
-    };
-  });
-
-  const text = await harness.client.streamText(
-    { providerTypeId: "openai", protocolId: "openai-compatible", baseUrl: null, credential: "sk" },
-    { modelId: "gpt-4.1", system: "Sys", user: "Hello", disableReasoning: true },
-    { onText: () => {} },
+test("text generation: an ordinary invalid request is sent exactly once", async () => {
+  const harness = createBuiltInHarness(async () =>
+    errorResponse(400, { error: { message: "bad field" } }),
   );
 
-  expect(text).toBe("Bonjour");
-  expect(harness.requests).toHaveLength(2);
-  expect(JSON.parse(harness.requests[0]!.body!)).toMatchObject({ reasoning_effort: "none" });
-  const retried = JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>;
-  expect(retried.reasoning_effort).toBeUndefined();
+  await expectClientError(
+    () =>
+      harness.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-compatible",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
+      ),
+    { kind: "invalid_request", message: t("protocol.error.rejected", { status: 400 }) },
+  );
+  expect(harness.requests).toHaveLength(1);
 });
 
-test("text generation: a rejected reasoning hint is retried once without it", async () => {
-  let calls = 0;
-  const harness = createBuiltInHarness(async () => {
-    calls += 1;
-    if (calls === 1) {
-      return { ok: false, status: 400, json: async () => ({ error: { message: "bad field" } }) };
-    }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ content: [{ type: "text", text: "FR" }] }),
-    };
-  });
-
-  const text = await harness.client.generateText(
-    { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk" },
-    { modelId: "claude-haiku", system: "Detect", user: "Bonjour", disableReasoning: true },
+test("text streaming: does not retry an invalid request after delivering text", async () => {
+  const harness = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({}),
+    body: sseBody(['{"choices":[{"delta":{"content":"Bon"}}]}', "[DONE]"]),
+  }));
+  const partials: string[] = [];
+  await expectClientError(
+    () =>
+      harness.client.streamText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-compatible",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
+        {
+          onText: (text) => {
+            partials.push(text);
+            throw new ProviderProtocolError("invalid_request", "rejected");
+          },
+        },
+      ),
+    { kind: "invalid_request", message: "rejected" },
   );
-
-  expect(text).toBe("FR");
-  expect(harness.requests).toHaveLength(2);
-  expect(JSON.parse(harness.requests[0]!.body!)).toMatchObject({
-    thinking: { type: "disabled" },
-  });
-  const retried = JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>;
-  expect(retried.thinking).toBeUndefined();
+  expect(partials).toEqual(["Bon"]);
+  expect(harness.requests).toHaveLength(1);
 });
 
 test("text streaming: the timeout measures inactivity between chunks", async () => {
@@ -1255,19 +1631,6 @@ test("text streaming: the timeout measures inactivity between chunks", async () 
   );
 });
 
-const NATIVE_SCHEMA_REQUEST: StructuredOutputRequest = {
-  name: "dictionary_entry",
-  schema: {
-    type: "object",
-    additionalProperties: false,
-    required: ["found", "term"],
-    properties: {
-      found: { type: "boolean" },
-      term: { type: "string" },
-    },
-  },
-};
-
 function errorResponse(status: number, body: unknown): HttpResponseLike {
   const raw = JSON.stringify(body);
   return {
@@ -1278,544 +1641,148 @@ function errorResponse(status: number, body: unknown): HttpResponseLike {
   };
 }
 
-test("native text rejection: classifies explicit format rejections across adapters without retry or raw detail leak", async () => {
+test("text generation: no route sends reasoning controls", async () => {
   const cases = [
     {
-      label: "openai chat",
-      conn: {
-        providerTypeId: "openai",
-        protocolId: "openai-compatible",
-        baseUrl: null,
-        credential: "sk-secret",
-      } satisfies AiClientInput,
-      modelId: "gpt-4-turbo",
-      errorBody: {
-        error: {
-          message:
-            "Invalid parameter: 'response_format' of type 'json_schema' is not supported with this model. secret-leak",
-          type: "invalid_request_error",
-          param: "response_format",
-          code: "unsupported_parameter",
-        },
-      },
-      assertFormat: (body: Record<string, unknown>) => {
-        expect(body.response_format).toBeDefined();
-      },
-    },
-    {
-      label: "openai responses",
-      conn: {
-        providerTypeId: "openai",
-        protocolId: "openai-responses",
-        baseUrl: null,
-        credential: "sk-secret",
-      } satisfies AiClientInput,
-      modelId: "gpt-4-turbo",
-      errorBody: {
-        error: {
-          message:
-            "Invalid parameter: 'text.format' of type 'json_schema' is not supported with this model. secret-leak",
-          type: "invalid_request_error",
-          param: "text.format",
-          code: "unsupported_parameter",
-        },
-      },
-      assertFormat: (body: Record<string, unknown>) => {
-        expect(body.text).toBeDefined();
-      },
-    },
-    {
-      label: "anthropic",
-      conn: {
-        providerTypeId: "anthropic",
-        protocolId: "anthropic",
-        baseUrl: null,
-        credential: "sk-ant",
-      } satisfies AiClientInput,
-      modelId: "claude-3-5-haiku",
-      errorBody: {
-        type: "error",
-        error: {
-          type: "invalid_request_error",
-          message: "output_config.format: Extra inputs are not permitted secret-leak",
-        },
-      },
-      assertFormat: (body: Record<string, unknown>) => {
-        expect(body.output_config).toBeDefined();
-      },
-    },
-    {
-      label: "gemini official interactions",
-      conn: {
-        providerTypeId: "gemini",
-        protocolId: "gemini",
-        baseUrl: null,
-        credential: "AIza-gem",
-      } satisfies AiClientInput,
-      modelId: "gemini-3.8-flash",
-      errorBody: {
-        error: {
-          code: "invalid_request",
-          message: "Structured outputs are not supported for 'response_format'. secret-leak",
-        },
-      },
-      assertFormat: (body: Record<string, unknown>) => {
-        expect(body.response_format).toBeDefined();
-      },
-    },
-    {
-      label: "gemini gateway generateContent",
-      conn: {
-        providerTypeId: "custom",
-        protocolId: "gemini-v1beta",
-        baseUrl: "https://proxy.example.com/gemini",
-        credential: "AIza-gem",
-      } satisfies AiClientInput,
-      modelId: "gemini-2.0-flash-lite",
-      errorBody: {
-        error: {
-          code: 400,
-          message:
-            "Unknown name \"responseFormat\" at 'generation_config': Cannot find field. secret-leak",
-          status: "INVALID_ARGUMENT",
-        },
-      },
-      assertFormat: (body: Record<string, unknown>) => {
-        expect(
-          (body.generationConfig as Record<string, unknown> | undefined)?.responseFormat,
-        ).toBeDefined();
-      },
-    },
-  ];
-
-  for (const item of cases) {
-    const harness = createBuiltInHarness(async () => errorResponse(400, item.errorBody));
-    let caught: unknown = null;
-    try {
-      await harness.client.generateText(item.conn, {
-        modelId: item.modelId,
-        system: "Lookup",
-        user: "x",
-        disableReasoning: true,
-        structuredOutput: NATIVE_SCHEMA_REQUEST,
-      });
-    } catch (error) {
-      caught = error;
-    }
-
-    expect(harness.requests).toHaveLength(1);
-    item.assertFormat(JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>);
-    expect(caught).toMatchObject({
-      name: "ProviderProtocolError",
-      kind: "invalid_request",
-      status: 400,
-      reason: "structured_output_unsupported",
-      message: t("protocol.error.structuredOutputUnsupported"),
-    });
-    expect((caught as Error).message).not.toContain("secret-leak");
-  }
-});
-
-test("native text rejection: retries once without reasoning hint on explicit reasoning rejection while preserving schema", async () => {
-  const cases = [
-    {
-      conn: {
+      name: "Chat",
+      input: {
         providerTypeId: "openai",
         protocolId: "openai-compatible",
         baseUrl: null,
         credential: "sk",
-      } satisfies AiClientInput,
-      modelId: "m-1",
-      errorBody: {
-        error: {
-          message: "Unsupported parameter: 'reasoning_effort' is not supported with this model.",
-          param: "reasoning_effort",
-          code: "unsupported_parameter",
-        },
-      },
-      reasoningKey: "reasoning_effort",
-      formatKey: "response_format",
-      okBody: {
-        choices: [{ message: { content: '{"found":false,"term":"x"}' }, finish_reason: "stop" }],
-      },
+      } as AiClientInput,
+      modelId: "gpt-4.1",
+      response: () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }),
+      }),
     },
     {
-      conn: {
+      name: "DeepSeek Chat",
+      input: {
+        providerTypeId: "deepseek",
+        protocolId: "openai-compatible",
+        baseUrl: null,
+        credential: "sk",
+      } as AiClientInput,
+      modelId: "deepseek-chat",
+      response: () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }),
+      }),
+    },
+    {
+      name: "Responses",
+      input: {
         providerTypeId: "openai",
         protocolId: "openai-responses",
         baseUrl: null,
         credential: "sk",
-      } satisfies AiClientInput,
-      modelId: "m-1",
-      errorBody: {
-        error: {
-          message: "Unsupported value: 'reasoning.effort' does not support 'none' with this model.",
-          param: "reasoning.effort",
-          code: "unsupported_value",
-        },
-      },
-      reasoningKey: "reasoning",
-      formatKey: "text",
-      okBody: {
-        status: "completed",
-        output: [
-          {
-            type: "message",
-            content: [{ type: "output_text", text: '{"found":false,"term":"x"}' }],
-          },
-        ],
-      },
+      } as AiClientInput,
+      modelId: "gpt-4.1",
+      response: () => responsesSse("ok"),
     },
     {
-      conn: {
+      name: "Anthropic Messages",
+      input: {
         providerTypeId: "anthropic",
         protocolId: "anthropic",
         baseUrl: null,
-        credential: "sk-ant",
-      } satisfies AiClientInput,
-      modelId: "m-1",
-      errorBody: {
-        type: "error",
-        error: {
-          type: "invalid_request_error",
-          message: "thinking: Extra inputs are not permitted",
-        },
-      },
-      reasoningKey: "thinking",
-      formatKey: "output_config",
-      okBody: {
-        stop_reason: "end_turn",
-        content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
-      },
+        credential: "sk",
+      } as AiClientInput,
+      modelId: "claude-haiku",
+      response: () => anthropicSse("ok"),
     },
     {
-      conn: {
+      name: "Gemini GenerateContent",
+      input: {
         providerTypeId: "gemini",
-        protocolId: "gemini",
+        protocolId: "gemini-v1beta",
         baseUrl: null,
         credential: "AIza",
-      } satisfies AiClientInput,
-      modelId: "gemini-3.8-flash",
-      errorBody: {
-        error: {
-          code: "invalid_request",
-          message: "Thinking level THINKING_LEVEL_LOW is not supported for this model.",
-        },
-      },
-      reasoningKey: "thinking_level",
-      formatKey: "response_format",
-      okBody: {
-        status: "completed",
-        steps: [
-          { type: "model_output", content: [{ type: "text", text: '{"found":false,"term":"x"}' }] },
-        ],
-      },
-    },
-    {
-      conn: {
-        providerTypeId: "custom",
-        protocolId: "gemini-v1beta",
-        baseUrl: "https://proxy.example.com/gemini",
-        credential: "AIza",
-      } satisfies AiClientInput,
+      } as AiClientInput,
       modelId: "gemini-2.5-flash",
-      errorBody: {
-        error: {
-          code: 400,
-          message: "Budget 0 is invalid. This model only works in thinking mode.",
-          status: "INVALID_ARGUMENT",
-        },
-      },
-      reasoningKey: "thinkingConfig",
-      formatKey: "responseFormat",
-      okBody: {
-        candidates: [
-          { finishReason: "STOP", content: { parts: [{ text: '{"found":false,"term":"x"}' }] } },
-        ],
-      },
+      response: () => geminiSse("ok"),
+    },
+    {
+      name: "Gemini Interactions",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini",
+        baseUrl: null,
+        credential: "AIza",
+      } as AiClientInput,
+      modelId: "gemini-3.8-flash",
+      response: () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: "completed",
+          steps: [{ type: "model_output", content: [{ type: "text", text: "ok" }] }],
+        }),
+      }),
     },
   ];
 
   for (const item of cases) {
-    let calls = 0;
-    const harness = createBuiltInHarness(async () => {
-      calls += 1;
-      if (calls === 1) return errorResponse(400, item.errorBody);
-      return { ok: true, status: 200, json: async () => item.okBody };
-    });
-
-    const text = await harness.client.generateText(item.conn, {
+    const harness = createBuiltInHarness(async () => item.response());
+    await harness.client.generateText(item.input, {
       modelId: item.modelId,
-      system: "Lookup",
-      user: "x",
-      disableReasoning: true,
-      structuredOutput: NATIVE_SCHEMA_REQUEST,
+      system: "Sys",
+      user: "Hi",
     });
-
-    expect(text).toBe('{"found":false,"term":"x"}');
-    expect(harness.requests).toHaveLength(2);
-    const first = JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>;
-    const second = JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>;
-    if (item.conn.protocolId === "gemini") {
-      expect((first.generation_config as Record<string, unknown>)[item.reasoningKey]).toBe("low");
-      expect(first[item.formatKey]).toBeDefined();
-      expect(second.generation_config).toBeUndefined();
-      expect(second[item.formatKey]).toEqual({
-        type: "text",
-        mime_type: "application/json",
-        schema: NATIVE_SCHEMA_REQUEST.schema,
-      });
-    } else if (item.conn.protocolId === "gemini-v1beta") {
-      expect((first.generationConfig as Record<string, unknown>)[item.reasoningKey]).toBeDefined();
-      expect((first.generationConfig as Record<string, unknown>)[item.formatKey]).toBeDefined();
-      expect(
-        (second.generationConfig as Record<string, unknown>)[item.reasoningKey],
-      ).toBeUndefined();
-      expect((second.generationConfig as Record<string, unknown>)[item.formatKey]).toEqual({
-        text: { mimeType: "APPLICATION_JSON", schema: NATIVE_SCHEMA_REQUEST.schema },
-      });
+    expect(harness.requests).toHaveLength(1);
+    const body = JSON.parse(harness.requests[0]!.body!) as Record<string, any>;
+    if (item.name.includes("Chat")) {
+      expect(body.reasoning_effort).toBeUndefined();
+      expect(body.reasoning).toBeUndefined();
+      expect(body.thinking).toBeUndefined();
+      expect(body.enable_thinking).toBeUndefined();
+    } else if (item.name === "Responses") {
+      expect(body.reasoning).toBeUndefined();
+    } else if (item.name === "Anthropic Messages") {
+      expect(body.thinking).toBeUndefined();
+      expect(body.output_config).toBeUndefined();
+    } else if (item.name === "Gemini GenerateContent") {
+      expect(body.generationConfig?.thinkingConfig).toBeUndefined();
     } else {
-      expect(first[item.reasoningKey]).toBeDefined();
-      expect(first[item.formatKey]).toBeDefined();
-      expect(second[item.reasoningKey]).toBeUndefined();
-      expect(second[item.formatKey]).toEqual(first[item.formatKey]);
+      const config = body.generation_config as Record<string, unknown> | undefined;
+      expect(config?.thinking_level).toBeUndefined();
+      expect(config?.thinking_budget).toBeUndefined();
+      expect(config?.thinking_config).toBeUndefined();
     }
   }
 });
 
-test("native text rejection: preserves invalid schema, unclassified 400, 404, auth, rate limit, and cancellation without retry", async () => {
-  const nonRetryCases = [
-    {
-      label: "invalid schema",
-      status: 400,
-      body: {
-        error: {
-          message:
-            "Invalid schema for response_format 'dictionary_entry': In context=(), 'required' must include all keys.",
-          param: "response_format",
-          code: "invalid_json_schema",
-        },
-      },
-      kind: "invalid_request",
-    },
-    {
-      label: "anthropic invalid schema keyword",
-      status: 400,
-      body: {
-        type: "error",
-        error: {
-          type: "invalid_request_error",
-          message: "output_config.format.schema.minLength: Extra inputs are not permitted",
-        },
-      },
-      kind: "invalid_request",
-    },
-    {
-      label: "generic 400",
-      status: 400,
-      body: { error: { message: "bad request" } },
-      kind: "invalid_request",
-    },
-    {
-      label: "404 model not found",
-      status: 404,
-      body: { error: { message: "The model does not exist" } },
-      kind: "invalid_request",
-    },
-    {
-      label: "auth 401",
-      status: 401,
-      body: { error: { message: "Incorrect API key" } },
-      kind: "auth",
-    },
-    {
-      label: "rate limit 429",
-      status: 429,
-      body: { error: { message: "Rate limit exceeded" } },
-      kind: "rate_limited",
-    },
-  ];
-
-  for (const item of nonRetryCases) {
-    const harness = createBuiltInHarness(async () => errorResponse(item.status, item.body));
-    let caught: unknown = null;
-    try {
-      await harness.client.generateText(
-        {
-          providerTypeId: "openai",
-          protocolId: "openai-compatible",
-          baseUrl: null,
-          credential: "sk",
-        },
-        {
-          modelId: "gpt-4.1",
-          system: "Lookup",
-          user: "x",
-          disableReasoning: true,
-          structuredOutput: NATIVE_SCHEMA_REQUEST,
-        },
-      );
-    } catch (error) {
-      caught = error;
-    }
-
-    expect(harness.requests).toHaveLength(1);
-    expect(JSON.parse(harness.requests[0]!.body!).response_format).toBeDefined();
-    expect(caught).toMatchObject({
-      name: "ProviderProtocolError",
-      kind: item.kind,
-      status: item.status,
-    });
-    expect((caught as { reason?: unknown }).reason).toBeUndefined();
-  }
-
+test("text generation: cancellation prevents any retry", async () => {
   const controller = new AbortController();
-  const cancelBeforeRetry = createBuiltInHarness(async () => {
+  const harness = createBuiltInHarness(async () => {
     controller.abort();
-    return errorResponse(400, {
-      error: {
-        message: "Unsupported parameter: 'reasoning_effort' is not supported with this model.",
-        param: "reasoning_effort",
-        code: "unsupported_parameter",
-      },
-    });
+    return errorResponse(400, { error: { message: "bad field" } });
   });
-
   await expectClientError(
     () =>
-      cancelBeforeRetry.client.generateText(
+      harness.client.generateText(
         {
           providerTypeId: "openai",
           protocolId: "openai-compatible",
           baseUrl: null,
           credential: "sk",
         },
-        {
-          modelId: "gpt-4.1",
-          system: "Lookup",
-          user: "x",
-          disableReasoning: true,
-          structuredOutput: NATIVE_SCHEMA_REQUEST,
-        },
+        { modelId: "gpt-4.1", system: "Lookup", user: "x" },
         { signal: controller.signal },
       ),
     { kind: "cancelled", message: t("protocol.error.cancelled") },
   );
-  expect(cancelBeforeRetry.requests).toHaveLength(1);
-});
-
-test("native text rejection: preflights official DeepSeek routes without sending a request, while allowing custom roots", async () => {
-  const officialRoutes: AiClientInput[] = [
-    {
-      providerTypeId: "deepseek",
-      protocolId: "openai-compatible",
-      baseUrl: null,
-      credential: "sk-ds",
-    },
-    {
-      providerTypeId: "deepseek",
-      protocolId: "openai-compatible",
-      baseUrl: "https://api.deepseek.com/v1",
-      credential: "sk-ds",
-    },
-    {
-      providerTypeId: "deepseek",
-      protocolId: "anthropic",
-      baseUrl: null,
-      credential: "sk-ds",
-    },
-  ];
-
-  for (const conn of officialRoutes) {
-    const harness = createBuiltInHarness();
-    let caught: unknown = null;
-    try {
-      await harness.client.generateText(conn, {
-        modelId: "deepseek-chat",
-        system: "Lookup",
-        user: "x",
-        structuredOutput: NATIVE_SCHEMA_REQUEST,
-      });
-    } catch (error) {
-      caught = error;
-    }
-
-    expect(harness.requests).toHaveLength(0);
-    expect(caught).toMatchObject({
-      name: "ProviderProtocolError",
-      kind: "invalid_request",
-      reason: "structured_output_unsupported",
-      message: t("protocol.error.structuredOutputUnsupported"),
-    });
-    expect((caught as { status?: unknown }).status).toBeUndefined();
-  }
-
-  const customRootChat = createBuiltInHarness(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      choices: [{ message: { content: '{"found":false,"term":"x"}' }, finish_reason: "stop" }],
-    }),
-  }));
-  const chatText = await customRootChat.client.generateText(
-    {
-      providerTypeId: "deepseek",
-      protocolId: "openai-compatible",
-      baseUrl: "https://proxy.example.com/deepseek/v1",
-      credential: "sk-ds",
-    },
-    {
-      modelId: "deepseek-chat",
-      system: "Lookup",
-      user: "x",
-      structuredOutput: NATIVE_SCHEMA_REQUEST,
-    },
-  );
-  expect(chatText).toBe('{"found":false,"term":"x"}');
-  expect(customRootChat.requests).toHaveLength(1);
-  expect(JSON.parse(customRootChat.requests[0]!.body!).response_format).toEqual({
-    type: "json_schema",
-    json_schema: { name: "dictionary_entry", schema: NATIVE_SCHEMA_REQUEST.schema, strict: true },
-  });
-
-  const customRootMessages = createBuiltInHarness(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      stop_reason: "end_turn",
-      content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
-    }),
-  }));
-  const messagesText = await customRootMessages.client.generateText(
-    {
-      providerTypeId: "deepseek",
-      protocolId: "anthropic",
-      baseUrl: "https://proxy.example.com/deepseek",
-      credential: "sk-ds",
-    },
-    {
-      modelId: "deepseek-chat",
-      system: "Lookup",
-      user: "x",
-      structuredOutput: NATIVE_SCHEMA_REQUEST,
-    },
-  );
-  expect(messagesText).toBe('{"found":false,"term":"x"}');
-  expect(customRootMessages.requests).toHaveLength(1);
-  expect(JSON.parse(customRootMessages.requests[0]!.body!).output_config).toEqual({
-    format: { type: "json_schema", schema: NATIVE_SCHEMA_REQUEST.schema },
-  });
+  expect(harness.requests).toHaveLength(1);
 });
 
 test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messages and custom root keep 2023-06-01 and temperature", async () => {
-  const officialHarness = createBuiltInHarness(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      stop_reason: "end_turn",
-      content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
-    }),
-  }));
+  const officialHarness = createBuiltInHarness(async () =>
+    anthropicSse('{"found":false,"term":"x"}'),
+  );
   await officialHarness.client.generateText(
     { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
     {
@@ -1823,19 +1790,16 @@ test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messa
       system: "Lookup",
       user: "x",
       temperature: 0.4,
-      structuredOutput: NATIVE_SCHEMA_REQUEST,
     },
   );
-  expect(officialHarness.requests[0]!.headers["anthropic-version"]).toBe("2026-10-21");
+  expect(
+    new Headers(officialHarness.requests[0]!.headers as HeadersInit).get("anthropic-version"),
+  ).toBe("2026-10-21");
   const officialBody = JSON.parse(officialHarness.requests[0]!.body!) as Record<string, unknown>;
   expect("temperature" in officialBody).toBe(false);
-  expect(officialBody.output_config).toBeDefined();
+  expect(officialBody.output_config).toBeUndefined();
 
-  const gatewayHarness = createBuiltInHarness(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ content: [{ type: "text", text: "ok" }] }),
-  }));
+  const gatewayHarness = createBuiltInHarness(async () => anthropicSse("ok"));
   await gatewayHarness.client.generateText(
     {
       providerTypeId: "deepseek",
@@ -1855,9 +1819,13 @@ test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messa
     { modelId: "claude-sonnet-4", system: "Sys", user: "Hello", temperature: 0.4 },
   );
 
-  expect(gatewayHarness.requests[0]!.headers["anthropic-version"]).toBe("2023-06-01");
+  expect(
+    new Headers(gatewayHarness.requests[0]!.headers as HeadersInit).get("anthropic-version"),
+  ).toBe("2023-06-01");
   expect(JSON.parse(gatewayHarness.requests[0]!.body!).temperature).toBe(0.4);
-  expect(gatewayHarness.requests[1]!.headers["anthropic-version"]).toBe("2023-06-01");
+  expect(
+    new Headers(gatewayHarness.requests[1]!.headers as HeadersInit).get("anthropic-version"),
+  ).toBe("2023-06-01");
   expect(JSON.parse(gatewayHarness.requests[1]!.body!).temperature).toBe(0.4);
 });
 
@@ -1888,7 +1856,7 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
   const partials: string[] = [];
   const text = await officialHarness.client.streamText(
     { providerTypeId: "gemini", protocolId: "gemini", baseUrl: null, credential: "AIza-gem" },
-    { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi", disableReasoning: true },
+    { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi" },
     { onText: (next) => partials.push(next) },
   );
   expect(text).toBe("Hello");
@@ -1896,22 +1864,25 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
   expect(officialHarness.requests[0]!.url).toBe(
     "https://generativelanguage.googleapis.com/v1/interactions",
   );
-  expect(officialHarness.requests[0]!.headers["x-goog-api-key"]).toBe("AIza-gem");
-  expect(officialHarness.requests[0]!.headers["Api-Revision"]).toBe("2026-05-20");
+  const officialHeaders = new Headers(officialHarness.requests[0]!.headers as HeadersInit);
+  expect(officialHeaders.get("x-goog-api-key")).toBe("AIza-gem");
+  expect(officialHeaders.get("api-revision")).toBe("2026-05-20");
   expect(JSON.parse(officialHarness.requests[0]!.body!)).toEqual({
     model: "gemini-3.8-flash",
     input: "Hi",
     store: false,
     stream: true,
     system_instruction: "Sys",
-    generation_config: { thinking_level: "low" },
   });
 
   const gatewayStream = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(
-        encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"Hola"}]}}]}\n\n'),
-      );
+      for (const chunk of [
+        'data: {"candidates":[{"content":{"parts":[{"text":"Hola"}],"role":"model"},"index":0}]}\n\n',
+        'data: {"candidates":[{"content":{"parts":[{"text":""}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}\n\n',
+      ]) {
+        controller.enqueue(encoder.encode(chunk));
+      }
       controller.close();
     },
   });
@@ -1934,8 +1905,11 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
   );
   expect(gatewayText).toBe("Hola");
   expect(gatewayHarness.requests[0]!.url).toBe(
-    "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=AIza-gw",
+    "https://proxy.example.com/gemini/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
   );
+  expect(
+    new Headers(gatewayHarness.requests[0]!.headers as HeadersInit).get("x-goog-api-key"),
+  ).toBe("AIza-gw");
 });
 
 test("ai client: a private-payload call keeps its content on the private transport", async () => {
@@ -1972,4 +1946,1339 @@ test("ai client: a private-payload call keeps its content on the private transpo
   });
   expect(publicRequests).toHaveLength(1);
   expect(privateRequests).toHaveLength(1);
+});
+
+test("ai client: official Pi facts fill discovery fields the catalog does not describe", async () => {
+  const harness = createBuiltInHarness(
+    async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ id: "gpt-4.1" }] }),
+    }),
+    async () => null,
+  );
+  const models = await harness.client.discoverModels({
+    providerTypeId: "openai",
+    protocolId: "openai-responses",
+    baseUrl: null,
+    credential: "sk",
+  });
+  expect(models).toEqual([
+    {
+      modelKey: "gpt-4.1",
+      displayName: null,
+      contextLimit: 1_047_576,
+      maxTokens: 32_768,
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+    },
+  ]);
+});
+test("text generation: truncated replies are rejected on every supported wire", async () => {
+  const cases = [
+    {
+      name: "Chat",
+      input: {
+        providerTypeId: "openai",
+        protocolId: "openai-compatible",
+        baseUrl: null,
+        credential: "sk",
+      } as AiClientInput,
+      modelId: "gpt-4.1",
+      response: () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/event-stream" },
+        json: async () => ({}),
+        body: sseBody([
+          JSON.stringify({ choices: [{ delta: { content: "Par" }, finish_reason: "length" }] }),
+          "[DONE]",
+        ]),
+      }),
+    },
+    {
+      name: "Anthropic",
+      input: {
+        providerTypeId: "anthropic",
+        protocolId: "anthropic",
+        baseUrl: null,
+        credential: "sk",
+      } as AiClientInput,
+      modelId: "claude-haiku",
+      response: () =>
+        rawResponsesSse([
+          {
+            type: "message_start",
+            message: {
+              id: "m",
+              type: "message",
+              role: "assistant",
+              content: [],
+              stop_reason: null,
+              stop_sequence: null,
+              usage: { input_tokens: 1, output_tokens: 0 },
+            },
+          },
+          { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+          { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Par" } },
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "max_tokens", stop_sequence: null },
+            usage: { output_tokens: 1 },
+          },
+          { type: "message_stop" },
+        ]),
+    },
+    {
+      name: "Gemini",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini-v1beta",
+        baseUrl: null,
+        credential: "AIza",
+      } as AiClientInput,
+      modelId: "gemini-2.5-flash",
+      response: () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/event-stream" },
+        json: async () => ({}),
+        body: sseBody([
+          JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: "Par" }], role: "model" },
+                finishReason: "MAX_TOKENS",
+                index: 0,
+              },
+            ],
+          }),
+        ]),
+      }),
+    },
+  ];
+
+  for (const item of cases) {
+    const harness = createBuiltInHarness(async () => item.response());
+    await expectClientError(
+      () =>
+        harness.client.generateText(item.input, {
+          modelId: item.modelId,
+          system: "Sys",
+          user: "Hi",
+        }),
+      { kind: "invalid_response", message: t("protocol.error.outputTruncated") },
+    );
+  }
+});
+
+test("text generation: a buffered Responses incomplete reply is rejected", async () => {
+  const harness = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "application/json" },
+    json: async () => ({
+      status: "incomplete",
+      incomplete_details: { reason: "max_output_tokens" },
+      output: [
+        {
+          type: "message",
+          content: [{ type: "output_text", text: "Par" }],
+        },
+      ],
+    }),
+  }));
+  await expectClientError(
+    () =>
+      harness.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-responses",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "Sys", user: "Hi" },
+      ),
+    { kind: "invalid_response", message: t("protocol.error.outputTruncated") },
+  );
+});
+
+test("text generation: a buffered Responses refusal is rejected", async () => {
+  const harness = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "application/json" },
+    json: async () => ({
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          content: [{ type: "refusal", refusal: "Cannot answer" }],
+        },
+      ],
+    }),
+  }));
+  await expectClientError(
+    () =>
+      harness.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-responses",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "Sys", user: "Hi" },
+      ),
+    { kind: "invalid_response", message: t("protocol.error.outputTruncated") },
+  );
+});
+
+test("ai client: Pi facts lead discovery and manual resolution for the same DeepSeek ID", async () => {
+  const catalog = catalogBoundary({
+    body: {
+      "deepseek/deepseek-v4-pro": {
+        modalities: { input: ["text"] },
+        limit: { context: 111_111, output: 2_222 },
+      },
+      "deepseek/remote-only": {
+        modalities: { input: ["text", "image"] },
+        limit: { context: 111_111, output: 2_222 },
+      },
+    },
+  });
+  const harness = createBuiltInHarness(
+    async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ id: "deepseek-v4-pro" }, { id: "remote-only" }] }),
+    }),
+    catalog,
+  );
+  const models = await harness.client.discoverModels({
+    providerTypeId: "deepseek",
+    protocolId: "openai-compatible",
+    baseUrl: null,
+    credential: "sk",
+  });
+  expect(models.map((model) => model.modelKey)).toEqual(["deepseek-v4-pro", "remote-only"]);
+  expect(models[0]).toMatchObject({
+    contextLimit: 1_000_000,
+    maxTokens: 384_000,
+    reasoning: true,
+    thinkingLevels: ["off", "high", "max"],
+  });
+  expect(models[1]).toMatchObject({
+    contextLimit: 111_111,
+    maxTokens: 2_222,
+    reasoning: false,
+    thinkingLevels: [],
+  });
+
+  const facts = await harness.client.resolveModelFacts({
+    providerTypeId: "deepseek",
+    modelKey: "deepseek-v4-pro",
+  });
+  expect(facts).toMatchObject({
+    contextLimit: 1_000_000,
+    maxTokens: 384_000,
+    reasoning: true,
+    thinkingLevels: ["off", "high", "max"],
+  });
+});
+
+test("ai client: a custom gateway with an official name keeps catalog facts", async () => {
+  const harness = createBuiltInHarness(
+    async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ id: "deepseek-v4-pro" }] }),
+    }),
+    catalogBoundary({
+      body: {
+        "deepseek/deepseek-v4-pro": {
+          modalities: { input: ["text"] },
+          limit: { context: 111_111, output: 2_222 },
+        },
+      },
+    }),
+  );
+  const models = await harness.client.discoverModels({
+    providerTypeId: "custom",
+    protocolId: "openai-compatible",
+    baseUrl: "https://gateway.example.test/v1",
+    credential: "sk",
+  });
+  expect(models[0]).toMatchObject({
+    contextLimit: 111_111,
+    maxTokens: 2_222,
+    reasoning: false,
+    thinkingLevels: [],
+  });
+});
+
+test("text generation: official Anthropic delegates the saved effective max_tokens", async () => {
+  const requests: Array<{ body: Record<string, unknown>; headers: Headers }> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    requests.push({
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+      headers: new Headers(init.headers as HeadersInit),
+    });
+    return anthropicSse("ok");
+  });
+  const input = {
+    providerTypeId: "anthropic",
+    protocolId: "anthropic",
+    baseUrl: null,
+    credential: "sk-ant",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 12_000,
+      maxTokens: 512,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+    },
+  } as const;
+
+  const text = await harness.client.generateText(input, {
+    modelId: "claude-haiku-4-5",
+    system: "Sys",
+    user: "Hi",
+  });
+  expect(text).toBe("ok");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]!.body.max_tokens).toBe(512);
+  expect(requests[0]!.headers.get("anthropic-version")).toBe("2026-10-21");
+  expect(requests[0]!.body.thinking).toBeUndefined();
+  expect(requests[0]!.body.output_config).toBeUndefined();
+
+  const explicit = createBuiltInHarness(async (_url, init) => {
+    requests.push({
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+      headers: new Headers(init.headers as HeadersInit),
+    });
+    return anthropicSse("ok");
+  });
+  await explicit.client.generateText(input, {
+    modelId: "claude-haiku-4-5",
+    system: "Sys",
+    user: "Hi",
+    maxOutputTokens: 128,
+  });
+  expect(requests.at(-1)!.body.max_tokens).toBe(128);
+
+  const baseline = createBuiltInHarness(async (_url, init) => {
+    requests.push({
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+      headers: new Headers(init.headers as HeadersInit),
+    });
+    return anthropicSse("ok");
+  });
+  await baseline.client.generateText(
+    { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
+    { modelId: "claude-haiku-4-5", system: "Sys", user: "Hi" },
+  );
+  expect(requests.at(-1)!.body.max_tokens).toBe(64_000);
+
+  const custom = createBuiltInHarness(async (_url, init) => {
+    requests.push({
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+      headers: new Headers(init.headers as HeadersInit),
+    });
+    return anthropicSse("ok");
+  });
+  await custom.client.generateText(
+    {
+      providerTypeId: "custom",
+      protocolId: "anthropic",
+      baseUrl: "https://proxy.example.com/anthropic",
+      credential: "sk-custom",
+      modelFacts: input.modelFacts,
+    },
+    { modelId: "custom-model", system: "Sys", user: "Hi" },
+  );
+  expect(requests.at(-1)!.body.max_tokens).toBe(512);
+});
+
+test("text generation: Default, explicit custom level and off produce independent DeepSeek payloads", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      body: sseBody([
+        JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]),
+    };
+  });
+  const input = {
+    providerTypeId: "deepseek",
+    protocolId: "openai-compatible",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts: {
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 512,
+      reasoning: true,
+      thinkingLevels: ["off", "medium", "high", "max"],
+      thinkingLevelMap: { medium: "high", high: "high", max: "max" },
+    },
+  } as const;
+  for (const thinkingLevel of [undefined, "medium", "off", undefined] as const) {
+    await harness.client.generateText(input, {
+      modelId: "deepseek-v4-pro",
+      system: "Sys",
+      user: "Hi",
+      ...(thinkingLevel ? { thinkingLevel } : {}),
+    });
+  }
+  expect(bodies).toHaveLength(4);
+  expect(bodies[0]!.reasoning_effort).toBeUndefined();
+  expect(bodies[0]!.thinking).toBeUndefined();
+  expect(bodies[1]!.reasoning_effort).toBe("high");
+  expect(bodies[1]!.thinking).toMatchObject({ type: "enabled" });
+  expect(bodies[2]!.reasoning_effort).toBeUndefined();
+  expect(bodies[2]!.thinking).toMatchObject({ type: "disabled" });
+  expect(bodies[3]!.reasoning_effort).toBeUndefined();
+  expect(bodies[3]!.thinking).toBeUndefined();
+  expect(bodies.map((body) => body.max_tokens)).toEqual([512, 512, 512, 512]);
+});
+
+test("text generation: Responses maps explicit levels and keeps Default empty", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return responsesSse("ok");
+  });
+  const input = {
+    providerTypeId: "openai",
+    protocolId: "openai-responses",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 512,
+      reasoning: true,
+      thinkingLevels: ["off", "high"],
+      thinkingLevelMap: { off: "none", high: "high" },
+    },
+  } as const;
+  for (const thinkingLevel of ["high", "off", undefined] as const) {
+    await harness.client.generateText(input, {
+      modelId: "gpt-4.1",
+      system: "Sys",
+      user: "Hi",
+      ...(thinkingLevel ? { thinkingLevel } : {}),
+    });
+  }
+  expect(bodies).toHaveLength(3);
+  expect(bodies[0]!.reasoning).toMatchObject({ effort: "high" });
+  expect(bodies[1]!.reasoning).toMatchObject({ effort: "none" });
+  expect(bodies[2]!.reasoning).toBeUndefined();
+});
+
+test("text generation: Anthropic maps explicit levels and off independently", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return anthropicSse("ok");
+  });
+  const input = {
+    providerTypeId: "anthropic",
+    protocolId: "anthropic",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 200_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "high"],
+      thinkingLevelMap: { off: "disabled", high: "8192" },
+    },
+  } as const;
+  for (const thinkingLevel of ["high", "off", undefined] as const) {
+    await harness.client.generateText(input, {
+      modelId: "claude-haiku-4-5",
+      system: "Sys",
+      user: "Hi",
+      ...(thinkingLevel ? { thinkingLevel } : {}),
+    });
+  }
+  expect(bodies).toHaveLength(3);
+  expect(bodies[0]!.thinking).toMatchObject({ type: "enabled", budget_tokens: 8192 });
+  expect(bodies[1]!.thinking).toEqual({ type: "disabled" });
+  expect(bodies[2]!.thinking).toBeUndefined();
+});
+
+test("text generation: Gemini GenerateContent maps explicit levels and off", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return geminiSse("ok");
+  });
+  const input = {
+    providerTypeId: "gemini",
+    protocolId: "gemini-v1beta",
+    baseUrl: null,
+    credential: "AIza",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "high"],
+      thinkingLevelMap: { off: "0", high: "8192" },
+    },
+  } as const;
+  for (const thinkingLevel of ["high", "off", undefined] as const) {
+    await harness.client.generateText(input, {
+      modelId: "gemini-2.5-flash",
+      system: "Sys",
+      user: "Hi",
+      ...(thinkingLevel ? { thinkingLevel } : {}),
+    });
+  }
+  expect(bodies).toHaveLength(3);
+  expect((bodies[0]!.generationConfig as Record<string, unknown>).thinkingConfig).toMatchObject({
+    thinkingBudget: 8192,
+  });
+  expect((bodies[1]!.generationConfig as Record<string, unknown>).thinkingConfig).toMatchObject({
+    thinkingBudget: 0,
+  });
+  expect((bodies[2]!.generationConfig as Record<string, unknown>).thinkingConfig).toBeUndefined();
+});
+
+test("text generation: Gemini Interactions carries explicit levels and omits fabricated off budget", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: "completed",
+        steps: [{ type: "model_output", content: [{ type: "text", text: "ok" }] }],
+      }),
+    };
+  });
+  const input = {
+    providerTypeId: "gemini",
+    protocolId: "gemini",
+    baseUrl: null,
+    credential: "AIza",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 512,
+      reasoning: true,
+      thinkingLevels: ["high"],
+      thinkingLevelMap: { high: "high" },
+    },
+  } as const;
+  for (const thinkingLevel of ["high", undefined] as const) {
+    await harness.client.generateText(input, {
+      modelId: "gemini-3.8-flash",
+      system: "Sys",
+      user: "Hi",
+      ...(thinkingLevel ? { thinkingLevel } : {}),
+    });
+  }
+  expect(bodies).toHaveLength(2);
+  expect((bodies[0]!.generation_config as Record<string, unknown>).thinking_level).toBe("high");
+  expect(
+    (bodies[1]!.generation_config as Record<string, unknown> | undefined)?.thinking_level,
+  ).toBeUndefined();
+  expect(
+    (bodies[1]!.generation_config as Record<string, unknown> | undefined)?.thinking_budget,
+  ).toBeUndefined();
+});
+
+test("text generation: Gemini Interactions delivers non-identity thinking mappings", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: "completed",
+        steps: [{ type: "model_output", content: [{ type: "text", text: "ok" }] }],
+      }),
+    };
+  });
+
+  const makeInput = (mapped: string): AiClientInput => ({
+    providerTypeId: "gemini",
+    protocolId: "gemini",
+    baseUrl: null,
+    credential: "AIza-gem",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 8_192,
+      reasoning: true,
+      thinkingLevels: ["medium"],
+      thinkingLevelMap: { medium: mapped },
+    },
+  });
+
+  await harness.client.generateText(makeInput("high"), {
+    modelId: "gemini-3.8-flash",
+    system: "Sys",
+    user: "Hi",
+    thinkingLevel: "medium",
+  });
+  await harness.client.generateText(makeInput("low"), {
+    modelId: "gemini-3.8-flash",
+    system: "Sys",
+    user: "Hi",
+    thinkingLevel: "medium",
+  });
+
+  expect(bodies).toHaveLength(2);
+  expect((bodies[0]!.generation_config as Record<string, unknown>).thinking_level).toBe("high");
+  expect((bodies[1]!.generation_config as Record<string, unknown>).thinking_level).toBe("low");
+});
+
+test("text generation: non-identity thinking mappings reach every protocol payload", async () => {
+  const captured: Array<{ protocol: string; body: Record<string, unknown> }> = [];
+  const runCase = async (
+    protocol: string,
+    inputConfig: AiClientInput,
+    modelId: string,
+    response: () => HttpResponseLike,
+  ) => {
+    const harness = createBuiltInHarness(async (_url, init) => {
+      captured.push({
+        protocol,
+        body: JSON.parse(String(init.body)) as Record<string, unknown>,
+      });
+      return response();
+    });
+    const text = await harness.client.generateText(inputConfig, {
+      modelId,
+      system: "Sys",
+      user: "Hi",
+      thinkingLevel: "medium",
+    });
+    expect(text).toBe("ok");
+  };
+
+  const chatResponse = () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    json: async () => ({}),
+    body: sseBody([
+      JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+      "[DONE]",
+    ]),
+  });
+
+  const makeFacts = (mapped: string, maxTokens = 16_384) => ({
+    capabilities: { text: true, image: false, pdf: false, video: false },
+    contextLimit: 200_000,
+    maxTokens,
+    reasoning: true,
+    thinkingLevels: ["medium"] as const,
+    thinkingLevelMap: { medium: mapped },
+  });
+
+  // 1. Plain OpenAI Chat (non-DeepSeek)
+  await runCase(
+    "openai-chat-high",
+    {
+      providerTypeId: "openai",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("high"),
+    },
+    "gpt-5.2",
+    chatResponse,
+  );
+  await runCase(
+    "openai-chat-low",
+    {
+      providerTypeId: "openai",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("low"),
+    },
+    "gpt-5.2",
+    chatResponse,
+  );
+
+  // 2. DeepSeek Chat (enabled flag + mapped reasoning_effort)
+  await runCase(
+    "deepseek-chat-high",
+    {
+      providerTypeId: "deepseek",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("high"),
+    },
+    "deepseek-v4-pro",
+    chatResponse,
+  );
+  await runCase(
+    "deepseek-chat-low",
+    {
+      providerTypeId: "deepseek",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("low"),
+    },
+    "deepseek-v4-pro",
+    chatResponse,
+  );
+
+  // 3. OpenAI Responses
+  await runCase(
+    "openai-responses-high",
+    {
+      providerTypeId: "openai",
+      protocolId: "openai-responses",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("high"),
+    },
+    "gpt-5.2",
+    () => responsesSse("ok"),
+  );
+  await runCase(
+    "openai-responses-low",
+    {
+      providerTypeId: "openai",
+      protocolId: "openai-responses",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("low"),
+    },
+    "gpt-5.2",
+    () => responsesSse("ok"),
+  );
+
+  // 4a. Anthropic Messages adaptive (claude-opus-4-6)
+  await runCase(
+    "anthropic-adaptive-high",
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: makeFacts("high"),
+    },
+    "claude-opus-4-6",
+    () => anthropicSse("ok"),
+  );
+  await runCase(
+    "anthropic-adaptive-low",
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: makeFacts("low"),
+    },
+    "claude-opus-4-6",
+    () => anthropicSse("ok"),
+  );
+
+  // 4b. Anthropic Messages budget (claude-haiku-4-5)
+  await runCase(
+    "anthropic-budget-4096",
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: makeFacts("4096"),
+    },
+    "claude-haiku-4-5",
+    () => anthropicSse("ok"),
+  );
+  await runCase(
+    "anthropic-budget-2048",
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: makeFacts("2048"),
+    },
+    "claude-haiku-4-5",
+    () => anthropicSse("ok"),
+  );
+
+  // 5a. Gemini GenerateContent level-based (gemini-3.8-flash)
+  await runCase(
+    "gemini-v1beta-level-high",
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: null,
+      credential: "AIza",
+      modelFacts: makeFacts("high"),
+    },
+    "gemini-3.8-flash",
+    () => geminiSse("ok"),
+  );
+  await runCase(
+    "gemini-v1beta-level-low",
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: null,
+      credential: "AIza",
+      modelFacts: makeFacts("low"),
+    },
+    "gemini-3.8-flash",
+    () => geminiSse("ok"),
+  );
+
+  // 5b. Gemini GenerateContent budget-based (gemini-2.5-flash)
+  await runCase(
+    "gemini-v1beta-budget-4096",
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: null,
+      credential: "AIza",
+      modelFacts: makeFacts("4096"),
+    },
+    "gemini-2.5-flash",
+    () => geminiSse("ok"),
+  );
+  await runCase(
+    "gemini-v1beta-budget-2048",
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: null,
+      credential: "AIza",
+      modelFacts: makeFacts("2048"),
+    },
+    "gemini-2.5-flash",
+    () => geminiSse("ok"),
+  );
+
+  const byProtocol = Object.fromEntries(captured.map((entry) => [entry.protocol, entry.body]));
+  expect(byProtocol["openai-chat-high"]!.reasoning_effort).toBe("high");
+  expect(byProtocol["openai-chat-high"]!.thinking).toBeUndefined();
+  expect(byProtocol["openai-chat-low"]!.reasoning_effort).toBe("low");
+
+  expect(byProtocol["deepseek-chat-high"]!.thinking).toMatchObject({ type: "enabled" });
+  expect(byProtocol["deepseek-chat-high"]!.reasoning_effort).toBe("high");
+  expect(byProtocol["deepseek-chat-low"]!.thinking).toMatchObject({ type: "enabled" });
+  expect(byProtocol["deepseek-chat-low"]!.reasoning_effort).toBe("low");
+
+  expect(byProtocol["openai-responses-high"]!.reasoning).toMatchObject({ effort: "high" });
+  expect(byProtocol["openai-responses-low"]!.reasoning).toMatchObject({ effort: "low" });
+
+  expect(byProtocol["anthropic-adaptive-high"]!.thinking).toMatchObject({ type: "adaptive" });
+  expect(byProtocol["anthropic-adaptive-high"]!.output_config).toMatchObject({ effort: "high" });
+  expect(byProtocol["anthropic-adaptive-low"]!.output_config).toMatchObject({ effort: "low" });
+
+  expect(byProtocol["anthropic-budget-4096"]!.thinking).toMatchObject({
+    type: "enabled",
+    budget_tokens: 4096,
+  });
+  expect(byProtocol["anthropic-budget-2048"]!.thinking).toMatchObject({
+    type: "enabled",
+    budget_tokens: 2048,
+  });
+
+  expect(
+    (
+      (byProtocol["gemini-v1beta-level-high"]!.generationConfig as Record<string, unknown>)
+        .thinkingConfig as Record<string, unknown>
+    ).thinkingLevel,
+  ).toBe("HIGH");
+  expect(
+    (
+      (byProtocol["gemini-v1beta-level-low"]!.generationConfig as Record<string, unknown>)
+        .thinkingConfig as Record<string, unknown>
+    ).thinkingLevel,
+  ).toBe("LOW");
+
+  expect(
+    (
+      (byProtocol["gemini-v1beta-budget-4096"]!.generationConfig as Record<string, unknown>)
+        .thinkingConfig as Record<string, unknown>
+    ).thinkingBudget,
+  ).toBe(4096);
+  expect(
+    (
+      (byProtocol["gemini-v1beta-budget-2048"]!.generationConfig as Record<string, unknown>)
+        .thinkingConfig as Record<string, unknown>
+    ).thinkingBudget,
+  ).toBe(2048);
+});
+
+test("text generation: Default -> explicit -> off -> Default separates plain OpenAI Chat, DeepSeek Chat, Responses, Anthropic, and Gemini 2.5", async () => {
+  const sequence = [undefined, "medium", "off", undefined] as const;
+
+  // 1. Plain OpenAI Chat with explicit off -> none: must NOT emit DeepSeek's thinking={type:"disabled"}.
+  const chatBodies: Array<Record<string, unknown>> = [];
+  const chatHarness = createBuiltInHarness(async (_url, init) => {
+    chatBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      body: sseBody([
+        JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]),
+    };
+  });
+  const chatInput: AiClientInput = {
+    providerTypeId: "openai",
+    protocolId: "openai-compatible",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 200_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { off: "none", medium: "high" },
+    },
+  };
+  for (const level of sequence) {
+    await chatHarness.client.generateText(chatInput, {
+      modelId: "gpt-5.2",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(chatBodies).toHaveLength(4);
+  expect(chatBodies[0]!.reasoning_effort).toBeUndefined();
+  expect(chatBodies[0]!.thinking).toBeUndefined();
+  expect(chatBodies[1]!.reasoning_effort).toBe("high");
+  expect(chatBodies[1]!.thinking).toBeUndefined();
+  expect(chatBodies[2]!.reasoning_effort).toBe("none");
+  expect(chatBodies[2]!.thinking).toBeUndefined();
+  expect(chatBodies[3]!.reasoning_effort).toBeUndefined();
+  expect(chatBodies[3]!.thinking).toBeUndefined();
+
+  // Plain OpenAI Chat with native off omits both reasoning_effort and thinking.
+  await chatHarness.client.generateText(
+    {
+      ...chatInput,
+      modelFacts: {
+        ...chatInput.modelFacts!,
+        thinkingLevelMap: { medium: "high" },
+      },
+    },
+    { modelId: "gpt-5.2", system: "Sys", user: "Hi", thinkingLevel: "off" },
+  );
+  expect(chatBodies[4]!.reasoning_effort).toBeUndefined();
+  expect(chatBodies[4]!.thinking).toBeUndefined();
+
+  // 2. DeepSeek Chat across the same sequence keeps DeepSeek's enabled/disabled toggle.
+  const dsBodies: Array<Record<string, unknown>> = [];
+  const dsHarness = createBuiltInHarness(async (_url, init) => {
+    dsBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      body: sseBody([
+        JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]),
+    };
+  });
+  const dsInput: AiClientInput = {
+    providerTypeId: "deepseek",
+    protocolId: "openai-compatible",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts: {
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { medium: "high" },
+    },
+  };
+  for (const level of sequence) {
+    await dsHarness.client.generateText(dsInput, {
+      modelId: "deepseek-v4-pro",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(dsBodies).toHaveLength(4);
+  expect(dsBodies[0]!.thinking).toBeUndefined();
+  expect(dsBodies[0]!.reasoning_effort).toBeUndefined();
+  expect(dsBodies[1]!.thinking).toEqual({ type: "enabled" });
+  expect(dsBodies[1]!.reasoning_effort).toBe("high");
+  expect(dsBodies[2]!.thinking).toEqual({ type: "disabled" });
+  expect(dsBodies[2]!.reasoning_effort).toBeUndefined();
+  expect(dsBodies[3]!.thinking).toBeUndefined();
+  expect(dsBodies[3]!.reasoning_effort).toBeUndefined();
+
+  // 3. OpenAI Responses across the same sequence.
+  const respBodies: Array<Record<string, unknown>> = [];
+  const respHarness = createBuiltInHarness(async (_url, init) => {
+    respBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return responsesSse("ok");
+  });
+  const respInput: AiClientInput = {
+    providerTypeId: "openai",
+    protocolId: "openai-responses",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 400_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { off: "none", medium: "high" },
+    },
+  };
+  for (const level of sequence) {
+    await respHarness.client.generateText(respInput, {
+      modelId: "gpt-5.2",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(respBodies).toHaveLength(4);
+  expect(respBodies[0]!.reasoning).toBeUndefined();
+  expect(respBodies[1]!.reasoning).toMatchObject({ effort: "high" });
+  expect(respBodies[2]!.reasoning).toMatchObject({ effort: "none" });
+  expect(respBodies[3]!.reasoning).toBeUndefined();
+
+  // 4. Anthropic Messages budget model: Default omits thinking; off sends Pi's { type: "disabled" }.
+  const antBodies: Array<Record<string, unknown>> = [];
+  const antHarness = createBuiltInHarness(async (_url, init) => {
+    antBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return anthropicSse("ok");
+  });
+  const antInput: AiClientInput = {
+    providerTypeId: "anthropic",
+    protocolId: "anthropic",
+    baseUrl: null,
+    credential: "sk-ant",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 200_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { medium: "2048" },
+    },
+  };
+  for (const level of sequence) {
+    await antHarness.client.generateText(antInput, {
+      modelId: "claude-haiku-4-5",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(antBodies).toHaveLength(4);
+  expect(antBodies[0]!.thinking).toBeUndefined();
+  expect(antBodies[1]!.thinking).toMatchObject({ type: "enabled", budget_tokens: 2048 });
+  expect(antBodies[2]!.thinking).toEqual({ type: "disabled" });
+  expect(antBodies[3]!.thinking).toBeUndefined();
+
+  // 5. Gemini 2.5 GenerateContent across the same sequence.
+  const gemBodies: Array<Record<string, unknown>> = [];
+  const gemHarness = createBuiltInHarness(async (_url, init) => {
+    gemBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return geminiSse("ok");
+  });
+  const gemInput: AiClientInput = {
+    providerTypeId: "gemini",
+    protocolId: "gemini-v1beta",
+    baseUrl: null,
+    credential: "AIza",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { medium: "2048" },
+    },
+  };
+  for (const level of sequence) {
+    await gemHarness.client.generateText(gemInput, {
+      modelId: "gemini-2.5-flash",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(gemBodies).toHaveLength(4);
+  expect(
+    (gemBodies[0]!.generationConfig as Record<string, unknown>).thinkingConfig,
+  ).toBeUndefined();
+  expect((gemBodies[1]!.generationConfig as Record<string, unknown>).thinkingConfig).toMatchObject({
+    thinkingBudget: 2048,
+  });
+  expect((gemBodies[2]!.generationConfig as Record<string, unknown>).thinkingConfig).toMatchObject({
+    thinkingBudget: 0,
+  });
+  expect(
+    (gemBodies[3]!.generationConfig as Record<string, unknown>).thinkingConfig,
+  ).toBeUndefined();
+});
+
+test("text generation: rejects unexpressible thinking mappings before any HTTP request", async () => {
+  const invalidCases: Array<{
+    label: string;
+    input: AiClientInput;
+    modelId: string;
+    thinkingLevel: "off" | "medium";
+  }> = [
+    {
+      label: "Responses bogus enum",
+      input: {
+        providerTypeId: "openai",
+        protocolId: "openai-responses",
+        baseUrl: null,
+        credential: "sk",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 200_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "bogus" },
+        },
+      },
+      modelId: "gpt-5.2",
+      thinkingLevel: "medium",
+    },
+    {
+      label: "Anthropic budget non-numeric",
+      input: {
+        providerTypeId: "anthropic",
+        protocolId: "anthropic",
+        baseUrl: null,
+        credential: "sk-ant",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 200_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "high" },
+        },
+      },
+      modelId: "claude-haiku-4-5",
+      thinkingLevel: "medium",
+    },
+    {
+      label: "DeepSeek fixed-toggle off invalid",
+      input: {
+        providerTypeId: "deepseek",
+        protocolId: "openai-compatible",
+        baseUrl: null,
+        credential: "sk-ds",
+        modelFacts: {
+          capabilities: { text: true, image: false, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["off"],
+          thinkingLevelMap: { off: "bogus" },
+        },
+      },
+      modelId: "deepseek-v4-pro",
+      thinkingLevel: "off",
+    },
+    {
+      label: "Gemini Interactions off unsupported",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini",
+        baseUrl: null,
+        credential: "AIza",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["off", "high"],
+          thinkingLevelMap: { high: "high" },
+        },
+      },
+      modelId: "gemini-3.8-flash",
+      thinkingLevel: "off",
+    },
+    {
+      label: "Gemini Interactions bogus enum",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini",
+        baseUrl: null,
+        credential: "AIza",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "bogus" },
+        },
+      },
+      modelId: "gemini-3.8-flash",
+      thinkingLevel: "medium",
+    },
+    {
+      label: "Gemini v1beta level-based off unsupported",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini-v1beta",
+        baseUrl: null,
+        credential: "AIza",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["off", "high"],
+          thinkingLevelMap: { high: "high" },
+        },
+      },
+      modelId: "gemini-3.8-flash",
+      thinkingLevel: "off",
+    },
+    {
+      label: "Gemini 2.5 budget non-numeric",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini-v1beta",
+        baseUrl: null,
+        credential: "AIza",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 16_384,
+          reasoning: true,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "high" },
+        },
+      },
+      modelId: "gemini-2.5-flash",
+      thinkingLevel: "medium",
+    },
+  ];
+
+  for (const protocolId of ["gemini", "gemini-v1beta"] as const) {
+    invalidCases.push({
+      label: `${protocolId}: Pro cannot map medium to minimal`,
+      input: {
+        providerTypeId: "gemini",
+        protocolId,
+        baseUrl: null,
+        credential: "AIza",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: null,
+          maxTokens: null,
+          reasoning: true,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "minimal" },
+        },
+      },
+      modelId: "gemini-3.1-pro-preview",
+      thinkingLevel: "medium",
+    });
+  }
+  invalidCases.push({
+    label: "Gemini 2.5 Pro cannot disable thinking",
+    input: {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: null,
+      credential: "AIza",
+    },
+    modelId: "gemini-2.5-pro",
+    thinkingLevel: "off",
+  });
+
+  for (const item of invalidCases) {
+    const harness = createBuiltInHarness(async () => {
+      throw new Error(`${item.label}: must not send HTTP request`);
+    });
+    let caught: unknown = null;
+    try {
+      await harness.client.generateText(item.input, {
+        modelId: item.modelId,
+        system: "Sys",
+        user: "Hi",
+        thinkingLevel: item.thinkingLevel,
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect({ label: item.label, error: caught }).toMatchObject({
+      label: item.label,
+      error: {
+        name: "ProviderProtocolError",
+        kind: "invalid_request",
+      },
+    });
+    expect({ label: item.label, count: harness.requests.length }).toEqual({
+      label: item.label,
+      count: 0,
+    });
+  }
+});
+
+test("text generation: official Anthropic with saved null limits sends technical fallback max_tokens 8192", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return anthropicSse("ok");
+  });
+  const text = await harness.client.generateText(
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+        reasoning: false,
+        thinkingLevels: [],
+        thinkingLevelMap: null,
+      },
+    },
+    { modelId: "claude-haiku-4-5", system: "Sys", user: "Hi" },
+  );
+  expect(text).toBe("ok");
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]!.max_tokens).toBe(8_192);
 });

@@ -89,7 +89,6 @@ const quickPreset: TranslationPreset = {
     modelIds: ["m-1"],
     temperature: null,
     maxOutputTokens: null,
-    disableReasoning: true,
     templates: [
       {
         id: "tpl-1",
@@ -140,7 +139,7 @@ test("quick history: group multi-card translations and restore with no request o
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       [QUICK_TRANSLATE_PREFERENCES_KEY]: popupPreferences({
@@ -240,7 +239,7 @@ test("quick history: discard a late translation when a saved action replaces the
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       [QUICK_TRANSLATE_PREFERENCES_KEY]: popupPreferences(),
@@ -623,7 +622,7 @@ test("alignment settings: existing result clears preview and highlight without r
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -706,7 +705,7 @@ test("alignment settings: collapse, expand, and Markdown toggle reuse the settle
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -780,7 +779,7 @@ test("alignment settings: pending enable download keeps complete translation usa
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -830,7 +829,7 @@ test("alignment settings: unaligned semantic result stays visible without rule f
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -875,7 +874,7 @@ test("quick window: the Markdown toggle reformats all results without retranslat
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -954,7 +953,7 @@ test("quick window fits cards and translation content within the display work ar
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -1093,7 +1092,7 @@ test("desktop: quick window Language menu overlay does not trigger blur dismissa
   const seeded = makeSeedStorage({
     channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
     models: [makeModel({ enabled: true })],
-    credentials: { "ch-1": "sk-test" },
+    credentials: { "ch-openai": "sk-test" },
   });
   const app = await open(HARNESS_ENTRY, {
     ...viewport,
@@ -2298,7 +2297,7 @@ test("double copy: shell seam delivers copied text to a newly mounted popup, tra
   const seeded = makeSeedStorage({
     channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
     models: [makeModel({ enabled: true })],
-    credentials: { "ch-1": "sk-test" },
+    credentials: { "ch-openai": "sk-test" },
   });
 
   const app = await open(HARNESS_ENTRY, {
@@ -2430,7 +2429,7 @@ test("quick window: reopening preserves completed and background in-flight trans
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       [QUICK_TRANSLATE_PREFERENCES_KEY]: popupPreferences(),
@@ -2480,7 +2479,7 @@ test("quick window fits a short copied translation after closing a taller result
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       [QUICK_TRANSLATE_PREFERENCES_KEY]: popupPreferences({ doubleCopyEnabled: true }),
@@ -2608,7 +2607,7 @@ test("selection translate: waits for the selection, then translates once with Au
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -2644,7 +2643,7 @@ test("selection feedback: an empty selection shows why and keeps the draft, resu
   const seeded = makeSeedStorage({
     channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
     models: [makeModel({ enabled: true })],
-    credentials: { "ch-1": "sk-test" },
+    credentials: { "ch-openai": "sk-test" },
   });
   const popupStorage = popupPreferences({
     cards: [{ id: "card-1", presetId: "preset-1", templateId: null, collapsed: false }],
@@ -3003,7 +3002,7 @@ test("selection hint activation: a drag release shows one button and only a clic
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       [QUICK_TRANSLATE_PREFERENCES_KEY]: popupPreferences({
@@ -3432,7 +3431,7 @@ test("quick ocr: replaces the draft with the recognized text and translates once
   expect(vision).toHaveLength(1);
   const sent = JSON.parse(vision[0]!.body!);
   expect(sent.model).toBe("gpt-4.1");
-  expect(sent.input[0].content[1].type).toBe("input_image");
+  expect(sent.input[1].content[1].type).toBe("input_image");
   expect(app.texts().some((line) => line.includes(`ocrCaption=${OCR_CAPTION}`))).toBe(true);
 
   await app.waitUntil(() =>
@@ -3474,7 +3473,7 @@ test("quick translate: a pasted image is recognized without a screen capture", a
   const vision = app.requests().filter((request) => request.url.includes("vision.example.com"));
   expect(vision).toHaveLength(1);
   const sent = JSON.parse(vision[0]!.body!);
-  expect(sent.input[0].content[1].type).toBe("input_image");
+  expect(sent.input[1].content[1].type).toBe("input_image");
   const translation = app.requests().find((request) => request.url.includes("api.openai.com"));
   expect(JSON.parse(translation!.body!).messages[1].content).toBe(OCR_TEXT);
   expect(app.window("quick-translate").state()?.visible).toBe(true);
@@ -4173,7 +4172,7 @@ test("quick window: back-translation respects Markdown toggle without retranslat
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -4227,7 +4226,7 @@ test("quick window: back-translation adds no height when closed, fits open conte
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -4306,7 +4305,7 @@ test("quick anki: adds only the pressed card and blocks a second write", async (
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -4486,7 +4485,7 @@ async function expectQuickAnkiHidden(savedBinding: string) {
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -4592,7 +4591,7 @@ test("quick anki: a duplicate write is not marked added", async () => {
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -4703,7 +4702,7 @@ test("capability desktop: Automatic language detection uses the saved detector a
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -4843,7 +4842,7 @@ test("alignment window: collapsed Markdown preview opens a sentence popover that
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       "settings.language": "en",
@@ -6013,7 +6012,7 @@ test("quick keep-alive: closing via button returns focus to source editor on reo
       ...makeSeedStorage({
         channels: [makeChannel({ adapterId: "openai-compatible", enabled: true })],
         models: [makeModel({ enabled: true })],
-        credentials: { "ch-1": "sk-test" },
+        credentials: { "ch-openai": "sk-test" },
       }),
       [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
       [QUICK_TRANSLATE_PREFERENCES_KEY]: popupPreferences({

@@ -28,7 +28,6 @@ function makePreset(overrides: Partial<TranslationPreset> = {}): TranslationPres
       modelIds: ["model-uuid-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -84,7 +83,6 @@ test("preset translation: saved preset sends exact prompt, leaves braces literal
       modelIds: ["uuid-model-1"],
       temperature: 0.2,
       maxOutputTokens: 256,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -187,8 +185,8 @@ test("preset translation: renders the caller's resolved pair and uses its model 
   expect(captured[0]!.user).toBe("Text:\nBonjour $& {{text}}");
 });
 
-test("preset translation: streams partial text and forwards the preset reasoning choice", async () => {
-  const requests: Array<{ disableReasoning?: boolean }> = [];
+test("preset translation: streams partial text without reasoning fields", async () => {
+  const requests: Array<Record<string, unknown>> = [];
   const partials: string[] = [];
 
   const result = await translateWithPreset(
@@ -197,7 +195,7 @@ test("preset translation: streams partial text and forwards the preset reasoning
       resolveModelRequest: async (id) => makeReadyResolution(id, "gpt-4.1"),
       onText: (text) => partials.push(text),
       streamText: async (_conn, req, options) => {
-        requests.push({ disableReasoning: req.disableReasoning });
+        requests.push({ modelId: req.modelId, temperature: req.temperature });
         options.onText("你");
         options.onText("你好");
         return "你好";
@@ -212,23 +210,7 @@ test("preset translation: streams partial text and forwards the preset reasoning
     templateId: "tpl-default",
   });
   expect(partials).toEqual(["你", "你好"]);
-  expect(requests).toEqual([{ disableReasoning: true }]);
-
-  const keepThinking = makePreset();
-  aiEngineOf(keepThinking).disableReasoning = false;
-  requests.length = 0;
-  await translateWithPreset(
-    { preset: keepThinking, sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
-    {
-      resolveModelRequest: async (id) => makeReadyResolution(id, "gpt-4.1"),
-      streamText: async (_conn, req, options) => {
-        requests.push({ disableReasoning: req.disableReasoning });
-        options.onText("ok");
-        return "ok";
-      },
-    },
-  );
-  expect(requests).toEqual([{ disableReasoning: false }]);
+  expect(requests).toEqual([{ modelId: "gpt-4.1", temperature: null }]);
 });
 
 test("preset translation: rejects blank input, disabled preset, and missing template without a request", async () => {
@@ -367,7 +349,6 @@ test("preset translation: resolveSavedModelRequest skips disabled, missing, non-
       ],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -413,7 +394,6 @@ test("preset translation: follows fallback chain unavailable -> 429 -> success a
       modelIds: ["m-unavail", "m-429", "m-ok"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -506,7 +486,6 @@ test("preset translation: returns localized actionable failure when all chain mo
       modelIds: ["m-timeout", "m-500"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -546,7 +525,6 @@ test("template override: executes non-default template verbatim without cross-te
       modelIds: ["model-uuid-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -960,7 +938,6 @@ test("back-translation purpose: ignores preset templates, returns templateId nul
       modelIds: ["m-fail", "m-ok"],
       temperature: 0.4,
       maxOutputTokens: 300,
-      disableReasoning: false,
       templates: [
         {
           id: "tpl-grammar",
@@ -989,7 +966,6 @@ test("back-translation purpose: ignores preset templates, returns templateId nul
         attempted.push({ modelId: req.modelId, system: req.system, user: req.user });
         expect(req.temperature).toBe(0.4);
         expect(req.maxOutputTokens).toBe(300);
-        expect(req.disableReasoning).toBe(false);
         if (req.modelId === "key-m-fail") {
           throw new ProviderProtocolError(
             "rate_limited",
@@ -1028,6 +1004,7 @@ test("preset translation: unset preset maxOutputTokens falls back to channel max
     id: "uuid-ds-flash",
     providerId: "ch-ds",
     modelKey: "deepseek-flash",
+    contextLimit: 1_000_000,
     maxTokens: 393_216,
     enabled: true,
   });
@@ -1037,7 +1014,6 @@ test("preset translation: unset preset maxOutputTokens falls back to channel max
       modelIds: ["uuid-ds-flash"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: false,
       templates: [
         {
           id: "tpl-default",
@@ -1075,4 +1051,299 @@ test("preset translation: unset preset maxOutputTokens falls back to channel max
   expect(app.texts()[0]).toBe("done");
   const body = JSON.parse(app.requests()[0]!.body ?? "{}") as { max_tokens?: number };
   expect(body.max_tokens).toBe(393_216);
+});
+test("preset translation: partial text is not committed when the model stops incomplete", async () => {
+  const partials: string[] = [];
+  const result = await translateWithPreset(
+    { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      resolveModelRequest: async (id) => makeReadyResolution(id, "gpt-4.1"),
+      onText: (text) => partials.push(text),
+      streamText: async (_conn, _req, options) => {
+        options.onText("半");
+        throw new ProviderProtocolError("invalid_response", t("protocol.error.outputTruncated"));
+      },
+    },
+  );
+  expect(result).toMatchObject({
+    ok: false,
+    error: t("protocol.error.outputTruncated"),
+  });
+  expect(partials).toEqual(["半"]);
+});
+test("preset translation app: a length-stopped reply is not returned as a successful translation", async () => {
+  const channel = makeChannel({
+    id: "ch-length",
+    presetId: "openai",
+    displayName: "Length",
+    adapterId: "openai-compatible",
+    baseUrl: "https://length.example.com/v1",
+    hasCredential: true,
+    enabled: true,
+  });
+  const model = makeModel({
+    id: "m-length",
+    providerId: "ch-length",
+    modelKey: "gpt-4.1",
+    enabled: true,
+  });
+  const preset = makePreset({
+    engine: {
+      kind: "ai",
+      modelIds: ["m-length"],
+      temperature: null,
+      maxOutputTokens: null,
+      templates: [
+        {
+          id: "tpl-default",
+          name: "Default",
+          systemTemplate: "From {{source_language}} to {{target_language}}",
+          userTemplate: "{{text}}",
+        },
+      ],
+      defaultTemplateId: "tpl-default",
+    },
+  });
+  const seed = makeSeedStorage({
+    channels: [channel],
+    models: [model],
+    credentials: { "ch-length": "sk-length" },
+  });
+  seed[PRESETS_STORAGE_KEY] = JSON.stringify({ version: 1, items: [preset] });
+  const app = await open("./__tests__/translate-app.tsx", {
+    platform: "windows",
+    storage: seed,
+    network: {
+      "POST https://length.example.com/v1/chat/completions": {
+        status: 200,
+        body: {
+          choices: [{ message: { content: "半" }, finish_reason: "length" }],
+        },
+      },
+    },
+  });
+  await app.waitUntil(() => app.texts()[0] !== "running");
+  expect(app.texts()[0]).toBe("done");
+  const result = JSON.parse(app.texts()[1]!) as { ok: boolean; error?: string };
+  expect(result.ok).toBe(false);
+  expect(result.error).toBe(t("protocol.error.outputTruncated"));
+  expect(app.requests()).toHaveLength(1);
+});
+
+test("preset translation: each fallback model uses its own preset thinking level", async () => {
+  const preset = makePreset({
+    engine: {
+      kind: "ai",
+      modelIds: ["m-high", "m-low"],
+      thinkingLevelsByModelId: { "m-high": "high", "m-low": "low" },
+      temperature: null,
+      maxOutputTokens: null,
+      templates: [
+        {
+          id: "tpl-default",
+          name: "Default",
+          systemTemplate: "Translate.",
+          userTemplate: "{{text}}",
+        },
+      ],
+      defaultTemplateId: "tpl-default",
+    },
+  });
+  const calls: Array<{ id: string; level?: string }> = [];
+  const result = await translateWithPreset(
+    { preset, sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      resolveModelRequest: async (id) =>
+        ({
+          ok: true,
+          modelId: id,
+          modelKey: `key-${id}`,
+          facts: {
+            capabilities: { text: true, image: false, pdf: false, video: false },
+            contextLimit: 100_000,
+            maxTokens: 512,
+            reasoning: true,
+            thinkingLevels: ["low", "high"],
+            thinkingLevelMap: { low: "low", high: "high" },
+          },
+          connection: {
+            providerTypeId: "custom",
+            protocolId: "openai-compatible",
+            baseUrl: "https://proxy.test/v1",
+            credential: "key",
+          },
+        }) as SavedModelRequestResolution,
+      streamText: async (_connection, request) => {
+        calls.push({ id: request.modelId, level: request.thinkingLevel });
+        if (calls.length === 1) {
+          throw new ProviderProtocolError("rate_limited", "retry");
+        }
+        return "你好";
+      },
+    },
+  );
+  expect(result).toMatchObject({ ok: true, text: "你好", modelId: "m-low" });
+  expect(calls).toEqual([
+    { id: "key-m-high", level: "high" },
+    { id: "key-m-low", level: "low" },
+  ]);
+});
+
+test("preset translation app: primary 429 falls back to backup with independent mapping and Default does not inherit", async () => {
+  const primaryBaseUrl = "https://primary-fb.example.test/v1";
+  const backupBaseUrl = "https://backup-fb.example.test/v1";
+  const primaryUrl = `${primaryBaseUrl}/chat/completions`;
+  const backupUrl = `${backupBaseUrl}/chat/completions`;
+
+  const primaryChannel = makeChannel({
+    id: "ch-primary-fb",
+    presetId: "openai",
+    displayName: "Primary fallback",
+    adapterId: "openai-compatible",
+    baseUrl: primaryBaseUrl,
+    hasCredential: true,
+    enabled: true,
+  });
+  const backupChannel = makeChannel({
+    id: "ch-backup-fb",
+    presetId: "openai",
+    displayName: "Backup fallback",
+    adapterId: "openai-compatible",
+    baseUrl: backupBaseUrl,
+    hasCredential: true,
+    enabled: true,
+  });
+  const primaryModel = makeModel({
+    id: "m-primary-fb",
+    providerId: primaryChannel.id,
+    modelKey: "shared-translate-model",
+    sourceAdapterId: "openai-compatible",
+    reasoning: false,
+    thinkingLevels: [],
+    thinkingLevelMap: null,
+    thinkingLevelsCustomized: true,
+    customThinkingLevelMap: { medium: "high" },
+    enabled: true,
+  });
+  const backupModel = makeModel({
+    id: "m-backup-fb",
+    providerId: backupChannel.id,
+    modelKey: "shared-translate-model",
+    sourceAdapterId: "openai-compatible",
+    reasoning: true,
+    thinkingLevels: ["medium"],
+    thinkingLevelMap: { medium: "medium" },
+    thinkingLevelsCustomized: true,
+    customThinkingLevelMap: { medium: "low" },
+    enabled: true,
+  });
+
+  const runCase = async (thinkingLevelsByModelId: AiPresetEngine["thinkingLevelsByModelId"]) => {
+    const preset = makePreset({
+      id: "preset-fallback-isolation",
+      engine: {
+        kind: "ai",
+        modelIds: [primaryModel.id, backupModel.id],
+        thinkingLevelsByModelId,
+        temperature: null,
+        maxOutputTokens: null,
+        templates: [
+          {
+            id: "tpl-fallback",
+            name: "Default",
+            systemTemplate: "Translate to {{target_language}}.",
+            userTemplate: "{{text}}",
+          },
+        ],
+        defaultTemplateId: "tpl-fallback",
+      },
+    });
+    const storage = makeSeedStorage({
+      channels: [primaryChannel, backupChannel],
+      models: [primaryModel, backupModel],
+      credentials: {
+        [primaryChannel.id]: "sk-primary-fb",
+        [backupChannel.id]: "sk-backup-fb",
+      },
+    });
+    storage[PRESETS_STORAGE_KEY] = JSON.stringify({
+      version: 1,
+      items: [preset],
+    });
+
+    const app = await open("./__tests__/translate-app.tsx", {
+      platform: "windows",
+      storage,
+      network: {
+        [`POST ${primaryUrl}`]: {
+          status: 429,
+          body: { error: { message: "rate limited" } },
+        },
+        [`POST ${backupUrl}`]: {
+          status: 200,
+          body: { choices: [{ message: { content: "你好" }, finish_reason: "stop" }] },
+        },
+      },
+    });
+    await app.waitUntil(() => app.texts()[0] !== "running");
+    return {
+      status: app.texts()[0],
+      result: JSON.parse(app.texts()[1]!) as {
+        ok: boolean;
+        text?: string;
+        modelId?: string;
+      },
+      requests: app.requests(),
+    };
+  };
+
+  const mappedRun = await runCase({
+    [primaryModel.id]: "medium",
+    [backupModel.id]: "medium",
+  });
+  expect(mappedRun.status).toBe("done");
+  expect(mappedRun.result).toMatchObject({
+    ok: true,
+    text: "你好",
+    modelId: backupModel.id,
+  });
+  expect(mappedRun.requests.map((req) => req.url)).toEqual([primaryUrl, backupUrl]);
+  const mappedPrimaryBody = JSON.parse(mappedRun.requests[0]!.body ?? "{}") as Record<
+    string,
+    unknown
+  >;
+  const mappedBackupBody = JSON.parse(mappedRun.requests[1]!.body ?? "{}") as Record<
+    string,
+    unknown
+  >;
+  expect(mappedPrimaryBody.model).toBe("shared-translate-model");
+  expect(mappedBackupBody.model).toBe("shared-translate-model");
+  expect(mappedPrimaryBody.reasoning_effort).toBe("high");
+  expect(mappedBackupBody.reasoning_effort).toBe("low");
+
+  const defaultBackupRun = await runCase({
+    [primaryModel.id]: "medium",
+  });
+  expect(defaultBackupRun.status).toBe("done");
+  expect(defaultBackupRun.result).toMatchObject({
+    ok: true,
+    text: "你好",
+    modelId: backupModel.id,
+  });
+  expect(defaultBackupRun.requests.map((req) => req.url)).toEqual([primaryUrl, backupUrl]);
+  const defaultPrimaryBody = JSON.parse(defaultBackupRun.requests[0]!.body ?? "{}") as Record<
+    string,
+    unknown
+  >;
+  const defaultBackupBody = JSON.parse(defaultBackupRun.requests[1]!.body ?? "{}") as Record<
+    string,
+    unknown
+  >;
+  expect(defaultPrimaryBody.model).toBe("shared-translate-model");
+  expect(defaultBackupBody.model).toBe("shared-translate-model");
+  expect(defaultPrimaryBody.reasoning_effort).toBe("high");
+  expect(defaultBackupBody.reasoning_effort).toBeUndefined();
+  expect(defaultBackupBody.reasoning).toBeUndefined();
+  expect(defaultBackupBody.thinking).toBeUndefined();
+  expect(defaultBackupBody.enable_thinking).toBeUndefined();
 });

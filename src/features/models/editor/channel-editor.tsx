@@ -406,6 +406,8 @@ export function ChannelEditor(props: ChannelEditorProps) {
       <EditModelDialog
         open={editingModel() !== null}
         presetId={currentPresetId()}
+        channelDefaultAdapterId={currentAdapterId()}
+        channelBaseUrl={currentBaseUrl()}
         model={editingModel()}
         onOpenChange={(open) => {
           if (!open) setEditingModel(null);

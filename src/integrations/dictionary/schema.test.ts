@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { DICTIONARY_ENTRY_SCHEMA, DICTIONARY_RESPONSE_FORMAT } from "./schema";
+import { DICTIONARY_ENTRY_SCHEMA } from "./schema";
 
 const ALLOWED_TYPES = new Set(["object", "array", "string", "boolean"]);
 
@@ -45,12 +45,7 @@ function assertPortableClosedSchema(node: unknown, path = "$"): void {
   }
 }
 
-test("dictionary schema: exports portable closed schema and response format", () => {
-  expect(DICTIONARY_RESPONSE_FORMAT).toEqual({
-    name: "dictionary_entry",
-    schema: DICTIONARY_ENTRY_SCHEMA,
-  });
-
+test("dictionary schema: exports portable closed schema", () => {
   assertPortableClosedSchema(DICTIONARY_ENTRY_SCHEMA);
 
   expect(DICTIONARY_ENTRY_SCHEMA).toEqual({

@@ -69,7 +69,6 @@ const AI_PRESET = {
     modelIds: ["m-1"],
     temperature: null,
     maxOutputTokens: null,
-    disableReasoning: true,
     templates: [
       {
         id: "ai-tpl-1",

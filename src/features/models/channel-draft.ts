@@ -2,7 +2,7 @@ import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
 import type {
-  CapabilityOverrides,
+  CapabilityFlags,
   DiscoveredRemoteModel,
   ModelFacts,
   ProviderModel,
@@ -10,6 +10,7 @@ import type {
 } from "../../modules/ai/contracts/model";
 import type { ProtocolId } from "../../modules/ai/contracts/protocol";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
+import type { ThinkingLevelMap } from "../../modules/ai/runtime/thinking-levels";
 import { isInsecureHttpConfirmed, resolveConfirmedInsecureUrl } from "./connection";
 import {
   applyModelConfigUpdate,
@@ -31,9 +32,11 @@ export interface UpdateModelDraftInput {
   id: string;
   displayNameOverride: string | null;
   apiTypeOverride: ProtocolId | null;
-  capabilitiesOverride: CapabilityOverrides | null;
+  capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;
+  thinkingLevelsCustomized?: boolean;
+  customThinkingLevelMap?: ThinkingLevelMap | null;
 }
 
 /** Page-owned transient state for creating a new provider channel before first save. */
@@ -167,9 +170,11 @@ export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
           presetId,
           displayNameOverride: input.displayNameOverride,
           apiTypeOverride: input.apiTypeOverride,
-          capabilitiesOverride: input.capabilitiesOverride,
+          capabilities: input.capabilities,
           contextLimit: input.contextLimit,
           maxTokens: input.maxTokens,
+          thinkingLevelsCustomized: input.thinkingLevelsCustomized,
+          customThinkingLevelMap: input.customThinkingLevelMap,
         },
         new Date().toISOString(),
       );

@@ -2,6 +2,7 @@
 
 use nsh_core::prelude::*;
 
+pub mod agent_database;
 pub mod app_paths;
 mod database;
 pub mod dictionary;
@@ -27,6 +28,7 @@ fn native(registry: &mut Registry) {
     // Load ONNX Runtime once, before any model call: an Intel Mac reads the copy
     // beside the executable, and the log line tells which one answered.
     let _ = onnx_runtime::load();
+    registry.module::<agent_database::AgentDatabaseNative>();
     registry.module::<app_paths::AppPathsNative>();
     registry.module::<dictionary::DictionaryNative>();
     registry.module::<document_files::DocumentFilesNative>();

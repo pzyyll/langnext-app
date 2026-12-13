@@ -1945,7 +1945,7 @@ test("provider channels: toggling or renaming with dirty Connection shows no con
   expect(app.value("id:connection-url-input")).toBe("https://proxy.example.com/v1");
 });
 
-test("provider channels: seeds capabilities and limits from the models.dev catalog", async () => {
+test("provider channels: official Pi facts seed capabilities and limits before models.dev", async () => {
   const channel = makeChannel({
     id: "ch-catalog",
     presetId: "openai",
@@ -1981,11 +1981,12 @@ test("provider channels: seeds capabilities and limits from the models.dev catal
   await app.press("id:get-models-button");
   await app.waitFor("id:model-row-gpt-4.1-mini");
 
-  expect(app.shows("id:model-row-gpt-4.1-mini >> text:128K ctx")).toBe(true);
-  expect(app.shows("id:model-row-gpt-4.1-mini >> text:16384 out")).toBe(true);
+  expect(app.shows("id:model-row-gpt-4.1-mini >> text:1047576 ctx")).toBe(true);
+  expect(app.shows("id:model-row-gpt-4.1-mini >> text:32768 out")).toBe(true);
   expect(app.shows("id:model-row-gpt-4.1-mini >> label:Image")).toBe(true);
-  expect(app.shows("id:model-row-gpt-4.1-mini >> label:PDF")).toBe(true);
-  expect(app.requests().filter((request) => request.url.includes("models.dev"))).toHaveLength(1);
+  expect(app.shows("id:model-row-gpt-4.1-mini >> label:PDF")).toBe(false);
+  // Pi facts are complete for this ID, so discovery never asks models.dev.
+  expect(app.requests().filter((request) => request.url.includes("models.dev"))).toHaveLength(0);
 });
 
 test("provider channels: sync succeeds when the models.dev catalog is unreachable", async () => {

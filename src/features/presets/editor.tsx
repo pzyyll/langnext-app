@@ -1,3 +1,4 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { Scroll, signal, Text, View, type InputRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import {
@@ -189,6 +190,39 @@ export function PresetEditor(props: PresetEditorProps) {
     }
   };
 
+  // Reordering keeps a model's level; removing or newly picking a model starts it from Default.
+  const applyModelIds = (modelIds: string[]) => {
+    const previous = new Set(
+      [props.draft.primaryModelId ?? "", ...props.draft.fallbackModelIds]
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0),
+    );
+    const nextIds = modelIds.map((id) => id.trim()).filter((id) => id.length > 0);
+    const next = new Set(nextIds);
+    const thinkingLevelsByModelId = { ...props.draft.thinkingLevelsByModelId };
+    for (const modelId of Object.keys(thinkingLevelsByModelId)) {
+      if (!next.has(modelId)) delete thinkingLevelsByModelId[modelId];
+    }
+    for (const modelId of nextIds) {
+      if (!previous.has(modelId)) delete thinkingLevelsByModelId[modelId];
+    }
+    props.onChange({
+      primaryModelId: modelIds[0] || null,
+      fallbackModelIds: modelIds.slice(1),
+      thinkingLevelsByModelId,
+    });
+  };
+
+  const changeThinkingLevel = (modelId: string, level: ModelThinkingLevel | null) => {
+    const thinkingLevelsByModelId = { ...props.draft.thinkingLevelsByModelId };
+    if (level === null) {
+      delete thinkingLevelsByModelId[modelId];
+    } else {
+      thinkingLevelsByModelId[modelId] = level;
+    }
+    props.onChange({ thinkingLevelsByModelId });
+  };
+
   return (
     <View testID="preset-editor" class="min-w-0 flex-1 bg-background">
       <View class="shrink-0">
@@ -343,26 +377,21 @@ export function PresetEditor(props: PresetEditorProps) {
             <ModelsSection
               primaryModelId={props.draft.primaryModelId}
               fallbackModelIds={props.draft.fallbackModelIds}
+              thinkingLevelsByModelId={props.draft.thinkingLevelsByModelId}
               temperatureText={props.draft.temperatureText}
               maxOutputTokensText={props.draft.maxOutputTokensText}
-              disableReasoning={props.draft.disableReasoning}
               saving={props.saving}
               modelChoices={props.modelChoices}
               modelsError={props.modelsError}
               errorMessage={props.errorMessage}
               errorField={props.errorField}
               errorFallbackIndex={props.errorFallbackIndex}
-              onChangeModelIds={(modelIds) =>
-                props.onChange({
-                  primaryModelId: modelIds[0] || null,
-                  fallbackModelIds: modelIds.slice(1),
-                })
-              }
+              onChangeModelIds={(modelIds) => applyModelIds(modelIds)}
+              onChangeThinkingLevel={(modelId, level) => changeThinkingLevel(modelId, level)}
               onChangeTemperature={(temperatureText) => props.onChange({ temperatureText })}
               onChangeMaxOutputTokens={(maxOutputTokensText) =>
                 props.onChange({ maxOutputTokensText })
               }
-              onChangeDisableReasoning={(disableReasoning) => props.onChange({ disableReasoning })}
               onManageModels={() => props.onManageModels()}
               onPrimaryModelRef={(node) => props.onPrimaryModelRef(node)}
               onFallbackRef={(index, node) => props.onFallbackRef(index, node)}

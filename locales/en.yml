@@ -67,6 +67,9 @@ common:
   selectPlaceholder: Select…
   dismiss: Dismiss
   resizePanels: Resize panels
+  thinkingLevels:
+    label: Thinking level
+    default: Default
 settings:
   title: Settings
   navLabel: Settings sections
@@ -770,6 +773,20 @@ models:
     capabilities: Capabilities
     contextLimit: Context Limit
     maxTokens: Max Tokens
+    thinkingLevels: Reasoning levels
+    thinkingLevelsHelp: Uses the levels and mapping built into Pi. Turning this off keeps reasoning enabled.
+    thinkingLevelsHelpLabel: About reasoning levels
+    thinkingLevelCustomize: Customize reasoning levels
+    thinkingLevelColumn: Level
+    thinkingLevelValue: API parameter value
+    thinkingLevelValuePlaceholder: Value
+    thinkingLevelValueLabel: "API parameter value for %{level}"
+    thinkingLevelNative: Pi native conversion
+    thinkingLevelSelect: "Level for row %{index}"
+    thinkingLevelsEmpty: No levels. Add one to start.
+    addThinkingLevel: Add level
+    removeThinkingLevel: "Remove %{level}"
+    removeThinkingLevelGeneric: Remove level
     updated: Updated %{key}
     listLabel: Channel models
     select: Select %{name}
@@ -825,8 +842,19 @@ models:
     savePartialModelsFailed: "Channel settings were saved, but the models could not be saved. Retry Save or Cancel to discard unsaved models (%{detail})."
     channelStatus: Could not update channel status.
     addModel: Could not add the model.
+    thinkingLevelRequired: Choose a level.
+    thinkingLevelDuplicate: 'Level "%{level}" is already used.'
+    thinkingLevelValueRequired: Enter an API parameter value.
+    thinkingLevelValueInvalid: Enter one parameter value without spaces or JSON.
+    thinkingLevelUnsupported: "%{level} is not supported by this protocol and model."
+    thinkingLevelValueNotAllowed: "Unsupported value. Allowed: %{allowed}."
+    thinkingLevelBudgetInvalid: "Enter a whole token budget of at least %{min}."
+    thinkingLevelBudgetOffInvalid: Use 0 or leave native conversion to turn reasoning off.
+    thinkingLevelFixedToggleInvalid: "This protocol only supports a fixed toggle here (%{allowed})."
+    thinkingLevelsHiddenIncomplete: Turn on reasoning levels to fix the incomplete rows before saving.
 protocol:
   error:
+    keyRequired: Enter an API key for this channel.
     cancelled: Request cancelled.
     timeout: Request timed out while contacting provider.
     network: "Network error: %{detail}"
@@ -835,8 +863,6 @@ protocol:
     rateLimited: Rate limited by provider (HTTP %{status}). Try again shortly.
     server: Provider returned server error (HTTP %{status}).
     rejected: Request rejected by provider (HTTP %{status}).
-    structuredOutputUnsupported: This model or endpoint does not support structured output.
-    reasoningUnsupported: This model or endpoint does not support disabling reasoning.
     unreadable: Provider returned an unreadable JSON payload.
     unexpectedShape: Provider returned an unexpected response shape.
     missingModels: Expected a models array in provider response.
@@ -844,6 +870,7 @@ protocol:
     missingGeneratedText: Provider response contained no generated text.
     outputTruncated: Provider stopped before the text was complete.
     streamInterrupted: Provider stopped the stream before the text was complete.
+    streamFailed: Provider ended the stream with an error.
 framework:
   integration:
     duplicate: 'A %{axis} entry with the ID "%{id}" is already registered.'
@@ -1029,6 +1056,7 @@ presets:
   model:
     choiceLabel: "%{channel} · %{model}"
     primary: Primary model
+    thinkingLevel: Thinking level
     selectPlaceholder: Select a model…
     noEligible: No enabled text-capable models available.
     noEligibleImageModel: No enabled image-capable models available.
@@ -1045,7 +1073,6 @@ presets:
     decreaseTemperature: Decrease temperature
     maxOutputTokens: Max output tokens
     maxOutputTokensPlaceholder: Optional
-    disableReasoning: Disable reasoning
     unavailableLabel: Unavailable model
     removedLabel: Deleted model
     reasonDeleted: Model no longer exists in Models.
@@ -1056,6 +1083,7 @@ presets:
     reasonNotImageCapable: Model does not support images.
     reasonUnsupported: Provider or API protocol is unsupported in this build.
     reasonCatalogLoadFailed: Model availability could not be verified while Models failed to load.
+    thinkingLevelStale: The saved thinking level is no longer available for this model. It will be removed when you save.
   prompt:
     defaultName: Default
     numberedName: "Template %{index}"
@@ -1445,3 +1473,28 @@ imageTranslation:
   setup:
     openOcr: Open OCR Settings
     openPresets: Manage presets
+agent:
+  probe:
+    title: Document agent probe
+    model: Model
+    preset: Preset
+    scope: Authorized segments
+    scopeValue: "%{authorized} of %{total} · %{source} → %{target}"
+    start: Start
+    cancel: Cancel
+    resume: Resume
+    confirm: Confirm resend
+    loading: Loading…
+    unconfigured: Choose a text model and an enabled preset first.
+    status:
+      idle: Ready
+      running: Running
+      done: Done
+      failed: Failed
+      cancelled: Cancelled
+      needsConfirmation: Needs confirmation
+    calls: "%{count} model requests"
+    translated: "%{count} segments translated"
+    elapsed: "%{ms} ms"
+    pending: "%{count} requests may already have been sent"
+    failure: The task did not finish. Check the model and preset, then try again.

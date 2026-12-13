@@ -48,13 +48,7 @@ export function resolveEffectiveDisplayName(model: ProviderModel): string {
 }
 
 export function resolveEffectiveCapabilities(model: ProviderModel): CapabilityFlags {
-  const overrides = model.capabilitiesOverride;
-  return {
-    text: overrides?.text ?? model.capabilities.text,
-    image: overrides?.image ?? model.capabilities.image,
-    pdf: overrides?.pdf ?? model.capabilities.pdf,
-    video: overrides?.video ?? model.capabilities.video,
-  };
+  return { ...model.capabilities };
 }
 
 export function resolveEffectiveApiType(
@@ -82,7 +76,8 @@ export function isEffectiveProtocolSupported(
       return false;
     }
     const protocol = aiRegistry.getProtocol(effectiveProtocol);
-    return purpose === "text" || protocol.generateTextFromImage !== undefined;
+    const capabilities = protocol.capabilities ?? { text: true, image: false };
+    return purpose === "text" ? capabilities.text : capabilities.image;
   } catch {
     return false;
   }

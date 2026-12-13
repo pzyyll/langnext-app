@@ -1,10 +1,11 @@
 import { computed, signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
 import { documentTranslationAvailable } from "../../integrations/document-translation";
+import { isModelThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
 import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
 import { createLogger } from "../../services/log";
 import { googleCloudUsageStorageKey } from "./google-cloud-usage";
-import { readAvailableModelChoices } from "./model-choices";
+import { readAvailableModelChoices, resolveModelThinkingLevels } from "./model-choices";
 import { isTemperature } from "./temperature";
 import {
   PresetsStoreError,
@@ -15,7 +16,11 @@ import {
   type PresetsStoreStatus,
   type TranslationPreset,
 } from "./types";
-import { validatePresetForSave, type ValidatedPresetPayload } from "./validation";
+import {
+  validatePresetForSave,
+  type ThinkingLevelLookup,
+  type ValidatedPresetPayload,
+} from "./validation";
 
 export const PRESETS_STORAGE_KEY = "presets.v1.items";
 export const DEEPL_CREDENTIAL_KEY_PREFIX = "presets.v1.deeplKeys.";
@@ -48,6 +53,15 @@ function isValidAiEngine(engine: Record<string, unknown>): boolean {
   if (!Array.isArray(engine.modelIds) || engine.modelIds.length === 0) return false;
   if (engine.modelIds.some((id) => typeof id !== "string" || id.trim().length === 0)) return false;
 
+  const thinkingLevels = engine.thinkingLevelsByModelId;
+  if (thinkingLevels !== undefined) {
+    if (!isPlainObject(thinkingLevels)) return false;
+    for (const [modelId, level] of Object.entries(thinkingLevels)) {
+      if (modelId.trim().length === 0) return false;
+      if (typeof level !== "string" || !isModelThinkingLevel(level)) return false;
+    }
+  }
+
   if (
     engine.temperature !== null &&
     (typeof engine.temperature !== "number" || !isTemperature(engine.temperature))
@@ -62,7 +76,6 @@ function isValidAiEngine(engine: Record<string, unknown>): boolean {
   ) {
     return false;
   }
-  if (typeof engine.disableReasoning !== "boolean") return false;
 
   if (!Array.isArray(engine.templates) || engine.templates.length === 0) return false;
   const tplIds = new Set<string>();
@@ -238,6 +251,7 @@ async function removeSecretQuietly(
 export function createPresetsStore(
   storage: PresetsStorage,
   readModelChoices: () => readonly ModelChoiceId[],
+  readThinkingLevels?: ThinkingLevelLookup,
 ): PresetsStore {
   // Keep skipped entries in storage even when the user changes a readable preset.
   const itemsSignal = signal<unknown[]>([]);
@@ -473,7 +487,7 @@ export function createPresetsStore(
         input.engine?.kind === "ai"
           ? new Set(readModelChoices().map((choice) => choice.id))
           : new Set<string>();
-      const validated = validatePresetForSave(input, availableIds, existing);
+      const validated = validatePresetForSave(input, availableIds, existing, readThinkingLevels);
       const now = new Date().toISOString();
 
       mutatingSignal.set(true);
@@ -571,4 +585,8 @@ export function createPresetsStore(
   };
 }
 
-export const presetsStore = createPresetsStore(Storage, readAvailableModelChoices);
+export const presetsStore = createPresetsStore(
+  Storage,
+  readAvailableModelChoices,
+  resolveModelThinkingLevels,
+);

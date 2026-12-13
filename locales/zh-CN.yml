@@ -67,6 +67,9 @@ common:
   selectPlaceholder: 请选择…
   dismiss: 关闭
   resizePanels: 调整面板宽度
+  thinkingLevels:
+    label: 推理等级
+    default: 默认
 settings:
   title: 设置
   navLabel: 设置分类
@@ -770,6 +773,20 @@ models:
     capabilities: 能力
     contextLimit: 上下文上限
     maxTokens: 最大令牌数
+    thinkingLevels: 推理等级
+    thinkingLevelsHelp: 使用 Pi 内置的档位与映射；关闭此开关不会禁用推理。
+    thinkingLevelsHelpLabel: 关于推理等级
+    thinkingLevelCustomize: 自定义推理等级
+    thinkingLevelColumn: 档位
+    thinkingLevelValue: API 参数值
+    thinkingLevelValuePlaceholder: 参数值
+    thinkingLevelValueLabel: "%{level} 的 API 参数值"
+    thinkingLevelNative: Pi 原生转换
+    thinkingLevelSelect: "第 %{index} 行的档位"
+    thinkingLevelsEmpty: 尚无档位。添加一行开始。
+    addThinkingLevel: 添加档位
+    removeThinkingLevel: "删除 %{level}"
+    removeThinkingLevelGeneric: 删除档位
     updated: 已更新 %{key}
     listLabel: 渠道模型
     select: 选择 %{name}
@@ -825,8 +842,19 @@ models:
     savePartialModelsFailed: "渠道设置已保存，但模型列表未能保存。可重试保存，或取消以放弃未保存的模型（%{detail}）。"
     channelStatus: 无法更新渠道状态。
     addModel: 无法添加模型。
+    thinkingLevelRequired: 请选择档位。
+    thinkingLevelDuplicate: "%{level} 档位已使用。"
+    thinkingLevelValueRequired: 请填写 API 参数值。
+    thinkingLevelValueInvalid: 请填写单个参数值，不要包含空格或 JSON。
+    thinkingLevelUnsupported: "当前协议和模型不支持 %{level} 档位。"
+    thinkingLevelValueNotAllowed: "不支持的参数值。可选值：%{allowed}。"
+    thinkingLevelBudgetInvalid: "请填写不小于 %{min} 的整数令牌预算。"
+    thinkingLevelBudgetOffInvalid: 请填写 0 或留空以使用原生关闭。
+    thinkingLevelFixedToggleInvalid: "当前协议在此仅支持固定开关（%{allowed}）。"
+    thinkingLevelsHiddenIncomplete: 请先开启推理等级，修正未完成的档位后再保存。
 protocol:
   error:
+    keyRequired: 请为此渠道填写 API 密钥。
     cancelled: 请求已取消。
     timeout: 联系服务商时请求超时。
     network: 网络错误：%{detail}
@@ -835,8 +863,6 @@ protocol:
     rateLimited: 服务商限流（HTTP %{status}）。请稍后重试。
     server: 服务商返回服务器错误（HTTP %{status}）。
     rejected: 服务商拒绝了请求（HTTP %{status}）。
-    structuredOutputUnsupported: 此模型或接口不支持结构化输出。
-    reasoningUnsupported: 此模型或接口不支持关闭推理。
     unreadable: 服务商返回了无法解析的 JSON 数据。
     unexpectedShape: 服务商返回了意外的响应结构。
     missingModels: 服务商响应中缺少 models 数组。
@@ -844,6 +870,7 @@ protocol:
     missingGeneratedText: 服务商响应中缺少生成文本。
     outputTruncated: 服务商在文本完整前停止了输出。
     streamInterrupted: 服务商在文本生成完成前中断了流式响应。
+    streamFailed: 服务商以错误结束了流式响应。
 framework:
   integration:
     duplicate: "ID 为“%{id}”的 %{axis} 注册项已注册。"
@@ -1029,6 +1056,7 @@ presets:
   model:
     choiceLabel: "%{channel} · %{model}"
     primary: 主模型
+    thinkingLevel: 推理等级
     selectPlaceholder: 选择模型…
     noEligible: 暂无可用的已启用文本模型。
     noEligibleImageModel: 暂无可用的已启用图片模型。
@@ -1045,7 +1073,6 @@ presets:
     decreaseTemperature: 降低温度
     maxOutputTokens: 最大输出令牌数
     maxOutputTokensPlaceholder: 可选
-    disableReasoning: 关闭思考
     unavailableLabel: 不可用模型
     removedLabel: 已删除模型
     reasonDeleted: 该模型已从“模型”中删除。
@@ -1056,6 +1083,7 @@ presets:
     reasonNotImageCapable: 该模型不支持图片能力。
     reasonUnsupported: 当前版本不支持该服务商或接口协议。
     reasonCatalogLoadFailed: “模型”加载失败，暂无法校验模型可用性。
+    thinkingLevelStale: 已保存的推理等级对该模型不再可用，保存时将移除。
   prompt:
     defaultName: 默认
     numberedName: "模板 %{index}"
@@ -1445,3 +1473,28 @@ imageTranslation:
   setup:
     openOcr: 打开 OCR 设置
     openPresets: 管理预设
+agent:
+  probe:
+    title: 文档代理试验
+    model: 模型
+    preset: 预设
+    scope: 授权片段
+    scopeValue: "共 %{total} 段，授权 %{authorized} 段 · %{source} → %{target}"
+    start: 开始
+    cancel: 取消
+    resume: 继续
+    confirm: 确认重发
+    loading: 正在加载…
+    unconfigured: 请先选择一个文本模型和一个已启用的预设。
+    status:
+      idle: 就绪
+      running: 运行中
+      done: 已完成
+      failed: 未完成
+      cancelled: 已取消
+      needsConfirmation: 需要确认
+    calls: "模型请求 %{count} 次"
+    translated: "已翻译 %{count} 段"
+    elapsed: "%{ms} 毫秒"
+    pending: "有 %{count} 个请求可能已发送"
+    failure: 任务未完成。请检查模型与预设后重试。

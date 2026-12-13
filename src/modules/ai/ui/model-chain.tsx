@@ -1,3 +1,4 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { cleanup, effect, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../../components/ui/button";
@@ -5,6 +6,7 @@ import { Icon } from "../../../components/ui/icon";
 import { Select, type SelectItem } from "../../../components/ui/select";
 import type { ChannelSettingsHost, ModelPurpose } from "../../../framework/integrations";
 import { FormField } from "./form-field";
+import { thinkingLevelLabel } from "../runtime/thinking-levels";
 
 /** One saved model a picker can offer. */
 export interface ModelChainChoice {
@@ -17,6 +19,24 @@ export interface ModelChainBinding {
   label: string;
   reason: string | null;
 }
+
+/** Optional per-model thinking level controls shown beneath each model row. */
+export interface ModelChainThinkingLevelsProps {
+  /** Localized visible field label. */
+  label: string;
+  /** Localized hint shown when a saved level is no longer offered by its model. */
+  staleMessage: string;
+  /** The draft selection for a bound model; null means Default. */
+  value(modelId: string): ModelThinkingLevel | null;
+  /** Effective Pi-ordered levels for a bound model. */
+  levels(modelId: string): readonly ModelThinkingLevel[];
+  /** True when the model resolved and the saved level is no longer offered. */
+  stale(modelId: string): boolean;
+  onChange(modelId: string, level: ModelThinkingLevel | null): void;
+}
+
+/** Select value standing for Default: no level stored and no reasoning control sent. */
+const DEFAULT_THINKING_LEVEL_VALUE = "__default__";
 
 export interface ModelChainFieldsProps {
   /** Prefix for the fallback controls: `<testID>-add-fallback`, `<testID>-fallback-<i>`, … */
@@ -31,6 +51,8 @@ export interface ModelChainFieldsProps {
   onChange(modelIds: string[]): void;
   primaryError?: string | null;
   fallbackError?(index: number): string | null;
+  /** Omitted when the chain must not offer thinking levels. */
+  thinkingLevels?: ModelChainThinkingLevelsProps;
   onPrimaryRef?(node: ViewRef): void;
   onFallbackRef?(index: number, node: ViewRef | null): void;
 }
@@ -103,6 +125,52 @@ export function ModelChainFields(props: ModelChainFieldsProps) {
     setModelIds([primaryId(), ...fallbackIds().filter((_, index) => index !== row)]);
   };
 
+  const thinkingLevelField = (
+    config: ModelChainThinkingLevelsProps,
+    modelId: string,
+    testID: string,
+  ) => {
+    const id = modelId.trim();
+    const levels = id.length > 0 ? config.levels(id) : [];
+    const selected = id.length > 0 ? config.value(id) : null;
+    const stale = id.length > 0 && config.stale(id);
+    const items: SelectItem[] = [
+      { value: DEFAULT_THINKING_LEVEL_VALUE, title: t("common.thinkingLevels.default") },
+      ...levels.map((level) => ({ value: level, title: thinkingLevelLabel(level) })),
+    ];
+    // An unresolved model keeps its saved level visible; a stale one falls back to Default.
+    const keepSaved = selected !== null && !levels.includes(selected) && !stale;
+    if (keepSaved) {
+      items.push({ value: selected, title: thinkingLevelLabel(selected) });
+    }
+    const shownValue =
+      selected !== null && (keepSaved || levels.includes(selected))
+        ? selected
+        : DEFAULT_THINKING_LEVEL_VALUE;
+
+    return (
+      <FormField label={config.label} hint={stale ? config.staleMessage : null}>
+        <Select
+          testID={testID}
+          items={items}
+          // A stale value stays the control's value so choosing Default is a real change.
+          value={stale && selected !== null ? selected : shownValue}
+          displayLabel={stale ? t("common.thinkingLevels.default") : undefined}
+          placeholder={t("common.thinkingLevels.default")}
+          disabled={props.disabled || id.length === 0 || levels.length === 0}
+          accessibilityLabel={config.label}
+          onChange={(value) => {
+            if (id.length === 0 || value === null) return;
+            config.onChange(
+              id,
+              value === DEFAULT_THINKING_LEVEL_VALUE ? null : (value as ModelThinkingLevel),
+            );
+          }}
+        />
+      </FormField>
+    );
+  };
+
   const primaryUnavailable = () => unavailableReason(primaryId());
 
   return (
@@ -126,6 +194,14 @@ export function ModelChainFields(props: ModelChainFieldsProps) {
           </Text>
         </If>
       </FormField>
+
+      <If when={props.thinkingLevels !== undefined}>
+        {thinkingLevelField(
+          props.thinkingLevels!,
+          primaryId(),
+          `${props.testID}-primary-thinking-level`,
+        )}
+      </If>
 
       <FormField
         label={t("presets.model.fallbacks")}
@@ -214,6 +290,13 @@ export function ModelChainFields(props: ModelChainFieldsProps) {
                       <Icon name="close" tone="muted-foreground" class="size-3.5" />
                     </Button>
                   </View>
+                  <If when={props.thinkingLevels !== undefined}>
+                    {thinkingLevelField(
+                      props.thinkingLevels!,
+                      id(),
+                      `${props.testID}-fallback-thinking-level-${row()}`,
+                    )}
+                  </If>
                   <If when={error() !== null}>
                     <Text role="alert" class="text-xs text-destructive">
                       {error()}

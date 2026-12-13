@@ -1,30 +1,32 @@
 import { t } from "nsh/i18n";
+import type { FetchLike } from "../../../services/http";
 import { loadCatalog, type CatalogIndex } from "../../../services/models-dev/catalog";
 import type { ProviderTypeId } from "../contracts/channel";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { DiscoveredRemoteModel, ModelFacts } from "../contracts/model";
 import type {
-  BufferedTextGenerationRequest,
   ImageTextGenerationRequest,
   JsonHttpClient,
-  ProtocolConnection,
   ProtocolContext,
-  ProtocolDefinition,
   ProtocolId,
   ResolvedRequestTarget,
   RequestOperation,
   TextGenerationRequest,
 } from "../contracts/protocol";
-import type { ProviderDefinition } from "../contracts/provider";
+import { resolveOperation, unsupportedProtocol } from "./route";
 import { createJsonHttpClient, jsonHttp } from "./http";
 import { enrichDiscoveredModels, lookupModelFacts } from "./model-metadata";
 import { aiRegistry, type AiRegistry } from "./registry";
+import { createPiChatGeneration } from "./pi-generation";
+import { officialModelFacts } from "./pi-providers";
 
 export interface AiClientInput {
   providerTypeId: ProviderTypeId;
   protocolId: ProtocolId;
   baseUrl: string | null;
   credential: string | null;
+  /** Effective saved facts for this call; the resolver uses them before any catalog fallback. */
+  modelFacts?: ModelFacts;
 }
 
 export interface AiClientCallOptions {
@@ -46,6 +48,12 @@ export interface AiClientOptions {
   privateHttp?: JsonHttpClient;
   /** Best-effort models.dev boundary; injected in isolated tests. */
   loadCatalog?: () => Promise<CatalogIndex | null>;
+  /** Standard Fetch boundary for migrated protocols; injected in isolated tests. */
+  fetchImpl?: FetchLike;
+  /** Transport for private-payload calls; falls back to `fetchImpl`. */
+  privateFetchImpl?: FetchLike;
+  /** Keeps migrated requests and responses out of the log. */
+  privatePayloads?: boolean;
 }
 
 export interface AiClient {
@@ -64,7 +72,7 @@ export interface AiClient {
   }): Promise<ModelFacts | null>;
   generateText(
     input: AiClientInput,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     options?: AiClientCallOptions,
   ): Promise<string>;
   /**
@@ -84,111 +92,19 @@ export interface AiClient {
   ): Promise<string>;
 }
 
-interface ResolvedOperation {
-  provider: ProviderDefinition;
-  protocol: ProtocolDefinition;
-  connection: ProtocolConnection;
-  operation: RequestOperation;
-}
-
-function unsupportedProtocol(): ProviderProtocolError {
-  return new ProviderProtocolError("invalid_request", t("models.error.unsupportedProtocol"));
-}
-
 function cancelledError(): ProviderProtocolError {
   return new ProviderProtocolError("cancelled", t("protocol.error.cancelled"));
-}
-
-function normalizedRoot(value: string | null | undefined): string | null {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed.replace(/\/+$/, "") : null;
-}
-
-function assertSameOrigin(configuredRoot: string, adjustedRoot: string): void {
-  let base: URL;
-  let next: URL;
-  try {
-    base = new URL(configuredRoot);
-    next = new URL(adjustedRoot);
-  } catch {
-    throw new ProviderProtocolError("invalid_request", t("ai.error.providerOriginChanged"));
-  }
-  if (base.origin !== next.origin) {
-    throw new ProviderProtocolError("invalid_request", t("ai.error.providerOriginChanged"));
-  }
-}
-
-/**
- * Resolves the provider policy before calling a protocol: validate the selected
- * protocol, pick the catalog protocol for discovery, and apply the root policy.
- */
-function resolveOperation(
-  registry: AiRegistry,
-  input: AiClientInput,
-  operation: RequestOperation,
-): ResolvedOperation {
-  const provider: ProviderDefinition = registry.getProvider(input.providerTypeId);
-  if (!provider.allowedProtocolIds.includes(input.protocolId)) {
-    throw unsupportedProtocol();
-  }
-
-  const protocolId =
-    operation.kind === "catalog" && provider.catalogProtocolId
-      ? provider.catalogProtocolId
-      : input.protocolId;
-  const protocol = registry.getProtocol(protocolId);
-
-  const root = normalizedRoot(input.baseUrl) ?? normalizedRoot(provider.defaultBaseUrl);
-  if (!root) {
-    throw new ProviderProtocolError("invalid_request", t("models.error.baseUrlRequired"));
-  }
-
-  let baseUrl = root;
-  if (provider.resolveBaseUrl) {
-    const adjusted = provider.resolveBaseUrl({ baseUrl: root, protocolId, operation });
-    assertSameOrigin(root, adjusted);
-    baseUrl = normalizedRoot(adjusted) ?? root;
-  }
-
-  return {
-    provider,
-    protocol,
-    connection: {
-      baseUrl,
-      credential: input.credential?.trim() || null,
-    },
-    operation,
-  };
-}
-
-/**
- * Runs one generation. When the provider rejects the reasoning hint before any text arrived,
- * retries once without that hint; native schema requests retry only on explicit reasoning rejection.
- */
-async function runWithReasoningFallback<T extends TextGenerationRequest>(
-  request: T,
-  run: (request: T) => Promise<string>,
-  delivered: () => boolean,
-  signal?: AbortSignal,
-): Promise<string> {
-  try {
-    return await run(request);
-  } catch (error) {
-    const hasSchema = "structuredOutput" in request && request.structuredOutput !== undefined;
-    const reasoningRejected =
-      error instanceof ProviderProtocolError &&
-      error.kind === "invalid_request" &&
-      (!hasSchema || error.reason === "reasoning_unsupported");
-    const retryable = request.disableReasoning === true && reasoningRejected && !delivered();
-    if (!retryable) throw error;
-    if (signal?.aborted) throw cancelledError();
-    return run({ ...request, disableReasoning: false });
-  }
 }
 
 export function createAiClient(options: AiClientOptions): AiClient {
   const { registry, http } = options;
   const privateHttp = options.privateHttp ?? createJsonHttpClient({ privatePayloads: true });
+  const piChat = createPiChatGeneration({
+    registry,
+    fetchImpl: options.fetchImpl,
+    privateFetchImpl: options.privateFetchImpl,
+    privatePayloads: options.privatePayloads,
+  });
 
   function callContext(callOptions: AiClientCallOptions): ProtocolContext {
     return {
@@ -224,21 +140,24 @@ export function createAiClient(options: AiClientOptions): AiClient {
 
     async discoverModels(input, callOptions = {}) {
       const resolved = resolveOperation(registry, input, { kind: "catalog" });
-      // Start the catalog lookup and the listing together so neither waits.
-      const catalogPromise = loadCatalogSafely();
       const records = await resolved.protocol.listModels(
         resolved.connection,
         callContext(callOptions),
       );
       if (callOptions.signal?.aborted) throw cancelledError();
-      const index = await catalogPromise;
+      const needsCatalog = records.some(
+        (record) =>
+          officialModelFacts(resolved.provider.catalogProviderId, record.modelKey) === null,
+      );
+      const index = needsCatalog ? await loadCatalogSafely() : null;
       if (callOptions.signal?.aborted) throw cancelledError();
       return enrichDiscoveredModels(records, index, resolved.provider.catalogProviderId);
     },
 
     async resolveModelFacts(input) {
       const provider = registry.getProvider(input.providerTypeId);
-      const index = await loadCatalogSafely();
+      const official = officialModelFacts(provider.catalogProviderId, input.modelKey);
+      const index = official ? null : await loadCatalogSafely();
       return lookupModelFacts(index, input.modelKey, provider.catalogProviderId);
     },
 
@@ -247,34 +166,20 @@ export function createAiClient(options: AiClientOptions): AiClient {
         kind: "model",
         modelId: request.modelId,
       });
-      if (!resolved.protocol.generateText) {
+      if (resolved.protocol.capabilities?.text === false) {
         throw unsupportedProtocol();
       }
       if (callOptions.signal?.aborted) {
         throw cancelledError();
       }
-      if (request.structuredOutput && resolved.provider.supportsStructuredOutput) {
-        const target = resolved.protocol.resolveTarget(resolved.connection, resolved.operation);
-        if (
-          !resolved.provider.supportsStructuredOutput({
-            protocolId: resolved.protocol.id,
-            targetUrl: target.url,
-          })
-        ) {
-          throw new ProviderProtocolError(
-            "invalid_request",
-            t("protocol.error.structuredOutputUnsupported"),
-            undefined,
-            "structured_output_unsupported",
-          );
-        }
-      }
-      return runWithReasoningFallback(
+      return piChat.generateText(
+        {
+          ...input,
+          baseUrl: resolved.connection.baseUrl,
+          credential: resolved.connection.credential,
+        },
         request,
-        (next) =>
-          resolved.protocol.generateText!(resolved.connection, next, callContext(callOptions)),
-        () => false,
-        callOptions.signal,
+        callOptions,
       );
     },
 
@@ -283,13 +188,17 @@ export function createAiClient(options: AiClientOptions): AiClient {
         kind: "model",
         modelId: request.modelId,
       });
-      if (!resolved.protocol.generateTextFromImage) {
+      if (resolved.protocol.capabilities?.image === false) {
         throw unsupportedProtocol();
       }
-      return resolved.protocol.generateTextFromImage(
-        resolved.connection,
+      return piChat.generateTextFromImage(
+        {
+          ...input,
+          baseUrl: resolved.connection.baseUrl,
+          credential: resolved.connection.credential,
+        },
         request,
-        callContext(callOptions),
+        callOptions,
       );
     },
 
@@ -298,22 +207,14 @@ export function createAiClient(options: AiClientOptions): AiClient {
         kind: "model",
         modelId: request.modelId,
       });
-      if (!resolved.protocol.streamText) {
-        throw unsupportedProtocol();
-      }
-      let delivered = false;
-      return runWithReasoningFallback(
+      return piChat.streamText(
+        {
+          ...input,
+          baseUrl: resolved.connection.baseUrl,
+          credential: resolved.connection.credential,
+        },
         request,
-        (next) =>
-          resolved.protocol.streamText!(resolved.connection, next, {
-            ...callContext(callOptions),
-            onText: (text) => {
-              delivered = true;
-              callOptions.onText(text);
-            },
-          }),
-        () => delivered,
-        callOptions.signal,
+        callOptions,
       );
     },
   };
@@ -331,4 +232,5 @@ export const privateAiClient = createAiClient({
   registry: aiRegistry,
   http: createJsonHttpClient({ privatePayloads: true, logLabel: "POST /chat/completions" }),
   loadCatalog,
+  privatePayloads: true,
 });

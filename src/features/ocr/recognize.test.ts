@@ -192,12 +192,41 @@ test("ocr recognize: returns the recognized lines from a saved image model", asy
   expect(requests[0]!.headers?.authorization).toBe("Bearer sk-vision");
   const sent = JSON.parse(requests[0]!.body!);
   expect(sent.model).toBe("gpt-4.1");
-  expect(sent.input[0].content[1]).toEqual({
+  expect(sent.input[1].content[1]).toEqual({
     type: "input_image",
+    detail: "auto",
     image_url: `data:image/png;base64,${PNG_BASE64}`,
   });
 });
 
+test("ocr recognize: an incomplete image model reply is failed, not recognized", async () => {
+  const app = await open("./__tests__/recognize-app.tsx", {
+    storage: visionSeedStorage(ocrSeed({ ai: { modelId: VISION_MODEL_ID } })),
+    host: { params: { pngBase64: PNG_BASE64 } },
+    network: {
+      "POST https://vision.example.com/v1/responses": {
+        status: 200,
+        body: {
+          status: "incomplete",
+          incomplete_details: { reason: "max_output_tokens" },
+          output: [
+            {
+              type: "message",
+              role: "assistant",
+              content: [{ type: "output_text", text: JSON.stringify({ text: "half" }) }],
+            },
+          ],
+        },
+      },
+    },
+  });
+  await app.waitUntil(() => app.texts()[0] !== "running");
+  const result = JSON.parse(app.texts()[1]!) as {
+    outcomes: Array<{ status: string; text?: string }>;
+  };
+  expect(result.outcomes[0]).toMatchObject({ status: "failed" });
+  expect(result.outcomes[0]?.text).toBeUndefined();
+});
 test("ocr recognize: an ineligible binding uploads nothing", async () => {
   const chOpen = makeChannel({
     id: "ch-open",
@@ -232,8 +261,7 @@ test("ocr recognize: an ineligible binding uploads nothing", async () => {
       providerId: "ch-open",
       modelKey: "gpt-4.1",
       enabled: true,
-      capabilities: { text: true, image: false, pdf: false, video: false },
-      capabilitiesOverride: { image: true },
+      capabilities: { text: true, image: true, pdf: false, video: false },
     }),
     makeModel({
       id: "m-text-only",
@@ -1093,6 +1121,7 @@ test("ocr recognize: Anthropic image model sends channel maxTokens instead of fa
     providerId: "ch-ant",
     modelKey: "claude-sonnet-4",
     enabled: true,
+    contextLimit: 200_000,
     maxTokens: 128_000,
     capabilities: { text: true, image: true, pdf: false, video: false },
   });

@@ -1,6 +1,6 @@
 import type { TranslationKey } from "nsh/i18n";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ProviderProtocolError } from "./errors";
-import type { StructuredOutputRequest } from "./json-schema";
 import type { RemoteModelRecord } from "./model";
 
 /** An open wire-protocol identifier, validated when a module registers and when used. */
@@ -22,13 +22,8 @@ export interface TextGenerationRequest {
   user: string;
   temperature?: number | null;
   maxOutputTokens?: number | null;
-  /** Asks the model to skip reasoning or thinking where the protocol can turn it off. */
-  disableReasoning?: boolean;
-}
-
-/** Buffered text-generation request that may ask the provider for native JSON Schema output. */
-export interface BufferedTextGenerationRequest extends TextGenerationRequest {
-  structuredOutput?: StructuredOutputRequest;
+  /** Selected level for this request; omitted means the provider default. */
+  thinkingLevel?: ModelThinkingLevel;
 }
 
 export interface ImageInput {
@@ -105,35 +100,21 @@ export interface StreamContext extends ProtocolContext {
 }
 
 /** A registered wire API. It never receives provider identity, feature state, or UI. */
+export interface ProtocolCapabilities {
+  /** The API can generate text from a text prompt. */
+  readonly text: boolean;
+  /** The API can accept one image with the prompt. */
+  readonly image: boolean;
+}
+
 export interface ProtocolDefinition {
   id: ProtocolId;
   labelKey: TranslationKey;
+  /** Declared capabilities used to reject unsupported requests before any network call. */
+  capabilities?: ProtocolCapabilities;
   resolveTarget(connection: ProtocolConnection, operation: RequestOperation): ResolvedRequestTarget;
   listModels(
     connection: ProtocolConnection,
     context: ProtocolContext,
   ): Promise<RemoteModelRecord[]>;
-  generateText?(
-    connection: ProtocolConnection,
-    request: BufferedTextGenerationRequest,
-    context: ProtocolContext,
-  ): Promise<string>;
-  /**
-   * Sends one buffered image and resolves with the answer text. Absent when the wire API cannot
-   * read images, so callers can reject the protocol before any request.
-   */
-  generateTextFromImage?(
-    connection: ProtocolConnection,
-    request: ImageTextGenerationRequest,
-    context: ProtocolContext,
-  ): Promise<string>;
-  /**
-   * Sends the same request as a stream, reports text through `context.onText` as it arrives,
-   * and resolves with the complete text. Rejects with `invalid_response` when no text arrives.
-   */
-  streamText?(
-    connection: ProtocolConnection,
-    request: TextGenerationRequest,
-    context: StreamContext,
-  ): Promise<string>;
 }

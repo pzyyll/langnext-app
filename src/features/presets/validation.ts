@@ -1,5 +1,7 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
+import { isModelThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
 import { isTemperature, isTemperatureText } from "./temperature";
 import {
   PresetsStoreError,
@@ -11,6 +13,30 @@ import {
 
 const ALLOWED_TEMPLATE_VARS = new Set(["source_language", "target_language", "text"]);
 const INTEGER_PATTERN = /^\d+$/;
+
+/** Returns a model's effective thinking levels, or null when they cannot be resolved. */
+export type ThinkingLevelLookup = (modelId: string) => readonly ModelThinkingLevel[] | null;
+
+/**
+ * Reads the sparse per-model selection for save: only standard levels still offered by the
+ * bound model survive. Unknown models and removed levels fall back to Default.
+ */
+function parseThinkingLevelsByModelId(
+  raw: unknown,
+  modelIds: readonly string[],
+  resolveThinkingLevels: ThinkingLevelLookup | undefined,
+): Record<string, ModelThinkingLevel> | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const selected: Record<string, ModelThinkingLevel> = {};
+  for (const modelId of modelIds) {
+    const level = (raw as Record<string, unknown>)[modelId];
+    if (typeof level !== "string" || !isModelThinkingLevel(level)) continue;
+    const available = resolveThinkingLevels?.(modelId);
+    if (available !== null && available !== undefined && !available.includes(level)) continue;
+    selected[modelId] = level;
+  }
+  return Object.keys(selected).length > 0 ? selected : undefined;
+}
 
 function parseOptionalTemperature(raw: number | string | null): number | null {
   if (raw === null || (typeof raw === "string" && raw.trim() === "")) return null;
@@ -157,6 +183,7 @@ export function validatePresetForSave(
   input: SavePresetInput,
   availableModelIds: ReadonlySet<string>,
   existing: TranslationPreset | null,
+  resolveThinkingLevels?: ThinkingLevelLookup,
 ): ValidatedPresetPayload {
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (!name) {
@@ -310,6 +337,11 @@ export function validatePresetForSave(
 
   const temperature = parseOptionalTemperature(input.engine.temperature);
   const maxOutputTokens = parseOptionalMaxOutputTokens(input.engine.maxOutputTokens);
+  const thinkingLevelsByModelId = parseThinkingLevelsByModelId(
+    input.engine.thinkingLevelsByModelId,
+    modelIds,
+    resolveThinkingLevels,
+  );
 
   const rawTemplates = input.engine.templates;
   if (!Array.isArray(rawTemplates) || rawTemplates.length === 0) {
@@ -387,10 +419,9 @@ export function validatePresetForSave(
       engine: {
         kind: "ai",
         modelIds,
+        ...(thinkingLevelsByModelId === undefined ? {} : { thinkingLevelsByModelId }),
         temperature,
         maxOutputTokens,
-        // Turning thinking off is the default; only an explicit false keeps it on.
-        disableReasoning: input.engine.disableReasoning !== false,
         templates,
         defaultTemplateId,
       },

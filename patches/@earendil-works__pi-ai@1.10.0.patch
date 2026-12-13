@@ -1,0 +1,35 @@
+diff --git a/dist/utils/provider-env.js b/dist/utils/provider-env.js
+index c50f7d233be7a6470a9e98bf4c85fa062065bf12..7dabf28a588b081d8bfc379629e967af6a7330cb 100644
+--- a/dist/utils/provider-env.js
++++ b/dist/utils/provider-env.js
+@@ -10,27 +10,10 @@ let procEnvCache = null;
+  * must not depend on process.env having been patched.
+  */
+ function getBunSandboxEnvValue(name) {
+-    if (typeof process === "undefined" || !process.versions?.bun || Object.keys(process.env).length > 0) {
+-        return undefined;
+-    }
+-    if (procEnvCache === null) {
+-        procEnvCache = new Map();
+-        try {
+-            const { readFileSync } = require("node:fs");
+-            const data = readFileSync("/proc/self/environ", "utf-8");
+-            for (const entry of data.split("\0")) {
+-                const idx = entry.indexOf("=");
+-                if (idx > 0) {
+-                    procEnvCache.set(entry.slice(0, idx), entry.slice(idx + 1));
+-                }
+-            }
+-        }
+-        catch {
+-            // /proc/self/environ may not exist or may not be readable.
+-        }
+-    }
+-    return procEnvCache.get(name);
++    // Langnext: NSH cannot bundle a static node:fs reference; this fallback is Bun-only.
++    return undefined;
+ }
++
+ /**
+  * Resolve a provider env value from scoped overrides, normal process.env, then
+  * the duplicated Bun sandbox fallback for direct pi-ai consumers.
