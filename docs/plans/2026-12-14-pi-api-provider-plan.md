@@ -121,11 +121,17 @@
 - [ ] **业务入口：** 用 `open()` + 隔离 `storage` / `network` 复验 Go 主备、`Default` 与显式档位和多轮工具调用。通过 `createAgentModel()`、文档 `startDocumentAgent()` / `resumeDocumentAgent()` 检查同任务 ID 连续、新任务隔离、调度与工具参数不串用、截断不提交。保留 `src/modules/agent/pi-ai-opencode.test.ts` 的 SDK 冒烟用例，但不能当作产品验收。
 - [ ] **验证：** `mise run test-file -- src/features/models/models.test.tsx`、`mise run test-file -- src/modules/ai/runtime/client.test.ts`、`mise run test-file -- src/modules/agent/model.test.ts`、`mise run test-file -- src/features/quick-translate/translate.test.ts`、`mise run test-file -- src/features/document-translation/agent/recovery.test.ts`。官方根的四条路径都必须检查非空会话头，不只是 Chat。
 
+### 可选：OpenCode Go 真实账号验证
+
+用户已授权在实施中按需使用主目录 `.env` 中的 `OPENCODEGO_KEY`。离线测试通过后，如需确认真实账号权限或服务端行为，仅向 OpenCode Go 官方地址发送最少量的公开短文本，走 Langnext 正式渠道和待验证的业务入口。若可能产生额外费用，先确认费用上限。
+
+仅由本地验证入口读取该变量，作为测试渠道凭据临时传入。不要让应用自动读取 `.env`，不要把密钥发送给自定义网关、代理或备用渠道，也不要在命令行、日志、截图、报告或提交中暴露密钥。常规测试不依赖该变量。
+
 ## 交付与停止条件
 
 - [ ] 所有网络调用仍走 `src/services/http.ts`。离线测试只替换 `fetchImpl` 或 NSH 网络边界，禁止真实计费请求。无配置密钥不得生成；不从 SDK 环境变量、其他渠道或日志读取凭据。不保存或展示真实请求体、密钥、会话 ID 和用户文档。
 - [ ] 串行执行 `mise run verify-fast`、`mise run test`。确认普通翻译、OCR、词典、语言检测、推理等级、文档恢复、注册和地址隔离测试实际执行。Windows 用 `mise run test-file -- src/features/models/models.test.tsx --target windows --filter "OpenCode Go"` 核对新增界面；新用例名称必须包含 `OpenCode Go`。检查中英文、明暗主题和最小窗口。若涉及构建、依赖或打包变更则按仓库要求改跑 `mise run verify`。
-- [ ] 新增 `docs/analysis/2026-12-14-pi-api-provider-verification.md`。按阶段列出提交、命令、失败复现、通过/跳过数及未验证项。Go 表格只记录 API、脱敏路径、头是否存在、同任务是否一致和调用结果。独立列出离线、桌面、真实联网证据。未获供应商、公开样本和费用上限授权前，真实联网标记为未执行。
+- [ ] 新增 `docs/analysis/2026-12-14-pi-api-provider-verification.md`。按阶段列出提交、命令、失败复现、通过/跳过数及未验证项。Go 表格只记录 API、脱敏路径、头是否存在、同任务是否一致和调用结果。独立列出离线、桌面、真实联网证据。未执行联网验证时说明原因；执行后只报告实际验证过的模型和业务路径，不推断整个目录均可用。
 - [ ] 每个完成阶段只提交本任务改动，使用 Conventional Commits，本地提交不推送。验收时检查 Go 产品接入差异仅在渠道定义、展示、注册、文案和测试；不得以改写业务模块、复制协议实现或关闭既有安全检查达成。
 
 **停止条件：** 若测试发现 QuickJS 不能执行任一目标 API、实际出站地址或身份与配置不符、恢复后重复提交，先保留失败用例并修复，不能以 SDK 单测或缩减 API 列表通过验收。若需要另加运行时、升级依赖或启用计费探测，先征得批准。真实账号可用模型清单和联网验证不阻塞离线实施，但不能据此宣称账号已验证。
