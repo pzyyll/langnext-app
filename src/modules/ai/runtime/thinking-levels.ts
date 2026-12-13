@@ -43,15 +43,7 @@ export function effectiveThinkingLevels(
     "reasoning" | "thinkingLevels" | "thinkingLevelsCustomized" | "customThinkingLevelMap"
   >,
 ): ModelThinkingLevel[] {
-  if (!model.reasoning) return [];
-  if (model.thinkingLevelsCustomized && model.customThinkingLevelMap !== null) {
-    return MODEL_THINKING_LEVELS.filter(
-      (level) =>
-        model.customThinkingLevelMap?.[level] !== undefined &&
-        model.customThinkingLevelMap[level] !== null,
-    );
-  }
-  return normalizeThinkingLevels(model.thinkingLevels);
+  return effectiveThinkingFacts({ ...model, thinkingLevelMap: null }).thinkingLevels;
 }
 
 export function effectiveThinkingLevelMap(
@@ -64,16 +56,7 @@ export function effectiveThinkingLevelMap(
     | "customThinkingLevelMap"
   >,
 ): ThinkingLevelMap | null {
-  if (!model.reasoning) return null;
-  if (model.thinkingLevelsCustomized && model.customThinkingLevelMap !== null) {
-    const map: ThinkingLevelMap = {};
-    for (const level of MODEL_THINKING_LEVELS) {
-      const value = model.customThinkingLevelMap[level];
-      if (value !== undefined && value !== "") map[level] = value;
-    }
-    return map;
-  }
-  return model.thinkingLevelMap ? { ...model.thinkingLevelMap } : null;
+  return effectiveThinkingFacts(model).thinkingLevelMap;
 }
 
 export function effectiveThinkingFacts(
@@ -90,10 +73,38 @@ export function effectiveThinkingFacts(
   thinkingLevels: ModelThinkingLevel[];
   thinkingLevelMap: ThinkingLevelMap | null;
 } {
+  if (model.thinkingLevelsCustomized && model.customThinkingLevelMap !== null) {
+    const thinkingLevels = MODEL_THINKING_LEVELS.filter(
+      (level) =>
+        model.customThinkingLevelMap?.[level] !== undefined &&
+        model.customThinkingLevelMap[level] !== null,
+    );
+    if (thinkingLevels.length === 0) {
+      return { reasoning: false, thinkingLevels: [], thinkingLevelMap: null };
+    }
+    const thinkingLevelMap: ThinkingLevelMap = {};
+    for (const level of MODEL_THINKING_LEVELS) {
+      const value = model.customThinkingLevelMap[level];
+      if (value === null) {
+        thinkingLevelMap[level] = null;
+      } else if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (trimmed !== "") thinkingLevelMap[level] = trimmed;
+      }
+    }
+    return {
+      reasoning: true,
+      thinkingLevels,
+      thinkingLevelMap,
+    };
+  }
+  if (!model.reasoning) {
+    return { reasoning: false, thinkingLevels: [], thinkingLevelMap: null };
+  }
   return {
-    reasoning: model.reasoning,
-    thinkingLevels: effectiveThinkingLevels(model),
-    thinkingLevelMap: effectiveThinkingLevelMap(model),
+    reasoning: true,
+    thinkingLevels: normalizeThinkingLevels(model.thinkingLevels),
+    thinkingLevelMap: model.thinkingLevelMap ? { ...model.thinkingLevelMap } : null,
   };
 }
 /** A saved preset selection only applies when the model currently supports it. */

@@ -2098,3 +2098,74 @@ test("presets ui: a removed thinking level falls back to Default and saves clear
   });
   expect(app.texts()).not.toContain(t("presets.model.thinkingLevelStale"));
 });
+
+test("presets ui: uncataloged model with custom thinking table toggles between Default/medium and Default only", async () => {
+  const channel = makeChannel({ id: "ch-custom", displayName: "Custom GW", enabled: true });
+  const uncatalogedCustomOn = makeModel({
+    id: "m-uncat",
+    providerId: "ch-custom",
+    modelKey: "uncataloged-reasoner",
+    enabled: true,
+    reasoning: false,
+    thinkingLevels: [],
+    thinkingLevelMap: null,
+    thinkingLevelsCustomized: true,
+    customThinkingLevelMap: { medium: "high" },
+  });
+  const seedEnabled = makeSeedStorage({
+    channels: [channel],
+    models: [uncatalogedCustomOn],
+    extra: {
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [makePresetRecord("p-uncat", "Uncataloged Preset", ["m-uncat"])],
+      }),
+    },
+  });
+
+  const primary = "id:preset-primary-thinking-level";
+  const app = await open(APP_ENTRY, { ...viewport, storage: seedEnabled });
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+
+  // Customization ON: dropdown is enabled and lists Default and Medium.
+  expect(app.enabled(primary)).toBe(true);
+  await app.press(primary);
+  await app.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
+  expect(app.shows(`role:option[${t("common.thinkingLevels.default")}]`)).toBe(true);
+  expect(app.shows(`role:option[${t("common.thinkingLevels.high")}]`)).toBe(false);
+  expect(app.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(false);
+  await app.press(`role:option[${t("common.thinkingLevels.medium")}]`);
+  await app.press("id:preset-save");
+  await app.waitUntil(() => {
+    const raw = app.storage()[PRESETS_STORAGE_KEY];
+    if (!raw) return false;
+    const engine = aiEngine((JSON.parse(raw) as { items: TranslationPreset[] }).items[0]!);
+    return engine.thinkingLevelsByModelId?.["m-uncat"] === "medium";
+  });
+
+  // Customization OFF (built-in reasoning=false): dropdown is disabled and offers Default only.
+  const seedDisabled = makeSeedStorage({
+    channels: [channel],
+    models: [{ ...uncatalogedCustomOn, thinkingLevelsCustomized: false }],
+    extra: {
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [makePresetRecord("p-uncat", "Uncataloged Preset", ["m-uncat"])],
+      }),
+    },
+  });
+  const appDisabled = await open(APP_ENTRY, { ...viewport, storage: seedDisabled });
+  await appDisabled.press("id:nav-presets");
+  await waitForPresetEditor(appDisabled);
+  expect(appDisabled.enabled(primary)).toBe(false);
+  expect(appDisabled.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
+
+  // Customization re-enabled: Medium is offered again.
+  const appReenabled = await open(APP_ENTRY, { ...viewport, storage: seedEnabled });
+  await appReenabled.press("id:nav-presets");
+  await waitForPresetEditor(appReenabled);
+  expect(appReenabled.enabled(primary)).toBe(true);
+  await appReenabled.press(primary);
+  await appReenabled.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
+});

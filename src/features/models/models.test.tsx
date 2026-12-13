@@ -759,3 +759,57 @@ test("model editor: a channel draft keeps custom reasoning edits until the chann
   await restarted.press("id:edit-model-thinking-levels-switch");
   expect(restarted.value("id:edit-model-thinking-level-value-high")).toBe("high");
 });
+
+test("model editor: uncataloged manual model (reasoning=false) persists custom levels without mutating built-in snapshot", async () => {
+  // Start from a genuinely uncataloged manual model (reasoning: false, thinkingLevels: []).
+  const app = await openModels({ ...viewport, storage: seededStorage() });
+
+  await app.press("id:configure-model-custom-local");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.waitFor("id:edit-model-thinking-levels-table");
+  expect(app.texts()).toContain("No levels. Add one to start.");
+
+  await app.press("id:edit-model-thinking-level-add");
+  await app.waitFor("id:edit-model-thinking-level-row-new-0");
+  await app.press("id:edit-model-thinking-level-select-new-0");
+  await app.waitFor("role:option[Medium]");
+  await app.press("role:option[Medium]");
+  await app.type("id:edit-model-thinking-level-value-medium", "high");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  const stored = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  const saved = stored.find((model) => model.id === "m-manual")!;
+  expect(saved.reasoning).toBe(false);
+  expect(saved.thinkingLevels).toEqual([]);
+  expect(saved.thinkingLevelMap).toBeNull();
+  expect(saved.thinkingLevelsCustomized).toBe(true);
+  expect(saved.customThinkingLevelMap).toEqual({ medium: "high" });
+
+  // Reopen, verify table shows Medium -> high, then toggle customization OFF.
+  const reopened = await openModels({ ...viewport, storage: app.storage() });
+  await reopened.press("id:configure-model-custom-local");
+  await reopened.waitFor("id:edit-model-dialog");
+  expect(reopened.shows("id:edit-model-thinking-levels-table")).toBe(true);
+  expect(reopened.value("id:edit-model-thinking-level-value-medium")).toBe("high");
+
+  await reopened.press("id:edit-model-thinking-levels-switch");
+  expect(reopened.shows("id:edit-model-thinking-levels-table")).toBe(false);
+  await reopened.press("id:confirm-edit-model");
+  await reopened.waitUntil(() => !reopened.shows("id:edit-model-dialog"));
+
+  const disabledStored = JSON.parse(reopened.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  const disabledModel = disabledStored.find((model) => model.id === "m-manual")!;
+  expect(disabledModel.reasoning).toBe(false);
+  expect(disabledModel.thinkingLevelsCustomized).toBe(false);
+  expect(disabledModel.customThinkingLevelMap).toEqual({ medium: "high" });
+
+  // Reopen and toggle customization back ON; Medium -> high is restored.
+  await reopened.press("id:configure-model-custom-local");
+  await reopened.waitFor("id:edit-model-dialog");
+  expect(reopened.shows("id:edit-model-thinking-levels-table")).toBe(false);
+  await reopened.press("id:edit-model-thinking-levels-switch");
+  await reopened.waitFor("id:edit-model-thinking-levels-table");
+  expect(reopened.value("id:edit-model-thinking-level-value-medium")).toBe("high");
+});
