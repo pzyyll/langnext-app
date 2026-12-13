@@ -1,73 +1,46 @@
 # AGENTS.md
 
-Langnext is a desktop application built with:
+Langnext is a desktop app built with [Native Shell (NSH)](https://nsh.dev/llms.txt). Use mise tasks in `.mise/tasks/`.
 
-- UI Framework `NSH`: Native Shell is a Rust-first native UI framework: build one app for iOS, Android, macOS, Windows, Linux and the web, with each platform’s own UI and interaction.
-- mise toolchain
+## Project scope
 
-## Harness
+Implement the requested behavior in full. During the demo stage, assume that changes can break compatibility with old data and formats. This does not authorize a major release.
 
-- **Project is currently in the Demo stage, so there’s no need to consider compatibility with old data or formats when iterating on requirements. Assume all updates are breaking changes by default; just focus on fully implementing the requirements.**
+Save new documents in `docs/` and implementation plans in `docs/plans/` unless the user specifies another path. Reserve `DESIGN.md` for Stitch (`stitch upload design DESIGN.md`).
 
-## Documentation
+## UI
 
-Unless the user specifies another path, save new documents under `docs/` and implementation plans under `docs/plans/`.
-
-## UI/UX
-
-- Icons: [Material Design Icons](https://icon-sets.iconify.design/mdi/)
-
-### Interface copy
-
-- Keep the interface bare: page titles, section headings and control labels carry the meaning. Add a line only when it changes a decision (scope, consequence, or recovery); remove subtitles, taglines and option descriptions that only explain what the heading or label already makes obvious.
-
-### Localization
-
-- Every string the user reads comes from `t()` in `nsh/i18n`, never from a literal in a component: labels, placeholders, accessibility labels and error messages. Add the key to both `locales/en.yml` and `locales/zh-CN.yml`.
-- `features/settings/language.ts` owns the interface language: `system` follows the user's language, `en` and `zh-CN` override it, and the choice persists under `settings.language`.
+- Use [Material Design Icons](https://icon-sets.iconify.design/mdi/).
+- Let titles, headings, and control labels explain the interface. Remove redundant subtitles, taglines, and option descriptions. Add text only when scope, consequences, or recovery options affect a decision.
+- Use `t()` from `nsh/i18n` for all user-visible text, including placeholders, accessibility labels, and errors. Add each key to both `locales/en.yml` and `locales/zh-CN.yml`.
+- Keep language selection in `src/features/settings/language.ts`. Persist the choice in `settings.language`. Use `system` to follow the user's language or `en` and `zh-CN` to override it.
 
 ### Styling
 
 - Style controls and layout with `class` and Tailwind utilities first (`w-full`, `p-8`, `gap-7`, `text-sm`).
 - Use `style` only for values computed at run time: platform metrics (`titleBar()`), theme colors (`token()`), or animation. Say why in a comment when you do.
-- Avoid concrete pixel numbers (`16`, `824`, `max-w-[824px]`). Take the nearest scale step (`p-4`, `max-w-4xl`) before inventing an arbitrary value; if a number is genuinely required, define it in the design system (`theme.json`) and reuse it.
+- Use the nearest Tailwind scale value (`p-4`, `max-w-4xl`). If an exact pixel value is necessary, define it in `theme.json` and reuse it.
 
-### Design system
+## Logging and HTTP
 
-- `DESIGN.md` is the Stitch design file uploaded with `stitch upload design DESIGN.md`, not a feature design document.
-
-## Logging
-
-- Log through `createLogger` from `services/log.ts`: `const log = createLogger("<area>/<module>")`, then `log.warn("Could not ...", error)`. Do not call `console.*` outside that module.
-- Native code logs through the `log` crate (`log::warn!`, `log::debug!`). NSH writes both kinds to `logs/app.log` in the app data directory.
-- Never log API keys or credentials. Request and response bodies, selected text, and translated text go only to `debug` lines.
-
-## HTTP
-
-- Every network call goes through `services/http.ts`: `createHttpFetch({ scope })` wraps the fetch boundary, logs the call, and hands back the response. Do not call `fetch` outside that module; pass a test double through `fetchImpl` instead.
-- The transport logs the request, the status, and the failure itself; the response body reaches the log once the caller reads it. Credential fields and URL parameters are masked.
+- In TypeScript, use `const log = createLogger("<area>/<module>")` from `src/services/log.ts`. Only that module can call `console.*`.
+- In Rust, use the `log` crate. NSH writes both logs to `logs/app.log` in the app data directory.
+- Never log credentials or API keys, even at debug level. Log request and response bodies, selected text, and translations only at debug level.
+- Route every network call through `createHttpFetch({ scope })` in `src/services/http.ts`. Only that module can call `fetch`. Inject test doubles through `fetchImpl`.
+- The transport logs requests, status, failures, and response bodies as callers read them. It masks credential fields and URL parameters.
 
 ## Commands
 
-All project commands are in `.mise/tasks/`.
+Use `mise run <task>`. See `.mise/tasks/` for the full list.
 
-| Command                                | Action                                               |
-| -------------------------------------- | ---------------------------------------------------- |
-| `mise run dev`                         | Start the desktop app with TSX hot updates.          |
-| `mise run build`                       | Build the release bundle in `.nsh/out/`.             |
-| `mise run check`                       | Check Rust and TypeScript with NSH.                  |
-| `mise run lint`                        | Run oxlint and Rust Clippy.                          |
-| `mise run format`                      | Format source and configuration files.               |
-| `mise run format-check`                | Check formatting without changes.                    |
-| `mise run icons`                       | Render app icon PNGs from their SVG sources.         |
-| `mise run catalog`                     | Refresh the models.dev snapshot the app ships.       |
-| `mise run test`                        | Run Rust tests and headless NSH tests.               |
-| `mise run test-file -- <path>`         | Run only the given test files.                       |
-| `mise run test-desktop`                | Run the UI tests in desktop windows.                 |
-| `mise run verify`                      | Run formatting, lint, type checks, tests, and build. |
-| `mise run package -- --target windows` | Package the app for Windows.                         |
+- `dev` starts the app with TSX hot updates. `test-desktop` runs UI tests in desktop windows.
+- `format` formats files. `lint` runs oxlint and Clippy. `check` checks Rust and TypeScript with NSH.
+- `icons` renders PNGs from SVGs. `catalog` refreshes the bundled models.dev snapshot.
+- `build` creates the release bundle in `.nsh/out/`. Use `package -- --target windows` for Windows.
 
-### Verification
+On Windows, use `bash`, `sed`, `grep`, and `tr` from the same MSYS installation. A mismatch can drop backslashes and silently break pattern matching. This machine pins `MISE_BASH_PATH` in `mise.local.toml`.
+
+## Verification
 
 Choose checks by impact, not by commit. Use the smallest set that covers all changes. Repeat a passed check only if a later edit affects its result.
 
@@ -81,14 +54,8 @@ Choose checks by impact, not by commit. Use the smallest set that covers all cha
 
 Reserve `mise run verify` for build, dependency, or packaging changes, release preparation, or an explicit request. It includes the validator check, `verify-fast`, tests, and a release build. Report checks run and material coverage gaps.
 
-File tasks run under the `bash` mise picks, and on Windows that shell must come from the same MSYS installation as the `sed`, `grep` and `tr` on `PATH`: when the two differ, backslashes in task arguments are dropped and `sed -n 's/a\.b/X/p'` silently matches nothing. `mise.local.toml` pins `MISE_BASH_PATH` for this machine.
-
 ## Commits
 
-- After each completed task that changed files, commit the task's changes; leave every commit local and push only when the user explicitly asks.
-- Write Conventional Commit messages (`<type>[scope]: <description>`). Only a major release needs the user's approval before you commit: a `!` breaking marker, a `BREAKING CHANGE` footer, or any other message that declares a major version. Wait for the answer; never choose a major-version message on your own.
-- Minor and patch releases (`feat`, `fix`, `perf`) and release-neutral types (`docs`, `test`, `chore`, `refactor`, `style`, `ci`, `build`) commit without asking.
-
-## Referencs
-
-- `NSH` Docs: `https://nsh.dev/llms.txt`
+- After each completed task that changes files, commit only that task's changes locally. Push only on explicit request.
+- Use Conventional Commits (`<type>[scope]: <description>`). Commit minor, patch, and release-neutral changes without asking.
+- Get explicit approval before declaring a major release in any form, including a `!` marker or a `BREAKING CHANGE` footer.
