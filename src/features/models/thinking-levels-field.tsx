@@ -9,7 +9,8 @@ import { Switch } from "../../components/ui/switch";
 import { buildHoverTooltip } from "../../components/ui/tooltip";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
 import {
-  effectiveThinkingLevels,
+  selectableThinkingLevels,
+  resolveThinkingValueRule,
   isModelThinkingLevel,
   isThinkingLevelToken,
   MODEL_THINKING_LEVELS,
@@ -30,8 +31,12 @@ export interface ThinkingLevelRow {
 export { thinkingLevelLabel };
 
 /** Pi levels copied from the saved snapshot; a missing map entry converts natively in Pi. */
-export function createBuiltInThinkingLevelRows(model: ProviderModel): ThinkingLevelRow[] {
-  return effectiveThinkingLevels({ ...model, thinkingLevelsCustomized: false }).map((level) => {
+export function createBuiltInThinkingLevelRows(
+  model: ProviderModel,
+  context: ThinkingLevelRuleContext,
+): ThinkingLevelRow[] {
+  const levels = selectableThinkingLevels({ ...model, thinkingLevelsCustomized: false }, context);
+  return levels.map((level) => {
     const mapped = model.thinkingLevelMap?.[level];
     return {
       id: crypto.randomUUID(),
@@ -114,11 +119,8 @@ export function validateThinkingLevelRows(
   return errors;
 }
 
-export function thinkingLevelsExhausted(rows: readonly ThinkingLevelRow[]): boolean {
-  return rows.filter((row) => row.level !== "").length >= MODEL_THINKING_LEVELS.length;
-}
-
 interface ThinkingLevelsFieldProps {
+  context: ThinkingLevelRuleContext;
   enabled: boolean;
   rows: () => ThinkingLevelRow[];
   rowErrors: () => Readonly<Record<string, string>>;
@@ -170,6 +172,11 @@ export function ThinkingLevelsField(props: ThinkingLevelsFieldProps) {
     });
   };
 
+  const availableLevels = () =>
+    MODEL_THINKING_LEVELS.filter(
+      (level) => resolveThinkingValueRule(props.context, level).kind !== "unsupported",
+    );
+
   const selectItems = (row: ThinkingLevelRow) => {
     const used = new Set(
       props
@@ -177,10 +184,12 @@ export function ThinkingLevelsField(props: ThinkingLevelsFieldProps) {
         .filter((entry) => entry.id !== row.id && entry.level !== "")
         .map((entry) => entry.level),
     );
-    return MODEL_THINKING_LEVELS.filter((level) => !used.has(level)).map((level) => ({
-      value: level,
-      title: thinkingLevelLabel(level),
-    }));
+    return availableLevels()
+      .filter((level) => !used.has(level))
+      .map((level) => ({
+        value: level,
+        title: thinkingLevelLabel(level),
+      }));
   };
 
   return (
@@ -327,7 +336,10 @@ export function ThinkingLevelsField(props: ThinkingLevelsFieldProps) {
               variant="outline"
               size="sm"
               label={t("models.model.addThinkingLevel")}
-              disabled={props.disabled || thinkingLevelsExhausted(props.rows())}
+              disabled={
+                props.disabled ||
+                availableLevels().every((level) => props.rows().some((row) => row.level === level))
+              }
               onPress={addRow}
             >
               <Icon name="mdi:plus" tone="foreground" class="size-3.5" />

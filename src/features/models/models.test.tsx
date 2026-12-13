@@ -894,7 +894,7 @@ test("model editor: validates thinking level values per protocol, focuses invali
       displayName: "Gemini 2.5 Flash",
       displayNameOverride: null,
       reasoning: true,
-      thinkingLevels: ["medium"],
+      thinkingLevels: ["off", "medium"],
       thinkingLevelMap: { medium: "medium" },
     },
     {
@@ -963,6 +963,7 @@ test("model editor: validates thinking level values per protocol, focuses invali
   await app.waitFor("id:edit-model-dialog");
   await app.press("id:edit-model-thinking-levels-switch");
   await app.waitFor("id:edit-model-thinking-level-value-medium");
+  expect(app.shows("id:edit-model-thinking-level-value-off")).toBe(false);
   await app.clear("id:edit-model-thinking-level-value-medium");
   await app.type("id:edit-model-thinking-level-value-medium", "4096");
   await app.press("id:confirm-edit-model");

@@ -2099,6 +2099,39 @@ test("presets ui: a removed thinking level falls back to Default and saves clear
   expect(app.texts()).not.toContain(t("presets.model.thinkingLevelStale"));
 });
 
+test("presets ui: thinking choices respect the model protocol override and mapped values", async () => {
+  const channel = makeChannel({
+    presetId: "gemini",
+    adapterId: "gemini-v1beta",
+    baseUrl: null,
+  });
+  const model = makeModel({
+    providerId: channel.id,
+    modelKey: "gemini-3.1-pro-preview",
+    apiTypeOverride: "gemini",
+    reasoning: true,
+    thinkingLevelsCustomized: true,
+    customThinkingLevelMap: { off: "", low: "minimal", medium: "high" },
+  });
+  const storage = makeSeedStorage({
+    channels: [channel],
+    models: [model],
+    extra: {
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [makePresetRecord("p-gem", "Gemini", [model.id])],
+      }),
+    },
+  });
+  const app = await open(APP_ENTRY, { ...viewport, storage });
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+  await app.press("id:preset-primary-thinking-level");
+  await app.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
+  expect(app.shows(`role:option[${t("common.thinkingLevels.off")}]`)).toBe(false);
+  expect(app.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(false);
+});
+
 test("presets ui: uncataloged model with custom thinking table toggles between Default/medium and Default only", async () => {
   const channel = makeChannel({ id: "ch-custom", displayName: "Custom GW", enabled: true });
   const uncatalogedCustomOn = makeModel({

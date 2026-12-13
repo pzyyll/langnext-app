@@ -9,7 +9,10 @@ import { toast } from "../../components/ui/toast";
 import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
 import type { ProtocolId } from "../../modules/ai/contracts/protocol";
 import { FormField } from "../../modules/ai/ui/form-field";
-import type { ThinkingLevelMap } from "../../modules/ai/runtime/thinking-levels";
+import type {
+  ThinkingLevelMap,
+  ThinkingLevelRuleContext,
+} from "../../modules/ai/runtime/thinking-levels";
 import {
   getModelApiTypeItems,
   MODEL_DEFAULT_API_VALUE,
@@ -84,6 +87,16 @@ export function EditModelDialog(props: EditModelDialogProps) {
   const thinkingSummaryError = signal<string | null>(null);
   let focusThinkingRow: ((rowId: string) => void) | null = null;
 
+  const thinkingContext = (model: ProviderModel, override: string): ThinkingLevelRuleContext => ({
+    protocolId: resolveEffectiveApiType(
+      { apiTypeOverride: override === MODEL_DEFAULT_API_VALUE ? null : (override as ProtocolId) },
+      props.channelDefaultAdapterId,
+    ),
+    providerTypeId: props.presetId,
+    baseUrl: props.channelBaseUrl ?? null,
+    modelId: model.modelKey,
+  });
+
   effect(() => {
     const model = props.model;
     if (props.open && model) {
@@ -104,7 +117,10 @@ export function EditModelDialog(props: EditModelDialogProps) {
         customMap !== null
           ? restoreThinkingLevelRows(customMap)
           : customized
-            ? createBuiltInThinkingLevelRows(model)
+            ? createBuiltInThinkingLevelRows(
+                model,
+                thinkingContext(model, model.apiTypeOverride ?? MODEL_DEFAULT_API_VALUE),
+              )
             : [],
       );
       thinkingRowErrors.set({});
@@ -116,7 +132,12 @@ export function EditModelDialog(props: EditModelDialogProps) {
 
   const handleThinkingEnabledChange = (enabled: boolean) => {
     if (enabled && !thinkingInitialized() && props.model) {
-      thinkingRows.set(createBuiltInThinkingLevelRows(props.model));
+      thinkingRows.set(
+        createBuiltInThinkingLevelRows(
+          props.model,
+          thinkingContext(props.model, apiTypeOverride()),
+        ),
+      );
       thinkingInitialized.set(true);
     }
     thinkingCustomized.set(enabled);
@@ -135,19 +156,10 @@ export function EditModelDialog(props: EditModelDialogProps) {
   /** Blocks a save until every initialized row has a level and a protocol-valid value. */
   const validateThinking = (model: ProviderModel): boolean => {
     if (!thinkingInitialized()) return true;
-    const effectiveProtocol = resolveEffectiveApiType(
-      {
-        apiTypeOverride:
-          apiTypeOverride() === MODEL_DEFAULT_API_VALUE ? null : (apiTypeOverride() as ProtocolId),
-      },
-      props.channelDefaultAdapterId,
+    const errors = validateThinkingLevelRows(
+      thinkingRows(),
+      thinkingContext(model, apiTypeOverride()),
     );
-    const errors = validateThinkingLevelRows(thinkingRows(), {
-      protocolId: effectiveProtocol,
-      providerTypeId: props.presetId,
-      baseUrl: props.channelBaseUrl ?? null,
-      modelId: model.modelKey,
-    });
     if (errors.length === 0) {
       thinkingRowErrors.set({});
       thinkingSummaryError.set(null);
@@ -347,6 +359,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
             </If>
 
             <ThinkingLevelsField
+              context={thinkingContext(props.model!, apiTypeOverride())}
               enabled={thinkingCustomized()}
               rows={() => thinkingRows()}
               rowErrors={() => thinkingRowErrors()}

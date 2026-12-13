@@ -1,4 +1,4 @@
-import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
@@ -227,19 +227,22 @@ function resolveEffectiveBaseUrl(context: ThinkingLevelRuleContext): string {
   }
 }
 
-function resolveEffectiveCompat(
-  context: ThinkingLevelRuleContext,
-  effectiveBaseUrl: string,
-): Record<string, unknown> | undefined {
-  if (context.compat) return context.compat;
-  if (!context.providerTypeId || !effectiveBaseUrl) return undefined;
-  const official = resolveOfficialPiProvider({
-    providerTypeId: context.providerTypeId,
-    protocolId: context.protocolId,
-    baseUrl: effectiveBaseUrl,
-    modelId: context.modelId.trim(),
-  });
-  return official?.model.compat as Record<string, unknown> | undefined;
+/** The official catalog constrains wire values, not the user's choice of local level names. */
+function officialRuleModel(context: ThinkingLevelRuleContext, baseUrl: string) {
+  const { providerTypeId, protocolId, modelId } = context;
+  if (!providerTypeId || !baseUrl) return undefined;
+  // Interactions and Chat use the same model catalog as their provider's primary API.
+  let catalogProtocol = protocolId;
+  if (providerTypeId === "gemini" && protocolId === "gemini") catalogProtocol = "gemini-v1beta";
+  if (providerTypeId === "openai" && protocolId === "openai-compatible") {
+    catalogProtocol = "openai-responses";
+  }
+  return resolveOfficialPiProvider({
+    providerTypeId,
+    protocolId: catalogProtocol,
+    baseUrl,
+    modelId: modelId.trim(),
+  })?.model;
 }
 
 function resolveOpenAICompatibleRule(
@@ -351,8 +354,36 @@ export function resolveThinkingValueRule(
   level: ModelThinkingLevel,
 ): ThinkingValueRule {
   const effectiveBaseUrl = resolveEffectiveBaseUrl(context);
-  const compat = resolveEffectiveCompat(context, effectiveBaseUrl);
+  const model = officialRuleModel(context, effectiveBaseUrl);
+  const compat = context.compat ?? (model?.compat as Record<string, unknown> | undefined);
+  const rule = protocolThinkingRule(context, level, effectiveBaseUrl, compat);
+  if (!model || !model.reasoning) return rule;
+  if (level === "off") {
+    // Gemini 2.5 Pro requires a positive budget, unlike the Flash models.
+    if (model.thinkingLevelMap?.off === null || model.id === "gemini-2.5-pro") {
+      return { kind: "unsupported" };
+    }
+    return rule;
+  }
+  // DeepSeek accepts compatibility aliases beyond Pi's selectable levels.
+  if (rule.kind !== "enum" || !model.thinkingLevelMap || model.provider === "deepseek") {
+    return rule;
+  }
+  const supported = getSupportedThinkingLevels(model);
+  const targets = new Set(supported.map((key) => model.thinkingLevelMap?.[key] ?? key));
+  return {
+    ...rule,
+    values: rule.values.filter((value) => targets.has(value)),
+    allowNative: rule.allowNative && supported.includes(level),
+  };
+}
 
+function protocolThinkingRule(
+  context: ThinkingLevelRuleContext,
+  level: ModelThinkingLevel,
+  effectiveBaseUrl: string,
+  compat: Record<string, unknown> | undefined,
+): ThinkingValueRule {
   if (context.protocolId === "openai-responses") {
     return level === "off"
       ? { kind: "enum", values: ["none"], allowNative: true }
@@ -396,6 +427,18 @@ export function resolveThinkingValueRule(
         };
   }
   return { kind: "unsupported" };
+}
+
+export function selectableThinkingLevels(
+  model: ProviderModel,
+  context: ThinkingLevelRuleContext,
+): ModelThinkingLevel[] {
+  const facts = effectiveThinkingFacts(model);
+  return facts.thinkingLevels.filter(
+    (level) =>
+      validateThinkingLevelEntry(context, { level, value: facts.thinkingLevelMap?.[level] }) ===
+      null,
+  );
 }
 
 export function validateThinkingLevelEntry(

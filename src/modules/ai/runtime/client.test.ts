@@ -3193,6 +3193,39 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
     },
   ];
 
+  for (const protocolId of ["gemini", "gemini-v1beta"] as const) {
+    invalidCases.push({
+      label: `${protocolId}: Pro cannot map medium to minimal`,
+      input: {
+        providerTypeId: "gemini",
+        protocolId,
+        baseUrl: null,
+        credential: "AIza",
+        modelFacts: {
+          capabilities: { text: true, image: true, pdf: false, video: false },
+          contextLimit: null,
+          maxTokens: null,
+          reasoning: true,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "minimal" },
+        },
+      },
+      modelId: "gemini-3.1-pro-preview",
+      thinkingLevel: "medium",
+    });
+  }
+  invalidCases.push({
+    label: "Gemini 2.5 Pro cannot disable thinking",
+    input: {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: null,
+      credential: "AIza",
+    },
+    modelId: "gemini-2.5-pro",
+    thinkingLevel: "off",
+  });
+
   for (const item of invalidCases) {
     const harness = createBuiltInHarness(async () => {
       throw new Error(`${item.label}: must not send HTTP request`);
