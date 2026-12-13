@@ -141,7 +141,6 @@ function interactionsGenerationConfig(
   }
   assignOptionalMaxTokens(config, "max_output_tokens", request.maxOutputTokens);
   if (thinkingLevelValue) config.thinking_level = thinkingLevelValue;
-  else if (request.thinkingLevel === "off") config.thinking_budget = 0;
   else if (request.thinkingLevel) config.thinking_level = request.thinkingLevel;
   return Object.keys(config).length > 0 ? config : undefined;
 }

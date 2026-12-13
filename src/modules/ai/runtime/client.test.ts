@@ -2329,7 +2329,7 @@ test("text generation: Default, explicit custom level and off produce independen
       maxTokens: 512,
       reasoning: true,
       thinkingLevels: ["off", "medium", "high", "max"],
-      thinkingLevelMap: { off: null, medium: "high", high: "high", max: "max" },
+      thinkingLevelMap: { medium: "high", high: "high", max: "max" },
     },
   } as const;
   for (const thinkingLevel of [undefined, "medium", "off", undefined] as const) {
@@ -2456,7 +2456,7 @@ test("text generation: Gemini GenerateContent maps explicit levels and off", asy
   expect((bodies[2]!.generationConfig as Record<string, unknown>).thinkingConfig).toBeUndefined();
 });
 
-test("text generation: Gemini Interactions carries explicit levels and off", async () => {
+test("text generation: Gemini Interactions carries explicit levels and omits fabricated off budget", async () => {
   const bodies: Array<Record<string, unknown>> = [];
   const harness = createBuiltInHarness(async (_url, init) => {
     bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
@@ -2479,11 +2479,11 @@ test("text generation: Gemini Interactions carries explicit levels and off", asy
       contextLimit: 1_000_000,
       maxTokens: 512,
       reasoning: true,
-      thinkingLevels: ["off", "high"],
-      thinkingLevelMap: { off: null, high: "high" },
+      thinkingLevels: ["high"],
+      thinkingLevelMap: { high: "high" },
     },
   } as const;
-  for (const thinkingLevel of ["high", "off", undefined] as const) {
+  for (const thinkingLevel of ["high", undefined] as const) {
     await harness.client.generateText(input, {
       modelId: "gemini-3.8-flash",
       system: "Sys",
@@ -2491,11 +2491,13 @@ test("text generation: Gemini Interactions carries explicit levels and off", asy
       ...(thinkingLevel ? { thinkingLevel } : {}),
     });
   }
-  expect(bodies).toHaveLength(3);
+  expect(bodies).toHaveLength(2);
   expect((bodies[0]!.generation_config as Record<string, unknown>).thinking_level).toBe("high");
-  expect((bodies[1]!.generation_config as Record<string, unknown>).thinking_budget).toBe(0);
   expect(
-    (bodies[2]!.generation_config as Record<string, unknown> | undefined)?.thinking_level,
+    (bodies[1]!.generation_config as Record<string, unknown> | undefined)?.thinking_level,
+  ).toBeUndefined();
+  expect(
+    (bodies[1]!.generation_config as Record<string, unknown> | undefined)?.thinking_budget,
   ).toBeUndefined();
 });
 
@@ -2823,4 +2825,222 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
         .thinkingConfig as Record<string, unknown>
     ).thinkingBudget,
   ).toBe(2048);
+});
+
+test("text generation: Default -> explicit -> off -> Default separates plain OpenAI Chat, DeepSeek Chat, Responses, Anthropic, and Gemini 2.5", async () => {
+  const sequence = [undefined, "medium", "off", undefined] as const;
+
+  // 1. Plain OpenAI Chat with explicit off -> none: must NOT emit DeepSeek's thinking={type:"disabled"}.
+  const chatBodies: Array<Record<string, unknown>> = [];
+  const chatHarness = createBuiltInHarness(async (_url, init) => {
+    chatBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      body: sseBody([
+        JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]),
+    };
+  });
+  const chatInput: AiClientInput = {
+    providerTypeId: "openai",
+    protocolId: "openai-compatible",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 200_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { off: "none", medium: "high" },
+    },
+  };
+  for (const level of sequence) {
+    await chatHarness.client.generateText(chatInput, {
+      modelId: "gpt-5.2",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(chatBodies).toHaveLength(4);
+  expect(chatBodies[0]!.reasoning_effort).toBeUndefined();
+  expect(chatBodies[0]!.thinking).toBeUndefined();
+  expect(chatBodies[1]!.reasoning_effort).toBe("high");
+  expect(chatBodies[1]!.thinking).toBeUndefined();
+  expect(chatBodies[2]!.reasoning_effort).toBe("none");
+  expect(chatBodies[2]!.thinking).toBeUndefined();
+  expect(chatBodies[3]!.reasoning_effort).toBeUndefined();
+  expect(chatBodies[3]!.thinking).toBeUndefined();
+
+  // Plain OpenAI Chat with native off omits both reasoning_effort and thinking.
+  await chatHarness.client.generateText(
+    {
+      ...chatInput,
+      modelFacts: {
+        ...chatInput.modelFacts!,
+        thinkingLevelMap: { medium: "high" },
+      },
+    },
+    { modelId: "gpt-5.2", system: "Sys", user: "Hi", thinkingLevel: "off" },
+  );
+  expect(chatBodies[4]!.reasoning_effort).toBeUndefined();
+  expect(chatBodies[4]!.thinking).toBeUndefined();
+
+  // 2. DeepSeek Chat across the same sequence keeps DeepSeek's enabled/disabled toggle.
+  const dsBodies: Array<Record<string, unknown>> = [];
+  const dsHarness = createBuiltInHarness(async (_url, init) => {
+    dsBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      body: sseBody([
+        JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]),
+    };
+  });
+  const dsInput: AiClientInput = {
+    providerTypeId: "deepseek",
+    protocolId: "openai-compatible",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts: {
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { medium: "high" },
+    },
+  };
+  for (const level of sequence) {
+    await dsHarness.client.generateText(dsInput, {
+      modelId: "deepseek-v4-pro",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(dsBodies).toHaveLength(4);
+  expect(dsBodies[0]!.thinking).toBeUndefined();
+  expect(dsBodies[0]!.reasoning_effort).toBeUndefined();
+  expect(dsBodies[1]!.thinking).toEqual({ type: "enabled" });
+  expect(dsBodies[1]!.reasoning_effort).toBe("high");
+  expect(dsBodies[2]!.thinking).toEqual({ type: "disabled" });
+  expect(dsBodies[2]!.reasoning_effort).toBeUndefined();
+  expect(dsBodies[3]!.thinking).toBeUndefined();
+  expect(dsBodies[3]!.reasoning_effort).toBeUndefined();
+
+  // 3. OpenAI Responses across the same sequence.
+  const respBodies: Array<Record<string, unknown>> = [];
+  const respHarness = createBuiltInHarness(async (_url, init) => {
+    respBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return responsesSse("ok");
+  });
+  const respInput: AiClientInput = {
+    providerTypeId: "openai",
+    protocolId: "openai-responses",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 400_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { off: "none", medium: "high" },
+    },
+  };
+  for (const level of sequence) {
+    await respHarness.client.generateText(respInput, {
+      modelId: "gpt-5.2",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(respBodies).toHaveLength(4);
+  expect(respBodies[0]!.reasoning).toBeUndefined();
+  expect(respBodies[1]!.reasoning).toMatchObject({ effort: "high" });
+  expect(respBodies[2]!.reasoning).toMatchObject({ effort: "none" });
+  expect(respBodies[3]!.reasoning).toBeUndefined();
+
+  // 4. Anthropic Messages budget model: Default omits thinking; off sends Pi's { type: "disabled" }.
+  const antBodies: Array<Record<string, unknown>> = [];
+  const antHarness = createBuiltInHarness(async (_url, init) => {
+    antBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return anthropicSse("ok");
+  });
+  const antInput: AiClientInput = {
+    providerTypeId: "anthropic",
+    protocolId: "anthropic",
+    baseUrl: null,
+    credential: "sk-ant",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 200_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { medium: "2048" },
+    },
+  };
+  for (const level of sequence) {
+    await antHarness.client.generateText(antInput, {
+      modelId: "claude-haiku-4-5",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(antBodies).toHaveLength(4);
+  expect(antBodies[0]!.thinking).toBeUndefined();
+  expect(antBodies[1]!.thinking).toMatchObject({ type: "enabled", budget_tokens: 2048 });
+  expect(antBodies[2]!.thinking).toEqual({ type: "disabled" });
+  expect(antBodies[3]!.thinking).toBeUndefined();
+
+  // 5. Gemini 2.5 GenerateContent across the same sequence.
+  const gemBodies: Array<Record<string, unknown>> = [];
+  const gemHarness = createBuiltInHarness(async (_url, init) => {
+    gemBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return geminiSse("ok");
+  });
+  const gemInput: AiClientInput = {
+    providerTypeId: "gemini",
+    protocolId: "gemini-v1beta",
+    baseUrl: null,
+    credential: "AIza",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { medium: "2048" },
+    },
+  };
+  for (const level of sequence) {
+    await gemHarness.client.generateText(gemInput, {
+      modelId: "gemini-2.5-flash",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(gemBodies).toHaveLength(4);
+  expect((gemBodies[0]!.generationConfig as Record<string, unknown>).thinkingConfig).toBeUndefined();
+  expect(
+    (gemBodies[1]!.generationConfig as Record<string, unknown>).thinkingConfig,
+  ).toMatchObject({ thinkingBudget: 2048 });
+  expect(
+    (gemBodies[2]!.generationConfig as Record<string, unknown>).thinkingConfig,
+  ).toMatchObject({ thinkingBudget: 0 });
+  expect((gemBodies[3]!.generationConfig as Record<string, unknown>).thinkingConfig).toBeUndefined();
 });

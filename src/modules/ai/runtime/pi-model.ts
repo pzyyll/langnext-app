@@ -47,6 +47,7 @@ export interface PiModelOptions extends AiClientInput, AiClientCallOptions {
   contextWindow?: number;
   maxTokens?: number;
   modelFacts?: ModelFacts;
+  thinkingMode?: "default" | "off" | "level";
   fetchImpl?: FetchLike;
   onSend?: () => void;
   onError?: (error: ProviderProtocolError) => void;
@@ -136,18 +137,31 @@ function stripReasoningPayload(api: Api, payload: unknown): void {
       const config = payload[key];
       if (isRecord(config)) delete config.thinkingConfig;
     }
+    return;
+  }
+  if (api === "gemini-interactions") {
+    const config = payload.generation_config;
+    if (isRecord(config)) {
+      delete config.thinking_level;
+      delete config.thinking_budget;
+      if (Object.keys(config).length === 0) delete payload.generation_config;
+    }
   }
 }
 
 function withPayloadPolicy<T extends StreamOptions | SimpleStreamOptions>(
   api: Api,
   settings: T,
+  thinkingMode?: "default" | "off" | "level",
 ): T {
   const previous = settings.onPayload;
   return {
     ...settings,
     onPayload: (payload: unknown, selected: Model<Api>) => {
-      if (!("reasoning" in settings) || !settings.reasoning) stripReasoningPayload(api, payload);
+      const shouldStrip =
+        thinkingMode === "default" ||
+        (thinkingMode === undefined && (!("reasoning" in settings) || !settings.reasoning));
+      if (shouldStrip) stripReasoningPayload(api, payload);
       return previous?.(payload, selected as never);
     },
   } as T;
@@ -306,7 +320,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
               binding.stream(
                 selected,
                 context,
-                withPayloadPolicy(binding.api, { ...settings, ...policy }),
+                withPayloadPolicy(binding.api, { ...settings, ...policy }, options.thinkingMode),
               ),
             ),
           streamSimple: (selected, context, settings) =>
@@ -314,7 +328,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
               binding.streamSimple(
                 selected,
                 context,
-                withPayloadPolicy(binding.api, { ...settings, ...policy }),
+                withPayloadPolicy(binding.api, { ...settings, ...policy }, options.thinkingMode),
               ),
             ),
         },

@@ -358,3 +358,45 @@ test("Pi official Anthropic stream uses the saved effective max_tokens", async (
   expect(requests).toHaveLength(1);
   expect(requests[0]!.body.max_tokens).toBe(512);
 });
+
+test("Pi separates thinkingMode default from explicit off in payload policy", async () => {
+  const defaultBodies: Array<Record<string, unknown>> = [];
+  const offBodies: Array<Record<string, unknown>> = [];
+
+  const makeRoute = (thinkingMode: "default" | "off", sink: Array<Record<string, unknown>>) =>
+    resolvePiModel({
+      providerTypeId: "deepseek",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk-ds",
+      modelId: "deepseek-v4-pro",
+      thinkingMode,
+      modelFacts: {
+        capabilities: { text: true, image: false, pdf: false, video: false },
+        contextLimit: 1_000_000,
+        maxTokens: 1_024,
+        reasoning: true,
+        thinkingLevels: ["off", "high"],
+        thinkingLevelMap: { high: "high" },
+      },
+      fetchImpl: async (_url, init) => {
+        sink.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return sseResponse([
+          JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+          "[DONE]",
+        ]);
+      },
+    });
+
+  const defaultRoute = makeRoute("default", defaultBodies);
+  await defaultRoute.models
+    .streamSimple(defaultRoute.model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+    .result();
+  expect(defaultBodies[0]!.thinking).toBeUndefined();
+
+  const offRoute = makeRoute("off", offBodies);
+  await offRoute.models
+    .streamSimple(offRoute.model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+    .result();
+  expect(offBodies[0]!.thinking).toEqual({ type: "disabled" });
+});

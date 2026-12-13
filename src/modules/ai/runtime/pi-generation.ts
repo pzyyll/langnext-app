@@ -237,32 +237,6 @@ function isRefusalEvent(event: unknown): boolean {
   );
 }
 
-function applyOffPayload(api: string, payload: Record<string, unknown>): void {
-  if (api === "openai-completions") {
-    payload.thinking = { type: "disabled" };
-    return;
-  }
-  if (api === "openai-responses") {
-    payload.reasoning = { effort: "none" };
-    return;
-  }
-  if (api === "anthropic-messages") {
-    return;
-  }
-  if (api === "google-generative-ai") {
-    for (const key of ["config", "generationConfig"]) {
-      const config = payload[key];
-      if (isRecord(config)) config.thinkingConfig = { thinkingBudget: 0 };
-    }
-    return;
-  }
-  if (api === "gemini-interactions") {
-    const config = isRecord(payload.generation_config) ? payload.generation_config : {};
-    config.thinking_budget = 0;
-    payload.generation_config = config;
-  }
-}
-
 function modelForPiSimpleStream(model: Model<Api>): Model<Api> {
   if (
     model.api !== "google-generative-ai" ||
@@ -316,11 +290,15 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
     const fetchImpl = privatePayloads
       ? (options.privateFetchImpl ?? options.fetchImpl)
       : options.fetchImpl;
+    const thinkingLevel = "thinkingLevel" in request ? request.thinkingLevel : undefined;
+    const thinkingMode: "default" | "off" | "level" =
+      thinkingLevel === undefined ? "default" : thinkingLevel === "off" ? "off" : "level";
     const { models, model } = resolvePiModel(
       {
         ...input,
         modelId: request.modelId,
         modelFacts: input.modelFacts,
+        thinkingMode,
         signal: call.signal,
         timeoutMs: call.timeoutMs,
         privatePayloads,
@@ -337,7 +315,6 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
     const officialAnthropic = model.headers?.["anthropic-version"] === "2026-10-21";
     const temperature =
       !officialAnthropic && "temperature" in request ? request.temperature : undefined;
-    const thinkingLevel = "thinkingLevel" in request ? request.thinkingLevel : undefined;
     const reasoning =
       thinkingLevel !== undefined && thinkingLevel !== "off"
         ? (thinkingLevel as ThinkingLevel)
@@ -363,9 +340,6 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
         reasoning,
         ...(thinkingBudgets ? { thinkingBudgets } : {}),
         maxRetries: 0,
-        onPayload: (payload) => {
-          if (thinkingLevel === "off" && isRecord(payload)) applyOffPayload(model.api, payload);
-        },
         onProviderStreamEvent: (event) => {
           if (isRefusalEvent(event)) refused = true;
         },
