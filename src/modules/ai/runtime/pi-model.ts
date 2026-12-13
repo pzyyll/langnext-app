@@ -257,12 +257,13 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
 
   const facts = options.modelFacts;
   const contextWindow =
-    options.contextWindow ??
-    facts?.contextLimit ??
-    official?.model.contextWindow ??
-    DEFAULT_CONTEXT_WINDOW;
+    facts !== undefined
+      ? (facts.contextLimit ?? DEFAULT_CONTEXT_WINDOW)
+      : (options.contextWindow ?? official?.model.contextWindow ?? DEFAULT_CONTEXT_WINDOW);
   const maxTokens =
-    options.maxTokens ?? facts?.maxTokens ?? official?.model.maxTokens ?? DEFAULT_MAX_TOKENS;
+    facts !== undefined
+      ? (facts.maxTokens ?? DEFAULT_MAX_TOKENS)
+      : (options.maxTokens ?? official?.model.maxTokens ?? DEFAULT_MAX_TOKENS);
   const model: Model<Api> = {
     ...official?.model,
     api: binding.api,
@@ -274,8 +275,11 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
         ? googleBaseUrl(official?.model.baseUrl ?? baseUrl)
         : (official?.model.baseUrl ?? baseUrl),
     input: inputModalities(facts?.capabilities, official?.model.input ?? ["text"]),
-    reasoning: facts?.reasoning ?? official?.model.reasoning ?? false,
-    thinkingLevelMap: facts?.thinkingLevelMap ?? official?.model.thinkingLevelMap,
+    reasoning: facts !== undefined ? facts.reasoning : (official?.model.reasoning ?? false),
+    thinkingLevelMap:
+      facts !== undefined
+        ? (facts.thinkingLevelMap ?? undefined)
+        : official?.model.thinkingLevelMap,
     cost: official?.model.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens,

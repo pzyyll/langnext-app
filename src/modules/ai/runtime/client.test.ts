@@ -3211,3 +3211,31 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
     expect(harness.requests, item.label).toHaveLength(0);
   }
 });
+
+test("text generation: official Anthropic with saved null limits sends technical fallback max_tokens 8192", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return anthropicSse("ok");
+  });
+  const text = await harness.client.generateText(
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+        reasoning: false,
+        thinkingLevels: [],
+        thinkingLevelMap: null,
+      },
+    },
+    { modelId: "claude-haiku-4-5", system: "Sys", user: "Hi" },
+  );
+  expect(text).toBe("ok");
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]!.max_tokens).toBe(8_192);
+});

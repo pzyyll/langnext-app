@@ -803,3 +803,59 @@ test("agent model: official Anthropic sends each saved maxTokens without cross-i
     expect(request.body.output_config).toBeUndefined();
   }
 });
+
+test("agent model: official Anthropic with saved null limits sends technical fallback 8192 even if top-level limits are passed", async () => {
+  const requests: Array<{ body: Record<string, unknown> }> = [];
+  const agent = createAgentModel({
+    providerTypeId: "anthropic",
+    protocolId: "anthropic",
+    baseUrl: null,
+    credential: "sk-ant",
+    modelId: "claude-haiku-4-5",
+    contextWindow: 50_000,
+    maxTokens: 999,
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: null,
+      maxTokens: null,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+    },
+    fetchImpl: async (_url, init) => {
+      requests.push({ body: JSON.parse(String(init.body)) as Record<string, unknown> });
+      return namedSseResponse([
+        {
+          type: "message_start",
+          message: {
+            id: "msg_1",
+            type: "message",
+            role: "assistant",
+            model: "claude-haiku-4-5",
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 0 },
+          },
+        },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
+        { type: "content_block_stop", index: 0 },
+        {
+          type: "message_delta",
+          delta: { stop_reason: "end_turn", stop_sequence: null },
+          usage: { output_tokens: 1 },
+        },
+        { type: "message_stop" },
+      ]);
+    },
+  });
+  expect(agent.model.contextWindow).toBe(128_000);
+  expect(agent.model.maxTokens).toBe(8_192);
+  const message = await agent.models
+    .streamSimple(agent.model, { messages: [userMessage(SOURCE)] })
+    .result();
+  expect(message.stopReason).toBe("stop");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]!.body.max_tokens).toBe(8_192);
+});

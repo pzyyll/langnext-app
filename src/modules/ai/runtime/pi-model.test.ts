@@ -400,3 +400,44 @@ test("Pi separates thinkingMode default from explicit off in payload policy", as
     .result();
   expect(offBodies[0]!.thinking).toEqual({ type: "disabled" });
 });
+
+test("Pi uses technical fallbacks and omits catalog thinkingLevelMap when saved modelFacts leave them null", () => {
+  const { model: antModel } = resolvePiModel({
+    providerTypeId: "anthropic",
+    protocolId: "anthropic",
+    baseUrl: null,
+    credential: "sk-ant",
+    modelId: "claude-haiku-4-5",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: null,
+      maxTokens: null,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+    },
+  });
+  expect(antModel.contextWindow).toBe(128_000);
+  expect(antModel.maxTokens).toBe(8_192);
+  expect(antModel.provider).toBe("anthropic");
+  expect(antModel.headers?.["anthropic-version"]).toBe("2026-10-21");
+
+  const { model: dsModel } = resolvePiModel({
+    providerTypeId: "deepseek",
+    protocolId: "openai-compatible",
+    baseUrl: null,
+    credential: "sk-ds",
+    modelId: "deepseek-v4-pro",
+    modelFacts: {
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: null,
+      maxTokens: null,
+      reasoning: true,
+      thinkingLevels: ["low"],
+      thinkingLevelMap: null,
+    },
+  });
+  expect(dsModel.contextWindow).toBe(128_000);
+  expect(dsModel.maxTokens).toBe(8_192);
+  expect(dsModel.thinkingLevelMap).toBeUndefined();
+});

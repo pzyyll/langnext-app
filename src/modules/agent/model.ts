@@ -43,9 +43,12 @@ export function createAgentModel(options: CreateAgentModelOptions): AgentModel {
     credential: options.credential,
     modelId: options.modelId,
     displayName: options.displayName,
-    ...(options.contextWindow !== undefined ? { contextWindow: options.contextWindow } : {}),
-    ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
-    ...(options.modelFacts ? { modelFacts: options.modelFacts } : {}),
+    ...(options.modelFacts
+      ? { modelFacts: options.modelFacts }
+      : {
+          ...(options.contextWindow !== undefined ? { contextWindow: options.contextWindow } : {}),
+          ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
+        }),
     timeoutMs: options.timeoutMs,
     fetchImpl: options.fetchImpl,
     onSend: options.onSend,
