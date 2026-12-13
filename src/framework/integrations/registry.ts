@@ -1,8 +1,36 @@
+import type { Api } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { ProtocolDefinition } from "../../modules/ai/contracts/protocol";
 import type { ProviderDefinition } from "../../modules/ai/contracts/provider";
 import type { ProviderPresentation } from "../../modules/ai/ui/contracts";
 import type { CapabilityChannelDefinition, CapabilityId, IntegrationAxis } from "./contracts";
+
+export interface ProviderDefinitionIssue {
+  code: "invalid_provider" | "unknown_protocol";
+  api?: Api;
+}
+
+/** Shared structural and API-membership rules for every registered provider definition. */
+export function collectProviderDefinitionIssues(
+  provider: ProviderDefinition,
+  hasProtocol: (api: Api) => boolean,
+): ProviderDefinitionIssue[] {
+  const issues: ProviderDefinitionIssue[] = [];
+  const allowed = provider.supportedApis;
+  if (!Array.isArray(allowed) || allowed.length === 0) {
+    issues.push({ code: "invalid_provider" });
+    return issues;
+  }
+  for (const api of allowed) {
+    if (!hasProtocol(api)) {
+      issues.push({ code: "unknown_protocol", api });
+    }
+  }
+  if (!allowed.includes(provider.defaultApi)) {
+    issues.push({ code: "invalid_provider" });
+  }
+  return issues;
+}
 
 /** Raised when a definition cannot be registered or looked up. */
 export class IntegrationError extends Error {
@@ -186,30 +214,22 @@ export function createIntegrationRegistry(): IntegrationRegistry {
 
     for (const provider of providers.values()) {
       const id = provider.id;
-      if (provider.supportedApis.length === 0) {
-        found.push({
-          code: "invalid_provider",
-          axis: "provider",
-          id,
-          message: t("framework.integration.invalidProvider", { id }),
-        });
-      }
-      for (const api of provider.supportedApis) {
-        if (protocols.has(api)) continue;
-        found.push({
-          code: "unknown_protocol",
-          axis: "provider",
-          id,
-          message: t("framework.integration.unknownProtocol", { id, protocol: api }),
-        });
-      }
-      if (!provider.supportedApis.includes(provider.defaultApi)) {
-        found.push({
-          code: "invalid_provider",
-          axis: "provider",
-          id,
-          message: t("framework.integration.invalidProvider", { id }),
-        });
+      for (const issue of collectProviderDefinitionIssues(provider, (api) => protocols.has(api))) {
+        if (issue.code === "unknown_protocol" && issue.api !== undefined) {
+          found.push({
+            code: "unknown_protocol",
+            axis: "provider",
+            id,
+            message: t("framework.integration.unknownProtocol", { id, protocol: issue.api }),
+          });
+        } else {
+          found.push({
+            code: "invalid_provider",
+            axis: "provider",
+            id,
+            message: t("framework.integration.invalidProvider", { id }),
+          });
+        }
       }
       if (!presentations.has(id)) {
         found.push({

@@ -321,6 +321,7 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
           baseUrl: model.baseUrl,
           modelId: model.id,
           compat: (model.compat as Record<string, unknown> | undefined) ?? null,
+          registry: options.registry,
         },
         {
           level: thinkingLevel,

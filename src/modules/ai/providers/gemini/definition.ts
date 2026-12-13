@@ -1,6 +1,10 @@
+import { googleProvider as createGooglePiProvider } from "@earendil-works/pi-ai/providers/google";
 import type { ProviderDefinition } from "../../contracts/provider";
 import { discoverGoogleModels } from "../../discovery/google";
+import { normalizeDiscoveryRoot } from "../../discovery/shared";
 import { GEMINI_INTERACTIONS_API } from "../../protocols/gemini/shared";
+
+const GEMINI_OFFICIAL_ROOT = "https://generativelanguage.googleapis.com";
 
 /**
  * Gemini provider policy: the official root, two wire APIs sharing Google catalog
@@ -11,7 +15,12 @@ export const geminiProvider: ProviderDefinition = {
   labelKey: "models.preset.gemini",
   supportedApis: [GEMINI_INTERACTIONS_API, "google-generative-ai"],
   defaultApi: GEMINI_INTERACTIONS_API,
-  defaultBaseUrl: "https://generativelanguage.googleapis.com",
+  defaultBaseUrl: GEMINI_OFFICIAL_ROOT,
   discovery: { kind: "remote", discover: discoverGoogleModels },
+  createPiProvider: createGooglePiProvider,
+  isOfficialBaseUrl(baseUrl) {
+    const normalized = normalizeDiscoveryRoot(baseUrl).toLowerCase();
+    return normalized === GEMINI_OFFICIAL_ROOT || normalized === `${GEMINI_OFFICIAL_ROOT}/v1beta`;
+  },
   catalogProviderId: "google",
 };

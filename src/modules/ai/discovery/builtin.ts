@@ -1,10 +1,11 @@
 import { isModelType, type AnyModel, type Api, type Model } from "@earendil-works/pi-ai";
 import type { ModelFacts, RemoteModelRecord } from "../contracts/model";
-import { factsFromPiModel } from "../runtime/model-metadata";
+import { factsFromPiModel } from "../runtime/pi-providers";
 
 export interface BuiltinCatalogResult {
   records: RemoteModelRecord[];
   factsByKey: Map<string, ModelFacts>;
+  nativeApisByKey: Map<string, Api>;
 }
 
 /**
@@ -19,6 +20,7 @@ export function discoverBuiltinModels(params: {
 }): BuiltinCatalogResult {
   const records: RemoteModelRecord[] = [];
   const factsByKey = new Map<string, ModelFacts>();
+  const nativeApisByKey = new Map<string, Api>();
   const seenKeys = new Set<string>();
 
   for (const entry of params.models) {
@@ -32,6 +34,9 @@ export function discoverBuiltinModels(params: {
     const facts = factsFromPiModel(chatModel);
     if (!factsByKey.has(modelKey)) {
       factsByKey.set(modelKey, facts);
+    }
+    if (!nativeApisByKey.has(modelKey)) {
+      nativeApisByKey.set(modelKey, chatModel.api);
     }
     if (seenKeys.has(modelKey)) continue;
     seenKeys.add(modelKey);
@@ -48,7 +53,7 @@ export function discoverBuiltinModels(params: {
     });
   }
 
-  return { records, factsByKey };
+  return { records, factsByKey, nativeApisByKey };
 }
 
 /** Finds chat-model facts inside a bundled catalog matching an ID cleanly. */

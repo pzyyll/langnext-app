@@ -80,6 +80,8 @@ export interface DiscoveredRemoteModel {
   reasoning: boolean;
   thinkingLevels: readonly ModelThinkingLevel[];
   thinkingLevelMap: Partial<Record<ModelThinkingLevel, string | null>> | null;
+  /** Native Pi API recorded when the provider initializes per-model APIs. */
+  nativeApi?: Api | null;
 }
 
 /** Summary of merging a fetched remote catalog into a channel's model collection. */

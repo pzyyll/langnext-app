@@ -1,3 +1,4 @@
+import { anthropicProvider as createAnthropicPiProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import type { ProviderDefinition } from "../../contracts/provider";
 import { discoverAnthropicModels } from "../../discovery/anthropic";
 
@@ -9,5 +10,6 @@ export const anthropicProvider: ProviderDefinition = {
   defaultApi: "anthropic-messages",
   defaultBaseUrl: "https://api.anthropic.com",
   discovery: { kind: "remote", discover: discoverAnthropicModels },
+  createPiProvider: createAnthropicPiProvider,
   catalogProviderId: "anthropic",
 };

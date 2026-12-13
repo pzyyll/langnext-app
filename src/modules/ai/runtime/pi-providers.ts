@@ -1,109 +1,137 @@
-import type { Api, Model, Provider } from "@earendil-works/pi-ai";
-import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
-import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
-import { googleProvider } from "@earendil-works/pi-ai/providers/google";
-import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
-import type { ProviderTypeId } from "../contracts/channel";
+import {
+  getSupportedThinkingLevels,
+  isModelType,
+  type AnyModel,
+  type Api,
+  type Model,
+  type Provider,
+} from "@earendil-works/pi-ai";
 import type { ModelFacts } from "../contracts/model";
-import { factsFromPiModel } from "./model-metadata";
+import type { ProviderDefinition } from "../contracts/provider";
+import { normalizeDiscoveryRoot, normalizePositiveInt } from "../discovery/shared";
+import { isExecutableApi } from "./executable-apis";
 
 export interface OfficialPiMatch {
   readonly provider: Provider;
   readonly model: Model<Api>;
 }
 
-interface OfficialRoute {
-  readonly providerTypeId: ProviderTypeId;
-  readonly api: Api;
-  readonly baseUrl: string;
-  readonly makeProvider: () => Provider;
-}
-
-const ROUTES: readonly OfficialRoute[] = [
-  {
-    providerTypeId: "openai",
-    api: "openai-responses",
-    baseUrl: "https://api.openai.com/v1",
-    makeProvider: openaiProvider,
-  },
-  {
-    providerTypeId: "deepseek",
-    api: "openai-completions",
-    baseUrl: "https://api.deepseek.com",
-    makeProvider: deepseekProvider,
-  },
-  {
-    providerTypeId: "anthropic",
-    api: "anthropic-messages",
-    baseUrl: "https://api.anthropic.com",
-    makeProvider: anthropicProvider,
-  },
-  {
-    providerTypeId: "gemini",
-    api: "google-generative-ai",
-    baseUrl: "https://generativelanguage.googleapis.com",
-    makeProvider: googleProvider,
-  },
-];
-
-const providers = new Map<ProviderTypeId, Provider>();
-
-function providerFor(route: OfficialRoute): Provider {
-  let provider = providers.get(route.providerTypeId);
-  if (!provider) {
-    provider = route.makeProvider();
-    providers.set(route.providerTypeId, provider);
-  }
-  return provider;
-}
+// Per-definition lazy Pi provider cache: isolated across definitions, never holds credentials.
+const cachedProviders = new WeakMap<ProviderDefinition, Provider>();
 
 function normalizedRoot(value: string): string {
-  return value.trim().replace(/\/+$/, "").toLowerCase();
+  return normalizeDiscoveryRoot(value).toLowerCase();
 }
 
-function isOfficialRoot(route: OfficialRoute, baseUrl: string): boolean {
-  const actual = normalizedRoot(baseUrl);
-  const expected = normalizedRoot(route.baseUrl);
-  if (actual === expected) return true;
-  return route.providerTypeId === "gemini" && actual === `${expected}/v1beta`;
+/** Returns the cached Pi provider for a definition, lazily creating it once on first use. */
+export function getPiProvider(provider: ProviderDefinition | null | undefined): Provider | null {
+  if (!provider?.createPiProvider) return null;
+  let instance = cachedProviders.get(provider);
+  if (!instance) {
+    instance = provider.createPiProvider();
+    cachedProviders.set(provider, instance);
+  }
+  return instance;
 }
 
-/** Returns the official Provider only when provider, api, root and model API all match. */
+/** Checks full normalized root URL compatibility against the provider's official root policy. */
+export function isOfficialRoot(provider: ProviderDefinition, baseUrl: string): boolean {
+  if (!provider.defaultBaseUrl) return false;
+  if (provider.isOfficialBaseUrl) return provider.isOfficialBaseUrl(baseUrl);
+  return normalizedRoot(baseUrl) === normalizedRoot(provider.defaultBaseUrl);
+}
+
+/** Returns supported, executable chat models exposed by the definition's Pi factory. */
+export function officialPiChatModels(
+  provider: ProviderDefinition | null | undefined,
+): readonly Model<Api>[] {
+  const instance = getPiProvider(provider);
+  if (!instance || !provider) return [];
+  return instance
+    .getModels()
+    .filter(
+      (entry): entry is Model<Api> =>
+        isModelType(entry, "chat") &&
+        provider.supportedApis.includes(entry.api) &&
+        isExecutableApi(entry.api),
+    );
+}
+
+/** Converts one Pi catalog chat model into normalized Langnext `ModelFacts`. */
+export function factsFromPiModel(model: Model<Api>): ModelFacts {
+  const input = new Set(model.input);
+  return {
+    capabilities: {
+      text: input.has("text"),
+      image: input.has("image"),
+      pdf: false,
+      video: false,
+    },
+    contextLimit: normalizePositiveInt(model.contextWindow),
+    maxTokens: normalizePositiveInt(model.maxTokens),
+    reasoning: model.reasoning,
+    thinkingLevels: model.reasoning ? getSupportedThinkingLevels(model) : [],
+    thinkingLevelMap: model.thinkingLevelMap ? { ...model.thinkingLevelMap } : null,
+  };
+}
+
+/** Returns the official Pi factory and matching model when provider, api, and root all match. */
 export function resolveOfficialPiProvider(input: {
-  providerTypeId: ProviderTypeId;
+  provider: ProviderDefinition;
   api: Api;
   baseUrl: string;
   modelId: string;
 }): OfficialPiMatch | null {
-  const route = ROUTES.find(
-    (entry) =>
-      entry.providerTypeId === input.providerTypeId &&
-      entry.api === input.api &&
-      isOfficialRoot(entry, input.baseUrl),
+  if (!isOfficialRoot(input.provider, input.baseUrl)) return null;
+  const instance = getPiProvider(input.provider);
+  if (!instance) return null;
+  const model = officialPiChatModels(input.provider).find(
+    (entry) => entry.id === input.modelId && entry.api === input.api,
   );
-  if (!route) return null;
-  const model = providerFor(route)
-    .getModels()
-    .find((entry) => entry.id === input.modelId && entry.api === route.api);
-  if (!model) return null;
-  return { provider: providerFor(route), model };
+  return model ? { provider: instance, model } : null;
 }
 
-/** Official Pi facts used by selection and discovery when the remote/catalog data lacks a field. */
+/** Looks up the official Pi model entry for thinking-level constraint inspection on an official root. */
+export function resolveOfficialPiModelForRules(input: {
+  provider: ProviderDefinition | undefined;
+  api: Api;
+  baseUrl: string;
+  modelId: string;
+}): Model<Api> | undefined {
+  const { provider, api, baseUrl, modelId } = input;
+  if (!provider || !baseUrl || !isOfficialRoot(provider, baseUrl)) return undefined;
+  const candidates = officialPiChatModels(provider).filter((entry) => entry.id === modelId);
+  return candidates.find((entry) => entry.api === api) ?? candidates[0];
+}
+
+/** Official Pi facts for selection/discovery matched directly against the provider's Pi factory. */
 export function officialModelFacts(
-  catalogProviderId: string | null,
+  provider: ProviderDefinition | null | undefined,
   modelId: string,
 ): ModelFacts | null {
-  const providerTypeId = catalogProviderId === "google" ? "gemini" : catalogProviderId;
-  const route = ROUTES.find((entry) => entry.providerTypeId === providerTypeId);
-  if (!route) return null;
-  const model = providerFor(route)
-    .getModels()
-    .find((entry) => entry.id === modelId);
-  return model ? factsFromPiModel(model) : null;
+  if (!provider) return null;
+  const trimmed = modelId.trim();
+  if (!trimmed) return null;
+  const candidates = officialPiChatModels(provider).filter((entry) => entry.id.trim() === trimmed);
+  const match = candidates.find((entry) => entry.api === provider.defaultApi) ?? candidates[0];
+  return match ? factsFromPiModel(match) : null;
 }
 
-export function officialModelCatalog(providerTypeId: ProviderTypeId): readonly Model<Api>[] {
-  const route = ROUTES.find((entry) => entry.providerTypeId === providerTypeId);
-  return route ? providerFor(route).getModels() : [];
+/** Returns the preferred native Pi API for a model listed by the provider's Pi factory. */
+export function officialModelNativeApi(
+  provider: ProviderDefinition | null | undefined,
+  modelId: string,
+): Api | null {
+  if (!provider) return null;
+  const trimmed = modelId.trim();
+  if (!trimmed) return null;
+  const match = officialPiChatModels(provider).find((entry) => entry.id.trim() === trimmed);
+  return match ? match.api : null;
+}
+
+/** Raw bundled catalog returned by a provider's Pi factory. */
+export function officialModelCatalog(
+  provider: ProviderDefinition | null | undefined,
+): readonly AnyModel[] {
+  return getPiProvider(provider)?.getModels() ?? [];
 }

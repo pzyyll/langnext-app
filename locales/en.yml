@@ -773,6 +773,7 @@ models:
     idPlaceholder: e.g. gpt-4.1-mini
     configure: Configure Model
     configured: Configure
+    autoNativeApi: Auto (model native API)
     useChannelDefault: Use channel default
     capabilities: Capabilities
     contextLimit: Context Limit

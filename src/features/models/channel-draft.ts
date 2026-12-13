@@ -133,6 +133,7 @@ export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
         existingChannelModels: models(),
         providerId: id,
         discovered,
+        modelApiInitialization: provider.modelApiInitialization,
         timestamp,
       });
       models.set(result.models);

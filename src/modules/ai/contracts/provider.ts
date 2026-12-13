@@ -1,4 +1,4 @@
-import type { Api } from "@earendil-works/pi-ai";
+import type { Api, Provider } from "@earendil-works/pi-ai";
 import type { TranslationKey } from "nsh/i18n";
 import type { ProviderTypeId } from "./channel";
 import type { ProviderDiscoveryStrategy } from "./discovery";
@@ -10,6 +10,9 @@ export interface ProviderBaseUrlInput {
   api: Api;
   operation: RequestOperation;
 }
+
+/** How newly discovered or manually added models initialize `apiOverride`. */
+export type ModelApiInitialization = "inherit" | "native";
 
 /**
  * Plain policy for one provider type. It owns no component, Store, Storage, or
@@ -23,6 +26,12 @@ export interface ProviderDefinition {
   defaultBaseUrl: string | null;
   /** Catalog discovery strategy; defaults to remote discovery selected by `api`. */
   discovery?: ProviderDiscoveryStrategy;
+  /** Lazy Pi provider factory associated directly with this definition. */
+  createPiProvider?: () => Provider;
+  /** How newly created models initialize `apiOverride`; defaults to `inherit`. */
+  modelApiInitialization?: ModelApiInitialization;
+  /** Optional check for official root variants; defaults to exact `defaultBaseUrl` root match. */
+  isOfficialBaseUrl?: (baseUrl: string) => boolean;
   /** models.dev provider ID, or `null` for model-ID-only lookup. */
   catalogProviderId: string | null;
   resolveBaseUrl?: (input: ProviderBaseUrlInput) => string;

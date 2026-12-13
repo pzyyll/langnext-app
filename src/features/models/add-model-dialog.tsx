@@ -8,13 +8,19 @@ import { Switch } from "../../components/ui/switch";
 import { toast } from "../../components/ui/toast";
 import type { Api } from "@earendil-works/pi-ai";
 import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
+import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { FormField } from "../../modules/ai/ui/form-field";
-import { getModelApiTypeItems, MODEL_DEFAULT_API_VALUE } from "./model-helpers";
+import {
+  getModelApiTypeItems,
+  MODEL_AUTO_NATIVE_API_VALUE,
+  MODEL_DEFAULT_API_VALUE,
+} from "./model-helpers";
 
 export interface AddModelSubmission {
   modelKey: string;
   displayNameOverride: string | null;
   apiOverride: Api | null;
+  autoNativeApi?: boolean;
   enabled: boolean;
 }
 
@@ -26,9 +32,14 @@ interface AddModelDialogProps {
 }
 
 export function AddModelDialog(props: AddModelDialogProps) {
+  const usesNativeApiInit = () =>
+    aiRegistry.getProvider(props.presetId).modelApiInitialization === "native";
+  const initialApiChoice = () =>
+    usesNativeApiInit() ? MODEL_AUTO_NATIVE_API_VALUE : MODEL_DEFAULT_API_VALUE;
+
   const modelKey = signal("");
   const displayName = signal("");
-  const apiType = signal<string>(MODEL_DEFAULT_API_VALUE);
+  const apiType = signal<string>(initialApiChoice());
   const enabled = signal(true);
   const submitting = signal(false);
   const submitError = signal<string | null>(null);
@@ -37,7 +48,7 @@ export function AddModelDialog(props: AddModelDialogProps) {
     if (props.open) {
       modelKey.set("");
       displayName.set("");
-      apiType.set(MODEL_DEFAULT_API_VALUE);
+      apiType.set(initialApiChoice());
       enabled.set(true);
       submitting.set(false);
       submitError.set(null);
@@ -55,10 +66,13 @@ export function AddModelDialog(props: AddModelDialogProps) {
     submitting.set(true);
     submitError.set(null);
     try {
+      const choice = apiType();
+      const autoNativeApi = choice === MODEL_AUTO_NATIVE_API_VALUE;
       await props.onSubmit({
         modelKey: key,
         displayNameOverride: displayName().trim() || null,
-        apiOverride: apiType() === MODEL_DEFAULT_API_VALUE ? null : (apiType() as Api),
+        apiOverride: choice === MODEL_DEFAULT_API_VALUE || autoNativeApi ? null : (choice as Api),
+        ...(autoNativeApi ? { autoNativeApi: true } : {}),
         enabled: enabled(),
       });
       toast.success(t("models.model.added", { key }));
@@ -136,7 +150,7 @@ export function AddModelDialog(props: AddModelDialogProps) {
         <Select
           testID="add-model-api-select"
           accessibilityLabel={t("models.column.apiType")}
-          items={getModelApiTypeItems(props.presetId)}
+          items={getModelApiTypeItems(props.presetId, null, { includeAutoNative: true })}
           value={apiType()}
           onChange={(v) => {
             if (v) apiType.set(v);

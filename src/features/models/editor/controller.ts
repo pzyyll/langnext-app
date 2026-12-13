@@ -4,6 +4,7 @@ import { t } from "nsh/i18n";
 import { toast } from "../../../components/ui/toast";
 import type { ProviderDefinition } from "../../../modules/ai/contracts/provider";
 import { aiClient } from "../../../modules/ai/runtime/client";
+import { officialModelNativeApi } from "../../../modules/ai/runtime/pi-providers";
 import { aiRegistry } from "../../../modules/ai/runtime/registry";
 import type { ProviderCredentialMode } from "../../../modules/ai/ui/contracts";
 import { getProviderTypeLabel } from "../../../modules/ai/ui/labels";
@@ -671,18 +672,28 @@ export function createChannelEditorController(props: ChannelEditorProps) {
 
   const handleAddModelSubmit = async (input: AddModelSubmission) => {
     const presetId = props.mode === "draft" ? props.draft.presetId : props.channel.presetId;
+    const provider = aiRegistry.getProvider(presetId);
     const facts = await aiClient.resolveModelFacts({
       providerTypeId: presetId,
       modelKey: input.modelKey,
     });
+    const resolvedApiOverride = input.autoNativeApi
+      ? officialModelNativeApi(provider, input.modelKey)
+      : input.apiOverride;
+    const submission = {
+      modelKey: input.modelKey,
+      displayNameOverride: input.displayNameOverride,
+      apiOverride: resolvedApiOverride,
+      enabled: input.enabled,
+      facts,
+    };
     if (props.mode === "draft") {
-      props.draft.addManualModel({ ...input, facts });
+      props.draft.addManualModel(submission);
       return;
     }
     await createManualModel({
       providerId: props.channel.id,
-      ...input,
-      facts,
+      ...submission,
     });
   };
 

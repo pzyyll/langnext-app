@@ -1,6 +1,11 @@
 import type { Api } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
-import { getIntegrationRegistry } from "../../../framework/integrations/registry";
+import {
+  collectProviderDefinitionIssues,
+  createIntegrationRegistry,
+  getIntegrationRegistry,
+  type IntegrationRegistry,
+} from "../../../framework/integrations/registry";
 import type { ProviderTypeId } from "../contracts/channel";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { ProtocolDefinition, ProtocolId } from "../contracts/protocol";
@@ -25,72 +30,58 @@ function isBlankId(value: unknown): boolean {
   return typeof value !== "string" || value.trim().length === 0;
 }
 
-/**
- * Creates an isolated registry. Callers register definitions explicitly;
- * factories never import or register built-in modules themselves.
- */
-export function createAiRegistry(): AiRegistry {
-  const protocols = new Map<ProtocolId, ProtocolDefinition>();
-  const providers = new Map<ProviderTypeId, ProviderDefinition>();
+function buildAiRegistryView(resolveBackend: () => IntegrationRegistry): AiRegistry {
+  function invalidProvider(id: ProviderTypeId): ProviderProtocolError {
+    return invalidRequest(t("ai.error.invalidProvider", { id }));
+  }
+
+  function registerProtocol(definition: ProtocolDefinition): void {
+    const registry = resolveBackend();
+    const id = definition.id;
+    if (isBlankId(id)) {
+      throw invalidRequest(t("ai.error.unknownProtocol", { id: String(id) }));
+    }
+    if (registry.find("protocol", id) !== null) {
+      throw invalidRequest(t("ai.error.duplicateModule", { id }));
+    }
+    registry.registerProtocol(definition);
+  }
+
+  function registerProvider(definition: ProviderDefinition): void {
+    const registry = resolveBackend();
+    const id = definition.id;
+    if (isBlankId(id)) {
+      throw invalidProvider(String(id));
+    }
+    if (registry.find("provider", id) !== null) {
+      throw invalidRequest(t("ai.error.duplicateModule", { id }));
+    }
+    for (const issue of collectProviderDefinitionIssues(
+      definition,
+      (api) => registry.find("protocol", api) !== null,
+    )) {
+      if (issue.code === "unknown_protocol" && issue.api !== undefined) {
+        throw invalidRequest(t("ai.error.unknownProtocol", { id: issue.api }));
+      }
+      throw invalidProvider(id);
+    }
+    registry.registerProvider(definition);
+  }
 
   function getProtocol(id: ProtocolId): ProtocolDefinition {
-    const found = protocols.get(id);
-    if (!found) {
+    const found = resolveBackend().find("protocol", id);
+    if (found === null) {
       throw invalidRequest(t("ai.error.unknownProtocol", { id }));
     }
     return found;
   }
 
   function getProvider(id: ProviderTypeId): ProviderDefinition {
-    const found = providers.get(id);
-    if (!found) {
+    const found = resolveBackend().find("provider", id);
+    if (found === null) {
       throw invalidRequest(t("ai.error.unknownProvider", { id }));
     }
     return found;
-  }
-
-  function registerProtocol(definition: ProtocolDefinition): void {
-    const id = definition.id;
-    if (isBlankId(id)) {
-      throw invalidRequest(t("ai.error.unknownProtocol", { id: String(id) }));
-    }
-    if (protocols.has(id)) {
-      throw invalidRequest(t("ai.error.duplicateModule", { id }));
-    }
-    protocols.set(id, definition);
-  }
-
-  function invalidProvider(id: ProviderTypeId): ProviderProtocolError {
-    return invalidRequest(t("ai.error.invalidProvider", { id }));
-  }
-
-  function registerProvider(definition: ProviderDefinition): void {
-    const id = definition.id;
-    if (isBlankId(id)) {
-      throw invalidProvider(String(id));
-    }
-    if (providers.has(id)) {
-      throw invalidRequest(t("ai.error.duplicateModule", { id }));
-    }
-
-    const allowed = definition.supportedApis;
-    if (!Array.isArray(allowed) || allowed.length === 0) {
-      throw invalidProvider(id);
-    }
-    for (const api of allowed) {
-      if (!protocols.has(api)) {
-        throw invalidRequest(t("ai.error.unknownProtocol", { id: api }));
-      }
-    }
-    if (!allowed.includes(definition.defaultApi)) {
-      throw invalidProvider(id);
-    }
-
-    providers.set(id, definition);
-  }
-
-  function isApiSupported(providerTypeId: ProviderTypeId, api: Api): boolean {
-    return getProvider(providerTypeId).supportedApis.includes(api);
   }
 
   return {
@@ -98,59 +89,24 @@ export function createAiRegistry(): AiRegistry {
     registerProvider,
     getProtocol,
     getProvider,
-    listProtocols: () => Array.from(protocols.values()),
-    listProviders: () => Array.from(providers.values()),
-    isApiSupported,
+    listProtocols: () => resolveBackend().list("protocol"),
+    listProviders: () => resolveBackend().list("provider"),
+    isApiSupported: (providerTypeId, api) =>
+      getProvider(providerTypeId).supportedApis.includes(api),
   };
+}
+
+/**
+ * Creates an isolated registry backed by an isolated `IntegrationRegistry` so
+ * unit tests share exact validation rules with production without global state.
+ */
+export function createAiRegistry(): AiRegistry {
+  const backend = createIntegrationRegistry();
+  return buildAiRegistryView(() => backend);
 }
 
 /**
  * The production runtime registry. It is a thin view over the shared
  * integration registry, so no second module table exists.
  */
-export const aiRegistry: AiRegistry = {
-  registerProtocol: (definition) => {
-    const registry = getIntegrationRegistry();
-    const id = definition.id;
-    if (isBlankId(id)) throw invalidRequest(t("ai.error.unknownProtocol", { id: String(id) }));
-    if (registry.find("protocol", id) !== null) {
-      throw invalidRequest(t("ai.error.duplicateModule", { id }));
-    }
-    registry.registerProtocol(definition);
-  },
-  registerProvider: (definition) => {
-    const registry = getIntegrationRegistry();
-    const id = definition.id;
-    if (isBlankId(id)) throw invalidRequest(t("ai.error.invalidProvider", { id: String(id) }));
-    if (registry.find("provider", id) !== null) {
-      throw invalidRequest(t("ai.error.duplicateModule", { id }));
-    }
-    const allowed = definition.supportedApis;
-    if (!Array.isArray(allowed) || allowed.length === 0) {
-      throw invalidRequest(t("ai.error.invalidProvider", { id }));
-    }
-    for (const api of allowed) {
-      if (registry.find("protocol", api) === null) {
-        throw invalidRequest(t("ai.error.unknownProtocol", { id: api }));
-      }
-    }
-    if (!allowed.includes(definition.defaultApi)) {
-      throw invalidRequest(t("ai.error.invalidProvider", { id }));
-    }
-    registry.registerProvider(definition);
-  },
-  getProtocol: (id) => {
-    const found = getIntegrationRegistry().find("protocol", id);
-    if (found === null) throw invalidRequest(t("ai.error.unknownProtocol", { id }));
-    return found;
-  },
-  getProvider: (id) => {
-    const found = getIntegrationRegistry().find("provider", id);
-    if (found === null) throw invalidRequest(t("ai.error.unknownProvider", { id }));
-    return found;
-  },
-  listProtocols: () => getIntegrationRegistry().list("protocol"),
-  listProviders: () => getIntegrationRegistry().list("provider"),
-  isApiSupported: (providerTypeId, api) =>
-    aiRegistry.getProvider(providerTypeId).supportedApis.includes(api),
-};
+export const aiRegistry: AiRegistry = buildAiRegistryView(getIntegrationRegistry);

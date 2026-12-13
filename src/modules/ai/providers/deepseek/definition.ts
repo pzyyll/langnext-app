@@ -1,3 +1,4 @@
+import { deepseekProvider as createDeepSeekPiProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import type { ProviderDefinition } from "../../contracts/provider";
 import { discoverOpenAIModels } from "../../discovery/openai";
 import { normalizeRequestRoot } from "../../protocols/shared";
@@ -13,6 +14,7 @@ export const deepseekProvider: ProviderDefinition = {
   defaultApi: "openai-completions",
   defaultBaseUrl: "https://api.deepseek.com",
   discovery: { kind: "remote", discover: discoverOpenAIModels },
+  createPiProvider: createDeepSeekPiProvider,
   catalogProviderId: "deepseek",
   resolveBaseUrl({ baseUrl, api, operation }) {
     if (operation.kind !== "model" || api !== "anthropic-messages") {

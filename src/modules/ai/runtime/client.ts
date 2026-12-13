@@ -194,8 +194,8 @@ export function createAiClient(options: AiClientOptions): AiClient {
       if (resolved.provider.discovery?.kind === "builtin") {
         const rawModels = resolved.provider.discovery.getModels
           ? resolved.provider.discovery.getModels()
-          : officialModelCatalog(resolved.provider.id);
-        const { records, factsByKey } = discoverBuiltinModels({
+          : officialModelCatalog(resolved.provider);
+        const { records, factsByKey, nativeApisByKey } = discoverBuiltinModels({
           models: rawModels,
           supportedApis: resolved.provider.supportedApis,
           isExecutableApi,
@@ -206,24 +206,21 @@ export function createAiClient(options: AiClientOptions): AiClient {
           records.some((record) => record.contextLimit === null || record.maxTokens === null);
         const index = needsCatalog ? await loadCatalogSafely() : null;
         if (callOptions.signal?.aborted) throw cancelledError();
-        return enrichDiscoveredModels(
-          records,
-          index,
-          resolved.provider.catalogProviderId,
-          factsByKey,
-        );
+        return enrichDiscoveredModels(records, index, resolved.provider, {
+          officialFactsByKey: factsByKey,
+          nativeApisByKey,
+        });
       }
 
       const discover = resolved.provider.discovery?.discover ?? remoteDiscoveryForApi(input.api);
       const records = await discover(resolved.connection, callContext(callOptions));
       if (callOptions.signal?.aborted) throw cancelledError();
       const needsCatalog = records.some(
-        (record) =>
-          officialModelFacts(resolved.provider.catalogProviderId, record.modelKey) === null,
+        (record) => officialModelFacts(resolved.provider, record.modelKey) === null,
       );
       const index = needsCatalog ? await loadCatalogSafely() : null;
       if (callOptions.signal?.aborted) throw cancelledError();
-      return enrichDiscoveredModels(records, index, resolved.provider.catalogProviderId);
+      return enrichDiscoveredModels(records, index, resolved.provider);
     },
 
     async resolveModelFacts(input) {
@@ -231,7 +228,7 @@ export function createAiClient(options: AiClientOptions): AiClient {
       if (provider.discovery?.kind === "builtin") {
         const rawModels = provider.discovery.getModels
           ? provider.discovery.getModels()
-          : officialModelCatalog(provider.id);
+          : officialModelCatalog(provider);
         const official = findBuiltinModelFacts(
           rawModels,
           input.modelKey,
@@ -241,12 +238,12 @@ export function createAiClient(options: AiClientOptions): AiClient {
         const needsCatalog =
           official === null || official.contextLimit === null || official.maxTokens === null;
         const index = needsCatalog && provider.catalogProviderId ? await loadCatalogSafely() : null;
-        return lookupModelFacts(index, input.modelKey, provider.catalogProviderId, official);
+        return lookupModelFacts(index, input.modelKey, provider, official);
       }
 
-      const official = officialModelFacts(provider.catalogProviderId, input.modelKey);
+      const official = officialModelFacts(provider, input.modelKey);
       const index = official ? null : await loadCatalogSafely();
-      return lookupModelFacts(index, input.modelKey, provider.catalogProviderId);
+      return lookupModelFacts(index, input.modelKey, provider);
     },
 
     async generateText(input, request, callOptions = {}) {

@@ -7,8 +7,8 @@ import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
 import { GEMINI_INTERACTIONS_API } from "../protocols/gemini/shared";
-import { resolveOfficialPiProvider } from "./pi-providers";
-import { aiRegistry } from "./registry";
+import { resolveOfficialPiModelForRules } from "./pi-providers";
+import { aiRegistry, type AiRegistry } from "./registry";
 
 export const MODEL_THINKING_LEVELS: readonly ModelThinkingLevel[] = [
   "off",
@@ -197,6 +197,7 @@ export interface ThinkingLevelRuleContext {
   baseUrl?: string | null;
   modelId: string;
   compat?: Record<string, unknown> | null;
+  registry?: Pick<AiRegistry, "getProvider">;
 }
 
 export type ThinkingValueRule =
@@ -215,7 +216,9 @@ function resolveEffectiveBaseUrl(context: ThinkingLevelRuleContext): string {
   if (raw) return raw;
   if (!context.providerTypeId) return "";
   try {
-    return aiRegistry.getProvider(context.providerTypeId).defaultBaseUrl ?? "";
+    return (
+      (context.registry ?? aiRegistry).getProvider(context.providerTypeId).defaultBaseUrl ?? ""
+    );
   } catch {
     return "";
   }
@@ -225,20 +228,18 @@ function resolveEffectiveBaseUrl(context: ThinkingLevelRuleContext): string {
 function officialRuleModel(context: ThinkingLevelRuleContext, baseUrl: string) {
   const { providerTypeId, api, modelId } = context;
   if (!providerTypeId || !baseUrl) return undefined;
-  // Interactions and Chat use the same model catalog as their provider's primary API.
-  let catalogApi = api;
-  if (providerTypeId === "gemini" && api === GEMINI_INTERACTIONS_API) {
-    catalogApi = "google-generative-ai";
+  let provider;
+  try {
+    provider = (context.registry ?? aiRegistry).getProvider(providerTypeId);
+  } catch {
+    return undefined;
   }
-  if (providerTypeId === "openai" && api === "openai-completions") {
-    catalogApi = "openai-responses";
-  }
-  return resolveOfficialPiProvider({
-    providerTypeId,
-    api: catalogApi,
+  return resolveOfficialPiModelForRules({
+    provider,
+    api,
     baseUrl,
     modelId: modelId.trim(),
-  })?.model;
+  });
 }
 
 function resolveOpenAICompatibleRule(

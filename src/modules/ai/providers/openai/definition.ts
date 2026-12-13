@@ -1,3 +1,4 @@
+import { openaiProvider as createOpenAIPiProvider } from "@earendil-works/pi-ai/providers/openai";
 import type { ProviderDefinition } from "../../contracts/provider";
 import { discoverOpenAIModels } from "../../discovery/openai";
 
@@ -9,5 +10,6 @@ export const openaiProvider: ProviderDefinition = {
   defaultApi: "openai-responses",
   defaultBaseUrl: "https://api.openai.com/v1",
   discovery: { kind: "remote", discover: discoverOpenAIModels },
+  createPiProvider: createOpenAIPiProvider,
   catalogProviderId: "openai",
 };

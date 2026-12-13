@@ -32,6 +32,7 @@ import type { AiClientInput, AiClientCallOptions } from "./client";
 import { createPiFetch, type PiFetchOptions } from "./pi-fetch";
 import { installStructuredClone } from "./quickjs";
 import { aiRegistry, type AiRegistry } from "./registry";
+import { EXECUTABLE_APIS, isExecutableApi } from "./executable-apis";
 import { resolveOperation, unsupportedProtocol } from "./route";
 import { resolveOfficialPiProvider } from "./pi-providers";
 import type { CapabilityFlags, ModelFacts } from "../contracts/model";
@@ -181,17 +182,7 @@ interface PiBinding {
   ) => AssistantMessageEventStream;
 }
 
-export const EXECUTABLE_APIS: readonly Api[] = [
-  "openai-completions",
-  "openai-responses",
-  "anthropic-messages",
-  GEMINI_INTERACTIONS_API,
-  "google-generative-ai",
-];
-
-export function isExecutableApi(api: Api): boolean {
-  return EXECUTABLE_APIS.includes(api);
-}
+export { EXECUTABLE_APIS, isExecutableApi };
 
 function apiBinding(api: Api): PiBinding | null {
   if (api === "openai-completions") {
@@ -248,7 +239,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
   if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
 
   const official = resolveOfficialPiProvider({
-    providerTypeId: options.providerTypeId,
+    provider,
     api: protocol.id,
     baseUrl,
     modelId: id,

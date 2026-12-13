@@ -1,4 +1,4 @@
-import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
+import type { Api } from "@earendil-works/pi-ai";
 import type { CatalogIndex } from "../../../services/models-dev/catalog";
 import type {
   CapabilityFlags,
@@ -6,7 +6,7 @@ import type {
   ModelFacts,
   RemoteModelRecord,
 } from "../contracts/model";
-import { normalizePositiveInt } from "../discovery/shared";
+import type { ProviderDefinition } from "../contracts/provider";
 import { officialModelFacts } from "./pi-providers";
 
 /**
@@ -29,22 +29,9 @@ function capabilityFacts(facts: CapabilityFlags): CapabilityFlags {
   };
 }
 
-/** Converts one Pi catalog chat model into normalized Langnext `ModelFacts`. */
-export function factsFromPiModel(model: Model<Api>): ModelFacts {
-  const input = new Set(model.input);
-  return {
-    capabilities: {
-      text: input.has("text"),
-      image: input.has("image"),
-      pdf: false,
-      video: false,
-    },
-    contextLimit: normalizePositiveInt(model.contextWindow),
-    maxTokens: normalizePositiveInt(model.maxTokens),
-    reasoning: model.reasoning,
-    thinkingLevels: model.reasoning ? getSupportedThinkingLevels(model) : [],
-    thinkingLevelMap: model.thinkingLevelMap ? { ...model.thinkingLevelMap } : null,
-  };
+export interface EnrichDiscoveredOptions {
+  officialFactsByKey?: ReadonlyMap<string, ModelFacts>;
+  nativeApisByKey?: ReadonlyMap<string, Api>;
 }
 
 /**
@@ -55,14 +42,19 @@ export function factsFromPiModel(model: Model<Api>): ModelFacts {
 export function enrichDiscoveredModels(
   records: readonly RemoteModelRecord[],
   index: CatalogIndex | null,
-  catalogProviderId: string | null,
-  officialFactsByKey?: ReadonlyMap<string, ModelFacts>,
+  provider: ProviderDefinition | null,
+  options: EnrichDiscoveredOptions = {},
 ): DiscoveredRemoteModel[] {
+  const catalogProviderId = provider?.catalogProviderId ?? null;
   return records.map((record) => {
     const facts = index?.lookup(record.modelKey, catalogProviderId) ?? null;
     const official =
-      officialFactsByKey?.get(record.modelKey) ??
-      officialModelFacts(catalogProviderId, record.modelKey);
+      options.officialFactsByKey?.get(record.modelKey) ??
+      officialModelFacts(provider, record.modelKey);
+    const nativeApi =
+      provider?.modelApiInitialization === "native"
+        ? (options.nativeApisByKey?.get(record.modelKey) ?? null)
+        : undefined;
     return {
       modelKey: record.modelKey,
       displayName: record.displayName,
@@ -74,6 +66,7 @@ export function enrichDiscoveredModels(
       reasoning: official?.reasoning ?? record.reasoning ?? false,
       thinkingLevels: official?.thinkingLevels ?? record.thinkingLevels ?? [],
       thinkingLevelMap: official?.thinkingLevelMap ?? record.thinkingLevelMap ?? null,
+      ...(nativeApi !== undefined ? { nativeApi } : {}),
     };
   });
 }
@@ -82,11 +75,12 @@ export function enrichDiscoveredModels(
 export function lookupModelFacts(
   index: CatalogIndex | null,
   modelKey: string,
-  catalogProviderId: string | null,
+  provider: ProviderDefinition | null,
   officialOverride: ModelFacts | null = null,
 ): ModelFacts | null {
+  const catalogProviderId = provider?.catalogProviderId ?? null;
   const facts = index?.lookup(modelKey, catalogProviderId) ?? null;
-  const official = officialOverride ?? officialModelFacts(catalogProviderId, modelKey);
+  const official = officialOverride ?? officialModelFacts(provider, modelKey);
   if (!facts && !official) return null;
   return {
     capabilities: official?.capabilities ?? capabilityFacts(facts!),

@@ -1,7 +1,16 @@
+import { createProvider } from "@earendil-works/pi-ai/models";
+import {
+  stream as chatStream,
+  streamSimple as chatStreamSimple,
+} from "@earendil-works/pi-ai/api/openai-completions";
 import { t, type TranslationKey } from "nsh/i18n";
 import { expect, test } from "nsh/test";
+import type { FetchLike } from "../../../services/http";
 import type { ProtocolDefinition } from "../contracts/protocol";
 import type { ProviderDefinition } from "../contracts/provider";
+import { openAIChatProtocol } from "../protocols/openai-chat";
+import { createAiClient } from "./client";
+import { createJsonHttpClient } from "./http";
 import { createAiRegistry } from "./registry";
 
 function exampleProtocol(id = "example:protocol"): ProtocolDefinition {
@@ -161,4 +170,98 @@ test("ai registry: rejects an invalid default protocol and an empty allowlist", 
     () => registry.registerProvider(exampleProvider({ supportedApis: [] })),
     t("ai.error.invalidProvider", { id: "example:provider" }),
   );
+  expectInvalidRequest(
+    () =>
+      registry.registerProvider(
+        exampleProvider({ supportedApis: ["example:protocol", "bedrock-converse-stream"] }),
+      ),
+    t("ai.error.unknownProtocol", { id: "bedrock-converse-stream" }),
+  );
+});
+
+test("ai registry: isolated provider with createPiProvider lazily discovers and sends without editing pi-providers", async () => {
+  const registry = createAiRegistry();
+  registry.registerProtocol(openAIChatProtocol);
+  let factoryCalls = 0;
+
+  registry.registerProvider({
+    id: "example:isolated-pi",
+    labelKey: "models.preset.custom",
+    supportedApis: ["openai-completions"],
+    defaultApi: "openai-completions",
+    defaultBaseUrl: "https://isolated.example.test/v1",
+    catalogProviderId: null,
+    discovery: { kind: "builtin" },
+    createPiProvider: () => {
+      factoryCalls += 1;
+      return createProvider({
+        id: "example:isolated-pi",
+        baseUrl: "https://isolated.example.test/v1",
+        models: [
+          {
+            id: "iso-fast",
+            name: "Isolated Fast",
+            api: "openai-completions",
+            provider: "example:isolated-pi",
+            baseUrl: "https://isolated.example.test/v1",
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 99_000,
+            maxTokens: 4_096,
+            reasoning: false,
+          },
+        ],
+        auth: {},
+        api: {
+          "openai-completions": {
+            stream: chatStream,
+            streamSimple: chatStreamSimple,
+          },
+        },
+      });
+    },
+  });
+
+  // Registration itself never instantiates the Pi provider factory.
+  expect(factoryCalls).toBe(0);
+
+  const calls: Array<{ url: string; auth: string | null }> = [];
+  const fetchImpl: FetchLike = async (url, init) => {
+    calls.push({ url, auth: new Headers(init.headers as HeadersInit).get("authorization") });
+    return new Response(
+      'data: {"choices":[{"index":0,"delta":{"content":"Iso OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    );
+  };
+  const client = createAiClient({
+    registry,
+    http: createJsonHttpClient({ fetchImpl }),
+    fetchImpl,
+  });
+
+  const discovered = await client.discoverModels({
+    providerTypeId: "example:isolated-pi",
+    api: "openai-completions",
+    baseUrl: null,
+    credential: "sk-iso",
+  });
+  expect(factoryCalls).toBe(1);
+  expect(calls).toEqual([]);
+  expect(discovered.map((m) => m.modelKey)).toEqual(["iso-fast"]);
+  expect(discovered[0]?.contextLimit).toBe(99_000);
+
+  const text = await client.generateText(
+    {
+      providerTypeId: "example:isolated-pi",
+      api: "openai-completions",
+      baseUrl: null,
+      credential: "sk-iso",
+    },
+    { modelId: "iso-fast", system: "Sys", user: "Hi" },
+  );
+  expect(text).toBe("Iso OK");
+  expect(factoryCalls).toBe(1);
+  expect(calls).toEqual([
+    { url: "https://isolated.example.test/v1/chat/completions", auth: "Bearer sk-iso" },
+  ]);
 });

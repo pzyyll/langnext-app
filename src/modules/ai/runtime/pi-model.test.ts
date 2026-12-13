@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
+import type { FetchLike } from "../../../services/http";
 import { initializeAiModules } from "../../../app/ai-setup";
 import { resolvePiModel } from "./pi-model";
 
@@ -299,6 +300,77 @@ test("Pi keeps a same-name gateway on its own root and preserves credential isol
     .streamSimple(model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
     .result();
   expect(calls).toEqual(["https://relay.example.test/v1/responses Bearer relay-secret"]);
+});
+test("Pi does not treat a custom path on the official host as the official root", async () => {
+  const calls: string[] = [];
+  const { model, models } = resolvePiModel({
+    providerTypeId: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/custom-proxy",
+    credential: "proxy-secret",
+    modelId: "gpt-4.1",
+    fetchImpl: async (url, init) => {
+      calls.push(`${url} ${new Headers(init.headers).get("authorization")}`);
+      return responsesSseResponse();
+    },
+  });
+  await models
+    .streamSimple(model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+    .result();
+  expect(calls).toEqual(["https://api.openai.com/custom-proxy/responses Bearer proxy-secret"]);
+});
+test("Pi isolates credentials and model limits when alternating two channels of the same provider", async () => {
+  const calls: Array<{ url: string; auth: string | null; maxTokens: unknown }> = [];
+  const captureFetch: FetchLike = async (url, init) => {
+    calls.push({
+      url,
+      auth: new Headers(init.headers).get("authorization"),
+      maxTokens: JSON.parse(String(init.body)).max_output_tokens,
+    });
+    return responsesSseResponse();
+  };
+  const chA = resolvePiModel({
+    providerTypeId: "openai",
+    api: "openai-responses",
+    baseUrl: null,
+    credential: "sk-chan-a",
+    modelId: "gpt-4.1",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 1_047_576,
+      maxTokens: 256,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+    },
+    fetchImpl: captureFetch,
+  });
+  const chB = resolvePiModel({
+    providerTypeId: "openai",
+    api: "openai-responses",
+    baseUrl: "https://gateway.example.test/v1",
+    credential: "sk-chan-b",
+    modelId: "gpt-4.1",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 500_000,
+      maxTokens: 1_024,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+    },
+    fetchImpl: captureFetch,
+  });
+  for (const route of [chA, chB, chA]) {
+    await route.models
+      .streamSimple(route.model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+      .result();
+  }
+  expect(calls).toEqual([
+    { url: "https://api.openai.com/v1/responses", auth: "Bearer sk-chan-a", maxTokens: 256 },
+    { url: "https://gateway.example.test/v1/responses", auth: "Bearer sk-chan-b", maxTokens: 1024 },
+    { url: "https://api.openai.com/v1/responses", auth: "Bearer sk-chan-a", maxTokens: 256 },
+  ]);
 });
 test("Pi keeps two official channels with the same model isolated under concurrency", async () => {
   const calls: string[] = [];

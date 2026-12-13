@@ -8,6 +8,7 @@ import type {
   ProviderModel,
   SyncModelsResult,
 } from "../../modules/ai/contracts/model";
+import type { ModelApiInitialization } from "../../modules/ai/contracts/provider";
 import type { ThinkingLevelMap } from "../../modules/ai/runtime/thinking-levels";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 
@@ -122,9 +123,16 @@ export function mergeDiscoveredCatalog(params: {
   existingChannelModels: readonly ProviderModel[];
   providerId: string;
   discovered: readonly DiscoveredRemoteModel[];
+  modelApiInitialization?: ModelApiInitialization;
   timestamp: string;
 }): { models: ProviderModel[]; summary: SyncModelsResult } {
-  const { existingChannelModels, providerId, discovered, timestamp } = params;
+  const {
+    existingChannelModels,
+    providerId,
+    discovered,
+    modelApiInitialization = "inherit",
+    timestamp,
+  } = params;
   const existingByKey = new Map<string, ProviderModel>();
   for (const model of existingChannelModels) {
     if (!existingByKey.has(model.modelKey)) {
@@ -162,7 +170,7 @@ export function mergeDiscoveredCatalog(params: {
         enabled: false,
         displayName: remote.displayName,
         displayNameOverride: null,
-        apiOverride: null,
+        apiOverride: modelApiInitialization === "native" ? (remote.nativeApi ?? null) : null,
         capabilities: remote.capabilities,
         contextLimit: remote.contextLimit,
         maxTokens: remote.maxTokens,

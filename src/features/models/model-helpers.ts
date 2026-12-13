@@ -6,6 +6,7 @@ import type { CapabilityFlags, ProviderModel } from "../../modules/ai/contracts/
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 
 export const MODEL_DEFAULT_API_VALUE = "__default__";
+export const MODEL_AUTO_NATIVE_API_VALUE = "__auto_native__";
 
 /** Resolves a translated API label, tolerating a reference this build lacks. */
 export function getProtocolLabel(api: Api): string {
@@ -19,9 +20,13 @@ export function getProtocolLabel(api: Api): string {
 export function getModelApiTypeItems(
   presetId: ProviderTypeId,
   currentValue?: string | null,
+  options: { includeAutoNative?: boolean } = {},
 ): Array<{ value: string; title: string }> {
   const provider = aiRegistry.getProvider(presetId);
   const items = [
+    ...(options.includeAutoNative && provider.modelApiInitialization === "native"
+      ? [{ value: MODEL_AUTO_NATIVE_API_VALUE, title: t("models.model.autoNativeApi") }]
+      : []),
     { value: MODEL_DEFAULT_API_VALUE, title: t("models.model.useChannelDefault") },
     ...provider.supportedApis.map((id) => ({
       value: id,
@@ -31,6 +36,7 @@ export function getModelApiTypeItems(
   if (
     currentValue &&
     currentValue !== MODEL_DEFAULT_API_VALUE &&
+    currentValue !== MODEL_AUTO_NATIVE_API_VALUE &&
     !provider.supportedApis.includes(currentValue as Api)
   ) {
     // Keep an unsupported stored override visible so the user can replace it.

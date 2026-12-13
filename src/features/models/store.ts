@@ -684,10 +684,12 @@ export async function syncChannelModels(
     const allModels = modelsSignal();
     const otherModels = allModels.filter((m) => m.providerId !== providerId);
     const channelModels = allModels.filter((m) => m.providerId === providerId);
+    const currentProvider = aiRegistry.getProvider(channel.presetId);
     const merged = mergeDiscoveredCatalog({
       existingChannelModels: channelModels,
       providerId,
       discovered: enriched,
+      modelApiInitialization: currentProvider.modelApiInitialization,
       timestamp,
     });
 

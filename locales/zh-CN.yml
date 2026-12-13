@@ -773,6 +773,7 @@ models:
     idPlaceholder: 例如 gpt-4.1-mini
     configure: 配置模型
     configured: 配置
+    autoNativeApi: 自动（模型原生 API）
     useChannelDefault: 使用渠道默认
     capabilities: 能力
     contextLimit: 上下文上限
