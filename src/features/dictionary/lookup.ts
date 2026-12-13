@@ -466,7 +466,7 @@ function routeFingerprint(resolved: SavedModelRequestResolution): string {
     resolved.modelKey,
     resolved.maxTokens ?? "",
     resolved.connection.providerTypeId,
-    resolved.connection.protocolId,
+    resolved.connection.api,
     resolved.connection.baseUrl ?? "",
   ].join("\u0002");
 }

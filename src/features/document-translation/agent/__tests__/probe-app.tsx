@@ -119,7 +119,7 @@ export function ProbeApp() {
       preset: currentPreset,
       model: {
         providerTypeId: resolution.connection.providerTypeId,
-        protocolId: resolution.connection.protocolId,
+        api: resolution.connection.api,
         baseUrl: resolution.connection.baseUrl,
         credential: resolution.connection.credential,
         modelId: resolution.modelKey,

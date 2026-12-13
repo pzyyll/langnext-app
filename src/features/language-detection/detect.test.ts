@@ -16,7 +16,7 @@ beforeEach(() => {
 
 const CONNECTION: AiClientInput = {
   providerTypeId: "openai",
-  protocolId: "openai-responses",
+  api: "openai-responses",
   baseUrl: "https://api.example.com/v1",
   credential: "sk-test",
 };

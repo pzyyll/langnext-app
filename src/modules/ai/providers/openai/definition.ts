@@ -4,8 +4,8 @@ import type { ProviderDefinition } from "../../contracts/provider";
 export const openaiProvider: ProviderDefinition = {
   id: "openai",
   labelKey: "models.preset.openai",
-  allowedProtocolIds: ["openai-completions", "openai-responses"],
-  defaultProtocolId: "openai-responses",
+  supportedApis: ["openai-completions", "openai-responses"],
+  defaultApi: "openai-responses",
   defaultBaseUrl: "https://api.openai.com/v1",
   catalogProviderId: "openai",
 };

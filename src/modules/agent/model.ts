@@ -3,7 +3,6 @@ import { t } from "nsh/i18n";
 import type { FetchLike } from "../../services/http";
 import { ProviderProtocolError } from "../ai/contracts/errors";
 import type { ProviderTypeId } from "../ai/contracts/channel";
-import type { ProtocolId } from "../ai/contracts/protocol";
 import type { ModelFacts } from "../ai/contracts/model";
 import { GEMINI_INTERACTIONS_API } from "../ai/protocols/gemini/shared";
 import { resolvePiModel } from "../ai/runtime/pi-model";
@@ -11,7 +10,7 @@ import { installStructuredClone } from "../ai/runtime/quickjs";
 
 export interface CreateAgentModelOptions {
   providerTypeId: ProviderTypeId;
-  protocolId: ProtocolId;
+  api: Api;
   baseUrl: string | null;
   credential: string | null;
   modelId: string;
@@ -34,12 +33,12 @@ export interface AgentModel {
 
 export function createAgentModel(options: CreateAgentModelOptions): AgentModel {
   installStructuredClone();
-  if (options.protocolId === GEMINI_INTERACTIONS_API) {
+  if (options.api === GEMINI_INTERACTIONS_API) {
     throw new ProviderProtocolError("invalid_request", t("models.error.unsupportedProtocol"));
   }
   const { models, model } = resolvePiModel({
     providerTypeId: options.providerTypeId,
-    protocolId: options.protocolId,
+    api: options.api,
     baseUrl: options.baseUrl,
     credential: options.credential,
     modelId: options.modelId,

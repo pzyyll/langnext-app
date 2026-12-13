@@ -316,7 +316,7 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
       const mapped = model.thinkingLevelMap?.[thinkingLevel];
       const validationError = validateThinkingLevelEntry(
         {
-          protocolId: input.protocolId,
+          api: input.api,
           providerTypeId: input.providerTypeId,
           baseUrl: model.baseUrl,
           modelId: model.id,

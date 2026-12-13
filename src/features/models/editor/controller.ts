@@ -1,7 +1,7 @@
+import type { Api } from "@earendil-works/pi-ai";
 import { cleanup, effect, type InputRef, setAccessibilityFocus, signal, windowSize } from "nsh";
 import { t } from "nsh/i18n";
 import { toast } from "../../../components/ui/toast";
-import type { ProtocolId } from "../../../modules/ai/contracts/protocol";
 import type { ProviderDefinition } from "../../../modules/ai/contracts/provider";
 import { aiClient } from "../../../modules/ai/runtime/client";
 import { aiRegistry } from "../../../modules/ai/runtime/registry";
@@ -69,8 +69,8 @@ export type ChannelEditorProps =
 export function createChannelEditorController(props: ChannelEditorProps) {
   const isDraftMode = () => props.mode === "draft";
 
-  const savedAdapterId = signal<ProtocolId>(
-    props.mode === "saved" ? props.channel.adapterId : props.draft.adapterId(),
+  const savedDefaultApi = signal<Api>(
+    props.mode === "saved" ? props.channel.defaultApi : props.draft.defaultApi(),
   );
   const savedBaseUrl = signal(props.mode === "saved" ? (props.channel.baseUrl ?? "") : "");
   const credentialMode = signal<CredentialDraftMode>("keep");
@@ -117,7 +117,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       ? JSON.stringify([
           "draft",
           props.draft.id,
-          props.draft.adapterId(),
+          props.draft.defaultApi(),
           props.draft.baseUrl(),
           props.draft.credential(),
           props.draft.allowInsecureHttp(),
@@ -125,7 +125,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       : JSON.stringify([
           "saved",
           props.channel.id,
-          savedAdapterId(),
+          savedDefaultApi(),
           savedBaseUrl(),
           credentialMode(),
           savedCredential(),
@@ -177,7 +177,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
   });
 
   const loadFromChannel = (ch: ProviderChannel) => {
-    savedAdapterId.set(ch.adapterId);
+    savedDefaultApi.set(ch.defaultApi);
     savedBaseUrl.set(ch.baseUrl ?? "");
     credentialMode.set("keep");
     savedCredential.set("");
@@ -209,10 +209,10 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       : savedProviderDefinition();
   const providerLabel = () => getProviderTypeLabel(currentPresetId()) ?? currentPresetId();
   const providerPresentation = () => providerSettingsRegistry.find(currentPresetId());
-  const isProtocolSupported = (provider: ProviderDefinition, protocolId: ProtocolId) => {
-    if (!provider.allowedProtocolIds.includes(protocolId)) return false;
+  const isApiSupported = (provider: ProviderDefinition, api: Api) => {
+    if (!provider.supportedApis.includes(api)) return false;
     try {
-      aiRegistry.getProtocol(protocolId);
+      aiRegistry.getProtocol(api);
       return true;
     } catch {
       return false;
@@ -222,15 +222,14 @@ export function createChannelEditorController(props: ChannelEditorProps) {
   const connectionBlocked = () => {
     const provider = providerDefinition();
     if (!provider) return true;
-    return !isProtocolSupported(provider, currentAdapterId());
+    return !isApiSupported(provider, currentDefaultApi());
   };
   const unsupportedModels = () => {
     const provider = providerDefinition();
     if (!provider) return [];
     const models = props.mode === "draft" ? props.draft.models() : props.models;
     return models.filter(
-      (model) =>
-        model.apiTypeOverride !== null && !isProtocolSupported(provider, model.apiTypeOverride),
+      (model) => model.apiOverride !== null && !isApiSupported(provider, model.apiOverride),
     );
   };
   const hasUnsupportedConfiguration = () =>
@@ -239,19 +238,19 @@ export function createChannelEditorController(props: ChannelEditorProps) {
     props.mode === "draft" ? props.draft.displayName() : props.channel.displayName;
   const currentEnabled = () =>
     props.mode === "draft" ? props.draft.enabled() : props.channel.enabled;
-  const currentAdapterId = () =>
-    props.mode === "draft" ? props.draft.adapterId() : savedAdapterId();
+  const currentDefaultApi = () =>
+    props.mode === "draft" ? props.draft.defaultApi() : savedDefaultApi();
   const currentBaseUrl = () => (props.mode === "draft" ? props.draft.baseUrl() : savedBaseUrl());
   const currentCredential = () =>
     props.mode === "draft" ? props.draft.credential() : savedCredential();
   const currentAllowInsecureHttp = () =>
     props.mode === "draft" ? props.draft.allowInsecureHttp() : savedAllowInsecureHttp();
 
-  const handleProtocolChange = (next: ProtocolId) => {
+  const handleApiChange = (next: Api) => {
     if (props.mode === "draft") {
-      props.draft.setAdapterId(next);
+      props.draft.setDefaultApi(next);
     } else {
-      savedAdapterId.set(next);
+      savedDefaultApi.set(next);
     }
     connectionMessage.set(null);
   };
@@ -309,7 +308,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
   const isSavedDirty = () => {
     if (props.mode !== "saved") return false;
     const ch = props.channel;
-    if (savedAdapterId() !== ch.adapterId) return true;
+    if (savedDefaultApi() !== ch.defaultApi) return true;
     const check = urlCheck();
     const savedUrl = ch.baseUrl ?? "";
     if (!check.ok) {
@@ -445,7 +444,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
         id: draft.id,
         presetId: draft.presetId,
         displayName: trimmedName,
-        adapterId: draft.adapterId(),
+        defaultApi: draft.defaultApi(),
         baseUrl: check.normalizedBaseUrl,
         credential: draft.credential(),
         enabled: draft.enabled(),
@@ -492,7 +491,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
         id: props.channel.id,
         expectedRevision: props.channel.revision,
         displayName: props.channel.displayName,
-        adapterId: savedAdapterId(),
+        defaultApi: savedDefaultApi(),
         baseUrl: urlCheck().normalizedBaseUrl,
         credentialUpdate,
         enabled: props.channel.enabled,
@@ -517,7 +516,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       const d = props.draft;
       return {
         presetId: d.presetId,
-        adapterId: d.adapterId(),
+        defaultApi: d.defaultApi(),
         baseUrl: d.baseUrl(),
         allowInsecureHttp: d.allowInsecureHttp(),
         credentialInput: {
@@ -536,7 +535,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
 
     return {
       presetId: props.channel.presetId,
-      adapterId: savedAdapterId(),
+      defaultApi: savedDefaultApi(),
       baseUrl: savedBaseUrl(),
       allowInsecureHttp: savedAllowInsecureHttp(),
       credentialInput: {
@@ -610,7 +609,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       if (props.mode === "draft") {
         const discovered = await discoverModelsSnapshot(snapshot, request.signal);
         if (!request.isCurrent()) return;
-        const summary = props.draft.applyDiscoveredModels(discovered, snapshot.adapterId);
+        const summary = props.draft.applyDiscoveredModels(discovered);
         toast.success(
           t("models.connection.synced", {
             count: summary.discoveredCount,
@@ -706,7 +705,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       id: d.id,
       presetId: d.presetId,
       displayName: d.displayName().trim() || t(aiRegistry.getProvider(d.presetId).labelKey),
-      adapterId: d.adapterId(),
+      defaultApi: d.defaultApi(),
       baseUrl: inspectBaseUrl(d.baseUrl()).normalizedBaseUrl,
       hasCredential: d.credential().trim().length > 0,
       enabled: d.enabled(),
@@ -740,7 +739,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
     providerSupported,
     currentDisplayName,
     currentEnabled,
-    currentAdapterId,
+    currentDefaultApi,
     currentBaseUrl,
     currentCredential,
     currentAllowInsecureHttp,
@@ -787,7 +786,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
     handleEditModelSubmit,
     handleToggleModelEnabled,
     handleDeleteModels,
-    handleProtocolChange,
+    handleApiChange,
     handleBaseUrlChange,
     handleCredentialChange,
     handleCredentialModeChange,

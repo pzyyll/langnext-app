@@ -41,7 +41,7 @@ const preset: TranslationPreset = {
 
 const model = {
   providerTypeId: "openai",
-  protocolId: "openai-completions",
+  api: "openai-completions",
   baseUrl: MODEL_BASE_URL,
   credential: "sk-recovery-private",
   modelId: "agent-model",
@@ -474,20 +474,19 @@ test("recovery: a truncated preset reply is not committed and resuming translate
     const agentChannel = makeChannel({
       id: "channel-truncation-agent",
       displayName: "Truncation agent",
-      adapterId: "openai-completions",
+      defaultApi: "openai-completions",
       baseUrl: TRUNCATION_AGENT_BASE_URL,
     });
     const translationChannel = makeChannel({
       id: "channel-truncation-translation",
       displayName: "Truncation translation",
-      adapterId: "openai-completions",
+      defaultApi: "openai-completions",
       baseUrl: TRUNCATION_PRESET_BASE_URL,
     });
     const agent = makeModel({
       id: "model-truncation-agent",
       providerId: agentChannel.id,
       modelKey: "agent-model",
-      sourceAdapterId: "openai-completions",
       capabilities: { text: true, image: false, pdf: false, video: false },
       contextLimit: 128_000,
       maxTokens: 8_192,
@@ -500,7 +499,6 @@ test("recovery: a truncated preset reply is not committed and resuming translate
       id: "model-truncation-translation",
       providerId: translationChannel.id,
       modelKey: "translation-model",
-      sourceAdapterId: "openai-completions",
       capabilities: { text: true, image: false, pdf: false, video: false },
       contextLimit: 128_000,
       maxTokens: 8_192,
@@ -635,20 +633,19 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
     const agentChannel = makeChannel({
       id: "channel-truncation-agent-2",
       displayName: "Truncation agent",
-      adapterId: "openai-completions",
+      defaultApi: "openai-completions",
       baseUrl: TRUNCATION_AGENT_BASE_URL,
     });
     const translationChannel = makeChannel({
       id: "channel-truncation-translation-2",
       displayName: "Truncation translation",
-      adapterId: "openai-completions",
+      defaultApi: "openai-completions",
       baseUrl: TRUNCATION_PRESET_BASE_URL,
     });
     const agent = makeModel({
       id: "model-truncation-agent-2",
       providerId: agentChannel.id,
       modelKey: "agent-model",
-      sourceAdapterId: "openai-completions",
       capabilities: { text: true, image: false, pdf: false, video: false },
       contextLimit: 128_000,
       maxTokens: 8_192,
@@ -661,7 +658,6 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
       id: "model-truncation-translation-2",
       providerId: translationChannel.id,
       modelKey: "translation-model",
-      sourceAdapterId: "openai-completions",
       capabilities: { text: true, image: false, pdf: false, video: false },
       contextLimit: 128_000,
       maxTokens: 8_192,
@@ -731,7 +727,7 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
     try {
       const model = {
         providerTypeId: "openai" as const,
-        protocolId: "openai-completions" as const,
+        api: "openai-completions" as const,
         baseUrl: TRUNCATION_AGENT_BASE_URL,
         credential: "sk-truncation-agent",
         modelId: "agent-model",
@@ -744,6 +740,30 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
           thinkingLevelMap: { low: "low", high: "high" },
         },
       };
+
+      expect(modelFingerprint(model)).toBe(
+        modelFingerprint({ ...model, credential: "sk-different-secret" }),
+      );
+      expect(modelFingerprint(model)).not.toBe(
+        modelFingerprint({ ...model, api: "openai-responses" }),
+      );
+
+      const apiChangedResult = await resumeDocumentAgent({
+        databasePath,
+        name: "truncation.txt",
+        bytes: TRUNCATION_BYTES,
+        preset: truncationPreset,
+        sourceLanguage: "en" as LanguageId,
+        targetLanguage: "zh" as LanguageId,
+        authorizedSegmentIds: ["s1"],
+        model: { ...model, api: "openai-responses" },
+      });
+      expect(apiChangedResult).toEqual({
+        ok: false,
+        cancelled: false,
+        code: "configuration",
+      });
+      expect(capturedUrls).toEqual([]);
 
       const changedResult = await resumeDocumentAgent({
         databasePath,

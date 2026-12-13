@@ -85,7 +85,7 @@ function logFailure(
 ): void {
   const context = {
     provider: route.connection.providerTypeId,
-    protocol: route.connection.protocolId,
+    protocol: route.connection.api,
     model: route.modelKey,
     failure,
   };

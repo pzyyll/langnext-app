@@ -1,4 +1,5 @@
 import type { ImageAsset, JSX } from "nsh";
+import type { Api } from "@earendil-works/pi-ai";
 import type { TranslationKey } from "nsh/i18n";
 import type { FetchLike } from "../../services/http";
 import type { Logger } from "../../services/log";
@@ -96,7 +97,7 @@ export type ModelBindingStatus =
 /** The protocol route plus transient credential a model call runs with. */
 export interface ModelConnectionRoute {
   providerTypeId: string;
-  protocolId: string;
+  api: Api;
   baseUrl: string | null;
   credential: string | null;
   facts?: ModelFacts;

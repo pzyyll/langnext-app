@@ -27,7 +27,7 @@ test("host models: forwards only supported text parameters", async () => {
   const result = await hostModels.generateText(
     {
       providerTypeId: "openai",
-      protocolId: "openai-responses",
+      api: "openai-responses",
       baseUrl: "https://api.example.com/v1",
       credential: "sk-test",
     },
@@ -39,7 +39,7 @@ test("host models: forwards only supported text parameters", async () => {
   expect(received).toHaveLength(1);
   expect(received[0]!.connection).toEqual({
     providerTypeId: "openai",
-    protocolId: "openai-responses",
+    api: "openai-responses",
     baseUrl: "https://api.example.com/v1",
     credential: "sk-test",
   });
@@ -64,7 +64,7 @@ test("host models: resolves and forwards channel maxTokens and request maxOutput
       maxTokens: 393_216,
       connection: {
         providerTypeId: "deepseek",
-        protocolId: "anthropic-messages",
+        api: "anthropic-messages",
         baseUrl: "https://api.deepseek.com/anthropic",
         credential: "sk-ds",
       },
@@ -83,7 +83,7 @@ test("host models: resolves and forwards channel maxTokens and request maxOutput
     maxTokens: 393_216,
     connection: {
       providerTypeId: "deepseek",
-      protocolId: "anthropic-messages",
+      api: "anthropic-messages",
       baseUrl: "https://api.deepseek.com/anthropic",
       credential: "sk-ds",
     },
@@ -92,7 +92,7 @@ test("host models: resolves and forwards channel maxTokens and request maxOutput
   await hostModels.generateText(
     {
       providerTypeId: "deepseek",
-      protocolId: "anthropic-messages",
+      api: "anthropic-messages",
       baseUrl: "https://api.deepseek.com/anthropic",
       credential: "sk-ds",
     },

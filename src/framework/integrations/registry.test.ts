@@ -24,8 +24,8 @@ function exampleProvider(overrides: Partial<ProviderDefinition> = {}): ProviderD
   return {
     id: "example:provider",
     labelKey: "models.preset.custom",
-    allowedProtocolIds: ["example:protocol"],
-    defaultProtocolId: "example:protocol",
+    supportedApis: ["example:protocol"],
+    defaultApi: "example:protocol",
     defaultBaseUrl: "https://example.test/v1",
     catalogProviderId: null,
     ...overrides,
@@ -134,7 +134,7 @@ test("integration registry: diagnostics report cross-axis inconsistencies", () =
   registry.registerProtocol(exampleProtocol());
   registry.registerProvider(
     exampleProvider({
-      allowedProtocolIds: ["example:protocol", "example:missing"],
+      supportedApis: ["example:protocol", "example:missing"],
       catalogProtocolId: "example:catalog-missing",
     }),
   );

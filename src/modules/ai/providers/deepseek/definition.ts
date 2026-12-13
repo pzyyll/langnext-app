@@ -8,13 +8,13 @@ import { normalizeRequestRoot } from "../../protocols/shared";
 export const deepseekProvider: ProviderDefinition = {
   id: "deepseek",
   labelKey: "models.preset.deepseek",
-  allowedProtocolIds: ["openai-completions", "openai-responses", "anthropic-messages"],
-  defaultProtocolId: "openai-completions",
+  supportedApis: ["openai-completions", "openai-responses", "anthropic-messages"],
+  defaultApi: "openai-completions",
   defaultBaseUrl: "https://api.deepseek.com",
   catalogProtocolId: "openai-completions",
   catalogProviderId: "deepseek",
-  resolveBaseUrl({ baseUrl, protocolId, operation }) {
-    if (operation.kind !== "model" || protocolId !== "anthropic-messages") {
+  resolveBaseUrl({ baseUrl, api, operation }) {
+    if (operation.kind !== "model" || api !== "anthropic-messages") {
       return baseUrl;
     }
     const base = normalizeRequestRoot(baseUrl)

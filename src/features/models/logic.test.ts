@@ -5,10 +5,11 @@ import { inspectBaseUrl } from "./connection";
 import {
   formatModelApiTypeDisplay,
   formatTokenCount,
-  resolveEffectiveApiType,
+  resolveEffectiveApi,
   resolveEffectiveCapabilities,
   resolveEffectiveDisplayName,
 } from "./model-helpers";
+import type { Api } from "@earendil-works/pi-ai";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
 
 initializeAiModules();
@@ -18,13 +19,12 @@ function makeModel(overrides: Partial<ProviderModel> = {}): ProviderModel {
     id: "m1",
     providerId: "p1",
     modelKey: "gpt-4o",
-    sourceAdapterId: "openai-completions",
     origin: "remote",
     syncStatus: "active",
     enabled: false,
     displayName: null,
     displayNameOverride: null,
-    apiTypeOverride: null,
+    apiOverride: null,
     capabilities: { text: true, image: true, pdf: false, video: false },
     reasoning: false,
     thinkingLevels: [],
@@ -103,49 +103,58 @@ test("model helpers resolve names, capabilities, and token counts", () => {
 });
 
 test("provider channels: inherited API follows the channel default", () => {
-  const discoveredFromMessages = makeModel({
+  const inherited = makeModel({
     origin: "remote",
-    sourceAdapterId: "anthropic-messages",
-    apiTypeOverride: null,
+    apiOverride: null,
   });
 
-  expect(formatModelApiTypeDisplay(discoveredFromMessages, "openai-responses")).toBe(
+  expect(formatModelApiTypeDisplay(inherited, "openai-responses")).toBe(
     "Default (OpenAI Responses)",
   );
-  expect(resolveEffectiveApiType(discoveredFromMessages, "openai-responses")).toBe(
-    "openai-responses",
-  );
+  expect(resolveEffectiveApi(inherited, "openai-responses")).toBe("openai-responses");
+  expect(resolveEffectiveApi(inherited, "openai-completions")).toBe("openai-completions");
 });
 
-test("provider channels: explicit Chat override takes precedence over channel default", () => {
+test("provider channels: explicit override takes precedence over channel default", () => {
   const overridden = makeModel({
     origin: "remote",
-    sourceAdapterId: "anthropic-messages",
-    apiTypeOverride: "openai-completions",
+    apiOverride: "openai-completions",
   });
 
-  expect(resolveEffectiveApiType(overridden, "openai-responses")).toBe("openai-completions");
+  expect(resolveEffectiveApi(overridden, "openai-responses")).toBe("openai-completions");
+  expect(resolveEffectiveApi(overridden, "anthropic-messages")).toBe("openai-completions");
   expect(formatModelApiTypeDisplay(overridden, "openai-responses")).toBe("OpenAI Chat Completions");
 });
 
 test("provider channels: clearing override restores dynamic channel default inheritance", () => {
   const overridden = makeModel({
     origin: "remote",
-    sourceAdapterId: "anthropic-messages",
-    apiTypeOverride: "openai-completions",
+    apiOverride: "openai-completions",
   });
   const cleared: ProviderModel = {
     ...overridden,
-    apiTypeOverride: null,
+    apiOverride: null,
   };
 
-  expect(resolveEffectiveApiType(cleared, "openai-responses")).toBe("openai-responses");
+  expect(resolveEffectiveApi(cleared, "openai-responses")).toBe("openai-responses");
   expect(formatModelApiTypeDisplay(cleared, "openai-responses")).toBe("Default (OpenAI Responses)");
 
-  expect(resolveEffectiveApiType(cleared, "openai-completions")).toBe("openai-completions");
+  expect(resolveEffectiveApi(cleared, "openai-completions")).toBe("openai-completions");
   expect(formatModelApiTypeDisplay(cleared, "openai-completions")).toBe(
     "Default (OpenAI Chat Completions)",
   );
+});
+
+test("provider channels: unsupported apiOverride is not silently rewritten to Chat", () => {
+  const unsupportedApi = "example:unsupported" as Api;
+  const unsupported = makeModel({
+    origin: "remote",
+    apiOverride: unsupportedApi,
+  });
+
+  expect(resolveEffectiveApi(unsupported, "openai-completions")).toBe(unsupportedApi);
+  expect(resolveEffectiveApi(unsupported, "openai-responses")).toBe(unsupportedApi);
+  expect(formatModelApiTypeDisplay(unsupported, "openai-completions")).toBe(unsupportedApi);
 });
 
 test("provider channels: draft catalog merge deduplicates by model ID and preserves edits", () => {
@@ -156,38 +165,35 @@ test("provider channels: draft catalog merge deduplicates by model ID and preser
   draft.addManualModel({
     modelKey: "manual-local",
     displayNameOverride: "Local",
-    apiTypeOverride: null,
+    apiOverride: null,
     enabled: true,
   });
 
-  draft.applyDiscoveredModels(
-    [
-      {
-        modelKey: "deepseek-chat",
-        displayName: "DeepSeek Chat",
-        capabilities: baseCapabilities,
-        ...baseThinking,
-        contextLimit: 64_000,
-        maxTokens: 4096,
-      },
-      {
-        modelKey: "legacy-ds",
-        displayName: "Legacy DS",
-        capabilities: baseCapabilities,
-        ...baseThinking,
-        contextLimit: null,
-        maxTokens: null,
-      },
-    ],
-    "openai-completions",
-  );
+  draft.applyDiscoveredModels([
+    {
+      modelKey: "deepseek-chat",
+      displayName: "DeepSeek Chat",
+      capabilities: baseCapabilities,
+      ...baseThinking,
+      contextLimit: 64_000,
+      maxTokens: 4096,
+    },
+    {
+      modelKey: "legacy-ds",
+      displayName: "Legacy DS",
+      capabilities: baseCapabilities,
+      ...baseThinking,
+      contextLimit: null,
+      maxTokens: null,
+    },
+  ]);
 
   const chatModel = draft.models().find((m) => m.modelKey === "deepseek-chat")!;
   draft.setModelEnabled(chatModel.id, true);
   draft.updateModel({
     id: chatModel.id,
     displayNameOverride: "Custom DS",
-    apiTypeOverride: "anthropic-messages",
+    apiOverride: "anthropic-messages",
     capabilities: { ...baseCapabilities, pdf: true },
     contextLimit: 128_000,
     maxTokens: 8192,
@@ -197,32 +203,29 @@ test("provider channels: draft catalog merge deduplicates by model ID and preser
     draft.addManualModel({
       modelKey: "deepseek-chat",
       displayNameOverride: null,
-      apiTypeOverride: "openai-responses",
+      apiOverride: "openai-responses",
       enabled: false,
     }),
   ).toThrow();
 
-  const resyncSummary = draft.applyDiscoveredModels(
-    [
-      {
-        modelKey: "deepseek-chat",
-        displayName: "DeepSeek V4",
-        capabilities: baseCapabilities,
-        ...baseThinking,
-        contextLimit: 64_000,
-        maxTokens: 4096,
-      },
-      {
-        modelKey: "deepseek-reasoner",
-        displayName: "DeepSeek R1",
-        capabilities: baseCapabilities,
-        ...baseThinking,
-        contextLimit: null,
-        maxTokens: null,
-      },
-    ],
-    "openai-responses",
-  );
+  const resyncSummary = draft.applyDiscoveredModels([
+    {
+      modelKey: "deepseek-chat",
+      displayName: "DeepSeek V4",
+      capabilities: baseCapabilities,
+      ...baseThinking,
+      contextLimit: 64_000,
+      maxTokens: 4096,
+    },
+    {
+      modelKey: "deepseek-reasoner",
+      displayName: "DeepSeek R1",
+      capabilities: baseCapabilities,
+      ...baseThinking,
+      contextLimit: null,
+      maxTokens: null,
+    },
+  ]);
 
   expect(resyncSummary).toEqual({
     discoveredCount: 2,
@@ -236,8 +239,10 @@ test("provider channels: draft catalog merge deduplicates by model ID and preser
   expect(keptChat.id).toBe(chatModel.id);
   expect(keptChat.enabled).toBe(true);
   expect(keptChat.displayNameOverride).toBe("Custom DS");
-  expect(keptChat.apiTypeOverride).toBe("anthropic");
+  expect(keptChat.apiOverride).toBe("anthropic-messages");
+  expect(Object.prototype.hasOwnProperty.call(keptChat, "sourceAdapterId")).toBe(false);
   expect(keptChat.contextLimit).toBe(128_000);
+  expect(draft.models().find((m) => m.modelKey === "deepseek-reasoner")?.apiOverride).toBeNull();
   expect(draft.models().find((m) => m.modelKey === "legacy-ds")?.syncStatus).toBe("missing");
   expect(draft.models().find((m) => m.modelKey === "manual-local")?.syncStatus).toBe("active");
 });
@@ -247,7 +252,7 @@ test("provider channels: a manual model inherits catalog facts", () => {
   const created = draft.addManualModel({
     modelKey: "claude-sonnet-4-5",
     displayNameOverride: null,
-    apiTypeOverride: null,
+    apiOverride: null,
     enabled: true,
     facts: {
       capabilities: { text: true, image: true, pdf: true, video: false },
@@ -268,7 +273,7 @@ test("provider channels: a manual model inherits catalog facts", () => {
   const bare = draft.addManualModel({
     modelKey: "local-model",
     displayNameOverride: null,
-    apiTypeOverride: null,
+    apiOverride: null,
     enabled: true,
   });
   expect(bare.capabilities).toEqual({ text: true, image: false, pdf: false, video: false });
@@ -277,45 +282,42 @@ test("provider channels: a manual model inherits catalog facts", () => {
 });
 test("provider channels: an empty remote list marks remote models missing and keeps manual overrides", () => {
   const draft = createChannelDraft("deepseek");
-  draft.applyDiscoveredModels(
-    [
-      {
-        modelKey: "deepseek-flash",
-        displayName: "Remote DS",
-        capabilities: { text: true, image: false, pdf: false, video: false },
-        reasoning: false,
-        thinkingLevels: [],
-        thinkingLevelMap: null,
-        contextLimit: null,
-        maxTokens: null,
-      },
-    ],
-    "openai-completions",
-  );
+  draft.applyDiscoveredModels([
+    {
+      modelKey: "deepseek-flash",
+      displayName: "Remote DS",
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+      contextLimit: null,
+      maxTokens: null,
+    },
+  ]);
   const remote = draft.models().find((model) => model.modelKey === "deepseek-flash")!;
   draft.setModelEnabled(remote.id, true);
   const manual = draft.addManualModel({
     modelKey: "manual-local",
     displayNameOverride: "Local",
-    apiTypeOverride: "openai-responses",
+    apiOverride: "openai-responses",
     enabled: true,
   });
   draft.updateModel({
     id: remote.id,
     displayNameOverride: "User DS",
-    apiTypeOverride: "openai-completions",
+    apiOverride: "openai-completions",
     capabilities: { text: true, image: false, pdf: false, video: false },
     contextLimit: 222_000,
     maxTokens: 12_000,
   });
 
-  draft.applyDiscoveredModels([], "openai-completions");
+  draft.applyDiscoveredModels([]);
 
   const keptRemote = draft.models().find((model) => model.id === remote.id)!;
   const keptManual = draft.models().find((model) => model.id === manual.id)!;
   expect(keptRemote.syncStatus).toBe("missing");
   expect(keptRemote.displayNameOverride).toBe("User DS");
-  expect(keptRemote.apiTypeOverride).toBe("openai-completions");
+  expect(keptRemote.apiOverride).toBe("openai-completions");
   expect(keptRemote.capabilities).toEqual({
     text: true,
     image: false,
@@ -325,46 +327,40 @@ test("provider channels: an empty remote list marks remote models missing and ke
   expect(keptRemote.contextLimit).toBe(222_000);
   expect(keptRemote.maxTokens).toBe(12_000);
   expect(keptManual.syncStatus).toBe("active");
-  expect(keptManual.apiTypeOverride).toBe("openai-responses");
+  expect(keptManual.apiOverride).toBe("openai-responses");
 });
 test("provider channels: resync keeps saved capabilities and limits when remote changes", () => {
   const draft = createChannelDraft("deepseek");
   const thinking = { reasoning: false, thinkingLevels: [], thinkingLevelMap: null };
-  draft.applyDiscoveredModels(
-    [
-      {
-        modelKey: "stable-model",
-        displayName: "Stable",
-        capabilities: { text: true, image: false, pdf: false, video: false },
-        ...thinking,
-        contextLimit: 64_000,
-        maxTokens: 512,
-      },
-    ],
-    "openai-completions",
-  );
+  draft.applyDiscoveredModels([
+    {
+      modelKey: "stable-model",
+      displayName: "Stable",
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      ...thinking,
+      contextLimit: 64_000,
+      maxTokens: 512,
+    },
+  ]);
   const model = draft.models()[0]!;
   draft.updateModel({
     id: model.id,
     displayNameOverride: "Saved",
-    apiTypeOverride: null,
+    apiOverride: null,
     capabilities: { text: true, image: true, pdf: true, video: false },
     contextLimit: 64_000,
     maxTokens: 512,
   });
-  draft.applyDiscoveredModels(
-    [
-      {
-        modelKey: "stable-model",
-        displayName: "Changed remotely",
-        capabilities: { text: true, image: false, pdf: false, video: false },
-        ...thinking,
-        contextLimit: 999_000,
-        maxTokens: 9_999,
-      },
-    ],
-    "openai-completions",
-  );
+  draft.applyDiscoveredModels([
+    {
+      modelKey: "stable-model",
+      displayName: "Changed remotely",
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      ...thinking,
+      contextLimit: 999_000,
+      maxTokens: 9_999,
+    },
+  ]);
   const kept = draft.models()[0]!;
   expect(kept.id).toBe(model.id);
   expect(kept.displayName).toBe("Changed remotely");
@@ -379,32 +375,29 @@ test("provider channels: manual model with the same ID survives rediscovery with
   const manual = draft.addManualModel({
     modelKey: "same-model",
     displayNameOverride: "Manual",
-    apiTypeOverride: "openai-completions",
+    apiOverride: "openai-completions",
     enabled: true,
   });
   draft.updateModel({
     id: manual.id,
     displayNameOverride: "Manual",
-    apiTypeOverride: "openai-completions",
+    apiOverride: "openai-completions",
     capabilities: { text: true, image: true, pdf: false, video: false },
     contextLimit: 10_000,
     maxTokens: 512,
   });
-  draft.applyDiscoveredModels(
-    [
-      {
-        modelKey: "same-model",
-        displayName: "Remote",
-        capabilities: { text: true, image: false, pdf: false, video: false },
-        reasoning: false,
-        thinkingLevels: [],
-        thinkingLevelMap: null,
-        contextLimit: 20_000,
-        maxTokens: 2_000,
-      },
-    ],
-    "openai-completions",
-  );
+  draft.applyDiscoveredModels([
+    {
+      modelKey: "same-model",
+      displayName: "Remote",
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+      contextLimit: 20_000,
+      maxTokens: 2_000,
+    },
+  ]);
   expect(draft.models().filter((model) => model.modelKey === "same-model")).toHaveLength(1);
   const kept = draft.models()[0]!;
   expect(kept.id).toBe(manual.id);

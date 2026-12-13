@@ -135,7 +135,7 @@ test("quick history: group multi-card translations and restore with no request o
     clock: {},
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -235,7 +235,7 @@ test("quick history: discard a late translation when a saved action replaces the
     clock: {},
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -618,7 +618,7 @@ test("alignment settings: existing result clears preview and highlight without r
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -701,7 +701,7 @@ test("alignment settings: collapse, expand, and Markdown toggle reuse the settle
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -775,7 +775,7 @@ test("alignment settings: pending enable download keeps complete translation usa
     clock: {},
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -825,7 +825,7 @@ test("alignment settings: unaligned semantic result stays visible without rule f
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -870,7 +870,7 @@ test("quick window: the Markdown toggle reformats all results without retranslat
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -949,7 +949,7 @@ test("quick window fits cards and translation content within the display work ar
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -1088,7 +1088,7 @@ test("desktop: quick window pins, survives focus switch, resets pin on close, an
 
 test("desktop: quick window Language menu overlay does not trigger blur dismissal and Escape dismisses menu before closing window", async () => {
   const seeded = makeSeedStorage({
-    channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+    channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
     models: [makeModel({ enabled: true })],
     credentials: { "ch-openai": "sk-test" },
   });
@@ -2293,7 +2293,7 @@ test("selection controller: OCR overlay ignores a shortcut and drops a pending r
 
 test("double copy: shell seam delivers copied text to a newly mounted popup, translates with Auto-translate off, keeps typing opt-in, and handles worker failure", async () => {
   const seeded = makeSeedStorage({
-    channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+    channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
     models: [makeModel({ enabled: true })],
     credentials: { "ch-openai": "sk-test" },
   });
@@ -2425,7 +2425,7 @@ test("quick window: reopening preserves completed and background in-flight trans
     clock: {},
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -2475,7 +2475,7 @@ test("quick window fits a short copied translation after closing a taller result
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -2542,11 +2542,11 @@ function ocrSeed(extra: Record<string, string> = {}) {
   return {
     ...makeSeedStorage({
       channels: [
-        makeChannel({ id: "ch-1", adapterId: "openai-completions", enabled: true }),
+        makeChannel({ id: "ch-1", defaultApi: "openai-completions", enabled: true }),
         makeChannel({
           id: "ch-vision",
           presetId: "openai",
-          adapterId: "openai-responses",
+          defaultApi: "openai-responses",
           baseUrl: "https://vision.example.com/v1",
           sortOrder: 1,
           enabled: true,
@@ -2603,7 +2603,7 @@ test("selection translate: waits for the selection, then translates once with Au
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -2639,7 +2639,7 @@ test("selection translate: waits for the selection, then translates once with Au
 
 test("selection feedback: an empty selection shows why and keeps the draft, results, and pin", async () => {
   const seeded = makeSeedStorage({
-    channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+    channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
     models: [makeModel({ enabled: true })],
     credentials: { "ch-openai": "sk-test" },
   });
@@ -2998,7 +2998,7 @@ test("selection hint activation: a drag release shows one button and only a clic
     clock: {},
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -4168,7 +4168,7 @@ test("quick window: back-translation respects Markdown toggle without retranslat
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -4222,7 +4222,7 @@ test("quick window: back-translation adds no height when closed, fits open conte
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -4301,7 +4301,7 @@ test("quick anki: adds only the pressed card and blocks a second write", async (
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -4481,7 +4481,7 @@ async function expectQuickAnkiHidden(savedBinding: string) {
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -4587,7 +4587,7 @@ test("quick anki: a duplicate write is not marked added", async () => {
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -4698,7 +4698,7 @@ test("capability desktop: Automatic language detection uses the saved detector a
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -4838,7 +4838,7 @@ test("alignment window: collapsed Markdown preview opens a sentence popover that
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),
@@ -4924,13 +4924,13 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
           makeChannel({
             id: "ch-1",
             presetId: "openai",
-            adapterId: "openai-completions",
+            defaultApi: "openai-completions",
             enabled: true,
           }),
           makeChannel({
             id: "ch-dict",
             displayName: "Dict AI",
-            adapterId: "openai-completions",
+            defaultApi: "openai-completions",
             baseUrl: dictBaseUrl,
             enabled: true,
           }),
@@ -4940,14 +4940,12 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
             id: "m-1",
             providerId: "ch-1",
             modelKey: "gpt-4o",
-            sourceAdapterId: "openai-completions",
             enabled: true,
           }),
           makeModel({
             id: "m-dict",
             providerId: "ch-dict",
             modelKey: "gpt-4.1-mini",
-            sourceAdapterId: "openai-completions",
             enabled: true,
           }),
         ],
@@ -5439,13 +5437,13 @@ function dictionaryAnkiStorage(wordbookEnabled: boolean, dictBaseUrl: string) {
         makeChannel({
           id: "ch-1",
           presetId: "openai",
-          adapterId: "openai-completions",
+          defaultApi: "openai-completions",
           enabled: true,
         }),
         makeChannel({
           id: "ch-dict",
           displayName: "Dict AI",
-          adapterId: "openai-completions",
+          defaultApi: "openai-completions",
           baseUrl: dictBaseUrl,
           enabled: true,
         }),
@@ -5455,14 +5453,12 @@ function dictionaryAnkiStorage(wordbookEnabled: boolean, dictBaseUrl: string) {
           id: "m-1",
           providerId: "ch-1",
           modelKey: "gpt-4o",
-          sourceAdapterId: "openai-completions",
           enabled: true,
         }),
         makeModel({
           id: "m-dict",
           providerId: "ch-dict",
           modelKey: "gpt-4.1-mini",
-          sourceAdapterId: "openai-completions",
           enabled: true,
         }),
       ],
@@ -6008,7 +6004,7 @@ test("quick keep-alive: closing via button returns focus to source editor on reo
     ...viewport,
     storage: {
       ...makeSeedStorage({
-        channels: [makeChannel({ adapterId: "openai-completions", enabled: true })],
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
         models: [makeModel({ enabled: true })],
         credentials: { "ch-openai": "sk-test" },
       }),

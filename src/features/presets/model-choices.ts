@@ -9,7 +9,7 @@ import {
   isEffectiveProtocolSupported,
   resolveEffectiveCapabilities,
   resolveEffectiveDisplayName,
-  resolveEffectiveApiType,
+  resolveEffectiveApi,
   type ModelPurpose,
 } from "../models/model-helpers";
 import { modelsStore } from "../models/store";
@@ -87,7 +87,7 @@ export function resolveModelThinkingLevelInfo(modelId: string): ModelThinkingLev
   return {
     known: true,
     levels: selectableThinkingLevels(model, {
-      protocolId: resolveEffectiveApiType(model, channel.adapterId),
+      api: resolveEffectiveApi(model, channel.defaultApi),
       providerTypeId: channel.presetId,
       baseUrl: channel.baseUrl,
       modelId: model.modelKey,

@@ -5,6 +5,7 @@ import {
   MODELS_STORAGE_KEY,
   PROVIDERS_STORAGE_KEY,
 } from "./store";
+import type { Api } from "@earendil-works/pi-ai";
 import type { ProviderChannel } from "../../modules/ai/contracts/channel";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
 import {
@@ -71,13 +72,13 @@ test("provider channels: rail subtitle shows the provider, not the API type", as
     id: "ch-openai",
     presetId: "openai",
     displayName: "Work",
-    adapterId: "openai-completions",
+    defaultApi: "openai-completions",
   });
   const deepseek = makeChannel({
     id: "ch-deepseek",
     presetId: "deepseek",
     displayName: "Proxied",
-    adapterId: "anthropic-messages",
+    defaultApi: "anthropic-messages",
     enabled: false,
     sortOrder: 1,
   });
@@ -103,7 +104,7 @@ test("provider channels: repeated saved channel switches isolate connection fiel
     id: "ch-deepseek",
     presetId: "deepseek",
     displayName: "DeepSeek Main",
-    adapterId: "openai-completions",
+    defaultApi: "openai-completions",
     baseUrl: "https://api.deepseek.com",
     hasCredential: false,
     sortOrder: 1,
@@ -118,7 +119,6 @@ test("provider channels: repeated saved channel switches isolate connection fiel
           id: "m-deepseek",
           providerId: deepseek.id,
           modelKey: "deepseek-chat",
-          sourceAdapterId: "openai-completions",
         }),
       ],
       credentials: { [openai.id]: "sk-openai" },
@@ -583,22 +583,27 @@ test("provider channels: saved channel editor filters model overrides and preser
     id: "ch-saved-openai",
     presetId: "openai",
     displayName: "Saved OpenAI",
-    adapterId: "openai-responses",
+    defaultApi: "openai-responses",
   });
-  const inheritedFromChatSource = makeModel({
+  const inherited = makeModel({
     id: "m-inherited",
     providerId: channel.id,
     modelKey: "gpt-4.1",
-    sourceAdapterId: "openai-completions",
-    apiTypeOverride: null,
+    apiOverride: null,
+    enabled: true,
+  });
+  const explicitFixed = makeModel({
+    id: "m-explicit-fixed",
+    providerId: channel.id,
+    modelKey: "gpt-4.1-mini",
+    apiOverride: "openai-responses",
     enabled: true,
   });
   const overriddenModel = makeModel({
     id: "m-overridden",
     providerId: channel.id,
     modelKey: "gpt-4o-mini",
-    sourceAdapterId: "openai-responses",
-    apiTypeOverride: "openai-completions",
+    apiOverride: "openai-completions",
     enabled: true,
   });
 
@@ -606,12 +611,13 @@ test("provider channels: saved channel editor filters model overrides and preser
     ...viewport,
     storage: makeSeedStorage({
       channels: [channel],
-      models: [inheritedFromChatSource, overriddenModel],
+      models: [inherited, explicitFixed, overriddenModel],
       credentials: { [channel.id]: "sk-dummy-openai" },
     }),
   });
 
   expect(app.shows("id:model-row-gpt-4.1 >> text:Default (OpenAI Responses)")).toBe(true);
+  expect(app.shows("id:model-row-gpt-4.1-mini >> text:OpenAI Responses")).toBe(true);
   expect(app.shows("id:model-row-gpt-4o-mini >> text:OpenAI Chat Completions")).toBe(true);
 
   await app.press("id:configure-model-gpt-4o-mini");
@@ -634,6 +640,7 @@ test("provider channels: saved channel editor filters model overrides and preser
   await app.waitUntil(() => !app.shows("id:save-channel-button"));
 
   expect(app.shows("id:model-row-gpt-4.1 >> text:Default (OpenAI Chat Completions)")).toBe(true);
+  expect(app.shows("id:model-row-gpt-4.1-mini >> text:OpenAI Responses")).toBe(true);
   expect(app.shows("id:model-row-gpt-4o-mini >> text:Default (OpenAI Chat Completions)")).toBe(
     true,
   );
@@ -645,6 +652,7 @@ test("provider channels: saved channel editor filters model overrides and preser
   expect(reopened.shows("id:model-row-gpt-4.1 >> text:Default (OpenAI Chat Completions)")).toBe(
     true,
   );
+  expect(reopened.shows("id:model-row-gpt-4.1-mini >> text:OpenAI Responses")).toBe(true);
   expect(reopened.shows("id:model-row-gpt-4o-mini >> text:Default (OpenAI Chat Completions)")).toBe(
     true,
   );
@@ -733,7 +741,7 @@ test("provider channels: dirty saved editor tests and fetches with keep, replace
     id: "ch-dirty-saved",
     presetId: "openai",
     displayName: "Dirty Saved",
-    adapterId: "openai-completions",
+    defaultApi: "openai-completions",
     baseUrl: "https://api.openai.com/v1",
     hasCredential: true,
   });
@@ -829,7 +837,7 @@ test("provider channels: resync preserves one configured model per ID", async ()
     id: "ch-deepseek",
     presetId: "deepseek",
     displayName: "DeepSeek",
-    adapterId: "openai-completions",
+    defaultApi: "openai-completions",
     baseUrl: "https://api.deepseek.com",
   });
 
@@ -893,14 +901,13 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
     id: "ch-deepseek",
     presetId: "deepseek",
     displayName: "DeepSeek",
-    adapterId: "openai-completions",
+    defaultApi: "openai-completions",
     baseUrl: "https://api.deepseek.com",
   });
   const seededChat = makeModel({
     id: "m-ds-chat",
     providerId: deepseek.id,
     modelKey: "deepseek-chat",
-    sourceAdapterId: "openai-completions",
     origin: "remote",
     syncStatus: "active",
     enabled: true,
@@ -910,7 +917,6 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
     id: "m-ds-legacy",
     providerId: deepseek.id,
     modelKey: "legacy-ds",
-    sourceAdapterId: "openai-completions",
     origin: "remote",
     syncStatus: "active",
     enabled: false,
@@ -920,7 +926,6 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
     id: "m-ds-manual",
     providerId: deepseek.id,
     modelKey: "manual-custom",
-    sourceAdapterId: "openai-completions",
     origin: "manual",
     syncStatus: "active",
     enabled: true,
@@ -1149,7 +1154,7 @@ test("provider channels: channel switch retains draft until discard", async () =
     id: "ch-anthropic",
     presetId: "anthropic",
     displayName: "Anthropic Main",
-    adapterId: "anthropic-messages",
+    defaultApi: "anthropic-messages",
     baseUrl: "https://api.anthropic.com",
   });
 
@@ -1434,14 +1439,14 @@ test("provider channels: editing or switching while a sync runs keeps the stored
           id: "ch-openai",
           presetId: "openai",
           displayName: "OpenAI Main",
-          adapterId: "openai-responses",
+          defaultApi: "openai-responses",
           baseUrl: "https://api.openai.com/v1",
         }),
         makeChannel({
           id: "ch-anthropic",
           presetId: "anthropic",
           displayName: "Anthropic Main",
-          adapterId: "anthropic-messages",
+          defaultApi: "anthropic-messages",
           baseUrl: "https://api.anthropic.com",
         }),
       ],
@@ -1450,7 +1455,6 @@ test("provider channels: editing or switching while a sync runs keeps the stored
           id: "m-oai-keep",
           providerId: "ch-openai",
           modelKey: "gpt-4.1",
-          sourceAdapterId: "openai-responses",
           enabled: true,
           displayName: "GPT-4.1",
         }),
@@ -1950,7 +1954,7 @@ test("provider channels: official Pi facts seed capabilities and limits before m
     id: "ch-catalog",
     presetId: "openai",
     displayName: "Catalog Sync",
-    adapterId: "openai-completions",
+    defaultApi: "openai-completions",
     baseUrl: "https://api.openai.com/v1",
   });
 
@@ -1994,7 +1998,7 @@ test("provider channels: sync succeeds when the models.dev catalog is unreachabl
     id: "ch-offline-catalog",
     presetId: "deepseek",
     displayName: "Catalog Offline",
-    adapterId: "openai-completions",
+    defaultApi: "openai-completions",
     baseUrl: "https://api.deepseek.com",
   });
 
@@ -2026,7 +2030,7 @@ test("provider channels: a manual model inherits models.dev facts without callin
     id: "ch-manual-facts",
     presetId: "anthropic",
     displayName: "Anthropic",
-    adapterId: "anthropic-messages",
+    defaultApi: "anthropic-messages",
     baseUrl: "https://api.anthropic.com",
   });
 
@@ -2067,7 +2071,7 @@ test("ai workspace: unknown provider remains visible without requests", async ()
     id: "ch-ghost",
     presetId: "example:missing",
     displayName: "Legacy Proxy",
-    adapterId: "openai-completions",
+    defaultApi: "openai-completions",
   });
   const app = await openModels({
     ...viewport,
@@ -2104,7 +2108,7 @@ test("ai workspace: unknown default protocol is corrected with a registered choi
     id: "ch-legacy",
     presetId: "anthropic",
     displayName: "Legacy Claude",
-    adapterId: "example:missing",
+    defaultApi: "example:missing" as Api,
     baseUrl: "https://api.anthropic.com",
   });
   const app = await openModels({
@@ -2139,7 +2143,7 @@ test("ai workspace: unknown model override keeps records and blocks only that sa
     id: "m-broken",
     providerId: channel.id,
     modelKey: "gpt-4o",
-    apiTypeOverride: "example:missing",
+    apiOverride: "example:missing" as Api,
     enabled: true,
   });
   const app = await openModels({
@@ -2174,26 +2178,88 @@ test("ai workspace: unknown model override keeps records and blocks only that sa
   expect(app.requests()).toHaveLength(0);
 });
 
-test("ai workspace: unknown discovery source never blocks operations", async () => {
-  const channel = makeChannel();
-  const model = makeModel({
-    id: "m-legacy-source",
+test("provider channels: reload and resync preserve inherited, explicit, and unsupported overrides without rewriting to Chat", async () => {
+  const unsupportedApi = "example:missing" as Api;
+  const channel = makeChannel({
+    id: "ch-reload-resync",
+    presetId: "openai",
+    displayName: "Reload OpenAI",
+    defaultApi: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+  });
+  const inherited = makeModel({
+    id: "m-reload-inherited",
     providerId: channel.id,
-    modelKey: "gpt-4o",
-    sourceAdapterId: "example:missing-source",
+    modelKey: "gpt-4.1",
+    apiOverride: null,
     enabled: true,
   });
+  const explicit = makeModel({
+    id: "m-reload-explicit",
+    providerId: channel.id,
+    modelKey: "gpt-4.1-mini",
+    apiOverride: "openai-completions",
+    enabled: true,
+  });
+  const unsupported = makeModel({
+    id: "m-reload-unsupported",
+    providerId: channel.id,
+    modelKey: "gpt-4o",
+    apiOverride: unsupportedApi,
+    enabled: true,
+  });
+
   const app = await openModels({
     ...viewport,
     storage: makeSeedStorage({
       channels: [channel],
-      models: [model],
+      models: [inherited, explicit, unsupported],
       credentials: { [channel.id]: "sk-openai" },
     }),
+    network: {
+      [MODELS_DEV_REQUEST]: { status: 404, body: {} },
+      "GET https://api.openai.com/v1/models": {
+        status: 200,
+        body: {
+          data: [{ id: "gpt-4.1" }, { id: "gpt-4.1-mini" }, { id: "gpt-4o" }],
+        },
+      },
+    },
   });
 
-  await app.waitFor("id:model-row-gpt-4o");
-  expect(app.shows("id:unsupported-configuration-alert")).toBe(false);
-  expect(app.enabled("id:get-models-button")).toBe(true);
-  expect(app.texts()).toContain("Default (OpenAI Responses)");
+  await app.waitFor("id:unsupported-configuration-alert");
+  expect(app.shows("id:model-row-gpt-4.1 >> text:Default (OpenAI Responses)")).toBe(true);
+  expect(app.shows("id:model-row-gpt-4.1-mini >> text:OpenAI Chat Completions")).toBe(true);
+  expect(app.shows("id:model-row-gpt-4o >> text:example:missing")).toBe(true);
+
+  await app.press("id:get-models-button");
+  await app.waitUntil(() => providerRequests(app).length === 1);
+
+  await app.press("id:connection-adapter-select");
+  await app.waitFor("role:option[OpenAI Chat Completions]");
+  await app.press("role:option[OpenAI Chat Completions]");
+  await app.press("id:save-channel-button");
+  await app.waitUntil(() => !app.shows("id:save-channel-button"));
+
+  const savedModels = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  expect(savedModels).toHaveLength(3);
+  for (const item of savedModels) {
+    expect(Object.prototype.hasOwnProperty.call(item, "sourceAdapterId")).toBe(false);
+  }
+  expect(savedModels.find((m) => m.modelKey === "gpt-4.1")?.apiOverride).toBeNull();
+  expect(savedModels.find((m) => m.modelKey === "gpt-4.1-mini")?.apiOverride).toBe(
+    "openai-completions",
+  );
+  expect(savedModels.find((m) => m.modelKey === "gpt-4o")?.apiOverride).toBe(unsupportedApi);
+
+  const reopened = await openModels({
+    ...viewport,
+    storage: app.storage(),
+  });
+  await reopened.waitFor("id:unsupported-configuration-alert");
+  expect(reopened.shows("id:model-row-gpt-4.1 >> text:Default (OpenAI Chat Completions)")).toBe(
+    true,
+  );
+  expect(reopened.shows("id:model-row-gpt-4.1-mini >> text:OpenAI Chat Completions")).toBe(true);
+  expect(reopened.shows("id:model-row-gpt-4o >> text:example:missing")).toBe(true);
 });

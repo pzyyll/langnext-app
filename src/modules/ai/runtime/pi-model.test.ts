@@ -10,7 +10,7 @@ test("Pi isolates credentials and roots for two channels with the same manual Ch
   const routes = ["one", "two"].map((id) =>
     resolvePiModel({
       providerTypeId: "openai",
-      protocolId: "openai-completions",
+      api: "openai-completions",
       baseUrl: `https://proxy.test/${id}/v1/`,
       credential: `key-${id}`,
       modelId: "manual",
@@ -43,7 +43,7 @@ test("Pi requires a configured key even for local Chat gateways", () => {
   expect(() =>
     resolvePiModel({
       providerTypeId: "custom",
-      protocolId: "openai-completions",
+      api: "openai-completions",
       baseUrl: "http://localhost:11434/v1",
       credential: "  ",
       modelId: "local",
@@ -54,7 +54,7 @@ test("Pi requires a configured key even for local Chat gateways", () => {
 test("Pi keeps the explicit model limit and official DeepSeek Chat compatibility", () => {
   const { model } = resolvePiModel({
     providerTypeId: "deepseek",
-    protocolId: "openai-completions",
+    api: "openai-completions",
     baseUrl: null,
     credential: "key",
     modelId: "deepseek-flash",
@@ -70,7 +70,7 @@ test("Pi keeps the explicit model limit and official DeepSeek Chat compatibility
 test("Pi hides private server diagnostics in successful HTTP streams", async () => {
   const { model, models } = resolvePiModel({
     providerTypeId: "custom",
-    protocolId: "openai-completions",
+    api: "openai-completions",
     baseUrl: "https://proxy.test/v1",
     credential: "key",
     modelId: "manual",
@@ -91,7 +91,7 @@ test("Pi retains the HTTP category without passing remote error text to the call
   const errors: string[] = [];
   const { model, models } = resolvePiModel({
     providerTypeId: "custom",
-    protocolId: "openai-completions",
+    api: "openai-completions",
     baseUrl: "https://proxy.test/v1",
     credential: "key",
     modelId: "manual",
@@ -185,7 +185,7 @@ test("Pi delegates to official Providers with their real model facts", async () 
       name: "OpenAI Responses",
       input: {
         providerTypeId: "openai",
-        protocolId: "openai-responses",
+        api: "openai-responses",
         baseUrl: null,
         credential: "sk-openai",
       } as const,
@@ -202,7 +202,7 @@ test("Pi delegates to official Providers with their real model facts", async () 
       name: "DeepSeek Chat",
       input: {
         providerTypeId: "deepseek",
-        protocolId: "openai-completions",
+        api: "openai-completions",
         baseUrl: null,
         credential: "sk-deepseek",
       } as const,
@@ -223,7 +223,7 @@ test("Pi delegates to official Providers with their real model facts", async () 
       name: "Anthropic Messages",
       input: {
         providerTypeId: "anthropic",
-        protocolId: "anthropic-messages",
+        api: "anthropic-messages",
         baseUrl: null,
         credential: "sk-anthropic",
       } as const,
@@ -240,7 +240,7 @@ test("Pi delegates to official Providers with their real model facts", async () 
       name: "Google GenerateContent",
       input: {
         providerTypeId: "gemini",
-        protocolId: "google-generative-ai",
+        api: "google-generative-ai",
         baseUrl: null,
         credential: "AIza-google",
       } as const,
@@ -286,7 +286,7 @@ test("Pi keeps a same-name gateway on its own root and preserves credential isol
   const calls: string[] = [];
   const { model, models } = resolvePiModel({
     providerTypeId: "openai",
-    protocolId: "openai-responses",
+    api: "openai-responses",
     baseUrl: "https://relay.example.test/v1",
     credential: "relay-secret",
     modelId: "gpt-4.1",
@@ -305,7 +305,7 @@ test("Pi keeps two official channels with the same model isolated under concurre
   const make = (credential: string) =>
     resolvePiModel({
       providerTypeId: "openai",
-      protocolId: "openai-responses",
+      api: "openai-responses",
       baseUrl: null,
       credential,
       modelId: "gpt-4.1",
@@ -334,7 +334,7 @@ test("Pi official Anthropic stream uses the saved effective max_tokens", async (
   const requests: Array<{ body: Record<string, unknown> }> = [];
   const { model, models } = resolvePiModel({
     providerTypeId: "anthropic",
-    protocolId: "anthropic-messages",
+    api: "anthropic-messages",
     baseUrl: null,
     credential: "sk-ant",
     modelId: "claude-haiku-4-5",
@@ -366,7 +366,7 @@ test("Pi separates thinkingMode default from explicit off in payload policy", as
   const makeRoute = (thinkingMode: "default" | "off", sink: Array<Record<string, unknown>>) =>
     resolvePiModel({
       providerTypeId: "deepseek",
-      protocolId: "openai-completions",
+      api: "openai-completions",
       baseUrl: null,
       credential: "sk-ds",
       modelId: "deepseek-v4-pro",
@@ -404,7 +404,7 @@ test("Pi separates thinkingMode default from explicit off in payload policy", as
 test("Pi uses technical fallbacks and omits catalog thinkingLevelMap when saved modelFacts leave them null", () => {
   const { model: antModel } = resolvePiModel({
     providerTypeId: "anthropic",
-    protocolId: "anthropic-messages",
+    api: "anthropic-messages",
     baseUrl: null,
     credential: "sk-ant",
     modelId: "claude-haiku-4-5",
@@ -424,7 +424,7 @@ test("Pi uses technical fallbacks and omits catalog thinkingLevelMap when saved 
 
   const { model: dsModel } = resolvePiModel({
     providerTypeId: "deepseek",
-    protocolId: "openai-completions",
+    api: "openai-completions",
     baseUrl: null,
     credential: "sk-ds",
     modelId: "deepseek-v4-pro",

@@ -21,8 +21,8 @@ function exampleProvider(overrides: Partial<ProviderDefinition> = {}): ProviderD
   return {
     id: "example:provider",
     labelKey: "models.preset.custom",
-    allowedProtocolIds: ["example:protocol"],
-    defaultProtocolId: "example:protocol",
+    supportedApis: ["example:protocol"],
+    defaultApi: "example:protocol",
     defaultBaseUrl: "https://example.test/v1",
     catalogProviderId: null,
     ...overrides,
@@ -53,11 +53,11 @@ test("ai registry: accepts an external protocol and provider ID", () => {
 
   expect(registry.getProtocol("example:protocol")).toBe(protocol);
   expect(registry.getProvider("example:provider")).toEqual(provider);
-  expect(registry.getProvider("example:provider").defaultProtocolId).toBe("example:protocol");
+  expect(registry.getProvider("example:provider").defaultApi).toBe("example:protocol");
   expect(registry.listProtocols()).toEqual([protocol]);
   expect(registry.listProviders()).toEqual([provider]);
-  expect(registry.isProtocolAllowed("example:provider", "example:protocol")).toBe(true);
-  expect(registry.isProtocolAllowed("example:provider", "openai-completions")).toBe(false);
+  expect(registry.isApiSupported("example:provider", "example:protocol")).toBe(true);
+  expect(registry.isApiSupported("example:provider", "openai-completions")).toBe(false);
 });
 
 test("ai registry: lists definitions in registration order", () => {
@@ -67,15 +67,15 @@ test("ai registry: lists definitions in registration order", () => {
   registry.registerProvider(
     exampleProvider({
       id: "example:one",
-      allowedProtocolIds: ["example:first"],
-      defaultProtocolId: "example:first",
+      supportedApis: ["example:first"],
+      defaultApi: "example:first",
     }),
   );
   registry.registerProvider(
     exampleProvider({
       id: "example:two",
-      allowedProtocolIds: ["example:second"],
-      defaultProtocolId: "example:second",
+      supportedApis: ["example:second"],
+      defaultApi: "example:second",
     }),
   );
 
@@ -130,7 +130,7 @@ test("ai registry: unknown lookups fail explicitly", () => {
     t("ai.error.unknownProvider", { id: "example:missing" }),
   );
   expectInvalidRequest(
-    () => registry.isProtocolAllowed("example:missing", "example:protocol"),
+    () => registry.isApiSupported("example:missing", "example:protocol"),
     t("ai.error.unknownProvider", { id: "example:missing" }),
   );
 });
@@ -142,7 +142,7 @@ test("ai registry: rejects unknown protocol references", () => {
   expectInvalidRequest(
     () =>
       registry.registerProvider(
-        exampleProvider({ allowedProtocolIds: ["example:protocol", "example:missing"] }),
+        exampleProvider({ supportedApis: ["example:protocol", "example:missing"] }),
       ),
     t("ai.error.unknownProtocol", { id: "example:missing" }),
   );
@@ -154,11 +154,11 @@ test("ai registry: rejects an invalid default protocol and an empty allowlist", 
   registry.registerProtocol(exampleProtocol("example:other"));
 
   expectInvalidRequest(
-    () => registry.registerProvider(exampleProvider({ defaultProtocolId: "example:other" })),
+    () => registry.registerProvider(exampleProvider({ defaultApi: "example:other" })),
     t("ai.error.invalidProvider", { id: "example:provider" }),
   );
   expectInvalidRequest(
-    () => registry.registerProvider(exampleProvider({ allowedProtocolIds: [] })),
+    () => registry.registerProvider(exampleProvider({ supportedApis: [] })),
     t("ai.error.invalidProvider", { id: "example:provider" }),
   );
 });

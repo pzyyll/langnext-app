@@ -6,7 +6,6 @@ import { googleProvider } from "@earendil-works/pi-ai/providers/google";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import type { ProviderTypeId } from "../contracts/channel";
 import type { ModelFacts } from "../contracts/model";
-import type { ProtocolId } from "../contracts/protocol";
 
 export interface OfficialPiMatch {
   readonly provider: Provider;
@@ -15,7 +14,6 @@ export interface OfficialPiMatch {
 
 interface OfficialRoute {
   readonly providerTypeId: ProviderTypeId;
-  readonly protocolId: ProtocolId;
   readonly api: Api;
   readonly baseUrl: string;
   readonly makeProvider: () => Provider;
@@ -24,28 +22,24 @@ interface OfficialRoute {
 const ROUTES: readonly OfficialRoute[] = [
   {
     providerTypeId: "openai",
-    protocolId: "openai-responses",
     api: "openai-responses",
     baseUrl: "https://api.openai.com/v1",
     makeProvider: openaiProvider,
   },
   {
     providerTypeId: "deepseek",
-    protocolId: "openai-completions",
     api: "openai-completions",
     baseUrl: "https://api.deepseek.com",
     makeProvider: deepseekProvider,
   },
   {
     providerTypeId: "anthropic",
-    protocolId: "anthropic-messages",
     api: "anthropic-messages",
     baseUrl: "https://api.anthropic.com",
     makeProvider: anthropicProvider,
   },
   {
     providerTypeId: "gemini",
-    protocolId: "google-generative-ai",
     api: "google-generative-ai",
     baseUrl: "https://generativelanguage.googleapis.com",
     makeProvider: googleProvider,
@@ -74,17 +68,17 @@ function isOfficialRoot(route: OfficialRoute, baseUrl: string): boolean {
   return route.providerTypeId === "gemini" && actual === `${expected}/v1beta`;
 }
 
-/** Returns the official Provider only when provider, protocol, root and model API all match. */
+/** Returns the official Provider only when provider, api, root and model API all match. */
 export function resolveOfficialPiProvider(input: {
   providerTypeId: ProviderTypeId;
-  protocolId: ProtocolId;
+  api: Api;
   baseUrl: string;
   modelId: string;
 }): OfficialPiMatch | null {
   const route = ROUTES.find(
     (entry) =>
       entry.providerTypeId === input.providerTypeId &&
-      entry.protocolId === input.protocolId &&
+      entry.api === input.api &&
       isOfficialRoot(entry, input.baseUrl),
   );
   if (!route) return null;

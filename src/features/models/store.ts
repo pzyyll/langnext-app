@@ -14,7 +14,7 @@ import { createLogger } from "../../services/log";
 import { inspectBaseUrl } from "./connection";
 import {
   isEffectiveProtocolSupported,
-  resolveEffectiveApiType,
+  resolveEffectiveApi,
   resolveEffectiveCapabilities,
   type ModelPurpose,
 } from "./model-helpers";
@@ -108,6 +108,7 @@ function parseJsonArray<T>(raw: string | null): T[] {
 function normalizeStoredModel(raw: ProviderModel): ProviderModel {
   return {
     ...raw,
+    apiOverride: raw.apiOverride ?? null,
     contextLimit: typeof raw.contextLimit === "number" ? raw.contextLimit : null,
     maxTokens: typeof raw.maxTokens === "number" ? raw.maxTokens : null,
     reasoning: typeof raw.reasoning === "boolean" ? raw.reasoning : false,
@@ -217,7 +218,7 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
     if (!displayName) {
       throw new Error(t("models.error.displayNameRequired"));
     }
-    if (!aiRegistry.isProtocolAllowed(input.presetId, input.adapterId)) {
+    if (!aiRegistry.isApiSupported(input.presetId, input.defaultApi)) {
       throw new Error(t("models.error.unsupportedProtocol"));
     }
 
@@ -232,8 +233,8 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
     const inputModels = input.models ?? [];
     for (const model of inputModels) {
       if (
-        model.apiTypeOverride !== null &&
-        !aiRegistry.isProtocolAllowed(input.presetId, model.apiTypeOverride)
+        model.apiOverride !== null &&
+        !aiRegistry.isApiSupported(input.presetId, model.apiOverride)
       ) {
         throw new Error(t("models.error.unsupportedProtocol"));
       }
@@ -270,7 +271,7 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
       ? {
           ...alreadySaved,
           displayName,
-          adapterId: input.adapterId,
+          defaultApi: input.defaultApi,
           baseUrl: urlCheck.normalizedBaseUrl,
           hasCredential:
             tokenValue !== null
@@ -293,7 +294,7 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
           id: input.id,
           presetId: input.presetId,
           displayName,
-          adapterId: input.adapterId,
+          defaultApi: input.defaultApi,
           baseUrl: urlCheck.normalizedBaseUrl,
           hasCredential: tokenValue !== null,
           enabled: input.enabled,
@@ -309,7 +310,7 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
     const channelNeedsWrite =
       alreadySaved === null ||
       alreadySaved.displayName !== displayName ||
-      alreadySaved.adapterId !== input.adapterId ||
+      alreadySaved.defaultApi !== input.defaultApi ||
       alreadySaved.baseUrl !== urlCheck.normalizedBaseUrl ||
       alreadySaved.enabled !== input.enabled ||
       alreadySaved.hasCredential !== channelRecord.hasCredential ||
@@ -406,7 +407,7 @@ export async function updateChannel(input: UpdateChannelInput): Promise<Provider
     if (!displayName) {
       throw new Error(t("models.error.displayNameRequired"));
     }
-    if (!aiRegistry.isProtocolAllowed(current.presetId, input.adapterId)) {
+    if (!aiRegistry.isApiSupported(current.presetId, input.defaultApi)) {
       throw new Error(t("models.error.unsupportedProtocol"));
     }
 
@@ -441,7 +442,7 @@ export async function updateChannel(input: UpdateChannelInput): Promise<Provider
     const updated: ProviderChannel = {
       ...current,
       displayName,
-      adapterId: input.adapterId,
+      defaultApi: input.defaultApi,
       baseUrl: urlCheck.normalizedBaseUrl,
       hasCredential,
       enabled: input.enabled,
@@ -573,7 +574,7 @@ async function resolveConnectionRequestParams(
   action: "test" | "fetch",
 ): Promise<AiClientInput> {
   const provider = aiRegistry.getProvider(snapshot.presetId);
-  if (!provider.allowedProtocolIds.includes(snapshot.adapterId)) {
+  if (!provider.supportedApis.includes(snapshot.defaultApi)) {
     throw new Error(t("models.error.unsupportedProtocol"));
   }
 
@@ -608,7 +609,7 @@ async function resolveConnectionRequestParams(
 
   return {
     providerTypeId: snapshot.presetId,
-    protocolId: snapshot.adapterId,
+    api: snapshot.defaultApi,
     baseUrl: urlCheck.normalizedBaseUrl,
     credential,
   };
@@ -641,7 +642,6 @@ export async function syncChannelModels(
   }
 
   const input = await resolveConnectionRequestParams(snapshot, "fetch");
-  const syncAdapterId = input.protocolId;
 
   let discovered;
   try {
@@ -683,7 +683,6 @@ export async function syncChannelModels(
     const merged = mergeDiscoveredCatalog({
       existingChannelModels: channelModels,
       providerId,
-      sourceAdapterId: syncAdapterId,
       discovered: enriched,
       timestamp,
     });
@@ -736,10 +735,9 @@ export async function createManualModel(input: CreateManualModelInput): Promise<
       {
         providerId: input.providerId,
         presetId: channel.presetId,
-        defaultAdapterId: channel.adapterId,
         modelKey: input.modelKey,
         displayNameOverride: input.displayNameOverride ?? null,
-        apiTypeOverride: input.apiTypeOverride,
+        apiOverride: input.apiOverride,
         enabled: input.enabled,
         facts: input.facts ?? null,
       },
@@ -771,7 +769,7 @@ export async function updateModelConfig(input: UpdateModelConfigInput): Promise<
         id: input.id,
         presetId: channel.presetId,
         displayNameOverride: input.displayNameOverride ?? null,
-        apiTypeOverride: input.apiTypeOverride,
+        apiOverride: input.apiOverride,
         capabilities: input.capabilities,
         contextLimit: input.contextLimit,
         maxTokens: input.maxTokens,
@@ -855,7 +853,7 @@ export async function resolveSavedModelRequest(
     return { ok: false, reason: t("presets.model.reasonChannelDisabled") };
   }
 
-  const effectiveProtocol = resolveEffectiveApiType(model, channel.adapterId);
+  const effectiveApi = resolveEffectiveApi(model, channel.defaultApi);
   if (!isEffectiveProtocolSupported(channel, model, purpose)) {
     return { ok: false, reason: t("presets.model.reasonUnsupported") };
   }
@@ -893,7 +891,7 @@ export async function resolveSavedModelRequest(
     facts,
     connection: {
       providerTypeId: channel.presetId,
-      protocolId: effectiveProtocol,
+      api: effectiveApi,
       baseUrl: urlCheck.normalizedBaseUrl,
       credential,
       modelFacts: facts,

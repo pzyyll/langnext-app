@@ -26,7 +26,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
     providerSupported,
     currentDisplayName,
     currentEnabled,
-    currentAdapterId,
+    currentDefaultApi,
     currentBaseUrl,
     currentCredential,
     currentAllowInsecureHttp,
@@ -72,7 +72,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
     handleEditModelSubmit,
     handleToggleModelEnabled,
     handleDeleteModels,
-    handleProtocolChange,
+    handleApiChange,
     handleBaseUrlChange,
     handleCredentialChange,
     handleCredentialModeChange,
@@ -351,7 +351,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
               <ProviderSettingsHost
                 providerTypeId={currentPresetId()}
                 mode={isDraftMode() ? "draft" : "saved"}
-                protocolId={currentAdapterId()}
+                api={currentDefaultApi()}
                 baseUrl={currentBaseUrl()}
                 credential={currentCredential()}
                 hasSavedCredential={props.mode === "saved" && props.channel.hasCredential}
@@ -361,7 +361,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
                 allowInsecureHttp={currentAllowInsecureHttp()}
                 compact={compactLayout()}
                 disabled={saving()}
-                onProtocolChange={handleProtocolChange}
+                onApiChange={handleApiChange}
                 onBaseUrlChange={handleBaseUrlChange}
                 onCredentialChange={handleCredentialChange}
                 onCredentialModeChange={handleCredentialModeChange}
@@ -406,7 +406,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
       <EditModelDialog
         open={editingModel() !== null}
         presetId={currentPresetId()}
-        channelDefaultAdapterId={currentAdapterId()}
+        channelDefaultApi={currentDefaultApi()}
         channelBaseUrl={currentBaseUrl()}
         model={editingModel()}
         onOpenChange={(open) => {

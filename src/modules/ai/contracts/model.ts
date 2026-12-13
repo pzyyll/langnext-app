@@ -1,5 +1,4 @@
-import type { ProtocolId } from "./protocol";
-import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { Api, ModelThinkingLevel } from "@earendil-works/pi-ai";
 
 export interface CapabilityFlags {
   text: boolean;
@@ -34,13 +33,12 @@ export interface ProviderModel {
   id: string;
   providerId: string;
   modelKey: string;
-  sourceAdapterId: ProtocolId;
   origin: ProviderModelOrigin;
   syncStatus: ProviderModelSyncStatus;
   enabled: boolean;
   displayName: string | null;
   displayNameOverride: string | null;
-  apiTypeOverride: ProtocolId | null;
+  apiOverride: Api | null;
   capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;

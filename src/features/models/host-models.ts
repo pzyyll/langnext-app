@@ -32,7 +32,7 @@ export function toResolvedModelRoute(resolved: SavedModelRequestResolution): Res
     ...(resolved.facts ? { facts: resolved.facts } : {}),
     connection: {
       providerTypeId: resolved.connection.providerTypeId,
-      protocolId: resolved.connection.protocolId,
+      api: resolved.connection.api,
       baseUrl: resolved.connection.baseUrl,
       credential: resolved.connection.credential,
       ...(resolved.connection.modelFacts ? { facts: resolved.connection.modelFacts } : {}),
@@ -43,7 +43,7 @@ export function toResolvedModelRoute(resolved: SavedModelRequestResolution): Res
 export function toAiClientInput(connection: ModelConnectionRoute): AiClientInput {
   return {
     providerTypeId: connection.providerTypeId as AiClientInput["providerTypeId"],
-    protocolId: connection.protocolId as AiClientInput["protocolId"],
+    api: connection.api as AiClientInput["api"],
     baseUrl: connection.baseUrl,
     credential: connection.credential,
     ...(connection.facts ? { modelFacts: connection.facts } : {}),

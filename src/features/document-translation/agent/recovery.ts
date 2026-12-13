@@ -92,7 +92,7 @@ export function modelFingerprint(model: CreateAgentModelOptions): string {
   return sha256([
     JSON.stringify({
       providerTypeId: model.providerTypeId,
-      protocolId: model.protocolId,
+      api: model.api,
       baseUrl: model.baseUrl,
       modelId: model.modelId,
       temperature: model.temperature ?? null,

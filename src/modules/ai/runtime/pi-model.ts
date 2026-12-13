@@ -237,7 +237,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
 
   const official = resolveOfficialPiProvider({
     providerTypeId: options.providerTypeId,
-    protocolId: protocol.id,
+    api: protocol.id,
     baseUrl,
     modelId: id,
   });

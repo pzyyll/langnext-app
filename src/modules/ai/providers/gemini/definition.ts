@@ -9,8 +9,8 @@ import { GEMINI_INTERACTIONS_API } from "../../protocols/gemini/shared";
 export const geminiProvider: ProviderDefinition = {
   id: "gemini",
   labelKey: "models.preset.gemini",
-  allowedProtocolIds: [GEMINI_INTERACTIONS_API, "google-generative-ai"],
-  defaultProtocolId: GEMINI_INTERACTIONS_API,
+  supportedApis: [GEMINI_INTERACTIONS_API, "google-generative-ai"],
+  defaultApi: GEMINI_INTERACTIONS_API,
   defaultBaseUrl: "https://generativelanguage.googleapis.com",
   catalogProviderId: "google",
 };

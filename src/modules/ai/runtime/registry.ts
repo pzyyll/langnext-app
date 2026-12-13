@@ -1,3 +1,4 @@
+import type { Api } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import { getIntegrationRegistry } from "../../../framework/integrations/registry";
 import type { ProviderTypeId } from "../contracts/channel";
@@ -13,7 +14,7 @@ export interface AiRegistry {
   getProvider(id: ProviderTypeId): ProviderDefinition;
   listProtocols(): ProtocolDefinition[];
   listProviders(): ProviderDefinition[];
-  isProtocolAllowed(providerTypeId: ProviderTypeId, protocolId: ProtocolId): boolean;
+  isApiSupported(providerTypeId: ProviderTypeId, api: Api): boolean;
 }
 
 function invalidRequest(message: string): ProviderProtocolError {
@@ -72,16 +73,16 @@ export function createAiRegistry(): AiRegistry {
       throw invalidRequest(t("ai.error.duplicateModule", { id }));
     }
 
-    const allowed = definition.allowedProtocolIds;
+    const allowed = definition.supportedApis;
     if (!Array.isArray(allowed) || allowed.length === 0) {
       throw invalidProvider(id);
     }
-    for (const protocolId of allowed) {
-      if (!protocols.has(protocolId)) {
-        throw invalidRequest(t("ai.error.unknownProtocol", { id: protocolId }));
+    for (const api of allowed) {
+      if (!protocols.has(api)) {
+        throw invalidRequest(t("ai.error.unknownProtocol", { id: api }));
       }
     }
-    if (!allowed.includes(definition.defaultProtocolId)) {
+    if (!allowed.includes(definition.defaultApi)) {
       throw invalidProvider(id);
     }
     const catalogProtocolId = definition.catalogProtocolId;
@@ -92,8 +93,8 @@ export function createAiRegistry(): AiRegistry {
     providers.set(id, definition);
   }
 
-  function isProtocolAllowed(providerTypeId: ProviderTypeId, protocolId: ProtocolId): boolean {
-    return getProvider(providerTypeId).allowedProtocolIds.includes(protocolId);
+  function isApiSupported(providerTypeId: ProviderTypeId, api: Api): boolean {
+    return getProvider(providerTypeId).supportedApis.includes(api);
   }
 
   return {
@@ -103,7 +104,7 @@ export function createAiRegistry(): AiRegistry {
     getProvider,
     listProtocols: () => Array.from(protocols.values()),
     listProviders: () => Array.from(providers.values()),
-    isProtocolAllowed,
+    isApiSupported,
   };
 }
 
@@ -128,16 +129,16 @@ export const aiRegistry: AiRegistry = {
     if (registry.find("provider", id) !== null) {
       throw invalidRequest(t("ai.error.duplicateModule", { id }));
     }
-    const allowed = definition.allowedProtocolIds;
+    const allowed = definition.supportedApis;
     if (!Array.isArray(allowed) || allowed.length === 0) {
       throw invalidRequest(t("ai.error.invalidProvider", { id }));
     }
-    for (const protocolId of allowed) {
-      if (registry.find("protocol", protocolId) === null) {
-        throw invalidRequest(t("ai.error.unknownProtocol", { id: protocolId }));
+    for (const api of allowed) {
+      if (registry.find("protocol", api) === null) {
+        throw invalidRequest(t("ai.error.unknownProtocol", { id: api }));
       }
     }
-    if (!allowed.includes(definition.defaultProtocolId)) {
+    if (!allowed.includes(definition.defaultApi)) {
       throw invalidRequest(t("ai.error.invalidProvider", { id }));
     }
     const catalogProtocolId = definition.catalogProtocolId;
@@ -158,6 +159,6 @@ export const aiRegistry: AiRegistry = {
   },
   listProtocols: () => getIntegrationRegistry().list("protocol"),
   listProviders: () => getIntegrationRegistry().list("provider"),
-  isProtocolAllowed: (providerTypeId, protocolId) =>
-    aiRegistry.getProvider(providerTypeId).allowedProtocolIds.includes(protocolId),
+  isApiSupported: (providerTypeId, api) =>
+    aiRegistry.getProvider(providerTypeId).supportedApis.includes(api),
 };

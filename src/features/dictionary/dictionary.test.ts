@@ -798,7 +798,7 @@ test("dictionary lookup: caches normalized queries and invalidates on context or
       modelId,
       connection: {
         providerTypeId: "openai",
-        protocolId: "openai-responses",
+        api: "openai-responses",
         baseUrl: "https://api.example.com/v1",
         credential: "sk-test",
       },
@@ -900,7 +900,7 @@ test("dictionary lookup: deduplicates concurrent in-flight identical requests", 
       modelId,
       connection: {
         providerTypeId: "openai",
-        protocolId: "openai-responses",
+        api: "openai-responses",
         baseUrl: "https://api.example.com/v1",
         credential: "sk-test",
       },
@@ -1103,7 +1103,7 @@ test("dictionary lookup: prompt output succeeds in one HTTP call and returns not
     modelKey: "gpt-4.1-mini",
     connection: {
       providerTypeId: "openai",
-      protocolId: "openai-responses",
+      api: "openai-responses",
       baseUrl: null,
       credential: "sk-test",
     },
@@ -1164,7 +1164,7 @@ test("dictionary lookup: prompt-only request omits response_format on Chat Compl
         modelKey: "deepseek-chat",
         connection: {
           providerTypeId: "deepseek",
-          protocolId: "openai-completions",
+          api: "openai-completions",
           baseUrl: null,
           credential: "sk-ds",
         },
@@ -1276,7 +1276,7 @@ test("dictionary lookup: invalid output advances to the next channel without a r
         modelKey: "gpt-4.1-mini",
         connection: {
           providerTypeId: "openai",
-          protocolId: "openai-completions",
+          api: "openai-completions",
           baseUrl: null,
           credential: "sk-oai",
         },
@@ -1354,7 +1354,7 @@ test("dictionary lookup: Anthropic channel model sends configured channel maxTok
         },
         connection: {
           providerTypeId: "deepseek",
-          protocolId: "anthropic-messages",
+          api: "anthropic-messages",
           baseUrl: "https://api.deepseek.com/anthropic",
           credential: "sk-ds",
           modelFacts: {
@@ -1798,7 +1798,7 @@ test("dictionary compare: a saved route change misses the cache and a credential
       modelKey,
       connection: {
         providerTypeId: "openai",
-        protocolId: "openai-responses",
+        api: "openai-responses",
         baseUrl: "https://api.example.com/v1",
         credential,
       },

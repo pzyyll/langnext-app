@@ -29,8 +29,8 @@ function createRuntime() {
   runtime.registerProvider({
     id: "example:provider",
     labelKey: "models.preset.custom",
-    allowedProtocolIds: ["example:protocol"],
-    defaultProtocolId: "example:protocol",
+    supportedApis: ["example:protocol"],
+    defaultApi: "example:protocol",
     defaultBaseUrl: "https://example.test/v1",
     catalogProviderId: null,
   });

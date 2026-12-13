@@ -5,14 +5,14 @@ import { GEMINI_INTERACTIONS_API } from "../../protocols/gemini/shared";
 export const customProvider: ProviderDefinition = {
   id: "custom",
   labelKey: "models.preset.custom",
-  allowedProtocolIds: [
+  supportedApis: [
     "openai-completions",
     "openai-responses",
     "anthropic-messages",
     GEMINI_INTERACTIONS_API,
     "google-generative-ai",
   ],
-  defaultProtocolId: "openai-completions",
+  defaultApi: "openai-completions",
   defaultBaseUrl: null,
   catalogProviderId: null,
 };

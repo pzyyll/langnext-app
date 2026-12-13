@@ -6,15 +6,15 @@ import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { toast } from "../../components/ui/toast";
+import type { Api } from "@earendil-works/pi-ai";
 import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
-import type { ProtocolId } from "../../modules/ai/contracts/protocol";
 import { FormField } from "../../modules/ai/ui/form-field";
 import { getModelApiTypeItems, MODEL_DEFAULT_API_VALUE } from "./model-helpers";
 
 export interface AddModelSubmission {
   modelKey: string;
   displayNameOverride: string | null;
-  apiTypeOverride: ProtocolId | null;
+  apiOverride: Api | null;
   enabled: boolean;
 }
 
@@ -58,7 +58,7 @@ export function AddModelDialog(props: AddModelDialogProps) {
       await props.onSubmit({
         modelKey: key,
         displayNameOverride: displayName().trim() || null,
-        apiTypeOverride: apiType() === MODEL_DEFAULT_API_VALUE ? null : (apiType() as ProtocolId),
+        apiOverride: apiType() === MODEL_DEFAULT_API_VALUE ? null : (apiType() as Api),
         enabled: enabled(),
       });
       toast.success(t("models.model.added", { key }));

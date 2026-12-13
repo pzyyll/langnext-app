@@ -1,4 +1,4 @@
-import type { ProtocolId } from "./protocol";
+import type { Api } from "@earendil-works/pi-ai";
 
 /** An open provider-type identifier, validated when a module registers and when used. */
 export type ProviderTypeId = string;
@@ -17,7 +17,7 @@ export interface ProviderChannel {
   id: string;
   presetId: ProviderTypeId;
   displayName: string;
-  adapterId: ProtocolId;
+  defaultApi: Api;
   baseUrl: string | null;
   hasCredential: boolean;
   enabled: boolean;
@@ -33,7 +33,7 @@ export interface ProviderChannel {
 /** Immutable connection snapshot captured from the current editor inputs. */
 export interface ConnectionSnapshot {
   presetId: ProviderTypeId;
-  adapterId: ProtocolId;
+  defaultApi: Api;
   baseUrl: string | null;
   allowInsecureHttp: boolean;
   credentialInput: ConnectionCredentialInput;

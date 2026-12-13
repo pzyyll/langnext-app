@@ -13,8 +13,8 @@ initializeAiModules();
 aiRegistry.registerProvider({
   id: "example:provider",
   labelKey: "models.preset.custom",
-  allowedProtocolIds: ["openai-completions"],
-  defaultProtocolId: "openai-completions",
+  supportedApis: ["openai-completions"],
+  defaultApi: "openai-completions",
   defaultBaseUrl: "https://example.test/v1",
   catalogProviderId: null,
 });
@@ -43,7 +43,7 @@ providerSettingsRegistry.register({
 
 function SettingsApp() {
   const baseUrl = signal("https://example.test/v1");
-  const protocolId = signal("openai-completions");
+  const api = signal("openai-completions");
 
   return (
     <View class="gap-2 p-4">
@@ -53,7 +53,7 @@ function SettingsApp() {
       <ProviderSettingsHost
         providerTypeId="example:provider"
         mode="draft"
-        protocolId={protocolId()}
+        api={api()}
         baseUrl={baseUrl()}
         credential=""
         hasSavedCredential={false}
@@ -63,7 +63,7 @@ function SettingsApp() {
         allowInsecureHttp={false}
         compact={false}
         disabled={false}
-        onProtocolChange={(value) => protocolId.set(value)}
+        onApiChange={(value) => api.set(value)}
         onBaseUrlChange={(value) => baseUrl.set(value)}
         onCredentialChange={() => {}}
         onCredentialModeChange={() => {}}

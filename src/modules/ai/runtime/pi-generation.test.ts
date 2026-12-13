@@ -22,7 +22,7 @@ test("Pi Chat accepts a single JSON completion", async () => {
   const text = await generation.generateText(
     {
       providerTypeId: "openai",
-      protocolId: "openai-completions",
+      api: "openai-completions",
       baseUrl: "https://api.openai.com/v1",
       credential: "sk-test",
     },

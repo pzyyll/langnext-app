@@ -49,15 +49,15 @@ export function resolveOperation(
   operation: RequestOperation,
 ): ResolvedOperation {
   const provider: ProviderDefinition = registry.getProvider(input.providerTypeId);
-  if (!provider.allowedProtocolIds.includes(input.protocolId)) {
+  if (!provider.supportedApis.includes(input.api)) {
     throw unsupportedProtocol();
   }
 
-  const protocolId =
+  const api =
     operation.kind === "catalog" && provider.catalogProtocolId
       ? provider.catalogProtocolId
-      : input.protocolId;
-  const protocol = registry.getProtocol(protocolId);
+      : input.api;
+  const protocol = registry.getProtocol(api);
 
   const root = normalizedRoot(input.baseUrl) ?? normalizedRoot(provider.defaultBaseUrl);
   if (!root) {
@@ -66,7 +66,7 @@ export function resolveOperation(
 
   let baseUrl = root;
   if (provider.resolveBaseUrl) {
-    const adjusted = provider.resolveBaseUrl({ baseUrl: root, protocolId, operation });
+    const adjusted = provider.resolveBaseUrl({ baseUrl: root, api, operation });
     assertSameOrigin(root, adjusted);
     baseUrl = normalizedRoot(adjusted) ?? root;
   }

@@ -16,7 +16,7 @@ beforeEach(() => {
 
 const SAMPLE_CONNECTION = {
   providerTypeId: "openai" as const,
-  protocolId: "openai-responses" as const,
+  api: "openai-responses" as const,
   baseUrl: "https://api.example.com/v1",
   credential: "sk-test",
 };
@@ -169,7 +169,7 @@ const VALID_ENTRY_TEXT = JSON.stringify({
 
 const FALLBACK_CONNECTION = {
   providerTypeId: "deepseek" as const,
-  protocolId: "openai-completions" as const,
+  api: "openai-completions" as const,
   baseUrl: "https://api.backup.example.com/v1",
   credential: "sk-backup",
 };
@@ -548,7 +548,7 @@ test("dictionary channel: forwards the resolved channel maxTokens on the prompt 
         maxTokens: 393_216,
         connection: {
           providerTypeId: "deepseek",
-          protocolId: "anthropic-messages",
+          api: "anthropic-messages",
           baseUrl: "https://api.deepseek.com/anthropic",
           credential: "sk-ds",
         },

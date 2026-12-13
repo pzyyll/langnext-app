@@ -1,6 +1,6 @@
+import type { Api } from "@earendil-works/pi-ai";
 import type { CredentialUpdate, ProviderTypeId } from "../../modules/ai/contracts/channel";
 import type { CapabilityFlags, ModelFacts, ProviderModel } from "../../modules/ai/contracts/model";
-import type { ProtocolId } from "../../modules/ai/contracts/protocol";
 import type { ThinkingLevelMap } from "../../modules/ai/runtime/thinking-levels";
 
 export type ModelsEnabledFilter = "all" | "enabled" | "disabled";
@@ -15,7 +15,7 @@ export interface SaveChannelDraftInput {
   id: string;
   presetId: ProviderTypeId;
   displayName: string;
-  adapterId: ProtocolId;
+  defaultApi: Api;
   baseUrl: string | null;
   credential: string | null;
   enabled: boolean;
@@ -31,7 +31,7 @@ export interface UpdateChannelInput {
   id: string;
   expectedRevision: number;
   displayName: string;
-  adapterId: ProtocolId;
+  defaultApi: Api;
   baseUrl: string | null;
   credentialUpdate: CredentialUpdate;
   enabled: boolean;
@@ -42,7 +42,7 @@ export interface CreateManualModelInput {
   providerId: string;
   modelKey: string;
   displayNameOverride: string | null;
-  apiTypeOverride: ProtocolId | null;
+  apiOverride: Api | null;
   enabled: boolean;
   facts?: ModelFacts | null;
 }
@@ -50,7 +50,7 @@ export interface CreateManualModelInput {
 export interface UpdateModelConfigInput {
   id: string;
   displayNameOverride: string | null;
-  apiTypeOverride: ProtocolId | null;
+  apiOverride: Api | null;
   capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;

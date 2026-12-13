@@ -1,18 +1,18 @@
+import type { Api } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
 import type { ProviderChannel } from "../../modules/ai/contracts/channel";
 import type { CapabilityFlags, ProviderModel } from "../../modules/ai/contracts/model";
-import type { ProtocolId } from "../../modules/ai/contracts/protocol";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 
 export const MODEL_DEFAULT_API_VALUE = "__default__";
 
-/** Resolves a translated protocol label, tolerating a reference this build lacks. */
-export function getProtocolLabel(protocolId: ProtocolId): string {
+/** Resolves a translated API label, tolerating a reference this build lacks. */
+export function getProtocolLabel(api: Api): string {
   try {
-    return t(aiRegistry.getProtocol(protocolId).labelKey);
+    return t(aiRegistry.getProtocol(api).labelKey);
   } catch {
-    return protocolId;
+    return api;
   }
 }
 
@@ -23,7 +23,7 @@ export function getModelApiTypeItems(
   const provider = aiRegistry.getProvider(presetId);
   const items = [
     { value: MODEL_DEFAULT_API_VALUE, title: t("models.model.useChannelDefault") },
-    ...provider.allowedProtocolIds.map((id) => ({
+    ...provider.supportedApis.map((id) => ({
       value: id,
       title: getProtocolLabel(id),
     })),
@@ -31,10 +31,10 @@ export function getModelApiTypeItems(
   if (
     currentValue &&
     currentValue !== MODEL_DEFAULT_API_VALUE &&
-    !provider.allowedProtocolIds.includes(currentValue)
+    !provider.supportedApis.includes(currentValue as Api)
   ) {
     // Keep an unsupported stored override visible so the user can replace it.
-    items.push({ value: currentValue, title: getProtocolLabel(currentValue) });
+    items.push({ value: currentValue, title: getProtocolLabel(currentValue as Api) });
   }
   return items;
 }
@@ -51,17 +51,17 @@ export function resolveEffectiveCapabilities(model: ProviderModel): CapabilityFl
   return { ...model.capabilities };
 }
 
-export function resolveEffectiveApiType(
-  model: Pick<ProviderModel, "apiTypeOverride">,
-  channelDefaultAdapterId: ProtocolId,
-): ProtocolId {
-  return model.apiTypeOverride ?? channelDefaultAdapterId;
+export function resolveEffectiveApi(
+  model: Pick<ProviderModel, "apiOverride">,
+  channelDefaultApi: Api,
+): Api {
+  return model.apiOverride ?? channelDefaultApi;
 }
 
 export type ModelPurpose = "text" | "image";
 
 /**
- * Returns whether the channel's effective protocol for this model is allowed, registered, and
+ * Returns whether the channel's effective API for this model is supported, registered, and
  * able to serve the purpose. Model listing and runtime resolution share this one rule.
  */
 export function isEffectiveProtocolSupported(
@@ -71,11 +71,11 @@ export function isEffectiveProtocolSupported(
 ): boolean {
   try {
     const provider = aiRegistry.getProvider(channel.presetId);
-    const effectiveProtocol = resolveEffectiveApiType(model, channel.adapterId);
-    if (!provider.allowedProtocolIds.includes(effectiveProtocol)) {
+    const effectiveApi = resolveEffectiveApi(model, channel.defaultApi);
+    if (!provider.supportedApis.includes(effectiveApi)) {
       return false;
     }
-    const protocol = aiRegistry.getProtocol(effectiveProtocol);
+    const protocol = aiRegistry.getProtocol(effectiveApi);
     const capabilities = protocol.capabilities ?? { text: true, image: false };
     return purpose === "text" ? capabilities.text : capabilities.image;
   } catch {
@@ -83,12 +83,9 @@ export function isEffectiveProtocolSupported(
   }
 }
 
-export function formatModelApiTypeDisplay(
-  model: ProviderModel,
-  providerAdapterId: ProtocolId,
-): string {
-  const effectiveApi = resolveEffectiveApiType(model, providerAdapterId);
-  if (model.apiTypeOverride) {
+export function formatModelApiTypeDisplay(model: ProviderModel, channelDefaultApi: Api): string {
+  const effectiveApi = resolveEffectiveApi(model, channelDefaultApi);
+  if (model.apiOverride) {
     return getProtocolLabel(effectiveApi);
   }
   return t("models.api.default", { name: getProtocolLabel(effectiveApi) });

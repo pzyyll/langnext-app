@@ -6,8 +6,8 @@ import { AppDialog } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { toast } from "../../components/ui/toast";
+import type { Api } from "@earendil-works/pi-ai";
 import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
-import type { ProtocolId } from "../../modules/ai/contracts/protocol";
 import { FormField } from "../../modules/ai/ui/form-field";
 import type {
   ThinkingLevelMap,
@@ -16,7 +16,7 @@ import type {
 import {
   getModelApiTypeItems,
   MODEL_DEFAULT_API_VALUE,
-  resolveEffectiveApiType,
+  resolveEffectiveApi,
   resolveEffectiveCapabilities,
 } from "./model-helpers";
 import {
@@ -32,7 +32,7 @@ import type { CapabilityFlags, ProviderModel } from "../../modules/ai/contracts/
 export interface EditModelSubmission {
   id: string;
   displayNameOverride: string | null;
-  apiTypeOverride: ProtocolId | null;
+  apiOverride: Api | null;
   capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;
@@ -43,7 +43,7 @@ export interface EditModelSubmission {
 interface EditModelDialogProps {
   open: boolean;
   presetId: ProviderTypeId;
-  channelDefaultAdapterId: ProtocolId;
+  channelDefaultApi: Api;
   channelBaseUrl?: string | null;
   model: ProviderModel | null;
   onOpenChange: (open: boolean) => void;
@@ -71,7 +71,7 @@ function parseOptionalPositiveInt(
 
 export function EditModelDialog(props: EditModelDialogProps) {
   const displayNameOverride = signal("");
-  const apiTypeOverride = signal(MODEL_DEFAULT_API_VALUE);
+  const apiOverride = signal(MODEL_DEFAULT_API_VALUE);
   const capText = signal(true);
   const capImage = signal(false);
   const capPdf = signal(false);
@@ -88,9 +88,9 @@ export function EditModelDialog(props: EditModelDialogProps) {
   let focusThinkingRow: ((rowId: string) => void) | null = null;
 
   const thinkingContext = (model: ProviderModel, override: string): ThinkingLevelRuleContext => ({
-    protocolId: resolveEffectiveApiType(
-      { apiTypeOverride: override === MODEL_DEFAULT_API_VALUE ? null : (override as ProtocolId) },
-      props.channelDefaultAdapterId,
+    api: resolveEffectiveApi(
+      { apiOverride: override === MODEL_DEFAULT_API_VALUE ? null : (override as Api) },
+      props.channelDefaultApi,
     ),
     providerTypeId: props.presetId,
     baseUrl: props.channelBaseUrl ?? null,
@@ -102,7 +102,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
     if (props.open && model) {
       const caps = resolveEffectiveCapabilities(model);
       displayNameOverride.set(model.displayNameOverride ?? "");
-      apiTypeOverride.set(model.apiTypeOverride ?? MODEL_DEFAULT_API_VALUE);
+      apiOverride.set(model.apiOverride ?? MODEL_DEFAULT_API_VALUE);
       capText.set(caps.text);
       capImage.set(caps.image);
       capPdf.set(caps.pdf);
@@ -119,7 +119,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
           : customized
             ? createBuiltInThinkingLevelRows(
                 model,
-                thinkingContext(model, model.apiTypeOverride ?? MODEL_DEFAULT_API_VALUE),
+                thinkingContext(model, model.apiOverride ?? MODEL_DEFAULT_API_VALUE),
               )
             : [],
       );
@@ -133,10 +133,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
   const handleThinkingEnabledChange = (enabled: boolean) => {
     if (enabled && !thinkingInitialized() && props.model) {
       thinkingRows.set(
-        createBuiltInThinkingLevelRows(
-          props.model,
-          thinkingContext(props.model, apiTypeOverride()),
-        ),
+        createBuiltInThinkingLevelRows(props.model, thinkingContext(props.model, apiOverride())),
       );
       thinkingInitialized.set(true);
     }
@@ -156,10 +153,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
   /** Blocks a save until every initialized row has a level and a protocol-valid value. */
   const validateThinking = (model: ProviderModel): boolean => {
     if (!thinkingInitialized()) return true;
-    const errors = validateThinkingLevelRows(
-      thinkingRows(),
-      thinkingContext(model, apiTypeOverride()),
-    );
+    const errors = validateThinkingLevelRows(thinkingRows(), thinkingContext(model, apiOverride()));
     if (errors.length === 0) {
       thinkingRowErrors.set({});
       thinkingSummaryError.set(null);
@@ -201,8 +195,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
       await props.onSubmit({
         id: model.id,
         displayNameOverride: displayNameOverride().trim() || null,
-        apiTypeOverride:
-          apiTypeOverride() === MODEL_DEFAULT_API_VALUE ? null : (apiTypeOverride() as ProtocolId),
+        apiOverride: apiOverride() === MODEL_DEFAULT_API_VALUE ? null : (apiOverride() as Api),
         capabilities: {
           text: capText(),
           image: capImage(),
@@ -286,11 +279,11 @@ export function EditModelDialog(props: EditModelDialogProps) {
               <Select
                 testID="edit-model-api-select"
                 accessibilityLabel={t("models.column.apiType")}
-                items={getModelApiTypeItems(props.presetId, props.model?.apiTypeOverride ?? null)}
-                value={apiTypeOverride()}
+                items={getModelApiTypeItems(props.presetId, props.model?.apiOverride ?? null)}
+                value={apiOverride()}
                 onChange={(v) => {
                   if (v) {
-                    apiTypeOverride.set(v);
+                    apiOverride.set(v);
                     thinkingRowErrors.set({});
                     thinkingSummaryError.set(null);
                   }
@@ -359,7 +352,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
             </If>
 
             <ThinkingLevelsField
-              context={thinkingContext(props.model!, apiTypeOverride())}
+              context={thinkingContext(props.model!, apiOverride())}
               enabled={thinkingCustomized()}
               rows={() => thinkingRows()}
               rowErrors={() => thinkingRowErrors()}

@@ -14,23 +14,21 @@ import { getProtocolLabel } from "./labels";
  * the common editor.
  */
 export function ConnectionFields(props: ProviderSettingsProps) {
-  const currentProtocolSupported = () =>
-    props.provider.allowedProtocolIds.includes(props.protocolId);
+  const currentApiSupported = () => props.provider.supportedApis.includes(props.api);
 
-  const protocolItems = (): SelectItem[] => {
-    const items: SelectItem[] = props.provider.allowedProtocolIds.map((id) => ({
+  const apiItems = (): SelectItem[] => {
+    const items: SelectItem[] = props.provider.supportedApis.map((id) => ({
       value: id,
       title: getProtocolLabel(id),
     }));
-    if (!currentProtocolSupported()) {
+    if (!currentApiSupported()) {
       // Keep an unsupported stored value visible so the user can replace it.
-      items.unshift({ value: props.protocolId, title: getProtocolLabel(props.protocolId) });
+      items.unshift({ value: props.api, title: getProtocolLabel(props.api) });
     }
     return items;
   };
 
-  const hasFixedApiType = () =>
-    currentProtocolSupported() && props.provider.allowedProtocolIds.length <= 1;
+  const hasFixedApiType = () => currentApiSupported() && props.provider.supportedApis.length <= 1;
 
   const urlPlaceholder = () =>
     props.provider.defaultBaseUrl ?? t("models.connection.baseUrlPlaceholder");
@@ -62,10 +60,10 @@ export function ConnectionFields(props: ProviderSettingsProps) {
               <Select
                 testID="connection-adapter-select"
                 accessibilityLabel={t("models.connection.apiType")}
-                items={protocolItems()}
-                value={props.protocolId}
+                items={apiItems()}
+                value={props.api}
                 onChange={(value) => {
-                  if (value) props.onProtocolChange(value);
+                  if (value) props.onApiChange(value);
                 }}
               />
             }
@@ -74,9 +72,7 @@ export function ConnectionFields(props: ProviderSettingsProps) {
               testID="connection-fixed-api-type"
               class="h-9 flex-row items-center rounded-xl border border-border bg-muted px-3"
             >
-              <Text class="truncate text-sm text-foreground">
-                {getProtocolLabel(props.protocolId)}
-              </Text>
+              <Text class="truncate text-sm text-foreground">{getProtocolLabel(props.api)}</Text>
             </View>
           </If>
         </FormField>

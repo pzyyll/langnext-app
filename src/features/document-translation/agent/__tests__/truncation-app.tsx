@@ -75,7 +75,7 @@ function TruncationApp() {
       authorizedSegmentIds: segmentIds.slice(0, 1),
       model: {
         providerTypeId: resolution.connection.providerTypeId,
-        protocolId: resolution.connection.protocolId,
+        api: resolution.connection.api,
         baseUrl: resolution.connection.baseUrl,
         credential: resolution.connection.credential,
         modelId: resolution.modelKey,

@@ -14,7 +14,7 @@ function RedirectApp() {
       await aiClient.generateText(
         {
           providerTypeId: "custom",
-          protocolId: "openai-completions",
+          api: "openai-completions",
           baseUrl: "http://127.0.0.1:41234/v1",
           credential: "sk-loopback-secret",
         },

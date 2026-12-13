@@ -1,3 +1,4 @@
+import type { Api } from "@earendil-works/pi-ai";
 import type { TranslationKey } from "nsh/i18n";
 import type { ProviderTypeId } from "./channel";
 import type { ProtocolId, RequestOperation } from "./protocol";
@@ -5,7 +6,7 @@ import type { ProtocolId, RequestOperation } from "./protocol";
 /** Input for an optional provider root-path policy. It receives no credential. */
 export interface ProviderBaseUrlInput {
   baseUrl: string;
-  protocolId: ProtocolId;
+  api: Api;
   operation: RequestOperation;
 }
 
@@ -16,8 +17,8 @@ export interface ProviderBaseUrlInput {
 export interface ProviderDefinition {
   id: ProviderTypeId;
   labelKey: TranslationKey;
-  allowedProtocolIds: readonly ProtocolId[];
-  defaultProtocolId: ProtocolId;
+  supportedApis: readonly Api[];
+  defaultApi: Api;
   defaultBaseUrl: string | null;
   /** Fixed discovery protocol; omit it to use the selected default protocol. */
   catalogProtocolId?: ProtocolId | null;

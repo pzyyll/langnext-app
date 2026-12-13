@@ -18,7 +18,7 @@ import { GOOGLE_DETECTION_URL } from "../vendor/google-free";
 
 const CONNECTION: ModelConnectionRoute = {
   providerTypeId: "openai",
-  protocolId: "openai-responses",
+  api: "openai-responses",
   baseUrl: "https://api.example.com/v1",
   credential: "sk-test",
 };

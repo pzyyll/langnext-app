@@ -111,7 +111,7 @@ async function runDictionaryRequest(
 
   const routeMeta = {
     provider: route.connection.providerTypeId,
-    protocol: route.connection.protocolId,
+    protocol: route.connection.api,
     model: route.modelKey,
     reason: parsed.reason,
   };

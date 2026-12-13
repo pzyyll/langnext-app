@@ -186,7 +186,7 @@ export function createIntegrationRegistry(): IntegrationRegistry {
 
     for (const provider of providers.values()) {
       const id = provider.id;
-      if (provider.allowedProtocolIds.length === 0) {
+      if (provider.supportedApis.length === 0) {
         found.push({
           code: "invalid_provider",
           axis: "provider",
@@ -194,16 +194,16 @@ export function createIntegrationRegistry(): IntegrationRegistry {
           message: t("framework.integration.invalidProvider", { id }),
         });
       }
-      for (const protocolId of provider.allowedProtocolIds) {
-        if (protocols.has(protocolId)) continue;
+      for (const api of provider.supportedApis) {
+        if (protocols.has(api)) continue;
         found.push({
           code: "unknown_protocol",
           axis: "provider",
           id,
-          message: t("framework.integration.unknownProtocol", { id, protocol: protocolId }),
+          message: t("framework.integration.unknownProtocol", { id, protocol: api }),
         });
       }
-      if (!provider.allowedProtocolIds.includes(provider.defaultProtocolId)) {
+      if (!provider.supportedApis.includes(provider.defaultApi)) {
         found.push({
           code: "invalid_provider",
           axis: "provider",

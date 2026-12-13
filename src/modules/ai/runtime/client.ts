@@ -1,3 +1,4 @@
+import type { Api } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
 import { loadCatalog, type CatalogIndex } from "../../../services/models-dev/catalog";
@@ -8,7 +9,6 @@ import type {
   ImageTextGenerationRequest,
   JsonHttpClient,
   ProtocolContext,
-  ProtocolId,
   ResolvedRequestTarget,
   RequestOperation,
   TextGenerationRequest,
@@ -22,7 +22,7 @@ import { officialModelFacts } from "./pi-providers";
 
 export interface AiClientInput {
   providerTypeId: ProviderTypeId;
-  protocolId: ProtocolId;
+  api: Api;
   baseUrl: string | null;
   credential: string | null;
   /** Effective saved facts for this call; the resolver uses them before any catalog fallback. */

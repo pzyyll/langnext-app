@@ -26,7 +26,7 @@ const MODEL_ROUTE: ResolvedModelRoute = {
   modelKey: "gpt-4.1",
   connection: {
     providerTypeId: "openai",
-    protocolId: "openai-responses",
+    api: "openai-responses",
     baseUrl: "https://vision.example.com/v1",
     credential: "sk-vision",
   },

@@ -142,7 +142,7 @@ function visionSeedStorage(extra: Record<string, string> = {}, imageCapable = tr
   const channel = makeChannel({
     id: "ch-vision",
     presetId: "openai",
-    adapterId: "openai-responses",
+    defaultApi: "openai-responses",
     baseUrl: "https://vision.example.com/v1",
   });
   const model = makeModel({
@@ -231,26 +231,26 @@ test("ocr recognize: an ineligible binding uploads nothing", async () => {
   const chOpen = makeChannel({
     id: "ch-open",
     presetId: "openai",
-    adapterId: "openai-responses",
+    defaultApi: "openai-responses",
     baseUrl: "https://vision.example.com/v1",
   });
   const chDisabled = makeChannel({
     id: "ch-disabled",
     presetId: "openai",
-    adapterId: "openai-responses",
+    defaultApi: "openai-responses",
     baseUrl: "https://disabled.example.com/v1",
     enabled: false,
   });
   const chBadProtocol = makeChannel({
     id: "ch-bad-proto",
     presetId: "anthropic",
-    adapterId: "openai-completions",
+    defaultApi: "openai-completions",
     baseUrl: "https://bad-proto.example.com/v1",
   });
   const chHttp = makeChannel({
     id: "ch-http",
     presetId: "custom",
-    adapterId: "openai-responses",
+    defaultApi: "openai-responses",
     baseUrl: "http://insecure.example.com/v1",
     insecureHttpConfirmedAt: null,
   });
@@ -1063,7 +1063,7 @@ test("ocr recognize: an ineligible AI model falls through to the Baidu chain", a
   const channel = makeChannel({
     id: "ch-vision",
     presetId: "openai",
-    adapterId: "openai-responses",
+    defaultApi: "openai-responses",
     baseUrl: "https://vision.example.com/v1",
   });
   const textOnly = makeModel({
@@ -1113,7 +1113,7 @@ test("ocr recognize: Anthropic image model sends channel maxTokens instead of fa
   const channel = makeChannel({
     id: "ch-ant",
     presetId: "anthropic",
-    adapterId: "anthropic-messages",
+    defaultApi: "anthropic-messages",
     baseUrl: "https://vision.example.com/claude",
   });
   const model = makeModel({

@@ -1,8 +1,11 @@
-import { getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-works/pi-ai";
+import {
+  getSupportedThinkingLevels,
+  type Api,
+  type ModelThinkingLevel,
+} from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
-import type { ProtocolId } from "../contracts/protocol";
 import { GEMINI_INTERACTIONS_API } from "../protocols/gemini/shared";
 import { resolveOfficialPiProvider } from "./pi-providers";
 import { aiRegistry } from "./registry";
@@ -189,7 +192,7 @@ export function resolveThinkingBudgetOverride(
 }
 
 export interface ThinkingLevelRuleContext {
-  protocolId: ProtocolId;
+  api: Api;
   providerTypeId?: ProviderTypeId;
   baseUrl?: string | null;
   modelId: string;
@@ -220,19 +223,19 @@ function resolveEffectiveBaseUrl(context: ThinkingLevelRuleContext): string {
 
 /** The official catalog constrains wire values, not the user's choice of local level names. */
 function officialRuleModel(context: ThinkingLevelRuleContext, baseUrl: string) {
-  const { providerTypeId, protocolId, modelId } = context;
+  const { providerTypeId, api, modelId } = context;
   if (!providerTypeId || !baseUrl) return undefined;
   // Interactions and Chat use the same model catalog as their provider's primary API.
-  let catalogProtocol = protocolId;
-  if (providerTypeId === "gemini" && protocolId === GEMINI_INTERACTIONS_API) {
-    catalogProtocol = "google-generative-ai";
+  let catalogApi = api;
+  if (providerTypeId === "gemini" && api === GEMINI_INTERACTIONS_API) {
+    catalogApi = "google-generative-ai";
   }
-  if (providerTypeId === "openai" && protocolId === "openai-completions") {
-    catalogProtocol = "openai-responses";
+  if (providerTypeId === "openai" && api === "openai-completions") {
+    catalogApi = "openai-responses";
   }
   return resolveOfficialPiProvider({
     providerTypeId,
-    protocolId: catalogProtocol,
+    api: catalogApi,
     baseUrl,
     modelId: modelId.trim(),
   })?.model;
@@ -377,15 +380,15 @@ function protocolThinkingRule(
   effectiveBaseUrl: string,
   compat: Record<string, unknown> | undefined,
 ): ThinkingValueRule {
-  if (context.protocolId === "openai-responses") {
+  if (context.api === "openai-responses") {
     return level === "off"
       ? { kind: "enum", values: ["none"], allowNative: true }
       : { kind: "enum", values: OPENAI_EFFORT_VALUES, allowNative: true };
   }
-  if (context.protocolId === "openai-completions") {
+  if (context.api === "openai-completions") {
     return resolveOpenAICompatibleRule(context, level, effectiveBaseUrl, compat);
   }
-  if (context.protocolId === "anthropic-messages") {
+  if (context.api === "anthropic-messages") {
     if (level === "off") {
       return { kind: "fixed-toggle", acceptedValues: ["disabled"], allowNative: true };
     }
@@ -394,7 +397,7 @@ function protocolThinkingRule(
     }
     return { kind: "budget", min: 1024, allowNative: true };
   }
-  if (context.protocolId === "google-generative-ai") {
+  if (context.api === "google-generative-ai") {
     if (usesGoogleThinkingLevel(context.modelId)) {
       return level === "off"
         ? { kind: "unsupported" }
@@ -409,7 +412,7 @@ function protocolThinkingRule(
       ? { kind: "budget", min: 0, zeroForOff: true, allowNative: true }
       : { kind: "budget", min: 1, allowNative: true };
   }
-  if (context.protocolId === GEMINI_INTERACTIONS_API) {
+  if (context.api === GEMINI_INTERACTIONS_API) {
     return level === "off"
       ? { kind: "unsupported" }
       : {
