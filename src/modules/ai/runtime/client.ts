@@ -209,66 +209,33 @@ export function createAiClient(options: AiClientOptions): AiClient {
     },
 
     async generateText(input, request, callOptions = {}) {
-      const resolved = resolveOperation(registry, input, {
-        kind: "model",
-        modelId: request.modelId,
-      });
-      if (getApiCapabilities(resolved.api)?.text !== true) {
+      if (getApiCapabilities(input.api)?.text !== true) {
         throw unsupportedProtocol();
       }
       if (callOptions.signal?.aborted) {
         throw cancelledError();
       }
-      return piChat.generateText(
-        {
-          ...input,
-          baseUrl: resolved.connection.baseUrl,
-          credential: resolved.connection.credential,
-        },
-        request,
-        callOptions,
-      );
+      return piChat.generateText(input, request, callOptions);
     },
 
     async generateTextFromImage(input, request, callOptions = {}) {
-      const resolved = resolveOperation(registry, input, {
-        kind: "model",
-        modelId: request.modelId,
-      });
-      if (getApiCapabilities(resolved.api)?.image !== true) {
-        throw unsupportedProtocol();
-      }
-      return piChat.generateTextFromImage(
-        {
-          ...input,
-          baseUrl: resolved.connection.baseUrl,
-          credential: resolved.connection.credential,
-        },
-        request,
-        callOptions,
-      );
-    },
-
-    async streamText(input, request, callOptions) {
-      const resolved = resolveOperation(registry, input, {
-        kind: "model",
-        modelId: request.modelId,
-      });
-      if (getApiCapabilities(resolved.api)?.text !== true) {
+      if (getApiCapabilities(input.api)?.image !== true) {
         throw unsupportedProtocol();
       }
       if (callOptions.signal?.aborted) {
         throw cancelledError();
       }
-      return piChat.streamText(
-        {
-          ...input,
-          baseUrl: resolved.connection.baseUrl,
-          credential: resolved.connection.credential,
-        },
-        request,
-        callOptions,
-      );
+      return piChat.generateTextFromImage(input, request, callOptions);
+    },
+
+    async streamText(input, request, callOptions) {
+      if (getApiCapabilities(input.api)?.text !== true) {
+        throw unsupportedProtocol();
+      }
+      if (callOptions.signal?.aborted) {
+        throw cancelledError();
+      }
+      return piChat.streamText(input, request, callOptions);
     },
   };
 }

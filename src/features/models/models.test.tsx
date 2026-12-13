@@ -1163,3 +1163,109 @@ test("models: remote discovery failure preserves prior models and records sync e
   const storedModels = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
   expect(storedModels.map((m) => m.modelKey)).toEqual(["gpt-4o"]);
 });
+
+test("models: OpenCode Go imports built-in models with native APIs at zero HTTP and preserves user edits across reload", async () => {
+  const app = await openModels({
+    ...viewport,
+    storage: { "settings.language": "en" },
+    network: {},
+  });
+
+  await startDraftFromEmptyState(app, "opencode-go");
+
+  expect(app.value("id:channel-name-input")).toBe("OpenCode Go");
+  expect(app.value("id:connection-url-input")).toBe("https://opencode.ai/inference/go");
+  expect(app.shows("id:test-connection-button")).toBe(false);
+  expect(app.shows("id:builtin-catalog-note")).toBe(true);
+  expect(app.texts()).toContain("Import built-in models");
+
+  // Only the four supported APIs are selectable in the channel dropdown.
+  await app.press("id:connection-adapter-select");
+  await app.waitFor("role:option[OpenAI Chat Completions]");
+  expect(app.shows("role:option[OpenAI Responses]")).toBe(true);
+  expect(app.shows("role:option[Anthropic Messages]")).toBe(true);
+  expect(app.shows("role:option[Google GenerateContent]")).toBe(true);
+  expect(app.shows("role:option[Gemini Interactions]")).toBe(false);
+  expect(app.shows("role:option[bedrock-converse-stream]")).toBe(false);
+  await app.press("role:option[OpenAI Chat Completions]");
+
+  await app.type("id:connection-token-input", "sk-go-dummy");
+  await app.press("id:get-models-button");
+  await app.waitFor("id:model-row-deepseek-v4.1-flash");
+
+  expect(app.requests()).toEqual([]);
+  expect(app.shows("id:connection-status")).toBe(false);
+  expect(app.texts().some((text) => text.includes("API key not verified"))).toBe(true);
+
+  expect(app.shows("id:model-row-grok-4.7")).toBe(true);
+  expect(app.shows("id:model-row-minimax-m3")).toBe(true);
+  expect(app.shows("id:model-row-gemini-4-argon")).toBe(true);
+  // Classifier / image entries stay excluded.
+  expect(app.shows("id:model-row-gemini-decision-1")).toBe(false);
+
+  expect(app.shows("id:model-row-deepseek-v4.1-flash >> text:OpenAI Chat Completions")).toBe(true);
+  expect(app.shows("id:model-row-grok-4.7 >> text:OpenAI Responses")).toBe(true);
+  expect(app.shows("id:model-row-minimax-m3 >> text:Anthropic Messages")).toBe(true);
+  expect(app.shows("id:model-row-gemini-4-argon >> text:Google GenerateContent")).toBe(true);
+
+  // User edits one model's API override and name; re-importing must preserve both.
+  await app.press("id:configure-model-minimax-m3");
+  await app.waitFor("id:edit-model-dialog");
+  await app.clear("id:edit-model-name-input");
+  await app.type("id:edit-model-name-input", "MiniMax Custom");
+  await app.press("id:edit-model-api-select");
+  await app.waitFor("role:option[OpenAI Chat Completions]");
+  await app.press("role:option[OpenAI Chat Completions]");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  expect(app.shows("id:model-row-minimax-m3 >> text:MiniMax Custom")).toBe(true);
+  expect(app.shows("id:model-row-minimax-m3 >> text:OpenAI Chat Completions")).toBe(true);
+
+  await app.press("id:get-models-button");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("built-in models") || text.includes("MiniMax Custom")),
+  );
+  expect(app.shows("id:model-row-minimax-m3 >> text:MiniMax Custom")).toBe(true);
+  expect(app.shows("id:model-row-minimax-m3 >> text:OpenAI Chat Completions")).toBe(true);
+  expect(app.requests()).toEqual([]);
+
+  await app.press("id:save-channel-button");
+  await app.waitUntil(() => !app.shows("id:cancel-channel-button"));
+
+  const reopened = await openModels({
+    ...viewport,
+    storage: app.storage(),
+    network: {},
+  });
+  await reopened.waitFor("id:model-row-minimax-m3");
+  expect(reopened.shows("id:model-row-minimax-m3 >> text:MiniMax Custom")).toBe(true);
+  expect(reopened.shows("id:model-row-minimax-m3 >> text:OpenAI Chat Completions")).toBe(true);
+  expect(reopened.shows("id:model-row-grok-4.7 >> text:OpenAI Responses")).toBe(true);
+  expect(reopened.shows("id:model-row-gemini-4-argon >> text:Google GenerateContent")).toBe(true);
+  expect(reopened.requests()).toEqual([]);
+});
+
+test("models: OpenCode Go renders cleanly in zh-CN light and dark themes at minimum viewport", async () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const app = await openModels({
+      ...viewport,
+      width: 720,
+      height: 520,
+      colorScheme,
+      reducedMotion: true,
+      storage: { "settings.language": "zh-CN" },
+      network: {},
+    });
+
+    await startDraftFromEmptyState(app, "opencode-go");
+    await app.waitFor("id:provider-editor");
+    expect(app.shows("id:test-connection-button")).toBe(false);
+    expect(app.shows("id:builtin-catalog-note")).toBe(true);
+    expect(app.texts()).toContain("导入内置模型");
+    await app.press("id:get-models-button");
+    await app.waitFor("id:model-row-minimax-m3");
+    expect(app.texts().some((text) => text.includes("未验证 API 密钥"))).toBe(true);
+    expect(app.requests()).toEqual([]);
+  }
+});

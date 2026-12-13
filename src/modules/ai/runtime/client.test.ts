@@ -5,6 +5,7 @@ import { customProvider } from "../providers/custom/definition";
 import { deepseekProvider } from "../providers/deepseek/definition";
 import { geminiProvider } from "../providers/gemini/definition";
 import { openaiProvider } from "../providers/openai/definition";
+import { opencodeGoProvider } from "../providers/opencode-go/definition";
 import {
   createCatalog,
   type CatalogDeps,
@@ -306,6 +307,7 @@ function registerBuiltIns(registry: ReturnType<typeof createAiRegistry>): void {
   registry.registerProvider(geminiProvider);
   registry.registerProvider(anthropicProvider);
   registry.registerProvider(deepseekProvider);
+  registry.registerProvider(opencodeGoProvider);
   registry.registerProvider(customProvider);
 }
 
@@ -3809,4 +3811,247 @@ test("text streaming: accepts native Pi Api values across all five generation pa
     { kind: "invalid_request", message: t("models.error.unsupportedProtocol") },
   );
   expect(unintegrated.requests).toEqual([]);
+});
+
+test("OpenCode Go: production provider sends all four APIs, overrides, manual model, and custom root with accurate URLs, headers, and session boundary", async () => {
+  const officialHarness = createBuiltInHarness(async (url) => {
+    if (url.includes("/responses")) return responsesSse("Go Responses OK");
+    if (url.includes("/messages")) return anthropicSse("Go Messages OK");
+    if (url.includes(":streamGenerateContent")) return geminiSse("Go Google OK");
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: "Go Chat OK" } }] }),
+    };
+  });
+
+  // Builtin catalog works with zero HTTP and testConnection refuses offline check.
+  const catalog = await officialHarness.client.discoverModels({
+    providerTypeId: "opencode-go",
+    api: "openai-completions",
+    baseUrl: null,
+    credential: "sk-go-prod",
+  });
+  expect(catalog.some((m) => m.modelKey === "deepseek-v4.1-flash")).toBe(true);
+  expect(catalog.some((m) => m.modelKey === "grok-4.7")).toBe(true);
+  expect(catalog.some((m) => m.modelKey === "minimax-m3")).toBe(true);
+  expect(catalog.some((m) => m.modelKey === "gemini-4-argon")).toBe(true);
+  expect(officialHarness.requests).toEqual([]);
+  await expectClientError(
+    () =>
+      officialHarness.client.testConnection({
+        providerTypeId: "opencode-go",
+        api: "openai-completions",
+        baseUrl: null,
+        credential: "sk-go-prod",
+      }),
+    { kind: "invalid_request", message: t("models.error.builtinTestUnsupported") },
+  );
+
+  // Blank key rejects before any HTTP call.
+  await expectClientError(
+    () =>
+      officialHarness.client.generateText(
+        {
+          providerTypeId: "opencode-go",
+          api: "openai-completions",
+          baseUrl: null,
+          credential: "   ",
+        },
+        { modelId: "deepseek-v4.1-flash", system: "Sys", user: "Hi" },
+      ),
+    { kind: "auth", message: t("protocol.error.keyRequired") },
+  );
+  expect(officialHarness.requests).toEqual([]);
+
+  const officialCases = [
+    {
+      api: "openai-completions" as const,
+      modelId: "deepseek-v4.1-flash",
+      expectedUrl: "https://opencode.ai/inference/go/openai/v1/chat/completions",
+      authHeader: "authorization",
+      authValue: "Bearer sk-go-prod",
+      expectedText: "Go Chat OK",
+      assertBody: (body: Record<string, unknown>) => {
+        expect(body.model).toBe("deepseek-v4.1-flash");
+        expect(body.max_tokens).toBe(384_000);
+      },
+    },
+    {
+      api: "openai-responses" as const,
+      modelId: "grok-4.7",
+      expectedUrl: "https://opencode.ai/inference/go/openai/v1/responses",
+      authHeader: "authorization",
+      authValue: "Bearer sk-go-prod",
+      expectedText: "Go Responses OK",
+      assertBody: (body: Record<string, unknown>) => {
+        expect(body.model).toBe("grok-4.7");
+        // Pi Responses clamps default max_output_tokens to model.contextWindow (500,000) minus prompt budget.
+        expect(typeof body.max_output_tokens).toBe("number");
+        expect(body.max_output_tokens as number).toBeGreaterThan(400_000);
+        expect(body.max_output_tokens as number).toBeLessThanOrEqual(500_000);
+      },
+    },
+    {
+      api: "anthropic-messages" as const,
+      modelId: "minimax-m3",
+      expectedUrl: "https://opencode.ai/inference/go/anthropic/v1/messages",
+      authHeader: "x-api-key",
+      authValue: "sk-go-prod",
+      expectedText: "Go Messages OK",
+      assertBody: (body: Record<string, unknown>) => {
+        expect(body.model).toBe("minimax-m3");
+        expect(body.max_tokens).toBe(131_072);
+      },
+    },
+    {
+      api: "google-generative-ai" as const,
+      modelId: "gemini-4-argon",
+      expectedUrl:
+        "https://opencode.ai/inference/go/google/v1beta/models/gemini-4-argon:streamGenerateContent?alt=sse",
+      authHeader: "x-goog-api-key",
+      authValue: "sk-go-prod",
+      expectedText: "Go Google OK",
+      assertBody: (body: Record<string, unknown>) => {
+        expect(
+          (body.generationConfig as Record<string, unknown> | undefined)?.maxOutputTokens,
+        ).toBe(65_536);
+      },
+    },
+  ];
+
+  for (const [index, entry] of officialCases.entries()) {
+    const text = await officialHarness.client.generateText(
+      {
+        providerTypeId: "opencode-go",
+        api: entry.api,
+        baseUrl: null,
+        credential: "sk-go-prod",
+      },
+      { modelId: entry.modelId, system: "Sys", user: "Hi" },
+    );
+    expect(text).toBe(entry.expectedText);
+    const req = officialHarness.requests[index]!;
+    expect(req.method).toBe("POST");
+    expect(req.url).toBe(entry.expectedUrl);
+    const headers = new Headers(req.headers as HeadersInit);
+    expect(headers.get(entry.authHeader)).toBe(entry.authValue);
+    const session = headers.get("x-opencode-session");
+    expect(typeof session === "string" && session.trim().length > 0).toBe(true);
+    entry.assertBody(JSON.parse(req.body!) as Record<string, unknown>);
+  }
+
+  // Explicit API override on deepseek-v4.1-flash (natively openai-completions -> anthropic-messages)
+  const overrideText = await officialHarness.client.generateText(
+    {
+      providerTypeId: "opencode-go",
+      api: "anthropic-messages",
+      baseUrl: null,
+      credential: "sk-go-prod",
+      modelFacts: {
+        capabilities: { text: true, image: false, pdf: false, video: false },
+        contextLimit: 100_000,
+        maxTokens: 2_048,
+        reasoning: false,
+        thinkingLevels: [],
+        thinkingLevelMap: null,
+      },
+    },
+    { modelId: "deepseek-v4.1-flash", system: "Sys", user: "Hi" },
+    { sessionId: "sess-go-override" },
+  );
+  expect(overrideText).toBe("Go Messages OK");
+  const overrideReq = officialHarness.requests[4]!;
+  expect(overrideReq.url).toBe("https://opencode.ai/inference/go/anthropic/v1/messages");
+  const overrideHeaders = new Headers(overrideReq.headers as HeadersInit);
+  expect(overrideHeaders.get("x-api-key")).toBe("sk-go-prod");
+  expect(overrideHeaders.get("x-opencode-session")).toBe("sess-go-override");
+  const overrideBody = JSON.parse(overrideReq.body!) as Record<string, unknown>;
+  expect(overrideBody.model).toBe("deepseek-v4.1-flash");
+  expect(overrideBody.max_tokens).toBe(2_048);
+  expect(overrideBody.store).toBeUndefined();
+
+  // Unknown manual model on official Go root still enters Go Pi factory and receives session header.
+  const manualText = await officialHarness.client.generateText(
+    {
+      providerTypeId: "opencode-go",
+      api: "openai-responses",
+      baseUrl: null,
+      credential: "sk-go-prod",
+    },
+    { modelId: "manual-custom-go", system: "Sys", user: "Hi" },
+    { sessionId: "sess-go-manual" },
+  );
+  expect(manualText).toBe("Go Responses OK");
+  const manualReq = officialHarness.requests[5]!;
+  expect(manualReq.url).toBe("https://opencode.ai/inference/go/openai/v1/responses");
+  const manualHeaders = new Headers(manualReq.headers as HeadersInit);
+  expect(manualHeaders.get("authorization")).toBe("Bearer sk-go-prod");
+  expect(manualHeaders.get("x-opencode-session")).toBe("sess-go-manual");
+
+  // Custom non-official root appends API path once, keeps direct Pi binding, and omits x-opencode-session.
+  const relayHarness = createBuiltInHarness(async (url) => {
+    if (url.includes("/responses")) return responsesSse("Relay Responses OK");
+    if (url.includes("/messages")) return anthropicSse("Relay Messages OK");
+    if (url.includes(":streamGenerateContent")) return geminiSse("Relay Google OK");
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: "Relay Chat OK" } }] }),
+    };
+  });
+  const relayCases = [
+    {
+      api: "openai-completions" as const,
+      modelId: "deepseek-v4.1-flash",
+      baseUrl: "https://relay.example.test/go",
+      expectedUrl: "https://relay.example.test/go/openai/v1/chat/completions",
+      expectedText: "Relay Chat OK",
+    },
+    {
+      api: "openai-completions" as const,
+      modelId: "deepseek-v4.1-flash",
+      baseUrl: "https://relay.example.test/go/openai/v1",
+      expectedUrl: "https://relay.example.test/go/openai/v1/chat/completions",
+      expectedText: "Relay Chat OK",
+    },
+    {
+      api: "openai-responses" as const,
+      modelId: "grok-4.7",
+      baseUrl: "https://relay.example.test/go",
+      expectedUrl: "https://relay.example.test/go/openai/v1/responses",
+      expectedText: "Relay Responses OK",
+    },
+    {
+      api: "anthropic-messages" as const,
+      modelId: "minimax-m3",
+      baseUrl: "https://relay.example.test/go/anthropic",
+      expectedUrl: "https://relay.example.test/go/anthropic/v1/messages",
+      expectedText: "Relay Messages OK",
+    },
+    {
+      api: "google-generative-ai" as const,
+      modelId: "gemini-4-argon",
+      baseUrl: "https://relay.example.test/go",
+      expectedUrl:
+        "https://relay.example.test/go/google/v1beta/models/gemini-4-argon:streamGenerateContent?alt=sse",
+      expectedText: "Relay Google OK",
+    },
+  ];
+  for (const [index, entry] of relayCases.entries()) {
+    const text = await relayHarness.client.generateText(
+      {
+        providerTypeId: "opencode-go",
+        api: entry.api,
+        baseUrl: entry.baseUrl,
+        credential: "sk-go-relay",
+      },
+      { modelId: entry.modelId, system: "Sys", user: "Hi" },
+      { sessionId: "sess-never-relay" },
+    );
+    expect(text).toBe(entry.expectedText);
+    const req = relayHarness.requests[index]!;
+    expect(req.url).toBe(entry.expectedUrl);
+    expect(new Headers(req.headers as HeadersInit).get("x-opencode-session")).toBeNull();
+  }
 });

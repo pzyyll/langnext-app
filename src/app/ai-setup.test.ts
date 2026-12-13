@@ -22,11 +22,12 @@ test("ai setup: initializing twice keeps one ordered built-in set", () => {
     "gemini",
     "anthropic",
     "deepseek",
+    "opencode-go",
     "custom",
   ]);
   expect(
     providerSettingsRegistry.list().map((presentation) => presentation.providerTypeId),
-  ).toEqual(["openai", "gemini", "anthropic", "deepseek", "custom"]);
+  ).toEqual(["openai", "gemini", "anthropic", "deepseek", "opencode-go", "custom"]);
   expect(aiRegistry.getProvider("deepseek").discovery).toEqual({
     kind: "remote",
     discover: discoverOpenAIModels,
@@ -44,11 +45,12 @@ test("ai setup: registers built-in providers and presentations in a fresh regist
     "gemini",
     "anthropic",
     "deepseek",
+    "opencode-go",
     "custom",
   ]);
   expect(
     fresh.list("provider-presentation").map((presentation) => presentation.providerTypeId),
-  ).toEqual(["openai", "gemini", "anthropic", "deepseek", "custom"]);
+  ).toEqual(["openai", "gemini", "anthropic", "deepseek", "opencode-go", "custom"]);
   expect(fresh.diagnostics()).toEqual([]);
 });
 function expectStartupRejectsDuplicate(definition: unknown) {

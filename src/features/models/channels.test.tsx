@@ -1785,7 +1785,14 @@ test("provider channels: keyboard completes the provider draft flow", async () =
   await app.press("id:empty-add-channel-button");
   await app.waitFor("id:add-channel-dialog");
   expect(app.count("id:add-channel-dialog >> role:image")).toBe(0);
-  for (const label of ["OpenAI", "Google Gemini", "Anthropic", "DeepSeek", "Custom"]) {
+  for (const label of [
+    "OpenAI",
+    "Google Gemini",
+    "Anthropic",
+    "DeepSeek",
+    "OpenCode Go",
+    "Custom",
+  ]) {
     expect(app.shows(`id:add-channel-dialog >> role:image[${label}]`)).toBe(false);
     expect(app.shows(`id:add-channel-dialog >> role:button[${label}]`)).toBe(true);
   }
@@ -1854,6 +1861,7 @@ test("provider channels: renders zh-CN localization without missing keys", async
   await app.press("id:empty-add-channel-button");
   await app.waitFor("id:add-channel-dialog");
   expect(app.texts()).toContain("Google Gemini");
+  expect(app.texts()).toContain("OpenCode Go");
   expect(app.texts()).toContain("自定义");
 
   await app.press("id:provider-preset-deepseek");

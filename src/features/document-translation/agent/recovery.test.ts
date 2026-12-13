@@ -1076,3 +1076,177 @@ test("recovery: persists random provider_session_id on agent_document_tasks and 
     await removeDatabase(databasePath);
   }
 });
+
+test("recovery: production OpenCode Go keeps one provider_session_id across start and resume, rejects truncated preset output, and isolates independent tasks", async () => {
+  const databasePath = await tempDatabasePath();
+  const secondDatabasePath = await tempDatabasePath();
+  const originalFetch = globalThis.fetch;
+  try {
+    const goFacts = {
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 2_048,
+      reasoning: true,
+      thinkingLevels: ["low", "medium", "high"] as const,
+      thinkingLevelMap: { low: "low", medium: "medium", high: "high" },
+    };
+    const goPreset: TranslationPreset = {
+      id: "preset-go-recovery",
+      name: "Go Recovery AI preset",
+      enabled: true,
+      createdAt: "2026-12-14T00:00:00.000Z",
+      updatedAt: "2026-12-14T00:00:00.000Z",
+      engine: {
+        kind: "ai",
+        modelIds: ["go-tool-model"],
+        thinkingLevelsByModelId: { "go-tool-model": "high" },
+        templates: [
+          { id: "tpl", name: "Default", systemTemplate: "Sys", userTemplate: "{{text}}" },
+        ],
+        defaultTemplateId: "tpl",
+      },
+    };
+    const resolvePresetModel = async (id: string) => ({
+      ok: true as const,
+      modelId: id,
+      modelKey: "deepseek-v4.1-flash",
+      maxTokens: 2_048,
+      facts: goFacts,
+      connection: {
+        providerTypeId: "opencode-go",
+        api: "openai-completions" as const,
+        baseUrl: null,
+        credential: "sk-go-tool",
+        modelFacts: goFacts,
+      },
+    });
+    const goAgentModel = {
+      providerTypeId: "opencode-go",
+      api: "openai-completions" as const,
+      baseUrl: null,
+      credential: "sk-go-agent",
+      modelId: "deepseek-v4.1-flash",
+    };
+
+    const requests: Array<{
+      url: string;
+      session: string | null;
+      auth: string | null;
+      body: Record<string, unknown>;
+    }> = [];
+    let toolFinishReason: "length" | "stop" = "stop";
+    let toolText = FIRST_TRANSLATION;
+    let agentSegment: "s1" | "s2" = "s1";
+
+    globalThis.fetch = (async (url: string, init: HttpRequestInit) => {
+      const headers = new Headers(init.headers as HeadersInit);
+      const body = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
+      requests.push({
+        url,
+        session: headers.get("x-opencode-session"),
+        auth: headers.get("authorization"),
+        body,
+      });
+      if (headers.get("authorization") === "Bearer sk-go-tool") {
+        return sse(translationPayloads(toolText, toolFinishReason));
+      }
+      const messages = body.messages as Array<{ role?: string }> | undefined;
+      const last = messages?.[messages.length - 1];
+      return last?.role === "tool" ? answerRound() : toolRound(agentSegment);
+    }) as unknown as typeof fetch;
+
+    const first = await startDocumentAgent({
+      databasePath,
+      name: "go-doc.txt",
+      bytes: BYTES,
+      preset: goPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1"],
+      model: goAgentModel,
+      resolvePresetModel,
+    });
+    expect(first).toEqual({
+      ok: true,
+      translations: [{ id: "s1", text: FIRST_TRANSLATION }],
+    });
+    expect(requests.map((r) => r.url)).toEqual([
+      "https://opencode.ai/inference/go/openai/v1/chat/completions",
+      "https://opencode.ai/inference/go/openai/v1/chat/completions",
+      "https://opencode.ai/inference/go/openai/v1/chat/completions",
+    ]);
+    const taskSession = requests[0]!.session;
+    expect(typeof taskSession === "string" && taskSession.length > 0).toBe(true);
+    expect(requests.map((r) => r.session)).toEqual([taskSession, taskSession, taskSession]);
+    expect(requests[0]!.auth).toBe("Bearer sk-go-agent");
+    expect(requests[0]!.body.reasoning_effort).toBeUndefined();
+    expect(requests[1]!.auth).toBe("Bearer sk-go-tool");
+    expect(requests[1]!.body.reasoning_effort).toBe("high");
+
+    // Truncated s2 reply in resumed Go task must NOT commit and still keeps the same task session ID.
+    requests.length = 0;
+    toolFinishReason = "length";
+    toolText = "半截译文";
+    agentSegment = "s2";
+    const truncated = await resumeDocumentAgent({
+      databasePath,
+      name: "go-doc.txt",
+      bytes: BYTES,
+      preset: goPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1", "s2"],
+      model: goAgentModel,
+      resolvePresetModel,
+    });
+    expect(truncated).toMatchObject({ ok: false, code: "incomplete" });
+    expect(requests.length).toBeGreaterThanOrEqual(2);
+    for (const req of requests) expect(req.session).toBe(taskSession);
+
+    // Retry resume succeeds for s2 while still reusing taskSession and preserving s1.
+    requests.length = 0;
+    toolFinishReason = "stop";
+    toolText = SECOND_TRANSLATION;
+    const completed = await resumeDocumentAgent({
+      databasePath,
+      name: "go-doc.txt",
+      bytes: BYTES,
+      preset: goPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1", "s2"],
+      model: goAgentModel,
+      resolvePresetModel,
+    });
+    expect(completed).toEqual({
+      ok: true,
+      translations: [
+        { id: "s1", text: FIRST_TRANSLATION },
+        { id: "s2", text: SECOND_TRANSLATION },
+      ],
+    });
+    for (const req of requests) expect(req.session).toBe(taskSession);
+
+    // Independent task gets a fresh random session ID.
+    requests.length = 0;
+    agentSegment = "s1";
+    toolText = FIRST_TRANSLATION;
+    const secondTask = await startDocumentAgent({
+      databasePath: secondDatabasePath,
+      name: "go-doc.txt",
+      bytes: BYTES,
+      preset: goPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1"],
+      model: goAgentModel,
+      resolvePresetModel,
+    });
+    expect(secondTask.ok).toBe(true);
+    expect(requests[0]!.session).toBeTruthy();
+    expect(requests[0]!.session).not.toBe(taskSession);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await Promise.all([removeDatabase(databasePath), removeDatabase(secondDatabasePath)]);
+  }
+});

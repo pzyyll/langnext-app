@@ -1537,3 +1537,115 @@ test("preset translation: shares one opaque random sessionId across 429 fallback
   );
   expect(sent[3]!.session).toBeNull();
 });
+
+test("preset translation app: OpenCode Go primary 429 falls back to backup with shared x-opencode-session and independent thinking", async () => {
+  const goPrimaryChannel = makeChannel({
+    id: "ch-go-primary",
+    presetId: "opencode-go",
+    displayName: "OpenCode Go Primary",
+    defaultApi: "openai-completions",
+    baseUrl: "https://opencode.ai/inference/go",
+    hasCredential: true,
+    enabled: true,
+  });
+  const goBackupChannel = makeChannel({
+    id: "ch-go-backup",
+    presetId: "opencode-go",
+    displayName: "OpenCode Go Backup",
+    defaultApi: "openai-completions",
+    baseUrl: "https://opencode.ai/inference/go",
+    hasCredential: true,
+    enabled: true,
+  });
+  const goPrimaryModel = makeModel({
+    id: "m-go-primary",
+    providerId: goPrimaryChannel.id,
+    modelKey: "deepseek-v4.1-flash",
+    reasoning: true,
+    thinkingLevels: ["low", "medium", "high"],
+    thinkingLevelMap: { low: "low", medium: "medium", high: "high" },
+    enabled: true,
+  });
+  const goBackupModel = makeModel({
+    id: "m-go-backup",
+    providerId: goBackupChannel.id,
+    modelKey: "deepseek-v4.1-flash",
+    reasoning: true,
+    thinkingLevels: ["low", "medium", "high"],
+    thinkingLevelMap: { low: "low", medium: "medium", high: "high" },
+    enabled: true,
+  });
+  const preset = makePreset({
+    id: "preset-go-app",
+    engine: {
+      kind: "ai",
+      modelIds: [goPrimaryModel.id, goBackupModel.id],
+      thinkingLevelsByModelId: { [goPrimaryModel.id]: "high" },
+      templates: [
+        {
+          id: "tpl-go",
+          name: "Default",
+          systemTemplate: "Translate to {{target_language}}.",
+          userTemplate: "{{text}}",
+        },
+      ],
+      defaultTemplateId: "tpl-go",
+    },
+  });
+  const storage = makeSeedStorage({
+    channels: [goPrimaryChannel, goBackupChannel],
+    models: [goPrimaryModel, goBackupModel],
+    credentials: {
+      [goPrimaryChannel.id]: "sk-go-1",
+      [goBackupChannel.id]: "sk-go-2",
+    },
+  });
+  storage[PRESETS_STORAGE_KEY] = JSON.stringify({ version: 1, items: [preset] });
+
+  const goUrl = "https://opencode.ai/inference/go/openai/v1/chat/completions";
+  const runOnce = async () => {
+    let call = 0;
+    const app = await open("./__tests__/translate-app.tsx", {
+      platform: "windows",
+      storage,
+      network: {
+        [`POST ${goUrl}`]: () => {
+          call += 1;
+          if (call === 1) {
+            return { status: 429, body: { error: { message: "rate limited" } } };
+          }
+          return {
+            status: 200,
+            body: { choices: [{ message: { content: "Go 译文" }, finish_reason: "stop" }] },
+          };
+        },
+      },
+    });
+    await app.waitUntil(() => app.texts()[0] !== "running");
+    return {
+      status: app.texts()[0],
+      result: JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string; modelId?: string },
+      requests: app.requests(),
+    };
+  };
+
+  const firstRun = await runOnce();
+  expect(firstRun.status).toBe("done");
+  expect(firstRun.result).toMatchObject({ ok: true, text: "Go 译文", modelId: goBackupModel.id });
+  expect(firstRun.requests).toHaveLength(2);
+  const firstSession = firstRun.requests[0]!.headers["x-opencode-session"];
+  expect(typeof firstSession === "string" && firstSession.trim().length > 0).toBe(true);
+  expect(firstRun.requests[1]!.headers["x-opencode-session"]).toBe(firstSession);
+  expect(firstRun.requests[0]!.headers.authorization).toBe("Bearer sk-go-1");
+  expect(firstRun.requests[1]!.headers.authorization).toBe("Bearer sk-go-2");
+  const body1 = JSON.parse(firstRun.requests[0]!.body ?? "{}") as Record<string, unknown>;
+  const body2 = JSON.parse(firstRun.requests[1]!.body ?? "{}") as Record<string, unknown>;
+  expect(body1.reasoning_effort).toBe("high");
+  expect(body2.reasoning_effort).toBeUndefined();
+
+  const secondRun = await runOnce();
+  expect(secondRun.status).toBe("done");
+  const secondSession = secondRun.requests[0]!.headers["x-opencode-session"];
+  expect(typeof secondSession === "string" && secondSession.trim().length > 0).toBe(true);
+  expect(secondSession).not.toBe(firstSession);
+});

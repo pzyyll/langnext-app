@@ -248,13 +248,43 @@ function normalizeSessionId(value: string | null | undefined): string | undefine
   return trimmed ? trimmed : undefined;
 }
 
+function stripOpenCodeSessionHeader<T extends Record<string, string | null | undefined>>(
+  headers: T | undefined,
+): T | undefined {
+  if (!headers) return undefined;
+  const entries = Object.entries(headers).filter(
+    ([key]) => key.toLowerCase() !== "x-opencode-session",
+  );
+  if (entries.length === Object.keys(headers).length) return headers;
+  return entries.length > 0 ? (Object.fromEntries(entries) as T) : undefined;
+}
+
 function withCallSettings<T extends StreamOptions | SimpleStreamOptions>(
   api: Api,
   settings: T,
   thinkingMode: "default" | "off" | "level" | undefined,
   sessionId: string | undefined,
+  clearUnsetSessionId: boolean,
 ): T {
-  const base = sessionId !== undefined ? ({ ...settings, sessionId } as T) : settings;
+  const cleanedHeaders = stripOpenCodeSessionHeader(settings.headers);
+  let base = settings;
+  if (
+    cleanedHeaders !== settings.headers ||
+    sessionId !== undefined ||
+    (clearUnsetSessionId && "sessionId" in settings)
+  ) {
+    const next = { ...settings } as T;
+    if (cleanedHeaders !== settings.headers) {
+      if (cleanedHeaders) next.headers = cleanedHeaders;
+      else delete next.headers;
+    }
+    if (sessionId !== undefined) {
+      next.sessionId = sessionId;
+    } else if (clearUnsetSessionId) {
+      delete next.sessionId;
+    }
+    base = next;
+  }
   return withPayloadPolicy(api, base, thinkingMode);
 }
 
@@ -394,6 +424,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
                   { ...settings, ...policy },
                   options.thinkingMode,
                   resolveOutgoingSessionId(settings?.sessionId),
+                  acceptsFactorySession,
                 ),
               ),
             ),
@@ -407,6 +438,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
                   { ...settings, ...policy },
                   options.thinkingMode,
                   resolveOutgoingSessionId(settings?.sessionId),
+                  acceptsFactorySession,
                 ),
               ),
             ),

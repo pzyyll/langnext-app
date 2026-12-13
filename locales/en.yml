@@ -713,6 +713,7 @@ models:
     gemini: Google Gemini
     anthropic: Anthropic
     deepseek: DeepSeek
+    opencodeGo: OpenCode Go
     custom: Custom
   connection:
     heading: Connection

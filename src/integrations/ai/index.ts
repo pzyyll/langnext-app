@@ -8,6 +8,8 @@ import { geminiPresentation } from "../../modules/ai/providers/gemini/presentati
 import { geminiProvider } from "../../modules/ai/providers/gemini/definition";
 import { openaiPresentation } from "../../modules/ai/providers/openai/presentation";
 import { openaiProvider } from "../../modules/ai/providers/openai/definition";
+import { opencodeGoPresentation } from "../../modules/ai/providers/opencode-go/presentation";
+import { opencodeGoProvider } from "../../modules/ai/providers/opencode-go/definition";
 import type { IntegrationRegistry } from "../../framework/integrations";
 
 export function registerAiIntegrations(registry: IntegrationRegistry): void {
@@ -15,11 +17,13 @@ export function registerAiIntegrations(registry: IntegrationRegistry): void {
   registry.registerProvider(geminiProvider);
   registry.registerProvider(anthropicProvider);
   registry.registerProvider(deepseekProvider);
+  registry.registerProvider(opencodeGoProvider);
   registry.registerProvider(customProvider);
 
   registry.registerPresentation(openaiPresentation);
   registry.registerPresentation(geminiPresentation);
   registry.registerPresentation(anthropicPresentation);
   registry.registerPresentation(deepseekPresentation);
+  registry.registerPresentation(opencodeGoPresentation);
   registry.registerPresentation(customPresentation);
 }

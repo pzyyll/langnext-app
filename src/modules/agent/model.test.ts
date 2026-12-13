@@ -895,3 +895,79 @@ test("agent model: supported protocol IDs match Pi model.api directly", () => {
     expect(agent.model.api).toBe(api);
   }
 });
+
+test("agent model: OpenCode Go forwards task sessionId or caller sessionId on official root and omits it on custom root", async () => {
+  const seen: Array<{ url: string; session: string | null }> = [];
+  const fetchImpl: FetchLike = async (url, init) => {
+    seen.push({
+      url,
+      session: new Headers(init.headers as HeadersInit).get("x-opencode-session"),
+    });
+    return sseResponse([
+      JSON.stringify({ choices: [{ delta: { content: "Hi" }, finish_reason: "stop" }] }),
+      "[DONE]",
+    ]);
+  };
+
+  const explicitAgent = createAgentModel({
+    providerTypeId: "opencode-go",
+    api: "openai-completions",
+    baseUrl: null,
+    credential: "sk-go-agent",
+    modelId: "deepseek-v4.1-flash",
+    sessionId: "task-go-session",
+    fetchImpl,
+  });
+  await explicitAgent.models
+    .streamSimple(
+      explicitAgent.model,
+      { messages: [userMessage(SOURCE)] },
+      { sessionId: "harness-internal-id" },
+    )
+    .result();
+
+  const callerAgent = createAgentModel({
+    providerTypeId: "opencode-go",
+    api: "openai-completions",
+    baseUrl: null,
+    credential: "sk-go-agent",
+    modelId: "deepseek-v4.1-flash",
+    fetchImpl,
+  });
+  await callerAgent.models
+    .streamSimple(
+      callerAgent.model,
+      { messages: [userMessage(SOURCE)] },
+      { sessionId: "harness-internal-id" },
+    )
+    .result();
+
+  const customRootAgent = createAgentModel({
+    providerTypeId: "opencode-go",
+    api: "openai-completions",
+    baseUrl: "https://relay.example.test/go",
+    credential: "sk-go-agent",
+    modelId: "deepseek-v4.1-flash",
+    sessionId: "task-go-session",
+    fetchImpl,
+  });
+  await customRootAgent.models
+    .streamSimple(
+      customRootAgent.model,
+      { messages: [userMessage(SOURCE)] },
+      { sessionId: "harness-internal-id" },
+    )
+    .result();
+
+  expect(seen).toEqual([
+    {
+      url: "https://opencode.ai/inference/go/openai/v1/chat/completions",
+      session: "task-go-session",
+    },
+    {
+      url: "https://opencode.ai/inference/go/openai/v1/chat/completions",
+      session: "harness-internal-id",
+    },
+    { url: "https://relay.example.test/go/openai/v1/chat/completions", session: null },
+  ]);
+});
