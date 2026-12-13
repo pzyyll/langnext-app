@@ -5,6 +5,7 @@ import type {
   ModelFacts,
   RemoteModelRecord,
 } from "../contracts/model";
+import { officialModelFacts } from "./pi-providers";
 
 /**
  * Catalog facts assumed for a model the bundled snapshot does not list. The
@@ -39,12 +40,16 @@ export function enrichDiscoveredModels(
 ): DiscoveredRemoteModel[] {
   return records.map((record) => {
     const facts = index?.lookup(record.modelKey, catalogProviderId) ?? null;
+    const official = officialModelFacts(catalogProviderId, record.modelKey);
     return {
       modelKey: record.modelKey,
       displayName: record.displayName,
-      contextLimit: record.contextLimit ?? facts?.contextLimit ?? null,
-      maxTokens: record.maxTokens ?? facts?.maxTokens ?? null,
-      capabilities: record.capabilities ?? capabilityFacts(facts ?? UNDESCRIBED_FACTS),
+      contextLimit: record.contextLimit ?? official?.contextLimit ?? facts?.contextLimit ?? null,
+      maxTokens: record.maxTokens ?? official?.maxTokens ?? facts?.maxTokens ?? null,
+      capabilities:
+        record.capabilities ??
+        official?.capabilities ??
+        capabilityFacts(facts ?? UNDESCRIBED_FACTS),
     };
   });
 }
@@ -56,10 +61,11 @@ export function lookupModelFacts(
   catalogProviderId: string | null,
 ): ModelFacts | null {
   const facts = index?.lookup(modelKey, catalogProviderId) ?? null;
-  if (!facts) return null;
+  const official = officialModelFacts(catalogProviderId, modelKey);
+  if (!facts && !official) return null;
   return {
-    capabilities: capabilityFacts(facts),
-    contextLimit: facts.contextLimit,
-    maxTokens: facts.maxTokens,
+    capabilities: official?.capabilities ?? capabilityFacts(facts!),
+    contextLimit: official?.contextLimit ?? facts!.contextLimit,
+    maxTokens: official?.maxTokens ?? facts!.maxTokens,
   };
 }

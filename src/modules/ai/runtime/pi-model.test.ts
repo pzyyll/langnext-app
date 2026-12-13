@@ -105,3 +105,227 @@ test("Pi retains the HTTP category without passing remote error text to the call
   expect(errors).toEqual(["auth"]);
   expect(message.errorMessage).toBe(t("protocol.error.auth", { status: 401 }));
 });
+function sseResponse(payloads: readonly string[]): Response {
+  return new Response(payloads.map((payload) => `data: ${payload}\n\n`).join(""), {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+function responsesSseResponse(): Response {
+  const item = {
+    id: "msg_1",
+    type: "message",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "output_text", text: "ok" }],
+  };
+  return new Response(
+    [
+      { type: "response.output_item.added", output_index: 0, item: { ...item, content: [] } },
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "ok" },
+      { type: "response.output_item.done", output_index: 0, item },
+      {
+        type: "response.completed",
+        response: { id: "resp_1", status: "completed", output: [item] },
+      },
+    ]
+      .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+      .join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+function anthropicSseResponse(): Response {
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: "claude-haiku-4-5",
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ];
+  return new Response(
+    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+function googleSseResponse(): Response {
+  return sseResponse([
+    JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "ok" }], role: "model" }, index: 0 }],
+    }),
+    JSON.stringify({
+      candidates: [
+        { content: { parts: [{ text: "" }], role: "model" }, finishReason: "STOP", index: 0 },
+      ],
+      usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+    }),
+  ]);
+}
+
+test("Pi delegates to official Providers with their real model facts", async () => {
+  const cases = [
+    {
+      name: "OpenAI Responses",
+      input: {
+        providerTypeId: "openai",
+        protocolId: "openai-responses",
+        baseUrl: null,
+        credential: "sk-openai",
+      } as const,
+      modelId: "gpt-4.1",
+      provider: "openai",
+      api: "openai-responses",
+      contextWindow: 1_047_576,
+      maxTokens: 32_768,
+      inputModalities: ["text", "image"],
+      host: "https://api.openai.com/v1/responses",
+      response: responsesSseResponse,
+    },
+    {
+      name: "DeepSeek Chat",
+      input: {
+        providerTypeId: "deepseek",
+        protocolId: "openai-compatible",
+        baseUrl: null,
+        credential: "sk-deepseek",
+      } as const,
+      modelId: "deepseek-v4-pro",
+      provider: "deepseek",
+      api: "openai-completions",
+      contextWindow: 1_000_000,
+      maxTokens: 384_000,
+      inputModalities: ["text"],
+      host: "https://api.deepseek.com/chat/completions",
+      response: () =>
+        sseResponse([
+          JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+          "[DONE]",
+        ]),
+    },
+    {
+      name: "Anthropic Messages",
+      input: {
+        providerTypeId: "anthropic",
+        protocolId: "anthropic",
+        baseUrl: null,
+        credential: "sk-anthropic",
+      } as const,
+      modelId: "claude-haiku-4-5",
+      provider: "anthropic",
+      api: "anthropic-messages",
+      contextWindow: 200_000,
+      maxTokens: 64_000,
+      inputModalities: ["text", "image"],
+      host: "https://api.anthropic.com/v1/messages",
+      response: anthropicSseResponse,
+    },
+    {
+      name: "Google GenerateContent",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini-v1beta",
+        baseUrl: null,
+        credential: "AIza-google",
+      } as const,
+      modelId: "gemini-2.5-flash",
+      provider: "google",
+      api: "google-generative-ai",
+      contextWindow: 1_048_576,
+      maxTokens: 65_536,
+      inputModalities: ["text", "image"],
+      host: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent",
+      response: googleSseResponse,
+    },
+  ];
+
+  for (const item of cases) {
+    const requests: Array<{ url: string; headers: Headers }> = [];
+    const { model, models } = resolvePiModel({
+      ...item.input,
+      modelId: item.modelId,
+      fetchImpl: async (url, init) => {
+        requests.push({ url: String(url), headers: new Headers(init.headers) });
+        return item.response();
+      },
+    });
+    expect(model.provider).toBe(item.provider);
+    expect(model.api).toBe(item.api);
+    expect(model.contextWindow).toBe(item.contextWindow);
+    expect(model.maxTokens).toBe(item.maxTokens);
+    expect(model.input).toEqual(item.inputModalities);
+    const message = await models
+      .streamSimple(model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+      .result();
+    if (message.stopReason !== "stop") {
+      throw new Error(`${item.name}: ${message.stopReason} ${message.errorMessage ?? ""}`);
+    }
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.url.startsWith(item.host)).toBe(true);
+    expect(JSON.stringify(model)).not.toContain(item.input.credential);
+  }
+});
+
+test("Pi keeps a same-name gateway on its own root and preserves credential isolation", async () => {
+  const calls: string[] = [];
+  const { model, models } = resolvePiModel({
+    providerTypeId: "openai",
+    protocolId: "openai-responses",
+    baseUrl: "https://relay.example.test/v1",
+    credential: "relay-secret",
+    modelId: "gpt-4.1",
+    fetchImpl: async (url, init) => {
+      calls.push(`${url} ${new Headers(init.headers).get("authorization")}`);
+      return responsesSseResponse();
+    },
+  });
+  await models
+    .streamSimple(model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+    .result();
+  expect(calls).toEqual(["https://relay.example.test/v1/responses Bearer relay-secret"]);
+});
+test("Pi keeps two official channels with the same model isolated under concurrency", async () => {
+  const calls: string[] = [];
+  const make = (credential: string) =>
+    resolvePiModel({
+      providerTypeId: "openai",
+      protocolId: "openai-responses",
+      baseUrl: null,
+      credential,
+      modelId: "gpt-4.1",
+      fetchImpl: async (url, init) => {
+        calls.push(`${url} ${new Headers(init.headers).get("authorization")}`);
+        return responsesSseResponse();
+      },
+    });
+  const first = make("sk-first");
+  const second = make("sk-second");
+  const results = await Promise.all(
+    [second, first].map(({ models, model }) =>
+      models
+        .streamSimple(model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+        .result(),
+    ),
+  );
+  expect(results.map((message) => message.stopReason)).toEqual(["stop", "stop"]);
+  expect(calls.sort()).toEqual([
+    "https://api.openai.com/v1/responses Bearer sk-first",
+    "https://api.openai.com/v1/responses Bearer sk-second",
+  ]);
+});

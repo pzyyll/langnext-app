@@ -261,3 +261,47 @@ test("provider channels: a manual model inherits catalog facts", () => {
   expect(bare.contextLimit).toBeNull();
   expect(bare.maxTokens).toBeNull();
 });
+test("provider channels: an empty remote list marks remote models missing and keeps manual overrides", () => {
+  const draft = createChannelDraft("deepseek");
+  draft.applyDiscoveredModels(
+    [
+      {
+        modelKey: "deepseek-flash",
+        displayName: "Remote DS",
+        capabilities: { text: true, image: false, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+      },
+    ],
+    "openai-compatible",
+  );
+  const remote = draft.models().find((model) => model.modelKey === "deepseek-flash")!;
+  draft.setModelEnabled(remote.id, true);
+  const manual = draft.addManualModel({
+    modelKey: "manual-local",
+    displayNameOverride: "Local",
+    apiTypeOverride: "openai-responses",
+    enabled: true,
+  });
+  draft.updateModel({
+    id: remote.id,
+    displayNameOverride: "User DS",
+    apiTypeOverride: "openai-compatible",
+    capabilitiesOverride: { image: false },
+    contextLimit: 222_000,
+    maxTokens: 12_000,
+  });
+
+  draft.applyDiscoveredModels([], "openai-compatible");
+
+  const keptRemote = draft.models().find((model) => model.id === remote.id)!;
+  const keptManual = draft.models().find((model) => model.id === manual.id)!;
+  expect(keptRemote.syncStatus).toBe("missing");
+  expect(keptRemote.displayNameOverride).toBe("User DS");
+  expect(keptRemote.apiTypeOverride).toBe("openai-compatible");
+  expect(keptRemote.capabilitiesOverride).toEqual({ image: false });
+  expect(keptRemote.contextLimit).toBe(222_000);
+  expect(keptRemote.maxTokens).toBe(12_000);
+  expect(keptManual.syncStatus).toBe("active");
+  expect(keptManual.apiTypeOverride).toBe("openai-responses");
+});

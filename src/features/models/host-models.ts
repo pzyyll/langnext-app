@@ -29,11 +29,13 @@ export function toResolvedModelRoute(resolved: SavedModelRequestResolution): Res
     modelId: resolved.modelId,
     modelKey: resolved.modelKey,
     ...(resolved.maxTokens !== undefined ? { maxTokens: resolved.maxTokens } : {}),
+    ...(resolved.facts ? { facts: resolved.facts } : {}),
     connection: {
       providerTypeId: resolved.connection.providerTypeId,
       protocolId: resolved.connection.protocolId,
       baseUrl: resolved.connection.baseUrl,
       credential: resolved.connection.credential,
+      ...(resolved.connection.modelFacts ? { facts: resolved.connection.modelFacts } : {}),
     },
   };
 }
@@ -44,6 +46,7 @@ export function toAiClientInput(connection: ModelConnectionRoute): AiClientInput
     protocolId: connection.protocolId as AiClientInput["protocolId"],
     baseUrl: connection.baseUrl,
     credential: connection.credential,
+    ...(connection.facts ? { modelFacts: connection.facts } : {}),
   };
 }
 

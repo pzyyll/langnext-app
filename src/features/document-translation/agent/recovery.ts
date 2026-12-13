@@ -94,9 +94,9 @@ export function modelFingerprint(model: CreateAgentModelOptions): string {
       baseUrl: model.baseUrl,
       modelId: model.modelId,
       temperature: model.temperature ?? null,
-      maxOutputTokens: model.maxOutputTokens ?? null,
       contextWindow: model.contextWindow ?? null,
       maxTokens: model.maxTokens ?? null,
+      modelFacts: model.modelFacts ?? null,
     }),
   ]);
 }

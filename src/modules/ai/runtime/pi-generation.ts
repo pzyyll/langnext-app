@@ -256,7 +256,7 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
       {
         ...input,
         modelId: request.modelId,
-        maxTokens: request.maxOutputTokens ?? undefined,
+        modelFacts: input.modelFacts,
         signal: call.signal,
         timeoutMs: call.timeoutMs,
         privatePayloads,

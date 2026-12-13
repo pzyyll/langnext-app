@@ -22,7 +22,6 @@ import {
   streamSimple as googleStreamSimple,
 } from "@earendil-works/pi-ai/api/google-generative-ai";
 import { createModels, createProvider } from "@earendil-works/pi-ai/models";
-import { DEEPSEEK_MODELS } from "@earendil-works/pi-ai/providers/deepseek.models";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
@@ -34,7 +33,11 @@ import { createPiFetch, type PiFetchOptions } from "./pi-fetch";
 import { installStructuredClone } from "./quickjs";
 import { aiRegistry, type AiRegistry } from "./registry";
 import { resolveOperation, unsupportedProtocol } from "./route";
+import { resolveOfficialPiProvider } from "./pi-providers";
+import type { CapabilityFlags, ModelFacts } from "../contracts/model";
 
+// Technical fallbacks for a model whose deployment and official catalog omit limits.
+// They are never written back to discovery or treated as published model facts.
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 8_192;
 
@@ -43,6 +46,7 @@ export interface PiModelOptions extends AiClientInput, AiClientCallOptions {
   displayName?: string | null;
   contextWindow?: number;
   maxTokens?: number;
+  modelFacts?: ModelFacts;
   fetchImpl?: FetchLike;
   onSend?: () => void;
   onError?: (error: ProviderProtocolError) => void;
@@ -100,110 +104,177 @@ function stripAnthropicBeta(fetch: typeof globalThis.fetch): typeof globalThis.f
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Removes reasoning controls the SDK may synthesize when the caller deliberately sends none. */
+function stripReasoningPayload(api: Api, payload: unknown): void {
+  if (!isRecord(payload)) return;
+  if (api === "openai-completions") {
+    delete payload.reasoning_effort;
+    delete payload.reasoning;
+    delete payload.thinking;
+    delete payload.enable_thinking;
+    return;
+  }
+  if (api === "openai-responses") {
+    delete payload.reasoning;
+    return;
+  }
+  if (api === "anthropic-messages") {
+    delete payload.thinking;
+    const outputConfig = payload.output_config;
+    if (isRecord(outputConfig)) {
+      delete outputConfig.effort;
+      if (Object.keys(outputConfig).length === 0) delete payload.output_config;
+    }
+    return;
+  }
+  if (api === "google-generative-ai") {
+    for (const key of ["generationConfig", "config"]) {
+      const config = payload[key];
+      if (isRecord(config)) delete config.thinkingConfig;
+    }
+  }
+}
+
+function withPayloadPolicy<T extends StreamOptions | SimpleStreamOptions>(
+  api: Api,
+  settings: T,
+): T {
+  const previous = settings.onPayload;
+  return {
+    ...settings,
+    onPayload: (payload: unknown, selected: Model<Api>) => {
+      stripReasoningPayload(api, payload);
+      return previous?.(payload, selected as never);
+    },
+  } as T;
+}
+
+interface PiBinding {
+  api: Api;
+  stream: (
+    model: Model<Api>,
+    context: TranscriptContext,
+    options?: StreamOptions,
+  ) => AssistantMessageEventStream;
+  streamSimple: (
+    model: Model<Api>,
+    context: TranscriptContext,
+    options?: SimpleStreamOptions,
+  ) => AssistantMessageEventStream;
+}
+
+function apiBinding(protocolId: string): PiBinding | null {
+  if (protocolId === "openai-compatible") {
+    return {
+      api: "openai-completions",
+      stream: chatStream as PiBinding["stream"],
+      streamSimple: chatStreamSimple as PiBinding["streamSimple"],
+    };
+  }
+  if (protocolId === "openai-responses") {
+    return {
+      api: "openai-responses",
+      stream: responsesStream as PiBinding["stream"],
+      streamSimple: responsesStreamSimple as PiBinding["streamSimple"],
+    };
+  }
+  if (protocolId === "anthropic") {
+    return {
+      api: "anthropic-messages",
+      stream: anthropicStream as PiBinding["stream"],
+      streamSimple: anthropicStreamSimple as PiBinding["streamSimple"],
+    };
+  }
+  if (protocolId === "gemini") {
+    return { api: GEMINI_INTERACTIONS_API as "gemini-interactions", ...geminiInteractionsApi() };
+  }
+  if (protocolId === "gemini-v1beta") {
+    return {
+      api: "google-generative-ai",
+      stream: googleStream as PiBinding["stream"],
+      streamSimple: googleStreamSimple as PiBinding["streamSimple"],
+    };
+  }
+  return null;
+}
+
+function inputModalities(
+  capabilities: CapabilityFlags | undefined,
+  fallback: readonly string[],
+): ("text" | "image")[] {
+  if (!capabilities) return fallback as ("text" | "image")[];
+  const values: ("text" | "image")[] = [];
+  if (capabilities.text) values.push("text");
+  if (capabilities.image) values.push("image");
+  return values;
+}
+
 export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = aiRegistry) {
   installStructuredClone();
   const operation = { kind: "model", modelId: options.modelId } as const;
   const id = requireModelId(operation);
   const { connection, protocol, provider } = resolveOperation(registry, options, operation);
-  const binding =
-    protocol.id === "openai-compatible"
-      ? {
-          api: "openai-completions" as const,
-          stream: chatStream as (
-            model: Model<Api>,
-            context: TranscriptContext,
-            options?: StreamOptions,
-          ) => AssistantMessageEventStream,
-          streamSimple: chatStreamSimple as (
-            model: Model<Api>,
-            context: TranscriptContext,
-            options?: SimpleStreamOptions,
-          ) => AssistantMessageEventStream,
-        }
-      : protocol.id === "openai-responses"
-        ? {
-            api: "openai-responses" as const,
-            stream: responsesStream as (
-              model: Model<Api>,
-              context: TranscriptContext,
-              options?: StreamOptions,
-            ) => AssistantMessageEventStream,
-            streamSimple: responsesStreamSimple as (
-              model: Model<Api>,
-              context: TranscriptContext,
-              options?: SimpleStreamOptions,
-            ) => AssistantMessageEventStream,
-          }
-        : protocol.id === "anthropic"
-          ? {
-              api: "anthropic-messages" as const,
-              stream: anthropicStream as (
-                model: Model<Api>,
-                context: TranscriptContext,
-                options?: StreamOptions,
-              ) => AssistantMessageEventStream,
-              streamSimple: anthropicStreamSimple as (
-                model: Model<Api>,
-                context: TranscriptContext,
-                options?: SimpleStreamOptions,
-              ) => AssistantMessageEventStream,
-            }
-          : protocol.id === "gemini"
-            ? {
-                api: GEMINI_INTERACTIONS_API as "gemini-interactions",
-                ...geminiInteractionsApi(),
-              }
-            : protocol.id === "gemini-v1beta"
-              ? {
-                  api: "google-generative-ai" as const,
-                  stream: googleStream as (
-                    model: Model<Api>,
-                    context: TranscriptContext,
-                    options?: StreamOptions,
-                  ) => AssistantMessageEventStream,
-                  streamSimple: googleStreamSimple as (
-                    model: Model<Api>,
-                    context: TranscriptContext,
-                    options?: SimpleStreamOptions,
-                  ) => AssistantMessageEventStream,
-                }
-              : null;
-  if (!binding) throw unsupportedProtocol();
   const { baseUrl, credential } = connection;
   if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
-  const known =
-    binding.api === "openai-completions" &&
-    provider.id === "deepseek" &&
-    baseUrl === provider.defaultBaseUrl
-      ? Object.values(DEEPSEEK_MODELS).find((entry) => entry.id === id)
-      : undefined;
-  const contextWindow = options.contextWindow ?? known?.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
-  const maxTokens = options.maxTokens ?? known?.maxTokens ?? DEFAULT_MAX_TOKENS;
-  const effectiveContextWindow =
-    binding.api === "anthropic-messages" && options.maxTokens !== undefined
-      ? Math.max(contextWindow, maxTokens + DEFAULT_CONTEXT_WINDOW)
-      : contextWindow;
+
+  const official = resolveOfficialPiProvider({
+    providerTypeId: options.providerTypeId,
+    protocolId: protocol.id,
+    baseUrl,
+    modelId: id,
+  });
+  const binding: PiBinding | null = official
+    ? {
+        api: official.model.api,
+        stream: (_model, context, settings) =>
+          official.provider.stream(official.model, context, { ...settings, apiKey: credential }),
+        streamSimple: (_model, context, settings) =>
+          official.provider.streamSimple(official.model, context, {
+            ...settings,
+            apiKey: credential,
+          }),
+      }
+    : apiBinding(protocol.id);
+  if (!binding) throw unsupportedProtocol();
+
+  const facts = options.modelFacts;
+  const contextWindow =
+    options.contextWindow ??
+    facts?.contextLimit ??
+    official?.model.contextWindow ??
+    DEFAULT_CONTEXT_WINDOW;
+  const maxTokens =
+    options.maxTokens ?? facts?.maxTokens ?? official?.model.maxTokens ?? DEFAULT_MAX_TOKENS;
   const model: Model<Api> = {
-    ...known,
+    ...official?.model,
     api: binding.api,
     id,
-    name: options.displayName ?? known?.name ?? id,
-    provider: provider.id,
-    baseUrl: binding.api === "google-generative-ai" ? googleBaseUrl(baseUrl) : baseUrl,
-    input: known?.input ?? ["text", "image"],
-    reasoning: known?.reasoning ?? false,
-    cost: known?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: effectiveContextWindow,
+    name: options.displayName ?? official?.model.name ?? id,
+    provider: official?.model.provider ?? provider.id,
+    baseUrl:
+      binding.api === "google-generative-ai"
+        ? googleBaseUrl(official?.model.baseUrl ?? baseUrl)
+        : (official?.model.baseUrl ?? baseUrl),
+    input: inputModalities(facts?.capabilities, official?.model.input ?? ["text"]),
+    reasoning: official?.model.reasoning ?? false,
+    cost: official?.model.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow,
     maxTokens,
     headers:
-      binding.api === "anthropic-messages" &&
+      official?.model.headers ??
+      (binding.api === "anthropic-messages" &&
       provider.id === "anthropic" &&
       baseUrl === provider.defaultBaseUrl
         ? { "anthropic-version": "2026-10-21" }
-        : undefined,
+        : undefined),
   };
+
   const transport: PiFetchOptions = {
-    baseUrl,
+    baseUrl: model.baseUrl,
     signal: options.signal,
     timeoutMs: options.timeoutMs,
     privatePayloads: options.privatePayloads,
@@ -228,14 +299,24 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
         },
       },
       api: {
-        stream: (_selected, context, settings) =>
-          protectedStream(transport, (policy) =>
-            binding.stream(model, context, { ...settings, ...policy }),
-          ),
-        streamSimple: (_selected, context, settings) =>
-          protectedStream(transport, (policy) =>
-            binding.streamSimple(model, context, { ...settings, ...policy }),
-          ),
+        [binding.api]: {
+          stream: (_selected, context, settings) =>
+            protectedStream(transport, (policy) =>
+              binding.stream(
+                model,
+                context,
+                withPayloadPolicy(binding.api, { ...settings, ...policy }),
+              ),
+            ),
+          streamSimple: (_selected, context, settings) =>
+            protectedStream(transport, (policy) =>
+              binding.streamSimple(
+                model,
+                context,
+                withPayloadPolicy(binding.api, { ...settings, ...policy }),
+              ),
+            ),
+        },
       },
     }),
   );

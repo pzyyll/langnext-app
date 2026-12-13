@@ -24,6 +24,8 @@ export interface AiClientInput {
   protocolId: ProtocolId;
   baseUrl: string | null;
   credential: string | null;
+  /** Facts resolved for this saved model before the call; official Pi facts still win at runtime. */
+  modelFacts?: ModelFacts;
 }
 
 export interface AiClientCallOptions {

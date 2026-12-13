@@ -2,6 +2,7 @@ import type { ImageAsset, JSX } from "nsh";
 import type { TranslationKey } from "nsh/i18n";
 import type { FetchLike } from "../../services/http";
 import type { Logger } from "../../services/log";
+import type { ModelFacts } from "../../modules/ai/contracts/model";
 
 /** The four definition axes the app assembles at startup. */
 export type IntegrationAxis = "protocol" | "provider" | "provider-presentation" | "capability";
@@ -98,6 +99,7 @@ export interface ModelConnectionRoute {
   protocolId: string;
   baseUrl: string | null;
   credential: string | null;
+  facts?: ModelFacts;
 }
 
 export type ResolvedModelRoute =
@@ -106,6 +108,7 @@ export type ResolvedModelRoute =
       modelId: string;
       modelKey: string;
       maxTokens?: number | null;
+      facts?: ModelFacts;
       connection: ModelConnectionRoute;
     }
   | { ok: false; reason: string };

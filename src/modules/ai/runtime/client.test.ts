@@ -602,7 +602,7 @@ test("ai client: discovery uses the provider catalog mapping", async () => {
       // The endpoint reports the deployment limit; the catalog fills what it omits.
       contextLimit: 500_000,
       maxTokens: 65_536,
-      capabilities: { text: true, image: true, pdf: true, video: true },
+      capabilities: { text: true, image: true, pdf: false, video: false },
     },
   ]);
 });
@@ -618,8 +618,8 @@ test("ai client: discovery falls back when the catalog is unavailable", async ()
       modelKey: "gemini-2.5-flash",
       displayName: null,
       // The bundled snapshot answers when the network and the download do not.
-      contextLimit: 262_144,
-      maxTokens: 32_768,
+      contextLimit: 1_048_576,
+      maxTokens: 65_536,
       capabilities: { text: true, image: true, pdf: false, video: false },
     },
   ]);
@@ -644,7 +644,7 @@ test("ai client: discovery falls back when the catalog is unavailable", async ()
       displayName: null,
       contextLimit: 1_048_576,
       maxTokens: 65_536,
-      capabilities: { text: true, image: true, pdf: true, video: false },
+      capabilities: { text: true, image: true, pdf: false, video: false },
     },
   ]);
 });
@@ -680,7 +680,7 @@ test("ai client: a manual model resolves best-effort catalog facts", async () =>
       modelKey: "gemini-2.5-flash",
     }),
   ).toEqual({
-    capabilities: { text: true, image: true, pdf: true, video: true },
+    capabilities: { text: true, image: true, pdf: false, video: false },
     contextLimit: 1_048_576,
     maxTokens: 65_536,
   });
@@ -1278,6 +1278,11 @@ test("text generation: Anthropic image requests use Pi", async () => {
       protocolId: "anthropic",
       baseUrl: null,
       credential: "sk-ant",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+      },
     },
     {
       modelId: "claude-sonnet-4",
@@ -1308,6 +1313,11 @@ test("text generation: Gemini v1beta image requests use Pi", async () => {
       protocolId: "gemini-v1beta",
       baseUrl: "https://proxy.example.com/gemini",
       credential: "AIza",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+      },
     },
     {
       modelId: "gemini-2.5-flash",
@@ -1337,7 +1347,17 @@ test("text generation: Chat image requests use Pi and the injected fetch", async
   });
 
   const text = await harness.client.generateTextFromImage(
-    { providerTypeId: "openai", protocolId: "openai-compatible", baseUrl: null, credential: "sk" },
+    {
+      providerTypeId: "openai",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+      },
+    },
     {
       modelId: "gpt-4.1",
       system: "",
@@ -1883,4 +1903,30 @@ test("ai client: a private-payload call keeps its content on the private transpo
   });
   expect(publicRequests).toHaveLength(1);
   expect(privateRequests).toHaveLength(1);
+});
+
+test("ai client: official Pi facts fill discovery fields the catalog does not describe", async () => {
+  const harness = createBuiltInHarness(
+    async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ id: "gpt-4.1" }] }),
+    }),
+    async () => null,
+  );
+  const models = await harness.client.discoverModels({
+    providerTypeId: "openai",
+    protocolId: "openai-responses",
+    baseUrl: null,
+    credential: "sk",
+  });
+  expect(models).toEqual([
+    {
+      modelKey: "gpt-4.1",
+      displayName: null,
+      contextLimit: 1_047_576,
+      maxTokens: 32_768,
+      capabilities: { text: true, image: true, pdf: false, video: false },
+    },
+  ]);
 });

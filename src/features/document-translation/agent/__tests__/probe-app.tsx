@@ -123,7 +123,7 @@ export function ProbeApp() {
         baseUrl: resolution.connection.baseUrl,
         credential: resolution.connection.credential,
         modelId: resolution.modelKey,
-        maxOutputTokens: resolution.maxTokens ?? null,
+        modelFacts: resolution.facts,
         onSend: () => modelRequests.update((count) => count + 1),
       },
     };

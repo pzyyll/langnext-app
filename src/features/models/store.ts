@@ -2,6 +2,7 @@ import { batch, signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import type { DiscoveredRemoteModel } from "../../modules/ai/contracts/model";
+import type { ModelFacts } from "../../modules/ai/contracts/model";
 import { aiClient, type AiClientInput } from "../../modules/ai/runtime/client";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { createLogger } from "../../services/log";
@@ -782,6 +783,7 @@ export type SavedModelRequestResolution =
       modelId: string;
       modelKey: string;
       maxTokens?: number | null;
+      facts?: ModelFacts;
       connection: AiClientInput;
     }
   | {
@@ -861,11 +863,21 @@ export async function resolveSavedModelRequest(
     modelId: model.id,
     modelKey: model.modelKey,
     maxTokens: model.maxTokens,
+    facts: {
+      capabilities: resolveEffectiveCapabilities(model),
+      contextLimit: model.contextLimit,
+      maxTokens: model.maxTokens,
+    },
     connection: {
       providerTypeId: channel.presetId,
       protocolId: effectiveProtocol,
       baseUrl: urlCheck.normalizedBaseUrl,
       credential,
+      modelFacts: {
+        capabilities: resolveEffectiveCapabilities(model),
+        contextLimit: model.contextLimit,
+        maxTokens: model.maxTokens,
+      },
     },
   };
 }

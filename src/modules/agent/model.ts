@@ -4,11 +4,9 @@ import type { FetchLike } from "../../services/http";
 import { ProviderProtocolError } from "../ai/contracts/errors";
 import type { ProviderTypeId } from "../ai/contracts/channel";
 import type { ProtocolId } from "../ai/contracts/protocol";
+import type { ModelFacts } from "../ai/contracts/model";
 import { resolvePiModel } from "../ai/runtime/pi-model";
 import { installStructuredClone } from "../ai/runtime/quickjs";
-
-const DEFAULT_CONTEXT_WINDOW = 128_000;
-const DEFAULT_MAX_TOKENS = 8_192;
 
 export interface CreateAgentModelOptions {
   providerTypeId: ProviderTypeId;
@@ -18,9 +16,9 @@ export interface CreateAgentModelOptions {
   modelId: string;
   displayName?: string | null;
   temperature?: number | null;
-  maxOutputTokens?: number | null;
   contextWindow?: number;
   maxTokens?: number;
+  modelFacts?: ModelFacts;
   timeoutMs?: number;
   fetchImpl?: FetchLike;
   onSend?: () => void;
@@ -45,8 +43,9 @@ export function createAgentModel(options: CreateAgentModelOptions): AgentModel {
     credential: options.credential,
     modelId: options.modelId,
     displayName: options.displayName,
-    contextWindow: options.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    maxTokens: options.maxTokens ?? options.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
+    ...(options.contextWindow !== undefined ? { contextWindow: options.contextWindow } : {}),
+    ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
+    ...(options.modelFacts ? { modelFacts: options.modelFacts } : {}),
     timeoutMs: options.timeoutMs,
     fetchImpl: options.fetchImpl,
     onSend: options.onSend,

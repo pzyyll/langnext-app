@@ -9,6 +9,7 @@ import { createAiClient } from "../ai/runtime/client";
 import { createJsonHttpClient } from "../ai/runtime/http";
 import { createAiRegistry } from "../ai/runtime/registry";
 import { createAgentModel } from "./model";
+import { resolvePiModel } from "../ai/runtime/pi-model";
 
 initializeAiModules();
 
@@ -679,4 +680,55 @@ test("agent model: a Gemini v1beta tool call runs through Pi", async () => {
   expect(end.toolCall.arguments).toEqual({ segmentId: "seg-1" });
   expect(message.stopReason).toBe("toolUse");
   expect(requests[0]!.url).toContain("/v1beta/models/agent-model:streamGenerateContent");
+});
+
+test("agent model: shares official Pi facts with ordinary generation", () => {
+  const regular = resolvePiModel({
+    providerTypeId: "openai",
+    protocolId: "openai-responses",
+    baseUrl: null,
+    credential: "sk-agent-facts",
+    modelId: "gpt-4.1",
+  });
+  const agent = createAgentModel({
+    providerTypeId: "openai",
+    protocolId: "openai-responses",
+    baseUrl: null,
+    credential: "sk-agent-facts",
+    modelId: "gpt-4.1",
+  });
+  expect(agent.model.provider).toBe(regular.model.provider);
+  expect(agent.model.api).toBe(regular.model.api);
+  expect(agent.model.contextWindow).toBe(regular.model.contextWindow);
+  expect(agent.model.maxTokens).toBe(regular.model.maxTokens);
+  expect(agent.model.input).toEqual(regular.model.input);
+  expect(agent.model.contextWindow).toBe(1_047_576);
+  expect(agent.model.maxTokens).toBe(32_768);
+});
+
+test("agent model: unknown input stays text and explicit capability overrides win", () => {
+  const textOnly = createAgentModel({
+    providerTypeId: "deepseek",
+    protocolId: "openai-compatible",
+    baseUrl: null,
+    credential: "sk-text",
+    modelId: "deepseek-v4-pro",
+  });
+  expect(textOnly.model.input).toEqual(["text"]);
+
+  const overridden = createAgentModel({
+    providerTypeId: "openai",
+    protocolId: "openai-responses",
+    baseUrl: null,
+    credential: "sk-image",
+    modelId: "gpt-4.1",
+    modelFacts: {
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 500_000,
+      maxTokens: 20_000,
+    },
+  });
+  expect(overridden.model.input).toEqual(["text"]);
+  expect(overridden.model.contextWindow).toBe(500_000);
+  expect(overridden.model.maxTokens).toBe(20_000);
 });
