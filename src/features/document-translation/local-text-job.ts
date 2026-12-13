@@ -134,6 +134,7 @@ interface Part {
 }
 
 interface JobState {
+  sessionId: string;
   preset: TranslationPreset;
   detection: LanguageDetectionSnapshot;
   detectTextLanguage: LocalTextJobStartInput["detectTextLanguage"];
@@ -427,7 +428,7 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
             sourceLanguage: current.sourceLanguage,
             targetLanguage: current.targetLanguage,
           },
-          { signal, privacy: "document" },
+          { signal, privacy: "document", sessionId: current.sessionId },
         );
       } catch (error) {
         logger.warn("Local document translation failed.", error);
@@ -561,6 +562,7 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
       }
 
       state = {
+        sessionId: crypto.randomUUID(),
         preset: snapshotPreset(input.preset),
         detection: input.detection,
         detectTextLanguage: input.detectTextLanguage,

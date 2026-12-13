@@ -1,7 +1,20 @@
+import type { Api, Model } from "@earendil-works/pi-ai";
+import {
+  stream as chatStream,
+  streamSimple as chatStreamSimple,
+} from "@earendil-works/pi-ai/api/openai-completions";
+import { createProvider } from "@earendil-works/pi-ai/models";
 import type { HttpRequestInit, HttpResponseLike } from "../../../services/http";
 import { expect, open, test } from "nsh/test";
 import fs from "fs/promises";
 import { initializeAiModules } from "../../../app/ai-setup";
+import { registerBuiltinIntegrations } from "../../../app/integrations-setup";
+import {
+  createIntegrationRegistry,
+  getIntegrationRegistry,
+  setIntegrationRegistry,
+} from "../../../framework/integrations";
+import cubeIcon from "../../../../assets/icons/cube-outline.svg";
 import type { LanguageId } from "../../../framework/languages";
 import { makeChannel, makeModel, makeSeedStorage } from "../../models/__tests__/fixtures";
 import { openAgentStorage } from "../../../modules/agent/sqlite";
@@ -807,6 +820,259 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
       globalThis.fetch = originalFetch;
     }
   } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("recovery: persists random provider_session_id on agent_document_tasks and reuses it across resume without leaking document inputs", async () => {
+  const databasePath = await tempDatabasePath();
+  const previousRegistry = getIntegrationRegistry();
+  const SESSION_ROOT = "https://session-agent.example.test/go";
+  const isolated = createIntegrationRegistry();
+  registerBuiltinIntegrations(isolated);
+  isolated.registerProvider({
+    id: "example:session-agent",
+    labelKey: "models.preset.custom",
+    supportedApis: ["openai-completions"],
+    defaultApi: "openai-completions",
+    defaultBaseUrl: SESSION_ROOT,
+    catalogProviderId: null,
+    usesProviderSession: true,
+    createPiProvider: () =>
+      createProvider<Api>({
+        id: "example:session-agent",
+        baseUrl: SESSION_ROOT,
+        models: [
+          {
+            id: "agent-model",
+            name: "Agent Model",
+            api: "openai-completions",
+            provider: "example:session-agent",
+            baseUrl: `${SESSION_ROOT}/openai/v1`,
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 128_000,
+            maxTokens: 8_192,
+            reasoning: false,
+          },
+          {
+            id: "tool-model",
+            name: "Tool Model",
+            api: "openai-completions",
+            provider: "example:session-agent",
+            baseUrl: `${SESSION_ROOT}/openai/v1`,
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 128_000,
+            maxTokens: 2_048,
+            reasoning: true,
+          },
+        ],
+        auth: {},
+        api: {
+          "openai-completions": {
+            stream: (m, c, o) =>
+              chatStream(
+                m as Model<"openai-completions">,
+                c,
+                o?.sessionId
+                  ? { ...o, headers: { ...o.headers, "x-opencode-session": o.sessionId } }
+                  : o,
+              ),
+            streamSimple: (m, c, o) =>
+              chatStreamSimple(
+                m as Model<"openai-completions">,
+                c,
+                o?.sessionId
+                  ? { ...o, headers: { ...o.headers, "x-opencode-session": o.sessionId } }
+                  : o,
+              ),
+          },
+        },
+      }),
+  });
+  isolated.registerPresentation({
+    providerTypeId: "example:session-agent",
+    Settings: (() => null) as unknown as never,
+    icon: cubeIcon,
+  });
+
+  const aiSessionPreset: TranslationPreset = {
+    id: "preset-session-ai",
+    name: "Session AI preset",
+    enabled: true,
+    createdAt: "2026-12-13T00:00:00.000Z",
+    updatedAt: "2026-12-13T00:00:00.000Z",
+    engine: {
+      kind: "ai",
+      modelIds: ["tool-model-id"],
+      thinkingLevelsByModelId: { "tool-model-id": "medium" },
+      templates: [{ id: "tpl", name: "Default", systemTemplate: "Sys", userTemplate: "{{text}}" }],
+      defaultTemplateId: "tpl",
+    },
+  };
+  const toolFacts = {
+    capabilities: { text: true, image: false, pdf: false, video: false },
+    contextLimit: 128_000,
+    maxTokens: 2_048,
+    reasoning: true,
+    thinkingLevels: ["medium"] as const,
+    thinkingLevelMap: { medium: "high" },
+  };
+  const resolvePresetModel = async (id: string) => ({
+    ok: true as const,
+    modelId: id,
+    modelKey: "tool-model",
+    maxTokens: 2_048,
+    facts: toolFacts,
+    connection: {
+      providerTypeId: "example:session-agent",
+      api: "openai-completions" as const,
+      baseUrl: SESSION_ROOT,
+      credential: "sk-tool-secret",
+      modelFacts: toolFacts,
+    },
+  });
+
+  setIntegrationRegistry(isolated);
+  const originalFetch = globalThis.fetch;
+  try {
+    const capturedRequests: Array<{
+      url: string;
+      session: string | null;
+      auth: string | null;
+      body: Record<string, unknown>;
+    }> = [];
+    let toolResponseText = FIRST_TRANSLATION;
+    let nextSegment: "s1" | "s2" = "s1";
+    globalThis.fetch = (async (url: string, init: HttpRequestInit) => {
+      const headers = new Headers(init.headers as HeadersInit);
+      const body = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
+      capturedRequests.push({
+        url,
+        session: headers.get("x-opencode-session"),
+        auth: headers.get("authorization"),
+        body,
+      });
+      if (body.model === "tool-model") {
+        return sse([
+          JSON.stringify({
+            choices: [{ delta: { content: toolResponseText }, finish_reason: "stop" }],
+          }),
+          "[DONE]",
+        ]);
+      }
+      const messages = body.messages as Array<{ role?: string }> | undefined;
+      const last = messages?.[messages.length - 1];
+      return last?.role === "tool" ? answerRound() : toolRound(nextSegment);
+    }) as unknown as typeof fetch;
+
+    const sessionModel = {
+      providerTypeId: "example:session-agent",
+      api: "openai-completions" as const,
+      baseUrl: SESSION_ROOT,
+      credential: "sk-agent-secret",
+      modelId: "agent-model",
+    };
+
+    const firstRun = await startDocumentAgent({
+      databasePath,
+      name: "secret-doc-name.txt",
+      bytes: BYTES,
+      preset: aiSessionPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1"],
+      model: sessionModel,
+      resolvePresetModel,
+    });
+    expect(firstRun).toEqual({
+      ok: true,
+      translations: [{ id: "s1", text: FIRST_TRANSLATION }],
+    });
+    expect(capturedRequests).toHaveLength(3);
+    const firstSession = capturedRequests[0]!.session;
+    expect(firstSession).toBeTruthy();
+
+    const reopenedDb = await openAgentStorage(databasePath);
+    let storedSessionId = "";
+    try {
+      const row = await reopenedDb.database.get<{ provider_session_id: string }>(
+        "SELECT provider_session_id FROM agent_document_tasks WHERE task_id = ?1",
+        documentTaskId(sourceFingerprint(BYTES)),
+      );
+      storedSessionId = row?.provider_session_id ?? "";
+    } finally {
+      await reopenedDb.close();
+    }
+    expect(storedSessionId).toBe(firstSession!);
+    expect(storedSessionId).not.toBe(documentTaskId(sourceFingerprint(BYTES)));
+    expect(storedSessionId).not.toBe(sourceFingerprint(BYTES));
+    expect(storedSessionId).not.toContain("secret-doc-name");
+    expect(storedSessionId).not.toContain("sk-agent-secret");
+    expect(storedSessionId).not.toContain("sk-tool-secret");
+
+    // Verify scheduler and tool share persisted provider_session_id while keeping credentials and thinking independent.
+    expect(capturedRequests.map((req) => req.session)).toEqual([
+      storedSessionId,
+      storedSessionId,
+      storedSessionId,
+    ]);
+    expect(capturedRequests[0]!.auth).toBe("Bearer sk-agent-secret");
+    expect(capturedRequests[0]!.body.reasoning_effort).toBeUndefined();
+    expect(capturedRequests[1]!.auth).toBe("Bearer sk-tool-secret");
+    expect(capturedRequests[1]!.body.reasoning_effort).toBe("high");
+
+    // Resume opens a brand-new pi-durable session.root(), yet reuses the persisted provider_session_id.
+    capturedRequests.length = 0;
+    toolResponseText = SECOND_TRANSLATION;
+    nextSegment = "s2";
+    const resumed = await resumeDocumentAgent({
+      databasePath,
+      name: "secret-doc-name.txt",
+      bytes: BYTES,
+      preset: aiSessionPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1", "s2"],
+      model: sessionModel,
+      resolvePresetModel,
+    });
+    expect(resumed).toEqual({
+      ok: true,
+      translations: [
+        { id: "s1", text: FIRST_TRANSLATION },
+        { id: "s2", text: SECOND_TRANSLATION },
+      ],
+    });
+    expect(capturedRequests).toHaveLength(3);
+    expect(capturedRequests.map((req) => req.session)).toEqual([
+      storedSessionId,
+      storedSessionId,
+      storedSessionId,
+    ]);
+
+    // A non-recovery run without explicit providerSessionId passes pi-durable's own session ID untouched.
+    capturedRequests.length = 0;
+    nextSegment = "s1";
+    const transient = await runDocumentAgent({
+      name: "secret-doc-name.txt",
+      bytes: BYTES,
+      preset: {
+        ...preset,
+        engine: { kind: "deeplx", endpointUrl: PRESET_URL, credentialRef: null },
+      },
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1"],
+      model: sessionModel,
+    });
+    expect(transient).toMatchObject({ ok: false });
+    expect(capturedRequests[0]!.session).toBeTruthy();
+    expect(capturedRequests[0]!.session).not.toBe(storedSessionId);
+  } finally {
+    globalThis.fetch = originalFetch;
+    setIntegrationRegistry(previousRegistry);
     await removeDatabase(databasePath);
   }
 });

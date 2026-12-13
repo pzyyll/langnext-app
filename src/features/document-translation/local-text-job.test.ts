@@ -338,3 +338,56 @@ test("local text job: AI non-ASCII prose stays within the conservative request b
   expect(h.calls.join("")).toBe(text);
   expect(h.renders[0]?.[0]?.text).toBe(text.toUpperCase());
 });
+
+test("local text job: reuses one random sessionId across split parts and explicit retry", async () => {
+  const h = harness();
+  h.ports.native.prepare = async () => ({
+    status: "ready",
+    handle: 15,
+    segments: [
+      { id: "p1", text: "First part." },
+      { id: "p2", text: "Second part." },
+    ],
+  });
+  const capturedSessions: Array<string | undefined> = [];
+  let attempts = 0;
+  h.ports.translate = async (input, options) => {
+    capturedSessions.push((options as { sessionId?: string } | undefined)?.sessionId);
+    attempts += 1;
+    if (attempts === 2) {
+      return { ok: false, cancelled: false, error: "rate limited", failureKind: "rate_limited" };
+    }
+    return { ok: true, text: input.sourceText.toUpperCase(), modelId: null, templateId: null };
+  };
+
+  const job = createLocalTextJob(h.ports);
+  const first = await job.start({
+    name: "doc-secret-name.txt",
+    bytes: encoder.encode("First part.\n\nSecond part."),
+    preset: aiPreset(),
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+    detection: detection(),
+  });
+  expect(first).toMatchObject({ ok: false, code: "translation", retryable: true });
+  expect(await job.retry()).toMatchObject({ ok: true });
+
+  expect(capturedSessions).toHaveLength(3);
+  const job1Session = capturedSessions[0];
+  expect(typeof job1Session === "string" && job1Session.length > 0).toBe(true);
+  expect(capturedSessions[1]).toBe(job1Session);
+  expect(capturedSessions[2]).toBe(job1Session);
+  expect(job1Session).not.toContain("doc-secret-name");
+  expect(job1Session).not.toContain("First part");
+
+  await job.start({
+    name: "doc-secret-name.txt",
+    bytes: encoder.encode("First part.\n\nSecond part."),
+    preset: aiPreset(),
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+    detection: detection(),
+  });
+  expect(capturedSessions[3]).toBeTruthy();
+  expect(capturedSessions[3]).not.toBe(job1Session);
+});

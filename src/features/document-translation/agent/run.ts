@@ -6,7 +6,10 @@ import type { LanguageId } from "../../../framework/languages";
 import { createAgentModel, type CreateAgentModelOptions } from "../../../modules/agent/model";
 import { openAgentSession, type AgentSession } from "../../../modules/agent/session";
 import type { TranslationPreset } from "../../presets/types";
-import { translateWithPreset } from "../../quick-translate/translate";
+import {
+  translateWithPreset,
+  type TranslateWithPresetOptions,
+} from "../../quick-translate/translate";
 
 const TRANSLATE_TOOL = "translate_segment";
 
@@ -97,6 +100,10 @@ export interface RunDocumentAgentInput {
   storage?: Storage;
   /** The model and the app channel that reach it. */
   model: CreateAgentModelOptions;
+  /** Task-scoped random provider session ID forwarded only to session-aware factories. */
+  providerSessionId?: string;
+  /** Seam for isolated unit tests to resolve saved preset models. */
+  resolvePresetModel?: TranslateWithPresetOptions["resolveModelRequest"];
   signal?: AbortSignal;
 }
 
@@ -130,6 +137,8 @@ function createTranslateTool(
   preset: TranslationPreset,
   sourceLanguage: LanguageId,
   targetLanguage: LanguageId,
+  providerSessionId?: string,
+  resolvePresetModel?: TranslateWithPresetOptions["resolveModelRequest"],
 ) {
   return defineTool({
     name: TRANSLATE_TOOL,
@@ -189,7 +198,12 @@ function createTranslateTool(
           sourceLanguage,
           targetLanguage,
         },
-        { privacy: "document", signal: context.abortSignal },
+        {
+          privacy: "document",
+          signal: context.abortSignal,
+          ...(providerSessionId ? { sessionId: providerSessionId } : {}),
+          ...(resolvePresetModel ? { resolveModelRequest: resolvePresetModel } : {}),
+        },
       );
       if (!result.ok) {
         await state.journal.failed(segmentId);
@@ -278,10 +292,20 @@ export async function runDocumentAgent(
     return finish();
   }
 
-  const tool = createTranslateTool(state, input.preset, input.sourceLanguage, input.targetLanguage);
+  const tool = createTranslateTool(
+    state,
+    input.preset,
+    input.sourceLanguage,
+    input.targetLanguage,
+    input.providerSessionId,
+    input.resolvePresetModel,
+  );
   const registry = createRegistry();
   registry.install(defineExtension({ name: "document-translation-agent", tools: [tool] }));
-  const agentModel = createAgentModel(input.model);
+  const agentModel = createAgentModel({
+    ...input.model,
+    ...(input.providerSessionId ? { sessionId: input.providerSessionId } : {}),
+  });
   const context = input.signal
     ? withAbortSignal(input.signal, BACKGROUND_CONTEXT)
     : BACKGROUND_CONTEXT;

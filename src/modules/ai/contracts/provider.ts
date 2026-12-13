@@ -28,6 +28,13 @@ export interface ProviderDefinition {
   discovery?: ProviderDiscoveryStrategy;
   /** Lazy Pi provider factory associated directly with this definition. */
   createPiProvider?: () => Provider;
+  /**
+   * Optional explicit wire APIs implemented by `createPiProvider`.
+   * Defaults to the chat APIs exposed by `createPiProvider().getModels()`.
+   */
+  piApis?: readonly Api[];
+  /** Whether `createPiProvider` reads `options.sessionId` for outbound provider session headers. */
+  usesProviderSession?: boolean;
   /** How newly created models initialize `apiOverride`; defaults to `inherit`. */
   modelApiInitialization?: ModelApiInitialization;
   /** Optional check for official root variants; defaults to exact `defaultBaseUrl` root match. */

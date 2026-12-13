@@ -6,6 +6,7 @@ import {
   type Model,
   type Provider,
 } from "@earendil-works/pi-ai";
+import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
 import type { ModelFacts } from "../contracts/model";
 import type { ProviderDefinition } from "../contracts/provider";
 import { normalizeDiscoveryRoot, normalizePositiveInt } from "../discovery/shared";
@@ -13,14 +14,22 @@ import { isExecutableApi } from "./executable-apis";
 
 export interface OfficialPiMatch {
   readonly provider: Provider;
-  readonly model: Model<Api>;
+  /** Exact catalog model when `(model.id, model.api)` matches; `null` for overrides or manual models. */
+  readonly model: Model<Api> | null;
 }
 
 // Per-definition lazy Pi provider cache: isolated across definitions, never holds credentials.
 const cachedProviders = new WeakMap<ProviderDefinition, Provider>();
 
 function normalizedRoot(value: string): string {
-  return normalizeDiscoveryRoot(value).toLowerCase();
+  const trimmed = normalizeDiscoveryRoot(value);
+  try {
+    const parsed = new URL(trimmed);
+    const path = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.origin}${path}${parsed.search}${parsed.hash}`;
+  } catch {
+    return trimmed.toLowerCase();
+  }
 }
 
 /** Returns the cached Pi provider for a definition, lazily creating it once on first use. */
@@ -57,6 +66,13 @@ export function officialPiChatModels(
     );
 }
 
+/** Returns whether this provider's Pi factory implements generation for `api`. */
+export function supportsPiFactoryApi(provider: ProviderDefinition, api: Api): boolean {
+  if (!provider.createPiProvider) return false;
+  if (provider.piApis !== undefined) return provider.piApis.includes(api);
+  return officialPiChatModels(provider).some((entry) => entry.api === api);
+}
+
 /** Converts one Pi catalog chat model into normalized Langnext `ModelFacts`. */
 export function factsFromPiModel(model: Model<Api>): ModelFacts {
   const input = new Set(model.input);
@@ -75,7 +91,12 @@ export function factsFromPiModel(model: Model<Api>): ModelFacts {
   };
 }
 
-/** Returns the official Pi factory and matching model when provider, api, and root all match. */
+/**
+ * Returns the official Pi factory when the channel targets an official root and the factory
+ * implements the selected `api`. An exact catalog match supplies verified model defaults, while
+ * explicit API overrides and unknown manual models still enter the factory with `model: null` so
+ * another API's path, headers, and `compat` are never copied across wires.
+ */
 export function resolveOfficialPiProvider(input: {
   provider: ProviderDefinition;
   api: Api;
@@ -83,12 +104,14 @@ export function resolveOfficialPiProvider(input: {
   modelId: string;
 }): OfficialPiMatch | null {
   if (!isOfficialRoot(input.provider, input.baseUrl)) return null;
+  if (!supportsPiFactoryApi(input.provider, input.api)) return null;
   const instance = getPiProvider(input.provider);
   if (!instance) return null;
-  const model = officialPiChatModels(input.provider).find(
-    (entry) => entry.id === input.modelId && entry.api === input.api,
-  );
-  return model ? { provider: instance, model } : null;
+  const model =
+    officialPiChatModels(input.provider).find(
+      (entry) => entry.id === input.modelId && entry.api === input.api,
+    ) ?? null;
+  return { provider: instance, model };
 }
 
 /** Looks up the official Pi model entry for thinking-level constraint inspection on an official root. */
@@ -101,7 +124,9 @@ export function resolveOfficialPiModelForRules(input: {
   const { provider, api, baseUrl, modelId } = input;
   if (!provider || !baseUrl || !isOfficialRoot(provider, baseUrl)) return undefined;
   const candidates = officialPiChatModels(provider).filter((entry) => entry.id === modelId);
-  return candidates.find((entry) => entry.api === api) ?? candidates[0];
+  const exact = candidates.find((entry) => entry.api === api);
+  if (exact) return exact;
+  return api === GEMINI_INTERACTIONS_API ? candidates[0] : undefined;
 }
 
 /** Official Pi facts for selection/discovery matched directly against the provider's Pi factory. */

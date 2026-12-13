@@ -29,6 +29,15 @@ export function collectProviderDefinitionIssues(
   if (!allowed.includes(provider.defaultApi)) {
     issues.push({ code: "invalid_provider" });
   }
+  if (provider.piApis !== undefined) {
+    for (const api of provider.piApis) {
+      if (!hasProtocol(api)) {
+        issues.push({ code: "unknown_protocol", api });
+      } else if (!allowed.includes(api)) {
+        issues.push({ code: "invalid_provider" });
+      }
+    }
+  }
   return issues;
 }
 

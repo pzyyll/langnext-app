@@ -34,6 +34,8 @@ export interface AiClientCallOptions {
   timeoutMs?: number;
   /** Keeps this call's request, response, and streamed text out of the log. */
   privatePayloads?: boolean;
+  /** Opaque random task or request session ID forwarded only to factories that use it. */
+  sessionId?: string;
 }
 
 /** Streaming call options; `onText` receives the complete text generated so far. */

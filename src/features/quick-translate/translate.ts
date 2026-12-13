@@ -56,6 +56,8 @@ export interface TranslateWithPresetOptions {
    * both use the redacted transports. Ordinary Quick Translate omits this policy.
    */
   privacy?: "document" | "image";
+  /** Opaque random task session ID shared across retries/fallbacks when provided by the caller. */
+  sessionId?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
   resolveModelRequest?: (modelId: string) => Promise<SavedModelRequestResolution>;
@@ -475,6 +477,7 @@ async function executePresetTranslation(
   const runGeneration =
     options.streamText ??
     (options.privacy !== undefined ? privateAiClient.streamText : aiClient.streamText);
+  const taskSessionId = options.sessionId?.trim() || crypto.randomUUID();
   let lastFailure: string | null = null;
   let lastFailureKind: ProviderErrorKind | undefined;
 
@@ -510,6 +513,7 @@ async function executePresetTranslation(
         {
           signal: options.signal,
           timeoutMs: options.timeoutMs,
+          sessionId: taskSessionId,
           onText: (partial) => options.onText?.(partial),
         },
       );

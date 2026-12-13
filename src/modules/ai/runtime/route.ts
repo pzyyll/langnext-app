@@ -15,6 +15,8 @@ export interface ResolvedConnection {
 interface ResolvedOperation {
   provider: ProviderDefinition;
   api: Api;
+  /** Single effective channel root before any `resolveBaseUrl` path adjustment. */
+  configuredRoot: string;
   connection: ResolvedConnection;
   operation: RequestOperation;
 }
@@ -44,7 +46,8 @@ export function assertSameOrigin(configuredRoot: string, adjustedRoot: string): 
 
 /**
  * Resolves the provider policy before calling discovery or generation: validate the selected
- * wire API against the provider's allowlist and integrated bindings, and apply the root policy.
+ * wire API against the provider's allowlist and integrated bindings, and compute the effective
+ * root URL once.
  */
 export function resolveOperation(
   registry: AiRegistry,
@@ -58,21 +61,22 @@ export function resolveOperation(
   }
 
   const isBuiltinCatalog = operation.kind === "catalog" && provider.discovery?.kind === "builtin";
-  const root = normalizedRoot(input.baseUrl) ?? normalizedRoot(provider.defaultBaseUrl);
-  if (!root && !isBuiltinCatalog) {
+  const configuredRoot = normalizedRoot(input.baseUrl) ?? normalizedRoot(provider.defaultBaseUrl);
+  if (!configuredRoot && !isBuiltinCatalog) {
     throw new ProviderProtocolError("invalid_request", t("models.error.baseUrlRequired"));
   }
 
-  let baseUrl = root ?? "";
-  if (root && provider.resolveBaseUrl) {
-    const adjusted = provider.resolveBaseUrl({ baseUrl: root, api, operation });
-    assertSameOrigin(root, adjusted);
-    baseUrl = normalizedRoot(adjusted) ?? root;
+  let baseUrl = configuredRoot ?? "";
+  if (configuredRoot && provider.resolveBaseUrl) {
+    const adjusted = provider.resolveBaseUrl({ baseUrl: configuredRoot, api, operation });
+    assertSameOrigin(configuredRoot, adjusted);
+    baseUrl = normalizedRoot(adjusted) ?? configuredRoot;
   }
 
   return {
     provider,
     api,
+    configuredRoot: configuredRoot ?? "",
     connection: {
       baseUrl,
       credential: input.credential?.trim() || null,

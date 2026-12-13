@@ -1,7 +1,18 @@
+import type { Api, StreamOptions, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import {
+  stream as anthropicStream,
+  streamSimple as anthropicStreamSimple,
+} from "@earendil-works/pi-ai/api/anthropic-messages";
+import {
+  stream as chatStream,
+  streamSimple as chatStreamSimple,
+} from "@earendil-works/pi-ai/api/openai-completions";
+import { createProvider } from "@earendil-works/pi-ai/models";
 import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import type { FetchLike } from "../../../services/http";
 import { initializeAiModules } from "../../../app/ai-setup";
+import { createAiRegistry } from "./registry";
 import { resolvePiModel } from "./pi-model";
 
 initializeAiModules();
@@ -471,6 +482,258 @@ test("Pi separates thinkingMode default from explicit off in payload policy", as
     .streamSimple(offRoute.model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
     .result();
   expect(offBodies[0]!.thinking).toEqual({ type: "disabled" });
+});
+
+test("Pi: support for multi-API factories, explicit overrides, unknown manual models, direct fallback, and full official root checks", async () => {
+  const withSessionHeader = <
+    TStream extends (model: never, context: never, options?: StreamOptions) => unknown,
+    TSimple extends (model: never, context: never, options?: SimpleStreamOptions) => unknown,
+  >(
+    streamFn: TStream,
+    simpleFn: TSimple,
+  ) => ({
+    stream: (model: never, context: never, options?: StreamOptions) =>
+      streamFn(
+        model,
+        context,
+        options?.sessionId
+          ? { ...options, headers: { ...options.headers, "x-opencode-session": options.sessionId } }
+          : options,
+      ),
+    streamSimple: (model: never, context: never, options?: SimpleStreamOptions) =>
+      simpleFn(
+        model,
+        context,
+        options?.sessionId
+          ? { ...options, headers: { ...options.headers, "x-opencode-session": options.sessionId } }
+          : options,
+      ),
+  });
+
+  const OFFICIAL_ROOT = "https://multi.example.test/hub";
+  const registry = createAiRegistry();
+  registry.registerProvider({
+    id: "example:multi-factory",
+    labelKey: "models.preset.custom",
+    supportedApis: ["openai-completions", "anthropic-messages", "openai-responses"],
+    defaultApi: "openai-completions",
+    defaultBaseUrl: OFFICIAL_ROOT,
+    catalogProviderId: null,
+    piApis: ["openai-completions", "anthropic-messages"],
+    usesProviderSession: true,
+    resolveBaseUrl({ baseUrl, api, operation }) {
+      if (operation.kind !== "model") return baseUrl;
+      const root = baseUrl
+        .replace(/\/+$/, "")
+        .replace(/\/openai(?:\/v1)?$/, "")
+        .replace(/\/anthropic(?:\/v1)?$/, "");
+      return api === "anthropic-messages" ? `${root}/anthropic` : `${root}/openai/v1`;
+    },
+    createPiProvider: () =>
+      createProvider<Api>({
+        id: "example:multi-factory",
+        models: [
+          {
+            id: "native-chat",
+            name: "Native Chat",
+            api: "openai-completions",
+            provider: "example:multi-factory",
+            baseUrl: `${OFFICIAL_ROOT}/openai/v1`,
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 64_000,
+            maxTokens: 4_096,
+            reasoning: false,
+            compat: { maxTokensField: "max_tokens", supportsStore: false },
+            headers: { "x-chat-compat": "chat-only" },
+          },
+          {
+            id: "native-claude",
+            name: "Native Claude",
+            api: "anthropic-messages",
+            provider: "example:multi-factory",
+            baseUrl: `${OFFICIAL_ROOT}/anthropic`,
+            input: ["text", "image"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 200_000,
+            maxTokens: 8_192,
+            reasoning: false,
+            headers: { "x-claude-compat": "claude-only" },
+          },
+        ],
+        auth: {},
+        api: {
+          "openai-completions": withSessionHeader(
+            chatStream as never,
+            chatStreamSimple as never,
+          ) as never,
+          "anthropic-messages": withSessionHeader(
+            anthropicStream as never,
+            anthropicStreamSimple as never,
+          ) as never,
+        },
+      }),
+  });
+
+  const captured: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = [];
+  const respond = (url: string, init: { headers: HeadersInit; body?: unknown }) => {
+    captured.push({
+      url,
+      headers: new Headers(init.headers),
+      body: JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>,
+    });
+    if (url.endsWith("/messages")) return anthropicSseResponse();
+    if (url.endsWith("/responses")) return responsesSseResponse();
+    return sseResponse([
+      JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+      "[DONE]",
+    ]);
+  };
+
+  // 1. Native Chat and Native Claude on same channel enter their respective factory bindings.
+  for (const [modelId, api] of [
+    ["native-chat", "openai-completions"],
+    ["native-claude", "anthropic-messages"],
+  ] as const) {
+    const resolved = resolvePiModel(
+      {
+        providerTypeId: "example:multi-factory",
+        api,
+        baseUrl: null,
+        credential: "sk-multi",
+        modelId,
+        sessionId: "sess-same-channel",
+        fetchImpl: async (url, init) => respond(url, init),
+      },
+      registry,
+    );
+    await resolved.models
+      .streamSimple(resolved.model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+      .result();
+  }
+  expect(captured[0]!.url).toBe(`${OFFICIAL_ROOT}/openai/v1/chat/completions`);
+  expect(captured[0]!.headers.get("x-opencode-session")).toBe("sess-same-channel");
+  expect(captured[0]!.headers.get("x-chat-compat")).toBe("chat-only");
+  expect(captured[0]!.headers.get("x-claude-compat")).toBeNull();
+  expect(captured[0]!.body.max_tokens).toBe(4_096);
+
+  expect(captured[1]!.url).toBe(`${OFFICIAL_ROOT}/anthropic/v1/messages`);
+  expect(captured[1]!.headers.get("x-opencode-session")).toBe("sess-same-channel");
+  expect(captured[1]!.headers.get("x-claude-compat")).toBe("claude-only");
+  expect(captured[1]!.headers.get("x-chat-compat")).toBeNull();
+
+  // 2. Explicit API override on catalog model: enters factory, uses saved API path, never copies Chat path/headers/compat!
+  const overridden = resolvePiModel(
+    {
+      providerTypeId: "example:multi-factory",
+      api: "anthropic-messages",
+      baseUrl: null,
+      credential: "sk-multi",
+      modelId: "native-chat",
+      maxTokens: 777,
+      sessionId: "sess-override",
+      fetchImpl: async (url, init) => respond(url, init),
+    },
+    registry,
+  );
+  expect(overridden.model.compat).toBeUndefined();
+  await overridden.models
+    .streamSimple(overridden.model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+    .result();
+  expect(captured[2]!.url).toBe(`${OFFICIAL_ROOT}/anthropic/v1/messages`);
+  expect(captured[2]!.headers.get("x-opencode-session")).toBe("sess-override");
+  expect(captured[2]!.headers.get("x-chat-compat")).toBeNull();
+  expect(captured[2]!.body.max_tokens).toBe(777);
+
+  // 3. Unknown manual model on official root enters factory using channel URL policy.
+  const manual = resolvePiModel(
+    {
+      providerTypeId: "example:multi-factory",
+      api: "anthropic-messages",
+      baseUrl: null,
+      credential: "sk-multi",
+      modelId: "manual-unknown-model",
+      sessionId: "sess-manual",
+      fetchImpl: async (url, init) => respond(url, init),
+    },
+    registry,
+  );
+  await manual.models
+    .stream(manual.model, { messages: [{ role: "user", content: "Hi", timestamp: 1 }] })
+    .result();
+  expect(captured[3]!.url).toBe(`${OFFICIAL_ROOT}/anthropic/v1/messages`);
+  expect(captured[3]!.headers.get("x-opencode-session")).toBe("sess-manual");
+
+  // 4. Factory omits openai-responses: runs directly via apiBinding without session header or retry on failure.
+  let responseAttempts = 0;
+  const unsupportedByFactory = resolvePiModel(
+    {
+      providerTypeId: "example:multi-factory",
+      api: "openai-responses",
+      baseUrl: null,
+      credential: "sk-multi",
+      modelId: "native-chat",
+      sessionId: "sess-must-not-go-header",
+      fetchImpl: async (url, init) => {
+        responseAttempts += 1;
+        return respond(url, init);
+      },
+    },
+    registry,
+  );
+  await unsupportedByFactory.models
+    .streamSimple(unsupportedByFactory.model, {
+      messages: [{ role: "user", content: "Hi", timestamp: 1 }],
+    })
+    .result();
+  expect(responseAttempts).toBe(1);
+  expect(captured[4]!.url).toBe(`${OFFICIAL_ROOT}/openai/v1/responses`);
+  expect(captured[4]!.headers.get("x-opencode-session")).toBeNull();
+
+  const failingResponses = resolvePiModel(
+    {
+      providerTypeId: "example:multi-factory",
+      api: "openai-responses",
+      baseUrl: null,
+      credential: "sk-multi",
+      modelId: "native-chat",
+      fetchImpl: async () => {
+        responseAttempts += 1;
+        return new Response(JSON.stringify({ error: "boom" }), { status: 500 });
+      },
+    },
+    registry,
+  );
+  const failed = await failingResponses.models
+    .streamSimple(failingResponses.model, {
+      messages: [{ role: "user", content: "Hi", timestamp: 1 }],
+    })
+    .result();
+  expect(failed.stopReason).toBe("error");
+  expect(responseAttempts).toBe(2);
+
+  // 5. Same host but custom path is NOT treated as official root: preserves prefix & never adds session header.
+  const customPathSameHost = resolvePiModel(
+    {
+      providerTypeId: "example:multi-factory",
+      api: "openai-completions",
+      baseUrl: "https://multi.example.test/custom-gateway",
+      credential: "sk-multi",
+      modelId: "native-chat",
+      sessionId: "sess-never-sent",
+      fetchImpl: async (url, init) => respond(url, init),
+    },
+    registry,
+  );
+  await customPathSameHost.models
+    .streamSimple(customPathSameHost.model, {
+      messages: [{ role: "user", content: "Hi", timestamp: 1 }],
+    })
+    .result();
+  expect(captured[5]!.url).toBe(
+    "https://multi.example.test/custom-gateway/openai/v1/chat/completions",
+  );
+  expect(captured[5]!.headers.get("x-opencode-session")).toBeNull();
 });
 
 test("Pi uses technical fallbacks and omits catalog thinkingLevelMap when saved modelFacts leave them null", () => {

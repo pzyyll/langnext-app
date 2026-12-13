@@ -5,6 +5,7 @@ import type { LanguageId } from "../../../framework/languages";
 import type { CreateAgentModelOptions } from "../../../modules/agent/model";
 import { openAgentStorage } from "../../../modules/agent/sqlite";
 import type { TranslationPreset } from "../../presets/types";
+import type { TranslateWithPresetOptions } from "../../quick-translate/translate";
 import {
   runDocumentAgent,
   type DocumentAgentTranslation,
@@ -38,6 +39,8 @@ export interface DurableDocumentAgentInput {
   authorizedSegmentIds: readonly string[];
   model: CreateAgentModelOptions;
   signal?: AbortSignal;
+  /** Seam for isolated unit tests to resolve saved preset models without Seeded Storage. */
+  resolvePresetModel?: TranslateWithPresetOptions["resolveModelRequest"];
 }
 
 export interface ResumeDocumentAgentInput extends DurableDocumentAgentInput {
@@ -114,6 +117,7 @@ async function ensureDocumentTables(database: SqliteDatabase): Promise<void> {
       "segmenter_version INTEGER NOT NULL, segment_ids TEXT NOT NULL, " +
       "source_language TEXT NOT NULL, target_language TEXT NOT NULL, " +
       "preset_fingerprint TEXT NOT NULL, model_fingerprint TEXT NOT NULL, " +
+      "provider_session_id TEXT NOT NULL DEFAULT '', " +
       "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);" +
       "CREATE TABLE IF NOT EXISTS agent_document_requests (" +
       "task_id TEXT NOT NULL, segment_id TEXT NOT NULL, state TEXT NOT NULL, " +
@@ -122,6 +126,12 @@ async function ensureDocumentTables(database: SqliteDatabase): Promise<void> {
       "task_id TEXT NOT NULL, segment_id TEXT NOT NULL, text TEXT NOT NULL, " +
       "translated_at INTEGER NOT NULL, PRIMARY KEY (task_id, segment_id));",
   );
+  const columns = await database.all<{ name: string }>("PRAGMA table_info(agent_document_tasks)");
+  if (!columns.some((column) => column.name === "provider_session_id")) {
+    await database.exec(
+      "ALTER TABLE agent_document_tasks ADD COLUMN provider_session_id TEXT NOT NULL DEFAULT ''",
+    );
+  }
 }
 
 interface StoredTaskRow {
@@ -132,6 +142,7 @@ interface StoredTaskRow {
   target_language: string;
   preset_fingerprint: string;
   model_fingerprint: string;
+  provider_session_id: string;
 }
 
 export async function readDocumentTask(
@@ -139,7 +150,7 @@ export async function readDocumentTask(
   taskId: string,
 ): Promise<StoredTaskRow | undefined> {
   return database.get<StoredTaskRow>(
-    "SELECT source_fingerprint, segmenter_version, segment_ids, source_language, target_language, preset_fingerprint, model_fingerprint FROM agent_document_tasks WHERE task_id = ?1",
+    "SELECT source_fingerprint, segmenter_version, segment_ids, source_language, target_language, preset_fingerprint, model_fingerprint, provider_session_id FROM agent_document_tasks WHERE task_id = ?1",
     taskId,
   );
 }
@@ -151,8 +162,9 @@ export async function createDocumentTask(
   const existing = await readDocumentTask(database, metadata.taskId);
   if (existing) return "existing";
   const timestamp = now();
+  const providerSessionId = crypto.randomUUID();
   await database.run(
-    "INSERT INTO agent_document_tasks (task_id, source_fingerprint, segmenter_version, segment_ids, source_language, target_language, preset_fingerprint, model_fingerprint, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+    "INSERT INTO agent_document_tasks (task_id, source_fingerprint, segmenter_version, segment_ids, source_language, target_language, preset_fingerprint, model_fingerprint, provider_session_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
     metadata.taskId,
     metadata.sourceFingerprint,
     metadata.segmenterVersion,
@@ -161,9 +173,26 @@ export async function createDocumentTask(
     metadata.targetLanguage,
     metadata.presetFingerprint,
     metadata.modelFingerprint,
+    providerSessionId,
     timestamp,
   );
   return "created";
+}
+
+async function ensureTaskProviderSessionId(
+  database: SqliteDatabase,
+  taskId: string,
+  storedSessionId: string | null | undefined,
+): Promise<string> {
+  const normalized = storedSessionId?.trim();
+  if (normalized) return normalized;
+  const generated = crypto.randomUUID();
+  await database.run(
+    "UPDATE agent_document_tasks SET provider_session_id = ?2 WHERE task_id = ?1",
+    taskId,
+    generated,
+  );
+  return generated;
 }
 
 export function metadataMatches(task: StoredTaskRow, metadata: DocumentTaskMetadata): boolean {
@@ -313,17 +342,23 @@ async function durableRun(
   const opened = await openAgentStorage(input.databasePath);
   try {
     await ensureDocumentTables(opened.database);
-    const existing = await readDocumentTask(opened.database, metadata.taskId);
-    if (mode === "resume" && !existing) {
+    let task = await readDocumentTask(opened.database, metadata.taskId);
+    if (mode === "resume" && !task) {
       return { ok: false, cancelled: false, code: "unknown-task" };
     }
-    if (existing) {
-      if (!metadataMatches(existing, metadata)) {
+    if (task) {
+      if (!metadataMatches(task, metadata)) {
         return { ok: false, cancelled: false, code: "configuration" };
       }
     } else {
       await createDocumentTask(opened.database, metadata);
+      task = await readDocumentTask(opened.database, metadata.taskId);
     }
+    const providerSessionId = await ensureTaskProviderSessionId(
+      opened.database,
+      metadata.taskId,
+      task?.provider_session_id,
+    );
 
     const journal = new SqliteTranslationJournal(opened.database, metadata.taskId);
     const unknown = await journal.unknownSegments();
@@ -360,6 +395,8 @@ async function durableRun(
       journal,
       storage: opened.storage,
       model: input.model,
+      providerSessionId,
+      ...(input.resolvePresetModel ? { resolvePresetModel: input.resolvePresetModel } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
     });
     return result;

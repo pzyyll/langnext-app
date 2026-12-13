@@ -294,7 +294,7 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
     const thinkingLevel = "thinkingLevel" in request ? request.thinkingLevel : undefined;
     const thinkingMode: "default" | "off" | "level" =
       thinkingLevel === undefined ? "default" : thinkingLevel === "off" ? "off" : "level";
-    const { models, model } = resolvePiModel(
+    const { models, model, configuredRoot } = resolvePiModel(
       {
         ...input,
         modelId: request.modelId,
@@ -303,6 +303,7 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
         signal: call.signal,
         timeoutMs: call.timeoutMs,
         privatePayloads,
+        sessionId: call.sessionId,
         fetchImpl,
         onSend: options.onSend,
         onError: (error) => {
@@ -318,7 +319,7 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
         {
           api: input.api,
           providerTypeId: input.providerTypeId,
-          baseUrl: model.baseUrl,
+          baseUrl: configuredRoot || model.baseUrl,
           modelId: model.id,
           compat: (model.compat as Record<string, unknown> | undefined) ?? null,
           registry: options.registry,

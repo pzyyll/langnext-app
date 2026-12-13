@@ -32,8 +32,8 @@ import { createPiFetch, type PiFetchOptions } from "./pi-fetch";
 import { installStructuredClone } from "./quickjs";
 import { aiRegistry, type AiRegistry } from "./registry";
 import { EXECUTABLE_APIS, isExecutableApi } from "./executable-apis";
-import { resolveOperation, unsupportedProtocol } from "./route";
-import { resolveOfficialPiProvider } from "./pi-providers";
+import { assertSameOrigin, resolveOperation, unsupportedProtocol } from "./route";
+import { isOfficialRoot, resolveOfficialPiProvider } from "./pi-providers";
 import type { CapabilityFlags, ModelFacts } from "../contracts/model";
 
 // Technical fallbacks for a model whose deployment and official catalog omit limits.
@@ -48,6 +48,8 @@ export interface PiModelOptions extends AiClientInput, AiClientCallOptions {
   maxTokens?: number;
   modelFacts?: ModelFacts;
   thinkingMode?: "default" | "off" | "level";
+  /** `per-call` generates an ephemeral session ID when a session-aware factory needs one; `preserve-caller` keeps Pi's own session ID unless an explicit task ID is supplied. */
+  sessionMode?: "per-call" | "preserve-caller";
   fetchImpl?: FetchLike;
   onSend?: () => void;
   onError?: (error: ProviderProtocolError) => void;
@@ -241,23 +243,43 @@ function requireModelId(rawModelId: string): string {
   return modelId;
 }
 
+function normalizeSessionId(value: string | null | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function withCallSettings<T extends StreamOptions | SimpleStreamOptions>(
+  api: Api,
+  settings: T,
+  thinkingMode: "default" | "off" | "level" | undefined,
+  sessionId: string | undefined,
+): T {
+  const base = sessionId !== undefined ? ({ ...settings, sessionId } as T) : settings;
+  return withPayloadPolicy(api, base, thinkingMode);
+}
+
 export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = aiRegistry) {
   installStructuredClone();
   const id = requireModelId(options.modelId);
   const operation = { kind: "model", modelId: id } as const;
-  const { connection, api, provider } = resolveOperation(registry, options, operation);
+  const { connection, api, provider, configuredRoot } = resolveOperation(
+    registry,
+    options,
+    operation,
+  );
   const { baseUrl, credential } = connection;
   if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
 
   const official = resolveOfficialPiProvider({
     provider,
     api,
-    baseUrl,
+    baseUrl: configuredRoot,
     modelId: id,
   });
+  const officialModel = official?.model ?? null;
   const binding: PiBinding | null = official
     ? {
-        api: official.model.api,
+        api,
         stream: (selected, context, settings) =>
           official.provider.stream(selected, context, { ...settings, apiKey: credential }),
         streamSimple: (selected, context, settings) =>
@@ -273,45 +295,70 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
   const contextWindow =
     facts !== undefined
       ? (facts.contextLimit ?? DEFAULT_CONTEXT_WINDOW)
-      : (options.contextWindow ?? official?.model.contextWindow ?? DEFAULT_CONTEXT_WINDOW);
+      : (options.contextWindow ?? officialModel?.contextWindow ?? DEFAULT_CONTEXT_WINDOW);
   const maxTokens =
     facts !== undefined
       ? (facts.maxTokens ?? DEFAULT_MAX_TOKENS)
-      : (options.maxTokens ?? official?.model.maxTokens ?? DEFAULT_MAX_TOKENS);
-  const rawModelBaseUrl = official?.model.baseUrl ?? baseUrl;
+      : (options.maxTokens ?? officialModel?.maxTokens ?? DEFAULT_MAX_TOKENS);
+  let verifiedOfficialBaseUrl: string | undefined;
+  if (officialModel?.baseUrl) {
+    assertSameOrigin(configuredRoot, officialModel.baseUrl);
+    verifiedOfficialBaseUrl = officialModel.baseUrl;
+  }
+  const rawModelBaseUrl = verifiedOfficialBaseUrl ?? baseUrl;
   const resolvedModelBaseUrl =
     binding.api === "google-generative-ai"
       ? googleBaseUrl(rawModelBaseUrl)
       : binding.api === "anthropic-messages"
         ? anthropicBaseUrl(rawModelBaseUrl)
         : rawModelBaseUrl;
+  assertSameOrigin(configuredRoot, resolvedModelBaseUrl);
+
   const model: Model<Api> = {
-    ...official?.model,
+    ...officialModel,
     api: binding.api,
     id,
-    name: options.displayName ?? official?.model.name ?? id,
-    provider: official?.model.provider ?? provider.id,
+    name: options.displayName ?? officialModel?.name ?? id,
+    provider: officialModel?.provider ?? official?.provider.id ?? provider.id,
     baseUrl: resolvedModelBaseUrl,
-    input: inputModalities(facts?.capabilities, official?.model.input ?? ["text"]),
-    reasoning: facts !== undefined ? facts.reasoning : (official?.model.reasoning ?? false),
+    input: inputModalities(facts?.capabilities, officialModel?.input ?? ["text"]),
+    reasoning: facts !== undefined ? facts.reasoning : (officialModel?.reasoning ?? false),
     thinkingLevelMap:
-      facts !== undefined
-        ? (facts.thinkingLevelMap ?? undefined)
-        : official?.model.thinkingLevelMap,
-    cost: official?.model.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      facts !== undefined ? (facts.thinkingLevelMap ?? undefined) : officialModel?.thinkingLevelMap,
+    cost: officialModel?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens,
     headers:
-      official?.model.headers ??
+      officialModel?.headers ??
       (binding.api === "anthropic-messages" &&
       provider.id === "anthropic" &&
-      baseUrl === provider.defaultBaseUrl
+      isOfficialRoot(provider, configuredRoot)
         ? { "anthropic-version": "2026-10-21" }
         : undefined),
   };
 
+  const acceptsFactorySession = provider.usesProviderSession === true && official !== null;
+  const pinnedSessionId = acceptsFactorySession ? normalizeSessionId(options.sessionId) : undefined;
+  const perCallSessionId =
+    acceptsFactorySession && !pinnedSessionId && options.sessionMode !== "preserve-caller"
+      ? crypto.randomUUID()
+      : undefined;
+
+  const resolveOutgoingSessionId = (callerSessionId: string | undefined): string | undefined => {
+    if (!acceptsFactorySession) return callerSessionId;
+    return pinnedSessionId ?? normalizeSessionId(callerSessionId) ?? perCallSessionId;
+  };
+
+  const effectiveCallModel = (selected: Model<Api> | undefined): Model<Api> => {
+    if (!selected || selected === model) return model;
+    return {
+      ...model,
+      thinkingLevelMap: selected.thinkingLevelMap ?? model.thinkingLevelMap,
+    };
+  };
+
   const transport: PiFetchOptions = {
-    baseUrl: model.baseUrl,
+    baseUrl: configuredRoot || model.baseUrl,
     signal: options.signal,
     timeoutMs: options.timeoutMs,
     privatePayloads: options.privatePayloads,
@@ -340,22 +387,32 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
           stream: (selected, context, settings) =>
             protectedStream(transport, (policy) =>
               binding.stream(
-                selected,
+                effectiveCallModel(selected),
                 context,
-                withPayloadPolicy(binding.api, { ...settings, ...policy }, options.thinkingMode),
+                withCallSettings(
+                  binding.api,
+                  { ...settings, ...policy },
+                  options.thinkingMode,
+                  resolveOutgoingSessionId(settings?.sessionId),
+                ),
               ),
             ),
           streamSimple: (selected, context, settings) =>
             protectedStream(transport, (policy) =>
               binding.streamSimple(
-                selected,
+                effectiveCallModel(selected),
                 context,
-                withPayloadPolicy(binding.api, { ...settings, ...policy }, options.thinkingMode),
+                withCallSettings(
+                  binding.api,
+                  { ...settings, ...policy },
+                  options.thinkingMode,
+                  resolveOutgoingSessionId(settings?.sessionId),
+                ),
               ),
             ),
         },
       },
     }),
   );
-  return { models, model, providerId: model.provider };
+  return { models, model, providerId: model.provider, configuredRoot };
 }

@@ -19,6 +19,8 @@ export interface CreateAgentModelOptions {
   contextWindow?: number;
   maxTokens?: number;
   modelFacts?: ModelFacts;
+  /** Opaque task session ID forwarded only to factories that declare session support. */
+  sessionId?: string | null;
   timeoutMs?: number;
   fetchImpl?: FetchLike;
   onSend?: () => void;
@@ -49,6 +51,8 @@ export function createAgentModel(options: CreateAgentModelOptions): AgentModel {
           ...(options.contextWindow !== undefined ? { contextWindow: options.contextWindow } : {}),
           ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
         }),
+    ...(options.sessionId ? { sessionId: options.sessionId } : {}),
+    sessionMode: "preserve-caller",
     timeoutMs: options.timeoutMs,
     fetchImpl: options.fetchImpl,
     onSend: options.onSend,

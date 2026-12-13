@@ -1,5 +1,15 @@
+import type { Api, Model } from "@earendil-works/pi-ai";
+import {
+  stream as chatStream,
+  streamSimple as chatStreamSimple,
+} from "@earendil-works/pi-ai/api/openai-completions";
+import { createProvider } from "@earendil-works/pi-ai/models";
 import { expect, open, test } from "nsh/test";
 import { t } from "nsh/i18n";
+import { createAiClient } from "../../modules/ai/runtime/client";
+import { createJsonHttpClient } from "../../modules/ai/runtime/http";
+import { createAiRegistry } from "../../modules/ai/runtime/registry";
+import type { FetchLike } from "../../services/http";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { initializeAiModules } from "../../app/ai-setup";
@@ -1345,4 +1355,185 @@ test("preset translation app: primary 429 falls back to backup with independent 
   expect(defaultBackupBody.reasoning).toBeUndefined();
   expect(defaultBackupBody.thinking).toBeUndefined();
   expect(defaultBackupBody.enable_thinking).toBeUndefined();
+});
+
+test("preset translation: shares one opaque random sessionId across 429 fallback on session-aware provider and isolates tasks", async () => {
+  const OFFICIAL_ROOT = "https://session-preset.example.test/go";
+  const registry = createAiRegistry();
+  registry.registerProvider({
+    id: "example:session-provider",
+    labelKey: "models.preset.custom",
+    supportedApis: ["openai-completions"],
+    defaultApi: "openai-completions",
+    defaultBaseUrl: OFFICIAL_ROOT,
+    catalogProviderId: null,
+    usesProviderSession: true,
+    createPiProvider: () =>
+      createProvider<Api>({
+        id: "example:session-provider",
+        baseUrl: OFFICIAL_ROOT,
+        models: [
+          {
+            id: "primary-model",
+            name: "Primary",
+            api: "openai-completions",
+            provider: "example:session-provider",
+            baseUrl: `${OFFICIAL_ROOT}/openai/v1`,
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 64_000,
+            maxTokens: 4_096,
+            reasoning: false,
+          },
+          {
+            id: "backup-model",
+            name: "Backup",
+            api: "openai-completions",
+            provider: "example:session-provider",
+            baseUrl: `${OFFICIAL_ROOT}/openai/v1`,
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 64_000,
+            maxTokens: 4_096,
+            reasoning: false,
+          },
+        ],
+        auth: {},
+        api: {
+          "openai-completions": {
+            stream: (model, context, options) =>
+              chatStream(
+                model as Model<"openai-completions">,
+                context,
+                options?.sessionId
+                  ? {
+                      ...options,
+                      headers: { ...options.headers, "x-opencode-session": options.sessionId },
+                    }
+                  : options,
+              ),
+            streamSimple: (model, context, options) =>
+              chatStreamSimple(
+                model as Model<"openai-completions">,
+                context,
+                options?.sessionId
+                  ? {
+                      ...options,
+                      headers: { ...options.headers, "x-opencode-session": options.sessionId },
+                    }
+                  : options,
+              ),
+          },
+        },
+      }),
+  });
+  registry.registerProvider({
+    id: "openai",
+    labelKey: "models.preset.openai",
+    supportedApis: ["openai-completions"],
+    defaultApi: "openai-completions",
+    defaultBaseUrl: "https://api.openai.com/v1",
+    catalogProviderId: "openai",
+  });
+
+  const sent: Array<{ url: string; session: string | null }> = [];
+  let attempt = 0;
+  const fetchImpl: FetchLike = async (url, init) => {
+    attempt += 1;
+    sent.push({
+      url,
+      session: new Headers(init.headers as HeadersInit).get("x-opencode-session"),
+    });
+    if (attempt === 1) {
+      return { ok: false, status: 429, json: async () => ({ error: "rate limited" }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => ({ choices: [{ message: { content: "译文" } }] }),
+    };
+  };
+  const client = createAiClient({
+    registry,
+    http: createJsonHttpClient({ fetchImpl }),
+    fetchImpl,
+  });
+
+  const sourceSentinel = "SECRET_SOURCE_TEXT_DO_NOT_LEAK";
+  const keySentinel = "sk-secret-key-do-not-leak";
+  const resolveModelRequest = async (id: string): Promise<SavedModelRequestResolution> => {
+    if (id === "plain-openai") {
+      return {
+        ok: true,
+        modelId: id,
+        modelKey: "gpt-4o-mini",
+        maxTokens: 1024,
+        facts: undefined,
+        connection: {
+          providerTypeId: "openai",
+          api: "openai-completions",
+          baseUrl: "https://api.openai.com/v1",
+          credential: keySentinel,
+        },
+      };
+    }
+    return {
+      ok: true,
+      modelId: id,
+      modelKey: id === "m-primary" ? "primary-model" : "backup-model",
+      maxTokens: 1024,
+      facts: undefined,
+      connection: {
+        providerTypeId: "example:session-provider",
+        api: "openai-completions",
+        baseUrl: OFFICIAL_ROOT,
+        credential: keySentinel,
+      },
+    };
+  };
+
+  const preset = makePreset({
+    engine: {
+      kind: "ai",
+      modelIds: ["m-primary", "m-backup"],
+      templates: [{ id: "tpl", name: "Default", systemTemplate: "Sys", userTemplate: "{{text}}" }],
+      defaultTemplateId: "tpl",
+    },
+  });
+
+  const task1 = await translateWithPreset(
+    { preset, sourceText: sourceSentinel, sourceLanguage: "en", targetLanguage: "zh" },
+    { resolveModelRequest, streamText: client.streamText },
+  );
+  expect(task1).toMatchObject({ ok: true, text: "译文", modelId: "m-backup" });
+  expect(sent).toHaveLength(2);
+  const task1Session = sent[0]!.session;
+  expect(task1Session).toBeTruthy();
+  expect(sent[1]!.session).toBe(task1Session);
+  expect(task1Session).not.toContain(sourceSentinel);
+  expect(task1Session).not.toContain(keySentinel);
+  expect(task1Session).not.toContain("m-primary");
+
+  const task2 = await translateWithPreset(
+    { preset, sourceText: sourceSentinel, sourceLanguage: "en", targetLanguage: "zh" },
+    { resolveModelRequest, streamText: client.streamText },
+  );
+  expect(task2).toMatchObject({ ok: true, text: "译文" });
+  expect(sent[2]!.session).toBeTruthy();
+  expect(sent[2]!.session).not.toBe(task1Session);
+
+  const plainPreset = makePreset({
+    engine: {
+      kind: "ai",
+      modelIds: ["plain-openai"],
+      templates: [{ id: "tpl", name: "Default", systemTemplate: "Sys", userTemplate: "{{text}}" }],
+      defaultTemplateId: "tpl",
+    },
+  });
+  await translateWithPreset(
+    { preset: plainPreset, sourceText: sourceSentinel, sourceLanguage: "en", targetLanguage: "zh" },
+    { resolveModelRequest, streamText: client.streamText },
+  );
+  expect(sent[3]!.session).toBeNull();
 });
