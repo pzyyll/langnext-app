@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { t } from "nsh/i18n";
 import { makeChannel, makeModel, makeSeedStorage } from "../models/__tests__/fixtures";
 import { PRESETS_STORAGE_KEY } from "./store";
 import type { AiPresetEngine, TranslationPreset } from "./types";
@@ -355,4 +356,106 @@ test("presets storage UI: blocks leaving during a pending write", async () => {
 
   await slowApp.press("id:nav-models");
   await slowApp.waitFor("id:models-page");
+});
+
+test("presets storage UI: model mapping changes drive thinking level options and cleanup", async () => {
+  const channels = [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })];
+  const select = "id:preset-primary-thinking-level";
+  const preset = makeSamplePreset({
+    id: "p-mapped",
+    name: "Mapped Levels",
+    engine: {
+      ...aiEngine(makeSamplePreset()),
+      modelIds: ["m-a"],
+      thinkingLevelsByModelId: { "m-a": "medium" },
+    },
+  });
+  const presetRaw = JSON.stringify({ version: 1, items: [preset] });
+  const openWith = (model: ReturnType<typeof makeModel>, raw = presetRaw) =>
+    open(APP_ENTRY, {
+      ...viewport,
+      locale: "en-US",
+      storage: makeSeedStorage({
+        channels,
+        models: [model],
+        extra: { [PRESETS_STORAGE_KEY]: raw },
+      }),
+    });
+  const model = (overrides: Parameters<typeof makeModel>[0] = {}) =>
+    makeModel({
+      id: "m-a",
+      providerId: "ch-openai",
+      modelKey: "gpt-4.1",
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["low"],
+      ...overrides,
+    });
+
+  // The custom table supplies medium; the stored selection uses it.
+  const custom = await openWith(
+    model({ thinkingLevelsCustomized: true, customThinkingLevelMap: { medium: "high" } }),
+  );
+  await custom.press("id:nav-presets");
+  await custom.waitFor("id:preset-title");
+  expect(custom.accessibility(select)?.value).toBe(t("common.thinkingLevels.medium"));
+  await custom.press(select);
+  await custom.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
+  expect(custom.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(false);
+  await custom.press(`role:option[${t("common.thinkingLevels.medium")}]`);
+
+  // Changing only the mapped API value keeps the level and survives save.
+  const remapped = await openWith(
+    model({ thinkingLevelsCustomized: true, customThinkingLevelMap: { medium: "low" } }),
+  );
+  await remapped.press("id:nav-presets");
+  await remapped.waitFor("id:preset-title");
+  expect(remapped.accessibility(select)?.value).toBe(t("common.thinkingLevels.medium"));
+  await remapped.press("id:preset-enabled");
+  await remapped.press("id:preset-save");
+  await remapped.waitUntil(() => {
+    const raw = remapped.storage()[PRESETS_STORAGE_KEY];
+    if (!raw) return false;
+    const saved = JSON.parse(raw) as { items: TranslationPreset[] };
+    return (
+      saved.items[0]!.enabled === false &&
+      aiEngine(saved.items[0]!).thinkingLevelsByModelId?.["m-a"] === "medium"
+    );
+  });
+  const remappedSaved = JSON.parse(remapped.storage()[PRESETS_STORAGE_KEY]!) as {
+    items: TranslationPreset[];
+  };
+  expect(aiEngine(remappedSaved.items[0]!).thinkingLevelsByModelId).toEqual({ "m-a": "medium" });
+
+  // Turning customization off removes medium: Default plus the stale hint, and save clears it.
+  const builtIn = await openWith(model({ thinkingLevelsCustomized: false }));
+  await builtIn.press("id:nav-presets");
+  await builtIn.waitFor("id:preset-title");
+  expect(builtIn.accessibility(select)?.value).toBe(t("common.thinkingLevels.default"));
+  expect(builtIn.texts()).toContain(t("presets.model.thinkingLevelStale"));
+  await builtIn.press(select);
+  await builtIn.waitFor(`role:option[${t("common.thinkingLevels.low")}]`);
+  expect(builtIn.shows(`role:option[${t("common.thinkingLevels.medium")}]`)).toBe(false);
+  await builtIn.press(`role:option[${t("common.thinkingLevels.default")}]`);
+  await builtIn.press("id:preset-save");
+  await builtIn.waitUntil(() => {
+    const raw = builtIn.storage()[PRESETS_STORAGE_KEY];
+    if (!raw) return false;
+    const engine = aiEngine((JSON.parse(raw) as { items: TranslationPreset[] }).items[0]!);
+    return engine.thinkingLevelsByModelId === undefined;
+  });
+  const cleanedRaw = builtIn.storage()[PRESETS_STORAGE_KEY]!;
+
+  // Re-enabling the custom table lists medium again, while the cleaned preset stays Default.
+  const restored = await openWith(
+    model({ thinkingLevelsCustomized: true, customThinkingLevelMap: { medium: "high" } }),
+    cleanedRaw,
+  );
+  await restored.press("id:nav-presets");
+  await restored.waitFor("id:preset-title");
+  expect(restored.accessibility(select)?.value).toBe(t("common.thinkingLevels.default"));
+  expect(restored.texts()).not.toContain(t("presets.model.thinkingLevelStale"));
+  await restored.press(select);
+  await restored.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
+  expect(restored.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(false);
 });

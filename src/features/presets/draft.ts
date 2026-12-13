@@ -1,4 +1,6 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
+import { isModelThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
 import { formatTemperature } from "./temperature";
 import type { PresetEngine, PromptTemplate, SavePresetInput, TranslationPreset } from "./types";
 
@@ -10,6 +12,8 @@ export interface PresetDraft {
   engineKind: PresetEngine["kind"];
   primaryModelId: string | null;
   fallbackModelIds: string[];
+  /** Sparse per-model thinking level selection; a missing key means Default. */
+  thinkingLevelsByModelId: Record<string, ModelThinkingLevel>;
   temperatureText: string;
   maxOutputTokensText: string;
   templates: PromptTemplate[];
@@ -46,6 +50,7 @@ export function createEmptyDraft(engineKind: PresetEngine["kind"] = "ai"): Prese
     engineKind,
     primaryModelId: null,
     fallbackModelIds: [],
+    thinkingLevelsByModelId: {},
     temperatureText: "",
     maxOutputTokensText: "",
     templates: [
@@ -70,6 +75,24 @@ export function createEmptyDraft(engineKind: PresetEngine["kind"] = "ai"): Prese
   };
 }
 
+/** Keeps only standard levels still bound to a model in the chain. */
+function readBoundThinkingLevels(
+  modelIds: readonly string[],
+  raw: Readonly<Record<string, ModelThinkingLevel>> | undefined,
+): Record<string, ModelThinkingLevel> {
+  if (!raw) return {};
+  const bound = new Set(modelIds);
+  const selected: Record<string, ModelThinkingLevel> = {};
+  for (const modelId of Object.keys(raw)) {
+    const level = raw[modelId];
+    if (!bound.has(modelId) || typeof level !== "string" || !isModelThinkingLevel(level)) {
+      continue;
+    }
+    selected[modelId] = level;
+  }
+  return selected;
+}
+
 export function createDraftFromPreset(preset: TranslationPreset): PresetDraft {
   const ai = preset.engine.kind === "ai" ? preset.engine : null;
   return {
@@ -79,6 +102,9 @@ export function createDraftFromPreset(preset: TranslationPreset): PresetDraft {
     engineKind: preset.engine.kind,
     primaryModelId: ai?.modelIds[0] ?? null,
     fallbackModelIds: ai ? ai.modelIds.slice(1) : [],
+    thinkingLevelsByModelId: ai
+      ? readBoundThinkingLevels(ai.modelIds, ai.thinkingLevelsByModelId)
+      : {},
     temperatureText: ai ? formatTemperature(ai.temperature) : "",
     maxOutputTokensText: ai && ai.maxOutputTokens !== null ? String(ai.maxOutputTokens) : "",
     templates: ai ? ai.templates.map((tpl) => ({ ...tpl })) : [],
@@ -102,6 +128,7 @@ export function cloneDraft(draft: PresetDraft): PresetDraft {
   return {
     ...draft,
     fallbackModelIds: [...draft.fallbackModelIds],
+    thinkingLevelsByModelId: { ...draft.thinkingLevelsByModelId },
     templates: draft.templates.map((tpl) => ({ ...tpl })),
   };
 }
@@ -126,6 +153,8 @@ export function isDraftDirty(current: PresetDraft, baseline: PresetDraft): boole
     current.deepLXTokenStored !== baseline.deepLXTokenStored ||
     current.deepLXTokenRemoved !== baseline.deepLXTokenRemoved ||
     current.fallbackModelIds.length !== baseline.fallbackModelIds.length ||
+    Object.keys(current.thinkingLevelsByModelId).length !==
+      Object.keys(baseline.thinkingLevelsByModelId).length ||
     current.templates.length !== baseline.templates.length
   ) {
     return true;
@@ -133,6 +162,12 @@ export function isDraftDirty(current: PresetDraft, baseline: PresetDraft): boole
 
   for (let i = 0; i < current.fallbackModelIds.length; i += 1) {
     if (current.fallbackModelIds[i] !== baseline.fallbackModelIds[i]) {
+      return true;
+    }
+  }
+
+  for (const modelId of Object.keys(current.thinkingLevelsByModelId)) {
+    if (current.thinkingLevelsByModelId[modelId] !== baseline.thinkingLevelsByModelId[modelId]) {
       return true;
     }
   }
@@ -201,6 +236,7 @@ export function draftToSaveInput(draft: PresetDraft): SavePresetInput {
 
   // Keep the primary slot distinct even when the user has only chosen fallbacks.
   const modelIds = [draft.primaryModelId ?? "", ...draft.fallbackModelIds];
+  const thinkingLevelsByModelId = readBoundThinkingLevels(modelIds, draft.thinkingLevelsByModelId);
   return {
     id: draft.sourceId,
     name: draft.name,
@@ -208,6 +244,7 @@ export function draftToSaveInput(draft: PresetDraft): SavePresetInput {
     engine: {
       kind: "ai",
       modelIds,
+      ...(Object.keys(thinkingLevelsByModelId).length > 0 ? { thinkingLevelsByModelId } : {}),
       temperature: draft.temperatureText,
       maxOutputTokens: draft.maxOutputTokensText,
       templates: draft.templates.map((tpl) => ({ ...tpl })),

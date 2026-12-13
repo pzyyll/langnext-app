@@ -1,3 +1,4 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { signal, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
@@ -6,7 +7,7 @@ import { Icon } from "../../components/ui/icon";
 import { Input } from "../../components/ui/input";
 import { FormField } from "../../modules/ai/ui/form-field";
 import { ModelChainFields } from "../../modules/ai/ui/model-chain";
-import { resolveModelBindingInfo } from "./model-choices";
+import { resolveModelBindingInfo, resolveModelThinkingLevelInfo } from "./model-choices";
 import {
   formatTemperature,
   isTemperatureText,
@@ -18,6 +19,7 @@ import type { ModelChoice, PresetValidationField } from "./types";
 interface ModelsSectionProps {
   primaryModelId: string | null;
   fallbackModelIds: readonly string[];
+  thinkingLevelsByModelId: Readonly<Record<string, ModelThinkingLevel>>;
   temperatureText: string;
   maxOutputTokensText: string;
   saving: boolean;
@@ -27,6 +29,7 @@ interface ModelsSectionProps {
   errorField: PresetValidationField | null;
   errorFallbackIndex: number | null;
   onChangeModelIds: (modelIds: string[]) => void;
+  onChangeThinkingLevel: (modelId: string, level: ModelThinkingLevel | null) => void;
   onChangeTemperature: (value: string) => void;
   onChangeMaxOutputTokens: (value: string) => void;
   onManageModels: () => void;
@@ -69,6 +72,18 @@ export function ModelsSection(props: ModelsSectionProps) {
   };
 
   const modelIds = (): string[] => [props.primaryModelId ?? "", ...props.fallbackModelIds];
+
+  const thinkingLevelValue = (modelId: string): ModelThinkingLevel | null =>
+    props.thinkingLevelsByModelId[modelId] ?? null;
+
+  const thinkingLevelsFor = (modelId: string) => resolveModelThinkingLevelInfo(modelId).levels;
+
+  const staleThinkingLevel = (modelId: string): boolean => {
+    const selected = props.thinkingLevelsByModelId[modelId];
+    if (selected === undefined) return false;
+    const info = resolveModelThinkingLevelInfo(modelId);
+    return info.known && !info.levels.includes(selected);
+  };
 
   const hasUnavailableBinding = () => {
     const primary = props.primaryModelId;
@@ -138,6 +153,14 @@ export function ModelsSection(props: ModelsSectionProps) {
           return { label: info.label, reason: info.available ? null : info.reason };
         }}
         onChange={props.onChangeModelIds}
+        thinkingLevels={{
+          label: t("presets.model.thinkingLevel"),
+          staleMessage: t("presets.model.thinkingLevelStale"),
+          value: thinkingLevelValue,
+          levels: thinkingLevelsFor,
+          stale: staleThinkingLevel,
+          onChange: props.onChangeThinkingLevel,
+        }}
         primaryError={fieldError("primaryModel")}
         fallbackError={(index) =>
           props.errorField === "fallbackModel" && props.errorFallbackIndex === index

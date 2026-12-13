@@ -1,6 +1,8 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { ProviderChannel } from "../../modules/ai/contracts/channel";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
+import { effectiveThinkingLevels } from "../../modules/ai/runtime/thinking-levels";
 import type { ProviderPresentation } from "../../modules/ai/ui/contracts";
 import { providerSettingsRegistry } from "../../modules/ai/ui/registry";
 import {
@@ -63,6 +65,31 @@ export function readAvailableModelChoices(purpose: ModelPurpose = "text"): Model
   });
 
   return choices.map((entry) => entry.choice);
+}
+
+/** A bound model's effective thinking levels, or whether they could be read at all. */
+export interface ModelThinkingLevelInfo {
+  /** False when the model or its channel cannot be resolved, so its levels are unknown. */
+  known: boolean;
+  /** Pi-ordered effective levels; empty when the model offers no reasoning levels. */
+  levels: readonly ModelThinkingLevel[];
+}
+
+export function resolveModelThinkingLevelInfo(modelId: string): ModelThinkingLevelInfo {
+  if (modelsStore.channelsError() !== null) {
+    return { known: false, levels: [] };
+  }
+  const model = modelsStore.models().find((entry) => entry.id === modelId);
+  if (!model) return { known: false, levels: [] };
+  const channel = modelsStore.channels().find((entry) => entry.id === model.providerId);
+  if (!channel) return { known: false, levels: [] };
+  return { known: true, levels: effectiveThinkingLevels(model) };
+}
+
+/** Returns a model's effective levels for saved-preset cleanup; null when they cannot be read. */
+export function resolveModelThinkingLevels(modelId: string): readonly ModelThinkingLevel[] | null {
+  const info = resolveModelThinkingLevelInfo(modelId);
+  return info.known ? info.levels : null;
 }
 
 /** Resolves display label and unavailability reason for any bound model ID without exposing raw IDs. */

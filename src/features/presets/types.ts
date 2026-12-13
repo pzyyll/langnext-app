@@ -1,3 +1,5 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+
 export interface PromptTemplate {
   id: string;
   name: string;
@@ -8,6 +10,11 @@ export interface PromptTemplate {
 export interface AiPresetEngine {
   kind: "ai";
   modelIds: string[];
+  /**
+   * Sparse per-model thinking level selection keyed by the local ProviderModel id.
+   * A missing key means Default; only standard Pi levels are stored.
+   */
+  thinkingLevelsByModelId?: Record<string, ModelThinkingLevel>;
   temperature: number | null;
   maxOutputTokens: number | null;
   templates: PromptTemplate[];
@@ -61,6 +68,8 @@ export interface TranslationPreset {
 export interface SaveAiPresetEngineInput {
   kind: "ai";
   modelIds: readonly string[];
+  /** Sparse per-model thinking level selection; omit or leave empty for Default everywhere. */
+  thinkingLevelsByModelId?: Readonly<Record<string, ModelThinkingLevel>>;
   temperature: number | string | null;
   maxOutputTokens: number | string | null;
   templates: readonly PromptTemplate[];
