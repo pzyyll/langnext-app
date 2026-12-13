@@ -63,8 +63,6 @@ function makeAiEngine(overrides: Partial<SaveAiPresetEngineInput> = {}): SaveAiP
   return {
     kind: "ai",
     modelIds: ["m-1"],
-    temperature: null,
-    maxOutputTokens: null,
     templates: [
       {
         id: "tpl-1",
@@ -308,7 +306,7 @@ test("presets store: keeps unreadable storage for unsupported version", async ()
   expect(mem.backing[PRESETS_STORAGE_KEY]).toBe(futureRaw);
 });
 
-test("presets store: validates model order and parameters", async () => {
+test("presets store: validates model order", async () => {
   const mem = createMemoryStorage();
   let available: ModelChoiceId[] = [{ id: "m-1" }, { id: "m-2" }, { id: "m-3" }];
   const store = createPresetsStore(mem.storage, () => available);
@@ -338,60 +336,34 @@ test("presets store: validates model order and parameters", async () => {
     ),
   ).rejects.toMatchObject({ key: "model_unavailable", field: "fallbackModel", fallbackIndex: 0 });
 
-  // Temperature uses a fixed 0.0–2.0 grid for both text and numeric inputs.
-  for (const temperature of ["-0.1", "hot", "2.1", "1.05", "1e0", 2.1, 1.05]) {
-    await expect(
-      store.save(makeBaseInput({ engine: { ...makeAiEngine(), temperature } })),
-    ).rejects.toMatchObject({ key: "temperature_invalid", field: "temperature" });
-  }
-
-  // Max output tokens rejects 0, decimals, and trailing garbage.
-  for (const invalidTokens of ["0", "1.5", "12x", "-10", 0, 1.5]) {
-    await expect(
-      store.save(
-        makeBaseInput({
-          engine: { ...makeAiEngine(), maxOutputTokens: invalidTokens },
-        }),
-      ),
-    ).rejects.toMatchObject({ key: "max_output_tokens_invalid", field: "maxOutputTokens" });
-  }
-
-  // Temperature 0 and valid integer maxOutputTokens persist in exact model order.
+  // Valid model chain persists in exact order.
   const created = await store.save(
     makeBaseInput({
       engine: {
         ...makeAiEngine(),
         modelIds: ["m-3", "m-1", "m-2"],
-        temperature: "0",
-        maxOutputTokens: "4096",
       },
     }),
   );
   expect(aiEngine(created).modelIds).toEqual(["m-3", "m-1", "m-2"]);
-  expect(aiEngine(created).temperature).toBe(0);
-  expect(aiEngine(created).maxOutputTokens).toBe(4096);
 
-  // Blank optional numeric fields normalize to null cleanly.
-  const cleared = await store.save(
+  // Reordering persists in exact order.
+  const reordered = await store.save(
     makeBaseInput({
       id: created.id,
       engine: {
         ...makeAiEngine(),
         modelIds: ["m-3", "m-2", "m-1"],
-        temperature: "   ",
-        maxOutputTokens: "",
       },
     }),
   );
-  expect(aiEngine(cleared).modelIds).toEqual(["m-3", "m-2", "m-1"]);
-  expect(aiEngine(cleared).temperature).toBeNull();
-  expect(aiEngine(cleared).maxOutputTokens).toBeNull();
+  expect(aiEngine(reordered).modelIds).toEqual(["m-3", "m-2", "m-1"]);
 
   // Existing bound unavailable models can stay across unrelated edits/reorders, while new unavailable ones fail.
   available = [{ id: "m-1" }];
   const renamedWithStale = await store.save(
     makeBaseInput({
-      id: cleared.id,
+      id: reordered.id,
       name: "Renamed Stale",
       engine: {
         ...makeAiEngine(),

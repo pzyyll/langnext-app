@@ -1,7 +1,6 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import { isModelThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
-import { formatTemperature } from "./temperature";
 import type { PresetEngine, PromptTemplate, SavePresetInput, TranslationPreset } from "./types";
 
 /** Editable form state for a new or existing translation preset. */
@@ -14,8 +13,6 @@ export interface PresetDraft {
   fallbackModelIds: string[];
   /** Sparse per-model thinking level selection; a missing key means Default. */
   thinkingLevelsByModelId: Record<string, ModelThinkingLevel>;
-  temperatureText: string;
-  maxOutputTokensText: string;
   templates: PromptTemplate[];
   defaultTemplateId: string;
   /** Replacement or new DeepL key typed in the editor; empty keeps a stored key. */
@@ -51,8 +48,6 @@ export function createEmptyDraft(engineKind: PresetEngine["kind"] = "ai"): Prese
     primaryModelId: null,
     fallbackModelIds: [],
     thinkingLevelsByModelId: {},
-    temperatureText: "",
-    maxOutputTokensText: "",
     templates: [
       {
         id: defaultTemplateId,
@@ -105,8 +100,6 @@ export function createDraftFromPreset(preset: TranslationPreset): PresetDraft {
     thinkingLevelsByModelId: ai
       ? readBoundThinkingLevels(ai.modelIds, ai.thinkingLevelsByModelId)
       : {},
-    temperatureText: ai ? formatTemperature(ai.temperature) : "",
-    maxOutputTokensText: ai && ai.maxOutputTokens !== null ? String(ai.maxOutputTokens) : "",
     templates: ai ? ai.templates.map((tpl) => ({ ...tpl })) : [],
     defaultTemplateId: ai?.defaultTemplateId ?? "",
     deepLApiKey: "",
@@ -140,8 +133,6 @@ export function isDraftDirty(current: PresetDraft, baseline: PresetDraft): boole
     current.enabled !== baseline.enabled ||
     current.engineKind !== baseline.engineKind ||
     current.primaryModelId !== baseline.primaryModelId ||
-    current.temperatureText !== baseline.temperatureText ||
-    current.maxOutputTokensText !== baseline.maxOutputTokensText ||
     current.defaultTemplateId !== baseline.defaultTemplateId ||
     current.deepLApiKey !== baseline.deepLApiKey ||
     current.deepLApiKeyStored !== baseline.deepLApiKeyStored ||
@@ -245,8 +236,6 @@ export function draftToSaveInput(draft: PresetDraft): SavePresetInput {
       kind: "ai",
       modelIds,
       ...(Object.keys(thinkingLevelsByModelId).length > 0 ? { thinkingLevelsByModelId } : {}),
-      temperature: draft.temperatureText,
-      maxOutputTokens: draft.maxOutputTokensText,
       templates: draft.templates.map((tpl) => ({ ...tpl })),
       defaultTemplateId: draft.defaultTemplateId,
     },

@@ -198,8 +198,6 @@ test("recovery fingerprints ignore credentials and cover the configuration", () 
       kind: "ai",
       modelIds: ["m1", "m2"],
       thinkingLevelsByModelId: { m1: "high", m2: "low" },
-      temperature: null,
-      maxOutputTokens: null,
       templates: [{ id: "t", name: "T", systemTemplate: "S", userTemplate: "U" }],
       defaultTemplateId: "t",
     },
@@ -523,8 +521,6 @@ test("recovery: a truncated preset reply is not committed and resuming translate
         kind: "ai",
         modelIds: [translation.id],
         thinkingLevelsByModelId: { [translation.id]: "medium" },
-        temperature: null,
-        maxOutputTokens: null,
         templates: [
           {
             id: "truncation-template",
@@ -680,8 +676,6 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
       kind: "ai",
       modelIds: [translation.id],
       thinkingLevelsByModelId: { [translation.id]: "medium" },
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "truncation-template",

@@ -1,27 +1,16 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import { signal, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
+import { Text, View, windowSize, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
-import { Icon } from "../../components/ui/icon";
-import { Input } from "../../components/ui/input";
-import { FormField } from "../../modules/ai/ui/form-field";
 import { ModelChainFields } from "../../modules/ai/ui/model-chain";
 import { resolveModelBindingInfo, resolveModelThinkingLevelInfo } from "./model-choices";
-import {
-  formatTemperature,
-  isTemperatureText,
-  MAX_TEMPERATURE,
-  stepTemperature,
-} from "./temperature";
 import type { ModelChoice, PresetValidationField } from "./types";
 
 interface ModelsSectionProps {
   primaryModelId: string | null;
   fallbackModelIds: readonly string[];
   thinkingLevelsByModelId: Readonly<Record<string, ModelThinkingLevel>>;
-  temperatureText: string;
-  maxOutputTokensText: string;
   saving: boolean;
   modelChoices: readonly ModelChoice[];
   modelsError: string | null;
@@ -30,14 +19,9 @@ interface ModelsSectionProps {
   errorFallbackIndex: number | null;
   onChangeModelIds: (modelIds: string[]) => void;
   onChangeThinkingLevel: (modelId: string, level: ModelThinkingLevel | null) => void;
-  onChangeTemperature: (value: string) => void;
-  onChangeMaxOutputTokens: (value: string) => void;
   onManageModels: () => void;
   onPrimaryModelRef: (node: ViewRef) => void;
   onFallbackRef: (index: number, node: ViewRef | null) => void;
-  onTemperatureRef: (node: InputRef) => void;
-  onMaxTokensRef: (node: InputRef) => void;
-  onFieldFocus: (field: "temperature" | "maxOutputTokens") => void;
 }
 
 export function ModelsSection(props: ModelsSectionProps) {
@@ -46,30 +30,6 @@ export function ModelsSection(props: ModelsSectionProps) {
 
   const fieldError = (field: PresetValidationField): string | null =>
     props.errorField === field ? props.errorMessage : null;
-
-  const rejectedTemperatureEdit = signal<string | null>(null);
-  const changeTemperature = (value: string) => {
-    if (isTemperatureText(value)) {
-      props.onChangeTemperature(value);
-      return;
-    }
-    // Echo the rejected native edit once so the controlled binding can restore its value.
-    rejectedTemperatureEdit.set(value);
-    queueMicrotask(() => rejectedTemperatureEdit.set(null));
-  };
-
-  const atTemperatureMin = () =>
-    props.temperatureText === "" || Number(props.temperatureText) === 0;
-  const atTemperatureMax = () => Number(props.temperatureText) === MAX_TEMPERATURE;
-  const step = (direction: -1 | 1) => {
-    if (props.saving || (direction === 1 ? atTemperatureMax() : atTemperatureMin())) return;
-    props.onChangeTemperature(stepTemperature(props.temperatureText, direction));
-  };
-  const normalizeTemperature = () => {
-    if (props.temperatureText) {
-      props.onChangeTemperature(formatTemperature(Number(props.temperatureText)));
-    }
-  };
 
   const modelIds = (): string[] => [props.primaryModelId ?? "", ...props.fallbackModelIds];
 
@@ -170,68 +130,6 @@ export function ModelsSection(props: ModelsSectionProps) {
         onPrimaryRef={props.onPrimaryModelRef}
         onFallbackRef={props.onFallbackRef}
       />
-
-      <View class={compact() ? "gap-4" : "flex-row gap-4"}>
-        <FormField
-          class={compact() ? "" : "min-w-0 flex-1"}
-          label={t("presets.model.temperature")}
-          error={fieldError("temperature")}
-        >
-          <Input
-            testID="preset-temperature"
-            ref={(node) => props.onTemperatureRef(node)}
-            value={rejectedTemperatureEdit() ?? props.temperatureText}
-            placeholder={t("presets.model.temperaturePlaceholder")}
-            accessibilityLabel={t("presets.model.temperature")}
-            keyboardType="decimal-pad"
-            disabled={props.saving}
-            onFocus={() => props.onFieldFocus("temperature")}
-            onBlur={normalizeTemperature}
-            onChange={changeTemperature}
-            trailing={
-              <View class="ml-1 shrink-0">
-                <Button
-                  testID="preset-temperature-up"
-                  variant="ghost"
-                  size="step"
-                  accessibilityLabel={t("presets.model.increaseTemperature")}
-                  disabled={props.saving || atTemperatureMax()}
-                  onPress={() => step(1)}
-                >
-                  <Icon name="chevron-down" tone="foreground" class="size-3.5 rotate-180" />
-                </Button>
-                <Button
-                  testID="preset-temperature-down"
-                  variant="ghost"
-                  size="step"
-                  accessibilityLabel={t("presets.model.decreaseTemperature")}
-                  disabled={props.saving || atTemperatureMin()}
-                  onPress={() => step(-1)}
-                >
-                  <Icon name="chevron-down" tone="foreground" class="size-3.5" />
-                </Button>
-              </View>
-            }
-          />
-        </FormField>
-
-        <FormField
-          class={compact() ? "" : "min-w-0 flex-1"}
-          label={t("presets.model.maxOutputTokens")}
-          error={fieldError("maxOutputTokens")}
-        >
-          <Input
-            testID="preset-max-output-tokens"
-            ref={(node) => props.onMaxTokensRef(node)}
-            value={props.maxOutputTokensText}
-            placeholder={t("presets.model.maxOutputTokensPlaceholder")}
-            accessibilityLabel={t("presets.model.maxOutputTokens")}
-            disabled={props.saving}
-            onFocus={() => props.onFieldFocus("maxOutputTokens")}
-            onChange={(value) => props.onChangeMaxOutputTokens(value)}
-          />
-        </FormField>
-      </View>
     </Card>
   );
 }

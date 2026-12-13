@@ -2,7 +2,6 @@ import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
 import { isModelThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
-import { isTemperature, isTemperatureText } from "./temperature";
 import {
   PresetsStoreError,
   type AiPresetEngine,
@@ -12,7 +11,6 @@ import {
 } from "./types";
 
 const ALLOWED_TEMPLATE_VARS = new Set(["source_language", "target_language", "text"]);
-const INTEGER_PATTERN = /^\d+$/;
 
 /** Returns a model's effective thinking levels, or null when they cannot be resolved. */
 export type ThinkingLevelLookup = (modelId: string) => readonly ModelThinkingLevel[] | null;
@@ -36,48 +34,6 @@ function parseThinkingLevelsByModelId(
     selected[modelId] = level;
   }
   return Object.keys(selected).length > 0 ? selected : undefined;
-}
-
-function parseOptionalTemperature(raw: number | string | null): number | null {
-  if (raw === null || (typeof raw === "string" && raw.trim() === "")) return null;
-  if (typeof raw === "number" ? isTemperature(raw) : isTemperatureText(raw)) {
-    return Number(raw);
-  }
-  throw new PresetsStoreError("temperature_invalid", t("presets.error.temperatureInvalid"), {
-    field: "temperature",
-  });
-}
-
-function parseOptionalMaxOutputTokens(raw: number | string | null | undefined): number | null {
-  if (raw === null || raw === undefined) return null;
-  if (typeof raw === "number") {
-    if (!Number.isSafeInteger(raw) || raw <= 0) {
-      throw new PresetsStoreError(
-        "max_output_tokens_invalid",
-        t("presets.error.maxOutputTokensInvalid"),
-        { field: "maxOutputTokens" },
-      );
-    }
-    return raw;
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (!INTEGER_PATTERN.test(trimmed)) {
-    throw new PresetsStoreError(
-      "max_output_tokens_invalid",
-      t("presets.error.maxOutputTokensInvalid"),
-      { field: "maxOutputTokens" },
-    );
-  }
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new PresetsStoreError(
-      "max_output_tokens_invalid",
-      t("presets.error.maxOutputTokensInvalid"),
-      { field: "maxOutputTokens" },
-    );
-  }
-  return parsed;
 }
 
 function validatePromptBody(
@@ -335,8 +291,6 @@ export function validatePresetForSave(
     modelIds.push(fallbackId);
   }
 
-  const temperature = parseOptionalTemperature(input.engine.temperature);
-  const maxOutputTokens = parseOptionalMaxOutputTokens(input.engine.maxOutputTokens);
   const thinkingLevelsByModelId = parseThinkingLevelsByModelId(
     input.engine.thinkingLevelsByModelId,
     modelIds,
@@ -420,8 +374,6 @@ export function validatePresetForSave(
         kind: "ai",
         modelIds,
         ...(thinkingLevelsByModelId === undefined ? {} : { thinkingLevelsByModelId }),
-        temperature,
-        maxOutputTokens,
         templates,
         defaultTemplateId,
       },

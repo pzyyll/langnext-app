@@ -6,7 +6,6 @@ import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
 import { createLogger } from "../../services/log";
 import { googleCloudUsageStorageKey } from "./google-cloud-usage";
 import { readAvailableModelChoices, resolveModelThinkingLevels } from "./model-choices";
-import { isTemperature } from "./temperature";
 import {
   PresetsStoreError,
   type SavePresetInput,
@@ -60,21 +59,6 @@ function isValidAiEngine(engine: Record<string, unknown>): boolean {
       if (modelId.trim().length === 0) return false;
       if (typeof level !== "string" || !isModelThinkingLevel(level)) return false;
     }
-  }
-
-  if (
-    engine.temperature !== null &&
-    (typeof engine.temperature !== "number" || !isTemperature(engine.temperature))
-  ) {
-    return false;
-  }
-  if (
-    engine.maxOutputTokens !== null &&
-    (typeof engine.maxOutputTokens !== "number" ||
-      !Number.isSafeInteger(engine.maxOutputTokens) ||
-      engine.maxOutputTokens <= 0)
-  ) {
-    return false;
   }
 
   if (!Array.isArray(engine.templates) || engine.templates.length === 0) return false;

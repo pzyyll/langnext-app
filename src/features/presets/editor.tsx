@@ -26,14 +26,7 @@ import type { ModelChoice, PresetValidationField, PromptTemplate } from "./types
 
 export type FocusableEditorField =
   | {
-      kind:
-        | "name"
-        | "temperature"
-        | "maxOutputTokens"
-        | "deeplKey"
-        | "deeplxEndpoint"
-        | "deeplxToken"
-        | "googleCloudKey";
+      kind: "name" | "deeplKey" | "deeplxEndpoint" | "deeplxToken" | "googleCloudKey";
     }
   | { kind: "template"; templateId: string; field: TemplateEditableField };
 
@@ -64,8 +57,6 @@ interface PresetEditorProps {
   onGoogleCloudKeyRef: (node: InputRef) => void;
   onPrimaryModelRef: (node: ViewRef) => void;
   onFallbackRef: (index: number, node: ViewRef | null) => void;
-  onTemperatureRef: (node: InputRef) => void;
-  onMaxTokensRef: (node: InputRef) => void;
   onDeleteRef: (node: ViewRef) => void;
   onTemplateFieldRef: (templateId: string, field: TemplateEditableField, node: InputRef) => void;
   onClearTemplateRefs: (templateId: string) => void;
@@ -378,8 +369,6 @@ export function PresetEditor(props: PresetEditorProps) {
               primaryModelId={props.draft.primaryModelId}
               fallbackModelIds={props.draft.fallbackModelIds}
               thinkingLevelsByModelId={props.draft.thinkingLevelsByModelId}
-              temperatureText={props.draft.temperatureText}
-              maxOutputTokensText={props.draft.maxOutputTokensText}
               saving={props.saving}
               modelChoices={props.modelChoices}
               modelsError={props.modelsError}
@@ -388,16 +377,9 @@ export function PresetEditor(props: PresetEditorProps) {
               errorFallbackIndex={props.errorFallbackIndex}
               onChangeModelIds={(modelIds) => applyModelIds(modelIds)}
               onChangeThinkingLevel={(modelId, level) => changeThinkingLevel(modelId, level)}
-              onChangeTemperature={(temperatureText) => props.onChange({ temperatureText })}
-              onChangeMaxOutputTokens={(maxOutputTokensText) =>
-                props.onChange({ maxOutputTokensText })
-              }
               onManageModels={() => props.onManageModels()}
               onPrimaryModelRef={(node) => props.onPrimaryModelRef(node)}
               onFallbackRef={(index, node) => props.onFallbackRef(index, node)}
-              onTemperatureRef={(node) => props.onTemperatureRef(node)}
-              onMaxTokensRef={(node) => props.onMaxTokensRef(node)}
-              onFieldFocus={(field) => props.onFieldFocus({ kind: field })}
             />
 
             <PromptTemplates

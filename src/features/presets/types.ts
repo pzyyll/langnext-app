@@ -15,8 +15,6 @@ export interface AiPresetEngine {
    * A missing key means Default; only standard Pi levels are stored.
    */
   thinkingLevelsByModelId?: Record<string, ModelThinkingLevel>;
-  temperature: number | null;
-  maxOutputTokens: number | null;
   templates: PromptTemplate[];
   defaultTemplateId: string;
 }
@@ -70,8 +68,6 @@ export interface SaveAiPresetEngineInput {
   modelIds: readonly string[];
   /** Sparse per-model thinking level selection; omit or leave empty for Default everywhere. */
   thinkingLevelsByModelId?: Readonly<Record<string, ModelThinkingLevel>>;
-  temperature: number | string | null;
-  maxOutputTokens: number | string | null;
   templates: readonly PromptTemplate[];
   defaultTemplateId: string;
 }
@@ -146,8 +142,6 @@ export type PresetErrorKey =
   | "primary_model_required"
   | "model_unavailable"
   | "model_duplicate"
-  | "temperature_invalid"
-  | "max_output_tokens_invalid"
   | "templates_required"
   | "template_id_invalid"
   | "template_id_duplicate"
@@ -166,8 +160,6 @@ export type PresetValidationField =
   | "googleCloudKey"
   | "primaryModel"
   | "fallbackModel"
-  | "temperature"
-  | "maxOutputTokens"
   | "templates"
   | "templateName"
   | "systemTemplate"

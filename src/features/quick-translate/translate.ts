@@ -504,9 +504,7 @@ async function executePresetTranslation(
           modelId: resolved.modelKey,
           system,
           user,
-          temperature: preset.engine.temperature,
-          maxOutputTokens:
-            preset.engine.maxOutputTokens ?? positiveModelMaxTokens(resolved.maxTokens),
+          maxOutputTokens: positiveModelMaxTokens(resolved.maxTokens),
           ...(thinkingLevel ? { thinkingLevel } : {}),
         },
         {

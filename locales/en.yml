@@ -920,8 +920,6 @@ presets:
     primaryModelRequired: Select a primary model.
     modelUnavailable: Selected model is not available.
     modelDuplicate: Models in the primary and fallback chain must be unique.
-    temperatureInvalid: Enter a temperature from 0.0 to 2.0 in steps of 0.1.
-    maxOutputTokensInvalid: Max output tokens must be a positive whole number.
     templatesRequired: Keep at least one prompt template.
     templateIdInvalid: Prompt template ID is invalid.
     templateIdDuplicate: Prompt template IDs must be unique.
@@ -1064,15 +1062,10 @@ presets:
     fallbacks: Fallback models
     addFallback: Add fallback
     fallbackItemLabel: "Fallback model %{index}"
+    fallbackThinkingLevelLabel: "Fallback model %{index} thinking level"
     moveUp: "Move fallback %{index} up"
     moveDown: "Move fallback %{index} down"
     removeFallback: "Remove fallback %{index}"
-    temperature: Temperature
-    temperaturePlaceholder: 0.0–2.0
-    increaseTemperature: Increase temperature
-    decreaseTemperature: Decrease temperature
-    maxOutputTokens: Max output tokens
-    maxOutputTokensPlaceholder: Optional
     unavailableLabel: Unavailable model
     removedLabel: Deleted model
     reasonDeleted: Model no longer exists in Models.
@@ -1096,7 +1089,7 @@ presets:
     removeLabel: "Remove %{name}"
     systemLabel: System prompt
     userLabel: User prompt
-    variablesHint: "Supported variables: %{vars}"
+    variablesLabel: "Supported variables:"
     defaultSystem: |-
       You are a professional translator. Translate the user's text from {{source_language}} to {{target_language}}.
       Output only the translated text, with no extra explanation.

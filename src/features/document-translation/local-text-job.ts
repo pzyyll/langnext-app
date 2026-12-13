@@ -203,7 +203,7 @@ function requestBudget(preset: TranslationPreset): number {
       const outputs = models
         .map((model) => model.maxTokens)
         .filter((limit): limit is number => typeof limit === "number" && limit > 0);
-      const output = engine.maxOutputTokens ?? (outputs.length > 0 ? Math.min(...outputs) : 0);
+      const output = outputs.length > 0 ? Math.min(...outputs) : 0;
       // One character per token is deliberately pessimistic for non-ASCII prose.
       return Math.max(1, Math.min(...contexts) - output - Math.max(0, overhead));
     }

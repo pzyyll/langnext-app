@@ -35,8 +35,6 @@ function makePreset(overrides: Partial<TranslationPreset> = {}): TranslationPres
     engine: {
       kind: "ai",
       modelIds: ["m-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-1",
@@ -699,8 +697,6 @@ test("preset cards: runs duplicate preset cards independently with template over
     engine: {
       kind: "ai",
       modelIds: ["m-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-1",
@@ -1017,8 +1013,6 @@ test("preset cards: automatic mode schedules eligible cards on shared input and 
     engine: {
       kind: "ai",
       modelIds: ["m-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-1",
@@ -1100,8 +1094,6 @@ test("preset cards: collapsed cards stay idle in automatic mode and translate wh
     engine: {
       kind: "ai",
       modelIds: ["m-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-1",
@@ -1229,8 +1221,6 @@ test("quick reopen: restores valid cards, fallback template, languages, and auto
     engine: {
       kind: "ai",
       modelIds: ["m-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-default",
@@ -1500,8 +1490,6 @@ function seedAutoPair(collapsed: readonly boolean[], mode = "live"): Record<stri
     engine: {
       kind: "ai",
       modelIds: ["tr-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-1",
@@ -1894,8 +1882,6 @@ function seedDeepLCards(options: DeepLSeedOptions = {}): Record<string, string> 
     engine: {
       kind: "ai",
       modelIds: ["tr-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-1",
@@ -3534,8 +3520,6 @@ test("back-translation: request translates a completed AI result in reverse with
     engine: {
       kind: "ai",
       modelIds: ["m-1"],
-      temperature: 0.3,
-      maxOutputTokens: 128,
       templates: [
         {
           id: "tpl-1",
@@ -3595,13 +3579,9 @@ test("back-translation: request translates a completed AI result in reverse with
   expect(app.requests()).toHaveLength(2);
   const reverseBody = JSON.parse(app.requests()[1]!.body!) as {
     model: string;
-    temperature?: number;
-    max_completion_tokens?: number;
     messages: Array<{ role: string; content: string }>;
   };
   expect(reverseBody.model).toBe("gpt-4.1-mini");
-  expect(reverseBody.temperature).toBe(0.3);
-  expect(reverseBody.max_completion_tokens).toBe(128);
   expect(reverseBody.messages[0]!.content).not.toContain("GRAMMAR_ONLY_MARKER");
   expect(reverseBody.messages[0]!.content).toContain(getLanguageLabel("fr"));
   expect(reverseBody.messages[0]!.content).toContain(getLanguageLabel("en"));
@@ -4159,8 +4139,6 @@ const BACK_TRANSLATION_ALPHA_PRESET = makePreset({
   engine: {
     kind: "ai",
     modelIds: ["m-1"],
-    temperature: null,
-    maxOutputTokens: null,
     templates: [
       {
         id: "tpl-1",
@@ -5216,8 +5194,6 @@ test("sentence highlight live: clears on source edit, retry, template change, ca
     engine: {
       kind: "ai",
       modelIds: ["det-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-1",

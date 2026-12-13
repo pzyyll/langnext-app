@@ -16,8 +16,6 @@ function makePreset(overrides: Partial<TranslationPreset> = {}): TranslationPres
     engine: {
       kind: "ai",
       modelIds: ["m-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-default",

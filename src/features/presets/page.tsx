@@ -87,8 +87,6 @@ export function PresetsPage(props: PresetsPageProps) {
   let googleCloudKeyInputRef: InputRef | null = null;
   let primaryModelRef: ViewRef | null = null;
   const fallbackRefs = new Map<number, ViewRef>();
-  let temperatureInputRef: InputRef | null = null;
-  let maxTokensInputRef: InputRef | null = null;
   let deleteButtonRef: ViewRef | null = null;
   let railAddButtonRef: ViewRef | null = null;
   let emptyAddButtonRef: ViewRef | null = null;
@@ -128,12 +126,6 @@ export function PresetsPage(props: PresetsPageProps) {
       switch (target.kind) {
         case "name":
           focusNode(nameInputRef ?? renameButtonRef);
-          break;
-        case "temperature":
-          focusNode(temperatureInputRef);
-          break;
-        case "maxOutputTokens":
-          focusNode(maxTokensInputRef);
           break;
         case "deeplKey":
           focusNode(deeplKeyInputRef);
@@ -241,14 +233,6 @@ export function PresetsPage(props: PresetsPageProps) {
     }
     if (field === "fallbackModel" && fallbackIndex !== undefined) {
       queueMicrotask(() => fallbackRefs.get(fallbackIndex)?.focus());
-      return;
-    }
-    if (field === "temperature") {
-      queueMicrotask(() => temperatureInputRef?.focus());
-      return;
-    }
-    if (field === "maxOutputTokens") {
-      queueMicrotask(() => maxTokensInputRef?.focus());
       return;
     }
     if (field === "deeplKey") {
@@ -841,12 +825,6 @@ export function PresetsPage(props: PresetsPageProps) {
                     } else {
                       fallbackRefs.delete(index);
                     }
-                  }}
-                  onTemperatureRef={(node) => {
-                    temperatureInputRef = node;
-                  }}
-                  onMaxTokensRef={(node) => {
-                    maxTokensInputRef = node;
                   }}
                   onDeleteRef={(node) => {
                     deleteButtonRef = node;

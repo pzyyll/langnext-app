@@ -74,8 +74,6 @@ export function presetFingerprint(preset: TranslationPreset): string {
             modelId,
             engine.thinkingLevelsByModelId?.[modelId] ?? null,
           ]),
-          temperature: engine.temperature,
-          maxOutputTokens: engine.maxOutputTokens,
           templates: engine.templates.map((template) => [
             template.id,
             template.systemTemplate,

@@ -130,10 +130,10 @@ test("presets ui: saves a new preset", async () => {
     engine: {
       kind: "ai",
       modelIds: ["m-1"],
-      temperature: null,
-      maxOutputTokens: null,
     },
   });
+  expect(app.shows("id:preset-temperature")).toBe(false);
+  expect(app.shows("id:preset-max-output-tokens")).toBe(false);
   const savedEngine = aiEngine(parsed.items[0]!);
   expect(savedEngine.templates).toHaveLength(1);
   expect(savedEngine.defaultTemplateId).toBe(savedEngine.templates[0]!.id);
@@ -693,71 +693,6 @@ test("presets ui: does not promote a fallback into an empty primary slot", async
   expect(app.texts()).toContain("Select a primary model.");
 });
 
-test("presets ui: steps temperature between 0.0 and 2.0", async () => {
-  const app = await open(APP_ENTRY, {
-    ...viewport,
-    storage: makeSeedStorage({
-      channels: [makeChannel()],
-      models: [makeModel({ enabled: true })],
-    }),
-  });
-  const temperature = "id:preset-temperature";
-  const increase = "id:preset-temperature-up";
-  const decrease = "id:preset-temperature-down";
-  await app.press("id:nav-presets");
-  await app.press("id:empty-add-preset-button");
-  await choosePresetType(app, "ai");
-  await app.type("id:preset-name", "Temperature");
-  await app.press("id:preset-primary-model");
-  await app.press("role:option[OpenAI Main · gpt-4o]");
-  expect(app.texts()).not.toContain("0.0–2.0");
-  expect(app.value(temperature)).toBe("");
-  expect(app.enabled(decrease)).toBe(false);
-
-  await app.press(increase);
-  expect(app.value(temperature)).toBe("0.0");
-  await app.press(increase);
-  expect(app.value(temperature)).toBe("0.1");
-  await app.press(decrease);
-  expect(app.value(temperature)).toBe("0.0");
-  expect(app.enabled(decrease)).toBe(false);
-
-  await app.clear(temperature);
-  await app.type(temperature, "1.9");
-  await app.press(increase);
-  expect(app.value(temperature)).toBe("2.0");
-  expect(app.enabled(increase)).toBe(false);
-  await app.press(decrease);
-  expect(app.value(temperature)).toBe("1.9");
-
-  await app.press("id:preset-save");
-  await app.waitUntil(() => Boolean(app.storage()[PRESETS_STORAGE_KEY]));
-  expect(JSON.parse(app.storage()[PRESETS_STORAGE_KEY]!).items[0].engine.temperature).toBe(1.9);
-  const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-presets");
-  expect(reopened.value(temperature)).toBe("1.9");
-});
-
-test("presets ui: rejects invalid temperature edits", async () => {
-  const app = await open(APP_ENTRY, { ...viewport, storage: makeSeedStorage({}) });
-  const temperature = "id:preset-temperature";
-  await app.press("id:nav-presets");
-  await app.press("id:empty-add-preset-button");
-  await choosePresetType(app, "ai");
-  await app.type(temperature, "3");
-  expect(app.value(temperature)).toBe("");
-  await app.type(temperature, "2.1");
-  expect(app.value(temperature)).toBe("2.");
-  await app.type("id:preset-name", "Blur temperature");
-  expect(app.value(temperature)).toBe("2.0");
-
-  await app.clear(temperature);
-  await app.type(temperature, "0.15");
-  expect(app.value(temperature)).toBe("0.1");
-  await app.type(temperature, "e2");
-  expect(app.value(temperature)).toBe("0.1");
-});
-
 test("presets ui: reorders fallbacks and restores them", async () => {
   const seed = makeSeedStorage({
     channels: [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })],
@@ -813,8 +748,6 @@ test("presets ui: reorders fallbacks and restores them", async () => {
   // Move C up from index 1 -> 0 so order is A, C, B.
   await app.press("id:preset-fallback-up-1");
 
-  await app.type("id:preset-temperature", "0");
-  await app.type("id:preset-max-output-tokens", "4096");
   await app.press("id:preset-save");
   await app.waitUntil(() => Boolean(app.storage()[PRESETS_STORAGE_KEY]));
 
@@ -825,19 +758,15 @@ test("presets ui: reorders fallbacks and restores them", async () => {
   };
   expect(parsed.items[0]!.engine).toMatchObject({
     modelIds: ["m-a", "m-c", "m-b"],
-    temperature: 0,
-    maxOutputTokens: 4096,
   });
 
-  // Reopen app and confirm ordered fallbacks and numeric options reload accurately.
+  // Reopen app and confirm ordered fallbacks reload accurately.
   const reopened = await open(APP_ENTRY, {
     ...viewport,
     storage: savedStorage,
   });
   await reopened.press("id:nav-presets");
   await reopened.waitFor("id:preset-fallback-0");
-  expect(reopened.value("id:preset-temperature")).toBe("0.0");
-  expect(reopened.value("id:preset-max-output-tokens")).toBe("4096");
   expect(reopened.shows("id:preset-fallback-1")).toBe(true);
 
   // Replace second fallback? No, remove B (index 1) -> Add fallback becomes enabled again; then replace fallback 0 with B.
@@ -874,8 +803,6 @@ function makePresetRecord(
       kind: "ai",
       modelIds,
       ...(thinkingLevelsByModelId === undefined ? {} : { thinkingLevelsByModelId }),
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: `${id}-tpl-1`,
@@ -909,7 +836,9 @@ test("presets ui: saves the AI preset without a reasoning switch", async () => {
 
   await app.press("id:nav-presets");
   expect(app.shows("id:preset-disable-reasoning")).toBe(false);
-  await app.type("id:preset-temperature", "0.2");
+  expect(app.shows("id:preset-temperature")).toBe(false);
+  expect(app.shows("id:preset-max-output-tokens")).toBe(false);
+  await app.press("id:preset-enabled");
   await app.press("id:preset-save");
 
   await app.waitUntil(() => {
@@ -1162,8 +1091,6 @@ test("presets ui: removes only a nondefault prompt", async () => {
     engine: {
       kind: "ai",
       modelIds: ["m-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-1",
@@ -2199,4 +2126,101 @@ test("presets ui: uncataloged model with custom thinking table toggles between D
   expect(appReenabled.enabled(primary)).toBe(true);
   await appReenabled.press(primary);
   await appReenabled.waitFor("role:option[medium]");
+});
+
+test("presets ui: places model and thinking level in one row and uses split template layout", async () => {
+  const channel = makeChannel({
+    id: "ch-ds",
+    presetId: "deepseek",
+    displayName: "DeepSeek",
+    enabled: true,
+  });
+  const models = [
+    makeModel({
+      id: "m-flash",
+      providerId: "ch-ds",
+      modelKey: "deepseek-flash",
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["off", "low", "medium", "high"],
+    }),
+    makeModel({
+      id: "m-pro",
+      providerId: "ch-ds",
+      modelKey: "deepseek-v4-pro",
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["low", "high"],
+    }),
+  ];
+  const preset = makePresetRecord("p-layout", "Layout Check", ["m-flash", "m-pro"]);
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: makeSeedStorage({
+      channels: [channel],
+      models,
+      extra: {
+        [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [preset] }),
+      },
+    }),
+  });
+
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+
+  // Temperature and max output tokens fields are absent.
+  expect(app.shows("id:preset-temperature")).toBe(false);
+  expect(app.shows("id:preset-max-output-tokens")).toBe(false);
+
+  // Primary model and its thinking level sit on the same row.
+  const primaryModel = app.layout("id:preset-primary-model")!;
+  const primaryThinking = app.layout("id:preset-primary-thinking-level")!;
+  expect(primaryModel).not.toBeNull();
+  expect(primaryThinking).not.toBeNull();
+  expect(Math.abs(primaryModel.y - primaryThinking.y)).toBeLessThan(1);
+  expect(Math.abs(primaryModel.height - primaryThinking.height)).toBeLessThan(1);
+  expect(primaryThinking.x).toBeGreaterThan(primaryModel.x + primaryModel.width);
+
+  // Fallback model, its thinking level, and row action buttons sit on the same row.
+  const fallbackModel = app.layout("id:preset-fallback-0")!;
+  const fallbackThinking = app.layout("id:preset-fallback-thinking-level-0")!;
+  const fallbackRemove = app.layout("id:preset-fallback-remove-0")!;
+  expect(fallbackModel).not.toBeNull();
+  expect(fallbackThinking).not.toBeNull();
+  expect(fallbackRemove).not.toBeNull();
+  expect(Math.abs(fallbackModel.y - fallbackThinking.y)).toBeLessThan(1);
+  const centerY = (b: typeof fallbackModel) => b.y + b.height / 2;
+  expect(Math.abs(centerY(fallbackModel) - centerY(fallbackRemove))).toBeLessThan(1);
+  expect(fallbackThinking.x).toBeGreaterThan(fallbackModel.x + fallbackModel.width);
+  expect(fallbackRemove.x).toBeGreaterThan(fallbackThinking.x + fallbackThinking.width);
+
+  // Template name input aligns on the same row as Set as default and Remove buttons.
+  const tplName = app.layout("id:preset-template-name")!;
+  const tplDefaultBtn = app.layout("id:preset-template-set-default")!;
+  const tplRemoveBtn = app.layout("id:preset-template-remove")!;
+  expect(Math.abs(centerY(tplName) - centerY(tplDefaultBtn))).toBeLessThan(1);
+  expect(Math.abs(tplDefaultBtn.y - tplRemoveBtn.y)).toBeLessThan(1);
+  expect(Math.abs(tplDefaultBtn.height - tplRemoveBtn.height)).toBeLessThan(1);
+  expect(tplDefaultBtn.x).toBeGreaterThan(tplName.x + tplName.width);
+  expect(tplRemoveBtn.x).toBeGreaterThan(tplDefaultBtn.x + tplDefaultBtn.width);
+
+  // Template variable chips are shown.
+  expect(app.texts()).toContain("{{source_language}}");
+  expect(app.texts()).toContain("{{target_language}}");
+  expect(app.texts()).toContain("{{text}}");
+
+  // Minimum desktop width (720x520) keeps model and thinking level on one row without clipping.
+  await app.setViewport(720, 520);
+  const compactPrimaryModel = app.layout("id:preset-primary-model")!;
+  const compactPrimaryThinking = app.layout("id:preset-primary-thinking-level")!;
+  expect(Math.abs(compactPrimaryModel.y - compactPrimaryThinking.y)).toBeLessThan(1);
+  expect(compactPrimaryThinking.x).toBeGreaterThan(
+    compactPrimaryModel.x + compactPrimaryModel.width,
+  );
+  const compactFallbackModel = app.layout("id:preset-fallback-0")!;
+  const compactFallbackThinking = app.layout("id:preset-fallback-thinking-level-0")!;
+  expect(Math.abs(compactFallbackModel.y - compactFallbackThinking.y)).toBeLessThan(1);
+  expect(compactFallbackThinking.x).toBeGreaterThan(
+    compactFallbackModel.x + compactFallbackModel.width,
+  );
 });

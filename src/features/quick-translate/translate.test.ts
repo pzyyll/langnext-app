@@ -26,8 +26,6 @@ function makePreset(overrides: Partial<TranslationPreset> = {}): TranslationPres
     engine: {
       kind: "ai",
       modelIds: ["model-uuid-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-default",
@@ -75,14 +73,13 @@ test("preset translation: saved preset sends exact prompt, leaves braces literal
     id: "uuid-model-1",
     providerId: "ch-1",
     modelKey: "gpt-4.1-mini",
+    maxTokens: 256,
     enabled: true,
   });
   const preset = makePreset({
     engine: {
       kind: "ai",
       modelIds: ["uuid-model-1"],
-      temperature: 0.2,
-      maxOutputTokens: 256,
       templates: [
         {
           id: "tpl-default",
@@ -137,7 +134,7 @@ test("preset translation: saved preset sends exact prompt, leaves braces literal
     messages: Array<{ role: string; content: string }>;
   };
   expect(body.model).toBe("gpt-4.1-mini");
-  expect(body.temperature).toBe(0.2);
+  expect(body.temperature).toBeUndefined();
   expect(body.max_completion_tokens).toBe(256);
   expect(body.messages).toEqual([
     {
@@ -210,7 +207,7 @@ test("preset translation: streams partial text without reasoning fields", async 
     templateId: "tpl-default",
   });
   expect(partials).toEqual(["你", "你好"]);
-  expect(requests).toEqual([{ modelId: "gpt-4.1", temperature: null }]);
+  expect(requests).toEqual([{ modelId: "gpt-4.1", temperature: undefined }]);
 });
 
 test("preset translation: rejects blank input, disabled preset, and missing template without a request", async () => {
@@ -347,8 +344,6 @@ test("preset translation: resolveSavedModelRequest skips disabled, missing, non-
         "m-http-no",
         "m-http-yes",
       ],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-default",
@@ -392,8 +387,6 @@ test("preset translation: follows fallback chain unavailable -> 429 -> success a
     engine: {
       kind: "ai",
       modelIds: ["m-unavail", "m-429", "m-ok"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-default",
@@ -484,8 +477,6 @@ test("preset translation: returns localized actionable failure when all chain mo
     engine: {
       kind: "ai",
       modelIds: ["m-timeout", "m-500"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-default",
@@ -523,8 +514,6 @@ test("template override: executes non-default template verbatim without cross-te
     engine: {
       kind: "ai",
       modelIds: ["model-uuid-1"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-default",
@@ -931,13 +920,12 @@ test("DeepL preset: rejects disabled, blank, and aborted actions before reading 
   expect(reads).toBe(0);
 });
 
-test("back-translation purpose: ignores preset templates, returns templateId null, and keeps fallback chain and generation options", async () => {
+test("back-translation purpose: ignores preset templates, returns templateId null, and keeps fallback chain and thinking levels", async () => {
   const preset = makePreset({
     engine: {
       kind: "ai",
       modelIds: ["m-fail", "m-ok"],
-      temperature: 0.4,
-      maxOutputTokens: 300,
+      thinkingLevelsByModelId: { "m-ok": "low" },
       templates: [
         {
           id: "tpl-grammar",
@@ -961,11 +949,32 @@ test("back-translation purpose: ignores preset templates, returns templateId nul
       purpose: "back-translation",
     },
     {
-      resolveModelRequest: async (id) => makeReadyResolution(id, `key-${id}`),
+      resolveModelRequest: async (id) => ({
+        ok: true,
+        modelId: id,
+        modelKey: `key-${id}`,
+        maxTokens: 300,
+        facts: {
+          capabilities: { text: true, image: false, pdf: false, video: false },
+          contextLimit: 100_000,
+          maxTokens: 300,
+          reasoning: true,
+          thinkingLevels: ["low", "high"],
+          thinkingLevelMap: { low: "low", high: "high" },
+        },
+        connection: {
+          providerTypeId: "openai",
+          protocolId: "openai-compatible",
+          baseUrl: "https://api.openai.com/v1",
+          credential: "sk-test",
+        },
+      }),
       streamText: async (_conn, req) => {
         attempted.push({ modelId: req.modelId, system: req.system, user: req.user });
-        expect(req.temperature).toBe(0.4);
         expect(req.maxOutputTokens).toBe(300);
+        if (req.modelId === "key-m-ok") {
+          expect(req.thinkingLevel).toBe("low");
+        }
         if (req.modelId === "key-m-fail") {
           throw new ProviderProtocolError(
             "rate_limited",
@@ -991,7 +1000,7 @@ test("back-translation purpose: ignores preset templates, returns templateId nul
   expect(attempted[1]!.user).toBe("Bonjour {{target_language}}");
 });
 
-test("preset translation: unset preset maxOutputTokens falls back to channel maxTokens", async () => {
+test("preset translation: forwards channel maxTokens as maxOutputTokens", async () => {
   const channel = makeChannel({
     id: "ch-ds",
     presetId: "deepseek",
@@ -1012,8 +1021,6 @@ test("preset translation: unset preset maxOutputTokens falls back to channel max
     engine: {
       kind: "ai",
       modelIds: ["uuid-ds-flash"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-default",
@@ -1091,8 +1098,6 @@ test("preset translation app: a length-stopped reply is not returned as a succes
     engine: {
       kind: "ai",
       modelIds: ["m-length"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-default",
@@ -1136,8 +1141,6 @@ test("preset translation: each fallback model uses its own preset thinking level
       kind: "ai",
       modelIds: ["m-high", "m-low"],
       thinkingLevelsByModelId: { "m-high": "high", "m-low": "low" },
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "tpl-default",
@@ -1245,8 +1248,6 @@ test("preset translation app: primary 429 falls back to backup with independent 
         kind: "ai",
         modelIds: [primaryModel.id, backupModel.id],
         thinkingLevelsByModelId,
-        temperature: null,
-        maxOutputTokens: null,
         templates: [
           {
             id: "tpl-fallback",

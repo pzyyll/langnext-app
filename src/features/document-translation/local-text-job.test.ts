@@ -39,8 +39,6 @@ function aiPreset(): TranslationPreset {
     engine: {
       kind: "ai",
       modelIds: ["model"],
-      temperature: null,
-      maxOutputTokens: null,
       templates: [
         {
           id: "default",

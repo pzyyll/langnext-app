@@ -920,8 +920,6 @@ presets:
     primaryModelRequired: 请选择主模型。
     modelUnavailable: 所选模型当前不可用。
     modelDuplicate: 主模型与回退模型不能重复。
-    temperatureInvalid: 请输入 0.0 至 2.0 之间的温度，步长为 0.1。
-    maxOutputTokensInvalid: 最大输出令牌数必须是正整数。
     templatesRequired: 至少保留一个提示词模板。
     templateIdInvalid: 提示词模板 ID 无效。
     templateIdDuplicate: 提示词模板 ID 不能重复。
@@ -1064,15 +1062,10 @@ presets:
     fallbacks: 回退模型
     addFallback: 添加回退
     fallbackItemLabel: "回退模型 %{index}"
+    fallbackThinkingLevelLabel: "回退模型 %{index} 推理等级"
     moveUp: "上移回退模型 %{index}"
     moveDown: "下移回退模型 %{index}"
     removeFallback: "移除回退模型 %{index}"
-    temperature: 温度
-    temperaturePlaceholder: 0.0–2.0
-    increaseTemperature: 提高温度
-    decreaseTemperature: 降低温度
-    maxOutputTokens: 最大输出令牌数
-    maxOutputTokensPlaceholder: 可选
     unavailableLabel: 不可用模型
     removedLabel: 已删除模型
     reasonDeleted: 该模型已从“模型”中删除。
@@ -1096,7 +1089,7 @@ presets:
     removeLabel: "移除 %{name}"
     systemLabel: 系统提示词
     userLabel: 用户提示词
-    variablesHint: "可用变量：%{vars}"
+    variablesLabel: 可用变量：
     defaultSystem: |-
       你是一名专业翻译引擎。请将用户文本从 {{source_language}} 翻译为 {{target_language}}。
       仅输出译文，不要添加额外说明。

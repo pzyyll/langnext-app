@@ -87,8 +87,6 @@ const quickPreset: TranslationPreset = {
   engine: {
     kind: "ai",
     modelIds: ["m-1"],
-    temperature: null,
-    maxOutputTokens: null,
     templates: [
       {
         id: "tpl-1",
