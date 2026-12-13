@@ -57,7 +57,7 @@ test("ai registry: accepts an external protocol and provider ID", () => {
   expect(registry.listProtocols()).toEqual([protocol]);
   expect(registry.listProviders()).toEqual([provider]);
   expect(registry.isProtocolAllowed("example:provider", "example:protocol")).toBe(true);
-  expect(registry.isProtocolAllowed("example:provider", "openai-compatible")).toBe(false);
+  expect(registry.isProtocolAllowed("example:provider", "openai-completions")).toBe(false);
 });
 
 test("ai registry: lists definitions in registration order", () => {

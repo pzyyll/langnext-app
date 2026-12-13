@@ -1164,7 +1164,7 @@ test("dictionary lookup: prompt-only request omits response_format on Chat Compl
         modelKey: "deepseek-chat",
         connection: {
           providerTypeId: "deepseek",
-          protocolId: "openai-compatible",
+          protocolId: "openai-completions",
           baseUrl: null,
           credential: "sk-ds",
         },
@@ -1276,7 +1276,7 @@ test("dictionary lookup: invalid output advances to the next channel without a r
         modelKey: "gpt-4.1-mini",
         connection: {
           providerTypeId: "openai",
-          protocolId: "openai-compatible",
+          protocolId: "openai-completions",
           baseUrl: null,
           credential: "sk-oai",
         },
@@ -1354,7 +1354,7 @@ test("dictionary lookup: Anthropic channel model sends configured channel maxTok
         },
         connection: {
           providerTypeId: "deepseek",
-          protocolId: "anthropic",
+          protocolId: "anthropic-messages",
           baseUrl: "https://api.deepseek.com/anthropic",
           credential: "sk-ds",
           modelFacts: {

@@ -861,7 +861,7 @@ test("presets ui: retains unavailable bindings", async () => {
     id: "ch-ds",
     presetId: "deepseek",
     displayName: "DeepSeek",
-    adapterId: "openai-chat",
+    adapterId: "openai-completions",
     enabled: true,
   });
 
@@ -889,8 +889,8 @@ test("presets ui: retains unavailable bindings", async () => {
     id: "m-unsupported",
     providerId: "ch-ds",
     modelKey: "deepseek-chat",
-    sourceAdapterId: "openai-chat",
-    apiTypeOverride: "gemini",
+    sourceAdapterId: "openai-completions",
+    apiTypeOverride: "gemini-interactions",
     enabled: true,
   });
 
@@ -2027,13 +2027,13 @@ test("presets ui: a removed thinking level falls back to Default and saves clear
 test("presets ui: thinking choices respect the model protocol override and mapped values", async () => {
   const channel = makeChannel({
     presetId: "gemini",
-    adapterId: "gemini-v1beta",
+    adapterId: "google-generative-ai",
     baseUrl: null,
   });
   const model = makeModel({
     providerId: channel.id,
     modelKey: "gemini-3.1-pro-preview",
-    apiTypeOverride: "gemini",
+    apiTypeOverride: "gemini-interactions",
     reasoning: true,
     thinkingLevelsCustomized: true,
     customThinkingLevelMap: { off: "", low: "minimal", medium: "high" },

@@ -19,6 +19,7 @@ import {
   requireModelId,
 } from "../shared";
 import {
+  GEMINI_INTERACTIONS_API,
   geminiCatalogTarget,
   geminiRoot,
   listGeminiModels,
@@ -44,7 +45,7 @@ function requireCompletedInteraction(payload: Record<string, unknown>, model?: s
   if (Array.isArray(payload.errors) && payload.errors.length > 0) {
     logProtocolRejection(
       {
-        protocol: "gemini",
+        protocol: GEMINI_INTERACTIONS_API,
         model,
         status: payload.status,
         partTypes,
@@ -56,7 +57,13 @@ function requireCompletedInteraction(payload: Record<string, unknown>, model?: s
   }
   if (payload.status === "incomplete") {
     logProtocolRejection(
-      { protocol: "gemini", model, status: payload.status, partTypes, reason: "output_truncated" },
+      {
+        protocol: GEMINI_INTERACTIONS_API,
+        model,
+        status: payload.status,
+        partTypes,
+        reason: "output_truncated",
+      },
       payload,
     );
     requireCompleteOutput(true);
@@ -64,7 +71,7 @@ function requireCompletedInteraction(payload: Record<string, unknown>, model?: s
   if (payload.status !== "completed") {
     logProtocolRejection(
       {
-        protocol: "gemini",
+        protocol: GEMINI_INTERACTIONS_API,
         model,
         status: payload.status,
         partTypes,
@@ -106,7 +113,12 @@ export function extractCompletedInteractionText(
   requireCompletedInteraction(payload, model);
   if (!Array.isArray(payload.steps)) {
     logProtocolRejection(
-      { protocol: "gemini", model, status: payload.status, reason: "missing_steps" },
+      {
+        protocol: GEMINI_INTERACTIONS_API,
+        model,
+        status: payload.status,
+        reason: "missing_steps",
+      },
       payload,
     );
     throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));
@@ -115,7 +127,7 @@ export function extractCompletedInteractionText(
   if (parts.join("").trim().length === 0) {
     logProtocolRejection(
       {
-        protocol: "gemini",
+        protocol: GEMINI_INTERACTIONS_API,
         model,
         status: payload.status,
         partTypes: geminiStepTypes(payload),
@@ -204,10 +216,10 @@ export function geminiInteractionsImageBody(
 /**
  * Gemini API wire protocol. It always targets the Interactions API, whatever root the
  * connection uses: a relay must forward that API, and the legacy `generateContent` surface
- * lives in the separate `gemini-v1beta` protocol.
+ * lives in the separate `google-generative-ai` protocol.
  */
 export const geminiProtocol: ProtocolDefinition = {
-  id: "gemini",
+  id: GEMINI_INTERACTIONS_API,
   labelKey: "ai.protocol.gemini",
   capabilities: { text: true, image: true },
 

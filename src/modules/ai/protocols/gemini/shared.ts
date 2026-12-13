@@ -9,6 +9,9 @@ import type {
 import { dedupeRemoteModels, normalizePositiveInt } from "../openai-common";
 import { normalizeCredential, normalizeRequestRoot, requireModelId } from "../shared";
 
+/** Custom API identifier for Gemini Interactions (API Key + `/v1/interactions`). */
+export const GEMINI_INTERACTIONS_API = "gemini-interactions" as const;
+
 /** Catalog pages fetched at most, so a broken page token cannot loop forever. */
 export const GEMINI_MAX_CATALOG_PAGES = 10;
 

@@ -56,8 +56,8 @@ function createHarness(
   registry.registerProvider({
     id: "example:provider",
     labelKey: "models.preset.custom",
-    allowedProtocolIds: ["openai-compatible"],
-    defaultProtocolId: "openai-compatible",
+    allowedProtocolIds: ["openai-completions"],
+    defaultProtocolId: "openai-completions",
     defaultBaseUrl: "https://example.test/v1",
     catalogProviderId: null,
   });
@@ -95,7 +95,7 @@ function createHarness(
 function input(overrides: Partial<AiClientInput> = {}): AiClientInput {
   return {
     providerTypeId: "example:provider",
-    protocolId: "openai-compatible",
+    protocolId: "openai-completions",
     baseUrl: "https://proxy.example.com/ai/v1/",
     credential: "sk-dummy",
     ...overrides,
@@ -154,10 +154,13 @@ test("ai client: resolves a model target through the selected protocol", () => {
 
 test("ai client: rejects a protocol the provider does not allow", async () => {
   const harness = createHarness();
-  await expectClientError(() => harness.client.testConnection(input({ protocolId: "anthropic" })), {
-    kind: "invalid_request",
-    message: t("models.error.unsupportedProtocol"),
-  });
+  await expectClientError(
+    () => harness.client.testConnection(input({ protocolId: "anthropic-messages" })),
+    {
+      kind: "invalid_request",
+      message: t("models.error.unsupportedProtocol"),
+    },
+  );
   expect(harness.requests).toEqual([]);
 });
 
@@ -167,8 +170,8 @@ test("ai client: requires a root when the provider has no default", async () => 
   registry.registerProvider({
     id: "example:custom",
     labelKey: "models.preset.custom",
-    allowedProtocolIds: ["openai-compatible"],
-    defaultProtocolId: "openai-compatible",
+    allowedProtocolIds: ["openai-completions"],
+    defaultProtocolId: "openai-completions",
     defaultBaseUrl: null,
     catalogProviderId: null,
   });
@@ -347,7 +350,7 @@ test("ai client: DeepSeek catalog stays shared with Messages selected", async ()
 
   const result = await harness.client.testConnection({
     providerTypeId: "deepseek",
-    protocolId: "anthropic",
+    protocolId: "anthropic-messages",
     baseUrl: "https://proxy.example.com/deepseek",
     credential: "sk-ds-dummy",
   });
@@ -374,7 +377,7 @@ test("ai client: DeepSeek Messages preserves its proxy origin", () => {
     const target = harness.client.resolveRequestTarget(
       {
         providerTypeId: "deepseek",
-        protocolId: "anthropic",
+        protocolId: "anthropic-messages",
         baseUrl,
         credential: "sk-ds-dummy",
       },
@@ -392,15 +395,18 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
   registerBuiltIns(registry);
 
   expect(registry.getProvider("openai").defaultProtocolId).toBe("openai-responses");
-  expect(registry.getProvider("gemini").allowedProtocolIds).toEqual(["gemini", "gemini-v1beta"]);
-  expect(registry.getProvider("anthropic").allowedProtocolIds).toEqual(["anthropic"]);
+  expect(registry.getProvider("gemini").allowedProtocolIds).toEqual([
+    "gemini-interactions",
+    "google-generative-ai",
+  ]);
+  expect(registry.getProvider("anthropic").allowedProtocolIds).toEqual(["anthropic-messages"]);
   expect(registry.getProvider("custom").defaultBaseUrl).toBeNull();
   expect(registry.getProvider("custom").allowedProtocolIds).toEqual([
-    "openai-compatible",
+    "openai-completions",
     "openai-responses",
-    "anthropic",
-    "gemini",
-    "gemini-v1beta",
+    "anthropic-messages",
+    "gemini-interactions",
+    "google-generative-ai",
   ]);
   expect(registry.getProvider("gemini").catalogProviderId).toBe("google");
 
@@ -411,7 +417,12 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
   expect(openaiModel.url).toBe("https://api.openai.com/v1/responses");
 
   const geminiModel = harness.client.resolveRequestTarget(
-    { providerTypeId: "gemini", protocolId: "gemini", baseUrl: null, credential: "AIza" },
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-interactions",
+      baseUrl: null,
+      credential: "AIza",
+    },
     { kind: "model", modelId: "gemini-3.8-flash" },
   );
   expect(geminiModel.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
@@ -421,7 +432,7 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
   const geminiRelayModel = harness.client.resolveRequestTarget(
     {
       providerTypeId: "gemini",
-      protocolId: "gemini",
+      protocolId: "gemini-interactions",
       baseUrl: "https://proxy.example.com/gemini",
       credential: "AIza",
     },
@@ -432,7 +443,7 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
   const geminiV1BetaModel = harness.client.resolveRequestTarget(
     {
       providerTypeId: "gemini",
-      protocolId: "gemini-v1beta",
+      protocolId: "google-generative-ai",
       baseUrl: "https://proxy.example.com/gemini",
       credential: "AIza",
     },
@@ -443,14 +454,24 @@ test("ai client: provider policy sets defaults, fixed choices, and real roots", 
   );
 
   const anthropicModel = harness.client.resolveRequestTarget(
-    { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic-messages",
+      baseUrl: null,
+      credential: "sk-ant",
+    },
     { kind: "model", modelId: "claude-sonnet-4" },
   );
   expect(anthropicModel.url).toBe("https://api.anthropic.com/v1/messages");
   expect(anthropicModel.headers["anthropic-version"]).toBe("2026-10-21");
 
   const anthropicCatalog = harness.client.resolveRequestTarget(
-    { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic-messages",
+      baseUrl: null,
+      credential: "sk-ant",
+    },
     { kind: "catalog" },
   );
   expect(anthropicCatalog.url).toBe("https://api.anthropic.com/v1/models");
@@ -463,7 +484,7 @@ test("ai client: a disallowed protocol rejects even for fixed-catalog discovery"
     () =>
       harness.client.testConnection({
         providerTypeId: "deepseek",
-        protocolId: "gemini",
+        protocolId: "gemini-interactions",
         baseUrl: "https://proxy.example.com/deepseek",
         credential: "sk-ds-dummy",
       }),
@@ -478,7 +499,7 @@ test("ai client: Custom has no default root", async () => {
     () =>
       harness.client.testConnection({
         providerTypeId: "custom",
-        protocolId: "openai-compatible",
+        protocolId: "openai-completions",
         baseUrl: "  ",
         credential: "sk",
       }),
@@ -493,8 +514,8 @@ test("ai client: provider root policy cannot switch the configured origin", asyn
   registry.registerProvider({
     id: "example:redirect",
     labelKey: "models.preset.custom",
-    allowedProtocolIds: ["openai-compatible"],
-    defaultProtocolId: "openai-compatible",
+    allowedProtocolIds: ["openai-completions"],
+    defaultProtocolId: "openai-completions",
     defaultBaseUrl: "https://example.test/v1",
     catalogProviderId: null,
     resolveBaseUrl: () => "https://elsewhere.example.com/v1",
@@ -510,7 +531,7 @@ test("ai client: provider root policy cannot switch the configured origin", asyn
     () =>
       client.testConnection({
         providerTypeId: "example:redirect",
-        protocolId: "openai-compatible",
+        protocolId: "openai-completions",
         baseUrl: "https://proxy.example.com/v1",
         credential: "sk",
       }),
@@ -562,7 +583,7 @@ const GEMINI_CATALOG = {
 
 const geminiDiscoveryInput: AiClientInput = {
   providerTypeId: "gemini",
-  protocolId: "gemini",
+  protocolId: "gemini-interactions",
   baseUrl: "https://proxy.example.com/gemini",
   credential: "AIza-dummy",
 };
@@ -739,7 +760,7 @@ test("provider routing: OpenAI Chat Completions catalog and model targets preser
   const catalog = harness.client.resolveRequestTarget(
     {
       providerTypeId: "openai",
-      protocolId: "openai-compatible",
+      protocolId: "openai-completions",
       baseUrl: "https://proxy.example.com/openai/v1/",
       credential: "sk-dummy",
     },
@@ -752,7 +773,7 @@ test("provider routing: OpenAI Chat Completions catalog and model targets preser
   const model = harness.client.resolveRequestTarget(
     {
       providerTypeId: "openai",
-      protocolId: "openai-compatible",
+      protocolId: "openai-completions",
       baseUrl: "https://proxy.example.com/openai/v1",
       credential: "sk-dummy",
     },
@@ -799,7 +820,7 @@ test("provider routing: Anthropic Messages catalog and model targets preserve pr
   const catalog = harness.client.resolveRequestTarget(
     {
       providerTypeId: "anthropic",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: "https://proxy.example.com/claude/v1",
       credential: "sk-ant-dummy",
     },
@@ -813,7 +834,7 @@ test("provider routing: Anthropic Messages catalog and model targets preserve pr
   const model = harness.client.resolveRequestTarget(
     {
       providerTypeId: "anthropic",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: "https://proxy.example.com/claude",
       credential: "sk-ant-dummy",
     },
@@ -831,7 +852,7 @@ test("provider routing: Gemini API catalog and model targets preserve prefix", (
   const catalog = harness.client.resolveRequestTarget(
     {
       providerTypeId: "gemini",
-      protocolId: "gemini",
+      protocolId: "gemini-interactions",
       baseUrl: "https://proxy.example.com/gemini/v1beta",
       credential: "AIza-dummy",
     },
@@ -845,7 +866,7 @@ test("provider routing: Gemini API catalog and model targets preserve prefix", (
   const model = harness.client.resolveRequestTarget(
     {
       providerTypeId: "custom",
-      protocolId: "gemini-v1beta",
+      protocolId: "google-generative-ai",
       baseUrl: "https://proxy.example.com/gemini",
       credential: "AIza-dummy",
     },
@@ -863,7 +884,7 @@ test("provider routing: DeepSeek shares GET /models and routes Messages to /anth
   const catalogWithMessages = harness.client.resolveRequestTarget(
     {
       providerTypeId: "deepseek",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: null,
       credential: "sk-ds-dummy",
     },
@@ -876,7 +897,7 @@ test("provider routing: DeepSeek shares GET /models and routes Messages to /anth
   const messagesTarget = harness.client.resolveRequestTarget(
     {
       providerTypeId: "deepseek",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: "https://proxy.example.com/deepseek",
       credential: "sk-ds-dummy",
     },
@@ -908,7 +929,7 @@ test("provider routing: Custom without base URL rejects instead of falling back"
     harness.client.resolveRequestTarget(
       {
         providerTypeId: "custom",
-        protocolId: "openai-compatible",
+        protocolId: "openai-completions",
         baseUrl: "   ",
         credential: "sk-dummy",
       },
@@ -929,7 +950,7 @@ test("text generation: Chat Completions returns Bonjour from model endpoint", as
   const text = await harness.client.generateText(
     {
       providerTypeId: "openai",
-      protocolId: "openai-compatible",
+      protocolId: "openai-completions",
       baseUrl: "https://proxy.example.com/openai/v1",
       credential: "sk-dummy",
     },
@@ -1103,7 +1124,7 @@ test("text generation: preserves provider root policy, credential header, and mo
   const deepseekMessages = await harness.client.generateText(
     {
       providerTypeId: "deepseek",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: "https://proxy.example.com/deepseek",
       credential: "sk-ds",
     },
@@ -1117,7 +1138,7 @@ test("text generation: preserves provider root policy, credential header, and mo
   const geminiText = await harness.client.generateText(
     {
       providerTypeId: "gemini",
-      protocolId: "gemini",
+      protocolId: "gemini-interactions",
       baseUrl: null,
       credential: "AIza-gem",
     },
@@ -1142,7 +1163,7 @@ test("text generation: keeps abort and timeout active through slow response pars
   const abortedCall = slowAbort.client.generateText(
     {
       providerTypeId: "openai",
-      protocolId: "openai-compatible",
+      protocolId: "openai-completions",
       baseUrl: null,
       credential: "sk",
     },
@@ -1166,7 +1187,7 @@ test("text generation: keeps abort and timeout active through slow response pars
       slowTimeout.client.generateText(
         {
           providerTypeId: "openai",
-          protocolId: "openai-compatible",
+          protocolId: "openai-completions",
           baseUrl: null,
           credential: "sk",
         },
@@ -1193,7 +1214,7 @@ test("text generation: surfaces JSON rejection, HTTP 401, and HTTP 429 without l
       unreadable.client.generateText(
         {
           providerTypeId: "openai",
-          protocolId: "openai-compatible",
+          protocolId: "openai-completions",
           baseUrl: null,
           credential: "sk-secret",
         },
@@ -1212,7 +1233,7 @@ test("text generation: surfaces JSON rejection, HTTP 401, and HTTP 429 without l
       authFail.client.generateText(
         {
           providerTypeId: "openai",
-          protocolId: "openai-compatible",
+          protocolId: "openai-completions",
           baseUrl: null,
           credential: "sk-secret-token",
         },
@@ -1231,7 +1252,7 @@ test("text generation: surfaces JSON rejection, HTTP 401, and HTTP 429 without l
       rateLimited.client.generateText(
         {
           providerTypeId: "openai",
-          protocolId: "openai-compatible",
+          protocolId: "openai-completions",
           baseUrl: null,
           credential: "sk",
         },
@@ -1254,7 +1275,7 @@ test("text generation: surfaces JSON rejection, HTTP 401, and HTTP 429 without l
     await leakingNetwork.client.generateText(
       {
         providerTypeId: "custom",
-        protocolId: "gemini-v1beta",
+        protocolId: "google-generative-ai",
         baseUrl: "https://proxy.example.com/gemini",
         credential: "AIza-super-secret",
       },
@@ -1297,7 +1318,7 @@ test("text generation: Anthropic image requests use Pi", async () => {
   const text = await harness.client.generateTextFromImage(
     {
       providerTypeId: "anthropic",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: null,
       credential: "sk-ant",
       modelFacts: {
@@ -1335,7 +1356,7 @@ test("text generation: Gemini v1beta image requests use Pi", async () => {
   const text = await harness.client.generateTextFromImage(
     {
       providerTypeId: "custom",
-      protocolId: "gemini-v1beta",
+      protocolId: "google-generative-ai",
       baseUrl: "https://proxy.example.com/gemini",
       credential: "AIza",
       modelFacts: {
@@ -1377,7 +1398,7 @@ test("text generation: Chat image requests use Pi and the injected fetch", async
   const text = await harness.client.generateTextFromImage(
     {
       providerTypeId: "openai",
-      protocolId: "openai-compatible",
+      protocolId: "openai-completions",
       baseUrl: null,
       credential: "sk",
       modelFacts: {
@@ -1539,7 +1560,7 @@ test("text streaming: the client forwards deltas without reasoning controls", as
 
   const partials: string[] = [];
   const text = await harness.client.streamText(
-    { providerTypeId: "openai", protocolId: "openai-compatible", baseUrl: null, credential: "sk" },
+    { providerTypeId: "openai", protocolId: "openai-completions", baseUrl: null, credential: "sk" },
     { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
     { onText: (next) => partials.push(next) },
   );
@@ -1565,7 +1586,7 @@ test("text generation: an ordinary invalid request is sent exactly once", async 
       harness.client.generateText(
         {
           providerTypeId: "openai",
-          protocolId: "openai-compatible",
+          protocolId: "openai-completions",
           baseUrl: null,
           credential: "sk",
         },
@@ -1589,7 +1610,7 @@ test("text streaming: does not retry an invalid request after delivering text", 
       harness.client.streamText(
         {
           providerTypeId: "openai",
-          protocolId: "openai-compatible",
+          protocolId: "openai-completions",
           baseUrl: null,
           credential: "sk",
         },
@@ -1620,7 +1641,7 @@ test("text streaming: the timeout measures inactivity between chunks", async () 
       harness.client.streamText(
         {
           providerTypeId: "openai",
-          protocolId: "openai-compatible",
+          protocolId: "openai-completions",
           baseUrl: null,
           credential: "sk",
         },
@@ -1647,7 +1668,7 @@ test("text generation: no route sends reasoning controls", async () => {
       name: "Chat",
       input: {
         providerTypeId: "openai",
-        protocolId: "openai-compatible",
+        protocolId: "openai-completions",
         baseUrl: null,
         credential: "sk",
       } as AiClientInput,
@@ -1662,7 +1683,7 @@ test("text generation: no route sends reasoning controls", async () => {
       name: "DeepSeek Chat",
       input: {
         providerTypeId: "deepseek",
-        protocolId: "openai-compatible",
+        protocolId: "openai-completions",
         baseUrl: null,
         credential: "sk",
       } as AiClientInput,
@@ -1688,7 +1709,7 @@ test("text generation: no route sends reasoning controls", async () => {
       name: "Anthropic Messages",
       input: {
         providerTypeId: "anthropic",
-        protocolId: "anthropic",
+        protocolId: "anthropic-messages",
         baseUrl: null,
         credential: "sk",
       } as AiClientInput,
@@ -1699,7 +1720,7 @@ test("text generation: no route sends reasoning controls", async () => {
       name: "Gemini GenerateContent",
       input: {
         providerTypeId: "gemini",
-        protocolId: "gemini-v1beta",
+        protocolId: "google-generative-ai",
         baseUrl: null,
         credential: "AIza",
       } as AiClientInput,
@@ -1710,7 +1731,7 @@ test("text generation: no route sends reasoning controls", async () => {
       name: "Gemini Interactions",
       input: {
         providerTypeId: "gemini",
-        protocolId: "gemini",
+        protocolId: "gemini-interactions",
         baseUrl: null,
         credential: "AIza",
       } as AiClientInput,
@@ -1767,7 +1788,7 @@ test("text generation: cancellation prevents any retry", async () => {
       harness.client.generateText(
         {
           providerTypeId: "openai",
-          protocolId: "openai-compatible",
+          protocolId: "openai-completions",
           baseUrl: null,
           credential: "sk",
         },
@@ -1784,7 +1805,12 @@ test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messa
     anthropicSse('{"found":false,"term":"x"}'),
   );
   await officialHarness.client.generateText(
-    { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic-messages",
+      baseUrl: null,
+      credential: "sk-ant",
+    },
     {
       modelId: "claude-sonnet-4",
       system: "Lookup",
@@ -1803,7 +1829,7 @@ test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messa
   await gatewayHarness.client.generateText(
     {
       providerTypeId: "deepseek",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: null,
       credential: "sk-ds",
     },
@@ -1812,7 +1838,7 @@ test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messa
   await gatewayHarness.client.generateText(
     {
       providerTypeId: "custom",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: "https://proxy.example.com/claude",
       credential: "sk-custom",
     },
@@ -1855,7 +1881,12 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
   }));
   const partials: string[] = [];
   const text = await officialHarness.client.streamText(
-    { providerTypeId: "gemini", protocolId: "gemini", baseUrl: null, credential: "AIza-gem" },
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-interactions",
+      baseUrl: null,
+      credential: "AIza-gem",
+    },
     { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi" },
     { onText: (next) => partials.push(next) },
   );
@@ -1896,7 +1927,7 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
   const gatewayText = await gatewayHarness.client.streamText(
     {
       providerTypeId: "custom",
-      protocolId: "gemini-v1beta",
+      protocolId: "google-generative-ai",
       baseUrl: "https://proxy.example.com/gemini",
       credential: "AIza-gw",
     },
@@ -1982,7 +2013,7 @@ test("text generation: truncated replies are rejected on every supported wire", 
       name: "Chat",
       input: {
         providerTypeId: "openai",
-        protocolId: "openai-compatible",
+        protocolId: "openai-completions",
         baseUrl: null,
         credential: "sk",
       } as AiClientInput,
@@ -2002,7 +2033,7 @@ test("text generation: truncated replies are rejected on every supported wire", 
       name: "Anthropic",
       input: {
         providerTypeId: "anthropic",
-        protocolId: "anthropic",
+        protocolId: "anthropic-messages",
         baseUrl: null,
         credential: "sk",
       } as AiClientInput,
@@ -2036,7 +2067,7 @@ test("text generation: truncated replies are rejected on every supported wire", 
       name: "Gemini",
       input: {
         providerTypeId: "gemini",
-        protocolId: "gemini-v1beta",
+        protocolId: "google-generative-ai",
         baseUrl: null,
         credential: "AIza",
       } as AiClientInput,
@@ -2159,7 +2190,7 @@ test("ai client: Pi facts lead discovery and manual resolution for the same Deep
   );
   const models = await harness.client.discoverModels({
     providerTypeId: "deepseek",
-    protocolId: "openai-compatible",
+    protocolId: "openai-completions",
     baseUrl: null,
     credential: "sk",
   });
@@ -2207,7 +2238,7 @@ test("ai client: a custom gateway with an official name keeps catalog facts", as
   );
   const models = await harness.client.discoverModels({
     providerTypeId: "custom",
-    protocolId: "openai-compatible",
+    protocolId: "openai-completions",
     baseUrl: "https://gateway.example.test/v1",
     credential: "sk",
   });
@@ -2230,7 +2261,7 @@ test("text generation: official Anthropic delegates the saved effective max_toke
   });
   const input = {
     providerTypeId: "anthropic",
-    protocolId: "anthropic",
+    protocolId: "anthropic-messages",
     baseUrl: null,
     credential: "sk-ant",
     modelFacts: {
@@ -2278,7 +2309,12 @@ test("text generation: official Anthropic delegates the saved effective max_toke
     return anthropicSse("ok");
   });
   await baseline.client.generateText(
-    { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk-ant" },
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic-messages",
+      baseUrl: null,
+      credential: "sk-ant",
+    },
     { modelId: "claude-haiku-4-5", system: "Sys", user: "Hi" },
   );
   expect(requests.at(-1)!.body.max_tokens).toBe(64_000);
@@ -2293,7 +2329,7 @@ test("text generation: official Anthropic delegates the saved effective max_toke
   await custom.client.generateText(
     {
       providerTypeId: "custom",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: "https://proxy.example.com/anthropic",
       credential: "sk-custom",
       modelFacts: input.modelFacts,
@@ -2320,7 +2356,7 @@ test("text generation: Default, explicit custom level and off produce independen
   });
   const input = {
     providerTypeId: "deepseek",
-    protocolId: "openai-compatible",
+    protocolId: "openai-completions",
     baseUrl: null,
     credential: "sk",
     modelFacts: {
@@ -2394,7 +2430,7 @@ test("text generation: Anthropic maps explicit levels and off independently", as
   });
   const input = {
     providerTypeId: "anthropic",
-    protocolId: "anthropic",
+    protocolId: "anthropic-messages",
     baseUrl: null,
     credential: "sk",
     modelFacts: {
@@ -2428,7 +2464,7 @@ test("text generation: Gemini GenerateContent maps explicit levels and off", asy
   });
   const input = {
     providerTypeId: "gemini",
-    protocolId: "gemini-v1beta",
+    protocolId: "google-generative-ai",
     baseUrl: null,
     credential: "AIza",
     modelFacts: {
@@ -2473,7 +2509,7 @@ test("text generation: Gemini Interactions carries explicit levels and omits fab
   });
   const input = {
     providerTypeId: "gemini",
-    protocolId: "gemini",
+    protocolId: "gemini-interactions",
     baseUrl: null,
     credential: "AIza",
     modelFacts: {
@@ -2519,7 +2555,7 @@ test("text generation: Gemini Interactions delivers non-identity thinking mappin
 
   const makeInput = (mapped: string): AiClientInput => ({
     providerTypeId: "gemini",
-    protocolId: "gemini",
+    protocolId: "gemini-interactions",
     baseUrl: null,
     credential: "AIza-gem",
     modelFacts: {
@@ -2599,7 +2635,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "openai-chat-high",
     {
       providerTypeId: "openai",
-      protocolId: "openai-compatible",
+      protocolId: "openai-completions",
       baseUrl: null,
       credential: "sk",
       modelFacts: makeFacts("high"),
@@ -2611,7 +2647,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "openai-chat-low",
     {
       providerTypeId: "openai",
-      protocolId: "openai-compatible",
+      protocolId: "openai-completions",
       baseUrl: null,
       credential: "sk",
       modelFacts: makeFacts("low"),
@@ -2625,7 +2661,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "deepseek-chat-high",
     {
       providerTypeId: "deepseek",
-      protocolId: "openai-compatible",
+      protocolId: "openai-completions",
       baseUrl: null,
       credential: "sk",
       modelFacts: makeFacts("high"),
@@ -2637,7 +2673,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "deepseek-chat-low",
     {
       providerTypeId: "deepseek",
-      protocolId: "openai-compatible",
+      protocolId: "openai-completions",
       baseUrl: null,
       credential: "sk",
       modelFacts: makeFacts("low"),
@@ -2677,7 +2713,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "anthropic-adaptive-high",
     {
       providerTypeId: "anthropic",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: null,
       credential: "sk-ant",
       modelFacts: makeFacts("high"),
@@ -2689,7 +2725,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "anthropic-adaptive-low",
     {
       providerTypeId: "anthropic",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: null,
       credential: "sk-ant",
       modelFacts: makeFacts("low"),
@@ -2703,7 +2739,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "anthropic-budget-4096",
     {
       providerTypeId: "anthropic",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: null,
       credential: "sk-ant",
       modelFacts: makeFacts("4096"),
@@ -2715,7 +2751,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "anthropic-budget-2048",
     {
       providerTypeId: "anthropic",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: null,
       credential: "sk-ant",
       modelFacts: makeFacts("2048"),
@@ -2729,7 +2765,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "gemini-v1beta-level-high",
     {
       providerTypeId: "gemini",
-      protocolId: "gemini-v1beta",
+      protocolId: "google-generative-ai",
       baseUrl: null,
       credential: "AIza",
       modelFacts: makeFacts("high"),
@@ -2741,7 +2777,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "gemini-v1beta-level-low",
     {
       providerTypeId: "gemini",
-      protocolId: "gemini-v1beta",
+      protocolId: "google-generative-ai",
       baseUrl: null,
       credential: "AIza",
       modelFacts: makeFacts("low"),
@@ -2755,7 +2791,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "gemini-v1beta-budget-4096",
     {
       providerTypeId: "gemini",
-      protocolId: "gemini-v1beta",
+      protocolId: "google-generative-ai",
       baseUrl: null,
       credential: "AIza",
       modelFacts: makeFacts("4096"),
@@ -2767,7 +2803,7 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
     "gemini-v1beta-budget-2048",
     {
       providerTypeId: "gemini",
-      protocolId: "gemini-v1beta",
+      protocolId: "google-generative-ai",
       baseUrl: null,
       credential: "AIza",
       modelFacts: makeFacts("2048"),
@@ -2849,7 +2885,7 @@ test("text generation: Default -> explicit -> off -> Default separates plain Ope
   });
   const chatInput: AiClientInput = {
     providerTypeId: "openai",
-    protocolId: "openai-compatible",
+    protocolId: "openai-completions",
     baseUrl: null,
     credential: "sk",
     modelFacts: {
@@ -2910,7 +2946,7 @@ test("text generation: Default -> explicit -> off -> Default separates plain Ope
   });
   const dsInput: AiClientInput = {
     providerTypeId: "deepseek",
-    protocolId: "openai-compatible",
+    protocolId: "openai-completions",
     baseUrl: null,
     credential: "sk",
     modelFacts: {
@@ -2982,7 +3018,7 @@ test("text generation: Default -> explicit -> off -> Default separates plain Ope
   });
   const antInput: AiClientInput = {
     providerTypeId: "anthropic",
-    protocolId: "anthropic",
+    protocolId: "anthropic-messages",
     baseUrl: null,
     credential: "sk-ant",
     modelFacts: {
@@ -3016,7 +3052,7 @@ test("text generation: Default -> explicit -> off -> Default separates plain Ope
   });
   const gemInput: AiClientInput = {
     providerTypeId: "gemini",
-    protocolId: "gemini-v1beta",
+    protocolId: "google-generative-ai",
     baseUrl: null,
     credential: "AIza",
     modelFacts: {
@@ -3081,7 +3117,7 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
       label: "Anthropic budget non-numeric",
       input: {
         providerTypeId: "anthropic",
-        protocolId: "anthropic",
+        protocolId: "anthropic-messages",
         baseUrl: null,
         credential: "sk-ant",
         modelFacts: {
@@ -3100,7 +3136,7 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
       label: "DeepSeek fixed-toggle off invalid",
       input: {
         providerTypeId: "deepseek",
-        protocolId: "openai-compatible",
+        protocolId: "openai-completions",
         baseUrl: null,
         credential: "sk-ds",
         modelFacts: {
@@ -3119,7 +3155,7 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
       label: "Gemini Interactions off unsupported",
       input: {
         providerTypeId: "gemini",
-        protocolId: "gemini",
+        protocolId: "gemini-interactions",
         baseUrl: null,
         credential: "AIza",
         modelFacts: {
@@ -3138,7 +3174,7 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
       label: "Gemini Interactions bogus enum",
       input: {
         providerTypeId: "gemini",
-        protocolId: "gemini",
+        protocolId: "gemini-interactions",
         baseUrl: null,
         credential: "AIza",
         modelFacts: {
@@ -3157,7 +3193,7 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
       label: "Gemini v1beta level-based off unsupported",
       input: {
         providerTypeId: "gemini",
-        protocolId: "gemini-v1beta",
+        protocolId: "google-generative-ai",
         baseUrl: null,
         credential: "AIza",
         modelFacts: {
@@ -3176,7 +3212,7 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
       label: "Gemini 2.5 budget non-numeric",
       input: {
         providerTypeId: "gemini",
-        protocolId: "gemini-v1beta",
+        protocolId: "google-generative-ai",
         baseUrl: null,
         credential: "AIza",
         modelFacts: {
@@ -3193,7 +3229,7 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
     },
   ];
 
-  for (const protocolId of ["gemini", "gemini-v1beta"] as const) {
+  for (const protocolId of ["gemini-interactions", "google-generative-ai"] as const) {
     invalidCases.push({
       label: `${protocolId}: Pro cannot map medium to minimal`,
       input: {
@@ -3218,7 +3254,7 @@ test("text generation: rejects unexpressible thinking mappings before any HTTP r
     label: "Gemini 2.5 Pro cannot disable thinking",
     input: {
       providerTypeId: "gemini",
-      protocolId: "gemini-v1beta",
+      protocolId: "google-generative-ai",
       baseUrl: null,
       credential: "AIza",
     },
@@ -3264,7 +3300,7 @@ test("text generation: official Anthropic with saved null limits sends technical
   const text = await harness.client.generateText(
     {
       providerTypeId: "anthropic",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: null,
       credential: "sk-ant",
       modelFacts: {
@@ -3281,4 +3317,169 @@ test("text generation: official Anthropic with saved null limits sends technical
   expect(text).toBe("ok");
   expect(bodies).toHaveLength(1);
   expect(bodies[0]!.max_tokens).toBe(8_192);
+});
+
+test("text streaming: accepts native Pi Api values across all five generation paths and rejects unintegrated google-interactions", async () => {
+  const routes = [
+    {
+      name: "openai-completions",
+      input: {
+        providerTypeId: "openai",
+        protocolId: "openai-completions",
+        baseUrl: null,
+        credential: "sk-chat",
+      } as AiClientInput,
+      modelId: "gpt-4.1",
+      expectedUrl: "https://api.openai.com/v1/chat/completions",
+      expectedAuthHeader: "authorization",
+      expectedAuthValue: "Bearer sk-chat",
+      assertBody: (body: Record<string, unknown>) => {
+        expect(body.model).toBe("gpt-4.1");
+        expect(body.stream).toBe(true);
+        expect(body.messages).toEqual([
+          { role: "system", content: "Sys" },
+          { role: "user", content: "Hi" },
+        ]);
+      },
+      response: () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/event-stream" },
+        json: async () => ({}),
+        body: sseBody([
+          JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+          "[DONE]",
+        ]),
+      }),
+    },
+    {
+      name: "openai-responses",
+      input: {
+        providerTypeId: "openai",
+        protocolId: "openai-responses",
+        baseUrl: null,
+        credential: "sk-resp",
+      } as AiClientInput,
+      modelId: "gpt-4.1",
+      expectedUrl: "https://api.openai.com/v1/responses",
+      expectedAuthHeader: "authorization",
+      expectedAuthValue: "Bearer sk-resp",
+      assertBody: (body: Record<string, unknown>) => {
+        expect(body.model).toBe("gpt-4.1");
+        expect(body.stream).toBe(true);
+      },
+      response: () => responsesSse("ok"),
+    },
+    {
+      name: "anthropic-messages",
+      input: {
+        providerTypeId: "anthropic",
+        protocolId: "anthropic-messages",
+        baseUrl: null,
+        credential: "sk-ant",
+      } as AiClientInput,
+      modelId: "claude-haiku-4-5",
+      expectedUrl: "https://api.anthropic.com/v1/messages",
+      expectedAuthHeader: "x-api-key",
+      expectedAuthValue: "sk-ant",
+      assertBody: (body: Record<string, unknown>) => {
+        expect(body.model).toBe("claude-haiku-4-5");
+        expect(body.stream).toBe(true);
+      },
+      response: () => anthropicSse("ok"),
+    },
+    {
+      name: "google-generative-ai",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "google-generative-ai",
+        baseUrl: null,
+        credential: "AIza-gen",
+      } as AiClientInput,
+      modelId: "gemini-2.5-flash",
+      expectedUrl:
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+      expectedAuthHeader: "x-goog-api-key",
+      expectedAuthValue: "AIza-gen",
+      assertBody: (body: Record<string, unknown>) => {
+        expect(Array.isArray(body.contents)).toBe(true);
+      },
+      response: () => geminiSse("ok"),
+    },
+    {
+      name: "gemini-interactions",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini-interactions",
+        baseUrl: null,
+        credential: "AIza-int",
+      } as AiClientInput,
+      modelId: "gemini-3.8-flash",
+      expectedUrl: "https://generativelanguage.googleapis.com/v1/interactions",
+      expectedAuthHeader: "x-goog-api-key",
+      expectedAuthValue: "AIza-int",
+      assertBody: (body: Record<string, unknown>) => {
+        expect(body.model).toBe("gemini-3.8-flash");
+        expect(body.stream).toBe(true);
+        expect(body.input).toBe("Hi");
+      },
+      response: () =>
+        rawResponsesSse(
+          [
+            { type: "step.start", index: 0, step: { type: "model_output" } },
+            { type: "step.delta", index: 0, delta: { type: "text", text: "ok" } },
+            {
+              type: "interaction.completed",
+              interaction: {
+                status: "completed",
+                steps: [{ type: "model_output", content: [{ type: "text", text: "ok" }] }],
+              },
+            },
+          ].map((event) => ({ ...event, event_type: event.type })),
+        ),
+    },
+  ];
+
+  for (const route of routes) {
+    const harness = createBuiltInHarness(async () => route.response());
+    const partials: string[] = [];
+    const text = await harness.client.streamText(
+      route.input,
+      { modelId: route.modelId, system: "Sys", user: "Hi" },
+      { onText: (next) => partials.push(next) },
+    );
+    expect({ route: route.name, text }).toEqual({ route: route.name, text: "ok" });
+    expect({ route: route.name, finalPartial: partials.at(-1) }).toEqual({
+      route: route.name,
+      finalPartial: "ok",
+    });
+    expect(partials.length).toBeGreaterThanOrEqual(1);
+    expect({ route: route.name, count: harness.requests.length }).toEqual({
+      route: route.name,
+      count: 1,
+    });
+    expect(harness.requests[0]!.url).toBe(route.expectedUrl);
+    expect(
+      new Headers(harness.requests[0]!.headers as HeadersInit).get(route.expectedAuthHeader),
+    ).toBe(route.expectedAuthValue);
+    route.assertBody(JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>);
+  }
+
+  const unintegrated = createBuiltInHarness(async () => {
+    throw new Error("must not send HTTP request for google-interactions");
+  });
+  await expectClientError(
+    () =>
+      unintegrated.client.generateText(
+        {
+          providerTypeId: "custom",
+          protocolId: "google-interactions",
+          baseUrl: "https://proxy.example.com/gemini",
+          credential: "AIza-oauth",
+        },
+        { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi" },
+      ),
+    { kind: "invalid_request", message: t("models.error.unsupportedProtocol") },
+  );
+  expect(unintegrated.requests).toEqual([]);
 });

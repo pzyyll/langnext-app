@@ -18,9 +18,9 @@ import {
   geminiInteractionsBody,
   geminiInteractionsImageBody,
 } from "./index";
-import { geminiRoot } from "./shared";
+import { GEMINI_INTERACTIONS_API, geminiRoot } from "./shared";
 
-export const GEMINI_INTERACTIONS_API = "gemini-interactions";
+export { GEMINI_INTERACTIONS_API };
 export const GEMINI_INTERACTIONS_API_REVISION = "2026-05-20";
 
 const EMPTY_USAGE = {

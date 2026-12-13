@@ -181,34 +181,34 @@ interface PiBinding {
   ) => AssistantMessageEventStream;
 }
 
-function apiBinding(protocolId: string): PiBinding | null {
-  if (protocolId === "openai-compatible") {
+function apiBinding(api: Api): PiBinding | null {
+  if (api === "openai-completions") {
     return {
-      api: "openai-completions",
+      api,
       stream: chatStream as PiBinding["stream"],
       streamSimple: chatStreamSimple as PiBinding["streamSimple"],
     };
   }
-  if (protocolId === "openai-responses") {
+  if (api === "openai-responses") {
     return {
-      api: "openai-responses",
+      api,
       stream: responsesStream as PiBinding["stream"],
       streamSimple: responsesStreamSimple as PiBinding["streamSimple"],
     };
   }
-  if (protocolId === "anthropic") {
+  if (api === "anthropic-messages") {
     return {
-      api: "anthropic-messages",
+      api,
       stream: anthropicStream as PiBinding["stream"],
       streamSimple: anthropicStreamSimple as PiBinding["streamSimple"],
     };
   }
-  if (protocolId === "gemini") {
-    return { api: GEMINI_INTERACTIONS_API as "gemini-interactions", ...geminiInteractionsApi() };
+  if (api === GEMINI_INTERACTIONS_API) {
+    return { api: GEMINI_INTERACTIONS_API, ...geminiInteractionsApi() };
   }
-  if (protocolId === "gemini-v1beta") {
+  if (api === "google-generative-ai") {
     return {
-      api: "google-generative-ai",
+      api,
       stream: googleStream as PiBinding["stream"],
       streamSimple: googleStreamSimple as PiBinding["streamSimple"],
     };

@@ -18,7 +18,7 @@ import { normalizeRequestRoot, requireModelId } from "../shared";
  * the root and credential before calling it.
  */
 export const openAIChatProtocol: ProtocolDefinition = {
-  id: "openai-compatible",
+  id: "openai-completions",
   labelKey: "ai.protocol.openaiChat",
   capabilities: { text: true, image: true },
 

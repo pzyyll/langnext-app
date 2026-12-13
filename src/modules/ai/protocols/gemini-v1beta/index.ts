@@ -10,7 +10,7 @@ import { geminiCatalogTarget, geminiRoot, listGeminiModels } from "../gemini/sha
 
 /** Legacy Gemini `generateContent` route; generation is handled by Pi. */
 export const geminiV1BetaProtocol: ProtocolDefinition = {
-  id: "gemini-v1beta",
+  id: "google-generative-ai",
   labelKey: "ai.protocol.geminiV1Beta",
   capabilities: { text: true, image: true },
 

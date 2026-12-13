@@ -68,7 +68,7 @@ function cursorFrom(payload: Record<string, unknown>): {
 
 /** Anthropic Messages wire API; generation is handled by Pi. */
 export const anthropicProtocol: ProtocolDefinition = {
-  id: "anthropic",
+  id: "anthropic-messages",
   labelKey: "ai.protocol.anthropic",
   capabilities: { text: true, image: true },
 

@@ -244,7 +244,7 @@ test("ocr recognize: an ineligible binding uploads nothing", async () => {
   const chBadProtocol = makeChannel({
     id: "ch-bad-proto",
     presetId: "anthropic",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://bad-proto.example.com/v1",
   });
   const chHttp = makeChannel({
@@ -1113,7 +1113,7 @@ test("ocr recognize: Anthropic image model sends channel maxTokens instead of fa
   const channel = makeChannel({
     id: "ch-ant",
     presetId: "anthropic",
-    adapterId: "anthropic",
+    adapterId: "anthropic-messages",
     baseUrl: "https://vision.example.com/claude",
   });
   const model = makeModel({

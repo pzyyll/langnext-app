@@ -13,8 +13,8 @@ initializeAiModules();
 aiRegistry.registerProvider({
   id: "example:provider",
   labelKey: "models.preset.custom",
-  allowedProtocolIds: ["openai-compatible"],
-  defaultProtocolId: "openai-compatible",
+  allowedProtocolIds: ["openai-completions"],
+  defaultProtocolId: "openai-completions",
   defaultBaseUrl: "https://example.test/v1",
   catalogProviderId: null,
 });
@@ -43,7 +43,7 @@ providerSettingsRegistry.register({
 
 function SettingsApp() {
   const baseUrl = signal("https://example.test/v1");
-  const protocolId = signal("openai-compatible");
+  const protocolId = signal("openai-completions");
 
   return (
     <View class="gap-2 p-4">

@@ -254,7 +254,7 @@ function resolution(modelId: string, modelKey: string) {
     modelKey,
     connection: {
       providerTypeId: "openai" as const,
-      protocolId: "openai-compatible" as const,
+      protocolId: "openai-completions" as const,
       baseUrl: `${SENSITIVE_URL}/v1`,
       credential: CREDENTIAL,
     },

@@ -17,11 +17,11 @@ test("ai setup: initializing twice keeps one ordered built-in set", () => {
   initializeAiModules();
 
   expect(aiRegistry.listProtocols().map((protocol) => protocol.id)).toEqual([
-    "openai-compatible",
+    "openai-completions",
     "openai-responses",
-    "anthropic",
-    "gemini",
-    "gemini-v1beta",
+    "anthropic-messages",
+    "gemini-interactions",
+    "google-generative-ai",
   ]);
   expect(aiRegistry.listProviders().map((provider) => provider.id)).toEqual([
     "openai",
@@ -33,7 +33,7 @@ test("ai setup: initializing twice keeps one ordered built-in set", () => {
   expect(
     providerSettingsRegistry.list().map((presentation) => presentation.providerTypeId),
   ).toEqual(["openai", "gemini", "anthropic", "deepseek", "custom"]);
-  expect(aiRegistry.getProvider("deepseek").catalogProtocolId).toBe("openai-compatible");
+  expect(aiRegistry.getProvider("deepseek").catalogProtocolId).toBe("openai-completions");
   expect(aiRegistry.getProvider("gemini").labelKey).toBe("models.preset.gemini");
 });
 
@@ -43,11 +43,11 @@ test("ai setup: registers built-in protocols, providers, and presentations in a 
   registerAiIntegrations(fresh);
 
   expect(fresh.list("protocol").map((protocol) => protocol.id)).toEqual([
-    "openai-compatible",
+    "openai-completions",
     "openai-responses",
-    "anthropic",
-    "gemini",
-    "gemini-v1beta",
+    "anthropic-messages",
+    "gemini-interactions",
+    "google-generative-ai",
   ]);
   expect(fresh.list("provider").map((provider) => provider.id)).toEqual([
     "openai",

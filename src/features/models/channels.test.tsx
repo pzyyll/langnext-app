@@ -71,13 +71,13 @@ test("provider channels: rail subtitle shows the provider, not the API type", as
     id: "ch-openai",
     presetId: "openai",
     displayName: "Work",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
   });
   const deepseek = makeChannel({
     id: "ch-deepseek",
     presetId: "deepseek",
     displayName: "Proxied",
-    adapterId: "anthropic",
+    adapterId: "anthropic-messages",
     enabled: false,
     sortOrder: 1,
   });
@@ -103,7 +103,7 @@ test("provider channels: repeated saved channel switches isolate connection fiel
     id: "ch-deepseek",
     presetId: "deepseek",
     displayName: "DeepSeek Main",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://api.deepseek.com",
     hasCredential: false,
     sortOrder: 1,
@@ -118,7 +118,7 @@ test("provider channels: repeated saved channel switches isolate connection fiel
           id: "m-deepseek",
           providerId: deepseek.id,
           modelKey: "deepseek-chat",
-          sourceAdapterId: "openai-compatible",
+          sourceAdapterId: "openai-completions",
         }),
       ],
       credentials: { [openai.id]: "sk-openai" },
@@ -589,7 +589,7 @@ test("provider channels: saved channel editor filters model overrides and preser
     id: "m-inherited",
     providerId: channel.id,
     modelKey: "gpt-4.1",
-    sourceAdapterId: "openai-compatible",
+    sourceAdapterId: "openai-completions",
     apiTypeOverride: null,
     enabled: true,
   });
@@ -598,7 +598,7 @@ test("provider channels: saved channel editor filters model overrides and preser
     providerId: channel.id,
     modelKey: "gpt-4o-mini",
     sourceAdapterId: "openai-responses",
-    apiTypeOverride: "openai-compatible",
+    apiTypeOverride: "openai-completions",
     enabled: true,
   });
 
@@ -733,7 +733,7 @@ test("provider channels: dirty saved editor tests and fetches with keep, replace
     id: "ch-dirty-saved",
     presetId: "openai",
     displayName: "Dirty Saved",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://api.openai.com/v1",
     hasCredential: true,
   });
@@ -829,7 +829,7 @@ test("provider channels: resync preserves one configured model per ID", async ()
     id: "ch-deepseek",
     presetId: "deepseek",
     displayName: "DeepSeek",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://api.deepseek.com",
   });
 
@@ -893,14 +893,14 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
     id: "ch-deepseek",
     presetId: "deepseek",
     displayName: "DeepSeek",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://api.deepseek.com",
   });
   const seededChat = makeModel({
     id: "m-ds-chat",
     providerId: deepseek.id,
     modelKey: "deepseek-chat",
-    sourceAdapterId: "openai-compatible",
+    sourceAdapterId: "openai-completions",
     origin: "remote",
     syncStatus: "active",
     enabled: true,
@@ -910,7 +910,7 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
     id: "m-ds-legacy",
     providerId: deepseek.id,
     modelKey: "legacy-ds",
-    sourceAdapterId: "openai-compatible",
+    sourceAdapterId: "openai-completions",
     origin: "remote",
     syncStatus: "active",
     enabled: false,
@@ -920,7 +920,7 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
     id: "m-ds-manual",
     providerId: deepseek.id,
     modelKey: "manual-custom",
-    sourceAdapterId: "openai-compatible",
+    sourceAdapterId: "openai-completions",
     origin: "manual",
     syncStatus: "active",
     enabled: true,
@@ -1149,7 +1149,7 @@ test("provider channels: channel switch retains draft until discard", async () =
     id: "ch-anthropic",
     presetId: "anthropic",
     displayName: "Anthropic Main",
-    adapterId: "anthropic",
+    adapterId: "anthropic-messages",
     baseUrl: "https://api.anthropic.com",
   });
 
@@ -1441,7 +1441,7 @@ test("provider channels: editing or switching while a sync runs keeps the stored
           id: "ch-anthropic",
           presetId: "anthropic",
           displayName: "Anthropic Main",
-          adapterId: "anthropic",
+          adapterId: "anthropic-messages",
           baseUrl: "https://api.anthropic.com",
         }),
       ],
@@ -1950,7 +1950,7 @@ test("provider channels: official Pi facts seed capabilities and limits before m
     id: "ch-catalog",
     presetId: "openai",
     displayName: "Catalog Sync",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://api.openai.com/v1",
   });
 
@@ -1994,7 +1994,7 @@ test("provider channels: sync succeeds when the models.dev catalog is unreachabl
     id: "ch-offline-catalog",
     presetId: "deepseek",
     displayName: "Catalog Offline",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://api.deepseek.com",
   });
 
@@ -2026,7 +2026,7 @@ test("provider channels: a manual model inherits models.dev facts without callin
     id: "ch-manual-facts",
     presetId: "anthropic",
     displayName: "Anthropic",
-    adapterId: "anthropic",
+    adapterId: "anthropic-messages",
     baseUrl: "https://api.anthropic.com",
   });
 
@@ -2067,7 +2067,7 @@ test("ai workspace: unknown provider remains visible without requests", async ()
     id: "ch-ghost",
     presetId: "example:missing",
     displayName: "Legacy Proxy",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
   });
   const app = await openModels({
     ...viewport,

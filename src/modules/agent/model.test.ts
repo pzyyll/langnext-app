@@ -136,7 +136,11 @@ function harness(
   respond: FetchLike,
   options: {
     timeoutMs?: number;
-    protocolId?: "openai-compatible" | "openai-responses" | "anthropic" | "gemini-v1beta";
+    protocolId?:
+      | "openai-completions"
+      | "openai-responses"
+      | "anthropic-messages"
+      | "google-generative-ai";
   } = {},
 ): {
   agent: ReturnType<typeof createAgentModel>;
@@ -154,12 +158,12 @@ function harness(
   return {
     agent: createAgentModel({
       providerTypeId:
-        options.protocolId === "anthropic"
+        options.protocolId === "anthropic-messages"
           ? "anthropic"
-          : options.protocolId === "gemini-v1beta"
+          : options.protocolId === "google-generative-ai"
             ? "custom"
             : "openai",
-      protocolId: options.protocolId ?? "openai-compatible",
+      protocolId: options.protocolId ?? "openai-completions",
       baseUrl: BASE_URL,
       credential: CREDENTIAL,
       modelId: "agent-model",
@@ -277,7 +281,7 @@ test("agent model: returns the tool result to the next request by call id", asyn
         arguments: { segmentId: "seg-1" },
       },
     ],
-    api: "openai-compatible",
+    api: "openai-completions",
     provider: "langnext",
     model: "agent-model",
     usage: EMPTY_USAGE,
@@ -427,7 +431,7 @@ test("agent model: the request and its logs carry no private payload", async () 
           arguments: { segmentId: ARGUMENTS },
         },
       ],
-      api: "openai-compatible",
+      api: "openai-completions",
       provider: "langnext",
       model: "agent-model",
       usage: EMPTY_USAGE,
@@ -465,10 +469,36 @@ test("agent model: an unsupported protocol is rejected", () => {
   expect(() =>
     createAgentModel({
       providerTypeId: "anthropic",
-      protocolId: "anthropic-messages",
+      protocolId: "openai-completions",
       baseUrl: BASE_URL,
       credential: CREDENTIAL,
       modelId: "agent-model",
+    }),
+  ).toThrow(t("models.error.unsupportedProtocol"));
+
+  expect(() =>
+    createAgentModel({
+      providerTypeId: "gemini",
+      protocolId: "gemini-interactions",
+      baseUrl: null,
+      credential: CREDENTIAL,
+      modelId: "gemini-3.8-flash",
+      fetchImpl: async () => {
+        throw new Error("must not send");
+      },
+    }),
+  ).toThrow(t("models.error.unsupportedProtocol"));
+
+  expect(() =>
+    createAgentModel({
+      providerTypeId: "custom",
+      protocolId: "google-interactions",
+      baseUrl: BASE_URL,
+      credential: CREDENTIAL,
+      modelId: "gemini-3.8-flash",
+      fetchImpl: async () => {
+        throw new Error("must not send");
+      },
     }),
   ).toThrow(t("models.error.unsupportedProtocol"));
 });
@@ -479,8 +509,8 @@ test("agent model: the Agent and AiClient share one channel target and credentia
   registry.registerProvider({
     id: "custom",
     labelKey: "models.preset.custom",
-    allowedProtocolIds: ["openai-compatible"],
-    defaultProtocolId: "openai-compatible",
+    allowedProtocolIds: ["openai-completions"],
+    defaultProtocolId: "openai-completions",
     defaultBaseUrl: BASE_URL,
     catalogProviderId: null,
   });
@@ -507,7 +537,7 @@ test("agent model: the Agent and AiClient share one channel target and credentia
   });
   const agent = createAgentModel({
     providerTypeId: "custom",
-    protocolId: "openai-compatible",
+    protocolId: "openai-completions",
     baseUrl: BASE_URL,
     credential: CREDENTIAL,
     modelId: "agent-model",
@@ -517,7 +547,7 @@ test("agent model: the Agent and AiClient share one channel target and credentia
   const text = await client.generateText(
     {
       providerTypeId: "custom",
-      protocolId: "openai-compatible",
+      protocolId: "openai-completions",
       baseUrl: BASE_URL,
       credential: CREDENTIAL,
     },
@@ -620,7 +650,7 @@ test("agent model: an Anthropic tool call runs through Pi", async () => {
         },
         { type: "message_stop" },
       ]),
-    { protocolId: "anthropic" },
+    { protocolId: "anthropic-messages" },
   );
 
   const { events, message } = await collect(
@@ -665,7 +695,7 @@ test("agent model: a Gemini v1beta tool call runs through Pi", async () => {
           usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
         },
       ]),
-    { protocolId: "gemini-v1beta" },
+    { protocolId: "google-generative-ai" },
   );
 
   const { events, message } = await collect(
@@ -709,7 +739,7 @@ test("agent model: shares official Pi facts with ordinary generation", () => {
 test("agent model: unknown input stays text and explicit capability overrides win", () => {
   const textOnly = createAgentModel({
     providerTypeId: "deepseek",
-    protocolId: "openai-compatible",
+    protocolId: "openai-completions",
     baseUrl: null,
     credential: "sk-text",
     modelId: "deepseek-v4-pro",
@@ -772,7 +802,7 @@ test("agent model: official Anthropic sends each saved maxTokens without cross-i
   const make = (maxTokens: number) =>
     createAgentModel({
       providerTypeId: "anthropic",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: null,
       credential: "sk-ant",
       modelId: "claude-haiku-4-5",
@@ -808,7 +838,7 @@ test("agent model: official Anthropic with saved null limits sends technical fal
   const requests: Array<{ body: Record<string, unknown> }> = [];
   const agent = createAgentModel({
     providerTypeId: "anthropic",
-    protocolId: "anthropic",
+    protocolId: "anthropic-messages",
     baseUrl: null,
     credential: "sk-ant",
     modelId: "claude-haiku-4-5",
@@ -858,4 +888,16 @@ test("agent model: official Anthropic with saved null limits sends technical fal
   expect(message.stopReason).toBe("stop");
   expect(requests).toHaveLength(1);
   expect(requests[0]!.body.max_tokens).toBe(8_192);
+});
+
+test("agent model: supported protocol IDs match Pi model.api directly", () => {
+  for (const protocolId of [
+    "openai-completions",
+    "openai-responses",
+    "anthropic-messages",
+    "google-generative-ai",
+  ] as const) {
+    const { agent } = harness(async () => sseResponse(["[DONE]"]), { protocolId });
+    expect(agent.model.api).toBe(protocolId);
+  }
 });

@@ -64,7 +64,7 @@ test("host models: resolves and forwards channel maxTokens and request maxOutput
       maxTokens: 393_216,
       connection: {
         providerTypeId: "deepseek",
-        protocolId: "anthropic",
+        protocolId: "anthropic-messages",
         baseUrl: "https://api.deepseek.com/anthropic",
         credential: "sk-ds",
       },
@@ -83,7 +83,7 @@ test("host models: resolves and forwards channel maxTokens and request maxOutput
     maxTokens: 393_216,
     connection: {
       providerTypeId: "deepseek",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: "https://api.deepseek.com/anthropic",
       credential: "sk-ds",
     },
@@ -92,7 +92,7 @@ test("host models: resolves and forwards channel maxTokens and request maxOutput
   await hostModels.generateText(
     {
       providerTypeId: "deepseek",
-      protocolId: "anthropic",
+      protocolId: "anthropic-messages",
       baseUrl: "https://api.deepseek.com/anthropic",
       credential: "sk-ds",
     },

@@ -138,7 +138,7 @@ function agentInput(authorized: readonly string[]) {
     authorizedSegmentIds: authorized,
     model: {
       providerTypeId: "openai" as const,
-      protocolId: "openai-compatible" as const,
+      protocolId: "openai-completions" as const,
       baseUrl: MODEL_BASE_URL,
       credential: "sk-agent-private",
       modelId: "agent-model",

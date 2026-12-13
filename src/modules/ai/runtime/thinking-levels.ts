@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
 import type { ProtocolId } from "../contracts/protocol";
+import { GEMINI_INTERACTIONS_API } from "../protocols/gemini/shared";
 import { resolveOfficialPiProvider } from "./pi-providers";
 import { aiRegistry } from "./registry";
 
@@ -223,8 +224,10 @@ function officialRuleModel(context: ThinkingLevelRuleContext, baseUrl: string) {
   if (!providerTypeId || !baseUrl) return undefined;
   // Interactions and Chat use the same model catalog as their provider's primary API.
   let catalogProtocol = protocolId;
-  if (providerTypeId === "gemini" && protocolId === "gemini") catalogProtocol = "gemini-v1beta";
-  if (providerTypeId === "openai" && protocolId === "openai-compatible") {
+  if (providerTypeId === "gemini" && protocolId === GEMINI_INTERACTIONS_API) {
+    catalogProtocol = "google-generative-ai";
+  }
+  if (providerTypeId === "openai" && protocolId === "openai-completions") {
     catalogProtocol = "openai-responses";
   }
   return resolveOfficialPiProvider({
@@ -379,10 +382,10 @@ function protocolThinkingRule(
       ? { kind: "enum", values: ["none"], allowNative: true }
       : { kind: "enum", values: OPENAI_EFFORT_VALUES, allowNative: true };
   }
-  if (context.protocolId === "openai-compatible") {
+  if (context.protocolId === "openai-completions") {
     return resolveOpenAICompatibleRule(context, level, effectiveBaseUrl, compat);
   }
-  if (context.protocolId === "anthropic") {
+  if (context.protocolId === "anthropic-messages") {
     if (level === "off") {
       return { kind: "fixed-toggle", acceptedValues: ["disabled"], allowNative: true };
     }
@@ -391,7 +394,7 @@ function protocolThinkingRule(
     }
     return { kind: "budget", min: 1024, allowNative: true };
   }
-  if (context.protocolId === "gemini-v1beta") {
+  if (context.protocolId === "google-generative-ai") {
     if (usesGoogleThinkingLevel(context.modelId)) {
       return level === "off"
         ? { kind: "unsupported" }
@@ -406,7 +409,7 @@ function protocolThinkingRule(
       ? { kind: "budget", min: 0, zeroForOff: true, allowNative: true }
       : { kind: "budget", min: 1, allowNative: true };
   }
-  if (context.protocolId === "gemini") {
+  if (context.protocolId === GEMINI_INTERACTIONS_API) {
     return level === "off"
       ? { kind: "unsupported" }
       : {

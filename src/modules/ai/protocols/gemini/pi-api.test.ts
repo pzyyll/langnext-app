@@ -59,7 +59,12 @@ test("gemini Interactions Pi API sends one interactions request", async () => {
   });
 
   const text = await client.generateText(
-    { providerTypeId: "gemini", protocolId: "gemini", baseUrl: null, credential: "AIza-gem" },
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-interactions",
+      baseUrl: null,
+      credential: "AIza-gem",
+    },
     { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi" },
   );
 
@@ -81,7 +86,7 @@ test("gemini Interactions is rejected for Agent tools before any request", () =>
   expect(() =>
     createAgentModel({
       providerTypeId: "gemini",
-      protocolId: "gemini",
+      protocolId: "gemini-interactions",
       baseUrl: null,
       credential: "AIza-gem",
       modelId: "gemini-3.8-flash",
@@ -110,7 +115,12 @@ test("gemini Interactions rejects a non-completed interaction after partial text
   });
   await expect(
     client.generateText(
-      { providerTypeId: "gemini", protocolId: "gemini", baseUrl: null, credential: "AIza-gem" },
+      {
+        providerTypeId: "gemini",
+        protocolId: "gemini-interactions",
+        baseUrl: null,
+        credential: "AIza-gem",
+      },
       { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi" },
     ),
   ).rejects.toMatchObject({ kind: "invalid_response" });
@@ -149,7 +159,7 @@ test("gemini Interactions Pi API sends mapped thinking_level while keeping API k
   const text = await client.generateText(
     {
       providerTypeId: "gemini",
-      protocolId: "gemini",
+      protocolId: "gemini-interactions",
       baseUrl: null,
       credential: "AIza-gem",
       modelFacts: {

@@ -99,7 +99,7 @@ function seedWithPresets(
   const channel = makeChannel({
     id: "ch-1",
     presetId: "openai",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     enabled: true,
   });
   const model = makeModel({
@@ -1457,7 +1457,7 @@ function seedAutoPair(collapsed: readonly boolean[], mode = "live"): Record<stri
   const detectChannel = makeChannel({
     id: "ch-detect",
     presetId: "openai",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://detect.example.com/v1",
     displayName: "Detector",
     enabled: true,
@@ -1466,7 +1466,7 @@ function seedAutoPair(collapsed: readonly boolean[], mode = "live"): Record<stri
   const translateChannel = makeChannel({
     id: "ch-translate",
     presetId: "openai",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://translate.example.com/v1",
     displayName: "Translator",
     enabled: true,
@@ -1849,7 +1849,7 @@ function seedDeepLCards(options: DeepLSeedOptions = {}): Record<string, string> 
   const detectChannel = makeChannel({
     id: "ch-detect",
     presetId: "openai",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://detect.example.com/v1",
     displayName: "Detector",
     enabled: true,
@@ -1858,7 +1858,7 @@ function seedDeepLCards(options: DeepLSeedOptions = {}): Record<string, string> 
   const translateChannel = makeChannel({
     id: "ch-translate",
     presetId: "openai",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://translate.example.com/v1",
     displayName: "Translator",
     enabled: true,
@@ -2132,7 +2132,7 @@ function seedDeepLX(options: DeepLXSeedOptions = {}): Record<string, string> {
   const detectChannel = makeChannel({
     id: "ch-detect",
     presetId: "openai",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://detect.example.com/v1",
     displayName: "Detector",
     enabled: true,
@@ -3022,7 +3022,7 @@ function seedGoogleCards(options: GoogleCardSeedOptions = {}): Record<string, st
   const detectChannel = makeChannel({
     id: "ch-detect",
     presetId: "openai",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://detect.example.com/v1",
     displayName: "Detector",
     enabled: true,
@@ -3343,7 +3343,7 @@ function seedGoogleWebCards(options: GoogleWebCardSeedOptions = {}): Record<stri
   const detectChannel = makeChannel({
     id: "ch-detect",
     presetId: "openai",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: "https://detect.example.com/v1",
     displayName: "Detector",
     enabled: true,
@@ -5953,7 +5953,7 @@ function dictionarySeed(
   const dictChannel = makeChannel({
     id: "ch-dict",
     displayName: "Dict AI",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     baseUrl: DICT_BASE_URL,
     enabled: true,
   });
@@ -5961,20 +5961,20 @@ function dictionarySeed(
     id: "m-dict",
     providerId: "ch-dict",
     modelKey: "gpt-4.1-mini",
-    sourceAdapterId: "openai-compatible",
+    sourceAdapterId: "openai-completions",
     enabled: true,
   });
   const translateChannel = makeChannel({
     id: "ch-openai",
     presetId: "openai",
-    adapterId: "openai-compatible",
+    adapterId: "openai-completions",
     enabled: true,
   });
   const translateModel = makeModel({
     id: "m-1",
     providerId: "ch-openai",
     modelKey: "gpt-4o",
-    sourceAdapterId: "openai-compatible",
+    sourceAdapterId: "openai-completions",
     enabled: true,
   });
   const preset = makePreset({ id: "preset-1" });

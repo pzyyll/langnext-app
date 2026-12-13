@@ -1,10 +1,10 @@
 import type { TranslationKey } from "nsh/i18n";
-import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { Api, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ProviderProtocolError } from "./errors";
 import type { RemoteModelRecord } from "./model";
 
 /** An open wire-protocol identifier, validated when a module registers and when used. */
-export type ProtocolId = string;
+export type ProtocolId = Api;
 
 /** A resolved request root plus a transient credential for this request only. */
 export interface ProtocolConnection {
