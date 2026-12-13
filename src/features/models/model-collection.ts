@@ -2,13 +2,13 @@ import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
 import type {
   CapabilityFlags,
-  CapabilityOverrides,
   DiscoveredRemoteModel,
   ModelFacts,
   ProviderModel,
   SyncModelsResult,
 } from "../../modules/ai/contracts/model";
 import type { ProtocolId } from "../../modules/ai/contracts/protocol";
+import type { ThinkingLevelMap } from "../../modules/ai/runtime/thinking-levels";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 
 function defaultCapabilities(): CapabilityFlags {
@@ -32,9 +32,11 @@ export interface UpdateChannelModelInput {
   presetId: ProviderTypeId;
   displayNameOverride: string | null;
   apiTypeOverride: ProtocolId | null;
-  capabilitiesOverride: CapabilityOverrides | null;
+  capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;
+  thinkingLevelsCustomized?: boolean;
+  customThinkingLevelMap?: ThinkingLevelMap | null;
 }
 
 /** Creates a manual model entry enforcing channel-wide `providerId + modelKey` uniqueness. */
@@ -69,9 +71,13 @@ export function createManualProviderModel(
     displayNameOverride: input.displayNameOverride?.trim() || null,
     apiTypeOverride: input.apiTypeOverride,
     capabilities: input.facts?.capabilities ?? defaultCapabilities(),
-    capabilitiesOverride: null,
     contextLimit: input.facts?.contextLimit ?? null,
     maxTokens: input.facts?.maxTokens ?? null,
+    reasoning: input.facts?.reasoning ?? false,
+    thinkingLevels: input.facts?.thinkingLevels ?? [],
+    thinkingLevelMap: input.facts?.thinkingLevelMap ?? null,
+    thinkingLevelsCustomized: false,
+    customThinkingLevelMap: null,
     lastSeenAt: null,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -98,9 +104,15 @@ export function applyModelConfigUpdate(
     ...target,
     displayNameOverride: input.displayNameOverride?.trim() || null,
     apiTypeOverride: input.apiTypeOverride,
-    capabilitiesOverride: input.capabilitiesOverride,
+    capabilities: input.capabilities,
     contextLimit: input.contextLimit,
     maxTokens: input.maxTokens,
+    ...(input.thinkingLevelsCustomized !== undefined
+      ? { thinkingLevelsCustomized: input.thinkingLevelsCustomized }
+      : {}),
+    ...(input.customThinkingLevelMap !== undefined
+      ? { customThinkingLevelMap: input.customThinkingLevelMap }
+      : {}),
     updatedAt: timestamp,
   };
 
@@ -143,11 +155,7 @@ export function mergeDiscoveredCatalog(params: {
       updatedCount += 1;
       merged.push({
         ...prev,
-        sourceAdapterId,
         displayName: remote.displayName ?? prev.displayName,
-        capabilities: remote.capabilities,
-        contextLimit: prev.contextLimit ?? remote.contextLimit,
-        maxTokens: prev.maxTokens ?? remote.maxTokens,
         syncStatus: "active",
         lastSeenAt: timestamp,
         updatedAt: timestamp,
@@ -166,9 +174,13 @@ export function mergeDiscoveredCatalog(params: {
         displayNameOverride: null,
         apiTypeOverride: null,
         capabilities: remote.capabilities,
-        capabilitiesOverride: null,
         contextLimit: remote.contextLimit,
         maxTokens: remote.maxTokens,
+        reasoning: remote.reasoning,
+        thinkingLevels: remote.thinkingLevels,
+        thinkingLevelMap: remote.thinkingLevelMap,
+        thinkingLevelsCustomized: false,
+        customThinkingLevelMap: null,
         lastSeenAt: timestamp,
         createdAt: timestamp,
         updatedAt: timestamp,

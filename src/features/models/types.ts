@@ -1,10 +1,7 @@
 import type { CredentialUpdate, ProviderTypeId } from "../../modules/ai/contracts/channel";
-import type {
-  CapabilityOverrides,
-  ModelFacts,
-  ProviderModel,
-} from "../../modules/ai/contracts/model";
+import type { CapabilityFlags, ModelFacts, ProviderModel } from "../../modules/ai/contracts/model";
 import type { ProtocolId } from "../../modules/ai/contracts/protocol";
+import type { ThinkingLevelMap } from "../../modules/ai/runtime/thinking-levels";
 
 export type ModelsEnabledFilter = "all" | "enabled" | "disabled";
 
@@ -54,7 +51,9 @@ export interface UpdateModelConfigInput {
   id: string;
   displayNameOverride: string | null;
   apiTypeOverride: ProtocolId | null;
-  capabilitiesOverride: CapabilityOverrides | null;
+  capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;
+  thinkingLevelsCustomized?: boolean;
+  customThinkingLevelMap?: ThinkingLevelMap | null;
 }

@@ -261,8 +261,7 @@ test("ocr recognize: an ineligible binding uploads nothing", async () => {
       providerId: "ch-open",
       modelKey: "gpt-4.1",
       enabled: true,
-      capabilities: { text: true, image: false, pdf: false, video: false },
-      capabilitiesOverride: { image: true },
+      capabilities: { text: true, image: true, pdf: false, video: false },
     }),
     makeModel({
       id: "m-text-only",

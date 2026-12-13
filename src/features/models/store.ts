@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import type { DiscoveredRemoteModel } from "../../modules/ai/contracts/model";
 import type { ModelFacts } from "../../modules/ai/contracts/model";
+import { effectiveThinkingFacts } from "../../modules/ai/runtime/thinking-levels";
 import { aiClient, type AiClientInput } from "../../modules/ai/runtime/client";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { createLogger } from "../../services/log";
@@ -753,9 +754,11 @@ export async function updateModelConfig(input: UpdateModelConfigInput): Promise<
         presetId: channel.presetId,
         displayNameOverride: input.displayNameOverride ?? null,
         apiTypeOverride: input.apiTypeOverride,
-        capabilitiesOverride: input.capabilitiesOverride,
+        capabilities: input.capabilities,
         contextLimit: input.contextLimit,
         maxTokens: input.maxTokens,
+        thinkingLevelsCustomized: input.thinkingLevelsCustomized,
+        customThinkingLevelMap: input.customThinkingLevelMap,
       },
       nowIso(),
     );
@@ -857,27 +860,25 @@ export async function resolveSavedModelRequest(
   }
 
   const credential = await readSavedChannelCredential(channel.id);
+  const facts: ModelFacts = {
+    capabilities: resolveEffectiveCapabilities(model),
+    contextLimit: model.contextLimit,
+    maxTokens: model.maxTokens,
+    ...effectiveThinkingFacts(model),
+  };
 
   return {
     ok: true,
     modelId: model.id,
     modelKey: model.modelKey,
     maxTokens: model.maxTokens,
-    facts: {
-      capabilities: resolveEffectiveCapabilities(model),
-      contextLimit: model.contextLimit,
-      maxTokens: model.maxTokens,
-    },
+    facts,
     connection: {
       providerTypeId: channel.presetId,
       protocolId: effectiveProtocol,
       baseUrl: urlCheck.normalizedBaseUrl,
       credential,
-      modelFacts: {
-        capabilities: resolveEffectiveCapabilities(model),
-        contextLimit: model.contextLimit,
-        maxTokens: model.maxTokens,
-      },
+      modelFacts: facts,
     },
   };
 }

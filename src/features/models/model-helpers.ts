@@ -48,13 +48,7 @@ export function resolveEffectiveDisplayName(model: ProviderModel): string {
 }
 
 export function resolveEffectiveCapabilities(model: ProviderModel): CapabilityFlags {
-  const overrides = model.capabilitiesOverride;
-  return {
-    text: overrides?.text ?? model.capabilities.text,
-    image: overrides?.image ?? model.capabilities.image,
-    pdf: overrides?.pdf ?? model.capabilities.pdf,
-    video: overrides?.video ?? model.capabilities.video,
-  };
+  return { ...model.capabilities };
 }
 
 export function resolveEffectiveApiType(

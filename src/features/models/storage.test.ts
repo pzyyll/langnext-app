@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { CREDENTIAL_KEY_PREFIX, MODELS_STORAGE_KEY, PROVIDERS_STORAGE_KEY } from "./store";
+import { makeChannel, makeModel, makeSeedStorage } from "./__tests__/fixtures";
 import type { ProviderChannel } from "../../modules/ai/contracts/channel";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
 
@@ -287,4 +288,57 @@ test("provider storage: clearing key before channel retry removes orphaned crede
   expect(channels).toHaveLength(1);
   expect(channels[0]!.hasCredential).toBe(false);
   expect(mock.backing[`${CREDENTIAL_KEY_PREFIX}${channels[0]!.id}`]).toBeUndefined();
+});
+
+test("provider storage: a failed reasoning level save keeps the dialog draft", async () => {
+  let rejectModelsWrite = true;
+  const mock = createStorageMock(
+    makeSeedStorage({
+      channels: [makeChannel()],
+      models: [
+        makeModel({
+          id: "m-reasoning",
+          modelKey: "reasoning-model",
+          enabled: true,
+          reasoning: true,
+          thinkingLevels: ["low"],
+          thinkingLevelMap: null,
+        }),
+      ],
+      credentials: { "ch-openai": "sk-test" },
+    }),
+    (key) => {
+      if (key === MODELS_STORAGE_KEY && rejectModelsWrite) {
+        rejectModelsWrite = false;
+        throw new Error("Simulated write failure");
+      }
+    },
+  );
+  const app = await openModels({ ...viewport, storage: mock.backing, modules: mock.modules });
+  await app.waitFor("id:model-row-reasoning-model");
+  const before = mock.backing[MODELS_STORAGE_KEY];
+
+  await app.press("id:configure-model-reasoning-model");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.waitFor("id:edit-model-thinking-levels-table");
+  await app.press("id:edit-model-thinking-level-add");
+  await app.waitFor("id:edit-model-thinking-level-row-new-1");
+  await app.press("id:edit-model-thinking-level-select-new-1");
+  await app.waitFor("role:option[High]");
+  await app.press("role:option[High]");
+  await app.type("id:edit-model-thinking-level-value-high", "high");
+
+  await app.press("id:confirm-edit-model");
+  expect(app.shows("id:edit-model-dialog")).toBe(true);
+  expect(app.texts()).toContain("Simulated write failure");
+  expect(app.value("id:edit-model-thinking-level-value-high")).toBe("high");
+  expect(mock.backing[MODELS_STORAGE_KEY]).toBe(before);
+
+  // The retry persists the same draft instead of asking the user to redo it.
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+  const models = JSON.parse(mock.backing[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  expect(models[0]!.thinkingLevelsCustomized).toBe(true);
+  expect(models[0]!.customThinkingLevelMap).toEqual({ low: "", high: "high" });
 });

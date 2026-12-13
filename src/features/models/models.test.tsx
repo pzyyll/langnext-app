@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { SPLIT_RAIL_STORAGE_KEYS } from "../../components/layout/split-rail";
 import { credentialStorageKey, MODELS_STORAGE_KEY, PROVIDERS_STORAGE_KEY } from "./store";
+import { startDraftFromEmptyState } from "./__tests__/fixtures";
 import type { ProviderChannel } from "../../modules/ai/contracts/channel";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
 
@@ -66,8 +67,12 @@ function sampleModels(): ProviderModel[] {
       displayName: "GPT-4o",
       displayNameOverride: "Custom GPT-4o",
       apiTypeOverride: null,
-      capabilities: { text: true, image: true, pdf: false, video: false },
-      capabilitiesOverride: { pdf: true },
+      capabilities: { text: true, image: true, pdf: true, video: false },
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+      thinkingLevelsCustomized: false,
+      customThinkingLevelMap: null,
       contextLimit: 128_000,
       maxTokens: 16_384,
       lastSeenAt: "2026-01-01T00:00:00.000Z",
@@ -86,7 +91,11 @@ function sampleModels(): ProviderModel[] {
       displayNameOverride: null,
       apiTypeOverride: null,
       capabilities: { text: true, image: false, pdf: false, video: false },
-      capabilitiesOverride: null,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+      thinkingLevelsCustomized: false,
+      customThinkingLevelMap: null,
       contextLimit: null,
       maxTokens: null,
       lastSeenAt: "2026-01-01T00:00:00.000Z",
@@ -105,7 +114,11 @@ function sampleModels(): ProviderModel[] {
       displayNameOverride: "Local Model",
       apiTypeOverride: null,
       capabilities: { text: true, image: false, pdf: false, video: false },
-      capabilitiesOverride: null,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+      thinkingLevelsCustomized: false,
+      customThinkingLevelMap: null,
       contextLimit: null,
       maxTokens: null,
       lastSeenAt: null,
@@ -351,7 +364,7 @@ test("tests connection and syncs remote models while preserving overrides and ma
   expect(added?.enabled).toBe(false);
   expect(kept?.enabled).toBe(true);
   expect(kept?.displayNameOverride).toBe("Custom GPT-4o");
-  expect(kept?.capabilitiesOverride?.pdf).toBe(true);
+  expect(kept?.capabilities.pdf).toBe(true);
   expect(legacy?.syncStatus).toBe("missing");
   expect(manual?.origin).toBe("manual");
 
@@ -375,7 +388,7 @@ test("tests connection and syncs remote models while preserving overrides and ma
   expect(keptAfterResync).toHaveLength(1);
   expect(keptAfterResync[0]!.id).toBe(kept?.id);
   expect(keptAfterResync[0]!.displayNameOverride).toBe("Custom GPT-4o");
-  expect(keptAfterResync[0]!.capabilitiesOverride?.pdf).toBe(true);
+  expect(keptAfterResync[0]!.capabilities.pdf).toBe(true);
   expect(keptAfterResync[0]!.enabled).toBe(true);
 
   expect(
@@ -529,4 +542,220 @@ test("resizes the channels split divider and persists width across page switches
   await reopened.setViewport(720, 520);
   expect(reopened.shows("id:channels-rail")).toBe(true);
   expect(reopened.shows("id:provider-editor")).toBe(true);
+});
+
+test("model editor: custom reasoning levels round-trip, stay editable, and leave the Pi snapshot intact", async () => {
+  const reasoning: ProviderModel = {
+    ...sampleModels()[0]!,
+    reasoning: true,
+    thinkingLevels: ["off", "low", "high", "max"],
+    thinkingLevelMap: { off: "none", high: "high" },
+  };
+  const models = sampleModels().map((model) => (model.id === "m-existing" ? reasoning : model));
+  const app = await openModels({ ...viewport, storage: seededStorage(undefined, models) });
+
+  await app.press("id:configure-model-gpt-4o");
+  await app.waitFor("id:edit-model-dialog");
+  expect(app.shows("id:edit-model-thinking-levels-switch")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-levels-table")).toBe(false);
+
+  await app.hover("id:edit-model-thinking-levels-help");
+  await app.waitFor("id:edit-model-thinking-levels-help-tooltip");
+  expect(app.texts()).toContain(
+    "Uses the levels and mapping built into Pi. Turning this off keeps reasoning enabled.",
+  );
+  await app.hover("id:edit-model-dialog-header");
+
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.waitFor("id:edit-model-thinking-levels-table");
+  expect(app.value("id:edit-model-thinking-level-value-off")).toBe("none");
+  expect(app.value("id:edit-model-thinking-level-value-low")).toBe("");
+  expect(app.value("id:edit-model-thinking-level-value-high")).toBe("high");
+  expect(app.value("id:edit-model-thinking-level-value-max")).toBe("");
+
+  await app.press("id:edit-model-thinking-level-add");
+  await app.waitFor("id:edit-model-thinking-level-row-new-4");
+  await app.press("id:edit-model-thinking-level-select-new-4");
+  await app.waitFor("role:option[Medium]");
+  expect(app.shows("role:option[Off]")).toBe(false);
+  expect(app.shows("role:option[Low]")).toBe(false);
+  await app.press("role:option[Medium]");
+  await app.type("id:edit-model-thinking-level-value-medium", "high");
+
+  await app.press("id:edit-model-thinking-level-remove-low");
+  expect(app.shows("id:edit-model-thinking-level-row-low")).toBe(false);
+
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  const stored = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  const saved = stored.find((model) => model.id === "m-existing")!;
+  expect(saved.thinkingLevelsCustomized).toBe(true);
+  expect(saved.customThinkingLevelMap).toEqual({
+    off: "none",
+    medium: "high",
+    high: "high",
+    max: "",
+  });
+  expect(saved.thinkingLevels).toEqual(["off", "low", "high", "max"]);
+  expect(saved.thinkingLevelMap).toEqual({ off: "none", high: "high" });
+  expect(stored.find((model) => model.id === "m-legacy")!.customThinkingLevelMap).toBeNull();
+
+  await app.press("id:configure-model-gpt-4o");
+  await app.waitFor("id:edit-model-dialog");
+  expect(app.shows("id:edit-model-thinking-levels-table")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-level-row-medium")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-level-row-low")).toBe(false);
+  await app.press("id:edit-model-thinking-levels-switch");
+  expect(app.shows("id:edit-model-thinking-levels-table")).toBe(false);
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  const disabled = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  const disabledModel = disabled.find((model) => model.id === "m-existing")!;
+  expect(disabledModel.thinkingLevelsCustomized).toBe(false);
+  expect(disabledModel.customThinkingLevelMap).toEqual({
+    off: "none",
+    medium: "high",
+    high: "high",
+    max: "",
+  });
+
+  const restarted = await openModels({ ...viewport, storage: app.storage() });
+  await restarted.press("id:configure-model-gpt-4o");
+  await restarted.waitFor("id:edit-model-dialog");
+  expect(restarted.shows("id:edit-model-thinking-levels-table")).toBe(false);
+  await restarted.press("id:edit-model-thinking-levels-switch");
+  expect(restarted.shows("id:edit-model-thinking-level-row-medium")).toBe(true);
+  expect(restarted.shows("id:edit-model-thinking-level-row-low")).toBe(false);
+
+  await restarted.press("id:edit-model-dialog >> role:button[Cancel]");
+  await restarted.waitUntil(() => !restarted.shows("id:edit-model-dialog"));
+  const afterCancel = JSON.parse(restarted.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  expect(afterCancel.find((model) => model.id === "m-existing")!.thinkingLevelsCustomized).toBe(
+    false,
+  );
+});
+
+test("model editor: reasoning rows validate, exhaustion disables adding, and deleting all keeps Default only", async () => {
+  const models = sampleModels().map((model) =>
+    model.id === "m-manual"
+      ? { ...model, reasoning: true, thinkingLevels: [], thinkingLevelMap: null }
+      : model,
+  );
+  const app = await openModels({ ...viewport, storage: seededStorage(undefined, models) });
+
+  await app.press("id:configure-model-custom-local");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.waitFor("id:edit-model-thinking-levels-table");
+  expect(app.texts()).toContain("No levels. Add one to start.");
+
+  await app.press("id:edit-model-thinking-level-add");
+  await app.waitFor("id:edit-model-thinking-level-row-new-0");
+  await app.press("id:confirm-edit-model");
+  expect(app.texts()).toContain("Choose a level.");
+
+  await app.press("id:edit-model-thinking-level-select-new-0");
+  await app.waitFor("role:option[Low]");
+  expect(app.shows("role:option[Off]")).toBe(true);
+  await app.press("role:option[Low]");
+  await app.press("id:confirm-edit-model");
+  expect(app.texts()).toContain("Enter an API parameter value.");
+
+  await app.type("id:edit-model-thinking-level-value-low", '{"x": 1}');
+  await app.press("id:confirm-edit-model");
+  expect(app.texts()).toContain("Enter one parameter value without spaces or JSON.");
+
+  await app.clear("id:edit-model-thinking-level-value-low");
+  await app.type("id:edit-model-thinking-level-value-low", "low");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  const stored = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  expect(stored.find((model) => model.id === "m-manual")!.customThinkingLevelMap).toEqual({
+    low: "low",
+  });
+
+  await app.press("id:configure-model-custom-local");
+  await app.waitFor("id:edit-model-dialog");
+  const remaining = ["Off", "Minimal", "Medium", "High", "Extra high", "Max"];
+  for (let index = 1; index <= remaining.length; index += 1) {
+    const label = remaining[index - 1]!;
+    await app.press("id:edit-model-thinking-level-add");
+    await app.waitFor(`id:edit-model-thinking-level-row-new-${index}`);
+    await app.press(`id:edit-model-thinking-level-select-new-${index}`);
+    await app.waitFor(`role:option[${label}]`);
+    if (index === 1) {
+      expect(app.shows("role:option[Low]")).toBe(false);
+      expect(app.shows("role:option[Off]")).toBe(true);
+    }
+    await app.press(`role:option[${label}]`);
+  }
+  expect(app.enabled("id:edit-model-thinking-level-add")).toBe(false);
+
+  for (const level of ["low", "off", "minimal", "medium", "high", "xhigh", "max"]) {
+    await app.press(`id:edit-model-thinking-level-remove-${level}`);
+  }
+  expect(app.texts()).toContain("No levels. Add one to start.");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  const emptied = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  const emptyModel = emptied.find((model) => model.id === "m-manual")!;
+  expect(emptyModel.thinkingLevelsCustomized).toBe(true);
+  expect(emptyModel.customThinkingLevelMap).toEqual({});
+
+  await app.press("id:configure-model-custom-local");
+  await app.waitFor("id:edit-model-dialog");
+  expect(app.shows("id:edit-model-thinking-level-row-low")).toBe(false);
+  expect(app.texts()).toContain("No levels. Add one to start.");
+}, 120000);
+
+test("model editor: a channel draft keeps custom reasoning edits until the channel is saved", async () => {
+  const app = await openModels({ ...viewport, storage: { "settings.language": "en" } });
+  await startDraftFromEmptyState(app, "openai");
+  await app.clear("id:channel-name-input");
+  await app.type("id:channel-name-input", "Draft Reasoner");
+  await app.type("id:connection-token-input", "sk-draft");
+  await app.press("id:add-model-button");
+  await app.waitFor("id:add-model-dialog");
+  await app.type("id:add-model-key-input", "draft-reasoner");
+  await app.press("id:confirm-add-model");
+  await app.waitUntil(() => !app.shows("id:add-model-dialog"));
+
+  await app.press("id:configure-model-draft-reasoner");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.press("id:edit-model-thinking-level-add");
+  await app.waitFor("id:edit-model-thinking-level-row-new-0");
+  await app.press("id:edit-model-thinking-level-select-new-0");
+  await app.waitFor("role:option[High]");
+  await app.press("role:option[High]");
+  await app.type("id:edit-model-thinking-level-value-high", "high");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  await app.press("id:configure-model-draft-reasoner");
+  await app.waitFor("id:edit-model-dialog");
+  expect(app.value("id:edit-model-thinking-level-value-high")).toBe("high");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  await app.press("id:save-channel-button");
+  await app.waitUntil(() => !app.shows("id:cancel-channel-button"));
+
+  const models = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  const saved = models.find((model) => model.modelKey === "draft-reasoner")!;
+  expect(saved.thinkingLevelsCustomized).toBe(false);
+  expect(saved.customThinkingLevelMap).toEqual({ high: "high" });
+
+  const restarted = await openModels({ ...viewport, storage: app.storage() });
+  await restarted.waitFor("id:model-row-draft-reasoner");
+  await restarted.press("id:configure-model-draft-reasoner");
+  await restarted.waitFor("id:edit-model-dialog");
+  expect(restarted.shows("id:edit-model-thinking-levels-table")).toBe(false);
+  await restarted.press("id:edit-model-thinking-levels-switch");
+  expect(restarted.value("id:edit-model-thinking-level-value-high")).toBe("high");
 });

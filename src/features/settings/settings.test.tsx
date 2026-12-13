@@ -1881,8 +1881,7 @@ test("ocr settings: keeps an unavailable saved model and offers Models recovery"
           providerId: "ch-openai",
           modelKey: "gpt-4.1",
           enabled: true,
-          capabilities: { text: true, image: true, pdf: false, video: false },
-          capabilitiesOverride: { image: false },
+          capabilities: { text: true, image: false, pdf: false, video: false },
         }),
       ],
       extra: {

@@ -67,6 +67,16 @@ common:
   selectPlaceholder: Select…
   dismiss: Dismiss
   resizePanels: Resize panels
+  thinkingLevels:
+    label: Thinking level
+    default: Default
+    off: "Off"
+    minimal: Minimal
+    low: Low
+    medium: Medium
+    high: High
+    xhigh: Extra high
+    max: Max
 settings:
   title: Settings
   navLabel: Settings sections
@@ -770,6 +780,20 @@ models:
     capabilities: Capabilities
     contextLimit: Context Limit
     maxTokens: Max Tokens
+    thinkingLevels: Reasoning levels
+    thinkingLevelsHelp: Uses the levels and mapping built into Pi. Turning this off keeps reasoning enabled.
+    thinkingLevelsHelpLabel: About reasoning levels
+    thinkingLevelCustomize: Customize reasoning levels
+    thinkingLevelColumn: Level
+    thinkingLevelValue: API parameter value
+    thinkingLevelValuePlaceholder: Value
+    thinkingLevelValueLabel: "API parameter value for %{level}"
+    thinkingLevelNative: Pi native conversion
+    thinkingLevelSelect: "Level for row %{index}"
+    thinkingLevelsEmpty: No levels. Add one to start.
+    addThinkingLevel: Add level
+    removeThinkingLevel: "Remove %{level}"
+    removeThinkingLevelGeneric: Remove level
     updated: Updated %{key}
     listLabel: Channel models
     select: Select %{name}
@@ -825,6 +849,11 @@ models:
     savePartialModelsFailed: "Channel settings were saved, but the models could not be saved. Retry Save or Cancel to discard unsaved models (%{detail})."
     channelStatus: Could not update channel status.
     addModel: Could not add the model.
+    thinkingLevelRequired: Choose a level.
+    thinkingLevelDuplicate: 'Level "%{level}" is already used.'
+    thinkingLevelValueRequired: Enter an API parameter value.
+    thinkingLevelValueInvalid: Enter one parameter value without spaces or JSON.
+    thinkingLevelsHiddenIncomplete: Turn on reasoning levels to fix the incomplete rows before saving.
 protocol:
   error:
     keyRequired: Enter an API key for this channel.
@@ -1029,6 +1058,7 @@ presets:
   model:
     choiceLabel: "%{channel} · %{model}"
     primary: Primary model
+    thinkingLevel: Thinking level
     selectPlaceholder: Select a model…
     noEligible: No enabled text-capable models available.
     noEligibleImageModel: No enabled image-capable models available.
@@ -1055,6 +1085,7 @@ presets:
     reasonNotImageCapable: Model does not support images.
     reasonUnsupported: Provider or API protocol is unsupported in this build.
     reasonCatalogLoadFailed: Model availability could not be verified while Models failed to load.
+    thinkingLevelStale: The saved thinking level is no longer available for this model. It will be removed when you save.
   prompt:
     defaultName: Default
     numberedName: "Template %{index}"
