@@ -118,7 +118,7 @@ function responsesJsonAsSse(payload: JsonRecord): string | null {
     events.push({ type: "response.output_item.done", output_index: index, item });
   }
   events.push({
-    type: "response.completed",
+    type: payload.status === "incomplete" ? "response.incomplete" : "response.completed",
     response: {
       ...payload,
       status: typeof payload.status === "string" ? payload.status : "completed",
@@ -222,6 +222,16 @@ function messageText(message: AssistantMessage): string {
     .join("");
 }
 
+function isRefusalEvent(event: unknown): boolean {
+  if (!isRecord(event)) return false;
+  if (event.type === "response.refusal.delta") return true;
+  if (event.type !== "response.output_item.done" || !isRecord(event.item)) return false;
+  const content = event.item.content;
+  return (
+    Array.isArray(content) && content.some((part) => isRecord(part) && part.type === "refusal")
+  );
+}
+
 function chatMessages(request: {
   system: string;
   user: string;
@@ -273,6 +283,7 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
     const officialAnthropic = model.headers?.["anthropic-version"] === "2026-10-21";
     const temperature =
       !officialAnthropic && "temperature" in request ? request.temperature : undefined;
+    let refused = false;
     const stream = models.streamSimple(
       model,
       { messages: chatMessages({ system: request.system, user: request.user, image }) },
@@ -281,6 +292,9 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
         temperature: temperature ?? undefined,
         maxTokens: request.maxOutputTokens ?? undefined,
         maxRetries: 0,
+        onProviderStreamEvent: (event) => {
+          if (isRefusalEvent(event)) refused = true;
+        },
       },
     );
     let text = "";
@@ -299,6 +313,11 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
     if (captured) throw captured;
     if (failure.length > 0) {
       throw new ProviderProtocolError("invalid_response", failure);
+    }
+    const finalMessage = await stream.result();
+    const rawStop = finalMessage.rawStopReason?.toLowerCase() ?? "";
+    if (refused || finalMessage.stopReason !== "stop" || rawStop.includes("incomplete")) {
+      throw new ProviderProtocolError("invalid_response", t("protocol.error.outputTruncated"));
     }
     if (text.trim().length === 0) {
       throw new ProviderProtocolError("invalid_response", t("protocol.error.missingGeneratedText"));

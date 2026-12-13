@@ -1004,6 +1004,7 @@ test("preset translation: unset preset maxOutputTokens falls back to channel max
     id: "uuid-ds-flash",
     providerId: "ch-ds",
     modelKey: "deepseek-flash",
+    contextLimit: 1_000_000,
     maxTokens: 393_216,
     enabled: true,
   });
@@ -1050,4 +1051,81 @@ test("preset translation: unset preset maxOutputTokens falls back to channel max
   expect(app.texts()[0]).toBe("done");
   const body = JSON.parse(app.requests()[0]!.body ?? "{}") as { max_tokens?: number };
   expect(body.max_tokens).toBe(393_216);
+});
+test("preset translation: partial text is not committed when the model stops incomplete", async () => {
+  const partials: string[] = [];
+  const result = await translateWithPreset(
+    { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      resolveModelRequest: async (id) => makeReadyResolution(id, "gpt-4.1"),
+      onText: (text) => partials.push(text),
+      streamText: async (_conn, _req, options) => {
+        options.onText("半");
+        throw new ProviderProtocolError("invalid_response", t("protocol.error.outputTruncated"));
+      },
+    },
+  );
+  expect(result).toMatchObject({
+    ok: false,
+    error: t("protocol.error.outputTruncated"),
+  });
+  expect(partials).toEqual(["半"]);
+});
+test("preset translation app: a length-stopped reply is not returned as a successful translation", async () => {
+  const channel = makeChannel({
+    id: "ch-length",
+    presetId: "openai",
+    displayName: "Length",
+    adapterId: "openai-compatible",
+    baseUrl: "https://length.example.com/v1",
+    hasCredential: true,
+    enabled: true,
+  });
+  const model = makeModel({
+    id: "m-length",
+    providerId: "ch-length",
+    modelKey: "gpt-4.1",
+    enabled: true,
+  });
+  const preset = makePreset({
+    engine: {
+      kind: "ai",
+      modelIds: ["m-length"],
+      temperature: null,
+      maxOutputTokens: null,
+      templates: [
+        {
+          id: "tpl-default",
+          name: "Default",
+          systemTemplate: "From {{source_language}} to {{target_language}}",
+          userTemplate: "{{text}}",
+        },
+      ],
+      defaultTemplateId: "tpl-default",
+    },
+  });
+  const seed = makeSeedStorage({
+    channels: [channel],
+    models: [model],
+    credentials: { "ch-length": "sk-length" },
+  });
+  seed[PRESETS_STORAGE_KEY] = JSON.stringify({ version: 1, items: [preset] });
+  const app = await open("./__tests__/translate-app.tsx", {
+    platform: "windows",
+    storage: seed,
+    network: {
+      "POST https://length.example.com/v1/chat/completions": {
+        status: 200,
+        body: {
+          choices: [{ message: { content: "半" }, finish_reason: "length" }],
+        },
+      },
+    },
+  });
+  await app.waitUntil(() => app.texts()[0] !== "running");
+  expect(app.texts()[0]).toBe("done");
+  const result = JSON.parse(app.texts()[1]!) as { ok: boolean; error?: string };
+  expect(result.ok).toBe(false);
+  expect(result.error).toBe(t("protocol.error.outputTruncated"));
+  expect(app.requests()).toHaveLength(1);
 });

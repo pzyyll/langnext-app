@@ -93,3 +93,25 @@ test("gemini Interactions is rejected for Agent tools before any request", () =>
   ).toThrow(t("models.error.unsupportedProtocol"));
   expect(called).toBe(false);
 });
+test("gemini Interactions rejects a non-completed interaction after partial text", async () => {
+  const fetchImpl: FetchLike = async () =>
+    eventResponse([
+      JSON.stringify({ event_type: "step.start", index: 0, step: { type: "model_output" } }),
+      JSON.stringify({ event_type: "step.delta", index: 0, delta: { type: "text", text: "Par" } }),
+      JSON.stringify({
+        event_type: "interaction.completed",
+        interaction: { status: "incomplete", steps: [] },
+      }),
+    ]);
+  const client = createAiClient({
+    registry: aiRegistry,
+    http: createJsonHttpClient({ fetchImpl }),
+    fetchImpl,
+  });
+  await expect(
+    client.generateText(
+      { providerTypeId: "gemini", protocolId: "gemini", baseUrl: null, credential: "AIza-gem" },
+      { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi" },
+    ),
+  ).rejects.toMatchObject({ kind: "invalid_response" });
+});

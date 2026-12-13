@@ -1378,7 +1378,7 @@ test("text generation: Chat image requests use Pi and the injected fetch", async
     },
   ]);
 });
-test("text generation: Responses refusals and incomplete replies keep their text", async () => {
+test("text generation: a Responses refusal is rejected", async () => {
   const refusal = createBuiltInHarness(async () =>
     rawResponsesSse([
       {
@@ -1397,19 +1397,25 @@ test("text generation: Responses refusals and incomplete replies keep their text
           content: [{ type: "refusal", refusal: "Cannot answer" }],
         },
       },
-      {
-        type: "response.completed",
-        response: { id: "resp_1", status: "completed", output: [] },
-      },
+      { type: "response.completed", response: { id: "resp_1", status: "completed", output: [] } },
     ]),
   );
-  expect(
-    await refusal.client.generateText(
-      { providerTypeId: "openai", protocolId: "openai-responses", baseUrl: null, credential: "sk" },
-      { modelId: "gpt-4.1", system: "", user: "Hello" },
-    ),
-  ).toBe("Cannot answer");
+  await expectClientError(
+    () =>
+      refusal.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-responses",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "", user: "Hello" },
+      ),
+    { kind: "invalid_response", message: t("protocol.error.outputTruncated") },
+  );
+});
 
+test("text generation: an incomplete Responses reply is rejected", async () => {
   const incomplete = createBuiltInHarness(async () =>
     rawResponsesSse([
       {
@@ -1436,14 +1442,20 @@ test("text generation: Responses refusals and incomplete replies keep their text
       },
     ]),
   );
-  expect(
-    await incomplete.client.generateText(
-      { providerTypeId: "openai", protocolId: "openai-responses", baseUrl: null, credential: "sk" },
-      { modelId: "gpt-4.1", system: "", user: "Hello" },
-    ),
-  ).toBe("Par");
+  await expectClientError(
+    () =>
+      incomplete.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-responses",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "", user: "Hello" },
+      ),
+    { kind: "invalid_response", message: t("protocol.error.outputTruncated") },
+  );
 });
-
 test("text generation: a Responses stream without a terminal event is rejected", async () => {
   const harness = createBuiltInHarness(async () =>
     rawResponsesSse([
@@ -1929,4 +1941,163 @@ test("ai client: official Pi facts fill discovery fields the catalog does not de
       capabilities: { text: true, image: true, pdf: false, video: false },
     },
   ]);
+});
+test("text generation: truncated replies are rejected on every supported wire", async () => {
+  const cases = [
+    {
+      name: "Chat",
+      input: {
+        providerTypeId: "openai",
+        protocolId: "openai-compatible",
+        baseUrl: null,
+        credential: "sk",
+      } as AiClientInput,
+      modelId: "gpt-4.1",
+      response: () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/event-stream" },
+        json: async () => ({}),
+        body: sseBody([
+          JSON.stringify({ choices: [{ delta: { content: "Par" }, finish_reason: "length" }] }),
+          "[DONE]",
+        ]),
+      }),
+    },
+    {
+      name: "Anthropic",
+      input: {
+        providerTypeId: "anthropic",
+        protocolId: "anthropic",
+        baseUrl: null,
+        credential: "sk",
+      } as AiClientInput,
+      modelId: "claude-haiku",
+      response: () =>
+        rawResponsesSse([
+          {
+            type: "message_start",
+            message: {
+              id: "m",
+              type: "message",
+              role: "assistant",
+              content: [],
+              stop_reason: null,
+              stop_sequence: null,
+              usage: { input_tokens: 1, output_tokens: 0 },
+            },
+          },
+          { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+          { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Par" } },
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "max_tokens", stop_sequence: null },
+            usage: { output_tokens: 1 },
+          },
+          { type: "message_stop" },
+        ]),
+    },
+    {
+      name: "Gemini",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini-v1beta",
+        baseUrl: null,
+        credential: "AIza",
+      } as AiClientInput,
+      modelId: "gemini-2.5-flash",
+      response: () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/event-stream" },
+        json: async () => ({}),
+        body: sseBody([
+          JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: "Par" }], role: "model" },
+                finishReason: "MAX_TOKENS",
+                index: 0,
+              },
+            ],
+          }),
+        ]),
+      }),
+    },
+  ];
+
+  for (const item of cases) {
+    const harness = createBuiltInHarness(async () => item.response());
+    await expectClientError(
+      () =>
+        harness.client.generateText(item.input, {
+          modelId: item.modelId,
+          system: "Sys",
+          user: "Hi",
+        }),
+      { kind: "invalid_response", message: t("protocol.error.outputTruncated") },
+    );
+  }
+});
+
+test("text generation: a buffered Responses incomplete reply is rejected", async () => {
+  const harness = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "application/json" },
+    json: async () => ({
+      status: "incomplete",
+      incomplete_details: { reason: "max_output_tokens" },
+      output: [
+        {
+          type: "message",
+          content: [{ type: "output_text", text: "Par" }],
+        },
+      ],
+    }),
+  }));
+  await expectClientError(
+    () =>
+      harness.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-responses",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "Sys", user: "Hi" },
+      ),
+    { kind: "invalid_response", message: t("protocol.error.outputTruncated") },
+  );
+});
+
+test("text generation: a buffered Responses refusal is rejected", async () => {
+  const harness = createBuiltInHarness(async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "application/json" },
+    json: async () => ({
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          content: [{ type: "refusal", refusal: "Cannot answer" }],
+        },
+      ],
+    }),
+  }));
+  await expectClientError(
+    () =>
+      harness.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-responses",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "Sys", user: "Hi" },
+      ),
+    { kind: "invalid_response", message: t("protocol.error.outputTruncated") },
+  );
 });
