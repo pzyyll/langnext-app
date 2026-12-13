@@ -35,3 +35,52 @@
 - 该验证使用临时桌面入口和本地代理；应用通用 OpenAI-compatible 通道仍不会发送 `x-opencode-session`，因此不等于正式渠道可直接使用。临时入口、代理和日志已删除，不写入仓库。
 - 真实供应商费用、样本和平台授权未扩展；macOS 打包未执行，发布验收仍缺 macOS。
 - 不能把独立 Node SDK 演示或离线 mock 记为实机通过。
+## 修复复验（2026-12-13，pi-ai 模型配置修复）
+
+依据 `docs/plans/2026-12-13-pi-ai-fix-plan.md`；本节只追加，不覆盖上方原记录。
+
+### 提交
+
+- `205bd745` `fix(ai): honor saved model facts and thinking levels`：Pi 事实优先、官方委托转发有效模型、思考等级运行时与五协议载荷。
+- `e80a2349` `feat(models): edit and persist reasoning levels`：模型编辑器等级开关/自定义表/持久化/本地化。
+- `bade20fb` `feat(presets): bind reasoning levels per model`：预设主/备模型独立稀疏等级、清理与校验。
+- `4d1b1a73` `test(document-translation): cover truncation recovery`：文档截断真实 SSE、恢复与私密翻译验收。
+
+### 命令与结果
+
+- `mise run verify-fast`：通过（格式、lint、TS/native 类型检查）。
+- `mise run test`：**1517 tests：1503 passed，0 failed，14 skipped**（5m 16s）。
+- 定向：`thinking-levels.test.ts` 5、`client.test.ts` 59、`pi-model.test.ts` 9、`agent/model.test.ts` 15、`translate.test.ts` 20、`models.test.tsx` 13、`storage.test.ts` 7、`presets.test.tsx` 30、`presets/store.test.ts` 26、`presets/storage-ui.test.ts` 7、`recovery.test.ts` 7、`private-translation.test.ts` 18、`probe.test.ts` 2、`local-text-job.test.ts` 8。
+- Windows：`mise run package -- --target windows` 通过；ZIP `53,690,955` B，安装器 `37,729,639` B。
+- 桌面：模型编辑器 12/13 通过；唯一失败是既有“重排写入失败”用例在 `--target windows` 下不支持 `modules` 替身（错误明确要求无 `--target`），与本轮改动无关。预设紧凑暗色/中文/减少动画用例、每模型等级用例在 Windows 桌面通过。
+- macOS：按用户要求跳过，未验证；不能写成通过。
+
+### 初始化与再同步
+
+- 同一 `deepseek-v4-pro` 同时存在于远程目录、Pi 内置和 models.dev 时，发现与 `resolveModelFacts()` 均取 Pi 内置事实（1,000,000 ctx / 384,000 out / `off,high,max`），不把 Pi 全目录加为可用模型。
+- Pi 未命中时取 models.dev；两者均无时只保留远程明确值/文本能力。同名自定义网关不命中 Pi 官方渠道，保留 models.dev 事实。
+- 远程列表中的模型在 Pi 事实完整时不再请求 models.dev；渠道测试同步改为 0 次。
+- 再同步已有模型保留本地 ID、名称、启用、协议、能力、上下文/输出上限和等级快照，只更新远程展示名、同步状态与 `lastSeenAt`；远程能力反转、上限改为 999,000/9,999 时保存值不变。
+- 手工模型与远程同 ID 再同步不重复、不改成远程来源，保留手工能力/上限。
+
+### 编辑器与预设
+
+- 自定义关闭：隐藏表格，运行时使用 Pi 内置快照；首次开启复制内置行，之后恢复自定义表；删除行不回填；取消不落盘；保存失败保留草稿。
+- 自定义空值表示“按 Pi 原生映射转换”，运行时有效等级保留该档、映射表省略空值；`null` 表示隐藏该档。
+- 预设按 `ProviderModel.id` 稀疏保存；主模型与每个 fallback 独立下拉，初值 Default；重排/换模型/删除保持对应；失效档回 Default 并在保存时清理。
+- 指纹按 `modelIds` 顺序纳入等级；仅键顺序不同不改变指纹，等级值改变会改变指纹。
+
+### 出站字段与上限
+
+- Default：五协议矩阵均无 `reasoning_effort`/`reasoning`/`thinking`/`thinkingConfig` 等控制字段；显式等级不被 `withPayloadPolicy()` 剥离。
+- DeepSeek Chat：`medium -> high` 发送 `thinking.type=enabled` + `reasoning_effort=high`；显式 off 发送 `thinking.type=disabled`；Default 两者均无。
+- Responses：显式档 `reasoning.effort`；off `effort=none`；Default 无 `reasoning`。Anthropic：显式档 `thinking.type=enabled`；off/Default 均不发送 `thinking`（省略即关闭）。Gemini GenerateContent：显式档有 `thinkingConfig`，off `thinkingBudget:0`，Default 无。Interactions：显式档 `generation_config.thinking_level`，off `thinking_budget:0`。
+- 官方 Anthropic `claude-haiku-4-5` 保存 `contextLimit:12000,maxTokens:512` 时实际出站 `max_tokens=512`；未指定请求上限为 512，显式请求上限 128 为 128；未修改的官方基线为 64,000；自定义模型同为 512。
+- Agent 两个实例 512/256 交替发送 `[512,256,512]`，无跨实例泄漏；官方 URL 与 `anthropic-version` 保持。
+- 文档：截断预设首轮 `ok:false,code=incomplete`，不提交、不渲染；重开恢复后只重译未提交段；私密翻译截断不返回 bytes，重试只渲染一次完整两段。
+
+### 限制
+
+- 等级 API 参数值当前只做单 token/非 JSON 片段校验，未按供应商枚举或预算做协议级校验；本轮未扩展该约束。
+- `reasoning=false` 的模型在编辑器中仍可打开自定义表，但有效档位为空，预设只有 Default；产品语义未改。
+- 桌面截图由 Windows 真实窗口测试覆盖最小视口/暗色/减少动画，但未另存图片；未做 macOS 桌面核对。
