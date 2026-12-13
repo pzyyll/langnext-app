@@ -7,7 +7,6 @@ import type {
   ProtocolDefinition,
   RequestOperation,
   ResolvedRequestTarget,
-  StreamContext,
   TextGenerationRequest,
 } from "../../contracts/protocol";
 import {
@@ -15,13 +14,11 @@ import {
   isPlainObject,
   logProtocolRejection,
   normalizeCredential,
-  parseEventPayload,
   requireCompleteOutput,
   requireGeneratedText,
   requireModelId,
 } from "../shared";
 import {
-  classifyGeminiError,
   geminiCatalogTarget,
   geminiRoot,
   listGeminiModels,
@@ -241,101 +238,6 @@ export function geminiInteractionsImageBody(
   return body;
 }
 
-/** Streams text from the Interactions SSE route and requires `interaction.completed`. */
-async function streamInteractionsText(
-  target: ResolvedRequestTarget,
-  request: TextGenerationRequest,
-  context: StreamContext,
-): Promise<string> {
-  const modelOutputSteps = new Set<number>();
-  let sawCompleted = false;
-  let text = "";
-
-  const appendText = (chunk: string) => {
-    if (chunk.length === 0) return;
-    text += chunk;
-    context.onText(text);
-  };
-
-  await context.http.postEventStream(target, geminiInteractionsBody(request, true), {
-    signal: context.signal,
-    timeoutMs: context.timeoutMs,
-    redirect: "error",
-    onEvent: (data) => {
-      const payload = parseEventPayload(data);
-      if (!payload) return;
-
-      const eventType = typeof payload.event_type === "string" ? payload.event_type : null;
-      if (!eventType) {
-        if (payload.type === "error" || isPlainObject(payload.error)) {
-          throw new ProviderProtocolError(
-            "invalid_response",
-            t("protocol.error.streamInterrupted"),
-          );
-        }
-        // A gateway or server returning a complete buffered Interaction still enforces status checks.
-        if (
-          payload.object === "interaction" ||
-          Array.isArray(payload.steps) ||
-          typeof payload.status === "string"
-        ) {
-          appendText(extractCompletedInteractionText(payload, request.modelId));
-          sawCompleted = true;
-        }
-        return;
-      }
-
-      if (eventType === "error") {
-        logProtocolRejection(
-          { protocol: "gemini", model: request.modelId, reason: "stream_error_event" },
-          payload,
-        );
-        throw new ProviderProtocolError("invalid_response", t("protocol.error.streamInterrupted"));
-      }
-      if (eventType === "step.start" && isPlainObject(payload.step)) {
-        const index = typeof payload.index === "number" ? payload.index : null;
-        if (payload.step.type === "model_output") {
-          if (index !== null) modelOutputSteps.add(index);
-          appendText(interactionStepTextParts(payload.step).join(""));
-        } else if (index !== null) {
-          modelOutputSteps.delete(index);
-        }
-        return;
-      }
-      if (eventType === "step.stop" && typeof payload.index === "number") {
-        modelOutputSteps.delete(payload.index);
-        return;
-      }
-      if (
-        eventType === "step.delta" &&
-        typeof payload.index === "number" &&
-        modelOutputSteps.has(payload.index) &&
-        isPlainObject(payload.delta) &&
-        payload.delta.type === "text" &&
-        typeof payload.delta.text === "string"
-      ) {
-        appendText(payload.delta.text);
-        return;
-      }
-      if (eventType === "interaction.completed") {
-        if (!isPlainObject(payload.interaction)) {
-          throw invalidInteraction();
-        }
-        requireCompletedInteraction(payload.interaction, request.modelId);
-        if (text.length === 0 && Array.isArray(payload.interaction.steps)) {
-          appendText(interactionModelOutputParts(payload.interaction).join(""));
-        }
-        sawCompleted = true;
-      }
-    },
-  });
-
-  if (!sawCompleted) {
-    throw new ProviderProtocolError("invalid_response", t("protocol.error.streamInterrupted"));
-  }
-  return requireGeneratedText([text]);
-}
-
 /**
  * Gemini API wire protocol. It always targets the Interactions API, whatever root the
  * connection uses: a relay must forward that API, and the legacy `generateContent` surface
@@ -374,53 +276,5 @@ export const geminiProtocol: ProtocolDefinition = {
 
   async listModels(connection: ProtocolConnection, context: ProtocolContext) {
     return listGeminiModels(connection, context);
-  },
-
-  async generateText(
-    connection: ProtocolConnection,
-    request: TextGenerationRequest,
-    context: ProtocolContext,
-  ): Promise<string> {
-    const target = geminiProtocol.resolveTarget(connection, {
-      kind: "model",
-      modelId: request.modelId,
-    });
-    const payload = await context.http.postJson(target, geminiInteractionsBody(request, false), {
-      signal: context.signal,
-      timeoutMs: context.timeoutMs,
-      redirect: "error",
-      classifyErrorResponse: (status, body) => classifyGeminiError(status, body, request),
-    });
-    return extractCompletedInteractionText(payload, request.modelId);
-  },
-
-  async generateTextFromImage(
-    connection: ProtocolConnection,
-    request: ImageTextGenerationRequest,
-    context: ProtocolContext,
-  ): Promise<string> {
-    const target = geminiProtocol.resolveTarget(connection, {
-      kind: "model",
-      modelId: request.modelId,
-    });
-    const payload = await context.http.postJson(target, geminiInteractionsImageBody(request), {
-      signal: context.signal,
-      timeoutMs: context.timeoutMs,
-      redirect: "error",
-    });
-    return extractCompletedInteractionText(payload, request.modelId);
-  },
-
-  async streamText(
-    connection: ProtocolConnection,
-    request: TextGenerationRequest,
-    context: StreamContext,
-  ): Promise<string> {
-    const target = geminiProtocol.resolveTarget(connection, {
-      kind: "model",
-      modelId: request.modelId,
-      stream: true,
-    });
-    return streamInteractionsText(target, request, context);
   },
 };

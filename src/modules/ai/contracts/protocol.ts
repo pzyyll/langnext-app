@@ -116,22 +116,4 @@ export interface ProtocolDefinition {
     connection: ProtocolConnection,
     context: ProtocolContext,
   ): Promise<RemoteModelRecord[]>;
-  /** @deprecated Generation is routed through Pi; retained for protocol-level compatibility tests. */
-  generateText?(
-    connection: ProtocolConnection,
-    request: TextGenerationRequest,
-    context: ProtocolContext,
-  ): Promise<string>;
-  /** @deprecated Generation is routed through Pi. */
-  generateTextFromImage?(
-    connection: ProtocolConnection,
-    request: ImageTextGenerationRequest,
-    context: ProtocolContext,
-  ): Promise<string>;
-  /** @deprecated Generation is routed through Pi. */
-  streamText?(
-    connection: ProtocolConnection,
-    request: TextGenerationRequest,
-    context: StreamContext,
-  ): Promise<string>;
 }
