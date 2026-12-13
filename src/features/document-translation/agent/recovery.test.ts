@@ -1,10 +1,12 @@
 import type { HttpRequestInit, HttpResponseLike } from "../../../services/http";
-import { expect, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import fs from "fs/promises";
 import { initializeAiModules } from "../../../app/ai-setup";
 import type { LanguageId } from "../../../framework/languages";
+import { makeChannel, makeModel, makeSeedStorage } from "../../models/__tests__/fixtures";
 import { openAgentStorage } from "../../../modules/agent/sqlite";
-import type { TranslationPreset } from "../../presets/types";
+import { PRESETS_STORAGE_KEY } from "../../presets/store";
+import type { AiPresetEngine, TranslationPreset } from "../../presets/types";
 import {
   documentTaskId,
   modelFingerprint,
@@ -78,8 +80,8 @@ function jsonResponse(value: unknown): HttpResponseLike {
   };
 }
 
-function toolRound(segmentId: string): HttpResponseLike {
-  return sse([
+function toolPayloads(segmentId: string): string[] {
+  return [
     JSON.stringify({
       choices: [
         {
@@ -98,15 +100,23 @@ function toolRound(segmentId: string): HttpResponseLike {
     }),
     JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }),
     "[DONE]",
-  ]);
+  ];
+}
+
+function toolRound(segmentId: string): HttpResponseLike {
+  return sse(toolPayloads(segmentId));
+}
+
+function answerPayloads(text = "done"): string[] {
+  return [
+    JSON.stringify({ choices: [{ delta: { content: text } }] }),
+    JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }),
+    "[DONE]",
+  ];
 }
 
 function answerRound(): HttpResponseLike {
-  return sse([
-    JSON.stringify({ choices: [{ delta: { content: "done" } }] }),
-    JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }),
-    "[DONE]",
-  ]);
+  return sse(answerPayloads());
 }
 
 function installBoundary(
@@ -182,6 +192,31 @@ test("recovery fingerprints ignore credentials and cover the configuration", () 
   );
   expect(modelFingerprint({ ...model, modelId: "other" })).not.toBe(modelFingerprint(model));
   expect(presetFingerprint(preset)).toBe(presetFingerprint({ ...preset, name: "Renamed" }));
+  const aiPreset: TranslationPreset = {
+    ...preset,
+    engine: {
+      kind: "ai",
+      modelIds: ["m1", "m2"],
+      thinkingLevelsByModelId: { m1: "high", m2: "low" },
+      temperature: null,
+      maxOutputTokens: null,
+      templates: [{ id: "t", name: "T", systemTemplate: "S", userTemplate: "U" }],
+      defaultTemplateId: "t",
+    },
+  };
+  const aiEngine = aiPreset.engine as AiPresetEngine;
+  expect(presetFingerprint(aiPreset)).not.toBe(
+    presetFingerprint({
+      ...aiPreset,
+      engine: { ...aiEngine, thinkingLevelsByModelId: { m1: "high", m2: "max" } },
+    }),
+  );
+  expect(presetFingerprint(aiPreset)).toBe(
+    presetFingerprint({
+      ...aiPreset,
+      engine: { ...aiEngine, thinkingLevelsByModelId: { m2: "low", m1: "high" } },
+    }),
+  );
   expect(sourceFingerprint(BYTES)).not.toBe(sourceFingerprint(new TextEncoder().encode("other")));
 });
 
@@ -386,5 +421,189 @@ test("recovery: memory state without a durable task is not adopted", async () =>
     }
   } finally {
     await removeDatabase(path);
+  }
+});
+
+const TRUNCATION_DATABASE_KEY = "tests.document-translation.truncationDatabase";
+const TRUNCATION_AGENT_BASE_URL = "https://truncation-agent.example.test/v1";
+const TRUNCATION_AGENT_URL = `${TRUNCATION_AGENT_BASE_URL}/chat/completions`;
+const TRUNCATION_PRESET_BASE_URL = "https://truncation-preset.example.test/v1";
+const TRUNCATION_PRESET_URL = `${TRUNCATION_PRESET_BASE_URL}/chat/completions`;
+const TRUNCATION_FIRST = "The first truncation paragraph.";
+const TRUNCATION_SECOND = "The second truncation paragraph.";
+const TRUNCATION_BYTES = new TextEncoder().encode(`${TRUNCATION_FIRST}\n\n${TRUNCATION_SECOND}\n`);
+const TRUNCATION_COMPLETE = "第一段完整译文。";
+const TRUNCATION_PARTIAL = "第一段未完成的译文";
+
+function stubSse(payloads: readonly string[]) {
+  return {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+    body: payloads.map((payload) => `data: ${payload}\n\n`).join(""),
+  };
+}
+
+function translationPayloads(text: string, finishReason: "length" | "stop"): string[] {
+  return [
+    JSON.stringify({
+      id: "truncation",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: "translation-model",
+      choices: [{ index: 0, delta: { role: "assistant", content: text }, finish_reason: null }],
+    }),
+    JSON.stringify({
+      id: "truncation",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: "translation-model",
+      choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+    }),
+    "[DONE]",
+  ];
+}
+
+function agentReply(request: { body?: string | null }) {
+  const body = JSON.parse(request.body ?? "{}") as { messages?: Array<{ role?: string }> };
+  const last = body.messages?.[body.messages.length - 1];
+  return last?.role === "tool" ? stubSse(answerPayloads()) : stubSse(toolPayloads("s1"));
+}
+
+test("recovery: a truncated preset reply is not committed and resuming translates it again", async () => {
+  const databasePath = `${process.dataDir ?? "target/agent-test-data"}/agent-truncation/truncation-${crypto.randomUUID()}.sqlite3`;
+  let presetCalls = 0;
+  try {
+    const agentChannel = makeChannel({
+      id: "channel-truncation-agent",
+      displayName: "Truncation agent",
+      adapterId: "openai-compatible",
+      baseUrl: TRUNCATION_AGENT_BASE_URL,
+    });
+    const translationChannel = makeChannel({
+      id: "channel-truncation-translation",
+      displayName: "Truncation translation",
+      adapterId: "openai-compatible",
+      baseUrl: TRUNCATION_PRESET_BASE_URL,
+    });
+    const agent = makeModel({
+      id: "model-truncation-agent",
+      providerId: agentChannel.id,
+      modelKey: "agent-model",
+      sourceAdapterId: "openai-compatible",
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 128_000,
+      maxTokens: 8_192,
+      enabled: true,
+    });
+    const translation = makeModel({
+      id: "model-truncation-translation",
+      providerId: translationChannel.id,
+      modelKey: "translation-model",
+      sourceAdapterId: "openai-compatible",
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 128_000,
+      maxTokens: 8_192,
+      enabled: true,
+    });
+    const truncationPreset: TranslationPreset = {
+      id: "preset-truncation",
+      name: "Truncation preset",
+      enabled: true,
+      createdAt: "2026-12-13T00:00:00.000Z",
+      updatedAt: "2026-12-13T00:00:00.000Z",
+      engine: {
+        kind: "ai",
+        modelIds: [translation.id],
+        temperature: null,
+        maxOutputTokens: null,
+        templates: [
+          {
+            id: "truncation-template",
+            name: "Truncation",
+            systemTemplate: "Translate from {{source_language}} to {{target_language}}.",
+            userTemplate: "{{text}}",
+          },
+        ],
+        defaultTemplateId: "truncation-template",
+      },
+    };
+    const seed = makeSeedStorage({
+      channels: [agentChannel, translationChannel],
+      models: [agent, translation],
+      credentials: {
+        [agentChannel.id]: "sk-truncation-agent",
+        [translationChannel.id]: "sk-truncation-translation",
+      },
+      extra: {
+        [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [truncationPreset] }),
+        [TRUNCATION_DATABASE_KEY]: databasePath,
+      },
+    });
+
+    const app = await open("./__tests__/truncation-app.tsx", {
+      platform: "windows",
+      storage: seed,
+      network: {
+        [`POST ${TRUNCATION_AGENT_URL}`]: agentReply,
+        [`POST ${TRUNCATION_PRESET_URL}`]: () => {
+          presetCalls += 1;
+          return stubSse(
+            presetCalls === 1
+              ? translationPayloads(TRUNCATION_PARTIAL, "length")
+              : translationPayloads(TRUNCATION_COMPLETE, "stop"),
+          );
+        },
+      },
+    });
+    await app.waitUntil(() => app.enabled("id:truncation-start"));
+    expect(app.requests()).toHaveLength(0);
+
+    await app.press("id:truncation-start");
+    await app.waitUntil(() => app.texts().some((text) => text.startsWith("first:")));
+    expect(app.texts().find((text) => text.startsWith("first:"))).toBe(
+      "first:ok=false,cancelled=false,code=incomplete",
+    );
+    const firstTranslations = app
+      .requests()
+      .filter((request) => request.url === TRUNCATION_PRESET_URL);
+    expect(firstTranslations).toHaveLength(1);
+    expect(firstTranslations[0]!.body).toContain(TRUNCATION_FIRST);
+    expect(firstTranslations[0]!.body).not.toContain(TRUNCATION_SECOND);
+    expect(presetCalls).toBe(1);
+
+    const afterFirst = await openAgentStorage(databasePath);
+    try {
+      const journal = new SqliteTranslationJournal(
+        afterFirst.database,
+        documentTaskId(sourceFingerprint(TRUNCATION_BYTES)),
+      );
+      expect(await journal.committed("s1")).toBeNull();
+      expect(await journal.unknownSegments()).toEqual([]);
+    } finally {
+      await afterFirst.close();
+    }
+
+    await app.press("id:truncation-resume");
+    await app.waitUntil(() => app.texts().some((text) => text.startsWith("resume:")));
+    expect(app.texts().find((text) => text.startsWith("resume:"))).toBe("resume:ok=true,count=1");
+    expect(presetCalls).toBe(2);
+    expect(app.requests().filter((request) => request.url === TRUNCATION_PRESET_URL)).toHaveLength(
+      2,
+    );
+
+    const afterResume = await openAgentStorage(databasePath);
+    try {
+      const journal = new SqliteTranslationJournal(
+        afterResume.database,
+        documentTaskId(sourceFingerprint(TRUNCATION_BYTES)),
+      );
+      expect(await journal.committed("s1")).toBe(TRUNCATION_COMPLETE);
+      expect(await journal.committed("s2")).toBeNull();
+      expect(await journal.unknownSegments()).toEqual([]);
+    } finally {
+      await afterResume.close();
+    }
+  } finally {
+    await removeDatabase(databasePath);
   }
 });

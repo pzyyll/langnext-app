@@ -3,8 +3,10 @@ import { initializeAiModules } from "../../app/ai-setup";
 import { getLanguageLabel } from "../../framework/languages";
 import type { FetchLike, HttpResponseLike } from "../../services/http";
 import { logLevel, setLogLevel } from "../../services/log";
+import type { LanguageDetectionSnapshot } from "../language-detection/preferences";
 import type { TranslationPreset } from "../presets/types";
 import { translateWithPreset, type TranslateWithPresetOptions } from "../quick-translate/translate";
+import { createLocalTextJob, type LocalTextJobProgress } from "./local-text-job";
 
 initializeAiModules();
 
@@ -299,6 +301,28 @@ const translatedEvents = (text = TRANSLATION): string[] => [
   "[DONE]",
 ];
 
+const truncatedEvents = (text: string): string[] => [
+  JSON.stringify({
+    id: "1",
+    object: "chat.completion.chunk",
+    created: 1,
+    model: "selected-model",
+    choices: [{ index: 0, delta: { role: "assistant", content: text }, finish_reason: null }],
+  }),
+  JSON.stringify({
+    id: "1",
+    object: "chat.completion.chunk",
+    created: 1,
+    model: "selected-model",
+    choices: [{ index: 0, delta: {}, finish_reason: "length" }],
+  }),
+  "[DONE]",
+];
+
+function detection(): LanguageDetectionSnapshot {
+  return { detectors: [], nativeLanguage: "zh", preferredTranslationLanguage: "en" };
+}
+
 test("document private translation: AI uses the selected template, streams, and hides its endpoint and payload", async () => {
   const logs = captureLogs();
   const partials: string[] = [];
@@ -474,6 +498,118 @@ test("document private translation: ordinary Google Web keeps its existing endpo
     expect(logs.text).toContain("translate.googleapis.com/translate_a/t?client=gtx&sl=en&tl=zh-CN");
     expect(logs.text).not.toContain(SOURCE);
     expect(logs.text).not.toContain(TRANSLATION);
+  } finally {
+    logs.restore();
+  }
+});
+
+const FIRST_SEGMENT = "First private segment.";
+const SECOND_SEGMENT = "Second private segment.";
+const FIRST_SEGMENT_TRANSLATION = "第一段完整译文";
+const SECOND_SEGMENT_TRANSLATION = "第二段完整译文";
+const TRUNCATED_SEGMENT_TRANSLATION = "第二段半截";
+
+test("document private translation: a truncated segment is not rendered and retry translates only it", async () => {
+  const logs = captureLogs();
+  const sources: string[] = [];
+  const forwarded: Array<{ privacy?: string; signal?: AbortSignal }> = [];
+  const progress: LocalTextJobProgress[] = [];
+  const renders: Array<Array<{ id: string; text: string }>> = [];
+  const encoder = new TextEncoder();
+  let calls = 0;
+  try {
+    await withBoundary(
+      async () => {
+        calls += 1;
+        if (calls === 1) return eventResponse(translatedEvents(FIRST_SEGMENT_TRANSLATION));
+        if (calls === 2) return eventResponse(truncatedEvents(TRUNCATED_SEGMENT_TRANSLATION));
+        return eventResponse(translatedEvents(SECOND_SEGMENT_TRANSLATION));
+      },
+      async (requests) => {
+        const job = createLocalTextJob({
+          native: {
+            prepare: async () => ({
+              status: "ready",
+              handle: 21,
+              segments: [
+                { id: "p1", text: FIRST_SEGMENT },
+                { id: "p2", text: SECOND_SEGMENT },
+              ],
+            }),
+            render: async (_handle, translations) => {
+              renders.push(translations);
+              return { status: "ready", bytes: encoder.encode("rendered") };
+            },
+            release: () => {},
+          },
+          translate: (input, options) => {
+            sources.push(input.sourceText);
+            forwarded.push({ privacy: options?.privacy, signal: options?.signal });
+            return translateWithPreset(input, {
+              ...options,
+              resolveModelRequest: async (id) => resolution(id, "selected-model"),
+            });
+          },
+          onProgress: (entry) => progress.push(entry),
+        });
+
+        const first = await job.start({
+          name: "private.txt",
+          bytes: encoder.encode(`${FIRST_SEGMENT}\n\n${SECOND_SEGMENT}`),
+          preset: aiPreset(),
+          sourceLanguage: "en",
+          targetLanguage: "zh",
+          detection: detection(),
+        });
+        expect(first).toMatchObject({
+          ok: false,
+          cancelled: false,
+          code: "translation",
+          retryable: true,
+        });
+        expect("bytes" in first).toBe(false);
+        expect(sources).toEqual([FIRST_SEGMENT, SECOND_SEGMENT]);
+        expect(forwarded.every((entry) => entry.privacy === "document")).toBe(true);
+        expect(forwarded.every((entry) => entry.signal !== undefined)).toBe(true);
+        expect(requests).toHaveLength(2);
+        expect(renders).toHaveLength(0);
+        expect(progress.some((entry) => entry.stage === "render")).toBe(false);
+        expect(
+          progress.some(
+            (entry) => entry.stage === "translate" && entry.completedParts === entry.totalParts,
+          ),
+        ).toBe(false);
+
+        const second = await job.retry();
+        expect(sources).toEqual([FIRST_SEGMENT, SECOND_SEGMENT, SECOND_SEGMENT]);
+        expect(requests).toHaveLength(3);
+        expect(second.ok).toBe(true);
+        if (!second.ok) return;
+        expect(new TextDecoder().decode(second.bytes)).toBe("rendered");
+        expect(renders).toEqual([
+          [
+            { id: "p1", text: FIRST_SEGMENT_TRANSLATION },
+            { id: "p2", text: SECOND_SEGMENT_TRANSLATION },
+          ],
+        ]);
+        expect(
+          renders.flat().some((entry) => entry.text.includes(TRUNCATED_SEGMENT_TRANSLATION)),
+        ).toBe(false);
+        expect(progress.filter((entry) => entry.stage === "render")).toEqual([
+          { stage: "render", completedParts: 2, totalParts: 2 },
+        ]);
+      },
+    );
+    for (const marker of [
+      FIRST_SEGMENT,
+      SECOND_SEGMENT,
+      FIRST_SEGMENT_TRANSLATION,
+      SECOND_SEGMENT_TRANSLATION,
+      TRUNCATED_SEGMENT_TRANSLATION,
+      CREDENTIAL,
+    ]) {
+      expect(logs.text).not.toContain(marker);
+    }
   } finally {
     logs.restore();
   }
