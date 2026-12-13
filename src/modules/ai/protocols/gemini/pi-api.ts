@@ -63,7 +63,6 @@ function bodyFromContext(
     user: text,
     maxOutputTokens: options.maxTokens ?? null,
     temperature: options.temperature ?? null,
-    disableReasoning: "reasoning" in options && (options.reasoning as string | undefined) === "off",
   };
   return image
     ? geminiInteractionsImageBody({ ...request, image })

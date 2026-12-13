@@ -28,41 +28,6 @@ import {
 /** Current Gemini Interactions API revision pinned for `steps`-based payloads. */
 export const GEMINI_INTERACTIONS_API_REVISION = "2026-05-20";
 
-const INTERACTION_MINIMAL_THINKING_PATTERNS = [
-  /^gemini-3\.6-flash(?:-|$)/,
-  /^gemini-3\.5-flash-lite(?:-|$)/,
-  /^gemini-3\.1-flash-lite(?:-|$)/,
-  /^gemini-3-flash(?:-|$)/,
-  /^gemini-robotics-er-2(?:-|$)/,
-];
-
-const INTERACTION_LOW_THINKING_PATTERNS = [
-  /^gemini-2\.5-(?:flash|pro|flash-lite)(?:-|$)/,
-  /^gemini-3(?:\.\d+)?-(?:flash|pro)(?:-|$)/,
-  /^gemini-4-(?:argon|carbon|hydrogen|neon)(?:-|$)/,
-];
-
-const INTERACTION_UNSUPPORTED_THINKING_SUFFIX_RE = /(?:^|-)(?:tts|live|image)(?:-|$)/;
-
-/** Maps `disableReasoning` onto the lowest documented `thinking_level` each model accepts. */
-function interactionThinkingLevel(modelId: string): "minimal" | "low" | undefined {
-  const normalized = modelId
-    .trim()
-    .replace(/^models\//, "")
-    .toLowerCase();
-  if (!normalized) return undefined;
-  if (INTERACTION_MINIMAL_THINKING_PATTERNS.some((pattern) => pattern.test(normalized))) {
-    return "minimal";
-  }
-  if (INTERACTION_UNSUPPORTED_THINKING_SUFFIX_RE.test(normalized)) {
-    return undefined;
-  }
-  if (INTERACTION_LOW_THINKING_PATTERNS.some((pattern) => pattern.test(normalized))) {
-    return "low";
-  }
-  return undefined;
-}
-
 function invalidInteraction(): ProviderProtocolError {
   return new ProviderProtocolError("invalid_response", t("protocol.error.unexpectedShape"));
 }
@@ -162,25 +127,15 @@ export function extractCompletedInteractionText(
   return requireGeneratedText(parts);
 }
 
-function interactionsGenerationConfig(
-  request: {
-    temperature?: number | null;
-    maxOutputTokens?: number | null;
-    disableReasoning?: boolean;
-  },
-  modelId: string,
-): Record<string, unknown> | undefined {
+function interactionsGenerationConfig(request: {
+  temperature?: number | null;
+  maxOutputTokens?: number | null;
+}): Record<string, unknown> | undefined {
   const config: Record<string, unknown> = {};
   if (request.temperature !== null && request.temperature !== undefined) {
     config.temperature = request.temperature;
   }
   assignOptionalMaxTokens(config, "max_output_tokens", request.maxOutputTokens);
-  if (request.disableReasoning) {
-    const level = interactionThinkingLevel(modelId);
-    if (level) {
-      config.thinking_level = level;
-    }
-  }
   return Object.keys(config).length > 0 ? config : undefined;
 }
 
@@ -200,7 +155,7 @@ export function geminiInteractionsBody(
   if (request.system.trim().length > 0) {
     body.system_instruction = request.system;
   }
-  const generationConfig = interactionsGenerationConfig(request, modelId);
+  const generationConfig = interactionsGenerationConfig(request);
   if (generationConfig) {
     body.generation_config = generationConfig;
   }
@@ -231,7 +186,7 @@ export function geminiInteractionsImageBody(
   if (request.system.trim().length > 0) {
     body.system_instruction = request.system;
   }
-  const generationConfig = interactionsGenerationConfig(request, modelId);
+  const generationConfig = interactionsGenerationConfig(request);
   if (generationConfig) {
     body.generation_config = generationConfig;
   }

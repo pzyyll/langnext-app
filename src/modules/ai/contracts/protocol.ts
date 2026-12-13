@@ -21,8 +21,6 @@ export interface TextGenerationRequest {
   user: string;
   temperature?: number | null;
   maxOutputTokens?: number | null;
-  /** Asks the model to skip reasoning or thinking where the protocol can turn it off. */
-  disableReasoning?: boolean;
 }
 
 export interface ImageInput {

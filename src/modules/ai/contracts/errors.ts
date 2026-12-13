@@ -9,25 +9,15 @@ export type ProviderErrorKind =
   | "invalid_response"
   | "cancelled";
 
-/** Specific sub-classification for `invalid_request` failures. */
-export type InvalidRequestReason = "reasoning_unsupported";
-
 /** Structured error thrown across protocol, registry, and provider boundaries. */
 export class ProviderProtocolError extends Error {
   readonly kind: ProviderErrorKind;
   readonly status?: number;
-  readonly reason?: InvalidRequestReason;
 
-  constructor(
-    kind: ProviderErrorKind,
-    message: string,
-    status?: number,
-    reason?: InvalidRequestReason,
-  ) {
+  constructor(kind: ProviderErrorKind, message: string, status?: number) {
     super(message);
     this.name = "ProviderProtocolError";
     this.kind = kind;
     this.status = status;
-    this.reason = reason;
   }
 }

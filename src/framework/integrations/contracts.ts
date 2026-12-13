@@ -115,7 +115,6 @@ export interface HostTextRequest {
   system: string;
   user: string;
   maxOutputTokens?: number | null;
-  disableReasoning?: boolean;
 }
 
 export interface HostImageRequest {

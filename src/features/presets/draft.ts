@@ -12,7 +12,6 @@ export interface PresetDraft {
   fallbackModelIds: string[];
   temperatureText: string;
   maxOutputTokensText: string;
-  disableReasoning: boolean;
   templates: PromptTemplate[];
   defaultTemplateId: string;
   /** Replacement or new DeepL key typed in the editor; empty keeps a stored key. */
@@ -49,7 +48,6 @@ export function createEmptyDraft(engineKind: PresetEngine["kind"] = "ai"): Prese
     fallbackModelIds: [],
     temperatureText: "",
     maxOutputTokensText: "",
-    disableReasoning: true,
     templates: [
       {
         id: defaultTemplateId,
@@ -83,7 +81,6 @@ export function createDraftFromPreset(preset: TranslationPreset): PresetDraft {
     fallbackModelIds: ai ? ai.modelIds.slice(1) : [],
     temperatureText: ai ? formatTemperature(ai.temperature) : "",
     maxOutputTokensText: ai && ai.maxOutputTokens !== null ? String(ai.maxOutputTokens) : "",
-    disableReasoning: ai ? ai.disableReasoning : true,
     templates: ai ? ai.templates.map((tpl) => ({ ...tpl })) : [],
     defaultTemplateId: ai?.defaultTemplateId ?? "",
     deepLApiKey: "",
@@ -118,7 +115,6 @@ export function isDraftDirty(current: PresetDraft, baseline: PresetDraft): boole
     current.primaryModelId !== baseline.primaryModelId ||
     current.temperatureText !== baseline.temperatureText ||
     current.maxOutputTokensText !== baseline.maxOutputTokensText ||
-    current.disableReasoning !== baseline.disableReasoning ||
     current.defaultTemplateId !== baseline.defaultTemplateId ||
     current.deepLApiKey !== baseline.deepLApiKey ||
     current.deepLApiKeyStored !== baseline.deepLApiKeyStored ||
@@ -214,7 +210,6 @@ export function draftToSaveInput(draft: PresetDraft): SavePresetInput {
       modelIds,
       temperature: draft.temperatureText,
       maxOutputTokens: draft.maxOutputTokensText,
-      disableReasoning: draft.disableReasoning,
       templates: draft.templates.map((tpl) => ({ ...tpl })),
       defaultTemplateId: draft.defaultTemplateId,
     },

@@ -37,7 +37,6 @@ function makePreset(overrides: Partial<TranslationPreset> = {}): TranslationPres
       modelIds: ["m-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-1",
@@ -702,7 +701,6 @@ test("preset cards: runs duplicate preset cards independently with template over
       modelIds: ["m-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-1",
@@ -1021,7 +1019,6 @@ test("preset cards: automatic mode schedules eligible cards on shared input and 
       modelIds: ["m-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-1",
@@ -1105,7 +1102,6 @@ test("preset cards: collapsed cards stay idle in automatic mode and translate wh
       modelIds: ["m-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-1",
@@ -1235,7 +1231,6 @@ test("quick reopen: restores valid cards, fallback template, languages, and auto
       modelIds: ["m-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -1507,7 +1502,6 @@ function seedAutoPair(collapsed: readonly boolean[], mode = "live"): Record<stri
       modelIds: ["tr-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-1",
@@ -1902,7 +1896,6 @@ function seedDeepLCards(options: DeepLSeedOptions = {}): Record<string, string> 
       modelIds: ["tr-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-1",
@@ -3543,7 +3536,6 @@ test("back-translation: request translates a completed AI result in reverse with
       modelIds: ["m-1"],
       temperature: 0.3,
       maxOutputTokens: 128,
-      disableReasoning: false,
       templates: [
         {
           id: "tpl-1",
@@ -4169,7 +4161,6 @@ const BACK_TRANSLATION_ALPHA_PRESET = makePreset({
     modelIds: ["m-1"],
     temperature: null,
     maxOutputTokens: null,
-    disableReasoning: true,
     templates: [
       {
         id: "tpl-1",
@@ -5227,7 +5218,6 @@ test("sentence highlight live: clears on source edit, retry, template change, ca
       modelIds: ["det-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-1",

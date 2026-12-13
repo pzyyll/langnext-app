@@ -1461,7 +1461,7 @@ function sseBody(payloads: readonly string[]): ReadableStream<Uint8Array> {
   });
 }
 
-test("text streaming: the client forwards deltas and resolves with the full text", async () => {
+test("text streaming: the client forwards deltas without reasoning controls", async () => {
   const harness = createBuiltInHarness(async () => ({
     ok: true,
     status: 200,
@@ -1477,81 +1477,40 @@ test("text streaming: the client forwards deltas and resolves with the full text
   const partials: string[] = [];
   const text = await harness.client.streamText(
     { providerTypeId: "openai", protocolId: "openai-compatible", baseUrl: null, credential: "sk" },
-    { modelId: "gpt-4.1", system: "Sys", user: "Hello", disableReasoning: true },
+    { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
     { onText: (next) => partials.push(next) },
   );
 
   expect(text).toBe("Bonjour");
   expect(partials).toEqual(["Bon", "Bonjour"]);
   expect(harness.requests[0]!.url).toBe("https://api.openai.com/v1/chat/completions");
-  expect(JSON.parse(harness.requests[0]!.body!)).toMatchObject({
-    stream: true,
-    reasoning_effort: "none",
-  });
+  const body = JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>;
+  expect(body.stream).toBe(true);
+  expect(body.reasoning_effort).toBeUndefined();
+  expect(body.reasoning).toBeUndefined();
+  expect(body.thinking).toBeUndefined();
+  expect(body.enable_thinking).toBeUndefined();
 });
 
-test("text streaming: a rejected reasoning hint is retried once without it", async () => {
-  let calls = 0;
-  const harness = createBuiltInHarness(async () => {
-    calls += 1;
-    if (calls === 1) {
-      return {
-        ok: false,
-        status: 400,
-        json: async () => ({ error: { message: "Unsupported parameter: reasoning_effort" } }),
-      };
-    }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({}),
-      text: async () => JSON.stringify({ choices: [{ message: { content: "Bonjour" } }] }),
-    };
-  });
-
-  const text = await harness.client.streamText(
-    { providerTypeId: "openai", protocolId: "openai-compatible", baseUrl: null, credential: "sk" },
-    { modelId: "gpt-4.1", system: "Sys", user: "Hello", disableReasoning: true },
-    { onText: () => {} },
+test("text generation: an ordinary invalid request is sent exactly once", async () => {
+  const harness = createBuiltInHarness(async () =>
+    errorResponse(400, { error: { message: "bad field" } }),
   );
 
-  expect(text).toBe("Bonjour");
-  expect(harness.requests).toHaveLength(2);
-  expect(JSON.parse(harness.requests[0]!.body!)).toMatchObject({ reasoning_effort: "none" });
-  const retried = JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>;
-  expect(retried.reasoning_effort).toBeUndefined();
-});
-
-test("text generation: extra request fields do not block the single reasoning retry", async () => {
-  let calls = 0;
-  const harness = createBuiltInHarness(async () => {
-    calls += 1;
-    if (calls === 1) {
-      return { ok: false, status: 400, json: async () => ({ error: { message: "bad field" } }) };
-    }
-    return anthropicSse("FR");
-  });
-
-  const request = {
-    modelId: "claude-haiku",
-    system: "Detect",
-    user: "Bonjour",
-    disableReasoning: true,
-    structuredOutput: { name: "legacy", schema: { type: "object" } },
-  };
-  const text = await harness.client.generateText(
-    { providerTypeId: "anthropic", protocolId: "anthropic", baseUrl: null, credential: "sk" },
-    request,
+  await expectClientError(
+    () =>
+      harness.client.generateText(
+        {
+          providerTypeId: "openai",
+          protocolId: "openai-compatible",
+          baseUrl: null,
+          credential: "sk",
+        },
+        { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
+      ),
+    { kind: "invalid_request", message: t("protocol.error.rejected", { status: 400 }) },
   );
-
-  expect(text).toBe("FR");
-  expect(harness.requests).toHaveLength(2);
-  expect("thinking" in (JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>)).toBe(
-    false,
-  );
-  expect("thinking" in (JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>)).toBe(
-    false,
-  );
+  expect(harness.requests).toHaveLength(1);
 });
 
 test("text streaming: does not retry an invalid request after delivering text", async () => {
@@ -1571,7 +1530,7 @@ test("text streaming: does not retry an invalid request after delivering text", 
           baseUrl: null,
           credential: "sk",
         },
-        { modelId: "gpt-4.1", system: "Sys", user: "Hello", disableReasoning: true },
+        { modelId: "gpt-4.1", system: "Sys", user: "Hello" },
         {
           onText: (text) => {
             partials.push(text);
@@ -1619,261 +1578,142 @@ function errorResponse(status: number, body: unknown): HttpResponseLike {
   };
 }
 
-test("text generation: retries once without the rejected reasoning hint across protocols", async () => {
+test("text generation: no route sends reasoning controls", async () => {
   const cases = [
     {
-      conn: {
+      name: "Chat",
+      input: {
         providerTypeId: "openai",
         protocolId: "openai-compatible",
         baseUrl: null,
         credential: "sk",
-      } satisfies AiClientInput,
-      modelId: "m-1",
-      errorBody: {
-        error: {
-          message: "Unsupported parameter: 'reasoning_effort' is not supported with this model.",
-          param: "reasoning_effort",
-          code: "unsupported_parameter",
-        },
-      },
-      reasoningKey: "reasoning_effort",
-      okBody: {
-        choices: [{ message: { content: '{"found":false,"term":"x"}' }, finish_reason: "stop" }],
-      },
+      } as AiClientInput,
+      modelId: "gpt-4.1",
+      response: () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }),
+      }),
     },
     {
-      conn: {
+      name: "DeepSeek Chat",
+      input: {
+        providerTypeId: "deepseek",
+        protocolId: "openai-compatible",
+        baseUrl: null,
+        credential: "sk",
+      } as AiClientInput,
+      modelId: "deepseek-chat",
+      response: () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }),
+      }),
+    },
+    {
+      name: "Responses",
+      input: {
         providerTypeId: "openai",
         protocolId: "openai-responses",
         baseUrl: null,
         credential: "sk",
-      } satisfies AiClientInput,
-      modelId: "m-1",
-      errorBody: {
-        error: {
-          message: "Unsupported value: 'reasoning.effort' does not support 'none' with this model.",
-          param: "reasoning.effort",
-          code: "unsupported_value",
-        },
-      },
-      reasoningKey: "reasoning",
-      okBody: {
-        status: "completed",
-        output: [
-          {
-            type: "message",
-            content: [{ type: "output_text", text: '{"found":false,"term":"x"}' }],
-          },
-        ],
-      },
+      } as AiClientInput,
+      modelId: "gpt-4.1",
+      response: () => responsesSse("ok"),
     },
     {
-      conn: {
+      name: "Anthropic Messages",
+      input: {
         providerTypeId: "anthropic",
         protocolId: "anthropic",
         baseUrl: null,
-        credential: "sk-ant",
-      } satisfies AiClientInput,
-      modelId: "m-1",
-      errorBody: {
-        type: "error",
-        error: {
-          type: "invalid_request_error",
-          message: "thinking: Extra inputs are not permitted",
-        },
-      },
-      reasoningKey: "thinking",
-      okBody: {
-        stop_reason: "end_turn",
-        content: [{ type: "text", text: '{"found":false,"term":"x"}' }],
-      },
+        credential: "sk",
+      } as AiClientInput,
+      modelId: "claude-haiku",
+      response: () => anthropicSse("ok"),
     },
     {
-      conn: {
+      name: "Gemini GenerateContent",
+      input: {
+        providerTypeId: "gemini",
+        protocolId: "gemini-v1beta",
+        baseUrl: null,
+        credential: "AIza",
+      } as AiClientInput,
+      modelId: "gemini-2.5-flash",
+      response: () => geminiSse("ok"),
+    },
+    {
+      name: "Gemini Interactions",
+      input: {
         providerTypeId: "gemini",
         protocolId: "gemini",
         baseUrl: null,
         credential: "AIza",
-      } satisfies AiClientInput,
+      } as AiClientInput,
       modelId: "gemini-3.8-flash",
-      errorBody: {
-        error: {
-          code: "invalid_request",
-          message: "Thinking level THINKING_LEVEL_LOW is not supported for this model.",
-        },
-      },
-      reasoningKey: "thinking_level",
-      okBody: {
-        status: "completed",
-        steps: [
-          { type: "model_output", content: [{ type: "text", text: '{"found":false,"term":"x"}' }] },
-        ],
-      },
-    },
-    {
-      conn: {
-        providerTypeId: "custom",
-        protocolId: "gemini-v1beta",
-        baseUrl: "https://proxy.example.com/gemini",
-        credential: "AIza",
-      } satisfies AiClientInput,
-      modelId: "gemini-2.5-flash",
-      errorBody: {
-        error: {
-          code: 400,
-          message: "Budget 0 is invalid. This model only works in thinking mode.",
-          status: "INVALID_ARGUMENT",
-        },
-      },
-      reasoningKey: "thinkingConfig",
-      okBody: {
-        candidates: [
-          { finishReason: "STOP", content: { parts: [{ text: '{"found":false,"term":"x"}' }] } },
-        ],
-      },
+      response: () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: "completed",
+          steps: [{ type: "model_output", content: [{ type: "text", text: "ok" }] }],
+        }),
+      }),
     },
   ];
 
   for (const item of cases) {
-    let calls = 0;
-    const harness = createBuiltInHarness(async () => {
-      calls += 1;
-      if (calls === 1) return errorResponse(400, item.errorBody);
-      if (item.conn.protocolId === "openai-responses") {
-        return responsesSse('{"found":false,"term":"x"}');
-      }
-      if (item.conn.protocolId === "anthropic") {
-        return anthropicSse('{"found":false,"term":"x"}');
-      }
-      if (item.conn.protocolId === "gemini-v1beta") {
-        return geminiSse('{"found":false,"term":"x"}');
-      }
-      return { ok: true, status: 200, json: async () => item.okBody };
-    });
-
-    const text = await harness.client.generateText(item.conn, {
+    const harness = createBuiltInHarness(async () => item.response());
+    await harness.client.generateText(item.input, {
       modelId: item.modelId,
-      system: "Lookup",
-      user: "x",
-      disableReasoning: true,
+      system: "Sys",
+      user: "Hi",
     });
-
-    expect(text).toBe('{"found":false,"term":"x"}');
-    expect(harness.requests).toHaveLength(2);
-    const first = JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>;
-    const second = JSON.parse(harness.requests[1]!.body!) as Record<string, unknown>;
-    if (item.conn.protocolId === "gemini") {
-      expect((first.generation_config as Record<string, unknown>)[item.reasoningKey]).toBe("low");
-      expect(second.generation_config).toBeUndefined();
-    } else if (item.conn.protocolId === "gemini-v1beta") {
-      expect(
-        (first.generationConfig as Record<string, unknown>)[item.reasoningKey],
-      ).toBeUndefined();
-      expect(
-        (second.generationConfig as Record<string, unknown> | undefined)?.[item.reasoningKey],
-      ).toBeUndefined();
-    } else if (item.conn.protocolId === "anthropic") {
-      expect(first[item.reasoningKey]).toBeUndefined();
-      expect(second[item.reasoningKey]).toBeUndefined();
-    } else {
-      expect(first[item.reasoningKey]).toBeDefined();
-      expect(second[item.reasoningKey]).toBeUndefined();
-    }
-  }
-});
-
-test("text generation: does not retry unhinted requests or authentication and rate limit errors", async () => {
-  const nonRetryCases = [
-    {
-      disableReasoning: false,
-      status: 400,
-      body: { error: { message: "bad request" } },
-      kind: "invalid_request",
-    },
-    {
-      disableReasoning: false,
-      status: 404,
-      body: { error: { message: "The model does not exist" } },
-      kind: "invalid_request",
-    },
-    {
-      disableReasoning: true,
-      status: 401,
-      body: { error: { message: "Incorrect API key" } },
-      kind: "auth",
-    },
-    {
-      disableReasoning: true,
-      status: 429,
-      body: { error: { message: "Rate limit exceeded" } },
-      kind: "rate_limited",
-    },
-  ];
-
-  for (const item of nonRetryCases) {
-    const harness = createBuiltInHarness(async () => errorResponse(item.status, item.body));
-    let caught: unknown = null;
-    try {
-      await harness.client.generateText(
-        {
-          providerTypeId: "openai",
-          protocolId: "openai-compatible",
-          baseUrl: null,
-          credential: "sk",
-        },
-        {
-          modelId: "gpt-4.1",
-          system: "Lookup",
-          user: "x",
-          disableReasoning: item.disableReasoning,
-        },
-      );
-    } catch (error) {
-      caught = error;
-    }
-
     expect(harness.requests).toHaveLength(1);
-    expect(caught).toMatchObject({
-      name: "ProviderProtocolError",
-      kind: item.kind,
-      status: item.status,
-    });
+    const body = JSON.parse(harness.requests[0]!.body!) as Record<string, any>;
+    if (item.name.includes("Chat")) {
+      expect(body.reasoning_effort).toBeUndefined();
+      expect(body.reasoning).toBeUndefined();
+      expect(body.thinking).toBeUndefined();
+      expect(body.enable_thinking).toBeUndefined();
+    } else if (item.name === "Responses") {
+      expect(body.reasoning).toBeUndefined();
+    } else if (item.name === "Anthropic Messages") {
+      expect(body.thinking).toBeUndefined();
+      expect(body.output_config).toBeUndefined();
+    } else if (item.name === "Gemini GenerateContent") {
+      expect(body.generationConfig?.thinkingConfig).toBeUndefined();
+    } else {
+      const config = body.generation_config as Record<string, unknown> | undefined;
+      expect(config?.thinking_level).toBeUndefined();
+      expect(config?.thinking_budget).toBeUndefined();
+      expect(config?.thinking_config).toBeUndefined();
+    }
   }
 });
 
-test("text generation: does not retry a rejected reasoning hint after cancellation", async () => {
+test("text generation: cancellation prevents any retry", async () => {
   const controller = new AbortController();
-  const cancelBeforeRetry = createBuiltInHarness(async () => {
+  const harness = createBuiltInHarness(async () => {
     controller.abort();
-    return errorResponse(400, {
-      error: {
-        message: "Unsupported parameter: 'reasoning_effort' is not supported with this model.",
-        param: "reasoning_effort",
-        code: "unsupported_parameter",
-      },
-    });
+    return errorResponse(400, { error: { message: "bad field" } });
   });
-
   await expectClientError(
     () =>
-      cancelBeforeRetry.client.generateText(
+      harness.client.generateText(
         {
           providerTypeId: "openai",
           protocolId: "openai-compatible",
           baseUrl: null,
           credential: "sk",
         },
-        {
-          modelId: "gpt-4.1",
-          system: "Lookup",
-          user: "x",
-          disableReasoning: true,
-        },
+        { modelId: "gpt-4.1", system: "Lookup", user: "x" },
         { signal: controller.signal },
       ),
     { kind: "cancelled", message: t("protocol.error.cancelled") },
   );
-  expect(cancelBeforeRetry.requests).toHaveLength(1);
+  expect(harness.requests).toHaveLength(1);
 });
 
 test("Anthropic 2026-10-21: official root omits temperature while DeepSeek Messages and custom root keep 2023-06-01 and temperature", async () => {
@@ -1953,7 +1793,7 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
   const partials: string[] = [];
   const text = await officialHarness.client.streamText(
     { providerTypeId: "gemini", protocolId: "gemini", baseUrl: null, credential: "AIza-gem" },
-    { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi", disableReasoning: true },
+    { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi" },
     { onText: (next) => partials.push(next) },
   );
   expect(text).toBe("Hello");
@@ -1970,7 +1810,6 @@ test("Gemini Interactions stream: routes official streaming to /v1/interactions 
     store: false,
     stream: true,
     system_instruction: "Sys",
-    generation_config: { thinking_level: "low" },
   });
 
   const gatewayStream = new ReadableStream<Uint8Array>({

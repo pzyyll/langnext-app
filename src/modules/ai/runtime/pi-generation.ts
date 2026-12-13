@@ -273,12 +273,6 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
     const officialAnthropic = model.headers?.["anthropic-version"] === "2026-10-21";
     const temperature =
       !officialAnthropic && "temperature" in request ? request.temperature : undefined;
-    const disableReasoning = "disableReasoning" in request ? request.disableReasoning : undefined;
-    const samplingParams = disableReasoning
-      ? model.api === "openai-responses"
-        ? { reasoning: { effort: "none" } }
-        : { reasoning_effort: "none" }
-      : undefined;
     const stream = models.streamSimple(
       model,
       { messages: chatMessages({ system: request.system, user: request.user, image }) },
@@ -286,12 +280,6 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
         signal: call.signal,
         temperature: temperature ?? undefined,
         maxTokens: request.maxOutputTokens ?? undefined,
-        reasoning:
-          disableReasoning &&
-          (model.api === "gemini-interactions" || model.api === "google-generative-ai")
-            ? ("off" as never)
-            : undefined,
-        samplingParams,
         maxRetries: 0,
       },
     );

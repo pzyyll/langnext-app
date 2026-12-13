@@ -78,7 +78,6 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
             system: prompt.system,
             user: prompt.user,
             ...modelMaxOutputTokensOption(route.maxTokens),
-            disableReasoning: true,
           },
           input,
           host,

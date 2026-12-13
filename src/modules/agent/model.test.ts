@@ -248,6 +248,10 @@ test("agent model: assembles one tool call split across SSE events", async () =>
       },
     },
   ]);
+  expect(body.reasoning_effort).toBeUndefined();
+  expect(body.reasoning).toBeUndefined();
+  expect(body.thinking).toBeUndefined();
+  expect(body.enable_thinking).toBeUndefined();
   expect(requests[0]!.headers.authorization).toBe(`Bearer ${CREDENTIAL}`);
   expect(JSON.stringify(agent.model)).not.toContain(CREDENTIAL);
 });
@@ -318,6 +322,10 @@ test("agent model: returns the tool result to the next request by call id", asyn
     },
     { role: "tool", tool_call_id: "call-1", content: TRANSLATION },
   ]);
+  expect(body.reasoning_effort).toBeUndefined();
+  expect(body.reasoning).toBeUndefined();
+  expect(body.thinking).toBeUndefined();
+  expect(body.enable_thinking).toBeUndefined();
 });
 
 test("agent model: malformed tool arguments are reported only after the call ends", async () => {

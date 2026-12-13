@@ -70,8 +70,6 @@ export const aiDetectionDefinition: CapabilityChannelDefinition<
             system: DETECTION_SYSTEM_MESSAGE,
             user: input.sample,
             ...modelMaxOutputTokensOption(route.maxTokens),
-            // One literal ID needs no reasoning; providers that cannot turn it off ignore the hint.
-            disableReasoning: true,
           },
           { signal: input.signal, timeoutMs: input.timeoutMs },
         );

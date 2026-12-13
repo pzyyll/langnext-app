@@ -62,7 +62,6 @@ function isValidAiEngine(engine: Record<string, unknown>): boolean {
   ) {
     return false;
   }
-  if (typeof engine.disableReasoning !== "boolean") return false;
 
   if (!Array.isArray(engine.templates) || engine.templates.length === 0) return false;
   const tplIds = new Set<string>();

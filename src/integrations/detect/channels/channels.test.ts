@@ -36,7 +36,7 @@ function binding<C>(config: C, credentialRef: string | null = null): ChannelBind
 
 interface GenerationCall {
   connection: ModelConnectionRoute;
-  request: { modelId: string; system: string; user: string; disableReasoning?: boolean };
+  request: { modelId: string; system: string; user: string };
 }
 
 function hostWithModels(
@@ -239,7 +239,6 @@ test("detect channel: AI executes the literal-ID prompt through the host model",
   expect(h.generations[0]!.request).toMatchObject({
     modelId: "key-m-1",
     user: "Bonjour le monde",
-    disableReasoning: true,
   });
   expect(h.generations[0]!.request.system).toContain("und");
   expect(h.generations[0]!.request.system).not.toContain("Bonjour");

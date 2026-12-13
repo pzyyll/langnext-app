@@ -72,7 +72,6 @@ export function presetFingerprint(preset: TranslationPreset): string {
           modelIds: engine.modelIds,
           temperature: engine.temperature,
           maxOutputTokens: engine.maxOutputTokens,
-          disableReasoning: engine.disableReasoning,
           templates: engine.templates.map((template) => [
             template.id,
             template.systemTemplate,

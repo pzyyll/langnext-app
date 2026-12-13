@@ -28,7 +28,6 @@ function makePreset(overrides: Partial<TranslationPreset> = {}): TranslationPres
       modelIds: ["model-uuid-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -84,7 +83,6 @@ test("preset translation: saved preset sends exact prompt, leaves braces literal
       modelIds: ["uuid-model-1"],
       temperature: 0.2,
       maxOutputTokens: 256,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -187,8 +185,8 @@ test("preset translation: renders the caller's resolved pair and uses its model 
   expect(captured[0]!.user).toBe("Text:\nBonjour $& {{text}}");
 });
 
-test("preset translation: streams partial text and forwards the preset reasoning choice", async () => {
-  const requests: Array<{ disableReasoning?: boolean }> = [];
+test("preset translation: streams partial text without reasoning fields", async () => {
+  const requests: Array<Record<string, unknown>> = [];
   const partials: string[] = [];
 
   const result = await translateWithPreset(
@@ -197,7 +195,7 @@ test("preset translation: streams partial text and forwards the preset reasoning
       resolveModelRequest: async (id) => makeReadyResolution(id, "gpt-4.1"),
       onText: (text) => partials.push(text),
       streamText: async (_conn, req, options) => {
-        requests.push({ disableReasoning: req.disableReasoning });
+        requests.push({ modelId: req.modelId, temperature: req.temperature });
         options.onText("你");
         options.onText("你好");
         return "你好";
@@ -212,23 +210,7 @@ test("preset translation: streams partial text and forwards the preset reasoning
     templateId: "tpl-default",
   });
   expect(partials).toEqual(["你", "你好"]);
-  expect(requests).toEqual([{ disableReasoning: true }]);
-
-  const keepThinking = makePreset();
-  aiEngineOf(keepThinking).disableReasoning = false;
-  requests.length = 0;
-  await translateWithPreset(
-    { preset: keepThinking, sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
-    {
-      resolveModelRequest: async (id) => makeReadyResolution(id, "gpt-4.1"),
-      streamText: async (_conn, req, options) => {
-        requests.push({ disableReasoning: req.disableReasoning });
-        options.onText("ok");
-        return "ok";
-      },
-    },
-  );
-  expect(requests).toEqual([{ disableReasoning: false }]);
+  expect(requests).toEqual([{ modelId: "gpt-4.1", temperature: null }]);
 });
 
 test("preset translation: rejects blank input, disabled preset, and missing template without a request", async () => {
@@ -367,7 +349,6 @@ test("preset translation: resolveSavedModelRequest skips disabled, missing, non-
       ],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -413,7 +394,6 @@ test("preset translation: follows fallback chain unavailable -> 429 -> success a
       modelIds: ["m-unavail", "m-429", "m-ok"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -506,7 +486,6 @@ test("preset translation: returns localized actionable failure when all chain mo
       modelIds: ["m-timeout", "m-500"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -546,7 +525,6 @@ test("template override: executes non-default template verbatim without cross-te
       modelIds: ["model-uuid-1"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: true,
       templates: [
         {
           id: "tpl-default",
@@ -960,7 +938,6 @@ test("back-translation purpose: ignores preset templates, returns templateId nul
       modelIds: ["m-fail", "m-ok"],
       temperature: 0.4,
       maxOutputTokens: 300,
-      disableReasoning: false,
       templates: [
         {
           id: "tpl-grammar",
@@ -989,7 +966,6 @@ test("back-translation purpose: ignores preset templates, returns templateId nul
         attempted.push({ modelId: req.modelId, system: req.system, user: req.user });
         expect(req.temperature).toBe(0.4);
         expect(req.maxOutputTokens).toBe(300);
-        expect(req.disableReasoning).toBe(false);
         if (req.modelId === "key-m-fail") {
           throw new ProviderProtocolError(
             "rate_limited",
@@ -1037,7 +1013,6 @@ test("preset translation: unset preset maxOutputTokens falls back to channel max
       modelIds: ["uuid-ds-flash"],
       temperature: null,
       maxOutputTokens: null,
-      disableReasoning: false,
       templates: [
         {
           id: "tpl-default",

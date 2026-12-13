@@ -2,19 +2,12 @@ import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../contracts/errors";
 import type { RemoteModelRecord } from "../../contracts/model";
 import type {
-  TextGenerationRequest,
   ProtocolConnection,
   ProtocolContext,
   ResolvedRequestTarget,
 } from "../../contracts/protocol";
 import { dedupeRemoteModels, normalizePositiveInt } from "../openai-common";
-import {
-  classifyInvalidRequestError,
-  hasUnsupportedDiagnostic,
-  normalizeCredential,
-  normalizeRequestRoot,
-  requireModelId,
-} from "../shared";
+import { normalizeCredential, normalizeRequestRoot, requireModelId } from "../shared";
 
 /** Catalog pages fetched at most, so a broken page token cannot loop forever. */
 export const GEMINI_MAX_CATALOG_PAGES = 10;
@@ -102,20 +95,4 @@ export async function listGeminiModels(
     pageToken = parsed.nextPageToken;
   }
   return dedupeRemoteModels(collected);
-}
-
-/** Maps an explicit Gemini rejection of reasoning options onto a retryable error. */
-export function classifyGeminiError(
-  status: number,
-  body: unknown,
-  request: TextGenerationRequest,
-): ProviderProtocolError | null {
-  return classifyInvalidRequestError(status, body, {
-    allowReasoningUnsupported: Boolean(request.disableReasoning),
-    matchesReasoningUnsupported: ({ message }) =>
-      /\b(?:thinking_?budget|thinking_?config|thinking_?level|thinking)\b/i.test(message) &&
-      (hasUnsupportedDiagnostic(message) ||
-        /\bonly\s+works\s+in\s+thinking\s+mode\b/i.test(message) ||
-        /\bbudget\s+0\s+is\s+invalid\b/i.test(message)),
-  });
 }

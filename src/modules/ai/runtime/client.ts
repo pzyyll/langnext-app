@@ -93,28 +93,6 @@ function cancelledError(): ProviderProtocolError {
   return new ProviderProtocolError("cancelled", t("protocol.error.cancelled"));
 }
 
-/**
- * Runs one generation. When the provider rejects the reasoning hint before any text arrived,
- * retries once without that hint.
- */
-async function runWithReasoningFallback(
-  request: TextGenerationRequest,
-  run: (request: TextGenerationRequest) => Promise<string>,
-  delivered: () => boolean,
-  signal?: AbortSignal,
-): Promise<string> {
-  try {
-    return await run(request);
-  } catch (error) {
-    const reasoningRejected =
-      error instanceof ProviderProtocolError && error.kind === "invalid_request";
-    const retryable = request.disableReasoning === true && reasoningRejected && !delivered();
-    if (!retryable) throw error;
-    if (signal?.aborted) throw cancelledError();
-    return run({ ...request, disableReasoning: false });
-  }
-}
-
 export function createAiClient(options: AiClientOptions): AiClient {
   const { registry, http } = options;
   const privateHttp = options.privateHttp ?? createJsonHttpClient({ privatePayloads: true });
@@ -188,20 +166,14 @@ export function createAiClient(options: AiClientOptions): AiClient {
       if (callOptions.signal?.aborted) {
         throw cancelledError();
       }
-      return runWithReasoningFallback(
+      return piChat.generateText(
+        {
+          ...input,
+          baseUrl: resolved.connection.baseUrl,
+          credential: resolved.connection.credential,
+        },
         request,
-        (next) =>
-          piChat.generateText(
-            {
-              ...input,
-              baseUrl: resolved.connection.baseUrl,
-              credential: resolved.connection.credential,
-            },
-            next,
-            callOptions,
-          ),
-        () => false,
-        callOptions.signal,
+        callOptions,
       );
     },
 
@@ -229,27 +201,14 @@ export function createAiClient(options: AiClientOptions): AiClient {
         kind: "model",
         modelId: request.modelId,
       });
-      let delivered = false;
-      return runWithReasoningFallback(
+      return piChat.streamText(
+        {
+          ...input,
+          baseUrl: resolved.connection.baseUrl,
+          credential: resolved.connection.credential,
+        },
         request,
-        (next) =>
-          piChat.streamText(
-            {
-              ...input,
-              baseUrl: resolved.connection.baseUrl,
-              credential: resolved.connection.credential,
-            },
-            next,
-            {
-              ...callOptions,
-              onText: (text) => {
-                delivered = true;
-                callOptions.onText(text);
-              },
-            },
-          ),
-        () => delivered,
-        callOptions.signal,
+        callOptions,
       );
     },
   };

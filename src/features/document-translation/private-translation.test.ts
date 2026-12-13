@@ -235,7 +235,6 @@ function aiPreset(modelIds = ["model-1"]): TranslationPreset {
     modelIds,
     temperature: null,
     maxOutputTokens: null,
-    disableReasoning: false,
     templates: [
       {
         id: "selected-template",

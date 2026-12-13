@@ -94,7 +94,6 @@ function logFailure(
       ...context,
       kind: error.kind,
       ...(error.status !== undefined ? { status: error.status } : {}),
-      ...(error.reason !== undefined ? { reason: error.reason } : {}),
       detail: error.message,
     });
     return;

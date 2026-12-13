@@ -836,7 +836,6 @@ protocol:
     rateLimited: 服务商限流（HTTP %{status}）。请稍后重试。
     server: 服务商返回服务器错误（HTTP %{status}）。
     rejected: 服务商拒绝了请求（HTTP %{status}）。
-    reasoningUnsupported: 此模型或接口不支持关闭推理。
     unreadable: 服务商返回了无法解析的 JSON 数据。
     unexpectedShape: 服务商返回了意外的响应结构。
     missingModels: 服务商响应中缺少 models 数组。
@@ -1046,7 +1045,6 @@ presets:
     decreaseTemperature: 降低温度
     maxOutputTokens: 最大输出令牌数
     maxOutputTokensPlaceholder: 可选
-    disableReasoning: 关闭思考
     unavailableLabel: 不可用模型
     removedLabel: 已删除模型
     reasonDeleted: 该模型已从“模型”中删除。

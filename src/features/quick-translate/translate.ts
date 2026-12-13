@@ -501,7 +501,6 @@ async function executePresetTranslation(
           temperature: preset.engine.temperature,
           maxOutputTokens:
             preset.engine.maxOutputTokens ?? positiveModelMaxTokens(resolved.maxTokens),
-          disableReasoning: preset.engine.disableReasoning,
         },
         {
           signal: options.signal,

@@ -22,7 +22,6 @@ test("host models: forwards only supported text parameters", async () => {
     modelId: "gpt-4.1-mini",
     system: "System prompt",
     user: "User prompt",
-    disableReasoning: true,
     structuredOutput: { name: "legacy", schema: { type: "object" } },
   };
   const result = await hostModels.generateText(
@@ -48,7 +47,6 @@ test("host models: forwards only supported text parameters", async () => {
     modelId: "gpt-4.1-mini",
     system: "System prompt",
     user: "User prompt",
-    disableReasoning: true,
   });
   expect(received[0]!.options).toEqual({
     signal: controller.signal,

@@ -294,7 +294,6 @@ test("dictionary channel: AI sends a prompt-only request and parses the entry or
     modelId: string;
     system: string;
     user: string;
-    disableReasoning?: boolean;
   }> = [];
   const host = makeHost({
     generateText: async (_conn, req) => {
@@ -326,7 +325,6 @@ test("dictionary channel: AI sends a prompt-only request and parses the entry or
   );
   expect(calls.length).toBe(1);
   expect(calls[0]!.modelId).toBe("gpt-4o-mini");
-  expect(calls[0]!.disableReasoning).toBe(true);
   expect(calls[0]!.system).toContain("Respond with a single valid JSON object ONLY.");
   expect(calls[0]!.system).toContain('"phonetics": [{');
   expect(calls[0]!.user).toContain("Fame is ephemeral.");
