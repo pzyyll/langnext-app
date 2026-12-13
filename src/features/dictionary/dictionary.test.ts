@@ -1119,7 +1119,7 @@ test("dictionary lookup: prompt output succeeds in one HTTP call and returns not
   expect(JSON.stringify(requests[0]!.body)).toContain(
     "Respond with a single valid JSON object ONLY.",
   );
-  expect(requests[0]!.body.reasoning).toEqual({ effort: "none" });
+  expect(requests[0]!.body.reasoning).toBeUndefined();
   expect(entryOutcome.ok).toBe(true);
 
   const notFoundOutcome = await lookupWord(
@@ -1202,7 +1202,7 @@ test("dictionary lookup: prompt-only request omits response_format on Chat Compl
   expect(deepseekRequests).toHaveLength(1);
   expect(deepseekRequests[0]!.url).toBe("https://api.deepseek.com/chat/completions");
   expect(deepseekRequests[0]!.body.response_format).toBeUndefined();
-  expect(deepseekRequests[0]!.body.reasoning_effort).toBe("none");
+  expect(deepseekRequests[0]!.body.reasoning_effort).toBeUndefined();
   expect(deepseekOutcome).toEqual({
     ok: true,
     channelId: "ai",
@@ -1344,11 +1344,21 @@ test("dictionary lookup: Anthropic channel model sends configured channel maxTok
         modelId,
         modelKey: "deepseek-flash",
         maxTokens: 393_216,
+        facts: {
+          capabilities: { text: true, image: false, pdf: false, video: false },
+          contextLimit: 1_000_000,
+          maxTokens: 393_216,
+        },
         connection: {
           providerTypeId: "deepseek",
           protocolId: "anthropic",
           baseUrl: "https://api.deepseek.com/anthropic",
           credential: "sk-ds",
+          modelFacts: {
+            capabilities: { text: true, image: false, pdf: false, video: false },
+            contextLimit: 1_000_000,
+            maxTokens: 393_216,
+          },
         },
       }),
       fetchImpl: async (_url, init) => {
