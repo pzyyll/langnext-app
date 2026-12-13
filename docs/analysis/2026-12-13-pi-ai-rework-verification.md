@@ -84,3 +84,53 @@
 - 等级 API 参数值当前只做单 token/非 JSON 片段校验，未按供应商枚举或预算做协议级校验；本轮未扩展该约束。
 - `reasoning=false` 的模型在编辑器中仍可打开自定义表，但有效档位为空，预设只有 Default；产品语义未改。
 - 桌面截图由 Windows 真实窗口测试覆盖最小视口/暗色/减少动画，但未另存图片；未做 macOS 桌面核对。
+
+## 第二轮思考档位与配置真相修复核对（2026-12-13）
+
+本轮按 [2026-12-13-pi-ai-thinking-fix-plan.md](../plans/2026-12-13-pi-ai-thinking-fix-plan.md) 在隔离 worktree `dsh-eaf077c9-7c0e`（基线 `3a0fd7e0`）严格按 TDD 顺序完成 6 个任务。
+
+### 任务与 Red → Green 记录
+
+| 任务 | 本地 Commit | Red 失败证据 | Green 靶向验证 |
+| --- | --- | --- | --- |
+| Task 1（自定义表优先于内建 `reasoning`） | `59a6ce93` | `thinking-levels.test.ts`：`expected {"reasoning":false,"thinkingLevels":[],"thinkingLevelMap":null}` 未激活；`presets.test.tsx:2132`：`expected false to be true`（下拉禁用） | `thinking-levels.test.ts` 6/6；`models.test.tsx` 14/14；`presets.test.tsx` 31/31 |
+| Task 2（非恒等映射送达各协议请求体） | `7f3d6dc9` | `pi-api.test.ts`：`expected {"thinking_level":"medium"}`；`client.test.ts`：Interactions `expected "medium" to be "high"`，5 协议测试在 Gemini 2.5 `"4096"` 处报 `Provider returned an unexpected response shape.` | `pi-api.test.ts` 4/4；`client.test.ts` 61/61 |
+| Task 3（`Default` 与显式 `off` 严格分离） | `356c8c01` | `client.test.ts:2873`：`expected undefined to be "none"`；`pi-model.test.ts:401`：`expected undefined to equal {"type":"disabled"}` | `client.test.ts` 62/62；`pi-model.test.ts` 10/10 |
+| Task 4（编辑器与运行时共用协议级校验） | `c450600f` | `models.test.tsx:927`：`expected false to be true`（错误保存 `"bogus"` 并关闭弹窗）；`client.test.ts:3207`：未在发请求前拒绝 | `models.test.tsx` 15/15；`client.test.ts` 63/63；Windows 窗口 `--filter "model editor"` 5/5 |
+| Task 5（已保存配置 `null` 不再回落官方目录） | `1caaf8bf` | `pi-model.test.ts:420`：`expected 200000 to be 128000`；`client.test.ts:3240`：`expected 64000 to be 8192`；`agent/model.test.ts:853`：`expected 50000 to be 128000` | `pi-model.test.ts` 11/11；`client.test.ts` 64/64；`agent/model.test.ts` 16/16 |
+| Task 6（回退链、Default 隔离与文档 Agent 隔离） | `7a70d350`（含后续格式与测试类型清理 `8eab6df4`） | 同步补齐并验证真实回退链（429 后备用模型仅受自身档位约束）与改档恢复即断路 | `translate.test.ts` 21/21；`recovery.test.ts` 8/8 |
+
+### 协议对照表：`selected level -> saved value -> outbound wire field`
+
+| 协议 / 模型族 | 选中档位 | 保存值 (`thinkingLevelMap` / `customThinkingLevelMap`) | 实际外发请求字段 (`client.test.ts` / `pi-api.test.ts` / `translate.test.ts`) |
+| --- | --- | --- | --- |
+| `openai-compatible`（未收录 `reasoning: false`，开启自定义表） | `medium` | `"high"` | `reasoning_effort: "high"` |
+| `openai-compatible`（普通 OpenAI 格式） | `off` | `"none"` | `reasoning_effort: "none"`（不发 `thinking`） |
+| `openai-compatible`（普通 OpenAI 格式，原生映射） | `off` | `""` | `reasoning_effort: "off"` |
+| `openai-compatible`（普通 OpenAI 格式，`Default` 未传档位） | `Default` (`undefined`) | 仅配置 `{ medium: "high" }` | 不含 `reasoning_effort` / `reasoning` / `thinking` / `enable_thinking` |
+| `openai-compatible`（`deepseek` 格式） | `medium` / `off` / `Default` | `{ medium: "high", off: "disabled" }` | `thinking: { type: "enabled" }` + `reasoning_effort: "high"` / `thinking: { type: "disabled" }` / 不含 `thinking` |
+| `openai-responses` | `medium` / `off` / `Default` | `{ medium: "xhigh", off: "none" }` | `reasoning.effort: "xhigh"` / `reasoning.effort: "none"` / 不含 `reasoning` |
+| `anthropic`（adaptive 模型） | `medium` / `off` | `{ medium: "max", off: "disabled" }` | `thinking: { type: "adaptive" }` + `output_config.effort: "max"` / 不含 `output_config` |
+| `anthropic`（非 adaptive budget 模型） | `medium` / `off` / `Default` | `{ medium: "8192", off: "disabled" }` | `thinking: { type: "enabled", budget_tokens: 8192 }` / `thinking: { type: "disabled" }` / 不含 `thinking` |
+| `google-generative-ai`（ThinkingLevel 模型族） | `medium` | `"high"` | `generationConfig.thinkingConfig.thinkingLevel: "HIGH"` |
+| `google-generative-ai`（Budget 模型族如 `gemini-2.5-*`） | `medium` / `off` / `Default` | `{ medium: "4096", off: "0" }` | `generationConfig.thinkingConfig.thinkingBudget: 4096` / `0` / 不含 `thinkingConfig` |
+| `gemini-interactions` | `medium` / `Default` | `{ medium: "high" }` | `generation_config.thinking_level: "high"` / 不含 `thinking_level` |
+| 已保存模型 `null` 真相（如 `claude-haiku-4-5`、`deepseek-v4-pro`） | `Default` / `medium` | `contextLimit: null, maxTokens: null, thinkingLevelMap: null` | 运行时采用技术兜底 `128_000 / 8_192`，官方目录不回灌 `max_tokens` 与关闭的推理表 |
+
+### 拒绝与隔离证据
+
+- **编辑器保存期拦截（Task 4）**：固定枚举模型填入 `"bogus"`、Budget 模型填入 `"high"`、固定开启切换模型（无 budget）配置 `off` 映射，均拒绝保存、保持抽屉未关闭并定位错误行；未保存切换渠道协议或网关代理后按当前草稿有效协议实时重校（自定义 `openai-compatible` 网关保留 `"vendor_fast"`）。
+- **运行时发前拒绝（Task 4）**：`client.test.ts` 验证 7 组非法映射（OpenAI Chat/Responses 非法枚举、DeepSeek `off` 非法值、Anthropic adaptive 非法枚举、Anthropic budget `"high"`、Gemini ThinkingLevel 不支持 `off`、Gemini 2.5 `"high"`、Gemini Interactions 不支持 `off`）在发起 HTTP 前全部抛出 `ProviderProtocolError { kind: "invalid_request" }`，发出请求数严格为 `0`。
+- **文档翻译恢复隔离（Task 6）**：`recovery.test.ts` 验证文档 Agent 调度请求始终不携带译文预设思考字段，而预设翻译首轮截断与恢复重译均准确外发 `reasoning_effort: "high"`；只把预设单模型绑定档位从 `"medium"` 改为 `"high"` 后调用 `resumeDocumentAgent`，直接返回 `{ ok: false, cancelled: false, code: "configuration" }` 且拦截到的网络请求为 `0`（不变回原始预设调用则返回 `ok: true`）。
+
+### 协议与模型规则依据
+
+- OpenAI Chat / DeepSeek Chat / OpenAI Responses / Anthropic adaptive 与 budget / Gemini `generateContent` 规则对齐 `@earendil-works/pi-ai` 1.10.0 各 adapter（`openai-completions.js`、`openai-responses.js`、`anthropic-messages.js`、`google-generative-ai.js`、`google-shared.js`、`simple-options.js`）实现与 `clampThinkingLevel` / `reasoning_effort` / `thinkingBudget` 语义。
+- Gemini Interactions API 对齐 v1 OpenAPI `GenerationConfig` schema 与官方文档：`thinking_level` 仅接受 `minimal | low | medium | high | xhigh`（`off` 与预算整数不适用，`minimal` 依模型能力范围限制）。
+
+### 整仓与界面验证结果
+
+- `mise run verify-fast`（在格式与测试类型清理 `8eab6df4` 之后运行）：通过（`format-check` 510 文件通过，`lint-ui` 通过，`lint-native` 通过，`check` 通过）。
+- `mise run test`（串行执行，紧随 `verify-fast` 通过后运行）：通过（Rust `cargo test` 181 passed / 0 failed / 14 ignored；NSH 汇总 `1532 tests: 1518 passed, 0 failed, 14 skipped`，14 个跳过均为上述被标记 `#[ignore]` 的 Rust 桌面/真实模型用例，TS/JS 用例 0 跳过）。
+- Windows 真实窗口测试：`mise run test-file -- src/features/models/models.test.tsx --target windows --filter "model editor"` 于 Task 4 完成时实跑通过（5 passed, 0 failed）；后续 Task 5/6 与格式整理未改 UI 布局逻辑，因此未重跑桌面窗口用例。
+- macOS 桌面窗口核对：当前环境为 Windows，未执行。
