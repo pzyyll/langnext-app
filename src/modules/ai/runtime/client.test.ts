@@ -2498,3 +2498,329 @@ test("text generation: Gemini Interactions carries explicit levels and off", asy
     (bodies[2]!.generation_config as Record<string, unknown> | undefined)?.thinking_level,
   ).toBeUndefined();
 });
+
+test("text generation: Gemini Interactions delivers non-identity thinking mappings", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: "completed",
+        steps: [{ type: "model_output", content: [{ type: "text", text: "ok" }] }],
+      }),
+    };
+  });
+
+  const makeInput = (mapped: string): AiClientInput => ({
+    providerTypeId: "gemini",
+    protocolId: "gemini",
+    baseUrl: null,
+    credential: "AIza-gem",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 8_192,
+      reasoning: true,
+      thinkingLevels: ["medium"],
+      thinkingLevelMap: { medium: mapped },
+    },
+  });
+
+  await harness.client.generateText(makeInput("high"), {
+    modelId: "gemini-3.8-flash",
+    system: "Sys",
+    user: "Hi",
+    thinkingLevel: "medium",
+  });
+  await harness.client.generateText(makeInput("low"), {
+    modelId: "gemini-3.8-flash",
+    system: "Sys",
+    user: "Hi",
+    thinkingLevel: "medium",
+  });
+
+  expect(bodies).toHaveLength(2);
+  expect((bodies[0]!.generation_config as Record<string, unknown>).thinking_level).toBe("high");
+  expect((bodies[1]!.generation_config as Record<string, unknown>).thinking_level).toBe("low");
+});
+
+test("text generation: non-identity thinking mappings reach every protocol payload", async () => {
+  const captured: Array<{ protocol: string; body: Record<string, unknown> }> = [];
+  const runCase = async (
+    protocol: string,
+    inputConfig: AiClientInput,
+    modelId: string,
+    response: () => HttpResponseLike,
+  ) => {
+    const harness = createBuiltInHarness(async (_url, init) => {
+      captured.push({
+        protocol,
+        body: JSON.parse(String(init.body)) as Record<string, unknown>,
+      });
+      return response();
+    });
+    const text = await harness.client.generateText(inputConfig, {
+      modelId,
+      system: "Sys",
+      user: "Hi",
+      thinkingLevel: "medium",
+    });
+    expect(text).toBe("ok");
+  };
+
+  const chatResponse = () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    json: async () => ({}),
+    body: sseBody([
+      JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+      "[DONE]",
+    ]),
+  });
+
+  const makeFacts = (mapped: string, maxTokens = 16_384) => ({
+    capabilities: { text: true, image: false, pdf: false, video: false },
+    contextLimit: 200_000,
+    maxTokens,
+    reasoning: true,
+    thinkingLevels: ["medium"] as const,
+    thinkingLevelMap: { medium: mapped },
+  });
+
+  // 1. Plain OpenAI Chat (non-DeepSeek)
+  await runCase(
+    "openai-chat-high",
+    {
+      providerTypeId: "openai",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("high"),
+    },
+    "gpt-5.2",
+    chatResponse,
+  );
+  await runCase(
+    "openai-chat-low",
+    {
+      providerTypeId: "openai",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("low"),
+    },
+    "gpt-5.2",
+    chatResponse,
+  );
+
+  // 2. DeepSeek Chat (enabled flag + mapped reasoning_effort)
+  await runCase(
+    "deepseek-chat-high",
+    {
+      providerTypeId: "deepseek",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("high"),
+    },
+    "deepseek-v4-pro",
+    chatResponse,
+  );
+  await runCase(
+    "deepseek-chat-low",
+    {
+      providerTypeId: "deepseek",
+      protocolId: "openai-compatible",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("low"),
+    },
+    "deepseek-v4-pro",
+    chatResponse,
+  );
+
+  // 3. OpenAI Responses
+  await runCase(
+    "openai-responses-high",
+    {
+      providerTypeId: "openai",
+      protocolId: "openai-responses",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("high"),
+    },
+    "gpt-5.2",
+    () => responsesSse("ok"),
+  );
+  await runCase(
+    "openai-responses-low",
+    {
+      providerTypeId: "openai",
+      protocolId: "openai-responses",
+      baseUrl: null,
+      credential: "sk",
+      modelFacts: makeFacts("low"),
+    },
+    "gpt-5.2",
+    () => responsesSse("ok"),
+  );
+
+  // 4a. Anthropic Messages adaptive (claude-opus-4-6)
+  await runCase(
+    "anthropic-adaptive-high",
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: makeFacts("high"),
+    },
+    "claude-opus-4-6",
+    () => anthropicSse("ok"),
+  );
+  await runCase(
+    "anthropic-adaptive-low",
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: makeFacts("low"),
+    },
+    "claude-opus-4-6",
+    () => anthropicSse("ok"),
+  );
+
+  // 4b. Anthropic Messages budget (claude-haiku-4-5)
+  await runCase(
+    "anthropic-budget-4096",
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: makeFacts("4096"),
+    },
+    "claude-haiku-4-5",
+    () => anthropicSse("ok"),
+  );
+  await runCase(
+    "anthropic-budget-2048",
+    {
+      providerTypeId: "anthropic",
+      protocolId: "anthropic",
+      baseUrl: null,
+      credential: "sk-ant",
+      modelFacts: makeFacts("2048"),
+    },
+    "claude-haiku-4-5",
+    () => anthropicSse("ok"),
+  );
+
+  // 5a. Gemini GenerateContent level-based (gemini-3.8-flash)
+  await runCase(
+    "gemini-v1beta-level-high",
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: null,
+      credential: "AIza",
+      modelFacts: makeFacts("high"),
+    },
+    "gemini-3.8-flash",
+    () => geminiSse("ok"),
+  );
+  await runCase(
+    "gemini-v1beta-level-low",
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: null,
+      credential: "AIza",
+      modelFacts: makeFacts("low"),
+    },
+    "gemini-3.8-flash",
+    () => geminiSse("ok"),
+  );
+
+  // 5b. Gemini GenerateContent budget-based (gemini-2.5-flash)
+  await runCase(
+    "gemini-v1beta-budget-4096",
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: null,
+      credential: "AIza",
+      modelFacts: makeFacts("4096"),
+    },
+    "gemini-2.5-flash",
+    () => geminiSse("ok"),
+  );
+  await runCase(
+    "gemini-v1beta-budget-2048",
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini-v1beta",
+      baseUrl: null,
+      credential: "AIza",
+      modelFacts: makeFacts("2048"),
+    },
+    "gemini-2.5-flash",
+    () => geminiSse("ok"),
+  );
+
+  const byProtocol = Object.fromEntries(captured.map((entry) => [entry.protocol, entry.body]));
+  expect(byProtocol["openai-chat-high"]!.reasoning_effort).toBe("high");
+  expect(byProtocol["openai-chat-high"]!.thinking).toBeUndefined();
+  expect(byProtocol["openai-chat-low"]!.reasoning_effort).toBe("low");
+
+  expect(byProtocol["deepseek-chat-high"]!.thinking).toMatchObject({ type: "enabled" });
+  expect(byProtocol["deepseek-chat-high"]!.reasoning_effort).toBe("high");
+  expect(byProtocol["deepseek-chat-low"]!.thinking).toMatchObject({ type: "enabled" });
+  expect(byProtocol["deepseek-chat-low"]!.reasoning_effort).toBe("low");
+
+  expect(byProtocol["openai-responses-high"]!.reasoning).toMatchObject({ effort: "high" });
+  expect(byProtocol["openai-responses-low"]!.reasoning).toMatchObject({ effort: "low" });
+
+  expect(byProtocol["anthropic-adaptive-high"]!.thinking).toMatchObject({ type: "adaptive" });
+  expect(byProtocol["anthropic-adaptive-high"]!.output_config).toMatchObject({ effort: "high" });
+  expect(byProtocol["anthropic-adaptive-low"]!.output_config).toMatchObject({ effort: "low" });
+
+  expect(byProtocol["anthropic-budget-4096"]!.thinking).toMatchObject({
+    type: "enabled",
+    budget_tokens: 4096,
+  });
+  expect(byProtocol["anthropic-budget-2048"]!.thinking).toMatchObject({
+    type: "enabled",
+    budget_tokens: 2048,
+  });
+
+  expect(
+    (
+      (byProtocol["gemini-v1beta-level-high"]!.generationConfig as Record<string, unknown>)
+        .thinkingConfig as Record<string, unknown>
+    ).thinkingLevel,
+  ).toBe("HIGH");
+  expect(
+    (
+      (byProtocol["gemini-v1beta-level-low"]!.generationConfig as Record<string, unknown>)
+        .thinkingConfig as Record<string, unknown>
+    ).thinkingLevel,
+  ).toBe("LOW");
+
+  expect(
+    (
+      (byProtocol["gemini-v1beta-budget-4096"]!.generationConfig as Record<string, unknown>)
+        .thinkingConfig as Record<string, unknown>
+    ).thinkingBudget,
+  ).toBe(4096);
+  expect(
+    (
+      (byProtocol["gemini-v1beta-budget-2048"]!.generationConfig as Record<string, unknown>)
+        .thinkingConfig as Record<string, unknown>
+    ).thinkingBudget,
+  ).toBe(2048);
+});

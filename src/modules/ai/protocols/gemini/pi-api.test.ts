@@ -115,3 +115,59 @@ test("gemini Interactions rejects a non-completed interaction after partial text
     ),
   ).rejects.toMatchObject({ kind: "invalid_response" });
 });
+
+test("gemini Interactions Pi API sends mapped thinking_level while keeping API key path", async () => {
+  const requests: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = [];
+  const fetchImpl: FetchLike = async (url, init) => {
+    requests.push({
+      url,
+      headers: new Headers(init.headers as HeadersInit),
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+    });
+    return eventResponse([
+      JSON.stringify({ event_type: "step.start", index: 0, step: { type: "model_output" } }),
+      JSON.stringify({
+        event_type: "step.delta",
+        index: 0,
+        delta: { type: "text", text: "Hello" },
+      }),
+      JSON.stringify({
+        event_type: "interaction.completed",
+        interaction: {
+          status: "completed",
+          steps: [{ type: "model_output", content: [{ type: "text", text: "Hello" }] }],
+        },
+      }),
+    ]);
+  };
+  const client = createAiClient({
+    registry: aiRegistry,
+    http: createJsonHttpClient({ fetchImpl }),
+    fetchImpl,
+  });
+
+  const text = await client.generateText(
+    {
+      providerTypeId: "gemini",
+      protocolId: "gemini",
+      baseUrl: null,
+      credential: "AIza-gem",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: 1_000_000,
+        maxTokens: 8_192,
+        reasoning: true,
+        thinkingLevels: ["medium"],
+        thinkingLevelMap: { medium: "high" },
+      },
+    },
+    { modelId: "gemini-3.8-flash", system: "Sys", user: "Hi", thinkingLevel: "medium" },
+  );
+
+  expect(text).toBe("Hello");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]!.url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
+  expect(requests[0]!.headers.get("x-goog-api-key")).toBe("AIza-gem");
+  expect(requests[0]!.headers.get("api-revision")).toBe("2026-05-20");
+  expect(requests[0]!.body.generation_config).toMatchObject({ thinking_level: "high" });
+});

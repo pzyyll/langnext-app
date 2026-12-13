@@ -45,10 +45,22 @@ function userImage(message: Message): ImageTextGenerationRequest["image"] | unde
   return { mimeType: image.mimeType, base64: image.data };
 }
 
+function resolveInteractionsThinkingValue(
+  model: Model<Api>,
+  options: StreamOptions | SimpleStreamOptions,
+): string | undefined {
+  if (!("reasoning" in options) || !options.reasoning) return undefined;
+  const mapped = model.thinkingLevelMap?.[options.reasoning];
+  if (typeof mapped === "string" && mapped.trim() !== "") {
+    return mapped.trim().toLowerCase();
+  }
+  return options.reasoning;
+}
+
 function bodyFromContext(
   context: TranscriptContext,
   options: StreamOptions | SimpleStreamOptions,
-  modelId: string,
+  model: Model<Api>,
 ): Record<string, unknown> {
   const system = context.messages
     .filter((message) => message.role === "system")
@@ -58,25 +70,28 @@ function bodyFromContext(
   const text = user ? messageText(user) : "";
   const image = user ? userImage(user) : undefined;
   const request: TextGenerationRequest = {
-    modelId,
+    modelId: model.id,
     system,
     user: text,
     maxOutputTokens: options.maxTokens ?? null,
     temperature: options.temperature ?? null,
-    thinkingLevel:
-      typeof options.samplingParams?.thinking_level === "string"
-        ? (options.samplingParams.thinking_level as TextGenerationRequest["thinkingLevel"])
-        : "reasoning" in options
-          ? (options.reasoning as TextGenerationRequest["thinkingLevel"])
-          : undefined,
   };
+  const thinkingLevelValue = resolveInteractionsThinkingValue(model, options);
   return image
-    ? geminiInteractionsImageBody({ ...request, image })
-    : geminiInteractionsBody(request, true);
+    ? geminiInteractionsImageBody({ ...request, image }, thinkingLevelValue)
+    : geminiInteractionsBody(request, true, thinkingLevelValue);
 }
 
-function requestFor(model: Model<Api>, context: TranscriptContext, options: StreamOptions) {
-  const body = bodyFromContext(context, options, model.id);
+async function requestFor(
+  model: Model<Api>,
+  context: TranscriptContext,
+  options: StreamOptions,
+) {
+  let body = bodyFromContext(context, options, model);
+  const nextBody = await options.onPayload?.(body, model);
+  if (isPlainObject(nextBody)) {
+    body = nextBody;
+  }
   const token = options.apiKey ?? "";
   const headers: Record<string, string> = {
     Accept: "text/event-stream",
@@ -126,7 +141,7 @@ function streamInteractions(
 
   void (async () => {
     try {
-      const request = requestFor(model, context, options);
+      const request = await requestFor(model, context, options);
       const send = options.fetch ?? globalThis.fetch;
       const response = await send(request.url, request.init);
       if (!response.ok) {

@@ -301,18 +301,18 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
       },
       api: {
         [binding.api]: {
-          stream: (_selected, context, settings) =>
+          stream: (selected, context, settings) =>
             protectedStream(transport, (policy) =>
               binding.stream(
-                model,
+                selected,
                 context,
                 withPayloadPolicy(binding.api, { ...settings, ...policy }),
               ),
             ),
-          streamSimple: (_selected, context, settings) =>
+          streamSimple: (selected, context, settings) =>
             protectedStream(transport, (policy) =>
               binding.streamSimple(
-                model,
+                selected,
                 context,
                 withPayloadPolicy(binding.api, { ...settings, ...policy }),
               ),

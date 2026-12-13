@@ -1,4 +1,4 @@
-import type { AssistantMessage, Message, ThinkingLevel } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Message, Model, ThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
 import { ProviderProtocolError } from "../contracts/errors";
@@ -6,6 +6,11 @@ import type { ImageTextGenerationRequest, TextGenerationRequest } from "../contr
 import type { AiClientCallOptions, AiClientInput } from "./client";
 import { resolvePiModel } from "./pi-model";
 import type { AiRegistry } from "./registry";
+import {
+  resolveThinkingBudgetOverride,
+  usesGoogleThinkingLevel,
+  type ThinkingLevelMap,
+} from "./thinking-levels";
 
 export interface PiChatGenerationOptions {
   registry: AiRegistry;
@@ -252,9 +257,33 @@ function applyOffPayload(api: string, payload: Record<string, unknown>): void {
     return;
   }
   if (api === "gemini-interactions") {
-    const config = payload.generation_config;
-    if (isRecord(config)) config.thinking_budget = 0;
+    const config = isRecord(payload.generation_config) ? payload.generation_config : {};
+    config.thinking_budget = 0;
+    payload.generation_config = config;
   }
+}
+
+function modelForPiSimpleStream(model: Model<Api>): Model<Api> {
+  if (
+    model.api !== "google-generative-ai" ||
+    usesGoogleThinkingLevel(model.id) ||
+    !model.thinkingLevelMap
+  ) {
+    return model;
+  }
+  let changed = false;
+  const sanitized: ThinkingLevelMap = {};
+  for (const [level, value] of Object.entries(model.thinkingLevelMap)) {
+    if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+      changed = true;
+      if (level === "xhigh" || level === "max") {
+        sanitized[level] = "high";
+      }
+    } else {
+      sanitized[level as keyof ThinkingLevelMap] = value;
+    }
+  }
+  return changed ? { ...model, thinkingLevelMap: sanitized } : model;
 }
 
 function chatMessages(request: {
@@ -313,19 +342,26 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
       thinkingLevel !== undefined && thinkingLevel !== "off"
         ? (thinkingLevel as ThinkingLevel)
         : undefined;
+    const thinkingBudgets = resolveThinkingBudgetOverride(
+      model as {
+        api: string;
+        id: string;
+        compat?: { forceAdaptiveThinking?: boolean } | null;
+        thinkingLevelMap?: ThinkingLevelMap | null;
+      },
+      thinkingLevel,
+    );
+    const effectiveModel = modelForPiSimpleStream(model);
     let refused = false;
     const stream = models.streamSimple(
-      model,
+      effectiveModel,
       { messages: chatMessages({ system: request.system, user: request.user, image }) },
       {
         signal: call.signal,
         temperature: temperature ?? undefined,
         maxTokens: request.maxOutputTokens ?? undefined,
         reasoning,
-        samplingParams:
-          model.api === "gemini-interactions" && thinkingLevel
-            ? { thinking_level: thinkingLevel }
-            : undefined,
+        ...(thinkingBudgets ? { thinkingBudgets } : {}),
         maxRetries: 0,
         onPayload: (payload) => {
           if (thinkingLevel === "off" && isRecord(payload)) applyOffPayload(model.api, payload);
