@@ -493,6 +493,9 @@ test("recovery: a truncated preset reply is not committed and resuming translate
       capabilities: { text: true, image: false, pdf: false, video: false },
       contextLimit: 128_000,
       maxTokens: 8_192,
+      reasoning: true,
+      thinkingLevels: ["low", "high"],
+      thinkingLevelMap: { low: "low", high: "high" },
       enabled: true,
     });
     const translation = makeModel({
@@ -503,6 +506,11 @@ test("recovery: a truncated preset reply is not committed and resuming translate
       capabilities: { text: true, image: false, pdf: false, video: false },
       contextLimit: 128_000,
       maxTokens: 8_192,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+      thinkingLevelsCustomized: true,
+      customThinkingLevelMap: { medium: "high" },
       enabled: true,
     });
     const truncationPreset: TranslationPreset = {
@@ -514,6 +522,7 @@ test("recovery: a truncated preset reply is not committed and resuming translate
       engine: {
         kind: "ai",
         modelIds: [translation.id],
+        thinkingLevelsByModelId: { [translation.id]: "medium" },
         temperature: null,
         maxOutputTokens: null,
         templates: [
@@ -587,9 +596,25 @@ test("recovery: a truncated preset reply is not committed and resuming translate
     await app.waitUntil(() => app.texts().some((text) => text.startsWith("resume:")));
     expect(app.texts().find((text) => text.startsWith("resume:"))).toBe("resume:ok=true,count=1");
     expect(presetCalls).toBe(2);
-    expect(app.requests().filter((request) => request.url === TRUNCATION_PRESET_URL)).toHaveLength(
-      2,
-    );
+    const allTranslations = app
+      .requests()
+      .filter((request) => request.url === TRUNCATION_PRESET_URL);
+    expect(allTranslations).toHaveLength(2);
+    for (const request of allTranslations) {
+      const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
+      expect(body.reasoning_effort).toBe("high");
+    }
+    const allAgentRequests = app
+      .requests()
+      .filter((request) => request.url === TRUNCATION_AGENT_URL);
+    expect(allAgentRequests.length).toBeGreaterThan(0);
+    for (const request of allAgentRequests) {
+      const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
+      expect(body.reasoning_effort).toBeUndefined();
+      expect(body.reasoning).toBeUndefined();
+      expect(body.thinking).toBeUndefined();
+      expect(body.enable_thinking).toBeUndefined();
+    }
 
     const afterResume = await openAgentStorage(databasePath);
     try {
@@ -602,6 +627,170 @@ test("recovery: a truncated preset reply is not committed and resuming translate
       expect(await journal.unknownSegments()).toEqual([]);
     } finally {
       await afterResume.close();
+    }
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("recovery: changing one bound thinking level in the preset stops resumeDocumentAgent before any request", async () => {
+  const databasePath = `${process.dataDir ?? "target/agent-test-data"}/agent-truncation/thinking-change-${crypto.randomUUID()}.sqlite3`;
+  try {
+    const agentChannel = makeChannel({
+      id: "channel-truncation-agent-2",
+      displayName: "Truncation agent",
+      adapterId: "openai-compatible",
+      baseUrl: TRUNCATION_AGENT_BASE_URL,
+    });
+    const translationChannel = makeChannel({
+      id: "channel-truncation-translation-2",
+      displayName: "Truncation translation",
+      adapterId: "openai-compatible",
+      baseUrl: TRUNCATION_PRESET_BASE_URL,
+    });
+    const agent = makeModel({
+      id: "model-truncation-agent-2",
+      providerId: agentChannel.id,
+      modelKey: "agent-model",
+      sourceAdapterId: "openai-compatible",
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 128_000,
+      maxTokens: 8_192,
+      reasoning: true,
+      thinkingLevels: ["low", "high"],
+      thinkingLevelMap: { low: "low", high: "high" },
+      enabled: true,
+    });
+    const translation = makeModel({
+      id: "model-truncation-translation-2",
+      providerId: translationChannel.id,
+      modelKey: "translation-model",
+      sourceAdapterId: "openai-compatible",
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 128_000,
+      maxTokens: 8_192,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+      thinkingLevelsCustomized: true,
+      customThinkingLevelMap: { medium: "high", high: "max" },
+      enabled: true,
+    });
+    const baseEngine: AiPresetEngine = {
+      kind: "ai",
+      modelIds: [translation.id],
+      thinkingLevelsByModelId: { [translation.id]: "medium" },
+      temperature: null,
+      maxOutputTokens: null,
+      templates: [
+        {
+          id: "truncation-template",
+          name: "Truncation",
+          systemTemplate: "Translate from {{source_language}} to {{target_language}}.",
+          userTemplate: "{{text}}",
+        },
+      ],
+      defaultTemplateId: "truncation-template",
+    };
+    const truncationPreset: TranslationPreset & { engine: AiPresetEngine } = {
+      id: "preset-truncation-thinking-change",
+      name: "Truncation preset",
+      enabled: true,
+      createdAt: "2026-12-13T00:00:00.000Z",
+      updatedAt: "2026-12-13T00:00:00.000Z",
+      engine: baseEngine,
+    };
+    const seed = makeSeedStorage({
+      channels: [agentChannel, translationChannel],
+      models: [agent, translation],
+      credentials: {
+        [agentChannel.id]: "sk-truncation-agent",
+        [translationChannel.id]: "sk-truncation-translation",
+      },
+      extra: {
+        [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [truncationPreset] }),
+        [TRUNCATION_DATABASE_KEY]: databasePath,
+      },
+    });
+
+    const app = await open("./__tests__/truncation-app.tsx", {
+      platform: "windows",
+      storage: seed,
+      network: {
+        [`POST ${TRUNCATION_AGENT_URL}`]: agentReply,
+        [`POST ${TRUNCATION_PRESET_URL}`]: () =>
+          stubSse(translationPayloads(TRUNCATION_COMPLETE, "stop")),
+      },
+    });
+    await app.waitUntil(() => app.enabled("id:truncation-start"));
+    await app.press("id:truncation-start");
+    await app.waitUntil(() => app.texts().some((text) => text.startsWith("first:")));
+    expect(app.texts().find((text) => text.startsWith("first:"))).toBe("first:ok=true,count=1");
+
+    const capturedUrls: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, _init?: HttpRequestInit) => {
+      capturedUrls.push(url);
+      throw new Error(`unexpected request ${url}`);
+    }) as unknown as typeof fetch;
+
+    try {
+      const model = {
+        providerTypeId: "openai" as const,
+        protocolId: "openai-compatible" as const,
+        baseUrl: TRUNCATION_AGENT_BASE_URL,
+        credential: "sk-truncation-agent",
+        modelId: "agent-model",
+        modelFacts: {
+          capabilities: { text: true, image: false, pdf: false, video: false },
+          contextLimit: 128_000,
+          maxTokens: 8_192,
+          reasoning: true,
+          thinkingLevels: ["low", "high"] as const,
+          thinkingLevelMap: { low: "low", high: "high" },
+        },
+      };
+
+      const changedResult = await resumeDocumentAgent({
+        databasePath,
+        name: "truncation.txt",
+        bytes: TRUNCATION_BYTES,
+        preset: {
+          ...truncationPreset,
+          engine: {
+            ...baseEngine,
+            thinkingLevelsByModelId: { [translation.id]: "high" },
+          },
+        },
+        sourceLanguage: "en" as LanguageId,
+        targetLanguage: "zh" as LanguageId,
+        authorizedSegmentIds: ["s1"],
+        model,
+      });
+      expect(changedResult).toEqual({
+        ok: false,
+        cancelled: false,
+        code: "configuration",
+      });
+      expect(capturedUrls).toEqual([]);
+
+      const unchangedResult = await resumeDocumentAgent({
+        databasePath,
+        name: "truncation.txt",
+        bytes: TRUNCATION_BYTES,
+        preset: truncationPreset,
+        sourceLanguage: "en" as LanguageId,
+        targetLanguage: "zh" as LanguageId,
+        authorizedSegmentIds: ["s1"],
+        model,
+      });
+      expect(unchangedResult).toEqual({
+        ok: true,
+        translations: [{ id: "s1", text: TRUNCATION_COMPLETE }],
+      });
+      expect(capturedUrls).toEqual([]);
+    } finally {
+      globalThis.fetch = originalFetch;
     }
   } finally {
     await removeDatabase(databasePath);

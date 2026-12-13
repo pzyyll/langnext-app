@@ -1188,3 +1188,162 @@ test("preset translation: each fallback model uses its own preset thinking level
     { id: "key-m-low", level: "low" },
   ]);
 });
+
+test("preset translation app: primary 429 falls back to backup with independent mapping and Default does not inherit", async () => {
+  const primaryBaseUrl = "https://primary-fb.example.test/v1";
+  const backupBaseUrl = "https://backup-fb.example.test/v1";
+  const primaryUrl = `${primaryBaseUrl}/chat/completions`;
+  const backupUrl = `${backupBaseUrl}/chat/completions`;
+
+  const primaryChannel = makeChannel({
+    id: "ch-primary-fb",
+    presetId: "openai",
+    displayName: "Primary fallback",
+    adapterId: "openai-compatible",
+    baseUrl: primaryBaseUrl,
+    hasCredential: true,
+    enabled: true,
+  });
+  const backupChannel = makeChannel({
+    id: "ch-backup-fb",
+    presetId: "openai",
+    displayName: "Backup fallback",
+    adapterId: "openai-compatible",
+    baseUrl: backupBaseUrl,
+    hasCredential: true,
+    enabled: true,
+  });
+  const primaryModel = makeModel({
+    id: "m-primary-fb",
+    providerId: primaryChannel.id,
+    modelKey: "shared-translate-model",
+    sourceAdapterId: "openai-compatible",
+    reasoning: false,
+    thinkingLevels: [],
+    thinkingLevelMap: null,
+    thinkingLevelsCustomized: true,
+    customThinkingLevelMap: { medium: "high" },
+    enabled: true,
+  });
+  const backupModel = makeModel({
+    id: "m-backup-fb",
+    providerId: backupChannel.id,
+    modelKey: "shared-translate-model",
+    sourceAdapterId: "openai-compatible",
+    reasoning: true,
+    thinkingLevels: ["medium"],
+    thinkingLevelMap: { medium: "medium" },
+    thinkingLevelsCustomized: true,
+    customThinkingLevelMap: { medium: "low" },
+    enabled: true,
+  });
+
+  const runCase = async (thinkingLevelsByModelId: Record<string, string>) => {
+    const preset = makePreset({
+      id: "preset-fallback-isolation",
+      engine: {
+        kind: "ai",
+        modelIds: [primaryModel.id, backupModel.id],
+        thinkingLevelsByModelId,
+        temperature: null,
+        maxOutputTokens: null,
+        templates: [
+          {
+            id: "tpl-fallback",
+            name: "Default",
+            systemTemplate: "Translate to {{target_language}}.",
+            userTemplate: "{{text}}",
+          },
+        ],
+        defaultTemplateId: "tpl-fallback",
+      },
+    });
+    const storage = makeSeedStorage({
+      channels: [primaryChannel, backupChannel],
+      models: [primaryModel, backupModel],
+      credentials: {
+        [primaryChannel.id]: "sk-primary-fb",
+        [backupChannel.id]: "sk-backup-fb",
+      },
+    });
+    storage[PRESETS_STORAGE_KEY] = JSON.stringify({
+      version: 1,
+      items: [preset],
+    });
+
+    const app = await open("./__tests__/translate-app.tsx", {
+      platform: "windows",
+      storage,
+      network: {
+        [`POST ${primaryUrl}`]: {
+          status: 429,
+          body: { error: { message: "rate limited" } },
+        },
+        [`POST ${backupUrl}`]: {
+          status: 200,
+          body: { choices: [{ message: { content: "你好" }, finish_reason: "stop" }] },
+        },
+      },
+    });
+    await app.waitUntil(() => app.texts()[0] !== "running");
+    return {
+      status: app.texts()[0],
+      result: JSON.parse(app.texts()[1]!) as {
+        ok: boolean;
+        text?: string;
+        modelId?: string;
+      },
+      requests: app.requests(),
+    };
+  };
+
+  const mappedRun = await runCase({
+    [primaryModel.id]: "medium",
+    [backupModel.id]: "medium",
+  });
+  expect(mappedRun.status).toBe("done");
+  expect(mappedRun.result).toMatchObject({
+    ok: true,
+    text: "你好",
+    modelId: backupModel.id,
+  });
+  expect(mappedRun.requests.map((req) => req.url)).toEqual([primaryUrl, backupUrl]);
+  const mappedPrimaryBody = JSON.parse(mappedRun.requests[0]!.body ?? "{}") as Record<
+    string,
+    unknown
+  >;
+  const mappedBackupBody = JSON.parse(mappedRun.requests[1]!.body ?? "{}") as Record<
+    string,
+    unknown
+  >;
+  expect(mappedPrimaryBody.model).toBe("shared-translate-model");
+  expect(mappedBackupBody.model).toBe("shared-translate-model");
+  expect(mappedPrimaryBody.reasoning_effort).toBe("high");
+  expect(mappedBackupBody.reasoning_effort).toBe("low");
+
+  const defaultBackupRun = await runCase({
+    [primaryModel.id]: "medium",
+  });
+  expect(defaultBackupRun.status).toBe("done");
+  expect(defaultBackupRun.result).toMatchObject({
+    ok: true,
+    text: "你好",
+    modelId: backupModel.id,
+  });
+  expect(defaultBackupRun.requests.map((req) => req.url)).toEqual([primaryUrl, backupUrl]);
+  const defaultPrimaryBody = JSON.parse(defaultBackupRun.requests[0]!.body ?? "{}") as Record<
+    string,
+    unknown
+  >;
+  const defaultBackupBody = JSON.parse(defaultBackupRun.requests[1]!.body ?? "{}") as Record<
+    string,
+    unknown
+  >;
+  expect(defaultPrimaryBody.model).toBe("shared-translate-model");
+  expect(defaultBackupBody.model).toBe("shared-translate-model");
+  expect(defaultPrimaryBody.reasoning_effort).toBe("high");
+  expect(defaultBackupBody.reasoning_effort).toBeUndefined();
+  expect(defaultBackupBody.reasoning).toBeUndefined();
+  expect(defaultBackupBody.thinking).toBeUndefined();
+  expect(defaultBackupBody.enable_thinking).toBeUndefined();
+});
