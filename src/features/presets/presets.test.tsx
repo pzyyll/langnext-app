@@ -1973,24 +1973,24 @@ test("presets ui: each model picks its own thinking level", async () => {
 
   // The primary lists only m-a's levels, not every model's union or intersection.
   await app.press(primary);
-  await app.waitFor(`role:option[${t("common.thinkingLevels.high")}]`);
+  await app.waitFor("role:option[high]");
   expect(app.shows(`role:option[${t("common.thinkingLevels.default")}]`)).toBe(true);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.off")}]`)).toBe(true);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(true);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.minimal")}]`)).toBe(false);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.medium")}]`)).toBe(false);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.max")}]`)).toBe(false);
-  await app.press(`role:option[${t("common.thinkingLevels.high")}]`);
-  expect(levelOf(app, primary)).toBe(t("common.thinkingLevels.high"));
+  expect(app.shows("role:option[off]")).toBe(true);
+  expect(app.shows("role:option[low]")).toBe(true);
+  expect(app.shows("role:option[minimal]")).toBe(false);
+  expect(app.shows("role:option[medium]")).toBe(false);
+  expect(app.shows("role:option[max]")).toBe(false);
+  await app.press("role:option[high]");
+  expect(levelOf(app, primary)).toBe("high");
 
   // Each fallback lists its own model's levels.
   await app.press(firstFallback);
-  await app.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.minimal")}]`)).toBe(true);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(false);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.high")}]`)).toBe(false);
-  await app.press(`role:option[${t("common.thinkingLevels.medium")}]`);
-  expect(levelOf(app, firstFallback)).toBe(t("common.thinkingLevels.medium"));
+  await app.waitFor("role:option[medium]");
+  expect(app.shows("role:option[minimal]")).toBe(true);
+  expect(app.shows("role:option[low]")).toBe(false);
+  expect(app.shows("role:option[high]")).toBe(false);
+  await app.press("role:option[medium]");
+  expect(levelOf(app, firstFallback)).toBe("medium");
 
   await app.press("id:preset-save");
   await app.waitUntil(() => readEngine(app).thinkingLevelsByModelId?.["m-b"] === "medium");
@@ -2001,15 +2001,13 @@ test("presets ui: each model picks its own thinking level", async () => {
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
   await reopened.press("id:nav-presets");
   await waitForPresetEditor(reopened);
-  expect(levelOf(reopened, primary)).toBe(t("common.thinkingLevels.high"));
-  expect(levelOf(reopened, firstFallback)).toBe(t("common.thinkingLevels.medium"));
+  expect(levelOf(reopened, primary)).toBe("high");
+  expect(levelOf(reopened, firstFallback)).toBe("medium");
   expect(levelOf(reopened, secondFallback)).toBe(t("common.thinkingLevels.default"));
 
   // Reordering keeps a selection with its local model ID.
   await reopened.press("id:preset-fallback-down-0");
-  await reopened.waitUntil(
-    () => levelOf(reopened, secondFallback) === t("common.thinkingLevels.medium"),
-  );
+  await reopened.waitUntil(() => levelOf(reopened, secondFallback) === "medium");
   expect(levelOf(reopened, firstFallback)).toBe(t("common.thinkingLevels.default"));
   await reopened.press("id:preset-save");
   await reopened.waitUntil(() => readEngine(reopened).modelIds.join(",") === "m-a,m-c,m-b");
@@ -2024,11 +2022,11 @@ test("presets ui: each model picks its own thinking level", async () => {
   await reopened.press("role:option[OpenAI Alt · gpt-4.1]");
   await reopened.waitUntil(() => levelOf(reopened, primary) === t("common.thinkingLevels.default"));
   await reopened.press(primary);
-  await reopened.waitFor(`role:option[${t("common.thinkingLevels.max")}]`);
-  expect(reopened.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(true);
-  expect(reopened.shows(`role:option[${t("common.thinkingLevels.high")}]`)).toBe(false);
-  expect(reopened.shows(`role:option[${t("common.thinkingLevels.off")}]`)).toBe(false);
-  await reopened.press(`role:option[${t("common.thinkingLevels.max")}]`);
+  await reopened.waitFor("role:option[max]");
+  expect(reopened.shows("role:option[low]")).toBe(true);
+  expect(reopened.shows("role:option[high]")).toBe(false);
+  expect(reopened.shows("role:option[off]")).toBe(false);
+  await reopened.press("role:option[max]");
   await reopened.press("id:preset-save");
   await reopened.waitUntil(() => readEngine(reopened).thinkingLevelsByModelId?.["m-alt"] === "max");
   expect(readEngine(reopened).modelIds).toEqual(["m-alt", "m-c", "m-b"]);
@@ -2083,8 +2081,8 @@ test("presets ui: a removed thinking level falls back to Default and saves clear
   expect(app.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
   expect(app.texts()).toContain(t("presets.model.thinkingLevelStale"));
   await app.press(primary);
-  await app.waitFor(`role:option[${t("common.thinkingLevels.high")}]`);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.max")}]`)).toBe(false);
+  await app.waitFor("role:option[high]");
+  expect(app.shows("role:option[max]")).toBe(false);
 
   // Choosing Default is a real change: it clears the draft, then saves the sparse map away.
   await app.press(`role:option[${t("common.thinkingLevels.default")}]`);
@@ -2127,9 +2125,9 @@ test("presets ui: thinking choices respect the model protocol override and mappe
   await app.press("id:nav-presets");
   await waitForPresetEditor(app);
   await app.press("id:preset-primary-thinking-level");
-  await app.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.off")}]`)).toBe(false);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(false);
+  await app.waitFor("role:option[medium]");
+  expect(app.shows("role:option[off]")).toBe(false);
+  expect(app.shows("role:option[low]")).toBe(false);
 });
 
 test("presets ui: uncataloged model with custom thinking table toggles between Default/medium and Default only", async () => {
@@ -2161,14 +2159,14 @@ test("presets ui: uncataloged model with custom thinking table toggles between D
   await app.press("id:nav-presets");
   await waitForPresetEditor(app);
 
-  // Customization ON: dropdown is enabled and lists Default and Medium.
+  // Customization ON: dropdown is enabled and lists Default and medium.
   expect(app.enabled(primary)).toBe(true);
   await app.press(primary);
-  await app.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
+  await app.waitFor("role:option[medium]");
   expect(app.shows(`role:option[${t("common.thinkingLevels.default")}]`)).toBe(true);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.high")}]`)).toBe(false);
-  expect(app.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(false);
-  await app.press(`role:option[${t("common.thinkingLevels.medium")}]`);
+  expect(app.shows("role:option[high]")).toBe(false);
+  expect(app.shows("role:option[low]")).toBe(false);
+  await app.press("role:option[medium]");
   await app.press("id:preset-save");
   await app.waitUntil(() => {
     const raw = app.storage()[PRESETS_STORAGE_KEY];
@@ -2194,11 +2192,11 @@ test("presets ui: uncataloged model with custom thinking table toggles between D
   expect(appDisabled.enabled(primary)).toBe(false);
   expect(appDisabled.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
 
-  // Customization re-enabled: Medium is offered again.
+  // Customization re-enabled: medium is offered again.
   const appReenabled = await open(APP_ENTRY, { ...viewport, storage: seedEnabled });
   await appReenabled.press("id:nav-presets");
   await waitForPresetEditor(appReenabled);
   expect(appReenabled.enabled(primary)).toBe(true);
   await appReenabled.press(primary);
-  await appReenabled.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
+  await appReenabled.waitFor("role:option[medium]");
 });

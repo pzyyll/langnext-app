@@ -6,6 +6,7 @@ import { Icon } from "../../../components/ui/icon";
 import { Select, type SelectItem } from "../../../components/ui/select";
 import type { ChannelSettingsHost, ModelPurpose } from "../../../framework/integrations";
 import { FormField } from "./form-field";
+import { thinkingLevelLabel } from "../runtime/thinking-levels";
 
 /** One saved model a picker can offer. */
 export interface ModelChainChoice {
@@ -135,12 +136,12 @@ export function ModelChainFields(props: ModelChainFieldsProps) {
     const stale = id.length > 0 && config.stale(id);
     const items: SelectItem[] = [
       { value: DEFAULT_THINKING_LEVEL_VALUE, title: t("common.thinkingLevels.default") },
-      ...levels.map((level) => ({ value: level, title: t(`common.thinkingLevels.${level}`) })),
+      ...levels.map((level) => ({ value: level, title: thinkingLevelLabel(level) })),
     ];
     // An unresolved model keeps its saved level visible; a stale one falls back to Default.
     const keepSaved = selected !== null && !levels.includes(selected) && !stale;
     if (keepSaved) {
-      items.push({ value: selected, title: t(`common.thinkingLevels.${selected}`) });
+      items.push({ value: selected, title: thinkingLevelLabel(selected) });
     }
     const shownValue =
       selected !== null && (keepSaved || levels.includes(selected))

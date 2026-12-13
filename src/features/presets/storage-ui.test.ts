@@ -398,11 +398,11 @@ test("presets storage UI: model mapping changes drive thinking level options and
   );
   await custom.press("id:nav-presets");
   await custom.waitFor("id:preset-title");
-  expect(custom.accessibility(select)?.value).toBe(t("common.thinkingLevels.medium"));
+  expect(custom.accessibility(select)?.value).toBe("medium");
   await custom.press(select);
-  await custom.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
-  expect(custom.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(false);
-  await custom.press(`role:option[${t("common.thinkingLevels.medium")}]`);
+  await custom.waitFor("role:option[medium]");
+  expect(custom.shows("role:option[low]")).toBe(false);
+  await custom.press("role:option[medium]");
 
   // Changing only the mapped API value keeps the level and survives save.
   const remapped = await openWith(
@@ -410,7 +410,7 @@ test("presets storage UI: model mapping changes drive thinking level options and
   );
   await remapped.press("id:nav-presets");
   await remapped.waitFor("id:preset-title");
-  expect(remapped.accessibility(select)?.value).toBe(t("common.thinkingLevels.medium"));
+  expect(remapped.accessibility(select)?.value).toBe("medium");
   await remapped.press("id:preset-enabled");
   await remapped.press("id:preset-save");
   await remapped.waitUntil(() => {
@@ -434,8 +434,8 @@ test("presets storage UI: model mapping changes drive thinking level options and
   expect(builtIn.accessibility(select)?.value).toBe(t("common.thinkingLevels.default"));
   expect(builtIn.texts()).toContain(t("presets.model.thinkingLevelStale"));
   await builtIn.press(select);
-  await builtIn.waitFor(`role:option[${t("common.thinkingLevels.low")}]`);
-  expect(builtIn.shows(`role:option[${t("common.thinkingLevels.medium")}]`)).toBe(false);
+  await builtIn.waitFor("role:option[low]");
+  expect(builtIn.shows("role:option[medium]")).toBe(false);
   await builtIn.press(`role:option[${t("common.thinkingLevels.default")}]`);
   await builtIn.press("id:preset-save");
   await builtIn.waitUntil(() => {
@@ -456,6 +456,6 @@ test("presets storage UI: model mapping changes drive thinking level options and
   expect(restored.accessibility(select)?.value).toBe(t("common.thinkingLevels.default"));
   expect(restored.texts()).not.toContain(t("presets.model.thinkingLevelStale"));
   await restored.press(select);
-  await restored.waitFor(`role:option[${t("common.thinkingLevels.medium")}]`);
-  expect(restored.shows(`role:option[${t("common.thinkingLevels.low")}]`)).toBe(false);
+  await restored.waitFor("role:option[medium]");
+  expect(restored.shows("role:option[low]")).toBe(false);
 });

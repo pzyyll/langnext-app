@@ -576,10 +576,10 @@ test("model editor: custom reasoning levels round-trip, stay editable, and leave
   await app.press("id:edit-model-thinking-level-add");
   await app.waitFor("id:edit-model-thinking-level-row-new-4");
   await app.press("id:edit-model-thinking-level-select-new-4");
-  await app.waitFor("role:option[Medium]");
-  expect(app.shows("role:option[Off]")).toBe(false);
-  expect(app.shows("role:option[Low]")).toBe(false);
-  await app.press("role:option[Medium]");
+  await app.waitFor("role:option[medium]");
+  expect(app.shows("role:option[off]")).toBe(false);
+  expect(app.shows("role:option[low]")).toBe(false);
+  await app.press("role:option[medium]");
   await app.type("id:edit-model-thinking-level-value-medium", "high");
 
   await app.press("id:edit-model-thinking-level-remove-low");
@@ -657,9 +657,9 @@ test("model editor: reasoning rows validate, exhaustion disables adding, and del
   expect(app.texts()).toContain("Choose a level.");
 
   await app.press("id:edit-model-thinking-level-select-new-0");
-  await app.waitFor("role:option[Low]");
-  expect(app.shows("role:option[Off]")).toBe(true);
-  await app.press("role:option[Low]");
+  await app.waitFor("role:option[low]");
+  expect(app.shows("role:option[off]")).toBe(true);
+  await app.press("role:option[low]");
   await app.press("id:confirm-edit-model");
   expect(app.texts()).toContain("Enter an API parameter value.");
 
@@ -679,7 +679,7 @@ test("model editor: reasoning rows validate, exhaustion disables adding, and del
 
   await app.press("id:configure-model-custom-local");
   await app.waitFor("id:edit-model-dialog");
-  const remaining = ["Off", "Minimal", "Medium", "High", "Extra high", "Max"];
+  const remaining = ["off", "minimal", "medium", "high", "xhigh", "max"];
   for (let index = 1; index <= remaining.length; index += 1) {
     const label = remaining[index - 1]!;
     await app.press("id:edit-model-thinking-level-add");
@@ -687,8 +687,8 @@ test("model editor: reasoning rows validate, exhaustion disables adding, and del
     await app.press(`id:edit-model-thinking-level-select-new-${index}`);
     await app.waitFor(`role:option[${label}]`);
     if (index === 1) {
-      expect(app.shows("role:option[Low]")).toBe(false);
-      expect(app.shows("role:option[Off]")).toBe(true);
+      expect(app.shows("role:option[low]")).toBe(false);
+      expect(app.shows("role:option[off]")).toBe(true);
     }
     await app.press(`role:option[${label}]`);
   }
@@ -730,8 +730,8 @@ test("model editor: a channel draft keeps custom reasoning edits until the chann
   await app.press("id:edit-model-thinking-level-add");
   await app.waitFor("id:edit-model-thinking-level-row-new-0");
   await app.press("id:edit-model-thinking-level-select-new-0");
-  await app.waitFor("role:option[High]");
-  await app.press("role:option[High]");
+  await app.waitFor("role:option[high]");
+  await app.press("role:option[high]");
   await app.type("id:edit-model-thinking-level-value-high", "high");
   await app.press("id:confirm-edit-model");
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
@@ -773,8 +773,8 @@ test("model editor: uncataloged manual model (reasoning=false) persists custom l
   await app.press("id:edit-model-thinking-level-add");
   await app.waitFor("id:edit-model-thinking-level-row-new-0");
   await app.press("id:edit-model-thinking-level-select-new-0");
-  await app.waitFor("role:option[Medium]");
-  await app.press("role:option[Medium]");
+  await app.waitFor("role:option[medium]");
+  await app.press("role:option[medium]");
   await app.type("id:edit-model-thinking-level-value-medium", "high");
   await app.press("id:confirm-edit-model");
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
@@ -985,8 +985,8 @@ test("model editor: validates thinking level values per protocol, focuses invali
   await app.press("id:edit-model-thinking-level-add");
   await app.waitFor("id:edit-model-thinking-level-row-new-0");
   await app.press("id:edit-model-thinking-level-select-new-0");
-  await app.waitFor("role:option[Medium]");
-  await app.press("role:option[Medium]");
+  await app.waitFor("role:option[medium]");
+  await app.press("role:option[medium]");
   await app.type("id:edit-model-thinking-level-value-medium", "vendor_fast");
   await app.press("id:confirm-edit-model");
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));

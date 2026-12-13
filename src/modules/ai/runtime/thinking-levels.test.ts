@@ -3,8 +3,10 @@ import {
   effectiveThinkingFacts,
   effectiveThinkingLevels,
   effectiveThinkingLevelMap,
+  MODEL_THINKING_LEVELS,
   normalizeThinkingLevelMap,
   resolveRequestThinkingLevel,
+  thinkingLevelLabel,
 } from "./thinking-levels";
 
 const base = {
@@ -159,4 +161,16 @@ test("effectiveThinkingFacts safely handles omitted or undefined thinking fields
     thinkingLevels: [],
     thinkingLevelMap: null,
   });
+});
+
+test("thinkingLevelLabel returns unlocalized pi-ai level names verbatim", () => {
+  expect(MODEL_THINKING_LEVELS.map((level) => thinkingLevelLabel(level))).toEqual([
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
 });

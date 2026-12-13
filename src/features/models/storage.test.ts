@@ -325,8 +325,8 @@ test("provider storage: a failed reasoning level save keeps the dialog draft", a
   await app.press("id:edit-model-thinking-level-add");
   await app.waitFor("id:edit-model-thinking-level-row-new-1");
   await app.press("id:edit-model-thinking-level-select-new-1");
-  await app.waitFor("role:option[High]");
-  await app.press("role:option[High]");
+  await app.waitFor("role:option[high]");
+  await app.press("role:option[high]");
   await app.type("id:edit-model-thinking-level-value-high", "high");
 
   await app.press("id:confirm-edit-model");

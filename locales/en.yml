@@ -70,13 +70,6 @@ common:
   thinkingLevels:
     label: Thinking level
     default: Default
-    off: "Off"
-    minimal: Minimal
-    low: Low
-    medium: Medium
-    high: High
-    xhigh: Extra high
-    max: Max
 settings:
   title: Settings
   navLabel: Settings sections

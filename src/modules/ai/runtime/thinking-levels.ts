@@ -16,18 +16,8 @@ export const MODEL_THINKING_LEVELS: readonly ModelThinkingLevel[] = [
   "max",
 ];
 
-const LEVEL_LABEL_KEYS = {
-  off: "common.thinkingLevels.off",
-  minimal: "common.thinkingLevels.minimal",
-  low: "common.thinkingLevels.low",
-  medium: "common.thinkingLevels.medium",
-  high: "common.thinkingLevels.high",
-  xhigh: "common.thinkingLevels.xhigh",
-  max: "common.thinkingLevels.max",
-} as const;
-
 export function thinkingLevelLabel(level: ModelThinkingLevel): string {
-  return t(LEVEL_LABEL_KEYS[level]);
+  return level;
 }
 
 export function isThinkingLevelToken(value: string): boolean {
