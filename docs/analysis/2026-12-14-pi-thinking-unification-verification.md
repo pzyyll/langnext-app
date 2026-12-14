@@ -20,6 +20,7 @@
 | 3 | `2788e819` | `fix(ai): convert OpenCode Go Messages effort for deepseek-v4.1-flash` |
 | 4 | `f4c072cc` | `fix(ai): share the effective thinking model with presets and translation` |
 | 5 | `03eb0f85` | `refactor(ai): drop duplicated protocol guesses from thinking rules` |
+| 1 补充 | `6a2975c5` | `refactor(ai): reuse Pi thinking map type in model contracts` |
 
 ## 红绿记录
 
