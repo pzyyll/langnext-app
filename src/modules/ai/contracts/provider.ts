@@ -35,6 +35,8 @@ export interface ProviderDefinition {
   piApis?: readonly Api[];
   /** Whether `createPiProvider` reads `options.sessionId` for outbound provider session headers. */
   usesProviderSession?: boolean;
+  /** Outbound session header owned exclusively by this provider's official Pi factory. */
+  managedSessionHeader?: string;
   /** How newly created models initialize `apiOverride`; defaults to `inherit`. */
   modelApiInitialization?: ModelApiInitialization;
   /** Optional check for official root variants; defaults to exact `defaultBaseUrl` root match. */

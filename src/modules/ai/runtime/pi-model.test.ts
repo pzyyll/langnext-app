@@ -776,3 +776,155 @@ test("Pi uses technical fallbacks and omits catalog thinkingLevelMap when saved 
   expect(dsModel.maxTokens).toBe(8_192);
   expect(dsModel.thinkingLevelMap).toBeUndefined();
 });
+
+test("Pi managedSessionHeader strips externally injected session headers on custom roots and sibling channels while keeping caller objects and official factory headers intact", async () => {
+  const OFFICIAL_ROOT = "https://managed.example.test/api";
+  const registry = createAiRegistry();
+  registry.registerProvider({
+    id: "example:managed-session",
+    labelKey: "models.preset.custom",
+    supportedApis: ["openai-completions"],
+    defaultApi: "openai-completions",
+    defaultBaseUrl: OFFICIAL_ROOT,
+    catalogProviderId: null,
+    usesProviderSession: true,
+    managedSessionHeader: "x-example-session",
+    createPiProvider: () =>
+      createProvider<Api>({
+        id: "example:managed-session",
+        models: [
+          {
+            id: "managed-chat",
+            name: "Managed Chat",
+            api: "openai-completions",
+            provider: "example:managed-session",
+            baseUrl: `${OFFICIAL_ROOT}/v1`,
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 64_000,
+            maxTokens: 4_096,
+            reasoning: false,
+          },
+        ],
+        auth: {},
+        api: {
+          "openai-completions": {
+            stream: (model, context, options) => {
+              const incoming = new Headers(options?.headers as HeadersInit | undefined);
+              if (!options?.sessionId || incoming.has("x-example-session")) {
+                return chatStream(model as never, context, options);
+              }
+              return chatStream(model as never, context, {
+                ...options,
+                headers: { ...options?.headers, "x-example-session": options.sessionId },
+              });
+            },
+            streamSimple: (model, context, options) => {
+              const incoming = new Headers(options?.headers as HeadersInit | undefined);
+              if (!options?.sessionId || incoming.has("x-example-session")) {
+                return chatStreamSimple(model as never, context, options);
+              }
+              return chatStreamSimple(model as never, context, {
+                ...options,
+                headers: { ...options?.headers, "x-example-session": options.sessionId },
+              });
+            },
+          },
+        },
+      }),
+  });
+  registry.registerProvider({
+    id: "example:ordinary",
+    labelKey: "models.preset.custom",
+    supportedApis: ["openai-completions"],
+    defaultApi: "openai-completions",
+    defaultBaseUrl: "https://ordinary.example.test/v1",
+    catalogProviderId: null,
+  });
+
+  const captured: Headers[] = [];
+  const fetchImpl: FetchLike = async (_url, init) => {
+    captured.push(new Headers(init.headers));
+    return sseResponse([
+      JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+      "[DONE]",
+    ]);
+  };
+
+  const callerHeaders = {
+    "X-Example-Session": "spoofed-session",
+    "X-Caller-Trace": "keep-trace",
+  };
+  const messages = [{ role: "user" as const, content: "Hi", timestamp: 1 }];
+
+  // 1. Custom non-official root strips managed header in both stream and streamSimple without mutating callerHeaders.
+  const customRoute = resolvePiModel(
+    {
+      providerTypeId: "example:managed-session",
+      api: "openai-completions",
+      baseUrl: "https://custom-managed.example.test/proxy",
+      credential: "sk-managed",
+      modelId: "managed-chat",
+      sessionId: "task-should-not-forward",
+      fetchImpl,
+    },
+    registry,
+  );
+  await customRoute.models
+    .stream(customRoute.model, { messages }, { headers: callerHeaders })
+    .result();
+  await customRoute.models
+    .streamSimple(customRoute.model, { messages }, { headers: callerHeaders })
+    .result();
+
+  expect(callerHeaders).toEqual({
+    "X-Example-Session": "spoofed-session",
+    "X-Caller-Trace": "keep-trace",
+  });
+  expect(captured[0]!.get("x-example-session")).toBeNull();
+  expect(captured[0]!.get("x-caller-trace")).toBe("keep-trace");
+  expect(captured[1]!.get("x-example-session")).toBeNull();
+  expect(captured[1]!.get("x-caller-trace")).toBe("keep-trace");
+
+  // 2. Official root strips external spoof so its Pi factory sets the authoritative task session ID.
+  const officialRoute = resolvePiModel(
+    {
+      providerTypeId: "example:managed-session",
+      api: "openai-completions",
+      baseUrl: null,
+      credential: "sk-managed",
+      modelId: "managed-chat",
+      sessionId: "official-task-session",
+      fetchImpl,
+    },
+    registry,
+  );
+  await officialRoute.models
+    .stream(officialRoute.model, { messages }, { headers: callerHeaders })
+    .result();
+  await officialRoute.models
+    .streamSimple(officialRoute.model, { messages }, { headers: callerHeaders })
+    .result();
+  expect(captured[2]!.get("x-example-session")).toBe("official-task-session");
+  expect(captured[2]!.get("x-caller-trace")).toBe("keep-trace");
+  expect(captured[3]!.get("x-example-session")).toBe("official-task-session");
+  expect(captured[3]!.get("x-caller-trace")).toBe("keep-trace");
+
+  // 3. Another channel in the same registry also strips managedSessionHeader names declared by peer providers.
+  const ordinaryRoute = resolvePiModel(
+    {
+      providerTypeId: "example:ordinary",
+      api: "openai-completions",
+      baseUrl: null,
+      credential: "sk-ordinary",
+      modelId: "ordinary-chat",
+      fetchImpl,
+    },
+    registry,
+  );
+  await ordinaryRoute.models
+    .streamSimple(ordinaryRoute.model, { messages }, { headers: callerHeaders })
+    .result();
+  expect(captured[4]!.get("x-example-session")).toBeNull();
+  expect(captured[4]!.get("x-caller-trace")).toBe("keep-trace");
+});

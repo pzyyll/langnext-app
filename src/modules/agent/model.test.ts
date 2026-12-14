@@ -897,16 +897,22 @@ test("agent model: supported protocol IDs match Pi model.api directly", () => {
 });
 
 test("agent model: OpenCode Go forwards task sessionId or caller sessionId on official root and omits it on custom root", async () => {
-  const seen: Array<{ url: string; session: string | null }> = [];
+  const seen: Array<{ url: string; session: string | null; trace: string | null }> = [];
   const fetchImpl: FetchLike = async (url, init) => {
+    const headers = new Headers(init.headers as HeadersInit);
     seen.push({
       url,
-      session: new Headers(init.headers as HeadersInit).get("x-opencode-session"),
+      session: headers.get("x-opencode-session"),
+      trace: headers.get("x-caller-trace"),
     });
     return sseResponse([
       JSON.stringify({ choices: [{ delta: { content: "Hi" }, finish_reason: "stop" }] }),
       "[DONE]",
     ]);
+  };
+  const callerHeaders = {
+    "X-OpenCode-Session": "spoofed-session",
+    "X-Caller-Trace": "trace-keep",
   };
 
   const explicitAgent = createAgentModel({
@@ -919,10 +925,17 @@ test("agent model: OpenCode Go forwards task sessionId or caller sessionId on of
     fetchImpl,
   });
   await explicitAgent.models
+    .stream(
+      explicitAgent.model,
+      { messages: [userMessage(SOURCE)] },
+      { sessionId: "harness-internal-id", headers: callerHeaders },
+    )
+    .result();
+  await explicitAgent.models
     .streamSimple(
       explicitAgent.model,
       { messages: [userMessage(SOURCE)] },
-      { sessionId: "harness-internal-id" },
+      { sessionId: "harness-internal-id", headers: callerHeaders },
     )
     .result();
 
@@ -935,10 +948,17 @@ test("agent model: OpenCode Go forwards task sessionId or caller sessionId on of
     fetchImpl,
   });
   await callerAgent.models
+    .stream(
+      callerAgent.model,
+      { messages: [userMessage(SOURCE)] },
+      { sessionId: "harness-internal-id", headers: callerHeaders },
+    )
+    .result();
+  await callerAgent.models
     .streamSimple(
       callerAgent.model,
       { messages: [userMessage(SOURCE)] },
-      { sessionId: "harness-internal-id" },
+      { sessionId: "harness-internal-id", headers: callerHeaders },
     )
     .result();
 
@@ -952,22 +972,87 @@ test("agent model: OpenCode Go forwards task sessionId or caller sessionId on of
     fetchImpl,
   });
   await customRootAgent.models
+    .stream(
+      customRootAgent.model,
+      { messages: [userMessage(SOURCE)] },
+      { sessionId: "harness-internal-id", headers: callerHeaders },
+    )
+    .result();
+  await customRootAgent.models
     .streamSimple(
       customRootAgent.model,
       { messages: [userMessage(SOURCE)] },
-      { sessionId: "harness-internal-id" },
+      { sessionId: "harness-internal-id", headers: callerHeaders },
     )
     .result();
 
+  const openaiAgent = createAgentModel({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    baseUrl: "https://ordinary.example.test/v1",
+    credential: "sk-openai-agent",
+    modelId: "gpt-4.1-mini",
+    fetchImpl,
+  });
+  await openaiAgent.models
+    .stream(
+      openaiAgent.model,
+      { messages: [userMessage(SOURCE)] },
+      { sessionId: "harness-internal-id", headers: callerHeaders },
+    )
+    .result();
+  await openaiAgent.models
+    .streamSimple(
+      openaiAgent.model,
+      { messages: [userMessage(SOURCE)] },
+      { sessionId: "harness-internal-id", headers: callerHeaders },
+    )
+    .result();
+
+  expect(callerHeaders).toEqual({
+    "X-OpenCode-Session": "spoofed-session",
+    "X-Caller-Trace": "trace-keep",
+  });
   expect(seen).toEqual([
     {
       url: "https://opencode.ai/inference/go/openai/v1/chat/completions",
       session: "task-go-session",
+      trace: "trace-keep",
+    },
+    {
+      url: "https://opencode.ai/inference/go/openai/v1/chat/completions",
+      session: "task-go-session",
+      trace: "trace-keep",
     },
     {
       url: "https://opencode.ai/inference/go/openai/v1/chat/completions",
       session: "harness-internal-id",
+      trace: "trace-keep",
     },
-    { url: "https://relay.example.test/go/openai/v1/chat/completions", session: null },
+    {
+      url: "https://opencode.ai/inference/go/openai/v1/chat/completions",
+      session: "harness-internal-id",
+      trace: "trace-keep",
+    },
+    {
+      url: "https://relay.example.test/go/openai/v1/chat/completions",
+      session: null,
+      trace: "trace-keep",
+    },
+    {
+      url: "https://relay.example.test/go/openai/v1/chat/completions",
+      session: null,
+      trace: "trace-keep",
+    },
+    {
+      url: "https://ordinary.example.test/v1/chat/completions",
+      session: null,
+      trace: "trace-keep",
+    },
+    {
+      url: "https://ordinary.example.test/v1/chat/completions",
+      session: null,
+      trace: "trace-keep",
+    },
   ]);
 });

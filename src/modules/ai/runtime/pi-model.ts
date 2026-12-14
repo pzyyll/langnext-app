@@ -248,12 +248,22 @@ function normalizeSessionId(value: string | null | undefined): string | undefine
   return trimmed ? trimmed : undefined;
 }
 
-function stripOpenCodeSessionHeader<T extends Record<string, string | null | undefined>>(
+function collectManagedSessionHeaders(registry: AiRegistry): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const entry of registry.listProviders()) {
+    const header = entry.managedSessionHeader?.trim().toLowerCase();
+    if (header) names.add(header);
+  }
+  return names;
+}
+
+function stripManagedSessionHeaders<T extends Record<string, string | null | undefined>>(
   headers: T | undefined,
+  managedSessionHeaders: ReadonlySet<string>,
 ): T | undefined {
-  if (!headers) return undefined;
+  if (!headers || managedSessionHeaders.size === 0) return headers;
   const entries = Object.entries(headers).filter(
-    ([key]) => key.toLowerCase() !== "x-opencode-session",
+    ([key]) => !managedSessionHeaders.has(key.toLowerCase()),
   );
   if (entries.length === Object.keys(headers).length) return headers;
   return entries.length > 0 ? (Object.fromEntries(entries) as T) : undefined;
@@ -265,8 +275,9 @@ function withCallSettings<T extends StreamOptions | SimpleStreamOptions>(
   thinkingMode: "default" | "off" | "level" | undefined,
   sessionId: string | undefined,
   clearUnsetSessionId: boolean,
+  managedSessionHeaders: ReadonlySet<string>,
 ): T {
-  const cleanedHeaders = stripOpenCodeSessionHeader(settings.headers);
+  const cleanedHeaders = stripManagedSessionHeaders(settings.headers, managedSessionHeaders);
   let base = settings;
   if (
     cleanedHeaders !== settings.headers ||
@@ -297,6 +308,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     options,
     operation,
   );
+  const managedSessionHeaders = collectManagedSessionHeaders(registry);
   const { baseUrl, credential } = connection;
   if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
 
@@ -425,6 +437,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
                   options.thinkingMode,
                   resolveOutgoingSessionId(settings?.sessionId),
                   acceptsFactorySession,
+                  managedSessionHeaders,
                 ),
               ),
             ),
@@ -439,6 +452,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
                   options.thinkingMode,
                   resolveOutgoingSessionId(settings?.sessionId),
                   acceptsFactorySession,
+                  managedSessionHeaders,
                 ),
               ),
             ),

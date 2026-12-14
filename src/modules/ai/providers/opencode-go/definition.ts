@@ -24,6 +24,7 @@ export const opencodeGoProvider: ProviderDefinition = {
   createPiProvider: createOpenCodeGoPiProvider,
   modelApiInitialization: "native",
   usesProviderSession: true,
+  managedSessionHeader: "x-opencode-session",
   catalogProviderId: null,
   resolveBaseUrl({ baseUrl, api, operation }) {
     if (operation.kind !== "model") return baseUrl;
