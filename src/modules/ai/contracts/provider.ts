@@ -25,6 +25,22 @@ export interface TargetApiCompatInput {
 /** A partial Pi compat addition for one target API; never a level list or request code. */
 export type TargetApiCompat = Readonly<Record<string, unknown>>;
 
+/** Verified official-root wire values that Pi compat cannot express. */
+export interface OfficialThinkingValues {
+  /** Values a positive standard level may map to on the official wire. */
+  positiveValues: readonly string[];
+  /** The value that closes reasoning; omitted when closing is unconfirmed. */
+  off?: string;
+}
+
+/** Input for official-root thinking values. It receives no credential. */
+export interface OfficialThinkingValuesInput {
+  modelId: string;
+  api: Api;
+  /** Compat declared by the same-API catalog model, when the factory lists one. */
+  compat: Readonly<Record<string, unknown>> | null;
+}
+
 /**
  * Plain policy for one provider type. It owns no component, Store, Storage, or
  * credential access, and its optional root resolver may change the path only.
@@ -57,6 +73,13 @@ export interface ProviderDefinition {
    * official root and API match, and returns compat fields rather than level lists.
    */
   resolveTargetApiCompat?: (input: TargetApiCompatInput) => TargetApiCompat | null;
+  /**
+   * Optional verified official-root thinking values that Pi compat cannot express. It runs
+   * only after the full configured root matches the provider official root policy.
+   */
+  resolveOfficialThinkingValues?: (
+    input: OfficialThinkingValuesInput,
+  ) => OfficialThinkingValues | null;
   /** models.dev provider ID, or `null` for model-ID-only lookup. */
   catalogProviderId: string | null;
   resolveBaseUrl?: (input: ProviderBaseUrlInput) => string;

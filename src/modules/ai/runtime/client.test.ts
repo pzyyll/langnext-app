@@ -3520,6 +3520,134 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
   ).toBe(2048);
 });
 
+test("OpenAI Chat: the official root constrains effort and closes with none", async () => {
+  const chatResponse = () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    json: async () => ({}),
+    body: sseBody([
+      JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+      "[DONE]",
+    ]),
+  });
+  const baseFacts = {
+    capabilities: { text: true, image: true, pdf: false, video: false },
+    contextLimit: 200_000,
+    maxTokens: 16_384,
+    reasoning: true,
+  };
+  const input = (modelFacts: AiClientInput["modelFacts"]): AiClientInput => ({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts,
+  });
+
+  // The audit counterexamples and a positive mapping to none stay off the wire.
+  const invalidCases = [
+    {
+      label: "off -> high",
+      level: "off" as const,
+      facts: { ...baseFacts, thinkingLevels: ["off"] as const, thinkingLevelMap: { off: "high" } },
+    },
+    {
+      label: "high -> bogus",
+      level: "high" as const,
+      facts: {
+        ...baseFacts,
+        thinkingLevels: ["high"] as const,
+        thinkingLevelMap: { high: "bogus" },
+      },
+    },
+    {
+      label: "medium -> none",
+      level: "medium" as const,
+      facts: {
+        ...baseFacts,
+        thinkingLevels: ["medium"] as const,
+        thinkingLevelMap: { medium: "none" },
+      },
+    },
+  ];
+  for (const item of invalidCases) {
+    const harness = createBuiltInHarness(async () => {
+      throw new Error("must not send HTTP");
+    });
+    let caught: unknown = null;
+    try {
+      await harness.client.generateText(input(item.facts), {
+        modelId: "gpt-5.2",
+        system: "Sys",
+        user: "Hi",
+        thinkingLevel: item.level,
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect({ label: item.label, caught, count: harness.requests.length }).toMatchObject({
+      label: item.label,
+      caught: { name: "ProviderProtocolError", kind: "invalid_request" },
+      count: 0,
+    });
+  }
+
+  // Native off closes with none; a non-identity mapping still sends its target value.
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return chatResponse();
+  });
+  const nativeFacts = {
+    ...baseFacts,
+    thinkingLevels: ["off", "medium"] as const,
+    thinkingLevelMap: { medium: "high" },
+  };
+  for (const level of [undefined, "medium", "off", undefined] as const) {
+    await harness.client.generateText(input(nativeFacts), {
+      modelId: "gpt-5.2",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+  expect(bodies).toHaveLength(4);
+  expect(bodies[0]!.reasoning_effort).toBeUndefined();
+  expect(bodies[0]!.thinking).toBeUndefined();
+  expect(bodies[1]!.reasoning_effort).toBe("high");
+  expect(bodies[2]!.reasoning_effort).toBe("none");
+  expect(bodies[2]!.thinking).toBeUndefined();
+  expect(bodies[3]!.reasoning_effort).toBeUndefined();
+
+  // A third-party gateway or a non-official path on the official host keeps custom values.
+  for (const route of [
+    { providerTypeId: "custom" as const, baseUrl: "https://relay.example.test/v1" },
+    { providerTypeId: "openai" as const, baseUrl: "https://api.openai.com/custom-proxy" },
+  ]) {
+    const relayBodies: Array<Record<string, unknown>> = [];
+    const relay = createBuiltInHarness(async (_url, init) => {
+      relayBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return chatResponse();
+    });
+    await relay.client.generateText(
+      {
+        ...input({
+          ...baseFacts,
+          thinkingLevels: ["medium"],
+          thinkingLevelMap: { medium: "vendor_fast" },
+        }),
+        ...route,
+      },
+      { modelId: "gpt-5.2", system: "Sys", user: "Hi", thinkingLevel: "medium" },
+    );
+    expect({ route: route.baseUrl, effort: relayBodies[0]!.reasoning_effort }).toEqual({
+      route: route.baseUrl,
+      effort: "vendor_fast",
+    });
+  }
+});
+
 test("text generation: Default -> explicit -> off -> Default separates plain OpenAI Chat, DeepSeek Chat, Responses, Anthropic, and Gemini 2.5", async () => {
   const sequence = [undefined, "medium", "off", undefined] as const;
 
@@ -3570,7 +3698,7 @@ test("text generation: Default -> explicit -> off -> Default separates plain Ope
   expect(chatBodies[3]!.reasoning_effort).toBeUndefined();
   expect(chatBodies[3]!.thinking).toBeUndefined();
 
-  // Plain OpenAI Chat with native off omits both reasoning_effort and thinking.
+  // Plain OpenAI Chat with native off closes explicitly with none.
   await chatHarness.client.generateText(
     {
       ...chatInput,
@@ -3581,7 +3709,7 @@ test("text generation: Default -> explicit -> off -> Default separates plain Ope
     },
     { modelId: "gpt-5.2", system: "Sys", user: "Hi", thinkingLevel: "off" },
   );
-  expect(chatBodies[4]!.reasoning_effort).toBeUndefined();
+  expect(chatBodies[4]!.reasoning_effort).toBe("none");
   expect(chatBodies[4]!.thinking).toBeUndefined();
 
   // 2. DeepSeek Chat across the same sequence keeps DeepSeek's enabled/disabled toggle.

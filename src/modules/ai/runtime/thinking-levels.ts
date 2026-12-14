@@ -12,10 +12,14 @@ import {
 import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
-import type { ProviderDefinition } from "../contracts/provider";
+import type { OfficialThinkingValues, ProviderDefinition } from "../contracts/provider";
 import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
 import { usesGoogleThinkingLevel as piUsesGoogleThinkingLevel } from "@earendil-works/pi-ai/api/google-shared";
-import { officialTargetApiCompat, resolveOfficialPiModelForRules } from "./pi-providers";
+import {
+  officialTargetApiCompat,
+  officialThinkingValues as lookupOfficialThinkingValues,
+  resolveOfficialPiModelForRules,
+} from "./pi-providers";
 import { aiRegistry, type AiRegistry } from "./registry";
 
 export { MODEL_THINKING_LEVELS, THINKING_LEVELS };
@@ -225,6 +229,8 @@ export interface ThinkingLevelRuleContext {
   compat?: Record<string, unknown> | null;
   /** The effective Pi model when the caller already resolved one, avoiding a second lookup. */
   model?: Model<Api>;
+  /** Verified official-root values; resolved here only for legacy callers that omit it. */
+  officialValues?: OfficialThinkingValues | null;
   registry?: Pick<AiRegistry, "getProvider">;
 }
 
@@ -301,7 +307,17 @@ function ruleCompat(
 function resolveOpenAICompatibleRule(
   level: ModelThinkingLevel,
   compat: Record<string, unknown> | undefined,
+  officialValues: OfficialThinkingValues | null,
 ): ThinkingValueRule {
+  // The official Chat root accepts effort levels only, and closes with none.
+  if (officialValues) {
+    if (level === "off") {
+      return officialValues.off
+        ? { kind: "enum", values: [officialValues.off], allowNative: true }
+        : { kind: "unsupported" };
+    }
+    return { kind: "enum", values: officialValues.positiveValues, allowNative: true };
+  }
   const supportsReasoningEffort =
     typeof compat?.supportsReasoningEffort === "boolean" ? compat.supportsReasoningEffort : true;
   const rawFormat = typeof compat?.thinkingFormat === "string" ? compat.thinkingFormat : "openai";
@@ -371,7 +387,16 @@ export function resolveThinkingValueRule(
   const catalogModel = officialRuleModel(context, effectiveBaseUrl, provider);
   const ruleModel = context.model ?? catalogModel;
   const compat = ruleCompat(context, provider, effectiveBaseUrl, ruleModel);
-  const rule = protocolThinkingRule(context, level, ruleModel, compat);
+  const officialValues =
+    context.officialValues ??
+    lookupOfficialThinkingValues({
+      provider,
+      api: context.api,
+      baseUrl: effectiveBaseUrl,
+      modelId: context.modelId,
+      compat: (ruleModel?.compat as Readonly<Record<string, unknown>> | undefined) ?? null,
+    });
+  const rule = protocolThinkingRule(context, level, ruleModel, compat, officialValues);
   const knownModel = catalogModel ?? context.model;
   if (!knownModel || !knownModel.reasoning) return rule;
   if (level === "off") {
@@ -399,6 +424,7 @@ function protocolThinkingRule(
   level: ModelThinkingLevel,
   model: Model<Api> | undefined,
   compat: Record<string, unknown> | undefined,
+  officialValues: OfficialThinkingValues | null,
 ): ThinkingValueRule {
   if (context.api === "openai-responses") {
     return level === "off"
@@ -406,7 +432,7 @@ function protocolThinkingRule(
       : { kind: "enum", values: OPENAI_EFFORT_VALUES, allowNative: true };
   }
   if (context.api === "openai-completions") {
-    return resolveOpenAICompatibleRule(level, compat);
+    return resolveOpenAICompatibleRule(level, compat, officialValues);
   }
   if (context.api === "anthropic-messages") {
     if (level === "off") {

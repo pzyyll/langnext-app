@@ -3,6 +3,7 @@ import {
   type AssistantMessageEventStream,
   type Model,
   type ModelThinkingLevel,
+  type ThinkingLevelMap,
 } from "@earendil-works/pi-ai";
 import type {
   Api,
@@ -33,7 +34,7 @@ import type { FetchLike } from "../../../services/http";
 import { GEMINI_INTERACTIONS_API, geminiInteractionsApi } from "../apis/gemini-interactions/pi-api";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { ProviderTypeId } from "../contracts/channel";
-import type { ProviderDefinition } from "../contracts/provider";
+import type { OfficialThinkingValues, ProviderDefinition } from "../contracts/provider";
 import type { AiClientInput, AiClientCallOptions } from "./client";
 import { createPiFetch, type PiFetchOptions } from "./pi-fetch";
 import { installStructuredClone } from "./quickjs";
@@ -43,6 +44,7 @@ import { assertSameOrigin, resolveOperation, unsupportedProtocol } from "./route
 import {
   isOfficialRoot,
   officialTargetApiCompat,
+  officialThinkingValues,
   resolveOfficialPiProvider,
   type OfficialPiMatch,
 } from "./pi-providers";
@@ -345,6 +347,19 @@ function effectiveModelFacts(facts: ModelFacts): ModelFacts {
   };
 }
 
+/** Fills the official close value when the saved row leaves off at native conversion. */
+function applyOfficialThinkingValues(
+  map: ThinkingLevelMap | undefined,
+  levels: readonly ModelThinkingLevel[],
+  reasoning: boolean,
+  officialValues: OfficialThinkingValues | null,
+): ThinkingLevelMap | undefined {
+  if (!reasoning || !officialValues?.off || !levels.includes("off")) return map;
+  // An explicit mapping, including an exclusion, always wins over the official default.
+  if (map && map.off !== undefined) return map;
+  return { ...map, off: officialValues.off };
+}
+
 /**
  * Builds the effective Pi model from saved facts without a credential, transport, or
  * session. Editor previews and real requests share it so offered levels match the wire.
@@ -384,7 +399,29 @@ export function resolveThinkingModel(
   const compat = (
     targetCompat ? { ...baseCompat, ...targetCompat } : baseCompat
   ) as Model<Api>["compat"];
+  const officialValues = officialThinkingValues({
+    provider,
+    api,
+    baseUrl: configuredRoot,
+    modelId: id,
+    compat: (compat as Readonly<Record<string, unknown>> | undefined) ?? null,
+  });
   const facts = options.modelFacts ? effectiveModelFacts(options.modelFacts) : undefined;
+  const reasoning = facts !== undefined ? facts.reasoning : (officialModel?.reasoning ?? false);
+  const rawLevels =
+    facts !== undefined
+      ? facts.thinkingLevels
+      : reasoning && officialModel
+        ? getSupportedThinkingLevels(officialModel)
+        : [];
+  const thinkingLevelMap = applyOfficialThinkingValues(
+    facts !== undefined
+      ? completeThinkingLevelMap(facts.thinkingLevels, facts.thinkingLevelMap)
+      : officialModel?.thinkingLevelMap,
+    rawLevels,
+    reasoning,
+    officialValues,
+  );
   const contextWindow =
     facts !== undefined
       ? (facts.contextLimit ?? DEFAULT_CONTEXT_WINDOW)
@@ -415,11 +452,8 @@ export function resolveThinkingModel(
     provider: officialModel?.provider ?? official?.provider.id ?? provider.id,
     baseUrl: resolvedModelBaseUrl,
     input: inputModalities(facts?.capabilities, officialModel?.input ?? ["text"]),
-    reasoning: facts !== undefined ? facts.reasoning : (officialModel?.reasoning ?? false),
-    thinkingLevelMap:
-      facts !== undefined
-        ? completeThinkingLevelMap(facts.thinkingLevels, facts.thinkingLevelMap)
-        : officialModel?.thinkingLevelMap,
+    reasoning,
+    thinkingLevelMap,
     cost: officialModel?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     compat,
     contextWindow,

@@ -1,4 +1,5 @@
 import { openaiProvider as createOpenAIPiProvider } from "@earendil-works/pi-ai/providers/openai";
+import { THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import type { ProviderDefinition } from "../../contracts/provider";
 import { discoverOpenAIModels } from "../../discovery/openai";
 
@@ -11,5 +12,10 @@ export const openaiProvider: ProviderDefinition = {
   defaultBaseUrl: "https://api.openai.com/v1",
   discovery: { kind: "remote", discover: discoverOpenAIModels },
   createPiProvider: createOpenAIPiProvider,
+  resolveOfficialThinkingValues({ api }) {
+    if (api !== "openai-completions") return null;
+    // Official Chat encodes positive levels as reasoning_effort and closes with none.
+    return { positiveValues: THINKING_LEVELS, off: "none" };
+  },
   catalogProviderId: "openai",
 };

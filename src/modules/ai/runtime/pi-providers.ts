@@ -8,7 +8,11 @@ import {
 } from "@earendil-works/pi-ai";
 import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
 import type { ModelFacts } from "../contracts/model";
-import type { ProviderDefinition, TargetApiCompat } from "../contracts/provider";
+import type {
+  OfficialThinkingValues,
+  ProviderDefinition,
+  TargetApiCompat,
+} from "../contracts/provider";
 import { normalizeDiscoveryRoot, normalizePositiveInt } from "../discovery/shared";
 import { isExecutableApi } from "./executable-apis";
 
@@ -65,6 +69,27 @@ export function officialTargetApiCompat(input: {
   if (!input.provider?.resolveTargetApiCompat || !baseUrl) return null;
   if (!isOfficialRoot(input.provider, baseUrl)) return null;
   return input.provider.resolveTargetApiCompat({
+    modelId: input.modelId.trim(),
+    api: input.api,
+    compat: input.compat ?? null,
+  });
+}
+
+/**
+ * Verified official-root wire values for the selected API. It runs only after the full
+ * configured root matches, so custom roots never inherit official constraints.
+ */
+export function officialThinkingValues(input: {
+  provider: ProviderDefinition | null | undefined;
+  api: Api;
+  baseUrl: string | null | undefined;
+  modelId: string;
+  compat?: Readonly<Record<string, unknown>> | null;
+}): OfficialThinkingValues | null {
+  const baseUrl = input.baseUrl?.trim();
+  if (!input.provider?.resolveOfficialThinkingValues || !baseUrl) return null;
+  if (!isOfficialRoot(input.provider, baseUrl)) return null;
+  return input.provider.resolveOfficialThinkingValues({
     modelId: input.modelId.trim(),
     api: input.api,
     compat: input.compat ?? null,
