@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light" data-concept="a" data-state="waiting" data-reduced="false" data-speed="1">
+<html lang="zh-CN" data-theme="light" data-concept="d" data-state="waiting" data-reduced="false" data-speed="1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Langnext 快捷翻译等待态动效提案：字间微光、译线、译文显影。">
+  <meta name="description" content="Langnext 快捷翻译等待态动效提案：字间微光、译线、译文显影、点浪。">
   <title>快捷翻译等待态 · 动效提案 · Langnext</title>
   <style>
     @font-face {
@@ -523,10 +523,37 @@
       55%, 100% { transform: translateX(230%); opacity: 0; }
     }
 
+    .wait-d { display: flex; align-items: flex-start; min-height: 16px; }
+    .d-label { white-space: nowrap; color: var(--muted-foreground); line-height: 16px; }
+    .d-dots {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 16px;
+      margin-left: 3px;
+      padding-bottom: 1px;
+    }
+    .d-dot {
+      display: block;
+      width: 3px;
+      height: 3px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--muted-foreground);
+      animation: d-bob calc(1500ms * var(--motion-time)) cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      animation-delay: calc(var(--i) * 130ms * var(--motion-time));
+    }
+    @keyframes d-bob {
+      0%, 100% { transform: translateY(0); }
+      18% { transform: translateY(-4px); }
+      36% { transform: translateY(0); }
+    }
+
     .qs-concept { display: none; }
     html[data-concept="a"] .qs-concept-a,
     html[data-concept="b"] .qs-concept-b,
-    html[data-concept="c"] .qs-concept-c { display: flex; }
+    html[data-concept="c"] .qs-concept-c,
+    html[data-concept="d"] .qs-concept-d { display: flex; }
 
     .qs-arrived { display: none; }
     html[data-state="arrived"] .qs-waiting { display: none; }
@@ -676,7 +703,8 @@
     .note-body { display: none; }
     html[data-concept="a"] .note-body-a,
     html[data-concept="b"] .note-body-b,
-    html[data-concept="c"] .note-body-c { display: block; }
+    html[data-concept="c"] .note-body-c,
+    html[data-concept="d"] .note-body-d { display: block; }
     .spec-list { display: grid; gap: 10px; }
     .spec-list > div { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px; align-items: start; }
     .spec-list dt { color: var(--foreground); font-size: 12px; font-weight: 500; line-height: 1.65; }
@@ -776,6 +804,9 @@
     C 译文显影:  label appears immediately; two 8 px placeholder bars fade in after 250 ms;
                  a brand-tinted sheen starts at 300 ms and sweeps for part of a 2.4 s loop. Reduced motion:
                  bars appear immediately at rest, sheen stays hidden.
+    D 点浪:      three 3 px dots rest with their bottom edge 1 px above the 16 px line bottom
+                 (5.5 px below the line centre), then rise 4 px and return in 130 ms steps;
+                 1.5 s loop. Reduced motion: all three dots rest low.
     First token: the whole waiting block leaves and the result text takes its place; no extra
                  entrance motion is added for this review.
     Controls:    hover/checked/focus use short colour changes only; reduced motion removes them.
@@ -813,7 +844,7 @@
         <span class="prototype-badge">交互原型</span>
       </div>
       <h1>“正在翻译…”还能怎么动？</h1>
-      <p class="lede">不假装知道进度，也不为了让等待更热闹而撑高这一行。三个方向都放回 420px 的快捷翻译窗口里；切换方案、主题、节奏与减弱动态，直接看它像不像它。</p>
+      <p class="lede">不假装知道进度，也不为了让等待更热闹而撑高这一行。四个方向都放回 420px 的快捷翻译窗口里；切换方案、主题、节奏与减弱动态，直接看它像不像它。</p>
     </header>
 
     <div class="review-layout">
@@ -821,7 +852,7 @@
         <header class="preview-head">
           <div class="preview-heading">
             <h2 class="preview-title" id="preview-title">实时预览</h2>
-            <p class="preview-sub">方案 <span id="preview-concept-letter">A</span> · <span id="preview-concept-name">字间微光</span><span class="preview-width"> · 420px 窗口</span></p>
+            <p class="preview-sub">方案 <span id="preview-concept-letter">D</span> · <span id="preview-concept-name">点浪</span><span class="preview-width"> · 420px 窗口</span></p>
           </div>
           <div class="preview-controls">
             <div class="state-group">
@@ -910,6 +941,12 @@
                           <span class="c-bar c-bar-2"><span class="c-sheen"></span></span>
                         </span>
                       </div>
+
+                      <div class="qt-status wait-d qs-concept qs-concept-d" role="status" aria-live="polite" aria-atomic="true">
+                        <span class="sr-only">正在翻译…</span>
+                        <span class="d-label" aria-hidden="true">正在翻译</span>
+                        <span class="d-dots" aria-hidden="true"><span class="d-dot" style="--i:0"></span><span class="d-dot" style="--i:1"></span><span class="d-dot" style="--i:2"></span></span>
+                      </div>
                     </div>
 
                     <div class="qs-arrived" role="group" aria-label="首字到达后的译文示例">
@@ -967,12 +1004,12 @@
         <section class="side-section" aria-labelledby="concept-heading">
           <div class="side-heading">
             <h2 class="side-title" id="concept-heading" tabindex="-1">选择方向</h2>
-            <span class="side-meta">3 个方向</span>
+            <span class="side-meta">4 个方向</span>
           </div>
           <fieldset class="concept-list">
             <legend class="sr-only">动效方向</legend>
             <label class="concept-option">
-              <input type="radio" name="concept" value="a" checked>
+              <input type="radio" name="concept" value="a">
               <span class="concept-letter" aria-hidden="true">A</span>
               <span class="concept-text">
                 <span class="concept-title-row"><span class="concept-name">字间微光</span><span class="concept-tag">推荐</span></span>
@@ -995,6 +1032,15 @@
               <span class="concept-text">
                 <span class="concept-title-row"><span class="concept-name">译文显影</span></span>
                 <span class="concept-desc">让两行占位笔触先勾出译文，再换成正文。</span>
+              </span>
+              <span class="radio-mark" aria-hidden="true"></span>
+            </label>
+            <label class="concept-option">
+              <input type="radio" name="concept" value="d" checked>
+              <span class="concept-letter" aria-hidden="true">D</span>
+              <span class="concept-text">
+                <span class="concept-title-row"><span class="concept-name">点浪</span><span class="concept-tag">新增</span></span>
+                <span class="concept-desc">三个句点贴着行底，依次抬起、落回。</span>
               </span>
               <span class="radio-mark" aria-hidden="true"></span>
             </label>
@@ -1059,11 +1105,18 @@
               <div><dt>取舍</dt><dd>更有“译文将至”的形状；行高多约 30px，250ms 内出字时应直接跳过占位。</dd></div>
             </dl>
           </div>
+          <div class="note-body note-body-d">
+            <dl class="spec-list">
+              <div><dt>手法</dt><dd>只让“正在翻译”后的三个 3px 圆点动：底边距行底 1px，在 16px 行里比中线低 5.5px。</dd></div>
+              <div><dt>节奏</dt><dd>1.5s 循环，130ms 步进；每个点从低处抬高 4px 再落回，起落约 0.54s。</dd></div>
+              <div><dt>取舍</dt><dd>最像标点自己的呼吸，不增加宽度或高度；三个点很小，长等待时靠节奏维持存在感。</dd></div>
+            </dl>
+          </div>
         </section>
 
         <div class="recommendation">
           <span class="rec-kicker">我的建议</span>
-          <p><strong>先看 A「字间微光」。</strong>它把变化留在原地，不夺走原文的注意力；如果你更想让等待被一眼看见，选 B。C 更像生成内容的占位，适合愿意多给一点高度的场景。</p>
+          <p><strong>先看 A「字间微光」。</strong>它把变化留在原地，不夺走原文的注意力；想更醒目选 B，想看“译文将至”的形状选 C。D 只让省略号从低处起伏，是最像标点本身的轻量方案。</p>
         </div>
       </aside>
     </div>
@@ -1085,7 +1138,8 @@
       var conceptMeta = {
         a: { letter: "A", name: "字间微光" },
         b: { letter: "B", name: "译线" },
-        c: { letter: "C", name: "译文显影" }
+        c: { letter: "C", name: "译文显影" },
+        d: { letter: "D", name: "点浪" }
       };
 
       function pick(name, allowed, fallback) {
@@ -1099,7 +1153,7 @@
       } catch (error) {}
 
       var initial = {
-        concept: pick("concept", ["a", "b", "c"], "a"),
+        concept: pick("concept", ["a", "b", "c", "d"], "d"),
         theme: pick("theme", ["light", "dark"], "light"),
         state: pick("state", ["waiting", "arrived"], "waiting"),
         speed: pick("speed", ["0.5", "1", "2"], "1"),
