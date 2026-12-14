@@ -41,14 +41,14 @@
 
 ### 任务 1 · P2：一个解析过程只读取一次目录
 
-- [ ] **红：** 在 `src/modules/ai/runtime/pi-model.test.ts` 中通过 `createAiRegistry()` 注册隔离的 OpenAI 定义。包装其真实 Pi 工厂的公开 `getModels()`，仅累计调用次数，原样返回真实目录。注册、准备 `modelFacts` 后清零，再分别调用一次 `resolveThinkingModel()`。官方 `gpt-5.2` Chat 与 Responses 各应读 1 次，`https://api.openai.com/custom-proxy` 应为 0 次。基线前两例分别为 2 和 3。运行 `mise run test-file -- src/modules/ai/runtime/pi-model.test.ts`。
+- [ ] **红：** 在 `src/modules/ai/runtime/pi-model.test.ts` 中通过 `createAiRegistry()` 注册隔离的 OpenAI 定义。包装其真实 Pi 工厂的公开 `getModels()`，仅累计调用次数，原样返回真实目录。注册、准备 `modelFacts` 后清零，再分别调用一次 `resolveThinkingModel()`。官方 `gpt-5.2` Chat 与 Responses 各应读 1 次，`https://api.openai.com/custom-proxy` 应为 0 次。基线前两例分别为 2 和 3。运行 `mise run test -- src/modules/ai/runtime/pi-model.test.ts`。
 - [ ] **绿：** 在 `resolveThinkingRoute()` 完成 `resolveOperation()` 与完整官方根判定后，按需取得一次 `officialPiChatModels(provider)`，在本次调用内复用。调整 `resolveOfficialPiProvider()`、`supportsPiFactoryApi()` 和 `targetCatalogModel()` 的输入，或合并仅有一个调用者的辅助函数。不得在这些分支重新取目录。保留 `piApis` 显式声明的优先级；否则用本次渠道完整目录判断工厂是否实现该 API，不能只看当前模型 ID。
 - [ ] **执行隔离：** 只有模型 ID 和 API 均匹配的条目可作为执行模型。工厂支持目标 API 但条目未命中时，保留现有 `model: null` 和工厂分派；工厂不支持时用已有直接绑定。非官方根不查官方目录，不接收专属头。不能因借用了能力约束就把 Chat 请求路由到 Responses。
 - [ ] **边界：** 一次是指一次 `resolveThinkingRoute()`，不是跨预览、保存和发送的全局缓存。保留按定义隔离的工厂缓存，不缓存用户模型、凭据或会话。另测同一模型切换 API、手动模型、多 API 工厂及 Gemini Interactions 原有只读约束。计数断言必须和最终模型 API、地址及绑定断言一起通过。重跑任务 1 命令。
 
 ### 任务 2 · P1：按具体模型限制官方 Chat 推理值
 
-- [ ] **红：** 在 `src/modules/ai/runtime/client.test.ts` 的 `OpenAI Chat` 用例中加入上表负例。先分别验证 `gpt-5` 的显式 `off → none`、`gpt-5.2` 的 `high → max`，再覆盖原生关闭与目录外模型。传入含该档位的有效保存事实，不能通过删掉被测档位、缺少密钥或返回模拟 HTTP 错误获得假通过。直接调用必须返回 `ProviderProtocolError`、`kind: invalid_request`，请求数为 0。运行 `mise run test-file -- src/modules/ai/runtime/client.test.ts --filter "OpenAI Chat"`，确认基线错误进入发送路径。
+- [ ] **红：** 在 `src/modules/ai/runtime/client.test.ts` 的 `OpenAI Chat` 用例中加入上表负例。先分别验证 `gpt-5` 的显式 `off → none`、`gpt-5.2` 的 `high → max`，再覆盖原生关闭与目录外模型。传入含该档位的有效保存事实，不能通过删掉被测档位、缺少密钥或返回模拟 HTTP 错误获得假通过。直接调用必须返回 `ProviderProtocolError`、`kind: invalid_request`，请求数为 0。运行 `mise run test -- src/modules/ai/runtime/client.test.ts --filter "OpenAI Chat"`，确认基线错误进入发送路径。
 - [ ] **绿：** 在 `OfficialThinkingValuesInput` 中提供本次快照中同 ID 候选的只读推理信息，限 `api`、`reasoning`、Pi 可用等级及映射。复用 `resolveOfficialThinkingValues()`，不在共享代码增加 `provider.id === "openai"` 分支。仅在官方 OpenAI Chat 下，先取精确 Chat 条目；没有时才取同 ID 的 Responses 条目作为能力参考。不得按前缀、相似名称或其他渠道猜测。保留 Gemini Interactions 已有特例，不让任意渠道自动跨 API 借用限制。
 - [ ] **正向值：** 对有明确能力的模型，使用 Pi `getSupportedThinkingLevels()` 和目录映射得到可表达的正向目标值，与 Chat 正向枚举取交集。校验最终发送的值，不能要求本地行名也在目标集合内。原生转换同样受限：在 `resolveThinkingValueRule()` 中检查省略映射时实际会发送的值，不得只收窄 `values` 而保留无条件的 `allowNative: true`。补测 `gpt-5.2` 的原生 `minimal` 被拒绝，但自定义 `minimal → high` 可用；`max` 不可作为目标。目录明确为 `reasoning: false` 的官方模型不提供推理选项。没有可靠模型级资料的目录外模型保持上一轮官方 Chat 的正向枚举校验，不扩展到任意字符串。不可从用户自定义表反推官方能力。
 - [ ] **关闭值：** 仅在模型支持推理、Pi 允许 `off` 且该模型有明确 `off → none` 依据时，在 `OfficialThinkingValues` 返回 `off: "none"`。其余情况仍返回带正向约束的对象，但省略 `off`；不能返回 `null` 退回开放字符串规则。`off: null`、缺少关闭依据或未收录时，不接受自定义 `off → none`，也不自动补 `none`。保存时明确排除的档位不得因目录支持而被补回。`Default` 始终不发推理字段。
@@ -58,13 +58,13 @@
 ### 任务 3：验证编辑器、预设、翻译和 Agent 使用一致的限制
 
 - [ ] **隔离旧夹具：** `src/features/models/models.test.tsx:544` 的表格往返用例把官方 `gpt-4o` 当成支持 `off / max` 的模型，但 Pi 1.10.0 将其标为 `reasoning: false`。仅给需要任意档位的编辑器用例传入独立第三方渠道种子，保留原来的增删、顺序、开关、重载和快照断言，勿修改共享 `sampleChannels()` 默认值。另在官方根断言用户表不能让 `gpt-4o` 获得 `off`，避免为迁就夹具放宽生产逻辑。
-- [ ] 在 `src/features/models/models.test.tsx` 中切换尚未保存的 API 到 Chat。给 `gpt-5.2` 设置 `high → max`，应阻止保存并定位错误行；改为 `high → xhigh` 后可保存、重载。`gpt-5` 不提供可用的 `off`，已有非法行可修正，不自动删除。运行 `mise run test-file -- src/features/models/models.test.tsx --filter "model editor"`。
-- [ ] 在 `src/features/presets/presets.test.tsx` 与 `src/features/quick-translate/translate.test.ts` 复用现有官方 Chat 隔离存储场景。分别覆盖模型显式覆盖和跟随渠道默认。已保存但失效的 `off` 在预设显示 `Default`，不重新保存直接翻译只发一次无推理字段的请求，保存后清理失效绑定；其他模型的有效绑定不变。不得将直接调用的非法值也静默降为默认。运行 `mise run test-file -- src/features/presets/presets.test.tsx` 和 `mise run test-file -- src/features/quick-translate/translate.test.ts`。
-- [ ] 在 `src/modules/agent/model.test.ts` 扩展现有有效映射测试。比较相同配置下 Agent 与普通生成的临时映射，确认禁止的值不会被 Pi 补回。运行 `mise run test-file -- src/modules/agent/model.test.ts`。若业务入口仍不一致，修复共享解析或调用参数，不在 UI、翻译或 Agent 各加一份模型名单。
+- [ ] 在 `src/features/models/models.test.tsx` 中切换尚未保存的 API 到 Chat。给 `gpt-5.2` 设置 `high → max`，应阻止保存并定位错误行；改为 `high → xhigh` 后可保存、重载。`gpt-5` 不提供可用的 `off`，已有非法行可修正，不自动删除。运行 `mise run test -- src/features/models/models.test.tsx --filter "model editor"`。
+- [ ] 在 `src/features/presets/presets.test.tsx` 与 `src/features/quick-translate/translate.test.ts` 复用现有官方 Chat 隔离存储场景。分别覆盖模型显式覆盖和跟随渠道默认。已保存但失效的 `off` 在预设显示 `Default`，不重新保存直接翻译只发一次无推理字段的请求，保存后清理失效绑定；其他模型的有效绑定不变。不得将直接调用的非法值也静默降为默认。运行 `mise run test -- src/features/presets/presets.test.tsx` 和 `mise run test -- src/features/quick-translate/translate.test.ts`。
+- [ ] 在 `src/modules/agent/model.test.ts` 扩展现有有效映射测试。比较相同配置下 Agent 与普通生成的临时映射，确认禁止的值不会被 Pi 补回。运行 `mise run test -- src/modules/agent/model.test.ts`。若业务入口仍不一致，修复共享解析或调用参数，不在 UI、翻译或 Agent 各加一份模型名单。
 
 ## 4. 交付与停止条件
 
-- [ ] 串行运行 `mise run verify-fast`、`mise run test`。确认本轮用例和既有 DeepSeek、Go Messages、Gemini、扩展等级、主备回退及文档恢复用例实际执行。Windows 窗口验收运行 `mise run test-file -- src/features/models/models.test.tsx --target windows --filter "model editor"`。若其他进程锁定测试程序，使用隔离的 `CARGO_TARGET_DIR` 或等待其结束，不终止用户进程。构建失败或筛选到 0 项不可记为通过。
+- [ ] 串行运行 `mise run verify-fast`、`mise run test`。确认本轮用例和既有 DeepSeek、Go Messages、Gemini、扩展等级、主备回退及文档恢复用例实际执行。Windows 窗口验收运行 `mise run test -- src/features/models/models.test.tsx --target windows --filter "model editor"`。若其他进程锁定测试程序，使用隔离的 `CARGO_TARGET_DIR` 或等待其结束，不终止用户进程。构建失败或筛选到 0 项不可记为通过。
 - [ ] 在[原验证报告](../analysis/2026-12-14-pi-thinking-unification-verification.md)追加复验记录，分开列明前一轮三个提交和本轮实际执行的命令、失败复现、通过及跳过数、目录读取计数和脱敏出站字段。缺失的历史证据写明未留存，不用旧报告代替新结果。
 - [ ] 只用 `fetchImpl` 或 NSH 网络边界做离线验证，保留 `src/services/http.ts`。无需读取 `.env`、真实调用供应商或产生费用。模型文档、Pi 目录和离线出站均不证明账号权限。OpenCode Go 真实强度验证仍为独立未验证项，不扩大本轮范围。
 - [ ] 如目标 API 的官方文档与已安装 Pi 目录明确冲突，报告具体模型与值，暂停该组合，不擅自升级 SDK 或复制整套供应商规则。若官方根非法值仍出站、合法映射被误删、代理继承官方策略、Chat 被改发 Responses 或单次解析重复取目录，不得验收。每个完成任务独立本地提交，不推送。

@@ -46,7 +46,7 @@ Choose checks by impact, not by commit. Use the smallest set that covers all cha
 
 - Prose or plain text only: run `mise run format-check` and stop.
 - UI copy or locales: run `mise run format-check` and `mise run check`. Test affected behavior if labels or keys changed.
-- Local TS or TSX changes: run `mise run lint-ui`, `mise run check`, and `mise run test-file -- <file-or-directory>` for the affected area. NSH also runs Cargo tests.
+- Local TS or TSX changes: run `mise run lint-ui`, `mise run check`, and `mise run test -- <file-or-directory>...` for the affected area. NSH also runs Cargo tests.
 - Local Rust changes: run `mise run format-check`, `mise run lint-native`, and `mise run test-native -- <filter>`. Confirm that the filter ran the intended tests. Omit the filter to run all native tests.
 - Task or script changes: check syntax and exercise the affected commands. Run the relevant script tests.
 - Shared code, cross-module changes, or unclear impact: run `mise run verify-fast` (format, lint, and type checks), then `mise run test`.

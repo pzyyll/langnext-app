@@ -62,7 +62,7 @@
 - [ ] **绿：** 从 Pi 导入常量和类型，替换本地同名数组、`Partial<Record<ModelThinkingLevel, ...>>` 和重复的正向等级定义。保留用于反序列化、顺序、空行和本地化的必要逻辑。`ThinkingLevelMap` 只是结构类型，不能把合法字符串误认为一定能发送。
 - [ ] **绿：** 从 `pi-model.ts` 的 `resolvePiModel()` 提取无副作用的 `resolveThinkingModel()`，供模型预览和实际请求共同使用。先复用原有地址、模型和限制解析，再叠加本次推理配置。该入口返回有效 `model` 和按 Pi 顺序计算的 `levels`；`resolvePiModel()` 直接使用返回的 `model`，不再以原始 `modelFacts` 重新覆盖它。让 `thinking-levels.ts` 只依赖 Pi、配置类型和纯函数，避免反向导入 `pi-model.ts` 形成循环。不要为界面构造带假密钥的客户端。
 - [ ] **回归：** 处理现有测试中 `thinkingLevels: ['off', 'high']` 与 `off: null` 矛盾的夹具：保留冲突作为拒绝 `off` 的用例，另用合法快照验证正常 `off`，不删除原有覆盖。验证自定义空表、`reasoning: false`、`null`、省略值、原生转换、非同值映射和 `max`。保持现有保存格式，不做全库重写。
-- [ ] **命令：** `mise run test-file -- src/modules/ai/runtime/thinking-levels.test.ts`；`mise run test-file -- src/modules/ai/runtime/pi-model.test.ts`。确认 NSH QuickJS 可加载 Pi 的公开子路径。
+- [ ] **命令：** `mise run test -- src/modules/ai/runtime/thinking-levels.test.ts`；`mise run test -- src/modules/ai/runtime/pi-model.test.ts`。确认 NSH QuickJS 可加载 Pi 的公开子路径。
 
 ### 任务 2：修复 DeepSeek 官方 Messages 的推理强度映射
 
@@ -71,14 +71,14 @@
 - [ ] **绿：** 在 DeepSeek 官方根的 `anthropic-messages` 路由中，对文档明确支持 `output_config.effort` 的 `deepseek-flash` 和 `deepseek-v4-pro` 启用 `forceAdaptiveThinking: true`。由 Pi 的 `streamSimple()` 生成 `thinking.type: adaptive` 和 `output_config.effort`。保持原有 Chat 行为、官方路径与温度策略。不能把所有 Anthropic 模型全局切为 adaptive。
 - [ ] **出站验收：** 按 `Default → low → high → max → off → Default` 调用 `https://api.deepseek.com/anthropic/v1/messages`。仅在 HTTP 测试边界捕获请求，验证正向 `effort` 分别为 `low`、`high`、`max`，无 `budget_tokens`；关闭为 `thinking.type: disabled`，无正向 effort；两次默认均不带推理控制。另测 `medium → high` 自定义映射以及切回 Chat 后 `reasoning_effort` 正确。每次只发一次请求。
 - [ ] **反例：** 同名第三方根、官方域名下的非官方路径和传统 Anthropic 预算模型不得套用该策略。复验 `claude-haiku-4-5` 数字预算及非法映射零请求。
-- [ ] **命令：** `mise run test-file -- src/modules/ai/runtime/client.test.ts`；`mise run test-file -- src/modules/ai/runtime/pi-model.test.ts`。
+- [ ] **命令：** `mise run test -- src/modules/ai/runtime/client.test.ts`；`mise run test -- src/modules/ai/runtime/pi-model.test.ts`。
 
 ### 任务 3：验证 OpenCode Go 跨 API 的转换
 
 - [ ] **红：** 在 `src/features/quick-translate/translate.test.ts` 使用 `open()`、隔离存储与网络边界，加载真实 Go 定义、`deepseek-v4.1-flash` 内置快照和已绑定 `high` 的预设。只修改模型 API 后直接翻译，不先打开或重新保存预设。旧实现报预算错误；通过条件是一次 Messages 请求、正确强度字段和完整译文，不能静默回到默认。
 - [ ] **绿：** 在 Go 定义中复用任务 2 的兼容入口，仅为已核对的官方 Go 根、`deepseek-v4.1-flash` 和 Messages 组合配置目标兼容。以 Pi adaptive + `output_config.effort` 作为待验证的 Go 出站格式。不要按 `deepseek` 名称前缀推广到其他渠道或 Go 全目录；不改共享生成代码，不绕过 `opencodeGoProvider()`。
 - [ ] **验收：** 在 `src/modules/ai/runtime/client.test.ts` 捕获 `/inference/go/anthropic/v1/messages`，核对 `low / high / max` 的实际 effort、无预算、非空 `x-opencode-session`、正确模型及返回文本。`Default` 无推理字段，内置 `off: null` 不提供关闭。切回 Chat 后恢复原映射。自定义网关不继承官方兼容补丁和专属会话头。
-- [ ] **命令：** `mise run test-file -- src/features/quick-translate/translate.test.ts`；`mise run test-file -- src/modules/ai/runtime/client.test.ts`。保留原 Go 主备 `429` 回退、调度工具隔离和四种 API 路径用例。
+- [ ] **命令：** `mise run test -- src/features/quick-translate/translate.test.ts`；`mise run test -- src/modules/ai/runtime/client.test.ts`。保留原 Go 主备 `429` 回退、调度工具隔离和四种 API 路径用例。
 - [ ] **证据边界：** 离线捕获只能证明客户端发送正确，不能证明 Go 实际执行了该强度。按下文授权条件做最小直连验证。若网关明确拒绝字段或有证据表明强度被忽略，停止该组合的完成声明，记录差异并重新确认转换方案。不得自动换 API、去掉强度重发或把成功响应当成强度生效证明。
 
 ### 任务 4：统一编辑器、预设和翻译时的选择
@@ -87,7 +87,7 @@
 - [ ] **绿：** `resolveModelThinkingLevelInfo()`、编辑器未保存的 API 预览、`resolveSavedModelRequest()` 和 `resolveRequestThinkingLevel()` 都使用同一有效模型结果。`store.ts` 交给业务层的 `facts.thinkingLevels` 必须来自当前可执行等级，不能直接复制旧列表。`translateWithPreset()` 在主备循环中按每个本地模型 ID 独立判定，失效时省略 `thinkingLevel`。直接 `AiClient` 的非法请求仍失败，不得捕获所有 `invalid_request` 后改默认重试。
 - [ ] **绿：** 首次开启自定义时从当前 API 对应的有效内置快照预填。关闭自定义后恢复内置行为，再开启恢复原表；删除全部行只剩 `Default`。自定义值不随 API 切换被重写；不能表达的行在编辑器中定位并提示。预设仍保留失效提示，保存后清除失效绑定，重排主备不改变绑定。新增可见文案时同时修改 `locales/en.yml` 和 `locales/zh-CN.yml`，使用 `t()`，等级名称保持 Pi 原值。
 - [ ] **验收：** 保存、重载、重新同步、切回原 API 后检查快照及自定义表。普通翻译和文档工具都应选择同一有效档位；调度模型不继承工具等级。既有文档任务的工具 API 改变仍应返回 `configuration` 且零请求，不能以预设失效回退绕过恢复检查。
-- [ ] **命令：** `mise run test-file -- src/features/presets/presets.test.tsx`；`mise run test-file -- src/features/quick-translate/translate.test.ts`；`mise run test-file -- src/features/models/models.test.tsx`；`mise run test-file -- src/features/document-translation/agent/recovery.test.ts`。
+- [ ] **命令：** `mise run test -- src/features/presets/presets.test.tsx`；`mise run test -- src/features/quick-translate/translate.test.ts`；`mise run test -- src/features/models/models.test.tsx`；`mise run test -- src/features/document-translation/agent/recovery.test.ts`。
 
 ### 任务 5：删除平行规则，验证剩余协议
 
@@ -95,11 +95,11 @@
 - [ ] **收敛：** 核对任务 1 后没有重复的等级常量和映射类型，删除对 Pi 的 URL、供应商与模型版本猜测。用 `@earendil-works/pi-ai/api/google-shared` 的 `usesGoogleThinkingLevel()` 替换本地正则，传入实际的 Google 模型。移除 `resolveOpenAICompatibleRule()` 中复制的厂商探测表以及 `officialRuleModel()` 的第二次目录查询。检查 `resolveThinkingValueRule()`、`validateThinkingLevelEntry()`、`selectableThinkingLevels()` 的调用方，只保留有测试证明的输入校验和执行差异，不换名重建另一套完整协议规则。
 - [ ] **保留必要边界：** Pi 只列出档位，不保证任意自定义目标都合法。保留重复行、非法值、已知模型禁止目标、真正的预算上下限和无法表达的关闭校验。预算场景复用 Pi 的 `thinkingBudgets` 和原生换算，保留已验证的数字覆盖，不将数字塞入字符串 effort。保留 `gemini-interactions` 的 API Key 实现，不换成 OAuth 接口。若公开子路径在 NSH 下不可用，先报告阻碍，不导入 `dist/` 私有路径或升级依赖。
 - [ ] **回归矩阵：** Chat 与 Responses 的 `medium → high`；传统 Anthropic 与 Gemini 2.5 的数字预算；Gemini 3.1 Pro 禁止 `minimal`、2.5 Pro 禁止关闭；Interactions 的 `medium → low` 且不允许 `off`；第三方未收录模型 `reasoning: false` 开启自定义后仍可发送。两条同名模型的并发请求不共享映射、凭据或上限。
-- [ ] **命令：** `mise run test-file -- src/modules/ai/runtime/client.test.ts`；`mise run test-file -- src/modules/ai/runtime/thinking-levels.test.ts`；`mise run test-file -- src/modules/ai/apis/gemini-interactions/pi-api.test.ts`；`mise run test-file -- src/modules/agent/model.test.ts`。审查删改后的差异，每个剩余的协议特例都应有具体失败用例和保留理由。
+- [ ] **命令：** `mise run test -- src/modules/ai/runtime/client.test.ts`；`mise run test -- src/modules/ai/runtime/thinking-levels.test.ts`；`mise run test -- src/modules/ai/apis/gemini-interactions/pi-api.test.ts`；`mise run test -- src/modules/agent/model.test.ts`。审查删改后的差异，每个剩余的协议特例都应有具体失败用例和保留理由。
 
 ## 4. 最终验证与停止条件
 
-- [ ] 串行运行 `mise run verify-fast` 和 `mise run test`。报告真实执行的通过、失败及跳过数，确认发现、保存、预设、普通生成、Agent、文档恢复、隐私及五条 API 路径均执行。新增跨 API 的预设窗口用例名称包含 `thinking`，在 Windows 运行 `mise run test-file -- src/features/presets/presets.test.tsx --target windows --filter "thinking"`，核对两组截图的预期选项。
+- [ ] 串行运行 `mise run verify-fast` 和 `mise run test`。报告真实执行的通过、失败及跳过数，确认发现、保存、预设、普通生成、Agent、文档恢复、隐私及五条 API 路径均执行。新增跨 API 的预设窗口用例名称包含 `thinking`，在 Windows 运行 `mise run test -- src/features/presets/presets.test.tsx --target windows --filter "thinking"`，核对两组截图的预期选项。
 - [ ] 在 `docs/analysis/2026-12-14-pi-thinking-unification-verification.md` 记录各任务提交、红绿命令、两个模型切换前后的可选等级及脱敏出站字段。区分离线、桌面、真实服务端接受和强度生效四类证据。若只验证到请求被接受，写明实际强度未证实。
 - [ ] 所有请求继续经过 `src/services/http.ts`。离线只注入 `fetchImpl` 或 NSH 网络边界，不替换 Pi 编码器。正式 Go 渠道直连仅使用已授权的主目录 `.env` 中的 `OPENCODEGO_KEY`、公开短文本和官方地址；可能产生额外费用时先确认费用上限。不得把密钥带到代理或备用渠道。DeepSeek 官方直连另需授权。不得记录密钥、完整会话 ID、用户正文或原始响应。
 - [ ] 以下任一情况不得验收：仅恢复下拉选项而实际请求仍是预算或默认；将 `max` 静默降为 `high`；同值测试代替自定义映射验证；删除非法映射校验以使测试通过；利用目录覆盖用户配置；隐式切换 API 或新增重试。若服务端证据不足，明确列为未验证项，不阻塞其他独立任务。

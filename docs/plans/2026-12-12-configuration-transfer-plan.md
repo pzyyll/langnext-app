@@ -67,7 +67,7 @@ Run each stated command before and after implementing its failing behavior. Conf
 - [ ] **Green:** Implement the two structural modes above. Extract shared checks from normalization instead of casting input to `ConfigurationV1`. Verify nested duplicate names before any ordinary JSON parse can discard them. Strictly validate encoded output too.
 - [ ] Reject an unsupported version, an undeclared secret field inside a channel, a broken provider edge and a duplicate ID. Return fixed section and error codes, not raw values or native diagnostics.
 
-**Red → green:** `mise run test-native -- configuration_json` and `mise run test-file -- src/features/configuration/payload.test.ts` — ambiguous or broken input first passes incorrectly, then fails without side effects.
+**Red → green:** `mise run test-native -- configuration_json` and `mise run test -- src/features/configuration/payload.test.ts` — ambiguous or broken input first passes incorrectly, then fails without side effects.
 
 ### 2. Make credential transfer explicit
 
@@ -77,7 +77,7 @@ Run each stated command before and after implementing its failing behavior. Conf
 - [ ] **Green:** Implement the owner table. Add narrow owner reads where they are private. Gather the snapshot and optional credentials under one generation check, including secret-only edits. Disable generic key enumeration. A credentials-off export must never call a credential reader.
 - [ ] Round-trip the Baidu field pair, one provider key and a preset token. Reject an injected OAuth entry, mismatched owner, extra field and unreadable declared binding. Never expose credential text in a preview or issue.
 
-**Red → green:** `mise run test-file -- src/features/configuration/credentials.test.ts` — a mismatched destination first reuses a binding, then cannot.
+**Red → green:** `mise run test -- src/features/configuration/credentials.test.ts` — a mismatched destination first reuses a binding, then cannot.
 
 ### 3. Deliver local export and inspection
 
@@ -87,7 +87,7 @@ Run each stated command before and after implementing its failing behavior. Conf
 - [ ] **Green:** Use system dialogs restricted to the two formats. Reuse the bounded read and complete-file publication pattern, not the document extension list. Keep paths inside the native picker operation. Apply the 3 MiB limit to JSON and the 4.5 MiB limit to encrypted files. Never write a plaintext temporary copy for encrypted export. Remove incomplete temporary output.
 - [ ] Default to JSON without credentials. Including credentials forces encryption. Seal after validation; inspect only after bounded read and authentication. A wrong password, tampering or mismatched format leaves storage unchanged. Drop transient secrets on cancel or close.
 
-**Red → green:** `mise run test-native -- configuration_files` and `mise run test-file -- src/features/configuration/files.test.ts` — cancellation and collision assertions pass, as do JSON, encrypted-only and encrypted-with-keys round trips.
+**Red → green:** `mise run test-native -- configuration_files` and `mise run test -- src/features/configuration/files.test.ts` — cancellation and collision assertions pass, as do JSON, encrypted-only and encrypted-with-keys round trips.
 
 ### 4. Reconstruct local records without activating unsafe routes
 
@@ -99,7 +99,7 @@ Run each stated command before and after implementing its failing behavior. Conf
 - [ ] Preserve excluded fields: double copy, matching card collapse states, local OCR choice, OS preferences and local-only channels. Insert retained local channels at their old indexes in order, clamped to the new length. Never overwrite unrelated keys. Reset trust for changed endpoints and document uploads. Flag new custom endpoints, loopback routes, automatic sending, enabled services and credential changes in preview. Require local consent before routing data; no network tests on apply.
 - [ ] Return counts by section for additions, changes, removals, pending credentials and local exclusions. Show affected destinations and consequences without secrets. Keep write entries private. Bind the approval to the parsed proposal and the current affected records, including local credential bindings. Reject a changed baseline, duplicate IDs, a failed read or another pending restore.
 
-**Red → green:** `mise run test-file -- src/features/configuration/replacement.test.ts` — a missing credential first loses the preset or makes it runnable, then preserves it safely. Run `mise run test-file -- src/features/presets` and `mise run test-file -- src/features/document-translation/session.test.ts` for normal edit and upload behavior.
+**Red → green:** `mise run test -- src/features/configuration/replacement.test.ts` — a missing credential first loses the preset or makes it runnable, then preserves it safely. Run `mise run test -- src/features/presets` and `mise run test -- src/features/document-translation/session.test.ts` for normal edit and upload behavior.
 
 ### 5. Apply at startup with a recoverable journal
 
@@ -112,7 +112,7 @@ Run each stated command before and after implementing its failing behavior. Conf
 - [ ] A committed transaction never replays its writes. Retain one encrypted previous state for local undo. Undo uses the same checked preview and journal, refuses stale state and is a new local edit. Release superseded keys only after their journal record is durably retired. A lost key, damaged active journal or failed rollback blocks affected startup with retry; never clear Storage or ignore a pending recovery.
 - [ ] Expose a durable, idempotent completion receipt with transaction ID and origin for Plan 3. A staged import is not a completed sync. Keep pending proposals cancellable before application. Never rely on Storage providing a multi-key transaction.
 
-**Red → green:** `mise run test-native -- configuration_journal`, `mise run test-file -- src/features/configuration/recovery.test.ts`, `mise run test-file -- App.test.tsx` — test interruption at every state transition, full quota, changed baseline, missing key, undo and successful restart. Confirm no rollback after commit.
+**Red → green:** `mise run test-native -- configuration_journal`, `mise run test -- src/features/configuration/recovery.test.ts`, `mise run test -- App.test.tsx` — test interruption at every state transition, full quota, changed baseline, missing key, undo and successful restart. Confirm no rollback after commit.
 
 ### 6. Expose transfer and recovery in Settings
 
@@ -122,7 +122,7 @@ Run each stated command before and after implementing its failing behavior. Conf
 - [ ] **Green:** Add a Configuration section with export, import and available recovery actions. Show password confirmation only on creation, mask inputs, default credentials off and disable duplicate submissions. Show irreversible effects, credential storage limits, restart requirement, pending state and cancellation. Offer exit only after existing work and unsaved-change guards permit it.
 - [ ] Use `t()` for both locales, including errors and accessibility labels. Check keyboard navigation, focus return, light and dark themes and reduced motion. Document format boundaries, activation and recovery, not passwords or sample credentials.
 
-**Red → green:** `mise run test-file -- src/features/settings/configuration-section.test.tsx` — preview initially stages too soon or is unavailable, then cancellation and confirmation behave differently.
+**Red → green:** `mise run test -- src/features/settings/configuration-section.test.tsx` — preview initially stages too soon or is unavailable, then cancellation and confirmation behave differently.
 
 ## Final validation
 

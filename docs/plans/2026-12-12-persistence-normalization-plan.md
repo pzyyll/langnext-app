@@ -86,7 +86,7 @@ Work in order. For each task, run the named command after the first failing test
 - [ ] **Green:** Expose the existing scalar keys and validators from their owners. Share detection parsing and serialization with its store. Return `{ language, appearance, nativeLanguage, preferredTranslationLanguage }`. Use `system`, `system`, `null`, `null` for empty storage.
 - [ ] Reject an unknown language, identical non-null detection languages and an unsupported record version. A thrown read is not an absent key. Keep locale and theme setters out of the reader.
 
-**Red → green:** `mise run test-file -- src/features/configuration/general.test.ts` — the saved-choice assertion fails, then all cases pass with no writes.
+**Red → green:** `mise run test -- src/features/configuration/general.test.ts` — the saved-choice assertion fails, then all cases pass with no writes.
 
 ### 2. Normalize provider and model records
 
@@ -98,7 +98,7 @@ Work in order. For each task, run the named command after the first failing test
 - [ ] Emit `items` ordered by provider position and model ID. Keep manual models, enabled models, models with user overrides, and models referenced by AI presets or channels. Pass referenced IDs from Tasks 3–4 at assembly time; test with an explicit ID set here. Keep `id, providerId, modelKey, origin, enabled, displayNameOverride, apiTypeOverride, capabilitiesOverride`. Rebuild nested overrides from declared capability names. Do not copy discovered catalog fields or an unselected remote inventory.
 - [ ] Reject duplicate IDs, duplicate model keys within a provider, orphaned models and malformed arrays before filtering. Check URLs with `inspectBaseUrl` plus a portable-only guard: reject user information, queries and fragments. Do not infer permission to use HTTP or to send a local credential. Leave the saved URL untouched on failure.
 
-**Red → green:** `mise run test-file -- src/features/models/persistence.test.ts` — discovery changes initially affect the result or lose the override, then produce identical values. Run `mise run test-file -- src/features/models/storage.test.ts`; partial-save and retry cases must still pass.
+**Red → green:** `mise run test -- src/features/models/persistence.test.ts` — discovery changes initially affect the result or lose the override, then produce identical values. Run `mise run test -- src/features/models/storage.test.ts`; partial-save and retry cases must still pass.
 
 ### 3. Separate preset intent from credential bindings
 
@@ -109,7 +109,7 @@ Work in order. For each task, run the named command after the first failing test
 - [ ] Keep preset order, `id, name, enabled` and engine kind. Keep AI model order, temperature, output limit, reasoning option, ordered template IDs, names, both prompt texts and default template ID. Keep the normalized DeepLX endpoint. Google Web and Google Cloud need only their tag. Treat DeepL document upload opt-in as local consent, not portable authority.
 - [ ] Require unique preset IDs, nonempty AI model IDs, unique templates within each preset and a valid default template. An unknown engine or item the UI would skip fails capture; it never silently shrinks the list. Leave local skipped-record handling intact.
 
-**Red → green:** `mise run test-file -- src/features/presets/persistence.test.ts` — the missing-key record first disappears or leaks its reference, then survives without it. Run `mise run test-file -- src/features/presets/store.test.ts`; saved credentials and deletion behavior must still pass.
+**Red → green:** `mise run test -- src/features/presets/persistence.test.ts` — the missing-key record first disappears or leaks its reference, then survives without it. Run `mise run test -- src/features/presets/store.test.ts`; saved credentials and deletion behavior must still pass.
 
 ### 4. Normalize capability channels by type
 
@@ -120,7 +120,7 @@ Work in order. For each task, run the named command after the first failing test
 - [ ] Return ordered lists under `detect, ocr, tts, dictionary`. Each entry has `id, enabled, config`. Use the definition's `config.parse` and explicitly construct these payloads: AI → ordered `modelIds`; Baidu OCR → `operation`; Azure TTS → `region`; Google TTS → `preferences` with voice tier, gender, language-sorted overrides, speaking rate and pitch; Google detection, Google Cloud detection and Google Cloud OCR → empty object.
 - [ ] Keep unconfigured choices as disabled placeholders with `config: null`. Never treat local `configured` as proof of readiness. Exclude `dictionary/local` and `ocr/paddle` before touching device payloads. Reject unclassified IDs, unregistered portable definitions, invalid configured payloads and duplicate order entries. Do not run probes or read the vault.
 
-**Red → green:** `mise run test-file -- src/features/configuration/channels.test.ts` — the ordered projection first fails, then passes for all four capabilities. Run `mise run test-file -- src/framework/integrations/channel-collection.test.ts`; local skip, enable and write protections must pass.
+**Red → green:** `mise run test -- src/features/configuration/channels.test.ts` — the ordered projection first fails, then passes for all four capabilities. Run `mise run test -- src/framework/integrations/channel-collection.test.ts`; local skip, enable and write protections must pass.
 
 ### 5. Split translation preferences at field level
 
@@ -131,7 +131,7 @@ Work in order. For each task, run the named command after the first failing test
 - [ ] Keep source and target in each section. Under `quick`, keep `autoTranslate, markdownEnabled` and ordered cards with `id, presetId, templateId`. Under `image`, keep `presetId`; leave `ocrId` local. Under `document`, keep `presetId, route`. Do not start workers, probe services or change upload authorization.
 - [ ] Test repeated card IDs, invalid route and present but unknown language. Fail strict reads instead of turning invalid stored values into default selections. Verify local saves still round-trip the excluded fields.
 
-**Red → green:** `mise run test-file -- src/features/configuration/translation.test.ts` — device changes first alter the result or remove choices, then leave it unchanged.
+**Red → green:** `mise run test -- src/features/configuration/translation.test.ts` — device changes first alter the result or remove choices, then leave it unchanged.
 
 ### 6. Assemble one valid configuration graph
 
@@ -142,7 +142,7 @@ Work in order. For each task, run the named command after the first failing test
 - [ ] Check model → provider, preset and channel → model, and template → owning preset. A missing required target blocks capture. For stale last-used choices, drop only cards whose preset no longer exists, set a missing card template to `null`, and clear stale image or document preset IDs to `null`. Do not change local records. Keep invalid default template IDs fatal.
 - [ ] Verify that permuting map insertion order or changing local metadata preserves identical JSON. Reversing a fallback chain or editing a prompt must change it. An empty installation must produce complete defaults without writing them.
 
-**Red → green:** `mise run test-file -- src/features/configuration/snapshot.test.ts` — the referenced model first disappears or a dangling edge succeeds, then both cases pass.
+**Red → green:** `mise run test -- src/features/configuration/snapshot.test.ts` — the referenced model first disappears or a dangling edge succeeds, then both cases pass.
 
 ### 7. Detect reads that overlap configuration writes
 
@@ -153,7 +153,7 @@ Work in order. For each task, run the named command after the first failing test
 - [ ] Wrap the models write-lock body, preset mutations, collection persistence, settings and translation writes. For parallel model writes, wait for every started operation even on rejection before releasing the guard. Preserve the existing error and retry result. Never count a failed save as a successful commit.
 - [ ] Reject capture if a mutation is active at entry, or if the generation changes before returning. Test a complete intervening write, a delayed sibling after a rejection and a later successful read. After a settled partial save, read only committed storage and apply Task 6 checks. Do not promise rollback or cross-runtime atomicity.
 
-**Red → green:** `mise run test-file -- src/features/configuration/snapshot.test.ts` — the paused save first yields a mixed result, then yields `busy` and recovers. Run `mise run test-file -- src/features/models/storage.test.ts` to check retry behavior.
+**Red → green:** `mise run test -- src/features/configuration/snapshot.test.ts` — the paused save first yields a mixed result, then yields `busy` and recovers. Run `mise run test -- src/features/models/storage.test.ts` to check retry behavior.
 
 ### 8. Verify isolation and document the extension rule
 
@@ -163,7 +163,7 @@ Work in order. For each task, run the named command after the first failing test
 - [ ] **Green:** Correct the responsible owner if needed. Assert that no marker appears in the value or issue and no local record changes. A policy test that already passes is regression evidence; do not weaken the implementation to force a failure.
 - [ ] Add a short section to `docs/development.md`: owner, physical shape, portable fields, reference rules, local exclusions and required tests for a new field or channel. State that the snapshot contains private content and cannot be published as-is.
 
-**Red → green:** `mise run test-file -- src/features/configuration` — any leaked marker, forbidden read, or write fails the suite. All owner and integration assertions must pass.
+**Red → green:** `mise run test -- src/features/configuration` — any leaked marker, forbidden read, or write fails the suite. All owner and integration assertions must pass.
 
 ## Final validation
 

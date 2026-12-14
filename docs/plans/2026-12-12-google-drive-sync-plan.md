@@ -101,7 +101,7 @@ For each case, run the listed command with a failing behavior test, implement th
 - [ ] Serialize refresh per account. On invalid grant, pause for reconnect. Refuse to start unattended sync without a securely stored refresh token. Reject account mismatch before touching previous state. Stop outstanding calls and invalidate late completions on disconnect.
 - [ ] Distinguish local disconnect from explicitly revoking Google access. Remove local authorization and remembered unlock material, keep local configuration and Drive data, and warn that revocation may affect other devices. Do not discard an unresolved transaction or upload intent silently.
 
-**Red → green:** `mise run test-native -- oauth_callback` and `mise run test-file -- src/integrations/sync/google-drive/auth.test.ts` — invalid requests, replay, denied consent, timeout, refresh races and cross-account adoption fail safely.
+**Red → green:** `mise run test-native -- oauth_callback` and `mise run test -- src/integrations/sync/google-drive/auth.test.ts` — invalid requests, replay, denied consent, timeout, refresh races and cross-account adoption fail safely.
 
 ### 2. Read and publish one encrypted head
 
@@ -111,7 +111,7 @@ For each case, run the listed command with a failing behavior test, implement th
 - [ ] **Green:** Define the minimum provider contract: verified account, list metadata, reserve ID, read bounded content, create with reserved ID and update owned ID. Implement the exact Drive operations above. No delete, directory browsing, generic HTTP forwarding or second adapter.
 - [ ] Verify static log labels and body suppression with marker tokens. Reject redirected requests, wrong IDs, incomplete listing, oversized streams and changed versions. On timeout or 409, read back and compare authenticated content before classifying success.
 
-**Red → green:** `mise run test-file -- src/integrations/sync/google-drive/provider.test.ts` — no skipped second page, duplicate file, secret log or unsafe retry.
+**Red → green:** `mise run test -- src/integrations/sync/google-drive/provider.test.ts` — no skipped second page, duplicate file, secret log or unsafe retry.
 
 ### 3. Decide convergence without wall-clock ordering
 
@@ -121,7 +121,7 @@ For each case, run the listed command with a failing behavior test, implement th
 - [ ] **Green:** Validate heads, implement dominance and the decision table. Never manufacture a join until equal payloads or an explicit user decision justify it. Test three concurrent writers, duplicate identities, simultaneous first-use salts, counter overflow, missing known files and a replayed earlier head.
 - [ ] Compare the credential set only for an opted-in dataset. Ignore encryption randomness and local timestamps. A key-only edit is a change when enabled and invisible when disabled.
 
-**Red → green:** `mise run test-file -- src/features/sync/decision.test.ts` — both offline branches survive until acknowledged; repeated comparison is a no-op after resolution.
+**Red → green:** `mise run test -- src/features/sync/decision.test.ts` — both offline branches survive until acknowledged; repeated comparison is a no-op after resolution.
 
 ### 4. Persist intent and acknowledge only committed changes
 
@@ -133,7 +133,7 @@ For each case, run the listed command with a failing behavior test, implement th
 - [ ] If a resolution needs a new head, recheck remote state after local activation before publishing. A new branch returns to review. Treat file imports and undo as local changes requiring explicit publication, not downloaded changes. Never echo an ordinary successful download back to Drive.
 - [ ] Test OS identity loss, locked ledger, quota failure, expired authorization mid-operation and account switching. Local encryption and staging errors stop network writes.
 
-**Red → green:** `mise run test-native -- sync_ledger` and `mise run test-file -- src/features/sync/engine.test.ts` — restart converges without phantom completion, duplicate increments or unapproved uploads.
+**Red → green:** `mise run test-native -- sync_ledger` and `mise run test -- src/features/sync/engine.test.ts` — restart converges without phantom completion, duplicate increments or unapproved uploads.
 
 ### 5. Ship manual synchronization and conflict review
 
@@ -144,7 +144,7 @@ For each case, run the listed command with a failing behavior test, implement th
 - [ ] Offer a local encrypted export before replacing data. State which version wins and whether other devices will receive it. Keep both sides intact on dismissal. If multiple salts exist, pause for separate recovery; never choose by timestamp. Do not prompt for a new password per untrusted head. Use existing dialogs, accessible controls and localized text.
 - [ ] Require review for a newly published secret set and any later new, changed or removed secrets. Do not send another device's credentials to a changed service. Do not offer silent password reset, remote deletion or an implicit policy downgrade.
 
-**Red → green:** `mise run test-file -- src/features/settings/sync-section.test.tsx` and `mise run test-file -- src/features/sync/engine.test.ts` — first-use, reconnect, conflict, cancellation and pending-restart paths show the correct action in both locales.
+**Red → green:** `mise run test -- src/features/settings/sync-section.test.tsx` and `mise run test -- src/features/sync/engine.test.ts` — first-use, reconnect, conflict, cancellation and pending-restart paths show the correct action in both locales.
 
 ### 6. Add optional automatic checks
 
@@ -155,7 +155,7 @@ For each case, run the listed command with a failing behavior test, implement th
 - [ ] Coalesce triggers. Refresh once after 401. Back off with jitter on rate-limit responses and transient network or server failures, honoring Retry-After. Cap automatic retries at five per run. Pause for denied scope, storage quota, invalid grant, locked key, conflict, uncertain listing or unreviewed sensitive change. Never blindly retry a mutation with an unknown outcome.
 - [ ] Stop timers, abort requests and ignore stale results on pause, account change or shutdown. Before disconnect or account change, require cancellation or completion of any staged cloud replacement. Suppress automatic operations while a proposal is pending. Recompare after local activation. Document setup, recovery, limits and the difference between disconnect, revoke and clearing Drive app data.
 
-**Red → green:** `mise run test-file -- src/features/sync/scheduler.test.ts` and `mise run test-file -- App.test.tsx` — one comparison after a burst, none after shutdown, and no network work on an unconnected installation.
+**Red → green:** `mise run test -- src/features/sync/scheduler.test.ts` and `mise run test -- App.test.tsx` — one comparison after a burst, none after shutdown, and no network work on an unconnected installation.
 
 ## Final validation and rollout
 

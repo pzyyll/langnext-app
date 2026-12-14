@@ -30,7 +30,7 @@
 
 - [ ] 在 `src/features/document-translation/agent/recovery.test.ts` 复用原有 SQLite 两片段场景。首次运行只授权并提交 `s1`。保持数据库、源文、调度模型、预设、工具模型 ID 和推理等级不变，只把工具主模型从 `openai-completions` 改为 `openai-responses`，再请求恢复 `s2`。
 - [ ] 首次执行必须有出站请求且 `s1` 成功。恢复前重置请求捕获，断言返回 `{ ok: false, cancelled: false, code: "configuration" }`，调度和工具请求合计为零。恢复原 API 后再次恢复，应只翻译 `s2`，复用已提交的 `s1` 和原会话 ID。
-- [ ] 运行 `mise run test-file -- src/features/document-translation/agent/recovery.test.ts`。预期修复前未拦截 API 变化，修复后上述断言全部通过。
+- [ ] 运行 `mise run test -- src/features/document-translation/agent/recovery.test.ts`。预期修复前未拦截 API 变化，修复后上述断言全部通过。
 
 ### 1.2 生成非敏感的路由快照
 
@@ -44,30 +44,30 @@
 
 - [ ] 在 `recovery.test.ts` 增加仅改变未被调用的备用模型 API 的场景，预期同样返回 `configuration`，零请求。使用 `open()` 和已有 `src/features/document-translation/agent/__tests__/truncation-app.tsx` 的隔离存储路径，至少验证一次真正的已保存渠道默认值变化，而不只使用注入的解析器。测试入口若需支持两次运行间修改配置，仅扩展该测试夹具。
 - [ ] 在 `src/features/models/host-models.test.ts` 或上述恢复集成场景验证：继承模型随渠道默认 API 改变；显式覆盖不受无关默认值变化影响；从继承改为同值显式覆盖、仅轮换密钥时，均允许继续。保持调度模型 API、预设等级、截断重译和未知请求确认的现有断言。
-- [ ] 依次运行 `mise run test-file -- src/features/document-translation/agent/recovery.test.ts`、`mise run test-file -- src/features/models/host-models.test.ts`。确认新增用例实际执行，不能以只比较两个哈希代替恢复入口验证。
+- [ ] 依次运行 `mise run test -- src/features/document-translation/agent/recovery.test.ts`、`mise run test -- src/features/models/host-models.test.ts`。确认新增用例实际执行，不能以只比较两个哈希代替恢复入口验证。
 
 ## 2. P2：把专属会话头策略移到渠道定义
 
 **现状：** `src/modules/ai/runtime/pi-model.ts` 的 `stripOpenCodeSessionHeader()` 对所有渠道硬编码 `x-opencode-session`。删除过滤会使预注入头到达自定义网关；只改函数名也无法解决耦合。
 
-- [ ] **先失败：** 在 `src/modules/ai/runtime/pi-model.test.ts` 复用隔离注册表和已有工厂测试，声明一个与 Go 不同的受管头名，例如 `x-example-session`。调用方传入混合大小写的伪造值和一个普通测试头，通过 `stream()` 或 `streamSimple()` 捕获自定义根的实际请求。仅受管头应消失，普通头保留，调用方对象不变。复跑 `mise run test-file -- src/modules/ai/runtime/pi-model.test.ts`，确认旧实现只识别 Go 头。
+- [ ] **先失败：** 在 `src/modules/ai/runtime/pi-model.test.ts` 复用隔离注册表和已有工厂测试，声明一个与 Go 不同的受管头名，例如 `x-example-session`。调用方传入混合大小写的伪造值和一个普通测试头，通过 `stream()` 或 `streamSimple()` 捕获自定义根的实际请求。仅受管头应消失，普通头保留，调用方对象不变。复跑 `mise run test -- src/modules/ai/runtime/pi-model.test.ts`，确认旧实现只识别 Go 头。
 - [ ] **实现：** 在 `ProviderDefinition` 新增可选 `managedSessionHeader?: string`，含义为只允许渠道工厂生成的会话头名。Go 定义声明 `x-opencode-session`。保留 `usesProviderSession` 现有会话传递语义；不要借此让未声明的工厂获得任务 ID。
 - [ ] **保持隔离：** `resolvePiModel()` 从当前 `registry.listProviders()` 收集声明的受管头名，在该次模型解析范围内按小写去重。让 `withCallSettings()` 在两种流调用进入 Pi 之前统一过滤外部传入的这些头。过滤也适用于同一注册表的其他渠道，保持原先不会把 Go 头带给其他供应商的行为。不要使用跨注册表全局缓存，不要删除工厂随后生成的正式头，不在 HTTP 传输层自行注入头。
 - [ ] **真实 Go 回归：** 在 `src/modules/agent/model.test.ts` 现有官方根与自定义根用例中显式传入伪造的 `X-OpenCode-Session`。官方根实际发送任务 ID，未指定任务时使用 Harness 的调用 ID；自定义根完全不发送该头。覆盖另一种流调用及同一注册表中的非 Go 渠道。保留四种官方 API、同任务回退、跨任务隔离和地址前缀测试。
-- [ ] **验证：** 依次运行 `mise run test-file -- src/modules/ai/runtime/pi-model.test.ts`、`mise run test-file -- src/modules/agent/model.test.ts`、`mise run test-file -- src/modules/ai/runtime/client.test.ts`。执行 `git grep -in opencode -- src/modules/ai/runtime ':!*test*'`，预期共享生产运行时零命中。检查其他渠道的必要认证和兼容头未被移除。
+- [ ] **验证：** 依次运行 `mise run test -- src/modules/ai/runtime/pi-model.test.ts`、`mise run test -- src/modules/agent/model.test.ts`、`mise run test -- src/modules/ai/runtime/client.test.ts`。执行 `git grep -in opencode -- src/modules/ai/runtime ':!*test*'`，预期共享生产运行时零命中。检查其他渠道的必要认证和兼容头未被移除。
 
 ## 3. P2：只接受能力表自身声明的 API
 
 **现状：** `API_CAPABILITIES[api] ?? null` 能读到从 `Object.prototype` 继承的属性，因此 `isExecutableApi()` 可能把未接入的标识判为有效。问题发生在注册校验，不代表这些名称能成功生成。
 
-- [ ] **先失败：** 在 `src/modules/ai/runtime/registry.test.ts` 扩展未知 API 用例，分别用 `constructor`、`toString`、`__proto__` 作为唯一 `supportedApis` 项和 `defaultApi`，避免因默认值不在列表而误通过。断言 `getApiCapabilities()` 返回 `null`、`isExecutableApi()` 返回 `false`，注册拒绝且未留下可查定义。运行 `mise run test-file -- src/modules/ai/runtime/registry.test.ts`，确认旧实现错误接受原型属性。
+- [ ] **先失败：** 在 `src/modules/ai/runtime/registry.test.ts` 扩展未知 API 用例，分别用 `constructor`、`toString`、`__proto__` 作为唯一 `supportedApis` 项和 `defaultApi`，避免因默认值不在列表而误通过。断言 `getApiCapabilities()` 返回 `null`、`isExecutableApi()` 返回 `false`，注册拒绝且未留下可查定义。运行 `mise run test -- src/modules/ai/runtime/registry.test.ts`，确认旧实现错误接受原型属性。
 - [ ] **实现：** 在 `src/modules/ai/runtime/executable-apis.ts` 的 `getApiCapabilities()` 先用 `Object.prototype.hasOwnProperty.call(API_CAPABILITIES, api)` 判断自有属性，不存在则返回 `null`。保留 `Object.keys()` 生成的执行列表与现有五种 API；不另建名单，不对三个示例名称做特判。
-- [ ] **双入口验证：** 在 `src/framework/integrations/registry.test.ts` 的生产装配校验中验证上述名称产生 `unknown_protocol`，而不是要求延迟校验的注册表立即抛错。保留合法 API、重复渠道和普通未知 API 的对照用例。依次运行 `mise run test-file -- src/modules/ai/runtime/registry.test.ts`、`mise run test-file -- src/framework/integrations/registry.test.ts`，两者均须通过。
+- [ ] **双入口验证：** 在 `src/framework/integrations/registry.test.ts` 的生产装配校验中验证上述名称产生 `unknown_protocol`，而不是要求延迟校验的注册表立即抛错。保留合法 API、重复渠道和普通未知 API 的对照用例。依次运行 `mise run test -- src/modules/ai/runtime/registry.test.ts`、`mise run test -- src/framework/integrations/registry.test.ts`，两者均须通过。
 
 ## 最终验收与交付
 
 - [ ] 三项修复按任务独立本地提交，使用 Conventional Commits，不推送。仅暂存本任务文件，不混入其他进行中的修改。若工作树已有无关失败，保留失败证据并区分影响，不修改无关模块。
-- [ ] 串行执行 `mise run verify-fast`、`mise run test`。确认恢复、两套注册表、四种 Go API、Agent、主备回退和模型编辑器用例实际运行。必要时用 `mise run test-file -- . --filter "OpenCode Go"` 定位缺失或失败的专项，不以过滤测试替代全量检查。
+- [ ] 串行执行 `mise run verify-fast`、`mise run test`。确认恢复、两套注册表、四种 Go API、Agent、主备回退和模型编辑器用例实际运行。必要时用 `mise run test -- . --filter "OpenCode Go"` 定位缺失或失败的专项，不以过滤测试替代全量检查。
 - [ ] 交付时报告每项红绿证据、提交号、全量通过和跳过数、未验证范围。出现配置不一致仍发请求、专属头泄漏或未接入 API 注册成功时，不得标记完成。不得通过放宽断言、更改旧测试预期或禁用功能消除失败。
 
 ### 可选：真实 OpenCode Go 账号验证

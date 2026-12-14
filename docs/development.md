@@ -33,7 +33,7 @@ All project commands are in `.mise/tasks/`.
 | `mise run lint` | Run oxlint and Rust Clippy. |
 | `mise run format` | Format source and configuration files. |
 | `mise run format-check` | Check formatting without changes. |
-| `mise run test` | Run Rust tests and headless NSH tests. |
+| `mise run test` | Run Rust, node script, and headless NSH tests; pass test files or directories to narrow the NSH tests. |
 | `mise run test-desktop` | Run the UI tests in desktop windows. |
 | `mise run verify` | Run formatting, lint, type checks, tests, and build. |
 | `mise run package -- --target windows` | Package the app for Windows. |

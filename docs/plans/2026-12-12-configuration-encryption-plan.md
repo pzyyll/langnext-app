@@ -79,7 +79,7 @@ Run each command first with the failing behavior test, then after the minimum ch
 - [ ] Generate a new OS-stored key before sealing a recovery plan. Verify it can be reopened before reporting success. Expose transaction-specific cleanup; never remove a key while the transfer journal needs it. Implement bounded SHA-256 comparison support for the next two plans.
 - [ ] Close handles on cancellation, account change, lock and shutdown. Zero native buffers on drop where possible. Clear password fields immediately after submission. Do not promise that JavaScript strings can be wiped. Map native errors to fixed codes without raw exceptions.
 
-**Red → green:** `mise run test-native -- configuration_crypto`, then `mise run test-file -- src/platform/configuration-crypto.test.ts` — wrong-context reads and reuse after close must fail safely; valid reopen succeeds.
+**Red → green:** `mise run test-native -- configuration_crypto`, then `mise run test -- src/platform/configuration-crypto.test.ts` — wrong-context reads and reuse after close must fail safely; valid reopen succeeds.
 
 ## Final validation
 
