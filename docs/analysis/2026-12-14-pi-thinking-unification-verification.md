@@ -101,7 +101,18 @@
 | `mise run test` | Rust 182 通过 / 0 失败 / 14 忽略；node 22 通过 / 0 失败；UI 1570 用例 1556 通过 / 0 失败 / 14 跳过 |
 | `mise run test-file -- src/features/presets/presets.test.tsx --target windows --filter "thinking"` | 6/6 通过（含 DeepSeek Messages 两组预设选项） |
 
-全量套件实际执行了模型发现、保存与重载、预设、普通生成、Agent、文档恢复、隐私传输和五条 API 路径；跳过项为既有平台相关用例，与本次改动无关。
+全量套件实际执行了模型发现、保存与重载、预设、普通生成、Agent、文档恢复、隐私传输和五条 API 路径。抽查日志中的代表用例均有通过记录：
+
+- `ai client: Pi facts lead discovery and manual resolution for the same DeepSeek ID`
+- `model editor: custom reasoning levels round-trip, stay editable, and leave the Pi snapshot intact`
+- `presets ui: DeepSeek Messages offers its saved positive thinking levels`
+- `presets ui: thinking choices respect the model protocol override and mapped values`
+- `text streaming: accepts native Pi Api values across all five generation paths`
+- `recovery: changing one bound thinking level in the preset stops resumeDocumentAgent before any request`
+- `ai client: a private-payload call keeps its content on the private transport`
+- `agent model: assembles one tool call split across SSE events`
+
+14 个跳过项为既有平台相关用例，与本次改动无关。
 
 ## 证据边界
 
