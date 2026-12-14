@@ -20,5 +20,8 @@ export function isExecutableApi(api: Api): boolean {
 
 /** Returns generation capabilities for `api`, or `null` when this build does not implement it. */
 export function getApiCapabilities(api: Api): GenerationCapabilities | null {
+  if (!Object.prototype.hasOwnProperty.call(API_CAPABILITIES, api)) {
+    return null;
+  }
   return API_CAPABILITIES[api] ?? null;
 }

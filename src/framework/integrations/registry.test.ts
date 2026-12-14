@@ -142,6 +142,31 @@ test("integration registry: diagnostics report cross-axis inconsistencies", () =
   expect(diagnostics.some((entry) => entry.message.includes("bedrock-converse-stream"))).toBe(true);
   expect(diagnostics.some((entry) => entry.message.includes("google-interactions"))).toBe(true);
   expect(diagnostics.some((entry) => entry.id === "orphan")).toBe(true);
+
+  const protoRegistry = createIntegrationRegistry();
+  for (const protoKey of ["constructor", "toString", "__proto__"]) {
+    const id = `example:proto-${protoKey}`;
+    protoRegistry.registerProvider(
+      exampleProvider({
+        id,
+        supportedApis: [protoKey as Api],
+        defaultApi: protoKey as Api,
+      }),
+    );
+    protoRegistry.registerPresentation(examplePresentation(id));
+  }
+  const protoDiagnostics = protoRegistry.diagnostics();
+  expect(
+    protoDiagnostics.map((entry) => ({
+      code: entry.code,
+      id: entry.id,
+      hasKey: entry.message.includes(entry.id.replace("example:proto-", "")),
+    })),
+  ).toEqual([
+    { code: "unknown_protocol", id: "example:proto-constructor", hasKey: true },
+    { code: "unknown_protocol", id: "example:proto-toString", hasKey: true },
+    { code: "unknown_protocol", id: "example:proto-__proto__", hasKey: true },
+  ]);
 });
 
 test("integration registry: consistent assembly reports no diagnostics", () => {

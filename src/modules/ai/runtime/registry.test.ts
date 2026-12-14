@@ -8,7 +8,7 @@ import { expect, test } from "nsh/test";
 import type { FetchLike } from "../../../services/http";
 import type { ProviderDefinition } from "../contracts/provider";
 import { createAiClient } from "./client";
-import { EXECUTABLE_APIS } from "./executable-apis";
+import { EXECUTABLE_APIS, getApiCapabilities, isExecutableApi } from "./executable-apis";
 import { createJsonHttpClient } from "./http";
 import { createAiRegistry } from "./registry";
 
@@ -124,6 +124,25 @@ test("ai registry: rejects unintegrated Pi API references", () => {
       t("ai.error.unknownProtocol", { id: api }),
     );
   }
+
+  for (const protoKey of ["constructor", "toString", "__proto__"]) {
+    expect(getApiCapabilities(protoKey as never)).toBeNull();
+    expect(isExecutableApi(protoKey as never)).toBe(false);
+    const id = `example:proto-${protoKey}`;
+    expectInvalidRequest(
+      () =>
+        registry.registerProvider(
+          exampleProvider({
+            id,
+            supportedApis: [protoKey as never],
+            defaultApi: protoKey as never,
+          }),
+        ),
+      t("ai.error.unknownProtocol", { id: protoKey }),
+    );
+    expectInvalidRequest(() => registry.getProvider(id), t("ai.error.unknownProvider", { id }));
+  }
+  expect(registry.listProviders()).toEqual([]);
 });
 
 test("ai registry: rejects an invalid default API and an empty allowlist", () => {
