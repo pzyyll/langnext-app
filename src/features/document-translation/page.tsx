@@ -40,7 +40,10 @@ import { DEEPL_NO_CHARACTER_LIMIT } from "../../modules/deepl/client";
 import { documentTranslationAvailable } from "../../integrations/document-translation";
 import { languageResolutionErrorMessage } from "../language-detection/messages";
 import { deepLUsageStore } from "../presets/deepl-usage";
+import { presetChannelMark } from "../presets/model-choices";
+import { PresetMark } from "../presets/preset-mark";
 import { presetsStore } from "../presets/store";
+import type { TranslationPreset } from "../presets/types";
 import {
   documentFileIconName,
   documentFormatTag,
@@ -176,6 +179,25 @@ function phaseBadgeTone(phase: DocumentSessionView["phase"]) {
   if (phase === "saved" || phase === "ready") return "success" as const;
   if (phase === "failed") return "destructive" as const;
   return "primary" as const;
+}
+
+/**
+ * The channel icon leading a preset's name. The trigger and every option render this same
+ * mark, so each channel reads as icon + name in both places; an AI preset whose provider
+ * mark cannot be resolved yet keeps the generic translate icon in the same slot.
+ */
+function DocumentPresetMark(props: { preset: TranslationPreset | null; testID?: string }) {
+  const mark = () => (props.preset ? presetChannelMark(props.preset) : null);
+  return (
+    <View testID={props.testID} class="size-4 shrink-0 items-center justify-center">
+      <If
+        when={mark()}
+        else={<Icon name="mdi:translate" tone="muted-foreground" class="size-4 shrink-0" />}
+      >
+        <PresetMark mark={mark} class="size-4 shrink-0" />
+      </If>
+    </View>
+  );
 }
 
 /** Document translation workspace and minimal DeepL account onboarding screen. */
@@ -566,12 +588,14 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     accessibilityLabel={t("documentTranslation.preset")}
                     placeholder={t("documentTranslation.preset")}
                     leading={
-                      <Icon
-                        name={activePreset()?.engine.kind === "deepl" ? "deepl" : "mdi:translate"}
-                        tone="muted-foreground"
-                        class="size-4 shrink-0"
-                      />
+                      <DocumentPresetMark preset={activePreset()} testID="document-preset-mark" />
                     }
+                    itemLeading={(value) => (
+                      <DocumentPresetMark
+                        preset={enabledPresets().find((preset) => preset.id === value) ?? null}
+                        testID={`document-preset-option-mark-${value}`}
+                      />
+                    )}
                     items={enabledPresets().map((preset) => ({
                       value: preset.id,
                       title: preset.name,

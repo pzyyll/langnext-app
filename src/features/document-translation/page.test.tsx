@@ -914,11 +914,16 @@ test("document page: preset list stays complete and route options follow documen
   await app.waitFor("id:document-workspace");
 
   // All enabled presets stay visible in the preset selector even on Native API.
+  // Every channel leads with its icon beside its name, in the trigger and in its option.
+  expect(app.shows("id:document-preset >> id:document-preset-mark")).toBe(true);
   await app.press("id:document-preset");
   await app.waitFor("role:option[Work]");
   expect(app.accessibility("role:option[DeepL Text Only]")).not.toBeNull();
   expect(app.accessibility("role:option[Google Web]")).not.toBeNull();
   expect(app.accessibility("role:option[AI Translation]")).not.toBeNull();
+  expect(app.shows("role:option[Work] >> id:document-preset-option-mark-account")).toBe(true);
+  expect(app.shows("role:option[Google Web] >> id:document-preset-option-mark-web")).toBe(true);
+  expect(app.shows("role:option[AI Translation] >> id:document-preset-option-mark-ai")).toBe(true);
   await app.keyboard.press("escape");
 
   // Document-capable preset shows both Local parsing and Native API.
