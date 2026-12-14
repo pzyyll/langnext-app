@@ -108,7 +108,7 @@ test("preset recovery UI: can add a preset when all saved entries were skipped",
   await app.waitUntil(() => !app.shows("id:add-preset-dialog"));
   await app.waitFor("id:preset-name");
   await app.type("id:preset-name", "Replacement Preset");
-  await app.press("id:preset-primary-model");
+  await app.press("id:preset-model-select-0");
   await app.waitFor("role:option[OpenAI Main · gpt-4.1]");
   await app.press("role:option[OpenAI Main · gpt-4.1]");
   await app.press("id:preset-save");
@@ -358,7 +358,8 @@ test("presets storage UI: blocks leaving during a pending write", async () => {
 
 test("presets storage UI: model mapping changes drive thinking level options and cleanup", async () => {
   const channels = [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })];
-  const select = "id:preset-primary-thinking-level";
+  const select = "id:preset-model-thinking-level-0";
+  const toggle = "id:preset-model-toggle-0";
   const preset = makeSamplePreset({
     id: "p-mapped",
     name: "Mapped Levels",
@@ -396,6 +397,8 @@ test("presets storage UI: model mapping changes drive thinking level options and
   );
   await custom.press("id:nav-presets");
   await custom.waitFor("id:preset-title");
+  await custom.press(toggle);
+  await custom.waitFor(select);
   expect(custom.accessibility(select)?.value).toBe("medium");
   await custom.press(select);
   await custom.waitFor("role:option[medium]");
@@ -408,6 +411,8 @@ test("presets storage UI: model mapping changes drive thinking level options and
   );
   await remapped.press("id:nav-presets");
   await remapped.waitFor("id:preset-title");
+  await remapped.press(toggle);
+  await remapped.waitFor(select);
   expect(remapped.accessibility(select)?.value).toBe("medium");
   await remapped.press("id:preset-enabled");
   await remapped.press("id:preset-save");
@@ -429,8 +434,10 @@ test("presets storage UI: model mapping changes drive thinking level options and
   const builtIn = await openWith(model({ thinkingLevelsCustomized: false }));
   await builtIn.press("id:nav-presets");
   await builtIn.waitFor("id:preset-title");
-  expect(builtIn.accessibility(select)?.value).toBe(t("common.thinkingLevels.default"));
   expect(builtIn.texts()).toContain(t("presets.model.thinkingLevelStale"));
+  await builtIn.press(toggle);
+  await builtIn.waitFor(select);
+  expect(builtIn.accessibility(select)?.value).toBe(t("common.thinkingLevels.default"));
   await builtIn.press(select);
   await builtIn.waitFor("role:option[low]");
   expect(builtIn.shows("role:option[medium]")).toBe(false);
@@ -451,8 +458,10 @@ test("presets storage UI: model mapping changes drive thinking level options and
   );
   await restored.press("id:nav-presets");
   await restored.waitFor("id:preset-title");
-  expect(restored.accessibility(select)?.value).toBe(t("common.thinkingLevels.default"));
   expect(restored.texts()).not.toContain(t("presets.model.thinkingLevelStale"));
+  await restored.press(toggle);
+  await restored.waitFor(select);
+  expect(restored.accessibility(select)?.value).toBe(t("common.thinkingLevels.default"));
   await restored.press(select);
   await restored.waitFor("role:option[medium]");
   expect(restored.shows("role:option[low]")).toBe(false);

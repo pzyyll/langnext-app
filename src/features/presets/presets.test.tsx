@@ -107,7 +107,7 @@ test("presets ui: saves a new preset", async () => {
   await app.clear("id:preset-name");
   await app.type("id:preset-name", "Technical EN to ZH");
 
-  await app.press("id:preset-primary-model");
+  await app.press("id:preset-model-select-0");
   await app.waitFor("role:option[OpenAI Main · gpt-4.1-mini]");
   await app.press("role:option[OpenAI Main · gpt-4.1-mini]");
 
@@ -194,7 +194,8 @@ test("presets ui: no languages", async () => {
   expect(app.shows("id:preset-target-language")).toBe(false);
   expect(app.texts()).not.toContain("Languages");
   expect(app.shows("id:preset-enabled")).toBe(true);
-  expect(app.shows("id:preset-primary-model")).toBe(true);
+  expect(app.shows("id:preset-model-row-0")).toBe(true);
+  expect(app.shows("id:preset-model-select-0")).toBe(false);
   expect(app.shows("id:preset-template-name")).toBe(true);
 
   // A new AI draft saves engine configuration without a language selection.
@@ -204,7 +205,7 @@ test("presets ui: no languages", async () => {
   expect(app.shows("id:preset-source-language")).toBe(false);
   expect(app.shows("id:preset-target-language")).toBe(false);
   await app.type("id:preset-name", "No Languages Draft");
-  await app.press("id:preset-primary-model");
+  await app.press("id:preset-model-select-0");
   await app.waitFor("role:option[OpenAI Main · gpt-4.1]");
   await app.press("role:option[OpenAI Main · gpt-4.1]");
   await app.press("id:preset-save");
@@ -371,8 +372,9 @@ test("presets ui: DeepL editor", async () => {
   // A DeepL preset needs no AI model and shows no languages, models, or prompts.
   expect(app.shows("id:preset-source-language")).toBe(false);
   expect(app.shows("id:preset-target-language")).toBe(false);
-  expect(app.shows("id:preset-primary-model")).toBe(false);
-  expect(app.shows("id:preset-primary-thinking-level")).toBe(false);
+  expect(app.shows("id:preset-model-row-0")).toBe(false);
+  expect(app.shows("id:preset-model-select-0")).toBe(false);
+  expect(app.shows("id:preset-model-thinking-level-0")).toBe(false);
   expect(app.shows("id:preset-temperature")).toBe(false);
   expect(app.shows("id:preset-template-name")).toBe(false);
   expect(app.shows("id:preset-manage-models")).toBe(false);
@@ -491,7 +493,7 @@ test("presets ui: document translation switch is DeepL-only and cancel keeps the
   expect(app.storage()[PRESETS_STORAGE_KEY]).toBe(stored);
 
   await app.press("id:preset-item-p-ai");
-  await app.waitFor("id:preset-primary-model");
+  await app.waitFor("id:preset-model-row-0");
   expect(app.shows("id:preset-document-translation")).toBe(false);
 
   await app.press("id:preset-item-p-google");
@@ -674,7 +676,7 @@ test("presets ui: picker and DeepL editor fit compact dark zh-CN with reduced mo
   expect(app.enabled("id:preset-save")).toBe(true);
   expect(app.texts()).toContain("API 密钥");
   expect(app.shows("id:preset-source-language")).toBe(false);
-  expect(app.shows("id:preset-primary-model")).toBe(false);
+  expect(app.shows("id:preset-model-row-0")).toBe(false);
   expect(app.shows("id:preset-template-name")).toBe(false);
   expect(app.shows("id:preset-deepl-usage")).toBe(false);
 });
@@ -684,23 +686,27 @@ test("presets ui: does not promote a fallback into an empty primary slot", async
     ...viewport,
     storage: makeSeedStorage({
       channels: [makeChannel()],
-      models: [makeModel({ enabled: true })],
+      models: [
+        makeModel({ id: "m-1", modelKey: "gpt-4o", enabled: true }),
+        makeModel({ id: "m-2", modelKey: "gpt-4.1", enabled: true }),
+      ],
     }),
   });
   await app.press("id:nav-presets");
   await app.press("id:empty-add-preset-button");
   await choosePresetType(app, "ai");
   await app.type("id:preset-name", "Fallback only");
-  await app.press("id:preset-add-fallback");
-  await app.press("id:preset-fallback-0");
+  await app.press("id:preset-add-model");
+  await app.waitFor("id:preset-model-select-1");
+  await app.press("id:preset-model-select-1");
   await app.press("role:option[OpenAI Main · gpt-4o]");
   await app.press("id:preset-save");
   expect(app.storage()[PRESETS_STORAGE_KEY]).toBeUndefined();
-  expect(app.shows("id:preset-fallback-0")).toBe(true);
+  expect(app.shows("id:preset-model-select-1")).toBe(true);
   expect(app.texts()).toContain("Select a primary model.");
 });
 
-test("presets ui: reorders fallbacks and restores them", async () => {
+test("presets ui: reorders model list, promotes primary, and restores order", async () => {
   const seed = makeSeedStorage({
     channels: [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })],
     models: [
@@ -722,38 +728,41 @@ test("presets ui: reorders fallbacks and restores them", async () => {
   await app.waitFor("id:preset-name");
   await app.type("id:preset-name", "Ordered Chain");
 
-  await app.press("id:preset-primary-model");
+  // New draft starts with row 0 expanded and cannot delete the only row.
+  expect(app.enabled("id:preset-model-remove-0")).toBe(false);
+  await app.press("id:preset-model-select-0");
   await app.waitFor("role:option[OpenAI Main · model-a]");
   await app.press("role:option[OpenAI Main · model-a]");
+  // Picking a model keeps the row expanded and shows the Primary badge on row 0.
+  expect(app.shows("id:preset-model-select-0")).toBe(true);
+  expect(app.shows("id:preset-model-row-0 >> id:preset-model-primary-badge")).toBe(true);
 
-  // Add first fallback (B) and confirm duplicate exclusion of A.
-  await app.press("id:preset-add-fallback");
-  await app.waitFor("id:preset-fallback-0");
-  await app.press("id:preset-fallback-0");
+  // Add second model (B) and confirm duplicate exclusion of A.
+  await app.press("id:preset-add-model");
+  await app.waitFor("id:preset-model-select-1");
+  expect(app.enabled("id:preset-model-remove-0")).toBe(true);
+  await app.press("id:preset-model-select-1");
   await app.waitFor("role:option[OpenAI Main · model-b]");
   expect(app.shows("role:option[OpenAI Main · model-a]")).toBe(false);
   await app.press("role:option[OpenAI Main · model-b]");
 
-  // Add second fallback (C) and confirm duplicate exclusion of A and B.
-  await app.press("id:preset-add-fallback");
-  await app.waitFor("id:preset-fallback-1");
-  await app.press("id:preset-fallback-1");
+  // Add third model (C) and confirm duplicate exclusion of A and B.
+  await app.press("id:preset-add-model");
+  await app.waitFor("id:preset-model-select-2");
+  await app.press("id:preset-model-select-2");
   await app.waitFor("role:option[OpenAI Main · model-c]");
   expect(app.shows("role:option[OpenAI Main · model-a]")).toBe(false);
   expect(app.shows("role:option[OpenAI Main · model-b]")).toBe(false);
   await app.press("role:option[OpenAI Main · model-c]");
 
-  // All 3 models are assigned, so Add fallback disables.
-  expect(app.enabled("id:preset-add-fallback")).toBe(false);
+  // All 3 models are assigned, so Add model disables.
+  expect(app.enabled("id:preset-add-model")).toBe(false);
 
-  // Boundary move controls respect ends.
-  expect(app.enabled("id:preset-fallback-up-0")).toBe(false);
-  expect(app.enabled("id:preset-fallback-down-0")).toBe(true);
-  expect(app.enabled("id:preset-fallback-up-1")).toBe(true);
-  expect(app.enabled("id:preset-fallback-down-1")).toBe(false);
-
-  // Move C up from index 1 -> 0 so order is A, C, B.
-  await app.press("id:preset-fallback-up-1");
+  // Drag C up from index 2 -> 1 so order is A, C, B.
+  const row1Y = app.layout("id:preset-model-row-1")!.y;
+  const header2Y = app.layout("id:preset-model-header-2")!.y;
+  await app.drag("id:preset-model-header-2", { y: row1Y - header2Y });
+  await app.waitUntil(() => app.shows("id:preset-model-row-1 >> text:OpenAI Main · model-c"));
 
   await app.press("id:preset-save");
   await app.waitUntil(() => Boolean(app.storage()[PRESETS_STORAGE_KEY]));
@@ -767,30 +776,47 @@ test("presets ui: reorders fallbacks and restores them", async () => {
     modelIds: ["m-a", "m-c", "m-b"],
   });
 
-  // Reopen app and confirm ordered fallbacks reload accurately.
+  // Reopen app: saved rows start collapsed with controls hidden, and order reloads faithfully.
   const reopened = await open(APP_ENTRY, {
     ...viewport,
     storage: savedStorage,
   });
   await reopened.press("id:nav-presets");
-  await reopened.waitFor("id:preset-fallback-0");
-  expect(reopened.shows("id:preset-fallback-1")).toBe(true);
+  await reopened.waitFor("id:preset-model-row-0");
+  expect(reopened.shows("id:preset-model-row-1")).toBe(true);
+  expect(reopened.shows("id:preset-model-row-2")).toBe(true);
+  expect(reopened.shows("id:preset-model-select-0")).toBe(false);
+  expect(reopened.shows("id:preset-model-thinking-level-0")).toBe(false);
 
-  // Replace second fallback? No, remove B (index 1) -> Add fallback becomes enabled again; then replace fallback 0 with B.
-  await reopened.press("id:preset-fallback-remove-1");
-  await reopened.waitUntil(() => !reopened.shows("id:preset-fallback-1"));
-  expect(reopened.enabled("id:preset-add-fallback")).toBe(true);
+  // Dragging row 1 (C) to top promotes it to primary (index 0) with the Primary badge.
+  const firstY = reopened.layout("id:preset-model-row-0")!.y;
+  const secondY = reopened.layout("id:preset-model-header-1")!.y;
+  await reopened.drag("id:preset-model-header-1", { y: firstY - secondY });
+  await reopened.waitUntil(() =>
+    reopened.shows("id:preset-model-row-0 >> text:OpenAI Main · model-c"),
+  );
+  expect(reopened.shows("id:preset-model-row-0 >> id:preset-model-primary-badge")).toBe(true);
+  expect(reopened.shows("id:preset-model-row-1 >> id:preset-model-primary-badge")).toBe(false);
 
-  await reopened.press("id:preset-fallback-0");
-  await reopened.waitFor("role:option[OpenAI Main · model-b]");
-  await reopened.press("role:option[OpenAI Main · model-b]");
+  // Removing row 0 (C) promotes A back to primary and re-enables Add model.
+  await reopened.press("id:preset-model-remove-0");
+  await reopened.waitUntil(() => !reopened.shows("id:preset-model-row-2"));
+  expect(reopened.shows("id:preset-model-row-0 >> text:OpenAI Main · model-a")).toBe(true);
+  expect(reopened.enabled("id:preset-add-model")).toBe(true);
+
+  // Expand row 1 (B), replace with C, and save.
+  await reopened.press("id:preset-model-toggle-1");
+  await reopened.waitFor("id:preset-model-select-1");
+  await reopened.press("id:preset-model-select-1");
+  await reopened.waitFor("role:option[OpenAI Main · model-c]");
+  await reopened.press("role:option[OpenAI Main · model-c]");
   await reopened.press("id:preset-save");
 
   await reopened.waitUntil(() => {
     const raw = reopened.storage()[PRESETS_STORAGE_KEY];
     if (!raw) return false;
     const data = JSON.parse(raw) as { items: TranslationPreset[] };
-    return aiEngine(data.items[0]!).modelIds.join(",") === "m-a,m-b";
+    return aiEngine(data.items[0]!).modelIds.join(",") === "m-a,m-c";
   });
 });
 
@@ -957,15 +983,17 @@ test("presets ui: retains unavailable bindings", async () => {
   };
   expect(aiEngine(afterRename.items[0]!).modelIds).toEqual(["m-ch-off", "m-raw-deleted"]);
 
-  // 4. Replace primary and remove deleted fallback -> warnings clear cleanly.
-  await app.press("id:preset-primary-model");
+  // 4. Expand primary to replace it and remove deleted fallback -> warnings clear cleanly.
+  await app.press("id:preset-model-toggle-0");
+  await app.waitFor("id:preset-model-select-0");
+  await app.press("id:preset-model-select-0");
   await app.waitFor("role:option[OpenAI Ready · gpt-4.1]");
   await app.press("role:option[OpenAI Ready · gpt-4.1]");
-  expect(app.shows("id:preset-primary-model-unavailable")).toBe(false);
+  expect(app.shows("id:preset-model-unavailable-0")).toBe(false);
 
-  await app.press("id:preset-fallback-remove-0");
-  await app.waitUntil(() => !app.shows("id:preset-fallback-0"));
-  expect(app.shows("id:preset-fallback-unavailable-0")).toBe(false);
+  await app.press("id:preset-model-remove-1");
+  await app.waitUntil(() => !app.shows("id:preset-model-row-1"));
+  expect(app.shows("id:preset-model-unavailable-1")).toBe(false);
   expect(app.shows("id:preset-manage-models")).toBe(false);
 
   await app.press("id:preset-save");
@@ -996,7 +1024,7 @@ test("presets ui: saves multiple prompts and the chosen default", async () => {
   await choosePresetType(app, "ai");
   await app.waitFor("id:preset-name");
   await app.type("id:preset-name", "Multi Prompt Preset");
-  await app.press("id:preset-primary-model");
+  await app.press("id:preset-model-select-0");
   await app.waitFor("role:option[OpenAI Main · gpt-4.1-mini]");
   await app.press("role:option[OpenAI Main · gpt-4.1-mini]");
 
@@ -1427,7 +1455,7 @@ test("presets ui: Google Cloud", async () => {
   await app.waitFor("id:preset-google-cloud-api-key");
 
   // A Google Cloud preset needs no model, language, or prompt input.
-  expect(app.shows("id:preset-primary-model")).toBe(false);
+  expect(app.shows("id:preset-model-row-0")).toBe(false);
   expect(app.shows("id:preset-temperature")).toBe(false);
   expect(app.shows("id:preset-template-name")).toBe(false);
   expect(app.shows("id:preset-source-language")).toBe(false);
@@ -1494,7 +1522,7 @@ test("presets ui: Google Web", async () => {
   // Google Web has no key, model, template, language, or usage control.
   expect(app.shows("id:preset-google-cloud-api-key")).toBe(false);
   expect(app.shows("id:preset-deepl-api-key")).toBe(false);
-  expect(app.shows("id:preset-primary-model")).toBe(false);
+  expect(app.shows("id:preset-model-row-0")).toBe(false);
   expect(app.shows("id:preset-temperature")).toBe(false);
   expect(app.shows("id:preset-template-name")).toBe(false);
   expect(app.shows("id:preset-source-language")).toBe(false);
@@ -1602,7 +1630,7 @@ test("presets ui: rail summaries lead with the channel mark", async () => {
   await choosePresetType(app, "ai");
   await app.waitFor("id:preset-draft-item");
   expect(app.shows("id:preset-draft-item >> id:preset-draft-mark")).toBe(false);
-  await app.press("id:preset-primary-model");
+  await app.press("id:preset-model-select-0");
   await app.waitFor("role:option[DeepSeek · deepseek-chat]");
   await app.press("role:option[DeepSeek · deepseek-chat]");
   expect(app.shows("id:preset-draft-item >> id:preset-draft-mark")).toBe(true);
@@ -1623,7 +1651,7 @@ test("presets ui: DeepLX editor saves an endpoint without a token or network req
   await app.waitFor("id:preset-deeplx-endpoint");
 
   // A DeepLX preset needs no model, prompt, usage, or server contact.
-  expect(app.shows("id:preset-primary-model")).toBe(false);
+  expect(app.shows("id:preset-model-row-0")).toBe(false);
   expect(app.shows("id:preset-temperature")).toBe(false);
   expect(app.shows("id:preset-template-name")).toBe(false);
   expect(app.shows("id:preset-manage-models")).toBe(false);
@@ -1880,9 +1908,9 @@ test("presets ui: each model picks its own thinking level", async () => {
       },
     }),
   });
-  const primary = "id:preset-primary-thinking-level";
-  const firstFallback = "id:preset-fallback-thinking-level-0";
-  const secondFallback = "id:preset-fallback-thinking-level-1";
+  const primary = "id:preset-model-thinking-level-0";
+  const firstFallback = "id:preset-model-thinking-level-1";
+  const secondFallback = "id:preset-model-thinking-level-2";
   const levelOf = (target: App, testID: string) => target.accessibility(testID)?.value ?? "";
   const readEngine = (target: App): AiPresetEngine =>
     aiEngine(
@@ -1894,10 +1922,19 @@ test("presets ui: each model picks its own thinking level", async () => {
   await waitForPresetEditor(app);
   expect(presetTitle(app)).toBe("Per-model Levels");
 
-  // Every bound model gets its own control; a model without levels offers Default only.
-  expect(app.shows(primary)).toBe(true);
-  expect(app.shows(firstFallback)).toBe(true);
-  expect(app.shows(secondFallback)).toBe(true);
+  // Saved rows start collapsed with model and thinking controls hidden until expanded.
+  expect(app.shows(primary)).toBe(false);
+  expect(app.shows(firstFallback)).toBe(false);
+  expect(app.shows(secondFallback)).toBe(false);
+  expect(app.shows("id:preset-model-thinking-badge-0")).toBe(false);
+
+  // Expanding each bound model reveals its own control; a model without levels offers Default only.
+  await app.press("id:preset-model-toggle-0");
+  await app.press("id:preset-model-toggle-1");
+  await app.press("id:preset-model-toggle-2");
+  await app.waitFor(primary);
+  await app.waitFor(firstFallback);
+  await app.waitFor(secondFallback);
   expect(levelOf(app, primary)).toBe(t("common.thinkingLevels.default"));
   expect(levelOf(app, firstFallback)).toBe(t("common.thinkingLevels.default"));
   expect(levelOf(app, secondFallback)).toBe(t("common.thinkingLevels.default"));
@@ -1916,6 +1953,7 @@ test("presets ui: each model picks its own thinking level", async () => {
   expect(app.shows("role:option[max]")).toBe(false);
   await app.press("role:option[high]");
   expect(levelOf(app, primary)).toBe("high");
+  expect(app.shows("id:preset-model-thinking-badge-0 >> text:high")).toBe(true);
 
   // Each fallback lists its own model's levels.
   await app.press(firstFallback);
@@ -1925,24 +1963,27 @@ test("presets ui: each model picks its own thinking level", async () => {
   expect(app.shows("role:option[high]")).toBe(false);
   await app.press("role:option[medium]");
   expect(levelOf(app, firstFallback)).toBe("medium");
+  expect(app.shows("id:preset-model-thinking-badge-1 >> text:medium")).toBe(true);
 
   await app.press("id:preset-save");
   await app.waitUntil(() => readEngine(app).thinkingLevelsByModelId?.["m-b"] === "medium");
   expect(readEngine(app).modelIds).toEqual(["m-a", "m-b", "m-c"]);
   expect(readEngine(app).thinkingLevelsByModelId).toEqual({ "m-a": "high", "m-b": "medium" });
 
-  // Reload restores each row's own selection.
+  // Reload starts collapsed and displays non-default thinking badges in the collapsed header.
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
   await reopened.press("id:nav-presets");
   await waitForPresetEditor(reopened);
-  expect(levelOf(reopened, primary)).toBe("high");
-  expect(levelOf(reopened, firstFallback)).toBe("medium");
-  expect(levelOf(reopened, secondFallback)).toBe(t("common.thinkingLevels.default"));
+  expect(reopened.shows("id:preset-model-thinking-badge-0 >> text:high")).toBe(true);
+  expect(reopened.shows("id:preset-model-thinking-badge-1 >> text:medium")).toBe(true);
+  expect(reopened.shows("id:preset-model-thinking-badge-2")).toBe(false);
 
-  // Reordering keeps a selection with its local model ID.
-  await reopened.press("id:preset-fallback-down-0");
-  await reopened.waitUntil(() => levelOf(reopened, secondFallback) === "medium");
-  expect(levelOf(reopened, firstFallback)).toBe(t("common.thinkingLevels.default"));
+  // Reordering keeps each selection and badge with its local model ID.
+  const row2Y = reopened.layout("id:preset-model-row-2")!.y;
+  const header1Y = reopened.layout("id:preset-model-header-1")!.y;
+  await reopened.drag("id:preset-model-header-1", { y: row2Y - header1Y });
+  await reopened.waitUntil(() => reopened.shows("id:preset-model-thinking-badge-2 >> text:medium"));
+  expect(reopened.shows("id:preset-model-thinking-badge-1")).toBe(false);
   await reopened.press("id:preset-save");
   await reopened.waitUntil(() => readEngine(reopened).modelIds.join(",") === "m-a,m-c,m-b");
   expect(readEngine(reopened).thinkingLevelsByModelId).toEqual({
@@ -1950,8 +1991,10 @@ test("presets ui: each model picks its own thinking level", async () => {
     "m-b": "medium",
   });
 
-  // Picking a same-key model from another channel starts Default and lists its own levels.
-  await reopened.press("id:preset-primary-model");
+  // Expand row 0 and pick a same-key model from another channel: starts Default and lists its own levels.
+  await reopened.press("id:preset-model-toggle-0");
+  await reopened.waitFor("id:preset-model-select-0");
+  await reopened.press("id:preset-model-select-0");
   await reopened.waitFor("role:option[OpenAI Alt · gpt-4.1]");
   await reopened.press("role:option[OpenAI Alt · gpt-4.1]");
   await reopened.waitUntil(() => levelOf(reopened, primary) === t("common.thinkingLevels.default"));
@@ -1963,6 +2006,7 @@ test("presets ui: each model picks its own thinking level", async () => {
   await reopened.press("role:option[max]");
   await reopened.press("id:preset-save");
   await reopened.waitUntil(() => readEngine(reopened).thinkingLevelsByModelId?.["m-alt"] === "max");
+  expect(reopened.shows("id:preset-model-thinking-badge-0 >> text:max")).toBe(true);
   expect(readEngine(reopened).modelIds).toEqual(["m-alt", "m-c", "m-b"]);
   expect(readEngine(reopened).thinkingLevelsByModelId).toEqual({
     "m-alt": "max",
@@ -1970,18 +2014,20 @@ test("presets ui: each model picks its own thinking level", async () => {
   });
 
   // Removing a model clears its binding; the remaining rows keep theirs.
-  await reopened.press("id:preset-fallback-remove-1");
-  await reopened.waitUntil(() => !reopened.shows(secondFallback));
+  await reopened.press("id:preset-model-remove-2");
+  await reopened.waitUntil(() => !reopened.shows("id:preset-model-row-2"));
   await reopened.press("id:preset-save");
   await reopened.waitUntil(() => readEngine(reopened).modelIds.join(",") === "m-alt,m-c");
   expect(readEngine(reopened).thinkingLevelsByModelId).toEqual({ "m-alt": "max" });
+  await reopened.press("id:preset-model-toggle-1");
+  await reopened.waitFor(firstFallback);
   expect(levelOf(reopened, firstFallback)).toBe(t("common.thinkingLevels.default"));
   expect(reopened.enabled(firstFallback)).toBe(false);
 
-  // An empty row has no model to resolve, so its control is disabled too.
-  await reopened.press("id:preset-add-fallback");
-  await reopened.waitUntil(() => reopened.shows("id:preset-fallback-thinking-level-1"));
-  expect(reopened.enabled("id:preset-fallback-thinking-level-1")).toBe(false);
+  // Adding a model auto-expands an empty row; with no model to resolve, its thinking control is disabled.
+  await reopened.press("id:preset-add-model");
+  await reopened.waitUntil(() => reopened.shows(secondFallback));
+  expect(reopened.enabled(secondFallback)).toBe(false);
 });
 
 test("presets ui: a removed thinking level falls back to Default and saves cleared", async () => {
@@ -2007,13 +2053,16 @@ test("presets ui: a removed thinking level falls back to Default and saves clear
       },
     }),
   });
-  const primary = "id:preset-primary-thinking-level";
+  const primary = "id:preset-model-thinking-level-0";
   await app.press("id:nav-presets");
   await waitForPresetEditor(app);
 
-  // The removed level shows Default with the stale hint, and is not offered again.
-  expect(app.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
+  // The stale hint shows even while collapsed, without a stale badge.
   expect(app.texts()).toContain(t("presets.model.thinkingLevelStale"));
+  expect(app.shows("id:preset-model-thinking-badge-0")).toBe(false);
+  await app.press("id:preset-model-toggle-0");
+  await app.waitFor(primary);
+  expect(app.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
   await app.press(primary);
   await app.waitFor("role:option[high]");
   expect(app.shows("role:option[max]")).toBe(false);
@@ -2058,7 +2107,9 @@ test("presets ui: thinking choices respect the model protocol override and mappe
   const app = await open(APP_ENTRY, { ...viewport, storage });
   await app.press("id:nav-presets");
   await waitForPresetEditor(app);
-  await app.press("id:preset-primary-thinking-level");
+  await app.press("id:preset-model-toggle-0");
+  await app.waitFor("id:preset-model-thinking-level-0");
+  await app.press("id:preset-model-thinking-level-0");
   await app.waitFor("role:option[medium]");
   expect(app.shows("role:option[off]")).toBe(false);
   expect(app.shows("role:option[low]")).toBe(false);
@@ -2120,13 +2171,22 @@ test("presets ui: DeepSeek Messages offers its saved positive thinking levels", 
   });
   await app.press("id:nav-presets");
   await waitForPresetEditor(app);
-  const primary = "id:preset-primary-thinking-level";
-  const fallback = "id:preset-fallback-thinking-level-0";
+  const primary = "id:preset-model-thinking-level-0";
+  const fallback = "id:preset-model-thinking-level-1";
+
+  // Collapsed badges show saved positive thinking levels.
+  expect(app.shows("id:preset-model-thinking-badge-0 >> text:high")).toBe(true);
+  expect(app.shows("id:preset-model-thinking-badge-1 >> text:max")).toBe(true);
+  expect(app.texts()).not.toContain(t("presets.model.thinkingLevelStale"));
+
+  await app.press("id:preset-model-toggle-0");
+  await app.press("id:preset-model-toggle-1");
+  await app.waitFor(primary);
+  await app.waitFor(fallback);
 
   // Both the explicit override and the inherited channel default keep their saved level.
   expect(app.accessibility(primary)?.value).toBe("high");
   expect(app.accessibility(fallback)?.value).toBe("max");
-  expect(app.texts()).not.toContain(t("presets.model.thinkingLevelStale"));
 
   await app.press(primary);
   await app.waitFor("role:option[low]");
@@ -2187,12 +2247,14 @@ test("presets ui: an invalid official Chat mapping is stale until corrected", as
       },
     }),
   });
-  const primary = "id:preset-primary-thinking-level";
+  const primary = "id:preset-model-thinking-level-0";
   await app.press("id:nav-presets");
   await waitForPresetEditor(app);
 
-  expect(app.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
   expect(app.texts()).toContain(t("presets.model.thinkingLevelStale"));
+  await app.press("id:preset-model-toggle-0");
+  await app.waitFor(primary);
+  expect(app.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
   await app.press(primary);
   await app.waitFor("role:option[medium]");
   expect(app.shows("role:option[high]")).toBe(false);
@@ -2289,20 +2351,30 @@ test("presets ui: official OpenAI Chat enforces model-specific off support acros
       },
     }),
   });
-  const primary = "id:preset-primary-thinking-level";
-  const fallback0 = "id:preset-fallback-thinking-level-0";
-  const fallback1 = "id:preset-fallback-thinking-level-1";
-  const fallback2 = "id:preset-fallback-thinking-level-2";
+  const primary = "id:preset-model-thinking-level-0";
+  const fallback0 = "id:preset-model-thinking-level-1";
+  const fallback1 = "id:preset-model-thinking-level-2";
+  const fallback2 = "id:preset-model-thinking-level-3";
 
   await app.press("id:nav-presets");
   await waitForPresetEditor(app);
 
-  // gpt-5 stale off displays Default + stale hint for both override and channel default; gpt-5.2 keeps valid selections.
+  // gpt-5 stale off displays stale hint while collapsed; gpt-5.2 displays valid level badges.
+  expect(app.texts()).toContain(t("presets.model.thinkingLevelStale"));
+  expect(app.shows("id:preset-model-thinking-badge-1 >> text:off")).toBe(true);
+  expect(app.shows("id:preset-model-thinking-badge-3 >> text:medium")).toBe(true);
+  await app.press("id:preset-model-toggle-0");
+  await app.press("id:preset-model-toggle-1");
+  await app.press("id:preset-model-toggle-2");
+  await app.press("id:preset-model-toggle-3");
+  await app.waitFor(primary);
+  await app.waitFor(fallback0);
+  await app.waitFor(fallback1);
+  await app.waitFor(fallback2);
   expect(app.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
   expect(app.accessibility(fallback0)?.value).toBe("off");
   expect(app.accessibility(fallback1)?.value).toBe(t("common.thinkingLevels.default"));
   expect(app.accessibility(fallback2)?.value).toBe("medium");
-  expect(app.texts()).toContain(t("presets.model.thinkingLevelStale"));
 
   await app.press(primary);
   await app.waitFor("role:option[high]");
@@ -2360,10 +2432,12 @@ test("presets ui: uncataloged model with custom thinking table toggles between D
     },
   });
 
-  const primary = "id:preset-primary-thinking-level";
+  const primary = "id:preset-model-thinking-level-0";
   const app = await open(APP_ENTRY, { ...viewport, storage: seedEnabled });
   await app.press("id:nav-presets");
   await waitForPresetEditor(app);
+  await app.press("id:preset-model-toggle-0");
+  await app.waitFor(primary);
 
   // Customization ON: dropdown is enabled and lists Default and medium.
   expect(app.enabled(primary)).toBe(true);
@@ -2395,6 +2469,8 @@ test("presets ui: uncataloged model with custom thinking table toggles between D
   const appDisabled = await open(APP_ENTRY, { ...viewport, storage: seedDisabled });
   await appDisabled.press("id:nav-presets");
   await waitForPresetEditor(appDisabled);
+  await appDisabled.press("id:preset-model-toggle-0");
+  await appDisabled.waitFor(primary);
   expect(appDisabled.enabled(primary)).toBe(false);
   expect(appDisabled.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
 
@@ -2402,12 +2478,14 @@ test("presets ui: uncataloged model with custom thinking table toggles between D
   const appReenabled = await open(APP_ENTRY, { ...viewport, storage: seedEnabled });
   await appReenabled.press("id:nav-presets");
   await waitForPresetEditor(appReenabled);
+  await appReenabled.press("id:preset-model-toggle-0");
+  await appReenabled.waitFor(primary);
   expect(appReenabled.enabled(primary)).toBe(true);
   await appReenabled.press(primary);
   await appReenabled.waitFor("role:option[medium]");
 });
 
-test("presets ui: places model and thinking level in one row and uses split template layout", async () => {
+test("presets ui: expandable model list aligns rows and headers across viewports", async () => {
   const channel = makeChannel({
     id: "ch-ds",
     presetId: "deepseek",
@@ -2451,27 +2529,50 @@ test("presets ui: places model and thinking level in one row and uses split temp
   expect(app.shows("id:preset-temperature")).toBe(false);
   expect(app.shows("id:preset-max-output-tokens")).toBe(false);
 
-  // Primary model and its thinking level sit on the same row.
-  const primaryModel = app.layout("id:preset-primary-model")!;
-  const primaryThinking = app.layout("id:preset-primary-thinking-level")!;
-  expect(primaryModel).not.toBeNull();
-  expect(primaryThinking).not.toBeNull();
-  expect(Math.abs(primaryModel.y - primaryThinking.y)).toBeLessThan(1);
-  expect(Math.abs(primaryModel.height - primaryThinking.height)).toBeLessThan(1);
-  expect(primaryThinking.x).toBeGreaterThan(primaryModel.x + primaryModel.width);
+  // Saved rows start collapsed and toggle expand/collapse state cleanly.
+  expect(app.shows("id:preset-model-select-0")).toBe(false);
+  expect(app.shows("id:preset-model-thinking-level-0")).toBe(false);
+  expect(app.accessibility("id:preset-model-toggle-0")?.expanded).toBe(false);
+  expect(app.shows("id:preset-model-row-0 >> id:preset-model-primary-badge")).toBe(true);
+  expect(app.shows("id:preset-model-row-1 >> id:preset-model-primary-badge")).toBe(false);
 
-  // Fallback model, its thinking level, and row action buttons sit on the same row.
-  const fallbackModel = app.layout("id:preset-fallback-0")!;
-  const fallbackThinking = app.layout("id:preset-fallback-thinking-level-0")!;
-  const fallbackRemove = app.layout("id:preset-fallback-remove-0")!;
-  expect(fallbackModel).not.toBeNull();
-  expect(fallbackThinking).not.toBeNull();
-  expect(fallbackRemove).not.toBeNull();
-  expect(Math.abs(fallbackModel.y - fallbackThinking.y)).toBeLessThan(1);
-  const centerY = (b: typeof fallbackModel) => b.y + b.height / 2;
-  expect(Math.abs(centerY(fallbackModel) - centerY(fallbackRemove))).toBeLessThan(1);
-  expect(fallbackThinking.x).toBeGreaterThan(fallbackModel.x + fallbackModel.width);
-  expect(fallbackRemove.x).toBeGreaterThan(fallbackThinking.x + fallbackThinking.width);
+  // Collapsed header controls align along one horizontal band.
+  const centerY = (b: { y: number; height: number }) => b.y + b.height / 2;
+  const grip0 = app.layout("id:preset-model-grip-0")!;
+  const toggle0 = app.layout("id:preset-model-toggle-0")!;
+  const remove0 = app.layout("id:preset-model-remove-0")!;
+  expect(Math.abs(centerY(grip0) - centerY(toggle0))).toBeLessThan(1);
+  expect(Math.abs(centerY(toggle0) - centerY(remove0))).toBeLessThan(1);
+
+  // Expand row 0, collapse it, then expand both rows to inspect expanded controls.
+  await app.press("id:preset-model-toggle-0");
+  await app.waitFor("id:preset-model-select-0");
+  expect(app.accessibility("id:preset-model-toggle-0")?.expanded).toBe(true);
+  await app.press("id:preset-model-toggle-0");
+  await app.waitUntil(() => !app.shows("id:preset-model-select-0"));
+  expect(app.accessibility("id:preset-model-toggle-0")?.expanded).toBe(false);
+
+  await app.press("id:preset-model-toggle-0");
+  await app.press("id:preset-model-toggle-1");
+  await app.waitFor("id:preset-model-select-0");
+  await app.waitFor("id:preset-model-select-1");
+
+  // Expanded model and thinking level sit on the same row for both row 0 and row 1.
+  const row0Model = app.layout("id:preset-model-select-0")!;
+  const row0Thinking = app.layout("id:preset-model-thinking-level-0")!;
+  expect(row0Model).not.toBeNull();
+  expect(row0Thinking).not.toBeNull();
+  expect(Math.abs(row0Model.y - row0Thinking.y)).toBeLessThan(1);
+  expect(Math.abs(row0Model.height - row0Thinking.height)).toBeLessThan(1);
+  expect(row0Thinking.x).toBeGreaterThan(row0Model.x + row0Model.width);
+
+  const row1Model = app.layout("id:preset-model-select-1")!;
+  const row1Thinking = app.layout("id:preset-model-thinking-level-1")!;
+  expect(row1Model).not.toBeNull();
+  expect(row1Thinking).not.toBeNull();
+  expect(Math.abs(row1Model.y - row1Thinking.y)).toBeLessThan(1);
+  expect(Math.abs(row1Model.height - row1Thinking.height)).toBeLessThan(1);
+  expect(row1Thinking.x).toBeGreaterThan(row1Model.x + row1Model.width);
 
   // Template name input aligns on the same row as Set as default and Remove buttons.
   const tplName = app.layout("id:preset-template-name")!;
@@ -2488,18 +2589,107 @@ test("presets ui: places model and thinking level in one row and uses split temp
   expect(app.texts()).toContain("{{target_language}}");
   expect(app.texts()).toContain("{{text}}");
 
-  // Minimum desktop width (720x520) keeps model and thinking level on one row without clipping.
+  // Minimum desktop width (720x520) keeps expanded model and thinking level on one row without clipping.
   await app.setViewport(720, 520);
-  const compactPrimaryModel = app.layout("id:preset-primary-model")!;
-  const compactPrimaryThinking = app.layout("id:preset-primary-thinking-level")!;
-  expect(Math.abs(compactPrimaryModel.y - compactPrimaryThinking.y)).toBeLessThan(1);
-  expect(compactPrimaryThinking.x).toBeGreaterThan(
-    compactPrimaryModel.x + compactPrimaryModel.width,
+  const compactRow0Model = app.layout("id:preset-model-select-0")!;
+  const compactRow0Thinking = app.layout("id:preset-model-thinking-level-0")!;
+  expect(Math.abs(compactRow0Model.y - compactRow0Thinking.y)).toBeLessThan(1);
+  expect(compactRow0Thinking.x).toBeGreaterThan(compactRow0Model.x + compactRow0Model.width);
+  const compactRow1Model = app.layout("id:preset-model-select-1")!;
+  const compactRow1Thinking = app.layout("id:preset-model-thinking-level-1")!;
+  expect(Math.abs(compactRow1Model.y - compactRow1Thinking.y)).toBeLessThan(1);
+  expect(compactRow1Thinking.x).toBeGreaterThan(compactRow1Model.x + compactRow1Model.width);
+});
+
+test("presets ui: keyboard reorder promotes primary, keeps expanded state, and works in dark zh-CN with reduced motion", async () => {
+  const channel = makeChannel({
+    id: "ch-ds",
+    presetId: "deepseek",
+    displayName: "DeepSeek",
+    enabled: true,
+  });
+  const models = [
+    makeModel({
+      id: "m-flash",
+      providerId: "ch-ds",
+      modelKey: "deepseek-flash",
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["low", "high"],
+    }),
+    makeModel({
+      id: "m-pro",
+      providerId: "ch-ds",
+      modelKey: "deepseek-v4-pro",
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["medium", "high"],
+    }),
+  ];
+  const preset = makePresetRecord("p-kbd", "Keyboard Reorder", ["m-flash", "m-pro"], {
+    "m-flash": "low",
+    "m-pro": "medium",
+  });
+
+  // The Linux headless host routes raw keys to the focused grip, as the desktop host does.
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "linux",
+    colorScheme: "dark",
+    reducedMotion: true,
+    storage: makeSeedStorage({
+      channels: [channel],
+      models,
+      extra: {
+        "settings.language": "zh-CN",
+        [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [preset] }),
+      },
+    }),
+  });
+
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+
+  // Dark zh-CN copy renders localized Primary badge and Add model button.
+  expect(app.shows("id:preset-model-row-0 >> text:主模型")).toBe(true);
+  expect(app.shows("id:preset-add-model >> text:添加模型")).toBe(true);
+
+  // Expand row 1; with reducedMotion it opens immediately and stays expanded across reorder.
+  await app.press("id:preset-model-toggle-1");
+  await app.waitFor("id:preset-model-select-1");
+
+  // Keyboard arrowup on row 1's grip promotes it to primary (row 0), preserving its expanded state and level.
+  await app.press("id:preset-model-grip-1");
+  await app.keyboard.press("arrowup");
+  await app.waitUntil(() => app.shows("id:preset-model-row-0 >> text:DeepSeek · deepseek-v4-pro"));
+  expect(app.shows("id:preset-model-select-0")).toBe(true);
+  expect(app.shows("id:preset-model-select-1")).toBe(false);
+  expect(app.shows("id:preset-model-row-0 >> id:preset-model-primary-badge")).toBe(true);
+  expect(app.shows("id:preset-model-thinking-badge-0 >> text:medium")).toBe(true);
+  expect(app.shows("id:preset-model-thinking-badge-1 >> text:low")).toBe(true);
+
+  // Dragging expanded row 0 down below collapsed row 1 returns m-flash to primary.
+  const row1Y = app.layout("id:preset-model-row-1")!.y;
+  const header0Y = app.layout("id:preset-model-header-0")!.y;
+  await app.drag("id:preset-model-header-0", { y: row1Y - header0Y + 30 });
+  await app.waitUntil(() => app.shows("id:preset-model-row-0 >> text:DeepSeek · deepseek-flash"));
+
+  // Move row 1 back up with keyboard, save, and verify persisted order and thinking levels.
+  await app.press("id:preset-model-grip-1");
+  await app.keyboard.press("arrowup");
+  await app.waitUntil(() => app.shows("id:preset-model-row-0 >> text:DeepSeek · deepseek-v4-pro"));
+  await app.press("id:preset-save");
+  await app.waitUntil(() => {
+    const raw = app.storage()[PRESETS_STORAGE_KEY];
+    if (!raw) return false;
+    const saved = (JSON.parse(raw) as { items: TranslationPreset[] }).items[0]!;
+    return aiEngine(saved).modelIds.join(",") === "m-pro,m-flash";
+  });
+  const savedEngine = aiEngine(
+    (JSON.parse(app.storage()[PRESETS_STORAGE_KEY]!) as { items: TranslationPreset[] }).items[0]!,
   );
-  const compactFallbackModel = app.layout("id:preset-fallback-0")!;
-  const compactFallbackThinking = app.layout("id:preset-fallback-thinking-level-0")!;
-  expect(Math.abs(compactFallbackModel.y - compactFallbackThinking.y)).toBeLessThan(1);
-  expect(compactFallbackThinking.x).toBeGreaterThan(
-    compactFallbackModel.x + compactFallbackModel.width,
-  );
+  expect(savedEngine.thinkingLevelsByModelId).toEqual({
+    "m-flash": "low",
+    "m-pro": "medium",
+  });
 });

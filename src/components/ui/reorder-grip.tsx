@@ -6,6 +6,7 @@ import { Icon } from "./icon";
 interface ReorderGripProps {
   name: string;
   testID: string;
+  disabled?: boolean;
   class?: string;
   ref?: (node: ViewRef) => void;
   onFocus: () => void;
@@ -20,7 +21,8 @@ export function ReorderGrip(props: ReorderGripProps) {
       testID={props.testID}
       variant="ghost"
       size="icon-sm"
-      focusable
+      focusable={!props.disabled}
+      disabled={props.disabled}
       tooltip={label()}
       accessibilityLabel={label()}
       accessibilityHint={t("settings.capabilities.reorderHint")}
@@ -29,17 +31,21 @@ export function ReorderGrip(props: ReorderGripProps) {
         { name: "moveDown", label: t("settings.capabilities.moveDown", { name: props.name }) },
       ]}
       onAccessibilityAction={({ actionName }) => {
+        if (props.disabled) return;
         if (actionName === "moveUp") props.onMove(-1, false);
         if (actionName === "moveDown") props.onMove(1, false);
       }}
-      onPress={() => props.onFocus()}
+      onPress={() => {
+        if (!props.disabled) props.onFocus();
+      }}
       captureKeys={["arrowup", "arrowdown"]}
       onKeyDown={({ key }) => {
+        if (props.disabled) return;
         if (key === "ArrowUp") props.onMove(-1, true);
         if (key === "ArrowDown") props.onMove(1, true);
       }}
       ref={(node) => props.ref?.(node)}
-      class={`shrink-0 cursor-grab ${props.class ?? ""}`}
+      class={`shrink-0 ${props.disabled ? "" : "cursor-grab"} ${props.class ?? ""}`}
     >
       <Icon name="grip-vertical" tone="muted-foreground" class="size-4" />
     </KeyboardButton>

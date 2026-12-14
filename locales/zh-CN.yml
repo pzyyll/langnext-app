@@ -1053,13 +1053,19 @@ presets:
   model:
     choiceLabel: "%{channel} · %{model}"
     primary: 主模型
+    primaryBadge: 主模型
+    modelLabel: 模型
     thinkingLevel: 推理等级
+    thinkingLevelFor: "%{name} 推理等级"
     selectPlaceholder: 选择模型…
     noEligible: 暂无可用的已启用文本模型。
     noEligibleImageModel: 暂无可用的已启用图片模型。
     catalogLoadError: 无法加载模型列表，已保留现有模型绑定。
     fallbacks: 回退模型
     addFallback: 添加回退
+    addModel: 添加模型
+    itemLabel: "模型 %{index}"
+    removeModel: "移除 %{name}"
     fallbackItemLabel: "回退模型 %{index}"
     fallbackThinkingLevelLabel: "回退模型 %{index} 推理等级"
     moveUp: "上移回退模型 %{index}"

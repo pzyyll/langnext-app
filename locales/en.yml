@@ -1053,13 +1053,19 @@ presets:
   model:
     choiceLabel: "%{channel} · %{model}"
     primary: Primary model
+    primaryBadge: Primary
+    modelLabel: Model
     thinkingLevel: Thinking level
+    thinkingLevelFor: "%{name} thinking level"
     selectPlaceholder: Select a model…
     noEligible: No enabled text-capable models available.
     noEligibleImageModel: No enabled image-capable models available.
     catalogLoadError: Models could not be loaded. Existing bindings are preserved.
     fallbacks: Fallback models
     addFallback: Add fallback
+    addModel: Add model
+    itemLabel: "Model %{index}"
+    removeModel: "Remove %{name}"
     fallbackItemLabel: "Fallback model %{index}"
     fallbackThinkingLevelLabel: "Fallback model %{index} thinking level"
     moveUp: "Move fallback %{index} up"

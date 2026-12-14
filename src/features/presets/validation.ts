@@ -246,8 +246,7 @@ export function validatePresetForSave(
   }
 
   const existingAi = existing !== null && existing.engine.kind === "ai" ? existing.engine : null;
-  const existingPrimaryId = existingAi?.modelIds[0] ?? null;
-  const existingFallbackIds = new Set(existingAi?.modelIds.slice(1) ?? []);
+  const existingModelIds = new Set(existingAi?.modelIds ?? []);
 
   const primaryId = rawModelIds[0];
   if (typeof primaryId !== "string" || primaryId.trim().length === 0) {
@@ -255,7 +254,7 @@ export function validatePresetForSave(
       field: "primaryModel",
     });
   }
-  const canKeepExistingPrimary = existing !== null && primaryId === existingPrimaryId;
+  const canKeepExistingPrimary = existing !== null && existingModelIds.has(primaryId);
   if (!canKeepExistingPrimary && !availableModelIds.has(primaryId)) {
     throw new PresetsStoreError("model_unavailable", t("presets.error.modelUnavailable"), {
       field: "primaryModel",
@@ -280,7 +279,7 @@ export function validatePresetForSave(
         fallbackIndex,
       });
     }
-    const canKeepExistingFallback = existing !== null && existingFallbackIds.has(fallbackId);
+    const canKeepExistingFallback = existing !== null && existingModelIds.has(fallbackId);
     if (!canKeepExistingFallback && !availableModelIds.has(fallbackId)) {
       throw new PresetsStoreError("model_unavailable", t("presets.error.modelUnavailable"), {
         field: "fallbackModel",

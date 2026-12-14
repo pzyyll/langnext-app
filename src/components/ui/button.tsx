@@ -36,6 +36,7 @@ interface ButtonProps {
   ref?: (node: ViewRef) => void;
   disabled?: boolean;
   selected?: boolean;
+  expanded?: boolean | null;
   class?: string;
   onPress?: () => void;
   children?: JSX.Element;
@@ -112,6 +113,7 @@ export function Button(props: ButtonProps) {
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       disabled={props.disabled}
       selected={props.selected}
+      expanded={props.expanded}
       onPress={() => props.onPress?.()}
       class={resolveButtonClass(props.variant, props.size, props.class)}
       tooltip={props.tooltip ? buildTooltip(props.tooltip, "top") : undefined}

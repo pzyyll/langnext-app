@@ -372,10 +372,21 @@ test("presets store: validates model order", async () => {
     }),
   );
   expect(aiEngine(renamedWithStale).modelIds).toEqual(["m-3", "m-1"]);
+  // Existing bound unavailable models can move between primary and fallback positions.
+  const reorderedWithStale = await store.save(
+    makeBaseInput({
+      id: renamedWithStale.id,
+      engine: {
+        ...makeAiEngine(),
+        modelIds: ["m-1", "m-3"],
+      },
+    }),
+  );
+  expect(aiEngine(reorderedWithStale).modelIds).toEqual(["m-1", "m-3"]);
   await expect(
     store.save(
       makeBaseInput({
-        id: renamedWithStale.id,
+        id: reorderedWithStale.id,
         engine: {
           ...makeAiEngine(),
           modelIds: ["m-3", "m-newly-bad"],

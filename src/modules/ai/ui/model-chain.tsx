@@ -58,7 +58,7 @@ export interface ModelChainFieldsProps {
   onFallbackRef?(index: number, node: ViewRef | null): void;
 }
 
-function ThinkingLevelSelect(props: {
+export function ThinkingLevelSelect(props: {
   config: ModelChainThinkingLevelsProps;
   modelId: () => string;
   testID: string;
