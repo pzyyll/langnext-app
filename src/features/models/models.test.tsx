@@ -542,6 +542,13 @@ test("resizes the channels split divider and persists width across page switches
 });
 
 test("model editor: custom reasoning levels round-trip, stay editable, and leave the Pi snapshot intact", async () => {
+  const customChannel: ProviderChannel = {
+    ...sampleChannels()[0]!,
+    presetId: "custom",
+    displayName: "Custom Gateway",
+    baseUrl: "https://gateway.example.test/v1",
+  };
+  const channels = [customChannel, ...sampleChannels().slice(1)];
   const reasoning: ProviderModel = {
     ...sampleModels()[0]!,
     reasoning: true,
@@ -549,7 +556,7 @@ test("model editor: custom reasoning levels round-trip, stay editable, and leave
     thinkingLevelMap: { off: "none", high: "high", max: "max" },
   };
   const models = sampleModels().map((model) => (model.id === "m-existing" ? reasoning : model));
-  const app = await openModels({ ...viewport, storage: seededStorage(undefined, models) });
+  const app = await openModels({ ...viewport, storage: seededStorage(channels, models) });
 
   await app.press("id:configure-model-gpt-4o");
   await app.waitFor("id:edit-model-dialog");
@@ -635,12 +642,19 @@ test("model editor: custom reasoning levels round-trip, stay editable, and leave
 });
 
 test("model editor: reasoning rows validate, exhaustion disables adding, and deleting all keeps Default only", async () => {
+  const customChannel: ProviderChannel = {
+    ...sampleChannels()[0]!,
+    presetId: "custom",
+    displayName: "Custom Gateway",
+    baseUrl: "https://gateway.example.test/v1",
+  };
+  const channels = [customChannel, ...sampleChannels().slice(1)];
   const models = sampleModels().map((model) =>
     model.id === "m-manual"
       ? { ...model, reasoning: true, thinkingLevels: [], thinkingLevelMap: null }
       : model,
   );
-  const app = await openModels({ ...viewport, storage: seededStorage(undefined, models) });
+  const app = await openModels({ ...viewport, storage: seededStorage(channels, models) });
 
   await app.press("id:configure-model-custom-local");
   await app.waitFor("id:edit-model-dialog");
@@ -1125,6 +1139,173 @@ test("model editor: extended rows cannot save an empty native mapping", async ()
   await repaired.waitUntil(() => !repaired.shows("id:edit-model-dialog"));
   expect(readModel(repaired).customThinkingLevelMap).toEqual({ max: "max" });
 });
+
+test("model editor: official OpenAI Chat checks model constraints across unsaved switch, gpt-5 off repair, and gpt-4o", async () => {
+  const channels: ProviderChannel[] = [
+    {
+      ...sampleChannels()[0]!,
+      id: "ch-openai-resp",
+      presetId: "openai",
+      displayName: "OpenAI Official",
+      defaultApi: "openai-responses",
+      baseUrl: null,
+    },
+    {
+      ...sampleChannels()[0]!,
+      id: "ch-openai-chat",
+      presetId: "openai",
+      displayName: "OpenAI Official Chat",
+      defaultApi: "openai-completions",
+      baseUrl: null,
+      sortOrder: 1,
+    },
+    {
+      ...sampleChannels()[0]!,
+      id: "ch-openai-chat-custom",
+      presetId: "openai",
+      displayName: "OpenAI Chat Custom",
+      defaultApi: "openai-completions",
+      baseUrl: null,
+      sortOrder: 2,
+    },
+  ];
+  const models: ProviderModel[] = [
+    {
+      ...sampleModels()[0]!,
+      id: "m-52",
+      providerId: "ch-openai-resp",
+      modelKey: "gpt-5.2",
+      displayName: "GPT-5.2",
+      displayNameOverride: null,
+      reasoning: true,
+      thinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+      thinkingLevelMap: { off: "none", low: "low", medium: "medium", high: "high", xhigh: "xhigh" },
+    },
+    {
+      ...sampleModels()[0]!,
+      id: "m-5",
+      providerId: "ch-openai-resp",
+      modelKey: "gpt-5",
+      displayName: "GPT-5",
+      displayNameOverride: null,
+      reasoning: true,
+      thinkingLevels: ["minimal", "low", "medium", "high"],
+      thinkingLevelMap: { minimal: "minimal", low: "low", medium: "medium", high: "high" },
+      thinkingLevelsCustomized: true,
+      customThinkingLevelMap: { off: "none", high: "high" },
+    },
+    {
+      ...sampleModels()[0]!,
+      id: "m-4o-chat",
+      providerId: "ch-openai-chat",
+      modelKey: "gpt-4o",
+      displayName: "GPT-4o",
+      displayNameOverride: null,
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+    },
+    {
+      ...sampleModels()[0]!,
+      id: "m-4o-custom",
+      providerId: "ch-openai-chat-custom",
+      modelKey: "gpt-4o",
+      displayName: "GPT-4o",
+      displayNameOverride: "GPT-4o Custom",
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+      thinkingLevelsCustomized: true,
+      customThinkingLevelMap: { off: "none" },
+    },
+  ];
+  const storage = seededStorage(channels, models);
+  storage[credentialStorageKey("ch-openai-resp")] = "sk-openai";
+  storage[credentialStorageKey("ch-openai-chat")] = "sk-openai";
+  storage[credentialStorageKey("ch-openai-chat-custom")] = "sk-openai";
+  const app = await openModels({ ...viewport, storage });
+
+  // 1. Switch gpt-5.2 unsaved API to Chat: high -> max blocks save with row error; high -> xhigh saves & reloads.
+  await app.press("id:configure-model-gpt-5.2");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-api-select");
+  await app.waitFor("role:option[OpenAI Chat Completions]");
+  await app.press("role:option[OpenAI Chat Completions]");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.waitFor("id:edit-model-thinking-level-value-high");
+  await app.clear("id:edit-model-thinking-level-value-high");
+  await app.type("id:edit-model-thinking-level-value-high", "max");
+  await app.press("id:confirm-edit-model");
+  expect(app.shows("id:edit-model-dialog")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-level-error-high")).toBe(true);
+
+  await app.clear("id:edit-model-thinking-level-value-high");
+  await app.type("id:edit-model-thinking-level-value-high", "xhigh");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  // 2. Switch gpt-5 unsaved API to Chat: existing invalid off row stays visible (not deleted), blocks save, and can be repaired.
+  await app.press("id:configure-model-gpt-5");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-api-select");
+  await app.waitFor("role:option[OpenAI Chat Completions]");
+  await app.press("role:option[OpenAI Chat Completions]");
+  expect(app.shows("id:edit-model-thinking-level-row-off")).toBe(true);
+  expect(app.value("id:edit-model-thinking-level-value-off")).toBe("none");
+  expect(app.shows("id:edit-model-thinking-level-row-off >> text:off")).toBe(true);
+
+  await app.press("id:confirm-edit-model");
+  expect(app.shows("id:edit-model-dialog")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-level-error-off")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-level-row-off")).toBe(true);
+
+  await app.press("id:edit-model-thinking-level-select-off");
+  await app.waitFor("role:option[low]");
+  expect(app.shows("role:option[off]")).toBe(false);
+  await app.press("role:option[low]");
+  await app.clear("id:edit-model-thinking-level-value-low");
+  await app.type("id:edit-model-thinking-level-value-low", "low");
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  // 3. Official OpenAI Chat gpt-4o cannot offer levels or obtain off via custom table.
+  await app.press("text:OpenAI Official Chat");
+  await app.waitFor("id:configure-model-gpt-4o");
+  await app.press("id:configure-model-gpt-4o");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.waitFor("id:edit-model-thinking-levels-table");
+  expect(app.enabled("id:edit-model-thinking-level-add")).toBe(false);
+  await app.press("id:edit-model-dialog >> role:button[Cancel]");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  await app.press("text:OpenAI Chat Custom");
+  await app.waitFor("id:configure-model-gpt-4o");
+  await app.press("id:configure-model-gpt-4o");
+  await app.waitFor("id:edit-model-dialog");
+  await app.waitFor("id:edit-model-thinking-level-row-off");
+  await app.press("id:confirm-edit-model");
+  expect(app.shows("id:edit-model-dialog")).toBe(true);
+  expect(app.shows("id:edit-model-thinking-level-error-off")).toBe(true);
+  await app.press("id:edit-model-dialog >> role:button[Cancel]");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+
+  // Reload confirms gpt-5.2 and repaired gpt-5 persisted with Chat constraints.
+  const reopened = await openModels({ ...viewport, storage: app.storage() });
+  await reopened.press("id:configure-model-gpt-5.2");
+  await reopened.waitFor("id:edit-model-dialog");
+  expect(reopened.value("id:edit-model-thinking-level-value-high")).toBe("xhigh");
+  await reopened.press("id:edit-model-dialog >> role:button[Cancel]");
+  await reopened.waitUntil(() => !reopened.shows("id:edit-model-dialog"));
+
+  const stored = JSON.parse(reopened.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  expect(stored.find((m) => m.id === "m-52")!.apiOverride).toBe("openai-completions");
+  expect(stored.find((m) => m.id === "m-52")!.customThinkingLevelMap?.high).toBe("xhigh");
+  expect(stored.find((m) => m.id === "m-5")!.customThinkingLevelMap).toEqual({
+    low: "low",
+    high: "high",
+  });
+}, 120000);
 
 test("models: configuring a legacy stored model without thinking fields opens without crashing", async () => {
   const legacyDeepSeekChannel: ProviderChannel = {

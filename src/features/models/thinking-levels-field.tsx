@@ -276,6 +276,7 @@ export function ThinkingLevelsField(props: ThinkingLevelsFieldProps) {
                         index: index() + 1,
                       })}
                       placeholder={t("common.selectPlaceholder")}
+                      displayLabel={row().level === "" ? undefined : levelName()}
                       items={selectItems(row())}
                       value={row().level === "" ? null : row().level}
                       size="sm"

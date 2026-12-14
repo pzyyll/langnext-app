@@ -2200,6 +2200,135 @@ test("presets ui: an invalid official Chat mapping is stale until corrected", as
   });
 });
 
+test("presets ui: official OpenAI Chat enforces model-specific off support across override and channel default", async () => {
+  const overrideChannel = makeChannel({
+    id: "ch-openai-override",
+    presetId: "openai",
+    displayName: "OpenAI Override",
+    defaultApi: "openai-responses",
+    baseUrl: null,
+    enabled: true,
+    sortOrder: 0,
+  });
+  const chatDefaultChannel = makeChannel({
+    id: "ch-openai-default-chat",
+    presetId: "openai",
+    displayName: "OpenAI Chat Default",
+    defaultApi: "openai-completions",
+    baseUrl: null,
+    enabled: true,
+    sortOrder: 1,
+  });
+  const models = [
+    makeModel({
+      id: "m-gpt5-override",
+      providerId: overrideChannel.id,
+      modelKey: "gpt-5",
+      apiOverride: "openai-completions",
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["off", "high"],
+      thinkingLevelMap: { off: "none", high: "high" },
+    }),
+    makeModel({
+      id: "m-gpt52-override",
+      providerId: overrideChannel.id,
+      modelKey: "gpt-5.2",
+      apiOverride: "openai-completions",
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { off: "none", medium: "high" },
+    }),
+    makeModel({
+      id: "m-gpt5-default",
+      providerId: chatDefaultChannel.id,
+      modelKey: "gpt-5",
+      apiOverride: null,
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["off", "high"],
+      thinkingLevelMap: { off: "none", high: "high" },
+    }),
+    makeModel({
+      id: "m-gpt52-default",
+      providerId: chatDefaultChannel.id,
+      modelKey: "gpt-5.2",
+      apiOverride: null,
+      enabled: true,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { off: "none", medium: "high" },
+    }),
+  ];
+  const preset = makePresetRecord(
+    "p-openai-models",
+    "OpenAI Chat Models",
+    ["m-gpt5-override", "m-gpt52-override", "m-gpt5-default", "m-gpt52-default"],
+    {
+      "m-gpt5-override": "off",
+      "m-gpt52-override": "off",
+      "m-gpt5-default": "off",
+      "m-gpt52-default": "medium",
+    },
+  );
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: makeSeedStorage({
+      channels: [overrideChannel, chatDefaultChannel],
+      models,
+      extra: {
+        [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [preset] }),
+      },
+    }),
+  });
+  const primary = "id:preset-primary-thinking-level";
+  const fallback0 = "id:preset-fallback-thinking-level-0";
+  const fallback1 = "id:preset-fallback-thinking-level-1";
+  const fallback2 = "id:preset-fallback-thinking-level-2";
+
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+
+  // gpt-5 stale off displays Default + stale hint for both override and channel default; gpt-5.2 keeps valid selections.
+  expect(app.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
+  expect(app.accessibility(fallback0)?.value).toBe("off");
+  expect(app.accessibility(fallback1)?.value).toBe(t("common.thinkingLevels.default"));
+  expect(app.accessibility(fallback2)?.value).toBe("medium");
+  expect(app.texts()).toContain(t("presets.model.thinkingLevelStale"));
+
+  await app.press(primary);
+  await app.waitFor("role:option[high]");
+  expect(app.shows("role:option[off]")).toBe(false);
+  await app.press(`role:option[${t("common.thinkingLevels.default")}]`);
+
+  await app.press(fallback0);
+  await app.waitFor("role:option[off]");
+  expect(app.shows("role:option[medium]")).toBe(true);
+  await app.press("role:option[off]");
+
+  await app.press(fallback1);
+  await app.waitFor("role:option[high]");
+  expect(app.shows("role:option[off]")).toBe(false);
+  await app.press("id:preset-enabled");
+
+  await app.press("id:preset-save");
+  await app.waitUntil(() => {
+    const raw = app.storage()[PRESETS_STORAGE_KEY];
+    if (!raw) return false;
+    const saved = (JSON.parse(raw) as { items: TranslationPreset[] }).items[0]!;
+    return !saved.enabled;
+  });
+  const savedEngine = aiEngine(
+    (JSON.parse(app.storage()[PRESETS_STORAGE_KEY]!) as { items: TranslationPreset[] }).items[0]!,
+  );
+  // Saving cleans both stale gpt-5 off bindings while leaving valid gpt-5.2 bindings intact.
+  expect(savedEngine.thinkingLevelsByModelId).toEqual({
+    "m-gpt52-override": "off",
+    "m-gpt52-default": "medium",
+  });
+});
+
 test("presets ui: uncataloged model with custom thinking table toggles between Default/medium and Default only", async () => {
   const channel = makeChannel({ id: "ch-custom", displayName: "Custom GW", enabled: true });
   const uncatalogedCustomOn = makeModel({

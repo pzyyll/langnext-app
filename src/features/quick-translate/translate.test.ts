@@ -1815,6 +1815,151 @@ test("preset translation app: official OpenAI Chat sends its saved mapping and s
   expect(staleBody.thinking).toBeUndefined();
 });
 
+test("preset translation app: official OpenAI Chat enforces gpt-5 vs gpt-5.2 across override and channel default without re-saving", async () => {
+  const overrideChannel = makeChannel({
+    id: "ch-openai-override",
+    presetId: "openai",
+    displayName: "OpenAI Override",
+    defaultApi: "openai-responses",
+    baseUrl: null,
+    hasCredential: true,
+    enabled: true,
+  });
+  const chatDefaultChannel = makeChannel({
+    id: "ch-openai-default-chat",
+    presetId: "openai",
+    displayName: "OpenAI Chat Default",
+    defaultApi: "openai-completions",
+    baseUrl: null,
+    hasCredential: true,
+    enabled: true,
+  });
+  const models = [
+    makeModel({
+      id: "m-gpt5-override",
+      providerId: overrideChannel.id,
+      modelKey: "gpt-5",
+      apiOverride: "openai-completions",
+      reasoning: true,
+      thinkingLevels: ["off", "high"],
+      thinkingLevelMap: { off: "none", high: "high" },
+      enabled: true,
+    }),
+    makeModel({
+      id: "m-gpt52-override",
+      providerId: overrideChannel.id,
+      modelKey: "gpt-5.2",
+      apiOverride: "openai-completions",
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { off: "none", medium: "high" },
+      enabled: true,
+    }),
+    makeModel({
+      id: "m-gpt5-default",
+      providerId: chatDefaultChannel.id,
+      modelKey: "gpt-5",
+      apiOverride: null,
+      reasoning: true,
+      thinkingLevels: ["off", "high"],
+      thinkingLevelMap: { off: "none", high: "high" },
+      enabled: true,
+    }),
+    makeModel({
+      id: "m-gpt52-default",
+      providerId: chatDefaultChannel.id,
+      modelKey: "gpt-5.2",
+      apiOverride: null,
+      reasoning: true,
+      thinkingLevels: ["off", "medium"],
+      thinkingLevelMap: { off: "none", medium: "high" },
+      enabled: true,
+    }),
+  ];
+  const templates = [
+    {
+      id: "tpl-openai-models",
+      name: "Default",
+      systemTemplate: "Translate to {{target_language}}.",
+      userTemplate: "{{text}}",
+    },
+  ];
+  const url = "https://api.openai.com/v1/chat/completions";
+  const runModel = async (
+    modelId: string,
+    thinkingLevel: "off" | "medium",
+  ): Promise<{ ok: boolean; effort: unknown; thinking: unknown; requestCount: number }> => {
+    const preset = makePreset({
+      id: `p-${modelId}`,
+      engine: {
+        kind: "ai",
+        modelIds: [modelId],
+        thinkingLevelsByModelId: { [modelId]: thinkingLevel },
+        templates,
+        defaultTemplateId: "tpl-openai-models",
+      },
+    });
+    const storage = makeSeedStorage({
+      channels: [overrideChannel, chatDefaultChannel],
+      models,
+      credentials: {
+        [overrideChannel.id]: "sk-override",
+        [chatDefaultChannel.id]: "sk-default",
+      },
+    });
+    storage[PRESETS_STORAGE_KEY] = JSON.stringify({ version: 1, items: [preset] });
+    const app = await open("./__tests__/translate-app.tsx", {
+      platform: "windows",
+      storage,
+      network: {
+        [`POST ${url}`]: () => ({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          body: chatCompletionsSse("OpenAI 译文"),
+        }),
+      },
+    });
+    await app.waitUntil(() => app.texts()[0] !== "running");
+    const result = JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string };
+    const requests = app.requests().filter((request) => request.url === url);
+    const body = JSON.parse(requests[0]?.body ?? "{}") as Record<string, unknown>;
+    return {
+      ok: result.ok,
+      effort: body.reasoning_effort,
+      thinking: body.thinking,
+      requestCount: requests.length,
+    };
+  };
+
+  // Un-resaved stale off on gpt-5 falls back to Default (one request, no reasoning field) in both modes.
+  expect(await runModel("m-gpt5-override", "off")).toEqual({
+    ok: true,
+    effort: undefined,
+    thinking: undefined,
+    requestCount: 1,
+  });
+  expect(await runModel("m-gpt5-default", "off")).toEqual({
+    ok: true,
+    effort: undefined,
+    thinking: undefined,
+    requestCount: 1,
+  });
+
+  // Valid gpt-5.2 bindings still send their configured Chat values.
+  expect(await runModel("m-gpt52-override", "off")).toEqual({
+    ok: true,
+    effort: "none",
+    thinking: undefined,
+    requestCount: 1,
+  });
+  expect(await runModel("m-gpt52-default", "medium")).toEqual({
+    ok: true,
+    effort: "high",
+    thinking: undefined,
+    requestCount: 1,
+  });
+});
+
 test("preset translation app: a repaired DeepSeek Messages max row sends max", async () => {
   const channel = makeChannel({
     id: "ch-ds-max",
