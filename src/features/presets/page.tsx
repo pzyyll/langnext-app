@@ -30,7 +30,7 @@ import {
   isDraftDirty,
   type PresetDraft,
 } from "./draft";
-import { PresetEditor, type FocusableEditorField } from "./editor";
+import { PresetEditor, type FocusableEditorField, type PresetCredentialKind } from "./editor";
 import {
   presetChannelMark,
   readAvailableModelChoices,
@@ -361,6 +361,19 @@ export function PresetsPage(props: PresetsPageProps) {
     const target = presetsStore.records().find((item) => item.id === id);
     if (!target) return;
     guardNavigation(() => applySavedRecord(target));
+  };
+
+  const readSavedPresetCredential = async (kind: PresetCredentialKind): Promise<string | null> => {
+    const sourceId = draftSignal()?.sourceId ?? null;
+    if (sourceId === null) return null;
+    if (kind === "deeplx") {
+      const record = presetsStore.records().find((item) => item.id === sourceId);
+      const ref = record?.engine.kind === "deeplx" ? record.engine.credentialRef : null;
+      return presetsStore.readDeepLXToken(ref);
+    }
+    return kind === "deepl"
+      ? presetsStore.readDeepLCredential(sourceId)
+      : presetsStore.readGoogleCloudCredential(sourceId);
   };
 
   const updateDraft = (patch: Partial<PresetDraft>) => {
@@ -792,6 +805,7 @@ export function PresetsPage(props: PresetsPageProps) {
                   errorTemplateId={errorTemplateIdSignal()}
                   autoFocusName={autoFocusNameSignal()}
                   onChange={(patch) => updateDraft(patch)}
+                  onReadSavedCredential={(kind) => readSavedPresetCredential(kind)}
                   onRename={(name) => renamePreset(name)}
                   onSelectTemplate={(templateId) => selectedTemplateIdSignal.set(templateId)}
                   onSave={() => void handleSave()}

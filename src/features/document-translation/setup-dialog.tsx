@@ -1,6 +1,7 @@
 import { setAccessibilityFocus, signal, Text, View, type InputRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
+import { CredentialInput } from "../../components/ui/credential-input";
 import { AppDialog } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
@@ -253,12 +254,12 @@ export function DeepLSetupDialog(props: DeepLSetupDialogProps) {
             hint={t("documentTranslation.setup.billingNote")}
             error={errorField() === "deeplKey" ? errorMessage() : null}
           >
-            <Input
+            <CredentialInput
               testID="document-setup-key"
+              toggleTestID="document-setup-key-toggle"
               ref={(node) => {
                 keyInputRef = node;
               }}
-              masked
               value={apiKey()}
               placeholder={t("documentTranslation.setup.keyPlaceholder")}
               accessibilityLabel={t("documentTranslation.setup.keyLabel")}

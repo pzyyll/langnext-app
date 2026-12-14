@@ -1,7 +1,7 @@
 import { cleanup, effect, signal, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { Button } from "../../../components/ui/button";
-import { Input } from "../../../components/ui/input";
+import { CredentialInput } from "../../../components/ui/credential-input";
 import { Select } from "../../../components/ui/select";
 import type { ChannelActionControl, ChannelSettingsProps } from "../../../framework/integrations";
 import { createAnkiClient, type AnkiReadFailure } from "../../../features/wordbook/anki-client";
@@ -146,11 +146,15 @@ export function AnkiSettings(props: ChannelSettingsProps<AnkiDestinationConfig>)
       <Text class="text-sm text-muted-foreground">{t("settings.wordbook.prerequisite")}</Text>
       <View class="gap-2">
         <Text class="text-sm font-medium text-card-foreground">{t("settings.wordbook.key")}</Text>
-        <Input
+        <CredentialInput
           testID="settings-wordbook-key"
-          masked
+          toggleTestID="settings-wordbook-key-toggle"
           value={props.credentialDraft.apiKey ?? ""}
           placeholder={t("settings.wordbook.keyPlaceholder")}
+          hasSavedValue={props.savedCredential}
+          revealKey={props.binding.credentialRef ?? ""}
+          readSavedValue={async () => (await props.host.readSavedCredential())?.apiKey ?? null}
+          disabled={props.disabled}
           accessibilityLabel={t("settings.wordbook.key")}
           onChange={(value) => props.onCredentialChange("apiKey", value)}
         />

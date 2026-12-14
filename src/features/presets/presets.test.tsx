@@ -421,6 +421,13 @@ test("presets ui: DeepL editor", async () => {
   expect(reopened.texts()).toContain("DeepL API");
   await reopened.waitUntil(() => reopened.shows("id:preset-deepl-usage-count"));
   expect(reopened.requests()).toHaveLength(1);
+  expect(reopened.shows("text:••••••••••••••••••••")).toBe(true);
+  expect(reopened.shows("id:preset-deepl-api-key-toggle")).toBe(true);
+  await reopened.press("id:preset-deepl-api-key-toggle");
+  await reopened.waitUntil(() => reopened.value("id:preset-deepl-api-key") === "deepl-test:fx");
+  expect(reopened.shows("id:preset-save")).toBe(false);
+  await reopened.press("id:preset-deepl-api-key-toggle");
+  await reopened.waitUntil(() => reopened.value("id:preset-deepl-api-key") === "");
   await reopened.type("id:preset-deepl-api-key", "deepl-replacement:fx");
   expect(reopened.enabled("id:preset-save")).toBe(true);
   expect(reopened.storage()[PRESETS_STORAGE_KEY]).not.toContain("deepl-replacement:fx");

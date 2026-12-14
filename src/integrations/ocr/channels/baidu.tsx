@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import baiduCloudIcon from "../../../../assets/icons/baidu-cloud.svg";
-import { Input } from "../../../components/ui/input";
+import { CredentialInput } from "../../../components/ui/credential-input";
 import { Select } from "../../../components/ui/select";
 import type {
   CapabilityChannelDefinition,
@@ -35,7 +35,8 @@ function trimmedDraft(value: string | undefined): string {
 
 function OcrBaiduSettings(props: ChannelSettingsProps<OcrBaiduConfig>) {
   const canKeepKeys = () => props.savedCredential && props.credentialState === "readable";
-  const placeholder = () => (canKeepKeys() ? t("settings.ocr.savedKeys") : undefined);
+  const readSavedValue = (field: string) => async () =>
+    (await props.host.readSavedCredential())?.[field] ?? null;
 
   return (
     <View class="gap-3">
@@ -57,11 +58,13 @@ function OcrBaiduSettings(props: ChannelSettingsProps<OcrBaiduConfig>) {
       </FormField>
 
       <FormField label={t("settings.ocr.apiKey")}>
-        <Input
+        <CredentialInput
           testID="settings-ocr-baidu-api-key"
+          toggleTestID="settings-ocr-baidu-api-key-toggle"
           value={props.credentialDraft.apiKey ?? ""}
-          placeholder={placeholder()}
-          masked={true}
+          hasSavedValue={canKeepKeys()}
+          revealKey={`${props.binding.credentialRef ?? ""}:apiKey`}
+          readSavedValue={readSavedValue("apiKey")}
           disabled={props.disabled}
           accessibilityLabel={t("settings.ocr.apiKey")}
           onChange={(value) => props.onCredentialChange("apiKey", value)}
@@ -69,11 +72,13 @@ function OcrBaiduSettings(props: ChannelSettingsProps<OcrBaiduConfig>) {
       </FormField>
 
       <FormField label={t("settings.ocr.secretKey")}>
-        <Input
+        <CredentialInput
           testID="settings-ocr-baidu-secret-key"
+          toggleTestID="settings-ocr-baidu-secret-key-toggle"
           value={props.credentialDraft.secretKey ?? ""}
-          placeholder={placeholder()}
-          masked={true}
+          hasSavedValue={canKeepKeys()}
+          revealKey={`${props.binding.credentialRef ?? ""}:secretKey`}
+          readSavedValue={readSavedValue("secretKey")}
           disabled={props.disabled}
           accessibilityLabel={t("settings.ocr.secretKey")}
           onChange={(value) => props.onCredentialChange("secretKey", value)}

@@ -25,9 +25,8 @@ export function ProviderSettingsHost(props: ProviderSettingsHostProps) {
       credential={props.credential}
       hasSavedCredential={props.hasSavedCredential}
       credentialMode={props.credentialMode}
-      credentialVisible={props.credentialVisible}
-      revealedSavedCredential={props.revealedSavedCredential}
-      onToggleCredentialVisibility={props.onToggleCredentialVisibility}
+      readSavedCredential={props.readSavedCredential}
+      credentialRevealKey={props.credentialRevealKey}
       urlError={props.urlError}
       isInsecureHttp={props.isInsecureHttp}
       allowInsecureHttp={props.allowInsecureHttp}

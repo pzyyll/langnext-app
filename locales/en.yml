@@ -64,6 +64,9 @@ common:
   adding: Adding…
   displayName: Display Name
   clearInput: Clear input
+  showCredential: Show credential
+  hideCredential: Hide credential
+  savedCredentialUnavailable: Saved credential could not be read.
   selectPlaceholder: Select…
   dismiss: Dismiss
   resizePanels: Resize panels
@@ -269,7 +272,6 @@ settings:
     mode: Mode
     apiKey: API Key
     secretKey: Secret Key
-    savedKeys: "•••••••••"
     keysUnreadable: The saved Baidu keys could not be read. Enter both keys.
     googleKeyUnreadable: The saved Google Cloud Vision key could not be read. Enter it again.
     operation:
@@ -300,7 +302,6 @@ settings:
     priorityHint: Enabled channels are used top to bottom. The first enabled channel is used; later ones take over when it is off.
     notConfigured: Not configured
     configured: Configured
-    savedKey: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
     keyUnreadable: The saved API key could not be read. Enter it again.
     breadcrumbLabel: Text-to-speech navigation
     addChannel: Add Channel
@@ -426,7 +427,6 @@ settings:
     googleCloudSummary: API key saved
     googleCloudKeyUnreadable: The saved API key could not be read. Enter it again.
     apiKey: API Key
-    savedApiKey: "•••••••••"
     notConfigured: Not configured
     saved: Detector saved
     breadcrumbLabel: Language Detection navigation
@@ -726,9 +726,6 @@ models:
     resetToken: Reset token
     keepToken: Keep stored token
     tokenWillClear: Stored token will be cleared on Save
-    showCredential: Show API key
-    hideCredential: Hide API key
-    savedCredentialUnavailable: Saved API key could not be read.
     test: Test connection
     testing: Testing…
     getModels: Get models
@@ -977,7 +974,6 @@ presets:
   deepl:
     keyLabel: API key
     keyPlaceholder: Paste your DeepL API key
-    keyStored: A key is stored. Enter a new key to replace it.
     documentTranslation: Document translation
     usage:
       title: Usage
@@ -993,13 +989,11 @@ presets:
     endpointPlaceholder: http://localhost:1188/translate
     tokenLabel: Access token (optional)
     tokenPlaceholder: Paste the server access token
-    tokenStored: A token is stored. Enter a new token to replace it.
     removeToken: Remove saved token
     tokenWillBeRemoved: The endpoint changed. The saved token will be removed on save unless you enter a new one.
   googleCloud:
     keyLabel: API key
     keyPlaceholder: Paste your Google Cloud API key
-    keyStored: A key is stored. Enter a new key to replace it.
     usage:
       title: Character usage
       refresh: Refresh character usage

@@ -2,6 +2,7 @@ import { mount, signal, Storage, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import cubeIcon from "../../../../assets/icons/cube-outline.svg";
 import { Button } from "../../../components/ui/button";
+import { CredentialInput } from "../../../components/ui/credential-input";
 import { Input } from "../../../components/ui/input";
 import { createChannelCollection } from "../../../framework/integrations/channel-collection";
 import { createCredentialVault } from "../../../framework/integrations/credential-vault";
@@ -43,12 +44,14 @@ function TestSettings(props: ChannelSettingsProps<TestConfig>) {
         />
       </FormField>
       <FormField label={t("settings.tts.apiKey")}>
-        <Input
+        <CredentialInput
           testID="settings-test-credential"
+          toggleTestID="settings-test-credential-toggle"
           value={props.credentialDraft.apiKey ?? ""}
-          masked={true}
           disabled={props.disabled}
-          placeholder={props.savedCredential ? t("settings.tts.savedKey") : undefined}
+          hasSavedValue={props.savedCredential}
+          revealKey={props.binding.credentialRef ?? ""}
+          readSavedValue={async () => (await props.host.readSavedCredential())?.apiKey ?? null}
           onChange={(value) => props.onCredentialChange("apiKey", value)}
         />
       </FormField>

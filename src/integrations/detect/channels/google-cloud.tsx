@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import googleCloudMark from "../../../../assets/icons/google-cloud.svg";
-import { Input } from "../../../components/ui/input";
+import { CredentialInput } from "../../../components/ui/credential-input";
 import { FormField } from "../../../modules/ai/ui/form-field";
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import { createGoogleCloudTranslateClient } from "../../../modules/google-cloud-translation/client";
@@ -31,11 +31,13 @@ function GoogleCloudDetectionSettings(props: ChannelSettingsProps<GoogleCloudDet
 
   return (
     <FormField label={t("settings.languageDetection.apiKey")}>
-      <Input
+      <CredentialInput
         testID="settings-detection-google-cloud-api-key"
+        toggleTestID="settings-detection-google-cloud-api-key-toggle"
         value={apiKey()}
-        placeholder={canKeepKey() ? t("settings.languageDetection.savedApiKey") : undefined}
-        masked={true}
+        hasSavedValue={canKeepKey()}
+        revealKey={props.binding.credentialRef ?? ""}
+        readSavedValue={async () => (await props.host.readSavedCredential())?.apiKey ?? null}
         disabled={props.disabled}
         accessibilityLabel={t("settings.languageDetection.apiKey")}
         onChange={(value) => props.onCredentialChange("apiKey", value)}

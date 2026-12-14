@@ -64,6 +64,9 @@ common:
   adding: 添加中…
   displayName: 显示名称
   clearInput: 清除输入
+  showCredential: 显示密钥
+  hideCredential: 隐藏密钥
+  savedCredentialUnavailable: 无法读取已保存的密钥。
   selectPlaceholder: 请选择…
   dismiss: 关闭
   resizePanels: 调整面板宽度
@@ -269,7 +272,6 @@ settings:
     mode: 模式
     apiKey: API Key
     secretKey: Secret Key
-    savedKeys: "•••••••••"
     keysUnreadable: 无法读取已保存的百度密钥。请同时填写两项。
     googleKeyUnreadable: 无法读取已保存的 Google Cloud Vision 密钥。请重新填写。
     operation:
@@ -300,7 +302,6 @@ settings:
     priorityHint: 已启用的渠道按从上到下的顺序使用。排在最前面的渠道用于朗读，关闭它后由下一条已启用的渠道接手。
     notConfigured: 未配置
     configured: 已配置
-    savedKey: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
     keyUnreadable: 无法读取已保存的 API Key。请重新填写。
     breadcrumbLabel: 语音合成导航
     addChannel: 添加渠道
@@ -426,7 +427,6 @@ settings:
     googleCloudSummary: 已保存 API Key
     googleCloudKeyUnreadable: 无法读取已保存的 API Key，请重新填写。
     apiKey: API Key
-    savedApiKey: "•••••••••"
     notConfigured: 未配置
     saved: 检测器已保存
     breadcrumbLabel: 语言检测导航
@@ -726,9 +726,6 @@ models:
     resetToken: 重置令牌
     keepToken: 保留已存令牌
     tokenWillClear: 保存后将清除已存令牌
-    showCredential: 显示密钥
-    hideCredential: 隐藏密钥
-    savedCredentialUnavailable: 无法读取已保存的 API 密钥。
     test: 测试连接
     testing: 测试中…
     getModels: 获取模型
@@ -977,7 +974,6 @@ presets:
   deepl:
     keyLabel: API 密钥
     keyPlaceholder: 粘贴 DeepL API 密钥
-    keyStored: 已保存密钥。输入新密钥可替换。
     documentTranslation: 文档翻译
     usage:
       title: 使用量
@@ -993,13 +989,11 @@ presets:
     endpointPlaceholder: http://localhost:1188/translate
     tokenLabel: 访问令牌（可选）
     tokenPlaceholder: 粘贴服务访问令牌
-    tokenStored: 已保存令牌。输入新令牌可替换。
     removeToken: 移除已保存令牌
     tokenWillBeRemoved: 服务地址已更改。保存时将移除已保存的令牌，除非输入新令牌。
   googleCloud:
     keyLabel: API 密钥
     keyPlaceholder: 粘贴 Google Cloud API 密钥
-    keyStored: 已保存密钥。输入新密钥可替换。
     usage:
       title: 字符用量
       refresh: 刷新字符用量

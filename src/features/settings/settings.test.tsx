@@ -2683,6 +2683,11 @@ test("tts settings: keeps a saved channel off until enabled and preserves the sw
   await reopened.press("id:settings-tts-channel-google-cloud");
   await reopened.waitFor("id:settings-tts-detail-card");
   expect(reopened.value("id:settings-tts-api-key")).toBe("");
+  expect(reopened.shows("text:••••••••••••••••••••")).toBe(true);
+  await reopened.press("id:settings-tts-api-key-toggle");
+  await reopened.waitUntil(
+    () => reopened.value("id:settings-tts-api-key") === "replacement-tts-key",
+  );
 });
 
 test("tts settings: adds channels directly from the empty state", async () => {

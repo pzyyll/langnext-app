@@ -23,7 +23,6 @@ import {
   deleteChannel,
   deleteModelsBulk,
   discoverModelsSnapshot,
-  getSavedChannelCredential,
   PartialDraftSaveError,
   renameChannel,
   RevisionConflictError,
@@ -78,9 +77,6 @@ export function createChannelEditorController(props: ChannelEditorProps) {
   const savedBaseUrl = signal(props.mode === "saved" ? (props.channel.baseUrl ?? "") : "");
   const credentialMode = signal<CredentialDraftMode>("keep");
   const savedCredential = signal("");
-  const credentialVisible = signal(false);
-  const revealedSavedCredential = signal<string | null>(null);
-  let credentialRevealSeq = 0;
   const savedConfirmedInsecureUrl = signal<string | null>(
     props.mode === "saved" && props.channel.insecureHttpConfirmedAt !== null
       ? resolveConfirmedInsecureUrl(props.channel.baseUrl ?? "", true)
@@ -182,24 +178,11 @@ export function createChannelEditorController(props: ChannelEditorProps) {
     }
   });
 
-  const hideRevealedSavedCredential = () => {
-    credentialRevealSeq += 1;
-    credentialVisible.set(false);
-    revealedSavedCredential.set(null);
-  };
-
-  const showingSavedCredential = () =>
-    props.mode === "saved" &&
-    credentialMode() === "keep" &&
-    credentialVisible() &&
-    revealedSavedCredential() !== null;
-
   const loadFromChannel = (ch: ProviderChannel) => {
     savedDefaultApi.set(ch.defaultApi);
     savedBaseUrl.set(ch.baseUrl ?? "");
     credentialMode.set("keep");
     savedCredential.set("");
-    hideRevealedSavedCredential();
     savedConfirmedInsecureUrl.set(
       ch.insecureHttpConfirmedAt !== null
         ? resolveConfirmedInsecureUrl(ch.baseUrl ?? "", true)
@@ -285,10 +268,6 @@ export function createChannelEditorController(props: ChannelEditorProps) {
     if (props.mode === "draft") {
       props.draft.setCredential(value);
     } else {
-      if (showingSavedCredential() && value !== revealedSavedCredential()) {
-        // Editing the revealed saved text turns it into a replacement draft.
-        revealedSavedCredential.set(null);
-      }
       savedCredential.set(value);
       if (value.length > 0) {
         credentialMode.set("replace");
@@ -308,37 +287,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       return;
     }
     savedCredential.set("");
-    hideRevealedSavedCredential();
     connectionMessage.set(null);
-  };
-
-  const handleToggleCredentialVisibility = async () => {
-    if (props.mode === "draft" || credentialMode() === "replace") {
-      credentialVisible.set(!credentialVisible());
-      return;
-    }
-    if (credentialMode() === "clear" || !props.channel.hasCredential) return;
-    if (showingSavedCredential()) {
-      hideRevealedSavedCredential();
-      return;
-    }
-    const seq = ++credentialRevealSeq;
-    const channelId = props.channel.id;
-    const ownerId = currentOwnerId();
-    try {
-      const secret = await getSavedChannelCredential(channelId);
-      if (seq !== credentialRevealSeq || currentOwnerId() !== ownerId) return;
-      if (credentialMode() !== "keep") return;
-      if (!secret) {
-        toast.error(t("models.connection.savedCredentialUnavailable"));
-        return;
-      }
-      revealedSavedCredential.set(secret);
-      credentialVisible.set(true);
-    } catch {
-      if (seq !== credentialRevealSeq || currentOwnerId() !== ownerId) return;
-      toast.error(t("models.connection.savedCredentialUnavailable"));
-    }
   };
 
   const handleInsecureHttpChange = (checked: boolean) => {
@@ -815,8 +764,6 @@ export function createChannelEditorController(props: ChannelEditorProps) {
     renameSaving,
     deletingChannel,
     credentialMode,
-    credentialVisible: () => credentialVisible(),
-    revealedSavedCredential: () => revealedSavedCredential(),
     renaming: () => renaming(),
     setRenaming: (value: boolean) => renaming.set(value),
     renameDraft: () => renameDraft(),
@@ -850,7 +797,6 @@ export function createChannelEditorController(props: ChannelEditorProps) {
     handleBaseUrlChange,
     handleCredentialChange,
     handleCredentialModeChange,
-    handleToggleCredentialVisibility,
     handleInsecureHttpChange,
     reloadFromChannel,
     setDraftNameInput,

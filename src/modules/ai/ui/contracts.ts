@@ -20,11 +20,10 @@ export interface ProviderSettingsProps {
   credential: string;
   hasSavedCredential: boolean;
   credentialMode: ProviderCredentialMode;
-  /** Whether credential text is shown in plain text instead of masked. */
-  credentialVisible: boolean;
-  /** Saved credential loaded for reveal in keep mode; not the edit draft. */
-  revealedSavedCredential: string | null;
-  onToggleCredentialVisibility: () => void;
+  /** Lazily reads the saved credential for reveal; null when none is stored. */
+  readSavedCredential?: () => Promise<string | null>;
+  /** Changes when the edited channel changes, hiding any revealed credential. */
+  credentialRevealKey?: string;
   urlError: string | null;
   isInsecureHttp: boolean;
   allowInsecureHttp: boolean;

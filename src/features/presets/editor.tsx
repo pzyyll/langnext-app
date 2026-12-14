@@ -10,6 +10,7 @@ import {
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
+import { CredentialInput } from "../../components/ui/credential-input";
 import { Icon } from "../../components/ui/icon";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";
@@ -29,6 +30,9 @@ export type FocusableEditorField =
       kind: "name" | "deeplKey" | "deeplxEndpoint" | "deeplxToken" | "googleCloudKey";
     }
   | { kind: "template"; templateId: string; field: TemplateEditableField };
+
+/** Saved credential kinds the preset editor can reveal on request. */
+export type PresetCredentialKind = "deepl" | "google-cloud" | "deeplx";
 
 interface PresetEditorProps {
   draft: PresetDraft;
@@ -50,6 +54,7 @@ interface PresetEditorProps {
   onDelete: () => void;
   onManageModels: () => void;
   onNameRef: (node: InputRef) => void;
+  onReadSavedCredential: (kind: PresetCredentialKind) => Promise<string | null>;
   onRenameButtonRef: (node: ViewRef) => void;
   onDeepLKeyRef: (node: InputRef) => void;
   onDeepLXEndpointRef: (node: InputRef) => void;
@@ -419,16 +424,15 @@ export function PresetEditor(props: PresetEditorProps) {
                 label={t("presets.googleCloud.keyLabel")}
                 error={fieldError("googleCloudKey")}
               >
-                <Input
+                <CredentialInput
                   testID="preset-google-cloud-api-key"
+                  toggleTestID="preset-google-cloud-api-key-toggle"
                   ref={(node) => props.onGoogleCloudKeyRef(node)}
-                  masked
                   value={props.draft.googleCloudApiKey}
-                  placeholder={
-                    props.draft.googleCloudApiKeyStored
-                      ? t("presets.googleCloud.keyStored")
-                      : t("presets.googleCloud.keyPlaceholder")
-                  }
+                  placeholder={t("presets.googleCloud.keyPlaceholder")}
+                  hasSavedValue={props.draft.googleCloudApiKeyStored}
+                  revealKey={`${props.draft.sourceId ?? "new"}:google-cloud`}
+                  readSavedValue={() => props.onReadSavedCredential("google-cloud")}
                   accessibilityLabel={t("presets.googleCloud.keyLabel")}
                   disabled={props.saving}
                   onFocus={() => props.onFieldFocus({ kind: "googleCloudKey" })}
@@ -445,16 +449,15 @@ export function PresetEditor(props: PresetEditorProps) {
           <If when={isDeepL()}>
             <Card class={cardClass()}>
               <FormField label={t("presets.deepl.keyLabel")} error={fieldError("deeplKey")}>
-                <Input
+                <CredentialInput
                   testID="preset-deepl-api-key"
+                  toggleTestID="preset-deepl-api-key-toggle"
                   ref={(node) => props.onDeepLKeyRef(node)}
-                  masked
                   value={props.draft.deepLApiKey}
-                  placeholder={
-                    props.draft.deepLApiKeyStored
-                      ? t("presets.deepl.keyStored")
-                      : t("presets.deepl.keyPlaceholder")
-                  }
+                  placeholder={t("presets.deepl.keyPlaceholder")}
+                  hasSavedValue={props.draft.deepLApiKeyStored}
+                  revealKey={`${props.draft.sourceId ?? "new"}:deepl`}
+                  readSavedValue={() => props.onReadSavedCredential("deepl")}
                   accessibilityLabel={t("presets.deepl.keyLabel")}
                   disabled={props.saving}
                   onFocus={() => props.onFieldFocus({ kind: "deeplKey" })}
@@ -501,16 +504,15 @@ export function PresetEditor(props: PresetEditorProps) {
               </FormField>
 
               <FormField label={t("presets.deeplx.tokenLabel")} error={fieldError("deeplxToken")}>
-                <Input
+                <CredentialInput
                   testID="preset-deeplx-token"
+                  toggleTestID="preset-deeplx-token-toggle"
                   ref={(node) => props.onDeepLXTokenRef(node)}
-                  masked
                   value={props.draft.deepLXToken}
-                  placeholder={
-                    props.draft.deepLXTokenStored && !props.draft.deepLXTokenRemoved
-                      ? t("presets.deeplx.tokenStored")
-                      : t("presets.deeplx.tokenPlaceholder")
-                  }
+                  placeholder={t("presets.deeplx.tokenPlaceholder")}
+                  hasSavedValue={props.draft.deepLXTokenStored && !props.draft.deepLXTokenRemoved}
+                  revealKey={`${props.draft.sourceId ?? "new"}:deeplx`}
+                  readSavedValue={() => props.onReadSavedCredential("deeplx")}
                   accessibilityLabel={t("presets.deeplx.tokenLabel")}
                   disabled={props.saving}
                   onFocus={() => props.onFieldFocus({ kind: "deeplxToken" })}
