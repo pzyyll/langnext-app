@@ -13,6 +13,7 @@ import type { FetchLike } from "../../services/http";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { initializeAiModules } from "../../app/ai-setup";
+import type { ProviderModel } from "../../modules/ai/contracts/model";
 import { makeChannel, makeModel, makeSeedStorage } from "../models/__tests__/fixtures";
 import type { SavedModelRequestResolution } from "../models/store";
 import { googleCloudCredentialStorageKey, PRESETS_STORAGE_KEY } from "../presets/store";
@@ -1812,6 +1813,91 @@ test("preset translation app: official OpenAI Chat sends its saved mapping and s
   const staleBody = JSON.parse(stale.requests[0]!.body ?? "{}") as Record<string, unknown>;
   expect(staleBody.reasoning_effort).toBeUndefined();
   expect(staleBody.thinking).toBeUndefined();
+});
+
+test("preset translation app: a repaired DeepSeek Messages max row sends max", async () => {
+  const channel = makeChannel({
+    id: "ch-ds-max",
+    presetId: "deepseek",
+    displayName: "DeepSeek Messages",
+    defaultApi: "anthropic-messages",
+    baseUrl: null,
+    hasCredential: true,
+    enabled: true,
+  });
+  const engine = {
+    kind: "ai" as const,
+    modelIds: ["m-ds-max"],
+    thinkingLevelsByModelId: { "m-ds-max": "max" as const },
+    templates: [
+      {
+        id: "tpl-ds-max",
+        name: "Default",
+        systemTemplate: "Translate to {{target_language}}.",
+        userTemplate: "{{text}}",
+      },
+    ],
+    defaultTemplateId: "tpl-ds-max",
+  };
+  const storageFor = (customThinkingLevelMap: ProviderModel["customThinkingLevelMap"]) => {
+    const model = makeModel({
+      id: "m-ds-max",
+      providerId: channel.id,
+      modelKey: "deepseek-flash",
+      reasoning: false,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+      thinkingLevelsCustomized: true,
+      customThinkingLevelMap,
+      enabled: true,
+    });
+    const preset = makePreset({ id: "p-ds-max", engine });
+    const storage = makeSeedStorage({
+      channels: [channel],
+      models: [model],
+      credentials: { [channel.id]: "sk-ds" },
+    });
+    storage[PRESETS_STORAGE_KEY] = JSON.stringify({ version: 1, items: [preset] });
+    return storage;
+  };
+  const url = "https://api.deepseek.com/anthropic/v1/messages";
+  const run = async (customThinkingLevelMap: ProviderModel["customThinkingLevelMap"]) => {
+    const app = await open("./__tests__/translate-app.tsx", {
+      platform: "windows",
+      storage: storageFor(customThinkingLevelMap),
+      network: {
+        [`POST ${url}`]: () => ({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          body: anthropicMessagesSse("DS 译文"),
+        }),
+      },
+    });
+    await app.waitUntil(() => app.texts()[0] !== "running");
+    return {
+      result: JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string },
+      requests: app.requests().filter((request) => request.url === url),
+    };
+  };
+
+  const repaired = await run({ max: "max" });
+  expect(repaired.result).toMatchObject({ ok: true, text: "DS 译文" });
+  expect(repaired.requests).toHaveLength(1);
+  const repairedBody = JSON.parse(repaired.requests[0]!.body ?? "{}") as Record<string, unknown>;
+  expect(repairedBody.thinking).toMatchObject({ type: "adaptive" });
+  expect((repairedBody.thinking as Record<string, unknown>).budget_tokens).toBeUndefined();
+  expect(repairedBody.output_config).toEqual({ effort: "max" });
+
+  // A historical empty extended row is not selectable; the stale binding falls back to Default.
+  const historical = await run({ max: "" });
+  expect(historical.result).toMatchObject({ ok: true, text: "DS 译文" });
+  expect(historical.requests).toHaveLength(1);
+  const historicalBody = JSON.parse(historical.requests[0]!.body ?? "{}") as Record<
+    string,
+    unknown
+  >;
+  expect(historicalBody.thinking).toBeUndefined();
+  expect(historicalBody.output_config).toBeUndefined();
 });
 
 test("preset translation app: OpenCode Go primary 429 falls back to backup with shared x-opencode-session and independent thinking", async () => {

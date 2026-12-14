@@ -1061,6 +1061,71 @@ test("model editor: an unsaved DeepSeek Messages override previews the saved fla
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
 });
 
+test("model editor: extended rows cannot save an empty native mapping", async () => {
+  const channel: ProviderChannel = {
+    ...sampleChannels()[0]!,
+    id: "ch-extended",
+    presetId: "custom",
+    displayName: "Extended Gateway",
+    defaultApi: "openai-completions",
+    baseUrl: "https://vendor.example.test/v1",
+  };
+  const seed = (customThinkingLevelMap: ProviderModel["customThinkingLevelMap"]) => {
+    const model: ProviderModel = {
+      ...sampleModels()[2]!,
+      id: "m-extended",
+      providerId: channel.id,
+      modelKey: "extended-reasoner",
+      displayNameOverride: "Extended Reasoner",
+      reasoning: true,
+      thinkingLevels: [],
+      thinkingLevelMap: null,
+      thinkingLevelsCustomized: true,
+      customThinkingLevelMap,
+      enabled: true,
+    };
+    return seededStorage([channel], [model]);
+  };
+  const readModel = (app: Awaited<ReturnType<typeof openModels>>) =>
+    (JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[]).find(
+      (entry) => entry.id === "m-extended",
+    )!;
+
+  // A restored native empty low row becomes xhigh: the old native flag must not survive.
+  const switched = await openModels({ ...viewport, storage: seed({ low: "" }) });
+  await switched.press("id:configure-model-extended-reasoner");
+  await switched.waitFor("id:edit-model-dialog");
+  await switched.waitFor("id:edit-model-thinking-level-row-low");
+  await switched.press("id:edit-model-thinking-level-select-low");
+  await switched.waitFor("role:option[xhigh]");
+  await switched.press("role:option[xhigh]");
+  await switched.press("id:confirm-edit-model");
+  expect(switched.shows("id:edit-model-dialog")).toBe(true);
+  expect(switched.shows("id:edit-model-thinking-level-error-xhigh")).toBe(true);
+  expect(readModel(switched).customThinkingLevelMap).toEqual({ low: "" });
+
+  await switched.type("id:edit-model-thinking-level-value-xhigh", "xhigh");
+  await switched.press("id:confirm-edit-model");
+  await switched.waitUntil(() => !switched.shows("id:edit-model-dialog"));
+  expect(readModel(switched).customThinkingLevelMap).toEqual({ xhigh: "xhigh" });
+
+  // A historical empty max row stays visible for repair but cannot save as native.
+  const repaired = await openModels({ ...viewport, storage: seed({ max: "" }) });
+  await repaired.press("id:configure-model-extended-reasoner");
+  await repaired.waitFor("id:edit-model-dialog");
+  await repaired.waitFor("id:edit-model-thinking-level-row-max");
+  expect(repaired.value("id:edit-model-thinking-level-value-max")).toBe("");
+  await repaired.press("id:confirm-edit-model");
+  expect(repaired.shows("id:edit-model-dialog")).toBe(true);
+  expect(repaired.shows("id:edit-model-thinking-level-error-max")).toBe(true);
+  expect(readModel(repaired).customThinkingLevelMap).toEqual({ max: "" });
+
+  await repaired.type("id:edit-model-thinking-level-value-max", "max");
+  await repaired.press("id:confirm-edit-model");
+  await repaired.waitUntil(() => !repaired.shows("id:edit-model-dialog"));
+  expect(readModel(repaired).customThinkingLevelMap).toEqual({ max: "max" });
+});
+
 test("models: configuring a legacy stored model without thinking fields opens without crashing", async () => {
   const legacyDeepSeekChannel: ProviderChannel = {
     id: "ch-deepseek-legacy",

@@ -100,12 +100,17 @@ export function completeThinkingLevelMap(
   return map;
 }
 
+/** Extended levels only exist when the saved row names an explicit target value. */
+export function requiresExplicitThinkingValue(level: ModelThinkingLevel): boolean {
+  return level === "xhigh" || level === "max";
+}
+
 /** Custom rows that can express a mapping; `xhigh`/`max` need an explicit value. */
 function customTableLevels(map: ThinkingLevelMap): ModelThinkingLevel[] {
   return MODEL_THINKING_LEVELS.filter((level) => {
     const value = map[level];
     if (typeof value !== "string") return false;
-    if (level === "xhigh" || level === "max") return value.trim().length > 0;
+    if (requiresExplicitThinkingValue(level)) return value.trim().length > 0;
     return true;
   });
 }
@@ -443,6 +448,10 @@ export function validateThinkingLevelEntry(
   }
   const raw = (input.value ?? "").trim();
   if (raw === "") {
+    // Extended levels cannot be expressed natively; only an explicit mapping is valid.
+    if (requiresExplicitThinkingValue(input.level)) {
+      return t("models.error.thinkingLevelValueRequired");
+    }
     if (input.native === false || !rule.allowNative) {
       return t("models.error.thinkingLevelValueRequired");
     }

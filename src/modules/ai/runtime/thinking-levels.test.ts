@@ -1,12 +1,16 @@
 import { expect, test } from "nsh/test";
+import { t } from "nsh/i18n";
 import {
   effectiveThinkingFacts,
   effectiveThinkingLevels,
   effectiveThinkingLevelMap,
   MODEL_THINKING_LEVELS,
   normalizeThinkingLevelMap,
+  requiresExplicitThinkingValue,
   resolveRequestThinkingLevel,
   thinkingLevelLabel,
+  validateThinkingLevelEntry,
+  type ThinkingLevelRuleContext,
 } from "./thinking-levels";
 
 const base = {
@@ -55,6 +59,25 @@ test("custom xhigh and max rows need an explicit mapping to stay selectable", ()
     customThinkingLevelMap: { medium: "", max: "", xhigh: "" },
   };
   expect(effectiveThinkingLevels(model)).toEqual(["medium"]);
+});
+
+test("extended levels require an explicit mapping even from a native row", () => {
+  const rules: ThinkingLevelRuleContext = { api: "openai-completions", modelId: "gpt-5.2" };
+  const required = t("models.error.thinkingLevelValueRequired");
+  expect(requiresExplicitThinkingValue("xhigh")).toBe(true);
+  expect(requiresExplicitThinkingValue("max")).toBe(true);
+  expect(requiresExplicitThinkingValue("high")).toBe(false);
+  expect(validateThinkingLevelEntry(rules, { level: "max", value: "", native: true })).toBe(
+    required,
+  );
+  expect(validateThinkingLevelEntry(rules, { level: "xhigh", value: "   ", native: true })).toBe(
+    required,
+  );
+  expect(validateThinkingLevelEntry(rules, { level: "max", value: "max" })).toBeNull();
+  expect(validateThinkingLevelEntry(rules, { level: "low", value: "", native: true })).toBeNull();
+  expect(validateThinkingLevelEntry(rules, { level: "low", value: "", native: false })).toBe(
+    required,
+  );
 });
 
 test("normalization keeps empty values and drops unknown levels", () => {

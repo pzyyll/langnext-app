@@ -10,6 +10,7 @@ import { buildHoverTooltip } from "../../components/ui/tooltip";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
 import {
   resolveThinkingValueRule,
+  requiresExplicitThinkingValue,
   isModelThinkingLevel,
   isThinkingLevelToken,
   MODEL_THINKING_LEVELS,
@@ -146,7 +147,18 @@ export function ThinkingLevelsField(props: ThinkingLevelsFieldProps) {
   const rowKey = (row: ThinkingLevelRow, index: number) => row.level || `new-${index}`;
 
   const updateRow = (rowId: string, patch: Partial<ThinkingLevelRow>) => {
-    props.onRowsChange(props.rows().map((row) => (row.id === rowId ? { ...row, ...patch } : row)));
+    props.onRowsChange(
+      props.rows().map((row) => {
+        if (row.id !== rowId) return row;
+        const next = { ...row, ...patch };
+        if (patch.level !== undefined && patch.level !== "") {
+          // A native row keeps native conversion only when the new level supports it.
+          next.native =
+            row.native && next.value.trim() === "" && !requiresExplicitThinkingValue(patch.level);
+        }
+        return next;
+      }),
+    );
     props.onEdit(rowId);
   };
 
