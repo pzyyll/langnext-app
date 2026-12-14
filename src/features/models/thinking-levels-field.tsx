@@ -9,7 +9,6 @@ import { Switch } from "../../components/ui/switch";
 import { buildHoverTooltip } from "../../components/ui/tooltip";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
 import {
-  selectableThinkingLevels,
   resolveThinkingValueRule,
   isModelThinkingLevel,
   isThinkingLevelToken,
@@ -30,12 +29,11 @@ export interface ThinkingLevelRow {
 
 export { thinkingLevelLabel };
 
-/** Pi levels copied from the saved snapshot; a missing map entry converts natively in Pi. */
+/** Builds rows from the resolved executable levels; a missing map entry converts in Pi. */
 export function createBuiltInThinkingLevelRows(
   model: ProviderModel,
-  context: ThinkingLevelRuleContext,
+  levels: readonly ModelThinkingLevel[],
 ): ThinkingLevelRow[] {
-  const levels = selectableThinkingLevels({ ...model, thinkingLevelsCustomized: false }, context);
   return levels.map((level) => {
     const mapped = model.thinkingLevelMap?.[level];
     return {

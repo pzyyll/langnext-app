@@ -10,17 +10,10 @@ import {
   THINKING_LEVELS,
 } from "@earendil-works/pi-ai/providers/model-schema";
 import { t } from "nsh/i18n";
-import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
-import type { OfficialThinkingValues, ProviderDefinition } from "../contracts/provider";
+import type { OfficialThinkingValues } from "../contracts/provider";
 import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
 import { usesGoogleThinkingLevel as piUsesGoogleThinkingLevel } from "@earendil-works/pi-ai/api/google-shared";
-import {
-  officialTargetApiCompat,
-  officialThinkingValues as lookupOfficialThinkingValues,
-  resolveOfficialPiModelForRules,
-} from "./pi-providers";
-import { aiRegistry, type AiRegistry } from "./registry";
 
 export { MODEL_THINKING_LEVELS, THINKING_LEVELS };
 export type { ThinkingLevelMap };
@@ -56,17 +49,33 @@ export function normalizeThinkingLevelMap(value: unknown): ThinkingLevelMap | nu
   return map;
 }
 
+/** A complete, typed Pi model used only to ask Pi about a saved configuration. */
+function thinkingScratchModel(
+  reasoning: boolean,
+  thinkingLevelMap: ThinkingLevelMap | null,
+): Model<"openai-completions"> {
+  return {
+    id: "thinking-preview",
+    name: "Thinking Preview",
+    api: "openai-completions",
+    provider: "langnext",
+    baseUrl: "",
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 0,
+    maxTokens: 0,
+    reasoning,
+    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+  };
+}
+
 /** Asks Pi which levels a reasoning toggle and map can express, in Pi's order. */
 function piSupportedLevels(
   reasoning: boolean,
   thinkingLevelMap: ThinkingLevelMap | null,
 ): ModelThinkingLevel[] {
   if (!reasoning) return [];
-  const candidate = {
-    reasoning,
-    thinkingLevelMap: thinkingLevelMap ?? undefined,
-  } as unknown as Model<Api>;
-  return getSupportedThinkingLevels(candidate);
+  return getSupportedThinkingLevels(thinkingScratchModel(reasoning, thinkingLevelMap));
 }
 
 /**
@@ -181,8 +190,25 @@ export function resolveRequestThinkingLevel(
   return facts.thinkingLevels.includes(selected) ? selected : undefined;
 }
 
-/** Pi owns Google level-vs-budget detection; callers pass the real model when they have it. */
-export function usesGoogleThinkingLevel(model: Pick<Model<Api>, "id">): boolean {
+/** A complete, typed Google model for catalog-free ID checks. */
+export function googleThinkingScratchModel(id: string): Model<"google-generative-ai"> {
+  return {
+    id,
+    name: id,
+    api: "google-generative-ai",
+    provider: "langnext",
+    baseUrl: "",
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 0,
+    maxTokens: 0,
+    reasoning: true,
+  };
+}
+
+/** Pi owns Google level-vs-budget detection; pass the real effective model. */
+export function usesGoogleThinkingLevel(model: Model<Api>): boolean {
+  if (model.api !== "google-generative-ai") return false;
   return piUsesGoogleThinkingLevel(model as Model<"google-generative-ai">);
 }
 
@@ -221,17 +247,25 @@ export function resolveThinkingBudgetOverride(
   return { [key]: budget };
 }
 
+/**
+ * Resolved facts about one effective model. `pi-model` fills this once; this module only
+ * normalizes mappings and validates input, so it never imports the registry or a catalog.
+ */
 export interface ThinkingLevelRuleContext {
   api: Api;
-  providerTypeId?: ProviderTypeId;
-  baseUrl?: string | null;
   modelId: string;
+  /** Merged Pi compat of the effective model, including verified channel additions. */
   compat?: Record<string, unknown> | null;
-  /** The effective Pi model when the caller already resolved one, avoiding a second lookup. */
-  model?: Model<Api>;
-  /** Verified official-root values; resolved here only for legacy callers that omit it. */
+  /** Verified official-root wire values from the channel definition. */
   officialValues?: OfficialThinkingValues | null;
-  registry?: Pick<AiRegistry, "getProvider">;
+  /** Positive values the known official catalog model can express. */
+  targetValues?: readonly string[] | null;
+  /** Pi levels the known official catalog model supports. */
+  supportedLevels?: readonly ModelThinkingLevel[] | null;
+  /** The known target model cannot close reasoning at all. */
+  offUnsupported?: boolean;
+  /** Google models that use thinking levels instead of token budgets. */
+  googleUsesLevels?: boolean;
 }
 
 export type ThinkingValueRule =
@@ -244,61 +278,6 @@ export type ThinkingValueRule =
 const OPENAI_EFFORT_VALUES = THINKING_LEVELS;
 const ANTHROPIC_ADAPTIVE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const GOOGLE_LEVEL_VALUES = ["minimal", "low", "medium", "high", "xhigh"] as const;
-
-function resolveEffectiveBaseUrl(context: ThinkingLevelRuleContext): string {
-  const raw = context.baseUrl?.trim();
-  if (raw) return raw;
-  if (!context.providerTypeId) return "";
-  try {
-    return (
-      (context.registry ?? aiRegistry).getProvider(context.providerTypeId).defaultBaseUrl ?? ""
-    );
-  } catch {
-    return "";
-  }
-}
-
-function ruleProvider(context: ThinkingLevelRuleContext): ProviderDefinition | undefined {
-  if (!context.providerTypeId) return undefined;
-  try {
-    return (context.registry ?? aiRegistry).getProvider(context.providerTypeId);
-  } catch {
-    return undefined;
-  }
-}
-
-/** The official catalog constrains wire values, not the user's choice of local level names. */
-function officialRuleModel(
-  context: ThinkingLevelRuleContext,
-  baseUrl: string,
-  provider: ProviderDefinition | undefined,
-) {
-  if (!provider || !baseUrl) return undefined;
-  return resolveOfficialPiModelForRules({
-    provider,
-    api: context.api,
-    baseUrl,
-    modelId: context.modelId.trim(),
-  });
-}
-
-/** Caller-resolved compat wins; otherwise merge the official catalog and verified additions. */
-function ruleCompat(
-  context: ThinkingLevelRuleContext,
-  provider: ProviderDefinition | undefined,
-  baseUrl: string,
-  model: Model<Api> | undefined,
-): Record<string, unknown> | undefined {
-  const base = model?.compat as Record<string, unknown> | undefined;
-  const addition = officialTargetApiCompat({
-    provider,
-    api: context.api,
-    baseUrl,
-    modelId: context.modelId,
-    compat: base ?? null,
-  });
-  return context.compat ?? (addition ? { ...base, ...addition } : base);
-}
 
 /**
  * Maps the effective model's declared Pi compatibility to accepted wire values. Langnext no
@@ -373,66 +352,43 @@ function resolveOpenAICompatibleRule(
 }
 
 /**
- * Resolves what values a protocol and model can express for a standard level,
+ * Resolves what values a protocol and resolved model can express for a standard level,
  * matching the installed `@earendil-works/pi-ai` 1.10.0 adapters and Gemini Interactions v1 schema.
  */
 export function resolveThinkingValueRule(
   context: ThinkingLevelRuleContext,
   level: ModelThinkingLevel,
 ): ThinkingValueRule {
-  const effectiveBaseUrl = resolveEffectiveBaseUrl(context);
-  const provider = ruleProvider(context);
-  // The official catalog keeps known-model target constraints even when a saved custom
-  // table remaps a level to a value that model cannot express.
-  const catalogModel = officialRuleModel(context, effectiveBaseUrl, provider);
-  const ruleModel = context.model ?? catalogModel;
-  const compat = ruleCompat(context, provider, effectiveBaseUrl, ruleModel);
-  const officialValues =
-    context.officialValues ??
-    lookupOfficialThinkingValues({
-      provider,
-      api: context.api,
-      baseUrl: effectiveBaseUrl,
-      modelId: context.modelId,
-      compat: (ruleModel?.compat as Readonly<Record<string, unknown>> | undefined) ?? null,
-    });
-  const rule = protocolThinkingRule(context, level, ruleModel, compat, officialValues);
-  const knownModel = catalogModel ?? context.model;
-  if (!knownModel || !knownModel.reasoning) return rule;
+  const rule = protocolThinkingRule(context, level);
   if (level === "off") {
-    // Gemini 2.5 Pro requires a positive budget, unlike the Flash models.
-    if (knownModel.thinkingLevelMap?.off === null || knownModel.id === "gemini-2.5-pro") {
-      return { kind: "unsupported" };
-    }
-    return rule;
+    // The resolved catalog knows models that cannot disable reasoning at all.
+    return context.offUnsupported ? { kind: "unsupported" } : rule;
   }
-  // DeepSeek accepts compatibility aliases beyond Pi's selectable levels.
-  if (rule.kind !== "enum" || !knownModel.thinkingLevelMap || knownModel.provider === "deepseek") {
-    return rule;
-  }
-  const supported = getSupportedThinkingLevels(knownModel);
-  const targets = new Set(supported.map((key) => knownModel.thinkingLevelMap?.[key] ?? key));
+  if (rule.kind !== "enum") return rule;
+  // DeepSeek accepts compatibility aliases beyond the catalog's mapped targets.
+  const aliasesAllowed =
+    (context.compat as { thinkingFormat?: unknown } | undefined)?.thinkingFormat === "deepseek";
+  if (aliasesAllowed || !context.targetValues) return rule;
+  const supported = context.supportedLevels;
   return {
     ...rule,
-    values: rule.values.filter((value) => targets.has(value)),
-    allowNative: rule.allowNative && supported.includes(level),
+    values: rule.values.filter((value) => context.targetValues!.includes(value)),
+    allowNative: rule.allowNative && (supported ? supported.includes(level) : true),
   };
 }
 
 function protocolThinkingRule(
   context: ThinkingLevelRuleContext,
   level: ModelThinkingLevel,
-  model: Model<Api> | undefined,
-  compat: Record<string, unknown> | undefined,
-  officialValues: OfficialThinkingValues | null,
 ): ThinkingValueRule {
+  const compat = context.compat ?? undefined;
   if (context.api === "openai-responses") {
     return level === "off"
       ? { kind: "enum", values: ["none"], allowNative: true }
       : { kind: "enum", values: OPENAI_EFFORT_VALUES, allowNative: true };
   }
   if (context.api === "openai-completions") {
-    return resolveOpenAICompatibleRule(level, compat, officialValues);
+    return resolveOpenAICompatibleRule(level, compat, context.officialValues ?? null);
   }
   if (context.api === "anthropic-messages") {
     if (level === "off") {
@@ -444,7 +400,7 @@ function protocolThinkingRule(
     return { kind: "budget", min: 1024, allowNative: true };
   }
   if (context.api === "google-generative-ai") {
-    if (usesGoogleThinkingLevel(model ?? { id: context.modelId })) {
+    if (context.googleUsesLevels === true) {
       return level === "off"
         ? { kind: "unsupported" }
         : {
@@ -469,18 +425,6 @@ function protocolThinkingRule(
         };
   }
   return { kind: "unsupported" };
-}
-
-export function selectableThinkingLevels(
-  model: ProviderModel,
-  context: ThinkingLevelRuleContext,
-): ModelThinkingLevel[] {
-  const facts = effectiveThinkingFacts(model);
-  return facts.thinkingLevels.filter(
-    (level) =>
-      validateThinkingLevelEntry(context, { level, value: facts.thinkingLevelMap?.[level] }) ===
-      null,
-  );
 }
 
 export function validateThinkingLevelEntry(

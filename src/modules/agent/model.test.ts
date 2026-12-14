@@ -5,6 +5,7 @@ import { initializeAiModules } from "../../app/ai-setup";
 import type { FetchLike, HttpResponseLike } from "../../services/http";
 import { logLevel, setLogLevel } from "../../services/log";
 import { createAiClient } from "../ai/runtime/client";
+import type { ModelFacts } from "../ai/contracts/model";
 import { createJsonHttpClient } from "../ai/runtime/http";
 import { createAiRegistry } from "../ai/runtime/registry";
 import { createAgentModel } from "./model";
@@ -728,6 +729,37 @@ test("agent model: shares official Pi facts with ordinary generation", () => {
   expect(agent.model.input).toEqual(regular.model.input);
   expect(agent.model.contextWindow).toBe(1_047_576);
   expect(agent.model.maxTokens).toBe(32_768);
+});
+
+test("agent model: consumes the same executable thinking map as ordinary generation", () => {
+  const modelFacts: ModelFacts = {
+    capabilities: { text: true, image: true, pdf: false, video: false },
+    contextLimit: 200_000,
+    maxTokens: 16_384,
+    reasoning: true,
+    thinkingLevels: ["off", "medium", "high"],
+    thinkingLevelMap: { off: "none", medium: "high", high: "bogus" },
+  };
+  const regular = resolvePiModel({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    baseUrl: null,
+    credential: "sk-agent-thinking",
+    modelId: "gpt-5.2",
+    modelFacts,
+  });
+  const agent = createAgentModel({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    baseUrl: null,
+    credential: "sk-agent-thinking",
+    modelId: "gpt-5.2",
+    modelFacts,
+  });
+  expect(agent.model.thinkingLevelMap).toEqual(regular.model.thinkingLevelMap);
+  expect(agent.model.thinkingLevelMap?.medium).toBe("high");
+  expect(agent.model.thinkingLevelMap?.high).toBeNull();
+  expect(regular.levels).toEqual(["off", "medium"]);
 });
 
 test("agent model: unknown input stays text and explicit capability overrides win", () => {

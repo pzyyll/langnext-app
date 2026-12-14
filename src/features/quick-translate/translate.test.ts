@@ -1538,6 +1538,10 @@ test("preset translation: shares one opaque random sessionId across 429 fallback
   expect(sent[3]!.session).toBeNull();
 });
 
+function chatCompletionsSse(text: string): string {
+  return `data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
+}
+
 function anthropicMessagesSse(text: string): string {
   const events: Array<{ type: string; payload: Record<string, unknown> }> = [
     {
@@ -1727,6 +1731,87 @@ test("preset translation app: a stale off binding falls back to Default on Gemin
   const config = body.generation_config as Record<string, unknown> | undefined;
   expect(config?.thinking_level).toBeUndefined();
   expect(config?.thinking_budget).toBeUndefined();
+});
+
+test("preset translation app: official OpenAI Chat sends its saved mapping and skips a stale invalid row", async () => {
+  const channel = makeChannel({
+    id: "ch-openai-chat",
+    presetId: "openai",
+    displayName: "OpenAI Chat",
+    defaultApi: "openai-responses",
+    baseUrl: null,
+    hasCredential: true,
+    enabled: true,
+  });
+  const model = makeModel({
+    id: "m-openai-chat",
+    providerId: channel.id,
+    modelKey: "gpt-5.2",
+    apiOverride: "openai-completions",
+    reasoning: true,
+    thinkingLevels: ["off", "medium", "high"],
+    thinkingLevelMap: { off: "none", medium: "high", high: "bogus" },
+    enabled: true,
+  });
+  const engine = {
+    kind: "ai" as const,
+    modelIds: [model.id],
+    templates: [
+      {
+        id: "tpl-openai-chat",
+        name: "Default",
+        systemTemplate: "Translate to {{target_language}}.",
+        userTemplate: "{{text}}",
+      },
+    ],
+    defaultTemplateId: "tpl-openai-chat",
+  };
+  const storageFor = (level: "medium" | "high") => {
+    const preset = makePreset({
+      id: `p-openai-${level}`,
+      engine: { ...engine, thinkingLevelsByModelId: { [model.id]: level } },
+    });
+    const storage = makeSeedStorage({
+      channels: [channel],
+      models: [model],
+      credentials: { [channel.id]: "sk-openai" },
+    });
+    storage[PRESETS_STORAGE_KEY] = JSON.stringify({ version: 1, items: [preset] });
+    return storage;
+  };
+  const url = "https://api.openai.com/v1/chat/completions";
+  const run = async (level: "medium" | "high") => {
+    const app = await open("./__tests__/translate-app.tsx", {
+      platform: "windows",
+      storage: storageFor(level),
+      network: {
+        [`POST ${url}`]: () => ({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          body: chatCompletionsSse("OpenAI 译文"),
+        }),
+      },
+    });
+    await app.waitUntil(() => app.texts()[0] !== "running");
+    return {
+      result: JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string },
+      requests: app.requests().filter((request) => request.url === url),
+    };
+  };
+
+  const valid = await run("medium");
+  expect(valid.result).toMatchObject({ ok: true, text: "OpenAI 译文" });
+  expect(valid.requests).toHaveLength(1);
+  const validBody = JSON.parse(valid.requests[0]!.body ?? "{}") as Record<string, unknown>;
+  expect(validBody.reasoning_effort).toBe("high");
+
+  // The saved high row maps to an invalid effort, so the business layer falls back to Default.
+  const stale = await run("high");
+  expect(stale.result).toMatchObject({ ok: true, text: "OpenAI 译文" });
+  expect(stale.requests).toHaveLength(1);
+  const staleBody = JSON.parse(stale.requests[0]!.body ?? "{}") as Record<string, unknown>;
+  expect(staleBody.reasoning_effort).toBeUndefined();
+  expect(staleBody.thinking).toBeUndefined();
 });
 
 test("preset translation app: OpenCode Go primary 429 falls back to backup with shared x-opencode-session and independent thinking", async () => {

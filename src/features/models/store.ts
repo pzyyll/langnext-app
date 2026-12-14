@@ -5,12 +5,11 @@ import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import type { DiscoveredRemoteModel } from "../../modules/ai/contracts/model";
 import type { ModelFacts } from "../../modules/ai/contracts/model";
 import {
-  completeThinkingLevelMap,
   effectiveThinkingFacts,
   normalizeThinkingLevelMap,
   normalizeThinkingLevels,
-  selectableThinkingLevels,
 } from "../../modules/ai/runtime/thinking-levels";
+import { resolveThinkingModel } from "../../modules/ai/runtime/pi-model";
 import { aiClient, type AiClientInput } from "../../modules/ai/runtime/client";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { createLogger } from "../../services/log";
@@ -897,24 +896,30 @@ export async function resolveSavedModelRequest(
   }
 
   const credential = await readSavedChannelCredential(channel.id);
-  const thinkingFacts = effectiveThinkingFacts(model);
-  // The current API decides which saved levels still execute, so presets and requests agree.
-  const selectable = selectableThinkingLevels(model, {
-    api: effectiveApi,
-    providerTypeId: channel.presetId,
-    baseUrl: urlCheck.normalizedBaseUrl,
-    modelId: model.modelKey,
-  });
-  const facts: ModelFacts = {
+  const rawFacts: ModelFacts = {
     capabilities: resolveEffectiveCapabilities(model),
     contextLimit: model.contextLimit,
     maxTokens: model.maxTokens,
-    reasoning: thinkingFacts.reasoning,
-    thinkingLevels: selectable,
-    thinkingLevelMap:
-      selectable.length > 0
-        ? completeThinkingLevelMap(selectable, thinkingFacts.thinkingLevelMap)
-        : null,
+    ...effectiveThinkingFacts(model),
+  };
+  let resolved: ReturnType<typeof resolveThinkingModel>;
+  try {
+    // One effective model decides what the editor, presets, and this request can execute.
+    resolved = resolveThinkingModel({
+      providerTypeId: channel.presetId,
+      api: effectiveApi,
+      baseUrl: urlCheck.normalizedBaseUrl,
+      modelId: model.modelKey,
+      modelFacts: rawFacts,
+    });
+  } catch {
+    return { ok: false, reason: t("presets.model.reasonUnsupported") };
+  }
+  const facts: ModelFacts = {
+    ...rawFacts,
+    reasoning: resolved.model.reasoning,
+    thinkingLevels: resolved.levels,
+    thinkingLevelMap: resolved.model.thinkingLevelMap ?? null,
   };
 
   return {

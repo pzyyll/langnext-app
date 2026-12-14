@@ -2148,6 +2148,58 @@ test("presets ui: DeepSeek Messages offers its saved positive thinking levels", 
   });
 });
 
+test("presets ui: an invalid official Chat mapping is stale until corrected", async () => {
+  const channel = makeChannel({
+    id: "ch-openai-chat",
+    presetId: "openai",
+    displayName: "OpenAI Chat",
+    defaultApi: "openai-responses",
+    baseUrl: null,
+    enabled: true,
+  });
+  const model = makeModel({
+    id: "m-openai-chat",
+    providerId: channel.id,
+    modelKey: "gpt-5.2",
+    apiOverride: "openai-completions",
+    enabled: true,
+    reasoning: true,
+    thinkingLevels: ["off", "medium", "high"],
+    thinkingLevelMap: { off: "none", medium: "high", high: "bogus" },
+  });
+  const preset = makePresetRecord("p-openai-stale", "OpenAI Chat", ["m-openai-chat"], {
+    "m-openai-chat": "high",
+  });
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: makeSeedStorage({
+      channels: [channel],
+      models: [model],
+      extra: {
+        [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [preset] }),
+      },
+    }),
+  });
+  const primary = "id:preset-primary-thinking-level";
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+
+  expect(app.accessibility(primary)?.value).toBe(t("common.thinkingLevels.default"));
+  expect(app.texts()).toContain(t("presets.model.thinkingLevelStale"));
+  await app.press(primary);
+  await app.waitFor("role:option[medium]");
+  expect(app.shows("role:option[high]")).toBe(false);
+  expect(app.shows("role:option[off]")).toBe(true);
+  await app.press("role:option[medium]");
+  await app.press("id:preset-save");
+  await app.waitUntil(() => {
+    const raw = app.storage()[PRESETS_STORAGE_KEY];
+    if (!raw) return false;
+    const engine = aiEngine((JSON.parse(raw) as { items: TranslationPreset[] }).items[0]!);
+    return engine.thinkingLevelsByModelId?.["m-openai-chat"] === "medium";
+  });
+});
+
 test("presets ui: uncataloged model with custom thinking table toggles between Default/medium and Default only", async () => {
   const channel = makeChannel({ id: "ch-custom", displayName: "Custom GW", enabled: true });
   const uncatalogedCustomOn = makeModel({

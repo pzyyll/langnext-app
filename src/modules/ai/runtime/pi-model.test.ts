@@ -18,7 +18,7 @@ import { expect, test } from "nsh/test";
 import type { FetchLike } from "../../../services/http";
 import { initializeAiModules } from "../../../app/ai-setup";
 import { createAiRegistry } from "./registry";
-import { resolvePiModel } from "./pi-model";
+import { resolvePiModel, resolveThinkingModel } from "./pi-model";
 import type { ModelFacts } from "../contracts/model";
 
 initializeAiModules();
@@ -891,6 +891,41 @@ test("Pi adds verified adaptive effort only on the official DeepSeek Messages ro
   expect(
     (otherModel.model.compat as Record<string, unknown> | undefined)?.forceAdaptiveThinking,
   ).toBeUndefined();
+});
+
+test("Pi resolves executable levels and row errors on the same effective model", () => {
+  const interactions = resolveThinkingModel({
+    providerTypeId: "gemini",
+    api: "gemini-interactions",
+    baseUrl: null,
+    modelId: "gemini-3.8-flash",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 8_192,
+      reasoning: true,
+      thinkingLevels: ["off", "high"],
+      thinkingLevelMap: { off: "none", high: "high" },
+    },
+  });
+  expect(interactions.levels).toEqual(["high"]);
+
+  const pro = resolveThinkingModel({
+    providerTypeId: "gemini",
+    api: "gemini-interactions",
+    baseUrl: null,
+    modelId: "gemini-3.1-pro-preview",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 8_192,
+      reasoning: true,
+      thinkingLevels: ["low", "medium"],
+      thinkingLevelMap: { low: "minimal", medium: "high" },
+    },
+  });
+  expect(pro.levels).toEqual(["medium"]);
+  expect(typeof pro.levelErrors.low).toBe("string");
 });
 
 test("Pi managedSessionHeader strips externally injected session headers on custom roots and sibling channels while keeping caller objects and official factory headers intact", async () => {

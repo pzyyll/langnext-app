@@ -2,7 +2,8 @@ import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { ProviderChannel } from "../../modules/ai/contracts/channel";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
-import { selectableThinkingLevels } from "../../modules/ai/runtime/thinking-levels";
+import { effectiveThinkingFacts } from "../../modules/ai/runtime/thinking-levels";
+import { resolveThinkingModel } from "../../modules/ai/runtime/pi-model";
 import type { ProviderPresentation } from "../../modules/ai/ui/contracts";
 import { providerSettingsRegistry } from "../../modules/ai/ui/registry";
 import {
@@ -84,15 +85,23 @@ export function resolveModelThinkingLevelInfo(modelId: string): ModelThinkingLev
   if (!model) return { known: false, levels: [] };
   const channel = modelsStore.channels().find((entry) => entry.id === model.providerId);
   if (!channel) return { known: false, levels: [] };
-  return {
-    known: true,
-    levels: selectableThinkingLevels(model, {
-      api: resolveEffectiveApi(model, channel.defaultApi),
+  try {
+    const resolved = resolveThinkingModel({
       providerTypeId: channel.presetId,
+      api: resolveEffectiveApi(model, channel.defaultApi),
       baseUrl: channel.baseUrl,
       modelId: model.modelKey,
-    }),
-  };
+      modelFacts: {
+        capabilities: resolveEffectiveCapabilities(model),
+        contextLimit: model.contextLimit,
+        maxTokens: model.maxTokens,
+        ...effectiveThinkingFacts(model),
+      },
+    });
+    return { known: true, levels: resolved.levels };
+  } catch {
+    return { known: true, levels: [] };
+  }
 }
 
 /** Returns a model's effective levels for saved-preset cleanup; null when they cannot be read. */

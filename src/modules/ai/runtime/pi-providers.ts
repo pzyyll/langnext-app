@@ -6,7 +6,6 @@ import {
   type Model,
   type Provider,
 } from "@earendil-works/pi-ai";
-import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
 import type { ModelFacts } from "../contracts/model";
 import type {
   OfficialThinkingValues,
@@ -158,21 +157,6 @@ export function resolveOfficialPiProvider(input: {
       (entry) => entry.id === input.modelId && entry.api === input.api,
     ) ?? null;
   return { provider: instance, model };
-}
-
-/** Looks up the official Pi model entry for thinking-level constraint inspection on an official root. */
-export function resolveOfficialPiModelForRules(input: {
-  provider: ProviderDefinition | undefined;
-  api: Api;
-  baseUrl: string;
-  modelId: string;
-}): Model<Api> | undefined {
-  const { provider, api, baseUrl, modelId } = input;
-  if (!provider || !baseUrl || !isOfficialRoot(provider, baseUrl)) return undefined;
-  const candidates = officialPiChatModels(provider).filter((entry) => entry.id === modelId);
-  const exact = candidates.find((entry) => entry.api === api);
-  if (exact) return exact;
-  return api === GEMINI_INTERACTIONS_API ? candidates[0] : undefined;
 }
 
 /** Official Pi facts for selection/discovery matched directly against the provider's Pi factory. */

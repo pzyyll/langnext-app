@@ -8,8 +8,8 @@ import { resolvePiModel } from "./pi-model";
 import type { AiRegistry } from "./registry";
 import {
   resolveThinkingBudgetOverride,
+  thinkingLevelLabel,
   usesGoogleThinkingLevel,
-  validateThinkingLevelEntry,
   type ThinkingLevelMap,
 } from "./thinking-levels";
 
@@ -294,7 +294,7 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
     const thinkingLevel = "thinkingLevel" in request ? request.thinkingLevel : undefined;
     const thinkingMode: "default" | "off" | "level" =
       thinkingLevel === undefined ? "default" : thinkingLevel === "off" ? "off" : "level";
-    const { models, model, configuredRoot } = resolvePiModel(
+    const { models, model, levels, levelErrors } = resolvePiModel(
       {
         ...input,
         modelId: request.modelId,
@@ -313,26 +313,14 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
       },
       options.registry,
     );
-    if (thinkingLevel !== undefined) {
-      const mapped = model.thinkingLevelMap?.[thinkingLevel];
-      const validationError = validateThinkingLevelEntry(
-        {
-          api: input.api,
-          providerTypeId: input.providerTypeId,
-          baseUrl: configuredRoot || model.baseUrl,
-          modelId: model.id,
-          model,
-          registry: options.registry,
-        },
-        {
-          level: thinkingLevel,
-          value: mapped,
-          native: mapped === undefined,
-        },
+    if (thinkingLevel !== undefined && !levels.includes(thinkingLevel)) {
+      throw new ProviderProtocolError(
+        "invalid_request",
+        levelErrors[thinkingLevel] ??
+          t("models.error.thinkingLevelUnsupported", {
+            level: thinkingLevelLabel(thinkingLevel),
+          }),
       );
-      if (validationError) {
-        throw new ProviderProtocolError("invalid_request", validationError);
-      }
     }
     const image = "image" in request ? request.image : undefined;
     const officialAnthropic = model.headers?.["anthropic-version"] === "2026-10-21";

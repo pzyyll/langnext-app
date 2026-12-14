@@ -43,12 +43,20 @@ import { EXECUTABLE_APIS, isExecutableApi } from "./executable-apis";
 import { assertSameOrigin, resolveOperation, unsupportedProtocol } from "./route";
 import {
   isOfficialRoot,
+  officialPiChatModels,
   officialTargetApiCompat,
   officialThinkingValues,
   resolveOfficialPiProvider,
   type OfficialPiMatch,
 } from "./pi-providers";
-import { completeThinkingLevelMap, effectiveThinkingFacts } from "./thinking-levels";
+import {
+  completeThinkingLevelMap,
+  effectiveThinkingFacts,
+  googleThinkingScratchModel,
+  usesGoogleThinkingLevel,
+  validateThinkingLevelEntry,
+  type ThinkingLevelRuleContext,
+} from "./thinking-levels";
 import type { CapabilityFlags, ModelFacts } from "../contracts/model";
 
 // Technical fallbacks for a model whose deployment and official catalog omit limits.
@@ -327,7 +335,12 @@ export interface PiThinkingModelOptions {
 
 export interface ResolvedThinkingModel {
   model: Model<Api>;
+  /** Pi levels whose saved mapping can execute on this wire, in Pi order. */
   levels: ModelThinkingLevel[];
+  /** Validation message for each saved row that cannot execute as configured. */
+  levelErrors: Partial<Record<ModelThinkingLevel, string>>;
+  /** Resolved data for validating unsaved editor rows without another lookup. */
+  rules: ThinkingLevelRuleContext;
   provider: ProviderDefinition;
   official: OfficialPiMatch | null;
   configuredRoot: string;
@@ -361,16 +374,37 @@ function applyOfficialThinkingValues(
 }
 
 /**
- * Builds the effective Pi model from saved facts without a credential, transport, or
- * session. Editor previews and real requests share it so offered levels match the wire.
+ * The known official catalog model for this route. A Gemini Interactions request uses the
+ * Google GenerateContent catalog entry for target constraints only, never for wire fields.
  */
-export function resolveThinkingModel(
+function targetCatalogModel(
+  provider: ProviderDefinition,
+  api: Api,
+  configuredRoot: string,
+  modelId: string,
+): Model<Api> | null {
+  if (!isOfficialRoot(provider, configuredRoot)) return null;
+  const candidates = officialPiChatModels(provider).filter((entry) => entry.id === modelId);
+  const exact = candidates.find((entry) => entry.api === api);
+  if (exact) return exact;
+  return api === GEMINI_INTERACTIONS_API ? (candidates[0] ?? null) : null;
+}
+
+interface ResolvedThinkingRoute {
+  route: ReturnType<typeof resolveOperation>;
+  official: OfficialPiMatch | null;
+  officialModel: Model<Api> | null;
+  compat: Model<Api>["compat"];
+  rules: ThinkingLevelRuleContext;
+}
+
+function resolveThinkingRoute(
   options: PiThinkingModelOptions,
-  registry: AiRegistry = aiRegistry,
-): ResolvedThinkingModel {
+  registry: AiRegistry,
+): ResolvedThinkingRoute {
   const id = requireModelId(options.modelId);
   const operation = { kind: "model", modelId: id } as const;
-  const { connection, api, provider, configuredRoot } = resolveOperation(
+  const route = resolveOperation(
     registry,
     {
       providerTypeId: options.providerTypeId,
@@ -380,7 +414,7 @@ export function resolveThinkingModel(
     },
     operation,
   );
-
+  const { api, provider, configuredRoot } = route;
   const official = resolveOfficialPiProvider({
     provider,
     api,
@@ -406,6 +440,52 @@ export function resolveThinkingModel(
     modelId: id,
     compat: (compat as Readonly<Record<string, unknown>> | undefined) ?? null,
   });
+  const catalogModel = targetCatalogModel(provider, api, configuredRoot, id);
+  const supportedLevels =
+    catalogModel?.reasoning === true ? getSupportedThinkingLevels(catalogModel) : null;
+  const targetValues =
+    supportedLevels && catalogModel
+      ? supportedLevels.map((level) => catalogModel.thinkingLevelMap?.[level] ?? level)
+      : null;
+  const offUnsupported =
+    catalogModel !== null &&
+    (catalogModel.thinkingLevelMap?.off === null || catalogModel.id === "gemini-2.5-pro");
+  const googleUsesLevels =
+    api === "google-generative-ai" || api === GEMINI_INTERACTIONS_API
+      ? usesGoogleThinkingLevel(catalogModel ?? googleThinkingScratchModel(id))
+      : false;
+  const rules: ThinkingLevelRuleContext = {
+    api,
+    modelId: id,
+    compat: (compat as Readonly<Record<string, unknown>> | undefined) ?? null,
+    officialValues,
+    targetValues,
+    supportedLevels,
+    offUnsupported,
+    googleUsesLevels,
+  };
+  return { route, official, officialModel, compat, rules };
+}
+
+/** Resolved data for unsaved editor rows, without a model, credential, or network. */
+export function resolveThinkingRuleContext(
+  options: PiThinkingModelOptions,
+  registry: AiRegistry = aiRegistry,
+): ThinkingLevelRuleContext {
+  return resolveThinkingRoute(options, registry).rules;
+}
+
+/**
+ * Resolves one effective model: route, official root, catalog constraints, saved facts,
+ * executable levels, and per-row errors. Editor previews and real requests share it.
+ */
+export function resolveThinkingModel(
+  options: PiThinkingModelOptions,
+  registry: AiRegistry = aiRegistry,
+): ResolvedThinkingModel {
+  const { route, official, officialModel, compat, rules } = resolveThinkingRoute(options, registry);
+  const { connection, api, provider, configuredRoot } = route;
+  const id = rules.modelId;
   const facts = options.modelFacts ? effectiveModelFacts(options.modelFacts) : undefined;
   const reasoning = facts !== undefined ? facts.reasoning : (officialModel?.reasoning ?? false);
   const rawLevels =
@@ -420,7 +500,7 @@ export function resolveThinkingModel(
       : officialModel?.thinkingLevelMap,
     rawLevels,
     reasoning,
-    officialValues,
+    rules.officialValues ?? null,
   );
   const contextWindow =
     facts !== undefined
@@ -444,7 +524,7 @@ export function resolveThinkingModel(
         : rawModelBaseUrl;
   assertSameOrigin(configuredRoot, resolvedModelBaseUrl);
 
-  const model: Model<Api> = {
+  const candidate: Model<Api> = {
     ...officialModel,
     api,
     id,
@@ -466,13 +546,32 @@ export function resolveThinkingModel(
         ? { "anthropic-version": "2026-10-21" }
         : undefined),
   };
-  const levels = model.reasoning ? getSupportedThinkingLevels(model) : [];
-  return { model, levels, provider, official, configuredRoot };
+  // Validate the saved rows before filtering so the editor keeps every rejection reason.
+  const levelErrors: Partial<Record<ModelThinkingLevel, string>> = {};
+  const levels: ModelThinkingLevel[] = [];
+  for (const level of rawLevels) {
+    const value = thinkingLevelMap?.[level];
+    const error = validateThinkingLevelEntry(rules, {
+      level,
+      value,
+      native: value === undefined,
+    });
+    if (error === null) levels.push(level);
+    else levelErrors[level] = error;
+  }
+  const model: Model<Api> = {
+    ...candidate,
+    thinkingLevelMap: completeThinkingLevelMap(levels, thinkingLevelMap),
+  };
+  return { model, levels, levelErrors, rules, provider, official, configuredRoot };
 }
 
 export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = aiRegistry) {
   installStructuredClone();
-  const { model, provider, official, configuredRoot } = resolveThinkingModel(options, registry);
+  const { model, levels, levelErrors, provider, official, configuredRoot } = resolveThinkingModel(
+    options,
+    registry,
+  );
   const credential = options.credential?.trim() || null;
   if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
   const managedSessionHeaders = collectManagedSessionHeaders(registry);
@@ -571,5 +670,5 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
       },
     }),
   );
-  return { models, model, providerId: model.provider, configuredRoot };
+  return { models, model, levels, levelErrors, providerId: model.provider, configuredRoot };
 }
