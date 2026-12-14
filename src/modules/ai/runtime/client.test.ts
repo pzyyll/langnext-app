@@ -3520,6 +3520,44 @@ test("text generation: non-identity thinking mappings reach every protocol paylo
   ).toBe(2048);
 });
 
+test("Gemma 4: Google accepts native and mapped levels from the uppercase Pi catalog", async () => {
+  for (const modelId of ["gemma-4-26b-a4b-it", "gemma-4-31b-it"]) {
+    const { client, requests } = createBuiltInHarness(async () => geminiSse("ok"));
+    const input: AiClientInput = {
+      providerTypeId: "gemini",
+      api: "google-generative-ai",
+      baseUrl: null,
+      credential: "AIza",
+      modelFacts: {
+        capabilities: { text: true, image: false, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+        reasoning: true,
+        thinkingLevels: ["minimal", "low", "medium", "high"],
+        thinkingLevelMap: { low: "HiGh", medium: "MEDIUM" },
+      },
+    };
+    const request = { modelId, system: "Sys", user: "Hi" };
+    for (const thinkingLevel of ["minimal", "high", "low"] as const) {
+      await client.generateText(input, { ...request, thinkingLevel });
+    }
+    let error: unknown;
+    try {
+      await client.generateText(input, { ...request, thinkingLevel: "medium" });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({ kind: "invalid_request" });
+    const levels = requests.map(({ body }) => {
+      const payload = JSON.parse(body!) as {
+        generationConfig: { thinkingConfig: { thinkingLevel: string } };
+      };
+      return payload.generationConfig.thinkingConfig.thinkingLevel;
+    });
+    expect(levels).toEqual(["MINIMAL", "HIGH", "HIGH"]);
+  }
+});
+
 test("OpenAI Chat: the official root constrains effort and closes with none", async () => {
   const chatResponse = () => ({
     ok: true,

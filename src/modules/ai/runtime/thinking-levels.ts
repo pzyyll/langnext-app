@@ -359,6 +359,16 @@ function resolveOpenAICompatibleRule(
     : { kind: "unsupported" };
 }
 
+function includesEnumValue(
+  values: readonly string[],
+  target: string,
+  caseInsensitive = false,
+): boolean {
+  if (!caseInsensitive) return values.includes(target);
+  const normalized = target.toLowerCase();
+  return values.some((value) => value.toLowerCase() === normalized);
+}
+
 /** What wire value omitting a mapping sends for a positive enum level. */
 function nativeEnumTarget(context: ThinkingLevelRuleContext, level: ModelThinkingLevel): string {
   if (
@@ -388,18 +398,16 @@ export function resolveThinkingValueRule(
   // DeepSeek accepts compatibility aliases beyond the catalog's mapped targets.
   const aliasesAllowed =
     (context.compat as { thinkingFormat?: unknown } | undefined)?.thinkingFormat === "deepseek";
-  const values =
-    !aliasesAllowed && context.targetValues
-      ? rule.values.filter((value) => context.targetValues!.includes(value))
-      : rule.values;
+  const targets = aliasesAllowed ? null : context.targetValues;
+  const values = targets
+    ? rule.values.filter((value) => includesEnumValue(targets, value, rule.caseInsensitive))
+    : rule.values;
   if (values.length === 0) {
     return { kind: "unsupported" };
   }
   const supported = !aliasesAllowed ? context.supportedLevels : null;
   const nativeTarget = nativeEnumTarget(context, level);
-  const nativeMatchesValues = rule.caseInsensitive
-    ? values.some((value) => value.toLowerCase() === nativeTarget.toLowerCase())
-    : values.includes(nativeTarget);
+  const nativeMatchesValues = includesEnumValue(values, nativeTarget, rule.caseInsensitive);
   return {
     ...rule,
     values,
@@ -490,8 +498,7 @@ export function validateThinkingLevelEntry(
     return null;
   }
   if (rule.kind === "enum") {
-    const candidate = rule.caseInsensitive ? raw.toLowerCase() : raw;
-    if (!rule.values.includes(candidate)) {
+    if (!includesEnumValue(rule.values, raw, rule.caseInsensitive)) {
       return t("models.error.thinkingLevelValueNotAllowed", {
         allowed: rule.values.join(", "),
       });
