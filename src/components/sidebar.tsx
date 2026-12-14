@@ -1,14 +1,12 @@
 import { Image, Text, token, View, type ImageAsset, type JSX } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { t } from "nsh/i18n";
-import cubeOutlineIcon from "../../assets/icons/mdi--cube-outline.svg";
-import cubeSolidIcon from "../../assets/icons/mdi--cube.svg";
-import profileOutlineIcon from "../../assets/icons/mdi--list-box-outline.svg";
-import profileSolidIcon from "../../assets/icons/mdi--list-box.svg";
 import documentOutlineIcon from "../../assets/icons/mdi--file-document-outline.svg";
 import documentSolidIcon from "../../assets/icons/mdi--file-document.svg";
 import imageOutlineIcon from "../../assets/icons/mdi--image-outline.svg";
 import imageSolidIcon from "../../assets/icons/mdi--image.svg";
+import puzzleOutlineIcon from "../../assets/icons/mdi--puzzle-outline.svg";
+import puzzleSolidIcon from "../../assets/icons/mdi--puzzle.svg";
 import settingsOutlineIcon from "../../assets/icons/mdi--settings-outline.svg";
 import settingsSolidIcon from "../../assets/icons/mdi--settings.svg";
 import { motion } from "./motion";
@@ -16,16 +14,19 @@ import { motion } from "./motion";
 export type SidebarPage =
   | "document-translation"
   | "image-translation"
-  | "models"
-  | "presets"
+  | "integrations"
   | "settings";
+
+/** Primary workspace tasks at the top of the rail. */
+export const workspaceDestinations = [
+  "document-translation",
+  "image-translation",
+] as const satisfies readonly SidebarPage[];
 
 /** Main rail, top to bottom. Settings stays pinned below this list. */
 export const railDestinations = [
-  "document-translation",
-  "image-translation",
-  "models",
-  "presets",
+  ...workspaceDestinations,
+  "integrations",
 ] as const satisfies readonly SidebarPage[];
 
 type RailDestination = (typeof railDestinations)[number];
@@ -36,8 +37,7 @@ export const startPage: SidebarPage = railDestinations[0];
 const railIcons: Record<RailDestination, { outline: ImageAsset; solid: ImageAsset }> = {
   "document-translation": { outline: documentOutlineIcon, solid: documentSolidIcon },
   "image-translation": { outline: imageOutlineIcon, solid: imageSolidIcon },
-  models: { outline: cubeOutlineIcon, solid: cubeSolidIcon },
-  presets: { outline: profileOutlineIcon, solid: profileSolidIcon },
+  integrations: { outline: puzzleOutlineIcon, solid: puzzleSolidIcon },
 };
 
 function railLabel(destination: RailDestination): string {
@@ -46,10 +46,8 @@ function railLabel(destination: RailDestination): string {
       return t("nav.documentTranslation");
     case "image-translation":
       return t("nav.images");
-    case "models":
-      return t("nav.models");
-    case "presets":
-      return t("nav.presets");
+    case "integrations":
+      return t("nav.integrations");
   }
 }
 
@@ -61,21 +59,17 @@ function selectRail(props: SidebarProps, destination: RailDestination) {
     case "image-translation":
       props.onSelectImages();
       return;
-    case "models":
-      props.onSelectModels();
-      return;
-    case "presets":
-      props.onSelectPresets();
+    case "integrations":
+      props.onSelectIntegrations();
       return;
   }
 }
 
 interface SidebarProps {
   page: SidebarPage;
-  onSelectModels: () => void;
   onSelectDocuments: () => void;
   onSelectImages: () => void;
-  onSelectPresets: () => void;
+  onSelectIntegrations: () => void;
   onSelectSettings: () => void;
 }
 
@@ -144,7 +138,7 @@ export function Sidebar(props: SidebarProps) {
       class="w-14 items-center py-3.5"
     >
       <View class="items-center gap-2">
-        <Each of={railDestinations} key={(destination) => destination}>
+        <Each of={workspaceDestinations} key={(destination) => destination}>
           {(destination) => {
             const id = destination();
             const icons = railIcons[id];
@@ -161,6 +155,19 @@ export function Sidebar(props: SidebarProps) {
           }}
         </Each>
       </View>
+      <View class="my-2.5 h-px w-6 bg-sidebar-border" />
+      <SidebarItem
+        destination="integrations"
+        label={railLabel("integrations")}
+        selected={props.page === "integrations"}
+        onPress={() => selectRail(props, "integrations")}
+      >
+        <NavIcon
+          outline={railIcons.integrations.outline}
+          solid={railIcons.integrations.solid}
+          selected={props.page === "integrations"}
+        />
+      </SidebarItem>
       <View class="flex-1" />
       <SidebarItem
         destination="settings"

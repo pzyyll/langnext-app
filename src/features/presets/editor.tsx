@@ -8,6 +8,7 @@ import {
   isCompactPageLayout,
 } from "../../components/layout/page-surface";
 import { Badge } from "../../components/ui/badge";
+import { BreadcrumbPrefix, type DetailBreadcrumbRoot } from "../../components/ui/breadcrumb";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { CredentialInput } from "../../components/ui/credential-input";
@@ -46,6 +47,7 @@ interface PresetEditorProps {
   errorFallbackIndex: number | null;
   errorTemplateId: string | null;
   autoFocusName: boolean;
+  breadcrumbRoot?: DetailBreadcrumbRoot;
   onChange: (patch: Partial<PresetDraft>) => void;
   onRename: (name: string) => Promise<void>;
   onSelectTemplate: (templateId: string) => void;
@@ -219,74 +221,85 @@ export function PresetEditor(props: PresetEditorProps) {
     props.onChange({ thinkingLevelsByModelId });
   };
 
+  const headerPaddingClass = () =>
+    props.breadcrumbRoot ? (compact() ? "pl-2 pr-4" : "pl-4 pr-6") : undefined;
+
   return (
     <View testID="preset-editor" class="min-w-0 flex-1 bg-background">
       <View class="shrink-0">
-        <View class={contentHeaderClass(compact())}>
-          <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-            <If
-              when={!isNew() && renaming()}
-              else={
-                <>
-                  <Text
-                    testID="preset-title"
-                    role="header"
-                    class="min-w-0 truncate text-lg font-semibold text-foreground"
-                  >
-                    {props.draft.name.trim() || t("presets.editor.untitled")}
-                  </Text>
-                  <If when={props.dirty || isNew()}>
-                    <Badge tone="warning" label={t("presets.editor.unsaved")} />
-                  </If>
-                  <If when={!isNew()}>
-                    <Button
-                      testID="rename-preset-button"
-                      ref={(node) => props.onRenameButtonRef(node)}
-                      size="icon-sm"
-                      variant="ghost"
-                      tooltip={t("presets.editor.rename")}
-                      accessibilityLabel={t("presets.editor.renameLabel")}
-                      disabled={props.saving}
-                      onPress={() => startRename()}
+        <View class={contentHeaderClass(compact(), headerPaddingClass())}>
+          <View
+            role={props.breadcrumbRoot ? "navigation" : undefined}
+            testID={props.breadcrumbRoot ? "presets-breadcrumb" : undefined}
+            accessibilityLabel={props.breadcrumbRoot?.accessibilityLabel}
+            class="min-w-0 flex-1 flex-row items-center gap-1.5"
+          >
+            <If when={props.breadcrumbRoot}>{(root) => <BreadcrumbPrefix root={root()} />}</If>
+            <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+              <If
+                when={!isNew() && renaming()}
+                else={
+                  <>
+                    <Text
+                      testID="preset-title"
+                      role="header"
+                      class="min-w-0 truncate text-lg font-semibold text-foreground"
                     >
-                      <Icon name="edit" tone="muted-foreground" class="size-3.5" />
-                    </Button>
-                  </If>
-                </>
-              }
-            >
-              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                <Input
-                  testID="rename-preset-input"
-                  size="sm"
-                  autoFocus
-                  accessibilityLabel={t("presets.field.name")}
-                  value={renameDraft()}
-                  onChange={(name) => renameDraft.set(name)}
-                  onSubmit={() => void submitRename()}
-                  onKeyPress={(key) => {
-                    if (key === "Escape") renaming.set(false);
-                  }}
-                  class="min-w-0 max-w-52 flex-1"
-                />
-                <Button
-                  testID="confirm-rename-preset"
-                  variant="primary"
-                  size="sm"
-                  label={renameSaving() ? t("common.saving") : t("common.save")}
-                  disabled={renameDraft().trim().length === 0 || renameSaving() || props.saving}
-                  onPress={() => void submitRename()}
-                />
-                <Button
-                  testID="cancel-rename-preset"
-                  variant="outline"
-                  size="sm"
-                  label={t("common.cancel")}
-                  disabled={renameSaving()}
-                  onPress={() => renaming.set(false)}
-                />
-              </View>
-            </If>
+                      {props.draft.name.trim() || t("presets.editor.untitled")}
+                    </Text>
+                    <If when={props.dirty || isNew()}>
+                      <Badge tone="warning" label={t("presets.editor.unsaved")} />
+                    </If>
+                    <If when={!isNew()}>
+                      <Button
+                        testID="rename-preset-button"
+                        ref={(node) => props.onRenameButtonRef(node)}
+                        size="icon-sm"
+                        variant="ghost"
+                        tooltip={t("presets.editor.rename")}
+                        accessibilityLabel={t("presets.editor.renameLabel")}
+                        disabled={props.saving}
+                        onPress={() => startRename()}
+                      >
+                        <Icon name="edit" tone="muted-foreground" class="size-3.5" />
+                      </Button>
+                    </If>
+                  </>
+                }
+              >
+                <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                  <Input
+                    testID="rename-preset-input"
+                    size="sm"
+                    autoFocus
+                    accessibilityLabel={t("presets.field.name")}
+                    value={renameDraft()}
+                    onChange={(name) => renameDraft.set(name)}
+                    onSubmit={() => void submitRename()}
+                    onKeyPress={(key) => {
+                      if (key === "Escape") renaming.set(false);
+                    }}
+                    class="min-w-0 max-w-52 flex-1"
+                  />
+                  <Button
+                    testID="confirm-rename-preset"
+                    variant="primary"
+                    size="sm"
+                    label={renameSaving() ? t("common.saving") : t("common.save")}
+                    disabled={renameDraft().trim().length === 0 || renameSaving() || props.saving}
+                    onPress={() => void submitRename()}
+                  />
+                  <Button
+                    testID="cancel-rename-preset"
+                    variant="outline"
+                    size="sm"
+                    label={t("common.cancel")}
+                    disabled={renameSaving()}
+                    onPress={() => renaming.set(false)}
+                  />
+                </View>
+              </If>
+            </View>
           </View>
 
           <View class="shrink-0 flex-row items-center gap-2.5">

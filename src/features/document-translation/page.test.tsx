@@ -119,7 +119,7 @@ test("document page: without an account, start is absent and presets opens", asy
   expect(app.texts()).toContain("Set up a DeepL account");
   expect(app.shows("id:document-start")).toBe(false);
   await app.press("id:document-open-presets");
-  await app.waitFor("id:presets-page");
+  await app.waitFor("id:presets-section");
 });
 
 test("document page: a DeepL account with document translation off still unlocks the local route", async () => {
@@ -230,8 +230,8 @@ test("document page: start is explicit, one job survives navigation, and save ca
   await app.waitFor("text:Ready");
   expect(documentUploads(app)).toBe(1);
   expect(documentDownloads(app)).toBe(1);
-  await app.press("id:nav-models");
-  await app.waitFor("id:models-page");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-page");
   await app.press("id:nav-document-translation");
   await app.waitFor("text:Ready");
   expect(documentUploads(app)).toBe(1);
@@ -554,7 +554,9 @@ test("document page: turning off DeepL document translation keeps the local work
   await app.waitFor("id:document-workspace");
   expect(app.shows("id:document-preset")).toBe(true);
 
-  await app.press("id:nav-presets");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-presets");
+  await app.press("id:preset-item-account");
   await app.waitFor("id:preset-document-translation");
   await app.press("id:preset-document-translation");
   await app.press("id:preset-save");
@@ -564,7 +566,8 @@ test("document page: turning off DeepL document translation keeps the local work
   expect(app.shows("id:document-onboarding")).toBe(false);
   expect(app.shows("id:document-quota")).toBe(false);
 
-  await app.press("id:nav-presets");
+  await app.press("id:nav-integrations");
+  await app.press("id:preset-item-account");
   await app.waitFor("id:preset-document-translation");
   await app.press("id:preset-document-translation");
   await app.press("id:preset-save");

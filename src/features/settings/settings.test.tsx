@@ -262,15 +262,18 @@ test("settings ui: groups language under General and theme under Appearance in a
   expect(app.shows("id:settings-detail")).toBe(true);
   expect(app.shows("id:settings-nav-general")).toBe(true);
   expect(app.shows("id:settings-nav-appearance")).toBe(true);
+  expect(app.shows("id:settings-nav-shortcuts")).toBe(true);
+  expect(app.shows("id:settings-nav-quick-translate")).toBe(true);
   expect(app.shows("role:button[General]")).toBe(true);
   expect(app.shows("role:button[Appearance]")).toBe(true);
   expect(app.shows("role:button[Shortcuts]")).toBe(true);
 
-  // Rail categories belong to two groups: Application and Integrations.
-  expect(app.shows("id:settings-group-application")).toBe(true);
-  expect(app.shows("id:settings-group-integrations")).toBe(true);
-  expect(app.texts()).toContain("Application");
-  expect(app.texts()).toContain("Integrations");
+  // Settings rail lists flat application categories without group headers.
+  expect(app.shows("id:settings-group-application")).toBe(false);
+  expect(app.shows("id:settings-group-integrations")).toBe(false);
+  expect(app.shows("id:settings-nav-ocr")).toBe(false);
+  expect(app.shows("id:settings-nav-tts")).toBe(false);
+  expect(app.shows("id:integrations-nav-ocr")).toBe(false);
 
   // General is active by default and displays Language and Silent launch.
   expect(app.shows("id:settings-general-card")).toBe(true);
@@ -293,8 +296,8 @@ test("settings ui: groups language under General and theme under Appearance in a
   expect(themeLabels.indexOf("Light")).toBeLessThan(themeLabels.indexOf("Dark"));
 
   // Active category stays selected across sidebar destination switches in the same session.
-  await app.press("id:nav-models");
-  await app.waitFor("id:models-page");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-page");
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-theme-card");
   expect(app.shows("id:theme-dark")).toBe(true);
@@ -307,8 +310,6 @@ test("settings ui: groups language under General and theme under Appearance in a
   expect(app.shows("role:button[快捷键]")).toBe(true);
   expect(app.texts()).toContain("通用");
   expect(app.texts()).toContain("语言");
-  expect(app.texts()).toContain("应用");
-  expect(app.texts()).toContain("集成");
   await app.press("id:settings-nav-appearance");
   expect(app.texts()).toContain("外观");
   expect(app.texts()).toContain("主题");
@@ -471,8 +472,7 @@ test("settings ui: resizes the settings split divider and persists width indepen
     ...viewport,
     storage: {
       "settings.language": "en",
-      [SPLIT_RAIL_STORAGE_KEYS.models]: "210",
-      [SPLIT_RAIL_STORAGE_KEYS.presets]: "225",
+      [SPLIT_RAIL_STORAGE_KEYS.integrations]: "210",
     },
   });
 
@@ -485,8 +485,7 @@ test("settings ui: resizes the settings split divider and persists width indepen
   const resized = Number(app.storage()[SPLIT_RAIL_STORAGE_KEYS.settings]);
   expect(resized).toBeGreaterThan(240);
   expect(resized).toBeLessThanOrEqual(360);
-  expect(app.storage()[SPLIT_RAIL_STORAGE_KEYS.models]).toBe("210");
-  expect(app.storage()[SPLIT_RAIL_STORAGE_KEYS.presets]).toBe("225");
+  expect(app.storage()[SPLIT_RAIL_STORAGE_KEYS.integrations]).toBe("210");
 
   const reopened = await open(APP_ENTRY, {
     ...viewport,
@@ -499,6 +498,63 @@ test("settings ui: resizes the settings split divider and persists width indepen
   await reopened.setViewport(720, 520);
   expect(reopened.shows("id:settings-rail")).toBe(true);
   expect(reopened.shows("id:settings-detail")).toBe(true);
+});
+
+test("integrations ui: organizes rail into groups, resizes independently, and fits dark compact viewport", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [SPLIT_RAIL_STORAGE_KEYS.settings]: "215",
+    },
+  });
+
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-page");
+  expect(app.shows("id:integrations-rail")).toBe(true);
+  expect(app.shows("id:integrations-detail")).toBe(true);
+  expect(app.shows("id:integrations-group-translation")).toBe(true);
+  expect(app.shows("id:integrations-group-capabilities")).toBe(true);
+  expect(app.shows("id:integrations-nav-models")).toBe(true);
+  expect(app.shows("id:integrations-nav-presets")).toBe(true);
+  expect(app.shows("id:integrations-nav-language-detection")).toBe(true);
+  expect(app.shows("id:integrations-nav-dictionary")).toBe(true);
+  expect(app.shows("id:integrations-nav-ocr")).toBe(true);
+  expect(app.shows("id:integrations-nav-tts")).toBe(true);
+  expect(app.shows("id:integrations-nav-wordbook")).toBe(true);
+  expect(app.shows("id:models-section")).toBe(true);
+  expect(app.texts()).toContain("Translation & Models");
+  expect(app.texts()).toContain("Capabilities");
+
+  await app.waitFor("label:Resize integrations panel");
+  await app.drag("label:Resize integrations panel", { x: 80 });
+  await app.waitUntil(() => Boolean(app.storage()[SPLIT_RAIL_STORAGE_KEYS.integrations]));
+  const resized = Number(app.storage()[SPLIT_RAIL_STORAGE_KEYS.integrations]);
+  expect(resized).toBeGreaterThan(240);
+  expect(resized).toBeLessThanOrEqual(360);
+  expect(app.storage()[SPLIT_RAIL_STORAGE_KEYS.settings]).toBe("215");
+
+  await app.press("id:integrations-nav-presets");
+  await app.waitFor("id:presets-section");
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings-page");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:presets-section");
+
+  const darkCompact = await open(APP_ENTRY, {
+    ...viewport,
+    width: 720,
+    height: 520,
+    colorScheme: "dark",
+    reducedMotion: true,
+    storage: app.storage(),
+  });
+  await darkCompact.press("id:nav-integrations");
+  await darkCompact.waitFor("id:integrations-rail");
+  expect(darkCompact.storage()[SPLIT_RAIL_STORAGE_KEYS.integrations]).toBe(String(resized));
+  expect(darkCompact.shows("id:integrations-detail")).toBe(true);
+  await darkCompact.press("id:integrations-nav-ocr");
+  await darkCompact.waitFor("id:settings-ocr-add");
 });
 
 test("settings ui: renders cleanly at the minimum viewport in dark mode with reduced motion", async () => {
@@ -874,9 +930,9 @@ test("language detection: starts with the header add button, adds channels via p
   });
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
 
-  await app.press("id:nav-settings");
-  await app.waitFor("id:settings-nav-language-detection");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-nav-language-detection");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-add");
 
   // Default state shows the header add button (no pre-populated channel card).
@@ -1004,18 +1060,18 @@ test("language detection: starts with the header add button, adds channels via p
   expect(app.shows("id:settings-detection-detail-card")).toBe(false);
   expect(app.shows("id:settings-detection-row-google")).toBe(true);
 
-  await app.press("id:settings-nav-general");
-  await app.waitFor("id:settings-general-card");
+  await app.press("id:integrations-nav-models");
+  await app.waitFor("id:models-section");
   expect(app.shows("id:settings-detection-card")).toBe(false);
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-card");
   expect(app.accessibility("id:settings-detection-summary-ai")?.name).toBe(
     "OpenAI Main · gpt-4.1-mini",
   );
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-language-detection");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-language-detection");
   await reopened.waitFor("id:settings-detection-card");
   expect(reopened.accessibility("id:settings-detection-summary-ai")?.name).toBe(
     "OpenAI Main · gpt-4.1-mini",
@@ -1024,9 +1080,11 @@ test("language detection: starts with the header add button, adds channels via p
   expect(reopened.shows("id:settings-detection-role-google")).toBe(true);
   expect(reopened.requests()).toHaveLength(0);
 
+  await reopened.press("id:nav-settings");
   await reopened.press("id:settings-nav-general");
   await reopened.press("id:language-zh-CN");
-  await reopened.press("id:settings-nav-language-detection");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-language-detection");
   await reopened.waitFor("id:settings-detection-card");
   expect(reopened.texts()).toContain("添加渠道");
   expect(reopened.texts()).not.toContain(DETECTION_PRIORITY_HINT.zh);
@@ -1046,8 +1104,8 @@ test("language detection: starts with the header add button, adds channels via p
 
 test("language detection: adds detectors directly from the empty state", async () => {
   const emptyApp = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
-  await emptyApp.press("id:nav-settings");
-  await emptyApp.press("id:settings-nav-language-detection");
+  await emptyApp.press("id:nav-integrations");
+  await emptyApp.press("id:integrations-nav-language-detection");
   await emptyApp.waitFor("id:settings-detection-empty");
   expect(emptyApp.shows("id:settings-detection-add")).toBe(true);
 
@@ -1060,8 +1118,8 @@ test("language detection: adds detectors directly from the empty state", async (
 
   // The free Google endpoint enables itself and stays on the list.
   const googleApp = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
-  await googleApp.press("id:nav-settings");
-  await googleApp.press("id:settings-nav-language-detection");
+  await googleApp.press("id:nav-integrations");
+  await googleApp.press("id:integrations-nav-language-detection");
   await googleApp.waitFor("id:settings-detection-empty");
   await googleApp.press("id:settings-detection-empty-channel-google");
   await googleApp.waitFor("id:settings-detection-card");
@@ -1075,8 +1133,8 @@ test("language detection: adds detectors directly from the empty state", async (
 
   // Google Cloud opens its API key page.
   const cloudApp = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
-  await cloudApp.press("id:nav-settings");
-  await cloudApp.press("id:settings-nav-language-detection");
+  await cloudApp.press("id:nav-integrations");
+  await cloudApp.press("id:integrations-nav-language-detection");
   await cloudApp.waitFor("id:settings-detection-empty");
   await cloudApp.press("id:settings-detection-empty-channel-google-cloud");
   await cloudApp.waitFor("id:settings-detection-detail-card");
@@ -1085,8 +1143,8 @@ test("language detection: adds detectors directly from the empty state", async (
 
 test("language detection: localizes the empty state and the first-channel actions", async () => {
   const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "zh-CN" } });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-empty");
 
   expect(app.texts()).toContain("暂未添加任何语言检测渠道");
@@ -1103,8 +1161,8 @@ test("language detection: localizes the empty state and the first-channel action
 
 test("language detection: adds Google Cloud, hides add button when full, and removes channels", async () => {
   const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-add");
 
   // Add Google Cloud via picker and configure its API key on the detail page.
@@ -1159,8 +1217,8 @@ test("language detection: adds Google Cloud, hides add button when full, and rem
   expect(app.enabled("id:settings-detection-toggle-google-cloud")).toBe(true);
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-language-detection");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-language-detection");
   await reopened.waitFor("id:settings-detection-card");
   expect(reopened.texts()).toContain("API key saved");
   expect(reopened.shows("id:settings-detection-role-google-cloud")).toBe(true);
@@ -1234,8 +1292,8 @@ test("language detection: applies preference changes immediately and rejects ide
   });
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-preferences-card");
   expect(app.shows("id:settings-detection-save")).toBe(false);
   expect(app.storage()[LANGUAGE_DETECTION_STORAGE_KEY]).toBeUndefined();
@@ -1287,8 +1345,8 @@ test("language detection: applies preference changes immediately and rejects ide
   expect(app.requests()).toHaveLength(0);
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-language-detection");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-language-detection");
   await reopened.waitFor("id:settings-detection-preferences-card");
   expect(reopened.texts()).toContain("Chinese");
   expect(reopened.texts()).toContain("German");
@@ -1312,8 +1370,8 @@ test("language detection: keeps unavailable saved models and offers Models recov
   });
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-summary-ai");
   expect(app.accessibility("id:settings-detection-summary-ai")?.name).toBe("Deleted model");
   expect(app.enabled("id:settings-detection-toggle-ai")).toBe(true);
@@ -1324,7 +1382,7 @@ test("language detection: keeps unavailable saved models and offers Models recov
   expect(app.shows("id:settings-detection-model-unavailable-0")).toBe(true);
   expect(app.shows("id:settings-detection-manage-models")).toBe(true);
   await app.press("id:settings-detection-manage-models");
-  await app.waitFor("id:models-page");
+  await app.waitFor("id:models-section");
 
   const emptyCatalog = await open(APP_ENTRY, {
     ...viewport,
@@ -1335,8 +1393,8 @@ test("language detection: keeps unavailable saved models and offers Models recov
       },
     }),
   });
-  await emptyCatalog.press("id:nav-settings");
-  await emptyCatalog.press("id:settings-nav-language-detection");
+  await emptyCatalog.press("id:nav-integrations");
+  await emptyCatalog.press("id:integrations-nav-language-detection");
   await emptyCatalog.waitFor("id:settings-detection-summary-ai");
   expect(emptyCatalog.accessibility("id:settings-detection-summary-ai")?.name).toBe(
     "Deleted model",
@@ -1345,7 +1403,7 @@ test("language detection: keeps unavailable saved models and offers Models recov
   await emptyCatalog.waitFor("id:settings-detection-manage-models");
   expect(emptyCatalog.texts()).toContain("No enabled text-capable models available.");
   await emptyCatalog.press("id:settings-detection-manage-models");
-  await emptyCatalog.waitFor("id:models-page");
+  await emptyCatalog.waitFor("id:models-section");
 });
 
 test("language detection: reorders detectors and toggles enable state while preserving config", async () => {
@@ -1364,8 +1422,8 @@ test("language detection: reorders detectors and toggles enable state while pres
   });
 
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-card");
 
   expect(app.shows("id:settings-detection-grip-ai")).toBe(true);
@@ -1374,7 +1432,7 @@ test("language detection: reorders detectors and toggles enable state while pres
   expect(app.shows("id:settings-detection-role-google")).toBe(true);
 
   // The reorder grip stays hidden until its row is hovered.
-  await app.hover("id:settings-nav-language-detection");
+  await app.hover("id:integrations-nav-language-detection");
   expect(app.viewStyle("id:settings-detection-grip-ai")?.opacity).toBe(0);
   await app.hover("id:settings-detection-row-ai");
   expect(app.viewStyle("id:settings-detection-grip-ai")?.opacity).toBe(1);
@@ -1414,8 +1472,8 @@ test("language detection: reorders detectors and toggles enable state while pres
   );
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-language-detection");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-language-detection");
   await reopened.waitFor("id:settings-detection-card");
   expect(JSON.parse(reopened.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).order).toEqual([
     "google",
@@ -1439,8 +1497,8 @@ test("language detection: the grip reorders detectors with the arrow keys and ke
       }),
     },
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-card");
 
   await app.press("id:settings-detection-grip-ai");
@@ -1480,8 +1538,8 @@ test("language detection: keeps previous order and enabled state on a failed lis
       },
     },
   });
-  await failing.press("id:nav-settings");
-  await failing.press("id:settings-nav-language-detection");
+  await failing.press("id:nav-integrations");
+  await failing.press("id:integrations-nav-language-detection");
   await failing.waitFor("id:settings-detection-card");
 
   await failing.press("id:settings-detection-toggle-google");
@@ -1511,8 +1569,8 @@ test("language detection: keeps previous order and enabled state on a failed lis
       },
     },
   });
-  await failingAdd.press("id:nav-settings");
-  await failingAdd.press("id:settings-nav-language-detection");
+  await failingAdd.press("id:nav-integrations");
+  await failingAdd.press("id:integrations-nav-language-detection");
   await failingAdd.waitFor("id:settings-detection-add");
   await failingAdd.press("id:settings-detection-add");
   await failingAdd.waitFor("id:settings-detection-add-dialog");
@@ -1526,8 +1584,8 @@ test("language detection: keeps previous order and enabled state on a failed lis
 
 test("language detection: localizes detector labels and preference help in both languages", async () => {
   const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-add");
   expect(app.texts()).toContain("Language Detection");
   expect(app.texts()).toContain("Add Channel");
@@ -1551,10 +1609,12 @@ test("language detection: localizes detector labels and preference help in both 
   await app.hover("id:settings-detection-preferred-language-label");
   await app.waitUntil(() => app.texts().includes(LANGUAGE_DETECTION_HELP.en.preferred));
 
+  await app.press("id:nav-settings");
   await app.press("id:settings-nav-general");
   expect(app.shows("id:settings-detection-add")).toBe(false);
   await app.press("id:language-zh-CN");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-card");
   expect(app.texts()).toContain("语言检测");
   expect(app.texts()).toContain("添加渠道");
@@ -1599,8 +1659,8 @@ test("language detection: renders detector list and detail in dark compact mode 
       },
     }),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-card");
   expect(app.shows("id:settings-detection-role-ai")).toBe(true);
   expect(app.shows("id:settings-detection-preferences-card")).toBe(true);
@@ -1632,9 +1692,9 @@ test("ocr settings: starts empty, adds AI from the empty state, and configures i
   });
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
 
-  await app.press("id:nav-settings");
-  await app.waitFor("id:settings-nav-ocr");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-nav-ocr");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-add");
 
   // Default state shows the empty-state card and no pre-populated channel card.
@@ -1710,10 +1770,10 @@ test("ocr settings: starts empty, adds AI from the empty state, and configures i
   expect(app.shows("id:settings-ocr-grip-ai")).toBe(false);
 
   // Leaving the category and returning keeps the saved configuration.
-  await app.press("id:settings-nav-general");
-  await app.waitFor("id:settings-general-card");
+  await app.press("id:integrations-nav-models");
+  await app.waitFor("id:models-section");
   expect(app.shows("id:settings-ocr-card")).toBe(false);
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-card");
   expect(app.accessibility("id:settings-ocr-summary-ai")?.name).toBe("OpenAI Main · gpt-4.1");
 
@@ -1722,8 +1782,8 @@ test("ocr settings: starts empty, adds AI from the empty state, and configures i
   await app.waitUntil(() => app.texts().includes(OCR_PRIORITY_HINT.en));
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-ocr");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-ocr");
   await reopened.waitFor("id:settings-ocr-card");
   expect(reopened.accessibility("id:settings-ocr-summary-ai")?.name).toBe("OpenAI Main · gpt-4.1");
   expect(reopened.shows("id:settings-ocr-role-ai")).toBe(true);
@@ -1731,9 +1791,11 @@ test("ocr settings: starts empty, adds AI from the empty state, and configures i
   expect(reopened.shows("id:settings-ocr-windows-only")).toBe(false);
   expect(reopened.requests()).toHaveLength(0);
 
+  await reopened.press("id:nav-settings");
   await reopened.press("id:settings-nav-general");
   await reopened.press("id:language-zh-CN");
-  await reopened.press("id:settings-nav-ocr");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-ocr");
   await reopened.waitFor("id:settings-ocr-card");
   expect(reopened.texts()).toContain("添加渠道");
   expect(reopened.texts()).not.toContain(OCR_PRIORITY_HINT.zh);
@@ -1760,8 +1822,8 @@ test("ocr settings: starts empty, adds AI from the empty state, and configures i
 // Only the headless driver can simulate the platform independently of the host OS.
 test("ocr settings: an open priority tooltip does not keep the picker from closing on Escape", async () => {
   const app = await open(APP_ENTRY, { ...viewport, storage: makeSeedStorage({}) });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-add");
 
   await app.hover("id:settings-ocr-priority-info");
@@ -1775,8 +1837,8 @@ test("ocr settings: an open priority tooltip does not keep the picker from closi
 
 test("language detection: an open priority tooltip does not keep the picker from closing on Escape", async () => {
   const app = await open(APP_ENTRY, { ...viewport, storage: makeSeedStorage({}) });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-add");
 
   await app.hover("id:settings-detection-priority-info");
@@ -1790,8 +1852,8 @@ test("language detection: an open priority tooltip does not keep the picker from
 
 test("ocr settings: localizes the empty state and the first-channel action", async () => {
   const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "zh-CN" } });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-empty");
 
   expect(app.texts()).toContain("暂未添加任何 OCR 识别渠道");
@@ -1825,8 +1887,8 @@ test("ocr settings: an open priority tooltip does not swallow Escape for the rem
       },
     }),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-card");
 
   await app.hover("id:settings-ocr-priority-info");
@@ -1840,14 +1902,14 @@ test("ocr settings: an open priority tooltip does not swallow Escape for the rem
 
 test("ocr settings: only a platform without capture explains itself", async () => {
   const mac = await open(APP_ENTRY, { ...viewport, platform: "macos" });
-  await mac.press("id:nav-settings");
-  await mac.press("id:settings-nav-ocr");
+  await mac.press("id:nav-integrations");
+  await mac.press("id:integrations-nav-ocr");
   await mac.waitFor("id:settings-ocr-empty");
   expect(mac.shows("id:settings-ocr-capture-unavailable")).toBe(false);
 
   const linux = await open(APP_ENTRY, { ...viewport, platform: "linux" });
-  await linux.press("id:nav-settings");
-  await linux.press("id:settings-nav-ocr");
+  await linux.press("id:nav-integrations");
+  await linux.press("id:integrations-nav-ocr");
   await linux.waitFor("id:settings-ocr-capture-unavailable");
 });
 
@@ -1869,8 +1931,8 @@ test("ocr settings: keeps an unavailable saved model and offers Models recovery"
   });
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-summary-ai");
   expect(app.accessibility("id:settings-ocr-summary-ai")?.name).toBe("Deleted model");
 
@@ -1883,7 +1945,7 @@ test("ocr settings: keeps an unavailable saved model and offers Models recovery"
   expect(app.texts().join("\n")).not.toContain("m-removed");
 
   await app.press("id:settings-ocr-manage-models");
-  await app.waitFor("id:models-page");
+  await app.waitFor("id:models-section");
 
   // An image-incapable saved model is reported the same way, without an invalid option.
   const lostImage = await open(APP_ENTRY, {
@@ -1904,8 +1966,8 @@ test("ocr settings: keeps an unavailable saved model and offers Models recovery"
       },
     }),
   });
-  await lostImage.press("id:nav-settings");
-  await lostImage.press("id:settings-nav-ocr");
+  await lostImage.press("id:nav-integrations");
+  await lostImage.press("id:integrations-nav-ocr");
   await lostImage.press("id:settings-ocr-channel-ai");
   await lostImage.waitFor("id:settings-ocr-model-unavailable-0");
   expect(lostImage.texts()).toContain("Model does not support images.");
@@ -1929,8 +1991,8 @@ test("ocr settings: an empty catalog or a failed write keeps the active binding"
   });
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.press("id:settings-ocr-channel-ai");
   await app.waitFor("id:settings-ocr-models-recovery");
   expect(app.shows("id:settings-ocr-model-row-0")).toBe(true);
@@ -1941,7 +2003,7 @@ test("ocr settings: an empty catalog or a failed write keeps the active binding"
   expect(app.texts()).toContain("Deleted model");
   expect(app.enabled("id:settings-ocr-save")).toBe(false);
   await app.press("id:settings-ocr-manage-models");
-  await app.waitFor("id:models-page");
+  await app.waitFor("id:models-section");
 
   const failingWrite = await open(APP_ENTRY, {
     ...viewport,
@@ -1975,8 +2037,8 @@ test("ocr settings: an empty catalog or a failed write keeps the active binding"
       },
     },
   });
-  await failingWrite.press("id:nav-settings");
-  await failingWrite.press("id:settings-nav-ocr");
+  await failingWrite.press("id:nav-integrations");
+  await failingWrite.press("id:integrations-nav-ocr");
   await failingWrite.press("id:settings-ocr-channel-ai");
   await failingWrite.waitFor("id:settings-ocr-detail-card");
   await failingWrite.press("id:settings-ocr-model-toggle-0");
@@ -1997,8 +2059,8 @@ test("ocr settings: an empty catalog or a failed write keeps the active binding"
 
 test("ocr settings: saves Baidu keys on detail page and restores a blank form", async () => {
   const app = await open(APP_ENTRY, { ...viewport, storage: makeSeedStorage({}) });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-add");
 
   await app.press("id:settings-ocr-add");
@@ -2049,15 +2111,15 @@ test("ocr settings: saves Baidu keys on detail page and restores a blank form", 
   expect(app.requests()).toHaveLength(0);
 
   // Clicking OCR in the left rail also returns from the detail page to the list.
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-card");
   expect(app.shows("id:settings-ocr-role-baidu")).toBe(true);
   expect(app.texts()).toContain("Primary");
   expect(app.texts()).toContain("Accurate with Location");
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-ocr");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-ocr");
   await reopened.waitFor("id:settings-ocr-card");
   expect(reopened.texts()).toContain("Baidu OCR");
   expect(reopened.texts()).toContain("Accurate with Location");
@@ -2067,9 +2129,11 @@ test("ocr settings: saves Baidu keys on detail page and restores a blank form", 
   expect(reopened.value("id:settings-ocr-baidu-secret-key")).toBe("");
   expect(reopened.requests()).toHaveLength(0);
 
+  await reopened.press("id:nav-settings");
   await reopened.press("id:settings-nav-general");
   await reopened.press("id:language-zh-CN");
-  await reopened.press("id:settings-nav-ocr");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-ocr");
   await reopened.waitFor("id:settings-ocr-card");
   expect(reopened.texts()).toContain("百度 OCR");
   expect(reopened.texts()).toContain("高精度含位置版");
@@ -2081,8 +2145,8 @@ test("ocr settings: saves Baidu keys on detail page and restores a blank form", 
 test("ocr settings: saves a Vision key without showing it, then keeps it through toggle and reorder", async () => {
   const visionKey = "synthetic-vision-key";
   const app = await open(APP_ENTRY, { ...viewport, storage: makeSeedStorage({}) });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-empty-channel-google-cloud");
   expect(app.texts()).toContain("Google Cloud Vision");
 
@@ -2170,8 +2234,8 @@ test("ocr settings: an unreadable Vision key does not change the Baidu summary",
       },
     }),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-summary-google-cloud");
   expect(app.accessibility("id:settings-ocr-summary-baidu")?.name).toBe("Accurate with Location");
   expect(app.accessibility("id:settings-ocr-summary-google-cloud")?.name).toBe(
@@ -2218,8 +2282,8 @@ test("ocr settings: removes channels, confirms saved configs, and re-offers the 
       },
     }),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-card");
   expect(app.shows("id:settings-ocr-add")).toBe(true);
 
@@ -2270,8 +2334,8 @@ test("ocr settings: an unconfigured channel removes without confirmation", async
       },
     }),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-card");
 
   await app.press("id:settings-ocr-remove-baidu");
@@ -2294,8 +2358,8 @@ test("ocr settings: a failed add write stays on the list and reports the error",
       },
     },
   });
-  await failing.press("id:nav-settings");
-  await failing.press("id:settings-nav-ocr");
+  await failing.press("id:nav-integrations");
+  await failing.press("id:integrations-nav-ocr");
   await failing.waitFor("id:settings-ocr-add");
   await failing.press("id:settings-ocr-add");
   await failing.waitFor("id:settings-ocr-add-dialog");
@@ -2335,8 +2399,8 @@ test("ocr settings: reorders channels and toggles enable state while preserving 
   });
 
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-card");
 
   expect(app.shows("id:settings-ocr-grip-ai")).toBe(true);
@@ -2345,7 +2409,7 @@ test("ocr settings: reorders channels and toggles enable state while preserving 
   expect(app.shows("id:settings-ocr-role-baidu")).toBe(true);
 
   // The reorder grip stays hidden until its row is hovered.
-  await app.hover("id:settings-nav-ocr");
+  await app.hover("id:integrations-nav-ocr");
   expect(app.viewStyle("id:settings-ocr-grip-ai")?.opacity).toBe(0);
   await app.hover("id:settings-ocr-row-ai");
   expect(app.viewStyle("id:settings-ocr-grip-ai")?.opacity).toBe(1);
@@ -2357,8 +2421,8 @@ test("ocr settings: reorders channels and toggles enable state while preserving 
   await app.waitUntil(() => JSON.parse(app.storage()[OCR_STORAGE_KEY]!).order[0] === "baidu");
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-ocr");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-ocr");
   await reopened.waitFor("id:settings-ocr-card");
   expect(JSON.parse(reopened.storage()[OCR_STORAGE_KEY]!).order).toEqual(["baidu", "ai"]);
 
@@ -2403,8 +2467,8 @@ test("ocr settings: the grip reorders channels with the arrow keys and keeps the
       },
     }),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-card");
 
   await app.press("id:settings-ocr-grip-ai");
@@ -2441,8 +2505,8 @@ test("ocr settings: keeps previous order and enabled state on a failed list writ
       },
     },
   });
-  await failing.press("id:nav-settings");
-  await failing.press("id:settings-nav-ocr");
+  await failing.press("id:nav-integrations");
+  await failing.press("id:integrations-nav-ocr");
   await failing.waitFor("id:settings-ocr-card");
   await failing.press("id:settings-ocr-toggle-baidu");
   await failing.waitFor("id:settings-ocr-list-error");
@@ -2467,8 +2531,8 @@ test("ocr settings: unreadable Baidu keys and a failed write leave the binding",
     },
   });
   const app = await open(APP_ENTRY, { ...viewport, storage: broken });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-summary-baidu");
   expect(app.accessibility("id:settings-ocr-summary-baidu")?.name).toBe(
     "The saved credential could not be read. Enter it again.",
@@ -2494,8 +2558,8 @@ test("ocr settings: unreadable Baidu keys and a failed write leave the binding",
       },
     },
   });
-  await failing.press("id:nav-settings");
-  await failing.press("id:settings-nav-ocr");
+  await failing.press("id:nav-integrations");
+  await failing.press("id:integrations-nav-ocr");
   await failing.press("id:settings-ocr-channel-baidu");
   await failing.waitFor("id:settings-ocr-key-missing");
   await failing.type("id:settings-ocr-baidu-api-key", "replacement-api-key");
@@ -2543,8 +2607,8 @@ test("ocr settings: renders cleanly at minimum viewport in dark mode with reduce
     }),
   });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-card");
   expect(app.texts()).toContain("首选");
   expect(app.texts()).toContain("备用");
@@ -2562,9 +2626,9 @@ test("tts settings: adds Google Cloud from the empty state and discards an unsav
     storage: { "settings.language": "en" },
   });
 
-  await app.press("id:nav-settings");
-  await app.waitFor("id:settings-nav-tts");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-nav-tts");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-empty");
 
   expect(app.texts()).toContain("Text-to-Speech");
@@ -2596,7 +2660,7 @@ test("tts settings: adds Google Cloud from the empty state and discards an unsav
   await app.waitFor("id:settings-tts-detail-card");
   expect(app.value("id:settings-tts-api-key")).toBe("");
   await app.type("id:settings-tts-api-key", "another-draft");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-card");
   expect(app.value("id:settings-tts-api-key")).toBeNull();
   expect(JSON.parse(app.storage()[TTS_STORAGE_KEY]!).channels["google-cloud"]).toEqual({
@@ -2615,8 +2679,8 @@ test("tts settings: keeps a saved channel off until enabled and preserves the sw
     ...viewport,
     storage: { "settings.language": "en" },
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-empty");
   await app.press("id:settings-tts-empty-channel-google-cloud");
   await app.waitFor("id:settings-tts-detail-card");
@@ -2686,8 +2750,8 @@ test("tts settings: keeps a saved channel off until enabled and preserves the sw
   expect(app.texts()).not.toContain("replacement-tts-key");
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-tts");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-tts");
   await reopened.waitFor("id:settings-tts-card");
   expect(JSON.parse(reopened.storage()[TTS_STORAGE_KEY]!).channels["google-cloud"].enabled).toBe(
     true,
@@ -2695,9 +2759,11 @@ test("tts settings: keeps a saved channel off until enabled and preserves the sw
   await reopened.press("id:settings-tts-open-google-cloud");
   await reopened.waitFor("id:settings-tts-api-key");
   expect(reopened.value("id:settings-tts-api-key")).toBe("");
+  await reopened.press("id:nav-settings");
   await reopened.press("id:settings-nav-general");
   await reopened.press("id:language-zh-CN");
-  await reopened.press("id:settings-nav-tts");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-tts");
   await reopened.waitFor("id:settings-tts-card");
   expect(reopened.texts()).toContain("语音合成");
   expect(reopened.texts()).toContain("标准");
@@ -2717,8 +2783,8 @@ test("tts settings: adds channels directly from the empty state", async () => {
     ...viewport,
     storage: { "settings.language": "en" },
   });
-  await azureApp.press("id:nav-settings");
-  await azureApp.press("id:settings-nav-tts");
+  await azureApp.press("id:nav-integrations");
+  await azureApp.press("id:integrations-nav-tts");
   await azureApp.waitFor("id:settings-tts-empty");
   expect(azureApp.shows("id:settings-tts-add")).toBe(true);
   await azureApp.press("id:settings-tts-empty-channel-azure");
@@ -2730,8 +2796,8 @@ test("tts settings: adds channels directly from the empty state", async () => {
     ...viewport,
     storage: { "settings.language": "en" },
   });
-  await googleApp.press("id:nav-settings");
-  await googleApp.press("id:settings-nav-tts");
+  await googleApp.press("id:nav-integrations");
+  await googleApp.press("id:integrations-nav-tts");
   await googleApp.waitFor("id:settings-tts-empty");
   await googleApp.press("id:settings-tts-empty-channel-google-cloud");
   await googleApp.waitFor("id:settings-tts-detail-card");
@@ -2761,8 +2827,8 @@ test("tts settings: removes channels and clears their saved keys", async () => {
     [ttsCredentialStorageKey("azure-ref")]: JSON.stringify({ apiKey: "azure-key" }),
   };
   const app = await open(APP_ENTRY, { ...viewport, storage });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-card");
 
   // A configured channel confirms before removing.
@@ -2797,8 +2863,8 @@ test("tts settings: an unconfigured channel removes without confirmation", async
       [TTS_STORAGE_KEY]: ttsRecord({ order: ["google-cloud", "azure"] }),
     },
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-card");
   await app.press("id:settings-tts-remove-azure");
   await app.waitUntil(() => !app.shows("id:settings-tts-row-azure"));
@@ -2809,8 +2875,8 @@ test("tts settings: an unconfigured channel removes without confirmation", async
 
 test("tts settings: localizes the empty state and the first-channel actions", async () => {
   const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "zh-CN" } });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-empty");
 
   expect(app.texts()).toContain("暂未添加任何语音合成渠道");
@@ -2835,8 +2901,8 @@ test("tts settings: a missing key can be turned off", async () => {
       [ttsCredentialStorageKey(ref)]: "not-json",
     },
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-summary-google-cloud");
   expect(app.texts()).toContain("The saved credential could not be read. Enter it again.");
   expect(app.enabled("id:settings-tts-toggle-google-cloud")).toBe(true);
@@ -2870,8 +2936,8 @@ test("tts storage: a failed save keeps the draft", async () => {
       },
     },
   });
-  await failing.press("id:nav-settings");
-  await failing.press("id:settings-nav-tts");
+  await failing.press("id:nav-integrations");
+  await failing.press("id:integrations-nav-tts");
   await failing.press("id:settings-tts-toggle-google-cloud");
   await failing.waitFor("id:settings-tts-list-error");
   expect(JSON.parse(failing.storage()[TTS_STORAGE_KEY]!).channels["google-cloud"].enabled).toBe(
@@ -2919,8 +2985,8 @@ test("tts preview: plays the saved sample and ignores drafts, saves, and toggles
     storage: savedTtsStorage(false),
     network: ttsPreviewNetwork(),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-google-cloud");
   await app.waitFor("id:settings-tts-preview");
   expect(app.requests()).toHaveLength(0);
@@ -2984,8 +3050,8 @@ test("tts preview: the sample and Save share one action row", async () => {
     ...viewport,
     storage: savedTtsStorage(true),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-google-cloud");
   await app.waitFor("id:settings-tts-preview");
 
@@ -3009,8 +3075,8 @@ test("tts preview: reports an auth failure without opening a player", async () =
       },
     }),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-google-cloud");
   await app.waitUntil(() => app.enabled("id:settings-tts-preview"));
   await app.press("id:settings-tts-preview");
@@ -3035,8 +3101,8 @@ test("tts preview: leaving or cancelling drops a late response and closes playba
       },
     },
   });
-  await loading.press("id:nav-settings");
-  await loading.press("id:settings-nav-tts");
+  await loading.press("id:nav-integrations");
+  await loading.press("id:integrations-nav-tts");
   await loading.press("id:settings-tts-open-google-cloud");
   await loading.waitUntil(() => loading.enabled("id:settings-tts-preview"));
   await loading.press("id:settings-tts-preview");
@@ -3052,8 +3118,8 @@ test("tts preview: leaving or cancelling drops a late response and closes playba
     storage: savedTtsStorage(false),
     network: ttsPreviewNetwork(),
   });
-  await playing.press("id:nav-settings");
-  await playing.press("id:settings-nav-tts");
+  await playing.press("id:nav-integrations");
+  await playing.press("id:integrations-nav-tts");
   await playing.press("id:settings-tts-open-google-cloud");
   await playing.waitUntil(() => playing.enabled("id:settings-tts-preview"));
   await playing.press("id:settings-tts-preview");
@@ -3084,9 +3150,9 @@ test("tts settings: configures Azure and enables it beside Google without a netw
     },
   });
 
-  await app.press("id:nav-settings");
-  await app.waitFor("id:settings-nav-tts");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-nav-tts");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-row-azure");
   const googleAt = app.texts().indexOf("Google Cloud TTS");
   const azureAt = app.texts().indexOf("Azure Speech");
@@ -3146,8 +3212,8 @@ test("tts settings: shows the saved Azure region and the channel priority", asyn
     },
   });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-toggle-azure");
   expect(app.shows("id:settings-tts-role-google-cloud")).toBe(true);
   expect(app.shows("id:settings-tts-role-azure")).toBe(false);
@@ -3187,8 +3253,8 @@ test("tts settings: reorders channels and keeps the saved key of a disabled one"
     [ttsCredentialStorageKey("azure-ref")]: JSON.stringify({ apiKey: "azure-key" }),
   };
   const app = await open(APP_ENTRY, { ...viewport, storage });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-card");
 
   expect(app.shows("id:settings-tts-priority-info")).toBe(true);
@@ -3198,7 +3264,7 @@ test("tts settings: reorders channels and keeps the saved key of a disabled one"
   expect(app.shows("id:settings-tts-role-azure")).toBe(true);
 
   // The reorder grip stays hidden until its row is hovered.
-  await app.hover("id:settings-nav-tts");
+  await app.hover("id:integrations-nav-tts");
   expect(app.viewStyle("id:settings-tts-grip-azure")?.opacity).toBe(0);
   await app.hover("id:settings-tts-row-azure");
   expect(app.viewStyle("id:settings-tts-grip-azure")?.opacity).toBe(1);
@@ -3210,8 +3276,8 @@ test("tts settings: reorders channels and keeps the saved key of a disabled one"
   await app.waitUntil(() => JSON.parse(app.storage()[TTS_STORAGE_KEY]!).order[0] === "azure");
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-tts");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-tts");
   await reopened.waitFor("id:settings-tts-card");
   expect(JSON.parse(reopened.storage()[TTS_STORAGE_KEY]!).order).toEqual(["azure", "google-cloud"]);
 
@@ -3239,8 +3305,8 @@ test("tts settings: the grip reorders channels with the arrow keys and keeps the
       [TTS_STORAGE_KEY]: ttsRecord({ order: ["google-cloud", "azure"] }),
     },
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.waitFor("id:settings-tts-card");
 
   await app.press("id:settings-tts-grip-google-cloud");
@@ -3272,8 +3338,8 @@ test("tts preview: plays an Azure sample without changing the active channel", a
     },
   });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-azure");
   await app.waitUntil(() => app.enabled("id:settings-tts-preview"));
   expect(app.requests()).toHaveLength(0);
@@ -3317,8 +3383,8 @@ test("tts preview: Azure auth and rate limits open no player", async () => {
       ["POST " + azureUrl]: { status: 401, body: "provider secret text" },
     },
   });
-  await auth.press("id:nav-settings");
-  await auth.press("id:settings-nav-tts");
+  await auth.press("id:nav-integrations");
+  await auth.press("id:integrations-nav-tts");
   await auth.press("id:settings-tts-open-azure");
   await auth.waitUntil(() => auth.enabled("id:settings-tts-preview"));
   await auth.clear("id:settings-tts-region");
@@ -3345,8 +3411,8 @@ test("tts preview: Azure auth and rate limits open no player", async () => {
       ["POST " + azureUrl]: { status: 429, body: "quota exceeded secret" },
     },
   });
-  await limited.press("id:nav-settings");
-  await limited.press("id:settings-nav-tts");
+  await limited.press("id:nav-integrations");
+  await limited.press("id:integrations-nav-tts");
   await limited.press("id:settings-tts-open-azure");
   await limited.waitUntil(() => limited.enabled("id:settings-tts-preview"));
   await limited.press("id:settings-tts-preview");
@@ -3363,8 +3429,8 @@ test("tts preview: Azure auth and rate limits open no player", async () => {
       ["POST " + azureUrl]: { status: 200, delay: 400, body: "ID3late" },
     },
   });
-  await loading.press("id:nav-settings");
-  await loading.press("id:settings-nav-tts");
+  await loading.press("id:nav-integrations");
+  await loading.press("id:integrations-nav-tts");
   await loading.press("id:settings-tts-open-azure");
   await loading.waitUntil(() => loading.enabled("id:settings-tts-preview"));
   await loading.press("id:settings-tts-preview");
@@ -3398,8 +3464,8 @@ test("tts google: previews the draft, saves it without a new key, and reopens it
     },
     network: ttsPreviewNetwork(),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-google-cloud");
   await app.waitFor("id:settings-tts-google-family");
 
@@ -3452,8 +3518,8 @@ test("tts google: leaving the channel discards an unsaved voice draft", async ()
     ...viewport,
     storage: savedTtsStorage(true),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-google-cloud");
   await app.waitFor("id:settings-tts-google-family");
 
@@ -3487,8 +3553,8 @@ test("tts google: an unavailable saved voice blocks preview until the picker is 
     },
     network: ttsPreviewNetwork(),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-google-cloud");
   await app.waitFor("id:settings-tts-google-family");
 
@@ -3519,8 +3585,8 @@ test("tts google: shows each family's reachable languages, allowance, and overag
     ...viewport,
     storage: savedTtsStorage(true),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-google-cloud");
   await app.waitFor("id:settings-tts-google-pricing");
 
@@ -3564,8 +3630,8 @@ test("tts google: Chirp 3: HD keeps rate and pitch out and uses the Cantonese sa
     },
     network: ttsPreviewNetwork(),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-google-cloud");
   await app.waitFor("id:settings-tts-google-family");
 
@@ -3590,8 +3656,8 @@ test("tts google: cancelling the overrides dialog keeps the page draft", async (
     ...viewport,
     storage: savedTtsStorage(true),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-google-cloud");
   await app.waitFor("id:settings-tts-google-family");
 
@@ -3623,13 +3689,13 @@ test("settings page: a build without Wordbook keeps the other integrations", asy
     ...viewport,
     storage: { "settings.language": "en" },
   });
-  await app.press("id:nav-settings");
-  await app.waitFor("id:settings-page");
-  expect(app.shows("id:settings-nav-ocr")).toBe(true);
-  expect(app.shows("id:settings-nav-tts")).toBe(true);
-  expect(app.shows("id:settings-nav-wordbook")).toBe(false);
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-page");
+  expect(app.shows("id:integrations-nav-ocr")).toBe(true);
+  expect(app.shows("id:integrations-nav-tts")).toBe(true);
+  expect(app.shows("id:integrations-nav-wordbook")).toBe(false);
   expect(app.texts()).not.toContain("Wordbook");
-  expect(app.texts()).toContain("Integrations");
+  expect(app.texts()).toContain("Capabilities");
 });
 
 test("settings page: a registered test destination replaces the Anki editor", async () => {
@@ -3637,9 +3703,9 @@ test("settings page: a registered test destination replaces the Anki editor", as
     ...viewport,
     storage: { "settings.language": "en" },
   });
-  await app.press("id:nav-settings");
-  await app.waitFor("id:settings-page");
-  await app.press("id:settings-nav-wordbook");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-page");
+  await app.press("id:integrations-nav-wordbook");
   await app.waitFor("id:settings-wordbook-test-editor");
   expect(app.texts()).toContain("Wordbook");
   expect(app.shows("id:settings-wordbook-check")).toBe(false);
@@ -3651,14 +3717,14 @@ test("wordbook page: opens Anki settings under Integrations without calling Anki
     ...viewport,
     storage: { "settings.language": "en" },
   });
-  await app.press("id:nav-settings");
-  await app.waitFor("id:settings-page");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-page");
   expect(app.shows("id:nav-wordbook")).toBe(false);
-  expect(app.shows("id:settings-group-integrations")).toBe(true);
+  expect(app.shows("id:integrations-group-capabilities")).toBe(true);
   const labels = app.texts();
-  expect(labels.indexOf("Wordbook")).toBeGreaterThan(labels.indexOf("Integrations"));
+  expect(labels.indexOf("Wordbook")).toBeGreaterThan(labels.indexOf("Capabilities"));
   expect(labels.indexOf("Wordbook")).toBeGreaterThan(labels.indexOf("Text-to-Speech"));
-  await app.press("id:settings-nav-wordbook");
+  await app.press("id:integrations-nav-wordbook");
   await app.waitFor("id:settings-wordbook-detail-card");
   expect(app.texts()).toContain("Wordbook");
   expect(app.texts()).toContain("Anki");
@@ -3677,8 +3743,8 @@ test("pre-acceptance: malformed collection blocks adding from Settings", async (
     ...viewport,
     storage: { "settings.language": "en", [OCR_STORAGE_KEY]: malformed },
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-load-error");
 
   expect(app.count("id:settings-ocr-load-error")).toBe(1);
@@ -3705,8 +3771,8 @@ test("pre-acceptance: detection preferences show their load error", async () => 
       [LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY]: malformedPreferences,
     },
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-preferences-card");
   await app.waitFor("id:settings-detection-preferences-error");
 
@@ -3720,7 +3786,7 @@ test("pre-acceptance: detection preferences show their load error", async () => 
 test("pre-acceptance: unreadable credential blocks enabling and shows one alert", async () => {
   const cases = [
     {
-      nav: "settings-nav-ocr",
+      nav: "integrations-nav-ocr",
       storageKey: OCR_STORAGE_KEY,
       record: ocrRecord({
         order: ["baidu"],
@@ -3740,7 +3806,7 @@ test("pre-acceptance: unreadable credential blocks enabling and shows one alert"
       ],
     },
     {
-      nav: "settings-nav-ocr",
+      nav: "integrations-nav-ocr",
       storageKey: OCR_STORAGE_KEY,
       record: ocrRecord({
         order: ["google-cloud"],
@@ -3757,7 +3823,7 @@ test("pre-acceptance: unreadable credential blocks enabling and shows one alert"
       fields: [["settings-ocr-google-api-key", "replacement-vision-key"]],
     },
     {
-      nav: "settings-nav-language-detection",
+      nav: "integrations-nav-language-detection",
       storageKey: LANGUAGE_DETECTION_STORAGE_KEY,
       record: detectionRecord({
         order: ["google-cloud"],
@@ -3780,7 +3846,7 @@ test("pre-acceptance: unreadable credential blocks enabling and shows one alert"
       ...viewport,
       storage: { "settings.language": "en", [entry.storageKey]: entry.record },
     });
-    await app.press("id:nav-settings");
+    await app.press("id:nav-integrations");
     await app.press(`id:${entry.nav}`);
     await app.waitFor(`id:${entry.toggle}`);
 
@@ -3848,8 +3914,8 @@ test("pre-acceptance: Save availability", async () => {
       extra: { [OCR_STORAGE_KEY]: ocrRecord({ order: ["ai"], modelId: "m-removed" }) },
     }),
   });
-  await ocr.press("id:nav-settings");
-  await ocr.press("id:settings-nav-ocr");
+  await ocr.press("id:nav-integrations");
+  await ocr.press("id:integrations-nav-ocr");
   await ocr.press("id:settings-ocr-channel-ai");
   await ocr.waitFor("id:settings-ocr-detail-card");
   expect(ocr.enabled("id:settings-ocr-save")).toBe(false);
@@ -3877,8 +3943,8 @@ test("pre-acceptance: Save availability", async () => {
       },
     }),
   });
-  await detection.press("id:nav-settings");
-  await detection.press("id:settings-nav-language-detection");
+  await detection.press("id:nav-integrations");
+  await detection.press("id:integrations-nav-language-detection");
   await detection.press("id:settings-detection-channel-ai");
   await detection.waitFor("id:settings-detection-detail-card");
   expect(detection.enabled("id:settings-detection-save")).toBe(false);
@@ -3906,8 +3972,8 @@ test("pre-acceptance: TTS preview requires a readable saved key and region", asy
       }),
     },
   });
-  await missing.press("id:nav-settings");
-  await missing.press("id:settings-nav-tts");
+  await missing.press("id:nav-integrations");
+  await missing.press("id:integrations-nav-tts");
   await missing.press("id:settings-tts-open-google-cloud");
   await missing.waitFor("id:settings-tts-preview");
   await missing.waitUntil(() => !missing.enabled("id:settings-tts-preview"));
@@ -3924,8 +3990,8 @@ test("pre-acceptance: TTS preview requires a readable saved key and region", asy
     [ttsCredentialStorageKey("azure-ref")]: JSON.stringify({ apiKey: "azure-key" }),
   };
   const dirty = await open(APP_ENTRY, { ...viewport, storage: azureStorage });
-  await dirty.press("id:nav-settings");
-  await dirty.press("id:settings-nav-tts");
+  await dirty.press("id:nav-integrations");
+  await dirty.press("id:integrations-nav-tts");
   await dirty.press("id:settings-tts-open-azure");
   await dirty.waitUntil(() => dirty.enabled("id:settings-tts-preview"));
   await dirty.type("id:settings-tts-region", "westus");
@@ -3952,8 +4018,8 @@ test("pre-acceptance: TTS preview locks while loading", async () => {
       ["POST " + azureUrl]: { status: 200, delay: 400, body: "ID3azure-sample" },
     },
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-tts");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-tts");
   await app.press("id:settings-tts-open-azure");
   await app.waitUntil(() => app.enabled("id:settings-tts-preview"));
   await app.press("id:settings-tts-preview");
@@ -3973,8 +4039,8 @@ test("capability desktop: adds, saves, enables, reorders, and removes OCR channe
     ...viewport,
     storage: { "settings.language": "en" },
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-add");
 
   // Add Baidu from the picker, save a synthetic pair, and let the first save enable it.
@@ -4058,8 +4124,8 @@ test("capability desktop: free Google stays static and an unreadable key shows o
       },
     }),
   });
-  await vision.press("id:nav-settings");
-  await vision.press("id:settings-nav-ocr");
+  await vision.press("id:nav-integrations");
+  await vision.press("id:integrations-nav-ocr");
   await vision.waitFor("id:settings-ocr-toggle-google-cloud");
   await vision.press("id:settings-ocr-toggle-google-cloud");
   await vision.waitFor("id:settings-ocr-list-error");
@@ -4074,8 +4140,8 @@ test("capability desktop: free Google stays static and an unreadable key shows o
     ...viewport,
     storage: { "settings.language": "en" },
   });
-  await detection.press("id:nav-settings");
-  await detection.press("id:settings-nav-language-detection");
+  await detection.press("id:nav-integrations");
+  await detection.press("id:integrations-nav-language-detection");
   await detection.press("id:settings-detection-add");
   await detection.waitFor("id:settings-detection-option-google");
   await detection.press("id:settings-detection-option-google");
@@ -4160,8 +4226,8 @@ test("wordbook page: saves a tested Anki target and restores it without another 
     storage: { "settings.language": "en" },
     network: ankiNetwork(),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-wordbook");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-wordbook");
   await app.waitFor("id:settings-wordbook-check");
   expect(app.requests()).toEqual([]);
   await app.press("id:settings-wordbook-check");
@@ -4182,8 +4248,8 @@ test("wordbook page: saves a tested Anki target and restores it without another 
     return typeof raw === "string" && raw.includes('"enabled":true');
   });
   const calls = app.requests().length;
-  await app.press("id:settings-nav-general");
-  await app.press("id:settings-nav-wordbook");
+  await app.press("id:integrations-nav-models");
+  await app.press("id:integrations-nav-wordbook");
   expect(app.texts()).toContain("Vocabulary");
   expect(app.texts()).toContain("基础");
   expect(app.texts()).toContain("正面");
@@ -4203,49 +4269,49 @@ test("wordbook page: asks before leaving unsaved Anki choices", async () => {
     storage: { "settings.language": "en" },
     network: ankiNetwork(),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-wordbook");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-wordbook");
   await app.press("id:settings-wordbook-check");
   await app.waitFor("text:User 1");
   await app.press("id:settings-wordbook-deck");
   await app.press("role:option[Vocabulary]");
 
   // Switching sections asks first; Cancel keeps the draft and the section.
-  await app.press("id:settings-nav-general");
+  await app.press("id:integrations-nav-models");
   await app.waitFor("id:settings-wordbook-discard");
   await app.press("id:settings-wordbook-discard >> role:button[Cancel]");
   await app.waitUntil(() => !app.shows("id:settings-wordbook-discard"));
   expect(app.shows("id:settings-wordbook-detail-card")).toBe(true);
-  expect(app.shows("id:settings-general-card")).toBe(false);
+  expect(app.shows("id:models-section")).toBe(false);
   expect(app.texts()).toContain("Vocabulary");
   expect(app.storage()["settings.wordbook.anki.v1"]).toBeUndefined();
 
   // Discard navigates once, to the section that was pressed, without saving.
-  await app.press("id:settings-nav-general");
+  await app.press("id:integrations-nav-models");
   await app.waitFor("id:settings-wordbook-discard");
   await app.press("id:settings-wordbook-discard >> role:button[Discard]");
   await app.waitUntil(() => !app.shows("id:settings-wordbook-detail-card"));
-  expect(app.shows("id:settings-general-card")).toBe(true);
+  expect(app.shows("id:models-section")).toBe(true);
   expect(app.storage()["settings.wordbook.anki.v1"]).toBeUndefined();
 
   // An unchanged section leaves without asking.
-  await app.press("id:settings-nav-wordbook");
+  await app.press("id:integrations-nav-wordbook");
   await app.waitFor("id:settings-wordbook-detail-card");
-  await app.press("id:settings-nav-general");
-  await app.waitFor("id:settings-general-card");
+  await app.press("id:integrations-nav-models");
+  await app.waitFor("id:models-section");
   expect(app.shows("id:settings-wordbook-discard")).toBe(false);
 
-  // Leaving Settings for another page asks too; Discard leaves it once.
-  await app.press("id:settings-nav-wordbook");
+  // Leaving Integrations for another page asks too; Discard leaves it once.
+  await app.press("id:integrations-nav-wordbook");
   await app.waitFor("id:settings-wordbook-check");
   await app.press("id:settings-wordbook-check");
   await app.waitFor("text:User 1");
   await app.press("id:settings-wordbook-deck");
   await app.press("role:option[Vocabulary]");
-  await app.press("id:nav-models");
+  await app.press("id:nav-settings");
   await app.waitFor("id:settings-wordbook-discard");
   await app.press("id:settings-wordbook-discard >> role:button[Discard]");
-  await app.waitFor("id:models-page");
+  await app.waitFor("id:settings-page");
   expect(app.storage()["settings.wordbook.anki.v1"]).toBeUndefined();
 });
 
@@ -4255,8 +4321,8 @@ test("wordbook page: reports a failed connection without saving", async () => {
     storage: { "settings.language": "en" },
     network: { ["POST " + ANKI_URL]: { error: "offline" } },
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-wordbook");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-wordbook");
   await app.press("id:settings-wordbook-check");
   await app.waitFor("text:Start Anki Desktop and check that AnkiConnect is enabled.");
   expect(app.storage()["settings.wordbook.anki.v1"]).toBeUndefined();
@@ -4269,8 +4335,8 @@ test("wordbook page: keeps a masked key out of the binding and can remove it", a
     storage: { "settings.language": "en" },
     network: ankiNetwork(),
   });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-wordbook");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-wordbook");
   await app.type("id:settings-wordbook-key", "test-key");
   await app.press("id:settings-wordbook-check");
   await app.waitFor("text:User 1");
@@ -4291,8 +4357,8 @@ test("wordbook page: keeps a masked key out of the binding and can remove it", a
   expect(JSON.stringify(binding)).not.toContain("test-key");
   expect(app.storage()["settings.wordbook.anki.credentials." + ref]).toBe("test-key");
   expect(app.texts()).not.toContain("test-key");
-  await app.press("id:settings-nav-general");
-  await app.press("id:settings-nav-wordbook");
+  await app.press("id:integrations-nav-models");
+  await app.press("id:integrations-nav-wordbook");
   expect(app.texts()).not.toContain("test-key");
   await app.press("id:settings-wordbook-check");
   await app.waitFor("text:User 1");
@@ -4359,8 +4425,8 @@ test("dictionary settings: adds LLM channel, orders fallback models, and persist
   };
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-dictionary");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-dictionary");
   await app.waitFor("id:settings-dictionary-empty");
   expect(app.shows("id:settings-dictionary-empty-channel-ai")).toBe(true);
   expect(app.shows("id:settings-dictionary-empty-channel-local")).toBe(true);
@@ -4450,8 +4516,8 @@ test("dictionary settings: adds LLM channel, orders fallback models, and persist
     platform: "linux",
     storage: app.storage(),
   });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-dictionary");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-dictionary");
   await reopened.waitFor("id:settings-dictionary-card");
   expect(reopened.accessibility("id:settings-dictionary-summary-ai")?.name).toBe(
     "OpenAI Main · gpt-4.1-mini",
@@ -4555,8 +4621,8 @@ test("dictionary settings: configures per-model thinking levels, keeps them on r
   });
 
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-dictionary");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-dictionary");
   await app.waitFor("id:settings-dictionary-open-ai");
   await app.press("id:settings-dictionary-open-ai");
   await app.waitFor("id:settings-dictionary-detail-card");
@@ -4602,8 +4668,8 @@ test("dictionary settings: configures per-model thinking levels, keeps them on r
 
   // Reload starts collapsed with badges, drag preserves levels with model IDs, and remove drops dead bindings.
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-dictionary");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-dictionary");
   await reopened.waitFor("id:settings-dictionary-open-ai");
   await reopened.press("id:settings-dictionary-open-ai");
   await reopened.waitFor("id:settings-dictionary-detail-card");
@@ -4670,8 +4736,8 @@ test("language detection and ocr settings: support per-model thinking levels and
   });
 
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-channel-ai");
   await app.press("id:settings-detection-channel-ai");
   await app.waitFor("id:settings-detection-detail-card");
@@ -4706,7 +4772,7 @@ test("language detection and ocr settings: support per-model thinking levels and
   expect(app.shows("id:settings-detection-model-thinking-badge-0 >> text:low")).toBe(true);
 
   // OCR image model also exposes per-model thinking levels and persists them across reload.
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:integrations-nav-ocr");
   await app.waitFor("id:settings-ocr-channel-ai");
   await app.press("id:settings-ocr-channel-ai");
   await app.waitFor("id:settings-ocr-detail-card");
@@ -4723,8 +4789,8 @@ test("language detection and ocr settings: support per-model thinking levels and
   );
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-ocr");
+  await reopened.press("id:nav-integrations");
+  await reopened.press("id:integrations-nav-ocr");
   await reopened.waitFor("id:settings-ocr-channel-ai");
   await reopened.press("id:settings-ocr-channel-ai");
   await reopened.waitFor("id:settings-ocr-detail-card");
@@ -4754,8 +4820,8 @@ test("dictionary settings: an incompatible saved config is dropped without block
   });
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-dictionary");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-dictionary");
   await app.waitFor("id:settings-dictionary-empty");
   expect(app.shows("id:settings-dictionary-load-error")).toBe(false);
   expect(app.texts()).toContain(t("settings.capabilities.skippedOne"));
@@ -4801,8 +4867,8 @@ test("dictionary settings: list order is the tab order without primary or backup
   });
   const app = await open(APP_ENTRY, { ...viewport, storage: seed });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-dictionary");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-dictionary");
   await app.waitFor("id:settings-dictionary-row-local");
   expect(app.shows("id:settings-dictionary-role-ai")).toBe(false);
   expect(app.shows("id:settings-dictionary-role-local")).toBe(false);
@@ -4923,8 +4989,8 @@ test("PaddleOCR settings: adds unconfigured on Windows, downloads with progress,
       },
     },
   });
-  await pinnedApp.press("id:nav-settings");
-  await pinnedApp.press("id:settings-nav-ocr");
+  await pinnedApp.press("id:nav-integrations");
+  await pinnedApp.press("id:integrations-nav-ocr");
   await pinnedApp.waitFor("id:settings-ocr-add");
   await pinnedApp.press("id:settings-ocr-add");
   await pinnedApp.waitFor("id:settings-ocr-add-dialog");
@@ -4977,8 +5043,8 @@ test("PaddleOCR settings: adds unconfigured on Windows, downloads with progress,
     },
   });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.press("id:settings-ocr-add");
   await app.waitFor("id:settings-ocr-option-paddle");
   await app.press("id:settings-ocr-option-paddle");
@@ -5052,8 +5118,8 @@ test("PaddleOCR settings: retry recovery, re-add offline reuse, save error retry
     },
   });
 
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-ocr");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
   await app.press("id:settings-ocr-add");
   await app.waitFor("id:settings-ocr-option-paddle");
   await app.press("id:settings-ocr-option-paddle");
@@ -5149,8 +5215,8 @@ test("PaddleOCR settings: retry recovery, re-add offline reuse, save error retry
       "GET https://paddle.test/rec.onnx": () => ({ status: 200, body: "b".repeat(200_000) }),
     },
   });
-  await saveFailApp.press("id:nav-settings");
-  await saveFailApp.press("id:settings-nav-ocr");
+  await saveFailApp.press("id:nav-integrations");
+  await saveFailApp.press("id:integrations-nav-ocr");
   await saveFailApp.press("id:settings-ocr-add");
   await saveFailApp.waitFor("id:settings-ocr-option-paddle");
   await saveFailApp.press("id:settings-ocr-option-paddle");
@@ -5199,8 +5265,8 @@ test("PaddleOCR settings: retry recovery, re-add offline reuse, save error retry
       }),
     },
   });
-  await leaveApp.press("id:nav-settings");
-  await leaveApp.press("id:settings-nav-ocr");
+  await leaveApp.press("id:nav-integrations");
+  await leaveApp.press("id:integrations-nav-ocr");
   await leaveApp.press("id:settings-ocr-add");
   await leaveApp.waitFor("id:settings-ocr-option-paddle");
   await leaveApp.press("id:settings-ocr-option-paddle");
@@ -5226,8 +5292,8 @@ test("PaddleOCR settings: hides download where ONNX Runtime is missing and local
       },
     },
   });
-  await unsupported.press("id:nav-settings");
-  await unsupported.press("id:settings-nav-ocr");
+  await unsupported.press("id:nav-integrations");
+  await unsupported.press("id:integrations-nav-ocr");
   await unsupported.press("id:settings-ocr-add");
   await unsupported.waitFor("id:settings-ocr-option-paddle");
   await unsupported.press("id:settings-ocr-option-paddle");
@@ -5261,8 +5327,8 @@ test("PaddleOCR settings: hides download where ONNX Runtime is missing and local
       },
     },
   });
-  await zhApp.press("id:nav-settings");
-  await zhApp.press("id:settings-nav-ocr");
+  await zhApp.press("id:nav-integrations");
+  await zhApp.press("id:integrations-nav-ocr");
   await zhApp.waitFor("id:settings-ocr-open-paddle");
   await zhApp.press("id:settings-ocr-open-paddle");
   await zhApp.waitFor("id:settings-paddle-download");
@@ -5299,8 +5365,8 @@ test("PaddleOCR desktop: renders detail panel cleanly in light and dark appearan
         },
       },
     });
-    await app.press("id:nav-settings");
-    await app.press("id:settings-nav-ocr");
+    await app.press("id:nav-integrations");
+    await app.press("id:integrations-nav-ocr");
     await app.waitFor("id:settings-ocr-open-paddle");
     await app.press("id:settings-ocr-open-paddle");
     await app.waitFor("id:settings-ocr-detail-card");

@@ -210,6 +210,7 @@ export interface PresetsStore {
   status(): PresetsStoreStatus;
   mutating(): boolean;
   save(input: SavePresetInput): Promise<TranslationPreset>;
+  setEnabled(id: string, enabled: boolean): Promise<TranslationPreset>;
   rename(id: string, name: string): Promise<TranslationPreset>;
   remove(id: string): Promise<void>;
   /** Reads a DeepL preset's stored key; returns null for other engines or a missing key. */

@@ -31,6 +31,7 @@ import mdiArrowRightIcon from "../../../assets/icons/mdi--arrow-right.svg";
 import mdiArrowRightBottomIcon from "../../../assets/icons/mdi--arrow-right-bottom.svg";
 import mdiArrowTopLeftIcon from "../../../assets/icons/mdi--arrow-top-left.svg";
 import mdiArrowULeftTopIcon from "../../../assets/icons/mdi--arrow-u-left-top.svg";
+import mdiBookmarkOutlineIcon from "../../../assets/icons/mdi--bookmark-outline.svg";
 import mdiBookOpenVariantOutlineIcon from "../../../assets/icons/mdi--book-open-variant-outline.svg";
 import mdiCheckIcon from "../../../assets/icons/mdi--check.svg";
 import mdiChevronDownIcon from "../../../assets/icons/mdi--chevron-down.svg";
@@ -41,6 +42,7 @@ import mdiCloseIcon from "../../../assets/icons/mdi--close.svg";
 import mdiCompareIcon from "../../../assets/icons/mdi--compare.svg";
 import mdiContentCopyIcon from "../../../assets/icons/mdi--content-copy.svg";
 import mdiContentPasteIcon from "../../../assets/icons/mdi--content-paste.svg";
+import mdiCubeOutlineIcon from "../../../assets/icons/mdi--cube-outline.svg";
 import mdiDeleteOutlineIcon from "../../../assets/icons/mdi--delete-outline.svg";
 import mdiDotsHorizontalIcon from "../../../assets/icons/mdi--dots-horizontal.svg";
 import mdiDownloadOutlineIcon from "../../../assets/icons/mdi--download-outline.svg";
@@ -60,6 +62,7 @@ import mdiKeyOutlineIcon from "../../../assets/icons/mdi--key-outline.svg";
 import mdiLanguageMarkdownIcon from "../../../assets/icons/mdi--language-markdown.svg";
 import mdiLanguageMarkdownOutlineIcon from "../../../assets/icons/mdi--language-markdown-outline.svg";
 import mdiLightningBoltOutlineIcon from "../../../assets/icons/mdi--lightning-bolt-outline.svg";
+import mdiListBoxOutlineIcon from "../../../assets/icons/mdi--list-box-outline.svg";
 import mdiLockOutlineIcon from "../../../assets/icons/mdi--lock-outline.svg";
 import mdiNumeric1BoxOutlineIcon from "../../../assets/icons/mdi--numeric-1-box-outline.svg";
 import mdiNumeric2BoxOutlineIcon from "../../../assets/icons/mdi--numeric-2-box-outline.svg";
@@ -128,6 +131,7 @@ const ICONS = {
   "mdi:arrow-right-bottom": mdiArrowRightBottomIcon,
   "mdi:arrow-top-left": mdiArrowTopLeftIcon,
   "mdi:arrow-u-left-top": mdiArrowULeftTopIcon,
+  "mdi:bookmark-outline": mdiBookmarkOutlineIcon,
   "mdi:book-open-variant-outline": mdiBookOpenVariantOutlineIcon,
   "mdi:check": mdiCheckIcon,
   "mdi:chevron-down": mdiChevronDownIcon,
@@ -138,6 +142,7 @@ const ICONS = {
   "mdi:compare": mdiCompareIcon,
   "mdi:content-copy": mdiContentCopyIcon,
   "mdi:content-paste": mdiContentPasteIcon,
+  "mdi:cube-outline": mdiCubeOutlineIcon,
   "mdi:delete-outline": mdiDeleteOutlineIcon,
   "mdi:dots-horizontal": mdiDotsHorizontalIcon,
   "mdi:download-outline": mdiDownloadOutlineIcon,
@@ -157,6 +162,7 @@ const ICONS = {
   "mdi:language-markdown": mdiLanguageMarkdownIcon,
   "mdi:language-markdown-outline": mdiLanguageMarkdownOutlineIcon,
   "mdi:lightning-bolt-outline": mdiLightningBoltOutlineIcon,
+  "mdi:list-box-outline": mdiListBoxOutlineIcon,
   "mdi:lock-outline": mdiLockOutlineIcon,
   "mdi:numeric-1-box-outline": mdiNumeric1BoxOutlineIcon,
   "mdi:numeric-2-box-outline": mdiNumeric2BoxOutlineIcon,

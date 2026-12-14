@@ -12,6 +12,12 @@ function aiEngine(preset: TranslationPreset): AiPresetEngine {
 const APP_ENTRY = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 
+async function goToPresets(app: Awaited<ReturnType<typeof open>>) {
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-presets");
+  await app.waitFor("id:presets-section");
+}
+
 function makeSamplePreset(overrides: Partial<TranslationPreset> = {}): TranslationPreset {
   return {
     id: "preset-1",
@@ -65,19 +71,19 @@ test("presets storage UI: retries a failed load", async () => {
     },
   });
 
-  await app.press("id:nav-presets");
-  await app.waitFor("id:presets-page");
+  await goToPresets(app);
 
   await app.waitFor("id:presets-retry-button");
   expect(app.texts()).not.toContain("No presets yet");
   expect(app.texts().some((text) => text.includes("Storage read unavailable"))).toBe(true);
-  expect(app.enabled("id:add-preset-button")).toBe(false);
+  expect(app.shows("id:add-preset-button")).toBe(false);
   expect(app.shows("id:empty-add-preset-button")).toBe(false);
 
   failPresetsRead = false;
   await app.press("id:presets-retry-button");
   await app.waitUntil(() => !app.shows("id:presets-retry-button"));
 
+  expect(app.shows("id:add-preset-button")).toBe(true);
   expect(app.enabled("id:add-preset-button")).toBe(true);
   expect(app.texts()).toContain("Saved Preset");
 });
@@ -94,12 +100,12 @@ test("preset recovery UI: can add a preset when all saved entries were skipped",
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.waitFor("id:presets-skipped-notice");
   expect(app.texts()).toContain("Skipped 1 unreadable preset. Its data was kept.");
   expect(app.shows("id:presets-retry-button")).toBe(false);
   expect(app.shows("id:preset-item-preset-1")).toBe(false);
-  expect(app.enabled("id:add-preset-button")).toBe(true);
+  expect(app.shows("id:empty-add-preset-button")).toBe(true);
   expect(app.storage()[PRESETS_STORAGE_KEY]).toBe(raw);
 
   await app.press("id:empty-add-preset-button");
@@ -122,11 +128,13 @@ test("preset recovery UI: can add a preset when all saved entries were skipped",
   expect(created.targetLanguage).toBeUndefined();
 
   const reopened = await open(APP_ENTRY, { ...viewport, storage: saved });
-  await reopened.press("id:nav-presets");
-  await reopened.waitFor("id:preset-title");
-  expect(reopened.accessibility("id:preset-title")?.name).toBe("Replacement Preset");
+  await goToPresets(reopened);
+  await reopened.waitFor("id:presets-list");
   expect(reopened.shows("id:presets-skipped-notice")).toBe(true);
   expect(reopened.shows("id:preset-item-preset-1")).toBe(false);
+  await reopened.press("text:Replacement Preset");
+  await reopened.waitFor("id:preset-title");
+  expect(reopened.accessibility("id:preset-title")?.name).toBe("Replacement Preset");
 });
 
 test("preset recovery UI: dismisses the skipped notice across navigation and restart", async () => {
@@ -138,21 +146,21 @@ test("preset recovery UI: dismisses the skipped notice across navigation and res
     ...viewport,
     storage: { "settings.language": "en", [PRESETS_STORAGE_KEY]: raw },
   });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.waitFor("id:presets-skipped-notice");
   await app.press("role:button[Dismiss skipped presets notice]");
   expect(app.shows("id:presets-skipped-notice")).toBe(false);
   expect(app.shows("id:preset-item-preset-1")).toBe(true);
 
-  await app.press("id:nav-models");
-  await app.press("id:nav-presets");
+  await app.press("id:integrations-nav-models");
+  await app.press("id:integrations-nav-presets");
   await app.waitFor("id:preset-item-preset-1");
   expect(app.shows("id:presets-skipped-notice")).toBe(false);
 
   const saved = app.storage();
   expect(saved[PRESETS_STORAGE_KEY]).toBe(raw);
   const reopened = await open(APP_ENTRY, { ...viewport, storage: saved });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
   await reopened.waitFor("id:preset-item-preset-1");
   expect(reopened.shows("id:presets-skipped-notice")).toBe(false);
 });
@@ -187,7 +195,8 @@ test("presets storage UI: preserves edits after a failed write", async () => {
     },
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-preset-1");
   await app.waitFor("id:preset-title");
   expect(app.accessibility("id:preset-title")?.name).toBe("Saved Preset");
 
@@ -220,7 +229,7 @@ test("presets storage UI: preserves edits after a failed write", async () => {
     app.texts().some((text) => text.includes("Could not delete preset (DISK_LOCKED).")),
   );
   expect(app.shows("id:preset-delete-dialog")).toBe(true);
-  expect(app.shows("id:preset-item-preset-1")).toBe(true);
+  expect(app.shows("id:preset-editor")).toBe(true);
   expect(
     (JSON.parse(backing[PRESETS_STORAGE_KEY]!) as { items: TranslationPreset[] }).items,
   ).toHaveLength(1);
@@ -272,7 +281,8 @@ test("presets storage UI: retains bindings on Models load error", async () => {
     },
   });
 
-  await errApp.press("id:nav-presets");
+  await goToPresets(errApp);
+  await errApp.press("id:preset-item-p-err");
   await errApp.waitFor("id:preset-title");
   expect(errApp.texts()).toContain("Models could not be loaded. Existing bindings are preserved.");
   expect(errApp.texts()).not.toContain("Model no longer exists in Models.");
@@ -296,7 +306,7 @@ test("presets storage UI: retains bindings on Models load error", async () => {
   expect(aiEngine(savedAfterErrRename.items[0]!).modelIds).toEqual(["m-ch-off", "m-ok"]);
 
   await errApp.press("id:preset-manage-models");
-  await errApp.waitFor("id:models-page");
+  await errApp.waitFor("id:models-section");
 });
 
 test("presets storage UI: blocks leaving during a pending write", async () => {
@@ -335,25 +345,26 @@ test("presets storage UI: blocks leaving during a pending write", async () => {
     },
   });
 
-  await slowApp.press("id:nav-presets");
+  await goToPresets(slowApp);
+  await slowApp.press("id:preset-item-p-2");
   await slowApp.waitFor("id:preset-title");
   await slowApp.press("id:preset-enabled");
   const saveOp = slowApp.press("id:preset-save");
   await slowApp.waitUntil(() => presetWrites === 1);
 
-  expect(slowApp.enabled("id:add-preset-button")).toBe(false);
+  expect(slowApp.enabled("id:preset-save")).toBe(false);
   expect(slowApp.enabled("id:preset-cancel")).toBe(false);
-  await slowApp.press("id:nav-models");
-  expect(slowApp.shows("id:presets-page")).toBe(true);
-  expect(slowApp.shows("id:models-page")).toBe(false);
+  await slowApp.press("id:integrations-nav-models");
+  expect(slowApp.shows("id:presets-section")).toBe(true);
+  expect(slowApp.shows("id:models-section")).toBe(false);
   expect(slowApp.shows("id:preset-discard-dialog")).toBe(false);
 
   resolveSlowWrite();
   await saveOp;
-  await slowApp.waitUntil(() => slowApp.enabled("id:add-preset-button"));
+  await slowApp.waitUntil(() => !slowApp.shows("id:preset-cancel"));
 
-  await slowApp.press("id:nav-models");
-  await slowApp.waitFor("id:models-page");
+  await slowApp.press("id:integrations-nav-models");
+  await slowApp.waitFor("id:models-section");
 });
 
 test("presets storage UI: model mapping changes drive thinking level options and cleanup", async () => {
@@ -395,7 +406,8 @@ test("presets storage UI: model mapping changes drive thinking level options and
   const custom = await openWith(
     model({ thinkingLevelsCustomized: true, customThinkingLevelMap: { medium: "high" } }),
   );
-  await custom.press("id:nav-presets");
+  await goToPresets(custom);
+  await custom.press("id:preset-item-p-mapped");
   await custom.waitFor("id:preset-title");
   await custom.press(toggle);
   await custom.waitFor(select);
@@ -409,7 +421,8 @@ test("presets storage UI: model mapping changes drive thinking level options and
   const remapped = await openWith(
     model({ thinkingLevelsCustomized: true, customThinkingLevelMap: { medium: "low" } }),
   );
-  await remapped.press("id:nav-presets");
+  await goToPresets(remapped);
+  await remapped.press("id:preset-item-p-mapped");
   await remapped.waitFor("id:preset-title");
   await remapped.press(toggle);
   await remapped.waitFor(select);
@@ -432,7 +445,8 @@ test("presets storage UI: model mapping changes drive thinking level options and
 
   // Turning customization off removes medium: Default plus the stale hint, and save clears it.
   const builtIn = await openWith(model({ thinkingLevelsCustomized: false }));
-  await builtIn.press("id:nav-presets");
+  await goToPresets(builtIn);
+  await builtIn.press("id:preset-item-p-mapped");
   await builtIn.waitFor("id:preset-title");
   expect(builtIn.texts()).toContain(t("presets.model.thinkingLevelStale"));
   await builtIn.press(toggle);
@@ -456,7 +470,8 @@ test("presets storage UI: model mapping changes drive thinking level options and
     model({ thinkingLevelsCustomized: true, customThinkingLevelMap: { medium: "high" } }),
     cleanedRaw,
   );
-  await restored.press("id:nav-presets");
+  await goToPresets(restored);
+  await restored.press("id:preset-item-p-mapped");
   await restored.waitFor("id:preset-title");
   expect(restored.texts()).not.toContain(t("presets.model.thinkingLevelStale"));
   await restored.press(toggle);

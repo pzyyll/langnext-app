@@ -45,11 +45,20 @@ tray:
   exit: 退出
 nav:
   label: 主导航
-  models: 模型
   documentTranslation: 文档翻译
   images: 图片翻译
-  presets: 预设
+  integrations: 集成
   settings: 设置
+integrations:
+  title: 集成
+  navLabel: 集成分类
+  resizeLabel: 调整集成栏宽度
+  groups:
+    translation: 翻译与模型
+    capabilities: 扩展能力
+  sections:
+    models: 模型服务
+    presets: 翻译预设
 common:
   ok: 确定
   cancel: 取消
@@ -77,9 +86,6 @@ settings:
   title: 设置
   navLabel: 设置分类
   resizeLabel: 调整设置栏宽度
-  groups:
-    application: 应用
-    integrations: 集成
   sections:
     general: 通用
     appearance: 外观
@@ -592,7 +598,7 @@ ocr:
     instruction: 拖动选择区域 · Tab 切换显示器 · 空格与回车确认 · Esc 取消
     instructionMacos: 拖动选择区域 · Esc 取消
   failure:
-    unconfigured: 请先在设置中配置 OCR，或换一种方式获取文本。
+    unconfigured: 请先在集成中配置 OCR，或换一种方式获取文本。
     invalidImage: 无法读取截取的图片，请重新选择区域。
     imageTooLarge: 所选区域过大，请选择更小的区域。
     imageTooSmall: 所选区域太小，请选择更大的区域。
@@ -607,7 +613,7 @@ ocr:
     noText: 所选区域未发现文字。
     timeout: OCR 超时，请重试。
     paddleUnsupported: 本地识别需要 Windows 或 macOS。
-    paddleUnavailable: PaddleOCR 需要先在设置中下载本地模型。
+    paddleUnavailable: PaddleOCR 需要先在集成中下载本地模型。
     paddleBusy: PaddleOCR 正忙，请重试。
     paddleFailed: PaddleOCR 识别失败，请重试。
     malformedAnswer: OCR 模型返回了无法解析的结果，请重试。
@@ -662,7 +668,7 @@ dictionary:
   resizeDrawer: 调整词典区域宽度
   notFound: "未找到“%{term}”的词典释义。"
   error:
-    unconfigured: 请先在设置中配置词典模型。
+    unconfigured: 请先在集成中配置词典模型。
     unsupported: 当前词典渠道不支持该请求。
     auth: 请检查词典模型的 API Key。
     rate_limit: 词典请求触发频率限制。
@@ -673,6 +679,7 @@ dictionary:
     unknown: 词典查询失败。
 models:
   title: 模型
+  breadcrumbLabel: 模型服务导航
   channel:
     provider: 服务商
     displayNamePlaceholder: 例如 OpenAI Main
@@ -704,7 +711,9 @@ models:
     reorderFailed: 无法调整渠道顺序
     moveUp: 上移 %{name}
     moveDown: 下移 %{name}
-    resizeLabel: 调整渠道栏宽度
+    modelsSummary: "已启用 %{enabled} / %{total} 个模型"
+    enableLabel: 启用 %{name}
+    configureLabel: 配置 %{name}
   preset:
     openai: OpenAI
     gemini: Google Gemini
@@ -929,6 +938,7 @@ presets:
     userTemplateTextDuplicate: 用户提示词只能包含一次 {{text}}。
     defaultTemplateInvalid: 默认提示词模板必须属于当前预设。
   title: 预设
+  breadcrumbLabel: 翻译预设导航
   list:
     title: 预设
     empty: 尚未配置预设
@@ -942,7 +952,8 @@ presets:
     disabled: 已停用
     modelSummaryWithFallbacks: "%{primary} · +%{count}"
     noModel: 未选择模型
-    resizeLabel: 调整预设栏宽度
+    enableLabel: 启用 %{name}
+    configureLabel: 配置 %{name}
   action:
     add: 添加预设
     delete: 删除预设
@@ -1145,14 +1156,14 @@ quickTranslate:
   showPlainText: 以纯文本显示译文
   speak: 朗读
   speakBackTranslation: 朗读回译文
-  speakOff: 请在设置中打开语音合成。
+  speakOff: 请在集成中打开语音合成。
   speakUnsupportedAzure: 此语言没有 Azure 语音。
   speakTooLongAzure: 请缩短文字。本应用发给 Azure 的文本最多 5000 字节。
   speakInvalidText: 这段文字含有 Azure 语音无法朗读的字符。
   speakChooseSource: 请先选择源语言。
   speakUnsupported: 此语言没有 Google Cloud 语音合成的语音。
-  speakVoiceUnavailable: 该语言已保存的语音已不可用。请在设置中重新选择。
-  speakVoiceNeedsSettings: 当前 Google 语音家族中没有此语言的语音。请在设置中选择语音。
+  speakVoiceUnavailable: 该语言已保存的语音已不可用。请在集成中重新选择。
+  speakVoiceNeedsSettings: 当前 Google 语音家族中没有此语言的语音。请在集成中选择语音。
   speakTooLong: 请缩短文字。Google 最多接受 5000 字节。
   speakPlayback: 无法播放音频。请重试。
   copy: 复制
@@ -1162,7 +1173,7 @@ quickTranslate:
   ankiAdded: 已加入 Anki
   addToDestination: "加入%{destination}"
   addedToDestination: "已加入%{destination}"
-  collectUnavailable: 请先在设置中选择生词本目的地。
+  collectUnavailable: 请先在集成中选择生词本目的地。
   collectNotCurrent: 词条或目的地已变化，请重试。
   ankiError:
     unreachable: 请启动 Anki Desktop，并确认已启用 AnkiConnect。
@@ -1425,9 +1436,9 @@ imageTranslation:
     translate: 翻译
     compose: 合成
   failures:
-    noOcr: 请先在设置中配置 PaddleOCR 或百度 OCR。
-    ocrDisabled: 请在设置中开启所选的 OCR 通道。
-    positionMode: 百度 OCR 需要在设置中选择通用或高精度模式才能返回文字位置。
+    noOcr: 请先在集成中配置 PaddleOCR 或百度 OCR。
+    ocrDisabled: 请在集成中开启所选的 OCR 通道。
+    positionMode: 百度 OCR 需要在集成中选择通用或高精度模式才能返回文字位置。
     ocr: 无法识别这张图片中的文字，请换一张图片。
     noText: 这张图片中没有找到文字，请换一张图片。
     noPreset: 翻译图片前请先添加翻译预设。
@@ -1459,7 +1470,7 @@ imageTranslation:
     view: 查看对比
     unavailable: 这张对比图已不可用。
   setup:
-    openOcr: 打开 OCR 设置
+    openOcr: 配置 OCR
     openPresets: 管理预设
 agent:
   probe:

@@ -162,6 +162,8 @@ export const modelsStore = {
     if (!id) return [];
     return modelsSignal().filter((m) => m.providerId === id);
   },
+  modelsForChannel: (providerId: string) =>
+    modelsSignal().filter((m) => m.providerId === providerId),
   channelsLoading: () => loadingSignal(),
   channelsError: () => errorSignal(),
   enabledFilter: () => enabledFilterSignal(),

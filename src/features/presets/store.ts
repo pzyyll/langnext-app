@@ -537,6 +537,33 @@ export function createPresetsStore(
         mutatingSignal.set(false);
       }
     },
+    setEnabled: async (id: string, enabled: boolean) => {
+      assertReadyForMutation();
+
+      const existing = records().find((item) => item.id === id);
+      if (!existing) {
+        throw new PresetsStoreError("not_found", t("presets.error.notFound"));
+      }
+      if (existing.enabled === enabled) {
+        return existing;
+      }
+
+      const record: TranslationPreset = {
+        ...existing,
+        enabled,
+        updatedAt: new Date().toISOString(),
+      };
+      const next = replaceItems(existing, record);
+
+      mutatingSignal.set(true);
+      try {
+        await writePresets(storage, next);
+        itemsSignal.set(next);
+        return record;
+      } finally {
+        mutatingSignal.set(false);
+      }
+    },
     remove: async (id: string) => {
       assertReadyForMutation();
 

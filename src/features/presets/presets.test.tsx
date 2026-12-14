@@ -1,7 +1,6 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import { expect, open, test, type App } from "nsh/test";
-import { SPLIT_RAIL_STORAGE_KEYS } from "../../components/layout/split-rail";
 import { makeChannel, makeModel, makeSeedStorage } from "../models/__tests__/fixtures";
 import { googleCloudUsageStorageKey, nextUsageReset, usageMonthKey } from "./google-cloud-usage";
 import {
@@ -54,6 +53,12 @@ async function waitForPresetEditor(app: App) {
   await app.waitFor("id:preset-title");
 }
 
+async function goToPresets(app: App) {
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-presets");
+  await app.waitFor("id:presets-section");
+}
+
 function presetTitle(app: App): string {
   return app.accessibility("id:preset-title")?.name ?? "";
 }
@@ -94,8 +99,7 @@ test("presets ui: saves a new preset", async () => {
     storage: seed,
   });
 
-  await app.press("id:nav-presets");
-  await app.waitFor("id:presets-page");
+  await goToPresets(app);
 
   await app.press("id:empty-add-preset-button");
   await choosePresetType(app, "ai");
@@ -143,7 +147,8 @@ test("presets ui: saves a new preset", async () => {
     ...viewport,
     storage: persisted,
   });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
+  await reopened.press("text:Technical EN to ZH");
   await waitForPresetEditor(reopened);
   expect(presetTitle(reopened)).toBe("Technical EN to ZH");
   expect(reopened.texts()).toContain("OpenAI Main · gpt-4.1-mini");
@@ -153,8 +158,7 @@ test("presets ui: saves a new preset", async () => {
     ...viewport,
     storage: { "settings.language": "en" },
   });
-  await emptyModelsApp.press("id:nav-presets");
-  await emptyModelsApp.waitFor("id:presets-page");
+  await goToPresets(emptyModelsApp);
   await emptyModelsApp.press("id:empty-add-preset-button");
   await choosePresetType(emptyModelsApp, "ai");
   await emptyModelsApp.waitFor("id:preset-name");
@@ -162,7 +166,7 @@ test("presets ui: saves a new preset", async () => {
   expect(emptyModelsApp.shows("id:preset-manage-models")).toBe(true);
 
   await emptyModelsApp.press("id:preset-manage-models");
-  await emptyModelsApp.waitFor("id:models-page");
+  await emptyModelsApp.waitFor("id:models-section");
 });
 
 test("presets ui: no languages", async () => {
@@ -185,7 +189,8 @@ test("presets ui: no languages", async () => {
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-language-free");
   await waitForPresetEditor(app);
 
   // A saved AI preset shows its engine configuration only.
@@ -198,7 +203,9 @@ test("presets ui: no languages", async () => {
   expect(app.shows("id:preset-model-select-0")).toBe(false);
   expect(app.shows("id:preset-template-name")).toBe(true);
 
-  // A new AI draft saves engine configuration without a language selection.
+  // Return to the list and verify a new AI draft saves engine configuration without a language selection.
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:add-preset-button");
   await choosePresetType(app, "ai");
   await app.waitFor("id:preset-name");
@@ -232,50 +239,51 @@ test("presets ui: preset type", async () => {
     }),
   });
 
-  await app.press("id:nav-presets");
-  await waitForPresetEditor(app);
-  expect(presetTitle(app)).toBe("Type Preset");
-  expect(app.shows("id:preset-name")).toBe(false);
+  await goToPresets(app);
+  await app.waitFor("id:presets-list");
+  expect(app.shows("id:preset-item-p-type")).toBe(true);
+  expect(app.shows("id:preset-title")).toBe(false);
 
-  // The rail entry point opens the picker before any draft exists.
+  // Header Add keeps the list behind the picker until a preset type is chosen.
   await app.press("id:add-preset-button");
   await app.waitFor("id:add-preset-dialog");
-  expect(presetTitle(app)).toBe("Type Preset");
-  expect(app.shows("id:preset-draft-item")).toBe(false);
+  expect(app.shows("id:presets-list")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:add-preset-dialog"));
-  expect(presetTitle(app)).toBe("Type Preset");
+  expect(app.shows("id:presets-list")).toBe(true);
+  expect(app.shows("id:preset-title")).toBe(false);
 
-  // Dismissing the picker with a dirty draft changes nothing and asks no confirmation.
-  await app.press("id:preset-enabled");
+  // Dismissing the picker via Cancel also keeps the list untouched.
   await app.press("id:add-preset-button");
   await app.waitFor("id:add-preset-dialog");
   await app.press("id:preset-type-cancel");
   await app.waitUntil(() => !app.shows("id:add-preset-dialog"));
-  expect(presetTitle(app)).toBe("Type Preset");
-  expect(app.accessibility("id:preset-enabled")?.checked).toBe("false");
-  expect(app.shows("id:preset-discard-dialog")).toBe(false);
+  expect(app.shows("id:presets-list")).toBe(true);
 
-  // Choosing a type closes the picker first, then runs the dirty-draft guard.
-  await app.press("id:add-preset-button");
-  await app.waitFor("id:add-preset-dialog");
-  await app.press("id:preset-type-ai");
-  await app.waitUntil(() => !app.shows("id:add-preset-dialog"));
+  // A dirty editor guards breadcrumb return: Keep Editing preserves the edit, Discard returns to list.
+  await app.press("id:preset-item-p-type");
+  await waitForPresetEditor(app);
+  expect(presetTitle(app)).toBe("Type Preset");
+  expect(app.shows("id:preset-name")).toBe(false);
+  await app.press("id:preset-enabled");
+  await app.press("id:presets-breadcrumb-root");
   await app.waitFor("id:preset-discard-dialog");
   await app.press("id:preset-discard-keep-editing");
   await app.waitUntil(() => !app.shows("id:preset-discard-dialog"));
   expect(presetTitle(app)).toBe("Type Preset");
   expect(app.accessibility("id:preset-enabled")?.checked).toBe("false");
 
-  // Discarding opens the AI editor with the name focused and no language controls.
-  await app.press("id:add-preset-button");
-  await app.waitFor("id:add-preset-dialog");
-  await app.press("id:preset-type-ai");
+  await app.press("id:presets-breadcrumb-root");
   await app.waitFor("id:preset-discard-dialog");
   await app.press("id:preset-discard-confirm");
   await app.waitUntil(() => !app.shows("id:preset-discard-dialog"));
+  await app.waitFor("id:presets-list");
+
+  // Starting an AI draft opens the editor with the name focused and no language controls.
+  await app.press("id:add-preset-button");
+  await choosePresetType(app, "ai");
   await app.waitFor("id:preset-name");
-  expect(app.shows("id:preset-draft-item")).toBe(true);
+  expect(app.shows("id:presets-breadcrumb")).toBe(true);
   expect(app.value("id:preset-name")).toBe("");
   // A new draft types its title in the body; only a saved preset renames in the header.
   expect(app.shows("id:rename-preset-button")).toBe(false);
@@ -286,7 +294,7 @@ test("presets ui: preset type", async () => {
 
   // The empty-state entry point uses the same picker.
   const emptyApp = await open(APP_ENTRY, { ...viewport, storage: makeSeedStorage({}) });
-  await emptyApp.press("id:nav-presets");
+  await goToPresets(emptyApp);
   await emptyApp.waitFor("id:empty-add-preset-button");
   await emptyApp.press("id:empty-add-preset-button");
   await emptyApp.waitFor("id:add-preset-dialog");
@@ -313,7 +321,8 @@ test("presets ui: renames a preset in the header and saves at once", async () =>
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-rename");
   await waitForPresetEditor(app);
   expect(presetTitle(app)).toBe("Original Name");
 
@@ -340,6 +349,8 @@ test("presets ui: renames a preset in the header and saves at once", async () =>
   expect(presetTitle(app)).toBe("Renamed Preset");
   expect(app.shows("id:preset-save")).toBe(false);
   expect(app.shows("id:preset-delete")).toBe(true);
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   expect(app.shows("id:preset-item-p-rename >> text:Renamed Preset")).toBe(true);
   const stored = JSON.parse(app.storage()[PRESETS_STORAGE_KEY]!) as {
     items: TranslationPreset[];
@@ -348,7 +359,8 @@ test("presets ui: renames a preset in the header and saves at once", async () =>
 
   // A rename survives a restart.
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
+  await reopened.press("id:preset-item-p-rename");
   await waitForPresetEditor(reopened);
   expect(presetTitle(reopened)).toBe("Renamed Preset");
 });
@@ -361,7 +373,7 @@ test("presets ui: DeepL editor", async () => {
     storage: makeSeedStorage({}),
     network: { [DEEPL_USAGE_ROUTE]: { status: 200, body: usageBody } },
   });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.waitFor("id:empty-add-preset-button");
   await app.press("id:empty-add-preset-button");
   await app.waitFor("id:add-preset-dialog");
@@ -402,12 +414,14 @@ test("presets ui: DeepL editor", async () => {
   expect(app.requests()[0]!.url).toBe("https://api-free.deepl.com/v2/usage");
   expect(app.requests()[0]!.headers.authorization).toBe("DeepL-Auth-Key deepl-test:fx");
   expect(app.texts()).toContain("180,118");
-  expect(app.texts()).toContain("DeepL API");
   const raw = app.storage()[PRESETS_STORAGE_KEY]!;
   expect(raw).not.toContain("deepl-test:fx");
   expect(raw).not.toContain("thinkingLevelsByModelId");
   const savedItems = JSON.parse(raw).items as TranslationPreset[];
   expect(savedItems[0]!.engine.kind).toBe("deepl");
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
+  expect(app.texts()).toContain("DeepL API");
 
   // Reopening shows the stored-key placeholder state, not the key; a replacement is dirty.
   const reopened = await open(APP_ENTRY, {
@@ -416,11 +430,13 @@ test("presets ui: DeepL editor", async () => {
     storage: app.storage(),
     network: { [DEEPL_USAGE_ROUTE]: { status: 200, body: usageBody } },
   });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
+  await reopened.waitFor("id:presets-list");
+  expect(reopened.texts()).toContain("DeepL API");
+  await reopened.press("text:DeepL Free");
   await reopened.waitFor("id:preset-deepl-api-key");
   expect(reopened.value("id:preset-deepl-api-key")).toBe("");
   expect(reopened.shows("id:preset-save")).toBe(false);
-  expect(reopened.texts()).toContain("DeepL API");
   await reopened.waitUntil(() => reopened.shows("id:preset-deepl-usage-count"));
   expect(reopened.requests()).toHaveLength(1);
   expect(reopened.shows("text:••••••••••••••••••••")).toBe(true);
@@ -478,7 +494,8 @@ test("presets ui: document translation switch is DeepL-only and cancel keeps the
     },
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-deepl");
   await app.waitFor("id:preset-document-translation");
   expect(app.texts()).toContain(t("presets.deepl.documentTranslation"));
   expect(app.accessibility("id:preset-document-translation")?.checked).toBe("true");
@@ -492,18 +509,26 @@ test("presets ui: document translation switch is DeepL-only and cancel keeps the
   expect(app.accessibility("id:preset-document-translation")?.checked).toBe("true");
   expect(app.storage()[PRESETS_STORAGE_KEY]).toBe(stored);
 
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:preset-item-p-ai");
   await app.waitFor("id:preset-model-row-0");
   expect(app.shows("id:preset-document-translation")).toBe(false);
 
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:preset-item-p-google");
   await app.waitFor("id:preset-google-cloud-api-key");
   expect(app.shows("id:preset-document-translation")).toBe(false);
 
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:preset-item-p-deeplx");
   await app.waitFor("id:preset-deeplx-endpoint");
   expect(app.shows("id:preset-document-translation")).toBe(false);
 
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:add-preset-button");
   await choosePresetType(app, "deepl");
   await app.waitFor("id:preset-document-translation");
@@ -542,7 +567,8 @@ test("presets ui: DeepL usage", async () => {
     },
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-deepl");
   await app.waitFor("id:preset-deepl-usage-count");
   expect(app.requests()).toHaveLength(1);
   expect(app.requests()[0]!.method).toBe("GET");
@@ -586,7 +612,8 @@ test("presets ui: DeepL usage reports a rejected key and retries", async () => {
     },
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-deepl");
   await app.waitFor("id:preset-deepl-usage-error");
   expect(app.texts()).toContain(t("deepl.error.auth"));
   expect(app.shows("id:preset-deepl-usage-bar")).toBe(false);
@@ -617,7 +644,8 @@ test("presets ui: Google Cloud character usage counts the current month only", a
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-google");
   await app.waitFor("id:preset-google-cloud-usage-count");
   expect(app.accessibility("id:preset-google-cloud-usage-count")?.name).toBe("123,456");
   expect(app.accessibility("id:preset-google-cloud-usage-scope")?.name).toBe(
@@ -646,7 +674,8 @@ test("presets ui: Google Cloud character usage counts the current month only", a
       },
     }),
   });
-  await stale.press("id:nav-presets");
+  await goToPresets(stale);
+  await stale.press("id:preset-item-p-google");
   await stale.waitFor("id:preset-google-cloud-usage-count");
   expect(stale.accessibility("id:preset-google-cloud-usage-count")?.name).toBe("0");
 });
@@ -661,7 +690,7 @@ test("presets ui: picker and DeepL editor fit compact dark zh-CN with reduced mo
     storage: { ...makeSeedStorage({}), "settings.language": "zh-CN" },
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.waitFor("id:empty-add-preset-button");
   await app.press("id:empty-add-preset-button");
   await app.waitFor("id:add-preset-dialog");
@@ -692,7 +721,7 @@ test("presets ui: does not promote a fallback into an empty primary slot", async
       ],
     }),
   });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.press("id:empty-add-preset-button");
   await choosePresetType(app, "ai");
   await app.type("id:preset-name", "Fallback only");
@@ -721,7 +750,7 @@ test("presets ui: reorders model list, promotes primary, and restores order", as
     storage: seed,
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.waitFor("id:empty-add-preset-button");
   await app.press("id:empty-add-preset-button");
   await choosePresetType(app, "ai");
@@ -781,7 +810,8 @@ test("presets ui: reorders model list, promotes primary, and restores order", as
     ...viewport,
     storage: savedStorage,
   });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
+  await reopened.press("text:Ordered Chain");
   await reopened.waitFor("id:preset-model-row-0");
   expect(reopened.shows("id:preset-model-row-1")).toBe(true);
   expect(reopened.shows("id:preset-model-row-2")).toBe(true);
@@ -867,7 +897,9 @@ test("presets ui: saves the AI preset without a reasoning switch", async () => {
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-preset-a");
+  await waitForPresetEditor(app);
   expect(app.shows("id:preset-disable-reasoning")).toBe(false);
   expect(app.shows("id:preset-temperature")).toBe(false);
   expect(app.shows("id:preset-max-output-tokens")).toBe(false);
@@ -944,7 +976,8 @@ test("presets ui: retains unavailable bindings", async () => {
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-ch-off");
   await waitForPresetEditor(app);
 
   // 1. Disabled channel primary + deleted fallback without exposing raw missing ID.
@@ -956,19 +989,27 @@ test("presets ui: retains unavailable bindings", async () => {
   expect(app.texts().join("\n")).not.toContain("m-raw-deleted");
 
   // 2. Disabled model, missing model, unsupported protocol each show exact reasons.
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:preset-item-p-disabled");
   await app.waitUntil(() => presetTitle(app) === "Disabled Model Preset");
   expect(app.texts()).toContain("Model is disabled.");
 
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:preset-item-p-missing");
   await app.waitUntil(() => presetTitle(app) === "Missing Model Preset");
   expect(app.texts()).toContain("Model was missing in the last channel sync.");
 
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:preset-item-p-unsupported");
   await app.waitUntil(() => presetTitle(app) === "Unsupported Proto Preset");
   expect(app.texts()).toContain("Provider or API protocol is unsupported in this build.");
 
   // 3. Returning to p-ch-off: renaming keeps the unavailable bindings intact.
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:preset-item-p-ch-off");
   await app.waitUntil(() => presetTitle(app) === "Disabled Channel Preset");
   await renamePreset(app, "Renamed Stale Preset");
@@ -1018,7 +1059,7 @@ test("presets ui: saves multiple prompts and the chosen default", async () => {
     storage: seed,
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.waitFor("id:empty-add-preset-button");
   await app.press("id:empty-add-preset-button");
   await choosePresetType(app, "ai");
@@ -1101,7 +1142,8 @@ test("presets ui: saves multiple prompts and the chosen default", async () => {
     ...viewport,
     storage: persisted,
   });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
+  await reopened.press("text:Multi Prompt Preset");
   await reopened.waitFor("id:preset-template-name");
   expect(reopened.count("id:preset-template-default-badge")).toBe(1);
   await reopened.press("id:preset-template-item-0");
@@ -1156,7 +1198,8 @@ test("presets ui: removes only a nondefault prompt", async () => {
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-templates");
   await app.waitFor("id:preset-template-name");
   expect(app.value("id:preset-template-name")).toBe("Primary");
   expect(app.enabled("id:preset-template-remove")).toBe(false);
@@ -1220,14 +1263,19 @@ test("presets ui: guards dirty navigation", async () => {
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-1");
   await waitForPresetEditor(app);
 
   // Clean saved editor switches/navigates with no confirmation prompt.
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:preset-item-p-2");
   await app.waitUntil(() => presetTitle(app) === "Preset Two");
   expect(app.shows("id:preset-discard-dialog")).toBe(false);
 
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   await app.press("id:preset-item-p-1");
   await app.waitUntil(() => presetTitle(app) === "Preset One");
 
@@ -1235,13 +1283,16 @@ test("presets ui: guards dirty navigation", async () => {
   await app.waitFor("text:Appearance");
   expect(app.shows("id:preset-discard-dialog")).toBe(false);
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-1");
   await waitForPresetEditor(app);
   await app.press("id:preset-manage-models");
-  await app.waitFor("id:models-page");
+  await app.waitFor("id:models-section");
   expect(app.shows("id:preset-discard-dialog")).toBe(false);
 
-  await app.press("id:nav-presets");
+  await app.press("id:integrations-nav-presets");
+  await app.waitFor("id:presets-list");
+  await app.press("id:preset-item-p-1");
   await waitForPresetEditor(app);
 
   // 1. Cancel guard: Escape keeps the edits; Discard reverts them.
@@ -1261,36 +1312,35 @@ test("presets ui: guards dirty navigation", async () => {
   expect(app.accessibility("id:preset-enabled")?.checked).toBe("true");
   expect(app.shows("id:preset-save")).toBe(false);
 
-  // 2. Switch preset guard: Keep Editing keeps the edits; Discard switches.
+  // 2. Breadcrumb return guard: Keep Editing keeps the edits; Discard returns to list.
   await app.press("id:preset-enabled");
-  await app.press("id:preset-item-p-2");
+  await app.press("id:presets-breadcrumb-root");
   await app.waitFor("id:preset-discard-dialog");
   await app.press("id:preset-discard-keep-editing");
   await app.waitUntil(() => !app.shows("id:preset-discard-dialog"));
   expect(presetTitle(app)).toBe("Preset One");
   expect(app.accessibility("id:preset-enabled")?.checked).toBe("false");
 
-  await app.press("id:preset-item-p-2");
-  await app.waitFor("id:preset-discard-dialog");
-  await app.press("id:preset-discard-confirm");
-  await app.waitUntil(() => presetTitle(app) === "Preset Two");
-
-  // 3. Add Preset guard: Discard opens a fresh draft; a clean draft cancels without a prompt.
-  await app.press("id:preset-item-p-1");
-  await app.waitUntil(() => presetTitle(app) === "Preset One");
-  await app.press("id:preset-enabled");
-  await app.press("id:add-preset-button");
-  await choosePresetType(app, "ai");
+  await app.press("id:presets-breadcrumb-root");
   await app.waitFor("id:preset-discard-dialog");
   await app.press("id:preset-discard-confirm");
   await app.waitUntil(() => !app.shows("id:preset-discard-dialog"));
-  expect(app.shows("id:preset-draft-item")).toBe(true);
+  await app.waitFor("id:presets-list");
+  await app.press("id:preset-item-p-2");
+  await app.waitUntil(() => presetTitle(app) === "Preset Two");
+
+  // 3. Clean draft Cancel: returns to the list without a discard prompt.
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
+  await app.press("id:add-preset-button");
+  await choosePresetType(app, "ai");
+  await app.waitFor("id:preset-name");
   expect(app.value("id:preset-name")).toBe("");
   await app.press("id:preset-cancel");
-  await app.waitUntil(() => !app.shows("id:preset-draft-item"));
+  await app.waitFor("id:presets-list");
   expect(app.shows("id:preset-discard-dialog")).toBe(false);
 
-  // 4. Sidebar nav guard.
+  // 4. Sidebar & integration rail nav guard.
   await app.press("id:preset-item-p-1");
   await app.waitUntil(() => presetTitle(app) === "Preset One");
   await app.press("id:preset-enabled");
@@ -1298,24 +1348,26 @@ test("presets ui: guards dirty navigation", async () => {
   await app.waitFor("id:preset-discard-dialog");
   await app.press("id:preset-discard-keep-editing");
   await app.waitUntil(() => !app.shows("id:preset-discard-dialog"));
-  expect(app.shows("id:presets-page")).toBe(true);
-  await app.press("id:nav-models");
+  expect(app.shows("id:presets-section")).toBe(true);
+  await app.press("id:integrations-nav-models");
   await app.waitFor("id:preset-discard-dialog");
   await app.press("id:preset-discard-confirm");
-  await app.waitFor("id:models-page");
+  await app.waitFor("id:models-section");
 
   // 5. Manage Models guard.
-  await app.press("id:nav-presets");
+  await app.press("id:integrations-nav-presets");
+  await app.waitFor("id:presets-list");
+  await app.press("id:preset-item-p-1");
   await waitForPresetEditor(app);
   expect(presetTitle(app)).toBe("Preset One");
   await app.press("id:preset-enabled");
   await app.press("id:preset-manage-models");
   await app.waitFor("id:preset-discard-dialog");
   await app.press("id:preset-discard-confirm");
-  await app.waitFor("id:models-page");
+  await app.waitFor("id:models-section");
 });
 
-test("presets ui: confirms delete and selects the next preset", async () => {
+test("presets ui: confirms delete and returns to presets list", async () => {
   const chOk = makeChannel({ id: "ch-ok", displayName: "OpenAI Main", enabled: true });
   const mOk = makeModel({ id: "m-1", providerId: "ch-ok", modelKey: "gpt-4.1", enabled: true });
   const p1 = makePresetRecord("p-1", "Alpha", ["m-1"]);
@@ -1333,7 +1385,8 @@ test("presets ui: confirms delete and selects the next preset", async () => {
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-1");
   await waitForPresetEditor(app);
   expect(presetTitle(app)).toBe("Alpha");
 
@@ -1353,25 +1406,26 @@ test("presets ui: confirms delete and selects the next preset", async () => {
   await app.press("id:preset-delete-cancel");
   await app.waitUntil(() => !app.shows("id:preset-delete-dialog"));
   expect(presetTitle(app)).toBe("Alpha");
-  expect(app.shows("id:preset-item-p-1")).toBe(true);
 
-  // Confirming deletion of first row selects the next row (Beta).
+  // Confirming deletion of first row returns to list without p-1.
   await app.press("id:preset-delete");
   await app.waitFor("id:preset-delete-dialog");
   await app.press("id:preset-delete-confirm");
   await app.waitUntil(() => !app.shows("id:preset-delete-dialog"));
-  await app.waitUntil(() => presetTitle(app) === "Beta");
+  await app.waitFor("id:presets-list");
   expect(app.shows("id:preset-item-p-1")).toBe(false);
+  expect(app.shows("id:preset-item-p-2")).toBe(true);
 
-  // Confirming deletion of the last row (Gamma) selects the previous row (Beta).
+  // Confirming deletion of the last row (Gamma) returns to list without p-3.
   await app.press("id:preset-item-p-3");
   await app.waitUntil(() => presetTitle(app) === "Gamma");
   await app.press("id:preset-delete");
   await app.waitFor("id:preset-delete-dialog");
   await app.press("id:preset-delete-confirm");
   await app.waitUntil(() => !app.shows("id:preset-delete-dialog"));
-  await app.waitUntil(() => presetTitle(app) === "Beta");
+  await app.waitFor("id:presets-list");
   expect(app.shows("id:preset-item-p-3")).toBe(false);
+  expect(app.shows("id:preset-item-p-2")).toBe(true);
 
   // Reopen app to verify remaining preset persists, then delete last preset to empty state.
   const persisted = app.storage();
@@ -1382,7 +1436,8 @@ test("presets ui: confirms delete and selects the next preset", async () => {
     ...viewport,
     storage: persisted,
   });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
+  await reopened.press("id:preset-item-p-2");
   await waitForPresetEditor(reopened);
   expect(presetTitle(reopened)).toBe("Beta");
 
@@ -1400,43 +1455,50 @@ test("presets ui: confirms delete and selects the next preset", async () => {
   expect(reopened.value("id:preset-name")).toBe("x");
 });
 
-test("presets ui: resizes the presets split divider and persists width independently", async () => {
+test("presets ui: toggles enabled inline on list and restores row focus via breadcrumb", async () => {
   const chOk = makeChannel({ id: "ch-ok", displayName: "OpenAI Main", enabled: true });
   const mOk = makeModel({ id: "m-1", providerId: "ch-ok", modelKey: "gpt-4.1", enabled: true });
-  const preset = makePresetRecord("p-1", "Technical EN to ZH", ["m-1"]);
+  const p1 = makePresetRecord("p-1", "Primary Preset", ["m-1"]);
+  const p2 = makePresetRecord("p-2", "Secondary Preset", ["m-1"]);
 
   const app = await open(APP_ENTRY, {
     ...viewport,
+    platform: "linux",
     storage: makeSeedStorage({
       channels: [chOk],
       models: [mOk],
       extra: {
-        [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [preset] }),
-        [SPLIT_RAIL_STORAGE_KEYS.models]: "210",
+        [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [p1, p2] }),
       },
     }),
   });
 
-  await app.press("id:nav-presets");
-  await app.waitFor("id:presets-rail");
-  await app.waitFor("label:Resize presets panel");
+  await goToPresets(app);
+  await app.waitFor("id:presets-list");
 
-  await app.drag("label:Resize presets panel", { x: 70 });
-  await app.waitUntil(() => Boolean(app.storage()[SPLIT_RAIL_STORAGE_KEYS.presets]));
-  const resized = Number(app.storage()[SPLIT_RAIL_STORAGE_KEYS.presets]);
-  expect(resized).toBeGreaterThan(240);
-  expect(resized).toBeLessThanOrEqual(360);
-  expect(app.storage()[SPLIT_RAIL_STORAGE_KEYS.models]).toBe("210");
-
-  // Reopening preserves both split widths independently.
-  const reopened = await open(APP_ENTRY, {
-    ...viewport,
-    storage: app.storage(),
+  await app.press("id:preset-toggle-p-2");
+  await app.waitUntil(() => {
+    const raw = app.storage()[PRESETS_STORAGE_KEY];
+    if (!raw) return false;
+    const saved = JSON.parse(raw) as { items: TranslationPreset[] };
+    return saved.items.find((item) => item.id === "p-2")?.enabled === false;
   });
-  await reopened.press("id:nav-presets");
-  await reopened.waitFor("id:presets-rail");
-  expect(reopened.storage()[SPLIT_RAIL_STORAGE_KEYS.presets]).toBe(String(resized));
-  expect(reopened.storage()[SPLIT_RAIL_STORAGE_KEYS.models]).toBe("210");
+  expect(app.shows("id:presets-list")).toBe(true);
+  expect(app.shows("id:preset-editor")).toBe(false);
+
+  await app.press("id:preset-item-p-2");
+  await app.waitFor("id:presets-breadcrumb");
+  await waitForPresetEditor(app);
+  expect(presetTitle(app)).toBe("Secondary Preset");
+
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
+  expect(app.shows("id:preset-editor")).toBe(false);
+
+  // Returning via breadcrumb restores focus to the opened preset row.
+  await app.keyboard.press("enter");
+  await waitForPresetEditor(app);
+  expect(presetTitle(app)).toBe("Secondary Preset");
 });
 
 test("presets ui: Google Cloud", async () => {
@@ -1445,7 +1507,7 @@ test("presets ui: Google Cloud", async () => {
     locale: "en-US",
     storage: makeSeedStorage({}),
   });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.waitFor("id:empty-add-preset-button");
   await app.press("id:empty-add-preset-button");
   await app.waitFor("id:add-preset-dialog");
@@ -1478,9 +1540,11 @@ test("presets ui: Google Cloud", async () => {
   await app.press("id:preset-save");
   await app.waitUntil(() => Boolean(app.storage()[PRESETS_STORAGE_KEY]));
   expect(app.requests()).toHaveLength(0);
-  expect(app.texts()).toContain("Google Cloud Translation");
   await app.waitFor("id:preset-google-cloud-usage-count");
   expect(app.accessibility("id:preset-google-cloud-usage-count")?.name).toBe("0");
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
+  expect(app.texts()).toContain("Google Cloud Translation");
   const raw = app.storage()[PRESETS_STORAGE_KEY]!;
   expect(raw).not.toContain("google-test-key");
   const items = JSON.parse(raw).items as TranslationPreset[];
@@ -1495,11 +1559,13 @@ test("presets ui: Google Cloud", async () => {
     locale: "en-US",
     storage: app.storage(),
   });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
+  await reopened.waitFor("id:presets-list");
+  expect(reopened.texts()).toContain("Google Cloud Translation");
+  await reopened.press("text:Google Cloud");
   await reopened.waitFor("id:preset-google-cloud-api-key");
   expect(reopened.value("id:preset-google-cloud-api-key")).toBe("");
   expect(reopened.shows("id:preset-save")).toBe(false);
-  expect(reopened.texts()).toContain("Google Cloud Translation");
   expect(reopened.requests()).toHaveLength(0);
 });
 
@@ -1509,7 +1575,7 @@ test("presets ui: Google Web", async () => {
     locale: "en-US",
     storage: makeSeedStorage({}),
   });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.waitFor("id:empty-add-preset-button");
   await app.press("id:empty-add-preset-button");
   await app.waitFor("id:add-preset-dialog");
@@ -1540,6 +1606,8 @@ test("presets ui: Google Web", async () => {
   expect(items[0]).toMatchObject({ name: "Google Web", enabled: true });
   expect(items[0]!.engine).toEqual({ kind: "google-web" });
   expect(app.texts()).toContain("Google Web");
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
   expect(app.shows(`id:preset-item-${items[0]!.id} >> id:preset-item-mark-google-web`)).toBe(true);
 
   // Reopening loads the name, the enabled switch, and the same engine without a request.
@@ -1548,7 +1616,8 @@ test("presets ui: Google Web", async () => {
     locale: "en-US",
     storage: app.storage(),
   });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
+  await reopened.press(`id:preset-item-${items[0]!.id}`);
   await reopened.waitFor("id:preset-google-web-disclosure");
   expect(presetTitle(reopened)).toBe("Google Web");
   expect(reopened.accessibility("id:preset-enabled")?.checked).toBe("true");
@@ -1563,7 +1632,7 @@ test("presets ui: Google Web localizes the engine label and disclosure", async (
     locale: "zh-CN",
     storage: makeSeedStorage({ extra: { "settings.language": "zh-CN" } }),
   });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.waitFor("id:empty-add-preset-button");
   await app.press("id:empty-add-preset-button");
   await app.waitFor("id:add-preset-dialog");
@@ -1615,8 +1684,8 @@ test("presets ui: rail summaries lead with the channel mark", async () => {
     }),
   });
 
-  await app.press("id:nav-presets");
-  await waitForPresetEditor(app);
+  await goToPresets(app);
+  await app.waitFor("id:presets-list");
 
   // An AI preset leads with its primary model channel; DeepL and Google Cloud with their service.
   expect(app.shows("id:preset-item-p-ai >> id:preset-item-mark")).toBe(true);
@@ -1625,15 +1694,24 @@ test("presets ui: rail summaries lead with the channel mark", async () => {
   // A binding this build cannot resolve keeps the summary text and shows no mark.
   expect(app.shows("id:preset-item-p-missing >> id:preset-item-mark")).toBe(false);
 
-  // A new draft gains its mark as soon as the primary model is chosen.
+  // Saving a new AI preset with a DeepSeek model renders the DeepSeek mark on the list.
   await app.press("id:add-preset-button");
   await choosePresetType(app, "ai");
-  await app.waitFor("id:preset-draft-item");
-  expect(app.shows("id:preset-draft-item >> id:preset-draft-mark")).toBe(false);
+  await app.type("id:preset-name", "DeepSeek AI");
   await app.press("id:preset-model-select-0");
   await app.waitFor("role:option[DeepSeek · deepseek-chat]");
   await app.press("role:option[DeepSeek · deepseek-chat]");
-  expect(app.shows("id:preset-draft-item >> id:preset-draft-mark")).toBe(true);
+  await app.press("id:preset-save");
+  await app.waitUntil(() => app.shows("id:rename-preset-button"));
+  await app.press("id:presets-breadcrumb-root");
+  await app.waitFor("id:presets-list");
+  const savedItems = (
+    JSON.parse(app.storage()[PRESETS_STORAGE_KEY]!) as {
+      items: TranslationPreset[];
+    }
+  ).items;
+  const created = savedItems.find((item) => item.name === "DeepSeek AI")!;
+  expect(app.shows(`id:preset-item-${created.id} >> id:preset-item-mark`)).toBe(true);
 });
 
 test("presets ui: DeepLX editor saves an endpoint without a token or network request", async () => {
@@ -1642,7 +1720,7 @@ test("presets ui: DeepLX editor saves an endpoint without a token or network req
     locale: "en-US",
     storage: makeSeedStorage({}),
   });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
   await app.waitFor("id:empty-add-preset-button");
   await app.press("id:empty-add-preset-button");
   await app.waitFor("id:add-preset-dialog");
@@ -1680,7 +1758,7 @@ test("presets ui: DeepLX editor saves an endpoint without a token or network req
     locale: "en-US",
     storage: makeSeedStorage({}),
   });
-  await saved.press("id:nav-presets");
+  await goToPresets(saved);
   await saved.waitFor("id:empty-add-preset-button");
   await saved.press("id:empty-add-preset-button");
   await choosePresetType(saved, "deeplx");
@@ -1700,6 +1778,8 @@ test("presets ui: DeepLX editor saves an endpoint without a token or network req
   expect(Object.keys(saved.storage()).some((key) => key.startsWith(DEEPLX_TOKEN_KEY_PREFIX))).toBe(
     false,
   );
+  await saved.press("id:presets-breadcrumb-root");
+  await saved.waitFor("id:presets-list");
   expect(saved.texts()).toContain(t("presets.engine.deeplx"));
 
   const reopened = await open(APP_ENTRY, {
@@ -1707,7 +1787,8 @@ test("presets ui: DeepLX editor saves an endpoint without a token or network req
     locale: "en-US",
     storage: saved.storage(),
   });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
+  await reopened.press("text:DeepLX Local");
   await reopened.waitFor("id:preset-deeplx-endpoint");
   expect(reopened.value("id:preset-deeplx-endpoint")).toBe("http://localhost:1188/translate");
   expect(reopened.value("id:preset-deeplx-token")).toBe("");
@@ -1738,7 +1819,8 @@ test("presets ui: DeepLX endpoint change warns and Cancel discards a token remov
       },
     }),
   });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-deeplx");
   await app.waitFor("id:preset-deeplx-endpoint");
 
   // A stored token shows only its placeholder state and never the value.
@@ -1793,7 +1875,8 @@ test("presets ui: DeepLX token removal, replacement, and endpoint change persist
       },
     }),
   });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-deeplx");
   await app.waitFor("id:preset-deeplx-endpoint");
 
   // Remove saved token commits the record first, then drops the stored token.
@@ -1918,7 +2001,8 @@ test("presets ui: each model picks its own thinking level", async () => {
         .items[0]!,
     );
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-levels");
   await waitForPresetEditor(app);
   expect(presetTitle(app)).toBe("Per-model Levels");
 
@@ -1972,7 +2056,8 @@ test("presets ui: each model picks its own thinking level", async () => {
 
   // Reload starts collapsed and displays non-default thinking badges in the collapsed header.
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
-  await reopened.press("id:nav-presets");
+  await goToPresets(reopened);
+  await reopened.press("id:preset-item-p-levels");
   await waitForPresetEditor(reopened);
   expect(reopened.shows("id:preset-model-thinking-badge-0 >> text:high")).toBe(true);
   expect(reopened.shows("id:preset-model-thinking-badge-1 >> text:medium")).toBe(true);
@@ -2054,7 +2139,8 @@ test("presets ui: a removed thinking level falls back to Default and saves clear
     }),
   });
   const primary = "id:preset-model-thinking-level-0";
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-stale");
   await waitForPresetEditor(app);
 
   // The stale hint shows even while collapsed, without a stale badge.
@@ -2105,7 +2191,8 @@ test("presets ui: thinking choices respect the model protocol override and mappe
     },
   });
   const app = await open(APP_ENTRY, { ...viewport, storage });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-gem");
   await waitForPresetEditor(app);
   await app.press("id:preset-model-toggle-0");
   await app.waitFor("id:preset-model-thinking-level-0");
@@ -2169,7 +2256,8 @@ test("presets ui: DeepSeek Messages offers its saved positive thinking levels", 
       },
     }),
   });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-ds-messages");
   await waitForPresetEditor(app);
   const primary = "id:preset-model-thinking-level-0";
   const fallback = "id:preset-model-thinking-level-1";
@@ -2248,7 +2336,8 @@ test("presets ui: an invalid official Chat mapping is stale until corrected", as
     }),
   });
   const primary = "id:preset-model-thinking-level-0";
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-openai-stale");
   await waitForPresetEditor(app);
 
   expect(app.texts()).toContain(t("presets.model.thinkingLevelStale"));
@@ -2356,7 +2445,8 @@ test("presets ui: official OpenAI Chat enforces model-specific off support acros
   const fallback1 = "id:preset-model-thinking-level-2";
   const fallback2 = "id:preset-model-thinking-level-3";
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-openai-models");
   await waitForPresetEditor(app);
 
   // gpt-5 stale off displays stale hint while collapsed; gpt-5.2 displays valid level badges.
@@ -2434,7 +2524,8 @@ test("presets ui: uncataloged model with custom thinking table toggles between D
 
   const primary = "id:preset-model-thinking-level-0";
   const app = await open(APP_ENTRY, { ...viewport, storage: seedEnabled });
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-uncat");
   await waitForPresetEditor(app);
   await app.press("id:preset-model-toggle-0");
   await app.waitFor(primary);
@@ -2467,7 +2558,8 @@ test("presets ui: uncataloged model with custom thinking table toggles between D
     },
   });
   const appDisabled = await open(APP_ENTRY, { ...viewport, storage: seedDisabled });
-  await appDisabled.press("id:nav-presets");
+  await goToPresets(appDisabled);
+  await appDisabled.press("id:preset-item-p-uncat");
   await waitForPresetEditor(appDisabled);
   await appDisabled.press("id:preset-model-toggle-0");
   await appDisabled.waitFor(primary);
@@ -2476,7 +2568,8 @@ test("presets ui: uncataloged model with custom thinking table toggles between D
 
   // Customization re-enabled: medium is offered again.
   const appReenabled = await open(APP_ENTRY, { ...viewport, storage: seedEnabled });
-  await appReenabled.press("id:nav-presets");
+  await goToPresets(appReenabled);
+  await appReenabled.press("id:preset-item-p-uncat");
   await waitForPresetEditor(appReenabled);
   await appReenabled.press("id:preset-model-toggle-0");
   await appReenabled.waitFor(primary);
@@ -2522,7 +2615,8 @@ test("presets ui: expandable model list aligns rows and headers across viewports
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-layout");
   await waitForPresetEditor(app);
 
   // Temperature and max output tokens fields are absent.
@@ -2647,7 +2741,8 @@ test("presets ui: keyboard reorder promotes primary, keeps expanded state, and w
     }),
   });
 
-  await app.press("id:nav-presets");
+  await goToPresets(app);
+  await app.press("id:preset-item-p-kbd");
   await waitForPresetEditor(app);
 
   // Dark zh-CN copy renders localized Primary badge and Add model button.

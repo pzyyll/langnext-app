@@ -1,6 +1,7 @@
 import type { Api } from "@earendil-works/pi-ai";
 import { cleanup, effect, type InputRef, setAccessibilityFocus, signal, windowSize } from "nsh";
 import { t } from "nsh/i18n";
+import type { DetailBreadcrumbRoot } from "../../../components/ui/breadcrumb";
 import { toast } from "../../../components/ui/toast";
 import type { ProviderDefinition } from "../../../modules/ai/contracts/provider";
 import { aiClient } from "../../../modules/ai/runtime/client";
@@ -49,6 +50,7 @@ export type ChannelEditorProps =
       mode: "draft";
       draft: ChannelDraft;
       enabledFilter: ModelsEnabledFilter;
+      breadcrumbRoot?: DetailBreadcrumbRoot;
       onEnabledFilterChange: (filter: ModelsEnabledFilter) => void;
       onDraftSaved: (channel: ProviderChannel) => void;
       onCancelDraft: () => void;
@@ -60,7 +62,9 @@ export type ChannelEditorProps =
       channel: ProviderChannel;
       models: ProviderModel[];
       enabledFilter: ModelsEnabledFilter;
+      breadcrumbRoot?: DetailBreadcrumbRoot;
       onEnabledFilterChange: (filter: ModelsEnabledFilter) => void;
+      onDeleted?: () => void;
     };
 
 /**
@@ -647,6 +651,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       await deleteChannel(props.channel.id);
       deleteDialogOpen.set(false);
       toast.success(t("models.channel.deleted", { name }));
+      props.onDeleted?.();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("models.error.deleteChannel"));
     } finally {

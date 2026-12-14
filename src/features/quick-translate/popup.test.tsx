@@ -652,8 +652,9 @@ test("quick popup: startup loads shared presets once without duplicate read on P
   });
 
   expect(presetReadCount).toBe(1);
-  await app.press("id:nav-presets");
-  await app.waitFor("id:presets-page");
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-presets");
+  await app.waitFor("id:presets-section");
   expect(presetReadCount).toBe(1);
   expect(app.texts()).toContain("Default EN to FR");
 
@@ -681,7 +682,8 @@ test("quick popup: startup loads shared presets once without duplicate read on P
     },
   });
   expect(presetReadCount).toBe(2);
-  await failedApp.press("id:nav-presets");
+  await failedApp.press("id:nav-integrations");
+  await failedApp.press("id:integrations-nav-presets");
   await failedApp.waitFor("id:presets-retry-button");
   expect(presetReadCount).toBe(2);
   failPresetsRead = false;

@@ -24,10 +24,9 @@ import { ImageTranslationPage } from "../features/image-translation/page";
 import { createPlatformImageSession, imageHistory } from "../features/image-translation/platform";
 import { imagePreferences } from "../features/image-translation/preferences";
 import type { ImageSessionView } from "../features/image-translation/session";
-import { ModelsPage } from "../features/models/page";
-import { PresetsPage } from "../features/presets/page";
+import { IntegrationsPage, selectIntegrationSection } from "../features/integrations/page";
 import { presetsStore } from "../features/presets/store";
-import { selectSettingsSection, SettingsPage } from "../features/settings/page";
+import { SettingsPage } from "../features/settings/page";
 import type {
   TranslationShortcutBinding,
   TranslationShortcutSettings,
@@ -332,26 +331,29 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
     };
   };
 
-  const navigateTo = (nextPage: SidebarPage) => {
-    if (page() === nextPage) return;
-    const proceed = () => page.set(nextPage);
+  const navigateTo = (nextPage: SidebarPage, afterProceed?: () => void) => {
+    const proceed = () => {
+      afterProceed?.();
+      if (page() !== nextPage) page.set(nextPage);
+    };
+    if (page() === nextPage) {
+      proceed();
+      return;
+    }
     if (activeLeaveGuard && !activeLeaveGuard(proceed)) {
       return;
     }
     proceed();
   };
 
-  const selectModels = () => navigateTo("models");
   const selectDocuments = () => {
     documents.session.refresh();
     navigateTo("document-translation");
   };
   const selectImages = () => navigateTo("image-translation");
-  const selectOcrSettings = () => {
-    selectSettingsSection("ocr");
-    navigateTo("settings");
-  };
-  const selectPresets = () => navigateTo("presets");
+  const selectIntegrations = () => navigateTo("integrations");
+  const selectOcrSettings = () => navigateTo("integrations", () => selectIntegrationSection("ocr"));
+  const selectPresets = () => navigateTo("integrations", () => selectIntegrationSection("presets"));
   const selectSettings = () => navigateTo("settings");
 
   return (
@@ -378,17 +380,11 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
       <View class="flex-1 flex-row">
         <Sidebar
           page={page()}
-          onSelectModels={selectModels}
           onSelectDocuments={selectDocuments}
           onSelectImages={selectImages}
-          onSelectPresets={selectPresets}
+          onSelectIntegrations={selectIntegrations}
           onSelectSettings={selectSettings}
         />
-        <If when={page() === "models"}>
-          <PageSurface testID="models-page" layout="split">
-            <ModelsPage onRegisterLeaveGuard={registerLeaveGuard} />
-          </PageSurface>
-        </If>
         <If when={page() === "document-translation"}>
           <PageSurface testID="document-translation-page">
             <DocumentTranslationPage
@@ -410,22 +406,17 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
             />
           </PageSurface>
         </If>
-        <If when={page() === "presets"}>
-          <PageSurface testID="presets-page" layout="split">
-            <PresetsPage
+        <If when={page() === "integrations"}>
+          <PageSurface testID="integrations-page" layout="split">
+            <IntegrationsPage
+              platformOs={props.platformOs}
               onRegisterLeaveGuard={registerLeaveGuard}
-              onNavigateToModels={selectModels}
             />
           </PageSurface>
         </If>
         <If when={page() === "settings"}>
           <PageSurface testID="settings-page" layout="split">
-            <SettingsPage
-              platformOs={props.platformOs}
-              onNavigateToModels={selectModels}
-              onRegisterLeaveGuard={registerLeaveGuard}
-              shortcuts={props.shortcuts}
-            />
+            <SettingsPage platformOs={props.platformOs} shortcuts={props.shortcuts} />
           </PageSurface>
         </If>
       </View>

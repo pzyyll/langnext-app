@@ -1029,9 +1029,9 @@ test("quick window: closes on unpinned blur, survives blur when pinned, resets p
   await app.waitFor("id:quick-translate-pin");
   await app.type("id:quick-translate-source", "Unfinished draft");
   await app.press("id:quick-translate-pin");
-  await app.press("id:nav-models");
+  await app.press("id:nav-integrations");
   expect(app.window("quick-translate").state()?.visible).toBe(true);
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:integrations-page")).toBe(true);
 
   await app.press("id:quick-translate-close");
   await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
@@ -1070,9 +1070,9 @@ test("desktop: quick window pins, survives focus switch, resets pin on close, an
   await app.press("id:harness-tray-quick-translate");
   await app.waitFor("id:quick-translate-pin");
   await app.press("id:quick-translate-pin");
-  await app.press("id:nav-models");
+  await app.press("id:nav-integrations");
   expect(app.window("quick-translate").state()?.visible).toBe(true);
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:integrations-page")).toBe(true);
 
   await app.press("id:quick-translate-close");
   await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
@@ -2682,7 +2682,7 @@ test("selection feedback: an empty selection shows why and keeps the draft, resu
   expect(app.requests()).toHaveLength(1);
 
   // The pin is unchanged: a press outside the popup does not close it.
-  await app.press("id:nav-models");
+  await app.press("id:nav-integrations");
   expect(app.window("quick-translate").state()?.visible).toBe(true);
 
   const chinese = await open(HARNESS_ENTRY, {
@@ -2719,7 +2719,7 @@ test("selection feedback: an unreadable selection replaces an idle OCR message a
   await app.press(OCR_BUTTON);
   await app.waitFor("id:quick-translate-source-toolbar >> id:quick-translate-ocr-status");
   expect(app.texts()).toContain(
-    "Configure OCR in Settings, or choose another way to get the text.",
+    "Configure OCR in Integrations, or choose another way to get the text.",
   );
 
   await app.keyboard.press(DEFAULT_SELECTION_TRANSLATE_SHORTCUT);
@@ -2958,7 +2958,7 @@ test("selection screenshot recovery: missing OCR setup shows its own feedback wi
   await app.press(recovery);
   await app.waitFor("id:quick-translate-source-toolbar >> id:quick-translate-ocr-status");
   expect(app.texts()).toContain(
-    "Configure OCR in Settings, or choose another way to get the text.",
+    "Configure OCR in Integrations, or choose another way to get the text.",
   );
   expect(app.texts().some((text) => text.includes("ocrCap=0|"))).toBe(true);
   expect(app.requests()).toHaveLength(0);
@@ -3382,7 +3382,7 @@ test("screenshot shortcut: missing OCR setup shows recovery without capturing", 
   await app.keyboard.press(DEFAULT_SCREENSHOT_TRANSLATE_SHORTCUT);
   await app.waitFor("id:quick-translate-ocr-status");
   expect(app.texts()).toContain(
-    "Configure OCR in Settings, or choose another way to get the text.",
+    "Configure OCR in Integrations, or choose another way to get the text.",
   );
   expect(app.texts().some((text) => text.includes("ocrCap=0|"))).toBe(true);
   expect(app.requests()).toHaveLength(0);
@@ -3507,7 +3507,7 @@ test("quick translate: a pasted image without OCR keeps the draft and shows setu
   await app.waitFor("id:quick-translate-ocr-status");
 
   expect(app.texts()).toContain(
-    "Configure OCR in Settings, or choose another way to get the text.",
+    "Configure OCR in Integrations, or choose another way to get the text.",
   );
   expect(hasQuickSource(app, "kept draft")).toBe(true);
   expect(app.requests()).toHaveLength(0);
@@ -3744,7 +3744,7 @@ test("quick ocr: an unsaved service shows recovery and never captures", async ()
   await app.waitFor("id:quick-translate-source-toolbar >> id:quick-translate-ocr-status");
 
   expect(app.texts()).toContain(
-    "Configure OCR in Settings, or choose another way to get the text.",
+    "Configure OCR in Integrations, or choose another way to get the text.",
   );
   expect(app.texts().some((line) => line.includes("ocrCap=0"))).toBe(true);
   expect(hasQuickSource(app, "kept draft")).toBe(true);
@@ -4720,9 +4720,9 @@ test("capability desktop: Automatic language detection uses the saved detector a
   });
 
   // The app-level harness does not load the detection stores, so add the free Google detector
-  // and save the Automatic-target preferences through Settings before opening the popup.
-  await app.press("id:nav-settings");
-  await app.press("id:settings-nav-language-detection");
+  // and save the Automatic-target preferences through Integrations before opening the popup.
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-language-detection");
   await app.waitFor("id:settings-detection-add");
   await app.press("id:settings-detection-add");
   await app.waitFor("id:settings-detection-option-google");

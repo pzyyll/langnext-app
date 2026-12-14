@@ -107,7 +107,7 @@ test("image layout: a text-only mode, a disabled channel, or no channel uploads 
   });
   const basicOutcome = await run(basic);
   expect(basicOutcome).toMatchObject({ status: "unavailable", reason: "position-mode" });
-  expect(String(basicOutcome.message)).toContain("Settings");
+  expect(String(basicOutcome.message)).toContain("Integrations");
   expect(basic.requests()).toHaveLength(0);
 
   const disabled = await open(APP, {

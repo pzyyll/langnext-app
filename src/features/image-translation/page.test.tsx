@@ -274,7 +274,7 @@ test("images page: a text-only Baidu mode and a missing preset point at their se
   await app.waitFor("id:image-drop");
   expect(app.shows("id:image-ocr-setup")).toBe(true);
   expect(app.shows("id:image-open-presets")).toBe(true);
-  expect(app.texts()).toContain("Open OCR Settings");
+  expect(app.texts()).toContain("Open OCR");
   expect(app.texts()).toContain("Manage presets");
 
   await app.press("id:image-paste");

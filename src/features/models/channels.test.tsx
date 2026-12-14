@@ -20,11 +20,11 @@ const APP_ENTRY = "../../../App.tsx";
 const MODELS_DEV_REQUEST = "GET https://models.dev/models.json";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 
-/** Launch opens the documents page; every flow in this file starts on Models. */
+/** Launch opens the documents page; every flow in this file starts on Integrations > Models. */
 async function openModels(options?: Parameters<typeof open>[1]) {
   const app = await open(APP_ENTRY, options);
-  await app.press("id:nav-models");
-  await app.waitFor("id:models-page");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:models-section");
   return app;
 }
 
@@ -60,6 +60,8 @@ test("provider channels: saves an empty OpenAI draft offline", async () => {
     ...viewport,
     storage: app.storage(),
   });
+  await reopened.press("text:OpenAI Direct");
+  await reopened.waitFor("id:provider-editor");
   expect(reopened.shows("id:provider-editor")).toBe(true);
   expect(reopened.texts()).toContain("OpenAI Direct");
   expect(reopened.texts()).toContain("OpenAI Responses");
@@ -91,7 +93,7 @@ test("provider channels: rail subtitle shows the provider, not the API type", as
     }),
   });
 
-  await app.waitFor("id:channels-rail");
+  await app.waitFor("id:channels-list");
   expect(app.shows("id:channel-item-ch-openai >> text:OpenAI")).toBe(true);
   expect(app.shows("id:channel-item-ch-deepseek >> text:DeepSeek")).toBe(true);
   expect(app.shows("id:channel-item-ch-openai >> text:OpenAI Chat Completions")).toBe(false);
@@ -124,6 +126,7 @@ test("provider channels: repeated saved channel switches isolate connection fiel
       credentials: { [openai.id]: "sk-openai" },
     }),
   });
+  await app.press(`id:channel-item-${openai.id}`);
   await app.waitFor("id:model-row-gpt-4o");
   const storageBefore = app.storage();
 
@@ -133,6 +136,8 @@ test("provider channels: repeated saved channel switches isolate connection fiel
     await app.type("id:connection-url-input", "https://unsaved.example.com/v1");
     await app.type("id:connection-token-input", "sk-unsaved");
     await app.type("id:models-search-input", "no-match");
+    await app.press("id:models-breadcrumb-root");
+    await app.waitFor("id:channels-list");
     await app.press(`id:channel-item-${channel.id}`);
     await app.waitUntil(() => app.value("id:connection-url-input") === channel.baseUrl);
 
@@ -158,6 +163,8 @@ test("provider channels: repeated saved channel switches isolate connection fiel
   // A cleared credential must not leave the next channel's field read-only.
   await app.press("id:clear-token-button");
   expect(app.enabled("id:connection-token-input")).toBe(false);
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:channels-list");
   await app.press(`id:channel-item-${deepseek.id}`);
   expect(app.enabled("id:connection-token-input")).toBe(true);
   expect(app.storage()).toEqual(storageBefore);
@@ -174,6 +181,7 @@ test("provider channels: same-channel updates retain pending connection edits", 
       credentials: { [channel.id]: "sk-openai" },
     }),
   });
+  await app.press(`id:channel-item-${channel.id}`);
   await app.waitFor("id:model-row-gpt-4o");
   await app.clear("id:connection-url-input");
   await app.type("id:connection-url-input", "https://unsaved.example.com/v1");
@@ -203,6 +211,7 @@ test("provider channels: saved API key stays masked until revealed and revealing
       credentials: { [channel.id]: "sk-saved-secret-123" },
     }),
   });
+  await app.press(`id:channel-item-${channel.id}`);
   await app.waitFor("id:model-row-gpt-4o");
 
   expect(app.value("id:connection-token-input")).toBe("");
@@ -388,9 +397,10 @@ test("provider channels: picker dismissal keeps selection and proxy URL keeps pr
 
   await app.press("id:add-channel-button");
   await app.waitFor("id:add-channel-dialog");
-  expect(app.shows("id:connection-url-input")).toBe(true);
+  expect(app.shows("id:channels-list")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:add-channel-dialog"));
+  expect(app.shows("id:channels-list")).toBe(true);
   expect(app.texts()).toContain("Saved OpenAI");
   expect(app.shows("id:draft-channel-card")).toBe(false);
 
@@ -663,6 +673,8 @@ test("provider channels: saved channel editor filters model overrides and preser
       credentials: { [channel.id]: "sk-dummy-openai" },
     }),
   });
+  await app.press(`id:channel-item-${channel.id}`);
+  await app.waitFor("id:model-row-gpt-4.1");
 
   expect(app.shows("id:model-row-gpt-4.1 >> text:Default (OpenAI Responses)")).toBe(true);
   expect(app.shows("id:model-row-gpt-4.1-mini >> text:OpenAI Responses")).toBe(true);
@@ -697,6 +709,8 @@ test("provider channels: saved channel editor filters model overrides and preser
     ...viewport,
     storage: app.storage(),
   });
+  await reopened.press(`id:channel-item-${channel.id}`);
+  await reopened.waitFor("id:model-row-gpt-4.1");
   expect(reopened.shows("id:model-row-gpt-4.1 >> text:Default (OpenAI Chat Completions)")).toBe(
     true,
   );
@@ -807,6 +821,8 @@ test("provider channels: dirty saved editor tests and fetches with keep, replace
       },
     },
   });
+  await app.press(`id:channel-item-${channel.id}`);
+  await app.waitFor("id:connection-adapter-select");
 
   await app.press("id:connection-adapter-select");
   await app.waitFor("role:option[OpenAI Responses]");
@@ -866,10 +882,15 @@ test("provider channels: Custom without URL saves locally but rejects network ac
   await app.waitUntil(() => app.storage()[PROVIDERS_STORAGE_KEY] !== undefined);
   expect(app.requests()).toHaveLength(0);
 
+  const customChannel = (
+    JSON.parse(app.storage()[PROVIDERS_STORAGE_KEY]!) as ProviderChannel[]
+  )[0]!;
   const reopened = await openModels({
     ...viewport,
     storage: app.storage(),
   });
+  await reopened.press(`id:channel-item-${customChannel.id}`);
+  await reopened.waitFor("id:connection-url-input");
   expect(reopened.value("id:connection-url-input")).toBe("");
   await reopened.press("id:test-connection-button");
   await reopened.waitUntil(() =>
@@ -907,6 +928,8 @@ test("provider channels: resync preserves one configured model per ID", async ()
       },
     },
   });
+  await app.press(`id:channel-item-${deepseek.id}`);
+  await app.waitFor("id:get-models-button");
 
   await app.press("id:get-models-button");
   await app.waitFor("id:model-row-deepseek-chat");
@@ -1003,6 +1026,8 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
       },
     },
   });
+  await app.press(`id:channel-item-${deepseek.id}`);
+  await app.waitFor("id:get-models-button");
 
   await app.press("id:get-models-button");
   await app.waitFor("id:model-row-deepseek-reasoner");
@@ -1039,6 +1064,7 @@ test("provider channels: resync tracks missing, manual, duplicate IDs, and faile
     ...viewport,
     storage: app.storage(),
   });
+  await reopened.press(`id:channel-item-${deepseek.id}`);
   await reopened.waitFor("id:model-row-deepseek-reasoner");
 
   expect(reopened.count("id:model-row-deepseek-chat")).toBe(1);
@@ -1134,6 +1160,7 @@ test("provider channels: saves manual and fetched draft models locally", async (
     ...viewport,
     storage: app.storage(),
   });
+  await reopened.press("text:DeepSeek Draft");
   await reopened.waitFor("id:model-row-does-not-exist-v9");
 
   expect(reopened.requests()).toHaveLength(0);
@@ -1186,6 +1213,7 @@ test("provider channels: saves draft offline with empty key after network failur
     ...viewport,
     storage: app.storage(),
   });
+  await reopened.press("text:Local Custom");
   await reopened.waitFor("id:model-row-local-gguf");
   expect(reopened.requests()).toHaveLength(0);
   expect(reopened.texts()).toContain("Local Custom");
@@ -1233,7 +1261,7 @@ test("provider channels: channel switch retains draft until discard", async () =
 
   const storageBefore = JSON.stringify(app.storage());
 
-  await app.press("id:channel-item-ch-anthropic");
+  await app.press("id:models-breadcrumb-root");
   await app.waitFor("id:discard-draft-dialog");
 
   await app.press("id:discard-draft-dialog >> role:button[Cancel]");
@@ -1245,13 +1273,16 @@ test("provider channels: channel switch retains draft until discard", async () =
   expect(app.value("id:connection-token-input")).toBe("sk-draft-secret");
   expect(app.shows("id:model-row-draft-local")).toBe(true);
 
-  await app.press("id:channel-item-ch-anthropic");
+  await app.press("id:models-breadcrumb-root");
   await app.waitFor("id:discard-draft-dialog");
   await app.press("id:discard-draft-dialog >> role:button[Discard]");
   await app.waitUntil(() => !app.shows("id:discard-draft-dialog"));
+  await app.waitFor("id:channels-list");
 
   expect(app.shows("id:draft-channel-card")).toBe(false);
   expect(app.texts()).not.toContain("DeepSeek Unsaved");
+  await app.press("id:channel-item-ch-anthropic");
+  await app.waitFor("id:connection-url-input");
   expect(app.value("id:connection-url-input")).toBe("https://api.anthropic.com");
   expect(JSON.stringify(app.storage())).toBe(storageBefore);
 });
@@ -1294,11 +1325,14 @@ test("provider channels: draft Cancel returns to previous channel or empty state
   await appWithChannel.waitFor("id:discard-draft-dialog");
   await appWithChannel.press("id:discard-draft-dialog >> role:button[Discard]");
   await appWithChannel.waitUntil(() => !appWithChannel.shows("id:discard-draft-dialog"));
+  await appWithChannel.waitFor("id:channels-list");
 
   expect(appWithChannel.shows("id:draft-channel-card")).toBe(false);
   expect(appWithChannel.texts()).toContain("OpenAI Main");
-  expect(appWithChannel.value("id:connection-url-input")).toBe("https://api.openai.com/v1");
   expect(JSON.stringify(appWithChannel.storage())).toBe(storageBefore);
+  await appWithChannel.press("id:channel-item-ch-openai");
+  await appWithChannel.waitFor("id:connection-url-input");
+  expect(appWithChannel.value("id:connection-url-input")).toBe("https://api.openai.com/v1");
 
   // Part 2: cancelling a draft started from empty state returns to empty state.
   const emptyApp = await openModels({
@@ -1349,11 +1383,11 @@ test("provider channels: leaving Models waits for discard confirmation", async (
   // Trying to leave Models keeps Models mounted behind the discard dialog.
   await app.press("id:nav-settings");
   await app.waitFor("id:discard-draft-dialog");
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:models-section")).toBe(true);
 
   await app.press("id:discard-draft-dialog >> role:button[Cancel]");
   await app.waitUntil(() => !app.shows("id:discard-draft-dialog"));
-  expect(app.shows("id:models-page")).toBe(true);
+  expect(app.shows("id:models-section")).toBe(true);
   expect(app.value("id:channel-name-input")).toBe("Draft Before Nav");
   expect(app.shows("id:model-row-draft-guard-model")).toBe(true);
 
@@ -1362,17 +1396,17 @@ test("provider channels: leaving Models waits for discard confirmation", async (
   await app.press("id:discard-draft-dialog >> role:button[Discard]");
   await app.waitUntil(() => !app.shows("id:discard-draft-dialog"));
 
-  await app.waitUntil(() => !app.shows("id:models-page"));
+  await app.waitUntil(() => !app.shows("id:models-section"));
   expect(app.texts()).not.toContain("Draft Before Nav");
   expect(JSON.stringify(app.storage())).toBe(storageBefore);
 
   // Returning to Models shows clean state with no active leave guard blocking exit.
-  await app.press("id:nav-models");
-  await app.waitFor("id:models-page");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:models-section");
   expect(app.shows("id:empty-add-channel-button")).toBe(true);
 
   await app.press("id:nav-settings");
-  await app.waitUntil(() => !app.shows("id:models-page"));
+  await app.waitUntil(() => !app.shows("id:models-section"));
   expect(app.shows("id:discard-draft-dialog")).toBe(false);
 });
 
@@ -1397,19 +1431,21 @@ test("provider channels: starting another draft confirms discarding active draft
 
   const storageBefore = JSON.stringify(app.storage());
 
-  await app.press("id:add-channel-button");
+  await app.press("id:integrations-nav-presets");
   await app.waitFor("id:discard-draft-dialog");
   await app.press("id:discard-draft-dialog >> role:button[Cancel]");
   await app.waitUntil(() => !app.shows("id:discard-draft-dialog"));
 
-  expect(app.shows("id:add-channel-dialog")).toBe(false);
+  expect(app.shows("id:models-section")).toBe(true);
   expect(app.value("id:channel-name-input")).toBe("First Draft");
   expect(app.shows("id:model-row-first-draft-model")).toBe(true);
 
-  await app.press("id:add-channel-button");
+  await app.press("id:models-breadcrumb-root");
   await app.waitFor("id:discard-draft-dialog");
   await app.press("id:discard-draft-dialog >> role:button[Discard]");
   await app.waitUntil(() => !app.shows("id:discard-draft-dialog"));
+  await app.waitFor("id:channels-list");
+  await app.press("id:add-channel-button");
   await app.waitFor("id:add-channel-dialog");
 
   await app.press("id:provider-preset-anthropic");
@@ -1516,6 +1552,8 @@ test("provider channels: editing or switching while a sync runs keeps the stored
         }),
     },
   });
+  await app.press("id:channel-item-ch-openai");
+  await app.waitFor("id:get-models-button");
 
   // Editing the connection while a sync runs drops that sync's answer.
   void app.press("id:get-models-button");
@@ -1525,10 +1563,12 @@ test("provider channels: editing or switching while a sync runs keeps the stored
   await app.press("role:option[OpenAI Chat Completions]");
   await app.waitUntil(() => app.enabled("id:get-models-button"));
 
-  // Switching channels while a sync runs drops its answer too.
+  // Leaving the channel while a sync runs drops its answer too.
   void app.press("id:get-models-button");
   await app.waitUntil(() => providerRequests(app).length === 2);
-  void app.press("id:channel-item-ch-anthropic");
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:channels-list");
+  await app.press("id:channel-item-ch-anthropic");
   await app.waitUntil(() => app.value("id:connection-url-input") === "https://api.anthropic.com");
 
   for (const release of releases.splice(0)) {
@@ -1537,6 +1577,8 @@ test("provider channels: editing or switching while a sync runs keeps the stored
   await app.wait(50);
   expect(app.shows("id:model-row-stale-after-switch")).toBe(false);
 
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:channels-list");
   await app.press("id:channel-item-ch-openai");
   await app.waitFor("id:model-row-gpt-4.1");
   expect(app.shows("id:model-row-stale-after-switch")).toBe(false);
@@ -1774,6 +1816,8 @@ test("provider channels: keep, replace, and clear preserve credential isolation 
       },
     },
   });
+  await reopenedKeep.press(`id:channel-item-${created.id}`);
+  await reopenedKeep.waitFor("id:test-connection-button");
   expect(reopenedKeep.storage()[PROVIDERS_STORAGE_KEY]).not.toContain("sk-initial-secret");
   await reopenedKeep.press("id:test-connection-button");
   await reopenedKeep.waitUntil(() => reopenedKeep.requests().length === 1);
@@ -1791,6 +1835,8 @@ test("provider channels: keep, replace, and clear preserve credential isolation 
     ...viewport,
     storage: reopenedKeep.storage(),
   });
+  await reopenedReplace.press(`id:channel-item-${created.id}`);
+  await reopenedReplace.waitFor("id:clear-token-button");
   expect(reopenedReplace.storage()[credentialStorageKey(created.id)]).toBe("sk-rotated-secret");
   expect(reopenedReplace.shows("id:clear-token-button")).toBe(true);
 
@@ -1805,6 +1851,8 @@ test("provider channels: keep, replace, and clear preserve credential isolation 
     ...viewport,
     storage: reopenedReplace.storage(),
   });
+  await reopenedClear.press(`id:channel-item-${created.id}`);
+  await reopenedClear.waitFor("id:provider-editor");
   expect(reopenedClear.storage()[credentialStorageKey(created.id)]).toBeUndefined();
   expect(reopenedClear.shows("id:clear-token-button")).toBe(false);
 });
@@ -1987,6 +2035,8 @@ test("provider channels: toggling or renaming with dirty Connection shows no con
       credentials: { [openai.id]: "sk-oai" },
     }),
   });
+  await app.press(`id:channel-item-${openai.id}`);
+  await app.waitFor("id:connection-url-input");
 
   await app.clear("id:connection-url-input");
   await app.type("id:connection-url-input", "https://proxy.example.com/v1");
@@ -2037,6 +2087,8 @@ test("provider channels: official Pi facts seed capabilities and limits before m
       },
     },
   });
+  await app.press(`id:channel-item-${channel.id}`);
+  await app.waitFor("id:get-models-button");
 
   await app.press("id:get-models-button");
   await app.waitFor("id:model-row-gpt-4.1-mini");
@@ -2072,6 +2124,8 @@ test("provider channels: sync succeeds when the models.dev catalog is unreachabl
       },
     },
   });
+  await app.press(`id:channel-item-${channel.id}`);
+  await app.waitFor("id:get-models-button");
 
   await app.press("id:get-models-button");
   await app.waitFor("id:model-row-alpha-model-v1");
@@ -2108,6 +2162,8 @@ test("provider channels: a manual model inherits models.dev facts without callin
       },
     },
   });
+  await app.press(`id:channel-item-${channel.id}`);
+  await app.waitFor("id:add-model-button");
 
   await app.press("id:add-model-button");
   await app.waitFor("id:add-model-dialog");
@@ -2140,6 +2196,7 @@ test("ai workspace: unknown provider remains visible without requests", async ()
 
   await app.waitFor("id:channel-item-ch-ghost");
   expect(app.texts()).toContain("Legacy Proxy");
+  await app.press("id:channel-item-ch-ghost");
   await app.waitFor("id:unsupported-configuration-alert");
   expect(app.texts()).toContain(
     "This channel uses a provider or API protocol that is not available in this build.",
@@ -2174,6 +2231,7 @@ test("ai workspace: unknown default protocol is corrected with a registered choi
       credentials: { [legacy.id]: "sk-ant-legacy" },
     }),
   });
+  await app.press(`id:channel-item-${legacy.id}`);
 
   await app.waitFor("id:unsupported-configuration-alert");
   expect(app.shows("id:connection-adapter-select")).toBe(true);
@@ -2210,6 +2268,7 @@ test("ai workspace: unknown model override keeps records and blocks only that sa
       credentials: { [channel.id]: "sk-openai" },
     }),
   });
+  await app.press(`id:channel-item-${channel.id}`);
 
   await app.waitFor("id:unsupported-configuration-alert");
   expect(app.texts()).toContain(
@@ -2282,6 +2341,7 @@ test("provider channels: reload and resync preserve inherited, explicit, and uns
       },
     },
   });
+  await app.press(`id:channel-item-${channel.id}`);
 
   await app.waitFor("id:unsupported-configuration-alert");
   expect(app.shows("id:model-row-gpt-4.1 >> text:Default (OpenAI Responses)")).toBe(true);
@@ -2312,6 +2372,7 @@ test("provider channels: reload and resync preserve inherited, explicit, and uns
     ...viewport,
     storage: app.storage(),
   });
+  await reopened.press(`id:channel-item-${channel.id}`);
   await reopened.waitFor("id:unsupported-configuration-alert");
   expect(reopened.shows("id:model-row-gpt-4.1 >> text:Default (OpenAI Chat Completions)")).toBe(
     true,

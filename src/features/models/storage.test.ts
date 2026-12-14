@@ -10,8 +10,8 @@ const viewport = { width: 1040, height: 720, platform: "windows" as const };
 /** Launch opens the documents page; every flow in this file starts on Models. */
 async function openModels(options?: Parameters<typeof open>[1]) {
   const app = await open(APP_ENTRY, options);
-  await app.press("id:nav-models");
-  await app.waitFor("id:models-page");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:models-section");
   return app;
 }
 
@@ -315,6 +315,7 @@ test("provider storage: a failed reasoning level save keeps the dialog draft", a
     },
   );
   const app = await openModels({ ...viewport, storage: mock.backing, modules: mock.modules });
+  await app.press("id:channel-item-ch-openai");
   await app.waitFor("id:model-row-reasoning-model");
   const before = mock.backing[MODELS_STORAGE_KEY];
 

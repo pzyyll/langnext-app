@@ -45,11 +45,20 @@ tray:
   exit: Exit
 nav:
   label: Main navigation
-  models: Models
   documentTranslation: Document translation
   images: Images
-  presets: Presets
+  integrations: Integrations
   settings: Settings
+integrations:
+  title: Integrations
+  navLabel: Integration sections
+  resizeLabel: Resize integrations panel
+  groups:
+    translation: Translation & Models
+    capabilities: Capabilities
+  sections:
+    models: Models
+    presets: Presets
 common:
   ok: OK
   cancel: Cancel
@@ -77,9 +86,6 @@ settings:
   title: Settings
   navLabel: Settings sections
   resizeLabel: Resize settings panel
-  groups:
-    application: Application
-    integrations: Integrations
   sections:
     general: General
     appearance: Appearance
@@ -592,7 +598,7 @@ ocr:
     instruction: Drag to select · Tab switches display · Space and Enter confirm · Esc cancels
     instructionMacos: Drag to select · Esc cancels
   failure:
-    unconfigured: Configure OCR in Settings, or choose another way to get the text.
+    unconfigured: Configure OCR in Integrations, or choose another way to get the text.
     invalidImage: The captured image could not be read. Select the area again.
     imageTooLarge: The selected area is too large. Select a smaller area.
     imageTooSmall: The selected area is too small. Select a larger area.
@@ -607,7 +613,7 @@ ocr:
     noText: No text was found in the selected area.
     timeout: OCR timed out. Try again.
     paddleUnsupported: On-device recognition needs Windows or macOS.
-    paddleUnavailable: PaddleOCR needs the local model downloaded in Settings.
+    paddleUnavailable: PaddleOCR needs the local model downloaded in Integrations.
     paddleBusy: PaddleOCR is busy. Try again.
     paddleFailed: PaddleOCR failed. Try again.
     malformedAnswer: The OCR model returned an unreadable answer. Try again.
@@ -662,7 +668,7 @@ dictionary:
   resizeDrawer: Resize dictionary panel
   notFound: 'No entry found for "%{term}".'
   error:
-    unconfigured: Configure a dictionary model in Settings.
+    unconfigured: Configure a dictionary model in Integrations.
     unsupported: This dictionary channel does not support the request.
     auth: Check the dictionary model's API key.
     rate_limit: Dictionary requests hit a rate limit.
@@ -673,6 +679,7 @@ dictionary:
     unknown: Dictionary lookup failed.
 models:
   title: Models
+  breadcrumbLabel: Models navigation
   channel:
     provider: Provider
     displayNamePlaceholder: e.g. OpenAI Main
@@ -704,7 +711,9 @@ models:
     reorderFailed: Could not reorder channels
     moveUp: Move %{name} up
     moveDown: Move %{name} down
-    resizeLabel: Resize channels panel
+    modelsSummary: "%{enabled} / %{total} models enabled"
+    enableLabel: Enable %{name}
+    configureLabel: Configure %{name}
   preset:
     openai: OpenAI
     gemini: Google Gemini
@@ -929,6 +938,7 @@ presets:
     userTemplateTextDuplicate: User prompt must contain {{text}} only once.
     defaultTemplateInvalid: Default prompt template must exist in this preset.
   title: Presets
+  breadcrumbLabel: Presets navigation
   list:
     title: Presets
     empty: No presets yet
@@ -942,7 +952,8 @@ presets:
     disabled: Disabled
     modelSummaryWithFallbacks: "%{primary} · +%{count}"
     noModel: No model selected
-    resizeLabel: Resize presets panel
+    enableLabel: Enable %{name}
+    configureLabel: Configure %{name}
   action:
     add: Add Preset
     delete: Delete Preset
@@ -1145,14 +1156,14 @@ quickTranslate:
   showPlainText: Show results as plain text
   speak: Read aloud
   speakBackTranslation: Read back-translation aloud
-  speakOff: Turn on text-to-speech in Settings.
+  speakOff: Turn on text-to-speech in Integrations.
   speakUnsupportedAzure: This language has no Azure Speech voice.
   speakTooLongAzure: Shorten the text. This app sends at most 5,000 bytes to Azure.
   speakInvalidText: This text contains characters Azure Speech cannot read.
   speakChooseSource: Choose a source language.
   speakUnsupported: This language has no Google Cloud TTS voice.
-  speakVoiceUnavailable: The saved voice for this language is no longer available. Choose another voice in Settings.
-  speakVoiceNeedsSettings: No voice for this language is in the chosen Google voice family. Choose a voice in Settings.
+  speakVoiceUnavailable: The saved voice for this language is no longer available. Choose another voice in Integrations.
+  speakVoiceNeedsSettings: No voice for this language is in the chosen Google voice family. Choose a voice in Integrations.
   speakTooLong: Shorten the text. Google accepts at most 5,000 bytes.
   speakPlayback: Could not play the audio. Try again.
   copy: Copy
@@ -1162,7 +1173,7 @@ quickTranslate:
   ankiAdded: Added to Anki
   addToDestination: "Add to %{destination}"
   addedToDestination: "Added to %{destination}"
-  collectUnavailable: Choose a Wordbook destination in Settings before adding entries.
+  collectUnavailable: Choose a Wordbook destination in Integrations before adding entries.
   collectNotCurrent: The entry or its destination changed. Try again.
   ankiError:
     unreachable: Start Anki Desktop and check that AnkiConnect is enabled.
@@ -1425,9 +1436,9 @@ imageTranslation:
     translate: Translation
     compose: Composition
   failures:
-    noOcr: Configure PaddleOCR or Baidu OCR in Settings.
-    ocrDisabled: Turn on the selected OCR channel in Settings.
-    positionMode: Baidu OCR needs General or Accurate in Settings to return line positions.
+    noOcr: Configure PaddleOCR or Baidu OCR in Integrations.
+    ocrDisabled: Turn on the selected OCR channel in Integrations.
+    positionMode: Baidu OCR needs General or Accurate in Integrations to return line positions.
     ocr: The text in this image could not be recognized. Try another image.
     noText: No text was found in this image. Try another image.
     noPreset: Add a translation preset before translating an image.
@@ -1459,7 +1470,7 @@ imageTranslation:
     view: View comparison
     unavailable: This comparison is no longer available.
   setup:
-    openOcr: Open OCR Settings
+    openOcr: Open OCR
     openPresets: Manage presets
 agent:
   probe:

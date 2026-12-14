@@ -1,5 +1,4 @@
 import { expect, open, test } from "nsh/test";
-import { SPLIT_RAIL_STORAGE_KEYS } from "../../components/layout/split-rail";
 import { credentialStorageKey, MODELS_STORAGE_KEY, PROVIDERS_STORAGE_KEY } from "./store";
 import { startDraftFromEmptyState } from "./__tests__/fixtures";
 import type { ProviderChannel } from "../../modules/ai/contracts/channel";
@@ -9,11 +8,11 @@ const APP_ENTRY = "../../../App.tsx";
 
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 
-/** Launch opens the documents page; every flow in this file starts on Models. */
+/** Launch opens the documents page; every flow in this file starts on Integrations > Models. */
 async function openModels(options?: Parameters<typeof open>[1]) {
   const app = await open(APP_ENTRY, options);
-  await app.press("id:nav-models");
-  await app.waitFor("id:models-page");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:models-section");
   return app;
 }
 
@@ -186,6 +185,8 @@ test("supports inline rename, channel toggle, dirty guard, cancel/save, and toke
     ...viewport,
     storage: seededStorage(),
   });
+  await app.press("id:channel-item-ch-openai");
+  await app.waitFor("id:provider-editor");
 
   await app.press("id:rename-channel-button");
   await app.waitFor("id:rename-channel-input");
@@ -224,9 +225,6 @@ test("reorders channels and deletes a channel with its models and credentials", 
     storage: seededStorage(),
   });
 
-  await app.press("id:channel-item-ch-claude");
-  expect(app.texts()).toContain("Claude Team");
-
   // The reorder grip stays hidden until the row is hovered.
   await app.hover("id:add-channel-button");
   expect(app.viewStyle("id:channel-grip-ch-claude")?.opacity).toBe(0);
@@ -243,10 +241,15 @@ test("reorders channels and deletes a channel with its models and credentials", 
   const reordered = JSON.parse(app.storage()[PROVIDERS_STORAGE_KEY]!) as ProviderChannel[];
   expect(reordered[1]!.id).toBe("ch-openai");
 
+  await app.press("id:channel-item-ch-claude");
+  await app.waitFor("id:provider-editor");
+  expect(app.texts()).toContain("Claude Team");
+
   await app.press("id:delete-channel-button");
   await app.waitFor("id:delete-channel-dialog");
   await app.press("role:button[Delete]");
   await app.waitUntil(() => !app.shows("id:delete-channel-dialog"));
+  await app.waitFor("id:channels-list");
 
   const remaining = JSON.parse(app.storage()[PROVIDERS_STORAGE_KEY]!) as ProviderChannel[];
   expect(remaining).toHaveLength(1);
@@ -340,6 +343,8 @@ test("tests connection and syncs remote models while preserving overrides and ma
       },
     },
   });
+  await app.press("id:channel-item-ch-openai");
+  await app.waitFor("id:test-connection-button");
 
   await app.press("id:test-connection-button");
   await app.waitUntil(() => app.texts().some((t) => t.includes("2 models reachable")));
@@ -411,6 +416,8 @@ test("records normalized sync errors without losing existing models", async () =
       },
     },
   });
+  await app.press("id:channel-item-ch-openai");
+  await app.waitFor("id:provider-editor");
 
   await app.press("id:get-models-button");
   await app.waitUntil(() =>
@@ -427,6 +434,8 @@ test("adds manual models, configures model overrides, searches, persists filter,
       "GET https://models.dev/models.json": { status: 200, body: {} },
     },
   });
+  await app.press("id:channel-item-ch-openai");
+  await app.waitFor("id:provider-editor");
 
   await app.press("id:add-model-button");
   await app.waitFor("id:add-model-dialog");
@@ -468,6 +477,8 @@ test("adds manual models, configures model overrides, searches, persists filter,
     ...viewport,
     storage: app.storage(),
   });
+  await reopened.press("id:channel-item-ch-openai");
+  await reopened.waitFor("id:provider-editor");
   expect(reopened.shows("id:model-row-legacy-gpt")).toBe(true);
   expect(reopened.shows("id:model-row-gpt-4o")).toBe(false);
 
@@ -490,55 +501,53 @@ test("renders cleanly at the minimum viewport in dark mode with reduced motion",
     storage: seededStorage(),
   });
 
-  expect(app.shows("id:models-page")).toBe(true);
-  expect(app.shows("id:channels-rail")).toBe(true);
-  expect(app.shows("id:provider-editor")).toBe(true);
+  expect(app.shows("id:models-section")).toBe(true);
+  expect(app.shows("id:channels-list")).toBe(true);
+  expect(app.shows("id:provider-editor")).toBe(false);
+
+  await app.press("id:channel-item-ch-openai");
+  await app.waitFor("id:provider-editor");
+  expect(app.shows("id:models-breadcrumb")).toBe(true);
   expect(app.shows("id:model-row-gpt-4o")).toBe(true);
 
   await app.press("id:toggle-model-legacy-gpt");
   const updated = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
   expect(updated.find((m) => m.modelKey === "legacy-gpt")?.enabled).toBe(true);
+
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:channels-list");
+  expect(app.shows("id:provider-editor")).toBe(false);
 });
 
-test("resizes the channels split divider and persists width across page switches and restarts", async () => {
+test("toggles a channel inline on the list and restores row focus via breadcrumb", async () => {
   const app = await openModels({
     ...viewport,
+    platform: "linux",
     storage: seededStorage(),
   });
 
-  await app.waitFor("id:channels-rail");
-  await app.waitFor("label:Resize channels panel");
+  await app.press("id:channel-toggle-ch-claude");
+  await app.waitUntil(
+    () =>
+      (JSON.parse(app.storage()[PROVIDERS_STORAGE_KEY]!) as ProviderChannel[]).find(
+        (ch) => ch.id === "ch-claude",
+      )?.enabled === true,
+  );
+  expect(app.shows("id:channels-list")).toBe(true);
+  expect(app.shows("id:provider-editor")).toBe(false);
 
-  await app.drag("label:Resize channels panel", { x: 80 });
-  await app.waitUntil(() => Boolean(app.storage()[SPLIT_RAIL_STORAGE_KEYS.models]));
-  const widened = Number(app.storage()[SPLIT_RAIL_STORAGE_KEYS.models]);
-  expect(widened).toBeGreaterThan(240);
-  expect(widened).toBeLessThanOrEqual(360);
+  await app.press("id:channel-item-ch-claude");
+  await app.waitFor("id:models-breadcrumb");
+  await app.waitFor("id:provider-editor");
 
-  await app.drag("label:Resize channels panel", { x: -120 });
-  await app.waitUntil(() => Number(app.storage()[SPLIT_RAIL_STORAGE_KEYS.models]) < widened);
-  const narrowed = Number(app.storage()[SPLIT_RAIL_STORAGE_KEYS.models]);
-  expect(narrowed).toBeGreaterThanOrEqual(180);
-  expect(narrowed).toBeLessThan(widened);
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:channels-list");
+  expect(app.shows("id:provider-editor")).toBe(false);
 
-  // Switching pages and reopening keeps the dragged width and preserves the presets page independently.
-  await app.press("id:nav-settings");
-  await app.press("id:nav-models");
-  await app.waitFor("id:channels-rail");
-  expect(app.storage()[SPLIT_RAIL_STORAGE_KEYS.models]).toBe(String(narrowed));
-  expect(app.storage()[SPLIT_RAIL_STORAGE_KEYS.presets]).toBeUndefined();
-
-  const reopened = await openModels({
-    ...viewport,
-    storage: app.storage(),
-  });
-  await reopened.waitFor("id:channels-rail");
-  expect(reopened.storage()[SPLIT_RAIL_STORAGE_KEYS.models]).toBe(String(narrowed));
-
-  // Minimum viewport still shows both panes without error.
-  await reopened.setViewport(720, 520);
-  expect(reopened.shows("id:channels-rail")).toBe(true);
-  expect(reopened.shows("id:provider-editor")).toBe(true);
+  // Returning via breadcrumb restores focus to the opened channel row.
+  await app.keyboard.press("enter");
+  await app.waitFor("id:provider-editor");
+  expect(app.texts()).toContain("Claude Team");
 });
 
 test("model editor: custom reasoning levels round-trip, stay editable, and leave the Pi snapshot intact", async () => {
@@ -557,6 +566,8 @@ test("model editor: custom reasoning levels round-trip, stay editable, and leave
   };
   const models = sampleModels().map((model) => (model.id === "m-existing" ? reasoning : model));
   const app = await openModels({ ...viewport, storage: seededStorage(channels, models) });
+  await app.press("id:channel-item-ch-openai");
+  await app.waitFor("id:configure-model-gpt-4o");
 
   await app.press("id:configure-model-gpt-4o");
   await app.waitFor("id:edit-model-dialog");
@@ -626,6 +637,8 @@ test("model editor: custom reasoning levels round-trip, stay editable, and leave
   });
 
   const restarted = await openModels({ ...viewport, storage: app.storage() });
+  await restarted.press("id:channel-item-ch-openai");
+  await restarted.waitFor("id:configure-model-gpt-4o");
   await restarted.press("id:configure-model-gpt-4o");
   await restarted.waitFor("id:edit-model-dialog");
   expect(restarted.shows("id:edit-model-thinking-levels-table")).toBe(false);
@@ -655,6 +668,8 @@ test("model editor: reasoning rows validate, exhaustion disables adding, and del
       : model,
   );
   const app = await openModels({ ...viewport, storage: seededStorage(channels, models) });
+  await app.press("id:channel-item-ch-openai");
+  await app.waitFor("id:configure-model-custom-local");
 
   await app.press("id:configure-model-custom-local");
   await app.waitFor("id:edit-model-dialog");
@@ -763,6 +778,7 @@ test("model editor: a channel draft keeps custom reasoning edits until the chann
   expect(saved.customThinkingLevelMap).toEqual({ high: "high" });
 
   const restarted = await openModels({ ...viewport, storage: app.storage() });
+  await restarted.press("text:Draft Reasoner");
   await restarted.waitFor("id:model-row-draft-reasoner");
   await restarted.press("id:configure-model-draft-reasoner");
   await restarted.waitFor("id:edit-model-dialog");
@@ -774,6 +790,8 @@ test("model editor: a channel draft keeps custom reasoning edits until the chann
 test("model editor: uncataloged manual model (reasoning=false) persists custom levels without mutating built-in snapshot", async () => {
   // Start from a genuinely uncataloged manual model (reasoning: false, thinkingLevels: []).
   const app = await openModels({ ...viewport, storage: seededStorage() });
+  await app.press("id:channel-item-ch-openai");
+  await app.waitFor("id:configure-model-custom-local");
 
   await app.press("id:configure-model-custom-local");
   await app.waitFor("id:edit-model-dialog");
@@ -800,6 +818,8 @@ test("model editor: uncataloged manual model (reasoning=false) persists custom l
 
   // Reopen, verify table shows Medium -> high, then toggle customization OFF.
   const reopened = await openModels({ ...viewport, storage: app.storage() });
+  await reopened.press("id:channel-item-ch-openai");
+  await reopened.waitFor("id:configure-model-custom-local");
   await reopened.press("id:configure-model-custom-local");
   await reopened.waitFor("id:edit-model-dialog");
   expect(reopened.shows("id:edit-model-thinking-levels-table")).toBe(true);
@@ -922,6 +942,8 @@ test("model editor: validates thinking level values per protocol, focuses invali
     "models.v2.credentials.ch-gw": "sk-gw",
   };
   const app = await openModels({ ...viewport, storage });
+  await app.press("id:channel-item-ch-resp");
+  await app.waitFor("id:configure-model-gpt-5.2");
 
   // 1. Fixed enum model (OpenAI Responses gpt-5.2): rejects syntactically valid "bogus", preserves draft, focuses row, then accepts "high".
   await app.press("id:configure-model-gpt-5.2");
@@ -941,7 +963,9 @@ test("model editor: validates thinking level values per protocol, focuses invali
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
 
   // 2. Budget & fixed-toggle model (Anthropic claude-haiku-4-5): rejects non-numeric budget "high" and unsupported off "bogus".
-  await app.press("text:Claude Team");
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:channels-list");
+  await app.press("id:channel-item-ch-claude");
   await app.waitFor("id:configure-model-claude-haiku-4-5");
   await app.press("id:configure-model-claude-haiku-4-5");
   await app.waitFor("id:edit-model-dialog");
@@ -964,7 +988,9 @@ test("model editor: validates thinking level values per protocol, focuses invali
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
 
   // 3. Unsaved API switch inside EditModelDialog: numeric budget "4096" fails on Gemini Interactions, passes after switching API Type to Google GenerateContent.
-  await app.press("text:Gemini");
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:channels-list");
+  await app.press("id:channel-item-ch-gem");
   await app.waitFor("id:configure-model-gemini-2.5-flash");
   await app.press("id:configure-model-gemini-2.5-flash");
   await app.waitFor("id:edit-model-dialog");
@@ -984,7 +1010,9 @@ test("model editor: validates thinking level values per protocol, focuses invali
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
 
   // 4. Custom OpenAI-compatible gateway keeps open string values (does not enforce one vendor's enum).
-  await app.press("text:Custom Gateway");
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:channels-list");
+  await app.press("id:channel-item-ch-gw");
   await app.waitFor("id:configure-model-vendor-reasoner");
   await app.press("id:configure-model-vendor-reasoner");
   await app.waitFor("id:edit-model-dialog");
@@ -1035,6 +1063,8 @@ test("model editor: an unsaved DeepSeek Messages override previews the saved fla
   const storage = seededStorage([channel], [model]);
   storage[credentialStorageKey(channel.id)] = "sk-ds";
   const app = await openModels({ ...viewport, storage });
+  await app.press("id:channel-item-ch-ds-preview");
+  await app.waitFor("id:configure-model-deepseek-flash");
 
   await app.press("id:configure-model-deepseek-flash");
   await app.waitFor("id:edit-model-dialog");
@@ -1107,6 +1137,8 @@ test("model editor: extended rows cannot save an empty native mapping", async ()
 
   // A restored native empty low row becomes xhigh: the old native flag must not survive.
   const switched = await openModels({ ...viewport, storage: seed({ low: "" }) });
+  await switched.press("id:channel-item-ch-extended");
+  await switched.waitFor("id:configure-model-extended-reasoner");
   await switched.press("id:configure-model-extended-reasoner");
   await switched.waitFor("id:edit-model-dialog");
   await switched.waitFor("id:edit-model-thinking-level-row-low");
@@ -1125,6 +1157,8 @@ test("model editor: extended rows cannot save an empty native mapping", async ()
 
   // A historical empty max row stays visible for repair but cannot save as native.
   const repaired = await openModels({ ...viewport, storage: seed({ max: "" }) });
+  await repaired.press("id:channel-item-ch-extended");
+  await repaired.waitFor("id:configure-model-extended-reasoner");
   await repaired.press("id:configure-model-extended-reasoner");
   await repaired.waitFor("id:edit-model-dialog");
   await repaired.waitFor("id:edit-model-thinking-level-row-max");
@@ -1224,6 +1258,8 @@ test("model editor: official OpenAI Chat checks model constraints across unsaved
   storage[credentialStorageKey("ch-openai-chat")] = "sk-openai";
   storage[credentialStorageKey("ch-openai-chat-custom")] = "sk-openai";
   const app = await openModels({ ...viewport, storage });
+  await app.press("id:channel-item-ch-openai-resp");
+  await app.waitFor("id:configure-model-gpt-5.2");
 
   // 1. Switch gpt-5.2 unsaved API to Chat: high -> max blocks save with row error; high -> xhigh saves & reloads.
   await app.press("id:configure-model-gpt-5.2");
@@ -1269,7 +1305,9 @@ test("model editor: official OpenAI Chat checks model constraints across unsaved
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
 
   // 3. Official OpenAI Chat gpt-4o cannot offer levels or obtain off via custom table.
-  await app.press("text:OpenAI Official Chat");
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:channels-list");
+  await app.press("id:channel-item-ch-openai-chat");
   await app.waitFor("id:configure-model-gpt-4o");
   await app.press("id:configure-model-gpt-4o");
   await app.waitFor("id:edit-model-dialog");
@@ -1279,7 +1317,9 @@ test("model editor: official OpenAI Chat checks model constraints across unsaved
   await app.press("id:edit-model-dialog >> role:button[Cancel]");
   await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
 
-  await app.press("text:OpenAI Chat Custom");
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:channels-list");
+  await app.press("id:channel-item-ch-openai-chat-custom");
   await app.waitFor("id:configure-model-gpt-4o");
   await app.press("id:configure-model-gpt-4o");
   await app.waitFor("id:edit-model-dialog");
@@ -1292,6 +1332,8 @@ test("model editor: official OpenAI Chat checks model constraints across unsaved
 
   // Reload confirms gpt-5.2 and repaired gpt-5 persisted with Chat constraints.
   const reopened = await openModels({ ...viewport, storage: app.storage() });
+  await reopened.press("id:channel-item-ch-openai-resp");
+  await reopened.waitFor("id:configure-model-gpt-5.2");
   await reopened.press("id:configure-model-gpt-5.2");
   await reopened.waitFor("id:edit-model-dialog");
   expect(reopened.value("id:edit-model-thinking-level-value-high")).toBe("xhigh");
@@ -1352,6 +1394,7 @@ test("models: configuring a legacy stored model without thinking fields opens wi
     },
   });
 
+  await app.press("id:channel-item-ch-deepseek-legacy");
   await app.waitFor("id:configure-model-deepseek-flash");
   await app.press("id:configure-model-deepseek-flash");
   await app.waitFor("id:edit-model-dialog");
@@ -1372,8 +1415,8 @@ test("models: builtin discovery gets bundled chat models with zero HTTP in draft
     storage: { "settings.language": "en" },
     network: {},
   });
-  await app.press("id:nav-models");
-  await app.waitFor("id:models-page");
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:models-section");
 
   await startDraftFromEmptyState(app, "example:builtin");
 
@@ -1460,6 +1503,7 @@ test("models: remote discovery failure preserves prior models and records sync e
     },
   });
 
+  await app.press("id:channel-item-ch-remote-fail");
   await app.waitFor("id:model-row-gpt-4o");
   expect(app.shows("id:test-connection-button")).toBe(true);
   expect(app.texts()).toContain("Get models");
@@ -1547,6 +1591,7 @@ test("models: OpenCode Go gets built-in models with native APIs at zero HTTP and
     storage: app.storage(),
     network: {},
   });
+  await reopened.press("text:OpenCode Go");
   await reopened.waitFor("id:model-row-minimax-m3");
   expect(reopened.shows("id:model-row-minimax-m3 >> text:MiniMax Custom")).toBe(true);
   expect(reopened.shows("id:model-row-minimax-m3 >> text:OpenAI Chat Completions")).toBe(true);

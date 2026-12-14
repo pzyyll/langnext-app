@@ -1589,3 +1589,33 @@ test("presets store: skips stored presets with malformed thinking levels", async
   expect(store.status()).toEqual({ kind: "ready", skippedCount: 2 });
   expect(store.records()).toEqual([valid]);
 });
+
+test("presets store: toggles enabled state without touching engine or credentials", async () => {
+  const mem = createMemoryStorage();
+  const choices = (): ModelChoiceId[] => [{ id: "m-1" }];
+  const store = createPresetsStore(mem.storage, choices);
+  await store.load();
+
+  const saved = await store.save(makeDeepLInput({ name: "DeepL" }));
+  const ref = deeplRef(saved);
+  const setCallsBeforeToggle = mem.getSetCalls();
+
+  const disabled = await store.setEnabled(saved.id, false);
+  expect(disabled.enabled).toBe(false);
+  expect(disabled.engine).toEqual(saved.engine);
+  expect(store.records()).toEqual([disabled]);
+  expect(mem.getSetCalls()).toBe(setCallsBeforeToggle + 1);
+  expect(mem.backing[deepLCredentialStorageKey(ref)]).toBe("deepl-key:fx");
+
+  // Setting the same enabled state is a no-op.
+  expect(await store.setEnabled(saved.id, false)).toEqual(disabled);
+  expect(mem.getSetCalls()).toBe(setCallsBeforeToggle + 1);
+
+  await expect(store.setEnabled("missing-id", true)).rejects.toMatchObject({ key: "not_found" });
+
+  mem.setSetError(new Error("DISK_FULL"));
+  await expect(store.setEnabled(saved.id, true)).rejects.toMatchObject({
+    key: "storage_write_failed",
+  });
+  expect(store.records()[0]!.enabled).toBe(false);
+});
