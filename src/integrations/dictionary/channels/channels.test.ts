@@ -4,6 +4,7 @@ import type {
   HostModels,
   HostServices,
 } from "../../../framework/integrations";
+import type { ModelFacts } from "../../../modules/ai/contracts/model";
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import { createLogger } from "../../../services/log";
 import { setLocale } from "nsh/i18n";
@@ -22,7 +23,12 @@ const SAMPLE_CONNECTION = {
 };
 
 function makeBinding(config: Partial<AiDictionaryConfig>, enabled = true) {
-  const filled: AiDictionaryConfig = { modelIds: config.modelIds ?? [] };
+  const filled: AiDictionaryConfig = {
+    modelIds: config.modelIds ?? [],
+    ...(config.thinkingLevelsByModelId !== undefined
+      ? { thinkingLevelsByModelId: config.thinkingLevelsByModelId }
+      : {}),
+  };
   return {
     enabled,
     configured: (filled.modelIds[0] ?? "").trim().length > 0,
@@ -573,4 +579,86 @@ test("dictionary channel: forwards the resolved channel maxTokens on the prompt 
   expect(result.kind).toBe("entry");
   expect(seenRequests).toHaveLength(1);
   expect(seenRequests[0]!.maxOutputTokens).toBe(393_216);
+});
+
+test("dictionary channel: parses, sanitizes, and forwards per-model thinking levels across fallback", async () => {
+  expect(
+    aiDictionaryChannel.config.parse({
+      modelIds: ["m-ready", "m-backup"],
+      thinkingLevelsByModelId: { "m-ready": "medium", "m-backup": "high", "m-gone": "low" },
+    }),
+  ).toEqual({
+    modelIds: ["m-ready", "m-backup"],
+    thinkingLevelsByModelId: { "m-ready": "medium", "m-backup": "high" },
+  });
+  expect(
+    aiDictionaryChannel.config.parse({
+      modelIds: ["m-ready"],
+      thinkingLevelsByModelId: { "m-gone": "low" },
+    }),
+  ).toEqual({ modelIds: ["m-ready"] });
+  expect(
+    aiDictionaryChannel.config.parse({
+      modelIds: ["m-ready"],
+      thinkingLevelsByModelId: { "m-ready": "turbo" },
+    }),
+  ).toBeNull();
+
+  const sanitized = aiDictionaryChannel.sanitizeForSave!({
+    config: {
+      modelIds: ["m-ready", "m-backup"],
+      thinkingLevelsByModelId: { "m-ready": "high", "m-backup": "low" },
+    },
+    credentialDraft: {},
+    savedBinding: makeBinding({ modelIds: [] }),
+    credentialReadable: false,
+    resolveModelThinkingLevels: (modelId) =>
+      modelId === "m-ready"
+        ? { known: true, levels: ["low"] }
+        : { known: true, levels: ["low", "high"] },
+  });
+  expect(sanitized).toEqual({
+    modelIds: ["m-ready", "m-backup"],
+    thinkingLevelsByModelId: { "m-backup": "low" },
+  });
+
+  const makeFacts = (levels: readonly ("off" | "low" | "medium" | "high")[]): ModelFacts => ({
+    capabilities: { text: true, image: false, pdf: false, video: false },
+    contextLimit: null,
+    maxTokens: null,
+    reasoning: levels.length > 0,
+    thinkingLevels: [...levels],
+    thinkingLevelMap: null,
+  });
+  const seen: Array<{ modelId: string; thinkingLevel: string | undefined }> = [];
+  const host = makeHost({
+    resolveSaved: async (modelId) => ({
+      ok: true,
+      modelId,
+      modelKey: `key-${modelId}`,
+      facts: modelId === "m-ready" ? makeFacts(["low"]) : makeFacts(["medium", "high"]),
+      connection: SAMPLE_CONNECTION,
+    }),
+    generateText: async (_connection, request) => {
+      seen.push({ modelId: request.modelId, thinkingLevel: request.thinkingLevel });
+      if (request.modelId === "key-m-ready") {
+        throw new ProviderProtocolError("rate_limited", "429", 429);
+      }
+      return VALID_ENTRY_TEXT;
+    },
+  });
+
+  const result = await aiDictionaryChannel.execute(
+    makeBinding({
+      modelIds: ["m-ready", "m-backup"],
+      thinkingLevelsByModelId: { "m-ready": "high", "m-backup": "medium" },
+    }),
+    SAMPLE_INPUT,
+    host,
+  );
+  expect(result.kind).toBe("entry");
+  expect(seen).toEqual([
+    { modelId: "key-m-ready", thinkingLevel: undefined },
+    { modelId: "key-m-backup", thinkingLevel: "medium" },
+  ]);
 });

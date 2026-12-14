@@ -8,6 +8,7 @@ import type {
   ModelConnectionRoute,
   ResolvedModelRoute,
 } from "../../../framework/integrations";
+import type { ModelFacts } from "../../../modules/ai/contracts/model";
 import type { FetchLike } from "../../../services/http";
 import type { Logger } from "../../../services/log";
 import { detectChannelDefinitions } from "../index";
@@ -36,13 +37,14 @@ function binding<C>(config: C, credentialRef: string | null = null): ChannelBind
 
 interface GenerationCall {
   connection: ModelConnectionRoute;
-  request: { modelId: string; system: string; user: string };
+  request: { modelId: string; system: string; user: string; thinkingLevel?: string };
 }
 
 function hostWithModels(
   options: {
     unavailable?: boolean;
     unavailableIds?: readonly string[];
+    factsById?: Record<string, ModelFacts>;
     respond?: () => string;
     responseError?: Error;
     generateText?: HostModels["generateText"];
@@ -58,7 +60,14 @@ function hostWithModels(
         if (options.unavailable === true || options.unavailableIds?.includes(modelId) === true) {
           return { ok: false, reason: "Model unavailable" };
         }
-        return { ok: true, modelId, modelKey: `key-${modelId}`, connection: CONNECTION };
+        const facts = options.factsById?.[modelId];
+        return {
+          ok: true,
+          modelId,
+          modelKey: `key-${modelId}`,
+          ...(facts ? { facts } : {}),
+          connection: { ...CONNECTION, ...(facts ? { facts } : {}) },
+        };
       },
       generateText:
         options.generateText ??
@@ -672,4 +681,87 @@ test("detect channel: forwards resolved channel maxTokens as maxOutputTokens", a
   );
   expect(result).toBe("en");
   expect(seenMaxTokens).toEqual([393_216]);
+});
+
+test("detect channel: parses, sanitizes, and forwards per-model thinking levels across fallback", async () => {
+  expect(
+    aiDetectionDefinition.config.parse({
+      modelIds: ["m-1", "m-2"],
+      thinkingLevelsByModelId: { "m-1": "high", "m-2": "low", "m-orphan": "medium" },
+    }),
+  ).toEqual({
+    modelIds: ["m-1", "m-2"],
+    thinkingLevelsByModelId: { "m-1": "high", "m-2": "low" },
+  });
+  expect(
+    aiDetectionDefinition.config.parse({
+      modelIds: ["m-1"],
+      thinkingLevelsByModelId: { "m-orphan": "high" },
+    }),
+  ).toEqual({ modelIds: ["m-1"] });
+  for (const invalid of [
+    { modelIds: ["m-1"], thinkingLevelsByModelId: "high" },
+    { modelIds: ["m-1"], thinkingLevelsByModelId: { "": "high" } },
+    { modelIds: ["m-1"], thinkingLevelsByModelId: { "m-1": "extreme" } },
+  ]) {
+    expect(aiDetectionDefinition.config.parse(invalid)).toBeNull();
+  }
+
+  const sanitized = aiDetectionDefinition.sanitizeForSave!({
+    config: {
+      modelIds: ["m-1", "m-2", "m-gone"],
+      thinkingLevelsByModelId: { "m-1": "max", "m-2": "low", "m-gone": "medium" },
+    },
+    credentialDraft: {},
+    savedBinding: binding({ modelIds: [] }),
+    credentialReadable: false,
+    resolveModelThinkingLevels: (modelId) => {
+      if (modelId === "m-1") return { known: true, levels: ["low", "high"] };
+      if (modelId === "m-2") return { known: true, levels: ["low", "high"] };
+      return { known: false, levels: [] };
+    },
+  });
+  expect(sanitized).toEqual({
+    modelIds: ["m-1", "m-2", "m-gone"],
+    thinkingLevelsByModelId: { "m-2": "low", "m-gone": "medium" },
+  });
+
+  const makeFacts = (levels: readonly ("off" | "low" | "medium" | "high")[]): ModelFacts => ({
+    capabilities: { text: true, image: false, pdf: false, video: false },
+    contextLimit: null,
+    maxTokens: null,
+    reasoning: levels.length > 0,
+    thinkingLevels: [...levels],
+    thinkingLevelMap: null,
+  });
+
+  const seenLevels: Array<{ modelId: string; thinkingLevel: string | undefined }> = [];
+  const host = hostWithModels({
+    factsById: {
+      "m-stale": makeFacts(["low"]),
+      "m-fallback": makeFacts(["off", "high"]),
+    },
+    generateText: async (_connection, request) => {
+      seenLevels.push({ modelId: request.modelId, thinkingLevel: request.thinkingLevel });
+      if (request.modelId === "key-m-stale") {
+        throw new ProviderProtocolError("rate_limited", "429", 429);
+      }
+      return "fr";
+    },
+  });
+
+  expect(
+    await aiDetectionDefinition.execute(
+      binding({
+        modelIds: ["m-stale", "m-fallback"],
+        thinkingLevelsByModelId: { "m-stale": "high", "m-fallback": "high" },
+      }),
+      { sample: "Bonjour" },
+      host.host,
+    ),
+  ).toBe("fr");
+  expect(seenLevels).toEqual([
+    { modelId: "key-m-stale", thinkingLevel: undefined },
+    { modelId: "key-m-fallback", thinkingLevel: "high" },
+  ]);
 });

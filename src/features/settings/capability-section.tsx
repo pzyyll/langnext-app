@@ -38,6 +38,7 @@ import type {
   ModelBindingStatus,
   ModelChoiceOption,
   ModelPurpose,
+  ModelThinkingLevelStatus,
 } from "../../framework/integrations";
 import type { ChannelBindingHost } from "../../framework/integrations";
 import { CapabilitySectionAddDialog } from "./capability-section-add-dialog";
@@ -70,6 +71,7 @@ export interface CapabilitySectionHostServices {
   audio?: ChannelAudioHost;
   modelChoices?: () => readonly ModelChoiceOption[];
   resolveModelBinding?: (modelId: string, purpose: ModelPurpose) => ModelBindingStatus;
+  resolveModelThinkingLevels?: (modelId: string) => ModelThinkingLevelStatus;
   onManageModels?: () => void;
 }
 
@@ -676,6 +678,7 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
     savedBinding: savedBinding(),
     credentialReadable: credentialReadable(),
     resolveModelBinding: props.hostServices.resolveModelBinding,
+    resolveModelThinkingLevels: props.hostServices.resolveModelThinkingLevels,
   });
 
   const saveAvailable = () => props.definition.saveAvailable?.(saveDraftValues()) ?? true;
@@ -697,7 +700,11 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
         : hasDraft
           ? { mode: "replace", value: draft }
           : { mode: "keep" };
-    const result = await props.host.save(props.channelId, configDraft(), credential);
+    const draftValues = saveDraftValues();
+    const configToSave = props.definition.sanitizeForSave
+      ? props.definition.sanitizeForSave(draftValues)
+      : draftValues.config;
+    const result = await props.host.save(props.channelId, configToSave, credential);
     if (!mounted) return;
     saving.set(false);
     if (!result.ok) {
@@ -706,7 +713,7 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
     }
     credentialDraft.set({});
     credentialAction.set("keep");
-    configDraft.set(props.host.binding(props.channelId)?.config ?? configDraft());
+    configDraft.set(props.host.binding(props.channelId)?.config ?? configToSave);
     toast.success(t("settings.capabilities.saved"));
   };
 

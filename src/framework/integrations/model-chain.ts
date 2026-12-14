@@ -1,31 +1,54 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t, type TranslationKey } from "nsh/i18n";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
+import {
+  isModelThinkingLevel,
+  resolveRequestThinkingLevel,
+} from "../../modules/ai/runtime/thinking-levels";
 import { runChain, type ChainStepOutcome } from "./chain";
 import type {
   ChannelDescribeHost,
   ConfigSchema,
   HostServices,
   ModelPurpose,
+  ModelThinkingLevelStatus,
   ResolvedModelRoute,
   ValidationResult,
 } from "./contracts";
 
-/** Ordered saved-model ids: the first is the primary, the rest are fallbacks. */
+/** Ordered saved-model ids and sparse per-model thinking levels: index 0 is primary, rest are fallbacks. */
 export interface AiModelChainConfig {
   modelIds: string[];
+  thinkingLevelsByModelId?: Record<string, ModelThinkingLevel>;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Parses the ordered model list every AI capability channel stores. */
+/** Parses the ordered model list and optional thinking levels every AI capability channel stores. */
 export const aiModelChainConfig: ConfigSchema<AiModelChainConfig> = {
   parse: (raw) => {
     if (!isPlainObject(raw)) return null;
     if (!Array.isArray(raw.modelIds)) return null;
     if (!raw.modelIds.every((id): id is string => typeof id === "string")) return null;
-    return { modelIds: raw.modelIds };
+    const rawThinking = raw.thinkingLevelsByModelId;
+    if (rawThinking === undefined) {
+      return { modelIds: raw.modelIds };
+    }
+    if (!isPlainObject(rawThinking)) return null;
+    const validIds = new Set(aiModelChainIds({ modelIds: raw.modelIds }));
+    const thinkingLevelsByModelId: Record<string, ModelThinkingLevel> = {};
+    for (const [modelId, level] of Object.entries(rawThinking)) {
+      if (modelId.trim().length === 0) return null;
+      if (typeof level !== "string" || !isModelThinkingLevel(level)) return null;
+      if (validIds.has(modelId)) {
+        thinkingLevelsByModelId[modelId] = level;
+      }
+    }
+    return Object.keys(thinkingLevelsByModelId).length > 0
+      ? { modelIds: raw.modelIds, thinkingLevelsByModelId }
+      : { modelIds: raw.modelIds };
   },
   defaults: () => ({ modelIds: [] }),
 };
@@ -34,7 +57,40 @@ export function aiModelChainIds(config: AiModelChainConfig): string[] {
   return config.modelIds.map((id) => id.trim()).filter((id) => id.length > 0);
 }
 
+/** Drops orphan, invalid, or known-stale thinking levels before persisting a draft. */
+export function sanitizeAiModelChainForSave(
+  config: AiModelChainConfig,
+  resolveModelThinkingLevels?: (modelId: string) => ModelThinkingLevelStatus,
+): AiModelChainConfig {
+  if (!config.thinkingLevelsByModelId) return config;
+  const cleaned: Record<string, ModelThinkingLevel> = {};
+  for (const modelId of aiModelChainIds(config)) {
+    const level = config.thinkingLevelsByModelId[modelId];
+    if (level === undefined || !isModelThinkingLevel(level)) continue;
+    if (resolveModelThinkingLevels) {
+      const info = resolveModelThinkingLevels(modelId);
+      if (info.known && !info.levels.includes(level)) continue;
+    }
+    cleaned[modelId] = level;
+  }
+  return Object.keys(cleaned).length > 0
+    ? { modelIds: config.modelIds, thinkingLevelsByModelId: cleaned }
+    : { modelIds: config.modelIds };
+}
+
 export type AiModelRoute = Extract<ResolvedModelRoute, { ok: true }>;
+
+export type AiModelRunRoute = AiModelRoute & { thinkingLevel?: ModelThinkingLevel };
+
+/** Resolves a saved model's configured thinking level against its runtime facts. */
+export function resolveAiModelThinkingLevel(
+  config: AiModelChainConfig,
+  route: AiModelRoute,
+): ModelThinkingLevel | undefined {
+  const selected = config.thinkingLevelsByModelId?.[route.modelId];
+  const facts = route.facts ?? route.connection.facts;
+  return selected && facts ? resolveRequestThinkingLevel(selected, facts) : undefined;
+}
 
 export type AiModelFailure =
   | "auth"
@@ -161,7 +217,7 @@ export async function runAiModelChain<T>(options: {
   host: HostServices;
   purpose: ModelPurpose;
   signal?: AbortSignal;
-  run: (route: AiModelRoute) => Promise<T>;
+  run: (route: AiModelRunRoute) => Promise<T>;
 }): Promise<AiModelChainOutcome<T>> {
   const { config, host, purpose, signal, run } = options;
   let firstUnavailable: string | null = null;
@@ -177,7 +233,14 @@ export async function runAiModelChain<T>(options: {
       }
       if (signal?.aborted) return { kind: "cancelled" };
       try {
-        return { kind: "done", value: await run(resolved) };
+        const thinkingLevel = resolveAiModelThinkingLevel(config, resolved);
+        return {
+          kind: "done",
+          value: await run({
+            ...resolved,
+            ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+          }),
+        };
       } catch (error) {
         if (signal?.aborted) return { kind: "cancelled" };
         const failure = classifyFailure(error);

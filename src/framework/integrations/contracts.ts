@@ -1,5 +1,5 @@
 import type { ImageAsset, JSX } from "nsh";
-import type { Api } from "@earendil-works/pi-ai";
+import type { Api, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { TranslationKey } from "nsh/i18n";
 import type { FetchLike } from "../../services/http";
 import type { Logger } from "../../services/log";
@@ -91,8 +91,13 @@ export interface ModelChoiceOption {
 }
 
 export type ModelBindingStatus =
-  | { ok: true; label: string }
-  | { ok: false; reason: string; label?: string };
+  | { ok: true; label: string; providerTypeId?: string }
+  | { ok: false; reason: string; label?: string; providerTypeId?: string };
+
+export interface ModelThinkingLevelStatus {
+  known: boolean;
+  levels: readonly ModelThinkingLevel[];
+}
 
 /** The protocol route plus transient credential a model call runs with. */
 export interface ModelConnectionRoute {
@@ -119,6 +124,8 @@ export interface HostTextRequest {
   system: string;
   user: string;
   maxOutputTokens?: number | null;
+  /** Selected level for this request; omitted means the provider default. */
+  thinkingLevel?: ModelThinkingLevel;
 }
 
 export interface HostImageRequest {
@@ -126,6 +133,8 @@ export interface HostImageRequest {
   system: string;
   user: string;
   maxOutputTokens?: number | null;
+  /** Selected level for this request; omitted means the provider default. */
+  thinkingLevel?: ModelThinkingLevel;
   image: { mimeType: "image/png"; base64: string };
 }
 
@@ -180,6 +189,7 @@ export interface ChannelSettingsHost {
   onActionControlChange?: (control: ChannelActionControl | null) => void;
   modelChoices?: () => readonly ModelChoiceOption[];
   resolveModelBinding?: (modelId: string, purpose: ModelPurpose) => ModelBindingStatus;
+  resolveModelThinkingLevels?: (modelId: string) => ModelThinkingLevelStatus;
   onManageModels?: () => void;
   onDialogOpenChange: (open: boolean) => void;
   readSavedCredential(): Promise<CredentialRecord | null>;
@@ -216,6 +226,7 @@ export interface ChannelSaveDraft<C = unknown> {
   /** Whether the saved credential record can be read; false when there is no saved reference. */
   credentialReadable: boolean;
   resolveModelBinding?: (modelId: string, purpose: ModelPurpose) => ModelBindingStatus;
+  resolveModelThinkingLevels?: (modelId: string) => ModelThinkingLevelStatus;
 }
 
 export interface HostServices {
@@ -266,6 +277,8 @@ export interface CapabilityChannelDefinition<
   }): ValidationResult;
   /** Whether the current draft may be submitted; the host disables Save and guards the write. */
   saveAvailable?(draft: ChannelSaveDraft<C>): boolean;
+  /** Cleans or normalizes a drafted config before persistence. */
+  sanitizeForSave?(draft: ChannelSaveDraft<C>): C;
   prepare?(binding: ChannelBinding<C>, input: In): PrepareResult<In>;
   readiness(binding: ChannelBinding<C>, host: HostServices): Promise<Readiness>;
   execute(binding: ChannelBinding<C>, input: In, host: HostServices): Promise<Out>;

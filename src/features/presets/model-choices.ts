@@ -21,6 +21,7 @@ export interface ModelBindingInfo {
   label: string;
   available: boolean;
   reason: string | null;
+  providerTypeId?: string;
 }
 
 function formatChoiceLabel(channel: ProviderChannel, model: ProviderModel): string {
@@ -146,6 +147,7 @@ export function resolveModelBindingInfo(
   }
 
   const label = formatChoiceLabel(channel, model);
+  const providerTypeId = channel.presetId;
 
   if (!isEffectiveApiSupported(channel, model, purpose)) {
     return {
@@ -153,6 +155,7 @@ export function resolveModelBindingInfo(
       label,
       available: false,
       reason: t("presets.model.reasonUnsupported"),
+      providerTypeId,
     };
   }
   if (!channel.enabled) {
@@ -161,6 +164,7 @@ export function resolveModelBindingInfo(
       label,
       available: false,
       reason: t("presets.model.reasonChannelDisabled"),
+      providerTypeId,
     };
   }
   if (model.syncStatus === "missing") {
@@ -169,6 +173,7 @@ export function resolveModelBindingInfo(
       label,
       available: false,
       reason: t("presets.model.reasonMissing"),
+      providerTypeId,
     };
   }
   if (!model.enabled) {
@@ -177,6 +182,7 @@ export function resolveModelBindingInfo(
       label,
       available: false,
       reason: t("presets.model.reasonModelDisabled"),
+      providerTypeId,
     };
   }
   if (!resolveEffectiveCapabilities(model)[purpose]) {
@@ -188,6 +194,7 @@ export function resolveModelBindingInfo(
         purpose === "image"
           ? t("presets.model.reasonNotImageCapable")
           : t("presets.model.reasonNotTextCapable"),
+      providerTypeId,
     };
   }
 
@@ -196,6 +203,7 @@ export function resolveModelBindingInfo(
     label,
     available: true,
     reason: null,
+    providerTypeId,
   };
 }
 

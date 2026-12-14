@@ -1760,6 +1760,35 @@ test("text generation: Chat image requests use Pi and the injected fetch", async
     },
   ]);
 });
+test("text generation: image requests forward supported thinkingLevel through Pi", async () => {
+  const harness = createBuiltInHarness(async () => responsesSse("A cat"));
+  const text = await harness.client.generateTextFromImage(
+    {
+      providerTypeId: "openai",
+      api: "openai-responses",
+      baseUrl: null,
+      credential: "sk-openai",
+      modelFacts: {
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+        reasoning: true,
+        thinkingLevels: ["off", "low", "high"],
+        thinkingLevelMap: null,
+      },
+    },
+    {
+      modelId: "gpt-4.1",
+      system: "Sys",
+      user: "What is this?",
+      thinkingLevel: "high",
+      image: { mimeType: "image/png", base64: "aGVsbG8=" },
+    },
+  );
+  expect(text).toBe("A cat");
+  const body = JSON.parse(harness.requests[0]!.body!) as Record<string, unknown>;
+  expect(body.reasoning).toMatchObject({ effort: "high" });
+});
 test("text generation: a Responses refusal is rejected", async () => {
   const refusal = createBuiltInHarness(async () =>
     rawResponsesSse([

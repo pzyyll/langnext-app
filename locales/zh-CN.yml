@@ -268,7 +268,6 @@ settings:
     paddleDownloading: "%{downloaded} / %{total} MB"
     paddleDownloadError: 无法下载模型，请重试。
     configured: 已配置
-    model: 模型
     mode: 模式
     apiKey: API Key
     secretKey: Secret Key
@@ -446,7 +445,6 @@ settings:
     role:
       primary: 首选
       backup: 备用
-    model: 模型
     preferences: 自动检测语言偏好
     nativeLanguage: 首要语言
     nativeLanguageHelp: 目标语言设为自动时，其他语言的内容译为首要语言。
@@ -471,7 +469,6 @@ settings:
     addChannel: 添加渠道
     ai: AI 词典
     online: 在线
-    model: 模型
     notConfigured: 未配置
     saved: 词典渠道已保存
     breadcrumbLabel: 词典导航
@@ -1061,16 +1058,9 @@ presets:
     noEligible: 暂无可用的已启用文本模型。
     noEligibleImageModel: 暂无可用的已启用图片模型。
     catalogLoadError: 无法加载模型列表，已保留现有模型绑定。
-    fallbacks: 回退模型
-    addFallback: 添加回退
     addModel: 添加模型
     itemLabel: "模型 %{index}"
     removeModel: "移除 %{name}"
-    fallbackItemLabel: "回退模型 %{index}"
-    fallbackThinkingLevelLabel: "回退模型 %{index} 推理等级"
-    moveUp: "上移回退模型 %{index}"
-    moveDown: "下移回退模型 %{index}"
-    removeFallback: "移除回退模型 %{index}"
     unavailableLabel: 不可用模型
     removedLabel: 已删除模型
     reasonDeleted: 该模型已从“模型”中删除。

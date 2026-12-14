@@ -78,6 +78,7 @@ export function createTextHostModels(options: TextHostModelsOptions = {}): HostM
           ...(request.maxOutputTokens !== undefined
             ? { maxOutputTokens: request.maxOutputTokens }
             : {}),
+          ...(request.thinkingLevel !== undefined ? { thinkingLevel: request.thinkingLevel } : {}),
         },
         callOptions,
       ),

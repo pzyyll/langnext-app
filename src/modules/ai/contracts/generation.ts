@@ -24,6 +24,8 @@ export interface ImageTextGenerationRequest {
   system: string;
   user: string;
   maxOutputTokens?: number | null;
+  /** Selected level for this request; omitted means the provider default. */
+  thinkingLevel?: ModelThinkingLevel;
   image: ImageInput;
 }
 

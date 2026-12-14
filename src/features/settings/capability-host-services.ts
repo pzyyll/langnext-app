@@ -1,5 +1,9 @@
 import type { ChannelAudioHost, ModelPurpose } from "../../framework/integrations";
-import { readAvailableModelChoices, resolveModelBindingInfo } from "../presets/model-choices";
+import {
+  readAvailableModelChoices,
+  resolveModelBindingInfo,
+  resolveModelThinkingLevelInfo,
+} from "../presets/model-choices";
 import { canPlayTts, playMp3Bytes } from "../tts/playback";
 import type { CapabilitySectionHostServices } from "./capability-section";
 
@@ -12,9 +16,19 @@ export function modelHostServices(
     resolveModelBinding: (modelId) => {
       const info = resolveModelBindingInfo(modelId, purpose);
       return info.available
-        ? { ok: true, label: info.label }
-        : { ok: false, reason: info.reason ?? "", label: info.label };
+        ? {
+            ok: true,
+            label: info.label,
+            ...(info.providerTypeId !== undefined ? { providerTypeId: info.providerTypeId } : {}),
+          }
+        : {
+            ok: false,
+            reason: info.reason ?? "",
+            label: info.label,
+            ...(info.providerTypeId !== undefined ? { providerTypeId: info.providerTypeId } : {}),
+          };
     },
+    resolveModelThinkingLevels: (modelId) => resolveModelThinkingLevelInfo(modelId),
     ...(onManageModels !== undefined ? { onManageModels } : {}),
   };
 }

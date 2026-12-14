@@ -941,7 +941,7 @@ test("language detection: starts with the header add button, adds channels via p
   // Reopen AI from the list and save a model.
   await app.press("id:settings-detection-channel-ai");
   await app.waitFor("id:settings-detection-detail-card");
-  await app.press("id:settings-detection-model");
+  await app.press("id:settings-detection-model-select-0");
   await app.waitFor("role:option[OpenAI Main · gpt-4.1-mini]");
   await app.press("role:option[OpenAI Main · gpt-4.1-mini]");
   await app.waitFor("id:settings-detection-save");
@@ -1036,6 +1036,11 @@ test("language detection: starts with the header add button, adds channels via p
   expect(reopened.texts()).toContain("备用");
   await reopened.press("id:settings-detection-channel-ai");
   await reopened.waitFor("id:settings-detection-detail-card");
+  expect(reopened.shows("id:settings-detection-model-row-0 >> text:主模型")).toBe(true);
+  expect(reopened.shows("id:settings-detection-add-model >> text:添加模型")).toBe(true);
+  expect(reopened.shows("id:settings-detection-model-select-0")).toBe(false);
+  await reopened.press("id:settings-detection-model-toggle-0");
+  await reopened.waitFor("id:settings-detection-model-select-0");
   expect(reopened.texts()).toContain("模型");
 });
 
@@ -1050,7 +1055,7 @@ test("language detection: adds detectors directly from the empty state", async (
   await emptyApp.press("id:settings-detection-empty-channel-ai");
   await emptyApp.waitFor("id:settings-detection-detail-card");
   expect(emptyApp.shows("id:settings-detection-breadcrumb")).toBe(true);
-  expect(emptyApp.shows("id:settings-detection-model")).toBe(true);
+  expect(emptyApp.shows("id:settings-detection-model-select-0")).toBe(true);
   expect(JSON.parse(emptyApp.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).order).toEqual(["ai"]);
 
   // The free Google endpoint enables itself and stays on the list.
@@ -1315,7 +1320,8 @@ test("language detection: keeps unavailable saved models and offers Models recov
 
   await app.press("id:settings-detection-channel-ai");
   await app.waitFor("id:settings-detection-detail-card");
-  expect(app.shows("id:settings-detection-model-unavailable")).toBe(true);
+  expect(app.shows("id:settings-detection-model-select-0")).toBe(false);
+  expect(app.shows("id:settings-detection-model-unavailable-0")).toBe(true);
   expect(app.shows("id:settings-detection-manage-models")).toBe(true);
   await app.press("id:settings-detection-manage-models");
   await app.waitFor("id:models-page");
@@ -1391,7 +1397,10 @@ test("language detection: reorders detectors and toggles enable state while pres
 
   await app.press("id:settings-detection-channel-ai");
   await app.waitFor("id:settings-detection-detail-card");
-  await app.press("id:settings-detection-model");
+  expect(app.shows("id:settings-detection-model-select-0")).toBe(false);
+  await app.press("id:settings-detection-model-toggle-0");
+  await app.waitFor("id:settings-detection-model-select-0");
+  await app.press("id:settings-detection-model-select-0");
   await app.waitFor("role:option[OpenAI Main · gpt-4.1]");
   await app.press("role:option[OpenAI Main · gpt-4.1]");
   await app.press("id:settings-detection-save");
@@ -1667,7 +1676,7 @@ test("ocr settings: starts empty, adds AI from the empty state, and configures i
   expect(app.shows("id:settings-ocr-add")).toBe(false);
   expect(app.enabled("id:settings-ocr-save")).toBe(false);
 
-  await app.press("id:settings-ocr-model");
+  await app.press("id:settings-ocr-model-select-0");
   await app.waitFor("role:option[OpenAI Main · gpt-4.1]");
   expect(app.texts()).not.toContain("OpenAI Main · gpt-4.1-mini");
   await app.press("role:option[OpenAI Main · gpt-4.1]");
@@ -1739,7 +1748,13 @@ test("ocr settings: starts empty, adds AI from the empty state, and configures i
   await reopened.press("id:settings-ocr-add-cancel");
   await reopened.press("id:settings-ocr-channel-ai");
   await reopened.waitFor("id:settings-ocr-detail-card");
+  expect(reopened.shows("id:settings-ocr-model-row-0 >> text:主模型")).toBe(true);
+  expect(reopened.shows("id:settings-ocr-add-model >> text:添加模型")).toBe(true);
+  expect(reopened.shows("id:settings-ocr-model-select-0")).toBe(false);
+  await reopened.press("id:settings-ocr-model-toggle-0");
+  await reopened.waitFor("id:settings-ocr-model-select-0");
   expect(reopened.texts()).toContain("模型");
+  expect(reopened.texts()).toContain("推理等级");
 });
 
 // Only the headless driver can simulate the platform independently of the host OS.
@@ -1860,7 +1875,7 @@ test("ocr settings: keeps an unavailable saved model and offers Models recovery"
   expect(app.accessibility("id:settings-ocr-summary-ai")?.name).toBe("Deleted model");
 
   await app.press("id:settings-ocr-channel-ai");
-  await app.waitFor("id:settings-ocr-model-unavailable");
+  await app.waitFor("id:settings-ocr-model-unavailable-0");
   expect(app.texts()).toContain("Model no longer exists in Models.");
   expect(app.shows("id:settings-ocr-manage-models")).toBe(true);
   // The saved choice stays visible without exposing its raw id.
@@ -1892,7 +1907,7 @@ test("ocr settings: keeps an unavailable saved model and offers Models recovery"
   await lostImage.press("id:nav-settings");
   await lostImage.press("id:settings-nav-ocr");
   await lostImage.press("id:settings-ocr-channel-ai");
-  await lostImage.waitFor("id:settings-ocr-model-unavailable");
+  await lostImage.waitFor("id:settings-ocr-model-unavailable-0");
   expect(lostImage.texts()).toContain("Model does not support images.");
 });
 
@@ -1918,8 +1933,11 @@ test("ocr settings: an empty catalog or a failed write keeps the active binding"
   await app.press("id:settings-nav-ocr");
   await app.press("id:settings-ocr-channel-ai");
   await app.waitFor("id:settings-ocr-models-recovery");
-  expect(app.shows("id:settings-ocr-model")).toBe(true);
-  expect(app.enabled("id:settings-ocr-model")).toBe(true);
+  expect(app.shows("id:settings-ocr-model-row-0")).toBe(true);
+  expect(app.shows("id:settings-ocr-model-select-0")).toBe(false);
+  await app.press("id:settings-ocr-model-toggle-0");
+  await app.waitFor("id:settings-ocr-model-select-0");
+  expect(app.enabled("id:settings-ocr-model-select-0")).toBe(true);
   expect(app.texts()).toContain("Deleted model");
   expect(app.enabled("id:settings-ocr-save")).toBe(false);
   await app.press("id:settings-ocr-manage-models");
@@ -1961,7 +1979,9 @@ test("ocr settings: an empty catalog or a failed write keeps the active binding"
   await failingWrite.press("id:settings-nav-ocr");
   await failingWrite.press("id:settings-ocr-channel-ai");
   await failingWrite.waitFor("id:settings-ocr-detail-card");
-  await failingWrite.press("id:settings-ocr-model");
+  await failingWrite.press("id:settings-ocr-model-toggle-0");
+  await failingWrite.waitFor("id:settings-ocr-model-select-0");
+  await failingWrite.press("id:settings-ocr-model-select-0");
   await failingWrite.waitFor("role:option[OpenAI Main · gpt-4o]");
   await failingWrite.press("role:option[OpenAI Main · gpt-4o]");
   await failingWrite.press("id:settings-ocr-save");
@@ -1988,7 +2008,8 @@ test("ocr settings: saves Baidu keys on detail page and restores a blank form", 
   await app.waitFor("id:settings-ocr-detail-card");
 
   expect(app.texts()).toContain("Accurate with Location");
-  expect(app.shows("id:settings-ocr-model")).toBe(false);
+  expect(app.shows("id:settings-ocr-model-row-0")).toBe(false);
+  expect(app.shows("id:settings-ocr-model-select-0")).toBe(false);
   expect(app.shows("id:settings-ocr-models-recovery")).toBe(false);
   expect(app.shows("id:settings-ocr-manage-models")).toBe(false);
   expect(app.enabled("id:settings-ocr-save")).toBe(false);
@@ -2070,7 +2091,8 @@ test("ocr settings: saves a Vision key without showing it, then keeps it through
   expect(app.shows("id:settings-ocr-google-api-key")).toBe(true);
   expect(app.shows("id:settings-ocr-baidu-api-key")).toBe(false);
   expect(app.shows("id:settings-ocr-baidu-operation")).toBe(false);
-  expect(app.shows("id:settings-ocr-model")).toBe(false);
+  expect(app.shows("id:settings-ocr-model-row-0")).toBe(false);
+  expect(app.shows("id:settings-ocr-model-select-0")).toBe(false);
   expect(app.enabled("id:settings-ocr-save")).toBe(false);
 
   await app.type("id:settings-ocr-google-api-key", "  " + visionKey + "  ");
@@ -3831,7 +3853,9 @@ test("pre-acceptance: Save availability", async () => {
   await ocr.press("id:settings-ocr-channel-ai");
   await ocr.waitFor("id:settings-ocr-detail-card");
   expect(ocr.enabled("id:settings-ocr-save")).toBe(false);
-  await ocr.press("id:settings-ocr-model");
+  await ocr.press("id:settings-ocr-model-toggle-0");
+  await ocr.waitFor("id:settings-ocr-model-select-0");
+  await ocr.press("id:settings-ocr-model-select-0");
   await ocr.waitFor("role:option[OpenAI Main · gpt-4.1]");
   await ocr.press("role:option[OpenAI Main · gpt-4.1]");
   await ocr.waitUntil(() => ocr.enabled("id:settings-ocr-save"));
@@ -3858,7 +3882,9 @@ test("pre-acceptance: Save availability", async () => {
   await detection.press("id:settings-detection-channel-ai");
   await detection.waitFor("id:settings-detection-detail-card");
   expect(detection.enabled("id:settings-detection-save")).toBe(false);
-  await detection.press("id:settings-detection-model");
+  await detection.press("id:settings-detection-model-toggle-0");
+  await detection.waitFor("id:settings-detection-model-select-0");
+  await detection.press("id:settings-detection-model-select-0");
   await detection.waitFor("role:option[OpenAI Main · gpt-4.1-mini]");
   await detection.press("role:option[OpenAI Main · gpt-4.1-mini]");
   await detection.waitUntil(() => detection.enabled("id:settings-detection-save"));
@@ -4350,30 +4376,46 @@ test("dictionary settings: adds LLM channel, orders fallback models, and persist
     "Online lookup sends the word and, when present, the surrounding sentence to the configured model service.",
   );
   expect(app.enabled("id:settings-dictionary-save")).toBe(false);
+  expect(app.enabled("id:settings-dictionary-model-remove-0")).toBe(false);
 
-  await app.press("id:settings-dictionary-model");
+  // Unconfigured AI channel opens with row 0 expanded and renders the Primary badge.
+  await app.press("id:settings-dictionary-model-select-0");
   await app.waitFor("role:option[OpenAI Main · gpt-4.1-mini]");
   await app.press("role:option[OpenAI Main · gpt-4.1-mini]");
   await app.waitFor("id:settings-dictionary-save");
   expect(app.enabled("id:settings-dictionary-save")).toBe(true);
+  expect(app.shows("id:settings-dictionary-model-select-0")).toBe(true);
+  expect(
+    app.shows("id:settings-dictionary-model-row-0 >> id:settings-dictionary-model-primary-badge"),
+  ).toBe(true);
 
-  await app.press("id:settings-dictionary-add-fallback");
-  await app.waitFor("id:settings-dictionary-fallback-0");
-  await app.press("id:settings-dictionary-fallback-0");
+  await app.press("id:settings-dictionary-add-model");
+  await app.waitFor("id:settings-dictionary-model-select-1");
+  expect(app.enabled("id:settings-dictionary-model-remove-0")).toBe(true);
+  await app.press("id:settings-dictionary-model-select-1");
   await app.waitFor("role:option[OpenAI Main · gpt-4.1]");
+  expect(app.shows("role:option[OpenAI Main · gpt-4.1-mini]")).toBe(false);
   await app.press("role:option[OpenAI Main · gpt-4.1]");
 
-  await app.press("id:settings-dictionary-add-fallback");
-  await app.waitFor("id:settings-dictionary-fallback-1");
-  await app.press("id:settings-dictionary-fallback-1");
+  await app.press("id:settings-dictionary-add-model");
+  await app.waitFor("id:settings-dictionary-model-select-2");
+  await app.press("id:settings-dictionary-model-select-2");
   await app.waitFor("role:option[OpenAI Main · gpt-4.1-nano]");
+  expect(app.shows("role:option[OpenAI Main · gpt-4.1-mini]")).toBe(false);
+  expect(app.shows("role:option[OpenAI Main · gpt-4.1]")).toBe(false);
   await app.press("role:option[OpenAI Main · gpt-4.1-nano]");
-  expect(app.enabled("id:settings-dictionary-add-fallback")).toBe(false);
+  expect(app.enabled("id:settings-dictionary-add-model")).toBe(false);
 
-  await app.press("id:settings-dictionary-fallback-up-1");
-  await app.press("id:settings-dictionary-fallback-remove-1");
-  await app.waitFor("id:settings-dictionary-fallback-0");
-  expect(app.shows("id:settings-dictionary-fallback-1")).toBe(false);
+  // Drag row 2 (gpt-4.1-nano) up to row 1 so order becomes [m-1, m-3, m-2], then remove row 2.
+  const row1Y = app.layout("id:settings-dictionary-model-row-1")!.y;
+  const header2Y = app.layout("id:settings-dictionary-model-header-2")!.y;
+  await app.drag("id:settings-dictionary-model-header-2", { y: row1Y - header2Y });
+  await app.waitUntil(() =>
+    app.shows("id:settings-dictionary-model-row-1 >> text:OpenAI Main · gpt-4.1-nano"),
+  );
+  await app.press("id:settings-dictionary-model-remove-2");
+  await app.waitUntil(() => !app.shows("id:settings-dictionary-model-row-2"));
+  expect(app.enabled("id:settings-dictionary-add-model")).toBe(true);
 
   await app.press("id:settings-dictionary-save");
   await app.waitUntil(
@@ -4402,7 +4444,12 @@ test("dictionary settings: adds LLM channel, orders fallback models, and persist
   );
   expect(app.enabled("id:settings-dictionary-toggle-ai")).toBe(true);
 
-  const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
+  // Reopen on Linux so both collapsed persistence, drag-to-primary, and keyboard reorder run.
+  const reopened = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "linux",
+    storage: app.storage(),
+  });
   await reopened.press("id:nav-settings");
   await reopened.press("id:settings-nav-dictionary");
   await reopened.waitFor("id:settings-dictionary-card");
@@ -4415,10 +4462,273 @@ test("dictionary settings: adds LLM channel, orders fallback models, and persist
 
   await reopened.press("id:settings-dictionary-open-ai");
   await reopened.waitFor("id:settings-dictionary-detail-card");
+  expect(reopened.shows("id:settings-dictionary-model-select-0")).toBe(false);
+  expect(reopened.shows("id:settings-dictionary-model-select-1")).toBe(false);
   expect(
-    reopened.shows("id:settings-dictionary-fallback-0 >> text:OpenAI Main · gpt-4.1-nano"),
+    reopened.shows("id:settings-dictionary-model-row-0 >> text:OpenAI Main · gpt-4.1-mini"),
   ).toBe(true);
-  expect(reopened.shows("id:settings-dictionary-fallback-1")).toBe(false);
+  expect(
+    reopened.shows("id:settings-dictionary-model-row-1 >> text:OpenAI Main · gpt-4.1-nano"),
+  ).toBe(true);
+  expect(
+    reopened.shows(
+      "id:settings-dictionary-model-row-0 >> id:settings-dictionary-model-primary-badge",
+    ),
+  ).toBe(true);
+  expect(
+    reopened.shows(
+      "id:settings-dictionary-model-row-1 >> id:settings-dictionary-model-primary-badge",
+    ),
+  ).toBe(false);
+  expect(reopened.shows("id:settings-dictionary-model-row-2")).toBe(false);
+
+  // Dragging row 1 above row 0 promotes it to primary; keyboard ArrowUp/ArrowDown reorders via grip.
+  const firstY = reopened.layout("id:settings-dictionary-model-row-0")!.y;
+  const secondHeaderY = reopened.layout("id:settings-dictionary-model-header-1")!.y;
+  await reopened.drag("id:settings-dictionary-model-header-1", { y: firstY - secondHeaderY });
+  await reopened.waitUntil(() =>
+    reopened.shows("id:settings-dictionary-model-row-0 >> text:OpenAI Main · gpt-4.1-nano"),
+  );
+  expect(
+    reopened.shows(
+      "id:settings-dictionary-model-row-0 >> id:settings-dictionary-model-primary-badge",
+    ),
+  ).toBe(true);
+
+  await reopened.press("id:settings-dictionary-model-grip-1");
+  await reopened.keyboard.press("arrowup");
+  await reopened.waitUntil(() =>
+    reopened.shows("id:settings-dictionary-model-row-0 >> text:OpenAI Main · gpt-4.1-mini"),
+  );
+  await reopened.keyboard.press("arrowdown");
+  await reopened.waitUntil(() =>
+    reopened.shows("id:settings-dictionary-model-row-0 >> text:OpenAI Main · gpt-4.1-nano"),
+  );
+
+  await reopened.press("id:settings-dictionary-save");
+  await reopened.waitUntil(
+    () =>
+      JSON.parse(reopened.storage()[DICTIONARY_CHANNELS_STORAGE_KEY] ?? "{}").channels?.ai?.config
+        ?.modelIds?.[0] === "m-3",
+  );
+});
+
+test("dictionary settings: configures per-model thinking levels, keeps them on reorder, and drops on remove", async () => {
+  const seed = makeSeedStorage({
+    channels: [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })],
+    models: [
+      makeModel({
+        id: "m-a",
+        providerId: "ch-openai",
+        modelKey: "gpt-4.1",
+        enabled: true,
+        reasoning: true,
+        thinkingLevels: ["off", "low", "high"],
+      }),
+      makeModel({
+        id: "m-b",
+        providerId: "ch-openai",
+        modelKey: "gpt-4o",
+        enabled: true,
+        reasoning: true,
+        thinkingLevels: ["minimal", "medium"],
+      }),
+      makeModel({
+        id: "m-c",
+        providerId: "ch-openai",
+        modelKey: "gpt-4o-mini",
+        enabled: true,
+        reasoning: false,
+        thinkingLevels: [],
+      }),
+    ],
+    extra: {
+      [DICTIONARY_CHANNELS_STORAGE_KEY]: collectionRecord(["ai"], {
+        ai: {
+          enabled: true,
+          configured: true,
+          config: { modelIds: ["m-a", "m-b", "m-c"] },
+          credentialRef: null,
+        },
+      }),
+    },
+  });
+
+  const app = await open(APP_ENTRY, { ...viewport, storage: seed });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-dictionary");
+  await app.waitFor("id:settings-dictionary-open-ai");
+  await app.press("id:settings-dictionary-open-ai");
+  await app.waitFor("id:settings-dictionary-detail-card");
+
+  const primaryLevel = "id:settings-dictionary-model-thinking-level-0";
+  const secondLevel = "id:settings-dictionary-model-thinking-level-1";
+  const thirdLevel = "id:settings-dictionary-model-thinking-level-2";
+  expect(app.shows(primaryLevel)).toBe(false);
+  expect(app.shows("id:settings-dictionary-model-thinking-badge-0")).toBe(false);
+
+  await app.press("id:settings-dictionary-model-toggle-0");
+  await app.press("id:settings-dictionary-model-toggle-1");
+  await app.press("id:settings-dictionary-model-toggle-2");
+  await app.waitFor(primaryLevel);
+  await app.waitFor(secondLevel);
+  await app.waitFor(thirdLevel);
+  expect(app.enabled(primaryLevel)).toBe(true);
+  expect(app.enabled(secondLevel)).toBe(true);
+  expect(app.enabled(thirdLevel)).toBe(false);
+
+  await app.press(primaryLevel);
+  await app.waitFor("role:option[high]");
+  expect(app.shows("role:option[medium]")).toBe(false);
+  await app.press("role:option[high]");
+  expect(app.shows("id:settings-dictionary-model-thinking-badge-0 >> text:high")).toBe(true);
+
+  await app.press(secondLevel);
+  await app.waitFor("role:option[medium]");
+  expect(app.shows("role:option[high]")).toBe(false);
+  await app.press("role:option[medium]");
+  expect(app.shows("id:settings-dictionary-model-thinking-badge-1 >> text:medium")).toBe(true);
+
+  await app.press("id:settings-dictionary-save");
+  await app.waitUntil(
+    () =>
+      JSON.parse(app.storage()[DICTIONARY_CHANNELS_STORAGE_KEY] ?? "{}").channels?.ai?.config
+        ?.thinkingLevelsByModelId?.["m-b"] === "medium",
+  );
+  expect(JSON.parse(app.storage()[DICTIONARY_CHANNELS_STORAGE_KEY]!).channels.ai.config).toEqual({
+    modelIds: ["m-a", "m-b", "m-c"],
+    thinkingLevelsByModelId: { "m-a": "high", "m-b": "medium" },
+  });
+
+  // Reload starts collapsed with badges, drag preserves levels with model IDs, and remove drops dead bindings.
+  const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
+  await reopened.press("id:nav-settings");
+  await reopened.press("id:settings-nav-dictionary");
+  await reopened.waitFor("id:settings-dictionary-open-ai");
+  await reopened.press("id:settings-dictionary-open-ai");
+  await reopened.waitFor("id:settings-dictionary-detail-card");
+  expect(reopened.shows("id:settings-dictionary-model-thinking-badge-0 >> text:high")).toBe(true);
+  expect(reopened.shows("id:settings-dictionary-model-thinking-badge-1 >> text:medium")).toBe(true);
+  expect(reopened.shows("id:settings-dictionary-model-thinking-badge-2")).toBe(false);
+
+  const row2Y = reopened.layout("id:settings-dictionary-model-row-2")!.y;
+  const header1Y = reopened.layout("id:settings-dictionary-model-header-1")!.y;
+  await reopened.drag("id:settings-dictionary-model-header-1", { y: row2Y - header1Y });
+  await reopened.waitUntil(() =>
+    reopened.shows("id:settings-dictionary-model-thinking-badge-2 >> text:medium"),
+  );
+  expect(reopened.shows("id:settings-dictionary-model-thinking-badge-1")).toBe(false);
+
+  await reopened.press("id:settings-dictionary-model-remove-2");
+  await reopened.waitUntil(() => !reopened.shows("id:settings-dictionary-model-row-2"));
+  await reopened.press("id:settings-dictionary-save");
+  await reopened.waitUntil(
+    () =>
+      JSON.parse(reopened.storage()[DICTIONARY_CHANNELS_STORAGE_KEY] ?? "{}").channels?.ai?.config
+        ?.modelIds?.length === 2,
+  );
+  expect(
+    JSON.parse(reopened.storage()[DICTIONARY_CHANNELS_STORAGE_KEY]!).channels.ai.config,
+  ).toEqual({
+    modelIds: ["m-a", "m-c"],
+    thinkingLevelsByModelId: { "m-a": "high" },
+  });
+});
+
+test("language detection and ocr settings: support per-model thinking levels and stale cleanup", async () => {
+  const seed = makeSeedStorage({
+    channels: [makeChannel({ id: "ch-openai", displayName: "OpenAI Main", enabled: true })],
+    models: [
+      makeModel({
+        id: "m-a",
+        providerId: "ch-openai",
+        modelKey: "gpt-4.1",
+        enabled: true,
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        reasoning: true,
+        thinkingLevels: ["low", "high"],
+      }),
+    ],
+    extra: {
+      [LANGUAGE_DETECTION_STORAGE_KEY]: collectionRecord(["ai"], {
+        ai: {
+          enabled: true,
+          configured: true,
+          config: { modelIds: ["m-a"], thinkingLevelsByModelId: { "m-a": "max" } },
+          credentialRef: null,
+        },
+      }),
+      [OCR_STORAGE_KEY]: collectionRecord(["ai"], {
+        ai: {
+          enabled: true,
+          configured: true,
+          config: { modelIds: ["m-a"] },
+          credentialRef: null,
+        },
+      }),
+    },
+  });
+
+  const app = await open(APP_ENTRY, { ...viewport, storage: seed });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-language-detection");
+  await app.waitFor("id:settings-detection-channel-ai");
+  await app.press("id:settings-detection-channel-ai");
+  await app.waitFor("id:settings-detection-detail-card");
+
+  // Stale detection level warns while collapsed and clears back to omitted when Default is saved.
+  expect(app.shows("id:settings-detection-model-thinking-stale-0")).toBe(true);
+  expect(app.shows("id:settings-detection-model-thinking-badge-0")).toBe(false);
+  await app.press("id:settings-detection-model-toggle-0");
+  await app.waitFor("id:settings-detection-model-thinking-level-0");
+  await app.press("id:settings-detection-model-thinking-level-0");
+  await app.waitFor("role:option[high]");
+  expect(app.shows("role:option[max]")).toBe(false);
+  await app.press(`role:option[${t("common.thinkingLevels.default")}]`);
+  await app.press("id:settings-detection-save");
+  await app.waitUntil(
+    () =>
+      JSON.parse(app.storage()[LANGUAGE_DETECTION_STORAGE_KEY] ?? "{}").channels?.ai?.config
+        ?.thinkingLevelsByModelId === undefined,
+  );
+  expect(app.shows("id:settings-detection-model-thinking-stale-0")).toBe(false);
+
+  // Set a valid detection level and verify it persists.
+  await app.press("id:settings-detection-model-thinking-level-0");
+  await app.waitFor("role:option[low]");
+  await app.press("role:option[low]");
+  await app.press("id:settings-detection-save");
+  await app.waitUntil(
+    () =>
+      JSON.parse(app.storage()[LANGUAGE_DETECTION_STORAGE_KEY] ?? "{}").channels?.ai?.config
+        ?.thinkingLevelsByModelId?.["m-a"] === "low",
+  );
+  expect(app.shows("id:settings-detection-model-thinking-badge-0 >> text:low")).toBe(true);
+
+  // OCR image model also exposes per-model thinking levels and persists them across reload.
+  await app.press("id:settings-nav-ocr");
+  await app.waitFor("id:settings-ocr-channel-ai");
+  await app.press("id:settings-ocr-channel-ai");
+  await app.waitFor("id:settings-ocr-detail-card");
+  await app.press("id:settings-ocr-model-toggle-0");
+  await app.waitFor("id:settings-ocr-model-thinking-level-0");
+  await app.press("id:settings-ocr-model-thinking-level-0");
+  await app.waitFor("role:option[high]");
+  await app.press("role:option[high]");
+  await app.press("id:settings-ocr-save");
+  await app.waitUntil(
+    () =>
+      JSON.parse(app.storage()[OCR_STORAGE_KEY] ?? "{}").channels?.ai?.config
+        ?.thinkingLevelsByModelId?.["m-a"] === "high",
+  );
+
+  const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
+  await reopened.press("id:nav-settings");
+  await reopened.press("id:settings-nav-ocr");
+  await reopened.waitFor("id:settings-ocr-channel-ai");
+  await reopened.press("id:settings-ocr-channel-ai");
+  await reopened.waitFor("id:settings-ocr-detail-card");
+  expect(reopened.shows("id:settings-ocr-model-thinking-badge-0 >> text:high")).toBe(true);
 });
 
 test("dictionary settings: an incompatible saved config is dropped without blocking the channel", async () => {

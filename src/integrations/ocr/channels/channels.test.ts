@@ -10,6 +10,7 @@ import type {
 import type { FetchLike, HttpResponseLike } from "../../../services/http";
 import { createLogger } from "../../../services/log";
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
+import type { ModelFacts } from "../../../modules/ai/contracts/model";
 import { aiOcrChannel } from "./ai";
 import { baiduOcrChannel } from "./baidu";
 import { googleCloudOcrChannel } from "./google-cloud";
@@ -480,6 +481,92 @@ test("ocr channel: forwards resolved channel maxTokens to image generation", asy
     text: "hello",
   });
   expect(seenMaxTokens).toEqual([65_536]);
+});
+
+test("ocr channel: parses, sanitizes, and forwards per-model thinking levels across fallback", async () => {
+  expect(
+    aiOcrChannel.config.parse({
+      modelIds: ["m-vision", "m-backup"],
+      thinkingLevelsByModelId: { "m-vision": "high", "m-backup": "minimal", "m-orphan": "low" },
+    }),
+  ).toEqual({
+    modelIds: ["m-vision", "m-backup"],
+    thinkingLevelsByModelId: { "m-vision": "high", "m-backup": "minimal" },
+  });
+  expect(
+    aiOcrChannel.config.parse({
+      modelIds: ["m-vision"],
+      thinkingLevelsByModelId: { "m-orphan": "low" },
+    }),
+  ).toEqual({ modelIds: ["m-vision"] });
+  expect(
+    aiOcrChannel.config.parse({
+      modelIds: ["m-vision"],
+      thinkingLevelsByModelId: { "m-vision": "bad" },
+    }),
+  ).toBeNull();
+
+  const sanitized = aiOcrChannel.sanitizeForSave!({
+    config: {
+      modelIds: ["m-vision", "m-backup"],
+      thinkingLevelsByModelId: { "m-vision": "max", "m-backup": "low" },
+    },
+    credentialDraft: {},
+    savedBinding: bindingOf({ modelIds: [] }),
+    credentialReadable: false,
+    resolveModelThinkingLevels: (modelId) =>
+      modelId === "m-vision"
+        ? { known: true, levels: ["low", "high"] }
+        : { known: true, levels: ["low", "high"] },
+  });
+  expect(sanitized).toEqual({
+    modelIds: ["m-vision", "m-backup"],
+    thinkingLevelsByModelId: { "m-backup": "low" },
+  });
+
+  const makeFacts = (levels: readonly ("off" | "low" | "medium" | "high")[]): ModelFacts => ({
+    capabilities: { text: true, image: true, pdf: false, video: false },
+    contextLimit: null,
+    maxTokens: null,
+    reasoning: levels.length > 0,
+    thinkingLevels: [...levels],
+    thinkingLevelMap: null,
+  });
+
+  const seen: Array<{ modelId: string; thinkingLevel: string | undefined }> = [];
+  const live = services({
+    models: {
+      resolveSaved: async (modelId) => ({
+        ...MODEL_ROUTE,
+        ok: true,
+        modelId,
+        modelKey: `key-${modelId}`,
+        facts: modelId === "m-vision" ? makeFacts(["low"]) : makeFacts(["medium", "high"]),
+      }),
+      generateTextFromImage: async (_connection, request) => {
+        seen.push({ modelId: request.modelId, thinkingLevel: request.thinkingLevel });
+        if (request.modelId === "key-m-vision") {
+          throw new ProviderProtocolError("timeout", "slow");
+        }
+        return JSON.stringify({ text: "recognized line" });
+      },
+    },
+  });
+
+  expect(
+    await aiOcrChannel.execute(
+      bindingOf({
+        modelIds: ["m-vision", "m-backup"],
+        thinkingLevelsByModelId: { "m-vision": "high", "m-backup": "medium" },
+      }),
+      { png: PNG },
+      live,
+    ),
+  ).toEqual({ status: "recognized", text: "recognized line" });
+  expect(seen).toEqual([
+    { modelId: "key-m-vision", thinkingLevel: undefined },
+    { modelId: "key-m-backup", thinkingLevel: "medium" },
+  ]);
 });
 
 test("PaddleOCR keeps the line rectangles only for image translation", async () => {

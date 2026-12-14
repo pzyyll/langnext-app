@@ -114,6 +114,38 @@ test("host models: resolves and forwards channel maxTokens and request maxOutput
   expect(received[0]!.maxOutputTokens).toBe(393_216);
 });
 
+test("host models: forwards thinkingLevel only when provided", async () => {
+  const received: TextGenerationRequest[] = [];
+  const hostModels = createTextHostModels({
+    generateText: async (_connection, request) => {
+      received.push(request);
+      return "ok";
+    },
+  });
+  const connection = {
+    providerTypeId: "openai",
+    api: "openai-responses" as const,
+    baseUrl: "https://api.example.com/v1",
+    credential: "sk-test",
+  };
+
+  await hostModels.generateText(connection, {
+    modelId: "gpt-4.1",
+    system: "Sys",
+    user: "User",
+  });
+  await hostModels.generateText(connection, {
+    modelId: "gpt-4.1",
+    system: "Sys",
+    user: "User",
+    thinkingLevel: "high",
+  });
+
+  expect(received).toHaveLength(2);
+  expect("thinkingLevel" in received[0]!).toBe(false);
+  expect(received[1]!.thinkingLevel).toBe("high");
+});
+
 test("host models: resolveSavedModelApi and resolveSaved track inheritance, explicit override immunity, and credential rotation", async () => {
   const channel = makeChannel({
     id: "ch-host-inherit",
