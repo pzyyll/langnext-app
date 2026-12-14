@@ -731,10 +731,6 @@ models:
     testing: Testing…
     getModels: Get models
     fetching: Fetching…
-    importBuiltin: Import built-in models
-    importingBuiltin: Importing…
-    importedBuiltin: Imported %{count} built-in models (%{added} added; API key not verified)
-    builtinUnverifiedNotice: Uses the bundled model catalog; importing models does not verify your API key or account permissions.
     connected: Connected (%{count} models reachable)
     connectedOne: Connected (%{count} model reachable)
     synced: Synced %{count} models (%{added} added)

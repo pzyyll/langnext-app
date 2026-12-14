@@ -731,10 +731,6 @@ models:
     testing: 测试中…
     getModels: 获取模型
     fetching: 获取中…
-    importBuiltin: 导入内置模型
-    importingBuiltin: 导入中…
-    importedBuiltin: 已导入 %{count} 个内置模型（新增 %{added} 个；未验证 API 密钥）
-    builtinUnverifiedNotice: 使用本地内置模型目录，导入模型不会验证 API 密钥或账号权限。
     connected: 已连接（可访问 %{count} 个模型）
     connectedOne: 已连接（可访问 %{count} 个模型）
     synced: 已同步 %{count} 个模型（新增 %{added} 个）

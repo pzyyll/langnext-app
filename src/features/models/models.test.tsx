@@ -1366,7 +1366,7 @@ test("models: configuring a legacy stored model without thinking fields opens wi
   expect(app.shows("id:edit-model-thinking-levels-table")).toBe(false);
 });
 
-test("models: builtin discovery imports bundled chat models with zero HTTP in draft and saved editors", async () => {
+test("models: builtin discovery gets bundled chat models with zero HTTP in draft and saved editors", async () => {
   const app = await open("./__tests__/builtin-app.tsx", {
     ...viewport,
     storage: { "settings.language": "en" },
@@ -1378,8 +1378,9 @@ test("models: builtin discovery imports bundled chat models with zero HTTP in dr
   await startDraftFromEmptyState(app, "example:builtin");
 
   expect(app.shows("id:test-connection-button")).toBe(false);
-  expect(app.shows("id:builtin-catalog-note")).toBe(true);
-  expect(app.texts()).toContain("Import built-in models");
+  expect(app.shows("id:builtin-catalog-note")).toBe(false);
+  expect(app.texts()).toContain("Get models");
+  expect(app.texts().some((text) => text.includes("bundled model catalog"))).toBe(false);
 
   await app.type("id:connection-token-input", "sk-builtin-dummy");
   await app.press("id:get-models-button");
@@ -1389,20 +1390,18 @@ test("models: builtin discovery imports bundled chat models with zero HTTP in dr
   expect(app.shows("id:model-row-builtin-classifier")).toBe(false);
   expect(app.shows("id:model-row-builtin-image")).toBe(false);
   expect(app.shows("id:connection-status")).toBe(false);
-  expect(app.texts().some((text) => text.includes("API key not verified"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("Synced 2 models"))).toBe(true);
   expect(app.requests()).toEqual([]);
 
   await app.press("id:save-channel-button");
   await app.waitUntil(() => !app.shows("id:cancel-channel-button"));
 
   expect(app.shows("id:test-connection-button")).toBe(false);
-  expect(app.shows("id:builtin-catalog-note")).toBe(true);
-  expect(app.texts()).toContain("Import built-in models");
+  expect(app.shows("id:builtin-catalog-note")).toBe(false);
+  expect(app.texts()).toContain("Get models");
 
   await app.press("id:get-models-button");
-  await app.waitUntil(() =>
-    app.texts().some((text) => text.includes("Imported 2 built-in models")),
-  );
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Synced 2 models")));
   expect(app.shows("id:connection-status")).toBe(false);
   expect(app.requests()).toEqual([]);
 });
@@ -1474,7 +1473,7 @@ test("models: remote discovery failure preserves prior models and records sync e
   expect(storedModels.map((m) => m.modelKey)).toEqual(["gpt-4o"]);
 });
 
-test("models: OpenCode Go imports built-in models with native APIs at zero HTTP and preserves user edits across reload", async () => {
+test("models: OpenCode Go gets built-in models with native APIs at zero HTTP and preserves user edits across reload", async () => {
   const app = await openModels({
     ...viewport,
     storage: { "settings.language": "en" },
@@ -1486,8 +1485,8 @@ test("models: OpenCode Go imports built-in models with native APIs at zero HTTP 
   expect(app.value("id:channel-name-input")).toBe("OpenCode Go");
   expect(app.value("id:connection-url-input")).toBe("https://opencode.ai/inference/go");
   expect(app.shows("id:test-connection-button")).toBe(false);
-  expect(app.shows("id:builtin-catalog-note")).toBe(true);
-  expect(app.texts()).toContain("Import built-in models");
+  expect(app.shows("id:builtin-catalog-note")).toBe(false);
+  expect(app.texts()).toContain("Get models");
 
   // Only the four supported APIs are selectable in the channel dropdown.
   await app.press("id:connection-adapter-select");
@@ -1505,7 +1504,7 @@ test("models: OpenCode Go imports built-in models with native APIs at zero HTTP 
 
   expect(app.requests()).toEqual([]);
   expect(app.shows("id:connection-status")).toBe(false);
-  expect(app.texts().some((text) => text.includes("API key not verified"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("Synced") && text.includes("added)"))).toBe(true);
 
   expect(app.shows("id:model-row-grok-4.7")).toBe(true);
   expect(app.shows("id:model-row-minimax-m3")).toBe(true);
@@ -1518,7 +1517,7 @@ test("models: OpenCode Go imports built-in models with native APIs at zero HTTP 
   expect(app.shows("id:model-row-minimax-m3 >> text:Anthropic Messages")).toBe(true);
   expect(app.shows("id:model-row-gemini-4-argon >> text:Google GenerateContent")).toBe(true);
 
-  // User edits one model's API override and name; re-importing must preserve both.
+  // User edits one model's API override and name; getting models again must preserve both.
   await app.press("id:configure-model-minimax-m3");
   await app.waitFor("id:edit-model-dialog");
   await app.clear("id:edit-model-name-input");
@@ -1534,7 +1533,7 @@ test("models: OpenCode Go imports built-in models with native APIs at zero HTTP 
 
   await app.press("id:get-models-button");
   await app.waitUntil(() =>
-    app.texts().some((text) => text.includes("built-in models") || text.includes("MiniMax Custom")),
+    app.texts().some((text) => text.includes("Synced") && text.includes("added)")),
   );
   expect(app.shows("id:model-row-minimax-m3 >> text:MiniMax Custom")).toBe(true);
   expect(app.shows("id:model-row-minimax-m3 >> text:OpenAI Chat Completions")).toBe(true);
@@ -1571,11 +1570,11 @@ test("models: OpenCode Go renders cleanly in zh-CN light and dark themes at mini
     await startDraftFromEmptyState(app, "opencode-go");
     await app.waitFor("id:provider-editor");
     expect(app.shows("id:test-connection-button")).toBe(false);
-    expect(app.shows("id:builtin-catalog-note")).toBe(true);
-    expect(app.texts()).toContain("导入内置模型");
+    expect(app.shows("id:builtin-catalog-note")).toBe(false);
+    expect(app.texts()).toContain("获取模型");
     await app.press("id:get-models-button");
     await app.waitFor("id:model-row-minimax-m3");
-    expect(app.texts().some((text) => text.includes("未验证 API 密钥"))).toBe(true);
+    await app.waitUntil(() => app.texts().some((text) => text.includes("已同步")));
     expect(app.requests()).toEqual([]);
   }
 });

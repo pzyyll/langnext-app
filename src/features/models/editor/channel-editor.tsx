@@ -372,12 +372,6 @@ export function ChannelEditor(props: ChannelEditorProps) {
               />
             </If>
 
-            <If when={usesBuiltinDiscovery()}>
-              <Text testID="builtin-catalog-note" class="text-xs text-muted-foreground">
-                {t("models.connection.builtinUnverifiedNotice")}
-              </Text>
-            </If>
-
             <If when={saveError() !== null}>
               <Text role="alert" class="text-xs text-destructive">
                 {saveError()}
@@ -390,7 +384,6 @@ export function ChannelEditor(props: ChannelEditorProps) {
               channel={tableChannelView()}
               models={props.mode === "draft" ? props.draft.models() : props.models}
               enabledFilter={props.enabledFilter}
-              builtinDiscovery={usesBuiltinDiscovery()}
               testing={testing()}
               syncing={syncing()}
               disabled={!providerSupported()}
