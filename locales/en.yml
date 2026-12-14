@@ -1232,7 +1232,7 @@ documentTranslation:
   preset: Preset
   route: Route
   routeLocal: Local parsing
-  routeDeepL: Native API
+  routeDeepL: Document API
   scopeDocx: Only body text and table cells are translated. Headers, footers, comments, notes, fields, revisions, and drawing text stay unchanged.
   localFileFilter: TXT, Markdown, DOCX
   source: Source

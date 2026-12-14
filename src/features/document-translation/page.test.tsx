@@ -601,7 +601,7 @@ test("document page: compact dark zh-CN layout renders cleanly with reducedMotio
   });
   await workspaceApp.press("id:nav-document-translation");
   await workspaceApp.waitFor("id:document-workspace");
-  expect(workspaceApp.texts()).toContain("原生 API");
+  expect(workspaceApp.texts()).toContain("文档翻译 API");
   expect(workspaceApp.texts()).toContain("查看额度");
   expect(workspaceApp.texts()).toContain("自动");
   expect(workspaceApp.shows("id:document-history-section")).toBe(false);
@@ -738,7 +738,7 @@ test("document page: text presets translate DOCX locally without DeepL and discl
   await app.press("role:option[Google Web]");
   await app.press("id:document-route");
   await app.waitFor("role:option[Local parsing]");
-  expect(app.accessibility("role:option[Native API]")).toBeNull();
+  expect(app.accessibility("role:option[Document API]")).toBeNull();
   await app.keyboard.press("escape");
 
   await app.press("id:document-source");
@@ -800,7 +800,7 @@ test("document page: selecting a real Markdown file makes DeepL whole-file uploa
 
   await app.press("id:document-route");
   await app.waitFor("role:option[Local parsing]");
-  const deeplRoute = app.accessibility("role:option[Native API]");
+  const deeplRoute = app.accessibility("role:option[Document API]");
   expect(deeplRoute === null || deeplRoute.disabled).toBe(true);
   expect(documentUploads(app)).toBe(0);
 });
@@ -913,7 +913,7 @@ test("document page: preset list stays complete and route options follow documen
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
 
-  // All enabled presets stay visible in the preset selector even on Native API.
+  // All enabled presets stay visible in the preset selector even on Document API.
   // Every channel leads with its icon beside its name, in the trigger and in its option.
   expect(app.shows("id:document-preset >> id:document-preset-mark")).toBe(true);
   await app.press("id:document-preset");
@@ -926,9 +926,9 @@ test("document page: preset list stays complete and route options follow documen
   expect(app.shows("role:option[AI Translation] >> id:document-preset-option-mark-ai")).toBe(true);
   await app.keyboard.press("escape");
 
-  // Document-capable preset shows both Local parsing and Native API.
+  // Document-capable preset shows both Local parsing and Document API.
   await app.press("id:document-route");
-  await app.waitFor("role:option[Native API]");
+  await app.waitFor("role:option[Document API]");
   expect(app.accessibility("role:option[Local parsing]")).not.toBeNull();
   await app.keyboard.press("escape");
 
@@ -941,7 +941,7 @@ test("document page: preset list stays complete and route options follow documen
   expect(app.shows("id:document-setup-deepl")).toBe(false);
   await app.press("id:document-route");
   await app.waitFor("role:option[Local parsing]");
-  expect(app.accessibility("role:option[Native API]")).toBeNull();
+  expect(app.accessibility("role:option[Document API]")).toBeNull();
   await app.keyboard.press("escape");
 
   await app.press("id:document-preset");
@@ -952,16 +952,16 @@ test("document page: preset list stays complete and route options follow documen
   await app.waitFor("id:document-setup-deepl");
   await app.press("id:document-route");
   await app.waitFor("role:option[Local parsing]");
-  expect(app.accessibility("role:option[Native API]")).toBeNull();
+  expect(app.accessibility("role:option[Document API]")).toBeNull();
   await app.keyboard.press("escape");
 
-  // Switching back to Work restores both options and Native API triggers the DeepL upload flow.
+  // Switching back to Work restores both options and Document API triggers the DeepL upload flow.
   await app.press("id:document-preset");
   await app.waitFor("role:option[Work]");
   await app.press("role:option[Work]");
   await app.press("id:document-route");
-  await app.waitFor("role:option[Native API]");
-  await app.press("role:option[Native API]");
+  await app.waitFor("role:option[Document API]");
+  await app.press("role:option[Document API]");
   await app.waitFor("id:document-quota");
 
   await app.press("id:document-target");
