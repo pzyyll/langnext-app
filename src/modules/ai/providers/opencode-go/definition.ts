@@ -4,6 +4,9 @@ import { normalizeDiscoveryRoot } from "../../discovery/shared";
 
 const OPENCODE_GO_DEFAULT_ROOT = "https://opencode.ai/inference/go";
 
+/** The verified Go catalog model whose Messages route converts effort levels. */
+const ADAPTIVE_EFFORT_MODELS = new Set(["deepseek-v4.1-flash"]);
+
 /**
  * OpenCode Go provider policy: multi-API gateway with bundled chat models, native
  * per-model API initialization, session header forwarding on official endpoints, and
@@ -26,6 +29,12 @@ export const opencodeGoProvider: ProviderDefinition = {
   usesProviderSession: true,
   managedSessionHeader: "x-opencode-session",
   catalogProviderId: null,
+  resolveTargetApiCompat({ modelId, api }) {
+    if (api !== "anthropic-messages" || !ADAPTIVE_EFFORT_MODELS.has(modelId.trim())) {
+      return null;
+    }
+    return { forceAdaptiveThinking: true };
+  },
   resolveBaseUrl({ baseUrl, api, operation }) {
     if (operation.kind !== "model") return baseUrl;
     const root = normalizeDiscoveryRoot(baseUrl).replace(

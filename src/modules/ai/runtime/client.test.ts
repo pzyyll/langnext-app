@@ -2805,6 +2805,123 @@ test("DeepSeek Messages: a third-party root or non-official path keeps the budge
   }
 });
 
+test("OpenCode Go Messages: deepseek-v4.1-flash converts effort and keeps its session header", async () => {
+  const harness = createBuiltInHarness(async (url) => {
+    if (String(url).endsWith("/messages")) return anthropicSse("Go 译文");
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      body: sseBody([
+        JSON.stringify({ choices: [{ delta: { content: "Go 译文" }, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]),
+    };
+  });
+  const facts = await harness.client.resolveModelFacts({
+    providerTypeId: "opencode-go",
+    modelKey: "deepseek-v4.1-flash",
+  });
+  expect(facts).toMatchObject({
+    reasoning: true,
+    thinkingLevels: ["low", "high", "max"],
+  });
+  const input: AiClientInput = {
+    providerTypeId: "opencode-go",
+    api: "anthropic-messages",
+    baseUrl: null,
+    credential: "sk-go",
+    modelFacts: facts!,
+  };
+  for (const level of ["low", "high", "max"] as const) {
+    const text = await harness.client.generateText(input, {
+      modelId: "deepseek-v4.1-flash",
+      system: "Sys",
+      user: "Hi",
+      thinkingLevel: level,
+    });
+    expect(text).toBe("Go 译文");
+  }
+  expect(harness.requests).toHaveLength(3);
+  for (const [index, level] of (["low", "high", "max"] as const).entries()) {
+    const request = harness.requests[index]!;
+    expect(request.url).toBe("https://opencode.ai/inference/go/anthropic/v1/messages");
+    const headers = new Headers(request.headers as HeadersInit);
+    const session = headers.get("x-opencode-session");
+    expect(typeof session === "string" && session.trim().length > 0).toBe(true);
+    const body = JSON.parse(request.body!) as Record<string, unknown>;
+    expect(body.model).toBe("deepseek-v4.1-flash");
+    expect(body.thinking).toMatchObject({ type: "adaptive" });
+    expect((body.thinking as Record<string, unknown>).budget_tokens).toBeUndefined();
+    expect(body.output_config).toEqual({ effort: level });
+  }
+
+  // Default sends no reasoning control at all.
+  await harness.client.generateText(input, {
+    modelId: "deepseek-v4.1-flash",
+    system: "Sys",
+    user: "Hi",
+  });
+  const defaultBody = JSON.parse(harness.requests[3]!.body!) as Record<string, unknown>;
+  expect(defaultBody.thinking).toBeUndefined();
+  expect(defaultBody.output_config).toBeUndefined();
+
+  // The built-in off:null offers no off control, so an explicit off is rejected before HTTP.
+  const beforeOff = harness.requests.length;
+  await expectClientError(
+    () =>
+      harness.client.generateText(input, {
+        modelId: "deepseek-v4.1-flash",
+        system: "Sys",
+        user: "Hi",
+        thinkingLevel: "off",
+      }),
+    {
+      kind: "invalid_request",
+      message: t("models.error.thinkingLevelUnsupported", { level: "off" }),
+    },
+  );
+  expect(harness.requests).toHaveLength(beforeOff);
+
+  // Switching back to Chat restores the native mapping.
+  await harness.client.generateText(
+    {
+      providerTypeId: "opencode-go",
+      api: "openai-completions",
+      baseUrl: null,
+      credential: "sk-go",
+      modelFacts: facts!,
+    },
+    { modelId: "deepseek-v4.1-flash", system: "Sys", user: "Hi", thinkingLevel: "high" },
+  );
+  const chatBody = JSON.parse(harness.requests.at(-1)!.body!) as Record<string, unknown>;
+  expect(chatBody.reasoning_effort).toBe("high");
+
+  // A custom gateway keeps the budget rule and never forwards the official session header.
+  const relay = createBuiltInHarness(async () => {
+    throw new Error("must not send HTTP");
+  });
+  await expectClientError(
+    () =>
+      relay.client.generateText(
+        {
+          providerTypeId: "opencode-go",
+          api: "anthropic-messages",
+          baseUrl: "https://relay.example.test/go",
+          credential: "sk-go",
+          modelFacts: facts!,
+        },
+        { modelId: "deepseek-v4.1-flash", system: "Sys", user: "Hi", thinkingLevel: "high" },
+      ),
+    {
+      kind: "invalid_request",
+      message: t("models.error.thinkingLevelBudgetInvalid", { min: 1024 }),
+    },
+  );
+  expect(relay.requests).toEqual([]);
+});
+
 test("text generation: Default, explicit custom level and off produce independent DeepSeek payloads", async () => {
   const bodies: Array<Record<string, unknown>> = [];
   const harness = createBuiltInHarness(async (_url, init) => {

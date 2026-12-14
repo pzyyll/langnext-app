@@ -1538,6 +1538,129 @@ test("preset translation: shares one opaque random sessionId across 429 fallback
   expect(sent[3]!.session).toBeNull();
 });
 
+function anthropicMessagesSse(text: string): string {
+  const events: Array<{ type: string; payload: Record<string, unknown> }> = [
+    {
+      type: "message_start",
+      payload: {
+        type: "message_start",
+        message: {
+          id: "msg_go",
+          type: "message",
+          role: "assistant",
+          model: "deepseek-v4.1-flash",
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 0 },
+        },
+      },
+    },
+    {
+      type: "content_block_start",
+      payload: { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    },
+    {
+      type: "content_block_delta",
+      payload: {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text },
+      },
+    },
+    { type: "content_block_stop", payload: { type: "content_block_stop", index: 0 } },
+    {
+      type: "message_delta",
+      payload: {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: { output_tokens: 1 },
+      },
+    },
+    { type: "message_stop", payload: { type: "message_stop" } },
+  ];
+  return events
+    .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event.payload)}\n\n`)
+    .join("");
+}
+test("preset translation app: OpenCode Go Messages sends adaptive effort for a saved high level", async () => {
+  const channel = makeChannel({
+    id: "ch-go-messages",
+    presetId: "opencode-go",
+    displayName: "OpenCode Go",
+    defaultApi: "openai-completions",
+    baseUrl: "https://opencode.ai/inference/go",
+    hasCredential: true,
+    enabled: true,
+  });
+  const model = makeModel({
+    id: "m-go-messages",
+    providerId: channel.id,
+    modelKey: "deepseek-v4.1-flash",
+    apiOverride: "anthropic-messages",
+    reasoning: true,
+    thinkingLevels: ["low", "high", "max"],
+    thinkingLevelMap: {
+      off: null,
+      minimal: null,
+      low: "low",
+      medium: null,
+      high: "high",
+      xhigh: null,
+      max: "max",
+    },
+    enabled: true,
+  });
+  const preset = makePreset({
+    id: "preset-go-messages",
+    engine: {
+      kind: "ai",
+      modelIds: [model.id],
+      thinkingLevelsByModelId: { [model.id]: "high" },
+      templates: [
+        {
+          id: "tpl-go-messages",
+          name: "Default",
+          systemTemplate: "Translate to {{target_language}}.",
+          userTemplate: "{{text}}",
+        },
+      ],
+      defaultTemplateId: "tpl-go-messages",
+    },
+  });
+  const storage = makeSeedStorage({
+    channels: [channel],
+    models: [model],
+    credentials: { [channel.id]: "sk-go" },
+  });
+  storage[PRESETS_STORAGE_KEY] = JSON.stringify({ version: 1, items: [preset] });
+  const url = "https://opencode.ai/inference/go/anthropic/v1/messages";
+  const app = await open("./__tests__/translate-app.tsx", {
+    platform: "windows",
+    storage,
+    network: {
+      [`POST ${url}`]: () => ({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: anthropicMessagesSse("Go 译文"),
+      }),
+    },
+  });
+  await app.waitUntil(() => app.texts()[0] !== "running");
+  const result = JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string; modelId?: string };
+  expect(result).toMatchObject({ ok: true, text: "Go 译文", modelId: model.id });
+  const requests = app.requests().filter((request) => request.url === url);
+  expect(requests).toHaveLength(1);
+  const request = requests[0]!;
+  const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
+  expect(body.model).toBe("deepseek-v4.1-flash");
+  expect(body.thinking).toMatchObject({ type: "adaptive" });
+  expect((body.thinking as Record<string, unknown>).budget_tokens).toBeUndefined();
+  expect(body.output_config).toEqual({ effort: "high" });
+  const session = request.headers["x-opencode-session"];
+  expect(typeof session === "string" && session.trim().length > 0).toBe(true);
+});
+
 test("preset translation app: OpenCode Go primary 429 falls back to backup with shared x-opencode-session and independent thinking", async () => {
   const goPrimaryChannel = makeChannel({
     id: "ch-go-primary",
