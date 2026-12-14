@@ -1,3 +1,4 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import { expect, open, test } from "nsh/test";
 import { anthropicProvider } from "../providers/anthropic/definition";
@@ -2666,6 +2667,142 @@ test("text generation: official Anthropic delegates the saved effective max_toke
     { modelId: "custom-model", system: "Sys", user: "Hi" },
   );
   expect(requests.at(-1)!.body.max_tokens).toBe(512);
+});
+
+test("DeepSeek Messages: official flash sends adaptive effort instead of a budget", async () => {
+  const harness = createBuiltInHarness(async (url) => {
+    if (String(url).endsWith("/messages")) return anthropicSse("ok");
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      body: sseBody([
+        JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]),
+    };
+  });
+  const facts = await harness.client.resolveModelFacts({
+    providerTypeId: "deepseek",
+    modelKey: "deepseek-flash",
+  });
+  expect(facts).toMatchObject({
+    reasoning: true,
+    thinkingLevels: ["off", "low", "high", "max"],
+  });
+  const input: AiClientInput = {
+    providerTypeId: "deepseek",
+    api: "anthropic-messages",
+    baseUrl: null,
+    credential: "sk-ds",
+    modelFacts: facts!,
+  };
+  const sequence: Array<ModelThinkingLevel | undefined> = [
+    undefined,
+    "low",
+    "high",
+    "max",
+    "off",
+    undefined,
+  ];
+  for (const level of sequence) {
+    await harness.client.generateText(input, {
+      modelId: "deepseek-flash",
+      system: "Sys",
+      user: "Hi",
+      ...(level === undefined ? {} : { thinkingLevel: level }),
+    });
+  }
+  expect(harness.requests).toHaveLength(sequence.length);
+  expect(
+    harness.requests.every(
+      (request) => request.url === "https://api.deepseek.com/anthropic/v1/messages",
+    ),
+  ).toBe(true);
+  const bodies = harness.requests.map(
+    (request) => JSON.parse(String(request.body)) as Record<string, unknown>,
+  );
+  for (const body of bodies) {
+    const thinking = body.thinking as Record<string, unknown> | undefined;
+    expect(thinking?.budget_tokens).toBeUndefined();
+  }
+  expect(bodies[0]!.thinking).toBeUndefined();
+  expect(bodies[0]!.output_config).toBeUndefined();
+  expect(bodies[1]!.thinking).toMatchObject({ type: "adaptive" });
+  expect(bodies[1]!.output_config).toEqual({ effort: "low" });
+  expect(bodies[2]!.output_config).toEqual({ effort: "high" });
+  expect(bodies[3]!.output_config).toEqual({ effort: "max" });
+  expect(bodies[4]!.thinking).toEqual({ type: "disabled" });
+  expect(bodies[4]!.output_config).toBeUndefined();
+  expect(bodies[5]!.thinking).toBeUndefined();
+  expect(bodies[5]!.output_config).toBeUndefined();
+
+  // A custom row maps medium to high without bypassing the adaptive effort path.
+  await harness.client.generateText(
+    {
+      ...input,
+      modelFacts: {
+        ...facts!,
+        reasoning: true,
+        thinkingLevels: ["medium"],
+        thinkingLevelMap: { medium: "high" },
+      },
+    },
+    { modelId: "deepseek-flash", system: "Sys", user: "Hi", thinkingLevel: "medium" },
+  );
+  const mapped = JSON.parse(String(harness.requests.at(-1)!.body)) as Record<string, unknown>;
+  expect(mapped.thinking).toMatchObject({ type: "adaptive" });
+  expect(mapped.output_config).toEqual({ effort: "high" });
+
+  // Switching back to Chat keeps DeepSeek is reasoning_effort.
+  await harness.client.generateText(
+    {
+      providerTypeId: "deepseek",
+      api: "openai-completions",
+      baseUrl: null,
+      credential: "sk-ds",
+      modelFacts: facts!,
+    },
+    { modelId: "deepseek-flash", system: "Sys", user: "Hi", thinkingLevel: "high" },
+  );
+  const chat = JSON.parse(String(harness.requests.at(-1)!.body)) as Record<string, unknown>;
+  expect(chat.reasoning_effort).toBe("high");
+});
+
+test("DeepSeek Messages: a third-party root or non-official path keeps the budget rule", async () => {
+  const facts = await createBuiltInHarness().client.resolveModelFacts({
+    providerTypeId: "deepseek",
+    modelKey: "deepseek-flash",
+  });
+  for (const baseUrl of [
+    "https://gateway.example.test/deepseek",
+    "https://api.deepseek.com/custom-proxy",
+  ]) {
+    const harness = createBuiltInHarness(async () => {
+      throw new Error("must not send HTTP");
+    });
+    let caught: unknown = null;
+    try {
+      await harness.client.generateText(
+        {
+          providerTypeId: "deepseek",
+          api: "anthropic-messages",
+          baseUrl,
+          credential: "sk-ds",
+          modelFacts: facts!,
+        },
+        { modelId: "deepseek-flash", system: "Sys", user: "Hi", thinkingLevel: "high" },
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect({ baseUrl, caught, count: harness.requests.length }).toMatchObject({
+      baseUrl,
+      caught: { name: "ProviderProtocolError", kind: "invalid_request" },
+      count: 0,
+    });
+  }
 });
 
 test("text generation: Default, explicit custom level and off produce independent DeepSeek payloads", async () => {

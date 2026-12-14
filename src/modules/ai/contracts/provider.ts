@@ -14,6 +14,17 @@ export interface ProviderBaseUrlInput {
 /** How newly discovered or manually added models initialize `apiOverride`. */
 export type ModelApiInitialization = "inherit" | "native";
 
+/** Input for a verified target-API compatibility addition. It receives no credential. */
+export interface TargetApiCompatInput {
+  modelId: string;
+  api: Api;
+  /** Compat declared by the same-API catalog model, when the factory lists one. */
+  compat: Readonly<Record<string, unknown>> | null;
+}
+
+/** A partial Pi compat addition for one target API; never a level list or request code. */
+export type TargetApiCompat = Readonly<Record<string, unknown>>;
+
 /**
  * Plain policy for one provider type. It owns no component, Store, Storage, or
  * credential access, and its optional root resolver may change the path only.
@@ -41,6 +52,11 @@ export interface ProviderDefinition {
   modelApiInitialization?: ModelApiInitialization;
   /** Optional check for official root variants; defaults to exact `defaultBaseUrl` root match. */
   isOfficialBaseUrl?: (baseUrl: string) => boolean;
+  /**
+   * Optional verified Pi compat additions for a target API. It runs only after the full
+   * official root and API match, and returns compat fields rather than level lists.
+   */
+  resolveTargetApiCompat?: (input: TargetApiCompatInput) => TargetApiCompat | null;
   /** models.dev provider ID, or `null` for model-ID-only lookup. */
   catalogProviderId: string | null;
   resolveBaseUrl?: (input: ProviderBaseUrlInput) => string;

@@ -791,6 +791,61 @@ test("Pi uses technical fallbacks and limits saved levels when modelFacts leave 
   });
 });
 
+test("Pi adds verified adaptive effort only on the official DeepSeek Messages root", () => {
+  const facts: ModelFacts = {
+    capabilities: { text: true, image: false, pdf: false, video: false },
+    contextLimit: 1_000_000,
+    maxTokens: 384_000,
+    reasoning: true,
+    thinkingLevels: ["off", "low", "high", "max"],
+    thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", max: "max" },
+  };
+  const messages = resolvePiModel({
+    providerTypeId: "deepseek",
+    api: "anthropic-messages",
+    baseUrl: null,
+    credential: "sk-ds",
+    modelId: "deepseek-flash",
+    modelFacts: facts,
+  });
+  expect(messages.model.baseUrl).toBe("https://api.deepseek.com/anthropic");
+  expect((messages.model.compat as Record<string, unknown>).forceAdaptiveThinking).toBe(true);
+  expect(getSupportedThinkingLevels(messages.model)).toEqual(["off", "low", "high", "max"]);
+
+  const chat = resolvePiModel({
+    providerTypeId: "deepseek",
+    api: "openai-completions",
+    baseUrl: null,
+    credential: "sk-ds",
+    modelId: "deepseek-flash",
+    modelFacts: facts,
+  });
+  const chatCompat = chat.model.compat as Record<string, unknown>;
+  expect(chatCompat.thinkingFormat).toBe("deepseek");
+  expect(chatCompat.forceAdaptiveThinking).toBeUndefined();
+
+  const custom = resolvePiModel({
+    providerTypeId: "deepseek",
+    api: "anthropic-messages",
+    baseUrl: "https://relay.example.test/v1",
+    credential: "sk-ds",
+    modelId: "deepseek-flash",
+    modelFacts: facts,
+  });
+  expect(custom.model.compat).toBeUndefined();
+
+  const otherModel = resolvePiModel({
+    providerTypeId: "deepseek",
+    api: "anthropic-messages",
+    baseUrl: null,
+    credential: "sk-ds",
+    modelId: "deepseek-chat",
+  });
+  expect(
+    (otherModel.model.compat as Record<string, unknown> | undefined)?.forceAdaptiveThinking,
+  ).toBeUndefined();
+});
+
 test("Pi managedSessionHeader strips externally injected session headers on custom roots and sibling channels while keeping caller objects and official factory headers intact", async () => {
   const OFFICIAL_ROOT = "https://managed.example.test/api";
   const registry = createAiRegistry();

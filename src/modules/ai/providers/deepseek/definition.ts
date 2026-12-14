@@ -3,6 +3,9 @@ import type { ProviderDefinition } from "../../contracts/provider";
 import { discoverOpenAIModels } from "../../discovery/openai";
 import { normalizeDiscoveryRoot } from "../../discovery/shared";
 
+/** Models whose Messages route documents `output_config.effort` (no token budget). */
+const ADAPTIVE_EFFORT_MODELS = new Set(["deepseek-flash", "deepseek-v4-pro"]);
+
 /**
  * DeepSeek provider policy. Its catalog stays fixed to OpenAI-style `GET /models`
  * even when Messages is selected, and Messages keeps its `/anthropic` path segment.
@@ -16,6 +19,12 @@ export const deepseekProvider: ProviderDefinition = {
   discovery: { kind: "remote", discover: discoverOpenAIModels },
   createPiProvider: createDeepSeekPiProvider,
   catalogProviderId: "deepseek",
+  resolveTargetApiCompat({ modelId, api }) {
+    if (api !== "anthropic-messages" || !ADAPTIVE_EFFORT_MODELS.has(modelId.trim())) {
+      return null;
+    }
+    return { forceAdaptiveThinking: true };
+  },
   resolveBaseUrl({ baseUrl, api, operation }) {
     if (operation.kind !== "model" || api !== "anthropic-messages") {
       return baseUrl;
