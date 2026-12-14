@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
 import type { ModelFacts } from "../contracts/model";
-import type { ProviderDefinition } from "../contracts/provider";
+import type { ProviderDefinition, TargetApiCompat } from "../contracts/provider";
 import { normalizeDiscoveryRoot, normalizePositiveInt } from "../discovery/shared";
 import { isExecutableApi } from "./executable-apis";
 
@@ -48,6 +48,27 @@ export function isOfficialRoot(provider: ProviderDefinition, baseUrl: string): b
   if (!provider.defaultBaseUrl) return false;
   if (provider.isOfficialBaseUrl) return provider.isOfficialBaseUrl(baseUrl);
   return normalizedRoot(baseUrl) === normalizedRoot(provider.defaultBaseUrl);
+}
+
+/**
+ * Verified target-API compatibility for an official root. Custom roots and paths never
+ * inherit an official factory's compat additions.
+ */
+export function officialTargetApiCompat(input: {
+  provider: ProviderDefinition | null | undefined;
+  api: Api;
+  baseUrl: string | null | undefined;
+  modelId: string;
+  compat?: Readonly<Record<string, unknown>> | null;
+}): TargetApiCompat | null {
+  const baseUrl = input.baseUrl?.trim();
+  if (!input.provider?.resolveTargetApiCompat || !baseUrl) return null;
+  if (!isOfficialRoot(input.provider, baseUrl)) return null;
+  return input.provider.resolveTargetApiCompat({
+    modelId: input.modelId.trim(),
+    api: input.api,
+    compat: input.compat ?? null,
+  });
 }
 
 /** Returns supported, executable chat models exposed by the definition's Pi factory. */

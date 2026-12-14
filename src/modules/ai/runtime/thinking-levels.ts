@@ -12,8 +12,9 @@ import {
 import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
+import type { ProviderDefinition } from "../contracts/provider";
 import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
-import { resolveOfficialPiModelForRules } from "./pi-providers";
+import { officialTargetApiCompat, resolveOfficialPiModelForRules } from "./pi-providers";
 import { aiRegistry, type AiRegistry } from "./registry";
 
 export { MODEL_THINKING_LEVELS, THINKING_LEVELS };
@@ -267,22 +268,46 @@ function resolveEffectiveBaseUrl(context: ThinkingLevelRuleContext): string {
   }
 }
 
-/** The official catalog constrains wire values, not the user's choice of local level names. */
-function officialRuleModel(context: ThinkingLevelRuleContext, baseUrl: string) {
-  const { providerTypeId, api, modelId } = context;
-  if (!providerTypeId || !baseUrl) return undefined;
-  let provider;
+function ruleProvider(context: ThinkingLevelRuleContext): ProviderDefinition | undefined {
+  if (!context.providerTypeId) return undefined;
   try {
-    provider = (context.registry ?? aiRegistry).getProvider(providerTypeId);
+    return (context.registry ?? aiRegistry).getProvider(context.providerTypeId);
   } catch {
     return undefined;
   }
+}
+
+/** The official catalog constrains wire values, not the user's choice of local level names. */
+function officialRuleModel(
+  context: ThinkingLevelRuleContext,
+  baseUrl: string,
+  provider: ProviderDefinition | undefined,
+) {
+  if (!provider || !baseUrl) return undefined;
   return resolveOfficialPiModelForRules({
     provider,
-    api,
+    api: context.api,
     baseUrl,
-    modelId: modelId.trim(),
+    modelId: context.modelId.trim(),
   });
+}
+
+/** Caller-resolved compat wins; otherwise merge the official catalog and verified additions. */
+function ruleCompat(
+  context: ThinkingLevelRuleContext,
+  provider: ProviderDefinition | undefined,
+  baseUrl: string,
+  model: Model<Api> | undefined,
+): Record<string, unknown> | undefined {
+  const base = model?.compat as Record<string, unknown> | undefined;
+  const addition = officialTargetApiCompat({
+    provider,
+    api: context.api,
+    baseUrl,
+    modelId: context.modelId,
+    compat: base ?? null,
+  });
+  return context.compat ?? (addition ? { ...base, ...addition } : base);
 }
 
 function resolveOpenAICompatibleRule(
@@ -394,8 +419,9 @@ export function resolveThinkingValueRule(
   level: ModelThinkingLevel,
 ): ThinkingValueRule {
   const effectiveBaseUrl = resolveEffectiveBaseUrl(context);
-  const model = officialRuleModel(context, effectiveBaseUrl);
-  const compat = context.compat ?? (model?.compat as Record<string, unknown> | undefined);
+  const provider = ruleProvider(context);
+  const model = officialRuleModel(context, effectiveBaseUrl, provider);
+  const compat = ruleCompat(context, provider, effectiveBaseUrl, model);
   const rule = protocolThinkingRule(context, level, effectiveBaseUrl, compat);
   if (!model || !model.reasoning) return rule;
   if (level === "off") {

@@ -1661,6 +1661,74 @@ test("preset translation app: OpenCode Go Messages sends adaptive effort for a s
   expect(typeof session === "string" && session.trim().length > 0).toBe(true);
 });
 
+test("preset translation app: a stale off binding falls back to Default on Gemini Interactions", async () => {
+  const channel = makeChannel({
+    id: "ch-gem-interactions",
+    presetId: "gemini",
+    displayName: "Gemini Interactions",
+    defaultApi: "google-generative-ai",
+    baseUrl: null,
+    hasCredential: true,
+    enabled: true,
+  });
+  const model = makeModel({
+    id: "m-gem-interactions",
+    providerId: channel.id,
+    modelKey: "gemini-3.8-flash",
+    apiOverride: "gemini-interactions",
+    reasoning: true,
+    thinkingLevels: ["off", "high"],
+    thinkingLevelMap: { off: "none", high: "high" },
+    enabled: true,
+  });
+  const preset = makePreset({
+    id: "preset-stale-off",
+    engine: {
+      kind: "ai",
+      modelIds: [model.id],
+      thinkingLevelsByModelId: { [model.id]: "off" },
+      templates: [
+        {
+          id: "tpl-stale",
+          name: "Default",
+          systemTemplate: "Translate to {{target_language}}.",
+          userTemplate: "{{text}}",
+        },
+      ],
+      defaultTemplateId: "tpl-stale",
+    },
+  });
+  const storage = makeSeedStorage({
+    channels: [channel],
+    models: [model],
+    credentials: { [channel.id]: "AIza-gem" },
+  });
+  storage[PRESETS_STORAGE_KEY] = JSON.stringify({ version: 1, items: [preset] });
+  const url = "https://generativelanguage.googleapis.com/v1/interactions";
+  const app = await open("./__tests__/translate-app.tsx", {
+    platform: "windows",
+    storage,
+    network: {
+      [`POST ${url}`]: () => ({
+        status: 200,
+        body: {
+          status: "completed",
+          steps: [{ type: "model_output", content: [{ type: "text", text: "Interactions 译文" }] }],
+        },
+      }),
+    },
+  });
+  await app.waitUntil(() => app.texts()[0] !== "running");
+  const result = JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string };
+  expect(result).toMatchObject({ ok: true, text: "Interactions 译文" });
+  const requests = app.requests().filter((request) => request.url === url);
+  expect(requests).toHaveLength(1);
+  const body = JSON.parse(requests[0]!.body ?? "{}") as Record<string, unknown>;
+  const config = body.generation_config as Record<string, unknown> | undefined;
+  expect(config?.thinking_level).toBeUndefined();
+  expect(config?.thinking_budget).toBeUndefined();
+});
+
 test("preset translation app: OpenCode Go primary 429 falls back to backup with shared x-opencode-session and independent thinking", async () => {
   const goPrimaryChannel = makeChannel({
     id: "ch-go-primary",

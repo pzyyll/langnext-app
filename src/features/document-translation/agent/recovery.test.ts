@@ -771,7 +771,15 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
           maxTokens: 8_192,
           reasoning: true,
           thinkingLevels: ["low", "high"] as const,
-          thinkingLevelMap: { low: "low", high: "high" },
+          thinkingLevelMap: {
+            off: null,
+            minimal: null,
+            low: "low",
+            medium: null,
+            high: "high",
+            xhigh: null,
+            max: null,
+          },
         },
       };
 

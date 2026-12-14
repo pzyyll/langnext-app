@@ -997,6 +997,70 @@ test("model editor: validates thinking level values per protocol, focuses invali
   });
 }, 120000);
 
+test("model editor: an unsaved DeepSeek Messages override previews the saved flash levels", async () => {
+  const channel: ProviderChannel = {
+    ...sampleChannels()[0]!,
+    id: "ch-ds-preview",
+    presetId: "deepseek",
+    displayName: "DeepSeek Preview",
+    defaultApi: "openai-completions",
+    baseUrl: null,
+  };
+  const model: ProviderModel = {
+    ...sampleModels()[0]!,
+    id: "m-ds-preview",
+    providerId: channel.id,
+    modelKey: "deepseek-flash",
+    displayName: "DeepSeek Flash",
+    displayNameOverride: null,
+    apiOverride: null,
+    reasoning: true,
+    thinkingLevels: ["off", "low", "high", "max"],
+    thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", max: "max" },
+  };
+  const storage = seededStorage([channel], [model]);
+  storage[credentialStorageKey(channel.id)] = "sk-ds";
+  const app = await openModels({ ...viewport, storage });
+
+  await app.press("id:configure-model-deepseek-flash");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-api-select");
+  await app.waitFor("role:option[Anthropic Messages]");
+  await app.press("role:option[Anthropic Messages]");
+  await app.press("id:edit-model-thinking-levels-switch");
+  await app.waitFor("id:edit-model-thinking-levels-table");
+
+  // The unsaved Messages preview prefills the built-in snapshot instead of the budget fallback.
+  expect(app.value("id:edit-model-thinking-level-value-off")).toBe("");
+  expect(app.value("id:edit-model-thinking-level-value-low")).toBe("low");
+  expect(app.value("id:edit-model-thinking-level-value-high")).toBe("high");
+  expect(app.value("id:edit-model-thinking-level-value-max")).toBe("max");
+
+  await app.press("id:confirm-edit-model");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+  const saved = JSON.parse(app.storage()[MODELS_STORAGE_KEY]!) as ProviderModel[];
+  const savedModel = saved.find((entry) => entry.id === "m-ds-preview")!;
+  expect(savedModel.apiOverride).toBe("anthropic-messages");
+  expect(savedModel.customThinkingLevelMap).toEqual({
+    off: "",
+    low: "low",
+    high: "high",
+    max: "max",
+  });
+
+  // Switching the unsaved API back keeps the custom values.
+  await app.press("id:configure-model-deepseek-flash");
+  await app.waitFor("id:edit-model-dialog");
+  await app.press("id:edit-model-api-select");
+  await app.waitFor("role:option[OpenAI Chat Completions]");
+  await app.press("role:option[OpenAI Chat Completions]");
+  expect(app.value("id:edit-model-thinking-level-value-low")).toBe("low");
+  expect(app.value("id:edit-model-thinking-level-value-high")).toBe("high");
+  expect(app.value("id:edit-model-thinking-level-value-max")).toBe("max");
+  await app.press("id:edit-model-dialog >> role:button[Cancel]");
+  await app.waitUntil(() => !app.shows("id:edit-model-dialog"));
+});
+
 test("models: configuring a legacy stored model without thinking fields opens without crashing", async () => {
   const legacyDeepSeekChannel: ProviderChannel = {
     id: "ch-deepseek-legacy",

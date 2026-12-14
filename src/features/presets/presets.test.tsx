@@ -2057,6 +2057,97 @@ test("presets ui: thinking choices respect the model protocol override and mappe
   expect(app.shows("role:option[low]")).toBe(false);
 });
 
+test("presets ui: DeepSeek Messages offers its saved positive thinking levels", async () => {
+  const explicitChannel = makeChannel({
+    id: "ch-ds-explicit",
+    presetId: "deepseek",
+    displayName: "DeepSeek Explicit",
+    defaultApi: "openai-completions",
+    baseUrl: null,
+    enabled: true,
+  });
+  const inheritedChannel = makeChannel({
+    id: "ch-ds-inherit",
+    presetId: "deepseek",
+    displayName: "DeepSeek Inherit",
+    defaultApi: "anthropic-messages",
+    baseUrl: null,
+    enabled: true,
+  });
+  const snapshot = {
+    reasoning: true,
+    thinkingLevels: ["off", "low", "high", "max"] as const,
+    thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", max: "max" },
+  };
+  const explicitModel = makeModel({
+    id: "m-ds-explicit",
+    providerId: explicitChannel.id,
+    modelKey: "deepseek-flash",
+    apiOverride: "anthropic-messages",
+    enabled: true,
+    ...snapshot,
+  });
+  const inheritedModel = makeModel({
+    id: "m-ds-inherited",
+    providerId: inheritedChannel.id,
+    modelKey: "deepseek-flash",
+    apiOverride: null,
+    enabled: true,
+    ...snapshot,
+  });
+  const preset = makePresetRecord(
+    "p-ds-messages",
+    "DeepSeek Messages",
+    ["m-ds-explicit", "m-ds-inherited"],
+    { "m-ds-explicit": "high", "m-ds-inherited": "max" },
+  );
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: makeSeedStorage({
+      channels: [explicitChannel, inheritedChannel],
+      models: [explicitModel, inheritedModel],
+      extra: {
+        [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [preset] }),
+      },
+    }),
+  });
+  await app.press("id:nav-presets");
+  await waitForPresetEditor(app);
+  const primary = "id:preset-primary-thinking-level";
+  const fallback = "id:preset-fallback-thinking-level-0";
+
+  // Both the explicit override and the inherited channel default keep their saved level.
+  expect(app.accessibility(primary)?.value).toBe("high");
+  expect(app.accessibility(fallback)?.value).toBe("max");
+  expect(app.texts()).not.toContain(t("presets.model.thinkingLevelStale"));
+
+  await app.press(primary);
+  await app.waitFor("role:option[low]");
+  expect(app.shows("role:option[high]")).toBe(true);
+  expect(app.shows("role:option[max]")).toBe(true);
+  expect(app.shows("role:option[off]")).toBe(true);
+  expect(app.shows(`role:option[${t("common.thinkingLevels.default")}]`)).toBe(true);
+  await app.press("role:option[max]");
+  expect(app.accessibility(primary)?.value).toBe("max");
+
+  await app.press(fallback);
+  await app.waitFor("role:option[low]");
+  expect(app.shows("role:option[high]")).toBe(true);
+  await app.press("role:option[off]");
+  expect(app.accessibility(fallback)?.value).toBe("off");
+
+  await app.press("id:preset-save");
+  await app.waitUntil(() => {
+    const raw = app.storage()[PRESETS_STORAGE_KEY];
+    if (!raw) return false;
+    const engine = aiEngine((JSON.parse(raw) as { items: TranslationPreset[] }).items[0]!);
+    return (
+      engine.thinkingLevelsByModelId?.["m-ds-explicit"] === "max" &&
+      engine.thinkingLevelsByModelId?.["m-ds-inherited"] === "off"
+    );
+  });
+});
+
 test("presets ui: uncataloged model with custom thinking table toggles between Default/medium and Default only", async () => {
   const channel = makeChannel({ id: "ch-custom", displayName: "Custom GW", enabled: true });
   const uncatalogedCustomOn = makeModel({

@@ -5,9 +5,11 @@ import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import type { DiscoveredRemoteModel } from "../../modules/ai/contracts/model";
 import type { ModelFacts } from "../../modules/ai/contracts/model";
 import {
+  completeThinkingLevelMap,
   effectiveThinkingFacts,
   normalizeThinkingLevelMap,
   normalizeThinkingLevels,
+  selectableThinkingLevels,
 } from "../../modules/ai/runtime/thinking-levels";
 import { aiClient, type AiClientInput } from "../../modules/ai/runtime/client";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
@@ -895,11 +897,24 @@ export async function resolveSavedModelRequest(
   }
 
   const credential = await readSavedChannelCredential(channel.id);
+  const thinkingFacts = effectiveThinkingFacts(model);
+  // The current API decides which saved levels still execute, so presets and requests agree.
+  const selectable = selectableThinkingLevels(model, {
+    api: effectiveApi,
+    providerTypeId: channel.presetId,
+    baseUrl: urlCheck.normalizedBaseUrl,
+    modelId: model.modelKey,
+  });
   const facts: ModelFacts = {
     capabilities: resolveEffectiveCapabilities(model),
     contextLimit: model.contextLimit,
     maxTokens: model.maxTokens,
-    ...effectiveThinkingFacts(model),
+    reasoning: thinkingFacts.reasoning,
+    thinkingLevels: selectable,
+    thinkingLevelMap:
+      selectable.length > 0
+        ? completeThinkingLevelMap(selectable, thinkingFacts.thinkingLevelMap)
+        : null,
   };
 
   return {

@@ -33,14 +33,19 @@ import type { FetchLike } from "../../../services/http";
 import { GEMINI_INTERACTIONS_API, geminiInteractionsApi } from "../apis/gemini-interactions/pi-api";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { ProviderTypeId } from "../contracts/channel";
-import type { ProviderDefinition, TargetApiCompat } from "../contracts/provider";
+import type { ProviderDefinition } from "../contracts/provider";
 import type { AiClientInput, AiClientCallOptions } from "./client";
 import { createPiFetch, type PiFetchOptions } from "./pi-fetch";
 import { installStructuredClone } from "./quickjs";
 import { aiRegistry, type AiRegistry } from "./registry";
 import { EXECUTABLE_APIS, isExecutableApi } from "./executable-apis";
 import { assertSameOrigin, resolveOperation, unsupportedProtocol } from "./route";
-import { isOfficialRoot, resolveOfficialPiProvider, type OfficialPiMatch } from "./pi-providers";
+import {
+  isOfficialRoot,
+  officialTargetApiCompat,
+  resolveOfficialPiProvider,
+  type OfficialPiMatch,
+} from "./pi-providers";
 import { completeThinkingLevelMap, effectiveThinkingFacts } from "./thinking-levels";
 import type { CapabilityFlags, ModelFacts } from "../contracts/model";
 
@@ -326,23 +331,6 @@ export interface ResolvedThinkingModel {
   configuredRoot: string;
 }
 
-/** Verified target-API compat for an official root; custom roots never inherit it. */
-function resolveTargetApiCompat(
-  provider: ProviderDefinition,
-  api: Api,
-  configuredRoot: string,
-  modelId: string,
-  officialModel: Model<Api> | null,
-): TargetApiCompat | null {
-  if (!provider.resolveTargetApiCompat) return null;
-  if (!isOfficialRoot(provider, configuredRoot)) return null;
-  const compat =
-    officialModel && officialModel.api === api
-      ? ((officialModel.compat as Readonly<Record<string, unknown>> | undefined) ?? null)
-      : null;
-  return provider.resolveTargetApiCompat({ modelId, api, compat });
-}
-
 /** Saved facts stay authoritative; Pi never adds back the levels they omit. */
 function effectiveModelFacts(facts: ModelFacts): ModelFacts {
   return {
@@ -385,7 +373,13 @@ export function resolveThinkingModel(
     modelId: id,
   });
   const officialModel = official?.model ?? null;
-  const targetCompat = resolveTargetApiCompat(provider, api, configuredRoot, id, officialModel);
+  const targetCompat = officialTargetApiCompat({
+    provider,
+    api,
+    baseUrl: configuredRoot,
+    modelId: id,
+    compat: (officialModel?.compat as Readonly<Record<string, unknown>> | undefined) ?? null,
+  });
   const baseCompat = officialModel?.compat as Readonly<Record<string, unknown>> | undefined;
   const compat = (
     targetCompat ? { ...baseCompat, ...targetCompat } : baseCompat
