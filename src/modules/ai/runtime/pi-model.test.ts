@@ -12,11 +12,15 @@ import {
   stream as chatStream,
   streamSimple as chatStreamSimple,
 } from "@earendil-works/pi-ai/api/openai-completions";
+import { googleProvider as createGooglePiProvider } from "@earendil-works/pi-ai/providers/google";
+import { openaiProvider as createOpenAIPiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { createProvider } from "@earendil-works/pi-ai/models";
 import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import type { FetchLike } from "../../../services/http";
 import { initializeAiModules } from "../../../app/ai-setup";
+import { geminiProvider } from "../providers/gemini/definition";
+import { openaiProvider } from "../providers/openai/definition";
 import { createAiRegistry } from "./registry";
 import { resolvePiModel, resolveThinkingModel } from "./pi-model";
 import type { ModelFacts } from "../contracts/model";
@@ -1117,4 +1121,317 @@ test("Pi restricts an unlisted model to the saved custom rows it may express", a
     .result();
   expect(requests).toHaveLength(1);
   expect(requests[0]!.reasoning_effort).toBe("high");
+});
+
+test("Pi reads the official catalog at most once per resolveThinkingModel call and skips custom roots", () => {
+  let openAiCalls = 0;
+  let googleCalls = 0;
+  let multiNoPiApisCalls = 0;
+  let multiPiApisCalls = 0;
+
+  const registry = createAiRegistry();
+  registry.registerProvider({
+    ...openaiProvider,
+    createPiProvider: () => {
+      const inner = createOpenAIPiProvider();
+      return {
+        ...inner,
+        getModels: () => {
+          openAiCalls += 1;
+          return inner.getModels();
+        },
+      };
+    },
+  });
+  registry.registerProvider({
+    ...geminiProvider,
+    createPiProvider: () => {
+      const inner = createGooglePiProvider();
+      return {
+        ...inner,
+        getModels: () => {
+          googleCalls += 1;
+          return inner.getModels();
+        },
+      };
+    },
+  });
+
+  const multiRoot = "https://multi-snapshot.example.test/hub";
+  const multiModels = [
+    {
+      id: "native-chat",
+      name: "Native Chat",
+      api: "openai-completions" as const,
+      provider: "example:multi-no-pi-apis",
+      baseUrl: `${multiRoot}/v1`,
+      input: ["text" as const],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 64_000,
+      maxTokens: 4_096,
+      reasoning: false,
+    },
+    {
+      id: "native-claude",
+      name: "Native Claude",
+      api: "anthropic-messages" as const,
+      provider: "example:multi-no-pi-apis",
+      baseUrl: `${multiRoot}/anthropic`,
+      input: ["text" as const],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 200_000,
+      maxTokens: 8_192,
+      reasoning: false,
+    },
+  ];
+  const multiBindings = {
+    "openai-completions": { stream: chatStream as never, streamSimple: chatStreamSimple as never },
+    "anthropic-messages": {
+      stream: anthropicStream as never,
+      streamSimple: anthropicStreamSimple as never,
+    },
+  };
+  registry.registerProvider({
+    id: "example:multi-no-pi-apis",
+    labelKey: "models.preset.custom",
+    supportedApis: ["openai-completions", "anthropic-messages", "openai-responses"],
+    defaultApi: "openai-completions",
+    defaultBaseUrl: multiRoot,
+    catalogProviderId: null,
+    createPiProvider: () => {
+      const inner = createProvider<Api>({
+        id: "example:multi-no-pi-apis",
+        models: multiModels,
+        auth: {},
+        api: multiBindings as never,
+      });
+      return {
+        ...inner,
+        getModels: () => {
+          multiNoPiApisCalls += 1;
+          return inner.getModels();
+        },
+      };
+    },
+  });
+  registry.registerProvider({
+    id: "example:multi-with-pi-apis",
+    labelKey: "models.preset.custom",
+    supportedApis: ["openai-completions", "anthropic-messages"],
+    defaultApi: "openai-completions",
+    defaultBaseUrl: multiRoot,
+    catalogProviderId: null,
+    piApis: ["openai-completions"],
+    createPiProvider: () => {
+      const inner = createProvider<Api>({
+        id: "example:multi-with-pi-apis",
+        models: multiModels.map((entry) => ({ ...entry, provider: "example:multi-with-pi-apis" })),
+        auth: {},
+        api: multiBindings as never,
+      });
+      return {
+        ...inner,
+        getModels: () => {
+          multiPiApisCalls += 1;
+          return inner.getModels();
+        },
+      };
+    },
+  });
+
+  const gpt52Facts: ModelFacts = {
+    capabilities: { text: true, image: true, pdf: false, video: false },
+    contextLimit: 400_000,
+    maxTokens: 128_000,
+    reasoning: true,
+    thinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+    thinkingLevelMap: { off: "none", low: "low", medium: "medium", high: "high", xhigh: "xhigh" },
+  };
+  const geminiFacts: ModelFacts = {
+    capabilities: { text: true, image: true, pdf: false, video: false },
+    contextLimit: 1_000_000,
+    maxTokens: 8_192,
+    reasoning: true,
+    thinkingLevels: ["low", "medium"],
+    thinkingLevelMap: { low: "minimal", medium: "high" },
+  };
+
+  // Reset counters after registration and modelFacts setup.
+  openAiCalls = 0;
+  googleCalls = 0;
+  multiNoPiApisCalls = 0;
+  multiPiApisCalls = 0;
+
+  const officialChat = resolveThinkingModel(
+    {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: null,
+      modelId: "gpt-5.2",
+      modelFacts: gpt52Facts,
+    },
+    registry,
+  );
+  const officialChatCalls = openAiCalls;
+
+  openAiCalls = 0;
+  const officialResponses = resolveThinkingModel(
+    {
+      providerTypeId: "openai",
+      api: "openai-responses",
+      baseUrl: null,
+      modelId: "gpt-5.2",
+      modelFacts: gpt52Facts,
+    },
+    registry,
+  );
+  const officialResponsesCalls = openAiCalls;
+
+  openAiCalls = 0;
+  const customProxyChat = resolveThinkingModel(
+    {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: "https://api.openai.com/custom-proxy",
+      modelId: "gpt-5.2",
+      modelFacts: gpt52Facts,
+    },
+    registry,
+  );
+  const customProxyResponses = resolveThinkingModel(
+    {
+      providerTypeId: "openai",
+      api: "openai-responses",
+      baseUrl: "https://api.openai.com/custom-proxy",
+      modelId: "gpt-5.2",
+      modelFacts: gpt52Facts,
+    },
+    registry,
+  );
+  const customProxyCalls = openAiCalls;
+
+  expect({
+    officialChatCalls,
+    officialResponsesCalls,
+    customProxyCalls,
+  }).toEqual({
+    officialChatCalls: 1,
+    officialResponsesCalls: 1,
+    customProxyCalls: 0,
+  });
+
+  // Official Chat stays on Chat and never inherits the Responses factory binding.
+  expect(officialChat.model.api).toBe("openai-completions");
+  expect(officialChat.model.baseUrl).toBe("https://api.openai.com/v1");
+  expect(officialChat.official).toBeNull();
+
+  // Official Responses enters the Responses factory with the exact Responses catalog entry.
+  expect(officialResponses.model.api).toBe("openai-responses");
+  expect(officialResponses.model.baseUrl).toBe("https://api.openai.com/v1");
+  expect(officialResponses.official).not.toBeNull();
+  expect(officialResponses.official?.model?.api).toBe("openai-responses");
+
+  // Custom proxy path under the official host never reads the official catalog or factory.
+  expect(customProxyChat.model.api).toBe("openai-completions");
+  expect(customProxyChat.model.baseUrl).toBe("https://api.openai.com/custom-proxy");
+  expect(customProxyChat.official).toBeNull();
+  expect(customProxyResponses.model.api).toBe("openai-responses");
+  expect(customProxyResponses.model.baseUrl).toBe("https://api.openai.com/custom-proxy");
+  expect(customProxyResponses.official).toBeNull();
+
+  // Not a cross-call global cache: a second resolution on the same model still reads once.
+  openAiCalls = 0;
+  const secondChat = resolveThinkingModel(
+    {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: null,
+      modelId: "gpt-5.2",
+      modelFacts: gpt52Facts,
+    },
+    registry,
+  );
+  expect(openAiCalls).toBe(1);
+  expect(secondChat.model.api).toBe("openai-completions");
+  expect(secondChat.official).toBeNull();
+
+  // Manual/unknown models on the official root read once and preserve factory vs direct binding.
+  openAiCalls = 0;
+  const manualResponses = resolveThinkingModel(
+    {
+      providerTypeId: "openai",
+      api: "openai-responses",
+      baseUrl: null,
+      modelId: "manual-unlisted",
+    },
+    registry,
+  );
+  expect(openAiCalls).toBe(1);
+  expect(manualResponses.model.api).toBe("openai-responses");
+  expect(manualResponses.model.baseUrl).toBe("https://api.openai.com/v1");
+  expect(manualResponses.official).not.toBeNull();
+  expect(manualResponses.official?.model).toBeNull();
+
+  openAiCalls = 0;
+  const manualChat = resolveThinkingModel(
+    {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: null,
+      modelId: "manual-unlisted",
+    },
+    registry,
+  );
+  expect(openAiCalls).toBe(1);
+  expect(manualChat.model.api).toBe("openai-completions");
+  expect(manualChat.model.baseUrl).toBe("https://api.openai.com/v1");
+  expect(manualChat.official).toBeNull();
+
+  // Multi-API factory without piApis checks the full channel catalog snapshot even for a manual ID.
+  const multiManual = resolveThinkingModel(
+    {
+      providerTypeId: "example:multi-no-pi-apis",
+      api: "anthropic-messages",
+      baseUrl: null,
+      modelId: "manual-multi",
+    },
+    registry,
+  );
+  expect(multiNoPiApisCalls).toBe(1);
+  expect(multiManual.model.api).toBe("anthropic-messages");
+  expect(multiManual.model.baseUrl).toBe(multiRoot);
+  expect(multiManual.official).not.toBeNull();
+  expect(multiManual.official?.model).toBeNull();
+
+  // Explicit piApis overrides the catalog when deciding whether the factory owns an API.
+  const multiOverridden = resolveThinkingModel(
+    {
+      providerTypeId: "example:multi-with-pi-apis",
+      api: "anthropic-messages",
+      baseUrl: null,
+      modelId: "native-claude",
+    },
+    registry,
+  );
+  expect(multiPiApisCalls).toBeLessThanOrEqual(1);
+  expect(multiOverridden.model.api).toBe("anthropic-messages");
+  expect(multiOverridden.official).toBeNull();
+
+  // Gemini Interactions keeps its read-only GenerateContent catalog constraint with one read.
+  const geminiInteractions = resolveThinkingModel(
+    {
+      providerTypeId: "gemini",
+      api: "gemini-interactions",
+      baseUrl: null,
+      modelId: "gemini-3.1-pro-preview",
+      modelFacts: geminiFacts,
+    },
+    registry,
+  );
+  expect(googleCalls).toBe(1);
+  expect(geminiInteractions.model.api).toBe("gemini-interactions");
+  expect(geminiInteractions.model.baseUrl).toBe("https://generativelanguage.googleapis.com");
+  expect(geminiInteractions.official).toBeNull();
+  expect(geminiInteractions.levels).toEqual(["medium"]);
+  expect(typeof geminiInteractions.levelErrors.low).toBe("string");
 });

@@ -112,10 +112,14 @@ export function officialPiChatModels(
 }
 
 /** Returns whether this provider's Pi factory implements generation for `api`. */
-export function supportsPiFactoryApi(provider: ProviderDefinition, api: Api): boolean {
+export function supportsPiFactoryApi(
+  provider: ProviderDefinition,
+  api: Api,
+  chatModels?: readonly Model<Api>[],
+): boolean {
   if (!provider.createPiProvider) return false;
   if (provider.piApis !== undefined) return provider.piApis.includes(api);
-  return officialPiChatModels(provider).some((entry) => entry.api === api);
+  return (chatModels ?? officialPiChatModels(provider)).some((entry) => entry.api === api);
 }
 
 /** Converts one Pi catalog chat model into normalized Langnext `ModelFacts`. */
@@ -147,15 +151,24 @@ export function resolveOfficialPiProvider(input: {
   api: Api;
   baseUrl: string;
   modelId: string;
+  chatModels?: readonly Model<Api>[];
 }): OfficialPiMatch | null {
   if (!isOfficialRoot(input.provider, input.baseUrl)) return null;
-  if (!supportsPiFactoryApi(input.provider, input.api)) return null;
+  if (!input.provider.createPiProvider) return null;
+  if (input.provider.piApis !== undefined && !input.provider.piApis.includes(input.api)) {
+    return null;
+  }
+  const chatModels = input.chatModels ?? officialPiChatModels(input.provider);
+  if (
+    input.provider.piApis === undefined &&
+    !supportsPiFactoryApi(input.provider, input.api, chatModels)
+  ) {
+    return null;
+  }
   const instance = getPiProvider(input.provider);
   if (!instance) return null;
   const model =
-    officialPiChatModels(input.provider).find(
-      (entry) => entry.id === input.modelId && entry.api === input.api,
-    ) ?? null;
+    chatModels.find((entry) => entry.id === input.modelId && entry.api === input.api) ?? null;
   return { provider: instance, model };
 }
 

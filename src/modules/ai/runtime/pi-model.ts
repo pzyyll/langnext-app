@@ -378,16 +378,12 @@ function applyOfficialThinkingValues(
  * Google GenerateContent catalog entry for target constraints only, never for wire fields.
  */
 function targetCatalogModel(
-  provider: ProviderDefinition,
   api: Api,
-  configuredRoot: string,
-  modelId: string,
+  sameIdCatalogModels: readonly Model<Api>[],
 ): Model<Api> | null {
-  if (!isOfficialRoot(provider, configuredRoot)) return null;
-  const candidates = officialPiChatModels(provider).filter((entry) => entry.id === modelId);
-  const exact = candidates.find((entry) => entry.api === api);
+  const exact = sameIdCatalogModels.find((entry) => entry.api === api);
   if (exact) return exact;
-  return api === GEMINI_INTERACTIONS_API ? (candidates[0] ?? null) : null;
+  return api === GEMINI_INTERACTIONS_API ? (sameIdCatalogModels[0] ?? null) : null;
 }
 
 interface ResolvedThinkingRoute {
@@ -415,32 +411,42 @@ function resolveThinkingRoute(
     operation,
   );
   const { api, provider, configuredRoot } = route;
-  const official = resolveOfficialPiProvider({
-    provider,
-    api,
-    baseUrl: configuredRoot,
-    modelId: id,
-  });
+  const officialRoot = isOfficialRoot(provider, configuredRoot);
+  const chatModels = officialRoot ? officialPiChatModels(provider) : [];
+  const official = officialRoot
+    ? resolveOfficialPiProvider({
+        provider,
+        api,
+        baseUrl: configuredRoot,
+        modelId: id,
+        chatModels,
+      })
+    : null;
   const officialModel = official?.model ?? null;
-  const targetCompat = officialTargetApiCompat({
-    provider,
-    api,
-    baseUrl: configuredRoot,
-    modelId: id,
-    compat: (officialModel?.compat as Readonly<Record<string, unknown>> | undefined) ?? null,
-  });
+  const targetCompat = officialRoot
+    ? officialTargetApiCompat({
+        provider,
+        api,
+        baseUrl: configuredRoot,
+        modelId: id,
+        compat: (officialModel?.compat as Readonly<Record<string, unknown>> | undefined) ?? null,
+      })
+    : null;
   const baseCompat = officialModel?.compat as Readonly<Record<string, unknown>> | undefined;
   const compat = (
     targetCompat ? { ...baseCompat, ...targetCompat } : baseCompat
   ) as Model<Api>["compat"];
-  const officialValues = officialThinkingValues({
-    provider,
-    api,
-    baseUrl: configuredRoot,
-    modelId: id,
-    compat: (compat as Readonly<Record<string, unknown>> | undefined) ?? null,
-  });
-  const catalogModel = targetCatalogModel(provider, api, configuredRoot, id);
+  const officialValues = officialRoot
+    ? officialThinkingValues({
+        provider,
+        api,
+        baseUrl: configuredRoot,
+        modelId: id,
+        compat: (compat as Readonly<Record<string, unknown>> | undefined) ?? null,
+      })
+    : null;
+  const sameIdCatalogModels = officialRoot ? chatModels.filter((entry) => entry.id === id) : [];
+  const catalogModel = targetCatalogModel(api, sameIdCatalogModels);
   const supportedLevels =
     catalogModel?.reasoning === true ? getSupportedThinkingLevels(catalogModel) : null;
   const targetValues =
