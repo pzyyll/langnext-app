@@ -1857,6 +1857,7 @@ test("presets ui: each model picks its own thinking level", async () => {
       enabled: true,
       reasoning: true,
       thinkingLevels: ["low", "max"],
+      thinkingLevelMap: { low: "low", max: "max" },
     }),
   ];
   const app = await open(APP_ENTRY, {

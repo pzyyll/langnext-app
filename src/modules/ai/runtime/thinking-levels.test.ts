@@ -11,26 +11,50 @@ import {
 
 const base = {
   reasoning: true,
-  thinkingLevels: ["off", "high"] as const,
-  thinkingLevelMap: { off: null, high: "high" },
+  thinkingLevels: ["off", "low", "high", "max"] as const,
+  thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", max: "max" },
   thinkingLevelsCustomized: false,
   customThinkingLevelMap: null,
 };
 
 test("uses the built-in snapshot while customization is off", () => {
-  expect(effectiveThinkingLevels(base)).toEqual(["off", "high"]);
-  expect(effectiveThinkingLevelMap(base)).toEqual({ off: null, high: "high" });
+  expect(effectiveThinkingLevels(base)).toEqual(["off", "low", "high", "max"]);
+  expect(effectiveThinkingLevelMap(base)).toEqual({
+    minimal: null,
+    low: "low",
+    medium: null,
+    high: "high",
+    xhigh: null,
+    max: "max",
+  });
 });
 
 test("a custom table fully replaces the snapshot; empty values mean native conversion", () => {
   const model = {
     ...base,
     thinkingLevelsCustomized: true,
-    customThinkingLevelMap: { off: null, medium: "high", max: "" },
+    customThinkingLevelMap: { off: null, medium: "high", max: "max" },
   };
   expect(effectiveThinkingLevels(model)).toEqual(["medium", "max"]);
-  expect(effectiveThinkingLevelMap(model)).toEqual({ off: null, medium: "high" });
+  expect(effectiveThinkingLevelMap(model)).toEqual({
+    off: null,
+    minimal: null,
+    low: null,
+    medium: "high",
+    high: null,
+    xhigh: null,
+    max: "max",
+  });
   expect(effectiveThinkingFacts(model).thinkingLevels).toEqual(["medium", "max"]);
+});
+
+test("custom xhigh and max rows need an explicit mapping to stay selectable", () => {
+  const model = {
+    ...base,
+    thinkingLevelsCustomized: true,
+    customThinkingLevelMap: { medium: "", max: "", xhigh: "" },
+  };
+  expect(effectiveThinkingLevels(model)).toEqual(["medium"]);
 });
 
 test("normalization keeps empty values and drops unknown levels", () => {
@@ -64,13 +88,22 @@ test("an uncataloged model with built-in reasoning=false honors its custom think
     thinkingLevelsCustomized: true,
     customThinkingLevelMap: { medium: "high" },
   };
+  const completeMap = {
+    off: null,
+    minimal: null,
+    low: null,
+    medium: "high",
+    high: null,
+    xhigh: null,
+    max: null,
+  };
   expect(effectiveThinkingFacts(uncataloged)).toEqual({
     reasoning: true,
     thinkingLevels: ["medium"],
-    thinkingLevelMap: { medium: "high" },
+    thinkingLevelMap: completeMap,
   });
   expect(effectiveThinkingLevels(uncataloged)).toEqual(["medium"]);
-  expect(effectiveThinkingLevelMap(uncataloged)).toEqual({ medium: "high" });
+  expect(effectiveThinkingLevelMap(uncataloged)).toEqual(completeMap);
 
   // Empty or all-null custom table exposes Default only (reasoning: false).
   expect(
@@ -106,7 +139,7 @@ test("an uncataloged model with built-in reasoning=false honors its custom think
     thinkingLevelMap: null,
   });
 
-  // Native empty string row keeps the level active while omitting the empty string from the map.
+  // A native empty string keeps the level active and omits its mapping from the temporary map.
   expect(
     effectiveThinkingFacts({
       ...uncataloged,
@@ -115,7 +148,14 @@ test("an uncataloged model with built-in reasoning=false honors its custom think
   ).toEqual({
     reasoning: true,
     thinkingLevels: ["medium"],
-    thinkingLevelMap: {},
+    thinkingLevelMap: {
+      off: null,
+      minimal: null,
+      low: null,
+      high: null,
+      xhigh: null,
+      max: null,
+    },
   });
 });
 
@@ -173,4 +213,37 @@ test("thinkingLevelLabel returns unlocalized pi-ai level names verbatim", () => 
     "xhigh",
     "max",
   ]);
+});
+
+test("Pi mapping, not the saved snapshot, decides whether a level is selectable", () => {
+  // A snapshot that still lists off cannot override an explicit Pi exclusion.
+  const conflicting = {
+    reasoning: true,
+    thinkingLevels: ["off", "high"] as const,
+    thinkingLevelMap: { off: null, high: "high" },
+    thinkingLevelsCustomized: false,
+    customThinkingLevelMap: null,
+  };
+  expect(effectiveThinkingLevels(conflicting)).toEqual(["high"]);
+
+  // A consistent snapshot keeps off, because Pi converts it natively.
+  const consistent = {
+    reasoning: true,
+    thinkingLevels: ["off", "low", "high", "max"] as const,
+    thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", max: "max" },
+    thinkingLevelsCustomized: false,
+    customThinkingLevelMap: null,
+  };
+  expect(effectiveThinkingLevels(consistent)).toEqual(["off", "low", "high", "max"]);
+});
+
+test("a saved level without its required Pi mapping never becomes selectable", () => {
+  const missingMappings = {
+    reasoning: true,
+    thinkingLevels: ["low", "xhigh", "max"] as const,
+    thinkingLevelMap: { low: "low" },
+    thinkingLevelsCustomized: false,
+    customThinkingLevelMap: null,
+  };
+  expect(effectiveThinkingLevels(missingMappings)).toEqual(["low"]);
 });

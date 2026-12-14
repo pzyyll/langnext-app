@@ -1,4 +1,9 @@
-import type { AssistantMessageEventStream, Model } from "@earendil-works/pi-ai";
+import {
+  getSupportedThinkingLevels,
+  type AssistantMessageEventStream,
+  type Model,
+  type ModelThinkingLevel,
+} from "@earendil-works/pi-ai";
 import type {
   Api,
   SimpleStreamOptions,
@@ -27,13 +32,16 @@ import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
 import { GEMINI_INTERACTIONS_API, geminiInteractionsApi } from "../apis/gemini-interactions/pi-api";
 import { ProviderProtocolError } from "../contracts/errors";
+import type { ProviderTypeId } from "../contracts/channel";
+import type { ProviderDefinition } from "../contracts/provider";
 import type { AiClientInput, AiClientCallOptions } from "./client";
 import { createPiFetch, type PiFetchOptions } from "./pi-fetch";
 import { installStructuredClone } from "./quickjs";
 import { aiRegistry, type AiRegistry } from "./registry";
 import { EXECUTABLE_APIS, isExecutableApi } from "./executable-apis";
 import { assertSameOrigin, resolveOperation, unsupportedProtocol } from "./route";
-import { isOfficialRoot, resolveOfficialPiProvider } from "./pi-providers";
+import { isOfficialRoot, resolveOfficialPiProvider, type OfficialPiMatch } from "./pi-providers";
+import { completeThinkingLevelMap, effectiveThinkingFacts } from "./thinking-levels";
 import type { CapabilityFlags, ModelFacts } from "../contracts/model";
 
 // Technical fallbacks for a model whose deployment and official catalog omit limits.
@@ -299,18 +307,59 @@ function withCallSettings<T extends StreamOptions | SimpleStreamOptions>(
   return withPayloadPolicy(api, base, thinkingMode);
 }
 
-export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = aiRegistry) {
-  installStructuredClone();
+export interface PiThinkingModelOptions {
+  providerTypeId: ProviderTypeId;
+  api: Api;
+  baseUrl: string | null;
+  modelId: string;
+  displayName?: string | null;
+  contextWindow?: number;
+  maxTokens?: number;
+  modelFacts?: ModelFacts;
+}
+
+export interface ResolvedThinkingModel {
+  model: Model<Api>;
+  levels: ModelThinkingLevel[];
+  provider: ProviderDefinition;
+  official: OfficialPiMatch | null;
+  configuredRoot: string;
+}
+
+/** Saved facts stay authoritative; Pi never adds back the levels they omit. */
+function effectiveModelFacts(facts: ModelFacts): ModelFacts {
+  return {
+    ...facts,
+    ...effectiveThinkingFacts({
+      reasoning: facts.reasoning,
+      thinkingLevels: facts.thinkingLevels,
+      thinkingLevelMap: facts.thinkingLevelMap,
+      thinkingLevelsCustomized: false,
+      customThinkingLevelMap: null,
+    }),
+  };
+}
+
+/**
+ * Builds the effective Pi model from saved facts without a credential, transport, or
+ * session. Editor previews and real requests share it so offered levels match the wire.
+ */
+export function resolveThinkingModel(
+  options: PiThinkingModelOptions,
+  registry: AiRegistry = aiRegistry,
+): ResolvedThinkingModel {
   const id = requireModelId(options.modelId);
   const operation = { kind: "model", modelId: id } as const;
   const { connection, api, provider, configuredRoot } = resolveOperation(
     registry,
-    options,
+    {
+      providerTypeId: options.providerTypeId,
+      api: options.api,
+      baseUrl: options.baseUrl,
+      credential: null,
+    },
     operation,
   );
-  const managedSessionHeaders = collectManagedSessionHeaders(registry);
-  const { baseUrl, credential } = connection;
-  if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
 
   const official = resolveOfficialPiProvider({
     provider,
@@ -319,21 +368,7 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     modelId: id,
   });
   const officialModel = official?.model ?? null;
-  const binding: PiBinding | null = official
-    ? {
-        api,
-        stream: (selected, context, settings) =>
-          official.provider.stream(selected, context, { ...settings, apiKey: credential }),
-        streamSimple: (selected, context, settings) =>
-          official.provider.streamSimple(selected, context, {
-            ...settings,
-            apiKey: credential,
-          }),
-      }
-    : apiBinding(api);
-  if (!binding) throw unsupportedProtocol();
-
-  const facts = options.modelFacts;
+  const facts = options.modelFacts ? effectiveModelFacts(options.modelFacts) : undefined;
   const contextWindow =
     facts !== undefined
       ? (facts.contextLimit ?? DEFAULT_CONTEXT_WINDOW)
@@ -347,18 +382,18 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     assertSameOrigin(configuredRoot, officialModel.baseUrl);
     verifiedOfficialBaseUrl = officialModel.baseUrl;
   }
-  const rawModelBaseUrl = verifiedOfficialBaseUrl ?? baseUrl;
+  const rawModelBaseUrl = verifiedOfficialBaseUrl ?? connection.baseUrl;
   const resolvedModelBaseUrl =
-    binding.api === "google-generative-ai"
+    api === "google-generative-ai"
       ? googleBaseUrl(rawModelBaseUrl)
-      : binding.api === "anthropic-messages"
+      : api === "anthropic-messages"
         ? anthropicBaseUrl(rawModelBaseUrl)
         : rawModelBaseUrl;
   assertSameOrigin(configuredRoot, resolvedModelBaseUrl);
 
   const model: Model<Api> = {
     ...officialModel,
-    api: binding.api,
+    api,
     id,
     name: options.displayName ?? officialModel?.name ?? id,
     provider: officialModel?.provider ?? official?.provider.id ?? provider.id,
@@ -366,18 +401,43 @@ export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = a
     input: inputModalities(facts?.capabilities, officialModel?.input ?? ["text"]),
     reasoning: facts !== undefined ? facts.reasoning : (officialModel?.reasoning ?? false),
     thinkingLevelMap:
-      facts !== undefined ? (facts.thinkingLevelMap ?? undefined) : officialModel?.thinkingLevelMap,
+      facts !== undefined
+        ? completeThinkingLevelMap(facts.thinkingLevels, facts.thinkingLevelMap)
+        : officialModel?.thinkingLevelMap,
     cost: officialModel?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens,
     headers:
       officialModel?.headers ??
-      (binding.api === "anthropic-messages" &&
+      (api === "anthropic-messages" &&
       provider.id === "anthropic" &&
       isOfficialRoot(provider, configuredRoot)
         ? { "anthropic-version": "2026-10-21" }
         : undefined),
   };
+  const levels = model.reasoning ? getSupportedThinkingLevels(model) : [];
+  return { model, levels, provider, official, configuredRoot };
+}
+
+export function resolvePiModel(options: PiModelOptions, registry: AiRegistry = aiRegistry) {
+  installStructuredClone();
+  const { model, provider, official, configuredRoot } = resolveThinkingModel(options, registry);
+  const credential = options.credential?.trim() || null;
+  if (!credential) throw new ProviderProtocolError("auth", t("protocol.error.keyRequired"));
+  const managedSessionHeaders = collectManagedSessionHeaders(registry);
+  const binding: PiBinding | null = official
+    ? {
+        api: model.api,
+        stream: (selected, context, settings) =>
+          official.provider.stream(selected, context, { ...settings, apiKey: credential }),
+        streamSimple: (selected, context, settings) =>
+          official.provider.streamSimple(selected, context, {
+            ...settings,
+            apiKey: credential,
+          }),
+      }
+    : apiBinding(model.api);
+  if (!binding) throw unsupportedProtocol();
 
   const acceptsFactorySession = provider.usesProviderSession === true && official !== null;
   const pinnedSessionId = acceptsFactorySession ? normalizeSessionId(options.sessionId) : undefined;

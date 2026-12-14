@@ -546,7 +546,7 @@ test("model editor: custom reasoning levels round-trip, stay editable, and leave
     ...sampleModels()[0]!,
     reasoning: true,
     thinkingLevels: ["off", "low", "high", "max"],
-    thinkingLevelMap: { off: "none", high: "high" },
+    thinkingLevelMap: { off: "none", high: "high", max: "max" },
   };
   const models = sampleModels().map((model) => (model.id === "m-existing" ? reasoning : model));
   const app = await openModels({ ...viewport, storage: seededStorage(undefined, models) });
@@ -568,7 +568,7 @@ test("model editor: custom reasoning levels round-trip, stay editable, and leave
   expect(app.value("id:edit-model-thinking-level-value-off")).toBe("none");
   expect(app.value("id:edit-model-thinking-level-value-low")).toBe("");
   expect(app.value("id:edit-model-thinking-level-value-high")).toBe("high");
-  expect(app.value("id:edit-model-thinking-level-value-max")).toBe("");
+  expect(app.value("id:edit-model-thinking-level-value-max")).toBe("max");
 
   await app.press("id:edit-model-thinking-level-add");
   await app.waitFor("id:edit-model-thinking-level-row-new-4");
@@ -592,10 +592,10 @@ test("model editor: custom reasoning levels round-trip, stay editable, and leave
     off: "none",
     medium: "high",
     high: "high",
-    max: "",
+    max: "max",
   });
   expect(saved.thinkingLevels).toEqual(["off", "low", "high", "max"]);
-  expect(saved.thinkingLevelMap).toEqual({ off: "none", high: "high" });
+  expect(saved.thinkingLevelMap).toEqual({ off: "none", high: "high", max: "max" });
   expect(stored.find((model) => model.id === "m-legacy")!.customThinkingLevelMap).toBeNull();
 
   await app.press("id:configure-model-gpt-4o");
@@ -615,7 +615,7 @@ test("model editor: custom reasoning levels round-trip, stay editable, and leave
     off: "none",
     medium: "high",
     high: "high",
-    max: "",
+    max: "max",
   });
 
   const restarted = await openModels({ ...viewport, storage: app.storage() });

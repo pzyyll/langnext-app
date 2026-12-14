@@ -1,4 +1,9 @@
-import type { Api, StreamOptions, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import {
+  getSupportedThinkingLevels,
+  type Api,
+  type StreamOptions,
+  type SimpleStreamOptions,
+} from "@earendil-works/pi-ai";
 import {
   stream as anthropicStream,
   streamSimple as anthropicStreamSimple,
@@ -14,6 +19,7 @@ import type { FetchLike } from "../../../services/http";
 import { initializeAiModules } from "../../../app/ai-setup";
 import { createAiRegistry } from "./registry";
 import { resolvePiModel } from "./pi-model";
+import type { ModelFacts } from "../contracts/model";
 
 initializeAiModules();
 
@@ -736,7 +742,7 @@ test("Pi: support for multi-API factories, explicit overrides, unknown manual mo
   expect(captured[5]!.headers.get("x-opencode-session")).toBeNull();
 });
 
-test("Pi uses technical fallbacks and omits catalog thinkingLevelMap when saved modelFacts leave them null", () => {
+test("Pi uses technical fallbacks and limits saved levels when modelFacts leave the map null", () => {
   const { model: antModel } = resolvePiModel({
     providerTypeId: "anthropic",
     api: "anthropic-messages",
@@ -774,7 +780,15 @@ test("Pi uses technical fallbacks and omits catalog thinkingLevelMap when saved 
   });
   expect(dsModel.contextWindow).toBe(128_000);
   expect(dsModel.maxTokens).toBe(8_192);
-  expect(dsModel.thinkingLevelMap).toBeUndefined();
+  expect(getSupportedThinkingLevels(dsModel)).toEqual(["low"]);
+  expect(dsModel.thinkingLevelMap).toEqual({
+    off: null,
+    minimal: null,
+    medium: null,
+    high: null,
+    xhigh: null,
+    max: null,
+  });
 });
 
 test("Pi managedSessionHeader strips externally injected session headers on custom roots and sibling channels while keeping caller objects and official factory headers intact", async () => {
@@ -927,4 +941,43 @@ test("Pi managedSessionHeader strips externally injected session headers on cust
     .result();
   expect(captured[4]!.get("x-example-session")).toBeNull();
   expect(captured[4]!.get("x-caller-trace")).toBe("keep-trace");
+});
+
+test("Pi restricts an unlisted model to the saved custom rows it may express", async () => {
+  const modelFacts: ModelFacts = {
+    capabilities: { text: true, image: false, pdf: false, video: false },
+    contextLimit: null,
+    maxTokens: null,
+    reasoning: true,
+    thinkingLevels: ["medium"],
+    thinkingLevelMap: { medium: "high" },
+  };
+  const requests: Array<Record<string, unknown>> = [];
+  const { model, models } = resolvePiModel({
+    providerTypeId: "custom",
+    api: "openai-completions",
+    baseUrl: "https://relay.example.test/v1",
+    credential: "relay-secret",
+    modelId: "manual-unlisted",
+    modelFacts,
+    fetchImpl: async (_url, init) => {
+      requests.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return sseResponse([
+        JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]);
+    },
+  });
+  expect(getSupportedThinkingLevels(model)).toEqual(["medium"]);
+  await models
+    .streamSimple(
+      model,
+      { messages: [{ role: "user", content: "Hi", timestamp: 1 }] },
+      {
+        reasoning: "medium",
+      },
+    )
+    .result();
+  expect(requests).toHaveLength(1);
+  expect(requests[0]!.reasoning_effort).toBe("high");
 });

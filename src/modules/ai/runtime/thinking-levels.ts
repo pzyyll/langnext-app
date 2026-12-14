@@ -1,8 +1,14 @@
 import {
   getSupportedThinkingLevels,
   type Api,
+  type Model,
   type ModelThinkingLevel,
+  type ThinkingLevelMap,
 } from "@earendil-works/pi-ai";
+import {
+  MODEL_THINKING_LEVELS,
+  THINKING_LEVELS,
+} from "@earendil-works/pi-ai/providers/model-schema";
 import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
@@ -10,15 +16,8 @@ import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
 import { resolveOfficialPiModelForRules } from "./pi-providers";
 import { aiRegistry, type AiRegistry } from "./registry";
 
-export const MODEL_THINKING_LEVELS: readonly ModelThinkingLevel[] = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
+export { MODEL_THINKING_LEVELS, THINKING_LEVELS };
+export type { ThinkingLevelMap };
 
 export function thinkingLevelLabel(level: ModelThinkingLevel): string {
   return level;
@@ -27,8 +26,6 @@ export function thinkingLevelLabel(level: ModelThinkingLevel): string {
 export function isThinkingLevelToken(value: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(value);
 }
-
-export type ThinkingLevelMap = Partial<Record<ModelThinkingLevel, string | null>>;
 
 export function isModelThinkingLevel(value: string): value is ModelThinkingLevel {
   return (MODEL_THINKING_LEVELS as readonly string[]).includes(value);
@@ -53,14 +50,63 @@ export function normalizeThinkingLevelMap(value: unknown): ThinkingLevelMap | nu
   return map;
 }
 
+/** Asks Pi which levels a reasoning toggle and map can express, in Pi's order. */
+function piSupportedLevels(
+  reasoning: boolean,
+  thinkingLevelMap: ThinkingLevelMap | null,
+): ModelThinkingLevel[] {
+  if (!reasoning) return [];
+  const candidate = {
+    reasoning,
+    thinkingLevelMap: thinkingLevelMap ?? undefined,
+  } as unknown as Model<Api>;
+  return getSupportedThinkingLevels(candidate);
+}
+
+/**
+ * A temporary Pi map that names every unselected level. Pi treats an omitted entry as a
+ * supported level, so only an explicit `null` keeps a removed row from coming back.
+ */
+export function completeThinkingLevelMap(
+  levels: readonly ModelThinkingLevel[],
+  values: ThinkingLevelMap | null | undefined,
+): ThinkingLevelMap {
+  const selected = new Set(levels);
+  const map: ThinkingLevelMap = {};
+  for (const level of MODEL_THINKING_LEVELS) {
+    const mapped = values?.[level];
+    if (!selected.has(level)) {
+      map[level] = null;
+    } else if (typeof mapped === "string" && mapped.trim().length > 0) {
+      // An empty saved value means native conversion; Pi must not receive an empty string.
+      map[level] = mapped.trim();
+    }
+  }
+  return map;
+}
+
+/** Custom rows that can express a mapping; `xhigh`/`max` need an explicit value. */
+function customTableLevels(map: ThinkingLevelMap): ModelThinkingLevel[] {
+  return MODEL_THINKING_LEVELS.filter((level) => {
+    const value = map[level];
+    if (typeof value !== "string") return false;
+    if (level === "xhigh" || level === "max") return value.trim().length > 0;
+    return true;
+  });
+}
+
 /** Effective levels: custom table fully replaces the built-in snapshot when enabled. */
 export function effectiveThinkingLevels(
   model: Pick<
     ProviderModel,
-    "reasoning" | "thinkingLevels" | "thinkingLevelsCustomized" | "customThinkingLevelMap"
+    | "reasoning"
+    | "thinkingLevels"
+    | "thinkingLevelMap"
+    | "thinkingLevelsCustomized"
+    | "customThinkingLevelMap"
   >,
 ): ModelThinkingLevel[] {
-  return effectiveThinkingFacts({ ...model, thinkingLevelMap: null }).thinkingLevels;
+  return effectiveThinkingFacts(model).thinkingLevels;
 }
 
 export function effectiveThinkingLevelMap(
@@ -92,35 +138,32 @@ export function effectiveThinkingFacts(
 } {
   const customMap = model.customThinkingLevelMap ?? null;
   if (model.thinkingLevelsCustomized && customMap !== null) {
-    const thinkingLevels = MODEL_THINKING_LEVELS.filter(
-      (level) => customMap[level] !== undefined && customMap[level] !== null,
-    );
-    if (thinkingLevels.length === 0) {
+    const selected = customTableLevels(customMap);
+    if (selected.length === 0) {
       return { reasoning: false, thinkingLevels: [], thinkingLevelMap: null };
     }
-    const thinkingLevelMap: ThinkingLevelMap = {};
-    for (const level of MODEL_THINKING_LEVELS) {
-      const value = customMap[level];
-      if (value === null) {
-        thinkingLevelMap[level] = null;
-      } else if (typeof value === "string") {
-        const trimmed = value.trim();
-        if (trimmed !== "") thinkingLevelMap[level] = trimmed;
-      }
-    }
+    const thinkingLevelMap = completeThinkingLevelMap(selected, customMap);
     return {
       reasoning: true,
-      thinkingLevels,
+      thinkingLevels: piSupportedLevels(true, thinkingLevelMap),
       thinkingLevelMap,
     };
   }
   if (!model.reasoning) {
     return { reasoning: false, thinkingLevels: [], thinkingLevelMap: null };
   }
+  const savedMap = model.thinkingLevelMap ?? null;
+  const supported = piSupportedLevels(true, savedMap);
+  const thinkingLevels = normalizeThinkingLevels(model.thinkingLevels).filter((level) =>
+    supported.includes(level),
+  );
+  if (thinkingLevels.length === 0) {
+    return { reasoning: true, thinkingLevels: [], thinkingLevelMap: null };
+  }
   return {
     reasoning: true,
-    thinkingLevels: normalizeThinkingLevels(model.thinkingLevels),
-    thinkingLevelMap: model.thinkingLevelMap ? { ...model.thinkingLevelMap } : null,
+    thinkingLevels,
+    thinkingLevelMap: completeThinkingLevelMap(thinkingLevels, savedMap),
   };
 }
 /** A saved preset selection only applies when the model currently supports it. */
@@ -207,7 +250,7 @@ export type ThinkingValueRule =
   | { kind: "fixed-toggle"; acceptedValues: readonly string[]; allowNative: boolean }
   | { kind: "unsupported" };
 
-const OPENAI_EFFORT_VALUES = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const OPENAI_EFFORT_VALUES = THINKING_LEVELS;
 const ANTHROPIC_ADAPTIVE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const GOOGLE_LEVEL_VALUES = ["minimal", "low", "medium", "high", "xhigh"] as const;
 
