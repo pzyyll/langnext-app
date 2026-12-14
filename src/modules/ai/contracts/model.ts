@@ -1,4 +1,4 @@
-import type { Api, ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { Api, ModelThinkingLevel, ThinkingLevelMap } from "@earendil-works/pi-ai";
 
 export interface CapabilityFlags {
   text: boolean;
@@ -22,7 +22,7 @@ export interface ModelFacts {
   maxTokens: number | null;
   reasoning: boolean;
   thinkingLevels: readonly ModelThinkingLevel[];
-  thinkingLevelMap: Partial<Record<ModelThinkingLevel, string | null>> | null;
+  thinkingLevelMap: ThinkingLevelMap | null;
 }
 
 export type ProviderModelOrigin = "remote" | "manual";
@@ -45,11 +45,11 @@ export interface ProviderModel {
   /** Pi snapshot at initialization; user edits replace the effective values below. */
   reasoning: boolean;
   thinkingLevels: readonly ModelThinkingLevel[];
-  thinkingLevelMap: Partial<Record<ModelThinkingLevel, string | null>> | null;
+  thinkingLevelMap: ThinkingLevelMap | null;
   /** When false, the built-in levels and map above are used. */
   thinkingLevelsCustomized: boolean;
   /** null means no custom table has ever been initialized. */
-  customThinkingLevelMap: Partial<Record<ModelThinkingLevel, string | null>> | null;
+  customThinkingLevelMap: ThinkingLevelMap | null;
   lastSeenAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -67,7 +67,7 @@ export interface RemoteModelRecord {
   capabilities: CapabilityFlags | null;
   reasoning?: boolean | null;
   thinkingLevels?: readonly ModelThinkingLevel[] | null;
-  thinkingLevelMap?: Partial<Record<ModelThinkingLevel, string | null>> | null;
+  thinkingLevelMap?: ThinkingLevelMap | null;
 }
 
 /** Normalized remote model returned by the AI client after metadata enrichment. */
@@ -79,7 +79,7 @@ export interface DiscoveredRemoteModel {
   capabilities: CapabilityFlags;
   reasoning: boolean;
   thinkingLevels: readonly ModelThinkingLevel[];
-  thinkingLevelMap: Partial<Record<ModelThinkingLevel, string | null>> | null;
+  thinkingLevelMap: ThinkingLevelMap | null;
   /** Native Pi API recorded when the provider initializes per-model APIs. */
   nativeApi?: Api | null;
 }
