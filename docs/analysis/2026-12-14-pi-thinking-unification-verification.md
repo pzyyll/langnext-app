@@ -203,3 +203,104 @@
 | DeepSeek 官方直连 | 否 | 计划要求另行授权，未执行。 |
 
 若后续授权直连，仅使用 `.env` 的 `OPENCODEGO_KEY`、官方 Go 根、公开短文本和正式业务入口各发一次最小请求，经 `src/services/http.ts`，禁用代理与跨渠道回退；只记录客户端编码、服务端接受与强度生效三类证据，不记录凭据、会话 ID、正文或原始响应。
+
+---
+
+# 复验：OpenAI Chat 模型级推理限制与单次目录读取（2026-12-14）
+
+计划：`docs/plans/2026-12-14-openai-chat-thinking-constraints-plan.md`
+
+**结论：** 官方 OpenAI Chat Completions 渠道现已按具体模型约束可用正负档位与 `off → none` 关闭依据，且单次 `resolveThinkingRoute()` 对官方渠道最多读取 1 次 Pi 对话目录、非官方根 0 次读取。模型编辑器、预设、快捷翻译与 Agent 继续共用同一 `resolveThinkingModel()` / `resolveThinkingRuleContext()` 解析输出，未在业务入口各自维护模型名单。
+
+## 提交对比（区分两轮修复）
+
+### 前一轮审核修复提交（基线 `e01e7080`，已既成，本轮未重做）
+
+| 任务 | 提交 | 摘要 |
+| --- | --- | --- |
+| 修复 1 | `4a589e1d` | `fix(ai): constrain official OpenAI Chat thinking values` |
+| 修复 2 | `0fd834d4` | `refactor(ai): resolve one effective thinking model for every entry` |
+| 修复 3 | `e01e7080` | `fix(ai): require explicit mappings for extended thinking levels` |
+
+### 本轮实施提交
+
+| 任务 | 提交 | 摘要 |
+| --- | --- | --- |
+| 任务 1（单次目录快照） | `48ba79f7` | `refactor(ai): reuse one Pi catalog snapshot per thinking route` |
+| 任务 2（官方 Chat 模型级约束） | `b606a999` | `fix(ai): enforce model-specific thinking values on official OpenAI Chat` |
+| 任务 3（编辑器 / 预设 / 翻译 / Agent 验证） | `1de29aff` | `test(ai): verify official OpenAI Chat thinking constraints across UI and agent` |
+
+> 历史证据边界说明：前一轮三个提交（`4a589e1d`、`0fd834d4`、`e01e7080`）的原始中间日志未额外存档，仅有上一节摘要；以下均为本轮重新执行的实测记录，未沿用旧结果替代。
+
+## 目录读取计数（`getModels()`）
+
+通过 `createAiRegistry()` 包装真实 Pi 工厂的公开 `getModels()`，仅统计调用次数并原样返回目录：
+
+| 场景 | 修复前（基线） | 修复后 | 最终绑定与路由断言 |
+| --- | --- | --- | --- |
+| 官方 OpenAI Chat（`gpt-5.2`，`baseUrl: null`） | `2` | `1` | `api: "openai-completions"`，`baseUrl: "https://api.openai.com/v1"`，`official: null` |
+| 官方 OpenAI Responses（`gpt-5.2`，`baseUrl: null`） | `3` | `1` | `api: "openai-responses"`，`baseUrl: "https://api.openai.com/v1"`，`official.model.api: "openai-responses"` |
+| 官方域名自定义代理（`https://api.openai.com/custom-proxy`） | `0` | `0` | Chat / Responses 均保留代理根，`official: null` |
+| Gemini Interactions（`gemini-3.1-pro-preview`） | 未单独在红测试计数（代码路径原为 `2`） | `1` | `api: "gemini-interactions"`，`official: null`，保留只读目录约束 |
+| 多 API 工厂无 `piApis`（手动 ID，官方根） | 未单独在红测试计数 | `1` | 按完整渠道目录判定工厂支持，保留 `official.model: null` |
+
+同一次 `resolveThinkingModel()` 调用内复用快照，不跨预览、保存和发送全局缓存；同一模型连续切换 API 仍按每次解析读取 1 次。
+
+## 红绿复现记录
+
+### 任务 1：单次目录快照
+
+- **红：** `mise run test-file -- src/modules/ai/runtime/pi-model.test.ts`
+  - 20 用例 19 通过 / 1 失败：`expected {"officialChatCalls":2,"officialResponsesCalls":3,"customProxyCalls":0} to equal {"officialChatCalls":1,"officialResponsesCalls":1,"customProxyCalls":0}`。
+- **绿：** `mise run test-file -- src/modules/ai/runtime/pi-model.test.ts` -> 20/20 通过；`mise run format-check`、`mise run lint-ui`、`mise run check` 全通过。
+
+### 任务 2：官方 OpenAI Chat 模型级推理限制
+
+- **红：** `mise run test-file -- src/modules/ai/runtime/client.test.ts --filter "OpenAI Chat"`
+  - 4 用例 3 通过 / 1 失败；以下 10 项在基线错误进入 HTTP 发送路径（`kind: null, count: 1`）：`gpt-5 explicit off -> none`、`gpt-5.2 high -> max`、`gpt-5 native off`、`gpt-5 high -> xhigh`、`gpt-5 high -> max`、`gpt-5.2 native minimal`、`unlisted native off`、`unlisted explicit off -> none`、`gpt-4o off -> none`、`gpt-4o high -> high`（`unlisted high -> bogus` 与 `gpt-5.2 off: null` 已在基线拦截，返回 `invalid_request` / `count: 0`）。
+- **绿：**
+  - `mise run test-file -- src/modules/ai/runtime/client.test.ts --filter "OpenAI Chat"` -> 4/4 通过（含 `generateText` 与 `streamText`）。
+  - `mise run test-file -- src/modules/ai/runtime/thinking-levels.test.ts` -> 13/13 通过（含窄枚举 `allowNative: false` 校验与 Anthropic adaptive 原生 `minimal → low`）。
+  - `mise run test-file -- src/modules/ai/runtime/pi-model.test.ts` -> 21/21 通过（含 `chat-latest` 无显式 `off → none` 依据时不提供 `off`，及 `gpt-4o` 在官方 Chat 下不提供推理等级）。
+  - `mise run format-check`、`mise run lint-ui`、`mise run check` 全通过。
+
+### 任务 3：编辑器、预设、翻译与 Agent 一致性
+
+- **旧夹具隔离：**
+  - 隔离前运行 `mise run test-file -- src/features/models/models.test.tsx --filter "model editor"`：7 用例 5 通过 / 2 失败（`models.test.tsx:544` 官方 `gpt-4o` 预期 `none` 失败 `expected null to be "none"`；`models.test.tsx:637` 官方未收录模型不再提供 `off` 失败 `expected false to be true`）。
+  - 仅在 `544` 与 `637` 两例改用独立第三方 `custom` 网关（`https://gateway.example.test/v1`），未修改共享 `sampleChannels()` 默认值；并修复 `ThinkingLevelsField` 在历史非法档位（如 `gpt-5` 上保存的 `off`）被移出下拉可选项时保留原档位名称显示以便人工修正，不自动删除行。
+- **绿：**
+  - `mise run test-file -- src/features/models/models.test.tsx --filter "model editor"` -> 8/8 通过。
+  - `mise run test-file -- src/features/presets/presets.test.tsx` -> 34/34 通过。
+  - `mise run test-file -- src/features/quick-translate/translate.test.ts` -> 28/28 通过。
+  - `mise run test-file -- src/modules/agent/model.test.ts` -> 19/19 通过。
+
+## 脱敏出站字段（离线 `fetchImpl` 与 NSH 网络边界捕获）
+
+| 模型与渠道 | 输入 / 选择 | 请求数与错误 | 路由 URL（无凭据） | `reasoning_effort` | `thinking` |
+| --- | --- | --- | --- | --- | --- |
+| 官方 Chat `gpt-5.2` | `Default → medium(→high) → off(原生) → Default` | 4 次正常出站 | `POST https://api.openai.com/v1/chat/completions` | 缺省 / `"high"` / `"none"` / 缺省 | 缺省 |
+| 官方 Chat `gpt-5.2` | `minimal → high`、`high → xhigh` | 各 1 次正常出站 | `POST https://api.openai.com/v1/chat/completions` | `"high"` / `"xhigh"` | 缺省 |
+| 官方 Chat `gpt-5.2` | `high → max`、`原生 minimal`、`off: null`、预设 `off → high`、`high → bogus`、`medium → none` | **0 请求**，`ProviderProtocolError(invalid_request)` | — | — | — |
+| 官方 Chat `gpt-5` | `Default`、`原生 minimal`、`medium → high` | 各 1 次正常出站 | `POST https://api.openai.com/v1/chat/completions` | 缺省 / `"minimal"` / `"high"` | 缺省 |
+| 官方 Chat `gpt-5` | 显式 `off → none`、原生 `off`、`high → xhigh`、`high → max` | **0 请求**，`ProviderProtocolError(invalid_request)` | — | — | — |
+| 官方 Chat `gpt-5`（预设旧绑定 `off`，未重存直接翻译） | `override` 与 `channel default` 两种配置 | 各 1 次正常出站（降为 `Default`） | `POST https://api.openai.com/v1/chat/completions` | 缺省 | 缺省 |
+| 官方 Chat `gpt-4o`（目录 `reasoning: false`） | 传入自定义 `off → none` 或 `high → high` | **0 请求**，`ProviderProtocolError(invalid_request)` | — | — | — |
+| 官方 Chat 未收录模型 `gpt-unlisted-chat` | `medium → high` | 1 次正常出站 | `POST https://api.openai.com/v1/chat/completions` | `"high"` | 缺省 |
+| 官方 Chat 未收录模型 `gpt-unlisted-chat` | 原生 `off`、显式 `off → none`、`high → bogus` | **0 请求**，`ProviderProtocolError(invalid_request)` | — | — | — |
+| 第三方根与官方域代理（`custom` `relay.example.test/v1`、`openai` `api.openai.com/custom-proxy`） | `gpt-5` / `gpt-5.2`：`off → none`、`medium → vendor_fast` | 正常出站 | 各自配置根 + `/chat/completions` | `"none"` / `"vendor_fast"` | 缺省 |
+
+## 本轮全量验证命令与结果
+
+| 命令 | 结果 |
+| --- | --- |
+| `mise run verify-fast` | 通过（`format-check` 512 文件、`lint-ui`、`lint-native` Clippy、`nsh check`） |
+| `mise run test` | Rust：182 通过 / 0 失败 / 14 忽略；Node：22 通过 / 0 失败 / 0 跳过；UI：1585 用例 1571 通过 / 0 失败 / 14 跳过（4m 55s） |
+| `mise run test-file -- src/features/models/models.test.tsx --target windows --filter "model editor"` | 默认 `target\debug\nsh-app-langnext-native-windows-host.exe` 被外部进程锁定（`os error 5`）；改用隔离 `CARGO_TARGET_DIR=.nsh\target-windows-verify` 后首次因 `onig_sys` MSVC `cl.exe` `C1056` 失败，设 `NUM_JOBS=1`、`CARGO_BUILD_JOBS=2` 复跑 **8/8 通过**（33m 49s，含原生与 Windows 宿主机编译） |
+
+全量套件抽检日志确认本轮新增用例及既有回归均实际执行并通过：DeepSeek Messages / Chat、OpenCode Go Messages（含 `deepseek-v4.1-flash` 与 429 主备回退）、Gemini GenerateContent / Interactions、扩展等级（`extended rows cannot save`）、预设回退与文档恢复（`recovery:` 12 项全通过）。14 个 Rust `ignored` 与 14 个 UI `skipped` 均为既有平台无关或条件跳过用例。
+
+## 证据边界（本轮不变）
+
+- 全部分析与测试均在离线 `fetchImpl` 与 NSH 网络边界下完成，保留 `src/services/http.ts`，未读取 `.env`，未调用真实供应商接口，未产生任何费用。
+- 官方参考文档、Pi 1.10.0 目录与离线出站均**不证明**账号权限或服务端实际推理强度；OpenCode Go 的真实推理强度生效仍为独立未验证项。
