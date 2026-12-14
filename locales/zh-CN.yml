@@ -726,7 +726,9 @@ models:
     resetToken: 重置令牌
     keepToken: 保留已存令牌
     tokenWillClear: 保存后将清除已存令牌
-    tokenRetained: 已保留已存令牌（输入可替换）
+    showCredential: 显示密钥
+    hideCredential: 隐藏密钥
+    savedCredentialUnavailable: 无法读取已保存的 API 密钥。
     test: 测试连接
     testing: 测试中…
     getModels: 获取模型

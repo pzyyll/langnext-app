@@ -2,12 +2,16 @@ import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../../components/ui/button";
 import { Checkbox } from "../../../components/ui/checkbox";
+import { Icon } from "../../../components/ui/icon";
 import { Input } from "../../../components/ui/input";
 import { Select, type SelectItem } from "../../../components/ui/select";
 import { isExecutableApi } from "../runtime/executable-apis";
 import type { ProviderCredentialMode, ProviderSettingsProps } from "./contracts";
 import { FormField } from "./form-field";
 import { getApiLabel } from "./labels";
+
+/** Fixed-length mask for a saved credential; never sized to the stored secret. */
+const SAVED_CREDENTIAL_MASK = "********************";
 
 /**
  * The shared controlled connection fields: wire API, URL, insecure-HTTP consent,
@@ -39,10 +43,31 @@ export function ConnectionFields(props: ProviderSettingsProps) {
   const tokenPlaceholder = () => {
     if (props.mode === "saved") {
       if (props.credentialMode === "clear") return t("models.connection.tokenWillClear");
-      if (props.hasSavedCredential) return t("models.connection.tokenRetained");
+      if (props.hasSavedCredential && props.credentialMode === "keep") return SAVED_CREDENTIAL_MASK;
     }
     return t("models.connection.apiKeyPlaceholder");
   };
+
+  const showingSavedCredential = () =>
+    props.mode === "saved" &&
+    props.hasSavedCredential &&
+    props.credentialMode === "keep" &&
+    props.credentialVisible &&
+    props.revealedSavedCredential !== null;
+
+  const displayCredential = () =>
+    showingSavedCredential() ? (props.revealedSavedCredential ?? "") : props.credential;
+
+  const canToggleCredentialVisibility = () => {
+    if (props.mode === "saved" && props.credentialMode === "clear") return false;
+    if (showingSavedCredential()) return true;
+    if (props.mode === "saved" && props.hasSavedCredential && props.credentialMode === "keep")
+      return true;
+    return props.credential.length > 0;
+  };
+
+  const credentialShownPlain = () =>
+    props.credentialVisible && (showingSavedCredential() || props.credential.length > 0);
 
   const showCredentialActions = () => props.mode === "saved" && props.hasSavedCredential;
 
@@ -137,11 +162,38 @@ export function ConnectionFields(props: ProviderSettingsProps) {
         <Input
           testID="connection-token-input"
           accessibilityLabel={t("models.connection.apiKey")}
-          masked
+          masked={!props.credentialVisible}
           readonly={props.mode === "saved" && props.credentialMode === "clear"}
           placeholder={tokenPlaceholder()}
-          value={props.credential}
+          value={displayCredential()}
           onChange={(value) => props.onCredentialChange(value)}
+          trailing={
+            canToggleCredentialVisibility() ? (
+              <Button
+                testID="toggle-credential-visibility-button"
+                size="icon-sm"
+                variant="ghost"
+                tooltip={
+                  credentialShownPlain()
+                    ? t("models.connection.hideCredential")
+                    : t("models.connection.showCredential")
+                }
+                accessibilityLabel={
+                  credentialShownPlain()
+                    ? t("models.connection.hideCredential")
+                    : t("models.connection.showCredential")
+                }
+                disabled={props.disabled}
+                onPress={() => props.onToggleCredentialVisibility()}
+              >
+                <Icon
+                  name={credentialShownPlain() ? "mdi:eye-off-outline" : "mdi:eye-outline"}
+                  tone="muted-foreground"
+                  class="size-4"
+                />
+              </Button>
+            ) : undefined
+          }
         />
       </FormField>
     </>

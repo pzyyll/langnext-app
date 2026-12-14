@@ -726,7 +726,9 @@ models:
     resetToken: Reset token
     keepToken: Keep stored token
     tokenWillClear: Stored token will be cleared on Save
-    tokenRetained: Stored token retained (type to replace)
+    showCredential: Show API key
+    hideCredential: Hide API key
+    savedCredentialUnavailable: Saved API key could not be read.
     test: Test connection
     testing: Testing…
     getModels: Get models

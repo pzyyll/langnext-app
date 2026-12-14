@@ -58,6 +58,9 @@ function SettingsApp() {
         credential=""
         hasSavedCredential={false}
         credentialMode="keep"
+        credentialVisible={false}
+        revealedSavedCredential={null}
+        onToggleCredentialVisibility={() => {}}
         urlError={null}
         isInsecureHttp={false}
         allowInsecureHttp={false}

@@ -150,7 +150,8 @@ test("provider channels: repeated saved channel switches isolate connection fiel
     expect(app.shows("id:provider-editor >> text:OpenAI Chat Completions")).toBe(
       channel.id === deepseek.id,
     );
-    expect(app.shows("text:Stored token retained (type to replace)")).toBe(channel.hasCredential);
+    expect(app.shows("text:********************")).toBe(channel.hasCredential);
+    expect(app.shows("id:toggle-credential-visibility-button")).toBe(channel.hasCredential);
     expect(app.shows("text:Paste API key")).toBe(!channel.hasCredential);
   }
 
@@ -189,6 +190,47 @@ test("provider channels: same-channel updates retain pending connection edits", 
   expect(app.shows("id:save-channel-button")).toBe(true);
   expect(app.shows("id:model-row-gpt-4o")).toBe(true);
   expect(app.storage()[credentialStorageKey(channel.id)]).toBe("sk-openai");
+  expect(app.requests()).toHaveLength(0);
+});
+
+test("provider channels: saved API key stays masked until revealed and revealing does not dirty the channel", async () => {
+  const channel = makeChannel();
+  const app = await openModels({
+    ...viewport,
+    storage: makeSeedStorage({
+      channels: [channel],
+      models: [makeModel()],
+      credentials: { [channel.id]: "sk-saved-secret-123" },
+    }),
+  });
+  await app.waitFor("id:model-row-gpt-4o");
+
+  expect(app.value("id:connection-token-input")).toBe("");
+  expect(app.shows("text:********************")).toBe(true);
+  expect(app.shows("id:toggle-credential-visibility-button")).toBe(true);
+  expect(app.texts()).not.toContain("sk-saved-secret-123");
+
+  await app.press("id:toggle-credential-visibility-button");
+  await app.waitUntil(() => app.value("id:connection-token-input") === "sk-saved-secret-123");
+  expect(app.shows("id:save-channel-button")).toBe(false);
+  expect(app.storage()[credentialStorageKey(channel.id)]).toBe("sk-saved-secret-123");
+
+  await app.type("id:connection-token-input", "x");
+  await app.waitUntil(() => app.value("id:connection-token-input") === "sk-saved-secret-123x");
+  expect(app.shows("id:save-channel-button")).toBe(true);
+  expect(app.storage()[credentialStorageKey(channel.id)]).toBe("sk-saved-secret-123");
+
+  await app.press("id:toggle-credential-visibility-button");
+  expect(app.value("id:connection-token-input")).toBe("sk-saved-secret-123x");
+
+  await app.clear("id:connection-token-input");
+  await app.waitUntil(() => app.value("id:connection-token-input") === "");
+  expect(app.shows("text:********************")).toBe(true);
+  expect(app.shows("id:save-channel-button")).toBe(false);
+
+  await app.press("id:toggle-credential-visibility-button");
+  await app.waitUntil(() => app.value("id:connection-token-input") === "sk-saved-secret-123");
+  expect(app.shows("id:save-channel-button")).toBe(false);
   expect(app.requests()).toHaveLength(0);
 });
 

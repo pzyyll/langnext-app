@@ -45,6 +45,8 @@ export function ChannelEditor(props: ChannelEditorProps) {
     renameSaving,
     deletingChannel,
     credentialMode,
+    credentialVisible,
+    revealedSavedCredential,
     renaming,
     setRenaming,
     renameDraft,
@@ -77,6 +79,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
     handleBaseUrlChange,
     handleCredentialChange,
     handleCredentialModeChange,
+    handleToggleCredentialVisibility,
     handleInsecureHttpChange,
     reloadFromChannel,
     setDraftNameInput,
@@ -359,6 +362,9 @@ export function ChannelEditor(props: ChannelEditorProps) {
                 credential={currentCredential()}
                 hasSavedCredential={props.mode === "saved" && props.channel.hasCredential}
                 credentialMode={isDraftMode() ? "keep" : credentialMode()}
+                credentialVisible={credentialVisible()}
+                revealedSavedCredential={revealedSavedCredential()}
+                onToggleCredentialVisibility={() => void handleToggleCredentialVisibility()}
                 urlError={urlCheck().error}
                 isInsecureHttp={urlCheck().isInsecureHttp}
                 allowInsecureHttp={currentAllowInsecureHttp()}

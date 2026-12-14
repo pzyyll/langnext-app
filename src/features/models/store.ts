@@ -567,6 +567,11 @@ async function readSavedChannelCredential(channelId: string): Promise<string | n
   return targetChannel && !targetChannel.hasCredential ? null : await readSecret(channelId);
 }
 
+/** Reads the stored credential for explicit reveal in the editor. Never log the value. */
+export async function getSavedChannelCredential(channelId: string): Promise<string | null> {
+  return readSavedChannelCredential(channelId);
+}
+
 /**
  * Applies the host's URL consent and saved-secret policy, then hands the client
  * a resolved connection snapshot. Provider policy stays in the client.

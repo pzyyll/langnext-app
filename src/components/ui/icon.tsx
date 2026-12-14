@@ -44,6 +44,8 @@ import mdiContentPasteIcon from "../../../assets/icons/mdi--content-paste.svg";
 import mdiDeleteOutlineIcon from "../../../assets/icons/mdi--delete-outline.svg";
 import mdiDotsHorizontalIcon from "../../../assets/icons/mdi--dots-horizontal.svg";
 import mdiDownloadOutlineIcon from "../../../assets/icons/mdi--download-outline.svg";
+import mdiEyeOffOutlineIcon from "../../../assets/icons/mdi--eye-off-outline.svg";
+import mdiEyeOutlineIcon from "../../../assets/icons/mdi--eye-outline.svg";
 import mdiFileDocumentOutlineIcon from "../../../assets/icons/mdi--file-document-outline.svg";
 import mdiFileOutlineIcon from "../../../assets/icons/mdi--file-outline.svg";
 import mdiFileUploadOutlineIcon from "../../../assets/icons/mdi--file-upload-outline.svg";
@@ -139,6 +141,8 @@ const ICONS = {
   "mdi:delete-outline": mdiDeleteOutlineIcon,
   "mdi:dots-horizontal": mdiDotsHorizontalIcon,
   "mdi:download-outline": mdiDownloadOutlineIcon,
+  "mdi:eye-off-outline": mdiEyeOffOutlineIcon,
+  "mdi:eye-outline": mdiEyeOutlineIcon,
   "mdi:file-document-outline": mdiFileDocumentOutlineIcon,
   "mdi:file-outline": mdiFileOutlineIcon,
   "mdi:file-upload-outline": mdiFileUploadOutlineIcon,
