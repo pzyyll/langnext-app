@@ -542,12 +542,12 @@
       border-radius: 50%;
       background: var(--muted-foreground);
       animation: d-bob calc(1200ms * var(--motion-time)) cubic-bezier(0.45, 0, 0.55, 1) infinite;
-      animation-delay: calc(var(--i) * 400ms * var(--motion-time));
+      animation-delay: calc(var(--i) * 100ms * var(--motion-time));
     }
     @keyframes d-bob {
       0%, 100% { transform: translateY(0); }
-      25% { transform: translateY(-4px); }
-      50% { transform: translateY(0); }
+      18% { transform: translateY(-4px); }
+      36% { transform: translateY(0); }
     }
     @keyframes d-group-hop {
       0%, 100% { transform: translateY(0); }
@@ -811,9 +811,8 @@
                  a brand-tinted sheen starts at 300 ms and sweeps for part of a 2.4 s loop. Reduced motion:
                  bars appear immediately at rest, sheen stays hidden.
     D 点浪:      three 3 px dots rest with their bottom edge 1 px above the 16 px line bottom
-                 (5.5 px below the line centre). Each dot rises 4 px and returns over 600 ms; starts
-                 are 400 ms apart with 200 ms of overlap, so the group never sits still. It lifts 2.5 px;
-                1.2 s loop. Reduced motion: all dots rest low.
+                 (5.5 px below the line centre). Each dot rises 4 px and returns in 100 ms steps,
+                 while the whole group lifts 2.5 px; 1.2 s loop. Reduced motion: all dots rest low.
     First token: the whole waiting block leaves and the result text takes its place; no extra
                  entrance motion is added for this review.
     Controls:    hover/checked/focus use short colour changes only; reduced motion removes them.
@@ -1047,7 +1046,7 @@
               <span class="concept-letter" aria-hidden="true">D</span>
               <span class="concept-text">
                 <span class="concept-title-row"><span class="concept-name">点浪</span><span class="concept-tag">新增</span></span>
-                <span class="concept-desc">句点贴底首尾相接，整组也轻抬一下。</span>
+                <span class="concept-desc">句点贴底依次起伏，整组也轻抬一下。</span>
               </span>
               <span class="radio-mark" aria-hidden="true"></span>
             </label>
@@ -1115,7 +1114,7 @@
           <div class="note-body note-body-d">
             <dl class="spec-list">
               <div><dt>手法</dt><dd>只让“正在翻译”后的三个 3px 圆点动：底边距行底 1px，在 16px 行里比中线低 5.5px。</dd></div>
-              <div><dt>节奏</dt><dd>1.2s 循环，400ms 步进；单点起落约 0.6s，相邻两点重叠约 0.2s，整组不停顿；同时轻抬 2.5px。</dd></div>
+              <div><dt>节奏</dt><dd>1.2s 循环，100ms 步进；每个点抬高 4px 后落回，整组同时轻抬 2.5px，起落约 0.43s。</dd></div>
               <div><dt>取舍</dt><dd>最像标点自己的呼吸，不增加宽度或高度；三个点很小，长等待时靠节奏维持存在感。</dd></div>
             </dl>
           </div>
