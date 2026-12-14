@@ -1,3 +1,4 @@
+import type { Api } from "@earendil-works/pi-ai";
 import { batch, signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
@@ -815,6 +816,18 @@ export type SavedModelRequestResolution =
       ok: false;
       reason: string;
     };
+
+/**
+ * Read-only lookup for a saved model's effective API using the currently loaded
+ * channel and model records, without reading credentials or initiating requests.
+ */
+export function resolveSavedModelApi(modelId: string): Api | null {
+  const model = modelsSignal().find((entry) => entry.id === modelId);
+  if (!model) return null;
+  const channel = channelsSignal().find((entry) => entry.id === model.providerId);
+  if (!channel) return null;
+  return resolveEffectiveApi(model, channel.defaultApi);
+}
 
 /**
  * Resolves the effective protocol route and saved credential for a model UUID

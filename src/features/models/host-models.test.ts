@@ -1,7 +1,13 @@
 import { expect, test } from "nsh/test";
+import { Storage } from "nsh";
+import { initializeAiModules } from "../../app/ai-setup";
 import type { TextGenerationRequest } from "../../modules/ai/contracts/generation";
 import type { AiClientCallOptions, AiClientInput } from "../../modules/ai/runtime/client";
+import { makeChannel, makeModel, makeSeedStorage } from "./__tests__/fixtures";
 import { createTextHostModels } from "./host-models";
+import { loadModelsState, resolveSavedModelApi, updateChannel, updateModelConfig } from "./store";
+
+initializeAiModules();
 
 test("host models: forwards only supported text parameters", async () => {
   const received: Array<{
@@ -106,4 +112,82 @@ test("host models: resolves and forwards channel maxTokens and request maxOutput
 
   expect(received).toHaveLength(1);
   expect(received[0]!.maxOutputTokens).toBe(393_216);
+});
+
+test("host models: resolveSavedModelApi and resolveSaved track inheritance, explicit override immunity, and credential rotation", async () => {
+  const channel = makeChannel({
+    id: "ch-host-inherit",
+    presetId: "openai",
+    defaultApi: "openai-completions",
+    baseUrl: "https://host-models.example.test/v1",
+  });
+  const inheritedModel = makeModel({
+    id: "m-host-inherited",
+    providerId: channel.id,
+    modelKey: "gpt-4.1-mini",
+    apiOverride: null,
+    enabled: true,
+  });
+  const overrideModel = makeModel({
+    id: "m-host-override",
+    providerId: channel.id,
+    modelKey: "gpt-4.1",
+    apiOverride: "openai-completions",
+    enabled: true,
+  });
+  const seed = makeSeedStorage({
+    channels: [channel],
+    models: [inheritedModel, overrideModel],
+    credentials: { [channel.id]: "sk-initial" },
+  });
+  for (const [key, value] of Object.entries(seed)) {
+    await Storage.setItem(key, value);
+  }
+  await loadModelsState();
+
+  expect(resolveSavedModelApi("missing-id")).toBeNull();
+  expect(resolveSavedModelApi(inheritedModel.id)).toBe("openai-completions");
+  expect(resolveSavedModelApi(overrideModel.id)).toBe("openai-completions");
+
+  // Updating channel defaultApi updates inherited models without affecting explicit overrides.
+  const updatedChannel = await updateChannel({
+    id: channel.id,
+    expectedRevision: channel.revision,
+    displayName: channel.displayName,
+    defaultApi: "openai-responses",
+    baseUrl: channel.baseUrl,
+    credentialUpdate: { mode: "keep" },
+    enabled: true,
+    allowInsecureHttp: false,
+  });
+  expect(resolveSavedModelApi(inheritedModel.id)).toBe("openai-responses");
+  expect(resolveSavedModelApi(overrideModel.id)).toBe("openai-completions");
+
+  // Changing inherit -> explicit override matching the active API keeps the same effective API, and key rotation preserves it.
+  await updateModelConfig({
+    id: inheritedModel.id,
+    displayNameOverride: null,
+    apiOverride: "openai-responses",
+    capabilities: inheritedModel.capabilities,
+    contextLimit: inheritedModel.contextLimit,
+    maxTokens: inheritedModel.maxTokens,
+  });
+  expect(resolveSavedModelApi(inheritedModel.id)).toBe("openai-responses");
+  await updateChannel({
+    id: channel.id,
+    expectedRevision: updatedChannel.revision,
+    displayName: updatedChannel.displayName,
+    defaultApi: updatedChannel.defaultApi,
+    baseUrl: updatedChannel.baseUrl,
+    credentialUpdate: { mode: "replace", value: "sk-rotated" },
+    enabled: true,
+    allowInsecureHttp: false,
+  });
+  expect(resolveSavedModelApi(inheritedModel.id)).toBe("openai-responses");
+
+  const resolvedInherited = await createTextHostModels().resolveSaved(inheritedModel.id, "text");
+  const resolvedOverride = await createTextHostModels().resolveSaved(overrideModel.id, "text");
+  expect(resolvedInherited.ok && resolvedInherited.connection.api).toBe("openai-responses");
+  expect(resolvedInherited.ok && resolvedInherited.connection.credential).toBe("sk-rotated");
+  expect(resolvedOverride.ok && resolvedOverride.connection.api).toBe("openai-completions");
 });

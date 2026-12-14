@@ -1,9 +1,11 @@
+import type { Api } from "@earendil-works/pi-ai";
 import type { SqliteDatabase } from "@earendil-works/chord/sqlite";
 import { createHash } from "crypto";
 import { LocalDocumentNative } from "langnext-native";
 import type { LanguageId } from "../../../framework/languages";
 import type { CreateAgentModelOptions } from "../../../modules/agent/model";
 import { openAgentStorage } from "../../../modules/agent/sqlite";
+import { resolveSavedModelApi } from "../../models/store";
 import type { TranslationPreset } from "../../presets/types";
 import type { TranslateWithPresetOptions } from "../../quick-translate/translate";
 import {
@@ -65,16 +67,29 @@ export function documentTaskId(fingerprint: string): string {
   return sha256(["langnext-document-task", fingerprint]);
 }
 
+function readModelApiSnapshot(
+  modelApisByModelId: Readonly<Record<string, Api | null>>,
+  modelId: string,
+): Api | null {
+  return Object.prototype.hasOwnProperty.call(modelApisByModelId, modelId)
+    ? (modelApisByModelId[modelId] ?? null)
+    : null;
+}
+
 /** Non-secret preset configuration: the stored credential reference is excluded. */
-export function presetFingerprint(preset: TranslationPreset): string {
+export function presetFingerprint(
+  preset: TranslationPreset,
+  modelApisByModelId: Readonly<Record<string, Api | null>>,
+): string {
   const engine = preset.engine;
   const config =
     engine.kind === "ai"
       ? {
           kind: engine.kind,
           modelIds: engine.modelIds,
-          thinkingLevels: engine.modelIds.map((modelId) => [
+          modelRoutes: engine.modelIds.map((modelId) => [
             modelId,
+            readModelApiSnapshot(modelApisByModelId, modelId),
             engine.thinkingLevelsByModelId?.[modelId] ?? null,
           ]),
           templates: engine.templates.map((template) => [
@@ -308,11 +323,30 @@ async function preparedSegmentIds(
   return { ids };
 }
 
-function metadataFor(
+async function resolvePresetModelApis(
+  input: DurableDocumentAgentInput,
+): Promise<Record<string, Api | null>> {
+  const engine = input.preset.engine;
+  if (engine.kind !== "ai") return {};
+  const snapshot: Record<string, Api | null> = Object.create(null);
+  for (const modelId of engine.modelIds) {
+    if (input.signal?.aborted) break;
+    if (input.resolvePresetModel) {
+      const resolved = await input.resolvePresetModel(modelId);
+      snapshot[modelId] = resolved.ok ? resolved.connection.api : null;
+    } else {
+      snapshot[modelId] = resolveSavedModelApi(modelId);
+    }
+  }
+  return snapshot;
+}
+
+async function metadataFor(
   input: DurableDocumentAgentInput,
   source: string,
   segmentIds: readonly string[],
-): DocumentTaskMetadata {
+): Promise<DocumentTaskMetadata> {
+  const modelApisByModelId = await resolvePresetModelApis(input);
   return {
     taskId: documentTaskId(source),
     sourceFingerprint: source,
@@ -320,7 +354,7 @@ function metadataFor(
     segmentIds,
     sourceLanguage: input.sourceLanguage,
     targetLanguage: input.targetLanguage,
-    presetFingerprint: presetFingerprint(input.preset),
+    presetFingerprint: presetFingerprint(input.preset, modelApisByModelId),
     modelFingerprint: modelFingerprint(input.model),
   };
 }
@@ -338,7 +372,15 @@ async function durableRun(
   const source = sourceFingerprint(input.bytes);
   const prepared = await preparedSegmentIds(input.name, input.bytes);
   if (!prepared) return { ok: false, cancelled: false, code: "prepare" };
-  const metadata = metadataFor(input, source, prepared.ids);
+  let metadata: DocumentTaskMetadata;
+  try {
+    metadata = await metadataFor(input, source, prepared.ids);
+  } catch {
+    return input.signal?.aborted
+      ? cancelledResult()
+      : { ok: false, cancelled: false, code: "resolution" };
+  }
+  if (input.signal?.aborted) return cancelledResult();
   const opened = await openAgentStorage(input.databasePath);
   try {
     await ensureDocumentTables(opened.database);

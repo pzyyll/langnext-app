@@ -16,6 +16,11 @@ import {
 } from "../../../framework/integrations";
 import cubeIcon from "../../../../assets/icons/cube-outline.svg";
 import type { LanguageId } from "../../../framework/languages";
+import {
+  CREDENTIAL_KEY_PREFIX,
+  MODELS_STORAGE_KEY,
+  PROVIDERS_STORAGE_KEY,
+} from "../../models/store";
 import { makeChannel, makeModel, makeSeedStorage } from "../../models/__tests__/fixtures";
 import { openAgentStorage } from "../../../modules/agent/sqlite";
 import { PRESETS_STORAGE_KEY } from "../../presets/store";
@@ -204,7 +209,7 @@ test("recovery fingerprints ignore credentials and cover the configuration", () 
     modelFingerprint({ ...model, credential: "two" }),
   );
   expect(modelFingerprint({ ...model, modelId: "other" })).not.toBe(modelFingerprint(model));
-  expect(presetFingerprint(preset)).toBe(presetFingerprint({ ...preset, name: "Renamed" }));
+  expect(presetFingerprint(preset, {})).toBe(presetFingerprint({ ...preset, name: "Renamed" }, {}));
   const aiPreset: TranslationPreset = {
     ...preset,
     engine: {
@@ -216,17 +221,33 @@ test("recovery fingerprints ignore credentials and cover the configuration", () 
     },
   };
   const aiEngine = aiPreset.engine as AiPresetEngine;
-  expect(presetFingerprint(aiPreset)).not.toBe(
-    presetFingerprint({
-      ...aiPreset,
-      engine: { ...aiEngine, thinkingLevelsByModelId: { m1: "high", m2: "max" } },
-    }),
+  const aiModelApis = {
+    m1: "openai-completions",
+    m2: "openai-completions",
+  } as const;
+  expect(presetFingerprint(aiPreset, aiModelApis)).not.toBe(
+    presetFingerprint(
+      {
+        ...aiPreset,
+        engine: { ...aiEngine, thinkingLevelsByModelId: { m1: "high", m2: "max" } },
+      },
+      aiModelApis,
+    ),
   );
-  expect(presetFingerprint(aiPreset)).toBe(
-    presetFingerprint({
-      ...aiPreset,
-      engine: { ...aiEngine, thinkingLevelsByModelId: { m2: "low", m1: "high" } },
-    }),
+  expect(presetFingerprint(aiPreset, aiModelApis)).not.toBe(
+    presetFingerprint(aiPreset, { m1: "openai-completions", m2: "openai-responses" }),
+  );
+  expect(presetFingerprint(aiPreset, aiModelApis)).not.toBe(
+    presetFingerprint(aiPreset, { m1: "openai-completions", m2: null }),
+  );
+  expect(presetFingerprint(aiPreset, aiModelApis)).toBe(
+    presetFingerprint(
+      {
+        ...aiPreset,
+        engine: { ...aiEngine, thinkingLevelsByModelId: { m2: "low", m1: "high" } },
+      },
+      aiModelApis,
+    ),
   );
   expect(sourceFingerprint(BYTES)).not.toBe(sourceFingerprint(new TextEncoder().encode("other")));
 });
@@ -761,6 +782,19 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
         modelFingerprint({ ...model, api: "openai-responses" }),
       );
 
+      const resolvePresetModel = async (id: string) => ({
+        ok: true as const,
+        modelId: id,
+        modelKey: "translation-model",
+        maxTokens: 8_192,
+        connection: {
+          providerTypeId: "openai" as const,
+          api: "openai-completions" as const,
+          baseUrl: TRUNCATION_PRESET_BASE_URL,
+          credential: "sk-truncation-translation",
+        },
+      });
+
       const apiChangedResult = await resumeDocumentAgent({
         databasePath,
         name: "truncation.txt",
@@ -770,6 +804,7 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
         targetLanguage: "zh" as LanguageId,
         authorizedSegmentIds: ["s1"],
         model: { ...model, api: "openai-responses" },
+        resolvePresetModel,
       });
       expect(apiChangedResult).toEqual({
         ok: false,
@@ -793,6 +828,7 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
         targetLanguage: "zh" as LanguageId,
         authorizedSegmentIds: ["s1"],
         model,
+        resolvePresetModel,
       });
       expect(changedResult).toEqual({
         ok: false,
@@ -810,6 +846,7 @@ test("recovery: changing one bound thinking level in the preset stops resumeDocu
         targetLanguage: "zh" as LanguageId,
         authorizedSegmentIds: ["s1"],
         model,
+        resolvePresetModel,
       });
       expect(unchangedResult).toEqual({
         ok: true,
@@ -1248,5 +1285,704 @@ test("recovery: production OpenCode Go keeps one provider_session_id across star
   } finally {
     globalThis.fetch = originalFetch;
     await Promise.all([removeDatabase(databasePath), removeDatabase(secondDatabasePath)]);
+  }
+});
+
+test("recovery: changing only the tool primary model effective API blocks resume before any request and restoring it resumes cleanly", async () => {
+  const databasePath = await tempDatabasePath();
+  const originalFetch = globalThis.fetch;
+  try {
+    const goFacts = {
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 2_048,
+      reasoning: true,
+      thinkingLevels: ["low", "medium", "high"] as const,
+      thinkingLevelMap: { low: "low", medium: "medium", high: "high" },
+    };
+    const presetInput: TranslationPreset = {
+      id: "preset-tool-primary-api",
+      name: "Tool Primary API preset",
+      enabled: true,
+      createdAt: "2026-12-14T00:00:00.000Z",
+      updatedAt: "2026-12-14T00:00:00.000Z",
+      engine: {
+        kind: "ai",
+        modelIds: ["tool-primary-id"],
+        thinkingLevelsByModelId: { "tool-primary-id": "high" },
+        templates: [
+          { id: "tpl", name: "Default", systemTemplate: "Sys", userTemplate: "{{text}}" },
+        ],
+        defaultTemplateId: "tpl",
+      },
+    };
+    let toolApi: "openai-completions" | "openai-responses" = "openai-completions";
+    const resolvePresetModel = async (id: string) => ({
+      ok: true as const,
+      modelId: id,
+      modelKey: "deepseek-v4.1-flash",
+      maxTokens: 2_048,
+      facts: goFacts,
+      connection: {
+        providerTypeId: "opencode-go" as const,
+        api: toolApi,
+        baseUrl: null,
+        credential: "sk-go-tool",
+        modelFacts: goFacts,
+      },
+    });
+    const schedulerModel = {
+      providerTypeId: "opencode-go" as const,
+      api: "openai-completions" as const,
+      baseUrl: null,
+      credential: "sk-go-agent",
+      modelId: "deepseek-v4.1-flash",
+    };
+
+    const agentRequests: Array<{ url: string; session: string | null; body: string }> = [];
+    const toolRequests: Array<{ url: string; session: string | null; body: string }> = [];
+    let toolReplyText = FIRST_TRANSLATION;
+    let nextSegment: "s1" | "s2" = "s1";
+
+    globalThis.fetch = (async (url: string, init: HttpRequestInit) => {
+      const headers = new Headers(init.headers as HeadersInit);
+      const bodyText = String(init.body ?? "{}");
+      const entry = {
+        url,
+        session: headers.get("x-opencode-session"),
+        body: bodyText,
+      };
+      if (headers.get("authorization") === "Bearer sk-go-tool") {
+        toolRequests.push(entry);
+        if (url.includes("/responses")) {
+          return sse([
+            JSON.stringify({ type: "response.created", response: { id: "resp_1" } }),
+            JSON.stringify({
+              type: "response.output_item.added",
+              item: { type: "message", id: "msg_1", role: "assistant", content: [] },
+            }),
+            JSON.stringify({
+              type: "response.output_text.delta",
+              delta: SECOND_TRANSLATION,
+            }),
+            JSON.stringify({
+              type: "response.output_item.done",
+              item: {
+                type: "message",
+                id: "msg_1",
+                role: "assistant",
+                status: "completed",
+                content: [{ type: "output_text", text: SECOND_TRANSLATION }],
+              },
+            }),
+            JSON.stringify({
+              type: "response.completed",
+              response: {
+                id: "resp_1",
+                status: "completed",
+                usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+              },
+            }),
+          ]);
+        }
+        return sse(translationPayloads(toolReplyText, "stop"));
+      }
+      agentRequests.push(entry);
+      const parsed = JSON.parse(bodyText) as { messages?: Array<{ role?: string }> };
+      const last = parsed.messages?.[parsed.messages.length - 1];
+      return last?.role === "tool" ? answerRound() : toolRound(nextSegment);
+    }) as unknown as typeof fetch;
+
+    const first = await startDocumentAgent({
+      databasePath,
+      name: "tool-api.txt",
+      bytes: BYTES,
+      preset: presetInput,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1"],
+      model: schedulerModel,
+      resolvePresetModel,
+    });
+    expect(first).toEqual({
+      ok: true,
+      translations: [{ id: "s1", text: FIRST_TRANSLATION }],
+    });
+    expect(agentRequests.length).toBeGreaterThan(0);
+    expect(toolRequests).toHaveLength(1);
+    const taskSession = agentRequests[0]!.session;
+    expect(typeof taskSession === "string" && taskSession.length > 0).toBe(true);
+
+    // Change only the tool primary model API while keeping everything else fixed.
+    agentRequests.length = 0;
+    toolRequests.length = 0;
+    toolApi = "openai-responses";
+    nextSegment = "s2";
+    toolReplyText = SECOND_TRANSLATION;
+
+    const rejected = await resumeDocumentAgent({
+      databasePath,
+      name: "tool-api.txt",
+      bytes: BYTES,
+      preset: presetInput,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1", "s2"],
+      model: schedulerModel,
+      resolvePresetModel,
+    });
+    expect(rejected).toEqual({
+      ok: false,
+      cancelled: false,
+      code: "configuration",
+    });
+    expect(agentRequests).toEqual([]);
+    expect(toolRequests).toEqual([]);
+
+    // Restoring the original tool API resumes s2 using committed s1 and the original session ID.
+    toolApi = "openai-completions";
+    const resumed = await resumeDocumentAgent({
+      databasePath,
+      name: "tool-api.txt",
+      bytes: BYTES,
+      preset: presetInput,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1", "s2"],
+      model: schedulerModel,
+      resolvePresetModel,
+    });
+    expect(resumed).toEqual({
+      ok: true,
+      translations: [
+        { id: "s1", text: FIRST_TRANSLATION },
+        { id: "s2", text: SECOND_TRANSLATION },
+      ],
+    });
+    expect(agentRequests.length).toBeGreaterThan(0);
+    expect(toolRequests).toHaveLength(1);
+    expect(toolRequests[0]!.body).toContain(SECOND_PARAGRAPH);
+    expect(toolRequests[0]!.body).not.toContain(FIRST_PARAGRAPH);
+    for (const req of [...agentRequests, ...toolRequests]) {
+      expect(req.session).toBe(taskSession);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    await removeDatabase(databasePath);
+  }
+});
+
+test("recovery: unused backup API change, null-to-API change, unknown confirm, resolution errors, and aborts stay safe before scheduling", async () => {
+  const backupDb = await tempDatabasePath();
+  const unavailablePrimaryDb = await tempDatabasePath();
+  const confirmDb = await tempDatabasePath();
+  const originalFetch = globalThis.fetch;
+  try {
+    const goFacts = {
+      capabilities: { text: true, image: false, pdf: false, video: false },
+      contextLimit: 1_000_000,
+      maxTokens: 2_048,
+      reasoning: false,
+      thinkingLevels: [] as const,
+      thinkingLevelMap: null,
+    };
+    const twoModelPreset: TranslationPreset = {
+      id: "preset-backup-api",
+      name: "Backup API preset",
+      enabled: true,
+      createdAt: "2026-12-14T00:00:00.000Z",
+      updatedAt: "2026-12-14T00:00:00.000Z",
+      engine: {
+        kind: "ai",
+        modelIds: ["primary-id", "backup-id"],
+        templates: [
+          { id: "tpl", name: "Default", systemTemplate: "Sys", userTemplate: "{{text}}" },
+        ],
+        defaultTemplateId: "tpl",
+      },
+    };
+    const schedulerModel = {
+      providerTypeId: "opencode-go" as const,
+      api: "openai-completions" as const,
+      baseUrl: null,
+      credential: "sk-go-agent",
+      modelId: "deepseek-v4.1-flash",
+    };
+
+    let primaryAvailable = true;
+    let primaryApi: "openai-completions" | "openai-responses" = "openai-completions";
+    let backupApi: "openai-completions" | "openai-responses" = "openai-completions";
+    let throwOnResolve = false;
+    const resolvePresetModel = async (id: string) => {
+      if (throwOnResolve) {
+        throw new Error("simulated model store failure");
+      }
+      if (id === "primary-id") {
+        if (!primaryAvailable) {
+          return { ok: false as const, reason: "primary unavailable" };
+        }
+        return {
+          ok: true as const,
+          modelId: id,
+          modelKey: "deepseek-v4.1-flash",
+          maxTokens: 2_048,
+          facts: goFacts,
+          connection: {
+            providerTypeId: "opencode-go" as const,
+            api: primaryApi,
+            baseUrl: null,
+            credential: "sk-go-primary",
+            modelFacts: goFacts,
+          },
+        };
+      }
+      return {
+        ok: true as const,
+        modelId: id,
+        modelKey: "deepseek-v4.1-flash",
+        maxTokens: 2_048,
+        facts: goFacts,
+        connection: {
+          providerTypeId: "opencode-go" as const,
+          api: backupApi,
+          baseUrl: null,
+          credential: "sk-go-backup",
+          modelFacts: goFacts,
+        },
+      };
+    };
+
+    const requests: Array<{ auth: string | null }> = [];
+    let toolReply = FIRST_TRANSLATION;
+    globalThis.fetch = (async (_url: string, init: HttpRequestInit) => {
+      const headers = new Headers(init.headers as HeadersInit);
+      const auth = headers.get("authorization");
+      requests.push({ auth });
+      if (auth === "Bearer sk-go-primary" || auth === "Bearer sk-go-backup") {
+        return sse(translationPayloads(toolReply, "stop"));
+      }
+      const parsed = JSON.parse(String(init.body ?? "{}")) as {
+        messages?: Array<{ role?: string }>;
+      };
+      const last = parsed.messages?.[parsed.messages.length - 1];
+      return last?.role === "tool" ? answerRound() : toolRound("s1");
+    }) as unknown as typeof fetch;
+
+    // 1. Unused backup model API changes after s1 committed via primary -> configuration error, zero requests.
+    const started = await startDocumentAgent({
+      databasePath: backupDb,
+      name: "backup-api.txt",
+      bytes: BYTES,
+      preset: twoModelPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1"],
+      model: schedulerModel,
+      resolvePresetModel,
+    });
+    expect(started).toEqual({
+      ok: true,
+      translations: [{ id: "s1", text: FIRST_TRANSLATION }],
+    });
+    expect(requests.some((r) => r.auth === "Bearer sk-go-backup")).toBe(false);
+
+    requests.length = 0;
+    backupApi = "openai-responses";
+    const backupChanged = await resumeDocumentAgent({
+      databasePath: backupDb,
+      name: "backup-api.txt",
+      bytes: BYTES,
+      preset: twoModelPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1", "s2"],
+      model: schedulerModel,
+      resolvePresetModel,
+    });
+    expect(backupChanged).toEqual({ ok: false, cancelled: false, code: "configuration" });
+    expect(requests).toEqual([]);
+
+    // 2. First run skips unavailable primary (null slot) and uses backup; later restoring primary triggers configuration; resolver throws returns resolution failure.
+    backupApi = "openai-completions";
+    primaryAvailable = false;
+    requests.length = 0;
+    const fallbackStart = await startDocumentAgent({
+      databasePath: unavailablePrimaryDb,
+      name: "backup-fallback.txt",
+      bytes: BYTES,
+      preset: twoModelPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1"],
+      model: schedulerModel,
+      resolvePresetModel,
+    });
+    expect(fallbackStart).toEqual({
+      ok: true,
+      translations: [{ id: "s1", text: FIRST_TRANSLATION }],
+    });
+    expect(requests.some((r) => r.auth === "Bearer sk-go-backup")).toBe(true);
+
+    requests.length = 0;
+    throwOnResolve = true;
+    const resolutionFailure = await resumeDocumentAgent({
+      databasePath: unavailablePrimaryDb,
+      name: "backup-fallback.txt",
+      bytes: BYTES,
+      preset: twoModelPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1", "s2"],
+      model: schedulerModel,
+      resolvePresetModel,
+    });
+    expect(resolutionFailure).toEqual({ ok: false, cancelled: false, code: "resolution" });
+    expect(requests).toEqual([]);
+
+    const controller = new AbortController();
+    const abortedWhileResolving = await resumeDocumentAgent({
+      databasePath: unavailablePrimaryDb,
+      name: "backup-fallback.txt",
+      bytes: BYTES,
+      preset: twoModelPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1", "s2"],
+      model: schedulerModel,
+      signal: controller.signal,
+      resolvePresetModel: async () => {
+        controller.abort();
+        throw new Error("aborted during resolution");
+      },
+    });
+    expect(abortedWhileResolving).toEqual({ ok: false, cancelled: true, code: "model" });
+    expect(requests).toEqual([]);
+
+    throwOnResolve = false;
+    primaryAvailable = true;
+    const nullToKnownRejected = await resumeDocumentAgent({
+      databasePath: unavailablePrimaryDb,
+      name: "backup-fallback.txt",
+      bytes: BYTES,
+      preset: twoModelPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1", "s2"],
+      model: schedulerModel,
+      resolvePresetModel,
+    });
+    expect(nullToKnownRejected).toEqual({ ok: false, cancelled: false, code: "configuration" });
+    expect(requests).toEqual([]);
+
+    // 3. Unknown sending request must NOT be confirmed when tool API changed before resume.
+    toolReply = FIRST_TRANSLATION;
+    await startDocumentAgent({
+      databasePath: confirmDb,
+      name: "confirm-guard.txt",
+      bytes: BYTES,
+      preset: twoModelPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1"],
+      model: schedulerModel,
+      resolvePresetModel,
+    });
+    const openedConfirm = await openAgentStorage(confirmDb);
+    try {
+      const journal = new SqliteTranslationJournal(
+        openedConfirm.database,
+        documentTaskId(sourceFingerprint(BYTES)),
+      );
+      expect(await journal.begin("s2")).toBe("ready");
+      expect(await journal.unknownSegments()).toEqual(["s2"]);
+    } finally {
+      await openedConfirm.close();
+    }
+
+    requests.length = 0;
+    primaryApi = "openai-responses";
+    const rejectedConfirm = await resumeDocumentAgent({
+      databasePath: confirmDb,
+      name: "confirm-guard.txt",
+      bytes: BYTES,
+      preset: twoModelPreset,
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      authorizedSegmentIds: ["s1", "s2"],
+      model: schedulerModel,
+      confirmUnknown: true,
+      resolvePresetModel,
+    });
+    expect(rejectedConfirm).toEqual({ ok: false, cancelled: false, code: "configuration" });
+    expect(requests).toEqual([]);
+    const afterReject = await openAgentStorage(confirmDb);
+    try {
+      const journal = new SqliteTranslationJournal(
+        afterReject.database,
+        documentTaskId(sourceFingerprint(BYTES)),
+      );
+      expect(await journal.unknownSegments()).toEqual(["s2"]);
+    } finally {
+      await afterReject.close();
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    await Promise.all([
+      removeDatabase(backupDb),
+      removeDatabase(unavailablePrimaryDb),
+      removeDatabase(confirmDb),
+    ]);
+  }
+});
+
+test("recovery: isolated app storage detects saved channel defaultApi change and allows same explicit API or rotated key", async () => {
+  const inheritDb = `${process.dataDir ?? "target/agent-test-data"}/agent-truncation/inherit-${crypto.randomUUID()}.sqlite3`;
+  const overrideDb = `${process.dataDir ?? "target/agent-test-data"}/agent-truncation/override-${crypto.randomUUID()}.sqlite3`;
+  const rotateDb = `${process.dataDir ?? "target/agent-test-data"}/agent-truncation/rotate-${crypto.randomUUID()}.sqlite3`;
+  try {
+    const buildScenario = (
+      databasePath: string,
+      apiOverride: "openai-completions" | null,
+      presetId: string,
+    ) => {
+      const agentChannel = makeChannel({
+        id: "ch-app-agent",
+        displayName: "App agent",
+        defaultApi: "openai-completions",
+        baseUrl: TRUNCATION_AGENT_BASE_URL,
+      });
+      const translationChannel = makeChannel({
+        id: "ch-app-translation",
+        displayName: "App translation",
+        defaultApi: "openai-completions",
+        baseUrl: TRUNCATION_PRESET_BASE_URL,
+      });
+      const agentModel = makeModel({
+        id: "m-app-agent",
+        providerId: agentChannel.id,
+        modelKey: "agent-model",
+        capabilities: { text: true, image: false, pdf: false, video: false },
+        contextLimit: 128_000,
+        maxTokens: 8_192,
+        reasoning: false,
+        thinkingLevels: [],
+        thinkingLevelMap: null,
+        enabled: true,
+      });
+      const translationModel = makeModel({
+        id: "m-app-translation",
+        providerId: translationChannel.id,
+        modelKey: "translation-model",
+        apiOverride,
+        capabilities: { text: true, image: false, pdf: false, video: false },
+        contextLimit: 128_000,
+        maxTokens: 8_192,
+        reasoning: false,
+        thinkingLevels: [],
+        thinkingLevelMap: null,
+        enabled: true,
+      });
+      const appPreset: TranslationPreset = {
+        id: presetId,
+        name: "App recovery preset",
+        enabled: true,
+        createdAt: "2026-12-14T00:00:00.000Z",
+        updatedAt: "2026-12-14T00:00:00.000Z",
+        engine: {
+          kind: "ai",
+          modelIds: [translationModel.id],
+          templates: [
+            {
+              id: "app-tpl",
+              name: "Default",
+              systemTemplate: "Translate {{source_language}} to {{target_language}}",
+              userTemplate: "{{text}}",
+            },
+          ],
+          defaultTemplateId: "app-tpl",
+        },
+      };
+      const seed = makeSeedStorage({
+        channels: [agentChannel, translationChannel],
+        models: [agentModel, translationModel],
+        credentials: {
+          [agentChannel.id]: "sk-app-agent-1",
+          [translationChannel.id]: "sk-app-tool-1",
+        },
+        extra: {
+          [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [appPreset] }),
+          [TRUNCATION_DATABASE_KEY]: databasePath,
+        },
+      });
+      return { translationChannel, translationModel, seed };
+    };
+
+    // A. Inherited model: changing channel defaultApi blocks resume cleanly; changing inherit -> matching explicit override succeeds.
+    const scenarioA = buildScenario(inheritDb, null, "preset-app-inherit");
+    const app1 = await open("./__tests__/truncation-app.tsx", {
+      platform: "windows",
+      storage: scenarioA.seed,
+      network: {
+        [`POST ${TRUNCATION_AGENT_URL}`]: agentReply,
+        [`POST ${TRUNCATION_PRESET_URL}`]: () =>
+          stubSse(translationPayloads(TRUNCATION_PARTIAL, "length")),
+      },
+    });
+    await app1.waitUntil(() => app1.enabled("id:truncation-start"));
+    await app1.press("id:truncation-start");
+    await app1.waitUntil(() => app1.texts().some((text) => text.startsWith("first:")));
+    expect(app1.texts().find((text) => text.startsWith("first:"))).toBe(
+      "first:ok=false,cancelled=false,code=incomplete",
+    );
+
+    const rewriteStoredList = <T>(raw: string, mapItem: (item: T) => T): string => {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) return JSON.stringify((parsed as T[]).map(mapItem));
+      const envelope = parsed as { version?: number; items: T[] };
+      return JSON.stringify({ ...envelope, items: envelope.items.map(mapItem) });
+    };
+
+    const changedDefaultStorage: Record<string, string> = {
+      ...app1.storage(),
+      [PROVIDERS_STORAGE_KEY]: rewriteStoredList<typeof scenarioA.translationChannel>(
+        app1.storage()[PROVIDERS_STORAGE_KEY]!,
+        (ch) =>
+          ch.id === scenarioA.translationChannel.id
+            ? { ...ch, defaultApi: "openai-responses" }
+            : ch,
+      ),
+    };
+    const app2 = await open("./__tests__/truncation-app.tsx", {
+      platform: "windows",
+      storage: changedDefaultStorage,
+      network: {},
+    });
+    await app2.waitUntil(() => app2.enabled("id:truncation-resume"));
+    await app2.press("id:truncation-resume");
+    await app2.waitUntil(() => app2.texts().some((text) => text.startsWith("resume:")));
+    expect(app2.texts().find((text) => text.startsWith("resume:"))).toBe(
+      "resume:ok=false,cancelled=false,code=configuration",
+    );
+    expect(app2.requests()).toEqual([]);
+
+    const inheritToSameExplicitStorage: Record<string, string> = {
+      ...app1.storage(),
+      [MODELS_STORAGE_KEY]: rewriteStoredList<typeof scenarioA.translationModel>(
+        app1.storage()[MODELS_STORAGE_KEY]!,
+        (m) =>
+          m.id === scenarioA.translationModel.id ? { ...m, apiOverride: "openai-completions" } : m,
+      ),
+    };
+    const app3 = await open("./__tests__/truncation-app.tsx", {
+      platform: "windows",
+      storage: inheritToSameExplicitStorage,
+      network: {
+        [`POST ${TRUNCATION_AGENT_URL}`]: agentReply,
+        [`POST ${TRUNCATION_PRESET_URL}`]: () =>
+          stubSse(translationPayloads(TRUNCATION_COMPLETE, "stop")),
+      },
+    });
+    await app3.waitUntil(() => app3.enabled("id:truncation-resume"));
+    await app3.press("id:truncation-resume");
+    await app3.waitUntil(() => app3.texts().some((text) => text.startsWith("resume:")));
+    expect(app3.texts().find((text) => text.startsWith("resume:"))).toBe("resume:ok=true,count=1");
+    expect(app3.requests().some((request) => request.url === TRUNCATION_PRESET_URL)).toBe(true);
+
+    // B. Explicit apiOverride stays unaffected by channel defaultApi change.
+    const scenarioB = buildScenario(overrideDb, "openai-completions", "preset-app-override");
+    const appOverride1 = await open("./__tests__/truncation-app.tsx", {
+      platform: "windows",
+      storage: scenarioB.seed,
+      network: {
+        [`POST ${TRUNCATION_AGENT_URL}`]: agentReply,
+        [`POST ${TRUNCATION_PRESET_URL}`]: () =>
+          stubSse(translationPayloads(TRUNCATION_PARTIAL, "length")),
+      },
+    });
+    await appOverride1.waitUntil(() => appOverride1.enabled("id:truncation-start"));
+    await appOverride1.press("id:truncation-start");
+    await appOverride1.waitUntil(() =>
+      appOverride1.texts().some((text) => text.startsWith("first:")),
+    );
+    expect(appOverride1.texts().find((text) => text.startsWith("first:"))).toBe(
+      "first:ok=false,cancelled=false,code=incomplete",
+    );
+
+    const unrelatedDefaultChangedStorage: Record<string, string> = {
+      ...appOverride1.storage(),
+      [PROVIDERS_STORAGE_KEY]: rewriteStoredList<typeof scenarioB.translationChannel>(
+        appOverride1.storage()[PROVIDERS_STORAGE_KEY]!,
+        (ch) =>
+          ch.id === scenarioB.translationChannel.id
+            ? { ...ch, defaultApi: "openai-responses" }
+            : ch,
+      ),
+    };
+    const appOverride2 = await open("./__tests__/truncation-app.tsx", {
+      platform: "windows",
+      storage: unrelatedDefaultChangedStorage,
+      network: {
+        [`POST ${TRUNCATION_AGENT_URL}`]: agentReply,
+        [`POST ${TRUNCATION_PRESET_URL}`]: () =>
+          stubSse(translationPayloads(TRUNCATION_COMPLETE, "stop")),
+      },
+    });
+    await appOverride2.waitUntil(() => appOverride2.enabled("id:truncation-resume"));
+    await appOverride2.press("id:truncation-resume");
+    await appOverride2.waitUntil(() =>
+      appOverride2.texts().some((text) => text.startsWith("resume:")),
+    );
+    expect(appOverride2.texts().find((text) => text.startsWith("resume:"))).toBe(
+      "resume:ok=true,count=1",
+    );
+
+    // C. Rotating only the channel credentials permits resuming and sends with the rotated key.
+    const scenarioC = buildScenario(rotateDb, null, "preset-app-rotate");
+    const appRotate1 = await open("./__tests__/truncation-app.tsx", {
+      platform: "windows",
+      storage: scenarioC.seed,
+      network: {
+        [`POST ${TRUNCATION_AGENT_URL}`]: agentReply,
+        [`POST ${TRUNCATION_PRESET_URL}`]: () =>
+          stubSse(translationPayloads(TRUNCATION_PARTIAL, "length")),
+      },
+    });
+    await appRotate1.waitUntil(() => appRotate1.enabled("id:truncation-start"));
+    await appRotate1.press("id:truncation-start");
+    await appRotate1.waitUntil(() => appRotate1.texts().some((text) => text.startsWith("first:")));
+    expect(appRotate1.texts().find((text) => text.startsWith("first:"))).toBe(
+      "first:ok=false,cancelled=false,code=incomplete",
+    );
+
+    const rotatedCredentialStorage: Record<string, string> = {
+      ...appRotate1.storage(),
+      [`${CREDENTIAL_KEY_PREFIX}${scenarioC.translationChannel.id}`]: "sk-app-tool-rotated",
+    };
+    const appRotate2 = await open("./__tests__/truncation-app.tsx", {
+      platform: "windows",
+      storage: rotatedCredentialStorage,
+      network: {
+        [`POST ${TRUNCATION_AGENT_URL}`]: agentReply,
+        [`POST ${TRUNCATION_PRESET_URL}`]: () =>
+          stubSse(translationPayloads(TRUNCATION_COMPLETE, "stop")),
+      },
+    });
+    await appRotate2.waitUntil(() => appRotate2.enabled("id:truncation-resume"));
+    await appRotate2.press("id:truncation-resume");
+    await appRotate2.waitUntil(() => appRotate2.texts().some((text) => text.startsWith("resume:")));
+    expect(appRotate2.texts().find((text) => text.startsWith("resume:"))).toBe(
+      "resume:ok=true,count=1",
+    );
+    const toolReq = appRotate2.requests().find((request) => request.url === TRUNCATION_PRESET_URL);
+    expect(toolReq).toBeDefined();
+    expect(new Headers(toolReq!.headers as HeadersInit).get("authorization")).toBe(
+      "Bearer sk-app-tool-rotated",
+    );
+  } finally {
+    await Promise.all([
+      removeDatabase(inheritDb),
+      removeDatabase(overrideDb),
+      removeDatabase(rotateDb),
+    ]);
   }
 });

@@ -44,7 +44,7 @@ function TruncationApp() {
   const canStart = computed(
     () => ready() && !running() && agentModel() !== null && preset() !== null,
   );
-  const canResume = computed(() => canStart() && first() !== "");
+  const canResume = canStart;
 
   void (async () => {
     try {
@@ -114,7 +114,7 @@ function TruncationApp() {
   }
 
   async function resume() {
-    if (running() || first() === "") return;
+    if (running()) return;
     const current = await configuration();
     if (!current) return;
     running.set(true);
