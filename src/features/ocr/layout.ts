@@ -1,4 +1,5 @@
 import { t } from "nsh/i18n";
+import type { ImageAsset } from "nsh";
 import {
   type CapabilityChannelDefinition,
   type ChannelBinding,
@@ -53,6 +54,9 @@ export type ImageLayoutSelection =
       binding: ChannelBinding<unknown>;
       /** The channel and mode, already localized, as the row and history show it. */
       label: string;
+      /** The channel's own mark, as its definition declares it; null when it has none. */
+      icon?: ImageAsset | null;
+      iconTone?: "brand" | "monochrome";
     }
   | { ok: false; reason: ImageLayoutUnavailableReason; message: string };
 
@@ -89,7 +93,12 @@ function selectChannel(
       message: t("imageTranslation.failures.ocrDisabled"),
     };
   }
-  if (id === "paddle") return { ok: true, id, binding, label: t("settings.ocr.paddle") };
+  const definition = channels.definition(id);
+  const icon = definition?.icon ?? null;
+  const iconTone = definition?.iconTone;
+  if (id === "paddle") {
+    return { ok: true, id, binding, label: t("settings.ocr.paddle"), icon, iconTone };
+  }
 
   const { operation } = binding.config as OcrBaiduConfig;
   if (operation !== "general" && operation !== "accurate") {
@@ -99,11 +108,10 @@ function selectChannel(
       message: t("imageTranslation.failures.positionMode"),
     };
   }
-  const definition = channels.definition(id);
   const label = definition
     ? `${t(definition.labelKey)} · ${definition.describe(binding)}`
     : t("settings.ocr.baidu");
-  return { ok: true, id, binding, label };
+  return { ok: true, id, binding, label, icon, iconTone };
 }
 
 function layoutSelections(channels: ImageLayoutChannels) {
@@ -115,7 +123,16 @@ function layoutSelections(channels: ImageLayoutChannels) {
 
 export function imageLayoutChoices(channels: ImageLayoutChannels = ocrChannels) {
   return layoutSelections(channels).flatMap((choice) =>
-    choice.ok ? [{ id: choice.id, label: choice.label }] : [],
+    choice.ok
+      ? [
+          {
+            id: choice.id,
+            label: choice.label,
+            icon: choice.icon ?? null,
+            iconTone: choice.iconTone,
+          },
+        ]
+      : [],
   );
 }
 

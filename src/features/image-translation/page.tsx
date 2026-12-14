@@ -1,4 +1,15 @@
-import { Clipboard, Image, platform, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import {
+  Clipboard,
+  Image,
+  platform,
+  Scroll,
+  signal,
+  Text,
+  token,
+  View,
+  type ImageAsset,
+  type ViewRef,
+} from "nsh";
 import { t } from "nsh/i18n";
 import {
   contentBodyClass,
@@ -8,7 +19,7 @@ import {
 import { motion } from "../../components/motion";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Icon } from "../../components/ui/icon";
+import { Icon, type IconTone } from "../../components/ui/icon";
 import { InlineNotice } from "../../components/ui/inline-notice";
 import { Menu, MenuItem } from "../../components/ui/menu";
 import { Select } from "../../components/ui/select";
@@ -125,6 +136,36 @@ function stageLabel(stage: ImageSessionView["stage"]): string | null {
 function settingsFailure(failure: ImageSessionFailure | null): boolean {
   return failure === "ocr" || failure === "ocr-mode";
 }
+
+interface OcrChannelIconProps {
+  /** The selected channel's own mark; null falls back to the generic OCR icon. */
+  icon: ImageAsset | null | undefined;
+  iconTone?: "brand" | "monochrome";
+  fallbackTone: IconTone;
+  testID?: string;
+  class?: string;
+}
+
+/** A channel's mark in its own brand colors, or tinted foreground when monochrome. */
+function OcrChannelIcon(props: OcrChannelIconProps) {
+  const iconClass = () => props.class ?? "size-4 shrink-0";
+  return (
+    <If
+      when={props.icon != null}
+      else={<Icon name="mdi:ocr" tone={props.fallbackTone} class={iconClass()} />}
+    >
+      <Image
+        testID={props.testID}
+        src={props.icon ?? undefined}
+        accessibilityElementsHidden={true}
+        class={`${iconClass()} overflow-hidden`}
+        // A monochrome mark is a template: the runtime theme token tint keeps it legible in both themes.
+        style={props.iconTone === "brand" ? undefined : { tintColor: token("foreground") }}
+      />
+    </If>
+  );
+}
+
 /** Images: import one still image, recognize its lines, and compare both results. */
 export function ImageTranslationPage(props: ImageTranslationPageProps) {
   const compact = isCompactPageLayout;
@@ -424,9 +465,11 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                     accessibilityLabel={ocrTriggerLabel()}
                     tooltip={t("imageTranslation.setup.openOcr")}
                   >
-                    <Icon
-                      name="mdi:ocr"
-                      tone={hasOcr() ? "brand" : "warning"}
+                    <OcrChannelIcon
+                      icon={selectedOcr()?.icon}
+                      iconTone={selectedOcr()?.iconTone}
+                      fallbackTone={hasOcr() ? "brand" : "warning"}
+                      testID="image-ocr-icon"
                       class="size-4 shrink-0"
                     />
                     <Text
@@ -448,7 +491,15 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                       testID={`image-ocr-${choice().id}`}
                       checked={choice().id === selectedOcr()?.id}
                       label={choice().label}
-                      leading={<Icon name="mdi:ocr" tone="brand" class="size-4 shrink-0" />}
+                      leading={
+                        <OcrChannelIcon
+                          icon={choice().icon}
+                          iconTone={choice().iconTone}
+                          fallbackTone="brand"
+                          testID={`image-ocr-${choice().id}-icon`}
+                          class="size-4 shrink-0"
+                        />
+                      }
                       onSelect={() => void imagePreferences.setOcr(choice().id)}
                     />
                   )}

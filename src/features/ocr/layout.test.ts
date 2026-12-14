@@ -1,6 +1,7 @@
 import { expect, open, test, type App } from "nsh/test";
+import cubeIcon from "../../../assets/icons/cube-outline.svg";
 import { OCR_CHANNELS_STORAGE_KEY, OCR_CREDENTIAL_NAMESPACE } from "./store";
-import { selectImageLayoutBinding, type ImageLayoutChannels } from "./layout";
+import { imageLayoutChoices, selectImageLayoutBinding, type ImageLayoutChannels } from "./layout";
 
 const APP = "./__tests__/layout-app.tsx";
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAAAAAA6mKC9AAAAAElFTkSuQmCC";
@@ -266,4 +267,37 @@ test("image layout: selection reads the saved mode without contacting anything",
       }),
     ),
   ).toMatchObject({ ok: false, reason: "position-mode" });
+});
+
+test("image layout: selection and choices carry the channel's own icon", () => {
+  const paddle = { enabled: true, configured: true, config: {}, credentialRef: null };
+  const baidu = {
+    enabled: true,
+    configured: true,
+    config: { operation: "accurate" },
+    credentialRef: "r",
+  };
+  const channels: ImageLayoutChannels = {
+    order: () => ["paddle", "baidu"],
+    binding: (id) => (id === "paddle" ? paddle : baidu) as never,
+    definition: (id) =>
+      ({
+        id,
+        labelKey: "settings.ocr.baidu",
+        icon: cubeIcon,
+        iconTone: "brand",
+        describe: () => "Accurate",
+      }) as never,
+    readCredential: async () => null,
+  };
+  expect(selectImageLayoutBinding(channels, "paddle")).toMatchObject({
+    ok: true,
+    id: "paddle",
+    icon: cubeIcon,
+    iconTone: "brand",
+  });
+  expect(imageLayoutChoices(channels)).toMatchObject([
+    { id: "paddle", icon: cubeIcon, iconTone: "brand" },
+    { id: "baidu", icon: cubeIcon, iconTone: "brand" },
+  ]);
 });

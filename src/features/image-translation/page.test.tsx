@@ -180,8 +180,11 @@ test("images page: switching to PaddleOCR translates local lines without uploadi
     network: routes(),
   });
   await app.waitFor("id:image-ocr");
+  expect(app.shows("id:image-ocr-icon")).toBe(true);
   await app.press("id:image-ocr");
   await app.waitFor("id:image-ocr-paddle");
+  expect(app.shows("id:image-ocr-baidu-icon")).toBe(true);
+  expect(app.shows("id:image-ocr-paddle-icon")).toBe(true);
   await app.press("id:image-ocr-paddle");
   await chooseLanguages(app);
   await app.press("id:image-paste");
