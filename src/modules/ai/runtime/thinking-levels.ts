@@ -293,12 +293,15 @@ function resolveOpenAICompatibleRule(
   compat: Record<string, unknown> | undefined,
   officialValues: OfficialThinkingValues | null,
 ): ThinkingValueRule {
-  // The official Chat root accepts effort levels only, and closes with none.
+  // The official Chat root accepts only verified positive efforts and confirmed close values.
   if (officialValues) {
     if (level === "off") {
       return officialValues.off
         ? { kind: "enum", values: [officialValues.off], allowNative: true }
         : { kind: "unsupported" };
+    }
+    if (officialValues.positiveValues.length === 0) {
+      return { kind: "unsupported" };
     }
     return { kind: "enum", values: officialValues.positiveValues, allowNative: true };
   }
@@ -356,6 +359,18 @@ function resolveOpenAICompatibleRule(
     : { kind: "unsupported" };
 }
 
+/** What wire value omitting a mapping sends for a positive enum level. */
+function nativeEnumTarget(context: ThinkingLevelRuleContext, level: ModelThinkingLevel): string {
+  if (
+    context.api === "anthropic-messages" &&
+    context.compat?.forceAdaptiveThinking === true &&
+    level === "minimal"
+  ) {
+    return "low";
+  }
+  return level;
+}
+
 /**
  * Resolves what values a protocol and resolved model can express for a standard level,
  * matching the installed `@earendil-works/pi-ai` 1.10.0 adapters and Gemini Interactions v1 schema.
@@ -373,12 +388,23 @@ export function resolveThinkingValueRule(
   // DeepSeek accepts compatibility aliases beyond the catalog's mapped targets.
   const aliasesAllowed =
     (context.compat as { thinkingFormat?: unknown } | undefined)?.thinkingFormat === "deepseek";
-  if (aliasesAllowed || !context.targetValues) return rule;
-  const supported = context.supportedLevels;
+  const values =
+    !aliasesAllowed && context.targetValues
+      ? rule.values.filter((value) => context.targetValues!.includes(value))
+      : rule.values;
+  if (values.length === 0) {
+    return { kind: "unsupported" };
+  }
+  const supported = !aliasesAllowed ? context.supportedLevels : null;
+  const nativeTarget = nativeEnumTarget(context, level);
+  const nativeMatchesValues = rule.caseInsensitive
+    ? values.some((value) => value.toLowerCase() === nativeTarget.toLowerCase())
+    : values.includes(nativeTarget);
   return {
     ...rule,
-    values: rule.values.filter((value) => context.targetValues!.includes(value)),
-    allowNative: rule.allowNative && (supported ? supported.includes(level) : true),
+    values,
+    allowNative:
+      rule.allowNative && nativeMatchesValues && (supported ? supported.includes(level) : true),
   };
 }
 

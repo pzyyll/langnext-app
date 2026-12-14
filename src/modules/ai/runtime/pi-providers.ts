@@ -8,6 +8,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ModelFacts } from "../contracts/model";
 import type {
+  OfficialThinkingCatalogEntry,
   OfficialThinkingValues,
   ProviderDefinition,
   TargetApiCompat,
@@ -84,6 +85,7 @@ export function officialThinkingValues(input: {
   baseUrl: string | null | undefined;
   modelId: string;
   compat?: Readonly<Record<string, unknown>> | null;
+  catalogModels?: readonly OfficialThinkingCatalogEntry[];
 }): OfficialThinkingValues | null {
   const baseUrl = input.baseUrl?.trim();
   if (!input.provider?.resolveOfficialThinkingValues || !baseUrl) return null;
@@ -92,6 +94,7 @@ export function officialThinkingValues(input: {
     modelId: input.modelId.trim(),
     api: input.api,
     compat: input.compat ?? null,
+    catalogModels: input.catalogModels ?? [],
   });
 }
 

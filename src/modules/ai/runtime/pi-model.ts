@@ -34,7 +34,11 @@ import type { FetchLike } from "../../../services/http";
 import { GEMINI_INTERACTIONS_API, geminiInteractionsApi } from "../apis/gemini-interactions/pi-api";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { ProviderTypeId } from "../contracts/channel";
-import type { OfficialThinkingValues, ProviderDefinition } from "../contracts/provider";
+import type {
+  OfficialThinkingCatalogEntry,
+  OfficialThinkingValues,
+  ProviderDefinition,
+} from "../contracts/provider";
 import type { AiClientInput, AiClientCallOptions } from "./client";
 import { createPiFetch, type PiFetchOptions } from "./pi-fetch";
 import { installStructuredClone } from "./quickjs";
@@ -373,6 +377,15 @@ function applyOfficialThinkingValues(
   return { ...map, off: officialValues.off };
 }
 
+function toOfficialThinkingCatalogEntry(model: Model<Api>): OfficialThinkingCatalogEntry {
+  return {
+    api: model.api,
+    reasoning: model.reasoning,
+    supportedLevels: model.reasoning ? getSupportedThinkingLevels(model) : [],
+    thinkingLevelMap: model.thinkingLevelMap ? { ...model.thinkingLevelMap } : null,
+  };
+}
+
 /**
  * The known official catalog model for this route. A Gemini Interactions request uses the
  * Google GenerateContent catalog entry for target constraints only, never for wire fields.
@@ -436,6 +449,7 @@ function resolveThinkingRoute(
   const compat = (
     targetCompat ? { ...baseCompat, ...targetCompat } : baseCompat
   ) as Model<Api>["compat"];
+  const sameIdCatalogModels = officialRoot ? chatModels.filter((entry) => entry.id === id) : [];
   const officialValues = officialRoot
     ? officialThinkingValues({
         provider,
@@ -443,9 +457,9 @@ function resolveThinkingRoute(
         baseUrl: configuredRoot,
         modelId: id,
         compat: (compat as Readonly<Record<string, unknown>> | undefined) ?? null,
+        catalogModels: sameIdCatalogModels.map(toOfficialThinkingCatalogEntry),
       })
     : null;
-  const sameIdCatalogModels = officialRoot ? chatModels.filter((entry) => entry.id === id) : [];
   const catalogModel = targetCatalogModel(api, sameIdCatalogModels);
   const supportedLevels =
     catalogModel?.reasoning === true ? getSupportedThinkingLevels(catalogModel) : null;

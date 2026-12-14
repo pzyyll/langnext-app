@@ -1,4 +1,4 @@
-import type { Api, Provider } from "@earendil-works/pi-ai";
+import type { Api, ModelThinkingLevel, Provider, ThinkingLevelMap } from "@earendil-works/pi-ai";
 import type { TranslationKey } from "nsh/i18n";
 import type { ProviderTypeId } from "./channel";
 import type { ProviderDiscoveryStrategy } from "./discovery";
@@ -33,12 +33,22 @@ export interface OfficialThinkingValues {
   off?: string;
 }
 
+/** Read-only reasoning summary of one same-ID entry in the provider's Pi catalog snapshot. */
+export interface OfficialThinkingCatalogEntry {
+  readonly api: Api;
+  readonly reasoning: boolean;
+  readonly supportedLevels: readonly ModelThinkingLevel[];
+  readonly thinkingLevelMap: Readonly<ThinkingLevelMap> | null;
+}
+
 /** Input for official-root thinking values. It receives no credential. */
 export interface OfficialThinkingValuesInput {
   modelId: string;
   api: Api;
   /** Compat declared by the same-API catalog model, when the factory lists one. */
   compat: Readonly<Record<string, unknown>> | null;
+  /** Read-only reasoning info for same-ID entries in the resolved catalog snapshot. */
+  catalogModels: readonly OfficialThinkingCatalogEntry[];
 }
 
 /**

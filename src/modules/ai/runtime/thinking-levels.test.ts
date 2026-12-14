@@ -8,6 +8,7 @@ import {
   normalizeThinkingLevelMap,
   requiresExplicitThinkingValue,
   resolveRequestThinkingLevel,
+  resolveThinkingValueRule,
   thinkingLevelLabel,
   validateThinkingLevelEntry,
   type ThinkingLevelRuleContext,
@@ -269,4 +270,63 @@ test("a saved level without its required Pi mapping never becomes selectable", (
     customThinkingLevelMap: null,
   };
   expect(effectiveThinkingLevels(missingMappings)).toEqual(["low"]);
+});
+
+test("narrowed officialValues constrain native conversions while keeping valid mapped row names", () => {
+  const gpt52Rules: ThinkingLevelRuleContext = {
+    api: "openai-completions",
+    modelId: "gpt-5.2",
+    officialValues: {
+      positiveValues: ["low", "medium", "high", "xhigh"],
+      off: "none",
+    },
+  };
+  expect(resolveThinkingValueRule(gpt52Rules, "minimal")).toEqual({
+    kind: "enum",
+    values: ["low", "medium", "high", "xhigh"],
+    allowNative: false,
+  });
+  expect(
+    validateThinkingLevelEntry(gpt52Rules, { level: "minimal", value: "", native: true }),
+  ).toBe(t("models.error.thinkingLevelValueRequired"));
+  expect(validateThinkingLevelEntry(gpt52Rules, { level: "minimal", value: "high" })).toBeNull();
+  expect(validateThinkingLevelEntry(gpt52Rules, { level: "high", value: "max" })).toBe(
+    t("models.error.thinkingLevelValueNotAllowed", {
+      allowed: "low, medium, high, xhigh",
+    }),
+  );
+  expect(
+    validateThinkingLevelEntry(gpt52Rules, { level: "off", value: "", native: true }),
+  ).toBeNull();
+
+  const gpt5Rules: ThinkingLevelRuleContext = {
+    api: "openai-completions",
+    modelId: "gpt-5",
+    officialValues: {
+      positiveValues: ["minimal", "low", "medium", "high"],
+    },
+  };
+  expect(resolveThinkingValueRule(gpt5Rules, "off")).toEqual({ kind: "unsupported" });
+  expect(validateThinkingLevelEntry(gpt5Rules, { level: "off", value: "none" })).toBe(
+    t("models.error.thinkingLevelUnsupported", { level: "off" }),
+  );
+
+  const nonReasoningRules: ThinkingLevelRuleContext = {
+    api: "openai-completions",
+    modelId: "gpt-4o",
+    officialValues: { positiveValues: [] },
+  };
+  expect(resolveThinkingValueRule(nonReasoningRules, "off")).toEqual({ kind: "unsupported" });
+  expect(resolveThinkingValueRule(nonReasoningRules, "high")).toEqual({ kind: "unsupported" });
+
+  // Anthropic adaptive maps native minimal to low, so native minimal remains allowed.
+  const adaptiveRules: ThinkingLevelRuleContext = {
+    api: "anthropic-messages",
+    modelId: "deepseek-flash",
+    compat: { forceAdaptiveThinking: true },
+  };
+  expect(resolveThinkingValueRule(adaptiveRules, "minimal")).toMatchObject({
+    kind: "enum",
+    allowNative: true,
+  });
 });

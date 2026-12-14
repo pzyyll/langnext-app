@@ -3648,6 +3648,320 @@ test("OpenAI Chat: the official root constrains effort and closes with none", as
   }
 });
 
+test("OpenAI Chat: model-specific official rules enforce positive values, explicit off basis, and non-reasoning models", async () => {
+  const chatResponse = () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "text/event-stream" },
+    json: async () => ({}),
+    body: sseBody([
+      JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+      "[DONE]",
+    ]),
+  });
+  const baseFacts = {
+    capabilities: { text: true, image: true, pdf: false, video: false },
+    contextLimit: 200_000,
+    maxTokens: 16_384,
+    reasoning: true,
+  };
+  const makeInput = (
+    modelFacts: AiClientInput["modelFacts"],
+    overrides: Partial<AiClientInput> = {},
+  ): AiClientInput => ({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    baseUrl: null,
+    credential: "sk",
+    modelFacts,
+    ...overrides,
+  });
+
+  // Negative cases: every input contains valid saved facts for the tested level; none may send HTTP.
+  const invalidCases: Array<{
+    label: string;
+    modelId: string;
+    level: ModelThinkingLevel;
+    facts: AiClientInput["modelFacts"];
+  }> = [
+    {
+      label: "gpt-5 explicit off -> none",
+      modelId: "gpt-5",
+      level: "off",
+      facts: {
+        ...baseFacts,
+        thinkingLevels: ["off", "high"],
+        thinkingLevelMap: { off: "none", high: "high" },
+      },
+    },
+    {
+      label: "gpt-5.2 high -> max",
+      modelId: "gpt-5.2",
+      level: "high",
+      facts: { ...baseFacts, thinkingLevels: ["high"], thinkingLevelMap: { high: "max" } },
+    },
+    {
+      label: "gpt-5 native off",
+      modelId: "gpt-5",
+      level: "off",
+      facts: { ...baseFacts, thinkingLevels: ["off", "high"], thinkingLevelMap: { high: "high" } },
+    },
+    {
+      label: "gpt-5 high -> xhigh",
+      modelId: "gpt-5",
+      level: "high",
+      facts: { ...baseFacts, thinkingLevels: ["high"], thinkingLevelMap: { high: "xhigh" } },
+    },
+    {
+      label: "gpt-5 high -> max",
+      modelId: "gpt-5",
+      level: "high",
+      facts: { ...baseFacts, thinkingLevels: ["high"], thinkingLevelMap: { high: "max" } },
+    },
+    {
+      label: "gpt-5.2 native minimal",
+      modelId: "gpt-5.2",
+      level: "minimal",
+      facts: {
+        ...baseFacts,
+        thinkingLevels: ["minimal", "high"],
+        thinkingLevelMap: { high: "high" },
+      },
+    },
+    {
+      label: "unlisted native off",
+      modelId: "gpt-unlisted-chat",
+      level: "off",
+      facts: { ...baseFacts, thinkingLevels: ["off", "high"], thinkingLevelMap: { high: "high" } },
+    },
+    {
+      label: "unlisted explicit off -> none",
+      modelId: "gpt-unlisted-chat",
+      level: "off",
+      facts: {
+        ...baseFacts,
+        thinkingLevels: ["off", "high"],
+        thinkingLevelMap: { off: "none", high: "high" },
+      },
+    },
+    {
+      label: "unlisted high -> bogus",
+      modelId: "gpt-unlisted-chat",
+      level: "high",
+      facts: { ...baseFacts, thinkingLevels: ["high"], thinkingLevelMap: { high: "bogus" } },
+    },
+    {
+      label: "gpt-4o (reasoning: false in catalog) off -> none",
+      modelId: "gpt-4o",
+      level: "off",
+      facts: {
+        ...baseFacts,
+        thinkingLevels: ["off", "high"],
+        thinkingLevelMap: { off: "none", high: "high" },
+      },
+    },
+    {
+      label: "gpt-4o (reasoning: false in catalog) high -> high",
+      modelId: "gpt-4o",
+      level: "high",
+      facts: {
+        ...baseFacts,
+        thinkingLevels: ["off", "high"],
+        thinkingLevelMap: { off: "none", high: "high" },
+      },
+    },
+    {
+      label: "gpt-5.2 explicit exclusion off: null cannot be bypassed",
+      modelId: "gpt-5.2",
+      level: "off",
+      facts: {
+        ...baseFacts,
+        thinkingLevels: ["medium"],
+        thinkingLevelMap: { off: null, medium: "high" },
+      },
+    },
+  ];
+
+  const results: Array<{ label: string; kind: string | null; count: number }> = [];
+  for (const item of invalidCases) {
+    const harness = createBuiltInHarness(async () => chatResponse());
+    let kind: string | null = null;
+    try {
+      await harness.client.generateText(makeInput(item.facts), {
+        modelId: item.modelId,
+        system: "Sys",
+        user: "Hi",
+        thinkingLevel: item.level,
+      });
+    } catch (error) {
+      kind =
+        error instanceof ProviderProtocolError
+          ? error.kind
+          : error instanceof Error
+            ? error.name
+            : String(error);
+    }
+    results.push({ label: item.label, kind, count: harness.requests.length });
+  }
+  expect(results).toEqual(
+    invalidCases.map((item) => ({
+      label: item.label,
+      kind: "invalid_request",
+      count: 0,
+    })),
+  );
+
+  // Positive official cases: local row names may map to valid target values, and Chat stays on /v1/chat/completions.
+  const sent: Array<{ url: string; effort: unknown; thinking: unknown }> = [];
+  const positiveHarness = createBuiltInHarness(async (url, init) => {
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    sent.push({ url, effort: body.reasoning_effort, thinking: body.thinking });
+    return chatResponse();
+  });
+
+  // gpt-5.2: minimal -> high and high -> xhigh work even though local row name "minimal" is not a target effort.
+  await positiveHarness.client.generateText(
+    makeInput({
+      ...baseFacts,
+      thinkingLevels: ["minimal", "high"],
+      thinkingLevelMap: { minimal: "high", high: "xhigh" },
+    }),
+    { modelId: "gpt-5.2", system: "Sys", user: "Hi", thinkingLevel: "minimal" },
+  );
+  await positiveHarness.client.generateText(
+    makeInput({
+      ...baseFacts,
+      thinkingLevels: ["minimal", "high"],
+      thinkingLevelMap: { minimal: "high", high: "xhigh" },
+    }),
+    { modelId: "gpt-5.2", system: "Sys", user: "Hi", thinkingLevel: "high" },
+  );
+
+  // gpt-5: Default omits reasoning fields, native minimal sends minimal, medium -> high sends high.
+  const gpt5Facts = {
+    ...baseFacts,
+    thinkingLevels: ["minimal", "medium"] as const,
+    thinkingLevelMap: { medium: "high" },
+  };
+  for (const level of [undefined, "minimal", "medium"] as const) {
+    await positiveHarness.client.generateText(makeInput(gpt5Facts), {
+      modelId: "gpt-5",
+      system: "Sys",
+      user: "Hi",
+      ...(level ? { thinkingLevel: level } : {}),
+    });
+  }
+
+  // Unlisted official model keeps positive enum check (medium -> high allowed).
+  await positiveHarness.client.generateText(
+    makeInput({
+      ...baseFacts,
+      thinkingLevels: ["medium"],
+      thinkingLevelMap: { medium: "high" },
+    }),
+    { modelId: "gpt-unlisted-chat", system: "Sys", user: "Hi", thinkingLevel: "medium" },
+  );
+
+  expect(sent).toEqual([
+    { url: "https://api.openai.com/v1/chat/completions", effort: "high", thinking: undefined },
+    { url: "https://api.openai.com/v1/chat/completions", effort: "xhigh", thinking: undefined },
+    { url: "https://api.openai.com/v1/chat/completions", effort: undefined, thinking: undefined },
+    { url: "https://api.openai.com/v1/chat/completions", effort: "minimal", thinking: undefined },
+    { url: "https://api.openai.com/v1/chat/completions", effort: "high", thinking: undefined },
+    { url: "https://api.openai.com/v1/chat/completions", effort: "high", thinking: undefined },
+  ]);
+
+  // Non-official paths retain custom mappings (including off -> none on gpt-5).
+  const customSent: Array<{ url: string; effort: unknown }> = [];
+  for (const route of [
+    { providerTypeId: "custom" as const, baseUrl: "https://relay.example.test/v1" },
+    { providerTypeId: "openai" as const, baseUrl: "https://api.openai.com/custom-proxy" },
+  ]) {
+    const relay = createBuiltInHarness(async (url, init) => {
+      customSent.push({
+        url,
+        effort: (JSON.parse(String(init.body)) as Record<string, unknown>).reasoning_effort,
+      });
+      return chatResponse();
+    });
+    await relay.client.generateText(
+      makeInput(
+        {
+          ...baseFacts,
+          thinkingLevels: ["off", "medium"],
+          thinkingLevelMap: { off: "none", medium: "vendor_fast" },
+        },
+        route,
+      ),
+      { modelId: "gpt-5", system: "Sys", user: "Hi", thinkingLevel: "off" },
+    );
+    await relay.client.generateText(
+      makeInput(
+        {
+          ...baseFacts,
+          thinkingLevels: ["off", "medium"],
+          thinkingLevelMap: { off: "none", medium: "vendor_fast" },
+        },
+        route,
+      ),
+      { modelId: "gpt-5", system: "Sys", user: "Hi", thinkingLevel: "medium" },
+    );
+  }
+  expect(customSent).toEqual([
+    { url: "https://relay.example.test/v1/chat/completions", effort: "none" },
+    { url: "https://relay.example.test/v1/chat/completions", effort: "vendor_fast" },
+    { url: "https://api.openai.com/custom-proxy/chat/completions", effort: "none" },
+    { url: "https://api.openai.com/custom-proxy/chat/completions", effort: "vendor_fast" },
+  ]);
+
+  // streamText shares the exact same validation and outbound Chat request path.
+  const streamBlocked = createBuiltInHarness(async () => chatResponse());
+  let streamErrorKind: string | null = null;
+  try {
+    await streamBlocked.client.streamText(
+      makeInput({
+        ...baseFacts,
+        thinkingLevels: ["off", "high"],
+        thinkingLevelMap: { off: "none", high: "high" },
+      }),
+      { modelId: "gpt-5", system: "Sys", user: "Hi", thinkingLevel: "off" },
+      { onText: () => {} },
+    );
+  } catch (error) {
+    streamErrorKind = error instanceof ProviderProtocolError ? error.kind : null;
+  }
+  expect(streamErrorKind).toBe("invalid_request");
+  expect(streamBlocked.requests).toHaveLength(0);
+
+  const streamSent: Array<{ url: string; effort: unknown }> = [];
+  const streamAllowed = createBuiltInHarness(async (url, init) => {
+    streamSent.push({
+      url,
+      effort: (JSON.parse(String(init.body)) as Record<string, unknown>).reasoning_effort,
+    });
+    return chatResponse();
+  });
+  let streamed = "";
+  const streamTextResult = await streamAllowed.client.streamText(
+    makeInput({
+      ...baseFacts,
+      thinkingLevels: ["medium"],
+      thinkingLevelMap: { medium: "high" },
+    }),
+    { modelId: "gpt-5.2", system: "Sys", user: "Hi", thinkingLevel: "medium" },
+    {
+      onText: (text) => {
+        streamed = text;
+      },
+    },
+  );
+  expect(streamTextResult).toBe("ok");
+  expect(streamed).toBe("ok");
+  expect(streamSent).toEqual([
+    { url: "https://api.openai.com/v1/chat/completions", effort: "high" },
+  ]);
+});
+
 test("text generation: Default -> explicit -> off -> Default separates plain OpenAI Chat, DeepSeek Chat, Responses, Anthropic, and Gemini 2.5", async () => {
   const sequence = [undefined, "medium", "off", undefined] as const;
 

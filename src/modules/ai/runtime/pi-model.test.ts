@@ -1435,3 +1435,90 @@ test("Pi reads the official catalog at most once per resolveThinkingModel call a
   expect(geminiInteractions.levels).toEqual(["medium"]);
   expect(typeof geminiInteractions.levelErrors.low).toBe("string");
 });
+
+test("Pi official OpenAI Chat requires explicit off -> none basis and never copies cross-API wire fields", () => {
+  // chat-latest has thinkingLevelMap: undefined in Pi 1.10.0 (no explicit off -> none basis).
+  const chatLatestNative = resolveThinkingModel({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    baseUrl: null,
+    modelId: "chat-latest",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 128_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "low", "high"],
+      thinkingLevelMap: { low: "low", high: "high" },
+    },
+  });
+  expect(chatLatestNative.levels).toEqual(["low", "high"]);
+  expect(typeof chatLatestNative.levelErrors.off).toBe("string");
+  expect(chatLatestNative.model.thinkingLevelMap?.off).toBeNull();
+
+  const chatLatestExplicitOff = resolveThinkingModel({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    baseUrl: null,
+    modelId: "chat-latest",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 128_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "low"],
+      thinkingLevelMap: { off: "none", low: "low" },
+    },
+  });
+  expect(chatLatestExplicitOff.levels).toEqual(["low"]);
+  expect(typeof chatLatestExplicitOff.levelErrors.off).toBe("string");
+
+  // gpt-5.2 borrows constraints without copying Responses compat, factory binding, or URL.
+  const gpt52Chat = resolveThinkingModel({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    baseUrl: null,
+    modelId: "gpt-5.2",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 400_000,
+      maxTokens: 128_000,
+      reasoning: true,
+      thinkingLevels: ["off", "minimal", "medium", "high", "xhigh"],
+      thinkingLevelMap: { minimal: "high", medium: "high", high: "max", xhigh: "xhigh" },
+    },
+  });
+  expect(gpt52Chat.official).toBeNull();
+  expect(gpt52Chat.model.api).toBe("openai-completions");
+  expect(gpt52Chat.model.compat).toBeUndefined();
+  expect(gpt52Chat.levels).toEqual(["off", "minimal", "medium", "xhigh"]);
+  expect(gpt52Chat.model.thinkingLevelMap).toEqual({
+    off: "none",
+    minimal: "high",
+    low: null,
+    medium: "high",
+    high: null,
+    xhigh: "xhigh",
+    max: null,
+  });
+  expect(typeof gpt52Chat.levelErrors.high).toBe("string");
+
+  // Catalog non-reasoning model (gpt-4o) exposes no levels even when user facts set reasoning=true.
+  const gpt4oChat = resolveThinkingModel({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    baseUrl: null,
+    modelId: "gpt-4o",
+    modelFacts: {
+      capabilities: { text: true, image: true, pdf: false, video: false },
+      contextLimit: 128_000,
+      maxTokens: 16_384,
+      reasoning: true,
+      thinkingLevels: ["off", "high"],
+      thinkingLevelMap: { off: "none", high: "high" },
+    },
+  });
+  expect(gpt4oChat.levels).toEqual([]);
+  expect(typeof gpt4oChat.levelErrors.off).toBe("string");
+  expect(typeof gpt4oChat.levelErrors.high).toBe("string");
+});
