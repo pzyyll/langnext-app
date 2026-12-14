@@ -10,8 +10,8 @@ import type { ProviderCredentialMode, ProviderSettingsProps } from "./contracts"
 import { FormField } from "./form-field";
 import { getApiLabel } from "./labels";
 
-/** Fixed-length mask for a saved credential; never sized to the stored secret. */
-const SAVED_CREDENTIAL_MASK = "********************";
+/** Fixed-length bullet mask for a saved credential; never sized to the stored secret. */
+const SAVED_CREDENTIAL_MASK = "••••••••••••••••••••";
 
 /**
  * The shared controlled connection fields: wire API, URL, insecure-HTTP consent,

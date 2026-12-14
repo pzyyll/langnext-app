@@ -150,7 +150,7 @@ test("provider channels: repeated saved channel switches isolate connection fiel
     expect(app.shows("id:provider-editor >> text:OpenAI Chat Completions")).toBe(
       channel.id === deepseek.id,
     );
-    expect(app.shows("text:********************")).toBe(channel.hasCredential);
+    expect(app.shows("text:••••••••••••••••••••")).toBe(channel.hasCredential);
     expect(app.shows("id:toggle-credential-visibility-button")).toBe(channel.hasCredential);
     expect(app.shows("text:Paste API key")).toBe(!channel.hasCredential);
   }
@@ -206,7 +206,7 @@ test("provider channels: saved API key stays masked until revealed and revealing
   await app.waitFor("id:model-row-gpt-4o");
 
   expect(app.value("id:connection-token-input")).toBe("");
-  expect(app.shows("text:********************")).toBe(true);
+  expect(app.shows("text:••••••••••••••••••••")).toBe(true);
   expect(app.shows("id:toggle-credential-visibility-button")).toBe(true);
   expect(app.texts()).not.toContain("sk-saved-secret-123");
 
@@ -225,7 +225,7 @@ test("provider channels: saved API key stays masked until revealed and revealing
 
   await app.clear("id:connection-token-input");
   await app.waitUntil(() => app.value("id:connection-token-input") === "");
-  expect(app.shows("text:********************")).toBe(true);
+  expect(app.shows("text:••••••••••••••••••••")).toBe(true);
   expect(app.shows("id:save-channel-button")).toBe(false);
 
   await app.press("id:toggle-credential-visibility-button");
