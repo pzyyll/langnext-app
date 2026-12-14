@@ -34,6 +34,7 @@ import { AnchoredPopover } from "../../components/ui/popover";
 import { Select, type SelectItem } from "../../components/ui/select";
 import { Skeleton } from "../../components/ui/skeleton";
 import { Textarea } from "../../components/ui/textarea";
+import { TranslatingDots } from "../../components/ui/translating-dots";
 import {
   TranslationOutput,
   type TranslationOutputSize,
@@ -728,10 +729,14 @@ function PresetCardRow(props: PresetCardRowProps) {
 
       <If when={hasBody()}>
         <If when={props.card().result.status === "loading"}>
-          <View class="px-4 pt-1 pb-3">
-            <Text testID="quick-translate-status" class="text-xs text-muted-foreground">
-              {t("quickTranslate.translating")}
-            </Text>
+          <View
+            testID="quick-translate-status"
+            accessibilityLiveRegion="polite"
+            accessibilityState={{ busy: true }}
+            class="flex-row items-start px-4 pt-1 pb-3"
+          >
+            <Text class="text-xs text-muted-foreground">{t("quickTranslate.translating")}</Text>
+            <TranslatingDots testID="quick-translate-status-dots" />
           </View>
         </If>
 

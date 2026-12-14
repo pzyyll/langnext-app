@@ -344,6 +344,7 @@ test("quick popup: renders streamed text while translating and keeps partial tex
   await app.waitUntil(() => app.texts().includes("Bon"));
   expect(app.shows("id:quick-translate-result-text")).toBe(true);
   expect(app.texts()).not.toContain(t("quickTranslate.translating"));
+  expect(app.shows("id:quick-translate-status-dots")).toBe(false);
   expect(app.shows("id:quick-translate-copy")).toBe(false);
 
   await app.press("id:harness-complete-stream");
@@ -1554,6 +1555,8 @@ test("language resolution: one detection request serves both expanded cards", as
   expect(app.texts().some((text) => text.startsWith("calls=0|"))).toBe(true);
   expect(requestsTo(app, TRANSLATE_URL)).toHaveLength(0);
   expect(app.texts()).toContain(t("quickTranslate.translating"));
+  expect(app.shows("id:quick-translate-status-dots")).toBe(true);
+  expect(app.shows("id:quick-translate-status-dots-dot-2")).toBe(true);
   expect(
     app.shows(
       `id:quick-translate-source-language >> text:${t("quickTranslate.detectingLanguage")}`,
@@ -1566,6 +1569,7 @@ test("language resolution: one detection request serves both expanded cards", as
   await app.press("id:harness-resolve-language-fr");
   await app.waitUntil(() => requestsTo(app, TRANSLATE_URL).length === 2);
   await app.waitFor("id:quick-translate-result-text");
+  expect(app.shows("id:quick-translate-status-dots")).toBe(false);
 
   expect(
     app.shows(

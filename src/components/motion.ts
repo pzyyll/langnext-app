@@ -48,6 +48,13 @@ export const motion = {
     maxOpacity: 1,
     reducedOpacity: 1,
   },
+  translatingDots: {
+    duration: 1200,
+    staggerMs: 100,
+    dotLift: 4,
+    groupLift: 2.5,
+    easing: "easeInOut" as const,
+  },
   /** How long one frame of a streaming reply's block cursor shows (an interval, not a transition). */
   streamingCaret: {
     interval: 420,
