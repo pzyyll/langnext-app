@@ -2922,6 +2922,78 @@ test("OpenCode Go Messages: deepseek-v4.1-flash converts effort and keeps its se
   expect(relay.requests).toEqual([]);
 });
 
+test("text generation: DeepSeek keeps compatibility aliases beyond Pi's selectable levels", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      body: sseBody([
+        JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]),
+    };
+  });
+  await harness.client.generateText(
+    {
+      providerTypeId: "deepseek",
+      api: "openai-completions",
+      baseUrl: null,
+      credential: "sk-ds",
+      modelFacts: {
+        capabilities: { text: true, image: false, pdf: false, video: false },
+        contextLimit: 1_000_000,
+        maxTokens: 1_024,
+        reasoning: true,
+        thinkingLevels: ["medium"],
+        thinkingLevelMap: { medium: "medium" },
+      },
+    },
+    { modelId: "deepseek-v4-pro", system: "Sys", user: "Hi", thinkingLevel: "medium" },
+  );
+  expect(harness.requests).toHaveLength(1);
+  expect(bodies[0]!.reasoning_effort).toBe("medium");
+});
+
+test("text generation: a third-party unlisted model sends its custom mapped value", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const harness = createBuiltInHarness(async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      body: sseBody([
+        JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        "[DONE]",
+      ]),
+    };
+  });
+  await harness.client.generateText(
+    {
+      providerTypeId: "custom",
+      api: "openai-completions",
+      baseUrl: "https://relay.example.test/v1",
+      credential: "sk-relay",
+      modelFacts: {
+        capabilities: { text: true, image: false, pdf: false, video: false },
+        contextLimit: 64_000,
+        maxTokens: 1_024,
+        reasoning: true,
+        thinkingLevels: ["medium"],
+        thinkingLevelMap: { medium: "vendor_fast" },
+      },
+    },
+    { modelId: "mystery-reasoner", system: "Sys", user: "Hi", thinkingLevel: "medium" },
+  );
+  expect(harness.requests).toHaveLength(1);
+  expect(bodies[0]!.reasoning_effort).toBe("vendor_fast");
+});
+
 test("text generation: Default, explicit custom level and off produce independent DeepSeek payloads", async () => {
   const bodies: Array<Record<string, unknown>> = [];
   const harness = createBuiltInHarness(async (_url, init) => {

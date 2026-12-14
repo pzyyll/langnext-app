@@ -241,7 +241,7 @@ function isRefusalEvent(event: unknown): boolean {
 function modelForPiSimpleStream(model: Model<Api>): Model<Api> {
   if (
     model.api !== "google-generative-ai" ||
-    usesGoogleThinkingLevel(model.id) ||
+    usesGoogleThinkingLevel(model) ||
     !model.thinkingLevelMap
   ) {
     return model;
@@ -321,7 +321,7 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
           providerTypeId: input.providerTypeId,
           baseUrl: configuredRoot || model.baseUrl,
           modelId: model.id,
-          compat: (model.compat as Record<string, unknown> | undefined) ?? null,
+          model,
           registry: options.registry,
         },
         {
@@ -342,15 +342,7 @@ export function createPiChatGeneration(options: PiChatGenerationOptions) {
       thinkingLevel !== undefined && thinkingLevel !== "off"
         ? (thinkingLevel as ThinkingLevel)
         : undefined;
-    const thinkingBudgets = resolveThinkingBudgetOverride(
-      model as {
-        api: string;
-        id: string;
-        compat?: { forceAdaptiveThinking?: boolean } | null;
-        thinkingLevelMap?: ThinkingLevelMap | null;
-      },
-      thinkingLevel,
-    );
+    const thinkingBudgets = resolveThinkingBudgetOverride(model, thinkingLevel);
     const effectiveModel = modelForPiSimpleStream(model);
     let refused = false;
     const stream = models.streamSimple(

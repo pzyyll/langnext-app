@@ -14,6 +14,7 @@ import type { ProviderTypeId } from "../contracts/channel";
 import type { ProviderModel } from "../contracts/model";
 import type { ProviderDefinition } from "../contracts/provider";
 import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
+import { usesGoogleThinkingLevel as piUsesGoogleThinkingLevel } from "@earendil-works/pi-ai/api/google-shared";
 import { officialTargetApiCompat, resolveOfficialPiModelForRules } from "./pi-providers";
 import { aiRegistry, type AiRegistry } from "./registry";
 
@@ -176,34 +177,20 @@ export function resolveRequestThinkingLevel(
   return facts.thinkingLevels.includes(selected) ? selected : undefined;
 }
 
-function geminiMajorVersion(modelId: string): number | undefined {
-  const match = modelId.toLowerCase().match(/gemini(?:-live)?-(\d+)/);
-  if (!match) return undefined;
-  return Number.parseInt(match[1]!, 10);
+/** Pi owns Google level-vs-budget detection; callers pass the real model when they have it. */
+export function usesGoogleThinkingLevel(model: Pick<Model<Api>, "id">): boolean {
+  return piUsesGoogleThinkingLevel(model as Model<"google-generative-ai">);
 }
 
-/** Matches Pi's `usesGoogleThinkingLevel`: level-based Gemini 3/4 & Gemma 4 vs 2.5 token budgets. */
-export function usesGoogleThinkingLevel(modelId: string): boolean {
-  const id = modelId.toLowerCase();
-  return (
-    /gemini-3(?:\.\d+)?-(?:pro|flash)/.test(id) ||
-    (geminiMajorVersion(id) ?? 0) >= 4 ||
-    id === "gemini-flash-latest" ||
-    id === "gemini-flash-lite-latest" ||
-    /gemma-?4/.test(id)
-  );
-}
-
-export function isBudgetBasedThinkingModel(model: {
-  api: string;
-  id: string;
-  compat?: { forceAdaptiveThinking?: boolean } | null;
-}): boolean {
+export function isBudgetBasedThinkingModel(model: Model<Api>): boolean {
   if (model.api === "anthropic-messages") {
-    return model.compat?.forceAdaptiveThinking !== true;
+    return (
+      (model.compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking !==
+      true
+    );
   }
   if (model.api === "google-generative-ai") {
-    return !usesGoogleThinkingLevel(model.id);
+    return !usesGoogleThinkingLevel(model);
   }
   return false;
 }
@@ -214,12 +201,7 @@ export type ThinkingBudgetsOverride = Partial<
 
 /** Extracts numeric token budget overrides for budget-based Anthropic and Gemini 2.5 models. */
 export function resolveThinkingBudgetOverride(
-  model: {
-    api: string;
-    id: string;
-    compat?: { forceAdaptiveThinking?: boolean } | null;
-    thinkingLevelMap?: ThinkingLevelMap | null;
-  },
+  model: Model<Api>,
   thinkingLevel: ModelThinkingLevel | undefined,
 ): ThinkingBudgetsOverride | undefined {
   if (!thinkingLevel || thinkingLevel === "off" || !isBudgetBasedThinkingModel(model)) {
@@ -241,6 +223,8 @@ export interface ThinkingLevelRuleContext {
   baseUrl?: string | null;
   modelId: string;
   compat?: Record<string, unknown> | null;
+  /** The effective Pi model when the caller already resolved one, avoiding a second lookup. */
+  model?: Model<Api>;
   registry?: Pick<AiRegistry, "getProvider">;
 }
 
@@ -310,54 +294,17 @@ function ruleCompat(
   return context.compat ?? (addition ? { ...base, ...addition } : base);
 }
 
+/**
+ * Maps the effective model's declared Pi compatibility to accepted wire values. Langnext no
+ * longer guesses vendors from URLs: `thinkingFormat` and `supportsReasoningEffort` come from Pi.
+ */
 function resolveOpenAICompatibleRule(
-  context: ThinkingLevelRuleContext,
   level: ModelThinkingLevel,
-  effectiveBaseUrl: string,
   compat: Record<string, unknown> | undefined,
 ): ThinkingValueRule {
-  const provider = context.providerTypeId ?? "";
-  const url = effectiveBaseUrl.toLowerCase();
-  const isZai =
-    provider === "zai" ||
-    provider === "zai-coding-cn" ||
-    url.includes("api.z.ai") ||
-    url.includes("open.bigmodel.cn");
-  const isTogether =
-    provider === "together" || url.includes("api.together.ai") || url.includes("api.together.xyz");
-  const isMoonshot =
-    provider === "moonshotai" || provider === "moonshotai-cn" || url.includes("api.moonshot.");
-  const isOpenRouter = provider === "openrouter" || url.includes("openrouter.ai");
-  const isCloudflareAiGateway = url.includes("gateway.ai.cloudflare.com");
-  const isNvidia = provider === "nvidia" || url.includes("integrate.api.nvidia.com");
-  const isAntLing = provider === "ant-ling" || url.includes("api.ant-ling.com");
-  const isDeepSeek = provider === "deepseek" || url.includes("deepseek.com");
-  const isGrok = provider === "xai" || url.includes("api.x.ai");
-  const isOpenAI = provider === "openai" && url.includes("api.openai.com");
-
   const supportsReasoningEffort =
-    typeof compat?.supportsReasoningEffort === "boolean"
-      ? compat.supportsReasoningEffort
-      : !isGrok &&
-        !isZai &&
-        !isMoonshot &&
-        !isTogether &&
-        !isCloudflareAiGateway &&
-        !isNvidia &&
-        !isAntLing;
-
-  const detectedFormat =
-    isDeepSeek || isAntLing
-      ? "deepseek"
-      : isZai
-        ? "zai"
-        : isTogether
-          ? "together"
-          : isOpenRouter
-            ? "openrouter"
-            : "openai";
-  const rawFormat =
-    typeof compat?.thinkingFormat === "string" ? compat.thinkingFormat : detectedFormat;
+    typeof compat?.supportsReasoningEffort === "boolean" ? compat.supportsReasoningEffort : true;
+  const rawFormat = typeof compat?.thinkingFormat === "string" ? compat.thinkingFormat : "openai";
   const thinkingFormat = rawFormat === "ant-ling" ? "deepseek" : rawFormat;
 
   if (thinkingFormat === "deepseek") {
@@ -379,7 +326,8 @@ function resolveOpenAICompatibleRule(
   if (
     thinkingFormat === "together" ||
     thinkingFormat === "qwen" ||
-    thinkingFormat === "qwen-chat-template"
+    thinkingFormat === "qwen-chat-template" ||
+    thinkingFormat === "chat-template"
   ) {
     if (level === "off") {
       return {
@@ -396,18 +344,16 @@ function resolveOpenAICompatibleRule(
           allowNative: true,
         };
   }
-  if (thinkingFormat === "openrouter" || thinkingFormat === "string-thinking") {
+  if (
+    thinkingFormat === "openrouter" ||
+    thinkingFormat === "string-thinking" ||
+    thinkingFormat === "baseten"
+  ) {
     return { kind: "open-string", allowNative: true };
   }
-  if (!supportsReasoningEffort) {
-    return { kind: "unsupported" };
-  }
-  if (isOpenAI) {
-    return level === "off"
-      ? { kind: "enum", values: ["none"], allowNative: true }
-      : { kind: "enum", values: OPENAI_EFFORT_VALUES, allowNative: true };
-  }
-  return { kind: "open-string", allowNative: true };
+  return supportsReasoningEffort
+    ? { kind: "open-string", allowNative: true }
+    : { kind: "unsupported" };
 }
 
 /**
@@ -420,23 +366,27 @@ export function resolveThinkingValueRule(
 ): ThinkingValueRule {
   const effectiveBaseUrl = resolveEffectiveBaseUrl(context);
   const provider = ruleProvider(context);
-  const model = officialRuleModel(context, effectiveBaseUrl, provider);
-  const compat = ruleCompat(context, provider, effectiveBaseUrl, model);
-  const rule = protocolThinkingRule(context, level, effectiveBaseUrl, compat);
-  if (!model || !model.reasoning) return rule;
+  // The official catalog keeps known-model target constraints even when a saved custom
+  // table remaps a level to a value that model cannot express.
+  const catalogModel = officialRuleModel(context, effectiveBaseUrl, provider);
+  const ruleModel = context.model ?? catalogModel;
+  const compat = ruleCompat(context, provider, effectiveBaseUrl, ruleModel);
+  const rule = protocolThinkingRule(context, level, ruleModel, compat);
+  const knownModel = catalogModel ?? context.model;
+  if (!knownModel || !knownModel.reasoning) return rule;
   if (level === "off") {
     // Gemini 2.5 Pro requires a positive budget, unlike the Flash models.
-    if (model.thinkingLevelMap?.off === null || model.id === "gemini-2.5-pro") {
+    if (knownModel.thinkingLevelMap?.off === null || knownModel.id === "gemini-2.5-pro") {
       return { kind: "unsupported" };
     }
     return rule;
   }
   // DeepSeek accepts compatibility aliases beyond Pi's selectable levels.
-  if (rule.kind !== "enum" || !model.thinkingLevelMap || model.provider === "deepseek") {
+  if (rule.kind !== "enum" || !knownModel.thinkingLevelMap || knownModel.provider === "deepseek") {
     return rule;
   }
-  const supported = getSupportedThinkingLevels(model);
-  const targets = new Set(supported.map((key) => model.thinkingLevelMap?.[key] ?? key));
+  const supported = getSupportedThinkingLevels(knownModel);
+  const targets = new Set(supported.map((key) => knownModel.thinkingLevelMap?.[key] ?? key));
   return {
     ...rule,
     values: rule.values.filter((value) => targets.has(value)),
@@ -447,7 +397,7 @@ export function resolveThinkingValueRule(
 function protocolThinkingRule(
   context: ThinkingLevelRuleContext,
   level: ModelThinkingLevel,
-  effectiveBaseUrl: string,
+  model: Model<Api> | undefined,
   compat: Record<string, unknown> | undefined,
 ): ThinkingValueRule {
   if (context.api === "openai-responses") {
@@ -456,7 +406,7 @@ function protocolThinkingRule(
       : { kind: "enum", values: OPENAI_EFFORT_VALUES, allowNative: true };
   }
   if (context.api === "openai-completions") {
-    return resolveOpenAICompatibleRule(context, level, effectiveBaseUrl, compat);
+    return resolveOpenAICompatibleRule(level, compat);
   }
   if (context.api === "anthropic-messages") {
     if (level === "off") {
@@ -468,7 +418,7 @@ function protocolThinkingRule(
     return { kind: "budget", min: 1024, allowNative: true };
   }
   if (context.api === "google-generative-ai") {
-    if (usesGoogleThinkingLevel(context.modelId)) {
+    if (usesGoogleThinkingLevel(model ?? { id: context.modelId })) {
       return level === "off"
         ? { kind: "unsupported" }
         : {

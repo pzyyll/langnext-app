@@ -389,6 +389,53 @@ test("Pi isolates credentials and model limits when alternating two channels of 
     { url: "https://api.openai.com/v1/responses", auth: "Bearer sk-chan-a", maxTokens: 256 },
   ]);
 });
+test("Pi isolates saved thinking maps for two same-name models under concurrency", async () => {
+  const calls: Array<{ auth: string | null; effort: unknown }> = [];
+  const make = (mapped: string, credential: string) =>
+    resolvePiModel({
+      providerTypeId: "deepseek",
+      api: "openai-completions",
+      baseUrl: null,
+      credential,
+      modelId: "deepseek-flash",
+      modelFacts: {
+        capabilities: { text: true, image: false, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: 1_024,
+        reasoning: true,
+        thinkingLevels: ["high"],
+        thinkingLevelMap: { high: mapped },
+      },
+      fetchImpl: async (_url, init) => {
+        calls.push({
+          auth: new Headers(init.headers).get("authorization"),
+          effort: (JSON.parse(String(init.body)) as Record<string, unknown>).reasoning_effort,
+        });
+        return sseResponse([
+          JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+          "[DONE]",
+        ]);
+      },
+    });
+  const first = make("high", "sk-first");
+  const second = make("low", "sk-second");
+  await Promise.all(
+    [second, first].map(({ models, model }) =>
+      models
+        .streamSimple(
+          model,
+          { messages: [{ role: "user", content: "Hi", timestamp: 1 }] },
+          { reasoning: "high" },
+        )
+        .result(),
+    ),
+  );
+  expect(calls.sort((a, b) => String(a.auth).localeCompare(String(b.auth)))).toEqual([
+    { auth: "Bearer sk-first", effort: "high" },
+    { auth: "Bearer sk-second", effort: "low" },
+  ]);
+});
+
 test("Pi keeps two official channels with the same model isolated under concurrency", async () => {
   const calls: string[] = [];
   const make = (credential: string) =>
