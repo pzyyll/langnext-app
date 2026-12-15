@@ -96,6 +96,38 @@ settings:
     ocr: OCR
     tts: Text-to-Speech
     wordbook: Wordbook
+    transfer: Transfer
+  transfer:
+    configurationTitle: Configuration transfer
+    configurationDescription: Export or restore portable settings. Credentials are excluded unless you opt in, and then encryption is required.
+    restartNote: Configuration changes apply on the next launch.
+    exportConfiguration: Export configuration
+    importConfiguration: Import configuration
+    undo: Undo last configuration change
+    exportDialogTitle: Export configuration
+    importDialogTitle: Import configuration
+    password: Password
+    passwordPlaceholder: Password
+    passwordNote: Enter a password. An encrypted export always uses this password.
+    importPasswordNote: Enter the file password before choosing a configuration file.
+    includeCredentials: Include credentials in encrypted export
+    cancel: Cancel
+    export: Export
+    chooseFile: Choose file
+    confirm: Confirm replacement
+    previewChanges: "%{count} effective changes in this configuration"
+    pendingCredentials: "%{count} credentials will be bound after confirmation"
+    confirmNote: Confirming writes a sealed prepared journal record. Nothing is changed until the next launch.
+    notice:
+      exportedJson: Exported a plain JSON configuration file.
+      exportedEncrypted: Exported an encrypted configuration file.
+      staged: The configuration replacement is prepared for the next launch.
+      unchanged: The incoming configuration is already active.
+      undone: The previous configuration will be restored on the next launch.
+      undoUnavailable: There is no committed configuration change to undo.
+    error:
+      passwordRequired: Enter a password first.
+      failed: Could not complete the transfer. Check the file and available storage, then try again.
   capabilities:
     addChannel: Add Channel
     priorityHint: Enabled channels run in order from top to bottom. Later ones act as backups.

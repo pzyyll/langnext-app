@@ -161,7 +161,7 @@ Follow `/tdd`. Run each stated command before and after implementing its failing
 
 **Files and seam:** Row 8. Reuse `src/components/ui/{credential-input,dialog,button,card}.tsx`. Keep the existing Integrations page and its navigation guards. This is a Settings section, not a provider or capability.
 
-- [ ] **Red:** From Settings, inspect an encrypted file, cancel preview, then confirm on a second attempt. Only confirmation may stage a replacement.
+- [x] **Red:** From Settings, inspect an encrypted file, cancel preview, then confirm on a second attempt. Only confirmation may stage a replacement.
 - [ ] **Green:** Extend `SettingsSection`, `SETTINGS_SECTIONS` and the page's section rendering. Separate configuration transfer and undo from Quick Translate history export and merge. Mask passwords, confirm only on creation, default credentials off and disable duplicate submissions. Show local credential storage limits, restart requirement, pending state and cancellation. Offer retry for blocked startup recovery. Never expose raw exceptions in the startup error window. Never quit or restart automatically.
 - [ ] For history, show selection, counts, same-ID conflicts and any exact displacements before writing. Require the relevant acknowledgments, allow cancellation and show success only after commit. Make it clear that history stays local, applies immediately and is outside configuration undo. Verify the configuration flow cannot import a history file and vice versa.
 - [ ] Use `t()` for both locales, including errors and accessibility labels. Check keyboard navigation, focus return, light and dark themes and reduced motion. Document format boundaries, activation and recovery, not passwords or sample credentials.

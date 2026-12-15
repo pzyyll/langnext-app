@@ -96,6 +96,38 @@ settings:
     ocr: OCR
     tts: 语音合成
     wordbook: 生词本
+    transfer: 传输
+  transfer:
+    configurationTitle: 配置传输
+    configurationDescription: 导出或恢复可移植的设置。凭据默认不包含；如包含则必须加密。
+    restartNote: 配置更改将在下次启动时生效。
+    exportConfiguration: 导出配置
+    importConfiguration: 导入配置
+    undo: 撤销上次配置更改
+    exportDialogTitle: 导出配置
+    importDialogTitle: 导入配置
+    password: 密码
+    passwordPlaceholder: 密码
+    passwordNote: 请输入密码。加密导出始终使用此密码。
+    importPasswordNote: 请先输入文件密码，再选择配置文件。
+    includeCredentials: 在加密导出中包含凭据
+    cancel: 取消
+    export: 导出
+    chooseFile: 选择文件
+    confirm: 确认替换
+    previewChanges: "此配置共有 %{count} 项有效更改"
+    pendingCredentials: "确认后将绑定 %{count} 个凭据"
+    confirmNote: 确认后只会写入一个密封的待应用日志记录，直到下次启动才会更改。
+    notice:
+      exportedJson: 已导出明文 JSON 配置文件。
+      exportedEncrypted: 已导出加密配置文件。
+      staged: 配置替换已准备好在下次启动时应用。
+      unchanged: 传入的配置已经生效。
+      undone: 将在下次启动时恢复上一份配置。
+      undoUnavailable: 没有可撤销的已提交配置更改。
+    error:
+      passwordRequired: 请先输入密码。
+      failed: 无法完成传输。请检查文件和可用存储后重试。
   capabilities:
     addChannel: 添加渠道
     priorityHint: 已启用的渠道按从上到下的顺序使用，其余作为备用。

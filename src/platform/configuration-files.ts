@@ -21,3 +21,24 @@ export const configurationFilePorts: ConfigurationFilePorts = {
   save: (kind, suggestedName, bytes) =>
     ConfigurationFilesNative.saveConfigurationFile(kind, suggestedName, bytes),
 };
+
+/** Accepts both native Uint8Array bytes and cloned array-shaped native stub results. */
+export function asConfigurationBytes(raw: unknown): Uint8Array | null {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (Array.isArray(raw)) {
+    if (!raw.every((value): value is number => typeof value === "number")) return null;
+    return Uint8Array.from(raw);
+  }
+  if (typeof raw === "object" && raw !== null) {
+    const record = raw as Record<string, unknown>;
+    const collected: number[] = [];
+    for (let index = 0; Object.hasOwn(record, String(index)); index += 1) {
+      const value = record[String(index)];
+      if (typeof value !== "number") return null;
+      collected.push(value);
+    }
+    if (collected.length > 0 || Object.keys(record).length === 0) return Uint8Array.from(collected);
+  }
+  return null;
+}

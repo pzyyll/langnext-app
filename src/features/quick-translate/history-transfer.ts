@@ -8,6 +8,7 @@ import {
   sealFile,
 } from "../../platform/configuration-crypto";
 import {
+  asConfigurationBytes,
   configurationFilePorts,
   type ConfigurationFilePorts,
 } from "../../platform/configuration-files";
@@ -230,8 +231,8 @@ export async function inspectQuickHistoryFile(
   const picked = await ports.pick("history");
   if (picked.status !== "read") throw mapReadStatus(picked.status);
   const name = picked.name ?? "";
-  const bytes = picked.bytes;
-  if (!bytes) throw new QuickHistoryTransferError("failed");
+  const bytes = asConfigurationBytes(picked.bytes);
+  if (bytes === null) throw new QuickHistoryTransferError("failed");
   if (
     name.length === 0 ||
     name.includes("/") ||

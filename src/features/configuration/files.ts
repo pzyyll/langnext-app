@@ -8,6 +8,7 @@ import {
   type ConfigurationCryptoErrorCode,
 } from "../../platform/configuration-crypto";
 import {
+  asConfigurationBytes,
   configurationFilePorts,
   type ConfigurationFilePorts,
 } from "../../platform/configuration-files";
@@ -173,8 +174,8 @@ export async function inspectFile(
   const picked = await ports.pick("configuration");
   if (picked.status !== "read") throw readStatusError(picked.status);
   const name = picked.name ?? "";
-  const bytes = picked.bytes;
-  if (!bytes) throw new ConfigurationFileError("failed");
+  const bytes = asConfigurationBytes(picked.bytes);
+  if (bytes === null) throw new ConfigurationFileError("failed");
   const lower = name.toLowerCase();
   if (name.includes("/") || name.includes("\\")) {
     throw new ConfigurationFileError("unsupported");

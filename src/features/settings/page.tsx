@@ -24,8 +24,14 @@ import { ShortcutsSection } from "./shortcuts-section";
 import type { TranslationShortcutSettings } from "./shortcuts";
 import { selectSilentLaunch, silentLaunch, silentLaunchError } from "./silent-launch";
 import { selectTransparency, transparency, transparencyError } from "./transparency";
+import { TransferSection } from "./transfer-section";
 
-export type SettingsSection = "general" | "appearance" | "shortcuts" | "quick-translate";
+export type SettingsSection =
+  | "general"
+  | "appearance"
+  | "shortcuts"
+  | "quick-translate"
+  | "transfer";
 
 interface SettingsSectionEntry {
   id: SettingsSection;
@@ -37,6 +43,7 @@ const SETTINGS_SECTIONS: readonly SettingsSectionEntry[] = [
   { id: "appearance", labelKey: "settings.sections.appearance" },
   { id: "shortcuts", labelKey: "settings.sections.shortcuts" },
   { id: "quick-translate", labelKey: "settings.sections.quickTranslate" },
+  { id: "transfer", labelKey: "settings.sections.transfer" },
 ];
 
 function sectionLabelKey(section: SettingsSection): TranslationKey {
@@ -342,6 +349,9 @@ export function SettingsPage(props: {
               </If>
               <If when={selectedSection() === "quick-translate"}>
                 <QuickTranslateSection compact={compact()} platformOs={currentOs()} />
+              </If>
+              <If when={selectedSection() === "transfer"}>
+                <TransferSection compact={compact()} />
               </If>
             </View>
           </Scroll>
