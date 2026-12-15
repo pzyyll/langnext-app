@@ -103,9 +103,9 @@ Follow `/tdd`. Run each stated command before and after implementing its failing
 
 **Files and seam:** Row 3.
 
-- [ ] **Red:** Cancel save or choose an existing file. Expect no overwrite, no truncated file and no success notification.
-- [ ] **Green:** Use system dialogs restricted to the two configuration formats. Reuse `read_limited_bytes` and the no-overwrite publication pattern from `document_files.rs`, not the document extension list. Keep paths inside the native picker operation. Apply the 3 MiB limit to JSON and the 4.5 MiB limit to encrypted files. Never write a plaintext temporary copy for encrypted export. Remove incomplete temporary output.
-- [ ] Default to JSON without credentials. Including credentials forces encryption. Seal after validation; inspect only after bounded read and authentication. A wrong password, tampering or mismatched format leaves storage unchanged. Drop transient secrets on cancel or close.
+- [x] **Red:** Cancel save or choose an existing file. Expect no overwrite, no truncated file and no success notification.
+- [x] **Green:** Use system dialogs restricted to the two configuration formats. Reuse `read_limited_bytes` and the no-overwrite publication pattern from `document_files.rs`, not the document extension list. Keep paths inside the native picker operation. Apply the 3 MiB limit to JSON and the 4.5 MiB limit to encrypted files. Never write a plaintext temporary copy for encrypted export. Remove incomplete temporary output.
+- [x] Default to JSON without credentials. Including credentials forces encryption. Seal after validation; inspect only after bounded read and authentication. A wrong password, tampering or mismatched format leaves storage unchanged. Drop transient secrets on cancel or close.
 
 **Red → green:** `mise run test-native -- configuration_files` and `mise run test -- tests/features/configuration/files.test.ts` — cancellation and collision assertions pass, as do JSON, encrypted-only and encrypted-with-keys round trips.
 
