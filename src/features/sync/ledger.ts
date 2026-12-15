@@ -37,8 +37,17 @@ export interface SyncLedgerState {
   acceptedDigest: string | null;
   knownHeads: SyncKnownHead[];
   pendingTransferId: string | null;
+  /** Reviewed head set bound to the reserved sync transaction, at most one proposal. */
+  pendingTransfer: SyncPendingTransfer | null;
   uploadIntent: SyncUploadIntent | null;
   lastConfirmedAt: number | null;
+}
+
+export interface SyncPendingTransfer {
+  transactionId: string;
+  reviewed: SyncHeadSummary[];
+  chosenFileId: string;
+  chosenVersion: string;
 }
 
 export type SyncLedgerErrorCode =
@@ -134,6 +143,39 @@ function isUploadIntent(value: unknown): value is SyncUploadIntent {
   );
 }
 
+function isSummary(value: unknown): value is SyncHeadSummary {
+  return (
+    isRecord(value) &&
+    exactKeys(value, ["fileId", "writer", "clock", "includeCredentials", "payloadDigest"]) &&
+    typeof value.fileId === "string" &&
+    value.fileId.length > 0 &&
+    isSyncWriterId(value.writer) &&
+    isClock(value.clock) &&
+    Object.hasOwn(value.clock, value.writer) &&
+    typeof value.includeCredentials === "boolean" &&
+    typeof value.payloadDigest === "string" &&
+    value.payloadDigest.length > 0
+  );
+}
+
+function isPendingTransfer(value: unknown): value is SyncPendingTransfer {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ["transactionId", "reviewed", "chosenFileId", "chosenVersion"])
+  ) {
+    return false;
+  }
+  if (typeof value.transactionId !== "string" || value.transactionId.length === 0) return false;
+  if (!Array.isArray(value.reviewed) || !value.reviewed.every(isSummary)) return false;
+  return (
+    typeof value.chosenFileId === "string" &&
+    typeof value.chosenVersion === "string" &&
+    value.chosenVersion.length > 0 &&
+    value.reviewed.some((head) => head.fileId === value.chosenFileId) &&
+    new Set(value.reviewed.map((head) => head.fileId)).size === value.reviewed.length
+  );
+}
+
 function validateLedger(value: unknown, account: string): SyncLedgerState {
   if (
     !isRecord(value) ||
@@ -148,6 +190,7 @@ function validateLedger(value: unknown, account: string): SyncLedgerState {
       "acceptedDigest",
       "knownHeads",
       "pendingTransferId",
+      "pendingTransfer",
       "uploadIntent",
       "lastConfirmedAt",
     ])
@@ -182,6 +225,18 @@ function validateLedger(value: unknown, account: string): SyncLedgerState {
   if (value.pendingTransferId !== null && typeof value.pendingTransferId !== "string") {
     throw new SyncLedgerError("ledger_invalid");
   }
+  if (value.pendingTransfer !== null && !isPendingTransfer(value.pendingTransfer)) {
+    throw new SyncLedgerError("ledger_invalid");
+  }
+  if ((value.pendingTransfer === null) !== (value.pendingTransferId === null)) {
+    throw new SyncLedgerError("ledger_invalid");
+  }
+  if (
+    value.pendingTransfer !== null &&
+    (value.pendingTransfer as SyncPendingTransfer).transactionId !== value.pendingTransferId
+  ) {
+    throw new SyncLedgerError("ledger_invalid");
+  }
   if (value.uploadIntent !== null && !isUploadIntent(value.uploadIntent)) {
     throw new SyncLedgerError("ledger_invalid");
   }
@@ -206,6 +261,7 @@ export function emptySyncLedger(account: string): SyncLedgerState {
     acceptedDigest: null,
     knownHeads: [],
     pendingTransferId: null,
+    pendingTransfer: null,
     uploadIntent: null,
     lastConfirmedAt: null,
   };

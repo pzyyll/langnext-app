@@ -1,14 +1,29 @@
 import { expect, test } from "nsh/test";
+import { Storage } from "nsh";
+import { ConfigurationJournalNative } from "langnext-native";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
-import { closeSession, createSyncSession } from "../../../src/platform/configuration-crypto";
-import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
 import {
+  closeSession,
+  createSyncSession,
+  removeRecovery,
+  sealSync,
+} from "../../../src/platform/configuration-crypto";
+import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
+import { readConfiguration } from "../../../src/features/configuration/snapshot";
+import { readConfigurationJournalPayload } from "../../../src/features/configuration/recovery";
+import { applyPreparedConfigurationReplacement } from "../../../src/features/configuration/replacement-application";
+import {
+  confirmSyncReplacement,
+  observeSyncHeads,
   prepareSyncUpload,
   recoverSyncUpload,
   sendPreparedSyncUpload,
+  stageSyncReplacement,
+  syncNow,
   type SyncEngineContext,
 } from "../../../src/features/sync/engine";
+import { encodeSyncHead, summarizeSyncHead, type SyncHead } from "../../../src/features/sync/head";
 import {
   clearSyncLedger,
   emptySyncLedger,
@@ -165,6 +180,153 @@ test("sync engine: remote acceptance then restart recovers a verified receipt wi
       ledger: recovered.ledger,
     });
   } finally {
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+test("sync engine: syncNow publishes a local change once and then reports up_to_date", async () => {
+  await cleanup();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const local = reader();
+  const ctx: SyncEngineContext = {
+    account: ACCOUNT,
+    writer: WRITER,
+    sessionHandle: session.handle,
+    provider,
+    registry,
+    reader: local,
+    now: () => 1700000000000,
+  };
+  try {
+    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const prepared = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
+    await sendPreparedSyncUpload(provider, prepared.ledger);
+    const confirmed = await recoverSyncUpload(ctx, prepared.ledger);
+    if (confirmed.status !== "confirmed") throw new Error("initial upload must confirm");
+    await local.setItem(LANGUAGE_STORAGE_KEY, "zh-CN");
+
+    const result = await syncNow(ctx, confirmed.ledger);
+    expect(result.status).toBe("published");
+    if (result.status !== "published") throw new Error("expected a publish");
+    expect(result.version).toBe("2");
+    expect(result.ledger.acceptedClock).toEqual({ [WRITER]: 2 });
+    expect(provider.writes).toBe(2);
+    expect(provider.files.get(FILE_ID)?.version).toBe("2");
+
+    const again = await syncNow(ctx, result.ledger);
+    expect(again.status).toBe("up_to_date");
+    expect(provider.writes).toBe(2);
+    expect((await syncNow(ctx, result.ledger)).status).toBe("up_to_date");
+  } finally {
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+async function cleanupJournal(): Promise<void> {
+  const record = await ConfigurationJournalNative.loadConfigurationJournal();
+  if (record !== null) {
+    await ConfigurationJournalNative.clearConfigurationJournal(record.transactionId);
+    try {
+      await removeRecovery(record.transactionId);
+    } catch {
+      // fixture cleanup
+    }
+  }
+}
+
+test("sync engine: reviewed remote head stages via stage C and confirms by fresh local capture", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const storageReader = { getItem: async (key: string) => Storage.getItem(key) };
+  const ctx: SyncEngineContext = {
+    account: ACCOUNT,
+    writer: WRITER,
+    sessionHandle: session.handle,
+    provider,
+    registry,
+    reader: storageReader,
+    now: () => 1700000000000,
+  };
+  try {
+    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
+    await sendPreparedSyncUpload(provider, first.ledger);
+    const confirmed = await recoverSyncUpload(ctx, first.ledger);
+    if (confirmed.status !== "confirmed") throw new Error("first upload must confirm");
+    const baseline = confirmed.ledger;
+    const before = await readConfiguration(storageReader, registry);
+    if (!before.ok) throw new Error("configuration must read");
+    const next = JSON.parse(JSON.stringify(before.value)) as typeof before.value;
+    next.general.language = "zh-CN";
+    const remoteWriter = crypto.randomUUID();
+    const remoteHead: SyncHead = {
+      version: 1,
+      writer: remoteWriter,
+      clock: { [WRITER]: 1, [remoteWriter]: 1 },
+      includeCredentials: false,
+      payload: { configuration: next },
+    };
+    const sealed = await sealSync(
+      session.handle,
+      ACCOUNT,
+      "file-2",
+      new TextEncoder().encode(encodeSyncHead(remoteHead)),
+    );
+    provider.files.set("file-2", { version: "1", bytes: new TextEncoder().encode(sealed) });
+
+    const observed = await observeSyncHeads(ctx, baseline);
+    expect(observed.ok).toBe(true);
+    if (!observed.ok) throw new Error("observation must succeed");
+    expect(observed.heads).toHaveLength(2);
+    const staged = await stageSyncReplacement({
+      context: ctx,
+      ledger: baseline,
+      reviewed: observed.heads,
+      chosenFileId: "file-2",
+    });
+    expect(staged.status).toBe("staged");
+    if (staged.status !== "staged") throw new Error("expected staged sync replacement");
+    expect(staged.ledger.pendingTransferId).toBe(staged.transactionId);
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
+    expect((await readConfigurationJournalPayload())?.payload.origin).toBe("sync");
+    expect((await readConfiguration(storageReader, registry)).ok).toBe(true);
+    if (before.ok)
+      expect((await readConfiguration(storageReader, registry)).value).toEqual(before.value);
+
+    const applied = await applyPreparedConfigurationReplacement();
+    expect(applied).toEqual({
+      status: "committed",
+      transactionId: staged.transactionId,
+      origin: "sync",
+    });
+    const afterApply = await readConfiguration(storageReader, registry);
+    expect(afterApply.ok).toBe(true);
+    if (afterApply.ok) expect(afterApply.value.general.language).toBe("zh-CN");
+
+    const confirmedReplacement = await confirmSyncReplacement(ctx, staged.ledger);
+    expect(confirmedReplacement.status).toBe("committed");
+    if (confirmedReplacement.status !== "committed") throw new Error("expected commit");
+    const chosenSummary = summarizeSyncHead("file-2", remoteHead);
+    expect(confirmedReplacement.ledger.acceptedClock).toEqual(remoteHead.clock);
+    expect(confirmedReplacement.ledger.acceptedDigest).toBe(chosenSummary.payloadDigest);
+    expect(confirmedReplacement.ledger.pendingTransfer).toBeNull();
+    expect(
+      confirmedReplacement.ledger.knownHeads.find((head) => head.fileId === "file-2")?.version,
+    ).toBe("1");
+    expect(await confirmSyncReplacement(ctx, confirmedReplacement.ledger)).toEqual({
+      status: "none",
+      ledger: confirmedReplacement.ledger,
+    });
+    expect((await syncNow(ctx, confirmedReplacement.ledger)).status).toBe("up_to_date");
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
     await closeSession(session.handle);
     await cleanup();
   }

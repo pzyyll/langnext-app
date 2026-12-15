@@ -2,14 +2,30 @@ import type { IntegrationRegistry } from "../../framework/integrations/registry"
 import { openSync, sealSync } from "../../platform/configuration-crypto";
 import type { ConfigurationReader } from "../configuration/result";
 import { readConfigurationForExport } from "../configuration/credentials";
+import { previewReplacement } from "../configuration/replacement";
+import {
+  ConfigurationReplacementError,
+  stageConfigurationReplacement,
+} from "../configuration/replacement-application";
+import {
+  cancelPreparedConfigurationJournal,
+  readConfigurationJournalPayload,
+} from "../configuration/recovery";
 import {
   decodeSyncHead,
   encodeSyncHead,
   summarizeSyncHead,
   syncPayloadDigest,
   type SyncHead,
+  type SyncHeadSummary,
 } from "./head";
-import { saveSyncLedger, type SyncLedgerState, type SyncUploadIntent } from "./ledger";
+import { decideSync, type SyncBaseline, type SyncDecision } from "./decision";
+import {
+  saveSyncLedger,
+  type SyncLedgerState,
+  type SyncPendingTransfer,
+  type SyncUploadIntent,
+} from "./ledger";
 import type { SyncProvider, SyncWriteResult } from "./provider";
 
 export interface SyncEngineContext {
@@ -211,4 +227,496 @@ export async function recoverSyncUpload(
     // An unreadable successor is still a pause, never an empty or predecessor state.
   }
   return { status: "paused", reason: "successor_changed", ledger };
+}
+
+export type SyncObservation =
+  | {
+      ok: true;
+      heads: SyncHeadSummary[];
+      missingKnownHead: boolean;
+      mixedSalts: boolean;
+      policyChanged: boolean;
+      versions: Record<string, string>;
+    }
+  | { ok: false; reason: string };
+
+/**
+ * Lists all marked files, authenticates each bounded head with the unlocked session and
+ * returns only validated clock/digest summaries. A missing previously known file is a flag,
+ * never an empty Drive; salts and policy are checked against the ledger.
+ */
+export async function observeSyncHeads(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+): Promise<SyncObservation> {
+  if (context.provider.account !== context.account)
+    return { ok: false, reason: "account_mismatch" };
+  let files;
+  try {
+    files = await context.provider.listFiles();
+  } catch {
+    return { ok: false, reason: "listing_failed" };
+  }
+  const seen = new Set<string>();
+  const heads: SyncHeadSummary[] = [];
+  const versions: Record<string, string> = {};
+  let mixedSalts = false;
+  let policyChanged = false;
+  for (const entry of files) {
+    if (seen.has(entry.id)) return { ok: false, reason: "invalid_listing" };
+    seen.add(entry.id);
+    let contents;
+    try {
+      contents = await context.provider.readFile(entry.id, entry.version);
+    } catch {
+      return { ok: false, reason: "head_unreadable" };
+    }
+    if (contents.version !== entry.version) return { ok: false, reason: "version_changed" };
+    const text = new TextDecoder().decode(contents.bytes);
+    let outer: unknown;
+    try {
+      outer = JSON.parse(text);
+    } catch {
+      return { ok: false, reason: "invalid_head" };
+    }
+    if (typeof outer !== "object" || outer === null || Array.isArray(outer)) {
+      return { ok: false, reason: "invalid_head" };
+    }
+    const salt = (outer as Record<string, unknown>).salt;
+    if (ledger.datasetSalt !== null && salt !== ledger.datasetSalt) {
+      mixedSalts = true;
+      continue;
+    }
+    let head: SyncHead;
+    try {
+      const plain = await openSync(context.sessionHandle, context.account, entry.id, text);
+      head = await decodeSyncHead(new TextDecoder().decode(plain), context.registry);
+    } catch {
+      return { ok: false, reason: "authentication_failed" };
+    }
+    if (head.includeCredentials !== ledger.includeCredentials) policyChanged = true;
+    heads.push(summarizeSyncHead(entry.id, head));
+    versions[entry.id] = entry.version;
+  }
+  return {
+    ok: true,
+    heads,
+    missingKnownHead: ledger.knownHeads.some((known) => !seen.has(known.fileId)),
+    mixedSalts,
+    policyChanged,
+    versions,
+  };
+}
+
+export type SyncNowResult =
+  | { status: "up_to_date"; ledger: SyncLedgerState }
+  | { status: "published"; ledger: SyncLedgerState; version: string }
+  | { status: "upload_uncertain"; ledger: SyncLedgerState }
+  | { status: "first_use_empty"; ledger: SyncLedgerState }
+  | {
+      status: "first_use_existing";
+      ledger: SyncLedgerState;
+      heads: SyncHeadSummary[];
+      identicalToLocal: boolean;
+    }
+  | { status: "accepted_remote_clock"; ledger: SyncLedgerState }
+  | { status: "review_required"; ledger: SyncLedgerState; decision: SyncDecision }
+  | { status: "paused"; reason: string; ledger: SyncLedgerState }
+  | { status: "busy" };
+
+const activeAccounts = new Set<string>();
+
+function syncPaused(reason: string, ledger: SyncLedgerState): SyncNowResult {
+  return { status: "paused", reason, ledger };
+}
+
+async function syncNowInner(
+  context: SyncEngineContext,
+  initialLedger: SyncLedgerState,
+): Promise<SyncNowResult> {
+  let ledger = initialLedger;
+  if (ledger.account !== context.account) return syncPaused("account_mismatch", ledger);
+  if (ledger.writer === null) return syncPaused("writer_missing", ledger);
+  if (ledger.writer !== context.writer) return syncPaused("writer_mismatch", ledger);
+  if (context.provider.account !== context.account) return syncPaused("account_mismatch", ledger);
+
+  if (ledger.uploadIntent !== null) {
+    let recovered = await recoverSyncUpload(context, ledger);
+    if (recovered.status === "paused") return syncPaused(recovered.reason, recovered.ledger);
+    if (recovered.status === "retry") {
+      const sent = await sendPreparedSyncUpload(context.provider, recovered.ledger);
+      if (sent.status !== "ok") return { status: "upload_uncertain", ledger: recovered.ledger };
+      recovered = await recoverSyncUpload(context, recovered.ledger);
+    }
+    if (recovered.status === "paused") return syncPaused(recovered.reason, recovered.ledger);
+    if (recovered.status === "confirmed") ledger = recovered.ledger;
+  }
+
+  const captured = await readConfigurationForExport(
+    context.reader,
+    context.registry,
+    ledger.includeCredentials,
+  );
+  if (!captured.ok) return syncPaused("capture_failed", ledger);
+  const localDigest = syncPayloadDigest(captured.value);
+  const observed = await observeSyncHeads(context, ledger);
+  if (!observed.ok) return syncPaused(observed.reason, ledger);
+  const baseline: SyncBaseline | null =
+    ledger.acceptedDigest === null
+      ? null
+      : {
+          clock: ledger.acceptedClock,
+          digest: ledger.acceptedDigest,
+          includeCredentials: ledger.includeCredentials,
+        };
+  const decision = decideSync({
+    baseline,
+    localDigest,
+    includeCredentials: ledger.includeCredentials,
+    writer: context.writer,
+    heads: observed.heads,
+    completeListing: !observed.mixedSalts,
+    knownHeadMissing: observed.missingKnownHead,
+    mixedSalts: observed.mixedSalts,
+    policyChanged: observed.policyChanged,
+  });
+  if (decision.kind === "paused") return syncPaused(decision.reason, ledger);
+  if (decision.kind === "none") return { status: "up_to_date", ledger };
+  if (decision.kind === "first_use_empty") return { status: "first_use_empty", ledger };
+  if (decision.kind === "first_use_existing") {
+    return {
+      status: "first_use_existing",
+      ledger,
+      heads: decision.heads,
+      identicalToLocal: decision.identicalToLocal,
+    };
+  }
+  if (decision.kind === "accept_remote_clock") {
+    const next: SyncLedgerState = {
+      ...ledger,
+      acceptedClock: decision.clock,
+      acceptedDigest: decision.digest,
+      lastConfirmedAt: context.now(),
+    };
+    await saveSyncLedger(context.account, next);
+    return { status: "accepted_remote_clock", ledger: next };
+  }
+  if (decision.kind === "stage_remote" || decision.kind === "conflict") {
+    return { status: "review_required", ledger, decision };
+  }
+
+  // local_only or joined_equal_heads: compute once, seal, persist intent, then send.
+  const prepared = await prepareSyncUpload(context, ledger, decision.nextClock);
+  const sent = await sendPreparedSyncUpload(context.provider, prepared.ledger);
+  if (sent.status !== "ok") return { status: "upload_uncertain", ledger: prepared.ledger };
+  let confirmed = await recoverSyncUpload(context, prepared.ledger);
+  if (confirmed.status === "retry") {
+    const again = await sendPreparedSyncUpload(context.provider, confirmed.ledger);
+    if (again.status !== "ok") return { status: "upload_uncertain", ledger: confirmed.ledger };
+    confirmed = await recoverSyncUpload(context, confirmed.ledger);
+  }
+  if (confirmed.status === "paused") return syncPaused(confirmed.reason, confirmed.ledger);
+  if (confirmed.status !== "confirmed") return syncPaused("upload_unverified", confirmed.ledger);
+  ledger = confirmed.ledger;
+  const version =
+    ledger.knownHeads.find((head) => head.fileId === ledger.ownedFileId)?.version ?? "";
+
+  // Re-list after publishing to expose a concurrent branch rather than silently overlooking it.
+  const afterObserved = await observeSyncHeads(context, ledger);
+  if (!afterObserved.ok) return syncPaused("relist_failed", ledger);
+  const localAfter = await readConfigurationForExport(
+    context.reader,
+    context.registry,
+    ledger.includeCredentials,
+  );
+  if (!localAfter.ok) return syncPaused("capture_failed", ledger);
+  const after = decideSync({
+    baseline: {
+      clock: ledger.acceptedClock,
+      digest: ledger.acceptedDigest!,
+      includeCredentials: ledger.includeCredentials,
+    },
+    localDigest: syncPayloadDigest(localAfter.value),
+    includeCredentials: ledger.includeCredentials,
+    writer: context.writer,
+    heads: afterObserved.heads,
+    completeListing: !afterObserved.mixedSalts,
+    knownHeadMissing: afterObserved.missingKnownHead,
+    mixedSalts: afterObserved.mixedSalts,
+    policyChanged: afterObserved.policyChanged,
+  });
+  if (after.kind === "stage_remote" || after.kind === "conflict") {
+    return { status: "review_required", ledger, decision: after };
+  }
+  if (after.kind === "paused") return syncPaused(after.reason, ledger);
+  return { status: "published", ledger, version };
+}
+
+/**
+ * One serialized engine operation per account. It recovers a pending upload first, then
+ * observes, decides, persists and sends; success is acknowledged only after authenticated readback.
+ */
+export async function syncNow(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+): Promise<SyncNowResult> {
+  if (activeAccounts.has(context.account)) return { status: "busy" };
+  activeAccounts.add(context.account);
+  try {
+    return await syncNowInner(context, ledger);
+  } finally {
+    activeAccounts.delete(context.account);
+  }
+}
+
+function summaryKey(head: SyncHeadSummary): string {
+  const clock = Object.keys(head.clock)
+    .sort()
+    .map((key) => `${key}=${head.clock[key]}`)
+    .join(",");
+  return JSON.stringify([
+    head.fileId,
+    head.writer,
+    clock,
+    head.includeCredentials,
+    head.payloadDigest,
+  ]);
+}
+
+function sameReviewSet(
+  left: readonly SyncHeadSummary[],
+  right: readonly SyncHeadSummary[],
+): boolean {
+  if (left.length !== right.length) return false;
+  const a = left.map(summaryKey).sort();
+  const b = right.map(summaryKey).sort();
+  return a.every((value, index) => value === b[index]);
+}
+
+export interface StageSyncReplacementInput {
+  context: SyncEngineContext;
+  ledger: SyncLedgerState;
+  reviewed: readonly SyncHeadSummary[];
+  chosenFileId: string;
+}
+
+export type StageSyncReplacementResult =
+  | { status: "staged"; ledger: SyncLedgerState; transactionId: string }
+  | { status: "unchanged"; ledger: SyncLedgerState }
+  | { status: "paused"; reason: string; ledger: SyncLedgerState };
+
+/**
+ * Validates the exact reviewed head set against a fresh observation, reserves a UUID in the
+ * encrypted ledger, then asks stage C to stage the selected remote configuration with that
+ * transaction ID and sync origin. The previous accepted baseline is not changed here.
+ */
+export async function stageSyncReplacement(
+  input: StageSyncReplacementInput,
+): Promise<StageSyncReplacementResult> {
+  const { context, ledger, reviewed, chosenFileId } = input;
+  if (ledger.account !== context.account)
+    return { status: "paused", reason: "account_mismatch", ledger };
+  if (ledger.writer === null) return { status: "paused", reason: "writer_missing", ledger };
+  if (ledger.writer !== context.writer)
+    return { status: "paused", reason: "writer_mismatch", ledger };
+  if (ledger.uploadIntent !== null || ledger.pendingTransferId !== null) {
+    return { status: "paused", reason: "pending_transfer", ledger };
+  }
+  if (!reviewed.some((head) => head.fileId === chosenFileId)) {
+    return { status: "paused", reason: "unknown_chosen_head", ledger };
+  }
+  const observed = await observeSyncHeads(context, ledger);
+  if (!observed.ok) return { status: "paused", reason: observed.reason, ledger };
+  if (observed.mixedSalts) return { status: "paused", reason: "mixed_salts", ledger };
+  if (observed.policyChanged) return { status: "paused", reason: "policy_changed", ledger };
+  if (!sameReviewSet(observed.heads, reviewed)) {
+    return { status: "paused", reason: "stale_review", ledger };
+  }
+  const chosen = observed.heads.find((head) => head.fileId === chosenFileId);
+  const chosenVersion = observed.versions[chosenFileId];
+  if (chosen === undefined || chosenVersion === undefined) {
+    return { status: "paused", reason: "unknown_chosen_head", ledger };
+  }
+
+  let chosenHead;
+  try {
+    const contents = await context.provider.readFile(chosenFileId, chosenVersion);
+    const plain = await openSync(
+      context.sessionHandle,
+      context.account,
+      chosenFileId,
+      new TextDecoder().decode(contents.bytes),
+    );
+    chosenHead = await decodeSyncHead(new TextDecoder().decode(plain), context.registry);
+  } catch {
+    return { status: "paused", reason: "stale_review", ledger };
+  }
+  if (summaryKey(summarizeSyncHead(chosenFileId, chosenHead)) !== summaryKey(chosen)) {
+    return { status: "paused", reason: "stale_review", ledger };
+  }
+
+  const local = await readConfigurationForExport(
+    context.reader,
+    context.registry,
+    ledger.includeCredentials,
+  );
+  if (!local.ok) return { status: "paused", reason: "capture_failed", ledger };
+  if (ledger.acceptedDigest !== null && syncPayloadDigest(local.value) !== ledger.acceptedDigest) {
+    return { status: "paused", reason: "local_changed", ledger };
+  }
+  let preview;
+  try {
+    preview = previewReplacement({
+      current: local.value.configuration,
+      next: chosenHead.payload.configuration,
+      credentials: chosenHead.payload.credentials,
+    });
+  } catch {
+    return { status: "paused", reason: "preview_failed", ledger };
+  }
+
+  const transactionId = crypto.randomUUID();
+  const pendingTransfer: SyncPendingTransfer = {
+    transactionId,
+    reviewed: reviewed.map((head) => ({ ...head, clock: { ...head.clock } })),
+    chosenFileId,
+    chosenVersion,
+  };
+  const pendingLedger: SyncLedgerState = {
+    ...ledger,
+    pendingTransferId: transactionId,
+    pendingTransfer,
+  };
+  await saveSyncLedger(context.account, pendingLedger);
+  try {
+    const staged = await stageConfigurationReplacement({
+      previous: local.value.configuration,
+      next: chosenHead.payload.configuration,
+      reader: context.reader,
+      registry: context.registry,
+      credentials: chosenHead.payload.credentials,
+      approvalDigest: preview.digest,
+      transactionId,
+      origin: "sync",
+    });
+    if (staged.status === "unchanged") {
+      const cleared: SyncLedgerState = {
+        ...pendingLedger,
+        pendingTransferId: null,
+        pendingTransfer: null,
+      };
+      await saveSyncLedger(context.account, cleared);
+      return { status: "unchanged", ledger: cleared };
+    }
+    return { status: "staged", ledger: pendingLedger, transactionId };
+  } catch (error) {
+    let journalExists = false;
+    try {
+      const loaded = await readConfigurationJournalPayload();
+      journalExists = loaded?.record.transactionId === transactionId;
+    } catch {
+      journalExists = true;
+    }
+    const reason = error instanceof ConfigurationReplacementError ? error.code : "stage_failed";
+    if (!journalExists) {
+      const cleared: SyncLedgerState = {
+        ...pendingLedger,
+        pendingTransferId: null,
+        pendingTransfer: null,
+      };
+      await saveSyncLedger(context.account, cleared);
+      return { status: "paused", reason, ledger: cleared };
+    }
+    return { status: "paused", reason, ledger: pendingLedger };
+  }
+}
+
+export type SyncReplacementConfirmation =
+  | { status: "none"; ledger: SyncLedgerState }
+  | { status: "pending"; ledger: SyncLedgerState }
+  | { status: "committed"; ledger: SyncLedgerState }
+  | { status: "paused"; reason: string; ledger: SyncLedgerState };
+
+/**
+ * Consumes a committed sync-origin journal receipt idempotently. The accepted clock/digest
+ * advances only when the durable transaction ID matches the ledger proposal and a fresh
+ * local capture equals the chosen remote payload digest; stale previews and rollbacks do not.
+ */
+export async function confirmSyncReplacement(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+): Promise<SyncReplacementConfirmation> {
+  const pending = ledger.pendingTransfer;
+  if (pending === null || ledger.pendingTransferId === null) return { status: "none", ledger };
+  let loaded;
+  try {
+    loaded = await readConfigurationJournalPayload();
+  } catch {
+    return { status: "paused", reason: "journal_unreadable", ledger };
+  }
+  if (loaded === null) return { status: "pending", ledger };
+  if (loaded.record.transactionId !== ledger.pendingTransferId) {
+    return { status: "paused", reason: "journal_conflict", ledger };
+  }
+  if (loaded.record.state === "prepared") return { status: "pending", ledger };
+  if (loaded.record.state === "applying") {
+    return { status: "paused", reason: "recovery_required", ledger };
+  }
+  if (loaded.payload.origin !== "sync") {
+    return { status: "paused", reason: "journal_conflict", ledger };
+  }
+  const chosen = pending.reviewed.find((head) => head.fileId === pending.chosenFileId);
+  if (chosen === undefined) return { status: "paused", reason: "invalid_proposal", ledger };
+  const captured = await readConfigurationForExport(
+    context.reader,
+    context.registry,
+    ledger.includeCredentials,
+  );
+  if (!captured.ok) return { status: "paused", reason: "capture_failed", ledger };
+  if (syncPayloadDigest(captured.value) !== chosen.payloadDigest) {
+    return { status: "paused", reason: "local_changed", ledger };
+  }
+  const knownHeads = ledger.knownHeads
+    .filter((head) => head.fileId !== chosen.fileId)
+    .concat({ ...chosen, clock: { ...chosen.clock }, version: pending.chosenVersion });
+  const next: SyncLedgerState = {
+    ...ledger,
+    acceptedClock: { ...chosen.clock },
+    acceptedDigest: chosen.payloadDigest,
+    knownHeads,
+    pendingTransferId: null,
+    pendingTransfer: null,
+    lastConfirmedAt: context.now(),
+  };
+  await saveSyncLedger(context.account, next);
+  return { status: "committed", ledger: next };
+}
+
+/** Cancels a prepared sync transaction or a crash-before-staging ledger intent only. */
+export async function cancelSyncReplacement(
+  ledger: SyncLedgerState,
+): Promise<{ cancelled: boolean; ledger: SyncLedgerState }> {
+  if (ledger.pendingTransferId === null || ledger.pendingTransfer === null) {
+    return { cancelled: false, ledger };
+  }
+  try {
+    const loaded = await readConfigurationJournalPayload();
+    if (loaded !== null) {
+      if (loaded.record.transactionId !== ledger.pendingTransferId)
+        return { cancelled: false, ledger };
+      if (loaded.record.state !== "prepared") return { cancelled: false, ledger };
+      if (!(await cancelPreparedConfigurationJournal(ledger.pendingTransferId))) {
+        return { cancelled: false, ledger };
+      }
+    }
+  } catch {
+    return { cancelled: false, ledger };
+  }
+  const cleared: SyncLedgerState = {
+    ...ledger,
+    pendingTransferId: null,
+    pendingTransfer: null,
+  };
+  await saveSyncLedger(ledger.account, cleared);
+  return { cancelled: true, ledger: cleared };
 }

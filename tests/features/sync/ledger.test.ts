@@ -43,6 +43,20 @@ function state(account: string): SyncLedgerState {
       },
     ],
     pendingTransferId: "11111111-1111-4111-8111-111111111111",
+    pendingTransfer: {
+      transactionId: "11111111-1111-4111-8111-111111111111",
+      reviewed: [
+        {
+          fileId: "other-file",
+          writer: "22222222-2222-4222-8222-222222222222",
+          clock: { [WRITER]: 4, "22222222-2222-4222-8222-222222222222": 1 },
+          includeCredentials: true,
+          payloadDigest: "digest-1",
+        },
+      ],
+      chosenFileId: "other-file",
+      chosenVersion: "7",
+    },
     uploadIntent: {
       id: crypto.randomUUID(),
       operation: "update",

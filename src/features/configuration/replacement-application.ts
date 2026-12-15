@@ -35,6 +35,10 @@ export interface StageConfigurationReplacementInput {
   /** The private digest returned with the reviewed preview. */
   approvalDigest?: string;
   now?: string;
+  /** Pre-reserved by sync before it persists its pending transfer ID. */
+  transactionId?: string;
+  /** Defaults to a local file import. Sync-originated replacements use sync. */
+  origin?: "file" | "sync";
 }
 
 export type StageConfigurationReplacementResult =
@@ -49,6 +53,10 @@ export type StageConfigurationReplacementResult =
 export async function stageConfigurationReplacement(
   input: StageConfigurationReplacementInput,
 ): Promise<StageConfigurationReplacementResult> {
+  const transactionId = input.transactionId ?? newConfigurationTransactionId();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(transactionId)) {
+    throw new ConfigurationReplacementError("invalid_transaction_id");
+  }
   let expectedDigest = input.approvalDigest;
   if (expectedDigest !== undefined) {
     const computed = previewReplacement({
@@ -103,8 +111,8 @@ export async function stageConfigurationReplacement(
     if (!isCurrent()) throw new ConfigurationReplacementError("busy");
     const payload = {
       version: 1 as const,
-      transactionId: newConfigurationTransactionId(),
-      origin: "file" as const,
+      transactionId,
+      origin: input.origin ?? ("file" as const),
       entries: journalEntries,
       expected: input.next,
     };
