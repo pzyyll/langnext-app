@@ -24,6 +24,7 @@ pub mod screen_capture;
 pub mod secure_store;
 pub mod selection_text;
 pub mod sentence_alignment;
+pub mod sync_ledger;
 pub mod system_fonts;
 pub mod system_permissions;
 mod translation_history;
@@ -55,5 +56,6 @@ fn native(registry: &mut Registry) {
     registry.module::<sentence_alignment::SentenceAlignmentNative>();
     registry.module::<system_fonts::SystemFontsNative>();
     registry.module::<system_permissions::SystemPermissionsNative>();
+    registry.module::<sync_ledger::SyncLedgerNative>();
     registry.module::<translation_history::TranslationHistoryNative>();
 }
