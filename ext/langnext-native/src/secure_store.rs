@@ -13,6 +13,12 @@ use zeroize::Zeroizing;
 /// Service name shared by every protected slot in the OS credential store.
 pub(crate) const PROTECTED_SERVICE: &str = "com.langnext";
 const DIGEST_DOMAIN: &str = "langnext.protected-slot.v1";
+/// Test builds use a separate credential namespace so their disposable entries never collide.
+const STORAGE_NAMESPACE: &str = if cfg!(debug_assertions) {
+    "test"
+} else {
+    "release"
+};
 
 /// The only places a long-lived secret may be stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +63,8 @@ impl SecretSlot {
         let digest = Sha256::digest(
             [
                 DIGEST_DOMAIN.as_bytes(),
+                b"\0",
+                STORAGE_NAMESPACE.as_bytes(),
                 b"\0",
                 purpose.as_bytes(),
                 b"\0",
