@@ -134,7 +134,7 @@ Follow `/tdd`. For each case, run the listed command with a failing behavior tes
 
 **Files and seam:** Row 4.
 
-- [ ] **Red:** Stop after Drive accepts an update but before the ledger advances. Restart. Expect a verified receipt without a second increment or overwritten newer file.
+- [x] **Red:** Stop after Drive accepts an update but before the ledger advances. Restart. Expect a verified receipt without a second increment or overwritten newer file.
 - [ ] **Green:** Run one engine operation per account. Persist an encrypted upload intent with file ID, expected prior version, exact sealed bytes, clock and expected digest. On restart, compare remote bytes and authenticate before acknowledging. Retry the same bytes only if the verified predecessor remains. A different successor pauses sync. Re-list after publishing to catch concurrent branches.
 - [ ] Before staging a downloaded replacement, reserve a transaction ID in the ledger and pass it to stage C's `stageReplacement`. Bind the proposal to the reviewed head set and account. A crash before staging leaves only a cancellable intent. Keep the previous baseline until recovery produces a committed receipt and a fresh local capture matches the chosen content. Consume the receipt idempotently. Rollback, cancellation and stale previews never advance the clock.
 - [ ] If a resolution needs a new head, recheck remote state after local activation before publishing. A new branch returns to review. Treat local configuration file imports and configuration undo as local changes requiring explicit publication, not downloaded changes. Never echo an ordinary successful download back to Drive.
