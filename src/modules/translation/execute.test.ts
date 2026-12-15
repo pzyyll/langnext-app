@@ -275,7 +275,7 @@ test("createPresetTranslator: no resolved model is the unavailable category", as
     status: "failed",
     error: {
       kind: "unavailable",
-      message: t("quickTranslate.error.translationFailed", { detail: "missing model-2" }),
+      message: t("quickTranslate.error.translationFailed", { detail: "missing model-1" }),
     },
   });
 });
@@ -373,6 +373,97 @@ test("createPresetTranslator: an unclassified transport rejection is a provider 
       },
     },
   );
+  expect(result).toEqual({
+    status: "failed",
+    error: { kind: "provider", code: "network", message: t("protocol.error.networkDefault") },
+  });
+});
+
+test("createPresetTranslator: a failed request keeps its cause when the fallback is unavailable", async () => {
+  const translate = createPresetTranslator(
+    makeDefaults({
+      resolveModelRequest: async (modelId) =>
+        modelId === "model-1"
+          ? { ok: true, modelId, modelKey: "key-model-1", connection: readyConnection }
+          : { ok: false, reason: "backup resolver said no" },
+    }),
+  );
+  for (const privacy of [undefined, "document"] as const) {
+    let sends = 0;
+    const result = await translate(
+      { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+      {
+        ...(privacy ? { privacy } : {}),
+        streamText: async () => {
+          sends += 1;
+          throw new ProviderProtocolError("timeout", t("protocol.error.timeout"));
+        },
+      },
+    );
+    expect(sends).toBe(1);
+    expect(result).toEqual({
+      status: "failed",
+      error: {
+        kind: "provider",
+        code: "timeout",
+        message: t("quickTranslate.error.translationFailed", {
+          detail: t("protocol.error.timeout"),
+        }),
+      },
+    });
+  }
+});
+
+test("createPresetTranslator: an all-unavailable chain reports the first resolver reason without sending", async () => {
+  const asked: string[] = [];
+  let sends = 0;
+  const translate = createPresetTranslator(
+    makeDefaults({
+      resolveModelRequest: async (modelId) => {
+        asked.push(modelId);
+        return { ok: false, reason: `unavailable ${modelId}` };
+      },
+    }),
+  );
+  const result = await translate(
+    { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      streamText: async () => {
+        sends += 1;
+        return "never";
+      },
+    },
+  );
+  expect(asked).toEqual(["model-1", "model-2"]);
+  expect(sends).toBe(0);
+  expect(result).toEqual({
+    status: "failed",
+    error: {
+      kind: "unavailable",
+      message: t("quickTranslate.error.translationFailed", { detail: "unavailable model-1" }),
+    },
+  });
+});
+
+test("createPresetTranslator: an unclassified transport rejection stops without trying the next model", async () => {
+  const asked: string[] = [];
+  const translate = createPresetTranslator(
+    makeDefaults({
+      resolveModelRequest: async (modelId) => {
+        asked.push(modelId);
+        return { ok: true, modelId, modelKey: `key-${modelId}`, connection: readyConnection };
+      },
+    }),
+  );
+  const result = await translate(
+    { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      streamText: async () => {
+        throw new Error("socket closed");
+      },
+    },
+  );
+  expect(asked).toEqual(["model-1"]);
   expect(result).toEqual({
     status: "failed",
     error: { kind: "provider", code: "network", message: t("protocol.error.networkDefault") },

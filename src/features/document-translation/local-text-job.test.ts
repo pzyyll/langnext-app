@@ -1,5 +1,8 @@
+import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
 import { AUTO_LANGUAGE } from "../../framework/languages";
+import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
+import { createPresetTranslator } from "../../modules/translation/execute";
 import type { LanguageDetectionSnapshot } from "../language-detection/preferences";
 import type { TranslationPreset } from "../presets/types";
 import {
@@ -734,4 +737,97 @@ test("local text job: a progress callback that cancels stops before the next sid
   expect(translates).toBe(0);
   expect(h.releases()).toBe(1);
   expect(h.renders).toHaveLength(0);
+});
+
+test("local text job: a timeout with an unavailable fallback stays retryable and charges again", async () => {
+  let attempt = 0;
+  let sends = 0;
+  const sessions: Array<string | undefined> = [];
+  const executor = createPresetTranslator({
+    resolveModelRequest: async (modelId) =>
+      modelId === "primary"
+        ? {
+            ok: true,
+            modelId,
+            modelKey: "primary-key",
+            connection: {
+              providerTypeId: "openai",
+              api: "openai-completions",
+              baseUrl: "https://api.example.test/v1",
+              credential: "sk-test",
+            },
+          }
+        : { ok: false, reason: "backup resolver said no" },
+    readDeepLCredential: async () => null,
+    readDeepLXToken: async () => null,
+    readGoogleCloudCredential: async () => null,
+    recordGoogleCloudUsage: () => {},
+    countUsageCharacters: (text) => [...text].length,
+  });
+
+  const h = harness();
+  h.ports.native.prepare = async () => ({
+    status: "ready",
+    handle: 91,
+    segments: [{ id: "p1", text: "First paragraph." }],
+  });
+  h.ports.translate = async (input, options) => {
+    sends += 1;
+    sessions.push(options?.sessionId);
+    attempt += 1;
+    return executor(input, {
+      ...options,
+      streamText: async (_connection, request) => {
+        if (attempt === 1) {
+          throw new ProviderProtocolError("timeout", t("protocol.error.timeout"));
+        }
+        return request.user.toUpperCase();
+      },
+    });
+  };
+
+  const preset: TranslationPreset = {
+    ...aiPreset(),
+    id: "ai-two",
+    engine: {
+      kind: "ai",
+      modelIds: ["primary", "backup"],
+      templates: [
+        {
+          id: "default",
+          name: "Default",
+          systemTemplate: "Translate to {{target_language}}.",
+          userTemplate: "{{text}}",
+        },
+      ],
+      defaultTemplateId: "default",
+    },
+  };
+  const job = createLocalTextJob(h.ports);
+  const first = await job.start({
+    name: "notes.txt",
+    bytes: encoder.encode("First paragraph."),
+    preset,
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+    detection: detection(),
+  });
+
+  expect(first).toMatchObject({
+    ok: false,
+    cancelled: false,
+    code: "translation",
+    retryable: true,
+    retryMayCharge: true,
+  });
+  expect(sends).toBe(1);
+  expect(h.renders).toHaveLength(0);
+
+  const retried = await job.retry();
+  expect(retried).toMatchObject({ ok: true });
+  expect(sends).toBe(2);
+  expect(sessions[0]).toBeTruthy();
+  expect(sessions[1]).toBe(sessions[0]);
+  expect(h.renders).toEqual([[{ id: "p1", text: "FIRST PARAGRAPH." }]]);
+  expect(h.releases()).toBe(1);
 });

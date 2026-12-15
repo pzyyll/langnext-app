@@ -1,5 +1,9 @@
 import { t } from "nsh/i18n";
-import { positiveModelMaxTokens } from "../../framework/integrations";
+import {
+  positiveModelMaxTokens,
+  runChain,
+  type ChainStepOutcome,
+} from "../../framework/integrations";
 import { getLanguageLabel, type LanguageId } from "../../framework/languages";
 import { createLogger } from "../../services/log";
 import { ProviderProtocolError, type ProviderErrorKind } from "../ai/contracts/errors";
@@ -27,6 +31,27 @@ const BACK_TRANSLATION_PROMPT: Pick<PromptTemplate, "systemTemplate" | "userTemp
     "You are a professional translator. Translate the user's text from {{source_language}} to {{target_language}}. Return only the translation, with no extra explanation.",
   userTemplate: "{{text}}",
 };
+
+/** One attempt's terminal provider failure; only classified kinds may try the next model. */
+interface PresetChainFailure {
+  kind: "provider";
+  code: Exclude<ProviderErrorKind, "cancelled">;
+  message: string;
+  fallbackAllowed: boolean;
+}
+
+interface PresetChainUnavailable {
+  kind: "unavailable";
+  message: string;
+}
+
+type PresetChainReason = PresetChainFailure | PresetChainUnavailable;
+
+interface PresetTranslationValue {
+  text: string;
+  modelId: string;
+  templateId: string | null;
+}
 
 /** Resolves a card template override against a saved preset, falling back to default when missing. */
 export function resolvePresetTemplate(
@@ -106,6 +131,14 @@ function networkFailure(): TranslateWithPresetResult {
     status: "failed",
     error: { kind: "provider", code: "network", message: t("protocol.error.networkDefault") },
   };
+}
+
+/** Exhausted retryable attempts keep the localized summary; terminal causes keep their own message. */
+function chainFailureResult(failure: PresetChainFailure): TranslateWithPresetResult {
+  const message = failure.fallbackAllowed
+    ? t("quickTranslate.error.translationFailed", { detail: failure.message })
+    : failure.message;
+  return { status: "failed", error: { kind: "provider", code: failure.code, message } };
 }
 
 /**
@@ -349,16 +382,17 @@ async function executePresetTranslation(
     return translateWithDeepLX(preset, input, options, defaults);
   }
 
+  const engine = preset.engine;
   const isBackTranslation = input.purpose === "back-translation";
-  const effectiveTemplateId = input.templateId ?? preset.engine.defaultTemplateId;
+  const effectiveTemplateId = input.templateId ?? engine.defaultTemplateId;
   const template = isBackTranslation
     ? null
-    : preset.engine.templates.find((item) => item.id === effectiveTemplateId);
+    : engine.templates.find((item) => item.id === effectiveTemplateId);
   if (!isBackTranslation && !template) {
     return failureResult("preset", t("quickTranslate.error.missingTemplate"));
   }
 
-  if (preset.engine.modelIds.length === 0) {
+  if (engine.modelIds.length === 0) {
     return failureResult("preset", t("quickTranslate.error.noModels"));
   }
 
@@ -376,87 +410,111 @@ async function executePresetTranslation(
     options.streamText ??
     (options.privacy !== undefined ? privateAiClient.streamText : aiClient.streamText);
   const taskSessionId = options.sessionId?.trim() || crypto.randomUUID();
-  let lastFailure: string | null = null;
-  let lastFailureKind: Exclude<ProviderErrorKind, "cancelled"> | undefined;
+  const templateId = isBackTranslation ? null : template!.id;
 
-  for (const modelId of preset.engine.modelIds) {
-    if (options.signal?.aborted) {
-      return cancelledResult();
-    }
+  const outcome = await runChain<PresetTranslationValue, PresetChainReason, string>(
+    engine.modelIds,
+    async (modelId): Promise<ChainStepOutcome<PresetTranslationValue, PresetChainReason>> => {
+      if (options.signal?.aborted) return { kind: "cancelled" };
 
-    let resolved: Awaited<ReturnType<typeof resolveModel>>;
-    try {
-      resolved = await resolveModel(modelId);
-    } catch (error) {
-      if (options.signal?.aborted) return cancelledResult();
-      throw error;
-    }
-    if (options.signal?.aborted) {
-      return cancelledResult();
-    }
-    if (!resolved.ok) {
-      lastFailure = resolved.reason;
-      continue;
-    }
-
-    try {
-      const selectedLevel = preset.engine.thinkingLevelsByModelId?.[resolved.modelId];
-      const thinkingLevel =
-        selectedLevel && resolved.facts
-          ? resolveRequestThinkingLevel(selectedLevel, resolved.facts)
-          : undefined;
-      const text = await runGeneration(
-        resolved.connection,
-        {
-          modelId: resolved.modelKey,
-          system,
-          user,
-          maxOutputTokens: positiveModelMaxTokens(resolved.maxTokens),
-          ...(thinkingLevel ? { thinkingLevel } : {}),
-        },
-        {
-          signal: options.signal,
-          timeoutMs: options.timeoutMs,
-          sessionId: taskSessionId,
-          onText: (partial) => options.onText?.(partial),
-        },
-      );
-      if (options.signal?.aborted) {
-        return cancelledResult();
+      let resolved: Awaited<ReturnType<typeof resolveModel>>;
+      try {
+        resolved = await resolveModel(modelId);
+      } catch (error) {
+        if (options.signal?.aborted) return { kind: "cancelled" };
+        throw error;
       }
-      return {
-        status: "success",
-        text,
-        modelId: resolved.modelId,
-        templateId: isBackTranslation ? null : template!.id,
-      };
-    } catch (error) {
-      if (options.signal?.aborted) return cancelledResult();
+      if (options.signal?.aborted) return { kind: "cancelled" };
+      if (!resolved.ok) {
+        return { kind: "unavailable", reason: { kind: "unavailable", message: resolved.reason } };
+      }
 
-      if (error instanceof ProviderProtocolError) {
-        if (error.kind === "cancelled") return cancelledResult();
-        if (RETRYABLE_ERROR_KINDS.has(error.kind)) {
-          lastFailure = error.message;
-          lastFailureKind = error.kind;
-          continue;
+      try {
+        const selectedLevel = engine.thinkingLevelsByModelId?.[resolved.modelId];
+        const thinkingLevel =
+          selectedLevel && resolved.facts
+            ? resolveRequestThinkingLevel(selectedLevel, resolved.facts)
+            : undefined;
+        if (options.signal?.aborted) return { kind: "cancelled" };
+        const text = await runGeneration(
+          resolved.connection,
+          {
+            modelId: resolved.modelKey,
+            system,
+            user,
+            maxOutputTokens: positiveModelMaxTokens(resolved.maxTokens),
+            ...(thinkingLevel ? { thinkingLevel } : {}),
+          },
+          {
+            signal: options.signal,
+            timeoutMs: options.timeoutMs,
+            sessionId: taskSessionId,
+            onText: (partial) => options.onText?.(partial),
+          },
+        );
+        if (options.signal?.aborted) return { kind: "cancelled" };
+        return { kind: "done", value: { text, modelId: resolved.modelId, templateId } };
+      } catch (error) {
+        if (options.signal?.aborted) return { kind: "cancelled" };
+        if (error instanceof ProviderProtocolError) {
+          if (error.kind === "cancelled") return { kind: "cancelled" };
+          return {
+            kind: "failed",
+            failure: {
+              kind: "provider",
+              code: error.kind,
+              message: error.message,
+              fallbackAllowed: RETRYABLE_ERROR_KINDS.has(error.kind),
+            },
+          };
         }
-        return providerFailure(error);
+        return {
+          kind: "failed",
+          failure: {
+            kind: "provider",
+            code: "network",
+            message: t("protocol.error.networkDefault"),
+            fallbackAllowed: false,
+          },
+        };
       }
+    },
+    {
+      continueOn: (failure) => failure.kind === "provider" && failure.fallbackAllowed,
+    },
+    options.signal,
+  );
 
-      return networkFailure();
-    }
+  if (outcome.kind === "done") {
+    return { status: "success", ...outcome.value };
   }
-
-  const exhaustedMessage = lastFailure
-    ? t("quickTranslate.error.translationFailed", { detail: lastFailure })
-    : t("quickTranslate.error.noEligibleModel");
-  if (lastFailureKind !== undefined) {
+  if (outcome.kind === "cancelled") {
+    return cancelledResult();
+  }
+  if (outcome.kind === "failed") {
+    const failure = outcome.failure;
+    if (failure.kind !== "provider") {
+      return { status: "failed", error: { kind: "unavailable", message: failure.message } };
+    }
+    return chainFailureResult(failure);
+  }
+  const reason = outcome.reason;
+  if (reason === null) {
     return {
       status: "failed",
-      error: { kind: "provider", code: lastFailureKind, message: exhaustedMessage },
+      error: { kind: "unavailable", message: t("quickTranslate.error.noEligibleModel") },
     };
   }
-  return { status: "failed", error: { kind: "unavailable", message: exhaustedMessage } };
+  if (reason.kind === "provider") {
+    return chainFailureResult(reason);
+  }
+  return {
+    status: "failed",
+    error: {
+      kind: "unavailable",
+      message: t("quickTranslate.error.translationFailed", { detail: reason.message }),
+    },
+  };
 }
 
 /**
