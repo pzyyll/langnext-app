@@ -1,8 +1,9 @@
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
 import { openSync, sealSync } from "../../platform/configuration-crypto";
 import type { ConfigurationReader } from "../configuration/result";
+import type { ConfigurationV1 } from "../configuration/snapshot";
 import { readConfigurationForExport } from "../configuration/credentials";
-import { previewReplacement } from "../configuration/replacement";
+import { previewReplacement, type ReplacementPreview } from "../configuration/replacement";
 import {
   ConfigurationReplacementError,
   stageConfigurationReplacement,
@@ -237,6 +238,7 @@ export type SyncObservation =
       mixedSalts: boolean;
       policyChanged: boolean;
       versions: Record<string, string>;
+      payloads: Record<string, SyncHead["payload"]>;
     }
   | { ok: false; reason: string };
 
@@ -260,6 +262,7 @@ export async function observeSyncHeads(
   const seen = new Set<string>();
   const heads: SyncHeadSummary[] = [];
   const versions: Record<string, string> = {};
+  const payloads: Record<string, SyncHead["payload"]> = {};
   let mixedSalts = false;
   let policyChanged = false;
   for (const entry of files) {
@@ -297,6 +300,7 @@ export async function observeSyncHeads(
     if (head.includeCredentials !== ledger.includeCredentials) policyChanged = true;
     heads.push(summarizeSyncHead(entry.id, head));
     versions[entry.id] = entry.version;
+    payloads[entry.id] = head.payload;
   }
   return {
     ok: true,
@@ -305,6 +309,7 @@ export async function observeSyncHeads(
     mixedSalts,
     policyChanged,
     versions,
+    payloads,
   };
 }
 
@@ -325,9 +330,34 @@ export type SyncNowResult =
       ledger: SyncLedgerState;
       decision: SyncDecision;
       reviewed: SyncHeadSummary[];
+      previews: Record<string, ReplacementPreview | null>;
     }
   | { status: "paused"; reason: string; ledger: SyncLedgerState }
   | { status: "busy" };
+
+function reviewPreviews(
+  current: ConfigurationV1,
+  observation: { heads: SyncHeadSummary[]; payloads: Record<string, SyncHead["payload"]> },
+): Record<string, ReplacementPreview | null> {
+  const previews: Record<string, ReplacementPreview | null> = {};
+  for (const head of observation.heads) {
+    const payload = observation.payloads[head.fileId];
+    if (payload === undefined) {
+      previews[head.fileId] = null;
+      continue;
+    }
+    try {
+      previews[head.fileId] = previewReplacement({
+        current,
+        next: payload.configuration,
+        credentials: payload.credentials,
+      });
+    } catch {
+      previews[head.fileId] = null;
+    }
+  }
+  return previews;
+}
 
 export type RemoteSyncDatasetInspection =
   | { status: "empty" }
@@ -550,7 +580,13 @@ async function syncNowInner(
     return { status: "accepted_remote_clock", ledger: next };
   }
   if (decision.kind === "stage_remote" || decision.kind === "conflict") {
-    return { status: "review_required", ledger, decision, reviewed: observed.heads };
+    return {
+      status: "review_required",
+      ledger,
+      decision,
+      reviewed: observed.heads,
+      previews: reviewPreviews(captured.value.configuration, observed),
+    };
   }
 
   // local_only or joined_equal_heads: compute once, seal, persist intent, then send.
@@ -608,7 +644,13 @@ async function syncNowInner(
     policyChanged: afterObserved.policyChanged,
   });
   if (after.kind === "stage_remote" || after.kind === "conflict") {
-    return { status: "review_required", ledger, decision: after, reviewed: afterObserved.heads };
+    return {
+      status: "review_required",
+      ledger,
+      decision: after,
+      reviewed: afterObserved.heads,
+      previews: reviewPreviews(localAfter.value.configuration, afterObserved),
+    };
   }
   if (after.kind === "paused") return syncPaused(after.reason, ledger);
   return { status: "published", ledger, version };

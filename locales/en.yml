@@ -195,12 +195,24 @@ settings:
     reviewTitle: Review remote versions
     reviewNote: Choose which version should win. Other devices receive a new sync only when you publish the resolution.
     useVersion: Use this version
+    acceptReview: I reviewed these changes and consent to them
+    acceptReviewNote: A changed destination, automatic sending, enabled service or credential requires this confirmation.
     thisDevice: This device
     credentialsIncluded: Includes credentials
     credentialsExcluded: Does not include credentials
     digest: "Digest %{digest}"
     syncPaused: "Sync paused: %{reason}"
     createFirstCopy: Create first encrypted copy
+    sections:
+      general: General
+      models: Models
+      presets: Presets
+      channels: Channels
+      translation: Translation
+    sectionChange: "%{section}: +%{added} ~%{changed} −%{removed}"
+    flagNotice: This version changes destinations, automatic sending or credentials.
+    pendingCredentials: "%{count} credentials need a separate local binding"
+    noConfigurationChange: No portable configuration differences.
     notice:
       appliedRemote: The reviewed version was applied locally. Next launch will use it.
       pendingActivation: A configuration is waiting for next-launch activation.
@@ -211,6 +223,7 @@ settings:
       reconnectRequired: Google Drive needs to be reconnected.
       captureFailed: The current configuration could not be read. Nothing was uploaded.
       staleReview: The reviewed versions changed. Compare them again.
+      consentRequired: Confirm the consequences of this version before using it.
       mixedSalts: Data from multiple sync datasets was found.
       failed: Could not complete sync. Check the connection and try again.
   capabilities:

@@ -97,6 +97,7 @@ export function SyncSection(props: { compact: boolean }) {
   const includeCredentials = signal(false);
   const disconnectOpen = signal(false);
   const revoke = signal(false);
+  const acceptReview = signal(false);
   const configured = OAuthCallbackNative.oauthClientId() !== null;
 
   const refreshRemote = async (accountValue: string) => {
@@ -169,6 +170,7 @@ export function SyncSection(props: { compact: boolean }) {
 
   const acceptOutcome = (outcome: SyncNowResult) => {
     result.set(outcome);
+    if (outcome.status === "review_required") acceptReview.set(false);
     if (outcome.status !== "busy") ledger.set(outcome.ledger);
   };
 
@@ -364,6 +366,10 @@ export function SyncSection(props: { compact: boolean }) {
       busy()
     )
       return;
+    if (requiresReviewConsent(chosenFileId) && !acceptReview()) {
+      error.set("consent_required");
+      return;
+    }
     const context = contextFor(accountValue, ledgerValue, sessionValue);
     if (context === null) return;
     busy.set(true);
@@ -461,6 +467,7 @@ export function SyncSection(props: { compact: boolean }) {
     }
     if (code === "capture_failed") return t("settings.sync.errors.captureFailed");
     if (code === "stale_review") return t("settings.sync.errors.staleReview");
+    if (code === "consent_required") return t("settings.sync.errors.consentRequired");
     if (code === "mixed_salts") return t("settings.sync.errors.mixedSalts");
     return t("settings.sync.errors.failed");
   };
@@ -491,6 +498,46 @@ export function SyncSection(props: { compact: boolean }) {
       return t("settings.sync.syncPaused", { reason: current.reason });
     if (current.status === "review_required") return t("settings.sync.reviewNote");
     return "";
+  };
+
+  const previewLines = (fileId: string): string[] => {
+    const current = result();
+    if (current === null || current.status !== "review_required") return [];
+    const preview = current.previews[fileId];
+    if (preview === null || preview === undefined) return [];
+    const lines: string[] = [];
+    const sections = [
+      ["general", t("settings.sync.sections.general")],
+      ["models", t("settings.sync.sections.models")],
+      ["presets", t("settings.sync.sections.presets")],
+      ["channels", t("settings.sync.sections.channels")],
+      ["translation", t("settings.sync.sections.translation")],
+    ] as const;
+    for (const [key, label] of sections) {
+      const counts = preview.counts[key];
+      if (counts.added + counts.changed + counts.removed === 0) continue;
+      lines.push(
+        t("settings.sync.sectionChange", {
+          section: label,
+          added: counts.added,
+          changed: counts.changed,
+          removed: counts.removed,
+        }),
+      );
+    }
+    if (preview.flags.length > 0) lines.push(t("settings.sync.flagNotice"));
+    if (preview.pendingCredentials > 0) {
+      lines.push(t("settings.sync.pendingCredentials", { count: preview.pendingCredentials }));
+    }
+    if (lines.length === 0) lines.push(t("settings.sync.noConfigurationChange"));
+    return lines;
+  };
+  const requiresReviewConsent = (fileId: string): boolean => {
+    const current = result();
+    if (current === null || current.status !== "review_required") return false;
+    const preview = current.previews[fileId];
+    if (preview === null || preview === undefined) return false;
+    return preview.flags.length > 0 || preview.pendingCredentials > 0;
   };
 
   const reviewedHeads = (): SyncHeadSummary[] => {
@@ -668,15 +715,38 @@ export function SyncSection(props: { compact: boolean }) {
                 <Text class="text-xs text-muted-foreground">
                   {t("settings.sync.digest", { digest: head.payloadDigest.slice(0, 12) })}
                 </Text>
+                {previewLines(head.fileId).map((line: string) => (
+                  <Text
+                    testID={`settings-sync-diff-${head.fileId}`}
+                    class="text-xs text-muted-foreground"
+                  >
+                    {line}
+                  </Text>
+                ))}
                 <Button
                   testID={`settings-sync-use-${head.fileId}`}
                   variant="outline"
                   label={t("settings.sync.useVersion")}
-                  disabled={busy()}
+                  disabled={busy() || (requiresReviewConsent(head.fileId) && !acceptReview())}
                   onPress={() => void chooseReviewed(head.fileId)}
                 />
               </View>
             ))}
+            <If
+              when={reviewedHeads().some((head: SyncHeadSummary) =>
+                requiresReviewConsent(head.fileId),
+              )}
+            >
+              <Switch
+                testID="settings-sync-accept-review"
+                label={t("settings.sync.acceptReview")}
+                checked={acceptReview()}
+                onChange={(checked: boolean) => acceptReview.set(checked)}
+              />
+              <Text class="text-xs text-muted-foreground">
+                {t("settings.sync.acceptReviewNote")}
+              </Text>
+            </If>
           </View>
         </If>
         <If when={noticeText().length > 0}>
