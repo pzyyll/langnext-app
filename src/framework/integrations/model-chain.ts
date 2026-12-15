@@ -26,6 +26,51 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+export type StrictAiModelChainResult =
+  | { ok: true; value: AiModelChainConfig }
+  | { ok: false; code: "malformed" };
+
+/**
+ * Strict chain validation for configuration capture. Unlike the forgiving local parser,
+ * duplicate model ids, blank ids and orphan thinking-level entries fail the whole chain.
+ */
+export function parseStrictAiModelChain(raw: unknown): StrictAiModelChainResult {
+  if (!isPlainObject(raw)) return { ok: false, code: "malformed" };
+  const rawModelIds = raw.modelIds;
+  if (!Array.isArray(rawModelIds) || rawModelIds.length === 0) {
+    return { ok: false, code: "malformed" };
+  }
+  const modelIds: string[] = [];
+  const seen = new Set<string>();
+  for (const id of rawModelIds) {
+    if (typeof id !== "string" || id.trim().length === 0 || id.trim() !== id) {
+      return { ok: false, code: "malformed" };
+    }
+    if (seen.has(id)) return { ok: false, code: "malformed" };
+    seen.add(id);
+    modelIds.push(id);
+  }
+  const rawThinking = raw.thinkingLevelsByModelId;
+  if (rawThinking === undefined) return { ok: true, value: { modelIds } };
+  if (!isPlainObject(rawThinking)) return { ok: false, code: "malformed" };
+  const thinkingLevelsByModelId: Record<string, ModelThinkingLevel> = {};
+  for (const modelId of Object.keys(rawThinking).sort(compareCodeUnits)) {
+    if (!seen.has(modelId)) return { ok: false, code: "malformed" };
+    const level = rawThinking[modelId];
+    if (typeof level !== "string" || !isModelThinkingLevel(level)) {
+      return { ok: false, code: "malformed" };
+    }
+    thinkingLevelsByModelId[modelId] = level;
+  }
+  return Object.keys(thinkingLevelsByModelId).length > 0
+    ? { ok: true, value: { modelIds, thinkingLevelsByModelId } }
+    : { ok: true, value: { modelIds } };
+}
+
 /** Parses the ordered model list and optional thinking levels every AI capability channel stores. */
 export const aiModelChainConfig: ConfigSchema<AiModelChainConfig> = {
   parse: (raw) => {

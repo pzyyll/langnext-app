@@ -1,11 +1,14 @@
 import { computed, signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
 import { documentTranslationAvailable } from "../../integrations/document-translation";
-import { isModelThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
-import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
 import { createLogger } from "../../services/log";
 import { googleCloudUsageStorageKey } from "./google-cloud-usage";
 import { readAvailableModelChoices, resolveModelThinkingLevels } from "./model-choices";
+import {
+  isValidStoredPreset,
+  parsePresetEnvelope,
+  PRESETS_STORAGE_KEY,
+} from "./persistence";
 import {
   PresetsStoreError,
   type SavePresetInput,
@@ -21,7 +24,10 @@ import {
   type ValidatedPresetPayload,
 } from "./validation";
 
-export const PRESETS_STORAGE_KEY = "presets.v1.items";
+export { PRESETS_STORAGE_KEY };
+
+type CredentialEngineKind = "deepl" | "google-cloud";
+
 export const DEEPL_CREDENTIAL_KEY_PREFIX = "presets.v1.deeplKeys.";
 export const DEEPLX_TOKEN_KEY_PREFIX = "presets.v1.deeplxTokens.";
 export const GOOGLE_CLOUD_CREDENTIAL_KEY_PREFIX = "presets.v1.googleCloudKeys.";
@@ -41,62 +47,6 @@ export function googleCloudCredentialStorageKey(ref: string): string {
 /** Storage key for one DeepLX server token, addressed by its non-secret reference. */
 export function deeplxTokenStorageKey(ref: string): string {
   return `${DEEPLX_TOKEN_KEY_PREFIX}${ref}`;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isValidAiEngine(engine: Record<string, unknown>): boolean {
-  if (engine.kind !== "ai") return false;
-  if (!Array.isArray(engine.modelIds) || engine.modelIds.length === 0) return false;
-  if (engine.modelIds.some((id) => typeof id !== "string" || id.trim().length === 0)) return false;
-
-  const thinkingLevels = engine.thinkingLevelsByModelId;
-  if (thinkingLevels !== undefined) {
-    if (!isPlainObject(thinkingLevels)) return false;
-    for (const [modelId, level] of Object.entries(thinkingLevels)) {
-      if (modelId.trim().length === 0) return false;
-      if (typeof level !== "string" || !isModelThinkingLevel(level)) return false;
-    }
-  }
-
-  if (!Array.isArray(engine.templates) || engine.templates.length === 0) return false;
-  const tplIds = new Set<string>();
-  for (const tpl of engine.templates) {
-    if (!isPlainObject(tpl)) return false;
-    if (typeof tpl.id !== "string" || tpl.id.trim().length === 0) return false;
-    if (tplIds.has(tpl.id)) return false;
-    if (typeof tpl.name !== "string" || tpl.name.trim().length === 0) return false;
-    if (typeof tpl.systemTemplate !== "string" || typeof tpl.userTemplate !== "string") {
-      return false;
-    }
-    tplIds.add(tpl.id);
-  }
-  if (typeof engine.defaultTemplateId !== "string" || !tplIds.has(engine.defaultTemplateId)) {
-    return false;
-  }
-  return true;
-}
-
-type CredentialEngineKind = "deepl" | "google-cloud";
-
-function isValidCredentialEngine(
-  engine: Record<string, unknown>,
-  kind: CredentialEngineKind,
-): boolean {
-  return (
-    engine.kind === kind &&
-    typeof engine.credentialRef === "string" &&
-    engine.credentialRef.trim().length > 0
-  );
-}
-
-/** A DeepL record may omit the opt-in; only a real boolean is otherwise accepted. */
-function isValidDeepLEngine(engine: Record<string, unknown>): boolean {
-  if (!isValidCredentialEngine(engine, "deepl")) return false;
-  const flag = engine.documentTranslationEnabled;
-  return flag === undefined || typeof flag === "boolean";
 }
 
 /** Whether one preset is enabled and configured for provider-native document upload. */
@@ -125,52 +75,17 @@ export function eligibleDocumentTranslationPresets(
   return records.filter((preset) => supportsNativeDocumentTranslation(preset, true));
 }
 
-function isValidStoredPreset(value: unknown): value is TranslationPreset {
-  if (!isPlainObject(value)) return false;
-  if (typeof value.id !== "string" || value.id.trim().length === 0) return false;
-  if (typeof value.name !== "string" || value.name.trim().length === 0) return false;
-  if (typeof value.enabled !== "boolean") return false;
-  if (typeof value.createdAt !== "string" || typeof value.updatedAt !== "string") return false;
-  if (!isPlainObject(value.engine)) return false;
-  if (value.engine.kind === "ai") return isValidAiEngine(value.engine);
-  if (value.engine.kind === "deepl") return isValidDeepLEngine(value.engine);
-  if (value.engine.kind === "deeplx") {
-    if (typeof value.engine.endpointUrl !== "string") return false;
-    if (normalizeDeepLXEndpoint(value.engine.endpointUrl) === null) return false;
-    const ref = value.engine.credentialRef;
-    return ref === null || (typeof ref === "string" && ref.trim().length > 0);
-  }
-  if (value.engine.kind === "google-cloud") {
-    return isValidCredentialEngine(value.engine, "google-cloud");
-  }
-  // Google Web stores no configuration: the engine tag is the whole record.
-  if (value.engine.kind === "google-web") return true;
-  return false;
-}
-
 function parseStoredPresets(raw: string): unknown[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new PresetsStoreError("storage_malformed", t("presets.error.storageMalformed"), {
-      cause: error,
-    });
-  }
-  if (!isPlainObject(parsed)) {
-    throw new PresetsStoreError("storage_malformed", t("presets.error.storageMalformed"));
-  }
-  if (typeof parsed.version !== "number") {
-    throw new PresetsStoreError("storage_malformed", t("presets.error.storageMalformed"));
-  }
-  if (parsed.version !== 1) {
+  const parsed = parsePresetEnvelope(raw);
+  if (!parsed.ok) {
     throw new PresetsStoreError(
-      "storage_unsupported_version",
-      t("presets.error.storageUnsupportedVersion"),
+      parsed.code === "unsupported_version" ? "storage_unsupported_version" : "storage_malformed",
+      t(
+        parsed.code === "unsupported_version"
+          ? "presets.error.storageUnsupportedVersion"
+          : "presets.error.storageMalformed",
+      ),
     );
-  }
-  if (!Array.isArray(parsed.items)) {
-    throw new PresetsStoreError("storage_malformed", t("presets.error.storageMalformed"));
   }
   return parsed.items;
 }
