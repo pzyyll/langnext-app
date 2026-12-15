@@ -156,10 +156,10 @@ Follow the `/tdd` loop in task order. Task 9 is independent of Tasks 1–8. For 
 
 **Seam:** `readConfiguration(reader, registry)`. **Files:** Assembly row and the model reader from Task 2.
 
-- [ ] **Red:** Use a disabled remote model referenced only by a fallback AI channel. Expect the model and its provider to be present. Remove the model and expect `broken_reference`, never an incomplete success.
-- [ ] **Green:** Read general, presets, channels, models and translation in that order. Collect referenced model IDs from every AI engine and configured AI channel before filtering remote inventory. Construct the root in the declared field order. Retain disabled but existing targets. Do not resolve choices against a live signal, current network, or credential availability.
-- [ ] Check model → provider, preset and channel → model, and template → owning preset. A missing required target blocks capture. For stale last-used choices, drop only cards whose preset no longer exists, set a missing card template to `null`, and clear stale image or document preset IDs to `null`. Do not change local records. Keep invalid default template IDs fatal.
-- [ ] Verify that permuting map insertion order or changing local metadata preserves identical JSON. Reversing a fallback chain or changing a fallback's thinking level or editing a prompt must change it. An empty installation must produce complete defaults without writing them.
+- [x] **Red:** Use a disabled remote model referenced only by a fallback AI channel. Expect the model and its provider to be present. Remove the model and expect `broken_reference`, never an incomplete success.
+- [x] **Green:** Read general, presets, channels, models and translation in that order. Collect referenced model IDs from every AI engine and configured AI channel before filtering remote inventory. Construct the root in the declared field order. Retain disabled but existing targets. Do not resolve choices against a live signal, current network, or credential availability.
+- [x] Check model → provider, preset and channel → model, and template → owning preset. A missing required target blocks capture. For stale last-used choices, drop only cards whose preset no longer exists, set a missing card template to `null`, and clear stale image or document preset IDs to `null`. Do not change local records. Keep invalid default template IDs fatal.
+- [x] Verify that permuting map insertion order or changing local metadata preserves identical JSON. Reversing a fallback chain or changing a fallback's thinking level or editing a prompt must change it. An empty installation must produce complete defaults without writing them.
 
 **Red → green:** `mise run test -- tests/features/configuration/snapshot.test.ts` — the referenced model first disappears or a dangling edge succeeds, then both cases pass.
 
