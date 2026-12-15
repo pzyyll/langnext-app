@@ -307,6 +307,7 @@ async function translateWithGoogleCloud(
     } catch (error) {
       log.warn("Could not record Google Cloud character usage.", error);
     }
+    if (options.signal?.aborted) return cancelledResult();
     return { status: "success", text, modelId: null, templateId: null };
   } catch (error) {
     if (options.signal?.aborted) return cancelledResult();

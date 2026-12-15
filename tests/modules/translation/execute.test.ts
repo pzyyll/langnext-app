@@ -286,6 +286,33 @@ test("createPresetTranslator: no resolved model is the unavailable category", as
   });
 });
 
+test("createPresetTranslator: cancellation during Google Cloud usage recording keeps the charge but not the result", async () => {
+  const controller = new AbortController();
+  const recorded: number[] = [];
+  const translate = createPresetTranslator(
+    makeDefaults({
+      readGoogleCloudCredential: async () => "test-key",
+      recordGoogleCloudUsage: async (_, characters) => {
+        recorded.push(characters);
+        controller.abort();
+      },
+    }),
+  );
+
+  const result = await translate(
+    {
+      preset: makePreset({ engine: { kind: "google-cloud", credentialRef: "ref-1" } }),
+      sourceText: "Hello",
+      sourceLanguage: "en",
+      targetLanguage: "zh",
+    },
+    { signal: controller.signal, googleCloudTranslate: async () => "你好" },
+  );
+
+  expect(recorded).toEqual([5]);
+  expect(result).toEqual({ status: "cancelled" });
+});
+
 test("createPresetTranslator: a missing DeepL credential is the credential category", async () => {
   const translate = createPresetTranslator(makeDefaults());
   const result = await translate(
