@@ -589,6 +589,7 @@ export function createImageSession(ports: ImageSessionPorts) {
       targetText: string;
     }) {
       tasks.cancel();
+      running = false;
       image = input.image;
       imageVersion += 1;
       comparison = input.comparison;

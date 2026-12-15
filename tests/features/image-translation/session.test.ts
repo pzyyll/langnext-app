@@ -299,6 +299,32 @@ test("image session: a replaced image drops the previous run", async () => {
   expect(calls.completed).toEqual([]);
 });
 
+test("image session: restoring history during OCR allows a new run on the restored image", async () => {
+  const gate = deferred<ImageLayoutOutcome>();
+  const { session, calls } = harness({ layout: () => gate.promise });
+  session.select(image());
+  session.setSource("en");
+  session.setTarget("zh");
+  const pending = session.start();
+  session.restore({
+    image: image("saved.png"),
+    comparison: { bytes: RESULT, format: "png", width: 120, height: 60 },
+    ocrLabel: SELECTED.label,
+    presetId: null,
+    presetName: null,
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+    sourceText: "File",
+    targetText: "文件",
+  });
+  gate.resolve(twoLines());
+  await pending;
+  expect(calls.translated).toEqual([]);
+
+  await session.start();
+  expect(calls.completed.map((result) => result.fileName)).toEqual(["saved.png"]);
+});
+
 test("image session: preflight reports a missing preset or an unusable OCR mode", async () => {
   const noPreset = createImageSession({
     presets: () => [],
