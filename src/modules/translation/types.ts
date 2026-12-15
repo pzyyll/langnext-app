@@ -37,7 +37,8 @@ export interface AiPresetEngine {
 /** DeepL engine: stores only a storage reference; the API key never lives in preset JSON. */
 export interface DeepLPresetEngine {
   kind: "deepl";
-  credentialRef: string;
+  /** Null only after a restored credential-free preset waits for a local key. */
+  credentialRef: string | null;
   /**
    * Opts this account into document translation. Missing on older records, which stay off.
    * Text translation does not read this flag.
@@ -54,7 +55,8 @@ export interface DeepLXPresetEngine {
 /** Google Cloud Translation engine: stores only a storage reference; the API key never lives in preset JSON. */
 export interface GoogleCloudPresetEngine {
   kind: "google-cloud";
-  credentialRef: string;
+  /** Null only after a restored credential-free preset waits for a local key. */
+  credentialRef: string | null;
 }
 
 /** Google Web engine: the free undocumented endpoint needs no stored configuration. */

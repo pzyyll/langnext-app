@@ -1553,7 +1553,9 @@ test("presets ui: Google Cloud", async () => {
   expect(raw).not.toContain("google-test-key");
   const items = JSON.parse(raw).items as TranslationPreset[];
   expect(items[0]!.engine.kind).toBe("google-cloud");
-  const ref = items[0]!.engine.kind === "google-cloud" ? items[0]!.engine.credentialRef : "";
+  const ref = items[0]!.engine.kind === "google-cloud" ? items[0]!.engine.credentialRef : null;
+  expect(ref).not.toBeNull();
+  if (ref === null) return;
   expect(ref.length).toBeGreaterThan(0);
   expect(app.storage()[googleCloudCredentialStorageKey(ref)]).toBe("google-test-key");
 

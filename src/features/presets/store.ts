@@ -56,6 +56,7 @@ export function supportsNativeDocumentTranslation(
     preset.enabled &&
     preset.engine.kind === "deepl" &&
     preset.engine.documentTranslationEnabled === true &&
+    preset.engine.credentialRef !== null &&
     preset.engine.credentialRef.trim().length > 0
   );
 }
@@ -194,7 +195,12 @@ export function createPresetsStore(
       }
       wroteSecret = true;
     }
-    if (nextRef === null) {
+    const keepsMissingReference =
+      engine.apiKey === null &&
+      existing !== null &&
+      existing.engine.kind === engine.kind &&
+      existing.engine.credentialRef === null;
+    if (nextRef === null && !keepsMissingReference) {
       throw engine.kind === "deepl"
         ? new PresetsStoreError("deepl_key_required", t("presets.error.deeplKeyRequired"), {
             field: "deeplKey",
@@ -226,7 +232,7 @@ export function createPresetsStore(
     try {
       await writePresets(storage, next);
     } catch (error) {
-      if (wroteSecret) await removeSecretQuietly(storage, engine.kind, nextRef);
+      if (wroteSecret && nextRef !== null) await removeSecretQuietly(storage, engine.kind, nextRef);
       throw error;
     }
     itemsSignal.set(next);
@@ -311,6 +317,7 @@ export function createPresetsStore(
   ): Promise<string | null> => {
     const record = records().find((item) => item.id === presetId);
     if (!record || record.engine.kind !== kind) return null;
+    if (record.engine.credentialRef === null) return null;
     let raw: string | null;
     try {
       raw = await storage.getItem(credentialStorageKey(kind, record.engine.credentialRef));
@@ -497,7 +504,13 @@ export function createPresetsStore(
           await writePresets(storage, next);
           itemsSignal.set(next);
           if (existing.engine.kind === "deepl" || existing.engine.kind === "google-cloud") {
-            await removeSecretQuietly(storage, existing.engine.kind, existing.engine.credentialRef);
+            if (existing.engine.credentialRef !== null) {
+              await removeSecretQuietly(
+                storage,
+                existing.engine.kind,
+                existing.engine.credentialRef,
+              );
+            }
           }
           if (existing.engine.kind === "deeplx" && existing.engine.credentialRef !== null) {
             await removeDeepLXTokenQuietly(storage, existing.engine.credentialRef);

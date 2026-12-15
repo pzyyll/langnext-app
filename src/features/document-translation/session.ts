@@ -703,6 +703,11 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       failIdle("no-preset");
       return;
     }
+    const credentialRef = preset.engine.credentialRef;
+    if (credentialRef === null) {
+      failIdle("missing-key");
+      return;
+    }
     if (!supportsDocumentFormat(file.name, "deepl")) {
       failIdle("unsupported-format");
       return;
@@ -724,7 +729,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     const current = token;
     const snapshot: Snapshot = {
       presetId: preset.id,
-      credentialRef: preset.engine.credentialRef,
+      credentialRef,
       presetUpdatedAt: preset.updatedAt,
       route,
       fileVersion,

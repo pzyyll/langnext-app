@@ -168,6 +168,7 @@ export function validatePresetForSave(
     const hasStoredKey =
       existing !== null &&
       existing.engine.kind === "deepl" &&
+      existing.engine.credentialRef !== null &&
       existing.engine.credentialRef.length > 0;
     if (!hasStoredKey && apiKey === null) {
       throw new PresetsStoreError("deepl_key_required", t("presets.error.deeplKeyRequired"), {
@@ -215,6 +216,7 @@ export function validatePresetForSave(
     const hasStoredKey =
       existing !== null &&
       existing.engine.kind === "google-cloud" &&
+      existing.engine.credentialRef !== null &&
       existing.engine.credentialRef.length > 0;
     if (!hasStoredKey && apiKey === null) {
       throw new PresetsStoreError(

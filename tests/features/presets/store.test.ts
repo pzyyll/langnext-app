@@ -97,6 +97,7 @@ function makeDeepLInput(overrides: Partial<SavePresetInput> = {}): SavePresetInp
 
 function deeplRef(preset: TranslationPreset): string {
   if (preset.engine.kind !== "deepl") throw new Error("expected a DeepL preset");
+  if (preset.engine.credentialRef === null) throw new Error("expected a stored DeepL reference");
   return preset.engine.credentialRef;
 }
 
@@ -125,6 +126,8 @@ function makeGoogleCloudInput(overrides: Partial<SavePresetInput> = {}): SavePre
 
 function googleCloudRef(preset: TranslationPreset): string {
   if (preset.engine.kind !== "google-cloud") throw new Error("expected a Google Cloud preset");
+  if (preset.engine.credentialRef === null)
+    throw new Error("expected a stored Google Cloud reference");
   return preset.engine.credentialRef;
 }
 

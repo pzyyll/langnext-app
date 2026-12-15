@@ -88,10 +88,9 @@ function isValidCredentialEngine(
   engine: Record<string, unknown>,
   kind: CredentialEngineKind,
 ): boolean {
+  const ref = engine.credentialRef;
   return (
-    engine.kind === kind &&
-    typeof engine.credentialRef === "string" &&
-    engine.credentialRef.trim().length > 0
+    engine.kind === kind && (ref === null || (typeof ref === "string" && ref.trim().length > 0))
   );
 }
 
