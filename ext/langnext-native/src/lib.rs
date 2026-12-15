@@ -17,6 +17,7 @@ pub mod onnx_runtime;
 pub mod paddle_ocr;
 pub mod quick_translate;
 pub mod screen_capture;
+pub mod secure_store;
 pub mod selection_text;
 pub mod sentence_alignment;
 pub mod system_fonts;
@@ -41,6 +42,7 @@ fn native(registry: &mut Registry) {
     registry.module::<paddle_ocr::PaddleOcrNative>();
     registry.module::<quick_translate::QuickTranslateNative>();
     registry.module::<screen_capture::ScreenCaptureNative>();
+    registry.module::<secure_store::SecureStoreNative>();
     registry.module::<selection_text::SelectionTextNative>();
     registry.module::<sentence_alignment::SentenceAlignmentNative>();
     registry.module::<system_fonts::SystemFontsNative>();

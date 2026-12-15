@@ -76,9 +76,9 @@ Follow `/tdd`. Run each command first with the failing behavior test, then after
 
 **Files and seam:** Task 2 row, manifest and native registry; protected-store operations.
 
-- [ ] **Red:** Write a test secret for account A. Account B and a different purpose must not retrieve it. A locked backend must not behave like an empty one.
-- [ ] **Green:** Restrict the native API to typed slots: recovery key by transaction, Google refresh token by account, remembered sync key by account and dataset salt, installation identity by account, and a separate ledger key by account. Use service `com.langnext` plus a purpose and digest of the identifier. Do not accept arbitrary external service names or storage paths. Select non-roaming local entries. Only native code may read root, ledger or recovery key bytes. The OAuth adapter may request its account's refresh token for the shared HTTP transport.
-- [ ] Distinguish absent, unavailable, denied and write failure. Verify replacement before discarding a previous usable binding. Removal is idempotent. Never fall back to Storage, settings files, logs or an in-memory production mock.
+- [x] **Red:** Write a test secret for account A. Account B and a different purpose must not retrieve it. A locked backend must not behave like an empty one.
+- [x] **Green:** Restrict the native API to typed slots: recovery key by transaction, Google refresh token by account, remembered sync key by account and dataset salt, installation identity by account, and a separate ledger key by account. Use service `com.langnext` plus a purpose and digest of the identifier. Do not accept arbitrary external service names or storage paths. Select non-roaming local entries. Only native code may read root, ledger or recovery key bytes. The OAuth adapter may request its account's refresh token for the shared HTTP transport.
+- [x] Distinguish absent, unavailable, denied and write failure. Verify replacement before discarding a previous usable binding. Removal is idempotent. Never fall back to Storage, settings files, logs or an in-memory production mock.
 - [ ] With approval, test signed Windows and macOS builds with disposable entries: store, restart, retrieve, deny access, remove, verify absence. Do not touch real user secrets.
 
 **Red → green:** `mise run test-native -- secure_store` — slot separation or denied access initially fails, then passes. Record actual platform results separately.
