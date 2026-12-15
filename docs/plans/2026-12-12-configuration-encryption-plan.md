@@ -97,7 +97,7 @@ Follow `/tdd`. Run each command first with the failing behavior test, then after
 ## Final validation
 
 - [ ] Run `mise run verify` because this plan changes dependencies. Record the native test counts, signed OS checks and unlock latency on both desktop targets. Never silently lower the KDF cost to pass a performance check.
-- [ ] Confirm no password, key, plaintext, translation marker, callback value or raw backend error is logged. Inspect debug output with synthetic markers. The encrypted header must contain no user name, service URL, model or prompt.
+- [x] Confirm no password, key, plaintext, translation marker, callback value or raw backend error is logged. Inspect debug output with synthetic markers. The encrypted header must contain no user name, service URL, model or prompt.
 
 ## Failure behavior and privacy
 

@@ -1356,6 +1356,9 @@ mod tests {
         assert_eq!(salt_bytes(&first.salt).len(), SALT_LEN);
 
         let head = seal_sync_at(&first.handle, "account-a", "file-a", b"sync head").unwrap();
+        assert!(!head.contains("account-a"));
+        assert!(!head.contains("file-a"));
+        assert!(!head.contains("sync head"));
         assert_eq!(
             open_sync_at(&first.handle, "account-a", "file-a", &head).unwrap(),
             b"sync head"
@@ -1572,6 +1575,8 @@ mod tests {
     fn recovery_records_are_bound_to_one_transaction_and_cleanup_is_idempotent() {
         let backend = MemoryBackend::default();
         let envelope = seal_recovery_in(&backend, "tx-1", b"recovery body").unwrap();
+        assert!(!envelope.contains("tx-1"));
+        assert!(!envelope.contains("recovery body"));
         assert_eq!(
             open_recovery_in(&backend, "tx-1", &envelope).unwrap(),
             b"recovery body"
@@ -1613,6 +1618,8 @@ mod tests {
     fn ledger_keys_are_account_scoped_and_a_missing_key_is_not_a_new_account() {
         let backend = MemoryBackend::default();
         let envelope = seal_ledger_in(&backend, "account-a", b"ledger").unwrap();
+        assert!(!envelope.contains("account-a"));
+        assert!(!envelope.contains("\"ledger\""));
         assert_eq!(
             open_ledger_in(&backend, "account-a", &envelope).unwrap(),
             b"ledger"
