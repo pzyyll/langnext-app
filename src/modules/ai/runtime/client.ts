@@ -29,6 +29,20 @@ export interface AiClientInput {
   modelFacts?: ModelFacts;
 }
 
+export type SavedModelRequestResolution =
+  | {
+      ok: true;
+      modelId: string;
+      modelKey: string;
+      maxTokens?: number | null;
+      facts?: ModelFacts;
+      connection: AiClientInput;
+    }
+  | {
+      ok: false;
+      reason: string;
+    };
+
 export interface AiClientCallOptions {
   signal?: AbortSignal;
   timeoutMs?: number;

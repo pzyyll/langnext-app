@@ -4,7 +4,7 @@ import type { LanguageDetectionResult } from "../language-detection/detect";
 import type { LanguageDetectionSnapshot } from "../language-detection/preferences";
 import type { ImageLayoutOutcome, ImageLayoutSelection } from "../ocr/layout";
 import type { TranslationPreset } from "../presets/types";
-import type { TranslateWithPresetResult } from "../quick-translate/translate";
+import type { TranslateWithPresetResult } from "../../modules/translation/types";
 import {
   createImageSession,
   type ComposeOutcome,

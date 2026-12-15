@@ -9,7 +9,7 @@ import {
   type TargetLanguageId,
 } from "../../framework/languages";
 import type { PresetsStoreStatus, TranslationPreset } from "../presets/types";
-import { resolvePresetTemplate } from "./translate";
+import { resolvePresetTemplate } from "../../modules/translation/execute";
 
 export const QUICK_TRANSLATE_PREFERENCES_KEY = "quickTranslate.preferences.v1";
 export const QUICK_TRANSLATE_PREFERENCES_VERSION = 1 as const;

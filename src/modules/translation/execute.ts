@@ -1,37 +1,25 @@
 import { t } from "nsh/i18n";
-import { ProviderProtocolError, type ProviderErrorKind } from "../../modules/ai/contracts/errors";
-import { resolveRequestThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
-import type { TextGenerationRequest } from "../../modules/ai/contracts/generation";
-import {
-  aiClient,
-  privateAiClient,
-  type AiClientInput,
-  type AiClientStreamOptions,
-} from "../../modules/ai/runtime/client";
-import { resolveSavedModelRequest, type SavedModelRequestResolution } from "../models/store";
-import { createDeepLClient, type DeepLTranslateInput } from "../../modules/deepl/client";
-import {
-  createDeepLXClient,
-  type DeepLXTranslateInput,
-  type DeepLXTranslateOptions,
-} from "../../modules/deeplx/client";
-import {
-  createGoogleCloudTranslateClient,
-  type GoogleCloudTranslateInput,
-} from "../../modules/google-cloud-translation/client";
-import {
-  createGoogleWebTranslateClient,
-  type GoogleWebTranslateInput,
-  type GoogleWebTranslateOptions,
-} from "../../modules/google-web-translation/client";
 import { positiveModelMaxTokens } from "../../framework/integrations";
 import { getLanguageLabel, type LanguageId } from "../../framework/languages";
 import { createLogger } from "../../services/log";
-import { countUsageCharacters, googleCloudUsageStore } from "../presets/google-cloud-usage";
-import { presetsStore } from "../presets/store";
-import type { PromptTemplate, TranslationPreset } from "../presets/types";
+import { ProviderProtocolError, type ProviderErrorKind } from "../ai/contracts/errors";
+import { aiClient, privateAiClient } from "../ai/runtime/client";
+import { resolveRequestThinkingLevel } from "../ai/runtime/thinking-levels";
+import { createDeepLClient } from "../deepl/client";
+import { createDeepLXClient } from "../deeplx/client";
+import { createGoogleCloudTranslateClient } from "../google-cloud-translation/client";
+import { createGoogleWebTranslateClient } from "../google-web-translation/client";
+import type {
+  PresetTranslator,
+  PresetTranslatorDefaults,
+  PromptTemplate,
+  TranslateWithPresetInput,
+  TranslateWithPresetOptions,
+  TranslateWithPresetResult,
+  TranslationPreset,
+} from "./types";
 
-const log = createLogger("quick-translate/translate");
+const log = createLogger("translation/execute");
 const TEMPLATE_TOKEN_PATTERN = /\{\{\s*(source_language|target_language|text)\s*\}\}/g;
 const RETRYABLE_ERROR_KINDS = new Set(["timeout", "network", "rate_limited", "server"]);
 const BACK_TRANSLATION_PROMPT: Pick<PromptTemplate, "systemTemplate" | "userTemplate"> = {
@@ -39,88 +27,6 @@ const BACK_TRANSLATION_PROMPT: Pick<PromptTemplate, "systemTemplate" | "userTemp
     "You are a professional translator. Translate the user's text from {{source_language}} to {{target_language}}. Return only the translation, with no extra explanation.",
   userTemplate: "{{text}}",
 };
-
-export interface TranslateWithPresetInput {
-  preset: TranslationPreset;
-  sourceText: string;
-  /** Concrete languages resolved by the caller; a preset never stores or detects them. */
-  sourceLanguage: LanguageId;
-  targetLanguage: LanguageId;
-  templateId?: string;
-  purpose?: "back-translation";
-}
-
-export interface TranslateWithPresetOptions {
-  /**
-   * Marks text that must stay out of logs: document jobs and image translation
-   * both use the redacted transports. Ordinary Quick Translate omits this policy.
-   */
-  privacy?: "document" | "image";
-  /** Opaque random task session ID shared across retries/fallbacks when provided by the caller. */
-  sessionId?: string;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  resolveModelRequest?: (modelId: string) => Promise<SavedModelRequestResolution>;
-  /** Translation seam: one streamed generation. */
-  streamText?: (
-    connection: AiClientInput,
-    request: TextGenerationRequest,
-    options: AiClientStreamOptions,
-  ) => Promise<string>;
-  /** Receives the complete translated text after each streamed delta. */
-  onText?: (text: string) => void;
-  /** Reads a DeepL preset's stored key; defaults to the shared Presets Store. */
-  readDeepLCredential?: (presetId: string) => Promise<string | null>;
-  /** DeepL transport seam for isolated tests; the production adapter is built on demand. */
-  deepLTranslate?: (input: DeepLTranslateInput, options?: DeepLTranslateOptions) => Promise<string>;
-  readDeepLXToken?: (credentialRef: string | null) => Promise<string | null>;
-  /** DeepLX transport seam for isolated tests; the production client is built on demand. */
-  deepLXTranslate?: (
-    input: DeepLXTranslateInput,
-    options?: DeepLXTranslateOptions,
-  ) => Promise<string>;
-  /** Reads a Google Cloud preset's stored key; defaults to the shared Presets Store. */
-  readGoogleCloudCredential?: (presetId: string) => Promise<string | null>;
-  /** Google Cloud v2 transport seam for isolated tests; the production client is built on demand. */
-  googleCloudTranslate?: (
-    input: GoogleCloudTranslateInput,
-    options?: GoogleCloudTranslateOptions,
-  ) => Promise<string>;
-  /** Google Web transport seam for isolated tests; the production client is built on demand. */
-  googleWebTranslate?: (
-    input: GoogleWebTranslateInput,
-    options?: GoogleWebTranslateOptions,
-  ) => Promise<string>;
-  /** Adds a successful Google Cloud request's characters to the preset's local monthly usage. */
-  recordGoogleCloudUsage?: (presetId: string, characters: number) => void | Promise<void>;
-}
-
-export interface DeepLTranslateOptions {
-  signal?: AbortSignal;
-  timeoutMs?: number;
-}
-
-export interface GoogleCloudTranslateOptions {
-  signal?: AbortSignal;
-  timeoutMs?: number;
-}
-
-export type TranslateWithPresetResult =
-  | {
-      ok: true;
-      text: string;
-      /** The AI model that produced the text; null for DeepL. */
-      modelId: string | null;
-      /** The prompt template used; null when no prompt was rendered. */
-      templateId: string | null;
-    }
-  | {
-      ok: false;
-      cancelled: boolean;
-      error: string;
-      /** Normalized provider category when the failure came from an engine. */
-      failureKind?: ProviderErrorKind;
-    };
 
 /** Resolves a card template override against a saved preset, falling back to default when missing. */
 export function resolvePresetTemplate(
@@ -202,8 +108,9 @@ async function translateWithDeepL(
   preset: TranslationPreset,
   input: TranslateWithPresetInput,
   options: TranslateWithPresetOptions,
+  defaults: PresetTranslatorDefaults,
 ): Promise<TranslateWithPresetResult> {
-  const readCredential = options.readDeepLCredential ?? presetsStore.readDeepLCredential;
+  const readCredential = options.readDeepLCredential ?? defaults.readDeepLCredential;
   let apiKey: string | null;
   try {
     apiKey = await readCredential(preset.id);
@@ -256,6 +163,7 @@ async function translateWithDeepLX(
   preset: TranslationPreset,
   input: TranslateWithPresetInput,
   options: TranslateWithPresetOptions,
+  defaults: PresetTranslatorDefaults,
 ): Promise<TranslateWithPresetResult> {
   if (preset.engine.kind !== "deeplx") {
     return failureResult(t("presets.error.engineUnsupported"));
@@ -264,7 +172,7 @@ async function translateWithDeepLX(
 
   let token: string | null = null;
   if (engine.credentialRef !== null) {
-    const readToken = options.readDeepLXToken ?? presetsStore.readDeepLXToken;
+    const readToken = options.readDeepLXToken ?? defaults.readDeepLXToken;
     try {
       token = await readToken(engine.credentialRef);
     } catch (error) {
@@ -320,9 +228,9 @@ async function translateWithGoogleCloud(
   preset: TranslationPreset,
   input: TranslateWithPresetInput,
   options: TranslateWithPresetOptions,
+  defaults: PresetTranslatorDefaults,
 ): Promise<TranslateWithPresetResult> {
-  const readCredential =
-    options.readGoogleCloudCredential ?? presetsStore.readGoogleCloudCredential;
+  const readCredential = options.readGoogleCloudCredential ?? defaults.readGoogleCloudCredential;
   let apiKey: string | null;
   try {
     apiKey = await readCredential(preset.id);
@@ -343,7 +251,8 @@ async function translateWithGoogleCloud(
     createGoogleCloudTranslateClient({
       privatePayloads: options.privacy !== undefined,
     }).translate;
-  const recordUsage = options.recordGoogleCloudUsage ?? googleCloudUsageStore.record;
+  const recordUsage = options.recordGoogleCloudUsage ?? defaults.recordGoogleCloudUsage;
+  const countCharacters = options.countUsageCharacters ?? defaults.countUsageCharacters;
   try {
     const text = await runTranslate(
       {
@@ -359,7 +268,7 @@ async function translateWithGoogleCloud(
     }
     // Google bills the source text, so the local monthly total counts it too.
     try {
-      await recordUsage(preset.id, countUsageCharacters(input.sourceText));
+      await recordUsage(preset.id, countCharacters(input.sourceText));
     } catch (error) {
       log.warn("Could not record Google Cloud character usage.", error);
     }
@@ -421,7 +330,8 @@ async function translateWithGoogleWeb(
  */
 async function executePresetTranslation(
   input: TranslateWithPresetInput,
-  options: TranslateWithPresetOptions = {},
+  options: TranslateWithPresetOptions,
+  defaults: PresetTranslatorDefaults,
 ): Promise<TranslateWithPresetResult> {
   if (options.signal?.aborted) {
     return cancelledResult();
@@ -436,11 +346,11 @@ async function executePresetTranslation(
   }
 
   if (preset.engine.kind === "deepl") {
-    return translateWithDeepL(preset, input, options);
+    return translateWithDeepL(preset, input, options, defaults);
   }
 
   if (preset.engine.kind === "google-cloud") {
-    return translateWithGoogleCloud(preset, input, options);
+    return translateWithGoogleCloud(preset, input, options, defaults);
   }
 
   if (preset.engine.kind === "google-web") {
@@ -448,7 +358,7 @@ async function executePresetTranslation(
   }
 
   if (preset.engine.kind === "deeplx") {
-    return translateWithDeepLX(preset, input, options);
+    return translateWithDeepLX(preset, input, options, defaults);
   }
 
   const isBackTranslation = input.purpose === "back-translation";
@@ -473,7 +383,7 @@ async function executePresetTranslation(
     },
   );
 
-  const resolveModel = options.resolveModelRequest ?? resolveSavedModelRequest;
+  const resolveModel = options.resolveModelRequest ?? defaults.resolveModelRequest;
   const runGeneration =
     options.streamText ??
     (options.privacy !== undefined ? privateAiClient.streamText : aiClient.streamText);
@@ -555,16 +465,10 @@ async function executePresetTranslation(
   );
 }
 
-/** Executes one saved preset; only document calls expose normalized engine failure categories. */
-export async function translateWithPreset(
-  input: TranslateWithPresetInput,
-  options: TranslateWithPresetOptions = {},
-): Promise<TranslateWithPresetResult> {
-  const result = await executePresetTranslation(input, options);
-  if (options.privacy !== undefined || result.ok || result.failureKind === undefined) {
-    return result;
-  }
-  // Preserve the exact ordinary Quick Translate result shape for existing callers.
-  const { failureKind: _failureKind, ...ordinary } = result;
-  return ordinary;
+/**
+ * Creates the shared preset executor. The supplied environment reads are used only when a
+ * call omits the matching override, and only when the selected engine needs the read.
+ */
+export function createPresetTranslator(defaults: PresetTranslatorDefaults): PresetTranslator {
+  return (input, options = {}) => executePresetTranslation(input, options, defaults);
 }

@@ -15,15 +15,13 @@ import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { initializeAiModules } from "../../app/ai-setup";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
 import { makeChannel, makeModel, makeSeedStorage } from "../models/__tests__/fixtures";
-import type { SavedModelRequestResolution } from "../models/store";
+import type { SavedModelRequestResolution } from "../../modules/ai/runtime/client";
 import { googleCloudCredentialStorageKey, PRESETS_STORAGE_KEY } from "../presets/store";
 import { getLanguageLabel } from "../../framework/languages";
 import type { AiPresetEngine, TranslationPreset } from "../presets/types";
-import {
-  resolvePresetTemplate,
-  translateWithPreset,
-  type TranslateWithPresetOptions,
-} from "./translate";
+import { resolvePresetTemplate } from "../../modules/translation/execute";
+import type { TranslateWithPresetOptions } from "../../modules/translation/types";
+import { translateWithPreset } from "../presets/translate";
 
 initializeAiModules();
 

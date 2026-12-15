@@ -79,7 +79,7 @@ import {
   type SourceHighlightRange,
   type SourceInputHandle,
 } from "./source-editor";
-import { resolvePresetTemplate } from "./translate";
+import { resolvePresetTemplate } from "../../modules/translation/execute";
 
 const sentencePopoverLog = createLogger("quick-translate/sentence-popover");
 

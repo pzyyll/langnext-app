@@ -5,7 +5,8 @@ import type { FetchLike, HttpResponseLike } from "../../services/http";
 import { logLevel, setLogLevel } from "../../services/log";
 import type { LanguageDetectionSnapshot } from "../language-detection/preferences";
 import type { TranslationPreset } from "../presets/types";
-import { translateWithPreset, type TranslateWithPresetOptions } from "../quick-translate/translate";
+import type { TranslateWithPresetOptions } from "../../modules/translation/types";
+import { translateWithPreset } from "../presets/translate";
 import { createLocalTextJob, type LocalTextJobProgress } from "./local-text-job";
 
 initializeAiModules();

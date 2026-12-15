@@ -44,8 +44,8 @@ import type {
   TranslateWithPresetInput,
   TranslateWithPresetOptions,
   TranslateWithPresetResult,
-} from "../translate";
-import { translateWithPreset } from "../translate";
+} from "../../../modules/translation/types";
+import { translateWithPreset } from "../../presets/translate";
 import { DockedDictionaryDrawer } from "../dictionary-drawer";
 import { QuickTranslateLanguageBar } from "../language-menu";
 import { QuickTranslateFooter, QuickTranslatePopup, type QuickTranslateOcrStatus } from "../popup";

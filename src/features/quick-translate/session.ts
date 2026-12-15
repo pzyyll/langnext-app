@@ -64,13 +64,13 @@ import {
   type QuickTranslatePreferencesStore,
   type SavedQuickTranslateCard,
 } from "./preferences";
-import {
-  resolvePresetTemplate,
-  translateWithPreset,
-  type TranslateWithPresetInput,
-  type TranslateWithPresetOptions,
-  type TranslateWithPresetResult,
-} from "./translate";
+import { resolvePresetTemplate } from "../../modules/translation/execute";
+import type {
+  TranslateWithPresetInput,
+  TranslateWithPresetOptions,
+  TranslateWithPresetResult,
+} from "../../modules/translation/types";
+import { translateWithPreset } from "../presets/translate";
 
 export type { SourceDetectionState } from "./source-detection";
 

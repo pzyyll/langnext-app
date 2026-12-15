@@ -1,67 +1,16 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { PromptTemplate, TranslationPreset } from "../../modules/translation/types";
 
-export interface PromptTemplate {
-  id: string;
-  name: string;
-  systemTemplate: string;
-  userTemplate: string;
-}
-
-export interface AiPresetEngine {
-  kind: "ai";
-  modelIds: string[];
-  /**
-   * Sparse per-model thinking level selection keyed by the local ProviderModel id.
-   * A missing key means Default; only standard Pi levels are stored.
-   */
-  thinkingLevelsByModelId?: Record<string, ModelThinkingLevel>;
-  templates: PromptTemplate[];
-  defaultTemplateId: string;
-}
-
-/** DeepL engine: stores only a storage reference; the API key never lives in preset JSON. */
-export interface DeepLPresetEngine {
-  kind: "deepl";
-  credentialRef: string;
-  /**
-   * Opts this account into document translation. Missing on older records, which stay off.
-   * Text translation does not read this flag.
-   */
-  documentTranslationEnabled?: boolean;
-}
-
-export interface DeepLXPresetEngine {
-  kind: "deeplx";
-  endpointUrl: string;
-  credentialRef: string | null;
-}
-
-/** Google Cloud Translation engine: stores only a storage reference; the API key never lives in preset JSON. */
-export interface GoogleCloudPresetEngine {
-  kind: "google-cloud";
-  credentialRef: string;
-}
-
-/** Google Web engine: the free undocumented endpoint needs no stored configuration. */
-export interface GoogleWebPresetEngine {
-  kind: "google-web";
-}
-
-export type PresetEngine =
-  | AiPresetEngine
-  | DeepLPresetEngine
-  | DeepLXPresetEngine
-  | GoogleCloudPresetEngine
-  | GoogleWebPresetEngine;
-
-export interface TranslationPreset {
-  id: string;
-  name: string;
-  enabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-  engine: PresetEngine;
-}
+export type {
+  AiPresetEngine,
+  DeepLPresetEngine,
+  DeepLXPresetEngine,
+  GoogleCloudPresetEngine,
+  GoogleWebPresetEngine,
+  PresetEngine,
+  PromptTemplate,
+  TranslationPreset,
+} from "../../modules/translation/types";
 
 export interface SaveAiPresetEngineInput {
   kind: "ai";

@@ -20,7 +20,8 @@ import {
 } from "../language-detection/resolve";
 import { modelsStore } from "../models/store";
 import type { TranslationPreset } from "../presets/types";
-import { translateWithPreset, type TranslateWithPresetOptions } from "../quick-translate/translate";
+import type { TranslateWithPresetOptions } from "../../modules/translation/types";
+import { translateWithPreset } from "../presets/translate";
 
 const log = createLogger("document-translation/local-text-job");
 

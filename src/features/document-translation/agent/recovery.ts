@@ -7,7 +7,7 @@ import type { CreateAgentModelOptions } from "../../../modules/agent/model";
 import { openAgentStorage } from "../../../modules/agent/sqlite";
 import { resolveSavedModelApi } from "../../models/store";
 import type { TranslationPreset } from "../../presets/types";
-import type { TranslateWithPresetOptions } from "../../quick-translate/translate";
+import type { TranslateWithPresetOptions } from "../../../modules/translation/types";
 import {
   runDocumentAgent,
   type DocumentAgentTranslation,

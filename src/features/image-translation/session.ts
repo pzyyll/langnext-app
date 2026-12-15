@@ -3,7 +3,7 @@ import { AUTO_LANGUAGE } from "../../framework/languages";
 import type {
   TranslateWithPresetInput,
   TranslateWithPresetResult,
-} from "../quick-translate/translate";
+} from "../../modules/translation/types";
 import { createLogger, type Logger } from "../../services/log";
 import { languageResolutionErrorMessage } from "../language-detection/messages";
 import type { LanguageDetectionResult } from "../language-detection/detect";

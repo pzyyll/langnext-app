@@ -10,7 +10,11 @@ import {
   normalizeThinkingLevels,
 } from "../../modules/ai/runtime/thinking-levels";
 import { resolveThinkingModel } from "../../modules/ai/runtime/pi-model";
-import { aiClient, type AiClientInput } from "../../modules/ai/runtime/client";
+import {
+  aiClient,
+  type AiClientInput,
+  type SavedModelRequestResolution,
+} from "../../modules/ai/runtime/client";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { createLogger } from "../../services/log";
 import { inspectBaseUrl } from "./connection";
@@ -35,6 +39,8 @@ import type {
   UpdateChannelInput,
   UpdateModelConfigInput,
 } from "./types";
+
+export type { SavedModelRequestResolution } from "../../modules/ai/runtime/client";
 
 export const PROVIDERS_STORAGE_KEY = "models.v2.providers";
 export const MODELS_STORAGE_KEY = "models.v2.items";
@@ -810,20 +816,6 @@ export async function deleteModelsBulk(providerId: string, modelIds: string[]): 
     return deletedCount;
   });
 }
-
-export type SavedModelRequestResolution =
-  | {
-      ok: true;
-      modelId: string;
-      modelKey: string;
-      maxTokens?: number | null;
-      facts?: ModelFacts;
-      connection: AiClientInput;
-    }
-  | {
-      ok: false;
-      reason: string;
-    };
 
 /**
  * Read-only lookup for a saved model's effective API using the currently loaded

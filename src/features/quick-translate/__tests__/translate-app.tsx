@@ -3,7 +3,7 @@ import { initializeAiModules } from "../../../app/ai-setup";
 import { loadModelsState } from "../../models/store";
 import { PRESETS_STORAGE_KEY, presetsStore } from "../../presets/store";
 import { loadLanguage } from "../../settings/language";
-import { translateWithPreset } from "../translate";
+import { translateWithPreset } from "../../presets/translate";
 
 initializeAiModules();
 

@@ -9,7 +9,7 @@ import { detectLanguage } from "../language-detection/detect";
 import { languageDetectionPreferences } from "../language-detection/preferences";
 import { recognizeImageLayout, selectImageLayoutBinding } from "../ocr/layout";
 import { presetsStore } from "../presets/store";
-import { translateWithPreset } from "../quick-translate/translate";
+import { translateWithPreset } from "../presets/translate";
 import {
   createImageHistoryStore,
   IMAGE_HISTORY_STORAGE_KEY,

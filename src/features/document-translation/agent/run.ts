@@ -6,10 +6,8 @@ import type { LanguageId } from "../../../framework/languages";
 import { createAgentModel, type CreateAgentModelOptions } from "../../../modules/agent/model";
 import { openAgentSession, type AgentSession } from "../../../modules/agent/session";
 import type { TranslationPreset } from "../../presets/types";
-import {
-  translateWithPreset,
-  type TranslateWithPresetOptions,
-} from "../../quick-translate/translate";
+import type { TranslateWithPresetOptions } from "../../../modules/translation/types";
+import { translateWithPreset } from "../../presets/translate";
 
 const TRANSLATE_TOOL = "translate_segment";
 
