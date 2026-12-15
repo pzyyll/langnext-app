@@ -1,15 +1,22 @@
 import { expect, test } from "nsh/test";
 import { Storage } from "nsh";
-import { ConfigurationJournalNative } from "langnext-native";
+import {
+  ConfigurationJournalNative,
+  DocumentHistoryNative,
+  TranslationHistoryNative,
+} from "langnext-native";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
 import {
   closeSession,
   createSyncSession,
+  openSync,
   removeRecovery,
   sealSync,
 } from "../../../src/platform/configuration-crypto";
 import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
+import { IMAGE_HISTORY_STORAGE_KEY } from "../../../src/features/image-translation/history";
+import { CREDENTIAL_KEY_PREFIX } from "../../../src/features/models/store";
 import { readConfiguration } from "../../../src/features/configuration/snapshot";
 import { readConfigurationJournalPayload } from "../../../src/features/configuration/recovery";
 import { applyPreparedConfigurationReplacement } from "../../../src/features/configuration/replacement-application";
@@ -23,7 +30,12 @@ import {
   syncNow,
   type SyncEngineContext,
 } from "../../../src/features/sync/engine";
-import { encodeSyncHead, summarizeSyncHead, type SyncHead } from "../../../src/features/sync/head";
+import {
+  decodeSyncHead,
+  encodeSyncHead,
+  summarizeSyncHead,
+  type SyncHead,
+} from "../../../src/features/sync/head";
 import {
   clearSyncLedger,
   emptySyncLedger,
@@ -290,6 +302,96 @@ test("sync engine: quota and expired-auth failures leave a recoverable intent an
     expect(afterAuth.ledger.acceptedClock).toEqual({ [WRITER]: 3 });
     expect(provider.files.get(FILE_ID)?.version).toBe("3");
   } finally {
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+test("sync engine: history markers stay out of captured heads and history access denial does not block comparison", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const quickMarker = `HISTORY_MARKER_QUICK_${crypto.randomUUID()}`;
+  const documentMarker = `HISTORY_MARKER_DOC_${crypto.randomUUID()}`;
+  const imageMarker = `HISTORY_MARKER_IMAGE_${crypto.randomUUID()}`;
+  await TranslationHistoryNative.record(crypto.randomUUID(), quickMarker, {
+    position: 0,
+    presetName: "preset-marker",
+    sourceLanguage: "en",
+    targetLanguage: "zh-CN",
+    text: quickMarker,
+  });
+  await DocumentHistoryNative.record({
+    id: crypto.randomUUID(),
+    fileName: documentMarker,
+    savedPath: `C:/tmp/${documentMarker}`,
+    sourceLanguage: "en",
+    targetLanguage: "zh-CN",
+    billedCharacters: null,
+    fileBytes: 1,
+    translatedAt: new Date(1700000000000).toISOString(),
+  });
+  await Storage.setItem(IMAGE_HISTORY_STORAGE_KEY, imageMarker);
+  const historyAccess: string[] = [];
+  const reader = {
+    getItem: async (key: string) => {
+      if (key === IMAGE_HISTORY_STORAGE_KEY) {
+        historyAccess.push(key);
+        throw new Error("history access denied");
+      }
+      return Storage.getItem(key);
+    },
+  };
+  const ctx: SyncEngineContext = {
+    account: ACCOUNT,
+    writer: WRITER,
+    sessionHandle: session.handle,
+    provider,
+    registry,
+    reader,
+    now: () => 1700000000000,
+  };
+  try {
+    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const prepared = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
+    await sendPreparedSyncUpload(provider, prepared.ledger);
+    const confirmed = await recoverSyncUpload(ctx, prepared.ledger);
+    if (confirmed.status !== "confirmed") throw new Error("initial upload must confirm");
+
+    const originalGet = Storage.getItem;
+    let secretReads = 0;
+    Storage.getItem = async (key: string) => {
+      if (key.startsWith(CREDENTIAL_KEY_PREFIX)) secretReads += 1;
+      return originalGet.call(Storage, key);
+    };
+    try {
+      const compared = await syncNow(ctx, confirmed.ledger);
+      expect(compared.status).toBe("up_to_date");
+    } finally {
+      Storage.getItem = originalGet;
+    }
+    expect(secretReads).toBe(0);
+    expect(historyAccess).toEqual([]);
+
+    const stored = provider.files.get(FILE_ID);
+    if (stored === undefined) throw new Error("stored head missing");
+    const plain = await openSync(
+      session.handle,
+      ACCOUNT,
+      FILE_ID,
+      new TextDecoder().decode(stored.bytes),
+    );
+    const decoded = await decodeSyncHead(new TextDecoder().decode(plain), registry);
+    const authenticatedPayload = JSON.stringify(decoded.payload);
+    expect(authenticatedPayload).not.toContain(quickMarker);
+    expect(authenticatedPayload).not.toContain(documentMarker);
+    expect(authenticatedPayload).not.toContain(imageMarker);
+  } finally {
+    await DocumentHistoryNative.clear();
+    await cleanupJournal();
+    await Storage.clear();
     await closeSession(session.handle);
     await cleanup();
   }
