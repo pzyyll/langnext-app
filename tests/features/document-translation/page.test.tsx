@@ -1,0 +1,998 @@
+import { expect, open, test, type App } from "nsh/test";
+import { GOOGLE_DETECTION_URL } from "../../../src/integrations/detect";
+import { LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY } from "../../../src/features/language-detection/preferences";
+import { DETECT_COLLECTION_STORAGE_KEY } from "../../../src/features/language-detection/store";
+import {
+  deepLCredentialStorageKey,
+  PRESETS_STORAGE_KEY,
+} from "../../../src/features/presets/store";
+import { DOCUMENT_PREFERENCES_STORAGE_KEY } from "../../../src/features/document-translation/preferences";
+
+const APP = "../../../App.tsx";
+const viewport = { width: 1040, height: 720, platform: "windows" as const };
+const PDF = Uint8Array.from([0x25, 0x50, 0x44, 0x46]);
+
+interface TestHistoryEntry {
+  id: string;
+  fileName: string;
+  savedPath: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  billedCharacters: number | null;
+  fileBytes: number;
+  translatedAt: string;
+}
+
+function testHistory(initial: TestHistoryEntry[] = []) {
+  const rows = [...initial];
+  return {
+    rows,
+    modules: {
+      "DocumentHistoryNative.listRecent": () => rows,
+      "DocumentHistoryNative.record": (entry: TestHistoryEntry) => {
+        rows.unshift(entry);
+      },
+      "DocumentHistoryNative.remove": (id: string) => {
+        const index = rows.findIndex((item) => item.id === id);
+        if (index >= 0) rows.splice(index, 1);
+      },
+      "DocumentHistoryNative.clear": () => {
+        rows.length = 0;
+      },
+    },
+  };
+}
+
+const ACCOUNT = {
+  id: "account",
+  name: "Work",
+  enabled: true,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  engine: { kind: "deepl", credentialRef: "account-ref", documentTranslationEnabled: true },
+};
+
+const GOOGLE_WEB = {
+  id: "web",
+  name: "Google Web",
+  enabled: true,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  engine: { kind: "google-web" },
+};
+
+const AI_PRESET = {
+  id: "ai",
+  name: "AI Translation",
+  enabled: true,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  engine: {
+    kind: "ai",
+    modelIds: ["m-1"],
+    templates: [
+      {
+        id: "ai-tpl-1",
+        name: "Default",
+        systemTemplate: "Translate from {{source_language}} to {{target_language}}.",
+        userTemplate: "{{text}}",
+      },
+    ],
+    defaultTemplateId: "ai-tpl-1",
+  },
+};
+
+function accountStorage() {
+  return {
+    "settings.language": "en",
+    [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [ACCOUNT] }),
+    [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+  };
+}
+
+function textPresetStorage() {
+  return {
+    "settings.language": "en",
+    [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [GOOGLE_WEB, AI_PRESET] }),
+  };
+}
+
+function documentUploads(app: App): number {
+  return app
+    .requests()
+    .filter((item) => item.method === "POST" && item.url.endsWith("/v2/document")).length;
+}
+
+function documentDownloads(app: App): number {
+  return app.requests().filter((item) => item.url.endsWith("/result")).length;
+}
+
+test("document page: without an account, start is absent and presets opens", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [] }),
+    },
+  });
+  // Launch opens the first rail destination, document translation itself.
+  expect(app.shows("id:document-page-header")).toBe(true);
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-open-presets");
+  expect(app.texts()).toContain("Set up a DeepL account");
+  expect(app.shows("id:document-start")).toBe(false);
+  await app.press("id:document-open-presets");
+  await app.waitFor("id:presets-section");
+});
+
+test("document page: a DeepL account with document translation off still unlocks the local route", async () => {
+  const textOnly = {
+    ...ACCOUNT,
+    engine: { kind: "deepl", credentialRef: "account-ref" },
+  };
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [textOnly] }),
+      [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  expect(app.shows("id:document-onboarding")).toBe(false);
+  expect(app.shows("id:document-route")).toBe(true);
+  expect(app.shows("id:document-quota")).toBe(false);
+  expect(app.shows("id:document-route-note")).toBe(false);
+  expect(app.shows("id:document-detection-note")).toBe(false);
+  expect(app.enabled("id:document-start")).toBe(false);
+  expect(documentUploads(app)).toBe(0);
+});
+
+test("document page: start is explicit, one job survives navigation, and save can be retried", async () => {
+  let polls = 0;
+  const savePaths: (string | null)[] = [null, "C:\\Out\\notes.en.pdf", "C:\\Out\\notes.en.pdf"];
+  const saveResults = ["failed", "saved"];
+  let savePath = 0;
+  let saveResult = 0;
+  const history = testHistory();
+  const phase = (status: string, billed?: number) => ({
+    headers: { "Retry-After": "0" },
+    body: { document_id: "doc-1", status, billed_characters: billed },
+  });
+
+  const app = await open(APP, {
+    ...viewport,
+    storage: accountStorage(),
+    modules: {
+      "langnext-native": {
+        ...history.modules,
+        "DocumentFilesNative.chooseSavePath": () => savePaths[savePath++] ?? null,
+        "DocumentFilesNative.writeDocument": () => ({
+          status: saveResults[saveResult++] ?? "failed",
+        }),
+        "AppPathsNative.openFolder": () => true,
+        "AppPathsNative.openFile": () => true,
+      },
+    },
+    network: {
+      "POST https://api-free.deepl.com/v2/document": () => ({
+        body: { document_id: "doc-1", document_key: "doc-key" },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-1": () => {
+        polls += 1;
+        if (polls === 1) return phase("queued");
+        if (polls === 2) return phase("translating");
+        return phase("done", 12);
+      },
+      "POST https://api-free.deepl.com/v2/document/doc-1/result": () => ({
+        headers: { "content-type": "application/pdf" },
+        body: "%PDF-1",
+      }),
+    },
+  });
+
+  expect(app.shows("id:document-page-header")).toBe(true);
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-preset");
+  expect(app.texts()).toContain("Drop or choose a document");
+  expect(app.texts()).toContain("Check quota");
+  expect(app.texts()).toContain("Automatic");
+  expect(app.texts()).not.toContain("PDF");
+  expect(app.shows("id:document-history-section")).toBe(false);
+
+  let rejected = false;
+  try {
+    await app.press("id:document-start");
+  } catch {
+    rejected = true;
+  }
+  expect(rejected).toBe(true);
+  expect(documentUploads(app)).toBe(0);
+
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[Work]");
+  await app.press("role:option[Work]");
+  await app.press("id:document-target");
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+  rejected = false;
+  try {
+    await app.press("id:document-start");
+  } catch {
+    rejected = true;
+  }
+  expect(rejected).toBe(true);
+
+  app.onPick(() => [{ name: "notes.pdf", type: "application/pdf", data: PDF }]);
+  await app.press("id:document-open");
+  await app.waitFor("text:notes.pdf");
+  expect(documentUploads(app)).toBe(0);
+
+  await app.press("id:document-start");
+  await app.waitFor("text:Ready");
+  expect(documentUploads(app)).toBe(1);
+  expect(documentDownloads(app)).toBe(1);
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-page");
+  await app.press("id:nav-document-translation");
+  await app.waitFor("text:Ready");
+  expect(documentUploads(app)).toBe(1);
+  expect(documentDownloads(app)).toBe(1);
+
+  await app.press("id:document-save");
+  await app.waitUntil(() => !app.texts().includes("Saving"));
+  expect(app.texts()).not.toContain("The file was not saved. Try Save as again.");
+  await app.press("id:document-save");
+  await app.waitFor("text:The file was not saved. Try Save as again.");
+  expect(documentUploads(app)).toBe(1);
+  expect(documentDownloads(app)).toBe(1);
+  await app.press("id:document-save");
+  await app.waitFor("text:Saved");
+  expect(app.texts()).toContain("1 document");
+  await app.press("id:document-open-folder");
+  await app.press("id:document-open-result");
+  await app.press("id:document-another");
+  await app.waitFor("text:Drop or choose a document");
+  expect(documentUploads(app)).toBe(1);
+});
+
+test("document page: a dropped file is shown and not uploaded", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: accountStorage(),
+    modules: {
+      "langnext-native": {
+        "DocumentFilesNative.readDocument": () => ({
+          status: "read",
+          name: "dropped.pdf",
+          bytes: PDF,
+        }),
+      },
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-drop");
+  await app.dropFiles("id:document-drop", ["file:///C:/Docs/dropped.pdf"]);
+  await app.waitFor("text:dropped.pdf");
+  expect(documentUploads(app)).toBe(0);
+});
+
+test("document page: quick DeepL setup creates a preset and unlocks the workspace", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-onboarding");
+  expect(app.texts()).not.toContain("PDF");
+  expect(app.shows("id:document-locked-hint")).toBe(false);
+  expect(app.shows("id:document-onboarding-steps")).toBe(false);
+
+  await app.press("id:document-setup-deepl");
+  await app.waitFor("id:document-setup-dialog");
+  await app.type("id:document-setup-key", "new-key:fx");
+  await app.press("id:document-setup-save");
+  await app.waitFor("id:document-workspace");
+  expect(app.texts()).toContain("Drop or choose a document");
+});
+
+test("document page: existing DeepL preset can be opted in directly from the dialog", async () => {
+  const offAccount = {
+    ...ACCOUNT,
+    engine: { kind: "deepl", credentialRef: "account-ref", documentTranslationEnabled: false },
+  };
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [offAccount] }),
+      [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-setup-deepl");
+  await app.press("id:document-setup-deepl");
+  await app.waitFor("id:document-setup-enable-submit");
+  await app.press("id:document-setup-enable-submit");
+  await app.waitFor("id:document-workspace");
+});
+
+test("document page: quota chip, language swap, PPTX drop, and post-save history clear work", async () => {
+  const pptxBytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04]);
+  let polls = 0;
+  const history = testHistory();
+  const app = await open(APP, {
+    ...viewport,
+    storage: accountStorage(),
+    modules: {
+      "langnext-native": {
+        ...history.modules,
+        "DocumentFilesNative.readDocument": () => ({
+          status: "read",
+          name: "deck.pptx",
+          bytes: pptxBytes,
+        }),
+        "DocumentFilesNative.chooseSavePath": () => "C:\\Out\\deck.zh.pptx",
+        "DocumentFilesNative.writeDocument": () => ({ status: "saved" }),
+        "AppPathsNative.openFolder": () => true,
+        "AppPathsNative.openFile": () => true,
+      },
+    },
+    network: {
+      "GET https://api-free.deepl.com/v2/usage": () => ({
+        body: { character_count: 50, character_limit: 50_000 },
+      }),
+      "POST https://api-free.deepl.com/v2/document": () => ({
+        body: { document_id: "doc-pptx", document_key: "doc-key" },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-pptx": () => {
+        polls += 1;
+        return polls === 1
+          ? { body: { document_id: "doc-pptx", status: "translating" } }
+          : { body: { document_id: "doc-pptx", status: "done", billed_characters: 420 } };
+      },
+      "POST https://api-free.deepl.com/v2/document/doc-pptx/result": () => ({
+        headers: {
+          "content-type":
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        },
+        body: "PK-out",
+      }),
+    },
+  });
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-quota");
+  expect(app.requests().some((item) => item.url.endsWith("/v2/usage"))).toBe(false);
+
+  await app.press("id:document-quota");
+  await app.waitFor("text:49,950 chars left");
+
+  await app.press("id:document-source");
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+  await app.press("id:document-target");
+  await app.waitFor("role:option[Chinese]");
+  await app.press("role:option[Chinese]");
+
+  await app.press("id:document-swap-languages");
+  expect(app.texts()).toContain("Chinese");
+  expect(app.texts()).toContain("English");
+  await app.press("id:document-swap-languages");
+
+  await app.dropFiles("id:document-drop", ["file:///C:/Docs/deck.pptx"]);
+  await app.waitFor("text:deck.pptx");
+  expect(app.texts()).toContain("PPTX");
+
+  await app.press("id:document-start");
+  await app.waitFor("text:Ready");
+  await app.press("id:document-save");
+  await app.waitFor("text:Saved");
+  expect(app.texts()).toContain("1 document");
+
+  await app.press("id:document-history-clear");
+  await app.waitUntil(() => !app.shows("id:document-history-section"));
+});
+
+test("document page: seeded history entry opens file, reveals folder, and removes cleanly", async () => {
+  const openedFiles: string[] = [];
+  const openedFolders: string[] = [];
+  const history = [
+    {
+      id: "hist-1",
+      fileName: "Quarterly.pdf",
+      savedPath: "C:\\Out\\Quarterly.zh.pdf",
+      sourceLanguage: "en",
+      targetLanguage: "zh",
+      billedCharacters: 18_420,
+      fileBytes: 4096,
+      translatedAt: "2026-12-10T03:00:00.000Z",
+    },
+  ];
+  const app = await open(APP, {
+    ...viewport,
+    storage: accountStorage(),
+    modules: {
+      "langnext-native": {
+        "DocumentHistoryNative.listRecent": () => history,
+        "DocumentHistoryNative.remove": (id: string) => {
+          const index = history.findIndex((item) => item.id === id);
+          if (index >= 0) history.splice(index, 1);
+        },
+        "DocumentHistoryNative.clear": () => {
+          history.length = 0;
+        },
+        "AppPathsNative.openFile": (path: string) => {
+          openedFiles.push(path);
+          return true;
+        },
+        "AppPathsNative.openFolder": (path: string) => {
+          openedFolders.push(path);
+          return true;
+        },
+      },
+    },
+  });
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-history-item-hist-1");
+  await app.press("id:document-history-open-hist-1");
+  expect(openedFiles).toEqual(["C:\\Out\\Quarterly.zh.pdf"]);
+
+  await app.press("id:document-history-menu-hist-1");
+  await app.waitFor("id:document-history-folder-hist-1");
+  await app.press("id:document-history-folder-hist-1");
+  expect(openedFolders).toEqual(["C:\\Out"]);
+
+  await app.press("id:document-history-menu-hist-1");
+  await app.waitFor("id:document-history-remove-hist-1");
+  await app.press("id:document-history-remove-hist-1");
+  await app.waitUntil(() => !app.shows("id:document-history-section"));
+});
+
+test("document page: auto target detects document language and resolves like Quick Translate", async () => {
+  const txtBytes = new TextEncoder().encode("Bonjour le monde");
+  let savedName = "";
+  const missingPrefApp = await open(APP, {
+    ...viewport,
+    storage: accountStorage(),
+    modules: {
+      "langnext-native": {
+        "DocumentFilesNative.readDocument": () => ({
+          status: "read",
+          name: "bonjour.txt",
+          bytes: txtBytes,
+        }),
+      },
+    },
+  });
+  await missingPrefApp.press("id:nav-document-translation");
+  await missingPrefApp.waitFor("id:document-drop");
+  await missingPrefApp.dropFiles("id:document-drop", ["file:///C:/Docs/bonjour.txt"]);
+  await missingPrefApp.waitFor("text:bonjour.txt");
+  await missingPrefApp.press("id:document-start");
+  await missingPrefApp.waitFor("id:document-failure");
+  expect(missingPrefApp.texts()).toContain(
+    "Set your primary language, or choose a concrete target language.",
+  );
+  expect(documentUploads(missingPrefApp)).toBe(0);
+
+  const autoApp = await open(APP, {
+    ...viewport,
+    storage: {
+      ...accountStorage(),
+      [DETECT_COLLECTION_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        order: ["google"],
+        channels: {
+          google: { enabled: true, configured: true, config: {}, credentialRef: null },
+        },
+      }),
+      [LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        nativeLanguage: "zh",
+        preferredTranslationLanguage: "en",
+      }),
+    },
+    modules: {
+      "langnext-native": {
+        ...testHistory().modules,
+        "DocumentFilesNative.readDocument": () => ({
+          status: "read",
+          name: "bonjour.txt",
+          bytes: txtBytes,
+        }),
+        "DocumentFilesNative.chooseSavePath": (suggested: string) => {
+          savedName = suggested;
+          return `C:\\Out\\${suggested}`;
+        },
+        "DocumentFilesNative.writeDocument": () => ({ status: "saved" }),
+      },
+    },
+    network: {
+      [`POST ${GOOGLE_DETECTION_URL}`]: () => ({
+        body: [["Bonjour le monde", "fr"]],
+      }),
+      "POST https://api-free.deepl.com/v2/document": () => ({
+        body: { document_id: "doc-auto", document_key: "key-auto" },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-auto": () => ({
+        body: { document_id: "doc-auto", status: "done", billed_characters: 16 },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-auto/result": () => ({
+        headers: { "content-type": "text/plain" },
+        body: "你好，世界",
+      }),
+    },
+  });
+
+  await autoApp.press("id:nav-document-translation");
+  await autoApp.waitFor("id:document-drop");
+  await autoApp.dropFiles("id:document-drop", ["file:///C:/Docs/bonjour.txt"]);
+  await autoApp.waitFor("text:bonjour.txt");
+  await autoApp.press("id:document-start");
+  await autoApp.waitFor("text:Ready");
+  expect(autoApp.texts()).toContain("Auto (French)");
+  expect(autoApp.texts()).toContain("Chinese");
+
+  await autoApp.press("id:document-save");
+  await autoApp.waitFor("text:Saved");
+  expect(savedName).toBe("bonjour.zh.txt");
+  expect(autoApp.texts()).toContain("French → Chinese · 16 chars · Just now");
+});
+
+test("document page: turning off DeepL document translation keeps the local workspace available", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: accountStorage(),
+    network: {
+      "GET https://api-free.deepl.com/v2/usage": () => ({
+        body: { character_count: 100, character_limit: 500_000 },
+      }),
+    },
+  });
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  expect(app.shows("id:document-preset")).toBe(true);
+
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-presets");
+  await app.press("id:preset-item-account");
+  await app.waitFor("id:preset-document-translation");
+  await app.press("id:preset-document-translation");
+  await app.press("id:preset-save");
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  expect(app.shows("id:document-onboarding")).toBe(false);
+  expect(app.shows("id:document-quota")).toBe(false);
+
+  await app.press("id:nav-integrations");
+  await app.press("id:preset-item-account");
+  await app.waitFor("id:preset-document-translation");
+  await app.press("id:preset-document-translation");
+  await app.press("id:preset-save");
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+});
+
+test("document page: compact dark zh-CN layout renders cleanly with reducedMotion", async () => {
+  const compactDark = {
+    width: 720,
+    height: 520,
+    platform: "windows" as const,
+    colorScheme: "dark" as const,
+    locale: "zh-CN",
+    reducedMotion: true,
+  };
+
+  const onboardingApp = await open(APP, {
+    ...compactDark,
+    storage: { "settings.language": "zh-CN" },
+  });
+  await onboardingApp.press("id:nav-document-translation");
+  await onboardingApp.waitFor("id:document-onboarding");
+  expect(onboardingApp.texts()).toContain("先设置 DeepL 账户");
+  expect(onboardingApp.texts()).not.toContain("PDF");
+
+  const workspaceApp = await open(APP, {
+    ...compactDark,
+    storage: {
+      ...accountStorage(),
+      "settings.language": "zh-CN",
+    },
+  });
+  await workspaceApp.press("id:nav-document-translation");
+  await workspaceApp.waitFor("id:document-workspace");
+  expect(workspaceApp.texts()).toContain("文档翻译 API");
+  expect(workspaceApp.texts()).toContain("查看额度");
+  expect(workspaceApp.texts()).toContain("自动");
+  expect(workspaceApp.shows("id:document-history-section")).toBe(false);
+});
+
+test("document page: onboarding and workspace align cleanly across light and dark themes", async () => {
+  const screenshotDir = process.env.LANGNEXT_VISUAL_DIR;
+  for (const theme of ["light", "dark"] as const) {
+    const onboarding = await open(APP, {
+      ...viewport,
+      storage: { "settings.language": "zh-CN", "settings.appearance": theme },
+    });
+    await onboarding.press("id:nav-document-translation");
+    await onboarding.waitFor("id:document-onboarding-card");
+
+    const header = onboarding.layout("id:document-page-header")!;
+    const onboardingCard = onboarding.layout("id:document-onboarding-card")!;
+    expect(onboardingCard.y).toBeGreaterThanOrEqual(header.y + header.height);
+    expect(onboardingCard.width).toBeLessThanOrEqual(viewport.width);
+    if (screenshotDir) {
+      await onboarding.screenshot(`${screenshotDir}/doc-onboarding-${theme}.png`);
+    }
+
+    const visualHistory = [
+      {
+        id: "vis-1",
+        fileName: "Q4_Product_Roadmap.pdf",
+        savedPath: "C:\\Out\\Q4_Product_Roadmap.zh.pdf",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+        billedCharacters: 18_420,
+        fileBytes: 245_760,
+        translatedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      },
+      {
+        id: "vis-2",
+        fileName: "API_Integration_Guide.docx",
+        savedPath: "C:\\Out\\API_Integration_Guide.zh.docx",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+        billedCharacters: 9_150,
+        fileBytes: 98_304,
+        translatedAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+      },
+    ];
+    const workspace = await open(APP, {
+      ...viewport,
+      storage: {
+        ...accountStorage(),
+        "settings.language": "zh-CN",
+        "settings.appearance": theme,
+      },
+      modules: {
+        "langnext-native": {
+          "DocumentHistoryNative.listRecent": () => visualHistory,
+        },
+      },
+      network: {
+        "GET https://api-free.deepl.com/v2/usage": () => ({
+          body: { character_count: 0, character_limit: 50_000 },
+        }),
+      },
+    });
+    await workspace.press("id:nav-document-translation");
+    await workspace.waitFor("id:document-history-item-vis-1");
+    await workspace.press("id:document-quota");
+    await workspace.waitFor("text:剩余额度 50,000 字符");
+
+    const pageBounds = workspace.layout("id:document-translation-page")!;
+    const preset = workspace.layout("id:document-preset")!;
+    const route = workspace.layout("id:document-route")!;
+    const quota = workspace.layout("id:document-quota")!;
+    const langs = workspace.layout("id:document-language-bar")!;
+    const card = workspace.layout("id:document-card")!;
+    const drop = workspace.layout("id:document-drop")!;
+    const history = workspace.layout("id:document-history-section")!;
+    expect(preset.x - pageBounds.x).toBe(24);
+    expect(card.x - pageBounds.x).toBe(24);
+    expect(route.x).toBeGreaterThanOrEqual(preset.x + preset.width);
+    expect(quota.x).toBeGreaterThanOrEqual(route.x + route.width);
+    expect(langs.x).toBeGreaterThanOrEqual(quota.x + quota.width);
+    expect(card.y).toBeGreaterThanOrEqual(langs.y + langs.height);
+    expect(drop.y).toBeGreaterThanOrEqual(card.y);
+    expect(history.y).toBeGreaterThanOrEqual(card.y + card.height);
+    if (screenshotDir) {
+      await workspace.screenshot(`${screenshotDir}/doc-workspace-${theme}.png`);
+    }
+  }
+});
+
+test("document page: text presets translate DOCX locally without DeepL and disclose route and body scope", async () => {
+  const docxBytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04]);
+  const renderedBytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x05]);
+  let savedName = "";
+  const savedHistory: Array<{ billedCharacters: number | null }> = [];
+  const app = await open(APP, {
+    ...viewport,
+    storage: textPresetStorage(),
+    modules: {
+      "langnext-native": {
+        "DocumentHistoryNative.listRecent": () => savedHistory,
+        "DocumentHistoryNative.record": (entry: { billedCharacters: number | null }) => {
+          savedHistory.unshift(entry);
+        },
+        "LocalDocumentNative.prepare": () => ({
+          status: "ready",
+          handle: 11,
+          segments: [{ id: "p1", text: "Hello document" }],
+        }),
+        "LocalDocumentNative.render": () => ({ status: "ready", bytes: renderedBytes }),
+        "LocalDocumentNative.release": () => {},
+        "DocumentFilesNative.chooseSavePath": (suggested: string) => {
+          savedName = suggested;
+          return `C:\\Out\\${suggested}`;
+        },
+        "DocumentFilesNative.writeDocument": () => ({ status: "saved" }),
+      },
+    },
+    network: {
+      "POST https://translate.googleapis.com/translate_a/t?client=gtx&sl=en&tl=zh-CN": () => ({
+        body: ["译文"],
+      }),
+    },
+  });
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  expect(app.shows("id:document-onboarding")).toBe(false);
+  expect(app.shows("id:document-quota")).toBe(false);
+  expect(app.shows("id:document-route")).toBe(true);
+
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[AI Translation]");
+  await app.press("role:option[Google Web]");
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  expect(app.accessibility("role:option[Document API]")).toBeNull();
+  await app.keyboard.press("escape");
+
+  await app.press("id:document-source");
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+  await app.press("id:document-target");
+  await app.waitFor("role:option[Chinese]");
+  await app.press("role:option[Chinese]");
+
+  app.onPick(() => [
+    {
+      name: "body.docx",
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      data: docxBytes,
+    },
+  ]);
+  await app.press("id:document-open");
+  await app.waitFor("text:body.docx");
+  expect(app.texts()).toContain(
+    "Only body text and table cells are translated. Headers, footers, comments, notes, fields, revisions, and drawing text stay unchanged.",
+  );
+  expect(documentUploads(app)).toBe(0);
+
+  await app.press("id:document-start");
+  await app.waitFor("text:Ready");
+  expect(
+    app
+      .requests()
+      .filter(
+        (item) =>
+          item.method === "POST" &&
+          item.url.startsWith("https://translate.googleapis.com/translate_a/t"),
+      ),
+  ).toHaveLength(1);
+  expect(documentUploads(app)).toBe(0);
+
+  await app.press("id:document-save");
+  await app.waitFor("text:Saved");
+  expect(savedName).toBe("body.zh.docx");
+  await app.waitUntil(() => savedHistory[0]?.billedCharacters === null);
+});
+
+test("document page: selecting a real Markdown file makes DeepL whole-file upload unavailable", async () => {
+  const markdownBytes = new TextEncoder().encode("# Heading\n\n[Link](https://example.com)\n");
+  const app = await open(APP, {
+    ...viewport,
+    storage: accountStorage(),
+  });
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  await app.press("role:option[Local parsing]");
+
+  app.onPick(() => [{ name: "real.md", type: "text/markdown", data: markdownBytes }]);
+  await app.press("id:document-open");
+  await app.waitFor("text:real.md");
+
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  const deeplRoute = app.accessibility("role:option[Document API]");
+  expect(deeplRoute === null || deeplRoute.disabled).toBe(true);
+  expect(documentUploads(app)).toBe(0);
+});
+
+test("document page: the saved preset, route, and language pair come back after a relaunch", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      ...accountStorage(),
+      [DOCUMENT_PREFERENCES_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        presetId: "account",
+        route: "local",
+        sourceLanguage: "ja",
+        targetLanguage: "th",
+      }),
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  // An available DeepL account would make the local route the non-default one.
+  expect(app.texts()).toContain("Local parsing");
+  expect(app.texts()).toContain("Work");
+  expect(app.texts()).toContain("Japanese");
+  expect(app.texts()).toContain("Thai");
+  expect(app.requests()).toHaveLength(0);
+});
+
+test("document page: toolbar picks are stored whole, keeping the other choices", async () => {
+  const personal = {
+    ...ACCOUNT,
+    id: "personal",
+    name: "Personal",
+    engine: { kind: "deepl", credentialRef: "personal-ref", documentTranslationEnabled: true },
+  };
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [ACCOUNT, personal] }),
+      [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+    },
+  });
+  const stored = () => JSON.parse(app.storage()[DOCUMENT_PREFERENCES_STORAGE_KEY] ?? "{}");
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[Personal]");
+  await app.press("role:option[Personal]");
+  await app.waitUntil(() => stored().presetId === "personal");
+
+  await app.press("id:document-target");
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+  await app.waitUntil(() => stored().targetLanguage === "en");
+
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  await app.press("role:option[Local parsing]");
+  await app.waitUntil(() => stored().route === "local");
+  expect(stored()).toEqual({
+    version: 1,
+    presetId: "personal",
+    route: "local",
+    sourceLanguage: "auto",
+    targetLanguage: "en",
+  });
+});
+
+test("document page: preset list stays complete and route options follow document-translation support", async () => {
+  const textOnlyDeepL = {
+    ...ACCOUNT,
+    id: "deepl-text-only",
+    name: "DeepL Text Only",
+    engine: { kind: "deepl", credentialRef: "text-ref", documentTranslationEnabled: false },
+  };
+  const app = await open(APP, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [ACCOUNT, textOnlyDeepL, GOOGLE_WEB, AI_PRESET],
+      }),
+      [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
+      [deepLCredentialStorageKey("text-ref")]: "text-key:fx",
+    },
+    modules: {
+      "langnext-native": {
+        ...testHistory().modules,
+        "DocumentFilesNative.chooseSavePath": () => "C:\\Out\\notes.en.pdf",
+        "DocumentFilesNative.writeDocument": () => ({ status: "saved" }),
+      },
+    },
+    network: {
+      "POST https://api-free.deepl.com/v2/document": () => ({
+        body: { document_id: "doc-mixed", document_key: "doc-key" },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-mixed": () => ({
+        body: { document_id: "doc-mixed", status: "done", billed_characters: 20 },
+      }),
+      "POST https://api-free.deepl.com/v2/document/doc-mixed/result": () => ({
+        headers: { "content-type": "application/pdf" },
+        body: "%PDF-1",
+      }),
+    },
+  });
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+
+  // All enabled presets stay visible in the preset selector even on Document API.
+  // Every channel leads with its icon beside its name, in the trigger and in its option.
+  expect(app.shows("id:document-preset >> id:document-preset-mark")).toBe(true);
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[Work]");
+  expect(app.accessibility("role:option[DeepL Text Only]")).not.toBeNull();
+  expect(app.accessibility("role:option[Google Web]")).not.toBeNull();
+  expect(app.accessibility("role:option[AI Translation]")).not.toBeNull();
+  expect(app.shows("role:option[Work] >> id:document-preset-option-mark-account")).toBe(true);
+  expect(app.shows("role:option[Google Web] >> id:document-preset-option-mark-web")).toBe(true);
+  expect(app.shows("role:option[AI Translation] >> id:document-preset-option-mark-ai")).toBe(true);
+  await app.keyboard.press("escape");
+
+  // Document-capable preset shows both Local parsing and Document API.
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Document API]");
+  expect(app.accessibility("role:option[Local parsing]")).not.toBeNull();
+  await app.keyboard.press("escape");
+
+  // Switching to Google Web moves to Local parsing with only 1 route option, while keeping all presets.
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[Google Web]");
+  await app.press("role:option[Google Web]");
+  await app.waitUntil(() => app.texts().includes("Local parsing"));
+  expect(app.shows("id:document-quota")).toBe(false);
+  expect(app.shows("id:document-setup-deepl")).toBe(false);
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  expect(app.accessibility("role:option[Document API]")).toBeNull();
+  await app.keyboard.press("escape");
+
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[DeepL Text Only]");
+  expect(app.accessibility("role:option[Work]")).not.toBeNull();
+  expect(app.accessibility("role:option[AI Translation]")).not.toBeNull();
+  await app.press("role:option[DeepL Text Only]");
+  await app.waitFor("id:document-setup-deepl");
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  expect(app.accessibility("role:option[Document API]")).toBeNull();
+  await app.keyboard.press("escape");
+
+  // Switching back to Work restores both options and Document API triggers the DeepL upload flow.
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[Work]");
+  await app.press("role:option[Work]");
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Document API]");
+  await app.press("role:option[Document API]");
+  await app.waitFor("id:document-quota");
+
+  await app.press("id:document-target");
+  await app.waitFor("role:option[English]");
+  await app.press("role:option[English]");
+
+  app.onPick(() => [{ name: "notes.pdf", type: "application/pdf", data: PDF }]);
+  await app.press("id:document-open");
+  await app.waitFor("text:notes.pdf");
+
+  await app.press("id:document-start");
+  await app.waitFor("text:Ready");
+  expect(documentUploads(app)).toBe(1);
+
+  // Switching a selected PDF to a non-document preset falls back to Local parsing and warns on format mismatch.
+  await app.press("id:document-another");
+  await app.waitFor("text:Drop or choose a document");
+  app.onPick(() => [{ name: "notes.pdf", type: "application/pdf", data: PDF }]);
+  await app.press("id:document-open");
+  await app.waitFor("text:notes.pdf");
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[AI Translation]");
+  await app.press("role:option[AI Translation]");
+  await app.waitFor("id:document-format-warning");
+  expect(app.texts()).toContain("Local parsing");
+  expect(app.enabled("id:document-start")).toBe(false);
+  expect(documentUploads(app)).toBe(1);
+});

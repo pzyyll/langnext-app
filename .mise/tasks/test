@@ -11,8 +11,8 @@ set -euo pipefail
 # one path or many — and pass every option through to each `nsh test` run.
 # Options may come before, between, or after the paths:
 #
-#   mise run test -- src/features/settings/capability-section.test.tsx
-#   mise run test -- src/features/settings src/modules/ai/runtime/client.test.ts
+#   mise run test -- tests/features/settings/capability-section.test.tsx
+#   mise run test -- tests/features/settings tests/modules/ai/runtime/client.test.ts
 #   mise run test -- --filter "capability detail"
 #   mise run test -- a.test.ts b.test.ts --target windows --filter "model editor"
 #

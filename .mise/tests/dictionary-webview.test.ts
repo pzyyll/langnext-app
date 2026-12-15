@@ -7,7 +7,7 @@ import {
 // Run through run-dictionary-webview.mjs: the gate needs WebView2 and a live listener.
 test("the inline fallback isolates dictionary scripts and refuses remote navigation", async () => {
   const app = await open(
-    "../../src/features/quick-translate/__tests__/dictionary-webview-app.tsx",
+    "../../tests/features/quick-translate/__tests__/dictionary-webview-app.tsx",
     {
       width: 900,
       height: 640,
@@ -36,7 +36,7 @@ test("the inline fallback isolates dictionary scripts and refuses remote navigat
 
 test("dictionary-resource-origin-isolation: refusals keep the entry and drawer scroll", async () => {
   const app = await open(
-    "../../src/features/quick-translate/__tests__/dictionary-resource-gate-app.tsx",
+    "../../tests/features/quick-translate/__tests__/dictionary-resource-gate-app.tsx",
     {
       width: 900,
       height: 640,
@@ -113,7 +113,7 @@ test("dictionary-resource-origin-isolation: refusals keep the entry and drawer s
 
 test("dictionary-resource-origin-isolation: loose assets resolve from the dictionary folder", async () => {
   const app = await open(
-    "../../src/features/quick-translate/__tests__/dictionary-loose-ownership-app.tsx",
+    "../../tests/features/quick-translate/__tests__/dictionary-loose-ownership-app.tsx",
     {
       width: 900,
       height: 640,
@@ -140,7 +140,7 @@ test("dictionary-resource-origin-isolation: loose assets resolve from the dictio
 
 test("a script-created pronunciation link sends audio instead of navigating", async () => {
   const app = await open(
-    "../../src/features/quick-translate/__tests__/dictionary-webview-app.tsx",
+    "../../tests/features/quick-translate/__tests__/dictionary-webview-app.tsx",
     {
       width: 900,
       height: 640,
@@ -160,7 +160,7 @@ test("a script-created pronunciation link sends audio instead of navigating", as
 
 test("a document at the 1.5 MiB budget still loads", async () => {
   const app = await open(
-    "../../src/features/quick-translate/__tests__/dictionary-webview-app.tsx",
+    "../../tests/features/quick-translate/__tests__/dictionary-webview-app.tsx",
     {
       width: 900,
       height: 640,
