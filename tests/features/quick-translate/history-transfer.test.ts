@@ -1,12 +1,20 @@
 import { expect, test } from "nsh/test";
 import { Storage } from "nsh";
 import { TranslationHistoryNative } from "langnext-native";
-import type { HistoryResult, HistorySnapshot } from "langnext-native";
+import type {
+  HistoryMergePreview,
+  HistoryMergeResult,
+  HistoryResult,
+  HistorySnapshot,
+} from "langnext-native";
 import {
   exportQuickHistory,
   inspectQuickHistoryFile,
+  mergeQuickHistory,
+  previewHistoryMerge,
   QuickHistoryTransferError,
 } from "../../../src/features/quick-translate/history-transfer";
+import { beginHistoryAction } from "../../../src/features/quick-translate/history";
 import { inspectFile } from "../../../src/features/configuration/files";
 import { sealFile } from "../../../src/platform/configuration-crypto";
 import type { ConfigurationFilePorts } from "../../../src/platform/configuration-files";
@@ -17,6 +25,14 @@ const PASSWORD = "history-test-password";
 
 interface NativeHistory {
   readMany(ids: string[]): Promise<HistorySnapshot[]>;
+  record(id: string, sourceText: string | null, result: HistoryResult): Promise<void>;
+  previewHistoryMerge(actions: HistorySnapshot[]): Promise<HistoryMergePreview>;
+  applyHistoryMerge(
+    actions: HistorySnapshot[],
+    digest: string,
+    acceptConflicts: boolean,
+    acceptDisplacement: boolean,
+  ): Promise<HistoryMergeResult>;
 }
 
 function nativeHistory(): NativeHistory {
@@ -261,4 +277,113 @@ test("history transfer: inspect rejects invalid language, duplicate field, missi
         exportQuickHistory({ ids: [ID_A], password: PASSWORD, ports: savingPorts([], "exists") }),
     ),
   ).rejects.toMatchObject({ code: "exists" });
+});
+
+test("history transfer: merge wrappers validate selection and forward exact consent flags and digest", async () => {
+  const native = nativeHistory();
+  const originalPreview = native.previewHistoryMerge;
+  const originalApply = native.applyHistoryMerge;
+  try {
+    const actions = validActions();
+    let previewArg: HistorySnapshot[] = [];
+    native.previewHistoryMerge = async (incoming) => {
+      previewArg = incoming;
+      return {
+        digest: "digest-1",
+        addedIds: [ID_B],
+        identicalIds: [ID_A],
+        conflictIds: [],
+        displaced: [],
+        localCount: 1,
+        retention: 30,
+      };
+    };
+    const preview = await previewHistoryMerge(actions);
+    expect(preview.digest).toBe("digest-1");
+    expect(previewArg).toEqual(actions);
+
+    const calls: unknown[][] = [];
+    native.applyHistoryMerge = async (...args) => {
+      calls.push(args);
+      return {
+        digest: "digest-1",
+        addedCount: 1,
+        identicalCount: 1,
+        conflictCount: 0,
+        displacedCount: 0,
+      };
+    };
+    const merged = await mergeQuickHistory(actions, { digest: "digest-1", acceptConflicts: true });
+    expect(merged.addedCount).toBe(1);
+    expect(calls[0]).toEqual([actions, "digest-1", true, false]);
+    await mergeQuickHistory(actions, { digest: "digest-1" });
+    expect(calls[1]).toEqual([actions, "digest-1", false, false]);
+
+    const invalid = validActions();
+    invalid[0]!.results[0]!.sourceLanguage = "xx";
+    let previewCalls = 0;
+    native.previewHistoryMerge = async () => {
+      previewCalls += 1;
+      return preview;
+    };
+    await expect(previewHistoryMerge(invalid)).rejects.toMatchObject({ code: "malformed_history" });
+    expect(previewCalls).toBe(0);
+
+    native.applyHistoryMerge = async () => {
+      throw new Error("stale_preview");
+    };
+    let stale: unknown;
+    try {
+      await mergeQuickHistory(actions, { digest: "old" });
+    } catch (error) {
+      stale = error;
+    }
+    expect(stale).toMatchObject({ code: "stale_preview" });
+    expect(stale instanceof QuickHistoryTransferError).toBe(true);
+  } finally {
+    native.previewHistoryMerge = originalPreview;
+    native.applyHistoryMerge = originalApply;
+  }
+});
+
+test("history transfer: merge waits behind a pending ordered history write", async () => {
+  const native = nativeHistory();
+  const originalRecord = native.record;
+  const originalApply = native.applyHistoryMerge;
+  let releaseRecord!: () => void;
+  const recordGate = new Promise<void>((resolve) => {
+    releaseRecord = resolve;
+  });
+  let recordStarted = false;
+  let applyCalls = 0;
+  try {
+    native.record = async () => {
+      recordStarted = true;
+      await recordGate;
+    };
+    native.applyHistoryMerge = async () => {
+      applyCalls += 1;
+      return {
+        digest: "digest-1",
+        addedCount: 0,
+        identicalCount: 2,
+        conflictCount: 0,
+        displacedCount: 0,
+      };
+    };
+    const record = beginHistoryAction("queued write");
+    record(result(0, "queued result", "Preset"));
+    for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    expect(recordStarted).toBe(true);
+    const pending = mergeQuickHistory(validActions(), { digest: "digest-1" });
+    for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    expect(applyCalls).toBe(0);
+    releaseRecord();
+    const merged = await pending;
+    expect(applyCalls).toBe(1);
+    expect(merged.identicalCount).toBe(2);
+  } finally {
+    native.record = originalRecord;
+    native.applyHistoryMerge = originalApply;
+  }
 });

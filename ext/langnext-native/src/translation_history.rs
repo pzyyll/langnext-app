@@ -1,9 +1,11 @@
 //! Local history of completed Quick Translate actions.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 
 use nsh_core::prelude::*;
 use rusqlite::{Connection, TransactionBehavior, params, params_from_iter};
+use sha2::{Digest, Sha256};
 
 use crate::database;
 
@@ -46,6 +48,28 @@ pub struct HistorySnapshot {
     pub results: Vec<HistoryResult>,
 }
 
+/// A read-only comparison against the current ordered local history. `digest` privately binds
+/// this exact ordered baseline, the exact incoming selection and its consequences.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct HistoryMergePreview {
+    pub digest: String,
+    pub added_ids: Vec<String>,
+    pub identical_ids: Vec<String>,
+    pub conflict_ids: Vec<String>,
+    pub displaced: Vec<HistorySummary>,
+    pub local_count: u32,
+    pub retention: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct HistoryMergeResult {
+    pub digest: String,
+    pub added_count: u32,
+    pub identical_count: u32,
+    pub conflict_count: u32,
+    pub displaced_count: u32,
+}
+
 /// Native operations for saved Quick Translate results.
 #[module]
 pub struct TranslationHistoryNative;
@@ -80,6 +104,50 @@ impl TranslationHistoryNative {
         result: HistoryResult,
     ) -> Result<(), String> {
         database::run(move |db| record(db, &id, source_text.as_deref(), &result)).await
+    }
+
+    /// Compares the validated incoming selection with the ordered local history in one read
+    /// transaction. It never writes and returns the digest required for approval.
+    pub async fn preview_history_merge(
+        actions: Vec<HistorySnapshot>,
+    ) -> Result<HistoryMergePreview, String> {
+        if !valid_merge_input(&actions) {
+            return Err("invalid_selection".to_owned());
+        }
+        database::run(move |db| {
+            let local = read_all_snapshots(db)?;
+            Ok(plan_history_merge(&local, &actions).preview)
+        })
+        .await
+    }
+
+    /// Re-reads the ordered baseline inside an immediate transaction, rejects a stale or
+    /// unconsented preview before any write, then inserts the new actions as one newest-first
+    /// group and verifies the final ordered snapshots before committing.
+    pub async fn apply_history_merge(
+        actions: Vec<HistorySnapshot>,
+        digest: String,
+        accept_conflicts: bool,
+        accept_displacement: bool,
+    ) -> Result<HistoryMergeResult, String> {
+        if !valid_merge_input(&actions) {
+            return Err("invalid_selection".to_owned());
+        }
+        match database::run(move |db| {
+            apply_history_merge_in(db, &actions, &digest, accept_conflicts, accept_displacement)
+        })
+        .await?
+        {
+            MergeApplyInternal::Applied(result) => Ok(result),
+            MergeApplyInternal::Stale => Err("stale_preview".to_owned()),
+            MergeApplyInternal::ConflictConsentRequired => {
+                Err("conflict_consent_required".to_owned())
+            }
+            MergeApplyInternal::DisplacementConsentRequired => {
+                Err("displacement_consent_required".to_owned())
+            }
+            MergeApplyInternal::VerificationFailed => Err("merge_verification_failed".to_owned()),
+        }
     }
 }
 
@@ -309,6 +377,218 @@ fn read_many(db: &mut Connection, ids: &[String]) -> rusqlite::Result<ReadManyOu
     }
     tx.commit()?;
     Ok(ReadManyOutcome::Snapshots(snapshots))
+}
+
+#[derive(Debug)]
+struct HistoryMergePlan {
+    preview: HistoryMergePreview,
+    added: Vec<HistorySnapshot>,
+}
+
+#[derive(Debug)]
+enum MergeApplyInternal {
+    Applied(HistoryMergeResult),
+    Stale,
+    ConflictConsentRequired,
+    DisplacementConsentRequired,
+    VerificationFailed,
+}
+
+fn valid_merge_input(actions: &[HistorySnapshot]) -> bool {
+    if actions.is_empty() || actions.len() > RETENTION_COUNT as usize {
+        return false;
+    }
+    let mut ids = HashSet::new();
+    for action in actions {
+        if action.id.trim().is_empty()
+            || !ids.insert(action.id.as_str())
+            || action.results.is_empty()
+        {
+            return false;
+        }
+        let mut previous_position: Option<u32> = None;
+        for result in &action.results {
+            if result.source_language.trim().is_empty() || result.target_language.trim().is_empty()
+            {
+                return false;
+            }
+            if let Some(previous) = previous_position
+                && result.position <= previous
+            {
+                return false;
+            }
+            previous_position = Some(result.position);
+        }
+    }
+    true
+}
+
+fn hash_part(hasher: &mut Sha256, text: &str) {
+    hasher.update((text.len() as u64).to_be_bytes());
+    hasher.update(text.as_bytes());
+}
+
+fn hash_snapshot(hasher: &mut Sha256, snapshot: &HistorySnapshot) {
+    hash_part(hasher, &snapshot.id);
+    hash_part(hasher, &snapshot.source_text);
+    hasher.update((snapshot.results.len() as u64).to_be_bytes());
+    for result in &snapshot.results {
+        hasher.update(result.position.to_be_bytes());
+        hash_part(hasher, &result.preset_name);
+        hash_part(hasher, &result.source_language);
+        hash_part(hasher, &result.target_language);
+        hash_part(hasher, &result.text);
+    }
+}
+
+/// Private binding over the ordered baseline and exact incoming selection. Equality of the
+/// digest therefore implies equality of every field and of the ordered consequences.
+fn merge_digest(local: &[HistorySnapshot], incoming: &[HistorySnapshot]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"langnext.quickHistory.merge:1");
+    hasher.update((local.len() as u64).to_be_bytes());
+    for snapshot in local {
+        hash_snapshot(&mut hasher, snapshot);
+    }
+    hasher.update((incoming.len() as u64).to_be_bytes());
+    for snapshot in incoming {
+        hash_snapshot(&mut hasher, snapshot);
+    }
+    let mut digest = String::with_capacity(64);
+    for byte in hasher.finalize() {
+        let _ = write!(&mut digest, "{byte:02x}");
+    }
+    digest
+}
+
+fn read_all_snapshots(db: &Connection) -> rusqlite::Result<Vec<HistorySnapshot>> {
+    let mut query = db.prepare("SELECT id FROM translation_history ORDER BY sequence DESC")?;
+    let ids: Vec<String> = query
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    drop(query);
+    let mut snapshots = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(snapshot) = read(db, &id)? {
+            snapshots.push(snapshot);
+        }
+    }
+    Ok(snapshots)
+}
+
+fn plan_history_merge(local: &[HistorySnapshot], incoming: &[HistorySnapshot]) -> HistoryMergePlan {
+    let local_by_id: HashMap<&str, &HistorySnapshot> = local
+        .iter()
+        .map(|snapshot| (snapshot.id.as_str(), snapshot))
+        .collect();
+    let mut added = Vec::new();
+    let mut identical_ids = Vec::new();
+    let mut conflict_ids = Vec::new();
+    for action in incoming {
+        match local_by_id.get(action.id.as_str()) {
+            None => added.push(action.clone()),
+            Some(existing) if *existing == action => identical_ids.push(action.id.clone()),
+            Some(_) => conflict_ids.push(action.id.clone()),
+        }
+    }
+    let overflow = (local.len() + added.len()).saturating_sub(RETENTION_COUNT as usize);
+    let displaced: Vec<HistorySummary> = local
+        .iter()
+        .rev()
+        .take(overflow)
+        .map(|snapshot| HistorySummary {
+            id: snapshot.id.clone(),
+            preview: preview(&snapshot.source_text),
+        })
+        .collect();
+    let preview = HistoryMergePreview {
+        digest: merge_digest(local, incoming),
+        added_ids: added.iter().map(|snapshot| snapshot.id.clone()).collect(),
+        identical_ids,
+        conflict_ids,
+        displaced,
+        local_count: local.len() as u32,
+        retention: RETENTION_COUNT,
+    };
+    HistoryMergePlan { preview, added }
+}
+
+fn apply_history_merge_in(
+    db: &mut Connection,
+    incoming: &[HistorySnapshot],
+    expected_digest: &str,
+    accept_conflicts: bool,
+    accept_displacement: bool,
+) -> rusqlite::Result<MergeApplyInternal> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let local = read_all_snapshots(&tx)?;
+    let plan = plan_history_merge(&local, incoming);
+    if plan.preview.digest != expected_digest {
+        return Ok(MergeApplyInternal::Stale);
+    }
+    if !plan.preview.conflict_ids.is_empty() && !accept_conflicts {
+        return Ok(MergeApplyInternal::ConflictConsentRequired);
+    }
+    if !plan.preview.displaced.is_empty() && !accept_displacement {
+        return Ok(MergeApplyInternal::DisplacementConsentRequired);
+    }
+
+    let displaced_ids: HashSet<&str> = plan
+        .preview
+        .displaced
+        .iter()
+        .map(|summary| summary.id.as_str())
+        .collect();
+    let mut expected: Vec<HistorySnapshot> = plan.added.clone();
+    expected.extend(
+        local
+            .iter()
+            .filter(|snapshot| !displaced_ids.contains(snapshot.id.as_str()))
+            .cloned(),
+    );
+
+    // Remove only the confirmed oldest entries; cascading foreign keys remove their cards.
+    for summary in &plan.preview.displaced {
+        tx.execute(
+            "DELETE FROM translation_history WHERE id = ?1",
+            params![summary.id],
+        )?;
+    }
+    // Insert oldest incoming first so the highest local sequence is the first incoming action.
+    for action in plan.added.iter().rev() {
+        tx.execute(
+            "INSERT INTO translation_history (id, source_text, preview) VALUES (?1, ?2, ?3)",
+            params![action.id, action.source_text, preview(&action.source_text)],
+        )?;
+        let sequence = tx.last_insert_rowid();
+        for result in &action.results {
+            tx.execute(
+                "INSERT INTO translation_history_result
+                     (history_sequence, position, preset_name, source_language, target_language, translated_text)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    sequence,
+                    result.position,
+                    result.preset_name,
+                    result.source_language,
+                    result.target_language,
+                    result.text
+                ],
+            )?;
+        }
+    }
+    let after = read_all_snapshots(&tx)?;
+    if after != expected {
+        return Ok(MergeApplyInternal::VerificationFailed);
+    }
+    tx.commit()?;
+    Ok(MergeApplyInternal::Applied(HistoryMergeResult {
+        digest: plan.preview.digest,
+        added_count: plan.added.len() as u32,
+        identical_count: plan.preview.identical_ids.len() as u32,
+        conflict_count: plan.preview.conflict_ids.len() as u32,
+        displaced_count: plan.preview.displaced.len() as u32,
+    }))
 }
 
 #[cfg(test)]
@@ -580,5 +860,192 @@ mod tests {
         record(&mut db, "kept", None, &result(1, "late")).unwrap();
         assert_eq!(read_many_ids(&mut db, &["kept"]), ReadManyOutcome::Missing);
         assert_eq!(table_counts(&db), retained);
+    }
+
+    fn merge_snapshot(id: &str, text: &str) -> HistorySnapshot {
+        HistorySnapshot {
+            id: id.into(),
+            source_text: format!("source {text}"),
+            results: vec![result(0, text)],
+        }
+    }
+
+    fn ids_of(snapshots: &[HistorySnapshot]) -> Vec<&str> {
+        snapshots
+            .iter()
+            .map(|snapshot| snapshot.id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn merge_preview_is_stale_after_late_card_and_fresh_approval_inserts_new_group_first() {
+        let dir = TestDir::new();
+        let mut db = database::open_at(&dir.0).unwrap();
+        record(&mut db, "older", Some("Older"), &result(0, "old")).unwrap();
+        record(&mut db, "newer", Some("Newer"), &result(0, "new")).unwrap();
+        let local = read_all_snapshots(&db).unwrap();
+        assert_eq!(ids_of(&local), vec!["newer", "older"]);
+        let incoming = vec![
+            merge_snapshot("added-newest", "newest"),
+            merge_snapshot("added-older", "older"),
+            local[0].clone(),
+        ];
+        let preview = plan_history_merge(&local, &incoming).preview;
+        assert_eq!(preview.added_ids, vec!["added-newest", "added-older"]);
+        assert_eq!(preview.identical_ids, vec!["newer"]);
+        assert!(preview.conflict_ids.is_empty());
+        assert_eq!(preview.local_count, 2);
+        assert_eq!(preview.retention, RETENTION_COUNT);
+        assert!(preview.displaced.is_empty());
+        assert_eq!(preview.digest.len(), 64);
+
+        let before_late = table_counts(&db);
+        record(&mut db, "newer", None, &result(1, "late card")).unwrap();
+        let after_late = table_counts(&db);
+        assert!(matches!(
+            apply_history_merge_in(&mut db, &incoming, &preview.digest, false, false).unwrap(),
+            MergeApplyInternal::Stale
+        ));
+        assert_eq!(table_counts(&db), after_late);
+        assert!(read(&db, "added-newest").unwrap().is_none());
+        assert!(before_late != after_late);
+
+        let fresh = plan_history_merge(&read_all_snapshots(&db).unwrap(), &incoming).preview;
+        assert_ne!(fresh.digest, preview.digest);
+        assert_eq!(fresh.conflict_ids, vec!["newer"]);
+        let applied =
+            apply_history_merge_in(&mut db, &incoming, &fresh.digest, true, false).unwrap();
+        match applied {
+            MergeApplyInternal::Applied(result) => {
+                assert_eq!(result.added_count, 2);
+                assert_eq!(result.identical_count, 0);
+                assert_eq!(result.conflict_count, 1);
+            }
+            other => panic!("expected applied, got {other:?}"),
+        }
+        let after = read_all_snapshots(&db).unwrap();
+        assert_eq!(
+            ids_of(&after),
+            vec!["added-newest", "added-older", "newer", "older"]
+        );
+        assert_eq!(after[2].results.len(), 2);
+        assert_eq!(after[2].results[1].text, "late card");
+
+        // All-identical selection: every action is recognised, nothing is written.
+        let duplicate = plan_history_merge(&after, &after).preview;
+        assert!(duplicate.added_ids.is_empty());
+        assert_eq!(duplicate.identical_ids.len(), 4);
+        let before_duplicate = table_counts(&db);
+        match apply_history_merge_in(&mut db, &after, &duplicate.digest, false, false).unwrap() {
+            MergeApplyInternal::Applied(result) => assert_eq!(result.added_count, 0),
+            other => panic!("expected applied, got {other:?}"),
+        }
+        assert_eq!(table_counts(&db), before_duplicate);
+    }
+
+    #[test]
+    fn full_history_requires_conflict_and_displacement_consent_and_keeps_conflicts() {
+        let dir = TestDir::new();
+        let mut db = database::open_at(&dir.0).unwrap();
+        for n in 0..RETENTION_COUNT {
+            record(
+                &mut db,
+                &format!("a{n}"),
+                Some("source"),
+                &result(0, &format!("text {n}")),
+            )
+            .unwrap();
+        }
+        db.execute(
+            "INSERT INTO document_translation_history
+             (id, file_name, saved_path, source_language, target_language, billed_characters, file_bytes, translated_at)
+             VALUES ('doc-unchanged', 'a.txt', 'C:/x/a.txt', 'en', 'zh', NULL, 10, '2026-01-01T00:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+        let local = read_all_snapshots(&db).unwrap();
+        assert_eq!(local.len(), RETENTION_COUNT as usize);
+        assert_eq!(local[0].id, "a29");
+        assert_eq!(local[29].id, "a0");
+        let mut conflicting = local[0].clone();
+        conflicting.results[0].text = "incoming changed text".into();
+        let new_action = merge_snapshot("n-new", "new text");
+        let incoming = vec![new_action.clone(), conflicting];
+        let preview = plan_history_merge(&local, &incoming).preview;
+        assert_eq!(preview.added_ids, vec!["n-new"]);
+        assert_eq!(preview.conflict_ids, vec!["a29"]);
+        assert_eq!(preview.displaced.len(), 1);
+        assert_eq!(preview.displaced[0].id, "a0");
+        assert_eq!(preview.local_count, RETENTION_COUNT);
+        let before = table_counts(&db);
+        assert!(matches!(
+            apply_history_merge_in(&mut db, &incoming, &preview.digest, false, false).unwrap(),
+            MergeApplyInternal::ConflictConsentRequired
+        ));
+        assert_eq!(table_counts(&db), before);
+        assert!(matches!(
+            apply_history_merge_in(&mut db, &incoming, &preview.digest, true, false).unwrap(),
+            MergeApplyInternal::DisplacementConsentRequired
+        ));
+        assert_eq!(table_counts(&db), before);
+        match apply_history_merge_in(&mut db, &incoming, &preview.digest, true, true).unwrap() {
+            MergeApplyInternal::Applied(result) => {
+                assert_eq!(result.added_count, 1);
+                assert_eq!(result.conflict_count, 1);
+                assert_eq!(result.displaced_count, 1);
+                assert_eq!(result.digest, preview.digest);
+            }
+            other => panic!("expected applied, got {other:?}"),
+        }
+        let after = read_all_snapshots(&db).unwrap();
+        let after_ids = ids_of(&after);
+        assert_eq!(after_ids.len(), RETENTION_COUNT as usize);
+        assert_eq!(after_ids[0], "n-new");
+        assert_eq!(after_ids[1], "a29");
+        assert_eq!(after_ids.last().copied(), Some("a1"));
+        assert_eq!(after[1], local[0]);
+        assert_eq!(after[0], new_action);
+        let documents: i64 = db
+            .query_row(
+                "SELECT count(*) FROM document_translation_history WHERE id = 'doc-unchanged'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(documents, 1);
+    }
+
+    #[test]
+    fn merge_failure_after_inserting_a_parent_rolls_back_the_whole_merge() {
+        let dir = TestDir::new();
+        let mut db = database::open_at(&dir.0).unwrap();
+        record(&mut db, "a", Some("A"), &result(0, "a text")).unwrap();
+        record(&mut db, "b", Some("B"), &result(0, "b text")).unwrap();
+        let before = read_all_snapshots(&db).unwrap();
+        let incoming = vec![merge_snapshot("new-one", "new card")];
+        let preview = plan_history_merge(&before, &incoming).preview;
+        db.execute_batch(
+            "CREATE TRIGGER refuse_merge_result BEFORE INSERT ON translation_history_result
+             BEGIN SELECT RAISE(ABORT, 'injected merge failure'); END;",
+        )
+        .unwrap();
+        let counts_before = table_counts(&db);
+        let failed = apply_history_merge_in(&mut db, &incoming, &preview.digest, false, false);
+        assert!(failed.is_err());
+        assert_eq!(table_counts(&db), counts_before);
+        assert_eq!(read_all_snapshots(&db).unwrap(), before);
+        assert!(read(&db, "new-one").unwrap().is_none());
+        db.execute_batch("DROP TRIGGER refuse_merge_result;")
+            .unwrap();
+
+        // The rolled-back transaction left the same baseline and digest valid for a retry.
+        match apply_history_merge_in(&mut db, &incoming, &preview.digest, false, false).unwrap() {
+            MergeApplyInternal::Applied(result) => assert_eq!(result.added_count, 1),
+            other => panic!("expected applied, got {other:?}"),
+        }
+        assert_eq!(
+            ids_of(&read_all_snapshots(&db).unwrap()),
+            vec!["new-one", "b", "a"]
+        );
     }
 }

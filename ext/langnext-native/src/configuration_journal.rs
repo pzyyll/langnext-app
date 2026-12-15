@@ -228,10 +228,10 @@ mod tests {
             load_at(dir.path()).unwrap().unwrap().envelope,
             "ciphertext-2"
         );
-        assert_eq!(clear_at(dir.path(), OTHER).unwrap(), false);
-        assert_eq!(clear_at(dir.path(), ID).unwrap(), true);
+        assert!(!clear_at(dir.path(), OTHER).unwrap());
+        assert!(clear_at(dir.path(), ID).unwrap());
         assert!(load_at(dir.path()).unwrap().is_none());
-        assert_eq!(clear_at(dir.path(), ID).unwrap(), false);
+        assert!(!clear_at(dir.path(), ID).unwrap());
     }
 
     #[test]

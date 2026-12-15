@@ -1,4 +1,5 @@
-import type { HistorySnapshot } from "langnext-native";
+import { TranslationHistoryNative } from "langnext-native";
+import type { HistoryMergePreview, HistoryMergeResult, HistorySnapshot } from "langnext-native";
 import { isLanguageId } from "../../framework/languages";
 import {
   ConfigurationCryptoError,
@@ -10,7 +11,12 @@ import {
   configurationFilePorts,
   type ConfigurationFilePorts,
 } from "../../platform/configuration-files";
-import { QUICK_HISTORY_MAX_BYTES, QUICK_HISTORY_RETENTION, readQuickHistory } from "./history";
+import {
+  QUICK_HISTORY_MAX_BYTES,
+  QUICK_HISTORY_RETENTION,
+  readQuickHistory,
+  runSerializedHistoryWrite,
+} from "./history";
 import { ConfigurationJsonNative } from "langnext-native";
 
 export class QuickHistoryTransferError extends Error {
@@ -260,4 +266,60 @@ export async function inspectQuickHistoryFile(
     malformed();
   }
   return { actions: parseHistoryEnvelope(plainText) };
+}
+
+function nativeHistoryError(error: unknown): QuickHistoryTransferError {
+  if (error instanceof QuickHistoryTransferError) return error;
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return new QuickHistoryTransferError(message.trim() || "merge_failed");
+}
+
+/**
+ * Compares only the validated selection against the current ordered local history without
+ * writing. `digest` is a private binding over that baseline and exact incoming selection;
+ * pass it back with the same selection to confirm. Full result fields and gaps are compared.
+ */
+export async function previewHistoryMerge(
+  actions: readonly HistorySnapshot[],
+): Promise<HistoryMergePreview> {
+  const validated = validateSnapshots(actions);
+  try {
+    return await TranslationHistoryNative.previewHistoryMerge(validated);
+  } catch (error) {
+    throw nativeHistoryError(error);
+  }
+}
+
+export interface MergeQuickHistoryOptions {
+  /** Digest returned by the preview for exactly this validated selection and baseline. */
+  digest: string;
+  /** Acknowledges that conflicting same-ID local actions are kept and skipped. */
+  acceptConflicts?: boolean;
+  /** Acknowledges removing the exact oldest actions listed by the preview. */
+  acceptDisplacement?: boolean;
+}
+
+/**
+ * Applies the confirmed history merge behind the existing ordered history write queue. The
+ * native owner re-reads the baseline in an immediate SQLite transaction and rejects a stale
+ * preview before its first write; new actions are inserted oldest incoming first as one
+ * newest-first group. This never touches configuration or uses the recovery journal.
+ */
+export async function mergeQuickHistory(
+  actions: readonly HistorySnapshot[],
+  options: MergeQuickHistoryOptions,
+): Promise<HistoryMergeResult> {
+  const validated = validateSnapshots(actions);
+  return runSerializedHistoryWrite(async () => {
+    try {
+      return await TranslationHistoryNative.applyHistoryMerge(
+        validated,
+        options.digest,
+        options.acceptConflicts === true,
+        options.acceptDisplacement === true,
+      );
+    } catch (error) {
+      throw nativeHistoryError(error);
+    }
+  });
 }

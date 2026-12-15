@@ -49,6 +49,19 @@ export async function listRecentHistory() {
   return TranslationHistoryNative.listRecent();
 }
 
+/**
+ * Runs one whole history mutation after every earlier submitted history write. The caller's
+ * failure is returned unchanged while later work still waits behind a resolved queue.
+ */
+export function runSerializedHistoryWrite<T>(operation: () => Promise<T>): Promise<T> {
+  const run = writes.then(operation);
+  writes = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
 export function readHistory(id: string) {
   return TranslationHistoryNative.read(id);
 }
