@@ -6,6 +6,7 @@ pub mod agent_database;
 pub mod app_paths;
 pub mod configuration_crypto;
 pub mod configuration_files;
+pub mod configuration_journal;
 pub mod configuration_json;
 mod database;
 pub mod dictionary;
@@ -37,6 +38,7 @@ fn native(registry: &mut Registry) {
     registry.module::<configuration_crypto::ConfigurationCryptoNative>();
     registry.module::<configuration_files::ConfigurationFilesNative>();
     registry.module::<configuration_json::ConfigurationJsonNative>();
+    registry.module::<configuration_journal::ConfigurationJournalNative>();
     registry.module::<dictionary::DictionaryNative>();
     registry.module::<document_files::DocumentFilesNative>();
     registry.module::<document_history::DocumentHistoryNative>();

@@ -22,6 +22,10 @@ import { loadTransparency } from "../features/settings/transparency";
 import { cleanupTtsPlaybackFiles } from "../features/tts/playback";
 import { ttsChannels } from "../features/tts/store";
 import { createLogger, logFile } from "../services/log";
+import {
+  ConfigurationRecoveryError,
+  recoverConfigurationJournal,
+} from "../features/configuration/recovery";
 import type { IntegrationRegistry } from "../framework/integrations";
 import { wordbookDestinations } from "../features/wordbook/destinations";
 import { initializeIntegrations } from "./integrations-setup";
@@ -49,6 +53,10 @@ async function startWork(options: StartAppOptions) {
     await loadLogLevel();
     log.info(`Started on ${platform.os}; logs go to ${logFile() ?? "the platform's log"}`);
     initializeIntegrations(options.registerIntegrations);
+    const recovery = await recoverConfigurationJournal();
+    if (recovery.status === "blocked") {
+      throw new ConfigurationRecoveryError(recovery.code);
+    }
     try {
       await cleanupTtsPlaybackFiles();
     } catch {
