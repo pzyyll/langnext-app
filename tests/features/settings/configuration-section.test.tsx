@@ -44,6 +44,26 @@ test("settings transfer section: opens from the rail and shows configuration tra
   }
 });
 
+test("settings transfer section: shows a separate Quick Translate history card with export and merge actions", async () => {
+  await cleanupJournal();
+  const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
+  try {
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-transfer");
+    await app.waitFor("id:settings-transfer-history-card");
+    expect(app.shows("id:settings-transfer-history-export")).toBe(true);
+    expect(app.shows("id:settings-transfer-history-import")).toBe(true);
+    expect(app.texts()).toContain("Quick Translate history");
+    expect(app.texts().join(" ")).toContain("cannot be undone by configuration undo");
+    await app.press("id:settings-transfer-history-import");
+    expect(app.shows("id:settings-transfer-history-import-password")).toBe(true);
+  } finally {
+    await cleanupJournal();
+  }
+});
+
+
 test("settings transfer section: cancel leaves the journal untouched and a second attempt confirms a staged replacement", async () => {
   await cleanupJournal();
   const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());

@@ -128,6 +128,30 @@ settings:
     error:
       passwordRequired: Enter a password first.
       failed: Could not complete the transfer. Check the file and available storage, then try again.
+    history:
+      title: Quick Translate history
+      description: Export selected Quick Translate actions or merge an encrypted history file. History stays on this device and is not part of configuration.
+      localNote: History merges apply immediately, are final, and cannot be undone by configuration undo.
+      export: Export history
+      import: Merge history
+      exportTitle: Export Quick Translate history
+      importTitle: Merge Quick Translate history
+      selectionHint: Select the actions to include. Only completed actions are exported with all their result cards.
+      selectionCount: "%{count} actions selected"
+      previewCounts: "%{added} added, %{identical} identical, %{conflicts} conflicting, %{displaced} displaced"
+      conflictList: "Same-ID conflicts (kept locally): %{ids}"
+      displacedList: "Oldest local actions that would be removed: %{items}"
+      acceptConflicts: Skip conflicting incoming actions and keep the local actions
+      acceptDisplacement: Remove the listed oldest local actions to make room
+      notice:
+        exported: "Exported %{count} Quick Translate actions."
+        merged: "History merged: %{added} added, %{identical} identical, %{conflicts} conflicts, %{displaced} displaced."
+      error:
+        selectAction: Select at least one action first.
+        conflictConsent: Acknowledge the same-ID conflicts before merging.
+        displacementConsent: Acknowledge the displaced actions before merging.
+        stale: The history changed after the preview. Review it again before merging.
+        failed: Could not complete the history transfer. Check the file and available storage, then try again.
   capabilities:
     addChannel: Add Channel
     priorityHint: Enabled channels run in order from top to bottom. Later ones act as backups.

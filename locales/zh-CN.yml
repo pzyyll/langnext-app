@@ -128,6 +128,30 @@ settings:
     error:
       passwordRequired: 请先输入密码。
       failed: 无法完成传输。请检查文件和可用存储后重试。
+    history:
+      title: 快捷翻译历史
+      description: 导出选中的快捷翻译记录，或合并一个加密的历史文件。历史仅保留在此设备，不属于配置。
+      localNote: 历史合并会立即生效且不可撤销，也不属于配置撤销的范围。
+      export: 导出历史
+      import: 合并历史
+      exportTitle: 导出快捷翻译历史
+      importTitle: 合并快捷翻译历史
+      selectionHint: 选择要包含的记录。只有已完成的记录会连同全部结果卡片一起导出。
+      selectionCount: "已选择 %{count} 条记录"
+      previewCounts: "新增 %{added}，相同 %{identical}，冲突 %{conflicts}，被替换 %{displaced}"
+      conflictList: "同 ID 冲突（保留本地）：%{ids}"
+      displacedList: "将移除的最早本地记录：%{items}"
+      acceptConflicts: 跳过冲突的传入记录并保留本地记录
+      acceptDisplacement: 移除列出的最早本地记录以腾出空间
+      notice:
+        exported: "已导出 %{count} 条快捷翻译记录。"
+        merged: "历史已合并：新增 %{added}，相同 %{identical}，冲突 %{conflicts}，被替换 %{displaced}。"
+      error:
+        selectAction: 请先至少选择一条记录。
+        conflictConsent: 合并前请确认同 ID 冲突的处理方式。
+        displacementConsent: 合并前请确认被移除的记录。
+        stale: 预览后历史已更改，请重新查看后再合并。
+        failed: 无法完成历史传输。请检查文件和可用存储后重试。
   capabilities:
     addChannel: 添加渠道
     priorityHint: 已启用的渠道按从上到下的顺序使用，其余作为备用。

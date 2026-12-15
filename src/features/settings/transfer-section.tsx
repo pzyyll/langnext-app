@@ -13,6 +13,14 @@ import { previewReplacement, type ReplacementPreview } from "../configuration/re
 import { stageConfigurationReplacement } from "../configuration/replacement-application";
 import { undoCommittedConfigurationJournal } from "../configuration/recovery";
 import { readConfiguration, type ConfigurationV1 } from "../configuration/snapshot";
+import type { HistoryMergePreview, HistorySnapshot, HistorySummary } from "langnext-native";
+import { listRecentHistory } from "../quick-translate/history";
+import {
+  exportQuickHistory,
+  inspectQuickHistoryFile,
+  mergeQuickHistory,
+  previewHistoryMerge,
+} from "../quick-translate/history-transfer";
 
 const reader = { getItem: (key: string) => Storage.getItem(key) };
 const registry = () => getIntegrationRegistry();
@@ -242,6 +250,7 @@ export function TransferSection(props: { compact: boolean }) {
             </Text>
           </If>
         </Card>
+        <HistoryTransferCard compact={props.compact} />
       </View>
       <AppDialog
         open={dialog() === "export-config"}
@@ -349,6 +358,350 @@ export function TransferSection(props: { compact: boolean }) {
           <If when={errorText().length > 0}>
             <Text testID="settings-transfer-error" class="text-sm text-destructive">
               {errorText()}
+            </Text>
+          </If>
+        </View>
+      </AppDialog>
+    </>
+  );
+}
+
+/** Quick Translate history transfer. It stays local, applies immediately and has no undo. */
+function HistoryTransferCard(props: { compact: boolean }) {
+  const dialog = signal<"export-history" | "import-history" | null>(null);
+  const password = signal("");
+  const busy = signal(false);
+  const error = signal("");
+  const notice = signal("");
+  const summaries = signal<HistorySummary[]>([]);
+  const selected = signal<readonly string[]>([]);
+  const pending = signal<{ actions: HistorySnapshot[]; preview: HistoryMergePreview } | null>(null);
+  const acceptConflicts = signal(false);
+  const acceptDisplacement = signal(false);
+
+  const reset = () => {
+    dialog.set(null);
+    password.set("");
+    pending.set(null);
+    acceptConflicts.set(false);
+    acceptDisplacement.set(false);
+    error.set("");
+  };
+
+  const fail = (caught: unknown) => error.set(errorCode(caught));
+
+  const historyErrorText = () => {
+    const code = error();
+    if (code === "") return "";
+    if (code === "password_required") return t("settings.transfer.error.passwordRequired");
+    if (code === "invalid_selection") return t("settings.transfer.history.error.selectAction");
+    if (code === "conflict_consent_required") {
+      return t("settings.transfer.history.error.conflictConsent");
+    }
+    if (code === "displacement_consent_required") {
+      return t("settings.transfer.history.error.displacementConsent");
+    }
+    if (code === "stale_preview") return t("settings.transfer.history.error.stale");
+    return t("settings.transfer.history.error.failed");
+  };
+
+  const openExport = async () => {
+    reset();
+    notice.set("");
+    selected.set([]);
+    dialog.set("export-history");
+    busy.set(true);
+    try {
+      summaries.set(await listRecentHistory());
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const toggleSelected = (id: string, checked: boolean) => {
+    const next = new Set(selected());
+    if (checked) next.add(id);
+    else next.delete(id);
+    selected.set([...next]);
+  };
+
+  const confirmExport = async () => {
+    if (busy()) return;
+    if (selected().length === 0) {
+      error.set("invalid_selection");
+      return;
+    }
+    if (password().length === 0) {
+      error.set("password_required");
+      return;
+    }
+    busy.set(true);
+    error.set("");
+    try {
+      const result = await exportQuickHistory({ ids: selected(), password: password() });
+      reset();
+      notice.set(t("settings.transfer.history.notice.exported", { count: result.count }));
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const openImport = () => {
+    reset();
+    notice.set("");
+    dialog.set("import-history");
+  };
+
+  const chooseImport = async () => {
+    if (busy()) return;
+    if (password().length === 0) {
+      error.set("password_required");
+      return;
+    }
+    busy.set(true);
+    error.set("");
+    try {
+      const inspected = await inspectQuickHistoryFile({ password: password() });
+      const preview = await previewHistoryMerge(inspected.actions);
+      pending.set({ actions: inspected.actions, preview });
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const canConfirm = () => {
+    const current = pending();
+    if (current === null || busy()) return false;
+    if (current.preview.conflictIds.length > 0 && !acceptConflicts()) return false;
+    if (current.preview.displaced.length > 0 && !acceptDisplacement()) return false;
+    return true;
+  };
+
+  const confirmImport = async () => {
+    const current = pending();
+    if (current === null || busy()) return;
+    if (current.preview.conflictIds.length > 0 && !acceptConflicts()) {
+      error.set("conflict_consent_required");
+      return;
+    }
+    if (current.preview.displaced.length > 0 && !acceptDisplacement()) {
+      error.set("displacement_consent_required");
+      return;
+    }
+    busy.set(true);
+    error.set("");
+    try {
+      const result = await mergeQuickHistory(current.actions, {
+        digest: current.preview.digest,
+        acceptConflicts: acceptConflicts(),
+        acceptDisplacement: acceptDisplacement(),
+      });
+      reset();
+      notice.set(
+        t("settings.transfer.history.notice.merged", {
+          added: result.addedCount,
+          identical: result.identicalCount,
+          conflicts: result.conflictCount,
+          displaced: result.displacedCount,
+        }),
+      );
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const currentPreview = () => pending()?.preview ?? null;
+
+  return (
+    <>
+      <Card
+        testID="settings-transfer-history-card"
+        class={props.compact ? "gap-4 p-4" : "gap-5 p-6"}
+      >
+        <SectionHeading title={t("settings.transfer.history.title")} />
+        <Text class="text-sm text-muted-foreground">
+          {t("settings.transfer.history.description")}
+        </Text>
+        <Text class="text-xs text-muted-foreground">
+          {t("settings.transfer.history.localNote")}
+        </Text>
+        <View class="flex-row flex-wrap gap-2">
+          <Button
+            testID="settings-transfer-history-export"
+            variant="outline"
+            label={t("settings.transfer.history.export")}
+            disabled={busy()}
+            onPress={() => void openExport()}
+          />
+          <Button
+            testID="settings-transfer-history-import"
+            variant="outline"
+            label={t("settings.transfer.history.import")}
+            disabled={busy()}
+            onPress={openImport}
+          />
+        </View>
+        <If when={notice().length > 0}>
+          <Text testID="settings-transfer-history-notice" class="text-sm text-muted-foreground">
+            {notice()}
+          </Text>
+        </If>
+        <If when={historyErrorText().length > 0}>
+          <Text testID="settings-transfer-history-error" class="text-sm text-destructive">
+            {historyErrorText()}
+          </Text>
+        </If>
+      </Card>
+      <AppDialog
+        open={dialog() === "export-history"}
+        title={t("settings.transfer.history.exportTitle")}
+        onOpenChange={(open) => {
+          if (!open) reset();
+        }}
+        footer={
+          <View class="flex-row gap-2">
+            <Button variant="ghost" label={t("settings.transfer.cancel")} onPress={reset} />
+            <Button
+              testID="settings-transfer-history-export-confirm"
+              variant="primary"
+              label={t("settings.transfer.export")}
+              disabled={busy()}
+              onPress={() => void confirmExport()}
+            />
+          </View>
+        }
+      >
+        <View class="gap-3">
+          <Text class="text-sm text-muted-foreground">
+            {t("settings.transfer.history.selectionHint")}
+          </Text>
+          <Text testID="settings-transfer-history-selection-count" class="text-sm">
+            {t("settings.transfer.history.selectionCount", { count: selected().length })}
+          </Text>
+          {summaries().map((item) => (
+            <Switch
+              testID={`settings-transfer-history-item-${item.id}`}
+              label={item.preview}
+              checked={selected().includes(item.id)}
+              onChange={(checked: boolean) => toggleSelected(item.id, checked)}
+            />
+          ))}
+          <CredentialInput
+            testID="settings-transfer-history-export-password"
+            value={password()}
+            placeholder={t("settings.transfer.passwordPlaceholder")}
+            accessibilityLabel={t("settings.transfer.password")}
+            onChange={(value) => password.set(value)}
+          />
+          <If when={historyErrorText().length > 0}>
+            <Text testID="settings-transfer-history-error" class="text-sm text-destructive">
+              {historyErrorText()}
+            </Text>
+          </If>
+        </View>
+      </AppDialog>
+      <AppDialog
+        open={dialog() === "import-history"}
+        title={t("settings.transfer.history.importTitle")}
+        onOpenChange={(open) => {
+          if (!open) reset();
+        }}
+        footer={
+          pending() === null ? (
+            <View class="flex-row gap-2">
+              <Button variant="ghost" label={t("settings.transfer.cancel")} onPress={reset} />
+              <Button
+                testID="settings-transfer-history-import-choose"
+                variant="primary"
+                label={t("settings.transfer.chooseFile")}
+                disabled={busy()}
+                onPress={() => void chooseImport()}
+              />
+            </View>
+          ) : (
+            <View class="flex-row gap-2">
+              <Button variant="ghost" label={t("settings.transfer.cancel")} onPress={reset} />
+              <Button
+                testID="settings-transfer-history-import-confirm"
+                variant="primary"
+                label={t("settings.transfer.confirm")}
+                disabled={!canConfirm()}
+                onPress={() => void confirmImport()}
+              />
+            </View>
+          )
+        }
+      >
+        <View class="gap-3">
+          <If when={pending() === null}>
+            <>
+              <Text class="text-sm text-muted-foreground">
+                {t("settings.transfer.importPasswordNote")}
+              </Text>
+              <CredentialInput
+                testID="settings-transfer-history-import-password"
+                value={password()}
+                placeholder={t("settings.transfer.passwordPlaceholder")}
+                accessibilityLabel={t("settings.transfer.password")}
+                onChange={(value) => password.set(value)}
+              />
+            </>
+          </If>
+          <If when={pending() !== null}>
+            <>
+              <Text testID="settings-transfer-history-preview" class="text-sm">
+                {t("settings.transfer.history.previewCounts", {
+                  added: currentPreview()?.addedIds.length ?? 0,
+                  identical: currentPreview()?.identicalIds.length ?? 0,
+                  conflicts: currentPreview()?.conflictIds.length ?? 0,
+                  displaced: currentPreview()?.displaced.length ?? 0,
+                })}
+              </Text>
+              <If when={(currentPreview()?.conflictIds.length ?? 0) > 0}>
+                <>
+                  <Text testID="settings-transfer-history-conflicts" class="text-sm">
+                    {t("settings.transfer.history.conflictList", {
+                      ids: (currentPreview()?.conflictIds ?? []).join(", "),
+                    })}
+                  </Text>
+                  <Switch
+                    testID="settings-transfer-history-accept-conflicts"
+                    label={t("settings.transfer.history.acceptConflicts")}
+                    checked={acceptConflicts()}
+                    onChange={(checked: boolean) => acceptConflicts.set(checked)}
+                  />
+                </>
+              </If>
+              <If when={(currentPreview()?.displaced.length ?? 0) > 0}>
+                <>
+                  <Text testID="settings-transfer-history-displaced" class="text-sm">
+                    {t("settings.transfer.history.displacedList", {
+                      items: (currentPreview()?.displaced ?? [])
+                        .map((item) => item.preview)
+                        .join(", "),
+                    })}
+                  </Text>
+                  <Switch
+                    testID="settings-transfer-history-accept-displacement"
+                    label={t("settings.transfer.history.acceptDisplacement")}
+                    checked={acceptDisplacement()}
+                    onChange={(checked: boolean) => acceptDisplacement.set(checked)}
+                  />
+                </>
+              </If>
+            </>
+          </If>
+          <If when={historyErrorText().length > 0}>
+            <Text testID="settings-transfer-history-error" class="text-sm text-destructive">
+              {historyErrorText()}
             </Text>
           </If>
         </View>
