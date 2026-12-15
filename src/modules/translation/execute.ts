@@ -83,20 +83,28 @@ export function renderPromptTemplate(
 }
 
 function cancelledResult(): TranslateWithPresetResult {
+  return { status: "cancelled" };
+}
+
+function failureResult(
+  kind: "input" | "preset" | "credential" | "unavailable",
+  message: string,
+): TranslateWithPresetResult {
+  return { status: "failed", error: { kind, message } };
+}
+
+function providerFailure(error: ProviderProtocolError): TranslateWithPresetResult {
+  if (error.kind === "cancelled") return cancelledResult();
   return {
-    ok: false,
-    cancelled: true,
-    error: t("protocol.error.cancelled"),
-    failureKind: "cancelled",
+    status: "failed",
+    error: { kind: "provider", code: error.kind, message: error.message },
   };
 }
 
-function failureResult(error: string, failureKind?: ProviderErrorKind): TranslateWithPresetResult {
+function networkFailure(): TranslateWithPresetResult {
   return {
-    ok: false,
-    cancelled: false,
-    error,
-    ...(failureKind === undefined ? {} : { failureKind }),
+    status: "failed",
+    error: { kind: "provider", code: "network", message: t("protocol.error.networkDefault") },
   };
 }
 
@@ -115,13 +123,17 @@ async function translateWithDeepL(
   try {
     apiKey = await readCredential(preset.id);
   } catch (error) {
-    return failureResult(error instanceof Error ? error.message : t("deepl.error.missingKey"));
+    if (options.signal?.aborted) return cancelledResult();
+    return failureResult(
+      "credential",
+      error instanceof Error ? error.message : t("deepl.error.missingKey"),
+    );
   }
   if (options.signal?.aborted) {
     return cancelledResult();
   }
   if (!apiKey) {
-    return failureResult(t("deepl.error.missingKey"));
+    return failureResult("credential", t("deepl.error.missingKey"));
   }
 
   const runDeepL =
@@ -140,18 +152,11 @@ async function translateWithDeepL(
     if (options.signal?.aborted) {
       return cancelledResult();
     }
-    return { ok: true, text, modelId: null, templateId: null };
+    return { status: "success", text, modelId: null, templateId: null };
   } catch (error) {
-    if (
-      options.signal?.aborted ||
-      (error instanceof ProviderProtocolError && error.kind === "cancelled")
-    ) {
-      return cancelledResult();
-    }
-    if (error instanceof ProviderProtocolError) {
-      return failureResult(error.message, error.kind);
-    }
-    return failureResult(t("protocol.error.networkDefault"), "network");
+    if (options.signal?.aborted) return cancelledResult();
+    if (error instanceof ProviderProtocolError) return providerFailure(error);
+    return networkFailure();
   }
 }
 
@@ -166,7 +171,7 @@ async function translateWithDeepLX(
   defaults: PresetTranslatorDefaults,
 ): Promise<TranslateWithPresetResult> {
   if (preset.engine.kind !== "deeplx") {
-    return failureResult(t("presets.error.engineUnsupported"));
+    return failureResult("preset", t("presets.error.engineUnsupported"));
   }
   const engine = preset.engine;
 
@@ -176,7 +181,9 @@ async function translateWithDeepLX(
     try {
       token = await readToken(engine.credentialRef);
     } catch (error) {
+      if (options.signal?.aborted) return cancelledResult();
       return failureResult(
+        "credential",
         error instanceof Error ? error.message : t("deeplx.error.tokenUnavailable"),
       );
     }
@@ -184,7 +191,7 @@ async function translateWithDeepLX(
       return cancelledResult();
     }
     if (token === null) {
-      return failureResult(t("deeplx.error.tokenUnavailable"));
+      return failureResult("credential", t("deeplx.error.tokenUnavailable"));
     }
   }
 
@@ -205,18 +212,11 @@ async function translateWithDeepLX(
     if (options.signal?.aborted) {
       return cancelledResult();
     }
-    return { ok: true, text, modelId: null, templateId: null };
+    return { status: "success", text, modelId: null, templateId: null };
   } catch (error) {
-    if (
-      options.signal?.aborted ||
-      (error instanceof ProviderProtocolError && error.kind === "cancelled")
-    ) {
-      return cancelledResult();
-    }
-    if (error instanceof ProviderProtocolError) {
-      return failureResult(error.message, error.kind);
-    }
-    return failureResult(t("protocol.error.networkDefault"), "network");
+    if (options.signal?.aborted) return cancelledResult();
+    if (error instanceof ProviderProtocolError) return providerFailure(error);
+    return networkFailure();
   }
 }
 
@@ -235,7 +235,9 @@ async function translateWithGoogleCloud(
   try {
     apiKey = await readCredential(preset.id);
   } catch (error) {
+    if (options.signal?.aborted) return cancelledResult();
     return failureResult(
+      "credential",
       error instanceof Error ? error.message : t("googleCloud.error.missingKey"),
     );
   }
@@ -243,7 +245,7 @@ async function translateWithGoogleCloud(
     return cancelledResult();
   }
   if (!apiKey) {
-    return failureResult(t("googleCloud.error.missingKey"));
+    return failureResult("credential", t("googleCloud.error.missingKey"));
   }
 
   const runTranslate =
@@ -272,18 +274,11 @@ async function translateWithGoogleCloud(
     } catch (error) {
       log.warn("Could not record Google Cloud character usage.", error);
     }
-    return { ok: true, text, modelId: null, templateId: null };
+    return { status: "success", text, modelId: null, templateId: null };
   } catch (error) {
-    if (
-      options.signal?.aborted ||
-      (error instanceof ProviderProtocolError && error.kind === "cancelled")
-    ) {
-      return cancelledResult();
-    }
-    if (error instanceof ProviderProtocolError) {
-      return failureResult(error.message, error.kind);
-    }
-    return failureResult(t("protocol.error.networkDefault"), "network");
+    if (options.signal?.aborted) return cancelledResult();
+    if (error instanceof ProviderProtocolError) return providerFailure(error);
+    return networkFailure();
   }
 }
 
@@ -310,18 +305,11 @@ async function translateWithGoogleWeb(
     if (options.signal?.aborted) {
       return cancelledResult();
     }
-    return { ok: true, text, modelId: null, templateId: null };
+    return { status: "success", text, modelId: null, templateId: null };
   } catch (error) {
-    if (
-      options.signal?.aborted ||
-      (error instanceof ProviderProtocolError && error.kind === "cancelled")
-    ) {
-      return cancelledResult();
-    }
-    if (error instanceof ProviderProtocolError) {
-      return failureResult(error.message, error.kind);
-    }
-    return failureResult(t("protocol.error.networkDefault"), "network");
+    if (options.signal?.aborted) return cancelledResult();
+    if (error instanceof ProviderProtocolError) return providerFailure(error);
+    return networkFailure();
   }
 }
 
@@ -339,10 +327,10 @@ async function executePresetTranslation(
 
   const { preset, sourceText } = input;
   if (!preset.enabled) {
-    return failureResult(t("quickTranslate.error.presetDisabled"));
+    return failureResult("preset", t("quickTranslate.error.presetDisabled"));
   }
   if (sourceText.trim().length === 0) {
-    return failureResult(t("quickTranslate.error.blankInput"));
+    return failureResult("input", t("quickTranslate.error.blankInput"));
   }
 
   if (preset.engine.kind === "deepl") {
@@ -367,11 +355,11 @@ async function executePresetTranslation(
     ? null
     : preset.engine.templates.find((item) => item.id === effectiveTemplateId);
   if (!isBackTranslation && !template) {
-    return failureResult(t("quickTranslate.error.missingTemplate"));
+    return failureResult("preset", t("quickTranslate.error.missingTemplate"));
   }
 
   if (preset.engine.modelIds.length === 0) {
-    return failureResult(t("quickTranslate.error.noModels"));
+    return failureResult("preset", t("quickTranslate.error.noModels"));
   }
 
   const { system, user } = renderPromptTemplate(
@@ -389,14 +377,20 @@ async function executePresetTranslation(
     (options.privacy !== undefined ? privateAiClient.streamText : aiClient.streamText);
   const taskSessionId = options.sessionId?.trim() || crypto.randomUUID();
   let lastFailure: string | null = null;
-  let lastFailureKind: ProviderErrorKind | undefined;
+  let lastFailureKind: Exclude<ProviderErrorKind, "cancelled"> | undefined;
 
   for (const modelId of preset.engine.modelIds) {
     if (options.signal?.aborted) {
       return cancelledResult();
     }
 
-    const resolved = await resolveModel(modelId);
+    let resolved: Awaited<ReturnType<typeof resolveModel>>;
+    try {
+      resolved = await resolveModel(modelId);
+    } catch (error) {
+      if (options.signal?.aborted) return cancelledResult();
+      throw error;
+    }
     if (options.signal?.aborted) {
       return cancelledResult();
     }
@@ -431,38 +425,38 @@ async function executePresetTranslation(
         return cancelledResult();
       }
       return {
-        ok: true,
+        status: "success",
         text,
         modelId: resolved.modelId,
         templateId: isBackTranslation ? null : template!.id,
       };
     } catch (error) {
-      if (
-        options.signal?.aborted ||
-        (error instanceof ProviderProtocolError && error.kind === "cancelled")
-      ) {
-        return cancelledResult();
-      }
+      if (options.signal?.aborted) return cancelledResult();
 
       if (error instanceof ProviderProtocolError) {
+        if (error.kind === "cancelled") return cancelledResult();
         if (RETRYABLE_ERROR_KINDS.has(error.kind)) {
           lastFailure = error.message;
           lastFailureKind = error.kind;
           continue;
         }
-        return failureResult(error.message, error.kind);
+        return providerFailure(error);
       }
 
-      return failureResult(t("protocol.error.networkDefault"), "network");
+      return networkFailure();
     }
   }
 
-  return failureResult(
-    lastFailure
-      ? t("quickTranslate.error.translationFailed", { detail: lastFailure })
-      : t("quickTranslate.error.noEligibleModel"),
-    lastFailureKind,
-  );
+  const exhaustedMessage = lastFailure
+    ? t("quickTranslate.error.translationFailed", { detail: lastFailure })
+    : t("quickTranslate.error.noEligibleModel");
+  if (lastFailureKind !== undefined) {
+    return {
+      status: "failed",
+      error: { kind: "provider", code: lastFailureKind, message: exhaustedMessage },
+    };
+  }
+  return { status: "failed", error: { kind: "unavailable", message: exhaustedMessage } };
 }
 
 /**

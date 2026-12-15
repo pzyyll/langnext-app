@@ -1367,7 +1367,7 @@ export function createQuickTranslateSession(
         { signal: abort.signal, onText: onStreamedText },
       );
       if (!isPending()) return;
-      if (outcome.ok) {
+      if (outcome.status === "success") {
         finishQuery({
           status: "success",
           resultId: ++nextResultId,
@@ -1386,10 +1386,10 @@ export function createQuickTranslateSession(
             text: outcome.text,
           });
         }
-      } else if (outcome.cancelled) {
+      } else if (outcome.status === "cancelled") {
         finishQuery();
       } else {
-        failQuery(outcome.error);
+        failQuery(outcome.error.message);
       }
     } catch (error) {
       failQuery(error instanceof Error ? error.message : t("protocol.error.networkDefault"));
@@ -1860,7 +1860,7 @@ export function createQuickTranslateSession(
         { signal: abort.signal },
       );
       if (!isStillCurrent()) return;
-      if (outcome.ok) {
+      if (outcome.status === "success") {
         if (outcome.text.trim().length === 0) {
           failReverse(t("quickTranslate.error.emptyBackTranslation"));
           return;
@@ -1870,11 +1870,11 @@ export function createQuickTranslateSession(
           ...item,
           backTranslation: toBackTranslationViewState(bt),
         }));
-      } else if (outcome.cancelled) {
+      } else if (outcome.status === "cancelled") {
         clearBackTranslation(runtime);
         updateCard(cardId, (item) => ({ ...item, backTranslation: { status: "closed" } }));
       } else {
-        failReverse(outcome.error);
+        failReverse(outcome.error.message);
       }
     } catch (error) {
       failReverse(error instanceof Error ? error.message : t("protocol.error.networkDefault"));

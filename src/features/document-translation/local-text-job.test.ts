@@ -86,9 +86,17 @@ function harness() {
     translate: async (input) => {
       calls.push(input.sourceText);
       if (calls.length === 2) {
-        return { ok: false, cancelled: false, error: "network", failureKind: "network" };
+        return {
+          status: "failed",
+          error: { kind: "provider", code: "network", message: "network" },
+        };
       }
-      return { ok: true, text: input.sourceText.toUpperCase(), modelId: null, templateId: null };
+      return {
+        status: "success",
+        text: input.sourceText.toUpperCase(),
+        modelId: null,
+        templateId: null,
+      };
     },
   };
   return { ports, calls, renders, releases: () => releases };
@@ -152,7 +160,12 @@ test("local text job: oversized prose splits at sentence, word, then grapheme bo
   });
   h.ports.translate = async (input) => {
     h.calls.push(input.sourceText);
-    return { ok: true, text: input.sourceText.toUpperCase(), modelId: null, templateId: null };
+    return {
+      status: "success",
+      text: input.sourceText.toUpperCase(),
+      modelId: null,
+      templateId: null,
+    };
   };
   const job = createLocalTextJob(h.ports);
   const result = await job.start({
@@ -207,7 +220,7 @@ test("local text job: an empty provider response fails without retrying", async 
   const h = harness();
   h.ports.translate = async (input) => {
     h.calls.push(input.sourceText);
-    return { ok: true, text: "   ", modelId: null, templateId: null };
+    return { status: "success", text: "   ", modelId: null, templateId: null };
   };
   const job = createLocalTextJob(h.ports);
   const result = await job.start({
@@ -231,10 +244,8 @@ test("local text job: a provider limit rejection fails visibly with its location
     segments: [{ id: "p1", text: "Long paragraph.", location: { kind: "paragraph", index: 4 } }],
   });
   h.ports.translate = async () => ({
-    ok: false,
-    cancelled: false,
-    error: "too large",
-    failureKind: "invalid_request",
+    status: "failed",
+    error: { kind: "provider", code: "invalid_request", message: "too large" },
   });
   const job = createLocalTextJob(h.ports);
   const result = await job.start({
@@ -267,7 +278,7 @@ test("local text job: cancelling during a request releases the handle and render
   });
   await Promise.resolve();
   job.cancel();
-  releaseTranslate({ ok: true, text: "translated", modelId: null, templateId: null });
+  releaseTranslate({ status: "success", text: "translated", modelId: null, templateId: null });
   const result = await pending;
   expect(result).toMatchObject({ ok: false, cancelled: true });
   expect(h.renders).toHaveLength(0);
@@ -287,9 +298,9 @@ test("local text job: a timeout after dispatch warns that retry can charge again
     h.calls.push(input.sourceText);
     attempts += 1;
     if (attempts === 1) {
-      return { ok: false, cancelled: false, error: "timeout", failureKind: "timeout" };
+      return { status: "failed", error: { kind: "provider", code: "timeout", message: "timeout" } };
     }
-    return { ok: true, text: "translated", modelId: null, templateId: null };
+    return { status: "success", text: "translated", modelId: null, templateId: null };
   };
   const job = createLocalTextJob(h.ports);
   const first = await job.start({
@@ -321,7 +332,7 @@ test("local text job: AI non-ASCII prose stays within the conservative request b
   });
   h.ports.translate = async (input) => {
     h.calls.push(input.sourceText);
-    return { ok: true, text: input.sourceText, modelId: null, templateId: null };
+    return { status: "success", text: input.sourceText, modelId: null, templateId: null };
   };
   const job = createLocalTextJob(h.ports);
   const result = await job.start({
@@ -355,9 +366,17 @@ test("local text job: reuses one random sessionId across split parts and explici
     capturedSessions.push((options as { sessionId?: string } | undefined)?.sessionId);
     attempts += 1;
     if (attempts === 2) {
-      return { ok: false, cancelled: false, error: "rate limited", failureKind: "rate_limited" };
+      return {
+        status: "failed",
+        error: { kind: "provider", code: "rate_limited", message: "rate limited" },
+      };
     }
-    return { ok: true, text: input.sourceText.toUpperCase(), modelId: null, templateId: null };
+    return {
+      status: "success",
+      text: input.sourceText.toUpperCase(),
+      modelId: null,
+      templateId: null,
+    };
   };
 
   const job = createLocalTextJob(h.ports);

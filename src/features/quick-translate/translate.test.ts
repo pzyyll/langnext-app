@@ -126,7 +126,7 @@ test("preset translation: saved preset sends exact prompt, leaves braces literal
 
   const outcome = JSON.parse(app.texts()[1]!);
   expect(outcome).toEqual({
-    ok: true,
+    status: "success",
     text: "你好 {{target_language}}",
     modelId: "uuid-model-1",
     templateId: "tpl-default",
@@ -179,7 +179,7 @@ test("preset translation: renders the caller's resolved pair and uses its model 
   );
 
   expect(result).toEqual({
-    ok: true,
+    status: "success",
     text: "こんにちは",
     modelId: "model-uuid-1",
     templateId: "tpl-default",
@@ -210,7 +210,7 @@ test("preset translation: streams partial text without reasoning fields", async 
   );
 
   expect(result).toEqual({
-    ok: true,
+    status: "success",
     text: "你好",
     modelId: "model-uuid-1",
     templateId: "tpl-default",
@@ -237,10 +237,9 @@ test("preset translation: rejects blank input, disabled preset, and missing temp
     { preset: makePreset(), sourceText: "   \n\t  ", sourceLanguage: "en", targetLanguage: "zh" },
     deps,
   );
-  expect(blankRes).toMatchObject({
-    ok: false,
-    cancelled: false,
-    error: t("quickTranslate.error.blankInput"),
+  expect(blankRes).toEqual({
+    status: "failed",
+    error: { kind: "input", message: t("quickTranslate.error.blankInput") },
   });
 
   const disabledRes = await translateWithPreset(
@@ -252,10 +251,9 @@ test("preset translation: rejects blank input, disabled preset, and missing temp
     },
     deps,
   );
-  expect(disabledRes).toMatchObject({
-    ok: false,
-    cancelled: false,
-    error: t("quickTranslate.error.presetDisabled"),
+  expect(disabledRes).toEqual({
+    status: "failed",
+    error: { kind: "preset", message: t("quickTranslate.error.presetDisabled") },
   });
 
   const badTemplatePreset = makePreset();
@@ -264,10 +262,9 @@ test("preset translation: rejects blank input, disabled preset, and missing temp
     { preset: badTemplatePreset, sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
     deps,
   );
-  expect(missingTemplateRes).toMatchObject({
-    ok: false,
-    cancelled: false,
-    error: t("quickTranslate.error.missingTemplate"),
+  expect(missingTemplateRes).toEqual({
+    status: "failed",
+    error: { kind: "preset", message: t("quickTranslate.error.missingTemplate") },
   });
 
   expect(calls).toBe(0);
@@ -380,7 +377,7 @@ test("preset translation: resolveSavedModelRequest skips disabled, missing, non-
   await app.waitUntil(() => app.texts()[0] !== "running");
   const outcome = JSON.parse(app.texts()[1]!);
   expect(outcome).toEqual({
-    ok: true,
+    status: "success",
     text: "已翻译",
     modelId: "m-http-yes",
     templateId: "tpl-default",
@@ -433,7 +430,7 @@ test("preset translation: follows fallback chain unavailable -> 429 -> success a
   );
 
   expect(chainRes).toEqual({
-    ok: true,
+    status: "success",
     text: "Salut",
     modelId: "m-ok",
     templateId: "tpl-default",
@@ -452,9 +449,12 @@ test("preset translation: follows fallback chain unavailable -> 429 -> success a
     },
   );
   expect(authRes).toEqual({
-    ok: false,
-    cancelled: false,
-    error: t("protocol.error.auth", { status: 401 }),
+    status: "failed",
+    error: {
+      kind: "provider",
+      code: "auth",
+      message: t("protocol.error.auth", { status: 401 }),
+    },
   });
   expect(authAttempted).toEqual(["key-m-unavail"]);
 
@@ -472,11 +472,7 @@ test("preset translation: follows fallback chain unavailable -> 429 -> success a
       },
     },
   );
-  expect(abortedRes).toEqual({
-    ok: false,
-    cancelled: true,
-    error: t("protocol.error.cancelled"),
-  });
+  expect(abortedRes).toEqual({ status: "cancelled" });
   expect(abortAttempted).toEqual(["key-m-unavail"]);
   expect(aiRegistry.listProviders().length).toBeGreaterThan(0);
 });
@@ -511,10 +507,10 @@ test("preset translation: returns localized actionable failure when all chain mo
     },
   );
 
-  expect(res.ok).toBe(false);
-  if (!res.ok) {
-    expect(res.cancelled).toBe(false);
-    expect(res.error).toContain(t("protocol.error.server", { status: 503 }));
+  expect(res.status).toBe("failed");
+  if (res.status === "failed") {
+    expect(res.error).toMatchObject({ kind: "provider", code: "server" });
+    expect(res.error.message).toContain(t("protocol.error.server", { status: 503 }));
   }
 });
 
@@ -574,7 +570,7 @@ test("template override: executes non-default template verbatim without cross-te
   );
 
   expect(outcome).toEqual({
-    ok: true,
+    status: "success",
     text: "Keigo result",
     modelId: "model-uuid-1",
     templateId: "tpl-formal",
@@ -634,7 +630,7 @@ test("Google Cloud preset: uses the stored key and supplied pair without AI work
   await app.waitUntil(() => app.texts()[0] !== "running");
   expect(app.texts()[0]).toBe("done");
   expect(JSON.parse(app.texts()[1]!)).toEqual({
-    ok: true,
+    status: "success",
     text: "你好 {{target_language}}",
     modelId: null,
     templateId: null,
@@ -669,9 +665,8 @@ test("Google Cloud preset: reports a missing key and can cancel a pending key re
     { readGoogleCloudCredential: async () => null, googleCloudTranslate: translate },
   );
   expect(missing).toEqual({
-    ok: false,
-    cancelled: false,
-    error: t("googleCloud.error.missingKey"),
+    status: "failed",
+    error: { kind: "credential", message: t("googleCloud.error.missingKey") },
   });
 
   let releaseKey!: (key: string | null) => void;
@@ -694,11 +689,7 @@ test("Google Cloud preset: reports a missing key and can cancel a pending key re
   );
   controller.abort();
   releaseKey("test-google-key");
-  expect(await call).toEqual({
-    ok: false,
-    cancelled: true,
-    error: t("protocol.error.cancelled"),
-  });
+  expect(await call).toEqual({ status: "cancelled" });
   expect(calls).toBe(0);
 });
 
@@ -721,7 +712,12 @@ test("Google Cloud preset: records the source characters after a successful tran
       recordGoogleCloudUsage,
     },
   );
-  expect(result).toEqual({ ok: true, text: "你好 😀", modelId: null, templateId: null });
+  expect(result).toEqual({
+    status: "success",
+    text: "你好 😀",
+    modelId: null,
+    templateId: null,
+  });
   expect(recorded).toEqual([{ presetId: "preset-google", characters: 7 }]);
 
   // A failed request bills nothing, so it is not recorded.
@@ -740,7 +736,10 @@ test("Google Cloud preset: records the source characters after a successful tran
       recordGoogleCloudUsage,
     },
   );
-  expect(failed).toEqual({ ok: false, cancelled: false, error: "upstream down" });
+  expect(failed).toEqual({
+    status: "failed",
+    error: { kind: "provider", code: "server", message: "upstream down" },
+  });
   expect(recorded).toHaveLength(1);
 
   // A recorder failure never turns a delivered translation into an error.
@@ -759,7 +758,12 @@ test("Google Cloud preset: records the source characters after a successful tran
       },
     },
   );
-  expect(brokenRecorder).toEqual({ ok: true, text: "你好", modelId: null, templateId: null });
+  expect(brokenRecorder).toEqual({
+    status: "success",
+    text: "你好",
+    modelId: null,
+    templateId: null,
+  });
 });
 
 test("DeepL preset: uses the supplied pair and stored key without AI work or streaming", async () => {
@@ -808,7 +812,7 @@ test("DeepL preset: uses the supplied pair and stored key without AI work or str
   );
 
   expect(result).toEqual({
-    ok: true,
+    status: "success",
     text: "早上好\n团队",
     modelId: null,
     templateId: null,
@@ -837,9 +841,8 @@ test("DeepL preset: reports a missing or unreadable key without calling DeepL", 
     { readDeepLCredential: async () => null, deepLTranslate: translate },
   );
   expect(missing).toEqual({
-    ok: false,
-    cancelled: false,
-    error: t("deepl.error.missingKey"),
+    status: "failed",
+    error: { kind: "credential", message: t("deepl.error.missingKey") },
   });
 
   const unreadable = await translateWithPreset(
@@ -852,9 +855,8 @@ test("DeepL preset: reports a missing or unreadable key without calling DeepL", 
     },
   );
   expect(unreadable).toEqual({
-    ok: false,
-    cancelled: false,
-    error: "Preset storage read failed.",
+    status: "failed",
+    error: { kind: "credential", message: "Preset storage read failed." },
   });
   expect(calls).toBe(0);
 });
@@ -870,9 +872,8 @@ test("DeepL preset: keeps localized provider failures and cancellation without r
     },
   );
   expect(rateLimited).toEqual({
-    ok: false,
-    cancelled: false,
-    error: t("deepl.error.rateLimited"),
+    status: "failed",
+    error: { kind: "provider", code: "rate_limited", message: t("deepl.error.rateLimited") },
   });
 
   const controller = new AbortController();
@@ -887,11 +888,7 @@ test("DeepL preset: keeps localized provider failures and cancellation without r
       },
     },
   );
-  expect(cancelled).toEqual({
-    ok: false,
-    cancelled: true,
-    error: t("protocol.error.cancelled"),
-  });
+  expect(cancelled).toEqual({ status: "cancelled" });
 });
 
 test("DeepL preset: rejects disabled, blank, and aborted actions before reading the key", async () => {
@@ -911,13 +908,19 @@ test("DeepL preset: rejects disabled, blank, and aborted actions before reading 
     },
     { readDeepLCredential, deepLTranslate },
   );
-  expect(disabled).toMatchObject({ ok: false, error: t("quickTranslate.error.presetDisabled") });
+  expect(disabled).toEqual({
+    status: "failed",
+    error: { kind: "preset", message: t("quickTranslate.error.presetDisabled") },
+  });
 
   const blank = await translateWithPreset(
     { preset: makeDeepLPreset(), sourceText: "  ", sourceLanguage: "en", targetLanguage: "de" },
     { readDeepLCredential, deepLTranslate },
   );
-  expect(blank).toMatchObject({ ok: false, error: t("quickTranslate.error.blankInput") });
+  expect(blank).toEqual({
+    status: "failed",
+    error: { kind: "input", message: t("quickTranslate.error.blankInput") },
+  });
 
   const controller = new AbortController();
   controller.abort();
@@ -925,7 +928,7 @@ test("DeepL preset: rejects disabled, blank, and aborted actions before reading 
     { preset: makeDeepLPreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "de" },
     { signal: controller.signal, readDeepLCredential, deepLTranslate },
   );
-  expect(aborted).toMatchObject({ ok: false, cancelled: true });
+  expect(aborted).toEqual({ status: "cancelled" });
   expect(reads).toBe(0);
 });
 
@@ -997,7 +1000,7 @@ test("back-translation purpose: ignores preset templates, returns templateId nul
   );
 
   expect(result).toEqual({
-    ok: true,
+    status: "success",
     text: "Hello {{target_language}}",
     modelId: "m-ok",
     templateId: null,
@@ -1081,9 +1084,13 @@ test("preset translation: partial text is not committed when the model stops inc
       },
     },
   );
-  expect(result).toMatchObject({
-    ok: false,
-    error: t("protocol.error.outputTruncated"),
+  expect(result).toEqual({
+    status: "failed",
+    error: {
+      kind: "provider",
+      code: "invalid_response",
+      message: t("protocol.error.outputTruncated"),
+    },
   });
   expect(partials).toEqual(["半"]);
 });
@@ -1138,9 +1145,12 @@ test("preset translation app: a length-stopped reply is not returned as a succes
   });
   await app.waitUntil(() => app.texts()[0] !== "running");
   expect(app.texts()[0]).toBe("done");
-  const result = JSON.parse(app.texts()[1]!) as { ok: boolean; error?: string };
-  expect(result.ok).toBe(false);
-  expect(result.error).toBe(t("protocol.error.outputTruncated"));
+  const result = JSON.parse(app.texts()[1]!) as {
+    status: string;
+    error?: { message?: string };
+  };
+  expect(result.status).toBe("failed");
+  expect(result.error?.message).toBe(t("protocol.error.outputTruncated"));
   expect(app.requests()).toHaveLength(1);
 });
 
@@ -1194,7 +1204,7 @@ test("preset translation: each fallback model uses its own preset thinking level
       },
     },
   );
-  expect(result).toMatchObject({ ok: true, text: "你好", modelId: "m-low" });
+  expect(result).toMatchObject({ status: "success", text: "你好", modelId: "m-low" });
   expect(calls).toEqual([
     { id: "key-m-high", level: "high" },
     { id: "key-m-low", level: "low" },
@@ -1297,7 +1307,7 @@ test("preset translation app: primary 429 falls back to backup with independent 
     return {
       status: app.texts()[0],
       result: JSON.parse(app.texts()[1]!) as {
-        ok: boolean;
+        status: string;
         text?: string;
         modelId?: string;
       },
@@ -1311,7 +1321,7 @@ test("preset translation app: primary 429 falls back to backup with independent 
   });
   expect(mappedRun.status).toBe("done");
   expect(mappedRun.result).toMatchObject({
-    ok: true,
+    status: "success",
     text: "你好",
     modelId: backupModel.id,
   });
@@ -1334,7 +1344,7 @@ test("preset translation app: primary 429 falls back to backup with independent 
   });
   expect(defaultBackupRun.status).toBe("done");
   expect(defaultBackupRun.result).toMatchObject({
-    ok: true,
+    status: "success",
     text: "你好",
     modelId: backupModel.id,
   });
@@ -1505,7 +1515,7 @@ test("preset translation: shares one opaque random sessionId across 429 fallback
     { preset, sourceText: sourceSentinel, sourceLanguage: "en", targetLanguage: "zh" },
     { resolveModelRequest, streamText: client.streamText },
   );
-  expect(task1).toMatchObject({ ok: true, text: "译文", modelId: "m-backup" });
+  expect(task1).toMatchObject({ status: "success", text: "译文", modelId: "m-backup" });
   expect(sent).toHaveLength(2);
   const task1Session = sent[0]!.session;
   expect(task1Session).toBeTruthy();
@@ -1518,7 +1528,7 @@ test("preset translation: shares one opaque random sessionId across 429 fallback
     { preset, sourceText: sourceSentinel, sourceLanguage: "en", targetLanguage: "zh" },
     { resolveModelRequest, streamText: client.streamText },
   );
-  expect(task2).toMatchObject({ ok: true, text: "译文" });
+  expect(task2).toMatchObject({ status: "success", text: "译文" });
   expect(sent[2]!.session).toBeTruthy();
   expect(sent[2]!.session).not.toBe(task1Session);
 
@@ -1650,8 +1660,8 @@ test("preset translation app: OpenCode Go Messages sends adaptive effort for a s
     },
   });
   await app.waitUntil(() => app.texts()[0] !== "running");
-  const result = JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string; modelId?: string };
-  expect(result).toMatchObject({ ok: true, text: "Go 译文", modelId: model.id });
+  const result = JSON.parse(app.texts()[1]!) as { status: string; text?: string; modelId?: string };
+  expect(result).toMatchObject({ status: "success", text: "Go 译文", modelId: model.id });
   const requests = app.requests().filter((request) => request.url === url);
   expect(requests).toHaveLength(1);
   const request = requests[0]!;
@@ -1722,8 +1732,8 @@ test("preset translation app: a stale off binding falls back to Default on Gemin
     },
   });
   await app.waitUntil(() => app.texts()[0] !== "running");
-  const result = JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string };
-  expect(result).toMatchObject({ ok: true, text: "Interactions 译文" });
+  const result = JSON.parse(app.texts()[1]!) as { status: string; text?: string };
+  expect(result).toMatchObject({ status: "success", text: "Interactions 译文" });
   const requests = app.requests().filter((request) => request.url === url);
   expect(requests).toHaveLength(1);
   const body = JSON.parse(requests[0]!.body ?? "{}") as Record<string, unknown>;
@@ -1793,20 +1803,20 @@ test("preset translation app: official OpenAI Chat sends its saved mapping and s
     });
     await app.waitUntil(() => app.texts()[0] !== "running");
     return {
-      result: JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string },
+      result: JSON.parse(app.texts()[1]!) as { status: string; text?: string },
       requests: app.requests().filter((request) => request.url === url),
     };
   };
 
   const valid = await run("medium");
-  expect(valid.result).toMatchObject({ ok: true, text: "OpenAI 译文" });
+  expect(valid.result).toMatchObject({ status: "success", text: "OpenAI 译文" });
   expect(valid.requests).toHaveLength(1);
   const validBody = JSON.parse(valid.requests[0]!.body ?? "{}") as Record<string, unknown>;
   expect(validBody.reasoning_effort).toBe("high");
 
   // The saved high row maps to an invalid effort, so the business layer falls back to Default.
   const stale = await run("high");
-  expect(stale.result).toMatchObject({ ok: true, text: "OpenAI 译文" });
+  expect(stale.result).toMatchObject({ status: "success", text: "OpenAI 译文" });
   expect(stale.requests).toHaveLength(1);
   const staleBody = JSON.parse(stale.requests[0]!.body ?? "{}") as Record<string, unknown>;
   expect(staleBody.reasoning_effort).toBeUndefined();
@@ -1918,11 +1928,11 @@ test("preset translation app: official OpenAI Chat enforces gpt-5 vs gpt-5.2 acr
       },
     });
     await app.waitUntil(() => app.texts()[0] !== "running");
-    const result = JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string };
+    const result = JSON.parse(app.texts()[1]!) as { status: string; text?: string };
     const requests = app.requests().filter((request) => request.url === url);
     const body = JSON.parse(requests[0]?.body ?? "{}") as Record<string, unknown>;
     return {
-      ok: result.ok,
+      ok: result.status === "success",
       effort: body.reasoning_effort,
       thinking: body.thinking,
       requestCount: requests.length,
@@ -2018,13 +2028,13 @@ test("preset translation app: a repaired DeepSeek Messages max row sends max", a
     });
     await app.waitUntil(() => app.texts()[0] !== "running");
     return {
-      result: JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string },
+      result: JSON.parse(app.texts()[1]!) as { status: string; text?: string },
       requests: app.requests().filter((request) => request.url === url),
     };
   };
 
   const repaired = await run({ max: "max" });
-  expect(repaired.result).toMatchObject({ ok: true, text: "DS 译文" });
+  expect(repaired.result).toMatchObject({ status: "success", text: "DS 译文" });
   expect(repaired.requests).toHaveLength(1);
   const repairedBody = JSON.parse(repaired.requests[0]!.body ?? "{}") as Record<string, unknown>;
   expect(repairedBody.thinking).toMatchObject({ type: "adaptive" });
@@ -2033,7 +2043,7 @@ test("preset translation app: a repaired DeepSeek Messages max row sends max", a
 
   // A historical empty extended row is not selectable; the stale binding falls back to Default.
   const historical = await run({ max: "" });
-  expect(historical.result).toMatchObject({ ok: true, text: "DS 译文" });
+  expect(historical.result).toMatchObject({ status: "success", text: "DS 译文" });
   expect(historical.requests).toHaveLength(1);
   const historicalBody = JSON.parse(historical.requests[0]!.body ?? "{}") as Record<
     string,
@@ -2129,14 +2139,18 @@ test("preset translation app: OpenCode Go primary 429 falls back to backup with 
     await app.waitUntil(() => app.texts()[0] !== "running");
     return {
       status: app.texts()[0],
-      result: JSON.parse(app.texts()[1]!) as { ok: boolean; text?: string; modelId?: string },
+      result: JSON.parse(app.texts()[1]!) as { status: string; text?: string; modelId?: string },
       requests: app.requests(),
     };
   };
 
   const firstRun = await runOnce();
   expect(firstRun.status).toBe("done");
-  expect(firstRun.result).toMatchObject({ ok: true, text: "Go 译文", modelId: goBackupModel.id });
+  expect(firstRun.result).toMatchObject({
+    status: "success",
+    text: "Go 译文",
+    modelId: goBackupModel.id,
+  });
   expect(firstRun.requests).toHaveLength(2);
   const firstSession = firstRun.requests[0]!.headers["x-opencode-session"];
   expect(typeof firstSession === "string" && firstSession.trim().length > 0).toBe(true);

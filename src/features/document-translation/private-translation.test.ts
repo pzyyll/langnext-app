@@ -113,7 +113,7 @@ test("document private translation: DeepL production transport does not log payl
           },
           { ...documentOptions, readDeepLCredential: async () => CREDENTIAL },
         );
-        expect(result).toMatchObject({ ok: true, text: TRANSLATION });
+        expect(result).toMatchObject({ status: "success", text: TRANSLATION });
         expect(requests).toHaveLength(1);
         expect(requests[0]!.body).toContain(SOURCE);
         const authorization =
@@ -186,7 +186,7 @@ for (const engine of engineCases) {
               },
             },
           );
-          expect(result).toMatchObject({ ok: true, text: TRANSLATION });
+          expect(result).toMatchObject({ status: "success", text: TRANSLATION });
           expect(requests).toHaveLength(1);
           expect(requests[0]!.body).toContain(SOURCE);
         },
@@ -217,9 +217,14 @@ for (const engine of engineCases) {
             },
             { ...engine.options, ...documentOptions },
           );
-          expect(result).toMatchObject({ ok: false, cancelled: false, failureKind: "server" });
+          expect(result).toMatchObject({
+            status: "failed",
+            error: { kind: "provider", code: "server" },
+          });
           expect(requests).toHaveLength(1);
-          expect(result.ok ? "" : result.error).not.toContain(REMOTE_ERROR);
+          expect(result.status === "failed" ? result.error.message : "").not.toContain(
+            REMOTE_ERROR,
+          );
         },
       );
       expect(logs.text).not.toContain(SOURCE);
@@ -344,7 +349,7 @@ test("document private translation: AI uses the selected template, streams, and 
           },
         );
         expect(result).toEqual({
-          ok: true,
+          status: "success",
           text: TRANSLATION,
           modelId: "model-1",
           templateId: "selected-template",
@@ -400,7 +405,7 @@ test("document private translation: AI model fallback stays private and only the
             },
           },
         );
-        expect(result).toMatchObject({ ok: true, text: TRANSLATION, modelId: "model-2" });
+        expect(result).toMatchObject({ status: "success", text: TRANSLATION, modelId: "model-2" });
         expect(requests).toHaveLength(2);
         expect(requests.map((request) => JSON.parse(request.body!).model)).toEqual([
           "key-model-1",
@@ -436,7 +441,7 @@ for (const engine of engineCases) {
             },
             { ...engine.options, ...documentOptions, signal: controller.signal },
           );
-          expect(result).toMatchObject({ ok: false, cancelled: true, failureKind: "cancelled" });
+          expect(result).toEqual({ status: "cancelled" });
           expect(requests).toHaveLength(1);
         },
       );
@@ -464,7 +469,7 @@ test("document private translation: AI propagates cancellation without logging s
             resolveModelRequest: async (id) => resolution(id, "selected-model"),
           },
         );
-        expect(result).toMatchObject({ ok: false, cancelled: true, failureKind: "cancelled" });
+        expect(result).toEqual({ status: "cancelled" });
         expect(requests).toHaveLength(1);
       },
     );
@@ -490,7 +495,7 @@ test("document private translation: ordinary Google Web keeps its existing endpo
           },
           {},
         );
-        expect(result).toMatchObject({ ok: true, text: TRANSLATION });
+        expect(result).toMatchObject({ status: "success", text: TRANSLATION });
         expect(requests).toHaveLength(1);
       },
     );

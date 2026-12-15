@@ -423,11 +423,11 @@ export function createImageSession(ports: ImageSessionPorts) {
         { signal },
       );
       if (!live(current)) return;
-      if (!translated.ok) {
-        if (translated.cancelled) {
+      if (translated.status !== "success") {
+        if (translated.status === "cancelled") {
           fail(current, "cancelled", "translate");
         } else {
-          fail(current, "translate-failed", "translate", translated.error);
+          fail(current, "translate-failed", "translate", translated.error.message);
         }
         return;
       }

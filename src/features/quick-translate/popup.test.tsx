@@ -368,6 +368,50 @@ test("quick popup: renders streamed text while translating and keeps partial tex
   expect(app.shows("id:quick-translate-copy")).toBe(false);
 }, 120000);
 
+test("quick popup: a cancelled query ends without an error or a history write", async () => {
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: seedWithPresets([makePreset()], { [POPUP_HARNESS_MODE_KEY]: "cancelled-query" }),
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "Hello");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:quick-translate-status-dots");
+  await app.press("id:harness-resolve-cancelled");
+  await app.waitUntil(() => !app.shows("id:quick-translate-status-dots"));
+
+  expect(app.texts().some((text) => text.includes("history=0"))).toBe(true);
+  expect(app.shows("id:quick-translate-error")).toBe(false);
+  expect(app.shows("id:quick-translate-partial-text")).toBe(false);
+  expect(app.shows("id:quick-translate-result-text")).toBe(false);
+  expect(app.shows("id:quick-translate-copy")).toBe(false);
+});
+
+test("quick popup: a cancelled reverse translation closes only the reverse view", async () => {
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: seedWithPresets([makePreset()], { [POPUP_HARNESS_MODE_KEY]: "cancelled-reverse" }),
+  });
+
+  await app.waitFor("id:quick-translate-source");
+  await app.type("id:quick-translate-source", "Good morning");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:quick-translate-card-card-1 >> id:quick-translate-back-translate");
+  expect(app.texts()).toContain("Bonjour");
+  expect(app.texts().some((text) => text.includes("history=1"))).toBe(true);
+
+  await app.press("id:quick-translate-card-card-1 >> id:quick-translate-back-translate");
+  await app.waitUntil(
+    () => !app.shows("id:quick-translate-card-card-1 >> id:quick-translate-back-translation"),
+  );
+
+  expect(app.shows("id:quick-translate-card-card-1 >> id:quick-translate-result-text")).toBe(true);
+  expect(app.texts()).toContain("Bonjour");
+  expect(app.shows("id:quick-translate-card-card-1 >> id:quick-translate-error")).toBe(false);
+  expect(app.texts().some((text) => text.includes("history=1"))).toBe(true);
+});
+
 test("quick popup: shows localized tooltips for icon-only toolbar and card action buttons", async () => {
   const app = await open(POPUP_HARNESS, {
     ...viewport,

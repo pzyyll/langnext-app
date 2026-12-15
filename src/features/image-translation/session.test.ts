@@ -111,7 +111,7 @@ function harness(
       const index = calls.translated.length;
       calls.translated.push(input.sourceText);
       if (options.translate) return options.translate(input.sourceText, index);
-      return { ok: true, text: `T:${input.sourceText}`, modelId: null, templateId: null };
+      return { status: "success", text: `T:${input.sourceText}`, modelId: null, templateId: null };
     },
     compose: async (input) => {
       calls.composed.push(input.translations);
@@ -210,8 +210,11 @@ test("image session: the first failed or blank translation stops before composin
   const failed = harness({
     translate: async (text) =>
       text === "Edit"
-        ? { ok: false, cancelled: false, error: "Provider rejected the line." }
-        : { ok: true, text: `T:${text}`, modelId: null, templateId: null },
+        ? {
+            status: "failed",
+            error: { kind: "provider", code: "server", message: "Provider rejected the line." },
+          }
+        : { status: "success", text: `T:${text}`, modelId: null, templateId: null },
   });
   failed.session.select(image());
   await failed.session.start();
@@ -225,7 +228,7 @@ test("image session: the first failed or blank translation stops before composin
   });
 
   const blank = harness({
-    translate: async () => ({ ok: true, text: "   ", modelId: null, templateId: null }),
+    translate: async () => ({ status: "success", text: "   ", modelId: null, templateId: null }),
   });
   blank.session.select(image());
   await blank.session.start();
@@ -250,11 +253,32 @@ test("image session: cancellation keeps the original and ignores the late reply"
     comparison: null,
     image: { name: "menu.png" },
   });
-  gate.resolve({ ok: true, text: "Late", modelId: null, templateId: null });
+  gate.resolve({ status: "success", text: "Late", modelId: null, templateId: null });
   await running;
   expect(session.view()).toMatchObject({ phase: "failed", failure: "cancelled", comparison: null });
   expect(calls.composed).toEqual([]);
   expect(calls.completed).toEqual([]);
+});
+
+test("image session: a provider cancellation stops composition and keeps the original image", async () => {
+  const cancelled = harness({
+    translate: async (text) =>
+      text === "Edit"
+        ? { status: "cancelled" }
+        : { status: "success", text: `T:${text}`, modelId: null, templateId: null },
+  });
+  cancelled.session.select(image());
+  await cancelled.session.start();
+  expect(cancelled.calls.translated).toEqual(["File", "Edit"]);
+  expect(cancelled.calls.composed).toEqual([]);
+  expect(cancelled.calls.completed).toEqual([]);
+  expect(cancelled.session.view()).toMatchObject({
+    phase: "failed",
+    failure: "cancelled",
+    stage: "translate",
+    comparison: null,
+    image: { name: "menu.png" },
+  });
 });
 
 test("image session: a replaced image drops the previous run", async () => {
@@ -280,7 +304,7 @@ test("image session: preflight reports a missing preset or an unusable OCR mode"
     presets: () => [],
     layoutSelection: () => SELECTED,
     recognizeLayout: async () => twoLines(),
-    translate: async () => ({ ok: true, text: "", modelId: null, templateId: null }),
+    translate: async () => ({ status: "success", text: "", modelId: null, templateId: null }),
     compose: async () => ({ ok: true, bytes: RESULT, format: "png", width: 1, height: 1 }),
     log: { warn() {} },
   });
@@ -300,7 +324,7 @@ test("image session: preflight reports a missing preset or an unusable OCR mode"
       message: "Switch to General or Accurate in Settings.",
     }),
     recognizeLayout: async () => twoLines(),
-    translate: async () => ({ ok: true, text: "x", modelId: null, templateId: null }),
+    translate: async () => ({ status: "success", text: "x", modelId: null, templateId: null }),
     compose: async () => ({ ok: true, bytes: RESULT, format: "png", width: 1, height: 1 }),
     log: { warn() {} },
   });
@@ -382,14 +406,14 @@ test("image session: reports unified whole-run progress across recognition, tran
     progress: { percent: 15, completed: 0, total: 2 },
   });
 
-  firstGate.resolve({ ok: true, text: "文件", modelId: null, templateId: null });
+  firstGate.resolve({ status: "success", text: "文件", modelId: null, templateId: null });
   await flush();
   expect(session.view()).toMatchObject({
     phase: "translating",
     progress: { percent: 54, completed: 1, total: 2 },
   });
 
-  secondGate.resolve({ ok: true, text: "编辑", modelId: null, templateId: null });
+  secondGate.resolve({ status: "success", text: "编辑", modelId: null, templateId: null });
   await flush();
   expect(session.view()).toMatchObject({
     phase: "composing",

@@ -73,6 +73,8 @@ export type HarnessMode =
   | "ocr-status"
   | "streaming"
   | "multi-card"
+  | "cancelled-query"
+  | "cancelled-reverse"
   | "tts-switch";
 
 export const POPUP_HARNESS_MODE_KEY = "__test.qt.popupMode";
@@ -195,6 +197,7 @@ function PopupHarnessApp(props: {
   const ocrState = signal<QuickTranslateOcrStatus>({ phase: "idle", message: null });
   const presetsErrorFail = signal(props.mode === "preset-load-error-then-recover");
   const translateCalls = signal<string[]>([]);
+  const historyWrites = signal<string[]>([]);
   const abortEvents = signal<string[]>([]);
   const languageCalls = signal<string[]>([]);
   const languageAborts = signal<string[]>([]);
@@ -237,6 +240,7 @@ function PopupHarnessApp(props: {
   let fourthDeferred: Deferred<TranslateWithPresetResult> | null = null;
   let fifthDeferred: Deferred<TranslateWithPresetResult> | null = null;
   let streamDeferred: Deferred<TranslateWithPresetResult> | null = null;
+  let cancelledDeferred: Deferred<TranslateWithPresetResult> | null = null;
   let streamOnText: ((text: string) => void) | null = null;
   let dictDeferred: Deferred<LookupWordOutcome> | null = null;
   const compareDeferred: Deferred<DictionaryChannelLookup>[] = [];
@@ -291,6 +295,15 @@ function PopupHarnessApp(props: {
     if (props.mode === "late-after-close") {
       firstDeferred = createDeferred<TranslateWithPresetResult>();
       return firstDeferred.promise;
+    }
+
+    if (props.mode === "cancelled-query") {
+      cancelledDeferred = createDeferred<TranslateWithPresetResult>();
+      return cancelledDeferred.promise;
+    }
+    if (props.mode === "cancelled-reverse") {
+      if (seq > 1) return { status: "cancelled" };
+      return { status: "success", text: "Bonjour", modelId: "m-1", templateId: "tpl-1" };
     }
 
     return translateWithPreset(input, {
@@ -409,6 +422,15 @@ function PopupHarnessApp(props: {
             />
           </View>
         </If>
+        <If when={props.mode === "cancelled-query"}>
+          <Button
+            testID="harness-resolve-cancelled"
+            size="xs"
+            variant="outline"
+            label="Resolve Cancelled"
+            onPress={() => cancelledDeferred?.resolve({ status: "cancelled" })}
+          />
+        </If>
         <If when={props.mode === "streaming"}>
           <View class="flex-row gap-1">
             <Button
@@ -419,7 +441,7 @@ function PopupHarnessApp(props: {
               onPress={() => {
                 streamOnText?.("Bonjour");
                 streamDeferred?.resolve({
-                  ok: true,
+                  status: "success",
                   text: "Bonjour",
                   modelId: "m-1",
                   templateId: "tpl-1",
@@ -433,9 +455,12 @@ function PopupHarnessApp(props: {
               label="Fail Stream"
               onPress={() => {
                 streamDeferred?.resolve({
-                  ok: false,
-                  cancelled: false,
-                  error: t("protocol.error.streamInterrupted"),
+                  status: "failed",
+                  error: {
+                    kind: "provider",
+                    code: "invalid_response",
+                    message: t("protocol.error.streamInterrupted"),
+                  },
                 });
               }}
             />
@@ -450,7 +475,7 @@ function PopupHarnessApp(props: {
               label="Resolve 2"
               onPress={() =>
                 secondDeferred?.resolve({
-                  ok: true,
+                  status: "success",
                   text: "Result 2",
                   modelId: "m-1",
                   templateId: "tpl-1",
@@ -464,7 +489,7 @@ function PopupHarnessApp(props: {
               label="Resolve 1"
               onPress={() =>
                 firstDeferred?.resolve({
-                  ok: true,
+                  status: "success",
                   text: "Result 1",
                   modelId: "m-1",
                   templateId: "tpl-1",
@@ -548,9 +573,12 @@ function PopupHarnessApp(props: {
               label="Fail 1"
               onPress={() =>
                 firstDeferred?.resolve({
-                  ok: false,
-                  cancelled: false,
-                  error: "Request timed out for card 1",
+                  status: "failed",
+                  error: {
+                    kind: "provider",
+                    code: "timeout",
+                    message: "Request timed out for card 1",
+                  },
                 })
               }
             />
@@ -561,7 +589,7 @@ function PopupHarnessApp(props: {
               label="Resolve 2"
               onPress={() =>
                 secondDeferred?.resolve({
-                  ok: true,
+                  status: "success",
                   text: "Card 2 Formal Result",
                   modelId: "m-1",
                   templateId: "tpl-2",
@@ -575,7 +603,7 @@ function PopupHarnessApp(props: {
               label="Resolve 3"
               onPress={() =>
                 thirdDeferred?.resolve({
-                  ok: true,
+                  status: "success",
                   text: "Card 1 Retry Result",
                   modelId: "m-1",
                   templateId: "tpl-1",
@@ -589,7 +617,7 @@ function PopupHarnessApp(props: {
               label="Resolve 4"
               onPress={() =>
                 fourthDeferred?.resolve({
-                  ok: true,
+                  status: "success",
                   text: "Stale Card 2 Late Result",
                   modelId: "m-1",
                   templateId: "tpl-2",
@@ -603,7 +631,7 @@ function PopupHarnessApp(props: {
               label="Resolve 5"
               onPress={() =>
                 fifthDeferred?.resolve({
-                  ok: true,
+                  status: "success",
                   text: "Card 1 Expanded Result",
                   modelId: "m-1",
                   templateId: "tpl-1",
@@ -620,7 +648,7 @@ function PopupHarnessApp(props: {
             label="Resolve Late"
             onPress={() =>
               firstDeferred?.resolve({
-                ok: true,
+                status: "success",
                 text: "Stale Late Result",
                 modelId: "m-1",
                 templateId: "tpl-1",
@@ -687,6 +715,10 @@ function PopupHarnessApp(props: {
             />
           </View>
         </If>
+        <Text
+          testID="harness-history-stats"
+          class="pointer-events-none absolute top-0 left-0 size-0.5 overflow-hidden opacity-0"
+        >{`history=${historyWrites().length}`}</Text>
         <Text testID="harness-popup-stats">{`calls=${translateCalls().length}|aborts=${abortEvents().join(",")}|detects=${languageCalls().length}|detectAborts=${languageAborts().join(",")}`}</Text>
         <Button
           testID="harness-toggle-window-visible"
@@ -730,6 +762,9 @@ function PopupHarnessApp(props: {
           presetsStore={store}
           preferences={props.prefs}
           translate={translateStub}
+          beginHistoryAction={() => (result) => {
+            historyWrites.set([...historyWrites(), result.text]);
+          }}
           detectSource={detectStub}
           clipboard={clipboardStub}
           wordbookAvailable={props.mode === "dictionary-compare-actions" ? () => true : undefined}
@@ -814,6 +849,8 @@ void Promise.all([
     modeRaw === "ocr-status" ||
     modeRaw === "streaming" ||
     modeRaw === "multi-card" ||
+    modeRaw === "cancelled-query" ||
+    modeRaw === "cancelled-reverse" ||
     modeRaw === "tts-switch"
       ? modeRaw
       : "live";

@@ -447,13 +447,19 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
         clear();
         return cancelledResult();
       }
-      if (!translated.ok) {
-        if (translated.cancelled) {
+      if (translated.status !== "success") {
+        if (translated.status === "cancelled") {
           clear();
           return cancelledResult();
         }
-        const kind = translated.failureKind;
-        if (kind === "invalid_request") {
+        const error = translated.error;
+        if (error.kind !== "provider") {
+          return fail(
+            { ok: false, cancelled: false, code: "translation", retryable: false },
+            false,
+          );
+        }
+        if (error.code === "invalid_request") {
           return fail(
             {
               ok: false,
@@ -464,12 +470,12 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
             false,
           );
         }
-        const retryMayCharge = kind === "timeout" || kind === "network";
+        const retryMayCharge = error.code === "timeout" || error.code === "network";
         const retryable =
           retryMayCharge ||
-          kind === "server" ||
-          kind === "rate_limited" ||
-          kind === "invalid_response";
+          error.code === "server" ||
+          error.code === "rate_limited" ||
+          error.code === "invalid_response";
         return fail(
           {
             ok: false,

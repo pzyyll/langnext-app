@@ -203,9 +203,9 @@ function createTranslateTool(
           ...(resolvePresetModel ? { resolveModelRequest: resolvePresetModel } : {}),
         },
       );
-      if (!result.ok) {
+      if (result.status !== "success") {
         await state.journal.failed(segmentId);
-        if (result.cancelled) state.cancelled = true;
+        if (result.status === "cancelled") state.cancelled = true;
         return {
           isError: true,
           output: [

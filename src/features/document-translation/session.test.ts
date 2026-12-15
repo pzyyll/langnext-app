@@ -193,7 +193,7 @@ function localHarness(options?: {
         });
         if (options?.translate) return options.translate(input, translateOptions);
         return {
-          ok: true,
+          status: "success",
           text: `Translated: ${input.sourceText}`,
           modelId: null,
           templateId: null,
@@ -790,7 +790,7 @@ test("document session: file, preset, and language changes cancel local work and
     if (change === "language") session.setTarget("fr");
     expect(h.localCalls.cancels).toBe(1);
 
-    gate.resolve({ ok: true, text: "translated", modelId: null, templateId: null });
+    gate.resolve({ status: "success", text: "translated", modelId: null, templateId: null });
     await pending;
     expect(session.view().phase).not.toBe("ready");
     expect(session.view().billedCharacters).toBeNull();

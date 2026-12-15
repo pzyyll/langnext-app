@@ -1,4 +1,6 @@
+import { t } from "nsh/i18n";
 import { expect, test } from "nsh/test";
+import { ProviderProtocolError } from "../ai/contracts/errors";
 import { getLanguageLabel } from "../../framework/languages";
 import type { AiClientInput, AiClientStreamOptions } from "../ai/runtime/client";
 import type { TextGenerationRequest } from "../ai/contracts/generation";
@@ -116,7 +118,7 @@ test("createPresetTranslator: skips an unavailable model and uses the next model
   );
   expect(call.request.user).toBe("Selected: Hello {{text}}");
   expect(result).toEqual({
-    ok: true,
+    status: "success",
     text: "你好",
     modelId: "model-2",
     templateId: "tpl-selected",
@@ -152,7 +154,7 @@ test("createPresetTranslator: an omitted per-call option keeps the factory defau
 
   expect(asked).toEqual(["model-1"]);
   expect(result).toEqual({
-    ok: true,
+    status: "success",
     text: "你好",
     modelId: "model-2",
     templateId: "tpl-default",
@@ -168,4 +170,211 @@ test("resolvePresetTemplate: a missing override falls back to the saved default"
   const fallback = resolvePresetTemplate(preset, "tpl-deleted");
   expect(fallback?.fellBackToDefault).toBe(true);
   expect(fallback?.template.id).toBe("tpl-default");
+});
+
+test("createPresetTranslator: an already aborted signal is cancelled without dependency calls", async () => {
+  let calls = 0;
+  const translate = createPresetTranslator(
+    makeDefaults({
+      resolveModelRequest: async () => {
+        calls += 1;
+        return { ok: true, modelId: "model-1", modelKey: "key-1", connection: readyConnection };
+      },
+      readDeepLCredential: async () => {
+        calls += 1;
+        return "key";
+      },
+      readDeepLXToken: async () => {
+        calls += 1;
+        return "token";
+      },
+      readGoogleCloudCredential: async () => {
+        calls += 1;
+        return "key";
+      },
+      recordGoogleCloudUsage: () => {
+        calls += 1;
+      },
+      countUsageCharacters: () => {
+        calls += 1;
+        return 0;
+      },
+    }),
+  );
+  const controller = new AbortController();
+  controller.abort();
+  const result = await translate(
+    { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      signal: controller.signal,
+      streamText: async () => {
+        calls += 1;
+        return "never";
+      },
+    },
+  );
+  expect(result).toEqual({ status: "cancelled" });
+  expect(calls).toBe(0);
+});
+
+test("createPresetTranslator: disabled presets, missing templates and blank text carry their stable categories", async () => {
+  const translate = createPresetTranslator(makeDefaults());
+  const disabled = await translate(
+    {
+      preset: makePreset({ enabled: false }),
+      sourceText: "Hello",
+      sourceLanguage: "en",
+      targetLanguage: "zh",
+    },
+    { streamText: async () => "never" },
+  );
+  expect(disabled).toEqual({
+    status: "failed",
+    error: { kind: "preset", message: t("quickTranslate.error.presetDisabled") },
+  });
+
+  const blank = await translate(
+    { preset: makePreset(), sourceText: "   ", sourceLanguage: "en", targetLanguage: "zh" },
+    { streamText: async () => "never" },
+  );
+  expect(blank).toEqual({
+    status: "failed",
+    error: { kind: "input", message: t("quickTranslate.error.blankInput") },
+  });
+
+  const missing = makePreset();
+  if (missing.engine.kind === "ai") missing.engine.defaultTemplateId = "gone";
+  const missingTemplate = await translate(
+    { preset: missing, sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    { streamText: async () => "never" },
+  );
+  expect(missingTemplate).toEqual({
+    status: "failed",
+    error: { kind: "preset", message: t("quickTranslate.error.missingTemplate") },
+  });
+});
+
+test("createPresetTranslator: no resolved model is the unavailable category", async () => {
+  let sends = 0;
+  const translate = createPresetTranslator(
+    makeDefaults({
+      resolveModelRequest: async (modelId) => ({ ok: false, reason: `missing ${modelId}` }),
+    }),
+  );
+  const result = await translate(
+    { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      streamText: async () => {
+        sends += 1;
+        return "never";
+      },
+    },
+  );
+  expect(sends).toBe(0);
+  expect(result).toEqual({
+    status: "failed",
+    error: {
+      kind: "unavailable",
+      message: t("quickTranslate.error.translationFailed", { detail: "missing model-2" }),
+    },
+  });
+});
+
+test("createPresetTranslator: a missing DeepL credential is the credential category", async () => {
+  const translate = createPresetTranslator(makeDefaults());
+  const result = await translate(
+    {
+      preset: { ...makePreset(), engine: { kind: "deepl", credentialRef: "ref-1" } },
+      sourceText: "Hello",
+      sourceLanguage: "en",
+      targetLanguage: "zh",
+    },
+    { deepLTranslate: async () => "never" },
+  );
+  expect(result).toEqual({
+    status: "failed",
+    error: { kind: "credential", message: t("deepl.error.missingKey") },
+  });
+});
+
+test("createPresetTranslator: an authentication failure is a provider failure for ordinary and private calls", async () => {
+  const translate = createPresetTranslator(makeDefaults());
+  for (const privacy of [undefined, "document"] as const) {
+    const result = await translate(
+      { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+      {
+        ...(privacy ? { privacy } : {}),
+        resolveModelRequest: async (modelId) => ({
+          ok: true,
+          modelId,
+          modelKey: `key-${modelId}`,
+          connection: readyConnection,
+        }),
+        streamText: async () => {
+          throw new ProviderProtocolError("auth", t("protocol.error.auth", { status: 401 }), 401);
+        },
+      },
+    );
+    expect(result).toEqual({
+      status: "failed",
+      error: { kind: "provider", code: "auth", message: t("protocol.error.auth", { status: 401 }) },
+    });
+  }
+});
+
+test("createPresetTranslator: provider cancellation and a rejection after abort are cancelled", async () => {
+  const translate = createPresetTranslator(makeDefaults());
+  const resolved = async (modelId: string) => ({
+    ok: true as const,
+    modelId,
+    modelKey: `key-${modelId}`,
+    connection: readyConnection,
+  });
+
+  const cancelled = await translate(
+    { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      resolveModelRequest: resolved,
+      streamText: async () => {
+        throw new ProviderProtocolError("cancelled", t("protocol.error.cancelled"));
+      },
+    },
+  );
+  expect(cancelled).toEqual({ status: "cancelled" });
+
+  const controller = new AbortController();
+  const rejectedAfterAbort = await translate(
+    { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      signal: controller.signal,
+      resolveModelRequest: resolved,
+      streamText: async () => {
+        controller.abort();
+        throw new Error("transport rejected after abort");
+      },
+    },
+  );
+  expect(rejectedAfterAbort).toEqual({ status: "cancelled" });
+});
+
+test("createPresetTranslator: an unclassified transport rejection is a provider network failure", async () => {
+  const translate = createPresetTranslator(makeDefaults());
+  const result = await translate(
+    { preset: makePreset(), sourceText: "Hello", sourceLanguage: "en", targetLanguage: "zh" },
+    {
+      resolveModelRequest: async (modelId) => ({
+        ok: true,
+        modelId,
+        modelKey: `key-${modelId}`,
+        connection: readyConnection,
+      }),
+      streamText: async () => {
+        throw new Error("socket closed");
+      },
+    },
+  );
+  expect(result).toEqual({
+    status: "failed",
+    error: { kind: "provider", code: "network", message: t("protocol.error.networkDefault") },
+  });
 });

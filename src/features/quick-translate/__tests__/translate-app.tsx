@@ -19,7 +19,12 @@ function TranslateHarnessApp() {
 
       const preset = presetsStore.records()[0];
       if (!preset) {
-        resultJson.set(JSON.stringify({ ok: false, cancelled: false, error: "missing preset" }));
+        resultJson.set(
+          JSON.stringify({
+            status: "failed",
+            error: { kind: "unavailable", message: "missing preset" },
+          }),
+        );
         status.set("done");
         return;
       }
@@ -37,9 +42,11 @@ function TranslateHarnessApp() {
     } catch (error) {
       resultJson.set(
         JSON.stringify({
-          ok: false,
-          cancelled: false,
-          error: error instanceof Error ? error.message : String(error),
+          status: "failed",
+          error: {
+            kind: "unavailable",
+            message: error instanceof Error ? error.message : String(error),
+          },
         }),
       );
       status.set("error");

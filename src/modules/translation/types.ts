@@ -145,22 +145,21 @@ export interface GoogleCloudTranslateOptions {
   timeoutMs?: number;
 }
 
+export type TranslationError =
+  | { kind: "input" | "preset" | "credential" | "unavailable"; message: string }
+  | { kind: "provider"; code: Exclude<ProviderErrorKind, "cancelled">; message: string };
+
 export type TranslateWithPresetResult =
   | {
-      ok: true;
+      status: "success";
       text: string;
-      /** The AI model that produced the text; null for DeepL. */
+      /** The AI model that produced the text; null for non-AI engines. */
       modelId: string | null;
       /** The prompt template used; null when no prompt was rendered. */
       templateId: string | null;
     }
-  | {
-      ok: false;
-      cancelled: boolean;
-      error: string;
-      /** Normalized provider category when the failure came from an engine. */
-      failureKind?: ProviderErrorKind;
-    };
+  | { status: "cancelled" }
+  | { status: "failed"; error: TranslationError };
 
 /** Environment reads the configured executor needs; `createPresetTranslator` fills them lazily. */
 export interface PresetTranslatorDefaults {
