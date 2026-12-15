@@ -64,11 +64,11 @@ Follow `/tdd`. Run each command first with the failing behavior test, then after
 
 **Files and seam:** Task 1 row, manifest, lock and native registry; `sealFile / openFile`.
 
-- [ ] **Red:** Open a known encrypted UTF-8 fixture with the correct password, then flip a body byte. Expect exact original bytes only for the intact file.
-- [ ] **Green:** Implement the fixed profile, bounded parser and file operations. Use the library’s authenticated decryption and a single authentication-failure result. Do not return plaintext until the tag verifies. Use `blocking` for derivation. Limit concurrency before scheduling, not on the UI thread.
-- [ ] Add known-answer tests for the KDF and AEAD against published RFC 9106 and NIST vectors. Freeze one envelope fixture independently verified with a second implementation before release. Include non-ASCII passwords and whitespace. Verify two seals differ.
-- [ ] Seal the same bytes as `file` and `history`. Reject both cross-opens, purpose edits and substitution of an OS or sync record. Confirm that a valid history file opens with a password and no OS credential access.
-- [ ] Check wrong password, truncated tag, extra fields, invalid Base64 and exact byte limits, including multibyte input. Reject bad structure before expensive work. No test-only nonce controls in the production API.
+- [x] **Red:** Open a known encrypted UTF-8 fixture with the correct password, then flip a body byte. Expect exact original bytes only for the intact file.
+- [x] **Green:** Implement the fixed profile, bounded parser and file operations. Use the library’s authenticated decryption and a single authentication-failure result. Do not return plaintext until the tag verifies. Use `blocking` for derivation. Limit concurrency before scheduling, not on the UI thread.
+- [x] Add known-answer tests for the KDF and AEAD against published RFC 9106 and NIST vectors. Freeze one envelope fixture independently verified with a second implementation before release. Include non-ASCII passwords and whitespace. Verify two seals differ.
+- [x] Seal the same bytes as `file` and `history`. Reject both cross-opens, purpose edits and substitution of an OS or sync record. Confirm that a valid history file opens with a password and no OS credential access.
+- [x] Check wrong password, truncated tag, extra fields, invalid Base64 and exact byte limits, including multibyte input. Reject bad structure before expensive work. No test-only nonce controls in the production API.
 
 **Red → green:** `mise run test-native -- configuration_crypto` — the fixture or tamper assertion fails first, then all named tests pass. Check that Cargo ran the intended tests.
 

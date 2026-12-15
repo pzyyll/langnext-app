@@ -4,6 +4,7 @@ use nsh_core::prelude::*;
 
 pub mod agent_database;
 pub mod app_paths;
+pub mod configuration_crypto;
 mod database;
 pub mod dictionary;
 pub mod document_files;
@@ -30,6 +31,7 @@ fn native(registry: &mut Registry) {
     let _ = onnx_runtime::load();
     registry.module::<agent_database::AgentDatabaseNative>();
     registry.module::<app_paths::AppPathsNative>();
+    registry.module::<configuration_crypto::ConfigurationCryptoNative>();
     registry.module::<dictionary::DictionaryNative>();
     registry.module::<document_files::DocumentFilesNative>();
     registry.module::<document_history::DocumentHistoryNative>();
