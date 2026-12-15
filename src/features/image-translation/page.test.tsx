@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { PADDLE_OCR_MODEL_REVISION } from "../../platform/paddle-ocr-native";
 import { OCR_CHANNELS_STORAGE_KEY, OCR_CREDENTIAL_NAMESPACE } from "../ocr/store";
+import { IMAGE_HISTORY_STORAGE_KEY } from "./history";
 import { IMAGE_PREFERENCES_STORAGE_KEY } from "./preferences";
 import { PRESETS_STORAGE_KEY } from "../presets/store";
 
@@ -238,6 +239,78 @@ test("images page: pasting starts the run and history reopens the comparison off
   expect(app.clipboard()).toBe("File\nEdit");
   await app.press("label:Copy translated text");
   expect(app.clipboard()).toBe("文件\n编辑");
+});
+
+function historyEntry(id: string, fileName: string, translatedAt: number) {
+  return {
+    id,
+    fileName,
+    ocrChannelLabel: "PaddleOCR",
+    presetId: "web",
+    presetName: "Google Web",
+    sourceLanguage: "zh",
+    targetLanguage: "en",
+    sourcePath: `${IMAGE_HISTORY_STORAGE_KEY}.artifact.${id}.source`,
+    resultPath: `${IMAGE_HISTORY_STORAGE_KEY}.artifact.${id}.result`,
+    format: "png",
+    width: 16,
+    height: 16,
+    sourceText: "文件\n编辑",
+    targetText: "File\nEdit",
+    translatedAt: new Date(translatedAt).toISOString(),
+  };
+}
+
+test("images page: history uses the document-style single cards across light and dark", async () => {
+  const screenshotDir = process.env.LANGNEXT_VISUAL_DIR;
+  const now = Date.now();
+  const entries = [
+    historyEntry("vis-1", "剪贴板图片", now - 10 * 60_000),
+    historyEntry("vis-2", "Invoice_2026.png", now - 26 * 3_600_000),
+  ];
+  const artifacts = Object.fromEntries(
+    entries.flatMap((entry) => [
+      [entry.sourcePath, PNG_BASE64],
+      [entry.resultPath, PNG_BASE64],
+    ]),
+  );
+
+  for (const theme of ["light", "dark"] as const) {
+    const app = await open(APP, {
+      ...viewport,
+      colorScheme: theme,
+      storage: {
+        ...seed(),
+        "settings.language": "zh-CN",
+        [IMAGE_HISTORY_STORAGE_KEY]: JSON.stringify({ version: 1, items: entries }),
+        ...artifacts,
+      },
+    });
+    await app.waitFor("id:image-history-item-vis-1");
+
+    const section = app.layout("id:image-history-section")!;
+    const first = app.layout("id:image-history-item-vis-1")!;
+    const second = app.layout("id:image-history-item-vis-2")!;
+    expect(first.width).toBe(section.width);
+    expect(first.height).toBe(66);
+    expect(second.height).toBe(first.height);
+    expect(second.y - (first.y + first.height)).toBe(10);
+    expect(app.layout("id:image-history-clear")!.height).toBe(24);
+    expect(app.texts()).toContain("清空");
+    expect(app.spanStyle("text:最近图片翻译记录")).toMatchObject({
+      fontSize: 16,
+      fontWeight: 600,
+    });
+    expect(app.spanStyle("text:2 张").fontSize).toBe(12);
+    expect(app.spanStyle("id:image-history-item-vis-1 >> text:查看对比")).toMatchObject({
+      fontSize: 14,
+      fontWeight: 500,
+    });
+
+    if (screenshotDir) {
+      await app.screenshot(`${screenshotDir}/image-history-${theme}.png`);
+    }
+  }
 });
 
 test("images page: the saved preset and language pair come back after a relaunch", async () => {

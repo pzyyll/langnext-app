@@ -1463,10 +1463,11 @@ imageTranslation:
   history:
     title: 最近图片翻译记录
     meta: "%{ocr} · %{source} → %{target} · %{preset} · %{time}"
-    countOne: 共 1 张图片
-    countMany: "共 %{count} 张图片"
+    countOne: 1 张
+    countMany: "%{count} 张"
     clear: 清空
-    remove: 移除
+    remove: 移除记录
+    moreActions: "%{name} 的更多操作"
     view: 查看对比
     unavailable: 这张对比图已不可用。
   setup:

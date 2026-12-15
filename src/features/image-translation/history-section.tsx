@@ -1,6 +1,7 @@
-import { Text, View } from "nsh";
+import { Text } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
+import { HistoryCard, HistorySection } from "../../components/ui/history-list";
 import { Icon } from "../../components/ui/icon";
 import { Menu, MenuItem } from "../../components/ui/menu";
 import { getLanguageLabel } from "../../framework/languages";
@@ -24,7 +25,7 @@ function historyMetadata(entry: ImageHistoryEntry): string {
   });
 }
 
-/** Recent image comparisons as one divided list; a row only reopens local artifacts. */
+/** Recent image comparisons as single cards; a row only reopens local artifacts. */
 export function ImageHistorySection(props: ImageHistorySectionProps) {
   const countLabel = () => {
     const count = props.entries.length;
@@ -35,97 +36,72 @@ export function ImageHistorySection(props: ImageHistorySectionProps) {
 
   return (
     <If when={props.entries.length > 0}>
-      <View testID="image-history-section" class="gap-2">
-        <View class="flex-row items-center justify-between gap-3 px-1">
-          <Text role="header" class="text-sm font-semibold text-foreground">
-            {t("imageTranslation.history.title")}
-          </Text>
-          <View class="flex-row items-center gap-1">
-            <Text testID="image-history-count" class="text-xs tabular-nums text-muted-foreground">
-              {countLabel()}
-            </Text>
-            <Button
-              testID="image-history-clear"
-              variant="ghost"
-              size="icon-sm"
-              accessibilityLabel={t("imageTranslation.history.clear")}
-              tooltip={t("imageTranslation.history.clear")}
-              onPress={() => props.onClear()}
+      <HistorySection
+        testID="image-history-section"
+        title={t("imageTranslation.history.title")}
+        countTestID="image-history-count"
+        countLabel={countLabel()}
+        clearTestID="image-history-clear"
+        clearLabel={t("imageTranslation.history.clear")}
+        onClear={() => props.onClear()}
+      >
+        <Each of={props.entries} key={(entry) => entry.id}>
+          {(entry) => (
+            <HistoryCard
+              testID={`image-history-item-${entry().id}`}
+              icon="mdi:image-outline"
+              title={entry().fileName}
+              metadata={historyMetadata(entry())}
             >
-              <Icon name="mdi:delete-outline" tone="muted-foreground" class="size-4 shrink-0" />
-            </Button>
-          </View>
-        </View>
-
-        <View class="overflow-hidden rounded-xl border border-border bg-card">
-          <Each of={props.entries} key={(entry) => entry.id}>
-            {(entry) => (
-              <View
-                testID={`image-history-item-${entry().id}`}
-                class="flex-row items-center justify-between gap-3 border-b border-border/60 px-4 py-3 last:border-b-0"
+              <Button
+                testID={`image-history-open-${entry().id}`}
+                variant="outline"
+                size="sm"
+                accessibilityLabel={`${t("imageTranslation.history.view")}: ${entry().fileName}`}
+                onPress={() => props.onOpen(entry())}
               >
-                <View class="min-w-0 flex-1 flex-row items-center gap-3">
-                  <View class="size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft">
-                    <Icon name="mdi:image-outline" tone="brand" class="size-4 shrink-0" />
-                  </View>
-                  <View class="min-w-0 items-start gap-0.5">
-                    <Text class="truncate text-sm font-medium text-foreground">
-                      {entry().fileName}
-                    </Text>
-                    <Text class="truncate text-xs text-muted-foreground tabular-nums">
-                      {historyMetadata(entry())}
-                    </Text>
-                  </View>
-                </View>
-
-                <View class="shrink-0 flex-row items-center gap-1.5">
+                <Icon name="mdi:compare" tone="foreground" class="size-3.5 shrink-0" />
+                <Text class="text-sm font-medium text-foreground">
+                  {t("imageTranslation.history.view")}
+                </Text>
+              </Button>
+              <Menu
+                align="end"
+                placement="bottom"
+                popupClass="w-44"
+                trigger={
                   <Button
-                    testID={`image-history-open-${entry().id}`}
-                    variant="outline"
-                    size="sm"
-                    accessibilityLabel={`${t("imageTranslation.history.view")}: ${entry().fileName}`}
-                    onPress={() => props.onOpen(entry())}
+                    testID={`image-history-menu-${entry().id}`}
+                    variant="ghost"
+                    size="icon-sm"
+                    accessibilityLabel={t("imageTranslation.history.moreActions", {
+                      name: entry().fileName,
+                    })}
+                    tooltip={t("imageTranslation.history.moreActions", {
+                      name: entry().fileName,
+                    })}
                   >
-                    <Icon name="mdi:compare" tone="brand" class="size-3.5 shrink-0" />
-                    <Text class="text-xs font-medium text-foreground">
-                      {t("imageTranslation.history.view")}
-                    </Text>
+                    <Icon name="mdi:dots-horizontal" tone="muted-foreground" class="size-4" />
                   </Button>
-                  <Menu
-                    align="end"
-                    placement="bottom"
-                    popupClass="w-44"
-                    trigger={
-                      <Button
-                        testID={`image-history-menu-${entry().id}`}
-                        variant="ghost"
-                        size="icon-sm"
-                        accessibilityLabel={t("imageTranslation.history.remove")}
-                        tooltip={t("imageTranslation.history.remove")}
-                      >
-                        <Icon name="mdi:dots-horizontal" tone="muted-foreground" class="size-4" />
-                      </Button>
-                    }
-                  >
-                    <MenuItem
-                      testID={`image-history-remove-${entry().id}`}
-                      label={t("imageTranslation.history.remove")}
-                      leading={
-                        <Icon
-                          name="mdi:delete-outline"
-                          tone="muted-foreground"
-                          class="size-4 shrink-0"
-                        />
-                      }
-                      onSelect={() => props.onRemove(entry().id)}
+                }
+              >
+                <MenuItem
+                  testID={`image-history-remove-${entry().id}`}
+                  label={t("imageTranslation.history.remove")}
+                  leading={
+                    <Icon
+                      name="mdi:delete-outline"
+                      tone="muted-foreground"
+                      class="size-4 shrink-0"
                     />
-                  </Menu>
-                </View>
-              </View>
-            )}
-          </Each>
-        </View>
-      </View>
+                  }
+                  onSelect={() => props.onRemove(entry().id)}
+                />
+              </Menu>
+            </HistoryCard>
+          )}
+        </Each>
+      </HistorySection>
     </If>
   );
 }

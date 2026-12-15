@@ -1466,7 +1466,8 @@ imageTranslation:
     countOne: 1 image
     countMany: "%{count} images"
     clear: Clear
-    remove: Remove
+    remove: Remove from history
+    moreActions: "More actions for %{name}"
     view: View comparison
     unavailable: This comparison is no longer available.
   setup:
