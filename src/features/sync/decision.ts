@@ -190,6 +190,7 @@ export function decideSync(input: SyncDecisionInput): SyncDecision {
     return paused("clock_regression");
   }
   if (successors.length === 0) {
+    if (concurrent.length > 0) return conflict([...unchanged, ...concurrent]);
     if (input.localDigest !== baseline.digest) {
       return attemptNextClock(input.writer, [baseline.clock]);
     }

@@ -97,6 +97,7 @@ settings:
     tts: Text-to-Speech
     wordbook: Wordbook
     transfer: Transfer
+    sync: Google Drive sync
   transfer:
     configurationTitle: Configuration transfer
     configurationDescription: Export or restore portable settings. Credentials are excluded unless you opt in, and then encryption is required.
@@ -152,6 +153,66 @@ settings:
         displacementConsent: Acknowledge the displaced actions before merging.
         stale: The history changed after the preview. Review it again before merging.
         failed: Could not complete the history transfer. Check the file and available storage, then try again.
+  sync:
+    title: Google Drive sync
+    scopeNote: Only configuration is synced. Quick Translate history stays local in configuration transfer.
+    unconfigured: This build has no Google Drive client ID. Local transfer still works.
+    loading: Loading sync status…
+    connect: Connect Google Drive
+    connecting: Connecting…
+    account: "Google Drive account ••••%{suffix}"
+    device: "Device %{id}"
+    disconnect: Disconnect
+    disconnectTitle: Disconnect Google Drive?
+    disconnectNote: Local configuration and Drive files stay in place. You can reconnect later with the same sync password.
+    revoke: Also revoke this app's Google access (other devices may need to reconnect)
+    confirmDisconnect: Disconnect
+    cancel: Cancel
+    password: Sync password
+    passwordPlaceholder: Sync password
+    passwordNote: The sync password is never stored. It encrypts uploads and unlocks existing sync data.
+    remember: Remember unlock on this device
+    includeCredentials: Include credentials in this sync dataset
+    includeCredentialsNote: This choice is fixed when the dataset is created. Other devices must accept it.
+    create: Create sync dataset
+    unlock: Unlock sync
+    checking: Checking Google Drive…
+    existing: Encrypted sync data exists for this account. Enter its password to compare it.
+    empty: No sync data exists for this account yet. Set a sync password to create it.
+    mixedSalts: More than one sync dataset exists. Sync is paused; recover them separately.
+    invalidRemote: Sync data could not be inspected. Check the connection and try again.
+    retry: Check again
+    ledgerError: The local sync ledger could not be opened. It is not treated as empty.
+    syncNow: Sync now
+    syncing: Syncing…
+    lastConfirmed: "Last confirmed %{time}"
+    neverConfirmed: Not confirmed on this device yet.
+    upToDate: Already up to date.
+    published: Published this device's configuration.
+    uploadUncertain: The upload result is uncertain. Sync will verify the stored file by reading it back.
+    firstUseEmpty: Approve the first encrypted upload to create the dataset.
+    firstUseExisting: Existing sync data is ready for review.
+    reviewTitle: Review remote versions
+    reviewNote: Choose which version should win. Other devices receive a new sync only when you publish the resolution.
+    useVersion: Use this version
+    thisDevice: This device
+    credentialsIncluded: Includes credentials
+    credentialsExcluded: Does not include credentials
+    digest: "Digest %{digest}"
+    syncPaused: "Sync paused: %{reason}"
+    createFirstCopy: Create first encrypted copy
+    notice:
+      appliedRemote: The reviewed version was applied locally. Next launch will use it.
+      pendingActivation: A configuration is waiting for next-launch activation.
+      unchanged: The reviewed version matches local configuration.
+    errors:
+      passwordRequired: Enter the sync password first.
+      authenticationFailed: The password did not unlock this sync data.
+      reconnectRequired: Google Drive needs to be reconnected.
+      captureFailed: The current configuration could not be read. Nothing was uploaded.
+      staleReview: The reviewed versions changed. Compare them again.
+      mixedSalts: Data from multiple sync datasets was found.
+      failed: Could not complete sync. Check the connection and try again.
   capabilities:
     addChannel: Add Channel
     priorityHint: Enabled channels run in order from top to bottom. Later ones act as backups.

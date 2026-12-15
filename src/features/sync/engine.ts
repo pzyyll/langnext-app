@@ -19,7 +19,7 @@ import {
   type SyncHead,
   type SyncHeadSummary,
 } from "./head";
-import { decideSync, type SyncBaseline, type SyncDecision } from "./decision";
+import { decideSync, nextSyncClock, type SyncBaseline, type SyncDecision } from "./decision";
 import {
   saveSyncLedger,
   type SyncLedgerState,
@@ -320,9 +320,150 @@ export type SyncNowResult =
       identicalToLocal: boolean;
     }
   | { status: "accepted_remote_clock"; ledger: SyncLedgerState }
-  | { status: "review_required"; ledger: SyncLedgerState; decision: SyncDecision }
+  | {
+      status: "review_required";
+      ledger: SyncLedgerState;
+      decision: SyncDecision;
+      reviewed: SyncHeadSummary[];
+    }
   | { status: "paused"; reason: string; ledger: SyncLedgerState }
   | { status: "busy" };
+
+export type RemoteSyncDatasetInspection =
+  | { status: "empty" }
+  | {
+      status: "existing";
+      salt: string;
+      firstFileId: string;
+      firstVersion: string;
+      firstHeadText: string;
+      fileCount: number;
+    }
+  | { status: "mixed_salts" }
+  | { status: "invalid"; reason: string };
+
+/**
+ * Resolves a reviewed conflict once the chosen head's payload is already the local content.
+ * It re-observes the same reviewed set, takes the component-wise maximum of only those clocks
+ * and this accepted baseline, increments once, then persists and publishes a new head.
+ */
+export async function resolveSyncConflict(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+  reviewed: readonly SyncHeadSummary[],
+  chosenFileId: string,
+): Promise<SyncNowResult> {
+  if (ledger.account !== context.account) return syncPaused("account_mismatch", ledger);
+  if (ledger.writer !== context.writer) return syncPaused("writer_mismatch", ledger);
+  if (ledger.uploadIntent !== null || ledger.pendingTransferId !== null) {
+    return syncPaused("pending_transfer", ledger);
+  }
+  const chosen = reviewed.find((head) => head.fileId === chosenFileId);
+  if (chosen === undefined) return syncPaused("unknown_chosen_head", ledger);
+  let local;
+  try {
+    local = await readConfigurationForExport(
+      context.reader,
+      context.registry,
+      ledger.includeCredentials,
+    );
+  } catch {
+    return syncPaused("capture_failed", ledger);
+  }
+  if (!local.ok) return syncPaused("capture_failed", ledger);
+  if (syncPayloadDigest(local.value) !== chosen.payloadDigest) {
+    return syncPaused("remote_not_applied", ledger);
+  }
+  const observed = await observeSyncHeads(context, ledger);
+  if (!observed.ok) return syncPaused(observed.reason, ledger);
+  if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
+  if (!sameReviewSet(observed.heads, reviewed)) return syncPaused("stale_review", ledger);
+  let nextClock;
+  try {
+    nextClock = nextSyncClock(context.writer, [
+      ledger.acceptedClock,
+      ...reviewed.map((head) => head.clock),
+    ]);
+  } catch {
+    return syncPaused("counter_overflow", ledger);
+  }
+  const prepared = await prepareSyncUpload(context, ledger, nextClock);
+  const sent = await safeSendPreparedSyncUpload(context.provider, prepared.ledger);
+  if (sent === null || sent.status !== "ok") {
+    return { status: "upload_uncertain", ledger: prepared.ledger };
+  }
+  let confirmed = await recoverSyncUpload(context, prepared.ledger);
+  if (confirmed.status === "retry") {
+    const again = await safeSendPreparedSyncUpload(context.provider, confirmed.ledger);
+    if (again === null || again.status !== "ok") {
+      return { status: "upload_uncertain", ledger: confirmed.ledger };
+    }
+    confirmed = await recoverSyncUpload(context, confirmed.ledger);
+  }
+  if (confirmed.status === "paused") return syncPaused(confirmed.reason, confirmed.ledger);
+  if (confirmed.status !== "confirmed") return syncPaused("upload_unverified", confirmed.ledger);
+  const after = await syncNow(context, confirmed.ledger);
+  return after;
+}
+
+/**
+ * Reads only the outer envelope salt and one head for password unlock. No key is derived per
+ * untrusted head and no timestamp chooses a dataset: differing salts pause for recovery.
+ */
+export async function inspectRemoteSyncDataset(
+  provider: SyncProvider,
+): Promise<RemoteSyncDatasetInspection> {
+  let files;
+  try {
+    files = await provider.listFiles();
+  } catch {
+    return { status: "invalid", reason: "listing_failed" };
+  }
+  if (files.length === 0) return { status: "empty" };
+  let chosenSalt: string | null = null;
+  let firstFileId = "";
+  let firstVersion = "";
+  let firstHeadText = "";
+  for (const entry of files) {
+    let contents;
+    try {
+      contents = await provider.readFile(entry.id, entry.version);
+    } catch {
+      return { status: "invalid", reason: "head_unreadable" };
+    }
+    const text = new TextDecoder().decode(contents.bytes);
+    let outer: unknown;
+    try {
+      outer = JSON.parse(text);
+    } catch {
+      return { status: "invalid", reason: "invalid_head" };
+    }
+    const salt =
+      typeof outer === "object" && outer !== null && !Array.isArray(outer)
+        ? (outer as Record<string, unknown>).salt
+        : null;
+    if (typeof salt !== "string" || salt.length === 0) {
+      return { status: "invalid", reason: "invalid_head" };
+    }
+    if (chosenSalt === null) {
+      chosenSalt = salt;
+      firstFileId = entry.id;
+      firstVersion = contents.version;
+      firstHeadText = text;
+    } else if (chosenSalt !== salt) {
+      return { status: "mixed_salts" };
+    }
+  }
+  if (chosenSalt === null) return { status: "invalid", reason: "invalid_head" };
+  return {
+    status: "existing",
+    salt: chosenSalt,
+    firstFileId,
+    firstVersion,
+    firstHeadText,
+    fileCount: files.length,
+  };
+}
 
 const activeAccounts = new Set<string>();
 
@@ -409,7 +550,7 @@ async function syncNowInner(
     return { status: "accepted_remote_clock", ledger: next };
   }
   if (decision.kind === "stage_remote" || decision.kind === "conflict") {
-    return { status: "review_required", ledger, decision };
+    return { status: "review_required", ledger, decision, reviewed: observed.heads };
   }
 
   // local_only or joined_equal_heads: compute once, seal, persist intent, then send.
@@ -467,7 +608,7 @@ async function syncNowInner(
     policyChanged: afterObserved.policyChanged,
   });
   if (after.kind === "stage_remote" || after.kind === "conflict") {
-    return { status: "review_required", ledger, decision: after };
+    return { status: "review_required", ledger, decision: after, reviewed: afterObserved.heads };
   }
   if (after.kind === "paused") return syncPaused(after.reason, ledger);
   return { status: "published", ledger, version };

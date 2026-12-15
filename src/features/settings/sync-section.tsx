@@ -1,0 +1,728 @@
+import { effect, signal, Storage, Text, View } from "nsh";
+import { t } from "nsh/i18n";
+import { OAuthCallbackNative } from "langnext-native";
+import { Button } from "../../components/ui/button";
+import { Card, SectionHeading } from "../../components/ui/card";
+import { CredentialInput } from "../../components/ui/credential-input";
+import { AppDialog } from "../../components/ui/dialog";
+import { Switch } from "../../components/ui/switch";
+import { getIntegrationRegistry } from "../../framework/integrations";
+import {
+  createSyncSession,
+  openSync,
+  removeSyncKey,
+  unlockSyncSession,
+  type SyncSession,
+} from "../../platform/configuration-crypto";
+import {
+  connectDrive,
+  disconnectDrive,
+  GoogleDriveAuthError,
+  refreshDrive,
+} from "../../integrations/sync/google-drive/auth";
+import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
+import { applyPreparedConfigurationReplacement } from "../configuration/replacement-application";
+import { decodeSyncHead, type SyncHeadSummary } from "../sync/head";
+import {
+  confirmSyncReplacement,
+  inspectRemoteSyncDataset,
+  prepareSyncUpload,
+  recoverSyncUpload,
+  resolveSyncConflict,
+  sendPreparedSyncUpload,
+  stageSyncReplacement,
+  syncNow,
+  type RemoteSyncDatasetInspection,
+  type SyncEngineContext,
+  type SyncNowResult,
+} from "../sync/engine";
+import {
+  emptySyncLedger,
+  loadSyncLedger,
+  saveSyncLedger,
+  SyncLedgerError,
+  type SyncLedgerState,
+} from "../sync/ledger";
+import { SyncProviderError, type SyncProvider } from "../sync/provider";
+
+export const SYNC_ACCOUNT_STORAGE_KEY = "settings.sync.account";
+
+export function maskSyncAccount(account: string): string {
+  return `••••${account.slice(-4)}`;
+}
+
+export function syncDeviceAlias(writer: string | null): string {
+  return writer === null ? "" : `Device ${writer.slice(0, 8)}`;
+}
+
+function errorCode(error: unknown): string {
+  if (error instanceof GoogleDriveAuthError) return error.code;
+  if (error instanceof SyncProviderError) return error.code;
+  if (error instanceof SyncLedgerError) return error.code;
+  if (error instanceof Error && /^[a-z_]+$/.test(error.message)) return error.message;
+  return "failed";
+}
+
+function driveProvider(account: string): SyncProvider {
+  return createGoogleDriveProvider({
+    account,
+    accessToken: async () => (await refreshDrive(account)).accessToken,
+  });
+}
+
+type SyncStage =
+  | "loading"
+  | "disconnected"
+  | "ledger_error"
+  | "checking"
+  | "create"
+  | "unlock"
+  | "mixed"
+  | "invalid"
+  | "ready";
+
+export function SyncSection(props: { compact: boolean }) {
+  const loading = signal(true);
+  const account = signal<string | null>(null);
+  const ledger = signal<SyncLedgerState | null>(null);
+  const ledgerError = signal("");
+  const session = signal<SyncSession | null>(null);
+  const remote = signal<RemoteSyncDatasetInspection | null>(null);
+  const result = signal<SyncNowResult | null>(null);
+  const busy = signal(false);
+  const error = signal("");
+  const notice = signal("");
+  const password = signal("");
+  const remember = signal(false);
+  const includeCredentials = signal(false);
+  const disconnectOpen = signal(false);
+  const revoke = signal(false);
+  const configured = OAuthCallbackNative.oauthClientId() !== null;
+
+  const refreshRemote = async (accountValue: string) => {
+    remote.set(null);
+    try {
+      remote.set(await inspectRemoteSyncDataset(driveProvider(accountValue)));
+    } catch (caught) {
+      remote.set({ status: "invalid", reason: errorCode(caught) });
+    }
+  };
+
+  effect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const stored = await Storage.getItem(SYNC_ACCOUNT_STORAGE_KEY);
+        if (!alive) return;
+        if (stored !== null && stored.length > 0) {
+          account.set(stored);
+          try {
+            const loaded = await loadSyncLedger(stored);
+            if (!alive) return;
+            if (loaded === null) await refreshRemote(stored);
+            else ledger.set(loaded);
+          } catch (caught) {
+            ledgerError.set(errorCode(caught));
+          }
+        }
+      } catch (caught) {
+        error.set(errorCode(caught));
+      } finally {
+        if (alive) loading.set(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  });
+
+  const stage = (): SyncStage => {
+    if (loading()) return "loading";
+    if (account() === null) return "disconnected";
+    if (ledgerError() !== "") return "ledger_error";
+    if (ledger() !== null && session() !== null) return "ready";
+    if (ledger() !== null) return "unlock";
+    const observation = remote();
+    if (observation === null) return "checking";
+    if (observation.status === "empty") return "create";
+    if (observation.status === "existing") return "unlock";
+    if (observation.status === "mixed_salts") return "mixed";
+    return "invalid";
+  };
+
+  const contextFor = (
+    accountValue: string,
+    ledgerValue: SyncLedgerState,
+    sessionValue: SyncSession,
+  ): SyncEngineContext | null => {
+    if (ledgerValue.writer === null) return null;
+    return {
+      account: accountValue,
+      writer: ledgerValue.writer,
+      sessionHandle: sessionValue.handle,
+      provider: driveProvider(accountValue),
+      registry: getIntegrationRegistry(),
+      reader: { getItem: (key: string) => Storage.getItem(key) },
+      now: () => Date.now(),
+    };
+  };
+
+  const acceptOutcome = (outcome: SyncNowResult) => {
+    result.set(outcome);
+    if (outcome.status !== "busy") ledger.set(outcome.ledger);
+  };
+
+  const performSync = async () => {
+    const accountValue = account();
+    const ledgerValue = ledger();
+    const sessionValue = session();
+    if (accountValue === null || ledgerValue === null || sessionValue === null) return;
+    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    if (context === null) {
+      error.set("writer_missing");
+      return;
+    }
+    busy.set(true);
+    error.set("");
+    notice.set("");
+    try {
+      acceptOutcome(await syncNow(context, ledgerValue));
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const connectAccount = async () => {
+    if (busy() || !configured) return;
+    busy.set(true);
+    error.set("");
+    notice.set("");
+    try {
+      const connected = await connectDrive();
+      await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, connected.account);
+      account.set(connected.account);
+      remote.set(null);
+      const loaded = await loadSyncLedger(connected.account);
+      if (loaded === null) await refreshRemote(connected.account);
+      else ledger.set(loaded);
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const unlockDataset = async () => {
+    const accountValue = account();
+    const current = ledger();
+    const observation = remote();
+    if (accountValue === null || busy()) return;
+    if (password().length === 0) {
+      error.set("password_required");
+      return;
+    }
+    const salt =
+      current?.datasetSalt ?? (observation?.status === "existing" ? observation.salt : null);
+    if (salt === null) {
+      error.set("missing_dataset");
+      return;
+    }
+    busy.set(true);
+    error.set("");
+    notice.set("");
+    try {
+      const options: Parameters<typeof unlockSyncSession>[0] = {
+        salt,
+        password: password(),
+        account: accountValue,
+      };
+      if (remember()) {
+        options.remember = true;
+        if (observation?.status === "existing") {
+          options.fileId = observation.firstFileId;
+          options.head = observation.firstHeadText;
+        }
+      }
+      const unlocked = await unlockSyncSession(options);
+      let nextLedger = current;
+      if (nextLedger === null) {
+        let includeCredentials = false;
+        if (observation?.status === "existing") {
+          const plain = await openSync(
+            unlocked.handle,
+            accountValue,
+            observation.firstFileId,
+            observation.firstHeadText,
+          );
+          includeCredentials = (
+            await decodeSyncHead(new TextDecoder().decode(plain), getIntegrationRegistry())
+          ).includeCredentials;
+        }
+        nextLedger = {
+          ...emptySyncLedger(accountValue),
+          writer: crypto.randomUUID(),
+          datasetSalt: unlocked.salt,
+          includeCredentials,
+        };
+      } else if (nextLedger.writer === null) {
+        nextLedger = { ...nextLedger, writer: crypto.randomUUID() };
+      }
+      await saveSyncLedger(accountValue, nextLedger);
+      password.set("");
+      session.set(unlocked);
+      ledger.set(nextLedger);
+      const context = contextFor(accountValue, nextLedger, unlocked);
+      if (context !== null) acceptOutcome(await syncNow(context, nextLedger));
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const createDataset = async () => {
+    const accountValue = account();
+    if (accountValue === null || busy()) return;
+    if (password().length === 0) {
+      error.set("password_required");
+      return;
+    }
+    busy.set(true);
+    error.set("");
+    notice.set("");
+    try {
+      const created = await createSyncSession(password(), {
+        account: accountValue,
+        remember: remember(),
+      });
+      const nextLedger: SyncLedgerState = {
+        ...emptySyncLedger(accountValue),
+        writer: crypto.randomUUID(),
+        datasetSalt: created.salt,
+        includeCredentials: includeCredentials(),
+      };
+      await saveSyncLedger(accountValue, nextLedger);
+      password.set("");
+      session.set(created);
+      ledger.set(nextLedger);
+      const context = contextFor(accountValue, nextLedger, created);
+      if (context !== null) acceptOutcome(await syncNow(context, nextLedger));
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const createFirstCopy = async () => {
+    const accountValue = account();
+    const ledgerValue = ledger();
+    const sessionValue = session();
+    if (accountValue === null || ledgerValue === null || sessionValue === null || busy()) return;
+    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    if (context === null || ledgerValue.writer === null) return;
+    busy.set(true);
+    error.set("");
+    try {
+      const prepared = await prepareSyncUpload(context, ledgerValue, {
+        [ledgerValue.writer]: 1,
+      });
+      const sent = await sendPreparedSyncUpload(context.provider, prepared.ledger);
+      if (sent.status !== "ok") {
+        ledger.set(prepared.ledger);
+        result.set({ status: "upload_uncertain", ledger: prepared.ledger });
+        return;
+      }
+      const confirmed = await recoverSyncUpload(context, prepared.ledger);
+      if (confirmed.status !== "confirmed") {
+        ledger.set(confirmed.ledger);
+        result.set({ status: "upload_uncertain", ledger: confirmed.ledger });
+        return;
+      }
+      ledger.set(confirmed.ledger);
+      acceptOutcome(await syncNow(context, confirmed.ledger));
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const chooseReviewed = async (chosenFileId: string) => {
+    const accountValue = account();
+    const ledgerValue = ledger();
+    const sessionValue = session();
+    const current = result();
+    if (
+      accountValue === null ||
+      ledgerValue === null ||
+      sessionValue === null ||
+      current === null ||
+      current.status !== "review_required" ||
+      busy()
+    )
+      return;
+    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    if (context === null) return;
+    busy.set(true);
+    error.set("");
+    notice.set("");
+    try {
+      const resolved = await resolveSyncConflict(
+        context,
+        ledgerValue,
+        current.reviewed,
+        chosenFileId,
+      );
+      if (resolved.status !== "paused" || resolved.reason !== "remote_not_applied") {
+        acceptOutcome(resolved);
+        return;
+      }
+      const staged = await stageSyncReplacement({
+        context,
+        ledger: ledgerValue,
+        reviewed: current.reviewed,
+        chosenFileId,
+      });
+      if (staged.status === "paused") {
+        error.set(staged.reason);
+        ledger.set(staged.ledger);
+        return;
+      }
+      ledger.set(staged.ledger);
+      if (staged.status === "unchanged") {
+        notice.set("unchanged");
+        return;
+      }
+      const applied = await applyPreparedConfigurationReplacement();
+      if (applied.status !== "committed") {
+        if (applied.status === "blocked") error.set(applied.code);
+        else notice.set("pending_activation");
+        return;
+      }
+      const confirmed = await confirmSyncReplacement(context, staged.ledger);
+      if (confirmed.status !== "committed") {
+        if (confirmed.status === "paused") error.set(confirmed.reason);
+        return;
+      }
+      ledger.set(confirmed.ledger);
+      notice.set("applied_remote");
+      acceptOutcome(await syncNow(context, confirmed.ledger));
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const openDisconnect = () => {
+    revoke.set(false);
+    disconnectOpen.set(true);
+  };
+
+  const disconnectAccount = async () => {
+    const accountValue = account();
+    if (accountValue === null) return;
+    const salt = ledger()?.datasetSalt ?? null;
+    busy.set(true);
+    try {
+      await disconnectDrive(accountValue, { revoke: revoke() });
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      if (salt !== null) {
+        try {
+          await removeSyncKey(accountValue, salt);
+        } catch {
+          // The local grant is already removed; an orphaned remember slot grants no access.
+        }
+      }
+      await Storage.removeItem(SYNC_ACCOUNT_STORAGE_KEY).catch(() => {});
+      disconnectOpen.set(false);
+      account.set(null);
+      ledger.set(null);
+      ledgerError.set("");
+      session.set(null);
+      remote.set(null);
+      result.set(null);
+      busy.set(false);
+    }
+  };
+
+  const errorText = () => {
+    const code = error();
+    if (code === "") return "";
+    if (code === "password_required") return t("settings.sync.errors.passwordRequired");
+    if (code === "authentication_failed") return t("settings.sync.errors.authenticationFailed");
+    if (code === "reconnect_required" || code === "invalid_grant") {
+      return t("settings.sync.errors.reconnectRequired");
+    }
+    if (code === "capture_failed") return t("settings.sync.errors.captureFailed");
+    if (code === "stale_review") return t("settings.sync.errors.staleReview");
+    if (code === "mixed_salts") return t("settings.sync.errors.mixedSalts");
+    return t("settings.sync.errors.failed");
+  };
+
+  const noticeText = () => {
+    if (notice() === "applied_remote") return t("settings.sync.notice.appliedRemote");
+    if (notice() === "pending_activation") return t("settings.sync.notice.pendingActivation");
+    if (notice() === "unchanged") return t("settings.sync.notice.unchanged");
+    return "";
+  };
+
+  const lastConfirmed = () => {
+    const value = ledger()?.lastConfirmedAt;
+    if (value === null || value === undefined) return t("settings.sync.neverConfirmed");
+    return t("settings.sync.lastConfirmed", { time: new Date(value).toISOString() });
+  };
+
+  const resultText = () => {
+    const current = result();
+    if (current === null) return "";
+    if (current.status === "up_to_date") return t("settings.sync.upToDate");
+    if (current.status === "published") return t("settings.sync.published");
+    if (current.status === "upload_uncertain") return t("settings.sync.uploadUncertain");
+    if (current.status === "first_use_empty") return t("settings.sync.firstUseEmpty");
+    if (current.status === "first_use_existing") return t("settings.sync.firstUseExisting");
+    if (current.status === "busy") return t("settings.sync.syncing");
+    if (current.status === "paused")
+      return t("settings.sync.syncPaused", { reason: current.reason });
+    if (current.status === "review_required") return t("settings.sync.reviewNote");
+    return "";
+  };
+
+  const reviewedHeads = (): SyncHeadSummary[] => {
+    const current = result();
+    if (current === null || current.status !== "review_required") return [];
+    return current.reviewed;
+  };
+
+  return (
+    <>
+      <Card testID="settings-sync-card" class={props.compact ? "gap-4 p-4" : "gap-5 p-6"}>
+        <SectionHeading title={t("settings.sync.title")} />
+        <Text testID="settings-sync-scope" class="text-sm text-muted-foreground">
+          {t("settings.sync.scopeNote")}
+        </Text>
+        <If when={!configured}>
+          <Text testID="settings-sync-unconfigured" class="text-sm text-muted-foreground">
+            {t("settings.sync.unconfigured")}
+          </Text>
+        </If>
+        <If when={stage() === "loading"}>
+          <Text class="text-sm text-muted-foreground">{t("settings.sync.loading")}</Text>
+        </If>
+        <If when={stage() === "disconnected"}>
+          <Button
+            testID="settings-sync-connect"
+            variant="primary"
+            label={busy() ? t("settings.sync.connecting") : t("settings.sync.connect")}
+            disabled={busy() || !configured}
+            onPress={() => void connectAccount()}
+          />
+        </If>
+        <If when={account() !== null}>
+          <View class="gap-2">
+            <Text testID="settings-sync-account" class="text-sm font-medium">
+              {t("settings.sync.account", { suffix: maskSyncAccount(account() ?? "") })}
+            </Text>
+            <If when={ledger()?.writer !== null && ledger() !== null}>
+              <Text testID="settings-sync-device" class="text-sm text-muted-foreground">
+                {t("settings.sync.device", { id: syncDeviceAlias(ledger()?.writer ?? null) })}
+              </Text>
+            </If>
+          </View>
+        </If>
+        <If when={stage() === "ledger_error"}>
+          <Text testID="settings-sync-ledger-error" role="alert" class="text-sm text-destructive">
+            {t("settings.sync.ledgerError")}
+          </Text>
+        </If>
+        <If when={stage() === "checking"}>
+          <Text class="text-sm text-muted-foreground">{t("settings.sync.checking")}</Text>
+        </If>
+        <If when={stage() === "mixed"}>
+          <Text testID="settings-sync-mixed" class="text-sm text-destructive">
+            {t("settings.sync.mixedSalts")}
+          </Text>
+        </If>
+        <If when={stage() === "invalid"}>
+          <View class="gap-2">
+            <Text testID="settings-sync-invalid" class="text-sm text-destructive">
+              {t("settings.sync.invalidRemote")}
+            </Text>
+            <Button
+              testID="settings-sync-recheck"
+              variant="outline"
+              label={t("settings.sync.retry")}
+              disabled={busy()}
+              onPress={() => void refreshRemote(account() ?? "")}
+            />
+          </View>
+        </If>
+        <If when={stage() === "create" || stage() === "unlock"}>
+          <View class="gap-3">
+            <Text testID="settings-sync-setup-note" class="text-sm text-muted-foreground">
+              {stage() === "create" ? t("settings.sync.empty") : t("settings.sync.existing")}
+            </Text>
+            <Text class="text-sm text-muted-foreground">{t("settings.sync.passwordNote")}</Text>
+            <CredentialInput
+              testID="settings-sync-password"
+              value={password()}
+              placeholder={t("settings.sync.passwordPlaceholder")}
+              accessibilityLabel={t("settings.sync.password")}
+              onChange={(value: string) => password.set(value)}
+            />
+            <Switch
+              testID="settings-sync-remember"
+              label={t("settings.sync.remember")}
+              checked={remember()}
+              onChange={(checked: boolean) => remember.set(checked)}
+            />
+            <If when={stage() === "create"}>
+              <Switch
+                testID="settings-sync-include-credentials"
+                label={t("settings.sync.includeCredentials")}
+                checked={includeCredentials()}
+                onChange={(checked: boolean) => includeCredentials.set(checked)}
+              />
+            </If>
+            <If when={stage() === "create"}>
+              <Text class="text-xs text-muted-foreground">
+                {t("settings.sync.includeCredentialsNote")}
+              </Text>
+            </If>
+            <View class="flex-row flex-wrap gap-2">
+              <Button
+                testID="settings-sync-submit-setup"
+                variant="primary"
+                label={stage() === "create" ? t("settings.sync.create") : t("settings.sync.unlock")}
+                disabled={busy()}
+                onPress={() => void (stage() === "create" ? createDataset() : unlockDataset())}
+              />
+              <Button
+                testID="settings-sync-disconnect"
+                variant="ghost"
+                label={t("settings.sync.disconnect")}
+                disabled={busy()}
+                onPress={openDisconnect}
+              />
+            </View>
+          </View>
+        </If>
+        <If when={stage() === "ready"}>
+          <View class="gap-2">
+            <Text testID="settings-sync-last-confirmed" class="text-sm text-muted-foreground">
+              {lastConfirmed()}
+            </Text>
+            <View class="flex-row flex-wrap gap-2">
+              <Button
+                testID="settings-sync-now"
+                variant="primary"
+                label={busy() ? t("settings.sync.syncing") : t("settings.sync.syncNow")}
+                disabled={busy()}
+                onPress={() => void performSync()}
+              />
+              <Button
+                testID="settings-sync-disconnect"
+                variant="ghost"
+                label={t("settings.sync.disconnect")}
+                disabled={busy()}
+                onPress={openDisconnect}
+              />
+            </View>
+          </View>
+        </If>
+        <If when={resultText().length > 0}>
+          <Text testID="settings-sync-result" class="text-sm text-muted-foreground">
+            {resultText()}
+          </Text>
+        </If>
+        <If when={result()?.status === "first_use_empty"}>
+          <Button
+            testID="settings-sync-create-first"
+            variant="outline"
+            label={t("settings.sync.createFirstCopy")}
+            disabled={busy()}
+            onPress={() => void createFirstCopy()}
+          />
+        </If>
+        <If when={reviewedHeads().length > 0}>
+          <View class="gap-3">
+            <Text class="text-sm font-medium">{t("settings.sync.reviewTitle")}</Text>
+            <Text class="text-sm text-muted-foreground">{t("settings.sync.reviewNote")}</Text>
+            {reviewedHeads().map((head: SyncHeadSummary) => (
+              <View class="gap-2 rounded-xl border border-border p-3">
+                <Text class="text-sm font-medium">
+                  {head.writer === ledger()?.writer
+                    ? t("settings.sync.thisDevice")
+                    : syncDeviceAlias(head.writer)}
+                </Text>
+                <Text class="text-xs text-muted-foreground">
+                  {head.includeCredentials
+                    ? t("settings.sync.credentialsIncluded")
+                    : t("settings.sync.credentialsExcluded")}
+                </Text>
+                <Text class="text-xs text-muted-foreground">
+                  {t("settings.sync.digest", { digest: head.payloadDigest.slice(0, 12) })}
+                </Text>
+                <Button
+                  testID={`settings-sync-use-${head.fileId}`}
+                  variant="outline"
+                  label={t("settings.sync.useVersion")}
+                  disabled={busy()}
+                  onPress={() => void chooseReviewed(head.fileId)}
+                />
+              </View>
+            ))}
+          </View>
+        </If>
+        <If when={noticeText().length > 0}>
+          <Text testID="settings-sync-notice" class="text-sm text-muted-foreground">
+            {noticeText()}
+          </Text>
+        </If>
+        <If when={errorText().length > 0}>
+          <Text testID="settings-sync-error" role="alert" class="text-sm text-destructive">
+            {errorText()}
+          </Text>
+        </If>
+      </Card>
+      <AppDialog
+        open={disconnectOpen()}
+        title={t("settings.sync.disconnectTitle")}
+        onOpenChange={(open) => {
+          if (!open) disconnectOpen.set(false);
+        }}
+        footer={
+          <View class="flex-row gap-2">
+            <Button
+              variant="ghost"
+              label={t("settings.sync.cancel")}
+              onPress={() => disconnectOpen.set(false)}
+            />
+            <Button
+              testID="settings-sync-confirm-disconnect"
+              variant="primary"
+              label={t("settings.sync.confirmDisconnect")}
+              disabled={busy()}
+              onPress={() => void disconnectAccount()}
+            />
+          </View>
+        }
+      >
+        <View class="gap-3">
+          <Text class="text-sm text-muted-foreground">{t("settings.sync.disconnectNote")}</Text>
+          <Switch
+            testID="settings-sync-revoke"
+            label={t("settings.sync.revoke")}
+            checked={revoke()}
+            onChange={(checked: boolean) => revoke.set(checked)}
+          />
+        </View>
+      </AppDialog>
+    </>
+  );
+}

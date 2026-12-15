@@ -25,6 +25,7 @@ import {
   observeSyncHeads,
   prepareSyncUpload,
   recoverSyncUpload,
+  resolveSyncConflict,
   sendPreparedSyncUpload,
   stageSyncReplacement,
   syncNow,
@@ -34,6 +35,7 @@ import {
   decodeSyncHead,
   encodeSyncHead,
   summarizeSyncHead,
+  syncPayloadDigest,
   type SyncHead,
 } from "../../../src/features/sync/head";
 import {
@@ -191,6 +193,80 @@ test("sync engine: remote acceptance then restart recovers a verified receipt wi
       status: "none",
       ledger: recovered.ledger,
     });
+  } finally {
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+test("sync engine: resolveSyncConflict joins the reviewed concurrent clocks and publishes one dominating head", async () => {
+  await cleanup();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const local = reader();
+  const ctx: SyncEngineContext = {
+    account: ACCOUNT,
+    writer: WRITER,
+    sessionHandle: session.handle,
+    provider,
+    registry,
+    reader: local,
+    now: () => 1700000000000,
+  };
+  try {
+    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
+    await sendPreparedSyncUpload(provider, first.ledger);
+    const confirmed = await recoverSyncUpload(ctx, first.ledger);
+    if (confirmed.status !== "confirmed") throw new Error("initial upload must confirm");
+    const before = await readConfiguration(local, registry);
+    if (!before.ok) throw new Error("configuration must read");
+    await local.setItem(LANGUAGE_STORAGE_KEY, "zh-CN");
+    const after = await readConfiguration(local, registry);
+    if (!after.ok) throw new Error("changed configuration must read");
+    const localDigest = syncPayloadDigest({ configuration: after.value });
+    const writerB = crypto.randomUUID();
+    const writerC = crypto.randomUUID();
+    const headB: SyncHead = {
+      version: 1,
+      writer: writerB,
+      clock: { [WRITER]: 1, [writerB]: 1 },
+      includeCredentials: false,
+      payload: { configuration: after.value },
+    };
+    const headC: SyncHead = {
+      version: 1,
+      writer: writerC,
+      clock: { [WRITER]: 1, [writerC]: 1 },
+      includeCredentials: false,
+      payload: { configuration: before.value },
+    };
+    for (const [fileId, head] of [
+      ["file-b", headB],
+      ["file-c", headC],
+    ] as const) {
+      const sealed = await sealSync(
+        session.handle,
+        ACCOUNT,
+        fileId,
+        new TextEncoder().encode(encodeSyncHead(head)),
+      );
+      provider.files.set(fileId, { version: "1", bytes: new TextEncoder().encode(sealed) });
+    }
+    const review = await syncNow(ctx, confirmed.ledger);
+    expect(review.status).toBe("review_required");
+    if (review.status !== "review_required") throw new Error("expected conflict review");
+    expect(review.reviewed).toHaveLength(3);
+    const resolved = await resolveSyncConflict(ctx, review.ledger, review.reviewed, "file-b");
+    expect(resolved.status).toBe("up_to_date");
+    if (resolved.status !== "up_to_date") throw new Error("conflict resolution must converge");
+    expect(resolved.ledger.acceptedClock).toEqual({
+      [WRITER]: 2,
+      [writerB]: 1,
+      [writerC]: 1,
+    });
+    expect(resolved.ledger.acceptedDigest).toBe(localDigest);
+    expect(provider.files.get(FILE_ID)?.version).toBe("2");
   } finally {
     await closeSession(session.handle);
     await cleanup();

@@ -24,6 +24,7 @@ import { ShortcutsSection } from "./shortcuts-section";
 import type { TranslationShortcutSettings } from "./shortcuts";
 import { selectSilentLaunch, silentLaunch, silentLaunchError } from "./silent-launch";
 import { selectTransparency, transparency, transparencyError } from "./transparency";
+import { SyncSection } from "./sync-section";
 import { TransferSection } from "./transfer-section";
 
 export type SettingsSection =
@@ -31,7 +32,8 @@ export type SettingsSection =
   | "appearance"
   | "shortcuts"
   | "quick-translate"
-  | "transfer";
+  | "transfer"
+  | "sync";
 
 interface SettingsSectionEntry {
   id: SettingsSection;
@@ -44,6 +46,7 @@ const SETTINGS_SECTIONS: readonly SettingsSectionEntry[] = [
   { id: "shortcuts", labelKey: "settings.sections.shortcuts" },
   { id: "quick-translate", labelKey: "settings.sections.quickTranslate" },
   { id: "transfer", labelKey: "settings.sections.transfer" },
+  { id: "sync", labelKey: "settings.sections.sync" },
 ];
 
 function sectionLabelKey(section: SettingsSection): TranslationKey {
@@ -352,6 +355,9 @@ export function SettingsPage(props: {
               </If>
               <If when={selectedSection() === "transfer"}>
                 <TransferSection compact={compact()} />
+              </If>
+              <If when={selectedSection() === "sync"}>
+                <SyncSection compact={compact()} />
               </If>
             </View>
           </Scroll>

@@ -97,6 +97,7 @@ settings:
     tts: 语音合成
     wordbook: 生词本
     transfer: 传输
+    sync: Google 云端硬盘同步
   transfer:
     configurationTitle: 配置传输
     configurationDescription: 导出或恢复可移植的设置。凭据默认不包含；如包含则必须加密。
@@ -152,6 +153,66 @@ settings:
         displacementConsent: 合并前请确认被移除的记录。
         stale: 预览后历史已更改，请重新查看后再合并。
         failed: 无法完成历史传输。请检查文件和可用存储后重试。
+  sync:
+    title: Google 云端硬盘同步
+    scopeNote: 仅同步配置。快捷翻译历史仍仅在本地传输中处理。
+    unconfigured: 此版本未包含 Google 云端硬盘客户端 ID。本地传输仍可使用。
+    loading: 正在加载同步状态…
+    connect: 连接 Google 云端硬盘
+    connecting: 连接中…
+    account: "Google 云端硬盘账号 ••••%{suffix}"
+    device: "设备 %{id}"
+    disconnect: 断开连接
+    disconnectTitle: 要断开 Google 云端硬盘连接吗？
+    disconnectNote: 本地配置和云端硬盘文件会保留。之后可以使用相同的同步密码重新连接。
+    revoke: 同时撤销此应用的 Google 访问权限（其他设备可能需要重新连接）
+    confirmDisconnect: 断开连接
+    cancel: 取消
+    password: 同步密码
+    passwordPlaceholder: 同步密码
+    passwordNote: 同步密码不会被保存。它用于加密上传内容并解锁已有同步数据。
+    remember: 在此设备上记住解锁
+    includeCredentials: 在此同步数据集中包含凭据
+    includeCredentialsNote: 此选择在创建同步数据集时固定下来，其他设备必须接受。
+    create: 创建同步数据集
+    unlock: 解锁同步
+    checking: 正在检查 Google 云端硬盘…
+    existing: 此账号已有加密同步数据。请输入其密码以进行比较。
+    empty: 此账号尚无同步数据。设置同步密码即可创建。
+    mixedSalts: 存在多个同步数据集。同步已暂停，请分别恢复它们。
+    invalidRemote: 无法检查同步数据。请检查连接并重试。
+    retry: 重新检查
+    ledgerError: 无法打开本地同步账本。它不会被当作空账本处理。
+    syncNow: 立即同步
+    syncing: 正在同步…
+    lastConfirmed: "上次确认：%{time}"
+    neverConfirmed: 此设备尚未确认过同步。
+    upToDate: 已是最新状态。
+    published: 已发布此设备的配置。
+    uploadUncertain: 上传结果不确定。同步会通过读回已存文件来验证。
+    firstUseEmpty: 批准首次加密上传以创建数据集。
+    firstUseExisting: 已有同步数据可供审查。
+    reviewTitle: 审查远端版本
+    reviewNote: 选择哪个版本生效。只有发布解决结果后，其他设备才会收到新的同步。
+    useVersion: 使用此版本
+    thisDevice: 此设备
+    credentialsIncluded: 包含凭据
+    credentialsExcluded: 不包含凭据
+    digest: "摘要 %{digest}"
+    syncPaused: "同步已暂停：%{reason}"
+    createFirstCopy: 创建首份加密副本
+    notice:
+      appliedRemote: 已在本机应用所选版本。下次启动将使用它。
+      pendingActivation: 已下载的配置正在等待下次启动激活。
+      unchanged: 所选版本与本地配置相同。
+    errors:
+      passwordRequired: 请先输入同步密码。
+      authenticationFailed: 密码未能解锁此同步数据。
+      reconnectRequired: 需要重新连接 Google 云端硬盘。
+      captureFailed: 无法读取当前配置。未上传任何内容。
+      staleReview: 审查的版本已变化。请重新比较。
+      mixedSalts: 发现多个同步数据集的数据。
+      failed: 无法完成同步。请检查连接并重试。
   capabilities:
     addChannel: 添加渠道
     priorityHint: 已启用的渠道按从上到下的顺序使用，其余作为备用。
