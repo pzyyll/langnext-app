@@ -135,11 +135,11 @@ function isVisibleRecord(value: unknown): value is StoredChannel {
   return "config" in value;
 }
 
-type ParsedCollection =
+export type ParsedChannelCollection =
   | { ok: true; record: StoredCollection }
   | { ok: false; key: ChannelCollectionErrorKey };
 
-function parseCollection(raw: string): ParsedCollection {
+export function parseChannelCollection(raw: string): ParsedChannelCollection {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -178,7 +178,7 @@ function parseCollection(raw: string): ParsedCollection {
   return { ok: true, record: { version: CHANNEL_COLLECTION_VERSION, order, channels } };
 }
 
-function serialize(record: StoredCollection): string {
+export function serializeChannelCollection(record: StoredCollection): string {
   return JSON.stringify({
     version: CHANNEL_COLLECTION_VERSION,
     order: record.order,
@@ -242,7 +242,7 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
   function persist(record: StoredCollection): Promise<Result> {
     return (async () => {
       try {
-        await storage.setItem(storageKey, serialize(record));
+        await storage.setItem(storageKey, serializeChannelCollection(record));
       } catch {
         return failure("storage_write_failed");
       }
@@ -289,7 +289,7 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
         errorSignal.set(null);
         return;
       }
-      const parsed = parseCollection(raw);
+      const parsed = parseChannelCollection(raw);
       if (!parsed.ok) {
         stateSignal.set(emptyCollection());
         skippedSignal.set(0);
