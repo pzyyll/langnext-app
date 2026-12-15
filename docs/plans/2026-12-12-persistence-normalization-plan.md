@@ -145,10 +145,10 @@ Follow the `/tdd` loop in task order. Task 9 is independent of Tasks 1–8. For 
 
 **Seam:** `readTranslationPreferences(reader)`. **Files:** Translation row.
 
-- [ ] **Red:** Change double copy, a card's collapsed state and the local OCR selection without changing the user's language pair or preset. Expect the same portable preferences.
-- [ ] **Green:** Reuse the Quick Translate parser and share explicit local encoders. Separate strict image and document field checks from their UI fallback behavior. Preserve each store's default language semantics, including Quick Translate's nullable choices versus `AUTO_LANGUAGE` for images and documents.
-- [ ] Keep `sourceLanguage, targetLanguage` in each section. Under `quick`, keep `autoTranslate, markdownEnabled` and ordered cards with `id, presetId, templateId`. Under `image`, keep `presetId`; leave `ocrId` local. Under `document`, keep `presetId, route` (`local`, `deepl` or null). Do not start workers, probe services or change upload authorization.
-- [ ] Test repeated card IDs, invalid route and present but unknown language. Fail strict reads instead of turning invalid stored values into default selections. Verify local saves still round-trip the excluded fields.
+- [x] **Red:** Change double copy, a card's collapsed state and the local OCR selection without changing the user's language pair or preset. Expect the same portable preferences.
+- [x] **Green:** Reuse the Quick Translate parser and share explicit local encoders. Separate strict image and document field checks from their UI fallback behavior. Preserve each store's default language semantics, including Quick Translate's nullable choices versus `AUTO_LANGUAGE` for images and documents.
+- [x] Keep `sourceLanguage, targetLanguage` in each section. Under `quick`, keep `autoTranslate, markdownEnabled` and ordered cards with `id, presetId, templateId`. Under `image`, keep `presetId`; leave `ocrId` local. Under `document`, keep `presetId, route` (`local`, `deepl` or null). Do not start workers, probe services or change upload authorization.
+- [x] Test repeated card IDs, invalid route and present but unknown language. Fail strict reads instead of turning invalid stored values into default selections. Verify local saves still round-trip the excluded fields.
 
 **Red → green:** `mise run test -- tests/features/configuration/translation.test.ts` — device changes first alter the result or remove choices, then leave it unchanged.
 

@@ -48,7 +48,7 @@ export interface DoubleCopyRuntimeBinding {
 
 export type PreferencesStorage = Pick<typeof Storage, "getItem" | "setItem">;
 
-function defaultPreferences(): QuickTranslatePreferences {
+export function defaultQuickTranslatePreferences(): QuickTranslatePreferences {
   return {
     version: QUICK_TRANSLATE_PREFERENCES_VERSION,
     doubleCopyEnabled: false,
@@ -96,41 +96,50 @@ function parseSavedCard(entry: unknown): SavedQuickTranslateCard | null {
   };
 }
 
-/** Parses and validates the versioned Quick Translate preferences payload. */
-export function parseQuickTranslatePreferences(raw: string): QuickTranslatePreferences | null {
+export type QuickTranslatePreferencesParseResult =
+  | { ok: true; value: QuickTranslatePreferences }
+  | { ok: false; code: "malformed" | "unsupported_version" };
+
+/** Parses the versioned payload with a fixed failure code instead of a UI fallback. */
+export function parseQuickTranslatePreferencesResult(
+  raw: string,
+): QuickTranslatePreferencesParseResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return null;
+    return { ok: false, code: "malformed" };
   }
   if (!isPlainRecord(parsed)) {
-    return null;
+    return { ok: false, code: "malformed" };
+  }
+  if (typeof parsed.version !== "number") {
+    return { ok: false, code: "malformed" };
   }
   if (parsed.version !== QUICK_TRANSLATE_PREFERENCES_VERSION) {
-    return null;
+    return { ok: false, code: "unsupported_version" };
   }
   if (typeof parsed.doubleCopyEnabled !== "boolean") {
-    return null;
+    return { ok: false, code: "malformed" };
   }
 
   let autoTranslate = false;
   if (parsed.autoTranslate !== undefined) {
     if (typeof parsed.autoTranslate !== "boolean") {
-      return null;
+      return { ok: false, code: "malformed" };
     }
     autoTranslate = parsed.autoTranslate;
   }
 
   const markdownEnabled = parsed.markdownEnabled ?? false;
   if (typeof markdownEnabled !== "boolean") {
-    return null;
+    return { ok: false, code: "malformed" };
   }
 
   let sourceLanguage: SourceLanguageId | null = null;
   if (parsed.sourceLanguage !== undefined && parsed.sourceLanguage !== null) {
     if (!isSourceLanguageId(parsed.sourceLanguage)) {
-      return null;
+      return { ok: false, code: "malformed" };
     }
     sourceLanguage = parsed.sourceLanguage;
   }
@@ -138,7 +147,7 @@ export function parseQuickTranslatePreferences(raw: string): QuickTranslatePrefe
   let targetLanguage: TargetLanguageId | null = null;
   if (parsed.targetLanguage !== undefined && parsed.targetLanguage !== null) {
     if (!isTargetLanguageId(parsed.targetLanguage)) {
-      return null;
+      return { ok: false, code: "malformed" };
     }
     targetLanguage = parsed.targetLanguage;
   }
@@ -146,16 +155,16 @@ export function parseQuickTranslatePreferences(raw: string): QuickTranslatePrefe
   const cards: SavedQuickTranslateCard[] = [];
   if (parsed.cards !== undefined) {
     if (!Array.isArray(parsed.cards)) {
-      return null;
+      return { ok: false, code: "malformed" };
     }
     const seenIds = new Set<string>();
     for (const item of parsed.cards) {
       const card = parseSavedCard(item);
       if (!card) {
-        return null;
+        return { ok: false, code: "malformed" };
       }
       if (seenIds.has(card.id)) {
-        return null;
+        return { ok: false, code: "malformed" };
       }
       seenIds.add(card.id);
       cards.push(card);
@@ -163,17 +172,28 @@ export function parseQuickTranslatePreferences(raw: string): QuickTranslatePrefe
   }
 
   return {
-    version: QUICK_TRANSLATE_PREFERENCES_VERSION,
-    doubleCopyEnabled: parsed.doubleCopyEnabled,
-    autoTranslate,
-    markdownEnabled,
-    sourceLanguage,
-    targetLanguage,
-    cards,
+    ok: true,
+    value: {
+      version: QUICK_TRANSLATE_PREFERENCES_VERSION,
+      doubleCopyEnabled: parsed.doubleCopyEnabled,
+      autoTranslate,
+      markdownEnabled,
+      sourceLanguage,
+      targetLanguage,
+      cards,
+    },
   };
 }
 
-function serializePreferences(prefs: QuickTranslatePreferences): QuickTranslatePreferences {
+/** Parses and validates the versioned Quick Translate preferences payload. */
+export function parseQuickTranslatePreferences(raw: string): QuickTranslatePreferences | null {
+  const result = parseQuickTranslatePreferencesResult(raw);
+  return result.ok ? result.value : null;
+}
+
+export function serializeQuickTranslatePreferences(
+  prefs: QuickTranslatePreferences,
+): QuickTranslatePreferences {
   return {
     version: QUICK_TRANSLATE_PREFERENCES_VERSION,
     doubleCopyEnabled: prefs.doubleCopyEnabled,
@@ -188,6 +208,11 @@ function serializePreferences(prefs: QuickTranslatePreferences): QuickTranslateP
       collapsed: card.collapsed,
     })),
   };
+}
+
+/** Encodes one full local record, including the local-only double-copy and collapse state. */
+export function encodeQuickTranslatePreferences(preferences: QuickTranslatePreferences): string {
+  return JSON.stringify(serializeQuickTranslatePreferences(preferences));
 }
 
 /**
@@ -245,7 +270,7 @@ export interface QuickTranslatePreferencesStore {
 export function createQuickTranslatePreferencesStore(
   storage: PreferencesStorage = Storage,
 ): QuickTranslatePreferencesStore {
-  const storedPreferencesSignal = signal<QuickTranslatePreferences>(defaultPreferences());
+  const storedPreferencesSignal = signal<QuickTranslatePreferences>(defaultQuickTranslatePreferences());
   const doubleCopyActiveSignal = signal(false);
   const doubleCopyErrorSignal = signal<string | null>(null);
   const saveErrorSignal = signal<string | null>(null);
@@ -276,7 +301,7 @@ export function createQuickTranslatePreferencesStore(
   const persistSnapshot = async (snapshot: QuickTranslatePreferences): Promise<void> => {
     await storage.setItem(
       QUICK_TRANSLATE_PREFERENCES_KEY,
-      JSON.stringify(serializePreferences(snapshot)),
+      encodeQuickTranslatePreferences(snapshot),
     );
   };
 
@@ -286,19 +311,19 @@ export function createQuickTranslatePreferencesStore(
     try {
       const raw = await storage.getItem(QUICK_TRANSLATE_PREFERENCES_KEY);
       if (raw === null) {
-        storedPreferencesSignal.set(defaultPreferences());
+        storedPreferencesSignal.set(defaultQuickTranslatePreferences());
         return;
       }
       const valid = parseQuickTranslatePreferences(raw);
       if (!valid) {
         log.warn("Could not parse Quick Translate preferences; retaining defaults.");
-        storedPreferencesSignal.set(defaultPreferences());
+        storedPreferencesSignal.set(defaultQuickTranslatePreferences());
         return;
       }
       storedPreferencesSignal.set(valid);
     } catch (error) {
       log.warn("Could not load Quick Translate preferences.", error);
-      storedPreferencesSignal.set(defaultPreferences());
+      storedPreferencesSignal.set(defaultQuickTranslatePreferences());
     }
   };
 
@@ -339,7 +364,7 @@ export function createQuickTranslatePreferencesStore(
       doubleCopyErrorSignal.set(null);
 
       if (!enabled) {
-        const next = serializePreferences({
+        const next = serializeQuickTranslatePreferences({
           ...storedPreferencesSignal(),
           doubleCopyEnabled: false,
         });
@@ -380,7 +405,7 @@ export function createQuickTranslatePreferencesStore(
         return false;
       }
 
-      const next = serializePreferences({
+      const next = serializeQuickTranslatePreferences({
         ...storedPreferencesSignal(),
         doubleCopyEnabled: true,
       });
@@ -398,7 +423,7 @@ export function createQuickTranslatePreferencesStore(
     });
 
   const savePopupState = (patch: PopupPreferencesPatch): Promise<boolean> => {
-    const next = serializePreferences({
+    const next = serializeQuickTranslatePreferences({
       ...storedPreferencesSignal(),
       ...patch,
     });

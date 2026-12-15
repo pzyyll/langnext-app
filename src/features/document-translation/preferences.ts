@@ -37,7 +37,7 @@ export interface DocumentPreferencesStore {
 
 const log = createLogger("document-translation/preferences");
 
-function defaults(): DocumentTranslationPreferences {
+export function defaultDocumentTranslationPreferences(): DocumentTranslationPreferences {
   return {
     presetId: null,
     route: null,
@@ -52,16 +52,16 @@ function isRoute(value: unknown): value is DocumentTranslationRoute {
 
 /** Anything unreadable falls back to the defaults, never to a half-applied record. */
 function parse(raw: string | null): DocumentTranslationPreferences {
-  if (raw === null) return defaults();
+  if (raw === null) return defaultDocumentTranslationPreferences();
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
-    return defaults();
+    return defaultDocumentTranslationPreferences();
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return defaults();
+  if (!value || typeof value !== "object" || Array.isArray(value)) return defaultDocumentTranslationPreferences();
   const record = value as Record<string, unknown>;
-  if (record.version !== STORAGE_VERSION) return defaults();
+  if (record.version !== STORAGE_VERSION) return defaultDocumentTranslationPreferences();
   return {
     presetId:
       typeof record.presetId === "string" && record.presetId.length > 0 ? record.presetId : null,
@@ -75,11 +75,72 @@ function parse(raw: string | null): DocumentTranslationPreferences {
   };
 }
 
+export type DocumentPreferencesParseResult =
+  | { ok: true; value: DocumentTranslationPreferences }
+  | { ok: false; code: "malformed" | "unsupported_version" };
+
+/** Strict field checks for configuration capture; local load keeps its forgiving fallback. */
+export function parseDocumentPreferencesStrict(raw: string): DocumentPreferencesParseResult {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return { ok: false, code: "malformed" };
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { ok: false, code: "malformed" };
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record.version !== "number") return { ok: false, code: "malformed" };
+  if (record.version !== STORAGE_VERSION) return { ok: false, code: "unsupported_version" };
+
+  let presetId: string | null = null;
+  if (record.presetId !== undefined && record.presetId !== null) {
+    if (typeof record.presetId !== "string" || record.presetId.length === 0) {
+      return { ok: false, code: "malformed" };
+    }
+    presetId = record.presetId;
+  }
+
+  let route: DocumentTranslationRoute | null = null;
+  if (record.route !== undefined && record.route !== null) {
+    if (!isRoute(record.route)) return { ok: false, code: "malformed" };
+    route = record.route;
+  }
+
+  let sourceLanguage: SourceLanguageId = AUTO_LANGUAGE;
+  if (record.sourceLanguage !== undefined) {
+    if (!isSourceLanguageId(record.sourceLanguage)) {
+      return { ok: false, code: "malformed" };
+    }
+    sourceLanguage = record.sourceLanguage;
+  }
+  let targetLanguage: TargetLanguageId = AUTO_LANGUAGE;
+  if (record.targetLanguage !== undefined) {
+    if (!isTargetLanguageId(record.targetLanguage)) {
+      return { ok: false, code: "malformed" };
+    }
+    targetLanguage = record.targetLanguage;
+  }
+
+  return { ok: true, value: { presetId, route, sourceLanguage, targetLanguage } };
+}
+
+/** Encodes one full local record, including the saved route. */
+export function encodeDocumentPreferences(preferences: DocumentTranslationPreferences): string {
+  return JSON.stringify({
+    version: STORAGE_VERSION,
+    presetId: preferences.presetId,
+    route: preferences.route,
+    sourceLanguage: preferences.sourceLanguage,
+    targetLanguage: preferences.targetLanguage,
+  });
+}
 /** One serialized write per change, so a burst of picks ends with the last one on disk. */
 export function createDocumentPreferencesStore(
   storage: DocumentPreferencesStorage,
 ): DocumentPreferencesStore {
-  const preferencesSignal = signal<DocumentTranslationPreferences>(defaults());
+  const preferencesSignal = signal<DocumentTranslationPreferences>(defaultDocumentTranslationPreferences());
   let writeQueue: Promise<void> = Promise.resolve();
 
   return {
@@ -88,13 +149,13 @@ export function createDocumentPreferencesStore(
         preferencesSignal.set(parse(await storage.getItem(DOCUMENT_PREFERENCES_STORAGE_KEY)));
       } catch (error) {
         log.warn("Could not load the document translation settings.", error);
-        preferencesSignal.set(defaults());
+        preferencesSignal.set(defaultDocumentTranslationPreferences());
       }
     },
     snapshot: () => ({ ...preferencesSignal() }),
     remember: (preferences) => {
       preferencesSignal.set({ ...preferences });
-      const body = JSON.stringify({ version: STORAGE_VERSION, ...preferences });
+      const body = encodeDocumentPreferences(preferences);
       const queued = writeQueue.then(async () => {
         try {
           await storage.setItem(DOCUMENT_PREFERENCES_STORAGE_KEY, body);

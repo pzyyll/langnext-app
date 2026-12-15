@@ -202,16 +202,16 @@ test("channel configuration: rejects unclassified ids, unregistered definitions 
 
 test("channel configuration: invalid configured payloads fail capture instead of falling back", async () => {
   const malformed = { ok: false, issue: { section: "channels", code: "malformed" } };
-  const cases: Array<[string, string, string, unknown]> = [
-    [OCR_CHANNELS_STORAGE_KEY, "ai", "ocr", { modelIds: ["m-1"], thinkingLevelsByModelId: { "m-9": "high" } }],
-    [OCR_CHANNELS_STORAGE_KEY, "ai", "ocr", { modelIds: ["m-1", "m-1"] }],
-    [OCR_CHANNELS_STORAGE_KEY, "baidu", "ocr", { operation: "bogus" }],
-    [TTS_CHANNELS_STORAGE_KEY, "azure", "tts", { region: 5 }],
-    [TTS_CHANNELS_STORAGE_KEY, "google-cloud", "tts", { preferences: { ...GOOGLE_PREFERENCES, speakingRate: 99 } }],
-    [OCR_CHANNELS_STORAGE_KEY, "google-cloud", "ocr", "not-an-object"],
-    [DETECT_COLLECTION_STORAGE_KEY, "google", "detect", null],
+  const cases: Array<[string, string, unknown]> = [
+    [OCR_CHANNELS_STORAGE_KEY, "ai", { modelIds: ["m-1"], thinkingLevelsByModelId: { "m-9": "high" } }],
+    [OCR_CHANNELS_STORAGE_KEY, "ai", { modelIds: ["m-1", "m-1"] }],
+    [OCR_CHANNELS_STORAGE_KEY, "baidu", { operation: "bogus" }],
+    [TTS_CHANNELS_STORAGE_KEY, "azure", { region: 5 }],
+    [TTS_CHANNELS_STORAGE_KEY, "google-cloud", { preferences: { ...GOOGLE_PREFERENCES, speakingRate: 99 } }],
+    [OCR_CHANNELS_STORAGE_KEY, "google-cloud", "not-an-object"],
+    [DETECT_COLLECTION_STORAGE_KEY, "google", null],
   ];
-  for (const [key, id, capability, config] of cases) {
+  for (const [key, id, config] of cases) {
     const { reader } = readerOf({ [key]: collection([id], { [id]: channel(config) }) });
     expect(await readChannelConfiguration(reader, registry)).toEqual(malformed);
   }
