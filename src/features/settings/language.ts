@@ -1,5 +1,6 @@
 import { signal, Storage } from "nsh";
 import { setLocale, t } from "nsh/i18n";
+import { beginConfigurationWrite } from "../../framework/configuration-access";
 import { createLogger } from "../../services/log";
 
 export type LanguagePreference = "system" | "en" | "zh-CN";
@@ -37,9 +38,12 @@ export async function selectLanguage(value: LanguagePreference) {
   preference.set(value);
   applyPreference(value);
   saveError.set(null);
+  const write = beginConfigurationWrite("general");
   try {
     await Storage.setItem(LANGUAGE_STORAGE_KEY, value);
+    write.commit();
   } catch {
+    write.fail();
     saveError.set(t("settings.language.error"));
   }
 }

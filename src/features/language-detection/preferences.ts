@@ -1,6 +1,7 @@
 import { signal, Storage } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import type { ChannelBinding, Result } from "../../framework/integrations";
+import { beginConfigurationWrite } from "../../framework/configuration-access";
 import { isLanguageId, type LanguageId } from "../../framework/languages";
 import { detectChannels } from "./store";
 
@@ -233,16 +234,19 @@ export function createLanguageDetectionPreferencesStore(
           saveErrorSignal.set(failed.message);
           return failed;
         }
+        const write = beginConfigurationWrite("general");
         try {
           await storage.setItem(
             LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY,
             serializePreferences(next),
           );
         } catch {
+          write.fail();
           const failed = failure("storage_write_failed");
           saveErrorSignal.set(failed.message);
           return failed;
         }
+        write.commit();
         preferencesSignal.set(next);
         saveErrorSignal.set(null);
         return { ok: true };

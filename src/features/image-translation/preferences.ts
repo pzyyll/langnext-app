@@ -1,4 +1,5 @@
 import { signal, Storage } from "nsh";
+import { runConfigurationWrite } from "../../framework/configuration-access";
 import type { ImageLayoutChannel } from "../ocr/layout";
 import {
   AUTO_LANGUAGE,
@@ -155,7 +156,9 @@ export function createImagePreferencesStore(
     const body = encodeImagePreferences(next);
     const queued = writeQueue.then(async () => {
       try {
-        await storage.setItem(IMAGE_PREFERENCES_STORAGE_KEY, body);
+        await runConfigurationWrite("translation", () =>
+          storage.setItem(IMAGE_PREFERENCES_STORAGE_KEY, body),
+        );
       } catch (error) {
         log.warn("Could not save the image translation settings.", error);
       }

@@ -1,4 +1,8 @@
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
+import {
+  beginConfigurationRead,
+  isConfigurationReadCurrent,
+} from "../../framework/configuration-access";
 import type { ModelConfiguration } from "../models/persistence";
 import { readModelConfiguration } from "../models/persistence";
 import type { PresetConfiguration } from "../presets/persistence";
@@ -9,6 +13,7 @@ import type { GeneralSettings } from "./general";
 import { readGeneralSettings } from "./general";
 import { collectReferencedModelIds, pruneStaleTranslationChoices } from "./references";
 import type { ConfigurationReader, ConfigurationResult } from "./result";
+import { configurationFailure } from "./result";
 import type { TranslationPreferences } from "./translation";
 import { readTranslationPreferences } from "./translation";
 
@@ -27,6 +32,17 @@ export interface ConfigurationV1 {
  * value. Nothing here writes storage, contacts a network, or reads credentials.
  */
 export async function readConfiguration(
+  reader: ConfigurationReader,
+  registry: IntegrationRegistry,
+): Promise<ConfigurationResult<ConfigurationV1>> {
+  const token = beginConfigurationRead();
+  if (token === null) return configurationFailure("snapshot", "busy");
+  const result = await readConfigurationValue(reader, registry);
+  if (!isConfigurationReadCurrent(token)) return configurationFailure("snapshot", "busy");
+  return result;
+}
+
+async function readConfigurationValue(
   reader: ConfigurationReader,
   registry: IntegrationRegistry,
 ): Promise<ConfigurationResult<ConfigurationV1>> {

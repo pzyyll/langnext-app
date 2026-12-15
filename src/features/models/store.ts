@@ -15,6 +15,7 @@ import {
 } from "../../modules/ai/runtime/client";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { createLogger } from "../../services/log";
+import { runConfigurationWrite } from "../../framework/configuration-access";
 import { inspectBaseUrl } from "./connection";
 import {
   decodeStoredModels,
@@ -90,8 +91,17 @@ const enabledFilterSignal = signal<ModelsEnabledFilter>("all");
 
 let writeQueue: Promise<void> = Promise.resolve();
 
-function withWriteLock<T>(task: () => Promise<T>): Promise<T> {
-  const next = writeQueue.then(task, task);
+function withWriteLock<T>(
+  task: () => Promise<T>,
+  options: { credentialOnly?: (value: T) => boolean } = {},
+): Promise<T> {
+  const run = (): Promise<T> =>
+    runConfigurationWrite(
+      "models",
+      task,
+      options.credentialOnly === undefined ? {} : { credentialOnly: options.credentialOnly },
+    );
+  const next = writeQueue.then(run, run);
   writeQueue = next.then(
     () => undefined,
     () => undefined,
@@ -381,13 +391,16 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
 }
 
 export async function updateChannel(input: UpdateChannelInput): Promise<ProviderChannel> {
-  return withWriteLock(async () => {
+  let previous: ProviderChannel | null = null;
+  return withWriteLock(
+    async () => {
     const existing = channelsSignal();
     const index = existing.findIndex((ch) => ch.id === input.id);
     if (index === -1) {
       throw new Error(t("models.error.channelGone"));
     }
     const current = existing[index]!;
+    previous = current;
     if (current.revision !== input.expectedRevision) {
       throw new RevisionConflictError();
     }
@@ -448,7 +461,18 @@ export async function updateChannel(input: UpdateChannelInput): Promise<Provider
     await persistProviders(nextChannels);
     channelsSignal.set(nextChannels);
     return updated;
-  });
+    },
+    {
+      credentialOnly: (updated) =>
+        previous !== null &&
+        input.credentialUpdate.mode !== "keep" &&
+        updated.displayName === previous.displayName &&
+        updated.defaultApi === previous.defaultApi &&
+        updated.baseUrl === previous.baseUrl &&
+        updated.enabled === previous.enabled &&
+        updated.insecureHttpConfirmedAt === previous.insecureHttpConfirmedAt,
+    },
+  );
 }
 
 export async function toggleChannelEnabled(id: string, enabled: boolean): Promise<ProviderChannel> {
@@ -533,11 +557,13 @@ export async function deleteChannel(id: string): Promise<void> {
     );
     const remainingModels = modelsSignal().filter((m) => m.providerId !== id);
 
-    await Promise.all([
+    const results = await Promise.allSettled([
       persistProviders(remainingChannels),
       persistModels(remainingModels),
       writeSecret(id, null),
     ]);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure !== undefined && failure.status === "rejected") throw failure.reason;
 
     batch(() => {
       channelsSignal.set(remainingChannels);
@@ -699,7 +725,12 @@ export async function syncChannelModels(
         : ch,
     );
 
-    await Promise.all([persistModels(nextAllModels), persistProviders(nextChannels)]);
+    const results = await Promise.allSettled([
+      persistModels(nextAllModels),
+      persistProviders(nextChannels),
+    ]);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure !== undefined && failure.status === "rejected") throw failure.reason;
 
     batch(() => {
       modelsSignal.set(nextAllModels);

@@ -1,6 +1,7 @@
 import { computed, signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
 import { documentTranslationAvailable } from "../../integrations/document-translation";
+import { runConfigurationWrite } from "../../framework/configuration-access";
 import { createLogger } from "../../services/log";
 import { googleCloudUsageStorageKey } from "./google-cloud-usage";
 import { readAvailableModelChoices, resolveModelThinkingLevels } from "./model-choices";
@@ -391,6 +392,7 @@ export function createPresetsStore(
 
       mutatingSignal.set(true);
       try {
+        return await runConfigurationWrite("presets", async () => {
         if (validated.engine.kind === "deeplx") {
           return await saveDeepLXPreset(existing, validated, validated.engine, now);
         }
@@ -415,6 +417,7 @@ export function createPresetsStore(
         await writePresets(storage, next);
         itemsSignal.set(next);
         return record;
+        });
       } finally {
         mutatingSignal.set(false);
       }
@@ -445,9 +448,11 @@ export function createPresetsStore(
 
       mutatingSignal.set(true);
       try {
-        await writePresets(storage, next);
-        itemsSignal.set(next);
-        return record;
+        return await runConfigurationWrite("presets", async () => {
+          await writePresets(storage, next);
+          itemsSignal.set(next);
+          return record;
+        });
       } finally {
         mutatingSignal.set(false);
       }
@@ -472,9 +477,11 @@ export function createPresetsStore(
 
       mutatingSignal.set(true);
       try {
-        await writePresets(storage, next);
-        itemsSignal.set(next);
-        return record;
+        return await runConfigurationWrite("presets", async () => {
+          await writePresets(storage, next);
+          itemsSignal.set(next);
+          return record;
+        });
       } finally {
         mutatingSignal.set(false);
       }
@@ -490,6 +497,7 @@ export function createPresetsStore(
 
       mutatingSignal.set(true);
       try {
+        return await runConfigurationWrite("presets", async () => {
         await writePresets(storage, next);
         itemsSignal.set(next);
         if (existing.engine.kind === "deepl" || existing.engine.kind === "google-cloud") {
@@ -501,6 +509,7 @@ export function createPresetsStore(
         if (existing.engine.kind === "google-cloud") {
           await removeUsageQuietly(storage, existing.id);
         }
+        });
       } finally {
         mutatingSignal.set(false);
       }

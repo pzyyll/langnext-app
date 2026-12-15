@@ -1,5 +1,6 @@
 import { setColorScheme, signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
+import { beginConfigurationWrite } from "../../framework/configuration-access";
 import { createLogger } from "../../services/log";
 
 export type Appearance = "light" | "dark" | "system";
@@ -32,9 +33,12 @@ export async function selectAppearance(value: Appearance) {
   preference.set(value);
   setColorScheme(value);
   saveError.set(null);
+  const write = beginConfigurationWrite("general");
   try {
     await Storage.setItem(APPEARANCE_STORAGE_KEY, value);
+    write.commit();
   } catch {
+    write.fail();
     saveError.set(t("settings.appearance.error"));
   }
 }

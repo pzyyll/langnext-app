@@ -1,6 +1,7 @@
 import { signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
 import { canUseDoubleCopy } from "../../platform/quick-translate";
+import { runConfigurationWrite } from "../../framework/configuration-access";
 import { createLogger } from "../../services/log";
 import {
   isSourceLanguageId,
@@ -299,9 +300,11 @@ export function createQuickTranslatePreferencesStore(
   };
 
   const persistSnapshot = async (snapshot: QuickTranslatePreferences): Promise<void> => {
-    await storage.setItem(
-      QUICK_TRANSLATE_PREFERENCES_KEY,
-      encodeQuickTranslatePreferences(snapshot),
+    await runConfigurationWrite("translation", () =>
+      storage.setItem(
+        QUICK_TRANSLATE_PREFERENCES_KEY,
+        encodeQuickTranslatePreferences(snapshot),
+      ),
     );
   };
 

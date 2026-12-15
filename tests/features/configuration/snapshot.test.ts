@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { Storage } from "nsh";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { readConfiguration } from "../../../src/features/configuration/snapshot";
 import { LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY } from "../../../src/features/language-detection/preferences";
@@ -7,6 +8,7 @@ import { OCR_CHANNELS_STORAGE_KEY } from "../../../src/features/ocr/store";
 import { TTS_CHANNELS_STORAGE_KEY } from "../../../src/features/tts/store";
 import { DICTIONARY_CHANNELS_STORAGE_KEY } from "../../../src/features/dictionary/store";
 import { MODELS_STORAGE_KEY, PROVIDERS_STORAGE_KEY } from "../../../src/features/models/persistence";
+import { deleteChannel, loadModelsState, saveChannelDraft } from "../../../src/features/models/store";
 import { PRESETS_STORAGE_KEY } from "../../../src/features/presets/persistence";
 import { QUICK_TRANSLATE_PREFERENCES_KEY } from "../../../src/features/quick-translate/preferences";
 import { IMAGE_PREFERENCES_STORAGE_KEY } from "../../../src/features/image-translation/preferences";
@@ -14,6 +16,20 @@ import { DOCUMENT_PREFERENCES_STORAGE_KEY } from "../../../src/features/document
 import { APPEARANCE_STORAGE_KEY } from "../../../src/features/settings/appearance";
 import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
+import type { ProviderModel } from "../../../src/modules/ai/contracts/model";
+import {
+  acknowledgeConfigurationReview,
+  beginConfigurationWrite,
+  configurationAccessState,
+  configurationReviewRequired,
+  onConfigurationCommitted,
+  runConfigurationWrite,
+  type ConfigurationCommittedEvent,
+} from "../../../src/framework/configuration-access";
+import { createLanguageDetectionPreferencesStore } from "../../../src/features/language-detection/preferences";
+import { createImagePreferencesStore } from "../../../src/features/image-translation/preferences";
+import { createPresetsStore } from "../../../src/features/presets/store";
+
 
 initializeIntegrations();
 const registry = getIntegrationRegistry();
@@ -532,4 +548,258 @@ test("configuration: only exact portable keys are read and markers never leak", 
   const failed = await readConfiguration(readerOf(storage).reader, registry);
   expect(JSON.stringify(failed)).not.toContain(marker);
   expect(failed).toEqual({ ok: false, issue: { section: "general", code: "malformed" } });
+});
+
+test("configuration: an active writer at entry or a generation change during a read yields busy and recovers", async () => {
+  const storage = baseStorage();
+  const write = beginConfigurationWrite("models");
+  expect(await readConfiguration(readerOf(storage).reader, registry)).toEqual({
+    ok: false,
+    issue: { section: "snapshot", code: "busy" },
+  });
+  write.commit();
+  expect((await readConfiguration(readerOf(storage).reader, registry)).ok).toBe(true);
+
+  let injected = false;
+  const hooked = {
+    getItem: async (key: string) => {
+      const value = storage[key] ?? null;
+      if (!injected && key === PRESETS_STORAGE_KEY) {
+        injected = true;
+        await runConfigurationWrite("general", async () => {});
+      }
+      return value;
+    },
+  };
+  expect(await readConfiguration(hooked, registry)).toEqual({
+    ok: false,
+    issue: { section: "snapshot", code: "busy" },
+  });
+  expect((await readConfiguration(readerOf(storage).reader, registry)).ok).toBe(true);
+  expect(configurationAccessState().activeWriters).toBe(0);
+});
+
+test("configuration: one committed event per successful logical save, never for failures", async () => {
+  const events: ConfigurationCommittedEvent[] = [];
+  const off = onConfigurationCommitted((event) => events.push(event));
+
+  await runConfigurationWrite("presets", async () => {});
+  expect(events).toEqual([{ owner: "presets", credentialOnly: false }]);
+  expect(Object.keys(events[0]!).sort()).toEqual(["credentialOnly", "owner"]);
+
+  await runConfigurationWrite("models", async () => {}, { credentialOnly: () => true });
+  expect(events[1]).toEqual({ owner: "models", credentialOnly: true });
+
+  try {
+    await runConfigurationWrite("general", async () => {
+      throw new Error("secret-value-should-not-leak");
+    });
+  } catch {
+    // expected failure
+  }
+  expect(events).toHaveLength(2);
+  expect(configurationReviewRequired("general")).toBe(true);
+  acknowledgeConfigurationReview("general");
+  expect(configurationReviewRequired("general")).toBe(false);
+
+  await runConfigurationWrite("general", async () => {});
+  expect(events).toHaveLength(3);
+  expect(JSON.stringify(events)).not.toContain("secret-value-should-not-leak");
+
+  off();
+  await runConfigurationWrite("presets", async () => {});
+  expect(events).toHaveLength(3);
+});
+
+test("configuration: a failed real store save requires review until a clean retry emits one event", async () => {
+  let failWrite = true;
+  const storage = {
+    getItem: async (_key: string) => null as string | null,
+    setItem: async (_key: string, _value: string) => {
+      if (failWrite) throw new Error("disk full");
+    },
+  };
+  const channels = { order: () => [], binding: () => null };
+  const store = createLanguageDetectionPreferencesStore(storage, { channels });
+  const events: ConfigurationCommittedEvent[] = [];
+  const off = onConfigurationCommitted((event) => events.push(event));
+
+  await store.load();
+  expect(events).toEqual([]);
+
+  const failed = await store.setPreference("nativeLanguage", "zh");
+  expect(failed.ok).toBe(false);
+  expect(configurationReviewRequired("general")).toBe(true);
+  expect(events).toEqual([]);
+
+  failWrite = false;
+  const retried = await store.setPreference("nativeLanguage", "zh");
+  expect(retried).toEqual({ ok: true });
+  expect(configurationReviewRequired("general")).toBe(false);
+  expect(events).toEqual([{ owner: "general", credentialOnly: false }]);
+  off();
+});
+
+test("configuration: translation and preset store saves emit events once and stay wrapped", async () => {
+  const events: ConfigurationCommittedEvent[] = [];
+  const off = onConfigurationCommitted((event) => events.push(event));
+  const imageBacking = new Map<string, string>();
+  const image = createImagePreferencesStore({
+    getItem: async (key) => imageBacking.get(key) ?? null,
+    setItem: async (key, value) => {
+      imageBacking.set(key, value);
+    },
+  });
+  await image.load();
+  await image.setPreset("p-1");
+  expect(events).toEqual([{ owner: "translation", credentialOnly: false }]);
+
+  events.length = 0;
+  const presetBacking = new Map<string, string>();
+  const presets = createPresetsStore(
+    {
+      getItem: async (key) => presetBacking.get(key) ?? null,
+      setItem: async (key, value) => {
+        presetBacking.set(key, value);
+      },
+      removeItem: async (key) => {
+        presetBacking.delete(key);
+      },
+    },
+    () => [],
+  );
+  await presets.load();
+  expect(events).toEqual([]);
+  const saved = await presets.save({
+    name: "Google Web Preset",
+    enabled: true,
+    engine: { kind: "google-web" },
+  });
+  expect(events).toEqual([{ owner: "presets", credentialOnly: false }]);
+  await presets.rename(saved.id, "Renamed Preset");
+  expect(events).toHaveLength(2);
+  off();
+});
+
+test("configuration: a real model draft save paused between provider and model writes returns busy", async () => {
+  const originalSetItem = Storage.setItem;
+  const originalGetItem = Storage.getItem;
+  await Storage.clear();
+  try {
+    for (const [key, value] of Object.entries(baseStorage())) {
+      await originalSetItem.call(Storage, key, value);
+    }
+    await loadModelsState();
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let signalPaused!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      signalPaused = resolve;
+    });
+    let hold = true;
+    Storage.setItem = async (key: string, value: string) => {
+      if (hold && key === MODELS_STORAGE_KEY) {
+        hold = false;
+        signalPaused();
+        await gate;
+      }
+      return originalSetItem.call(Storage, key, value);
+    };
+
+    const saving = saveChannelDraft({
+      id: "ch-busy",
+      presetId: "openai",
+      displayName: "Busy Channel",
+      defaultApi: "openai-responses",
+      baseUrl: "https://api.openai.com/v1",
+      credential: "sk-busy",
+      enabled: true,
+      allowInsecureHttp: false,
+      models: [
+        model({
+          id: "m-busy",
+          providerId: "ch-busy",
+          modelKey: "busy-model",
+          origin: "manual",
+          keepWhenUnused: true,
+          enabled: true,
+        }) as unknown as ProviderModel,
+      ],
+    });
+    await paused;
+
+    const providersStored = JSON.parse(
+      (await originalGetItem.call(Storage, PROVIDERS_STORAGE_KEY)) ?? "[]",
+    ) as Array<{ id: string }>;
+    expect(providersStored.map((entry) => entry.id)).toContain("ch-busy");
+    expect(await originalGetItem.call(Storage, MODELS_STORAGE_KEY)).not.toContain("m-busy");
+
+    const reader = { getItem: async (key: string) => originalGetItem.call(Storage, key) };
+    expect(await readConfiguration(reader, registry)).toEqual({
+      ok: false,
+      issue: { section: "snapshot", code: "busy" },
+    });
+
+    release();
+    await saving;
+    const complete = await readConfiguration(reader, registry);
+    expect(complete.ok).toBe(true);
+    if (!complete.ok) return;
+    expect(complete.value.models.providers.map((entry) => entry.id)).toContain("ch-busy");
+    expect(complete.value.models.items.map((entry) => entry.modelKey)).toContain("busy-model");
+  } finally {
+    Storage.setItem = originalSetItem;
+    await Storage.clear();
+  }
+});
+
+test("configuration: a rejected sibling write keeps the guard active until every started write settles", async () => {
+  const originalSetItem = Storage.setItem;
+  await Storage.clear();
+  try {
+    for (const [key, value] of Object.entries(baseStorage())) {
+      await originalSetItem.call(Storage, key, value);
+    }
+    await loadModelsState();
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let signalStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      signalStarted = resolve;
+    });
+    Storage.setItem = async (key: string, value: string) => {
+      if (key === PROVIDERS_STORAGE_KEY) throw new Error("provider write failed");
+      if (key === MODELS_STORAGE_KEY) {
+        signalStarted();
+        await gate;
+      }
+      return originalSetItem.call(Storage, key, value);
+    };
+
+    let thrown: unknown = null;
+    const deletion = deleteChannel("ch-openai").catch((error: unknown) => {
+      thrown = error;
+    });
+    await started;
+    expect(
+      await readConfiguration({ getItem: async () => null }, registry),
+    ).toEqual({ ok: false, issue: { section: "snapshot", code: "busy" } });
+    expect(configurationAccessState().activeWriters).toBe(1);
+
+    release();
+    await deletion;
+    expect(thrown).not.toBeNull();
+    expect(configurationAccessState().activeWriters).toBe(0);
+    expect(configurationReviewRequired("models")).toBe(true);
+    acknowledgeConfigurationReview("models");
+  } finally {
+    Storage.setItem = originalSetItem;
+    await Storage.clear();
+  }
 });

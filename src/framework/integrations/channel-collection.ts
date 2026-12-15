@@ -1,5 +1,6 @@
 import { signal } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
+import { runConfigurationWrite } from "../configuration-access";
 import type {
   CapabilityChannelDefinition,
   ChannelBinding,
@@ -220,7 +221,7 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
    * so a malformed record stays byte-for-byte intact until a successful reload.
    */
   function enqueueWrite<T extends Result>(task: () => Promise<T>): Promise<T> {
-    const queued = writeQueue.then(() => {
+    const queued = writeQueue.then(async (): Promise<T> => {
       const outstanding = errorSignal();
       if (outstanding !== null) {
         return {
@@ -229,7 +230,7 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
           message: outstanding.message,
         } as T;
       }
-      return task();
+      return runConfigurationWrite("channels", task, { isSuccess: (result) => result.ok });
     });
     writeQueue = queued.catch(() => undefined);
     return queued;

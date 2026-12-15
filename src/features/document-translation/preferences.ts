@@ -1,4 +1,5 @@
 import { signal, Storage } from "nsh";
+import { runConfigurationWrite } from "../../framework/configuration-access";
 import {
   AUTO_LANGUAGE,
   isSourceLanguageId,
@@ -158,7 +159,9 @@ export function createDocumentPreferencesStore(
       const body = encodeDocumentPreferences(preferences);
       const queued = writeQueue.then(async () => {
         try {
-          await storage.setItem(DOCUMENT_PREFERENCES_STORAGE_KEY, body);
+          await runConfigurationWrite("translation", () =>
+            storage.setItem(DOCUMENT_PREFERENCES_STORAGE_KEY, body),
+          );
         } catch (error) {
           log.warn("Could not save the document translation settings.", error);
         }
