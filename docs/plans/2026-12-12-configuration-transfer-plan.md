@@ -140,9 +140,9 @@ Follow `/tdd`. Run each stated command before and after implementing its failing
 
 **Files and seam:** Row 6. Use the history schema above. Do not pass history through `encodePayload` or `decodePayload`.
 
-- [ ] **Red:** Export two actions with the same source but different IDs, one with nonconsecutive card positions. Open on a profile without the old presets. Expect both full actions in source order, no configuration reads and no history writes.
-- [ ] **Green:** Select actions using recent summaries. Read them with `readQuickHistory`, validate and encode the history envelope, seal with purpose `history` and publish only encrypted bytes with the history extension. Inspect by bounded read, expected-purpose authentication, strict JSON and history validation, in that order. Keep the validated selection private until confirmation. Clear it on dismissal.
-- [ ] Exercise an expired selection, oversize Unicode, invalid language, duplicate nested field, missing result, path injection, cancelled picker and occupied output. Swap the two encrypted extensions and try the right password. Neither operation may fall back to the other decoder, touch the live stores or log text.
+- [x] **Red:** Export two actions with the same source but different IDs, one with nonconsecutive card positions. Open on a profile without the old presets. Expect both full actions in source order, no configuration reads and no history writes.
+- [x] **Green:** Select actions using recent summaries. Read them with `readQuickHistory`, validate and encode the history envelope, seal with purpose `history` and publish only encrypted bytes with the history extension. Inspect by bounded read, expected-purpose authentication, strict JSON and history validation, in that order. Keep the validated selection private until confirmation. Clear it on dismissal.
+- [x] Exercise an expired selection, oversize Unicode, invalid language, duplicate nested field, missing result, path injection, cancelled picker and occupied output. Swap the two encrypted extensions and try the right password. Neither operation may fall back to the other decoder, touch the live stores or log text.
 
 **Red → green:** `mise run test -- tests/features/quick-translate/history-transfer.test.ts` and `mise run test-native -- configuration_files` — first expose a lost action or accepted wrong kind, then pass exact round trips and rejection checks.
 

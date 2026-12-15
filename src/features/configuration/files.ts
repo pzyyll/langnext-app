@@ -176,6 +176,9 @@ export async function inspectFile(
   const bytes = picked.bytes;
   if (!bytes) throw new ConfigurationFileError("failed");
   const lower = name.toLowerCase();
+  if (name.includes("/") || name.includes("\\")) {
+    throw new ConfigurationFileError("unsupported");
+  }
   const encrypted = lower.endsWith(".langnext");
   if (!encrypted && !lower.endsWith(".json")) throw new ConfigurationFileError("unsupported");
   if (
