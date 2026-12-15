@@ -4,7 +4,7 @@ import { createLogger } from "../../services/log";
 
 export type Appearance = "light" | "dark" | "system";
 
-const APPEARANCE_STORAGE_KEY = "settings.appearance";
+export const APPEARANCE_STORAGE_KEY = "settings.appearance";
 
 const log = createLogger("settings/appearance");
 const preference = signal<Appearance>("system");
@@ -13,7 +13,7 @@ const saveError = signal<string | null>(null);
 export const appearance = () => preference();
 export const appearanceError = () => saveError();
 
-function isAppearance(value: string | null): value is Appearance {
+export function isAppearance(value: string | null): value is Appearance {
   return value === "light" || value === "dark" || value === "system";
 }
 

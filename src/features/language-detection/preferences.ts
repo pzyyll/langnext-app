@@ -6,7 +6,7 @@ import { detectChannels } from "./store";
 
 export const LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY =
   "settings.languageDetection.preferences.v1";
-const STORAGE_VERSION = 1;
+export const LANGUAGE_DETECTION_PREFERENCES_VERSION = 1;
 
 /** The Automatic-target language choices one translation action reads. */
 export interface LanguageDetectionPreferences {
@@ -114,11 +114,11 @@ function emptyPreferences(): LanguageDetectionPreferences {
   return { nativeLanguage: null, preferredTranslationLanguage: null };
 }
 
-type ParsedPreferences =
+export type ParsedPreferences =
   | { ok: true; preferences: LanguageDetectionPreferences }
   | { ok: false; key: LanguageDetectionPreferencesErrorKey };
 
-function parseStoredPreferences(raw: string): ParsedPreferences {
+export function parseStoredPreferences(raw: string): ParsedPreferences {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -127,7 +127,7 @@ function parseStoredPreferences(raw: string): ParsedPreferences {
   }
   if (!isPlainObject(parsed)) return { ok: false, key: "storage_malformed" };
   if (typeof parsed.version !== "number") return { ok: false, key: "storage_malformed" };
-  if (parsed.version !== STORAGE_VERSION) {
+  if (parsed.version !== LANGUAGE_DETECTION_PREFERENCES_VERSION) {
     return { ok: false, key: "storage_unsupported_version" };
   }
   if (!isPreference(parsed.nativeLanguage)) return { ok: false, key: "storage_malformed" };
@@ -142,9 +142,9 @@ function parseStoredPreferences(raw: string): ParsedPreferences {
   return { ok: true, preferences };
 }
 
-function serializePreferences(preferences: LanguageDetectionPreferences): string {
+export function serializePreferences(preferences: LanguageDetectionPreferences): string {
   return JSON.stringify({
-    version: STORAGE_VERSION,
+    version: LANGUAGE_DETECTION_PREFERENCES_VERSION,
     nativeLanguage: preferences.nativeLanguage,
     preferredTranslationLanguage: preferences.preferredTranslationLanguage,
   });

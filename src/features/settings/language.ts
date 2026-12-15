@@ -4,7 +4,7 @@ import { createLogger } from "../../services/log";
 
 export type LanguagePreference = "system" | "en" | "zh-CN";
 
-const LANGUAGE_STORAGE_KEY = "settings.language";
+export const LANGUAGE_STORAGE_KEY = "settings.language";
 
 const log = createLogger("settings/language");
 const preference = signal<LanguagePreference>("system");
@@ -13,7 +13,7 @@ const saveError = signal<string | null>(null);
 export const language = () => preference();
 export const languageError = () => saveError();
 
-function isLanguagePreference(value: string | null): value is LanguagePreference {
+export function isLanguagePreference(value: string | null): value is LanguagePreference {
   return value === "system" || value === "en" || value === "zh-CN";
 }
 

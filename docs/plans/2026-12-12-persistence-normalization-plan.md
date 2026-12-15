@@ -98,9 +98,9 @@ Follow the `/tdd` loop in task order. Task 9 is independent of Tasks 1–8. For 
 
 **Seam:** `readGeneralSettings(reader)`. **Files:** Settings row; create `src/features/configuration/result.ts` for the reader and issue types shared by later tasks.
 
-- [ ] **Red:** Store `zh-CN`, `system` appearance and distinct detection languages. Expect the saved choices, not the host locale or a runtime signal.
-- [ ] **Green:** Expose the existing scalar keys and validators from their owners. Share detection parsing and serialization with its store. Return `{ language, appearance, nativeLanguage, preferredTranslationLanguage }`. Use `system`, `system`, `null`, `null` for empty storage.
-- [ ] Reject an unknown language, identical non-null detection languages and an unsupported record version. A thrown read is not an absent key. Keep locale and theme setters out of the reader.
+- [x] **Red:** Store `zh-CN`, `system` appearance and distinct detection languages. Expect the saved choices, not the host locale or a runtime signal.
+- [x] **Green:** Expose the existing scalar keys and validators from their owners. Share detection parsing and serialization with its store. Return `{ language, appearance, nativeLanguage, preferredTranslationLanguage }`. Use `system`, `system`, `null`, `null` for empty storage.
+- [x] Reject an unknown language, identical non-null detection languages and an unsupported record version. A thrown read is not an absent key. Keep locale and theme setters out of the reader.
 
 **Red → green:** `mise run test -- tests/features/configuration/general.test.ts` — the saved-choice assertion fails, then all cases pass with no writes.
 
