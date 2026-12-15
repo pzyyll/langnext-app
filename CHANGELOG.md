@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.4.0](https://github.com/pzyyll/langnext-app/compare/v0.3.1...v0.4.0) (2026-12-15)
+
+
+### Features
+
+* **ai:** register opencode-go provider and verify routing ([8882e1f](https://github.com/pzyyll/langnext-app/commit/8882e1f655a977fb01f1121b38cf70fbbbd2856f))
+* **ai:** reuse official Pi providers and model facts ([df7cd67](https://github.com/pzyyll/langnext-app/commit/df7cd67469417ebd2b61740dbc7b5d6130b477e0))
+* **ai:** share protocol thinking validation across editor and runtime ([c450600](https://github.com/pzyyll/langnext-app/commit/c450600f73cb9b9cdb51f8b891b446e716638dbd))
+* **ai:** support multi-API factory routing and session propagation ([53ae2b9](https://github.com/pzyyll/langnext-app/commit/53ae2b9adba898df6aa76105689faf6f08a7523b))
+* **document-translation:** show channel icon beside preset name ([42e810a](https://github.com/pzyyll/langnext-app/commit/42e810ab009a3f50a9ede8080357d314764ad30a))
+* **image-translation:** use the OCR channel's own icon ([af26ab4](https://github.com/pzyyll/langnext-app/commit/af26ab4cc914294d9b77f77a992d097512576f1b))
+* **models:** edit and persist reasoning levels ([e80a234](https://github.com/pzyyll/langnext-app/commit/e80a2349fedc06229f75c85410357e5d45ddf6e1))
+* **models:** reveal saved API key from masked field ([d21e210](https://github.com/pzyyll/langnext-app/commit/d21e210fcaa390e5aab17feb3d54121b491320a7))
+* **presets:** bind reasoning levels per model ([bade20f](https://github.com/pzyyll/langnext-app/commit/bade20fb1204cf1519ed12cf1486d9a8ed3d3a76))
+* **presets:** redesign LLM models as draggable expandable list ([6d802ed](https://github.com/pzyyll/langnext-app/commit/6d802ed9c921d6a6773dde787c8e429ff548c2cc))
+* **presets:** remove temperature/max-tokens and align preset layout ([5bc99eb](https://github.com/pzyyll/langnext-app/commit/5bc99eb0a9fa87b3ab7e5e9cbf3b4baba3f33714))
+* **quick-translate:** add dot-wave translating indicator ([18da242](https://github.com/pzyyll/langnext-app/commit/18da2421b9ae33fcc5a4527422824ee8687e0a19))
+* **settings:** unify AI model chain UI with per-model thinking levels ([74db2b4](https://github.com/pzyyll/langnext-app/commit/74db2b495d7cc6d594b7aaca030d03162182b757))
+* **ui:** consolidate models, presets, and capabilities under integrations ([eb83376](https://github.com/pzyyll/langnext-app/commit/eb83376e82f306c755575d2159dfa72dff58b8e4))
+* **ui:** unify credential fields with masked reveal ([890ccd7](https://github.com/pzyyll/langnext-app/commit/890ccd73db49394936905c498bd29e9817e38bb2))
+
+
+### Bug Fixes
+
+* **agent:** include effective tool model APIs in document recovery fingerprint ([b8d3e39](https://github.com/pzyyll/langnext-app/commit/b8d3e39e7817cc1f4ac69df43a3c3fd522c9417e))
+* **ai:** align thinking choices with model and protocol constraints ([4592fdf](https://github.com/pzyyll/langnext-app/commit/4592fdfec7c4468e8d8470581926ac7cfa26081d))
+* **ai:** constrain official OpenAI Chat thinking values ([4a589e1](https://github.com/pzyyll/langnext-app/commit/4a589e1d48ebe6a42142879109dca4d6c8f6c52c))
+* **ai:** convert OpenCode Go Messages effort for deepseek-v4.1-flash ([2788e81](https://github.com/pzyyll/langnext-app/commit/2788e819410df99b3a921fc71e3aca94e5f81bd1))
+* **ai:** declare managed session headers on provider definitions ([724af10](https://github.com/pzyyll/langnext-app/commit/724af100523764be5d07ecce1f2f10992c005bf9))
+* **ai:** deliver mapped thinking values across all protocols ([7f3d6dc](https://github.com/pzyyll/langnext-app/commit/7f3d6dc98695817d6de86b047d5eb9f40818aed5))
+* **ai:** derive thinking levels from the effective Pi model ([894c5cc](https://github.com/pzyyll/langnext-app/commit/894c5ccc77dfee1495c032be235c5d94c4f4dc1e))
+* **ai:** enforce model-specific thinking values on official OpenAI Chat ([b606a99](https://github.com/pzyyll/langnext-app/commit/b606a9994194739d1a8b32eb1586f6a6d4c28d0d))
+* **ai:** honor custom thinking table when built-in reasoning is false ([59a6ce9](https://github.com/pzyyll/langnext-app/commit/59a6ce93f1bd5200f887bcd1a7b0edf0473dcf3e))
+* **ai:** honor saved model facts and thinking levels ([205bd74](https://github.com/pzyyll/langnext-app/commit/205bd745322a22f897a47fb4c90697a80267b190))
+* **ai:** preserve Gemma 4 thinking levels with uppercase catalog values ([be43eec](https://github.com/pzyyll/langnext-app/commit/be43eec320aea016df038a1c655c444f2358ed44))
+* **ai:** reject incomplete and refused generations ([e7ced4e](https://github.com/pzyyll/langnext-app/commit/e7ced4e8ef0fd84bbc6afbb01f7632cb3253a642))
+* **ai:** reject prototype keys in executable API capabilities ([1bb2d26](https://github.com/pzyyll/langnext-app/commit/1bb2d26520bebf0807ba03c8cbe25a60b21e54e7))
+* **ai:** require explicit mappings for extended thinking levels ([e01e708](https://github.com/pzyyll/langnext-app/commit/e01e70808e31ebf11d5cdfdbf2dd27f61a664376))
+* **ai:** send DeepSeek Messages adaptive effort on the official root ([213c3a0](https://github.com/pzyyll/langnext-app/commit/213c3a00fe75155192398c5e95c96caafe0ef7b9))
+* **ai:** separate default reasoning from explicit off payloads ([356c8c0](https://github.com/pzyyll/langnext-app/commit/356c8c012e1878bf72d2ae854f49daf928f3947a))
+* **ai:** share the effective thinking model with presets and translation ([f4c072c](https://github.com/pzyyll/langnext-app/commit/f4c072cc1b36b020f75993dd06e6d097cafcae2c))
+* **ai:** stop falling back to official catalog when saved model facts are null ([1caaf8b](https://github.com/pzyyll/langnext-app/commit/1caaf8bf143380e49978fbf49af28977aa3dd88b))
+* **document-translation:** own local document handles per job run ([118bfbd](https://github.com/pzyyll/langnext-app/commit/118bfbd1117fe2d4e3f6e8cbb866564fa40b81e2))
+* **document-translation:** rename native API route to document API ([5f17fc4](https://github.com/pzyyll/langnext-app/commit/5f17fc400dcb9119f75fa254c785fbd074339ae2))
+* **image-translation:** reset running state when restoring history ([74ccf9f](https://github.com/pzyyll/langnext-app/commit/74ccf9fd6c9868eae12585e5097ceab372aac13f))
+* **models:** normalize missing thinking fields when opening model config ([23400d0](https://github.com/pzyyll/langnext-app/commit/23400d00d2e47d43cb2d43fa38f058af688218dc))
+* **models:** unify model fetching copy ([96f2392](https://github.com/pzyyll/langnext-app/commit/96f2392cb1282a864303e4ec0775d8d1ea6ed917))
+* **translation:** honor cancellation during Google Cloud usage recording ([b73dcb5](https://github.com/pzyyll/langnext-app/commit/b73dcb5ad0725e0ad50a330b233cf153772b9fab))
+* **translation:** keep failure causes across model fallback ([544a94e](https://github.com/pzyyll/langnext-app/commit/544a94ecdd8cbf93e3d50d6653d1593fc176b511))
+* **ui:** display raw pi-ai thinking level names without localization ([f692aa3](https://github.com/pzyyll/langnext-app/commit/f692aa3709da2883464c96b05949ebaf4ac21e4c))
+
+
+### Reverts
+
+* **quick-translate:** restore D dot-wave timing ([b13ee6e](https://github.com/pzyyll/langnext-app/commit/b13ee6e25526ec6b44589593bf0a56775974e774))
+
 ## [0.3.1](https://github.com/pzyyll/langnext-app/compare/v0.3.0...v0.3.1) (2026-12-12)
 
 
