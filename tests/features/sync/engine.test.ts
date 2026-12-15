@@ -185,6 +185,116 @@ test("sync engine: remote acceptance then restart recovers a verified receipt wi
   }
 });
 
+test("sync engine: missing writer, ledger account mismatch and provider account switch pause before any upload", async () => {
+  await cleanup();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const local = reader();
+  const ctx: SyncEngineContext = {
+    account: ACCOUNT,
+    writer: WRITER,
+    sessionHandle: session.handle,
+    provider,
+    registry,
+    reader: local,
+    now: () => 1700000000000,
+  };
+  try {
+    const missingWriter = await syncNow(ctx, {
+      ...newLedger(),
+      datasetSalt: session.salt,
+      writer: null,
+    });
+    expect(missingWriter).toMatchObject({ status: "paused", reason: "writer_missing" });
+    const wrongLedger = await syncNow(ctx, {
+      ...newLedger(),
+      datasetSalt: session.salt,
+      account: "another-account",
+    });
+    expect(wrongLedger).toMatchObject({ status: "paused", reason: "account_mismatch" });
+    const original = provider.account;
+    (provider as unknown as { account: string }).account = "another-account";
+    const wrongProvider = await syncNow(ctx, { ...newLedger(), datasetSalt: session.salt });
+    expect(wrongProvider).toMatchObject({ status: "paused", reason: "account_mismatch" });
+    (provider as unknown as { account: string }).account = original;
+    expect(provider.writes).toBe(0);
+
+    provider.listFiles = async () => {
+      throw new SyncProviderError("unauthorized");
+    };
+    const listingFailure = await syncNow(ctx, { ...newLedger(), datasetSalt: session.salt });
+    expect(listingFailure).toMatchObject({ status: "paused", reason: "listing_failed" });
+  } finally {
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+test("sync engine: quota and expired-auth failures leave a recoverable intent and block a second mutation", async () => {
+  await cleanup();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const local = reader();
+  const ctx: SyncEngineContext = {
+    account: ACCOUNT,
+    writer: WRITER,
+    sessionHandle: session.handle,
+    provider,
+    registry,
+    reader: local,
+    now: () => 1700000000000,
+  };
+  try {
+    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
+    await sendPreparedSyncUpload(provider, first.ledger);
+    const firstConfirmed = await recoverSyncUpload(ctx, first.ledger);
+    if (firstConfirmed.status !== "confirmed") throw new Error("first upload must confirm");
+    await local.setItem(LANGUAGE_STORAGE_KEY, "zh-CN");
+
+    provider.conflictOnWrite = true;
+    const uncertain = await syncNow(ctx, firstConfirmed.ledger);
+    expect(uncertain.status).toBe("upload_uncertain");
+    if (uncertain.status !== "upload_uncertain") throw new Error("expected uncertain upload");
+    expect(uncertain.ledger.uploadIntent).not.toBeNull();
+    expect(uncertain.ledger.acceptedClock).toEqual({ [WRITER]: 1 });
+    expect(provider.files.get(FILE_ID)?.version).toBe("1");
+    expect(provider.writes).toBe(2);
+    await expect(prepareSyncUpload(ctx, uncertain.ledger, { [WRITER]: 99 })).rejects.toMatchObject({
+      code: "upload_pending",
+    });
+
+    provider.conflictOnWrite = false;
+    const recovered = await syncNow(ctx, uncertain.ledger);
+    // The pending upload was resolved by readback and re-sent; with the local baseline now matching,
+    // this second call observes the already-confirmed state and reports it as up_to_date.
+    expect(recovered.status).toBe("up_to_date");
+    if (recovered.status !== "up_to_date") throw new Error("expected recovered upload to converge");
+    expect(recovered.ledger.acceptedClock).toEqual({ [WRITER]: 2 });
+    expect(recovered.ledger.uploadIntent).toBeNull();
+    expect(provider.files.get(FILE_ID)?.version).toBe("2");
+
+    await local.setItem(LANGUAGE_STORAGE_KEY, "en");
+    const originalUpdate = provider.updateFile;
+    provider.updateFile = async () => {
+      throw new SyncProviderError("unauthorized");
+    };
+    const expiry = await syncNow(ctx, recovered.ledger);
+    expect(expiry.status).toBe("upload_uncertain");
+    if (expiry.status !== "upload_uncertain") throw new Error("expected expired auth uncertainty");
+    provider.updateFile = originalUpdate;
+    const afterAuth = await syncNow(ctx, expiry.ledger);
+    expect(afterAuth.status).toBe("up_to_date");
+    if (afterAuth.status !== "up_to_date")
+      throw new Error("expected upload recovery after auth restored");
+    expect(afterAuth.ledger.acceptedClock).toEqual({ [WRITER]: 3 });
+    expect(provider.files.get(FILE_ID)?.version).toBe("3");
+  } finally {
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
 test("sync engine: syncNow publishes a local change once and then reports up_to_date", async () => {
   await cleanup();
   const provider = new MemorySyncProvider();
@@ -295,9 +405,9 @@ test("sync engine: reviewed remote head stages via stage C and confirms by fresh
     expect(staged.ledger.pendingTransferId).toBe(staged.transactionId);
     expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
     expect((await readConfigurationJournalPayload())?.payload.origin).toBe("sync");
-    expect((await readConfiguration(storageReader, registry)).ok).toBe(true);
-    if (before.ok)
-      expect((await readConfiguration(storageReader, registry)).value).toEqual(before.value);
+    const stillBefore = await readConfiguration(storageReader, registry);
+    expect(stillBefore.ok).toBe(true);
+    if (stillBefore.ok) expect(stillBefore.value).toEqual(before.value);
 
     const applied = await applyPreparedConfigurationReplacement();
     expect(applied).toEqual({

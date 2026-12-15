@@ -344,19 +344,26 @@ async function syncNowInner(
     let recovered = await recoverSyncUpload(context, ledger);
     if (recovered.status === "paused") return syncPaused(recovered.reason, recovered.ledger);
     if (recovered.status === "retry") {
-      const sent = await sendPreparedSyncUpload(context.provider, recovered.ledger);
-      if (sent.status !== "ok") return { status: "upload_uncertain", ledger: recovered.ledger };
+      const sent = await safeSendPreparedSyncUpload(context.provider, recovered.ledger);
+      if (sent === null || sent.status !== "ok") {
+        return { status: "upload_uncertain", ledger: recovered.ledger };
+      }
       recovered = await recoverSyncUpload(context, recovered.ledger);
     }
     if (recovered.status === "paused") return syncPaused(recovered.reason, recovered.ledger);
     if (recovered.status === "confirmed") ledger = recovered.ledger;
   }
 
-  const captured = await readConfigurationForExport(
-    context.reader,
-    context.registry,
-    ledger.includeCredentials,
-  );
+  let captured;
+  try {
+    captured = await readConfigurationForExport(
+      context.reader,
+      context.registry,
+      ledger.includeCredentials,
+    );
+  } catch {
+    return syncPaused("capture_failed", ledger);
+  }
   if (!captured.ok) return syncPaused("capture_failed", ledger);
   const localDigest = syncPayloadDigest(captured.value);
   const observed = await observeSyncHeads(context, ledger);
@@ -406,13 +413,22 @@ async function syncNowInner(
   }
 
   // local_only or joined_equal_heads: compute once, seal, persist intent, then send.
-  const prepared = await prepareSyncUpload(context, ledger, decision.nextClock);
-  const sent = await sendPreparedSyncUpload(context.provider, prepared.ledger);
-  if (sent.status !== "ok") return { status: "upload_uncertain", ledger: prepared.ledger };
+  let prepared;
+  try {
+    prepared = await prepareSyncUpload(context, ledger, decision.nextClock);
+  } catch {
+    return syncPaused("prepare_failed", ledger);
+  }
+  const sent = await safeSendPreparedSyncUpload(context.provider, prepared.ledger);
+  if (sent === null || sent.status !== "ok") {
+    return { status: "upload_uncertain", ledger: prepared.ledger };
+  }
   let confirmed = await recoverSyncUpload(context, prepared.ledger);
   if (confirmed.status === "retry") {
-    const again = await sendPreparedSyncUpload(context.provider, confirmed.ledger);
-    if (again.status !== "ok") return { status: "upload_uncertain", ledger: confirmed.ledger };
+    const again = await safeSendPreparedSyncUpload(context.provider, confirmed.ledger);
+    if (again === null || again.status !== "ok") {
+      return { status: "upload_uncertain", ledger: confirmed.ledger };
+    }
     confirmed = await recoverSyncUpload(context, confirmed.ledger);
   }
   if (confirmed.status === "paused") return syncPaused(confirmed.reason, confirmed.ledger);
@@ -424,11 +440,16 @@ async function syncNowInner(
   // Re-list after publishing to expose a concurrent branch rather than silently overlooking it.
   const afterObserved = await observeSyncHeads(context, ledger);
   if (!afterObserved.ok) return syncPaused("relist_failed", ledger);
-  const localAfter = await readConfigurationForExport(
-    context.reader,
-    context.registry,
-    ledger.includeCredentials,
-  );
+  let localAfter;
+  try {
+    localAfter = await readConfigurationForExport(
+      context.reader,
+      context.registry,
+      ledger.includeCredentials,
+    );
+  } catch {
+    return syncPaused("capture_failed", ledger);
+  }
   if (!localAfter.ok) return syncPaused("capture_failed", ledger);
   const after = decideSync({
     baseline: {
@@ -450,6 +471,17 @@ async function syncNowInner(
   }
   if (after.kind === "paused") return syncPaused(after.reason, ledger);
   return { status: "published", ledger, version };
+}
+
+async function safeSendPreparedSyncUpload(
+  provider: SyncProvider,
+  ledger: SyncLedgerState,
+): Promise<SyncWriteResult | null> {
+  try {
+    return await sendPreparedSyncUpload(provider, ledger);
+  } catch {
+    return null;
+  }
 }
 
 /**
