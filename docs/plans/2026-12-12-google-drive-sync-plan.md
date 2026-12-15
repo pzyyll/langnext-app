@@ -113,9 +113,9 @@ Follow `/tdd`. For each case, run the listed command with a failing behavior tes
 
 **Files and seam:** Row 2.
 
-- [ ] **Red:** Put the only valid head on page two after an empty first page. Drop the response to a successful create. Expect discovery and one file after retry.
-- [ ] **Green:** Define the minimum provider contract: verified account, list metadata, reserve ID, read bounded content, create with reserved ID and update owned ID. Implement the exact Drive operations above. No delete, directory browsing, generic HTTP forwarding or second adapter.
-- [ ] Verify static log labels and body suppression with marker tokens. Reject redirected requests, wrong IDs, incomplete listing, oversized streams and changed versions. On timeout or 409, expose an uncertain result and allow read-back of that same ID. The engine authenticates the read-back in Task 4. The adapter must not claim success or reserve a second ID.
+- [x] **Red:** Put the only valid head on page two after an empty first page. Drop the response to a successful create. Expect discovery and one file after retry.
+- [x] **Green:** Define the minimum provider contract: verified account, list metadata, reserve ID, read bounded content, create with reserved ID and update owned ID. Implement the exact Drive operations above. No delete, directory browsing, generic HTTP forwarding or second adapter.
+- [x] Verify static log labels and body suppression with marker tokens. Reject redirected requests, wrong IDs, incomplete listing, oversized streams and changed versions. On timeout or 409, expose an uncertain result and allow read-back of that same ID. The engine authenticates the read-back in Task 4. The adapter must not claim success or reserve a second ID.
 
 **Red → green:** `mise run test -- tests/integrations/sync/google-drive/provider.test.ts tests/services/http.test.ts tests/services/http-log.test.ts` — first expose a missed second page or duplicate create, then pass pagination, bounded streams, logging and uncertain-write tests.
 
