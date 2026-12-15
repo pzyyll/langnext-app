@@ -123,10 +123,10 @@ Follow `/tdd`. For each case, run the listed command with a failing behavior tes
 
 **Files and seam:** Row 3.
 
-- [ ] **Red:** Apply the A/B example above with clock skew. Expect conflict, then a dominating resolution with exactly one new counter.
-- [ ] **Green:** Validate heads, implement dominance and the decision table. Never manufacture a join until equal payloads or an explicit user decision justify it. Test three concurrent writers, duplicate identities, simultaneous first-use salts, counter overflow, missing known files and a replayed earlier head.
-- [ ] Compare stage C's deterministic configuration bytes, not raw Storage. Changes to `defaultApi`, `apiOverride`, model limits, customized thinking maps, a fallback's `thinkingLevelsByModelId`, prompt text or card order must register. Ignore discovery timestamps, credential references, local UI state, encryption randomness and history. A key-only edit is a change only for an opted-in dataset.
-- [ ] Reject an authenticated head with a nested duplicate key, a history payload, an extra history field, an unsafe endpoint or a broken model chain. Do not normalize it into a valid proposal or advance the baseline.
+- [x] **Red:** Apply the A/B example above with clock skew. Expect conflict, then a dominating resolution with exactly one new counter.
+- [x] **Green:** Validate heads, implement dominance and the decision table. Never manufacture a join until equal payloads or an explicit user decision justify it. Test three concurrent writers, duplicate identities, simultaneous first-use salts, counter overflow, missing known files and a replayed earlier head.
+- [x] Compare stage C's deterministic configuration bytes, not raw Storage. Changes to `defaultApi`, `apiOverride`, model limits, customized thinking maps, a fallback's `thinkingLevelsByModelId`, prompt text or card order must register. Ignore discovery timestamps, credential references, local UI state, encryption randomness and history. A key-only edit is a change only for an opted-in dataset.
+- [x] Reject an authenticated head with a nested duplicate key, a history payload, an extra history field, an unsafe endpoint or a broken model chain. Do not normalize it into a valid proposal or advance the baseline.
 
 **Red → green:** `mise run test -- tests/features/sync/decision.test.ts` — both offline branches survive until acknowledged; repeated comparison is a no-op after resolution.
 
