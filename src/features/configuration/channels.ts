@@ -16,12 +16,7 @@ const SECTION = "channels" as const;
 
 type ChannelCapability = "detect" | "ocr" | "tts" | "dictionary";
 
-type ChannelProjectionKind =
-  | "chain"
-  | "operation"
-  | "region"
-  | "google-tts-preferences"
-  | "empty";
+type ChannelProjectionKind = "chain" | "operation" | "region" | "google-tts-preferences" | "empty";
 
 export interface PortableChainConfig {
   modelIds: string[];

@@ -56,9 +56,7 @@ export interface ModelConfiguration {
   items: PortableModel[];
 }
 
-type Validation<T> =
-  | { ok: true; value: T }
-  | { ok: false; code: ConfigurationIssueCode };
+type Validation<T> = { ok: true; value: T } | { ok: false; code: ConfigurationIssueCode };
 
 function malformed<T>(): Validation<T> {
   return { ok: false, code: "malformed" };
@@ -224,8 +222,7 @@ function decodeModelRecord(value: unknown): ProviderModel | null {
   if (typeof reasoning !== "boolean") return null;
   const thinkingLevels = value.thinkingLevels === undefined ? [] : value.thinkingLevels;
   if (!isThinkingLevelArray(thinkingLevels)) return null;
-  const thinkingLevelMap =
-    value.thinkingLevelMap === undefined ? null : value.thinkingLevelMap;
+  const thinkingLevelMap = value.thinkingLevelMap === undefined ? null : value.thinkingLevelMap;
   if (thinkingLevelMap !== null && !isThinkingLevelMap(thinkingLevelMap)) return null;
   const thinkingLevelsCustomized =
     value.thinkingLevelsCustomized === undefined ? false : value.thinkingLevelsCustomized;
@@ -302,7 +299,8 @@ function encodeModelRecord(item: ProviderModel): Record<string, unknown> {
     maxTokens: item.maxTokens,
     reasoning: item.reasoning,
     thinkingLevels: [...item.thinkingLevels],
-    thinkingLevelMap: item.thinkingLevelMap === null ? null : copyThinkingLevelMap(item.thinkingLevelMap),
+    thinkingLevelMap:
+      item.thinkingLevelMap === null ? null : copyThinkingLevelMap(item.thinkingLevelMap),
     thinkingLevelsCustomized: item.thinkingLevelsCustomized,
     customThinkingLevelMap:
       item.customThinkingLevelMap === null
@@ -538,8 +536,7 @@ export async function readModelConfiguration(
   }
 
   const sortedProviders = [...providers].sort(
-    (left, right) =>
-      left.sortOrder - right.sortOrder || compareCodeUnits(left.id, right.id),
+    (left, right) => left.sortOrder - right.sortOrder || compareCodeUnits(left.id, right.id),
   );
   const providerOrder = new Map(sortedProviders.map((provider, index) => [provider.id, index]));
   const keptModels = models

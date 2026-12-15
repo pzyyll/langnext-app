@@ -14,10 +14,7 @@ import {
   parseQuickTranslatePreferencesResult,
   QUICK_TRANSLATE_PREFERENCES_KEY,
 } from "../quick-translate/preferences";
-import type {
-  SourceLanguageId,
-  TargetLanguageId,
-} from "../../framework/languages";
+import type { SourceLanguageId, TargetLanguageId } from "../../framework/languages";
 import type { ConfigurationReader, ConfigurationResult } from "./result";
 import { configurationFailure, readConfigurationItem } from "./result";
 
@@ -70,11 +67,7 @@ function defaultQuickPreferences(): PortableQuickPreferences {
 export async function readTranslationPreferences(
   reader: ConfigurationReader,
 ): Promise<ConfigurationResult<TranslationPreferences>> {
-  const quickRead = await readConfigurationItem(
-    reader,
-    QUICK_TRANSLATE_PREFERENCES_KEY,
-    SECTION,
-  );
+  const quickRead = await readConfigurationItem(reader, QUICK_TRANSLATE_PREFERENCES_KEY, SECTION);
   if (!quickRead.ok) return quickRead;
   let quick: PortableQuickPreferences;
   if (quickRead.value === null) {

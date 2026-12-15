@@ -41,9 +41,7 @@ function pruneCard(
     return { id: card.id, presetId: card.presetId, templateId: null };
   }
   const ownsTemplate = preset.engine.templates.some((template) => template.id === card.templateId);
-  return ownsTemplate
-    ? card
-    : { id: card.id, presetId: card.presetId, templateId: null };
+  return ownsTemplate ? card : { id: card.id, presetId: card.presetId, templateId: null };
 }
 
 /**

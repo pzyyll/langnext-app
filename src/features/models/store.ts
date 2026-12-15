@@ -4,9 +4,7 @@ import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import type { DiscoveredRemoteModel } from "../../modules/ai/contracts/model";
 import type { ModelFacts } from "../../modules/ai/contracts/model";
-import {
-  effectiveThinkingFacts,
-} from "../../modules/ai/runtime/thinking-levels";
+import { effectiveThinkingFacts } from "../../modules/ai/runtime/thinking-levels";
 import { resolveThinkingModel } from "../../modules/ai/runtime/pi-model";
 import {
   aiClient,
@@ -394,73 +392,73 @@ export async function updateChannel(input: UpdateChannelInput): Promise<Provider
   let previous: ProviderChannel | null = null;
   return withWriteLock(
     async () => {
-    const existing = channelsSignal();
-    const index = existing.findIndex((ch) => ch.id === input.id);
-    if (index === -1) {
-      throw new Error(t("models.error.channelGone"));
-    }
-    const current = existing[index]!;
-    previous = current;
-    if (current.revision !== input.expectedRevision) {
-      throw new RevisionConflictError();
-    }
-
-    const displayName = input.displayName.trim();
-    if (!displayName) {
-      throw new Error(t("models.error.displayNameRequired"));
-    }
-    if (!aiRegistry.isApiSupported(current.presetId, input.defaultApi)) {
-      throw new Error(t("models.error.unsupportedProtocol"));
-    }
-
-    const urlCheck = inspectBaseUrl(input.baseUrl ?? "");
-    if (!urlCheck.ok) {
-      throw new Error(urlCheck.error ?? t("models.error.invalidBaseUrl"));
-    }
-    if (urlCheck.isInsecureHttp && !input.allowInsecureHttp) {
-      throw new Error(t("models.error.confirmInsecureFormSave"));
-    }
-
-    const timestamp = nowIso();
-    let hasCredential = current.hasCredential;
-
-    if (input.credentialUpdate.mode === "clear") {
-      await writeSecret(current.id, null);
-      hasCredential = false;
-    } else if (input.credentialUpdate.mode === "replace") {
-      const nextSecret = input.credentialUpdate.value.trim();
-      if (!nextSecret) {
-        throw new Error(t("models.error.tokenRequired"));
+      const existing = channelsSignal();
+      const index = existing.findIndex((ch) => ch.id === input.id);
+      if (index === -1) {
+        throw new Error(t("models.error.channelGone"));
       }
-      await writeSecret(current.id, nextSecret);
-      hasCredential = true;
-    }
+      const current = existing[index]!;
+      previous = current;
+      if (current.revision !== input.expectedRevision) {
+        throw new RevisionConflictError();
+      }
 
-    const sameInsecureHost =
-      urlCheck.isInsecureHttp &&
-      current.baseUrl === urlCheck.normalizedBaseUrl &&
-      current.insecureHttpConfirmedAt !== null;
+      const displayName = input.displayName.trim();
+      if (!displayName) {
+        throw new Error(t("models.error.displayNameRequired"));
+      }
+      if (!aiRegistry.isApiSupported(current.presetId, input.defaultApi)) {
+        throw new Error(t("models.error.unsupportedProtocol"));
+      }
 
-    const updated: ProviderChannel = {
-      ...current,
-      displayName,
-      defaultApi: input.defaultApi,
-      baseUrl: urlCheck.normalizedBaseUrl,
-      hasCredential,
-      enabled: input.enabled,
-      revision: current.revision + 1,
-      insecureHttpConfirmedAt: urlCheck.isInsecureHttp
-        ? sameInsecureHost
-          ? current.insecureHttpConfirmedAt
-          : timestamp
-        : null,
-      updatedAt: timestamp,
-    };
+      const urlCheck = inspectBaseUrl(input.baseUrl ?? "");
+      if (!urlCheck.ok) {
+        throw new Error(urlCheck.error ?? t("models.error.invalidBaseUrl"));
+      }
+      if (urlCheck.isInsecureHttp && !input.allowInsecureHttp) {
+        throw new Error(t("models.error.confirmInsecureFormSave"));
+      }
 
-    const nextChannels = existing.map((ch) => (ch.id === updated.id ? updated : ch));
-    await persistProviders(nextChannels);
-    channelsSignal.set(nextChannels);
-    return updated;
+      const timestamp = nowIso();
+      let hasCredential = current.hasCredential;
+
+      if (input.credentialUpdate.mode === "clear") {
+        await writeSecret(current.id, null);
+        hasCredential = false;
+      } else if (input.credentialUpdate.mode === "replace") {
+        const nextSecret = input.credentialUpdate.value.trim();
+        if (!nextSecret) {
+          throw new Error(t("models.error.tokenRequired"));
+        }
+        await writeSecret(current.id, nextSecret);
+        hasCredential = true;
+      }
+
+      const sameInsecureHost =
+        urlCheck.isInsecureHttp &&
+        current.baseUrl === urlCheck.normalizedBaseUrl &&
+        current.insecureHttpConfirmedAt !== null;
+
+      const updated: ProviderChannel = {
+        ...current,
+        displayName,
+        defaultApi: input.defaultApi,
+        baseUrl: urlCheck.normalizedBaseUrl,
+        hasCredential,
+        enabled: input.enabled,
+        revision: current.revision + 1,
+        insecureHttpConfirmedAt: urlCheck.isInsecureHttp
+          ? sameInsecureHost
+            ? current.insecureHttpConfirmedAt
+            : timestamp
+          : null,
+        updatedAt: timestamp,
+      };
+
+      const nextChannels = existing.map((ch) => (ch.id === updated.id ? updated : ch));
+      await persistProviders(nextChannels);
+      channelsSignal.set(nextChannels);
+      return updated;
     },
     {
       credentialOnly: (updated) =>

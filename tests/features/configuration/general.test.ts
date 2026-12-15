@@ -28,7 +28,11 @@ function createReader(initial: Record<string, string> = {}) {
   };
 }
 
-function detectionRecord(nativeLanguage: unknown, preferredTranslationLanguage: unknown, version: unknown = 1) {
+function detectionRecord(
+  nativeLanguage: unknown,
+  preferredTranslationLanguage: unknown,
+  version: unknown = 1,
+) {
   return JSON.stringify({ version, nativeLanguage, preferredTranslationLanguage });
 }
 
@@ -51,7 +55,11 @@ test("general settings: saved choices win over runtime defaults and no write hap
     },
   });
   expect([...reads].sort()).toEqual(
-    [LANGUAGE_STORAGE_KEY, APPEARANCE_STORAGE_KEY, LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY].sort(),
+    [
+      LANGUAGE_STORAGE_KEY,
+      APPEARANCE_STORAGE_KEY,
+      LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY,
+    ].sort(),
   );
   expect(writes).toEqual([]);
 });

@@ -60,7 +60,8 @@ function parse(raw: string | null): DocumentTranslationPreferences {
   } catch {
     return defaultDocumentTranslationPreferences();
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return defaultDocumentTranslationPreferences();
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return defaultDocumentTranslationPreferences();
   const record = value as Record<string, unknown>;
   if (record.version !== STORAGE_VERSION) return defaultDocumentTranslationPreferences();
   return {
@@ -141,7 +142,9 @@ export function encodeDocumentPreferences(preferences: DocumentTranslationPrefer
 export function createDocumentPreferencesStore(
   storage: DocumentPreferencesStorage,
 ): DocumentPreferencesStore {
-  const preferencesSignal = signal<DocumentTranslationPreferences>(defaultDocumentTranslationPreferences());
+  const preferencesSignal = signal<DocumentTranslationPreferences>(
+    defaultDocumentTranslationPreferences(),
+  );
   let writeQueue: Promise<void> = Promise.resolve();
 
   return {

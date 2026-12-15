@@ -99,8 +99,23 @@ function removedChannel(overrides: Partial<ProviderChannel> = {}): ProviderChann
 
 test("model configuration: projects only portable fields and sorts providers and models", async () => {
   const channels = [
-    { ...CHANNEL, id: "ch-beta", sortOrder: 1, displayName: "Beta", baseUrl: "https://beta.example.test/v1", defaultApi: "openai-responses" as Api },
-    { ...CHANNEL, id: "ch-alpha", sortOrder: 0, displayName: "Alpha", baseUrl: "https://alpha.example.test/v1", hasCredential: false, enabled: false },
+    {
+      ...CHANNEL,
+      id: "ch-beta",
+      sortOrder: 1,
+      displayName: "Beta",
+      baseUrl: "https://beta.example.test/v1",
+      defaultApi: "openai-responses" as Api,
+    },
+    {
+      ...CHANNEL,
+      id: "ch-alpha",
+      sortOrder: 0,
+      displayName: "Alpha",
+      baseUrl: "https://alpha.example.test/v1",
+      hasCredential: false,
+      enabled: false,
+    },
     { ...CHANNEL, id: "ch-alpha-zero", sortOrder: 0, displayName: "Alpha Zero" },
   ];
   const models = [
@@ -152,14 +167,20 @@ test("model configuration: projects only portable fields and sorts providers and
   );
   expect(JSON.stringify(result.value)).not.toContain("hasCredential");
   expect(JSON.stringify(result.value)).not.toContain("syncStatus");
-  expect(JSON.stringify(result.value)).not.toContain("displayName\":\"GPT-4o\"");
+  expect(JSON.stringify(result.value)).not.toContain('displayName":"GPT-4o"');
   expect([...reads].sort()).toEqual([MODELS_STORAGE_KEY, PROVIDERS_STORAGE_KEY].sort());
 });
 
 test("model configuration: filters untouched remote inventory but keeps flagged, manual, enabled and referenced models", async () => {
   const models = [
     model({ id: "m-untouched", modelKey: "k1", keepWhenUnused: false, enabled: false }),
-    model({ id: "m-manual", modelKey: "k2", origin: "manual", keepWhenUnused: false, enabled: false }),
+    model({
+      id: "m-manual",
+      modelKey: "k2",
+      origin: "manual",
+      keepWhenUnused: false,
+      enabled: false,
+    }),
     model({ id: "m-flagged", modelKey: "k3", keepWhenUnused: true, enabled: false }),
     model({ id: "m-enabled", modelKey: "k4", keepWhenUnused: false, enabled: true }),
     model({ id: "m-referenced", modelKey: "k5", keepWhenUnused: false, enabled: false }),
@@ -383,7 +404,8 @@ test("model configuration: a model-specific thinking value is validated with Pi 
             modelKey: "gateway-model",
             enabled: true,
             thinkingLevelsCustomized: true,
-            customThinkingLevelMap: customThinkingLevelMap as ProviderModel["customThinkingLevelMap"],
+            customThinkingLevelMap:
+              customThinkingLevelMap as ProviderModel["customThinkingLevelMap"],
           }),
         ],
       ),
@@ -414,10 +436,14 @@ test("model configuration: API choices must belong to the registered provider", 
     ok: false,
     issue: { section: "models", code: "unsupported_kind" },
   });
-  expect(await read(CHANNEL, model({ enabled: true, apiOverride: "openai-responses" as Api }))).toMatchObject({
+  expect(
+    await read(CHANNEL, model({ enabled: true, apiOverride: "openai-responses" as Api })),
+  ).toMatchObject({
     ok: true,
   });
-  expect(await read({ ...CHANNEL, defaultApi: "not-an-api" as Api }, model({ enabled: true }))).toEqual({
+  expect(
+    await read({ ...CHANNEL, defaultApi: "not-an-api" as Api }, model({ enabled: true })),
+  ).toEqual({
     ok: false,
     issue: { section: "models", code: "unsupported_kind" },
   });
@@ -435,18 +461,48 @@ test("model configuration: malformed records, duplicate identity and orphan mode
 
   expect(await read([CHANNEL, { ...CHANNEL }], [])).toEqual(malformed);
   expect(
-    await read([CHANNEL], [model({ id: "dup", enabled: false, keepWhenUnused: false }), model({ id: "dup", modelKey: "other", enabled: false, keepWhenUnused: false })]),
+    await read(
+      [CHANNEL],
+      [
+        model({ id: "dup", enabled: false, keepWhenUnused: false }),
+        model({ id: "dup", modelKey: "other", enabled: false, keepWhenUnused: false }),
+      ],
+    ),
   ).toEqual(malformed);
   expect(
-    await read([CHANNEL], [model({ id: "a", modelKey: "same", enabled: false, keepWhenUnused: false }), model({ id: "b", modelKey: "same", enabled: false, keepWhenUnused: false })]),
+    await read(
+      [CHANNEL],
+      [
+        model({ id: "a", modelKey: "same", enabled: false, keepWhenUnused: false }),
+        model({ id: "b", modelKey: "same", enabled: false, keepWhenUnused: false }),
+      ],
+    ),
   ).toEqual(malformed);
-  expect(await read([CHANNEL], [model({ enabled: true, providerId: "ch-missing" })])).toEqual(broken);
+  expect(await read([CHANNEL], [model({ enabled: true, providerId: "ch-missing" })])).toEqual(
+    broken,
+  );
   expect(await read([CHANNEL], [model({ enabled: true })], new Set(["m-absent"]))).toEqual(broken);
   expect(await read([CHANNEL], { items: [] })).toEqual(malformed);
-  expect(await read([CHANNEL], [model({ enabled: true, capabilities: { text: true, image: true, pdf: false } as unknown as ProviderModel["capabilities"] })])).toEqual(malformed);
+  expect(
+    await read(
+      [CHANNEL],
+      [
+        model({
+          enabled: true,
+          capabilities: {
+            text: true,
+            image: true,
+            pdf: false,
+          } as unknown as ProviderModel["capabilities"],
+        }),
+      ],
+    ),
+  ).toEqual(malformed);
   expect(await read([CHANNEL], [model({ enabled: true, contextLimit: 0 })])).toEqual(malformed);
   expect(await read([CHANNEL], [model({ enabled: true, maxTokens: 1.5 })])).toEqual(malformed);
-  expect(await read([CHANNEL], [model({ enabled: true, origin: "unknown" as ProviderModel["origin"] })])).toEqual(malformed);
+  expect(
+    await read([CHANNEL], [model({ enabled: true, origin: "unknown" as ProviderModel["origin"] })]),
+  ).toEqual(malformed);
   expect(await read([{ ...CHANNEL, displayName: " " }], [])).toEqual(malformed);
 });
 
@@ -463,7 +519,10 @@ test("model configuration: portable URLs reject unsafe components and normalize 
     "https://example.com/v1?key=1",
     "https://example.com/v1#fragment",
   ]) {
-    expect(await read(unsafe)).toEqual({ ok: false, issue: { section: "models", code: "unsafe_endpoint" } });
+    expect(await read(unsafe)).toEqual({
+      ok: false,
+      issue: { section: "models", code: "unsafe_endpoint" },
+    });
   }
   expect(await read("not a url")).toEqual({
     ok: false,
@@ -505,6 +564,9 @@ test("model configuration: unclassified nested fields never leak into the value 
   expect(JSON.stringify(result)).not.toContain(marker);
 
   const bad = { ...item, contextLimit: 0 };
-  const failed = await readModelConfiguration(readerOf(storageOf([channel], [bad])).reader, new Set());
+  const failed = await readModelConfiguration(
+    readerOf(storageOf([channel], [bad])).reader,
+    new Set(),
+  );
   expect(JSON.stringify(failed)).not.toContain(marker);
 });

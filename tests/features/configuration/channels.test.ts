@@ -5,7 +5,10 @@ import { DICTIONARY_CHANNELS_STORAGE_KEY } from "../../../src/features/dictionar
 import { DETECT_COLLECTION_STORAGE_KEY } from "../../../src/features/language-detection/store";
 import { OCR_CHANNELS_STORAGE_KEY } from "../../../src/features/ocr/store";
 import { TTS_CHANNELS_STORAGE_KEY } from "../../../src/features/tts/store";
-import { createIntegrationRegistry, getIntegrationRegistry } from "../../../src/framework/integrations";
+import {
+  createIntegrationRegistry,
+  getIntegrationRegistry,
+} from "../../../src/framework/integrations";
 
 initializeIntegrations();
 const registry = getIntegrationRegistry();
@@ -57,8 +60,14 @@ test("channel configuration: ordered OCR channels drop local Paddle without touc
   const storage = {
     [OCR_CHANNELS_STORAGE_KEY]: collection(["google-cloud", "paddle", "baidu"], {
       "google-cloud": channel({}, { credentialRef: "secret.ocr.google" }),
-      paddle: channel({ installedRevision: 12, modelPath: marker }, { credentialRef: "secret.paddle" }),
-      baidu: channel({ operation: "accurate" }, { enabled: false, credentialRef: "secret.ocr.baidu" }),
+      paddle: channel(
+        { installedRevision: 12, modelPath: marker },
+        { credentialRef: "secret.paddle" },
+      ),
+      baidu: channel(
+        { operation: "accurate" },
+        { enabled: false, credentialRef: "secret.ocr.baidu" },
+      ),
     }),
   };
   const { reader, reads } = readerOf(storage);
@@ -176,7 +185,9 @@ test("channel configuration: rejects unclassified ids, unregistered definitions 
   const missingDefinition = readerOf({
     [OCR_CHANNELS_STORAGE_KEY]: collection(["google-cloud"], { "google-cloud": channel({}) }),
   });
-  expect(await readChannelConfiguration(missingDefinition.reader, emptyRegistry)).toEqual(unsupported);
+  expect(await readChannelConfiguration(missingDefinition.reader, emptyRegistry)).toEqual(
+    unsupported,
+  );
 
   const duplicateOrder = readerOf({
     [DETECT_COLLECTION_STORAGE_KEY]: collection(["google", "google"], { google: channel({}) }),
@@ -203,11 +214,19 @@ test("channel configuration: rejects unclassified ids, unregistered definitions 
 test("channel configuration: invalid configured payloads fail capture instead of falling back", async () => {
   const malformed = { ok: false, issue: { section: "channels", code: "malformed" } };
   const cases: Array<[string, string, unknown]> = [
-    [OCR_CHANNELS_STORAGE_KEY, "ai", { modelIds: ["m-1"], thinkingLevelsByModelId: { "m-9": "high" } }],
+    [
+      OCR_CHANNELS_STORAGE_KEY,
+      "ai",
+      { modelIds: ["m-1"], thinkingLevelsByModelId: { "m-9": "high" } },
+    ],
     [OCR_CHANNELS_STORAGE_KEY, "ai", { modelIds: ["m-1", "m-1"] }],
     [OCR_CHANNELS_STORAGE_KEY, "baidu", { operation: "bogus" }],
     [TTS_CHANNELS_STORAGE_KEY, "azure", { region: 5 }],
-    [TTS_CHANNELS_STORAGE_KEY, "google-cloud", { preferences: { ...GOOGLE_PREFERENCES, speakingRate: 99 } }],
+    [
+      TTS_CHANNELS_STORAGE_KEY,
+      "google-cloud",
+      { preferences: { ...GOOGLE_PREFERENCES, speakingRate: 99 } },
+    ],
     [OCR_CHANNELS_STORAGE_KEY, "google-cloud", "not-an-object"],
     [DETECT_COLLECTION_STORAGE_KEY, "google", null],
   ];

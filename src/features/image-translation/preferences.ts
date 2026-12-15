@@ -56,7 +56,8 @@ function parse(raw: string | null): ImageTranslationPreferences {
   } catch {
     return defaultImageTranslationPreferences();
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return defaultImageTranslationPreferences();
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return defaultImageTranslationPreferences();
   const record = value as Record<string, unknown>;
   if (record.version !== STORAGE_VERSION) return defaultImageTranslationPreferences();
   return {
@@ -147,7 +148,9 @@ export function encodeImagePreferences(preferences: ImageTranslationPreferences)
 export function createImagePreferencesStore(
   storage: ImagePreferencesStorage,
 ): ImagePreferencesStore {
-  const preferencesSignal = signal<ImageTranslationPreferences>(defaultImageTranslationPreferences());
+  const preferencesSignal = signal<ImageTranslationPreferences>(
+    defaultImageTranslationPreferences(),
+  );
   let writeQueue: Promise<void> = Promise.resolve();
 
   const update = (patch: Partial<ImageTranslationPreferences>): Promise<void> => {

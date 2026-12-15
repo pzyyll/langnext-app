@@ -183,7 +183,9 @@ test("translation preferences: local saves still round-trip excluded fields", as
   expect(savedDocument.route).toBe("deepl");
   expect(savedDocument.targetLanguage).toBe("ja");
 
-  const result = await readTranslationPreferences(readerOf(Object.fromEntries(memory.backing)).reader);
+  const result = await readTranslationPreferences(
+    readerOf(Object.fromEntries(memory.backing)).reader,
+  );
   expect(result.ok).toBe(true);
   if (!result.ok) return;
   expect(result.value.quick.cards).toEqual([{ id: "c1", presetId: "p1", templateId: "t1" }]);
@@ -213,14 +215,20 @@ test("translation preferences: missing storage and missing optional fields keep 
       route: null,
     },
   };
-  expect(await readTranslationPreferences(readerOf({}).reader)).toEqual({ ok: true, value: expected });
+  expect(await readTranslationPreferences(readerOf({}).reader)).toEqual({
+    ok: true,
+    value: expected,
+  });
 
   const minimal = {
     [QUICK_TRANSLATE_PREFERENCES_KEY]: JSON.stringify({ version: 1, doubleCopyEnabled: false }),
     [IMAGE_PREFERENCES_STORAGE_KEY]: JSON.stringify({ version: 1 }),
     [DOCUMENT_PREFERENCES_STORAGE_KEY]: JSON.stringify({ version: 1 }),
   };
-  expect(await readTranslationPreferences(readerOf(minimal).reader)).toEqual({ ok: true, value: expected });
+  expect(await readTranslationPreferences(readerOf(minimal).reader)).toEqual({
+    ok: true,
+    value: expected,
+  });
 });
 
 test("translation preferences: rejects repeated cards, invalid routes, unknown languages and bad versions", async () => {
@@ -240,22 +248,46 @@ test("translation preferences: rejects repeated cards, invalid routes, unknown l
       }),
     ),
   ).toEqual(malformed);
-  expect(await readKey(QUICK_TRANSLATE_PREFERENCES_KEY, quickRecord({ sourceLanguage: "xx" }))).toEqual(malformed);
-  expect(await readKey(QUICK_TRANSLATE_PREFERENCES_KEY, quickRecord({ targetLanguage: "xx" }))).toEqual(malformed);
-  expect(await readKey(QUICK_TRANSLATE_PREFERENCES_KEY, quickRecord({ version: 2 }))).toEqual(unsupported);
+  expect(
+    await readKey(QUICK_TRANSLATE_PREFERENCES_KEY, quickRecord({ sourceLanguage: "xx" })),
+  ).toEqual(malformed);
+  expect(
+    await readKey(QUICK_TRANSLATE_PREFERENCES_KEY, quickRecord({ targetLanguage: "xx" })),
+  ).toEqual(malformed);
+  expect(await readKey(QUICK_TRANSLATE_PREFERENCES_KEY, quickRecord({ version: 2 }))).toEqual(
+    unsupported,
+  );
   expect(await readKey(QUICK_TRANSLATE_PREFERENCES_KEY, "not json")).toEqual(malformed);
 
-  expect(await readKey(IMAGE_PREFERENCES_STORAGE_KEY, imageRecord({ sourceLanguage: "xx" }))).toEqual(malformed);
-  expect(await readKey(IMAGE_PREFERENCES_STORAGE_KEY, imageRecord({ sourceLanguage: null }))).toEqual(malformed);
-  expect(await readKey(IMAGE_PREFERENCES_STORAGE_KEY, imageRecord({ presetId: "" }))).toEqual(malformed);
-  expect(await readKey(IMAGE_PREFERENCES_STORAGE_KEY, imageRecord({ ocrId: "future" }))).toEqual(malformed);
-  expect(await readKey(IMAGE_PREFERENCES_STORAGE_KEY, imageRecord({ version: 2 }))).toEqual(unsupported);
+  expect(
+    await readKey(IMAGE_PREFERENCES_STORAGE_KEY, imageRecord({ sourceLanguage: "xx" })),
+  ).toEqual(malformed);
+  expect(
+    await readKey(IMAGE_PREFERENCES_STORAGE_KEY, imageRecord({ sourceLanguage: null })),
+  ).toEqual(malformed);
+  expect(await readKey(IMAGE_PREFERENCES_STORAGE_KEY, imageRecord({ presetId: "" }))).toEqual(
+    malformed,
+  );
+  expect(await readKey(IMAGE_PREFERENCES_STORAGE_KEY, imageRecord({ ocrId: "future" }))).toEqual(
+    malformed,
+  );
+  expect(await readKey(IMAGE_PREFERENCES_STORAGE_KEY, imageRecord({ version: 2 }))).toEqual(
+    unsupported,
+  );
   expect(await readKey(IMAGE_PREFERENCES_STORAGE_KEY, "not json")).toEqual(malformed);
 
-  expect(await readKey(DOCUMENT_PREFERENCES_STORAGE_KEY, documentRecord({ route: "cloud" }))).toEqual(malformed);
-  expect(await readKey(DOCUMENT_PREFERENCES_STORAGE_KEY, documentRecord({ targetLanguage: "xx" }))).toEqual(malformed);
-  expect(await readKey(DOCUMENT_PREFERENCES_STORAGE_KEY, documentRecord({ presetId: 7 }))).toEqual(malformed);
-  expect(await readKey(DOCUMENT_PREFERENCES_STORAGE_KEY, documentRecord({ version: 2 }))).toEqual(unsupported);
+  expect(
+    await readKey(DOCUMENT_PREFERENCES_STORAGE_KEY, documentRecord({ route: "cloud" })),
+  ).toEqual(malformed);
+  expect(
+    await readKey(DOCUMENT_PREFERENCES_STORAGE_KEY, documentRecord({ targetLanguage: "xx" })),
+  ).toEqual(malformed);
+  expect(await readKey(DOCUMENT_PREFERENCES_STORAGE_KEY, documentRecord({ presetId: 7 }))).toEqual(
+    malformed,
+  );
+  expect(await readKey(DOCUMENT_PREFERENCES_STORAGE_KEY, documentRecord({ version: 2 }))).toEqual(
+    unsupported,
+  );
 });
 
 test("translation preferences: thrown reads are read_failed and only exact keys are read", async () => {

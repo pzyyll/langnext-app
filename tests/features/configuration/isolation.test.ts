@@ -19,14 +19,20 @@ import {
   DETECT_COLLECTION_STORAGE_KEY,
   detectChannels,
 } from "../../../src/features/language-detection/store";
-import { MODELS_STORAGE_KEY, PROVIDERS_STORAGE_KEY } from "../../../src/features/models/persistence";
+import {
+  MODELS_STORAGE_KEY,
+  PROVIDERS_STORAGE_KEY,
+} from "../../../src/features/models/persistence";
 import { loadModelsState, saveChannelDraft } from "../../../src/features/models/store";
 import { PRESETS_STORAGE_KEY, createPresetsStore } from "../../../src/features/presets/store";
 import {
   createQuickTranslatePreferencesStore,
   QUICK_TRANSLATE_PREFERENCES_KEY,
 } from "../../../src/features/quick-translate/preferences";
-import { APPEARANCE_STORAGE_KEY, selectAppearance } from "../../../src/features/settings/appearance";
+import {
+  APPEARANCE_STORAGE_KEY,
+  selectAppearance,
+} from "../../../src/features/settings/appearance";
 import { LANGUAGE_STORAGE_KEY, selectLanguage } from "../../../src/features/settings/language";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
 import type { ProviderModel } from "../../../src/modules/ai/contracts/model";
@@ -175,9 +181,7 @@ test("configuration isolation: records written by the real stores never leak loc
       markdownEnabled: true,
       sourceLanguage: "en",
       targetLanguage: "zh",
-      cards: [
-        { id: "card-iso", presetId: aiPreset.id, templateId: "tpl-iso", collapsed: false },
-      ],
+      cards: [{ id: "card-iso", presetId: aiPreset.id, templateId: "tpl-iso", collapsed: false }],
     });
     const image = createImagePreferencesStore(adapter);
     await image.load();

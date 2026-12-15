@@ -7,10 +7,7 @@ import type {
   PromptTemplate,
   TranslationPreset,
 } from "../../modules/translation/types";
-import type {
-  ConfigurationReader,
-  ConfigurationResult,
-} from "../configuration/result";
+import type { ConfigurationReader, ConfigurationResult } from "../configuration/result";
 import { configurationFailure, readConfigurationItem } from "../configuration/result";
 
 export const PRESETS_STORAGE_KEY = "presets.v1.items";
@@ -172,7 +169,9 @@ function projectAiPresetEngine(engine: AiPresetEngine): Validation<PortableAiPre
   };
 }
 
-function projectPresetEngine(engine: TranslationPreset["engine"]): Validation<PortablePresetEngine> {
+function projectPresetEngine(
+  engine: TranslationPreset["engine"],
+): Validation<PortablePresetEngine> {
   if (engine.kind === "ai") return projectAiPresetEngine(engine);
   if (engine.kind === "deepl") return { ok: true, value: { kind: "deepl" } };
   if (engine.kind === "google-cloud") return { ok: true, value: { kind: "google-cloud" } };

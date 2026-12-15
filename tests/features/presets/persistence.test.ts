@@ -182,9 +182,9 @@ test("preset configuration: rejects orphan thinking keys, duplicate ids and inva
       }),
     ]),
   ).toEqual(malformed);
-  expect(
-    await read([aiPreset({ engine: { ...baseEngine, modelIds: ["m-1", "m-1"] } })]),
-  ).toEqual(malformed);
+  expect(await read([aiPreset({ engine: { ...baseEngine, modelIds: ["m-1", "m-1"] } })])).toEqual(
+    malformed,
+  );
   expect(
     await read([
       aiPreset({ engine: { ...baseEngine, thinkingLevelsByModelId: { "m-1": "turbo" } } }),
@@ -199,7 +199,19 @@ test("preset configuration: rejects orphan thinking keys, duplicate ids and inva
   ).toEqual(malformed);
   expect(await read([aiPreset(), aiPreset()])).toEqual(malformed);
   expect(await read([aiPreset({ name: " " })])).toEqual(malformed);
-  expect(await read([aiPreset(), { id: "x", name: "x", enabled: true, createdAt: "x", updatedAt: "x", engine: { kind: "future" } }])).toEqual({
+  expect(
+    await read([
+      aiPreset(),
+      {
+        id: "x",
+        name: "x",
+        enabled: true,
+        createdAt: "x",
+        updatedAt: "x",
+        engine: { kind: "future" },
+      },
+    ]),
+  ).toEqual({
     ok: false,
     issue: { section: "presets", code: "unsupported_kind" },
   });
@@ -210,12 +222,20 @@ test("preset configuration: versioned envelope, malformed raw and thrown read fa
   expect(empty).toEqual({ ok: true, value: { items: [] } });
 
   const malformed = { ok: false, issue: { section: "presets", code: "malformed" } };
-  for (const raw of ["not json", JSON.stringify({ version: 1 }), JSON.stringify({ version: "1", items: [] }), JSON.stringify({ version: 1, items: {} })]) {
-    expect(await readPresetConfiguration(readerOf({ [PRESETS_STORAGE_KEY]: raw }).reader)).toEqual(malformed);
+  for (const raw of [
+    "not json",
+    JSON.stringify({ version: 1 }),
+    JSON.stringify({ version: "1", items: [] }),
+    JSON.stringify({ version: 1, items: {} }),
+  ]) {
+    expect(await readPresetConfiguration(readerOf({ [PRESETS_STORAGE_KEY]: raw }).reader)).toEqual(
+      malformed,
+    );
   }
-  expect(
-    await readPresetConfiguration(readerOf(stored([], 2)).reader),
-  ).toEqual({ ok: false, issue: { section: "presets", code: "unsupported_version" } });
+  expect(await readPresetConfiguration(readerOf(stored([], 2)).reader)).toEqual({
+    ok: false,
+    issue: { section: "presets", code: "unsupported_version" },
+  });
 
   const { reader, failReads } = readerOf(stored([aiPreset()]));
   failReads();
@@ -252,7 +272,9 @@ test("preset configuration: preset and channel chain choices for one model stay 
     ok: true,
     value: { modelIds: ["m-1"] },
   });
-  expect(parseStrictAiModelChain({ modelIds: ["m-1"], thinkingLevelsByModelId: { "m-2": "low" } })).toEqual({
+  expect(
+    parseStrictAiModelChain({ modelIds: ["m-1"], thinkingLevelsByModelId: { "m-2": "low" } }),
+  ).toEqual({
     ok: false,
     code: "malformed",
   });

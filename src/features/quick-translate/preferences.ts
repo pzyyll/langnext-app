@@ -271,7 +271,9 @@ export interface QuickTranslatePreferencesStore {
 export function createQuickTranslatePreferencesStore(
   storage: PreferencesStorage = Storage,
 ): QuickTranslatePreferencesStore {
-  const storedPreferencesSignal = signal<QuickTranslatePreferences>(defaultQuickTranslatePreferences());
+  const storedPreferencesSignal = signal<QuickTranslatePreferences>(
+    defaultQuickTranslatePreferences(),
+  );
   const doubleCopyActiveSignal = signal(false);
   const doubleCopyErrorSignal = signal<string | null>(null);
   const saveErrorSignal = signal<string | null>(null);
@@ -301,10 +303,7 @@ export function createQuickTranslatePreferencesStore(
 
   const persistSnapshot = async (snapshot: QuickTranslatePreferences): Promise<void> => {
     await runConfigurationWrite("translation", () =>
-      storage.setItem(
-        QUICK_TRANSLATE_PREFERENCES_KEY,
-        encodeQuickTranslatePreferences(snapshot),
-      ),
+      storage.setItem(QUICK_TRANSLATE_PREFERENCES_KEY, encodeQuickTranslatePreferences(snapshot)),
     );
   };
 

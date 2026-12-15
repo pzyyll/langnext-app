@@ -49,9 +49,7 @@ export function configurationFailure<T>(
   return configurationIssue(section, code);
 }
 
-export type ConfigurationItemRead =
-  | { ok: true; value: string | null }
-  | ConfigurationIssueResult;
+export type ConfigurationItemRead = { ok: true; value: string | null } | ConfigurationIssueResult;
 
 /** Reads one exact key, turning a thrown storage error into a fixed-code issue. */
 export async function readConfigurationItem(

@@ -5,11 +5,7 @@ import { runConfigurationWrite } from "../../framework/configuration-access";
 import { createLogger } from "../../services/log";
 import { googleCloudUsageStorageKey } from "./google-cloud-usage";
 import { readAvailableModelChoices, resolveModelThinkingLevels } from "./model-choices";
-import {
-  isValidStoredPreset,
-  parsePresetEnvelope,
-  PRESETS_STORAGE_KEY,
-} from "./persistence";
+import { isValidStoredPreset, parsePresetEnvelope, PRESETS_STORAGE_KEY } from "./persistence";
 import {
   PresetsStoreError,
   type SavePresetInput,
@@ -393,30 +389,30 @@ export function createPresetsStore(
       mutatingSignal.set(true);
       try {
         return await runConfigurationWrite("presets", async () => {
-        if (validated.engine.kind === "deeplx") {
-          return await saveDeepLXPreset(existing, validated, validated.engine, now);
-        }
+          if (validated.engine.kind === "deeplx") {
+            return await saveDeepLXPreset(existing, validated, validated.engine, now);
+          }
 
-        if (validated.engine.kind === "deepl" || validated.engine.kind === "google-cloud") {
-          return await saveCredentialPreset(existing, validated, validated.engine, now);
-        }
+          if (validated.engine.kind === "deepl" || validated.engine.kind === "google-cloud") {
+            return await saveCredentialPreset(existing, validated, validated.engine, now);
+          }
 
-        const engine =
-          validated.engine.kind === "ai"
-            ? validated.engine.engine
-            : ({ kind: "google-web" } as const);
-        const record: TranslationPreset = {
-          id: existing?.id ?? crypto.randomUUID(),
-          name: validated.name,
-          enabled: validated.enabled,
-          createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-          engine,
-        };
-        const next = replaceItems(existing, record);
-        await writePresets(storage, next);
-        itemsSignal.set(next);
-        return record;
+          const engine =
+            validated.engine.kind === "ai"
+              ? validated.engine.engine
+              : ({ kind: "google-web" } as const);
+          const record: TranslationPreset = {
+            id: existing?.id ?? crypto.randomUUID(),
+            name: validated.name,
+            enabled: validated.enabled,
+            createdAt: existing?.createdAt ?? now,
+            updatedAt: now,
+            engine,
+          };
+          const next = replaceItems(existing, record);
+          await writePresets(storage, next);
+          itemsSignal.set(next);
+          return record;
         });
       } finally {
         mutatingSignal.set(false);
@@ -498,17 +494,17 @@ export function createPresetsStore(
       mutatingSignal.set(true);
       try {
         return await runConfigurationWrite("presets", async () => {
-        await writePresets(storage, next);
-        itemsSignal.set(next);
-        if (existing.engine.kind === "deepl" || existing.engine.kind === "google-cloud") {
-          await removeSecretQuietly(storage, existing.engine.kind, existing.engine.credentialRef);
-        }
-        if (existing.engine.kind === "deeplx" && existing.engine.credentialRef !== null) {
-          await removeDeepLXTokenQuietly(storage, existing.engine.credentialRef);
-        }
-        if (existing.engine.kind === "google-cloud") {
-          await removeUsageQuietly(storage, existing.id);
-        }
+          await writePresets(storage, next);
+          itemsSignal.set(next);
+          if (existing.engine.kind === "deepl" || existing.engine.kind === "google-cloud") {
+            await removeSecretQuietly(storage, existing.engine.kind, existing.engine.credentialRef);
+          }
+          if (existing.engine.kind === "deeplx" && existing.engine.credentialRef !== null) {
+            await removeDeepLXTokenQuietly(storage, existing.engine.credentialRef);
+          }
+          if (existing.engine.kind === "google-cloud") {
+            await removeUsageQuietly(storage, existing.id);
+          }
         });
       } finally {
         mutatingSignal.set(false);

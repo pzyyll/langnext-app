@@ -106,9 +106,7 @@ export async function runConfigurationWrite<T>(
 }
 
 /** Subscribes to successful logical saves. Returns an unsubscribe function. */
-export function onConfigurationCommitted(
-  listener: ConfigurationCommittedListener,
-): () => void {
+export function onConfigurationCommitted(listener: ConfigurationCommittedListener): () => void {
   const state = runtime();
   state.listeners.add(listener);
   return () => {

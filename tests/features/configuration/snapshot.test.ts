@@ -7,8 +7,15 @@ import { DETECT_COLLECTION_STORAGE_KEY } from "../../../src/features/language-de
 import { OCR_CHANNELS_STORAGE_KEY } from "../../../src/features/ocr/store";
 import { TTS_CHANNELS_STORAGE_KEY } from "../../../src/features/tts/store";
 import { DICTIONARY_CHANNELS_STORAGE_KEY } from "../../../src/features/dictionary/store";
-import { MODELS_STORAGE_KEY, PROVIDERS_STORAGE_KEY } from "../../../src/features/models/persistence";
-import { deleteChannel, loadModelsState, saveChannelDraft } from "../../../src/features/models/store";
+import {
+  MODELS_STORAGE_KEY,
+  PROVIDERS_STORAGE_KEY,
+} from "../../../src/features/models/persistence";
+import {
+  deleteChannel,
+  loadModelsState,
+  saveChannelDraft,
+} from "../../../src/features/models/store";
 import { PRESETS_STORAGE_KEY } from "../../../src/features/presets/persistence";
 import { QUICK_TRANSLATE_PREFERENCES_KEY } from "../../../src/features/quick-translate/preferences";
 import { IMAGE_PREFERENCES_STORAGE_KEY } from "../../../src/features/image-translation/preferences";
@@ -29,7 +36,6 @@ import {
 import { createLanguageDetectionPreferencesStore } from "../../../src/features/language-detection/preferences";
 import { createImagePreferencesStore } from "../../../src/features/image-translation/preferences";
 import { createPresetsStore } from "../../../src/features/presets/store";
-
 
 initializeIntegrations();
 const registry = getIntegrationRegistry();
@@ -340,9 +346,7 @@ test("configuration: reference errors block capture and stale last-used choices 
   const storage = baseStorage();
   // Add a second AI preset whose template is not owned by the first preset.
   const presets = JSON.parse(storage[PRESETS_STORAGE_KEY]!) as { items: unknown[] };
-  presets.items.push(
-    aiPreset("p-ai-2", ["m-main"], {}, [template("t3", "sys3")]),
-  );
+  presets.items.push(aiPreset("p-ai-2", ["m-main"], {}, [template("t3", "sys3")]));
   storage[PRESETS_STORAGE_KEY] = JSON.stringify(presets);
   const quick = JSON.parse(storage[QUICK_TRANSLATE_PREFERENCES_KEY]!);
   quick.cards = [
@@ -432,7 +436,9 @@ test("configuration: deterministic JSON ignores map insertion order and local me
   providers[0]!.updatedAt = "2026-03-01T00:00:00.000Z";
   providers[0]!.modelsLastSyncedAt = "2026-03-01T00:00:00.000Z";
   reordered[PROVIDERS_STORAGE_KEY] = JSON.stringify(providers);
-  const presets = JSON.parse(storage[PRESETS_STORAGE_KEY]!) as { items: Array<Record<string, unknown>> };
+  const presets = JSON.parse(storage[PRESETS_STORAGE_KEY]!) as {
+    items: Array<Record<string, unknown>>;
+  };
   presets.items[0]!.updatedAt = "2026-03-01T00:00:00.000Z";
   (presets.items[1] as { engine: Record<string, unknown> }).engine.credentialRef = "another-ref";
   reordered[PRESETS_STORAGE_KEY] = JSON.stringify(presets);
@@ -488,7 +494,13 @@ test("configuration: deterministic JSON ignores map insertion order and local me
     copy[PRESETS_STORAGE_KEY] = JSON.stringify(data);
   });
   const original = JSON.stringify(first.value);
-  for (const result of [enabledModel, overrideModel, reorderedFallback, changedThinking, editedPrompt]) {
+  for (const result of [
+    enabledModel,
+    overrideModel,
+    reorderedFallback,
+    changedThinking,
+    editedPrompt,
+  ]) {
     expect(result.ok).toBe(true);
     if (result.ok) expect(JSON.stringify(result.value)).not.toBe(original);
   }
@@ -787,9 +799,10 @@ test("configuration: a rejected sibling write keeps the guard active until every
       thrown = error;
     });
     await started;
-    expect(
-      await readConfiguration({ getItem: async () => null }, registry),
-    ).toEqual({ ok: false, issue: { section: "snapshot", code: "busy" } });
+    expect(await readConfiguration({ getItem: async () => null }, registry)).toEqual({
+      ok: false,
+      issue: { section: "snapshot", code: "busy" },
+    });
     expect(configurationAccessState().activeWriters).toBe(1);
 
     release();
