@@ -178,9 +178,9 @@ Follow the `/tdd` loop in task order. Task 9 is independent of Tasks 1–8. For 
 
 **Seam:** `readConfiguration(reader, registry)` using records written by the real stores. **Files:** Handoff row and the owner responsible for any failed assertion.
 
-- [ ] **Red:** Save connected provider, model, preset, channel and card records. Add distinct markers for a raw credential, a nested unknown field, a credential reference, a local path, history and a sync error. Reject any read outside the exact portable keys. Exercise valid and corrupt inputs. Add an unclassified field to an otherwise valid nested record to expose accidental object copying.
-- [ ] **Green:** Correct the responsible owner if needed. Assert that no marker appears in the value or issue and no local record changes. A policy test that already passes is regression evidence; do not weaken the implementation to force a failure.
-- [ ] Add a short section to `docs/development.md`: owner, physical shape, portable fields, reference rules, exclusions and required tests for each new field or channel. State that the snapshot contains private content. Explain why the separate history reader below is never a configuration owner.
+- [x] **Red:** Save connected provider, model, preset, channel and card records. Add distinct markers for a raw credential, a nested unknown field, a credential reference, a local path, history and a sync error. Reject any read outside the exact portable keys. Exercise valid and corrupt inputs. Add an unclassified field to an otherwise valid nested record to expose accidental object copying.
+- [x] **Green:** Correct the responsible owner if needed. Assert that no marker appears in the value or issue and no local record changes. A policy test that already passes is regression evidence; do not weaken the implementation to force a failure.
+- [x] Add a short section to `docs/development.md`: owner, physical shape, portable fields, reference rules, exclusions and required tests for each new field or channel. State that the snapshot contains private content. Explain why the separate history reader below is never a configuration owner.
 
 **Red → green:** `mise run test -- tests/features/configuration` — any leaked marker, forbidden read, or write fails the suite. All owner and integration assertions must pass.
 
