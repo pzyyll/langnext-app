@@ -6,8 +6,6 @@ import type { DiscoveredRemoteModel } from "../../modules/ai/contracts/model";
 import type { ModelFacts } from "../../modules/ai/contracts/model";
 import {
   effectiveThinkingFacts,
-  normalizeThinkingLevelMap,
-  normalizeThinkingLevels,
 } from "../../modules/ai/runtime/thinking-levels";
 import { resolveThinkingModel } from "../../modules/ai/runtime/pi-model";
 import {
@@ -18,6 +16,14 @@ import {
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { createLogger } from "../../services/log";
 import { inspectBaseUrl } from "./connection";
+import {
+  decodeStoredModels,
+  decodeStoredProviders,
+  encodeStoredModels,
+  encodeStoredProviders,
+  MODELS_STORAGE_KEY,
+  PROVIDERS_STORAGE_KEY,
+} from "./persistence";
 import {
   isEffectiveApiSupported,
   resolveEffectiveApi,
@@ -42,8 +48,7 @@ import type {
 
 export type { SavedModelRequestResolution } from "../../modules/ai/runtime/client";
 
-export const PROVIDERS_STORAGE_KEY = "models.v2.providers";
-export const MODELS_STORAGE_KEY = "models.v2.items";
+export { MODELS_STORAGE_KEY, PROVIDERS_STORAGE_KEY } from "./persistence";
 export const CREDENTIAL_KEY_PREFIX = "models.v2.credentials.";
 const FILTER_KEY = "models.enabledFilter";
 
@@ -102,42 +107,16 @@ function isEnabledFilter(value: string | null): value is ModelsEnabledFilter {
   return value === "all" || value === "enabled" || value === "disabled";
 }
 
-function parseJsonArray<T>(raw: string | null): T[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Backfills optional fields that may be absent in stored `models.v2.items` snapshots. */
-function normalizeStoredModel(raw: ProviderModel): ProviderModel {
-  return {
-    ...raw,
-    apiOverride: raw.apiOverride ?? null,
-    contextLimit: typeof raw.contextLimit === "number" ? raw.contextLimit : null,
-    maxTokens: typeof raw.maxTokens === "number" ? raw.maxTokens : null,
-    reasoning: typeof raw.reasoning === "boolean" ? raw.reasoning : false,
-    thinkingLevels: normalizeThinkingLevels(raw.thinkingLevels),
-    thinkingLevelMap: normalizeThinkingLevelMap(raw.thinkingLevelMap),
-    thinkingLevelsCustomized: raw.thinkingLevelsCustomized === true,
-    customThinkingLevelMap: normalizeThinkingLevelMap(raw.customThinkingLevelMap),
-  };
-}
-
 function sortChannels(list: ProviderChannel[]): ProviderChannel[] {
   return [...list].sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
 async function persistProviders(next: ProviderChannel[]): Promise<void> {
-  const sanitized = next.map((item) => ({ ...item }));
-  await Storage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify(sanitized));
+  await Storage.setItem(PROVIDERS_STORAGE_KEY, encodeStoredProviders(next));
 }
 
 async function persistModels(next: ProviderModel[]): Promise<void> {
-  await Storage.setItem(MODELS_STORAGE_KEY, JSON.stringify(next));
+  await Storage.setItem(MODELS_STORAGE_KEY, encodeStoredModels(next));
 }
 
 async function readSecret(providerId: string): Promise<string | null> {
@@ -186,8 +165,8 @@ export async function loadModelsState(): Promise<void> {
       Storage.getItem(FILTER_KEY),
     ]);
 
-    const sortedProviders = sortChannels(parseJsonArray<ProviderChannel>(providersRaw));
-    const loadedModels = parseJsonArray<ProviderModel>(modelsRaw).map(normalizeStoredModel);
+    const sortedProviders = sortChannels(decodeStoredProviders(providersRaw));
+    const loadedModels = decodeStoredModels(modelsRaw);
     const filterValue = isEnabledFilter(filterRaw) ? filterRaw : "all";
 
     batch(() => {

@@ -36,6 +36,8 @@ export interface ProviderModel {
   origin: ProviderModelOrigin;
   syncStatus: ProviderModelSyncStatus;
   enabled: boolean;
+  /** Whether an otherwise unused saved model stays in the portable configuration. */
+  keepWhenUnused?: boolean;
   displayName: string | null;
   displayNameOverride: string | null;
   apiOverride: Api | null;

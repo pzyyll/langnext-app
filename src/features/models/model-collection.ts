@@ -63,6 +63,7 @@ export function createManualProviderModel(
     origin: "manual",
     syncStatus: "active",
     enabled: input.enabled,
+    keepWhenUnused: true,
     displayName: null,
     displayNameOverride: input.displayNameOverride?.trim() || null,
     apiOverride: input.apiOverride,
@@ -95,6 +96,7 @@ export function applyModelConfigUpdate(
 
   const updated: ProviderModel = {
     ...target,
+    keepWhenUnused: true,
     displayNameOverride: input.displayNameOverride?.trim() || null,
     apiOverride: input.apiOverride,
     capabilities: input.capabilities,
@@ -154,6 +156,7 @@ export function mergeDiscoveredCatalog(params: {
       updatedCount += 1;
       merged.push({
         ...prev,
+        keepWhenUnused: prev.keepWhenUnused ?? true,
         displayName: remote.displayName ?? prev.displayName,
         syncStatus: "active",
         lastSeenAt: timestamp,
@@ -168,6 +171,7 @@ export function mergeDiscoveredCatalog(params: {
         origin: "remote",
         syncStatus: "active",
         enabled: false,
+        keepWhenUnused: false,
         displayName: remote.displayName,
         displayNameOverride: null,
         apiOverride: modelApiInitialization === "native" ? (remote.nativeApi ?? null) : null,
