@@ -138,13 +138,21 @@ export function createSourceLanguageDetection(
     signal: AbortSignal | undefined,
   ): Promise<LanguageDetectionResult | null> => {
     if (signal?.aborted) return null;
-    const result = await Promise.race([
-      run.promise,
-      new Promise<null>((resolve) => {
-        signal?.addEventListener("abort", () => resolve(null), { once: true });
-      }),
-    ]);
-    return run.superseded ? null : result;
+    if (signal === undefined) {
+      const result = await run.promise;
+      return run.superseded ? null : result;
+    }
+    let onAbort: (() => void) | null = null;
+    const cancelled = new Promise<null>((resolve) => {
+      onAbort = () => resolve(null);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      const result = await Promise.race([run.promise, cancelled]);
+      return run.superseded ? null : result;
+    } finally {
+      if (onAbort !== null) signal.removeEventListener("abort", onAbort);
+    }
   };
 
   const reset = () => {
@@ -156,6 +164,7 @@ export function createSourceLanguageDetection(
   return {
     detect: async (nextText, snapshot, signal) => {
       if (disposed) return { ok: false, code: "cancelled" };
+      if (signal?.aborted) return null;
       if (nextText !== text) {
         text = nextText;
         reset();

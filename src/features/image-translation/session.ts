@@ -1,4 +1,5 @@
 import type { LanguageId, SourceLanguageId, TargetLanguageId } from "../../framework/languages";
+import { createLatestTask, type LatestTaskRun } from "../../shared/latest-task";
 import { AUTO_LANGUAGE } from "../../framework/languages";
 import type {
   TranslateWithPresetInput,
@@ -198,13 +199,12 @@ export function defaultImagePreset(
 /**
  * One image session: the page hands it an input and settings, and it owns the run.
  * A snapshot of the settings starts each run, and every late result of a cancelled or
- * replaced run is ignored by the job token as well as by the abort signal.
+ * replaced run is ignored by the task slot as well as by the abort signal.
  */
 export function createImageSession(ports: ImageSessionPorts) {
   const log = ports.log ?? createLogger("image-translation/session");
-  let token = 0;
+  const tasks = createLatestTask();
   let running = false;
-  let abort: AbortController | null = null;
   let image: ImageSessionImage | null = null;
   let imageVersion = 0;
   let presetId: string | null = null;
@@ -227,10 +227,6 @@ export function createImageSession(ports: ImageSessionPorts) {
     ports.onChange?.();
   }
 
-  function live(current: number): boolean {
-    return current === token;
-  }
-
   function idlePhase(): ImageSessionPhase {
     return image ? "ready" : "empty";
   }
@@ -246,8 +242,6 @@ export function createImageSession(ports: ImageSessionPorts) {
 
   function reset() {
     running = false;
-    abort?.abort();
-    abort = null;
     comparison = null;
     sourceText = "";
     targetText = "";
@@ -263,14 +257,13 @@ export function createImageSession(ports: ImageSessionPorts) {
   }
 
   function fail(
-    current: number,
+    run: LatestTaskRun,
     reason: ImageSessionFailure,
     at: ImageSessionStage,
     message: string | null = null,
   ) {
-    if (!live(current)) return;
+    if (!run.isCurrent()) return;
     running = false;
-    abort = null;
     phase = "failed";
     progress = null;
     failure = reason;
@@ -280,23 +273,29 @@ export function createImageSession(ports: ImageSessionPorts) {
   }
 
   async function detectOnce(
-    current: number,
+    run: LatestTaskRun,
     text: string,
     signal: AbortSignal,
   ): Promise<LanguageId | null> {
     const snapshot = ports.detectionSnapshot?.() ?? EMPTY_DETECTION_SNAPSHOT;
     if (snapshot.detectors.length === 0 || ports.detectSourceLanguage === undefined) {
-      fail(current, "language", "translate", detectionMessage("unconfigured"));
+      fail(run, "language", "translate", detectionMessage("unconfigured"));
       return null;
     }
-    const result = await ports.detectSourceLanguage(text, snapshot.detectors, signal);
-    if (!live(current)) return null;
+    let result: LanguageDetectionResult;
+    try {
+      result = await ports.detectSourceLanguage(text, snapshot.detectors, signal);
+    } catch {
+      if (run.isCurrent()) fail(run, "language", "translate");
+      return null;
+    }
+    if (!run.isCurrent()) return null;
     if (!result.ok) {
       if (result.code === "cancelled") {
-        fail(current, "cancelled", "translate");
+        fail(run, "cancelled", "translate");
         return null;
       }
-      fail(current, "language", "translate", detectionMessage(result.code));
+      fail(run, "language", "translate", detectionMessage(result.code));
       return null;
     }
     return result.language;
@@ -304,9 +303,20 @@ export function createImageSession(ports: ImageSessionPorts) {
 
   async function start() {
     if (running || image === null) return;
-    token += 1;
-    const current = token;
+    const run = tasks.start();
     running = true;
+    try {
+      await runToCompletion(run);
+    } finally {
+      if (run.isCurrent()) running = false;
+      run.finish();
+    }
+  }
+
+  async function runToCompletion(run: LatestTaskRun) {
+    const signal = run.signal;
+    const startedImage = image;
+    if (startedImage === null) return;
     failure = null;
     stage = null;
     detail = null;
@@ -316,26 +326,22 @@ export function createImageSession(ports: ImageSessionPorts) {
     detected = null;
     resolvedTarget = null;
     historyFailed = false;
-    const controller = new AbortController();
-    abort = controller;
-    const signal = controller.signal;
 
     const preset = activePreset();
     if (preset === null) {
-      fail(current, "preset", "preflight");
+      fail(run, "preset", "preflight");
       return;
     }
     const chosen = ports.layoutSelection();
     if (!chosen.ok) {
       fail(
-        current,
+        run,
         chosen.reason === "position-mode" ? "ocr-mode" : "ocr",
         "preflight",
         chosen.message,
       );
       return;
     }
-    const startedImage = image;
     const startedVersion = imageVersion;
     const startedSource = source;
     const startedTarget = target;
@@ -345,15 +351,21 @@ export function createImageSession(ports: ImageSessionPorts) {
     progress = { percent: null, completed: 0, total: 0 };
     touch();
 
-    const layout = await ports.recognizeLayout(startedImage.png, signal, chosen.id);
-    if (!live(current) || signal.aborted) return;
+    let layout: ImageLayoutOutcome;
+    try {
+      layout = await ports.recognizeLayout(startedImage.png, signal, chosen.id);
+    } catch {
+      if (run.isCurrent()) fail(run, "ocr-failed", "recognize");
+      return;
+    }
+    if (!run.isCurrent() || signal.aborted) return;
     if (layout.status === "cancelled") {
-      fail(current, "cancelled", "recognize");
+      fail(run, "cancelled", "recognize");
       return;
     }
     if (layout.status === "unavailable") {
       fail(
-        current,
+        run,
         layout.reason === "position-mode" ? "ocr-mode" : "ocr",
         "recognize",
         layout.message,
@@ -361,11 +373,11 @@ export function createImageSession(ports: ImageSessionPorts) {
       return;
     }
     if (layout.status === "failed") {
-      fail(current, "ocr-failed", "recognize", layout.message);
+      fail(run, "ocr-failed", "recognize", layout.message);
       return;
     }
     if (layout.status === "no_text") {
-      fail(current, "no-text", "recognize");
+      fail(run, "no-text", "recognize");
       return;
     }
     if (startedVersion !== imageVersion) return;
@@ -383,8 +395,8 @@ export function createImageSession(ports: ImageSessionPorts) {
 
     let concreteSource: LanguageId;
     if (startedSource === AUTO_LANGUAGE) {
-      const detectedLanguage = await detectOnce(current, recognizedText, signal);
-      if (detectedLanguage === null || !live(current)) return;
+      const detectedLanguage = await detectOnce(run, recognizedText, signal);
+      if (detectedLanguage === null || !run.isCurrent()) return;
       detected = detectedLanguage;
       concreteSource = detectedLanguage;
     } else {
@@ -397,7 +409,7 @@ export function createImageSession(ports: ImageSessionPorts) {
       detection: ports.detectionSnapshot?.() ?? EMPTY_DETECTION_SNAPSHOT,
     });
     if (!resolved.ok) {
-      fail(current, "language", "translate", detectionMessage(resolved.code));
+      fail(run, "language", "translate", detectionMessage(resolved.code));
       return;
     }
     resolvedTarget = resolved.targetLanguage;
@@ -405,34 +417,40 @@ export function createImageSession(ports: ImageSessionPorts) {
 
     const translations: string[] = [];
     for (const region of regions) {
-      if (!live(current) || signal.aborted) {
-        if (live(current)) fail(current, "cancelled", "translate");
+      if (!run.isCurrent() || signal.aborted) {
+        if (run.isCurrent()) fail(run, "cancelled", "translate");
         return;
       }
       if (region.text.trim().length === 0) {
-        fail(current, "translate-failed", "translate");
+        fail(run, "translate-failed", "translate");
         return;
       }
-      const translated = await ports.translate(
-        {
-          preset,
-          sourceText: region.text,
-          sourceLanguage: resolved.sourceLanguage,
-          targetLanguage: resolved.targetLanguage,
-        },
-        { signal },
-      );
-      if (!live(current)) return;
+      let translated: TranslateWithPresetResult;
+      try {
+        translated = await ports.translate(
+          {
+            preset,
+            sourceText: region.text,
+            sourceLanguage: resolved.sourceLanguage,
+            targetLanguage: resolved.targetLanguage,
+          },
+          { signal },
+        );
+      } catch {
+        if (run.isCurrent()) fail(run, "translate-failed", "translate");
+        return;
+      }
+      if (!run.isCurrent()) return;
       if (translated.status !== "success") {
         if (translated.status === "cancelled") {
-          fail(current, "cancelled", "translate");
+          fail(run, "cancelled", "translate");
         } else {
-          fail(current, "translate-failed", "translate", translated.error.message);
+          fail(run, "translate-failed", "translate", translated.error.message);
         }
         return;
       }
       if (translated.text.trim().length === 0) {
-        fail(current, "translate-failed", "translate");
+        fail(run, "translate-failed", "translate");
         return;
       }
       translations.push(translated.text.trim());
@@ -451,14 +469,20 @@ export function createImageSession(ports: ImageSessionPorts) {
       total: regions.length,
     };
     touch();
-    const composed = await ports.compose(
-      { bytes: startedImage.bytes, format: startedImage.format, regions, translations },
-      signal,
-    );
-    if (!live(current) || signal.aborted) return;
+    let composed: ComposeOutcome;
+    try {
+      composed = await ports.compose(
+        { bytes: startedImage.bytes, format: startedImage.format, regions, translations },
+        signal,
+      );
+    } catch {
+      if (run.isCurrent()) fail(run, "compose-failed", "compose");
+      return;
+    }
+    if (!run.isCurrent() || signal.aborted) return;
     if (!composed.ok) {
       fail(
-        current,
+        run,
         composed.reason === "unfittable"
           ? "compose-unfittable"
           : composed.reason === "invalid"
@@ -470,7 +494,6 @@ export function createImageSession(ports: ImageSessionPorts) {
     }
 
     running = false;
-    abort = null;
     comparison = {
       bytes: composed.bytes,
       format: composed.format,
@@ -501,7 +524,7 @@ export function createImageSession(ports: ImageSessionPorts) {
       await ports.onComplete?.(result);
     } catch (error) {
       log.warn("Could not save the image comparison to history.", error);
-      if (live(current)) {
+      if (run.isCurrent()) {
         historyFailed = true;
         touch();
       }
@@ -532,10 +555,7 @@ export function createImageSession(ports: ImageSessionPorts) {
 
     /** Takes the imported image; a running job is dropped, never shown beside it. */
     select(next: ImageSessionImage) {
-      token += 1;
-      running = false;
-      abort?.abort();
-      abort = null;
+      tasks.cancel();
       image = next;
       imageVersion += 1;
       reset();
@@ -543,10 +563,7 @@ export function createImageSession(ports: ImageSessionPorts) {
     },
 
     discard() {
-      token += 1;
-      running = false;
-      abort?.abort();
-      abort = null;
+      tasks.cancel();
       image = null;
       imageVersion += 1;
       reset();
@@ -571,10 +588,7 @@ export function createImageSession(ports: ImageSessionPorts) {
       sourceText: string;
       targetText: string;
     }) {
-      token += 1;
-      running = false;
-      abort?.abort();
-      abort = null;
+      tasks.cancel();
       image = input.image;
       imageVersion += 1;
       comparison = input.comparison;
@@ -610,10 +624,8 @@ export function createImageSession(ports: ImageSessionPorts) {
     /** Explicit cancellation: the original stays, no result is kept, nothing else runs. */
     cancel() {
       if (!running) return;
-      token += 1;
+      tasks.cancel();
       running = false;
-      abort?.abort();
-      abort = null;
       progress = null;
       phase = "failed";
       failure = "cancelled";

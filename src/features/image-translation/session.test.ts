@@ -427,3 +427,177 @@ test("image session: reports unified whole-run progress across recognition, tran
     progress: null,
   });
 });
+
+function rejectingDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+test("image session: a rejected OCR call reports recognition failure and allows a fresh start", async () => {
+  let attempts = 0;
+  const { session, calls } = harness({
+    layout: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("ocr crashed");
+      return twoLines();
+    },
+  });
+  session.select(image());
+  await session.start();
+  expect(session.view()).toMatchObject({
+    phase: "failed",
+    failure: "ocr-failed",
+    stage: "recognize",
+    comparison: null,
+  });
+
+  await session.start();
+  expect(session.view().phase).toBe("complete");
+  expect(calls.composed).toHaveLength(1);
+});
+
+test("image session: rejected detector, translation and composition calls map to their stage failures", async () => {
+  const detection = harness({
+    detect: async () => {
+      throw new Error("detector crashed");
+    },
+  });
+  detection.session.select(image());
+  await detection.session.start();
+  expect(detection.session.view()).toMatchObject({
+    phase: "failed",
+    failure: "language",
+    stage: "translate",
+    comparison: null,
+  });
+  expect(detection.calls.translated).toEqual([]);
+
+  const translation = harness({
+    translate: async () => {
+      throw new Error("translator crashed");
+    },
+  });
+  translation.session.select(image());
+  await translation.session.start();
+  expect(translation.session.view()).toMatchObject({
+    phase: "failed",
+    failure: "translate-failed",
+    stage: "translate",
+    comparison: null,
+  });
+  expect(translation.calls.composed).toEqual([]);
+
+  let failCompose = true;
+  const composition = harness({
+    compose: async () => {
+      if (failCompose) throw new Error("composer crashed");
+      return { ok: true, bytes: RESULT, format: "png", width: 120, height: 60 };
+    },
+  });
+  composition.session.select(image());
+  await composition.session.start();
+  expect(composition.session.view()).toMatchObject({
+    phase: "failed",
+    failure: "compose-failed",
+    stage: "compose",
+    comparison: null,
+  });
+
+  failCompose = false;
+  await composition.session.start();
+  expect(composition.session.view().phase).toBe("complete");
+});
+
+test("image session: a stale translation rejection cannot fail the replacement run", async () => {
+  const firstGate = rejectingDeferred<TranslateWithPresetResult>();
+  const secondGate = rejectingDeferred<TranslateWithPresetResult>();
+  let translateCalls = 0;
+  let markFirstBegan!: () => void;
+  const firstBegan = new Promise<void>((resolve) => {
+    markFirstBegan = resolve;
+  });
+  let markSecondBegan!: () => void;
+  const secondBegan = new Promise<void>((resolve) => {
+    markSecondBegan = resolve;
+  });
+  const h = harness({
+    translate: async (text) => {
+      translateCalls += 1;
+      if (translateCalls === 1) {
+        markFirstBegan();
+        return firstGate.promise;
+      }
+      if (translateCalls === 2) {
+        markSecondBegan();
+        return secondGate.promise;
+      }
+      return { status: "success", text: `T:${text}`, modelId: null, templateId: null };
+    },
+  });
+
+  h.session.select(image("first.png"));
+  const runA = h.session.start();
+  await firstBegan;
+  expect(h.session.view().phase).toBe("translating");
+
+  h.session.select(image("second.png"));
+  const runB = h.session.start();
+  await secondBegan;
+
+  firstGate.reject(new Error("late translation failure"));
+  await runA;
+  expect(h.session.view()).toMatchObject({ phase: "translating", failure: null });
+
+  // A's finally block must not clear B's running flag: the duplicate start is ignored.
+  await h.session.start();
+  expect(h.calls.translated).toHaveLength(2);
+
+  secondGate.resolve({ status: "success", text: "T:File", modelId: null, templateId: null });
+  await runB;
+  expect(h.session.view()).toMatchObject({
+    phase: "complete",
+    targetText: "T:File\nT:Edit",
+  });
+  expect(h.calls.composed).toEqual([["T:File", "T:Edit"]]);
+  expect(h.calls.completed).toHaveLength(1);
+  expect(h.calls.completed[0]?.fileName).toBe("second.png");
+});
+
+test("image session: a stale OCR rejection is ignored after the replacement completes", async () => {
+  const firstGate = rejectingDeferred<ImageLayoutOutcome>();
+  let recognizeCalls = 0;
+  let markFirstBegan!: () => void;
+  const firstBegan = new Promise<void>((resolve) => {
+    markFirstBegan = resolve;
+  });
+  const h = harness({
+    layout: async () => {
+      recognizeCalls += 1;
+      if (recognizeCalls === 1) {
+        markFirstBegan();
+        return firstGate.promise;
+      }
+      return twoLines();
+    },
+  });
+
+  h.session.select(image("first.png"));
+  const runA = h.session.start();
+  await firstBegan;
+  h.session.select(image("second.png"));
+  await h.session.start();
+  expect(h.session.view().phase).toBe("complete");
+
+  firstGate.reject(new Error("late OCR failure"));
+  await runA;
+  expect(h.session.view()).toMatchObject({
+    phase: "complete",
+    image: { name: "second.png" },
+  });
+  expect(h.calls.completed).toHaveLength(1);
+});

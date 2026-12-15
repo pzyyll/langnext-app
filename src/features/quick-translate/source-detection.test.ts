@@ -197,3 +197,83 @@ test("source detection: dispose aborts the run and ignores its late answer", asy
   gate.resolve({ ok: true, language: "fr" });
   expect(await waiting).toBe(null);
 });
+
+test("source detection: an already aborted caller leaves a fresh input and the current run untouched", async () => {
+  const gate = deferred<LanguageDetectionResult>();
+  let calls = 0;
+  let runSignal: AbortSignal | undefined;
+  const detection = createSourceLanguageDetection({
+    detect: (_text, _detectors, options) => {
+      calls += 1;
+      runSignal = options?.signal;
+      return gate.promise;
+    },
+  });
+
+  const waiting = detection.detect("Bonjour", snapshot());
+  const controller = new AbortController();
+  controller.abort();
+  expect(await detection.detect("Bonsoir", snapshot(), controller.signal)).toBe(null);
+  expect(calls).toBe(1);
+  expect(runSignal?.aborted).toBe(false);
+
+  gate.resolve({ ok: true, language: "fr" });
+  expect(await waiting).toEqual({ ok: true, language: "fr" });
+  expect(calls).toBe(1);
+});
+
+function listenerCounterSignal() {
+  let added = 0;
+  let removed = 0;
+  const listeners = new Set<() => void>();
+  const signal = {
+    aborted: false,
+    addEventListener: (_type: string, listener: () => void) => {
+      added += 1;
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: () => void) => {
+      removed += 1;
+      listeners.delete(listener);
+    },
+  } as unknown as AbortSignal;
+  return {
+    signal,
+    counts: () => ({ added, removed, active: listeners.size }),
+    fireAbort: () => {
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+test("source detection: a joined waiter removes its abort listener when the shared run settles", async () => {
+  const gate = deferred<LanguageDetectionResult>();
+  const detection = createSourceLanguageDetection({ detect: () => gate.promise });
+  const counter = listenerCounterSignal();
+
+  const waiting = detection.detect("Bonjour", snapshot(), counter.signal);
+  gate.resolve({ ok: true, language: "fr" });
+  expect(await waiting).toEqual({ ok: true, language: "fr" });
+  expect(counter.counts()).toEqual({ added: 1, removed: 1, active: 0 });
+});
+
+test("source detection: an aborted waiter removes its listener and leaves the shared run alive", async () => {
+  const gate = deferred<LanguageDetectionResult>();
+  let calls = 0;
+  const detection = createSourceLanguageDetection({
+    detect: () => {
+      calls += 1;
+      return gate.promise;
+    },
+  });
+  const counter = listenerCounterSignal();
+
+  const waiting = detection.detect("Bonjour", snapshot(), counter.signal);
+  counter.fireAbort();
+  expect(await waiting).toBe(null);
+  expect(counter.counts()).toEqual({ added: 1, removed: 1, active: 0 });
+
+  gate.resolve({ ok: true, language: "fr" });
+  expect(await detection.detect("Bonjour", snapshot())).toEqual({ ok: true, language: "fr" });
+  expect(calls).toBe(1);
+});
