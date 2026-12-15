@@ -63,7 +63,6 @@ test("settings transfer section: shows a separate Quick Translate history card w
   }
 });
 
-
 test("settings transfer section: cancel leaves the journal untouched and a second attempt confirms a staged replacement", async () => {
   await cleanupJournal();
   const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
