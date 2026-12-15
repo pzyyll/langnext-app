@@ -42,7 +42,7 @@ export async function readConfiguration(
   return result;
 }
 
-async function readConfigurationValue(
+export async function readConfigurationValue(
   reader: ConfigurationReader,
   registry: IntegrationRegistry,
 ): Promise<ConfigurationResult<ConfigurationV1>> {

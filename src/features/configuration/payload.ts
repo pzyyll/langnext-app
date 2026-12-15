@@ -45,6 +45,7 @@ import { readChannelConfiguration, type ChannelConfiguration } from "./channels"
 import { readGeneralSettings } from "./general";
 import { readTranslationPreferences } from "./translation";
 import type { ConfigurationV1 } from "./snapshot";
+import { parsePortableCredentials, type PortableCredential } from "./credentials";
 
 /** Which container holds the configuration object. The container is chosen by the command. */
 export type ConfigurationPayloadMode = "plain" | "encrypted";
@@ -53,7 +54,7 @@ export type ConfigurationPayloadMode = "plain" | "encrypted";
 export interface ConfigurationPayload {
   configuration: ConfigurationV1;
   /** Present only in an explicitly encrypted document. Validated by the credential seam. */
-  credentials?: unknown[];
+  credentials?: PortableCredential[];
 }
 
 export type ConfigurationPayloadResult = ConfigurationResult<ConfigurationPayload>;
@@ -349,7 +350,10 @@ export async function validateConfiguration(
 }
 
 /** Encodes the single v1 configuration document with two-space indentation and a final newline. */
-export function encodePayload(configuration: ConfigurationV1, credentials?: unknown[]): string {
+export function encodePayload(
+  configuration: ConfigurationV1,
+  credentials?: PortableCredential[],
+): string {
   const payload: Record<string, unknown> = {
     format: "langnext.config",
     version: 1,
@@ -396,21 +400,23 @@ export async function decodePayload(
   ) {
     return configurationFailure("snapshot", "malformed");
   }
-  if (encrypted && Object.prototype.hasOwnProperty.call(parsed, "credentials")) {
-    if (!Array.isArray(parsed.credentials)) return configurationFailure("snapshot", "malformed");
-    if (!parsed.credentials.every((entry) => isRecord(entry))) {
-      return configurationFailure("snapshot", "malformed");
-    }
+  const hasCredentials = Object.prototype.hasOwnProperty.call(parsed, "credentials");
+  if (hasCredentials && !Array.isArray(parsed.credentials)) {
+    return configurationFailure("snapshot", "malformed");
   }
   const configuration = await validateConfiguration(parsed.configuration, registry);
   if (!configuration.ok) return configuration;
+  let credentials: PortableCredential[] | undefined;
+  if (hasCredentials) {
+    const checked = parsePortableCredentials(parsed.credentials, configuration.value, registry);
+    if (!checked.ok) return checked;
+    credentials = checked.value;
+  }
   return {
     ok: true,
     value: {
       configuration: configuration.value,
-      ...(encrypted && Object.prototype.hasOwnProperty.call(parsed, "credentials")
-        ? { credentials: parsed.credentials as unknown[] }
-        : {}),
+      ...(credentials === undefined ? {} : { credentials }),
     },
   };
 }

@@ -93,9 +93,9 @@ Follow `/tdd`. Run each stated command before and after implementing its failing
 
 **Files and seam:** Row 2. Extend `src/framework/configuration-access.ts` so owner saves and secret reads share the normalization generation check.
 
-- [ ] **Red:** Reuse a provider ID with a different URL path. Expect no local key binding. Changing a DeepLX endpoint or Azure region must have the same result.
-- [ ] **Green:** Use `getSavedChannelCredential`, the preset store's typed readers and channel collection `readCredential` with validated local references. Use strict owner reads if an existing reader masks failures. Gather the snapshot and optional credentials under one generation check, including secret-only edits. A credentials-off export must never call a credential reader. A missing provider record must not fall through to an orphaned `models.v2.credentials.*` slot. Do not enumerate keys.
-- [ ] Round-trip the Baidu field pair, one provider key and a preset token. Reject an injected OAuth entry, mismatched owner, extra field and unreadable declared binding. Never expose credential text in a preview or issue.
+- [x] **Red:** Reuse a provider ID with a different URL path. Expect no local key binding. Changing a DeepLX endpoint or Azure region must have the same result.
+- [x] **Green:** Use `getSavedChannelCredential`, the preset store's typed readers and channel collection `readCredential` with validated local references. Use strict owner reads if an existing reader masks failures. Gather the snapshot and optional credentials under one generation check, including secret-only edits. A credentials-off export must never call a credential reader. A missing provider record must not fall through to an orphaned `models.v2.credentials.*` slot. Do not enumerate keys.
+- [x] Round-trip the Baidu field pair, one provider key and a preset token. Reject an injected OAuth entry, mismatched owner, extra field and unreadable declared binding. Never expose credential text in a preview or issue.
 
 **Red → green:** `mise run test -- tests/features/configuration/credentials.test.ts` — a mismatched destination first reuses a binding, then cannot.
 

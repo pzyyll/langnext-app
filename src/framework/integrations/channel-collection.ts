@@ -116,6 +116,8 @@ export interface ChannelCollection {
   moveTo(id: string, targetIndex: number): Promise<Result>;
   remove(id: string): Promise<Result>;
   readCredential(credentialRef: string | null): Promise<CredentialRecord | null>;
+  /** Strict owner read: rejects on storage failure instead of masking it as absent. */
+  readCredentialStrict(credentialRef: string | null): Promise<CredentialRecord | null>;
   describe(id: string): string;
 }
 
@@ -479,6 +481,10 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
       } catch {
         return null;
       }
+    },
+    readCredentialStrict: async (credentialRef) => {
+      if (credentialRef === null) return null;
+      return vault.read(credentialRef);
     },
     describe: (id) => {
       const binding = bindingOf(stateSignal(), id);

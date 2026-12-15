@@ -150,3 +150,18 @@ export function configurationAccessState(): {
     reviewRequired: [...state.reviewRequiredOwners],
   };
 }
+
+/**
+ * Runs a snapshot read together with its optional owner secret reads under one generation
+ * token. `isCurrent` lets the task check before returning; the final check covers reads that
+ * happened after the task returned. A busy result means the whole bundle must be read again.
+ */
+export async function withConfigurationRead<T>(
+  task: (isCurrent: () => boolean) => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false; reason: "busy" }> {
+  const token = beginConfigurationRead();
+  if (token === null) return { ok: false, reason: "busy" };
+  const value = await task(() => isConfigurationReadCurrent(token));
+  if (!isConfigurationReadCurrent(token)) return { ok: false, reason: "busy" };
+  return { ok: true, value };
+}

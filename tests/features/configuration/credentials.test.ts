@@ -1,0 +1,371 @@
+import { expect, test } from "nsh/test";
+import { Storage } from "nsh";
+import { initializeIntegrations } from "../../../src/app/integrations-setup";
+import { getIntegrationRegistry } from "../../../src/framework/integrations";
+import {
+  readConfiguration,
+  type ConfigurationV1,
+} from "../../../src/features/configuration/snapshot";
+import { decodePayload, encodePayload } from "../../../src/features/configuration/payload";
+import {
+  collectCredentials,
+  credentialDestinationMatches,
+  parsePortableCredentials,
+  planBindings,
+  sortPortableCredentials,
+  type PortableCredential,
+} from "../../../src/features/configuration/credentials";
+import { LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY } from "../../../src/features/language-detection/preferences";
+import {
+  DETECT_COLLECTION_STORAGE_KEY,
+  detectChannels,
+} from "../../../src/features/language-detection/store";
+import { OCR_CHANNELS_STORAGE_KEY, ocrChannels } from "../../../src/features/ocr/store";
+import { TTS_CHANNELS_STORAGE_KEY, ttsChannels } from "../../../src/features/tts/store";
+import { DICTIONARY_CHANNELS_STORAGE_KEY } from "../../../src/features/dictionary/store";
+import {
+  MODELS_STORAGE_KEY,
+  PROVIDERS_STORAGE_KEY,
+  getSavedChannelCredential,
+  loadModelsState,
+} from "../../../src/features/models/store";
+import { PRESETS_STORAGE_KEY, presetsStore } from "../../../src/features/presets/store";
+import { QUICK_TRANSLATE_PREFERENCES_KEY } from "../../../src/features/quick-translate/preferences";
+import { IMAGE_PREFERENCES_STORAGE_KEY } from "../../../src/features/image-translation/preferences";
+import { DOCUMENT_PREFERENCES_STORAGE_KEY } from "../../../src/features/document-translation/preferences";
+import { APPEARANCE_STORAGE_KEY } from "../../../src/features/settings/appearance";
+import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
+
+initializeIntegrations();
+const registry = getIntegrationRegistry();
+
+function provider(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "ch-openai",
+    presetId: "openai",
+    displayName: "OpenAI Main",
+    defaultApi: "openai-completions",
+    baseUrl: "https://api.example.test/v1",
+    hasCredential: true,
+    enabled: true,
+    sortOrder: 0,
+    revision: 1,
+    insecureHttpConfirmedAt: null,
+    modelsLastSyncedAt: null,
+    modelsLastSyncError: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function model(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "m-main",
+    providerId: "ch-openai",
+    modelKey: "gpt-4o",
+    origin: "remote",
+    syncStatus: "active",
+    enabled: true,
+    keepWhenUnused: false,
+    displayName: "GPT-4o",
+    displayNameOverride: null,
+    apiOverride: null,
+    capabilities: { text: true, image: false, pdf: false, video: false },
+    contextLimit: null,
+    maxTokens: null,
+    reasoning: false,
+    thinkingLevels: [],
+    thinkingLevelMap: null,
+    thinkingLevelsCustomized: false,
+    customThinkingLevelMap: null,
+    lastSeenAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function template(id: string) {
+  return { id, name: `Template ${id}`, systemTemplate: "translate", userTemplate: "{{text}}" };
+}
+
+function storedPreset(id: string, engine: Record<string, unknown>) {
+  return {
+    id,
+    name: `Preset ${id}`,
+    enabled: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    engine,
+  };
+}
+
+function collection(order: string[], channels: Record<string, unknown>): string {
+  return JSON.stringify({ version: 1, order, channels });
+}
+
+function storedChannel(config: unknown, credentialRef: string | null) {
+  return { enabled: true, configured: true, config, credentialRef };
+}
+
+function baseStorage(): Record<string, string> {
+  return {
+    [LANGUAGE_STORAGE_KEY]: "zh-CN",
+    [APPEARANCE_STORAGE_KEY]: "dark",
+    [LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      nativeLanguage: "zh",
+      preferredTranslationLanguage: "en",
+    }),
+    [PROVIDERS_STORAGE_KEY]: JSON.stringify([provider()]),
+    [MODELS_STORAGE_KEY]: JSON.stringify([
+      model(),
+      model({ id: "m-fallback", modelKey: "gpt-4.1", enabled: false }),
+    ]),
+    [PRESETS_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      items: [
+        storedPreset("p-ai", {
+          kind: "ai",
+          modelIds: ["m-main"],
+          templates: [template("t1")],
+          defaultTemplateId: "t1",
+        }),
+        storedPreset("p-deepl", { kind: "deepl", credentialRef: "ref-deepl" }),
+        storedPreset("p-deeplx", {
+          kind: "deeplx",
+          endpointUrl: "https://dlx.example/translate",
+          credentialRef: "ref-deeplx",
+        }),
+      ],
+    }),
+    [DETECT_COLLECTION_STORAGE_KEY]: collection(["ai"], {
+      ai: storedChannel({ modelIds: ["m-main", "m-fallback"] }, null),
+    }),
+    [OCR_CHANNELS_STORAGE_KEY]: collection(["baidu"], {
+      baidu: storedChannel({ operation: "accurate" }, "baidu-ref"),
+    }),
+    [TTS_CHANNELS_STORAGE_KEY]: collection(["azure"], {
+      azure: storedChannel({ region: "eastus" }, "azure-ref"),
+    }),
+    [DICTIONARY_CHANNELS_STORAGE_KEY]: collection([], {}),
+    [QUICK_TRANSLATE_PREFERENCES_KEY]: JSON.stringify({
+      version: 1,
+      doubleCopyEnabled: false,
+      autoTranslate: false,
+      markdownEnabled: false,
+      sourceLanguage: "en",
+      targetLanguage: "zh",
+      cards: [],
+    }),
+    [IMAGE_PREFERENCES_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      presetId: null,
+      sourceLanguage: "auto",
+      targetLanguage: "auto",
+    }),
+    [DOCUMENT_PREFERENCES_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      presetId: null,
+      route: null,
+      sourceLanguage: "auto",
+      targetLanguage: "auto",
+    }),
+    "models.v2.credentials.ch-openai": "sk-provider-secret",
+    "presets.v1.deeplKeys.ref-deepl": "deepl-secret",
+    "presets.v1.deeplxTokens.ref-deeplx": "deeplx-secret",
+    "secret.ocr.baidu-ref": JSON.stringify({ apiKey: "baidu-api", secretKey: "baidu-secret" }),
+    "secret.tts.azure-ref": JSON.stringify({ apiKey: "azure-secret" }),
+  };
+}
+
+async function seed(): Promise<ConfigurationV1> {
+  await Storage.clear();
+  for (const [key, value] of Object.entries(baseStorage())) {
+    await Storage.setItem(key, value);
+  }
+  await loadModelsState();
+  await presetsStore.load();
+  await detectChannels.load();
+  await ocrChannels.load();
+  await ttsChannels.load();
+  const snapshot = await readConfiguration(
+    { getItem: (key: string) => Storage.getItem(key) },
+    registry,
+  );
+  expect(snapshot.ok).toBe(true);
+  if (!snapshot.ok) throw new Error("fixture must be valid");
+  return snapshot.value;
+}
+
+function clone(value: ConfigurationV1): ConfigurationV1 {
+  return JSON.parse(JSON.stringify(value)) as ConfigurationV1;
+}
+
+test("configuration credentials: collects opt-in provider, preset and Baidu pair without exposing other data", async () => {
+  try {
+    const snapshot = await seed();
+    const collected = await collectCredentials(snapshot, { include: true, registry });
+    expect(collected.ok).toBe(true);
+    if (!collected.ok) return;
+    expect(collected.value).toEqual(
+      sortPortableCredentials([
+        { kind: "provider", id: "ch-openai", key: "sk-provider-secret" },
+        { kind: "preset", id: "p-deepl", engine: "deepl", value: "deepl-secret" },
+        { kind: "preset", id: "p-deeplx", engine: "deeplx", value: "deeplx-secret" },
+        {
+          kind: "channel",
+          capability: "ocr",
+          id: "baidu",
+          fields: { apiKey: "baidu-api", secretKey: "baidu-secret" },
+        },
+        { kind: "channel", capability: "tts", id: "azure", fields: { apiKey: "azure-secret" } },
+      ]),
+    );
+
+    const decoded = await decodePayload(
+      encodePayload(snapshot, collected.value),
+      "encrypted",
+      registry,
+    );
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.value.credentials).toEqual(collected.value);
+  } finally {
+    await Storage.clear();
+  }
+});
+
+test("configuration credentials: credentials-off export calls no credential reader", async () => {
+  try {
+    const snapshot = await seed();
+    const original = Storage.getItem;
+    let reads = 0;
+    Storage.getItem = async (key: string) => {
+      reads += 1;
+      return original.call(Storage, key);
+    };
+    try {
+      const result = await collectCredentials(snapshot, { include: false, registry });
+      expect(result).toEqual({ ok: true, value: [] });
+      expect(reads).toBe(0);
+    } finally {
+      Storage.getItem = original;
+    }
+  } finally {
+    await Storage.clear();
+  }
+});
+
+test("configuration credentials: rejects injected, mismatched, extra and duplicate entries without echoing text", async () => {
+  try {
+    const snapshot = await seed();
+    const providerCredential = { kind: "provider", id: "ch-openai", key: "sk-secret-marker" };
+    const cases: unknown[] = [
+      [{ kind: "oauth", id: "ch-openai", value: "token" }],
+      [{ ...providerCredential, id: "missing-provider" }],
+      [{ ...providerCredential, refreshToken: "extra-secret-marker" }],
+      [{ kind: "preset", id: "p-ai", engine: "deepl", value: "x" }],
+      [{ kind: "channel", capability: "ocr", id: "baidu", fields: { apiKey: "only-one" } }],
+      [
+        {
+          kind: "channel",
+          capability: "ocr",
+          id: "baidu",
+          fields: { apiKey: "a", secretKey: "b", token: "extra-secret-marker" },
+        },
+      ],
+      [providerCredential, providerCredential],
+      [{ kind: "provider", id: "ch-openai", key: "" }],
+    ];
+    for (const value of cases) {
+      const result = parsePortableCredentials(value, snapshot, registry);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(JSON.stringify(result.issue)).not.toContain("secret-marker");
+    }
+  } finally {
+    await Storage.clear();
+  }
+});
+
+test("configuration credentials: unreadable declared channel bindings fail closed and orphans are not read", async () => {
+  try {
+    const snapshot = await seed();
+    await Storage.setItem("secret.ocr.baidu-ref", "not json");
+    const unreadable = await collectCredentials(snapshot, { include: true, registry });
+    expect(unreadable).toEqual({ ok: false, issue: { section: "channels", code: "read_failed" } });
+
+    const fresh = await seed();
+    expect(fresh.models.providers.some((item) => item.id === "orphan-provider")).toBe(false);
+    await Storage.setItem("models.v2.credentials.orphan-provider", "sk-orphan");
+    await loadModelsState();
+    expect(await getSavedChannelCredential("orphan-provider")).toBeNull();
+
+    const original = Storage.getItem;
+    Storage.getItem = async (key: string) => {
+      if (key === "secret.ocr.baidu-ref") throw new Error("disk read failed");
+      return original.call(Storage, key);
+    };
+    try {
+      const failed = await collectCredentials(fresh, { include: true, registry });
+      expect(failed).toEqual({ ok: false, issue: { section: "channels", code: "read_failed" } });
+    } finally {
+      Storage.getItem = original;
+    }
+  } finally {
+    await Storage.clear();
+  }
+});
+
+test("configuration credentials: destination changes never reuse a local binding", async () => {
+  try {
+    const previous = await seed();
+    const same = clone(previous);
+    const providerCredential: PortableCredential = {
+      kind: "provider",
+      id: "ch-openai",
+      key: "sk-provider-secret",
+    };
+    expect(planBindings(previous, same, [providerCredential]).preserved).toHaveLength(1);
+
+    const changedProvider = clone(previous);
+    changedProvider.models.providers[0]!.baseUrl = "https://api.example.test/v2";
+    expect(credentialDestinationMatches(previous, changedProvider, providerCredential)).toBe(false);
+    expect(planBindings(previous, changedProvider, [providerCredential]).replacements).toHaveLength(
+      1,
+    );
+
+    const changedApi = clone(previous);
+    changedApi.models.providers[0]!.defaultApi = "openai-responses";
+    expect(credentialDestinationMatches(previous, changedApi, providerCredential)).toBe(false);
+
+    const deeplxCredential: PortableCredential = {
+      kind: "preset",
+      id: "p-deeplx",
+      engine: "deeplx",
+      value: "deeplx-secret",
+    };
+    expect(credentialDestinationMatches(previous, same, deeplxCredential)).toBe(true);
+    const changedEndpoint = clone(previous);
+    const deeplx = changedEndpoint.presets.items.find((item) => item.id === "p-deeplx")!;
+    if (deeplx.engine.kind === "deeplx")
+      deeplx.engine.endpointUrl = "https://dlx.example/other/translate";
+    expect(credentialDestinationMatches(previous, changedEndpoint, deeplxCredential)).toBe(false);
+
+    const azureCredential: PortableCredential = {
+      kind: "channel",
+      capability: "tts",
+      id: "azure",
+      fields: { apiKey: "azure-secret" },
+    };
+    expect(credentialDestinationMatches(previous, same, azureCredential)).toBe(true);
+    const changedRegion = clone(previous);
+    const azure = changedRegion.channels.tts.find((item) => item.id === "azure")!;
+    (azure.config as { region: string }).region = "westus";
+    expect(credentialDestinationMatches(previous, changedRegion, azureCredential)).toBe(false);
+    expect(planBindings(previous, changedRegion, [azureCredential]).replacements).toHaveLength(1);
+  } finally {
+    await Storage.clear();
+  }
+});

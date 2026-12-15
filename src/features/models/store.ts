@@ -575,7 +575,8 @@ export async function deleteChannel(id: string): Promise<void> {
 
 async function readSavedChannelCredential(channelId: string): Promise<string | null> {
   const targetChannel = channelsSignal().find((item) => item.id === channelId);
-  return targetChannel && !targetChannel.hasCredential ? null : await readSecret(channelId);
+  if (targetChannel === undefined || !targetChannel.hasCredential) return null;
+  return await readSecret(channelId);
 }
 
 /** Reads the stored credential for explicit reveal in the editor. Never log the value. */
