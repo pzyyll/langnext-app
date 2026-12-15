@@ -1,0 +1,290 @@
+import { expect, test } from "nsh/test";
+import {
+  connectDrive,
+  defaultDriveAuthDeps,
+  disconnectDrive,
+  drivePkceChallenge,
+  GOOGLE_DRIVE_ABOUT_URL,
+  GOOGLE_DRIVE_SCOPE,
+  GOOGLE_OAUTH_AUTHORIZE_URL,
+  GOOGLE_OAUTH_TOKEN_URL,
+  peekDriveSession,
+  refreshDrive,
+  type DriveAuthDeps,
+} from "../../../../src/integrations/sync/google-drive/auth";
+import type { FetchLike, HttpRequestInit, HttpResponseLike } from "../../../../src/services/http";
+
+function response(status: number, body: unknown): HttpResponseLike {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    headers: { get: () => null },
+  };
+}
+
+interface Call {
+  url: string;
+  init: HttpRequestInit;
+}
+
+function baseDeps(overrides: Partial<DriveAuthDeps> = {}): DriveAuthDeps {
+  const saved = new Map<string, string>();
+  return {
+    ...defaultDriveAuthDeps(),
+    clientId: () => "desktop-client-test",
+    secureAvailable: () => true,
+    startCallback: async () => ({ handle: 1, redirectUri: "http://127.0.0.1:5555/callback" }),
+    waitCallback: async () => ({ status: "ok", code: "auth-code" }),
+    cancelCallback: async () => true,
+    openUrl: async () => {},
+    secureGet: (account) => saved.get(account) ?? null,
+    secureSave: (account, token) => {
+      saved.set(account, token);
+    },
+    secureRemove: (account) => {
+      saved.delete(account);
+    },
+    now: () => 1000,
+    ...overrides,
+  };
+}
+
+function collectCalls(calls: Call[]): FetchLike {
+  return async (url: string, init: HttpRequestInit) => {
+    calls.push({ url, init });
+    throw new Error("unexpected fetch");
+  };
+}
+
+test("google auth: connects with PKCE, verifies permission id and persists the refresh token", async () => {
+  const calls: Call[] = [];
+  let opened = "";
+  let issuedState = "";
+  const saved: Array<[string, string]> = [];
+  const deps = baseDeps({
+    startCallback: async (state) => {
+      issuedState = state;
+      return { handle: 7, redirectUri: "http://127.0.0.1:5555/callback" };
+    },
+    openUrl: async (url) => {
+      opened = url;
+    },
+    secureSave: (account, token) => {
+      saved.push([account, token]);
+    },
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      if (url === GOOGLE_OAUTH_TOKEN_URL) {
+        return response(200, {
+          access_token: "access-1",
+          expires_in: 3600,
+          refresh_token: "refresh-1",
+          scope: GOOGLE_DRIVE_SCOPE,
+        });
+      }
+      if (url === GOOGLE_DRIVE_ABOUT_URL) {
+        return response(200, { user: { permissionId: "permission-123" } });
+      }
+      throw new Error("unexpected");
+    },
+  });
+  try {
+    const result = await connectDrive(deps);
+    expect(result).toEqual({ account: "permission-123" });
+    const url = new URL(opened);
+    expect(url.origin).toBe("https://accounts.google.com");
+    expect(url.pathname).toBe("/o/oauth2/v2/auth");
+    expect(url.searchParams.get("client_id")).toBe("desktop-client-test");
+    expect(url.searchParams.get("redirect_uri")).toBe("http://127.0.0.1:5555/callback");
+    expect(url.searchParams.get("response_type")).toBe("code");
+    expect(url.searchParams.get("scope")).toBe(GOOGLE_DRIVE_SCOPE);
+    expect(url.searchParams.get("access_type")).toBe("offline");
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("state")).toBe(issuedState);
+    expect(url.href.startsWith(GOOGLE_OAUTH_AUTHORIZE_URL)).toBe(true);
+
+    expect(calls).toHaveLength(2);
+    const token = calls[0]!;
+    expect(token.url).toBe(GOOGLE_OAUTH_TOKEN_URL);
+    expect(token.init.redirect).toBe("manual");
+    const form = new URLSearchParams(token.init.body as string);
+    expect(form.get("grant_type")).toBe("authorization_code");
+    expect(form.get("code")).toBe("auth-code");
+    expect(form.get("redirect_uri")).toBe("http://127.0.0.1:5555/callback");
+    expect(form.get("client_id")).toBe("desktop-client-test");
+    const verifier = form.get("code_verifier") ?? "";
+    expect(verifier.length).toBeGreaterThanOrEqual(43);
+    expect(drivePkceChallenge(verifier)).toBe(url.searchParams.get("code_challenge"));
+    expect(token.init.headers.authorization).toBeUndefined();
+    expect(calls[1]!.url).toBe(GOOGLE_DRIVE_ABOUT_URL);
+    expect(calls[1]!.init.headers.authorization).toBe("Bearer access-1");
+    expect(saved).toEqual([["permission-123", "refresh-1"]]);
+  } finally {
+    await disconnectDrive("permission-123", { deps });
+  }
+});
+
+test("google auth: invalid state, denial, cancellation and timeout never exchange the code", async () => {
+  for (const status of ["invalid_state", "denied", "cancelled", "timeout"]) {
+    const calls: Call[] = [];
+    const deps = baseDeps({
+      waitCallback: async () => ({ status, code: "must-not-be-used" }),
+      fetchImpl: collectCalls(calls),
+    });
+    let error: unknown;
+    try {
+      await connectDrive(deps);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({ code: status });
+    expect(calls).toHaveLength(0);
+  }
+  const notConfigured = baseDeps({ clientId: () => null });
+  await expect(connectDrive(notConfigured)).rejects.toMatchObject({ code: "not_configured" });
+});
+
+test("google auth: simultaneous expired requests share one refresh and invalid_grant pauses", async () => {
+  let now = 1000;
+  let tokenCalls = 0;
+  let aboutCalls = 0;
+  const sessions: DriveAuthDeps = baseDeps({
+    now: () => now,
+    fetchImpl: async (url) => {
+      if (url === GOOGLE_DRIVE_ABOUT_URL) {
+        aboutCalls += 1;
+        return response(200, { user: { permissionId: "permission-123" } });
+      }
+      tokenCalls += 1;
+      return response(200, {
+        access_token: `access-${tokenCalls}`,
+        expires_in: 3600,
+        refresh_token: tokenCalls === 1 ? "refresh-1" : undefined,
+        scope: GOOGLE_DRIVE_SCOPE,
+      });
+    },
+  });
+  try {
+    await connectDrive(sessions);
+    expect(tokenCalls).toBe(1);
+    expect(aboutCalls).toBe(1);
+    now += 3600 * 1000 + 1;
+    const [one, two, three] = await Promise.all([
+      refreshDrive("permission-123", sessions),
+      refreshDrive("permission-123", sessions),
+      refreshDrive("permission-123", sessions),
+    ]);
+    expect(tokenCalls).toBe(2);
+    expect(one.accessToken).toBe("access-2");
+    expect(two.accessToken).toBe("access-2");
+    expect(three.accessToken).toBe("access-2");
+    expect(peekDriveSession("permission-123")?.accessToken).toBe("access-2");
+
+    now += 3600 * 1000 + 1;
+    let invalidCalls = 0;
+    const invalid: DriveAuthDeps = {
+      ...sessions,
+      now: () => now,
+      fetchImpl: async () => {
+        invalidCalls += 1;
+        return response(400, { error: "invalid_grant", error_description: "expired" });
+      },
+    };
+    await expect(refreshDrive("permission-123", invalid)).rejects.toMatchObject({
+      code: "invalid_grant",
+    });
+    await expect(refreshDrive("permission-123", invalid)).rejects.toMatchObject({
+      code: "reconnect_required",
+    });
+    expect(invalidCalls).toBe(1);
+  } finally {
+    await disconnectDrive("permission-123", { deps: sessions });
+  }
+});
+
+test("google auth: account mismatch is rejected before touching the previous account token", async () => {
+  let aboutAccount = "permission-first";
+  const saved = new Map<string, string>();
+  const deps = baseDeps({
+    secureGet: (account) => saved.get(account) ?? null,
+    secureSave: (account, token) => {
+      saved.set(account, token);
+    },
+    secureRemove: (account) => {
+      saved.delete(account);
+    },
+    fetchImpl: async (url) => {
+      if (url === GOOGLE_DRIVE_ABOUT_URL)
+        return response(200, { user: { permissionId: aboutAccount } });
+      return response(200, {
+        access_token: "a",
+        expires_in: 3600,
+        refresh_token: "r",
+        scope: GOOGLE_DRIVE_SCOPE,
+      });
+    },
+  });
+  try {
+    expect(await connectDrive(deps)).toEqual({ account: "permission-first" });
+    aboutAccount = "permission-second";
+    await expect(connectDrive(deps)).rejects.toMatchObject({ code: "account_mismatch" });
+    expect([...saved.entries()]).toEqual([["permission-first", "r"]]);
+  } finally {
+    await disconnectDrive("permission-first", { deps });
+  }
+});
+
+test("google auth: disconnect invalidates a late refresh and revoke is a separate opt-in", async () => {
+  let now = 1000;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const calls: Call[] = [];
+  const deps = baseDeps({
+    now: () => now,
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      if (url === GOOGLE_DRIVE_ABOUT_URL)
+        return response(200, { user: { permissionId: "permission-123" } });
+      if (url === GOOGLE_OAUTH_TOKEN_URL) {
+        const form = new URLSearchParams(init.body as string);
+        if (form.get("grant_type") === "refresh_token") {
+          await gate;
+          return response(200, {
+            access_token: "late",
+            expires_in: 3600,
+            scope: GOOGLE_DRIVE_SCOPE,
+          });
+        }
+        return response(200, {
+          access_token: "first",
+          expires_in: 3600,
+          refresh_token: "refresh-1",
+          scope: GOOGLE_DRIVE_SCOPE,
+        });
+      }
+      return response(200, {});
+    },
+  });
+  await connectDrive(deps);
+  now += 3600 * 1000 + 1;
+  const refreshing = refreshDrive("permission-123", deps);
+  await disconnectDrive("permission-123", { deps });
+  release();
+  await expect(refreshing).rejects.toMatchObject({ code: "disconnected" });
+  expect(peekDriveSession("permission-123")).toBeNull();
+
+  await connectDrive(deps);
+  const before = calls.length;
+  await disconnectDrive("permission-123", { deps, revoke: true });
+  expect(calls.slice(before).map((call) => call.url)).toContain(
+    "https://oauth2.googleapis.com/revoke",
+  );
+  expect(depeek(deps)).toBeNull();
+});
+
+function depeek(deps: DriveAuthDeps): string | null {
+  return deps.secureGet("permission-123");
+}

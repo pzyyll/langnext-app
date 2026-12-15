@@ -297,11 +297,13 @@ impl OAuthCallbackNative {
             .map(str::to_owned)
     }
 
+    /// Starts a loopback listener bound to an OS-assigned 127.0.0.1 port for one state.
     pub async fn start_oauth_callback(state: String) -> Result<OAuthCallbackStart, String> {
         let directory = start_callback(&state)?;
         Ok(directory)
     }
 
+    /// Waits for one matching code or denial, bounded to five minutes and cancellable.
     pub async fn wait_oauth_callback(
         handle: u64,
         timeout_ms: u32,
@@ -311,6 +313,7 @@ impl OAuthCallbackNative {
             .map_err(|_| "callback_failed".to_owned())?
     }
 
+    /// Marks a pending callback listener cancelled; returns whether the handle existed.
     pub async fn cancel_oauth_callback(handle: u64) -> bool {
         let Ok(map) = pending().lock() else {
             return false;

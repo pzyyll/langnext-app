@@ -102,7 +102,7 @@ Follow `/tdd`. For each case, run the listed command with a failing behavior tes
 
 **Files and seam:** Row 1. Implement the Rust callback in the native module, expose a bounded asynchronous wait, and provide the public client ID through that same module.
 
-- [ ] **Red:** A callback with the wrong state must not exchange a code. Two simultaneous expired requests must not trigger separate refreshes.
+- [x] **Red:** A callback with the wrong state must not exchange a code. Two simultaneous expired requests must not trigger separate refreshes.
 - [ ] **Green:** Implement the browser and loopback flow. Generate state and verifier with OS randomness, use an S256 challenge, bound the listener to 5 minutes and an 8 KiB request header. Accept one valid result. Do not log the URL. Use `openUrl` from `nsh` only for the fixed Google authorization origin. Use `src/services/http.ts` for code exchange, refresh and revocation. Never put a token in a URL. Inject the public client ID through the native build environment `LANGNEXT_GOOGLE_CLIENT_ID`; document rebuild requirements.
 - [ ] Serialize refresh per account. On invalid grant, pause for reconnect. Refuse to start unattended sync without a securely stored refresh token. Reject account mismatch before touching previous state. Stop outstanding calls and invalidate late completions on disconnect.
 - [ ] Distinguish local disconnect from explicitly revoking Google access. Remove local authorization and remembered unlock material, keep local configuration and Drive data, and warn that revocation may affect other devices. Do not discard an unresolved transaction or upload intent silently.
