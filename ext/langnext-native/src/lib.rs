@@ -16,6 +16,7 @@ mod document_sample;
 pub mod image_translation;
 pub mod local_document;
 pub mod model_files;
+pub mod oauth_callback;
 pub mod onnx_runtime;
 pub mod paddle_ocr;
 pub mod quick_translate;
@@ -44,6 +45,7 @@ fn native(registry: &mut Registry) {
     registry.module::<document_history::DocumentHistoryNative>();
     registry.module::<image_translation::ImageTranslationNative>();
     registry.module::<local_document::LocalDocumentNative>();
+    registry.module::<oauth_callback::OAuthCallbackNative>();
     registry.register::<dictionary::DictionaryResourceView>();
     registry.module::<paddle_ocr::PaddleOcrNative>();
     registry.module::<quick_translate::QuickTranslateNative>();
