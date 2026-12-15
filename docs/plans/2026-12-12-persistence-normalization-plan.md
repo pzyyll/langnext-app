@@ -197,9 +197,9 @@ Follow the `/tdd` loop in task order. Task 9 is independent of Tasks 1–8. For 
 
 ## Final validation
 
-- [ ] Run `mise run verify-fast`, then `mise run test`. Expect successful formatting, lint, type checks, and the complete test suite. Confirm the new configuration and history tests ran, not just Cargo tests.
-- [ ] Check existing model partial-save, preset skipped-record, channel protection, preference reload and startup coverage. No local save should depend on a snapshot, a file picker, or a network connection.
-- [ ] Review the diff for new storage keys, credential reads, bulk storage enumeration and accidental startup work. None is required. If dictionary validator inputs change, also run `node .mise/scripts/generate-dictionary-validator.mjs --check`.
+- [x] Run `mise run verify-fast`, then `mise run test`. Expect successful formatting, lint, type checks, and the complete test suite. Confirm the new configuration and history tests ran, not just Cargo tests.
+- [x] Check existing model partial-save, preset skipped-record, channel protection, preference reload and startup coverage. No local save should depend on a snapshot, a file picker, or a network connection.
+- [x] Review the diff for new storage keys, credential reads, bulk storage enumeration and accidental startup work. None is required. If dictionary validator inputs change, also run `node .mise/scripts/generate-dictionary-validator.mjs --check`.
 
 ## Failure behavior and privacy
 
