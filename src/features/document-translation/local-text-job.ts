@@ -22,6 +22,7 @@ import { modelsStore } from "../models/store";
 import type { TranslationPreset } from "../presets/types";
 import type { TranslateWithPresetOptions } from "../../modules/translation/types";
 import { translateWithPreset } from "../presets/translate";
+import { createLatestTask, type LatestTaskRun } from "../../shared/latest-task";
 
 const log = createLogger("document-translation/local-text-job");
 
@@ -146,7 +147,7 @@ interface JobState {
   nextPart: number;
   sourceLanguage: SourceLanguageId;
   targetLanguage: TargetLanguageId;
-  controller: AbortController;
+  run: LatestTaskRun;
 }
 
 type ResolvedLanguages = { source: LanguageId; target: LanguageId };
@@ -325,31 +326,47 @@ function cancelledResult(code: LocalTextJobFailureCode = "translation"): LocalTe
 export function createLocalTextJob(ports: LocalTextJobPorts) {
   const logger = ports.log ?? log;
   const runTranslate = ports.translate ?? translateWithPreset;
+  const tasks = createLatestTask();
   let state: JobState | null = null;
   let lastFailure: LocalTextJobResult | null = null;
 
-  function releaseHandle() {
-    if (!state) return;
+  function releaseHandle(handle: number) {
     try {
-      ports.native.release(state.handle);
+      ports.native.release(handle);
     } catch (error) {
       logger.warn("Could not release the local document handle.", error);
     }
   }
 
   function clear() {
-    releaseHandle();
+    const owned = state;
     state = null;
+    if (owned !== null) releaseHandle(owned.handle);
   }
 
-  function fail(result: LocalTextJobResult, keep: boolean): LocalTextJobResult {
-    if (!keep) clear();
+  function fail(run: LatestTaskRun, result: LocalTextJobResult, keep: boolean): LocalTextJobResult {
+    if (!run.isCurrent()) return cancelledResult("changed");
+    if (!keep) {
+      clear();
+      run.finish();
+    }
     lastFailure = result;
     return result;
   }
 
+  function cancelRun(
+    run: LatestTaskRun,
+    code: LocalTextJobFailureCode = "translation",
+  ): LocalTextJobResult {
+    if (run.isCurrent()) {
+      clear();
+      run.finish();
+    }
+    return cancelledResult(code);
+  }
+
   async function resolveLanguages(current: JobState): Promise<ResolutionOutcome> {
-    const signal = current.controller.signal;
+    const signal = current.run.signal;
     let source: LanguageId;
     if (current.sourceLanguage !== AUTO_LANGUAGE) {
       source = current.sourceLanguage;
@@ -362,7 +379,8 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
       if (sample.length === 0) {
         return { ok: false, cancelled: false, failure: "unreadable-sample" };
       }
-      if (!current.detectTextLanguage || current.detection.detectors.length === 0) {
+      const detect = current.detectTextLanguage;
+      if (!detect || current.detection.detectors.length === 0) {
         return { ok: false, cancelled: false, failure: "unconfigured" };
       }
       ports.onProgress?.({
@@ -370,12 +388,16 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
         completedParts: 0,
         totalParts: current.parts.length,
       });
-      const detected = await current.detectTextLanguage(
-        sample,
-        current.detection.detectors,
-        signal,
-      );
-      if (signal.aborted) return { ok: false, cancelled: true };
+      if (!current.run.isCurrent()) return { ok: false, cancelled: true };
+      let detected: LocalTextJobDetection;
+      try {
+        detected = await detect(sample, current.detection.detectors, signal);
+      } catch (error) {
+        if (!current.run.isCurrent() || signal.aborted) return { ok: false, cancelled: true };
+        logger.warn("Could not detect the local document language.", error);
+        return { ok: false, cancelled: false, failure: "failed" };
+      }
+      if (!current.run.isCurrent() || signal.aborted) return { ok: false, cancelled: true };
       if (!detected.ok) return { ok: false, cancelled: false, failure: detected.code };
       source = detected.language;
     }
@@ -400,26 +422,25 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
     return { ok: true, languages: { source, target } };
   }
 
-  async function runPending(): Promise<LocalTextJobResult> {
-    const current = state;
-    if (!current)
-      return fail({ ok: false, cancelled: false, code: "changed", retryable: false }, false);
+  async function runPending(current: JobState): Promise<LocalTextJobResult> {
+    const run = current.run;
 
     for (let index = current.nextPart; index < current.parts.length; index += 1) {
-      const signal = current.controller.signal;
-      if (signal.aborted) {
-        clear();
-        return cancelledResult();
-      }
+      if (!run.isCurrent()) return cancelledResult("changed");
       const part = current.parts[index]!;
       if (current.sourceLanguage === AUTO_LANGUAGE || current.targetLanguage === AUTO_LANGUAGE) {
-        return fail({ ok: false, cancelled: false, code: "resolution", retryable: false }, false);
+        return fail(
+          run,
+          { ok: false, cancelled: false, code: "resolution", retryable: false },
+          false,
+        );
       }
       ports.onProgress?.({
         stage: "translate",
         completedParts: index,
         totalParts: current.parts.length,
       });
+      if (!run.isCurrent()) return cancelledResult("changed");
       let translated;
       try {
         translated = await runTranslate(
@@ -429,38 +450,38 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
             sourceLanguage: current.sourceLanguage,
             targetLanguage: current.targetLanguage,
           },
-          { signal, privacy: "document", sessionId: current.sessionId },
+          { signal: run.signal, privacy: "document", sessionId: current.sessionId },
         );
       } catch (error) {
+        if (!run.isCurrent()) return cancelledResult("changed");
         logger.warn("Local document translation failed.", error);
         return fail(
+          run,
           {
             ok: false,
-            cancelled: signal.aborted,
-            code: signal.aborted ? "changed" : "translation",
-            retryable: !signal.aborted,
+            cancelled: false,
+            code: "translation",
+            retryable: true,
           },
-          !signal.aborted,
+          true,
         );
       }
-      if (signal.aborted) {
-        clear();
-        return cancelledResult();
-      }
+      if (!run.isCurrent()) return cancelledResult("changed");
       if (translated.status !== "success") {
         if (translated.status === "cancelled") {
-          clear();
-          return cancelledResult();
+          return cancelRun(run);
         }
         const error = translated.error;
         if (error.kind !== "provider") {
           return fail(
+            run,
             { ok: false, cancelled: false, code: "translation", retryable: false },
             false,
           );
         }
         if (error.code === "invalid_request") {
           return fail(
+            run,
             {
               ok: false,
               cancelled: false,
@@ -477,6 +498,7 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
           error.code === "rate_limited" ||
           error.code === "invalid_response";
         return fail(
+          run,
           {
             ok: false,
             cancelled: false,
@@ -489,6 +511,7 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
       }
       if (translated.text.trim().length === 0) {
         return fail(
+          run,
           { ok: false, cancelled: false, code: "empty-response", retryable: false },
           false,
         );
@@ -511,15 +534,19 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
       completedParts: current.parts.length,
       totalParts: current.parts.length,
     });
+    if (!run.isCurrent()) return cancelledResult("changed");
     let rendered;
     try {
       rendered = await ports.native.render(current.handle, translations);
     } catch (error) {
+      if (!run.isCurrent()) return cancelledResult("changed");
       logger.warn("Could not render the local document.", error);
-      return fail({ ok: false, cancelled: false, code: "render", retryable: false }, false);
+      return fail(run, { ok: false, cancelled: false, code: "render", retryable: false }, false);
     }
+    if (!run.isCurrent()) return cancelledResult("changed");
     if (rendered.status !== "ready") {
       return fail(
+        run,
         {
           ok: false,
           cancelled: false,
@@ -535,6 +562,7 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
       target: current.targetLanguage as LanguageId,
     };
     clear();
+    run.finish();
     return {
       ok: true,
       bytes: rendered.bytes,
@@ -545,18 +573,27 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
 
   return {
     async start(input: LocalTextJobStartInput): Promise<LocalTextJobResult> {
-      if (state) clear();
+      const run = tasks.start();
+      clear();
       lastFailure = null;
       ports.onProgress?.({ stage: "prepare", completedParts: 0, totalParts: 0 });
-      let prepared;
+      if (!run.isCurrent()) return cancelledResult("changed");
+
+      let prepared: LocalDocumentPrepareResult;
       try {
         prepared = await ports.native.prepare(input.name, input.bytes);
       } catch (error) {
+        if (!run.isCurrent()) return cancelledResult("changed");
         logger.warn("Could not prepare the local document.", error);
-        return fail({ ok: false, cancelled: false, code: "prepare", retryable: false }, false);
+        return fail(run, { ok: false, cancelled: false, code: "prepare", retryable: false }, false);
+      }
+      if (!run.isCurrent()) {
+        if (prepared.status === "ready") releaseHandle(prepared.handle);
+        return cancelledResult("changed");
       }
       if (prepared.status !== "ready") {
         return fail(
+          run,
           {
             ok: false,
             cancelled: false,
@@ -568,7 +605,8 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
         );
       }
 
-      state = {
+      const current: JobState = {
+        run,
         sessionId: crypto.randomUUID(),
         preset: snapshotPreset(input.preset),
         detection: input.detection,
@@ -580,20 +618,22 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
         nextPart: 0,
         sourceLanguage: input.sourceLanguage,
         targetLanguage: input.targetLanguage,
-        controller: new AbortController(),
       };
+      state = current;
 
-      const resolution = await resolveLanguages(state);
-      if (!state) return cancelledResult("changed");
+      const resolution = await resolveLanguages(current);
+      if (!run.isCurrent()) return cancelledResult("changed");
       if (!resolution.ok) {
-        if (resolution.cancelled) return cancelledResult("changed");
+        if (resolution.cancelled) return cancelRun(run, "changed");
         if (resolution.failure === undefined) {
           return fail(
+            run,
             { ok: false, cancelled: false, code: "same-language", retryable: false },
             false,
           );
         }
         return fail(
+          run,
           {
             ok: false,
             cancelled: false,
@@ -604,15 +644,16 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
           false,
         );
       }
-      state.sourceLanguage = resolution.languages.source;
-      state.targetLanguage = resolution.languages.target;
+      current.sourceLanguage = resolution.languages.source;
+      current.targetLanguage = resolution.languages.target;
 
-      const budget = requestBudget(state.preset);
+      const budget = requestBudget(current.preset);
       const parts: Part[] = [];
-      for (const segment of state.segments) {
+      for (const segment of current.segments) {
         const split = splitText(segment.text, budget);
         if (split === null) {
           return fail(
+            run,
             {
               ok: false,
               cancelled: false,
@@ -625,24 +666,33 @@ export function createLocalTextJob(ports: LocalTextJobPorts) {
         }
         for (const text of split) parts.push({ segmentId: segment.id, text });
       }
-      state.parts = parts;
-      state.completed = parts.map(() => null);
-      return runPending();
+      current.parts = parts;
+      current.completed = parts.map(() => null);
+      return runPending(current);
     },
     async retry(): Promise<LocalTextJobResult> {
-      if (!state || !lastFailure || lastFailure.ok) {
-        return fail({ ok: false, cancelled: false, code: "changed", retryable: false }, false);
+      const current = state;
+      if (!current || !lastFailure || lastFailure.ok) {
+        const result: LocalTextJobResult = {
+          ok: false,
+          cancelled: false,
+          code: "changed",
+          retryable: false,
+        };
+        lastFailure = result;
+        return result;
       }
       if (!lastFailure.retryable) return lastFailure;
       lastFailure = null;
-      return runPending();
+      return runPending(current);
     },
     cancel() {
-      state?.controller.abort();
+      tasks.cancel();
       clear();
       lastFailure = null;
     },
     release() {
+      tasks.cancel();
       clear();
       lastFailure = null;
     },

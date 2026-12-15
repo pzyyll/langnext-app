@@ -1,7 +1,16 @@
 import { expect, test } from "nsh/test";
+import { AUTO_LANGUAGE } from "../../framework/languages";
 import type { LanguageDetectionSnapshot } from "../language-detection/preferences";
 import type { TranslationPreset } from "../presets/types";
-import { createLocalTextJob, type LocalTextJobPorts } from "./local-text-job";
+import {
+  createLocalTextJob,
+  type LocalDocumentPrepareResult,
+  type LocalDocumentRenderResult,
+  type LocalTextJobDetection,
+  type LocalTextJobPorts,
+  type LocalTextJobProgress,
+  type LocalTextJobStartInput,
+} from "./local-text-job";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -409,4 +418,320 @@ test("local text job: reuses one random sessionId across split parts and explici
   });
   expect(capturedSessions[3]).toBeTruthy();
   expect(capturedSessions[3]).not.toBe(job1Session);
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+function baseInput(overrides: Partial<LocalTextJobStartInput> = {}): LocalTextJobStartInput {
+  return {
+    name: "notes.txt",
+    bytes: encoder.encode("First paragraph."),
+    preset: webPreset(),
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+    detection: detection(),
+    ...overrides,
+  };
+}
+
+const autoDetection: LanguageDetectionSnapshot = {
+  detectors: [
+    {
+      id: "detect",
+      binding: { enabled: true, configured: true, config: {}, credentialRef: null },
+    },
+  ],
+  nativeLanguage: "zh",
+  preferredTranslationLanguage: "en",
+};
+
+test("local text job: cancelling during preparation releases the late ready handle and stops before translation", async () => {
+  const gate = deferred<LocalDocumentPrepareResult>();
+  const progress: LocalTextJobProgress[] = [];
+  const released: number[] = [];
+  const h = harness();
+  h.ports.onProgress = (item) => progress.push(item);
+  h.ports.native.prepare = () => gate.promise;
+  const originalRelease = h.ports.native.release;
+  h.ports.native.release = (handle) => {
+    released.push(handle);
+    originalRelease(handle);
+  };
+
+  const job = createLocalTextJob(h.ports);
+  const pending = job.start(baseInput());
+  expect(progress).toEqual([{ stage: "prepare", completedParts: 0, totalParts: 0 }]);
+  job.cancel();
+  gate.resolve({
+    status: "ready",
+    handle: 41,
+    segments: [{ id: "p1", text: "First paragraph." }],
+  });
+  const result = await pending;
+
+  expect(result).toMatchObject({ ok: false, cancelled: true, retryable: false });
+  expect(released).toEqual([41]);
+  expect(h.releases()).toBe(1);
+  expect(progress).toEqual([{ stage: "prepare", completedParts: 0, totalParts: 0 }]);
+  expect(h.calls).toEqual([]);
+  expect(h.renders).toHaveLength(0);
+  expect(await job.retry()).toMatchObject({ ok: false, code: "changed" });
+});
+
+test("local text job: a replaced job's late translation cannot render or clear the replacement", async () => {
+  const firstGate = deferred<LocalTranslateResult>();
+  const secondGate = deferred<LocalTranslateResult>();
+  let begun = 0;
+  let markFirstStarted!: () => void;
+  let markSecondStarted!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    markFirstStarted = resolve;
+  });
+  const secondStarted = new Promise<void>((resolve) => {
+    markSecondStarted = resolve;
+  });
+
+  const h = harness();
+  const released: number[] = [];
+  const originalRelease = h.ports.native.release;
+  h.ports.native.release = (handle) => {
+    released.push(handle);
+    originalRelease(handle);
+  };
+  h.ports.native.prepare = async (name) =>
+    name === "first.txt"
+      ? { status: "ready", handle: 51, segments: [{ id: "a", text: "Alpha" }] }
+      : { status: "ready", handle: 52, segments: [{ id: "b", text: "Beta" }] };
+  h.ports.translate = async (input) => {
+    begun += 1;
+    if (begun === 1) {
+      markFirstStarted();
+      return firstGate.promise;
+    }
+    if (begun === 2) {
+      markSecondStarted();
+      return secondGate.promise;
+    }
+    return { status: "success", text: `T:${input.sourceText}`, modelId: null, templateId: null };
+  };
+
+  const job = createLocalTextJob(h.ports);
+  const pendingA = job.start(baseInput({ name: "first.txt" }));
+  await firstStarted;
+  const pendingB = job.start(baseInput({ name: "second.txt" }));
+  await secondStarted;
+
+  firstGate.resolve({ status: "success", text: "OLD", modelId: null, templateId: null });
+  const resultA = await pendingA;
+  expect(resultA).toMatchObject({ ok: false, cancelled: true });
+
+  secondGate.resolve({ status: "success", text: "NEW", modelId: null, templateId: null });
+  const resultB = await pendingB;
+  expect(resultB).toMatchObject({ ok: true });
+  if (!resultB.ok) return;
+  expect(decoder.decode(resultB.bytes)).toBe("rendered");
+  expect(h.renders).toEqual([[{ id: "b", text: "NEW" }]]);
+  expect(released).toEqual([51, 52]);
+  expect(h.releases()).toBe(2);
+});
+
+test("local text job: cancelling while rendering releases once and ignores a late render", async () => {
+  const gate = deferred<LocalDocumentRenderResult>();
+  let markRenderStarted!: () => void;
+  const renderStarted = new Promise<void>((resolve) => {
+    markRenderStarted = resolve;
+  });
+
+  const h = harness();
+  h.ports.native.prepare = async () => ({
+    status: "ready",
+    handle: 61,
+    segments: [{ id: "p1", text: "First paragraph." }],
+  });
+  h.ports.native.render = () => {
+    markRenderStarted();
+    return gate.promise;
+  };
+
+  const job = createLocalTextJob(h.ports);
+  const pending = job.start(baseInput());
+  await renderStarted;
+  job.cancel();
+  expect(h.releases()).toBe(1);
+
+  gate.resolve({ status: "ready", bytes: encoder.encode("late") });
+  const result = await pending;
+  expect(result).toMatchObject({ ok: false, cancelled: true });
+  expect(h.releases()).toBe(1);
+  expect(h.renders).toHaveLength(0);
+  job.release();
+  expect(h.releases()).toBe(1);
+});
+
+test("local text job: a late render after cancellation cannot replace the next job's retryable error", async () => {
+  const renderGate = deferred<LocalDocumentRenderResult>();
+  let markRenderStarted!: () => void;
+  const renderStarted = new Promise<void>((resolve) => {
+    markRenderStarted = resolve;
+  });
+  let translateCalls = 0;
+  let renderCalls = 0;
+
+  const h = harness();
+  h.ports.native.prepare = async (name) =>
+    name === "a.txt"
+      ? { status: "ready", handle: 63, segments: [{ id: "a", text: "Alpha" }] }
+      : { status: "ready", handle: 64, segments: [{ id: "b", text: "Beta" }] };
+  h.ports.native.render = async (_handle, translations) => {
+    renderCalls += 1;
+    if (renderCalls === 1) {
+      markRenderStarted();
+      return renderGate.promise;
+    }
+    h.renders.push(translations);
+    return { status: "ready", bytes: encoder.encode("rendered") };
+  };
+  h.ports.translate = async (input) => {
+    translateCalls += 1;
+    if (translateCalls === 1) {
+      return { status: "success", text: "OLD", modelId: null, templateId: null };
+    }
+    if (translateCalls === 2) {
+      return {
+        status: "failed",
+        error: { kind: "provider", code: "timeout", message: "timeout" },
+      };
+    }
+    return { status: "success", text: `T:${input.sourceText}`, modelId: null, templateId: null };
+  };
+
+  const job = createLocalTextJob(h.ports);
+  const pendingA = job.start(baseInput({ name: "a.txt" }));
+  await renderStarted;
+  job.cancel();
+
+  const firstB = await job.start(baseInput({ name: "b.txt" }));
+  expect(firstB).toMatchObject({ ok: false, code: "translation", retryable: true });
+
+  renderGate.resolve({ status: "ready", bytes: encoder.encode("late") });
+  const resultA = await pendingA;
+  expect(resultA).toMatchObject({ ok: false, cancelled: true });
+
+  const retried = await job.retry();
+  expect(retried).toMatchObject({ ok: true });
+  if (!retried.ok) return;
+  expect(decoder.decode(retried.bytes)).toBe("rendered");
+  expect(h.renders).toEqual([[{ id: "b", text: "T:Beta" }]]);
+  expect(h.releases()).toBe(2);
+});
+
+test("local text job: a rejected source detection is a terminal resolution failure with one release", async () => {
+  const h = harness();
+  h.ports.native.prepare = async () => ({
+    status: "ready",
+    handle: 71,
+    segments: [{ id: "p1", text: "Automatic language sample." }],
+  });
+  let translates = 0;
+  h.ports.translate = async () => {
+    translates += 1;
+    return { status: "success", text: "unused", modelId: null, templateId: null };
+  };
+  const job = createLocalTextJob(h.ports);
+  const result = await job.start(
+    baseInput({
+      sourceLanguage: AUTO_LANGUAGE,
+      targetLanguage: "zh",
+      detection: autoDetection,
+      detectTextLanguage: async () => {
+        throw new Error("detector exploded");
+      },
+    }),
+  );
+
+  expect(result).toMatchObject({
+    ok: false,
+    cancelled: false,
+    code: "resolution",
+    retryable: false,
+    resolutionFailure: "failed",
+  });
+  expect(h.releases()).toBe(1);
+  expect(translates).toBe(0);
+  expect(h.renders).toHaveLength(0);
+});
+
+test("local text job: a detection rejection after cancellation returns cancellation", async () => {
+  const gate = deferred<LocalTextJobDetection>();
+  let markDetectStarted!: () => void;
+  const detectStarted = new Promise<void>((resolve) => {
+    markDetectStarted = resolve;
+  });
+  const h = harness();
+  h.ports.native.prepare = async () => ({
+    status: "ready",
+    handle: 72,
+    segments: [{ id: "p1", text: "Automatic language sample." }],
+  });
+  let translates = 0;
+  h.ports.translate = async () => {
+    translates += 1;
+    return { status: "success", text: "unused", modelId: null, templateId: null };
+  };
+  const job = createLocalTextJob(h.ports);
+  const pending = job.start(
+    baseInput({
+      sourceLanguage: AUTO_LANGUAGE,
+      targetLanguage: "zh",
+      detection: autoDetection,
+      detectTextLanguage: () => {
+        markDetectStarted();
+        return gate.promise;
+      },
+    }),
+  );
+  await detectStarted;
+  job.cancel();
+  gate.reject(new Error("late detection rejection"));
+  const result = await pending;
+
+  expect(result).toMatchObject({ ok: false, cancelled: true });
+  expect(h.releases()).toBe(1);
+  expect(translates).toBe(0);
+  expect(h.renders).toHaveLength(0);
+});
+
+test("local text job: a progress callback that cancels stops before the next side effect", async () => {
+  let job!: ReturnType<typeof createLocalTextJob>;
+  let translates = 0;
+  const h = harness();
+  h.ports.native.prepare = async () => ({
+    status: "ready",
+    handle: 81,
+    segments: [{ id: "p1", text: "First paragraph." }],
+  });
+  h.ports.translate = async () => {
+    translates += 1;
+    return { status: "success", text: "translated", modelId: null, templateId: null };
+  };
+  job = createLocalTextJob({
+    ...h.ports,
+    onProgress: (progress) => {
+      if (progress.stage === "translate") job.cancel();
+    },
+  });
+
+  const result = await job.start(baseInput());
+  expect(result).toMatchObject({ ok: false, cancelled: true });
+  expect(translates).toBe(0);
+  expect(h.releases()).toBe(1);
+  expect(h.renders).toHaveLength(0);
 });
