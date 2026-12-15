@@ -232,6 +232,18 @@ export async function applyConfigurationJournal(
  * are not started; applying plans are rolled back and verified before the journal is cleared.
  * Committed plans never replay their writes and return the same durable receipt.
  */
+/** Reads the active journal and its authenticated payload, or null when none exists. */
+export async function readConfigurationJournalPayload(): Promise<{
+  record: ConfigurationJournalRecord;
+  payload: ConfigurationJournalPayload;
+} | null> {
+  const record = await ConfigurationJournalNative.loadConfigurationJournal();
+  if (record === null) return null;
+  const payload = await decodeRecord(record);
+  if (payload === null) throw new ConfigurationRecoveryError("journal_unreadable");
+  return { record, payload };
+}
+
 export async function recoverConfigurationJournal(): Promise<ConfigurationRecoveryOutcome> {
   let record: ConfigurationJournalRecord | null;
   try {

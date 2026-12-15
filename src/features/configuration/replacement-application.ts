@@ -1,0 +1,134 @@
+import { ConfigurationJournalNative } from "langnext-native";
+import { withConfigurationRead } from "../../framework/configuration-access";
+import type { IntegrationRegistry } from "../../framework/integrations/registry";
+import { removeRecovery } from "../../platform/configuration-crypto";
+import type { PortableCredential } from "./credentials";
+import { previewReplacement } from "./replacement";
+import {
+  applyConfigurationJournal,
+  cancelPreparedConfigurationJournal,
+  newConfigurationTransactionId,
+  readConfigurationJournalPayload,
+  stageConfigurationJournal,
+  type ConfigurationRecoveryOutcome,
+} from "./recovery";
+import type { ConfigurationReader } from "./result";
+import { readConfigurationValue, type ConfigurationV1 } from "./snapshot";
+import { buildConfigurationWriteEntries } from "./storage-reconstruction";
+
+export class ConfigurationReplacementError extends Error {
+  readonly code: string;
+
+  constructor(code: string) {
+    super(code);
+    this.name = "ConfigurationReplacementError";
+    this.code = code;
+  }
+}
+
+export interface StageConfigurationReplacementInput {
+  previous: ConfigurationV1;
+  next: ConfigurationV1;
+  reader: ConfigurationReader;
+  registry: IntegrationRegistry;
+  credentials?: readonly PortableCredential[];
+  /** The private digest returned with the reviewed preview. */
+  approvalDigest?: string;
+  now?: string;
+}
+
+export type StageConfigurationReplacementResult =
+  | { status: "staged"; transactionId: string }
+  | { status: "unchanged" };
+
+/**
+ * Recaptures the current baseline and the affected old values under the stage A read guard,
+ * checks the reviewed digest and writes only a sealed `prepared` journal entry. Live
+ * configuration is never modified until the separate apply step.
+ */
+export async function stageConfigurationReplacement(
+  input: StageConfigurationReplacementInput,
+): Promise<StageConfigurationReplacementResult> {
+  let expectedDigest = input.approvalDigest;
+  if (expectedDigest !== undefined) {
+    const computed = previewReplacement({
+      current: input.previous,
+      next: input.next,
+      credentials: input.credentials,
+    }).digest;
+    if (computed !== expectedDigest) throw new ConfigurationReplacementError("stale_preview");
+  }
+
+  const guarded = await withConfigurationRead(async (isCurrent) => {
+    const fresh = await readConfigurationValue(input.reader, input.registry);
+    if (!fresh.ok) throw new ConfigurationReplacementError(fresh.issue.code);
+    if (JSON.stringify(fresh.value) !== JSON.stringify(input.previous)) {
+      throw new ConfigurationReplacementError("stale_preview");
+    }
+
+    const existing = await ConfigurationJournalNative.loadConfigurationJournal();
+    if (existing !== null && existing.state !== "committed") {
+      throw new ConfigurationReplacementError("pending_restore");
+    }
+
+    const entries = await buildConfigurationWriteEntries(
+      input.previous,
+      input.next,
+      input.reader,
+      input.registry,
+      input.now,
+    );
+    if (entries.length === 0) return { status: "unchanged" as const };
+
+    if (existing !== null) {
+      const cleared = await ConfigurationJournalNative.clearConfigurationJournal(
+        existing.transactionId,
+      );
+      if (!cleared) throw new ConfigurationReplacementError("pending_restore");
+      try {
+        await removeRecovery(existing.transactionId);
+      } catch {
+        // The old committed receipt is retired; an orphaned OS slot grants no access.
+      }
+    }
+
+    const journalEntries = [];
+    for (const entry of entries) {
+      journalEntries.push({
+        key: entry.key,
+        previous: await input.reader.getItem(entry.key),
+        next: entry.next,
+      });
+    }
+    if (!isCurrent()) throw new ConfigurationReplacementError("busy");
+    const payload = {
+      version: 1 as const,
+      transactionId: newConfigurationTransactionId(),
+      origin: "file" as const,
+      entries: journalEntries,
+      expected: input.next,
+    };
+    try {
+      await stageConfigurationJournal(payload);
+    } catch (error) {
+      throw new ConfigurationReplacementError(
+        error instanceof Error && error.message ? error.message : "journal_unavailable",
+      );
+    }
+    if (!isCurrent()) {
+      await cancelPreparedConfigurationJournal(payload.transactionId);
+      throw new ConfigurationReplacementError("busy");
+    }
+    return { status: "staged" as const, transactionId: payload.transactionId };
+  });
+  if (!guarded.ok) throw new ConfigurationReplacementError("busy");
+  return guarded.value;
+}
+
+/** Applies exactly one prepared journal entry. A committed or applying journal is handled by
+ * the same recovery state machine and is never replayed as a new transaction. */
+export async function applyPreparedConfigurationReplacement(): Promise<ConfigurationRecoveryOutcome> {
+  const loaded = await readConfigurationJournalPayload();
+  if (loaded === null) return { status: "none" };
+  return applyConfigurationJournal(loaded.payload);
+}
