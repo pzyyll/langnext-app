@@ -7,6 +7,7 @@ import {
   cancelPreparedConfigurationJournal,
   recoverConfigurationJournal,
   stageConfigurationJournal,
+  undoCommittedConfigurationJournal,
   type ConfigurationJournalEntry,
   type ConfigurationJournalPayload,
 } from "../../../src/features/configuration/recovery";
@@ -180,6 +181,28 @@ test("recovery journal: a staged plan is cancellable before apply and damaged st
     expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("applying");
     await ConfigurationJournalNative.clearConfigurationJournal(damaged.transactionId);
     await removeRecovery(damaged.transactionId);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("recovery journal: a committed local change can be undone as a new checked transaction", async () => {
+  await cleanup();
+  try {
+    await Storage.setItem(PREFIX + "two", "before");
+    const plan = payload([
+      { key: PREFIX + "one", previous: null, next: "created" },
+      { key: PREFIX + "two", previous: "before", next: "after" },
+    ]);
+    await stageConfigurationJournal(plan);
+    expect(await applyConfigurationJournal(plan)).toMatchObject({ status: "committed" });
+    expect(await Storage.getItem(PREFIX + "one")).toBe("created");
+
+    const undone = await undoCommittedConfigurationJournal();
+    expect(undone).toMatchObject({ status: "committed", origin: "undo" });
+    expect(await Storage.getItem(PREFIX + "one")).toBeNull();
+    expect(await Storage.getItem(PREFIX + "two")).toBe("before");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("committed");
   } finally {
     await cleanup();
   }

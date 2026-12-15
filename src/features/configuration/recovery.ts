@@ -275,3 +275,43 @@ export async function cancelPreparedConfigurationJournal(transactionId: string):
   }
   return cleared;
 }
+
+/**
+ * Turns a committed local transaction into a new local undo transaction using the same
+ * journal and confirmed entries. The superseded committed record and its OS slot are retired
+ * before the new entry is staged; undo restores original values and explicit absence.
+ */
+export async function undoCommittedConfigurationJournal(): Promise<ConfigurationRecoveryOutcome> {
+  const record = await ConfigurationJournalNative.loadConfigurationJournal();
+  if (record === null || record.state !== "committed") {
+    return { status: "blocked", code: "no_committed_transaction" };
+  }
+  const payload = await decodeRecord(record);
+  if (payload === null) return { status: "blocked", code: "journal_unreadable" };
+  const undo: ConfigurationJournalPayload = {
+    version: 1,
+    transactionId: newConfigurationTransactionId(),
+    origin: "undo",
+    entries: payload.entries.map((entry) => ({
+      key: entry.key,
+      previous: entry.next,
+      next: entry.previous,
+    })),
+    expected: payload.expected,
+  };
+  try {
+    const cleared = await ConfigurationJournalNative.clearConfigurationJournal(
+      record.transactionId,
+    );
+    if (!cleared) return { status: "blocked", code: "journal_conflict" };
+    try {
+      await removeRecovery(record.transactionId);
+    } catch {
+      // The old row is durably retired; an orphaned OS slot grants no access.
+    }
+    await stageConfigurationJournal(undo);
+  } catch {
+    return { status: "blocked", code: "journal_unavailable" };
+  }
+  return applyConfigurationJournal(undo);
+}
