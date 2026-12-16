@@ -8,6 +8,7 @@ import { AppDialog } from "../../components/ui/dialog";
 import { Switch } from "../../components/ui/switch";
 import { getIntegrationRegistry } from "../../framework/integrations";
 import {
+  closeSession,
   createSyncSession,
   openSync,
   removeSyncKey,
@@ -81,9 +82,21 @@ type SyncStage =
   | "checking"
   | "create"
   | "unlock"
+  | "policy"
   | "mixed"
   | "invalid"
   | "ready";
+
+interface ProvisionalSyncPolicy {
+  session: SyncSession;
+  salt: string;
+  includeCredentials: boolean;
+  firstFileId: string | null;
+  firstHeadText: string | null;
+  rememberRequested: boolean;
+  password: string;
+  existingLedger: SyncLedgerState | null;
+}
 
 export function SyncSection(props: { compact: boolean }) {
   const loading = signal(true);
@@ -91,6 +104,8 @@ export function SyncSection(props: { compact: boolean }) {
   const ledger = signal<SyncLedgerState | null>(null);
   const ledgerError = signal("");
   const session = signal<SyncSession | null>(null);
+  const provisionalPolicy = signal<ProvisionalSyncPolicy | null>(null);
+  const policyConsent = signal(false);
   const remote = signal<RemoteSyncDatasetInspection | null>(null);
   const result = signal<SyncNowResult | null>(null);
   const busy = signal(false);
@@ -141,6 +156,10 @@ export function SyncSection(props: { compact: boolean }) {
     })();
     return () => {
       alive = false;
+      const provisional = provisionalPolicy();
+      if (provisional !== null) {
+        void closeSession(provisional.session.handle).catch(() => {});
+      }
     };
   });
 
@@ -148,6 +167,7 @@ export function SyncSection(props: { compact: boolean }) {
     if (loading()) return "loading";
     if (account() === null) return "disconnected";
     if (ledgerError() !== "") return "ledger_error";
+    if (provisionalPolicy() !== null) return "policy";
     if (ledger() !== null && session() !== null) return "ready";
     if (ledger() !== null) return "unlock";
     const observation = remote();
@@ -371,9 +391,87 @@ export function SyncSection(props: { compact: boolean }) {
     error.set("");
     notice.set("");
     try {
+      const typedPassword = password();
+      const needsPolicyAcceptance =
+        current === null || (current.acceptedDigest === null && current.policyAccepted !== true);
+      if (needsPolicyAcceptance) {
+        const provisionalSession = await unlockSyncSession({
+          salt,
+          password: typedPassword,
+          account: accountValue,
+        });
+        let keepSession = false;
+        try {
+          const provider = driveProvider(accountValue);
+          const entries = await provider.listFiles();
+          if (current === null && entries.length === 0) {
+            error.set("missing_dataset");
+            return;
+          }
+          let remotePolicy: boolean | null = null;
+          let firstFileId: string | null = null;
+          let firstHeadText: string | null = null;
+          for (const entry of entries) {
+            const headText =
+              observation?.status === "existing" &&
+              entry.id === observation.firstFileId &&
+              entry.version === observation.firstVersion
+                ? observation.firstHeadText
+                : new TextDecoder().decode(
+                    (await provider.readFile(entry.id, entry.version)).bytes,
+                  );
+            const plain = await openSync(
+              provisionalSession.handle,
+              accountValue,
+              entry.id,
+              headText,
+            );
+            const decoded = await decodeSyncHead(
+              new TextDecoder().decode(plain),
+              getIntegrationRegistry(),
+            );
+            if (remotePolicy === null) {
+              remotePolicy = decoded.includeCredentials;
+              firstFileId = entry.id;
+              firstHeadText = headText;
+            } else if (remotePolicy !== decoded.includeCredentials) {
+              error.set("policy_changed");
+              return;
+            }
+          }
+          if (
+            current !== null &&
+            remotePolicy !== null &&
+            remotePolicy !== current.includeCredentials
+          ) {
+            error.set("policy_changed");
+            return;
+          }
+          const acceptedPolicy = remotePolicy ?? current!.includeCredentials;
+          policyConsent.set(false);
+          provisionalPolicy.set({
+            session: provisionalSession,
+            salt: provisionalSession.salt,
+            includeCredentials: acceptedPolicy,
+            firstFileId,
+            firstHeadText,
+            rememberRequested: remember(),
+            password: typedPassword,
+            existingLedger: current,
+          });
+          password.set("");
+          keepSession = true;
+          return;
+        } finally {
+          if (!keepSession) {
+            await closeSession(provisionalSession.handle).catch(() => {});
+          }
+        }
+      }
+
       const options: Parameters<typeof unlockSyncSession>[0] = {
         salt,
-        password: password(),
+        password: typedPassword,
         account: accountValue,
       };
       if (remember()) {
@@ -385,26 +483,7 @@ export function SyncSection(props: { compact: boolean }) {
       }
       const unlocked = await unlockSyncSession(options);
       let nextLedger = current;
-      if (nextLedger === null) {
-        let includeCredentials = false;
-        if (observation?.status === "existing") {
-          const plain = await openSync(
-            unlocked.handle,
-            accountValue,
-            observation.firstFileId,
-            observation.firstHeadText,
-          );
-          includeCredentials = (
-            await decodeSyncHead(new TextDecoder().decode(plain), getIntegrationRegistry())
-          ).includeCredentials;
-        }
-        nextLedger = {
-          ...emptySyncLedger(accountValue),
-          writer: crypto.randomUUID(),
-          datasetSalt: unlocked.salt,
-          includeCredentials,
-        };
-      } else if (nextLedger.writer === null) {
+      if (nextLedger.writer === null) {
         nextLedger = { ...nextLedger, writer: crypto.randomUUID() };
       }
       await saveSyncLedger(accountValue, nextLedger);
@@ -414,6 +493,71 @@ export function SyncSection(props: { compact: boolean }) {
       const context = contextFor(accountValue, nextLedger, unlocked);
       if (context !== null) {
         const readyLedger = await confirmPendingBeforeSync(accountValue, nextLedger, unlocked);
+        if (readyLedger !== null) acceptOutcome(await syncNow(context, readyLedger));
+      }
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const declinePolicy = async () => {
+    const currentPolicy = provisionalPolicy();
+    if (currentPolicy === null || busy()) return;
+    busy.set(true);
+    try {
+      await closeSession(currentPolicy.session.handle).catch(() => {});
+    } finally {
+      provisionalPolicy.set(null);
+      policyConsent.set(false);
+      password.set("");
+      busy.set(false);
+    }
+  };
+
+  const acceptPolicy = async () => {
+    const accountValue = account();
+    const currentPolicy = provisionalPolicy();
+    if (accountValue === null || currentPolicy === null || !policyConsent() || busy()) return;
+    busy.set(true);
+    error.set("");
+    notice.set("");
+    try {
+      let activeSession = currentPolicy.session;
+      if (
+        currentPolicy.rememberRequested &&
+        currentPolicy.firstFileId !== null &&
+        currentPolicy.firstHeadText !== null
+      ) {
+        const rememberedSession = await unlockSyncSession({
+          salt: currentPolicy.salt,
+          password: currentPolicy.password,
+          account: accountValue,
+          fileId: currentPolicy.firstFileId,
+          head: currentPolicy.firstHeadText,
+          remember: true,
+        });
+        await closeSession(activeSession.handle).catch(() => {});
+        activeSession = rememberedSession;
+      }
+      const base = currentPolicy.existingLedger ?? emptySyncLedger(accountValue);
+      const nextLedger: SyncLedgerState = {
+        ...base,
+        writer: base.writer ?? crypto.randomUUID(),
+        datasetSalt: currentPolicy.salt,
+        includeCredentials: currentPolicy.includeCredentials,
+        policyAccepted: true,
+      };
+      await saveSyncLedger(accountValue, nextLedger);
+      provisionalPolicy.set(null);
+      policyConsent.set(false);
+      password.set("");
+      session.set(activeSession);
+      ledger.set(nextLedger);
+      const context = contextFor(accountValue, nextLedger, activeSession);
+      if (context !== null) {
+        const readyLedger = await confirmPendingBeforeSync(accountValue, nextLedger, activeSession);
         if (readyLedger !== null) acceptOutcome(await syncNow(context, readyLedger));
       }
     } catch (caught) {
@@ -443,6 +587,7 @@ export function SyncSection(props: { compact: boolean }) {
         writer: crypto.randomUUID(),
         datasetSalt: created.salt,
         includeCredentials: includeCredentials(),
+        policyAccepted: true,
       };
       await saveSyncLedger(accountValue, nextLedger);
       password.set("");
@@ -534,6 +679,7 @@ export function SyncSection(props: { compact: boolean }) {
         reviewed,
         chosenFileId,
         localDigest: current.localDigest,
+        consentConfirmed: !requiresReviewConsent(chosenFileId) || acceptReview(),
       });
       if (staged.status === "paused") {
         error.set(staged.reason);
@@ -640,6 +786,12 @@ export function SyncSection(props: { compact: boolean }) {
       return;
     }
     stopAutomaticSync();
+    const provisional = provisionalPolicy();
+    if (provisional !== null) {
+      await closeSession(provisional.session.handle).catch(() => {});
+      provisionalPolicy.set(null);
+      policyConsent.set(false);
+    }
     const salt = ledger()?.datasetSalt ?? null;
     busy.set(true);
     try {
@@ -681,6 +833,7 @@ export function SyncSection(props: { compact: boolean }) {
     if (code === "auto_sync_unavailable") return t("settings.sync.errors.autoSyncUnavailable");
     if (code === "auto_sync_failed") return t("settings.sync.errors.autoSyncFailed");
     if (code === "mixed_salts") return t("settings.sync.errors.mixedSalts");
+    if (code === "policy_changed") return t("settings.sync.errors.policyChanged");
     return t("settings.sync.errors.failed");
   };
 
@@ -746,6 +899,30 @@ export function SyncSection(props: { compact: boolean }) {
     if (preview.pendingCredentials > 0) {
       lines.push(t("settings.sync.pendingCredentials", { count: preview.pendingCredentials }));
     }
+    const credentialChanges = preview.credentialChanges;
+    if (
+      credentialChanges.additions +
+        credentialChanges.replacements +
+        credentialChanges.removals +
+        credentialChanges.missing >
+      0
+    ) {
+      lines.push(
+        t("settings.transfer.credentialChanges", {
+          additions: credentialChanges.additions,
+          replacements: credentialChanges.replacements,
+          removals: credentialChanges.removals,
+          missing: credentialChanges.missing,
+        }),
+      );
+      if (credentialChanges.destinations.length > 0) {
+        lines.push(
+          t("settings.sync.credentialReviewDestinations", {
+            destinations: credentialChanges.destinations.join(", "),
+          }),
+        );
+      }
+    }
     if (lines.length === 0) lines.push(t("settings.sync.noConfigurationChange"));
     return lines;
   };
@@ -757,7 +934,12 @@ export function SyncSection(props: { compact: boolean }) {
     if (current.decision.kind === "conflict") return true;
     const preview = current.previews[fileId];
     if (preview === null || preview === undefined) return false;
-    return preview.flags.length > 0 || preview.pendingCredentials > 0;
+    const changes = preview.credentialChanges;
+    return (
+      preview.flags.length > 0 ||
+      preview.pendingCredentials > 0 ||
+      changes.additions + changes.replacements + changes.removals + changes.missing > 0
+    );
   };
 
   const reviewedHeads = (): SyncHeadSummary[] => {
@@ -892,6 +1074,46 @@ export function SyncSection(props: { compact: boolean }) {
                 label={t("settings.sync.disconnect")}
                 disabled={busy()}
                 onPress={openDisconnect}
+              />
+            </View>
+          </View>
+        </If>
+        <If when={stage() === "policy"}>
+          <View
+            testID="settings-sync-policy-review"
+            class="gap-3 rounded-xl border border-border p-3"
+          >
+            <Text class="text-sm font-medium">{t("settings.sync.policyReviewTitle")}</Text>
+            <Text testID="settings-sync-policy-status" class="text-sm">
+              {provisionalPolicy()?.includeCredentials
+                ? t("settings.sync.credentialsIncluded")
+                : t("settings.sync.credentialsExcluded")}
+            </Text>
+            <Text class="text-xs text-muted-foreground">
+              {provisionalPolicy()?.includeCredentials
+                ? t("settings.sync.policyReviewIncluded")
+                : t("settings.sync.policyReviewExcluded")}
+            </Text>
+            <Switch
+              testID="settings-sync-policy-consent"
+              label={t("settings.sync.policyReviewConsent")}
+              checked={policyConsent()}
+              onChange={(checked: boolean) => policyConsent.set(checked)}
+            />
+            <View class="flex-row flex-wrap gap-2">
+              <Button
+                testID="settings-sync-policy-accept"
+                variant="primary"
+                label={t("settings.sync.acceptPolicy")}
+                disabled={busy() || !policyConsent()}
+                onPress={() => void acceptPolicy()}
+              />
+              <Button
+                testID="settings-sync-policy-decline"
+                variant="ghost"
+                label={t("settings.sync.declinePolicy")}
+                disabled={busy()}
+                onPress={() => void declinePolicy()}
               />
             </View>
           </View>

@@ -17,7 +17,17 @@ import {
 } from "../../../src/platform/configuration-crypto";
 import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
 import { IMAGE_HISTORY_STORAGE_KEY } from "../../../src/features/image-translation/history";
-import { CREDENTIAL_KEY_PREFIX } from "../../../src/features/models/store";
+import { PROVIDERS_STORAGE_KEY } from "../../../src/features/models/persistence";
+import { PRESETS_STORAGE_KEY } from "../../../src/features/presets/store";
+import { OCR_CHANNELS_STORAGE_KEY } from "../../../src/features/ocr/store";
+import {
+  CREDENTIAL_KEY_PREFIX,
+  getSavedChannelCredential,
+  loadModelsState,
+  MODELS_STORAGE_KEY,
+} from "../../../src/features/models/store";
+import { presetsStore } from "../../../src/features/presets/store";
+import { ocrChannels } from "../../../src/features/ocr/store";
 import { readConfiguration } from "../../../src/features/configuration/snapshot";
 import { readConfigurationJournalPayload } from "../../../src/features/configuration/recovery";
 import {
@@ -43,6 +53,7 @@ import {
   SYNC_ACCOUNT_STORAGE_KEY,
   SYNC_AUTO_STORAGE_KEY,
 } from "../../../src/features/sync/preferences";
+import { buildCredentialSummary } from "../../../src/features/sync/credential-summary";
 import {
   decodeSyncHead,
   encodeSyncHead,
@@ -1109,6 +1120,453 @@ test("sync engine: unreadable ledger preserves receipt, conflict retains resolut
     expect(cancelled.ledger.pendingTransferId).toBeNull();
     expect(cancelled.ledger.acceptedClock).toEqual({ [WRITER]: 2, [remoteWriter]: 1 });
   } finally {
+    await cleanupJournal();
+    await Storage.clear();
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+test("sync engine: keys-off flows forbid owner key reads, reuse captures when keys-on, and fail closed on unavailable keys or changed policy", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  let trapSecrets = true;
+  const accessedSecrets: string[] = [];
+  const isSecretKey = (key: string) =>
+    key.startsWith(CREDENTIAL_KEY_PREFIX) ||
+    key.startsWith("presets.v1.deeplKeys.") ||
+    key.startsWith("presets.v1.googleCloudKeys.") ||
+    key.startsWith("presets.v1.deeplxTokens.") ||
+    key.startsWith("secret.");
+  const originalGet = Storage.getItem;
+  Storage.getItem = async (key: string) => {
+    if (isSecretKey(key)) {
+      accessedSecrets.push(key);
+      if (trapSecrets) throw new Error(`forbidden secret read: ${key}`);
+    }
+    return originalGet.call(Storage, key);
+  };
+  try {
+    const seededStorage: Record<string, string> = {
+      [LANGUAGE_STORAGE_KEY]: "en",
+      [PROVIDERS_STORAGE_KEY]: JSON.stringify([
+        {
+          id: "ch-keep",
+          presetId: "openai",
+          displayName: "Keep Provider",
+          defaultApi: "openai-completions",
+          baseUrl: "https://keep.example.test/v1",
+          hasCredential: true,
+          enabled: true,
+          sortOrder: 0,
+          revision: 1,
+          insecureHttpConfirmedAt: null,
+          modelsLastSyncedAt: null,
+          modelsLastSyncError: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+        {
+          id: "ch-remove",
+          presetId: "openai",
+          displayName: "Remove Provider",
+          defaultApi: "openai-completions",
+          baseUrl: "https://remove.example.test/v1",
+          hasCredential: true,
+          enabled: true,
+          sortOrder: 1,
+          revision: 1,
+          insecureHttpConfirmedAt: null,
+          modelsLastSyncedAt: null,
+          modelsLastSyncError: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ]),
+      [MODELS_STORAGE_KEY]: JSON.stringify([]),
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: "p-dl",
+            name: "DeepL Preset",
+            enabled: true,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            engine: { kind: "deepl", credentialRef: "ref-dl", documentTranslationEnabled: false },
+          },
+        ],
+      }),
+      [OCR_CHANNELS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        order: ["baidu"],
+        channels: {
+          baidu: {
+            enabled: true,
+            configured: true,
+            config: { operation: "general" },
+            credentialRef: "ref-baidu",
+          },
+        },
+      }),
+      "models.v2.credentials.ch-keep": "sk-keep",
+      "models.v2.credentials.ch-remove": "sk-remove",
+      "presets.v1.deeplKeys.ref-dl": "dl-secret",
+      "secret.ocr.ref-baidu": JSON.stringify({ apiKey: "bk", secretKey: "bs" }),
+    };
+    for (const [key, value] of Object.entries(seededStorage)) {
+      await Storage.setItem(key, value);
+    }
+    await loadModelsState();
+    await presetsStore.load();
+    await ocrChannels.load();
+
+    const trappedReader = { getItem: (key: string) => Storage.getItem(key) };
+    const ctx: SyncEngineContext = {
+      account: ACCOUNT,
+      writer: WRITER,
+      sessionHandle: session.handle,
+      provider,
+      registry,
+      reader: trappedReader,
+      now: () => 1700000000000,
+    };
+    const local = await readConfiguration(trappedReader, registry);
+    expect(local.ok).toBe(true);
+    if (!local.ok) return;
+
+    // 1. First use with remote head (unchanged bindings, different language) triggers zero secret reads.
+    const remoteWriter = crypto.randomUUID();
+    const remoteKeepCfg = JSON.parse(JSON.stringify(local.value)) as typeof local.value;
+    remoteKeepCfg.general.language = "zh-CN";
+    const sealHead = async (fileId: string, head: SyncHead) =>
+      new TextEncoder().encode(
+        await sealSync(
+          session.handle,
+          ACCOUNT,
+          fileId,
+          new TextEncoder().encode(encodeSyncHead(head)),
+        ),
+      );
+    provider.files.set("remote-1", {
+      version: "1",
+      bytes: await sealHead("remote-1", {
+        version: 1,
+        writer: remoteWriter,
+        clock: { [remoteWriter]: 1 },
+        includeCredentials: false,
+        payload: { configuration: remoteKeepCfg },
+      }),
+    });
+    let offLedger: SyncLedgerState = {
+      ...newLedger(),
+      datasetSalt: session.salt,
+      includeCredentials: false,
+      policyAccepted: true,
+    };
+    const firstUse = await syncNow(ctx, offLedger);
+    expect(firstUse.status).toBe("first_use_existing");
+    expect(accessedSecrets).toEqual([]);
+
+    // 2. Ordinary remote review (with baseline accepted) + post-upload review + staging unchanged bindings: zero secret reads.
+    const acceptedDigest = syncPayloadDigest({ configuration: local.value });
+    offLedger = {
+      ...offLedger,
+      acceptedClock: { [WRITER]: 1 },
+      acceptedDigest,
+      knownHeads: [
+        {
+          fileId: "remote-1",
+          writer: remoteWriter,
+          version: "1",
+          clock: { [remoteWriter]: 1 },
+          includeCredentials: false,
+          payloadDigest: syncPayloadDigest({ configuration: remoteKeepCfg }),
+        },
+      ],
+    };
+    // Publish a local change when a remote concurrent update already exists -> post-upload review.
+    provider.files.set("remote-1", {
+      version: "2",
+      bytes: await sealHead("remote-1", {
+        version: 1,
+        writer: remoteWriter,
+        clock: { [WRITER]: 1, [remoteWriter]: 1 },
+        includeCredentials: false,
+        payload: { configuration: remoteKeepCfg },
+      }),
+    });
+    const postUpload = await syncNow(ctx, offLedger);
+    expect(postUpload.status).toBe("review_required");
+    if (postUpload.status !== "review_required") return;
+    expect(postUpload.previews["remote-1"]?.credentialChanges.removals).toBe(0);
+    expect(accessedSecrets).toEqual([]);
+
+    // Stage unchanged-binding remote replacement: STILL zero secret reads!
+    const stagedUnchanged = await stageSyncReplacement({
+      context: ctx,
+      ledger: postUpload.ledger,
+      reviewed: postUpload.reviewed,
+      chosenFileId: "remote-1",
+      localDigest: postUpload.localDigest,
+    });
+    expect(stagedUnchanged.status).toBe("staged");
+    expect(accessedSecrets).toEqual([]);
+    await cancelSyncReplacement(
+      stagedUnchanged.status === "staged" ? stagedUnchanged.ledger : offLedger,
+    );
+
+    // Also test post-upload review when publish succeeds immediately before an incoming successor triggers review:
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "zh-CN");
+    const editedCfg = await readConfiguration(trappedReader, registry);
+    expect(editedCfg.ok).toBe(true);
+    if (!editedCfg.ok) return;
+    const baseCfgOff = local.value;
+    provider.files.clear();
+    const initialMine: SyncHead = {
+      version: 1,
+      writer: WRITER,
+      clock: { [WRITER]: 1 },
+      includeCredentials: false,
+      payload: { configuration: baseCfgOff },
+    };
+    provider.files.set(FILE_ID, { version: "1", bytes: await sealHead(FILE_ID, initialMine) });
+    offLedger = {
+      ...newLedger(),
+      datasetSalt: session.salt,
+      ownedFileId: FILE_ID,
+      includeCredentials: false,
+      policyAccepted: true,
+      acceptedClock: { [WRITER]: 1 },
+      acceptedDigest: syncPayloadDigest({ configuration: baseCfgOff }),
+      knownHeads: [
+        {
+          fileId: FILE_ID,
+          writer: WRITER,
+          version: "1",
+          clock: { [WRITER]: 1 },
+          includeCredentials: false,
+          payloadDigest: syncPayloadDigest({ configuration: baseCfgOff }),
+        },
+      ],
+    };
+    let listCalls = 0;
+    const origList = provider.listFiles.bind(provider);
+    provider.listFiles = async () => {
+      listCalls += 1;
+      const entries = await origList();
+      if (listCalls === 2) {
+        const concurrentCfg = JSON.parse(JSON.stringify(baseCfgOff)) as typeof baseCfgOff;
+        concurrentCfg.general.appearance = "dark";
+        provider.files.set("remote-concurrent", {
+          version: "1",
+          bytes: await sealHead("remote-concurrent", {
+            version: 1,
+            writer: remoteWriter,
+            clock: { [WRITER]: 1, [remoteWriter]: 1 },
+            includeCredentials: false,
+            payload: { configuration: concurrentCfg },
+          }),
+        });
+        return origList();
+      }
+      return entries;
+    };
+    const publishedThenReview = await syncNow(ctx, offLedger);
+    expect(publishedThenReview.status).toBe("review_required");
+    expect(accessedSecrets).toEqual([]);
+    // Verify published Drive head contains zero credentials.
+    const uploadedPlain = await openSync(
+      session.handle,
+      ACCOUNT,
+      FILE_ID,
+      new TextDecoder().decode(provider.files.get(FILE_ID)!.bytes),
+    );
+    const decodedMine = await decodeSyncHead(new TextDecoder().decode(uploadedPlain), registry);
+    expect(decodedMine.includeCredentials).toBe(false);
+    expect(decodedMine.payload.credentials).toBeUndefined();
+
+    // 3. Disabled-policy restore removing ch-remove: warns from metadata only, blocks without consent,
+    //    and after consent reads ONLY ch-remove for rollback while leaving ch-keep/p-dl/baidu unread.
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    provider.listFiles = origList;
+    if (publishedThenReview.status !== "review_required") return;
+    const afterPublishLedger = publishedThenReview.ledger;
+    const removeRemoteCfg = JSON.parse(JSON.stringify(editedCfg.value)) as typeof editedCfg.value;
+    removeRemoteCfg.general.language = "en";
+    removeRemoteCfg.models.providers = removeRemoteCfg.models.providers.filter(
+      (p) => p.id !== "ch-remove",
+    );
+    provider.files.delete("remote-concurrent");
+    provider.files.set("remote-remove", {
+      version: "1",
+      bytes: await sealHead("remote-remove", {
+        version: 1,
+        writer: remoteWriter,
+        clock: { ...afterPublishLedger.acceptedClock, [remoteWriter]: 1 },
+        includeCredentials: false,
+        payload: { configuration: removeRemoteCfg },
+      }),
+    });
+    const syncedLocal = await readConfiguration(trappedReader, registry);
+    expect(syncedLocal.ok).toBe(true);
+    if (!syncedLocal.ok) return;
+    const cleanOffLedger: SyncLedgerState = {
+      ...afterPublishLedger,
+      acceptedDigest: syncPayloadDigest({ configuration: syncedLocal.value }),
+    };
+    const removalReview = await syncNow(ctx, cleanOffLedger);
+    expect(removalReview.status).toBe("review_required");
+    if (removalReview.status !== "review_required") return;
+    expect(removalReview.previews["remote-remove"]?.credentialChanges).toEqual({
+      additions: 0,
+      replacements: 0,
+      removals: 1,
+      missing: 0,
+      destinations: ["Remove Provider"],
+    });
+    expect(accessedSecrets).toEqual([]);
+
+    // Staging without consent pauses and never reads ch-remove.
+    const unconsented = await stageSyncReplacement({
+      context: ctx,
+      ledger: removalReview.ledger,
+      reviewed: removalReview.reviewed,
+      chosenFileId: "remote-remove",
+      localDigest: removalReview.localDigest,
+    });
+    expect(unconsented).toMatchObject({ status: "paused", reason: "consent_required" });
+    expect(accessedSecrets).toEqual([]);
+
+    // Allow reads ONLY for the affected ch-remove rollback key; keep ch-keep, p-dl, baidu trapped!
+    Storage.getItem = async (key: string) => {
+      if (isSecretKey(key)) {
+        accessedSecrets.push(key);
+        if (key !== "models.v2.credentials.ch-remove") {
+          throw new Error(`unrelated secret read: ${key}`);
+        }
+      }
+      return originalGet.call(Storage, key);
+    };
+    const consentedStage = await stageSyncReplacement({
+      context: ctx,
+      ledger: removalReview.ledger,
+      reviewed: removalReview.reviewed,
+      chosenFileId: "remote-remove",
+      localDigest: removalReview.localDigest,
+      consentConfirmed: true,
+    });
+    expect(consentedStage.status).toBe("staged");
+    expect(new Set(accessedSecrets)).toEqual(new Set(["models.v2.credentials.ch-remove"]));
+    if (consentedStage.status !== "staged") return;
+    await cancelSyncReplacement(consentedStage.ledger);
+
+    // 4. Changed remote policy pauses sync across comparison, staging and conflict resolution.
+    provider.files.set("remote-policy-flip", {
+      version: "1",
+      bytes: await sealHead("remote-policy-flip", {
+        version: 1,
+        writer: remoteWriter,
+        clock: { ...cleanOffLedger.acceptedClock, [remoteWriter]: 2 },
+        includeCredentials: true,
+        payload: { configuration: removeRemoteCfg, credentials: [] },
+      }),
+    });
+    expect(await syncNow(ctx, cleanOffLedger)).toMatchObject({
+      status: "paused",
+      reason: "policy_changed",
+    });
+
+    // 5. Keys-on fails closed (capture_failed) when a credential is unreadable and reuses capture without double-reading.
+    provider.files.clear();
+    trapSecrets = true;
+    Storage.getItem = async (key: string) => {
+      if (isSecretKey(key)) {
+        accessedSecrets.push(key);
+        if (trapSecrets) throw new Error(`forbidden secret read: ${key}`);
+      }
+      return originalGet.call(Storage, key);
+    };
+    const keysOnLedger: SyncLedgerState = {
+      ...newLedger(),
+      datasetSalt: session.salt,
+      includeCredentials: true,
+      policyAccepted: true,
+      acceptedClock: { [WRITER]: 1 },
+      acceptedDigest: syncPayloadDigest({ configuration: editedCfg.value, credentials: [] }),
+    };
+    expect(await syncNow(ctx, keysOnLedger)).toMatchObject({
+      status: "paused",
+      reason: "capture_failed",
+    });
+
+    trapSecrets = false;
+    accessedSecrets.length = 0;
+    Storage.getItem = async (key: string) => {
+      if (isSecretKey(key)) accessedSecrets.push(key);
+      return originalGet.call(Storage, key);
+    };
+    const localCreds = [
+      {
+        kind: "channel" as const,
+        capability: "ocr" as const,
+        id: "baidu",
+        fields: { apiKey: "bk", secretKey: "bs" },
+      },
+      { kind: "preset" as const, id: "p-dl", engine: "deepl" as const, value: "dl-secret" },
+      { kind: "provider" as const, id: "ch-keep", key: "sk-keep" },
+      { kind: "provider" as const, id: "ch-remove", key: "sk-remove" },
+    ];
+    const fullCaptureDigest = syncPayloadDigest({
+      configuration: syncedLocal.value,
+      credentials: localCreds,
+    });
+    const fullSummary = await buildCredentialSummary(syncedLocal.value, localCreds);
+    provider.files.set(FILE_ID, {
+      version: "1",
+      bytes: await sealHead(FILE_ID, {
+        version: 1,
+        writer: WRITER,
+        clock: { [WRITER]: 1 },
+        includeCredentials: true,
+        payload: { configuration: syncedLocal.value, credentials: localCreds },
+      }),
+    });
+    provider.files.set("remote-keys-on", {
+      version: "1",
+      bytes: await sealHead("remote-keys-on", {
+        version: 1,
+        writer: remoteWriter,
+        clock: { [WRITER]: 1, [remoteWriter]: 1 },
+        includeCredentials: true,
+        payload: { configuration: remoteKeepCfg, credentials: [] },
+      }),
+    });
+    const keysOnReview = await syncNow(ctx, {
+      ...keysOnLedger,
+      ownedFileId: FILE_ID,
+      acceptedDigest: fullCaptureDigest,
+      credentialSummary: fullSummary,
+      knownHeads: [
+        {
+          fileId: FILE_ID,
+          writer: WRITER,
+          version: "1",
+          clock: { [WRITER]: 1 },
+          includeCredentials: true,
+          payloadDigest: fullCaptureDigest,
+        },
+      ],
+    });
+    expect(keysOnReview.status).toBe("review_required");
+    // Exact 1 read per declared secret (reuses readConfigurationForExport capture in reviewPreviews):
+    expect(accessedSecrets.filter((k) => k === "models.v2.credentials.ch-keep")).toHaveLength(1);
+    expect(await getSavedChannelCredential("ch-keep")).toBe("sk-keep");
+  } finally {
+    Storage.getItem = originalGet;
     await cleanupJournal();
     await Storage.clear();
     await closeSession(session.handle);

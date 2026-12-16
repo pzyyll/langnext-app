@@ -3,10 +3,12 @@ import { openSync, sealSync } from "../../platform/configuration-crypto";
 import type { ConfigurationReader } from "../configuration/result";
 import type { ConfigurationV1 } from "../configuration/snapshot";
 import {
-  collectCredentials,
+  collectLocalCredentialBindings,
   readConfigurationForExport,
+  type LocalCredentialBinding,
   type PortableCredential,
 } from "../configuration/credentials";
+import type { ConfigurationPayload } from "../configuration/payload";
 import { previewReplacement, type ReplacementPreview } from "../configuration/replacement";
 import {
   ConfigurationReplacementError,
@@ -362,10 +364,37 @@ export type SyncNowResult =
   | { status: "paused"; reason: string; ledger: SyncLedgerState }
   | { status: "busy" };
 
+type ReviewCredentialInputs =
+  | {
+      ok: true;
+      localCredentials?: readonly PortableCredential[];
+      localBindings?: readonly LocalCredentialBinding[];
+    }
+  | { ok: false };
+
+async function reviewInputsForCapture(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+  capture: ConfigurationPayload,
+): Promise<ReviewCredentialInputs> {
+  if (ledger.includeCredentials) {
+    if (capture.credentials === undefined) return { ok: false };
+    return { ok: true, localCredentials: capture.credentials };
+  }
+  const bindings = await collectLocalCredentialBindings(
+    capture.configuration,
+    context.reader,
+    context.registry,
+  );
+  if (!bindings.ok) return { ok: false };
+  return { ok: true, localBindings: bindings.value };
+}
+
 function reviewPreviews(
+  context: SyncEngineContext,
   current: ConfigurationV1,
   observation: { heads: SyncHeadSummary[]; payloads: Record<string, SyncHead["payload"]> },
-  localCredentials?: readonly PortableCredential[],
+  reviewInputs: Extract<ReviewCredentialInputs, { ok: true }>,
 ): Record<string, ReplacementPreview | null> {
   const previews: Record<string, ReplacementPreview | null> = {};
   for (const head of observation.heads) {
@@ -379,7 +408,9 @@ function reviewPreviews(
         current,
         next: payload.configuration,
         credentials: payload.credentials,
-        localCredentials,
+        localCredentials: reviewInputs.localCredentials,
+        localBindings: reviewInputs.localBindings,
+        registry: context.registry,
       });
     } catch {
       previews[head.fileId] = null;
@@ -440,6 +471,7 @@ export async function resolveSyncConflict(
   const observed = await observeSyncHeads(context, ledger);
   if (!observed.ok) return syncPaused(observed.reason, ledger);
   if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
+  if (observed.policyChanged) return syncPaused("policy_changed", ledger);
   if (!sameReviewSet(observed.heads, reviewed)) return syncPaused("stale_review", ledger);
   let nextClock;
   try {
@@ -838,20 +870,14 @@ async function syncNowInner(
       await saveSyncLedger(context.account, adopted);
       return { status: "accepted_remote_clock", ledger: adopted };
     }
-    const localCredentialSnapshot = await collectCredentials(captured.value.configuration, {
-      include: true,
-      registry: context.registry,
-    });
+    const reviewInputs = await reviewInputsForCapture(context, ledger, captured.value);
+    if (!reviewInputs.ok) return syncPaused("capture_failed", ledger);
     return {
       status: "first_use_existing",
       ledger,
       heads: decision.heads,
       identicalToLocal: decision.identicalToLocal,
-      previews: reviewPreviews(
-        captured.value.configuration,
-        observed,
-        localCredentialSnapshot.ok ? localCredentialSnapshot.value : undefined,
-      ),
+      previews: reviewPreviews(context, captured.value.configuration, observed, reviewInputs),
       localDigest,
     };
   }
@@ -866,20 +892,14 @@ async function syncNowInner(
     return { status: "accepted_remote_clock", ledger: next };
   }
   if (decision.kind === "stage_remote" || decision.kind === "conflict") {
-    const localCredentials = await collectCredentials(captured.value.configuration, {
-      include: true,
-      registry: context.registry,
-    });
+    const reviewInputs = await reviewInputsForCapture(context, ledger, captured.value);
+    if (!reviewInputs.ok) return syncPaused("capture_failed", ledger);
     return {
       status: "review_required",
       ledger,
       decision,
       reviewed: observed.heads,
-      previews: reviewPreviews(
-        captured.value.configuration,
-        observed,
-        localCredentials.ok ? localCredentials.value : undefined,
-      ),
+      previews: reviewPreviews(context, captured.value.configuration, observed, reviewInputs),
       localDigest,
     };
   }
@@ -939,19 +959,18 @@ async function syncNowInner(
     policyChanged: afterObserved.policyChanged,
   });
   if (after.kind === "stage_remote" || after.kind === "conflict") {
-    const localCredentials = await collectCredentials(localAfter.value.configuration, {
-      include: true,
-      registry: context.registry,
-    });
+    const reviewInputs = await reviewInputsForCapture(context, ledger, localAfter.value);
+    if (!reviewInputs.ok) return syncPaused("capture_failed", ledger);
     return {
       status: "review_required",
       ledger,
       decision: after,
       reviewed: afterObserved.heads,
       previews: reviewPreviews(
+        context,
         localAfter.value.configuration,
         afterObserved,
-        localCredentials.ok ? localCredentials.value : undefined,
+        reviewInputs,
       ),
       localDigest: syncPayloadDigest(localAfter.value),
     };
@@ -1025,6 +1044,8 @@ export interface StageSyncReplacementInput {
   chosenFileId: string;
   /** Digest of the local configuration shown in this review; a later edit is stale. */
   localDigest?: string;
+  /** Separate user consent for adding, replacing, removing or clearing credential bindings. */
+  consentConfirmed?: boolean;
 }
 
 export type StageSyncReplacementResult =
@@ -1102,21 +1123,28 @@ export async function stageSyncReplacement(
   }
   const conflictResolution =
     ledger.acceptedDigest !== null && localDigest !== ledger.acceptedDigest;
-  const localCredentialSnapshot = await collectCredentials(local.value.configuration, {
-    include: true,
-    registry: context.registry,
-  });
-  const localCredentials = localCredentialSnapshot.ok ? localCredentialSnapshot.value : undefined;
+  const reviewInputs = await reviewInputsForCapture(context, ledger, local.value);
+  if (!reviewInputs.ok) return { status: "paused", reason: "capture_failed", ledger };
   let preview;
   try {
     preview = previewReplacement({
       current: local.value.configuration,
       next: chosenHead.payload.configuration,
       credentials: chosenHead.payload.credentials,
-      localCredentials,
+      localCredentials: reviewInputs.localCredentials,
+      localBindings: reviewInputs.localBindings,
+      registry: context.registry,
     });
   } catch {
     return { status: "paused", reason: "preview_failed", ledger };
+  }
+  const credentialChangeCount =
+    preview.credentialChanges.additions +
+    preview.credentialChanges.replacements +
+    preview.credentialChanges.removals +
+    preview.credentialChanges.missing;
+  if (credentialChangeCount > 0 && input.consentConfirmed !== true) {
+    return { status: "paused", reason: "consent_required", ledger };
   }
 
   const transactionId = crypto.randomUUID();
@@ -1140,7 +1168,8 @@ export async function stageSyncReplacement(
       reader: context.reader,
       registry: context.registry,
       credentials: chosenHead.payload.credentials,
-      localCredentials,
+      localCredentials: reviewInputs.localCredentials,
+      localBindings: reviewInputs.localBindings,
       approvalDigest: preview.digest,
       transactionId,
       origin: "sync",

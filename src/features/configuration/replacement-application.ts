@@ -1,7 +1,12 @@
 import { withConfigurationRead } from "../../framework/configuration-access";
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
 import { sha256Hex } from "../../platform/configuration-crypto";
-import { collectCredentials, type PortableCredential } from "./credentials";
+import {
+  collectCredentials,
+  collectLocalCredentialBindings,
+  type LocalCredentialBinding,
+  type PortableCredential,
+} from "./credentials";
 import { previewReplacement } from "./replacement";
 import {
   ConfigurationRecoveryError,
@@ -182,6 +187,8 @@ export interface StageConfigurationReplacementInput {
   credentials?: readonly PortableCredential[];
   /** Local credential snapshot read privately when the preview digest was built. */
   localCredentials?: readonly PortableCredential[];
+  /** Metadata-only local bindings checked when secrets must not be read. */
+  localBindings?: readonly LocalCredentialBinding[];
   /** The private digest returned with the reviewed preview. */
   approvalDigest?: string;
   now?: string;
@@ -214,6 +221,7 @@ export async function stageConfigurationReplacement(
       next: input.next,
       credentials: input.credentials,
       localCredentials: input.localCredentials,
+      localBindings: input.localBindings,
       registry: input.registry,
     }).digest;
     if (computed !== expectedDigest) throw new ConfigurationReplacementError("stale_preview");
@@ -234,6 +242,18 @@ export async function stageConfigurationReplacement(
         throw new ConfigurationReplacementError("credential_read_failed");
       }
       if (JSON.stringify(freshCredentials.value) !== JSON.stringify(input.localCredentials)) {
+        throw new ConfigurationReplacementError("stale_preview");
+      }
+    } else if (input.localBindings !== undefined) {
+      const freshBindings = await collectLocalCredentialBindings(
+        fresh.value,
+        input.reader,
+        input.registry,
+      );
+      if (!freshBindings.ok) {
+        throw new ConfigurationReplacementError("credential_read_failed");
+      }
+      if (JSON.stringify(freshBindings.value) !== JSON.stringify(input.localBindings)) {
         throw new ConfigurationReplacementError("stale_preview");
       }
     }

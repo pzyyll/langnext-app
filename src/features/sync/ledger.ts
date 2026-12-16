@@ -34,6 +34,8 @@ export interface SyncLedgerState {
   ownedFileId: string | null;
   datasetSalt: string | null;
   includeCredentials: boolean;
+  /** True after the user explicitly accepted this device's dataset credential policy. */
+  policyAccepted?: boolean;
   acceptedClock: Record<string, number>;
   acceptedDigest: string | null;
   knownHeads: SyncKnownHead[];
@@ -219,6 +221,7 @@ function validateLedger(value: unknown, account: string): SyncLedgerState {
     "lastConfirmedAt",
   ];
   const optionalKeys: string[] = [];
+  if (Object.hasOwn(value, "policyAccepted")) optionalKeys.push("policyAccepted");
   if (Object.hasOwn(value, "acknowledgedReceiptId")) optionalKeys.push("acknowledgedReceiptId");
   if (Object.hasOwn(value, "credentialSummary")) optionalKeys.push("credentialSummary");
   if (
@@ -227,6 +230,9 @@ function validateLedger(value: unknown, account: string): SyncLedgerState {
       value.credentialSummary !== null &&
       !isCredentialSummary(value.credentialSummary))
   ) {
+    throw new SyncLedgerError("ledger_invalid");
+  }
+  if (Object.hasOwn(value, "policyAccepted") && typeof value.policyAccepted !== "boolean") {
     throw new SyncLedgerError("ledger_invalid");
   }
   if (
@@ -307,6 +313,7 @@ export function emptySyncLedger(account: string): SyncLedgerState {
     ownedFileId: null,
     datasetSalt: null,
     includeCredentials: false,
+    policyAccepted: false,
     acceptedClock: {},
     acceptedDigest: null,
     knownHeads: [],

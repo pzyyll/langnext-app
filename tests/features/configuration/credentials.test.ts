@@ -16,6 +16,7 @@ import {
 import { removeRecovery } from "../../../src/platform/configuration-crypto";
 import {
   collectCredentials,
+  collectLocalCredentialBindings,
   credentialDestinationMatches,
   parsePortableCredentials,
   planBindings,
@@ -737,6 +738,103 @@ test("configuration credentials: plain destination changes, [] removals, explici
     expect(
       await ttsChannels.readCredential(ttsChannels.binding("azure")?.credentialRef ?? null),
     ).toBeNull();
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
+  }
+});
+
+test("configuration credentials: collectLocalCredentialBindings reads metadata only, fails closed, and detects binding shifts without secret access", async () => {
+  try {
+    const source = await seed();
+    const secretReads: string[] = [];
+    const strictReader = {
+      getItem: async (key: string) => {
+        if (
+          key.startsWith("models.v2.credentials.") ||
+          key.startsWith("presets.v1.deeplKeys.") ||
+          key.startsWith("presets.v1.googleCloudKeys.") ||
+          key.startsWith("presets.v1.deeplxTokens.") ||
+          key.startsWith("secret.")
+        ) {
+          secretReads.push(key);
+          throw new Error("secret read forbidden");
+        }
+        return Storage.getItem(key);
+      },
+    };
+    const bindings = await collectLocalCredentialBindings(source, strictReader, registry);
+    expect(bindings).toEqual({
+      ok: true,
+      value: [
+        { kind: "channel", capability: "ocr", id: "baidu", credentialRef: "baidu-ref" },
+        { kind: "channel", capability: "tts", id: "azure", credentialRef: "azure-ref" },
+        { kind: "preset", id: "p-deepl", engine: "deepl", credentialRef: "ref-deepl" },
+        { kind: "preset", id: "p-deeplx", engine: "deeplx", credentialRef: "ref-deeplx" },
+        { kind: "provider", id: "ch-openai" },
+      ],
+    });
+    expect(secretReads).toEqual([]);
+
+    // Unreadable metadata storage fails closed instead of returning an empty binding list.
+    const failingReader = {
+      getItem: async (key: string) => {
+        if (key === PRESETS_STORAGE_KEY) throw new Error("metadata disk error");
+        return Storage.getItem(key);
+      },
+    };
+    expect(await collectLocalCredentialBindings(source, failingReader, registry)).toEqual({
+      ok: false,
+      issue: { section: "presets", code: "read_failed" },
+    });
+
+    // Plain config keeping bindings unchanged previews zero removals and stages with zero secret reads.
+    if (!bindings.ok) return;
+    const sameBindingsNext = clone(source);
+    sameBindingsNext.general.language = "en";
+    const keepPreview = previewReplacement({
+      current: source,
+      next: sameBindingsNext,
+      localBindings: bindings.value,
+      registry,
+    });
+    expect(keepPreview.credentialChanges.removals).toBe(0);
+    const keepStaged = await stageConfigurationReplacement({
+      previous: source,
+      next: sameBindingsNext,
+      reader: strictReader,
+      registry,
+      localBindings: bindings.value,
+      approvalDigest: keepPreview.digest,
+      origin: "sync",
+      now: "2026-06-04T00:00:00.000Z",
+    });
+    expect(keepStaged.status).toBe("staged");
+    expect(secretReads).toEqual([]);
+
+    // Flipping a local hasCredential flag between preview and staging invalidates the review without secret reads.
+    const providers = JSON.parse((await Storage.getItem(PROVIDERS_STORAGE_KEY))!) as Array<
+      Record<string, unknown>
+    >;
+    providers[0]!.hasCredential = false;
+    await Storage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify(providers));
+    let staleErr: unknown = null;
+    try {
+      await stageConfigurationReplacement({
+        previous: source,
+        next: sameBindingsNext,
+        reader: strictReader,
+        registry,
+        localBindings: bindings.value,
+        approvalDigest: keepPreview.digest,
+        origin: "sync",
+        now: "2026-06-04T00:00:00.000Z",
+      });
+    } catch (caught) {
+      staleErr = caught;
+    }
+    expect(staleErr).toMatchObject({ code: "stale_preview" });
+    expect(secretReads).toEqual([]);
   } finally {
     await cleanupJournal();
     await Storage.clear();

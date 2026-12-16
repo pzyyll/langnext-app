@@ -1,14 +1,18 @@
 import { withConfigurationRead } from "../../framework/configuration-access";
-import type { ChannelCollection } from "../../framework/integrations/channel-collection";
+import {
+  parseChannelCollection,
+  type ChannelCollection,
+} from "../../framework/integrations/channel-collection";
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
 import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
-import { detectChannels } from "../language-detection/store";
-import { ocrChannels } from "../ocr/store";
-import { ttsChannels } from "../tts/store";
+import { detectChannels, DETECT_COLLECTION_STORAGE_KEY } from "../language-detection/store";
+import { ocrChannels, OCR_CHANNELS_STORAGE_KEY } from "../ocr/store";
+import { ttsChannels, TTS_CHANNELS_STORAGE_KEY } from "../tts/store";
 import { inspectBaseUrl } from "../models/connection";
+import { PROVIDERS_STORAGE_KEY, decodeStoredProviders } from "../models/persistence";
 import { getSavedChannelCredential } from "../models/store";
 import { resolveEffectiveApi } from "../models/model-helpers";
-import { presetsStore } from "../presets/store";
+import { PRESETS_STORAGE_KEY, presetsStore } from "../presets/store";
 import type { ConfigurationReader, ConfigurationResult } from "./result";
 import { configurationFailure } from "./result";
 import type { ConfigurationV1 } from "./snapshot";
@@ -39,6 +43,22 @@ export interface ChannelCredential {
 
 /** A credential owner is exactly one provider, preset engine destination or capability channel. */
 export type PortableCredential = ProviderCredential | PresetCredential | ChannelCredential;
+
+/** Metadata-only presence of a bound local secret; never reads or carries a secret value. */
+export type LocalCredentialBinding =
+  | { kind: "provider"; id: string }
+  | {
+      kind: "preset";
+      id: string;
+      engine: "deepl" | "google-cloud" | "deeplx";
+      credentialRef: string;
+    }
+  | { kind: "channel"; capability: CredentialCapability; id: string; credentialRef: string };
+
+export type BindingTarget =
+  | { kind: "provider"; id: string }
+  | { kind: "preset"; id: string; engine: "deepl" | "google-cloud" | "deeplx" }
+  | { kind: "channel"; capability: CredentialCapability; id: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -244,6 +264,137 @@ export async function collectCredentials(
   return { ok: true, value: sortPortableCredentials(result) };
 }
 
+function bindingKey(binding: LocalCredentialBinding): string {
+  if (binding.kind === "provider") return `provider\u0000\u0000${binding.id}`;
+  if (binding.kind === "preset") {
+    return `preset\u0000\u0000${binding.id}\u0000${binding.engine}`;
+  }
+  return `channel\u0000${binding.capability}\u0000${binding.id}`;
+}
+
+const CHANNEL_STORAGE_KEYS: Record<CredentialCapability, string> = {
+  detect: DETECT_COLLECTION_STORAGE_KEY,
+  ocr: OCR_CHANNELS_STORAGE_KEY,
+  tts: TTS_CHANNELS_STORAGE_KEY,
+};
+
+/**
+ * Collects local credential binding flags and reference IDs without reading any secret key or
+ * owner secret store. Fails closed if owner metadata cannot be read or decoded.
+ */
+export async function collectLocalCredentialBindings(
+  configuration: ConfigurationV1,
+  reader: ConfigurationReader,
+  registry: IntegrationRegistry,
+): Promise<ConfigurationResult<LocalCredentialBinding[]>> {
+  const bindings: LocalCredentialBinding[] = [];
+
+  if (configuration.models.providers.length > 0) {
+    let rawProviders: string | null;
+    try {
+      rawProviders = await reader.getItem(PROVIDERS_STORAGE_KEY);
+    } catch {
+      return configurationFailure("models", "read_failed");
+    }
+    let storedProviders;
+    try {
+      storedProviders = decodeStoredProviders(rawProviders);
+    } catch {
+      return configurationFailure("models", "malformed");
+    }
+    const storedById = new Map(storedProviders.map((item) => [item.id, item]));
+    for (const provider of configuration.models.providers) {
+      if (storedById.get(provider.id)?.hasCredential === true) {
+        bindings.push({ kind: "provider", id: provider.id });
+      }
+    }
+  }
+
+  const keyedPresets = configuration.presets.items.filter(
+    (preset) =>
+      preset.engine.kind === "deepl" ||
+      preset.engine.kind === "google-cloud" ||
+      preset.engine.kind === "deeplx",
+  );
+  if (keyedPresets.length > 0) {
+    let rawPresets: string | null;
+    try {
+      rawPresets = await reader.getItem(PRESETS_STORAGE_KEY);
+    } catch {
+      return configurationFailure("presets", "read_failed");
+    }
+    if (rawPresets !== null) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawPresets);
+      } catch {
+        return configurationFailure("presets", "malformed");
+      }
+      if (!isRecord(parsed) || parsed.version !== 1 || !Array.isArray(parsed.items)) {
+        return configurationFailure("presets", "malformed");
+      }
+      const storedPresets = new Map<string, Record<string, unknown>>();
+      for (const item of parsed.items) {
+        if (isRecord(item) && typeof item.id === "string") storedPresets.set(item.id, item);
+      }
+      for (const preset of keyedPresets) {
+        const engineKind = preset.engine.kind;
+        if (engineKind !== "deepl" && engineKind !== "google-cloud" && engineKind !== "deeplx") {
+          continue;
+        }
+        const stored = storedPresets.get(preset.id);
+        const engine = stored !== undefined && isRecord(stored.engine) ? stored.engine : null;
+        if (engine === null || engine.kind !== engineKind) continue;
+        if (typeof engine.credentialRef === "string" && engine.credentialRef.length > 0) {
+          bindings.push({
+            kind: "preset",
+            id: preset.id,
+            engine: engineKind,
+            credentialRef: engine.credentialRef,
+          });
+        }
+      }
+    }
+  }
+
+  for (const capability of ["detect", "ocr", "tts"] as const) {
+    const candidates = configuration.channels[capability].filter((item) => {
+      if (item.config === null) return false;
+      const definition = registry.findCapability(capability, item.id);
+      return definition !== null && definition.credential !== null;
+    });
+    if (candidates.length === 0) continue;
+    let rawCollection: string | null;
+    try {
+      rawCollection = await reader.getItem(CHANNEL_STORAGE_KEYS[capability]);
+    } catch {
+      return configurationFailure("channels", "read_failed");
+    }
+    if (rawCollection === null) continue;
+    const parsed = parseChannelCollection(rawCollection);
+    if (!parsed.ok) return configurationFailure("channels", "malformed");
+    for (const item of candidates) {
+      const stored = parsed.record.channels[item.id];
+      if (
+        stored !== undefined &&
+        stored.configured &&
+        typeof stored.credentialRef === "string" &&
+        stored.credentialRef.length > 0
+      ) {
+        bindings.push({
+          kind: "channel",
+          capability,
+          id: item.id,
+          credentialRef: stored.credentialRef,
+        });
+      }
+    }
+  }
+
+  bindings.sort((left, right) => compareCodeUnits(bindingKey(left), bindingKey(right)));
+  return { ok: true, value: bindings };
+}
+
 /**
  * Reads a snapshot and its opt-in credentials under one generation token, so a secret-only
  * edit also invalidates the bundle and never yields a mixed configuration plus credentials.
@@ -314,14 +465,38 @@ function presetDestination(configuration: ConfigurationV1, presetId: string): st
 function sameChannelDestination(
   previous: ConfigurationV1 | null,
   next: ConfigurationV1,
-  credential: ChannelCredential,
+  capability: CredentialCapability,
+  id: string,
 ): boolean {
   if (previous === null) return false;
-  const before = previous.channels[credential.capability].find((item) => item.id === credential.id);
-  const after = next.channels[credential.capability].find((item) => item.id === credential.id);
+  const before = previous.channels[capability].find((item) => item.id === id);
+  const after = next.channels[capability].find((item) => item.id === id);
   if (before === undefined || after === undefined) return false;
   if (before.config === null || after.config === null) return false;
   return JSON.stringify(before.config) === JSON.stringify(after.config);
+}
+
+/** Whether an owner's local destination in `previous` matches its destination in `next`. */
+export function bindingDestinationMatches(
+  previous: ConfigurationV1 | null,
+  next: ConfigurationV1,
+  target: BindingTarget,
+): boolean {
+  if (previous === null) return false;
+  if (target.kind === "provider") {
+    return (
+      providerDestination(previous, target.id) !== null &&
+      providerDestination(previous, target.id) === providerDestination(next, target.id)
+    );
+  }
+  if (target.kind === "preset") {
+    const before = presetDestination(previous, target.id);
+    const after = presetDestination(next, target.id);
+    if (before === null || after === null || before !== after) return false;
+    const preset = next.presets.items.find((item) => item.id === target.id);
+    return preset !== undefined && preset.engine.kind === target.engine;
+  }
+  return sameChannelDestination(previous, next, target.capability, target.id);
 }
 
 /** Whether an incoming credential names exactly an unchanged local destination. */
@@ -330,21 +505,7 @@ export function credentialDestinationMatches(
   next: ConfigurationV1,
   credential: PortableCredential,
 ): boolean {
-  if (previous === null) return false;
-  if (credential.kind === "provider") {
-    return (
-      providerDestination(previous, credential.id) !== null &&
-      providerDestination(previous, credential.id) === providerDestination(next, credential.id)
-    );
-  }
-  if (credential.kind === "preset") {
-    const before = presetDestination(previous, credential.id);
-    const after = presetDestination(next, credential.id);
-    if (before === null || after === null || before !== after) return false;
-    const preset = next.presets.items.find((item) => item.id === credential.id);
-    return preset !== undefined && preset.engine.kind === credential.engine;
-  }
-  return sameChannelDestination(previous, next, credential);
+  return bindingDestinationMatches(previous, next, credential);
 }
 
 export interface CredentialBindingPlan {

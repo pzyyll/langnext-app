@@ -193,6 +193,12 @@ settings:
     includeCredentialsNote: This choice is fixed when the dataset is created. Other devices must accept it.
     create: Create sync dataset
     unlock: Unlock sync
+    policyReviewTitle: Accept dataset credential policy
+    policyReviewIncluded: This sync dataset includes encrypted credentials for configured AI providers, translation presets, and channels. Accepting this policy only compares your settings; separate approval is required before uploading or changing keys.
+    policyReviewExcluded: This sync dataset excludes credentials. Accepting this policy only compares your portable settings without reading or uploading local keys.
+    policyReviewConsent: I accept this dataset's credential policy for this device
+    acceptPolicy: Accept and continue
+    declinePolicy: Decline
     checking: Checking Google Drive…
     existing: Encrypted sync data exists for this account. Enter its password to compare it.
     empty: No sync data exists for this account yet. Set a sync password to create it.
@@ -258,6 +264,7 @@ settings:
       autoSyncUnavailable: Keep the account unlocked and send a configuration once before enabling automatic sync.
       autoSyncFailed: The automatic sync preference could not be saved. Check available storage and try again.
       mixedSalts: Data from multiple sync datasets was found.
+      policyChanged: The dataset credential policy does not match this device's accepted policy.
       failed: Could not complete sync. Check the connection and try again.
   capabilities:
     addChannel: Add Channel

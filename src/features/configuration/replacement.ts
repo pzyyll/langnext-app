@@ -1,7 +1,14 @@
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
 import { sha256Hex } from "../../platform/configuration-crypto";
 import type { ConfigurationV1 } from "./snapshot";
-import { credentialDestinationMatches, planBindings, type PortableCredential } from "./credentials";
+import {
+  bindingDestinationMatches,
+  credentialDestinationMatches,
+  planBindings,
+  type BindingTarget,
+  type LocalCredentialBinding,
+  type PortableCredential,
+} from "./credentials";
 
 /** A preview flag names a consequence that can affect where data is sent. */
 export type ReplacementFlag =
@@ -70,6 +77,8 @@ export interface PreviewReplacementOptions {
   localExclusions?: number;
   /** Local credential values read privately for comparison; never included in the preview. */
   localCredentials?: readonly PortableCredential[];
+  /** Metadata-only local bindings used when secret values must not be read. */
+  localBindings?: readonly LocalCredentialBinding[];
   registry?: IntegrationRegistry;
 }
 
@@ -250,7 +259,7 @@ function sameCredentialValue(left: PortableCredential, right: PortableCredential
   return false;
 }
 
-function credentialOwnerKey(credential: PortableCredential): string {
+function credentialOwnerKey(credential: BindingTarget): string {
   if (credential.kind === "provider") return `provider:${credential.id}`;
   if (credential.kind === "preset") return `preset:${credential.id}:${credential.engine}`;
   return `channel:${credential.capability}:${credential.id}`;
@@ -286,6 +295,7 @@ function credentialChangeCounts(
   next: ConfigurationV1,
   credentials: readonly PortableCredential[] | undefined,
   localCredentials: readonly PortableCredential[] | undefined,
+  localBindings: readonly LocalCredentialBinding[] | undefined,
   registry?: IntegrationRegistry,
 ): CredentialChangeCounts {
   const counts: CredentialChangeCounts = {
@@ -302,10 +312,20 @@ function credentialChangeCounts(
   const currentOwners = credentialOwners(current, registry);
   const nextOwners = credentialOwners(next, registry);
   if (credentials === undefined) {
-    for (const [key, credential] of local) {
-      if (!nextOwners.has(key) || !credentialDestinationMatches(current, next, credential)) {
-        counts.removals += 1;
-        changed.add(key);
+    if (localCredentials !== undefined) {
+      for (const [key, credential] of local) {
+        if (!nextOwners.has(key) || !credentialDestinationMatches(current, next, credential)) {
+          counts.removals += 1;
+          changed.add(key);
+        }
+      }
+    } else if (localBindings !== undefined) {
+      for (const binding of localBindings) {
+        const key = credentialOwnerKey(binding);
+        if (!nextOwners.has(key) || !bindingDestinationMatches(current, next, binding)) {
+          counts.removals += 1;
+          changed.add(key);
+        }
       }
     }
   } else {
@@ -353,16 +373,26 @@ function canonicalPreviewDigest(
   next: ConfigurationV1,
   credentials: readonly PortableCredential[] | undefined,
   localCredentials: readonly PortableCredential[] | undefined,
+  localBindings: readonly LocalCredentialBinding[] | undefined,
 ): string {
   // Omitted credentials preserve matching local bindings; an explicit empty set clears them.
-  // The local credential snapshot is hashed, not returned, so a key-only edit stales approval.
-  const canonical = JSON.stringify({
-    current,
-    next,
-    credentials: credentials ?? null,
-    localCredentials: localCredentials ?? null,
-  });
-  return sha256Hex(canonical);
+  // The local credential or metadata snapshot is hashed, never returned, so edits stale approval.
+  const payload =
+    localBindings === undefined
+      ? {
+          current,
+          next,
+          credentials: credentials ?? null,
+          localCredentials: localCredentials ?? null,
+        }
+      : {
+          current,
+          next,
+          credentials: credentials ?? null,
+          localCredentials: localCredentials ?? null,
+          localBindings,
+        };
+  return sha256Hex(JSON.stringify(payload));
 }
 
 /**
@@ -386,6 +416,7 @@ export function previewReplacement(options: PreviewReplacementOptions): Replacem
     next,
     credentials,
     options.localCredentials,
+    options.localBindings,
     options.registry,
   );
   const hasCredentialEffect =
@@ -395,7 +426,13 @@ export function previewReplacement(options: PreviewReplacementOptions): Replacem
       credentialChanges.missing >
     0;
   if (credentials !== undefined || hasCredentialEffect) flags.push("credential_change");
-  const digest = canonicalPreviewDigest(current, next, credentials, options.localCredentials);
+  const digest = canonicalPreviewDigest(
+    current,
+    next,
+    credentials,
+    options.localCredentials,
+    options.localBindings,
+  );
   return {
     counts,
     pendingCredentials: bindings.replacements.length,
