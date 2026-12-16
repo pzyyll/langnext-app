@@ -346,7 +346,10 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
 
     // 1. Clean live edit auto-publishes once via debounced comparison.
     await selectLanguage("zh-CN");
-    await waitUntil(() => provider.writes === 1);
+    await waitUntil(
+      async () =>
+        provider.writes === 1 && (await loadSyncLedger(account))?.acceptedClock?.[writer] === 2,
+    );
     expect((await loadSyncLedger(account))?.acceptedClock).toEqual({ [writer]: 2 });
 
     // 2. Manual sync advances disk ledger externally; automatic sync reloads latest ledger inside lock.
