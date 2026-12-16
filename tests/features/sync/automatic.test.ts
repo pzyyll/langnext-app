@@ -28,6 +28,7 @@ import { readConfiguration } from "../../../src/features/configuration/snapshot"
 import { LANGUAGE_STORAGE_KEY, selectLanguage } from "../../../src/features/settings/language";
 import {
   notifyAutomaticSyncForeground,
+  resumeAutomaticSync,
   startAutomaticSync,
   stopAutomaticSync,
 } from "../../../src/features/sync/automatic";
@@ -42,6 +43,7 @@ import {
 } from "../../../src/features/sync/ledger";
 import {
   SYNC_ACCOUNT_STORAGE_KEY,
+  SYNC_AUTO_ACCOUNT_STORAGE_KEY,
   SYNC_AUTO_STORAGE_KEY,
 } from "../../../src/features/sync/preferences";
 import {
@@ -119,6 +121,7 @@ test("automatic sync: unexplained startup diff against accepted baseline pauses 
     "settings.language": "zh-CN",
     [SYNC_ACCOUNT_STORAGE_KEY]: account,
     [SYNC_AUTO_STORAGE_KEY]: "true",
+    [SYNC_AUTO_ACCOUNT_STORAGE_KEY]: account,
   };
 
   await clearSyncLedger(account);
@@ -285,6 +288,7 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
     await Storage.setItem(MODELS_STORAGE_KEY, JSON.stringify([]));
     await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, account);
     await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "true");
+    await Storage.setItem(SYNC_AUTO_ACCOUNT_STORAGE_KEY, account);
     await loadModelsState();
     await presetsStore.load();
     await ocrChannels.load();
@@ -592,6 +596,7 @@ test("automatic sync: key-only edits make zero requests when keys are off and pa
     });
     await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, account);
     await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "true");
+    await Storage.setItem(SYNC_AUTO_ACCOUNT_STORAGE_KEY, account);
     await clearSyncLedger(account);
     await saveSyncLedger(account, {
       ...emptySyncLedger(account),
@@ -698,6 +703,196 @@ test("automatic sync: key-only edits make zero requests when keys are off and pa
     expect(provider.listCalls).toBe(listBeforeKeysOnRotate + 1);
   } finally {
     stopAutomaticSync();
+    await cleanupJournal();
+    await Storage.clear();
+    await closeSession(session.handle).catch(() => {});
+    await clearSyncLedger(account);
+  }
+});
+
+test("automatic sync: account-scoped gating, in-flight cancellation preserving uploadIntent, and manual resume", async () => {
+  stopAutomaticSync();
+  await cleanupJournal();
+  await Storage.clear();
+  const account = `auto-life-${crypto.randomUUID()}`;
+  const otherAccount = `auto-other-${crypto.randomUUID()}`;
+  const writer = crypto.randomUUID();
+  const session = await createSyncSession("auto-life-pass");
+  const provider = new MemoryAutoProvider(account);
+  const registry = getIntegrationRegistry();
+  const reader = { getItem: (key: string) => Storage.getItem(key) };
+
+  try {
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    await Storage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify([]));
+    await Storage.setItem(MODELS_STORAGE_KEY, JSON.stringify([]));
+    await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, account);
+    await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "true");
+    await Storage.setItem(SYNC_AUTO_ACCOUNT_STORAGE_KEY, otherAccount);
+    await loadModelsState();
+    await presetsStore.load();
+    await ocrChannels.load();
+
+    const baseCfg = await readConfiguration(reader, registry);
+    expect(baseCfg.ok).toBe(true);
+    if (!baseCfg.ok) return;
+
+    const head1: SyncHead = {
+      version: 1,
+      writer,
+      clock: { [writer]: 1 },
+      includeCredentials: false,
+      payload: { configuration: baseCfg.value },
+    };
+    const head1Summary = summarizeSyncHead("owned-life", head1);
+    provider.files.set("owned-life", {
+      version: "1",
+      bytes: new TextEncoder().encode(
+        await sealSync(
+          session.handle,
+          account,
+          "owned-life",
+          new TextEncoder().encode(encodeSyncHead(head1)),
+        ),
+      ),
+    });
+
+    await clearSyncLedger(account);
+    await saveSyncLedger(account, {
+      ...emptySyncLedger(account),
+      writer,
+      ownedFileId: "owned-life",
+      datasetSalt: session.salt,
+      includeCredentials: false,
+      policyAccepted: true,
+      acceptedClock: { [writer]: 1 },
+      acceptedDigest: head1Summary.payloadDigest,
+      knownHeads: [{ ...head1Summary, version: "1" }],
+      lastConfirmedAt: 1700000000000,
+    });
+
+    // 1. Account mismatch in auto-sync binding refuses to start.
+    expect(
+      await startAutomaticSync(session, {
+        debounceMs: 10,
+        providerFactory: () => provider,
+        refresh: async () => {},
+        reader,
+      }),
+    ).toBe(false);
+    expect(provider.listCalls).toBe(0);
+
+    // 2. Stopping while startAutomaticSync is awaiting refresh cancels start without polling.
+    await Storage.setItem(SYNC_AUTO_ACCOUNT_STORAGE_KEY, account);
+    let startSignal: AbortSignal | undefined;
+    let releaseRefresh!: () => void;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const pendingStart = startAutomaticSync(session, {
+      debounceMs: 10,
+      providerFactory: () => provider,
+      refresh: async (_acc, signal) => {
+        startSignal = signal;
+        await refreshGate;
+      },
+      reader,
+    });
+    await waitUntil(() => startSignal !== undefined);
+    stopAutomaticSync();
+    expect(startSignal?.aborted).toBe(true);
+    releaseRefresh();
+    expect(await pendingStart).toBe(false);
+    expect(provider.listCalls).toBe(0);
+
+    // 3. Aborting mid-upload via stopAutomaticSync cancels HTTP signal and leaves uploadIntent intact.
+    let activeSignal: AbortSignal | undefined;
+    let uploadSignal: AbortSignal | undefined;
+    const cancellingProvider: SyncProvider = {
+      account,
+      listFiles: () => provider.listFiles(),
+      reserveFileId: () => provider.reserveFileId(),
+      readFile: (id, ver) => provider.readFile(id, ver),
+      createFile: (id, bytes) => provider.createFile(id, bytes),
+      updateFile: async (fileId) => {
+        uploadSignal = activeSignal;
+        await new Promise<void>((resolve) => {
+          if (uploadSignal?.aborted) {
+            resolve();
+            return;
+          }
+          uploadSignal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return { status: "uncertain", fileId, reason: "aborted" };
+      },
+    };
+    expect(
+      await startAutomaticSync(session, {
+        debounceMs: 10,
+        providerFactory: (_acc, signal) => {
+          activeSignal = signal;
+          return cancellingProvider;
+        },
+        refresh: async () => {},
+        reader,
+      }),
+    ).toBe(true);
+    await waitUntil(() => provider.listCalls >= 1);
+
+    await selectLanguage("zh-CN");
+    await waitUntil(() => uploadSignal !== undefined);
+    expect((await loadSyncLedger(account))?.uploadIntent).not.toBeNull();
+    stopAutomaticSync();
+    expect(uploadSignal?.aborted).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect((await loadSyncLedger(account))?.uploadIntent).not.toBeNull();
+
+    // Recover uncertain upload manually so clean baseline is restored (update File to match).
+    const recoveredLedger = (await loadSyncLedger(account))!;
+    const intent = recoveredLedger.uploadIntent!;
+    provider.files.set(intent.fileId, {
+      version: "2",
+      bytes: new TextEncoder().encode(intent.bytes),
+    });
+    const manualRecovered = await syncNow(
+      {
+        account,
+        writer,
+        sessionHandle: session.handle,
+        provider,
+        registry,
+        reader,
+        now: () => 1700000005000,
+      },
+      recoveredLedger,
+    );
+    expect(manualRecovered.status).toBe("up_to_date");
+
+    // 4. Paused scheduler resumes after manual reconciliation and resumeAutomaticSync().
+    const failedWrite = beginConfigurationWrite("models");
+    failedWrite.fail();
+    expect(
+      await startAutomaticSync(session, {
+        debounceMs: 10,
+        providerFactory: () => provider,
+        refresh: async () => {},
+        reader,
+      }),
+    ).toBe(true);
+    const listAtPausedStart = provider.listCalls;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(provider.listCalls).toBe(listAtPausedStart);
+
+    // Fix owner review and invoke resumeAutomaticSync() -> scheduler runs startup check and resumes live syncs.
+    acknowledgeConfigurationReview("models");
+    resumeAutomaticSync();
+    await waitUntil(() => provider.listCalls > listAtPausedStart);
+
+    await selectLanguage("en");
+    await waitUntil(async () => (await loadSyncLedger(account))?.acceptedClock?.[writer] === 3);
+  } finally {
+    stopAutomaticSync();
+    acknowledgeConfigurationReview("models");
     await cleanupJournal();
     await Storage.clear();
     await closeSession(session.handle).catch(() => {});

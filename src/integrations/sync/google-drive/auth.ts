@@ -55,6 +55,8 @@ export interface DriveAuthDeps {
   secureRemove(account: string): void;
   secureAvailable(): boolean;
   now(): number;
+  /** Optional cancellation signal propagated into OAuth callbacks and token requests. */
+  signal?: AbortSignal;
 }
 
 export function defaultDriveAuthDeps(): DriveAuthDeps {
@@ -91,8 +93,52 @@ interface TokenResponse {
 let activeAccount: string | null = null;
 const sessions = new Map<string, DriveSession>();
 const refreshing = new Map<string, Promise<DriveSession>>();
+const refreshControllers = new Map<string, AbortController>();
 const epochs = new Map<string, number>();
 const paused = new Set<string>();
+
+function linkSignal(
+  timeoutMs: number,
+  externalSignal?: AbortSignal,
+): { signal: AbortSignal; controller: AbortController; cleanup(): void } {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(externalSignal?.reason), timeoutMs);
+  const onAbort = () => controller.abort(externalSignal?.reason);
+  if (externalSignal?.aborted) {
+    controller.abort(externalSignal.reason);
+  } else {
+    externalSignal?.addEventListener("abort", onAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    controller,
+    cleanup: () => {
+      clearTimeout(timeout);
+      externalSignal?.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
+function raceWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (signal === undefined) return promise;
+  if (signal.aborted) return Promise.reject(new GoogleDriveAuthError("cancelled"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new GoogleDriveAuthError("cancelled"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
 
 function base64Url(bytes: Uint8Array): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -153,21 +199,20 @@ async function sendForm(
   fields: Record<string, string>,
 ): Promise<HttpResponseLike | null> {
   const send = tokenHttp(deps, logLabel);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const { signal, cleanup } = linkSignal(30_000, deps.signal);
   try {
     return await send(url, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: formBody(fields),
       redirect: "manual",
-      signal: controller.signal,
+      signal,
       logLabel,
     });
   } catch {
     return null;
   } finally {
-    clearTimeout(timeout);
+    cleanup();
   }
 }
 
@@ -203,22 +248,22 @@ function readTokenJson(json: Record<string, unknown>): TokenResponse | null {
 
 async function authorizedAccount(accessToken: string, deps: DriveAuthDeps): Promise<string> {
   const send = tokenHttp(deps, "google-drive/about");
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const { signal, cleanup } = linkSignal(30_000, deps.signal);
   let response: HttpResponseLike | null = null;
   try {
     response = await send(GOOGLE_DRIVE_ABOUT_URL, {
       method: "GET",
       headers: { authorization: `Bearer ${accessToken}` },
       redirect: "manual",
-      signal: controller.signal,
+      signal,
       logLabel: "google-drive/about",
     });
   } catch {
     response = null;
   } finally {
-    clearTimeout(timeout);
+    cleanup();
   }
+  if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
   if (response === null || !response.ok || response.status !== 200) {
     throw new GoogleDriveAuthError("identity_failed");
   }
@@ -250,6 +295,7 @@ function callbackError(status: string): GoogleDriveAuthError {
 export async function connectDrive(
   deps: DriveAuthDeps = defaultDriveAuthDeps(),
 ): Promise<{ account: string }> {
+  if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
   const clientId = deps.clientId();
   if (clientId === null || clientId.trim().length === 0) {
     throw new GoogleDriveAuthError("not_configured");
@@ -263,6 +309,10 @@ export async function connectDrive(
     callback = await deps.startCallback(state);
   } catch {
     throw new GoogleDriveAuthError("callback_unavailable");
+  }
+  if (deps.signal?.aborted) {
+    await deps.cancelCallback(callback.handle).catch(() => {});
+    throw new GoogleDriveAuthError("cancelled");
   }
   const authorize = new URL(GOOGLE_OAUTH_AUTHORIZE_URL);
   authorize.searchParams.set("client_id", clientId);
@@ -280,13 +330,24 @@ export async function connectDrive(
     await deps.cancelCallback(callback.handle);
     throw new GoogleDriveAuthError("callback_unavailable");
   }
+  const onAbortCallback = () => {
+    void deps.cancelCallback(callback.handle).catch(() => {});
+  };
+  deps.signal?.addEventListener("abort", onAbortCallback, { once: true });
   let outcome: { status: string; code?: string | null };
   try {
-    outcome = await deps.waitCallback(callback.handle, CALLBACK_WAIT_MS);
-  } catch {
-    await deps.cancelCallback(callback.handle);
+    outcome = await raceWithSignal(
+      deps.waitCallback(callback.handle, CALLBACK_WAIT_MS),
+      deps.signal,
+    );
+  } catch (caught) {
+    await deps.cancelCallback(callback.handle).catch(() => {});
+    if (caught instanceof GoogleDriveAuthError) throw caught;
     throw new GoogleDriveAuthError("callback_unavailable");
+  } finally {
+    deps.signal?.removeEventListener("abort", onAbortCallback);
   }
+  if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
   if (outcome.status !== "ok") throw callbackError(outcome.status);
   const code = outcome.code ?? null;
   if (code === null || code.length === 0) throw new GoogleDriveAuthError("exchange_failed");
@@ -298,6 +359,7 @@ export async function connectDrive(
     grant_type: "authorization_code",
     code_verifier: verifier,
   });
+  if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
   if (tokenResponse === null || !tokenResponse.ok)
     throw new GoogleDriveAuthError("exchange_failed");
   const tokenJson = await readJson(tokenResponse);
@@ -306,6 +368,7 @@ export async function connectDrive(
   if (!includesDriveScope(tokens.scope)) throw new GoogleDriveAuthError("missing_scope");
   if (tokens.refreshToken === null) throw new GoogleDriveAuthError("missing_refresh_token");
   const account = await authorizedAccount(tokens.accessToken, deps);
+  if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
   if (activeAccount !== null && activeAccount !== account) {
     throw new GoogleDriveAuthError("account_mismatch");
   }
@@ -329,27 +392,39 @@ export async function refreshDrive(
   account: string,
   deps: DriveAuthDeps = defaultDriveAuthDeps(),
 ): Promise<DriveSession> {
+  if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
   const existing = sessions.get(account);
   if (existing !== undefined && existing.expiresAt > deps.now() + 30_000) return existing;
   const pending = refreshing.get(account);
-  if (pending !== undefined) return pending;
+  if (pending !== undefined) return raceWithSignal(pending, deps.signal);
   if (paused.has(account)) throw new GoogleDriveAuthError("reconnect_required");
   const refreshToken = deps.secureGet(account);
   if (refreshToken === null) throw new GoogleDriveAuthError("reconnect_required");
   const clientId = deps.clientId();
   if (clientId === null) throw new GoogleDriveAuthError("not_configured");
   const epoch = epochs.get(account) ?? 0;
+  const ownController = new AbortController();
+  const onExternalAbort = () => ownController.abort(deps.signal?.reason);
+  deps.signal?.addEventListener("abort", onExternalAbort, { once: true });
+  refreshControllers.set(account, ownController);
   const promise = (async () => {
-    const response = await sendForm(deps, "google-oauth/refresh", GOOGLE_OAUTH_TOKEN_URL, {
-      client_id: clientId,
-      grant_type: "refresh_token",
-      refresh_token: refreshToken,
-    });
+    const response = await sendForm(
+      { ...deps, signal: ownController.signal },
+      "google-oauth/refresh",
+      GOOGLE_OAUTH_TOKEN_URL,
+      {
+        client_id: clientId,
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+      },
+    );
     const json = await readJson(response);
     if (response !== null && json?.error === "invalid_grant") {
       paused.add(account);
       throw new GoogleDriveAuthError("invalid_grant");
     }
+    if ((epochs.get(account) ?? 0) !== epoch) throw new GoogleDriveAuthError("disconnected");
+    if (ownController.signal.aborted) throw new GoogleDriveAuthError("cancelled");
     if (response === null || !response.ok) throw new GoogleDriveAuthError("refresh_failed");
     const tokens = json === null ? null : readTokenJson(json);
     if (tokens === null) throw new GoogleDriveAuthError("refresh_failed");
@@ -369,8 +444,10 @@ export async function refreshDrive(
   })();
   refreshing.set(account, promise);
   try {
-    return await promise;
+    return await raceWithSignal(promise, deps.signal);
   } finally {
+    deps.signal?.removeEventListener("abort", onExternalAbort);
+    if (refreshControllers.get(account) === ownController) refreshControllers.delete(account);
     if (refreshing.get(account) === promise) refreshing.delete(account);
   }
 }
@@ -383,7 +460,7 @@ export interface DisconnectDriveOptions {
 
 /**
  * Removes local authorization. Explicit revocation is a separate opt-in call. An in-flight
- * refresh cannot re-adopt the account after this epoch bump.
+ * refresh is cancelled immediately and cannot re-adopt the account after this epoch bump.
  */
 export async function disconnectDrive(
   account: string,
@@ -391,6 +468,8 @@ export async function disconnectDrive(
 ): Promise<void> {
   const deps = options.deps ?? defaultDriveAuthDeps();
   epochs.set(account, (epochs.get(account) ?? 0) + 1);
+  refreshControllers.get(account)?.abort();
+  refreshControllers.delete(account);
   sessions.delete(account);
   refreshing.delete(account);
   paused.delete(account);

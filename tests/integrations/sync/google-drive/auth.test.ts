@@ -288,3 +288,69 @@ test("google auth: disconnect invalidates a late refresh and revoke is a separat
 function depeek(deps: DriveAuthDeps): string | null {
   return deps.secureGet("permission-123");
 }
+
+test("google auth: AbortSignal cancels in-flight connectDrive and refreshDrive cleanly", async () => {
+  const connectController = new AbortController();
+  let cancelledHandle: number | null = null;
+  let tokenCalled = false;
+  const connectDeps = baseDeps({
+    signal: connectController.signal,
+    waitCallback: async () => {
+      connectController.abort();
+      return { status: "ok", code: "late-code" };
+    },
+    cancelCallback: async (handle) => {
+      cancelledHandle = handle;
+      return true;
+    },
+    fetchImpl: async () => {
+      tokenCalled = true;
+      return response(200, {});
+    },
+  });
+  await expect(connectDrive(connectDeps)).rejects.toMatchObject({ code: "cancelled" });
+  expect(cancelledHandle).toBe(1);
+  expect(tokenCalled).toBe(false);
+
+  let now = 1000;
+  let observedSignal: AbortSignal | undefined;
+  const setupDeps = baseDeps({
+    now: () => now,
+    fetchImpl: async (url, init) => {
+      if (url === GOOGLE_DRIVE_ABOUT_URL) {
+        return response(200, { user: { permissionId: "permission-abort" } });
+      }
+      const form = new URLSearchParams(init.body as string);
+      if (form.get("grant_type") === "authorization_code") {
+        return response(200, {
+          access_token: "at-init",
+          expires_in: 3600,
+          refresh_token: "rt-init",
+          scope: GOOGLE_DRIVE_SCOPE,
+        });
+      }
+      observedSignal = init.signal;
+      return await new Promise<HttpResponseLike>((_resolve, reject) => {
+        init.signal.addEventListener(
+          "abort",
+          () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          },
+          { once: true },
+        );
+      });
+    },
+  });
+  await connectDrive(setupDeps);
+  now += 3600 * 1000 + 1;
+  const refreshController = new AbortController();
+  const refreshPromise = refreshDrive("permission-abort", {
+    ...setupDeps,
+    signal: refreshController.signal,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  refreshController.abort();
+  await expect(refreshPromise).rejects.toMatchObject({ code: "cancelled" });
+  expect(observedSignal?.aborted).toBe(true);
+  await disconnectDrive("permission-abort", { deps: setupDeps });
+});

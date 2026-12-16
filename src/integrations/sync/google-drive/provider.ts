@@ -21,8 +21,10 @@ export interface GoogleDriveProviderOptions {
   /** Verified Drive permission ID; never an email or display name. */
   account: string;
   /** Returns a currently valid access token for this same verified account. */
-  accessToken(): Promise<string>;
+  accessToken(signal?: AbortSignal): Promise<string>;
   fetchImpl?: FetchLike;
+  /** Optional cancellation signal linked cleanly into outgoing HTTP requests. */
+  signal?: AbortSignal;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -74,7 +76,12 @@ function statusError(status: number): SyncProviderError {
   return new SyncProviderError("http_error");
 }
 
-async function readBounded(response: HttpResponseLike, limit: number): Promise<Uint8Array> {
+async function readBounded(
+  response: HttpResponseLike,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  if (signal?.aborted) throw new SyncProviderError("read_failed");
   const contentLength = response.headers?.get("content-length");
   if (contentLength !== null && contentLength !== undefined) {
     const number = Number(contentLength);
@@ -87,8 +94,16 @@ async function readBounded(response: HttpResponseLike, limit: number): Promise<U
     let total = 0;
     try {
       for (;;) {
+        if (signal?.aborted) {
+          await reader.cancel().catch(() => {});
+          throw new SyncProviderError("read_failed");
+        }
         const next = await reader.read();
         if (next.done) break;
+        if (signal?.aborted) {
+          await reader.cancel().catch(() => {});
+          throw new SyncProviderError("read_failed");
+        }
         const chunk = next.value;
         if (!chunk || chunk.byteLength === 0) continue;
         total += chunk.byteLength;
@@ -117,6 +132,7 @@ async function readBounded(response: HttpResponseLike, limit: number): Promise<U
     } catch {
       throw new SyncProviderError("read_failed");
     }
+    if (signal?.aborted) throw new SyncProviderError("read_failed");
     const bytes = new TextEncoder().encode(text);
     if (bytes.byteLength > limit) throw new SyncProviderError("too_large");
     return bytes;
@@ -146,9 +162,17 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
     init: { method: string; headers?: Record<string, string>; body?: string },
     logLabel: string,
   ): Promise<HttpResponseLike> {
-    const token = await options.accessToken();
+    if (options.signal?.aborted) {
+      throw new Error("aborted");
+    }
+    const token = await options.accessToken(options.signal);
+    if (options.signal?.aborted) {
+      throw new Error("aborted");
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60_000);
+    const onAbort = () => controller.abort(options.signal?.reason);
+    options.signal?.addEventListener("abort", onAbort, { once: true });
     try {
       return await send(url, {
         method: init.method,
@@ -160,6 +184,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
       });
     } finally {
       clearTimeout(timeout);
+      options.signal?.removeEventListener("abort", onAbort);
     }
   }
 
@@ -176,7 +201,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
       throw new SyncProviderError("http_error");
     }
     if (!response.ok) throw statusError(response.status);
-    const parsed = parseJson(await readBounded(response, METADATA_LIMIT));
+    const parsed = parseJson(await readBounded(response, METADATA_LIMIT, options.signal));
     const entry = fileEntryFrom(parsed);
     if (entry === null) throw new SyncProviderError("invalid_metadata");
     if (entry.id !== fileId) throw new SyncProviderError("wrong_id");
@@ -187,11 +212,17 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
     response: HttpResponseLike | null,
     fileId: string,
   ): Promise<SyncWriteResult> {
-    if (response === null) return { status: "uncertain", fileId, reason: "network" };
+    if (response === null) {
+      return {
+        status: "uncertain",
+        fileId,
+        reason: options.signal?.aborted ? "aborted" : "network",
+      };
+    }
     if (response.ok) {
       let parsed: Record<string, unknown>;
       try {
-        parsed = parseJson(await readBounded(response, METADATA_LIMIT));
+        parsed = parseJson(await readBounded(response, METADATA_LIMIT, options.signal));
       } catch {
         return { status: "uncertain", fileId, reason: "invalid_response" };
       }
@@ -229,7 +260,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
           throw new SyncProviderError("http_error");
         }
         if (!response.ok) throw statusError(response.status);
-        const parsed = parseJson(await readBounded(response, METADATA_LIMIT));
+        const parsed = parseJson(await readBounded(response, METADATA_LIMIT, options.signal));
         if (!Array.isArray(parsed.files)) throw new SyncProviderError("invalid_listing");
         for (const raw of parsed.files) {
           const entry = fileEntryFrom(raw);
@@ -258,7 +289,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
         throw new SyncProviderError("http_error");
       }
       if (!response.ok) throw statusError(response.status);
-      const parsed = parseJson(await readBounded(response, METADATA_LIMIT));
+      const parsed = parseJson(await readBounded(response, METADATA_LIMIT, options.signal));
       const ids = parsed.ids;
       if (!Array.isArray(ids) || ids.length !== 1 || !validFileId(ids[0])) {
         throw new SyncProviderError("invalid_response");
@@ -284,7 +315,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
         throw new SyncProviderError("http_error");
       }
       if (!response.ok) throw statusError(response.status);
-      const bytes = await readBounded(response, HEAD_LIMIT);
+      const bytes = await readBounded(response, HEAD_LIMIT, options.signal);
       if (bytes.byteLength === 0) throw new SyncProviderError("invalid_response");
       const after = await metadata(fileId);
       if (after.version !== before.version) throw new SyncProviderError("version_changed");

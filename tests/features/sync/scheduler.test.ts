@@ -158,5 +158,10 @@ test("sync scheduler: credential-only commits schedule sync with keys enabled an
   for (const listener of h.listeners) listener({ owner: "general", credentialOnly: false });
   await h.timers.advance(20 * 60_000);
   expect(h.calls).toEqual(["startup", "configuration"]);
+  scheduler.resume();
+  await h.timers.advance(0);
+  for (const listener of h.listeners) listener({ owner: "general", credentialOnly: false });
+  await h.timers.advance(5_000);
+  expect(h.calls).toEqual(["startup", "configuration", "startup", "configuration"]);
   scheduler.stop();
 });

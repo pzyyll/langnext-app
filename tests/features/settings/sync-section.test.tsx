@@ -16,7 +16,11 @@ import {
   syncPayloadDigest,
   type SyncHead,
 } from "../../../src/features/sync/head";
-import { SYNC_ACCOUNT_STORAGE_KEY } from "../../../src/features/sync/preferences";
+import {
+  SYNC_ACCOUNT_STORAGE_KEY,
+  SYNC_AUTO_ACCOUNT_STORAGE_KEY,
+  SYNC_AUTO_STORAGE_KEY,
+} from "../../../src/features/sync/preferences";
 import {
   clearSyncLedger,
   emptySyncLedger,
@@ -1115,5 +1119,253 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
     await closeSession(session.handle).catch(() => {});
     await clearSyncLedger(account);
     await removeSyncKey(account, session.salt);
+  }
+});
+
+test("settings sync section: disconnecting clears auto-sync state and new accounts do not inherit prior auto-sync", async () => {
+  const accountA = `sync-ui-t8-a-${crypto.randomUUID()}`;
+  const accountB = `sync-ui-t8-b-${crypto.randomUUID()}`;
+  const writerA = crypto.randomUUID();
+  const writerB = crypto.randomUUID();
+  const registry = getIntegrationRegistry();
+  const base = await readConfiguration({ getItem: async () => null }, registry);
+  expect(base.ok).toBe(true);
+  if (!base.ok) return;
+
+  const disk: Record<string, string> = {
+    "settings.language": "en",
+    [SYNC_ACCOUNT_STORAGE_KEY]: accountA,
+    [PROVIDERS_STORAGE_KEY]: JSON.stringify([]),
+    [MODELS_STORAGE_KEY]: JSON.stringify([]),
+  };
+  const cfgBase = await readConfiguration({ getItem: async (k) => disk[k] ?? null }, registry);
+  expect(cfgBase.ok).toBe(true);
+  if (!cfgBase.ok) return;
+
+  const sessionA = await createSyncSession("sync-pass-t8-a", { account: accountA, remember: true });
+  const sessionB = await createSyncSession("sync-pass-t8-b", { account: accountB, remember: true });
+
+  const makeHead = async (account: string, handle: string, fileId: string, writer: string) => {
+    const head: SyncHead = {
+      version: 1,
+      writer,
+      clock: { [writer]: 1 },
+      includeCredentials: false,
+      payload: { configuration: cfgBase.value },
+    };
+    const sealed = await sealSync(
+      handle,
+      account,
+      fileId,
+      new TextEncoder().encode(encodeSyncHead(head)),
+    );
+    return { summary: summarizeSyncHead(fileId, head), bytes: sealed };
+  };
+
+  const headA = await makeHead(accountA, sessionA.handle, "file-a", writerA);
+  const headB = await makeHead(accountB, sessionB.handle, "file-b", writerB);
+
+  await clearSyncLedger(accountA);
+  await clearSyncLedger(accountB);
+  await saveSyncLedger(accountA, {
+    ...emptySyncLedger(accountA),
+    writer: writerA,
+    ownedFileId: "file-a",
+    datasetSalt: sessionA.salt,
+    includeCredentials: false,
+    policyAccepted: true,
+    acceptedClock: { [writerA]: 1 },
+    acceptedDigest: headA.summary.payloadDigest,
+    knownHeads: [{ ...headA.summary, version: "1" }],
+    lastConfirmedAt: 1700000000000,
+  });
+  await saveSyncLedger(accountB, {
+    ...emptySyncLedger(accountB),
+    writer: writerB,
+    ownedFileId: "file-b",
+    datasetSalt: sessionB.salt,
+    includeCredentials: false,
+    policyAccepted: true,
+    acceptedClock: { [writerB]: 1 },
+    acceptedDigest: headB.summary.payloadDigest,
+    knownHeads: [{ ...headB.summary, version: "1" }],
+    lastConfirmedAt: 1700000000000,
+  });
+
+  const files = new Map<string, { version: string; bytes: string }>([
+    ["file-a", { version: "1", bytes: headA.bytes }],
+    ["file-b", { version: "1", bytes: headB.bytes }],
+  ]);
+
+  try {
+    const app1 = await open(APP_ENTRY, {
+      ...viewport,
+      storage: disk,
+      modules: {
+        nsh: {
+          "Storage.getItem": (key: string) => disk[key] ?? null,
+          "Storage.setItem": (key: string, value: string) => {
+            disk[key] = value;
+          },
+          "Storage.removeItem": (key: string) => {
+            delete disk[key];
+          },
+        },
+        "langnext-native": {
+          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "SecureStoreNative.protectedStoreAvailable": () => true,
+          "SecureStoreNative.googleRefreshToken": (acc: string) =>
+            acc === accountA ? "rt-a" : acc === accountB ? "rt-b" : null,
+        },
+      },
+      network: {
+        "POST https://oauth2.googleapis.com/token": {
+          status: 200,
+          body: { access_token: "at-t8", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+        },
+        "https://www.googleapis.com/drive/v3/files*": (req) => {
+          for (const [id, file] of files) {
+            if (req.url.includes(`/drive/v3/files/${id}`) && req.url.includes("alt=media")) {
+              return { status: 200, body: file.bytes };
+            }
+            if (req.url.includes(`/drive/v3/files/${id}`)) {
+              return {
+                status: 200,
+                body: {
+                  id,
+                  version: file.version,
+                  size: file.bytes.length,
+                  appProperties: { langnextProtocol: "config-v1" },
+                },
+              };
+            }
+          }
+          return {
+            status: 200,
+            body: {
+              files: [...files.entries()].map(([id, file]) => ({
+                id,
+                version: file.version,
+                size: file.bytes.length,
+                appProperties: { langnextProtocol: "config-v1" },
+              })),
+            },
+          };
+        },
+      },
+    });
+    await app1.press("id:nav-settings");
+    await app1.waitFor("id:settings-page");
+    await app1.press("id:settings-nav-sync");
+    await app1.waitFor("id:settings-sync-password");
+    await app1.type("id:settings-sync-password", "sync-pass-t8-a");
+    await app1.press("id:settings-sync-submit-setup");
+    await app1.waitUntil(
+      () => app1.shows("id:settings-sync-auto") && app1.enabled("id:settings-sync-auto"),
+    );
+
+    await app1.press("id:settings-sync-auto");
+    await app1.waitUntil(
+      () =>
+        disk[SYNC_AUTO_STORAGE_KEY] === "true" && disk[SYNC_AUTO_ACCOUNT_STORAGE_KEY] === accountA,
+    );
+
+    await app1.press("id:settings-sync-disconnect");
+    await app1.waitFor("id:settings-sync-confirm-disconnect");
+    await app1.press("id:settings-sync-confirm-disconnect");
+    await app1.waitFor("id:settings-sync-connect");
+
+    expect(disk[SYNC_AUTO_STORAGE_KEY]).toBeUndefined();
+    expect(disk[SYNC_AUTO_ACCOUNT_STORAGE_KEY]).toBeUndefined();
+    expect(disk[SYNC_ACCOUNT_STORAGE_KEY]).toBeUndefined();
+
+    // Even if another account's auto flag lingered on disk, switching to accountB keeps auto-sync OFF.
+    disk[SYNC_ACCOUNT_STORAGE_KEY] = accountB;
+    disk[SYNC_AUTO_STORAGE_KEY] = "true";
+    disk[SYNC_AUTO_ACCOUNT_STORAGE_KEY] = accountA;
+    let accountBListCalls = 0;
+    const app2 = await open(APP_ENTRY, {
+      ...viewport,
+      storage: disk,
+      modules: {
+        nsh: {
+          "Storage.getItem": (key: string) => disk[key] ?? null,
+          "Storage.setItem": (key: string, value: string) => {
+            disk[key] = value;
+          },
+          "Storage.removeItem": (key: string) => {
+            delete disk[key];
+          },
+        },
+        "langnext-native": {
+          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "SecureStoreNative.protectedStoreAvailable": () => true,
+          "SecureStoreNative.googleRefreshToken": (acc: string) =>
+            acc === accountB ? "rt-b" : null,
+        },
+      },
+      network: {
+        "POST https://oauth2.googleapis.com/token": {
+          status: 200,
+          body: { access_token: "at-t8-b", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+        },
+        "https://www.googleapis.com/drive/v3/files*": (req) => {
+          accountBListCalls += 1;
+          for (const [id, file] of files) {
+            if (req.url.includes(`/drive/v3/files/${id}`) && req.url.includes("alt=media")) {
+              return { status: 200, body: file.bytes };
+            }
+            if (req.url.includes(`/drive/v3/files/${id}`)) {
+              return {
+                status: 200,
+                body: {
+                  id,
+                  version: file.version,
+                  size: file.bytes.length,
+                  appProperties: { langnextProtocol: "config-v1" },
+                },
+              };
+            }
+          }
+          return {
+            status: 200,
+            body: {
+              files: [
+                {
+                  id: "file-b",
+                  version: files.get("file-b")!.version,
+                  size: files.get("file-b")!.bytes.length,
+                  appProperties: { langnextProtocol: "config-v1" },
+                },
+              ],
+            },
+          };
+        },
+      },
+    });
+    await app2.press("id:nav-settings");
+    await app2.waitFor("id:settings-page");
+    await app2.press("id:settings-nav-sync");
+    await app2.waitFor("id:settings-sync-password");
+    expect(accountBListCalls).toBe(0);
+    await app2.type("id:settings-sync-password", "sync-pass-t8-b");
+    await app2.press("id:settings-sync-submit-setup");
+    await app2.waitUntil(
+      () => app2.shows("id:settings-sync-auto") && app2.enabled("id:settings-sync-auto"),
+    );
+    expect(disk[SYNC_AUTO_ACCOUNT_STORAGE_KEY]).toBe(accountA);
+    // Turning the switch on once (proving it started off for accountB) binds it to accountB.
+    await app2.press("id:settings-sync-auto");
+    await app2.waitUntil(
+      () =>
+        disk[SYNC_AUTO_STORAGE_KEY] === "true" && disk[SYNC_AUTO_ACCOUNT_STORAGE_KEY] === accountB,
+    );
+  } finally {
+    await closeSession(sessionA.handle).catch(() => {});
+    await closeSession(sessionB.handle).catch(() => {});
+    await clearSyncLedger(accountA);
+    await clearSyncLedger(accountB);
+    await removeSyncKey(accountA, sessionA.salt);
+    await removeSyncKey(accountB, sessionB.salt);
   }
 });

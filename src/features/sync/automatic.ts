@@ -14,7 +14,7 @@ import {
   unlockSyncSession,
   type SyncSession,
 } from "../../platform/configuration-crypto";
-import { refreshDrive } from "../../integrations/sync/google-drive/auth";
+import { defaultDriveAuthDeps, refreshDrive } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
 import type { SyncProvider } from "./provider";
 import {
@@ -25,7 +25,7 @@ import {
   type SyncNowResult,
 } from "./engine";
 import { loadSyncLedger, type SyncLedgerState } from "./ledger";
-import { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY } from "./preferences";
+import { isAutomaticSyncEnabledForAccount, SYNC_ACCOUNT_STORAGE_KEY } from "./preferences";
 import {
   startSync,
   type SyncScheduler,
@@ -34,6 +34,10 @@ import {
 } from "./scheduler";
 
 let activeScheduler: SyncScheduler | null = null;
+let activeAccount: string | null = null;
+let activeController: AbortController | null = null;
+let runGeneration = 0;
+let reconciledSeq = 0;
 let stopQuitListener: (() => void) | null = null;
 let stopRuntime: (() => void) | null = null;
 let stopFocusListener: (() => void) | null = null;
@@ -42,8 +46,8 @@ export interface AutomaticSyncOptions extends Pick<
   SyncSchedulerOptions,
   "debounceMs" | "intervalMs" | "foregroundMinMs" | "maxRetries"
 > {
-  providerFactory?: (account: string) => SyncProvider;
-  refresh?: (account: string) => Promise<void>;
+  providerFactory?: (account: string, signal: AbortSignal) => SyncProvider;
+  refresh?: (account: string, signal: AbortSignal) => Promise<void>;
   reader?: ConfigurationReader;
   now?: () => number;
   schedule?: (callback: () => void, delayMs: number) => number;
@@ -133,23 +137,47 @@ export async function startAutomaticSync(
   borrowedSession?: SyncSession,
   options: AutomaticSyncOptions = {},
 ): Promise<boolean> {
-  if (activeScheduler !== null) return true;
   const reader: ConfigurationReader = options.reader ?? {
     getItem: (key: string) => Storage.getItem(key),
   };
-  const enabled = await reader.getItem(SYNC_AUTO_STORAGE_KEY);
-  if (enabled !== "true") return false;
   const account = await reader.getItem(SYNC_ACCOUNT_STORAGE_KEY);
-  if (account === null || account.length === 0) return false;
+  const enabled = await isAutomaticSyncEnabledForAccount(reader, account);
+  if (!enabled || account === null || account.length === 0) {
+    if (activeScheduler !== null || activeController !== null) stopAutomaticSync();
+    return false;
+  }
+  if (activeScheduler !== null && activeAccount === account) return true;
+  if (activeScheduler !== null || activeController !== null) {
+    stopAutomaticSync();
+  }
+  const myGen = ++runGeneration;
+  const controller = new AbortController();
+  activeController = controller;
+  const cancelled = () => controller.signal.aborted || myGen !== runGeneration;
+
   let ledger: SyncLedgerState | null;
   try {
     ledger = await loadSyncLedger(account);
   } catch {
+    if (activeController === controller) activeController = null;
     return false;
   }
-  if (ledger === null || ledger.writer === null || ledger.datasetSalt === null) return false;
-  if (ledger.acceptedDigest === null && ledger.policyAccepted !== true) return false;
-  if (ledger.pendingTransferId !== null || ledger.acknowledgedReceiptId != null) return false;
+  if (cancelled()) {
+    if (activeController === controller) activeController = null;
+    return false;
+  }
+  if (ledger === null || ledger.writer === null || ledger.datasetSalt === null) {
+    if (activeController === controller) activeController = null;
+    return false;
+  }
+  if (ledger.acceptedDigest === null && ledger.policyAccepted !== true) {
+    if (activeController === controller) activeController = null;
+    return false;
+  }
+  if (ledger.pendingTransferId !== null || ledger.acknowledgedReceiptId != null) {
+    if (activeController === controller) activeController = null;
+    return false;
+  }
   const ownsSession = borrowedSession === undefined;
   let session: SyncSession;
   if (borrowedSession !== undefined) {
@@ -158,15 +186,29 @@ export async function startAutomaticSync(
     try {
       session = await unlockSyncSession({ salt: ledger.datasetSalt, account });
     } catch {
+      if (activeController === controller) activeController = null;
       return false;
     }
   }
+  if (cancelled()) {
+    if (ownsSession) void closeSession(session.handle).catch(() => {});
+    if (activeController === controller) activeController = null;
+    return false;
+  }
   const refresh =
-    options.refresh ?? ((target: string) => refreshDrive(target).then(() => undefined));
+    options.refresh ??
+    ((target: string, signal: AbortSignal) =>
+      refreshDrive(target, { ...defaultDriveAuthDeps(), signal }).then(() => undefined));
   try {
-    await refresh(account);
+    await refresh(account, controller.signal);
   } catch {
     if (ownsSession) await closeSession(session.handle).catch(() => {});
+    if (activeController === controller) activeController = null;
+    return false;
+  }
+  if (cancelled()) {
+    if (ownsSession) void closeSession(session.handle).catch(() => {});
+    if (activeController === controller) activeController = null;
     return false;
   }
   const registry = getIntegrationRegistry();
@@ -176,6 +218,11 @@ export async function startAutomaticSync(
     registry,
     ledger.includeCredentials,
   ).catch(() => ({ ok: false as const }));
+  if (cancelled()) {
+    if (ownsSession) void closeSession(session.handle).catch(() => {});
+    if (activeController === controller) activeController = null;
+    return false;
+  }
   const startupDigest = initialCapture.ok ? syncPayloadDigest(initialCapture.value) : null;
   let unreviewedLocalDrift =
     !initialCapture.ok ||
@@ -185,16 +232,24 @@ export async function startAutomaticSync(
   let lastSeenConfirmedAt = ledger.lastConfirmedAt;
   let lastSeenCommitSeq = initialAccess.liveCommitGeneration;
   let lastSeenExternalSeq = initialAccess.externalChangeGeneration;
+  let lastSeenReconciledSeq = reconciledSeq;
   const stopExternalListener = onExternalConfigurationChange(() => {
     unreviewedLocalDrift = true;
   });
 
   let stopped = false;
   const provider =
-    options.providerFactory?.(account) ??
+    options.providerFactory?.(account, controller.signal) ??
     createGoogleDriveProvider({
       account,
-      accessToken: async () => (await refreshDrive(account)).accessToken,
+      signal: controller.signal,
+      accessToken: async (sig) =>
+        (
+          await refreshDrive(account, {
+            ...defaultDriveAuthDeps(),
+            signal: sig ?? controller.signal,
+          })
+        ).accessToken,
     });
   const scheduler = startSync(
     {
@@ -205,16 +260,19 @@ export async function startAutomaticSync(
       cancel: options.cancel ?? ((handle) => globalThis.clearTimeout(handle)),
       subscribeConfiguration: onConfigurationCommitted,
       sync: async () => {
-        if (stopped) return { status: "paused", reason: "stopped" };
+        if (stopped || cancelled()) return { status: "paused", reason: "stopped" };
         try {
           const result = await runLockedAccountSync(account, async (latestLedger) => {
-            if (stopped) return { ok: false, reason: "stopped" };
+            if (stopped || cancelled()) return { ok: false, reason: "stopped" };
             if (
               latestLedger === null ||
               latestLedger.writer === null ||
               latestLedger.datasetSalt === null
             ) {
               return { ok: false, reason: "writer_missing" };
+            }
+            if (!(await isAutomaticSyncEnabledForAccount(reader, account))) {
+              return { ok: false, reason: "disabled", ledger: latestLedger };
             }
             if (latestLedger.acceptedDigest === null && latestLedger.policyAccepted !== true) {
               return { ok: false, reason: "policy_unconfirmed", ledger: latestLedger };
@@ -240,17 +298,18 @@ export async function startAutomaticSync(
             const localDigest = syncPayloadDigest(captured.value);
             if (
               latestLedger.acceptedDigest !== lastSeenAcceptedDigest ||
-              latestLedger.lastConfirmedAt !== lastSeenConfirmedAt
+              latestLedger.lastConfirmedAt !== lastSeenConfirmedAt ||
+              reconciledSeq !== lastSeenReconciledSeq
             ) {
-              if (
-                localDigest === latestLedger.acceptedDigest &&
-                access.externalChangeGeneration === lastSeenExternalSeq
-              ) {
+              if (localDigest === latestLedger.acceptedDigest) {
                 unreviewedLocalDrift = false;
                 lastCleanDigest = localDigest;
+                lastSeenExternalSeq = access.externalChangeGeneration;
+                lastSeenCommitSeq = access.liveCommitGeneration;
               }
               lastSeenAcceptedDigest = latestLedger.acceptedDigest;
               lastSeenConfirmedAt = latestLedger.lastConfirmedAt;
+              lastSeenReconciledSeq = reconciledSeq;
             }
             if (access.externalChangeGeneration !== lastSeenExternalSeq) {
               unreviewedLocalDrift = true;
@@ -282,6 +341,7 @@ export async function startAutomaticSync(
             };
             return { ok: true, context, ledger: latestLedger };
           });
+          if (stopped || cancelled()) return { status: "paused", reason: "stopped" };
           if (
             result.status === "published" ||
             result.status === "up_to_date" ||
@@ -295,11 +355,13 @@ export async function startAutomaticSync(
           }
           return classify(result);
         } catch {
+          if (stopped || cancelled()) return { status: "paused", reason: "stopped" };
           return { status: "retryable", reason: "request_failed" };
         }
       },
       refreshAuthorization: async () => {
-        await refresh(account);
+        if (stopped || cancelled()) return;
+        await refresh(account, controller.signal);
       },
     },
     {
@@ -313,8 +375,10 @@ export async function startAutomaticSync(
     },
   );
   activeScheduler = scheduler;
+  activeAccount = account;
   stopRuntime = () => {
     stopped = true;
+    controller.abort();
     stopExternalListener();
     if (ownsSession) void closeSession(session.handle).catch(() => {});
   };
@@ -336,11 +400,21 @@ export async function startAutomaticSync(
   return true;
 }
 
+export function resumeAutomaticSync(): void {
+  reconciledSeq += 1;
+  activeScheduler?.resume();
+}
+
 export function notifyAutomaticSyncForeground(): void {
   activeScheduler?.foreground();
 }
 
 export function stopAutomaticSync(): void {
+  runGeneration += 1;
+  const controller = activeController;
+  activeController = null;
+  controller?.abort();
+  activeAccount = null;
   activeScheduler?.stop();
   activeScheduler = null;
   const stop = stopQuitListener;

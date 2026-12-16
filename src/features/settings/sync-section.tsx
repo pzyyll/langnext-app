@@ -21,6 +21,7 @@ import {
 } from "../../platform/configuration-crypto";
 import {
   connectDrive,
+  defaultDriveAuthDeps,
   disconnectDrive,
   GoogleDriveAuthError,
   refreshDrive,
@@ -37,6 +38,7 @@ import {
   resolveSyncConflict,
   stageSyncReplacement,
   syncNow,
+  withSyncAccountLock,
   type RemoteSyncDatasetInspection,
   type SyncCredentialApproval,
   type SyncEngineContext,
@@ -50,10 +52,17 @@ import {
   type SyncLedgerState,
 } from "../sync/ledger";
 import { SyncProviderError, type SyncProvider } from "../sync/provider";
-import { startAutomaticSync, stopAutomaticSync } from "../sync/automatic";
-import { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY } from "../sync/preferences";
+import { resumeAutomaticSync, startAutomaticSync, stopAutomaticSync } from "../sync/automatic";
+import {
+  clearAutomaticSyncPreference,
+  isAutomaticSyncEnabledForAccount,
+  saveAutomaticSyncPreference,
+  SYNC_ACCOUNT_STORAGE_KEY,
+  SYNC_AUTO_ACCOUNT_STORAGE_KEY,
+  SYNC_AUTO_STORAGE_KEY,
+} from "../sync/preferences";
 
-export { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY };
+export { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY };
 
 export function maskSyncAccount(account: string): string {
   return `••••${account.slice(-4)}`;
@@ -71,10 +80,17 @@ function errorCode(error: unknown): string {
   return "failed";
 }
 
-function driveProvider(account: string): SyncProvider {
+function driveProvider(account: string, signal?: AbortSignal): SyncProvider {
   return createGoogleDriveProvider({
     account,
-    accessToken: async () => (await refreshDrive(account)).accessToken,
+    signal,
+    accessToken: async (reqSignal) =>
+      (
+        await refreshDrive(account, {
+          ...defaultDriveAuthDeps(),
+          signal: reqSignal ?? signal,
+        })
+      ).accessToken,
   });
 }
 
@@ -122,23 +138,33 @@ export function SyncSection(props: { compact: boolean }) {
   const acceptReview = signal(false);
   const autoSync = signal(false);
   const configured = OAuthCallbackNative.oauthClientId() !== null;
+  let uiController = new AbortController();
+  let alive = true;
+
+  const resetUiSignal = () => {
+    uiController.abort();
+    uiController = new AbortController();
+  };
 
   const refreshRemote = async (accountValue: string) => {
     remote.set(null);
     try {
-      remote.set(await inspectRemoteSyncDataset(driveProvider(accountValue)));
+      const inspected = await inspectRemoteSyncDataset(
+        driveProvider(accountValue, uiController.signal),
+      );
+      if (alive) remote.set(inspected);
     } catch (caught) {
-      remote.set({ status: "invalid", reason: errorCode(caught) });
+      if (alive) remote.set({ status: "invalid", reason: errorCode(caught) });
     }
   };
 
   effect(() => {
-    let alive = true;
+    alive = true;
     void (async () => {
       try {
-        const auto = await Storage.getItem(SYNC_AUTO_STORAGE_KEY);
-        if (alive) autoSync.set(auto === "true");
         const stored = await Storage.getItem(SYNC_ACCOUNT_STORAGE_KEY);
+        if (!alive) return;
+        autoSync.set(await isAutomaticSyncEnabledForAccount(Storage, stored));
         if (!alive) return;
         if (stored !== null && stored.length > 0) {
           account.set(stored);
@@ -148,17 +174,18 @@ export function SyncSection(props: { compact: boolean }) {
             if (loaded === null) await refreshRemote(stored);
             else ledger.set(loaded);
           } catch (caught) {
-            ledgerError.set(errorCode(caught));
+            if (alive) ledgerError.set(errorCode(caught));
           }
         }
       } catch (caught) {
-        error.set(errorCode(caught));
+        if (alive) error.set(errorCode(caught));
       } finally {
         if (alive) loading.set(false);
       }
     })();
     return () => {
       alive = false;
+      uiController.abort();
       const provisional = provisionalPolicy();
       if (provisional !== null) {
         void closeSession(provisional.session.handle).catch(() => {});
@@ -191,7 +218,7 @@ export function SyncSection(props: { compact: boolean }) {
       account: accountValue,
       writer: ledgerValue.writer,
       sessionHandle: sessionValue.handle,
-      provider: driveProvider(accountValue),
+      provider: driveProvider(accountValue, uiController.signal),
       registry: getIntegrationRegistry(),
       reader: { getItem: (key: string) => Storage.getItem(key) },
       now: () => Date.now(),
@@ -215,6 +242,11 @@ export function SyncSection(props: { compact: boolean }) {
     ) {
       for (const owner of configurationAccessState().reviewRequired) {
         acknowledgeConfigurationReview(owner);
+      }
+      resumeAutomaticSync();
+      if (autoSync()) {
+        const activeSession = session();
+        if (activeSession !== null) void startAutomaticSync(activeSession);
       }
     }
   };
@@ -367,11 +399,15 @@ export function SyncSection(props: { compact: boolean }) {
 
   const changeAutoSync = async (checked: boolean) => {
     if (busy()) return;
+    const accountValue = account();
     const ledgerValue = ledger();
     const sessionValue = session();
     if (
       checked &&
-      (ledgerValue === null || sessionValue === null || ledgerValue.acceptedDigest === null)
+      (accountValue === null ||
+        ledgerValue === null ||
+        sessionValue === null ||
+        ledgerValue.acceptedDigest === null)
     ) {
       error.set("auto_sync_unavailable");
       return;
@@ -380,18 +416,18 @@ export function SyncSection(props: { compact: boolean }) {
     error.set("");
     try {
       if (checked) {
-        await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "true");
+        await saveAutomaticSyncPreference(Storage, accountValue!, true);
         const started = await startAutomaticSync(sessionValue!);
         if (!started) {
           autoSync.set(false);
-          await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "false").catch(() => {});
+          await saveAutomaticSyncPreference(Storage, accountValue, false).catch(() => {});
           error.set("auto_sync_unavailable");
           return;
         }
         autoSync.set(true);
       } else {
         stopAutomaticSync();
-        await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "false");
+        await saveAutomaticSyncPreference(Storage, accountValue, false);
         autoSync.set(false);
       }
     } catch {
@@ -408,15 +444,25 @@ export function SyncSection(props: { compact: boolean }) {
     error.set("");
     notice.set("");
     try {
-      const connected = await connectDrive();
+      const previousAccount = account();
+      const connected = await connectDrive({
+        ...defaultDriveAuthDeps(),
+        signal: uiController.signal,
+      });
+      if (!alive) return;
+      if (previousAccount !== null && previousAccount !== connected.account) {
+        stopAutomaticSync();
+        resetUiSignal();
+      }
       await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, connected.account);
       account.set(connected.account);
+      autoSync.set(await isAutomaticSyncEnabledForAccount(Storage, connected.account));
       remote.set(null);
       const loaded = await loadSyncLedger(connected.account);
       if (loaded === null) await refreshRemote(connected.account);
       else ledger.set(loaded);
     } catch (caught) {
-      error.set(errorCode(caught));
+      if (alive) error.set(errorCode(caught));
     } finally {
       busy.set(false);
     }
@@ -824,24 +870,38 @@ export function SyncSection(props: { compact: boolean }) {
   const disconnectAccount = async () => {
     const accountValue = account();
     if (accountValue === null) return;
-    if (
-      ledger()?.pendingTransferId != null ||
-      ledger()?.acknowledgedReceiptId != null ||
-      ledger()?.uploadIntent != null
-    ) {
-      error.set("pending_transfer");
-      disconnectOpen.set(false);
-      return;
-    }
     stopAutomaticSync();
+    resetUiSignal();
+    busy.set(true);
+    let currentLedger = ledger();
+    try {
+      const fresh = await withSyncAccountLock(accountValue, async () =>
+        loadSyncLedger(accountValue).catch(() => currentLedger),
+      );
+      if (fresh !== null) {
+        currentLedger = fresh;
+        ledger.set(fresh);
+      }
+      if (
+        currentLedger?.pendingTransferId != null ||
+        currentLedger?.acknowledgedReceiptId != null ||
+        currentLedger?.uploadIntent != null
+      ) {
+        error.set("pending_transfer");
+        disconnectOpen.set(false);
+        busy.set(false);
+        return;
+      }
+    } catch {
+      // Proceed with disconnect cleanup when ledger cannot be read cleanly.
+    }
     const provisional = provisionalPolicy();
     if (provisional !== null) {
       await closeSession(provisional.session.handle).catch(() => {});
       provisionalPolicy.set(null);
       policyConsent.set(false);
     }
-    const salt = ledger()?.datasetSalt ?? null;
-    busy.set(true);
+    const salt = currentLedger?.datasetSalt ?? null;
     try {
       await disconnectDrive(accountValue, { revoke: revoke() });
     } catch (caught) {
@@ -854,7 +914,9 @@ export function SyncSection(props: { compact: boolean }) {
           // The local grant is already removed; an orphaned remember slot grants no access.
         }
       }
+      await clearAutomaticSyncPreference(Storage);
       await Storage.removeItem(SYNC_ACCOUNT_STORAGE_KEY).catch(() => {});
+      autoSync.set(false);
       disconnectOpen.set(false);
       account.set(null);
       ledger.set(null);

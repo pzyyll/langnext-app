@@ -226,3 +226,66 @@ test("drive provider: updates only the owned file with media bytes and exposes c
     code: "invalid_file_id",
   });
 });
+
+test("drive provider: AbortSignal propagates into read/upload calls and aborted writes return uncertain so intents stay intact", async () => {
+  const abortedReadController = new AbortController();
+  let seenReadSignal: AbortSignal | undefined;
+  const readProvider = createGoogleDriveProvider({
+    account: "permission-abort",
+    signal: abortedReadController.signal,
+    accessToken: async () => "token-abort",
+    fetchImpl: async (_url, init) => {
+      seenReadSignal = init.signal;
+      return await new Promise<HttpResponseLike>((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      });
+    },
+  });
+  const listPromise = readProvider.listFiles();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  abortedReadController.abort();
+  await expect(listPromise).rejects.toMatchObject({ code: "http_error" });
+  expect(seenReadSignal?.aborted).toBe(true);
+
+  const uploadController = new AbortController();
+  let seenUploadSignal: AbortSignal | undefined;
+  const uploadProvider = createGoogleDriveProvider({
+    account: "permission-abort",
+    signal: uploadController.signal,
+    accessToken: async () => "token-abort",
+    fetchImpl: async (_url, init) => {
+      seenUploadSignal = init.signal;
+      return await new Promise<HttpResponseLike>((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      });
+    },
+  });
+  const updatePromise = uploadProvider.updateFile("owned-1", new Uint8Array([1, 2, 3]));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  uploadController.abort();
+  await expect(updatePromise).resolves.toEqual({
+    status: "uncertain",
+    fileId: "owned-1",
+    reason: "aborted",
+  });
+  expect(seenUploadSignal?.aborted).toBe(true);
+
+  let calledWhenPreAborted = false;
+  const preAborted = new AbortController();
+  preAborted.abort();
+  const preAbortedProvider = createGoogleDriveProvider({
+    account: "permission-abort",
+    signal: preAborted.signal,
+    accessToken: async () => "token-abort",
+    fetchImpl: async () => {
+      calledWhenPreAborted = true;
+      return response(200, {});
+    },
+  });
+  await expect(preAbortedProvider.createFile("owned-1", new Uint8Array([1]))).resolves.toEqual({
+    status: "uncertain",
+    fileId: "owned-1",
+    reason: "aborted",
+  });
+  expect(calledWhenPreAborted).toBe(false);
+});
