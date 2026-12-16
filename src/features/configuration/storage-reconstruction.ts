@@ -278,10 +278,9 @@ export async function buildConfigurationWriteEntries(
   const localCredentials = new Map<string, PortableCredential>();
   if (credentials !== undefined) {
     const collected = await collectCredentials(previous, { include: true, registry });
-    if (collected.ok) {
-      for (const credential of collected.value) {
-        localCredentials.set(credentialIdentity(credential), credential);
-      }
+    if (!collected.ok) throw new Error("credential_read_failed");
+    for (const credential of collected.value) {
+      localCredentials.set(credentialIdentity(credential), credential);
     }
     for (const credential of credentials) {
       const identity = credentialIdentity(credential);
@@ -360,7 +359,7 @@ export async function buildConfigurationWriteEntries(
       };
       for (const id of collection.order) {
         const stored = collection.channels[id];
-        if (stored === undefined) continue;
+        if (stored === undefined || !stored.configured) continue;
         const definition = registry.findCapability(capability, id);
         if (definition === null || definition.credential === null) continue;
         const identity = `channel:${capability}:${id}`;

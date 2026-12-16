@@ -1,4 +1,6 @@
 import { expect, test } from "nsh/test";
+import { initializeIntegrations } from "../../../src/app/integrations-setup";
+import { getIntegrationRegistry } from "../../../src/framework/integrations";
 import {
   createPresetsStore,
   supportsNativeDocumentTranslation,
@@ -246,4 +248,146 @@ test("replacement preview: omitted credentials differ from an explicit empty set
   });
   expect(before.digest).not.toBe(keyOnly.digest);
   expect(explicitEmpty.flags).toContain("credential_change");
+});
+
+test("replacement preview: matches actual credential effects for plain removals, [] clears, registry channels and no-ops", () => {
+  initializeIntegrations();
+  const registry = getIntegrationRegistry();
+  const base = emptyConfiguration();
+  base.models.providers.push({
+    id: "ch-main",
+    presetId: "openai",
+    displayName: "OpenAI Main",
+    defaultApi: "openai-completions",
+    baseUrl: "https://api.example.test/v1",
+    enabled: true,
+  });
+  base.presets.items.push({
+    id: "p-dlx",
+    name: "DeepLX Custom",
+    enabled: true,
+    engine: { kind: "deeplx", endpointUrl: "https://dlx.example/translate" },
+  });
+  base.channels.detect.push(
+    { id: "ai", enabled: true, config: { modelIds: [] } },
+    { id: "google", enabled: true, config: {} },
+    { id: "google-cloud", enabled: false, config: null },
+  );
+  base.channels.ocr.push(
+    { id: "ai", enabled: false, config: null },
+    { id: "baidu", enabled: true, config: { operation: "general" } },
+  );
+  const localCredentials = [
+    { kind: "provider", id: "ch-main", key: "sk-main" },
+    { kind: "preset", id: "p-dlx", engine: "deeplx", value: "tok-dlx" },
+    { kind: "channel", capability: "ocr", id: "baidu", fields: { apiKey: "bk", secretKey: "bs" } },
+  ] as const;
+
+  // No-op with explicit matching credentials and registry-filtered non-credential channels: zero changes.
+  const noOpExplicit = previewReplacement({
+    current: base,
+    next: base,
+    credentials: [...localCredentials],
+    localCredentials,
+    registry,
+  });
+  expect(noOpExplicit.credentialChanges).toEqual({
+    additions: 0,
+    replacements: 0,
+    removals: 0,
+    missing: 0,
+    destinations: [],
+  });
+
+  // No-op with omitted credentials: zero changes.
+  const noOpPlain = previewReplacement({
+    current: base,
+    next: base,
+    localCredentials,
+    registry,
+  });
+  expect(noOpPlain.credentialChanges).toEqual({
+    additions: 0,
+    replacements: 0,
+    removals: 0,
+    missing: 0,
+    destinations: [],
+  });
+
+  // No-op when an unkeyed provider already exists locally and credentials is [].
+  const unkeyed = emptyConfiguration();
+  unkeyed.models.providers.push({ ...base.models.providers[0]! });
+  expect(
+    previewReplacement({
+      current: unkeyed,
+      next: unkeyed,
+      credentials: [],
+      localCredentials: [],
+      registry,
+    }).credentialChanges,
+  ).toEqual({
+    additions: 0,
+    replacements: 0,
+    removals: 0,
+    missing: 0,
+    destinations: [],
+  });
+
+  // Plain import deleting a keyed provider and changing DeepLX endpoint reports 2 removals and skips detect/ai/google/null.
+  const changedEndpoint = JSON.parse(JSON.stringify(base)) as ConfigurationV1;
+  changedEndpoint.models.providers = [];
+  changedEndpoint.presets.items = [
+    {
+      id: "p-dlx",
+      name: "DeepLX Custom",
+      enabled: true,
+      engine: { kind: "deeplx", endpointUrl: "https://other.example/translate" },
+    },
+  ];
+  const plainRemoval = previewReplacement({
+    current: base,
+    next: changedEndpoint,
+    localCredentials,
+    registry,
+  });
+  expect(plainRemoval.credentialChanges).toEqual({
+    additions: 0,
+    replacements: 0,
+    removals: 2,
+    missing: 0,
+    destinations: ["DeepLX Custom", "OpenAI Main"],
+  });
+  expect(plainRemoval.flags).toContain("credential_change");
+
+  // Explicit [] counts existing keys as removals (3), never missing and never double counted.
+  const clearedAll = previewReplacement({
+    current: base,
+    next: base,
+    credentials: [],
+    localCredentials,
+    registry,
+  });
+  expect(clearedAll.credentialChanges).toEqual({
+    additions: 0,
+    replacements: 0,
+    removals: 3,
+    missing: 0,
+    destinations: ["DeepLX Custom", "OpenAI Main", "ocr: baidu"],
+  });
+
+  // Explicit replacement deleting provider & channel while updating DeepLX key at unchanged destination.
+  const replaced = previewReplacement({
+    current: base,
+    next: changedEndpoint,
+    credentials: [{ kind: "preset", id: "p-dlx", engine: "deeplx", value: "tok-updated" }],
+    localCredentials,
+    registry,
+  });
+  expect(replaced.credentialChanges).toEqual({
+    additions: 0,
+    replacements: 1,
+    removals: 2,
+    missing: 0,
+    destinations: ["DeepLX Custom", "OpenAI Main", "ocr: baidu"],
+  });
 });

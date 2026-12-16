@@ -1,3 +1,4 @@
+import type { IntegrationRegistry } from "../../framework/integrations/registry";
 import { sha256Hex } from "../../platform/configuration-crypto";
 import type { ConfigurationV1 } from "./snapshot";
 import { credentialDestinationMatches, planBindings, type PortableCredential } from "./credentials";
@@ -69,6 +70,7 @@ export interface PreviewReplacementOptions {
   localExclusions?: number;
   /** Local credential values read privately for comparison; never included in the preview. */
   localCredentials?: readonly PortableCredential[];
+  registry?: IntegrationRegistry;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -210,13 +212,54 @@ function countsFor(previous: ConfigurationV1, next: ConfigurationV1): Replacemen
   };
 }
 
+const DEFAULT_CREDENTIAL_CHANNELS: Record<"detect" | "ocr" | "tts", ReadonlySet<string>> = {
+  detect: new Set(["google-cloud"]),
+  ocr: new Set(["baidu", "google-cloud"]),
+  tts: new Set(["azure", "google-cloud"]),
+};
+
+function channelAcceptsCredential(
+  capability: "detect" | "ocr" | "tts",
+  id: string,
+  registry?: IntegrationRegistry,
+): boolean {
+  if (registry !== undefined) {
+    const definition = registry.findCapability(capability, id);
+    return definition !== null && definition.credential !== null;
+  }
+  return DEFAULT_CREDENTIAL_CHANNELS[capability].has(id);
+}
+
+function sameCredentialValue(left: PortableCredential, right: PortableCredential): boolean {
+  if (left.kind !== right.kind || left.id !== right.id) return false;
+  if (left.kind === "provider" && right.kind === "provider") return left.key === right.key;
+  if (left.kind === "preset" && right.kind === "preset") {
+    return left.engine === right.engine && left.value === right.value;
+  }
+  if (left.kind === "channel" && right.kind === "channel") {
+    if (left.capability !== right.capability) return false;
+    const leftKeys = Object.keys(left.fields);
+    const rightKeys = Object.keys(right.fields);
+    if (leftKeys.length !== rightKeys.length) return false;
+    return leftKeys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(right.fields, key) &&
+        left.fields[key] === right.fields[key],
+    );
+  }
+  return false;
+}
+
 function credentialOwnerKey(credential: PortableCredential): string {
   if (credential.kind === "provider") return `provider:${credential.id}`;
   if (credential.kind === "preset") return `preset:${credential.id}:${credential.engine}`;
   return `channel:${credential.capability}:${credential.id}`;
 }
 
-function credentialOwners(configuration: ConfigurationV1): Map<string, string> {
+function credentialOwners(
+  configuration: ConfigurationV1,
+  registry?: IntegrationRegistry,
+): Map<string, string> {
   const owners = new Map<string, string>();
   for (const provider of configuration.models.providers) {
     owners.set(`provider:${provider.id}`, provider.displayName || provider.id);
@@ -229,6 +272,9 @@ function credentialOwners(configuration: ConfigurationV1): Map<string, string> {
   }
   for (const capability of ["detect", "ocr", "tts"] as const) {
     for (const channel of configuration.channels[capability]) {
+      if (channel.config === null || !channelAcceptsCredential(capability, channel.id, registry)) {
+        continue;
+      }
       owners.set(`channel:${capability}:${channel.id}`, `${capability}: ${channel.id}`);
     }
   }
@@ -240,6 +286,7 @@ function credentialChangeCounts(
   next: ConfigurationV1,
   credentials: readonly PortableCredential[] | undefined,
   localCredentials: readonly PortableCredential[] | undefined,
+  registry?: IntegrationRegistry,
 ): CredentialChangeCounts {
   const counts: CredentialChangeCounts = {
     additions: 0,
@@ -252,8 +299,8 @@ function credentialChangeCounts(
   const incoming = credentials ?? [];
   const incomingKeys = new Set(incoming.map(credentialOwnerKey));
   const local = new Map((localCredentials ?? []).map((item) => [credentialOwnerKey(item), item]));
-  const currentOwners = credentialOwners(current);
-  const nextOwners = credentialOwners(next);
+  const currentOwners = credentialOwners(current, registry);
+  const nextOwners = credentialOwners(next, registry);
   if (credentials === undefined) {
     for (const [key, credential] of local) {
       if (!nextOwners.has(key) || !credentialDestinationMatches(current, next, credential)) {
@@ -272,24 +319,32 @@ function credentialChangeCounts(
       }
       if (
         !credentialDestinationMatches(current, next, credential) ||
-        JSON.stringify(old) !== JSON.stringify(credential)
+        !sameCredentialValue(old, credential)
       ) {
         counts.replacements += 1;
         changed.add(key);
       }
     }
-    for (const key of nextOwners.keys()) {
+    for (const key of local.keys()) {
       if (!incomingKeys.has(key)) {
+        counts.removals += 1;
+        changed.add(key);
+      }
+    }
+    for (const key of nextOwners.keys()) {
+      if (incomingKeys.has(key) || local.has(key)) continue;
+      if (!currentOwners.has(key)) {
         counts.missing += 1;
         changed.add(key);
       }
     }
   }
+  const labels = new Set<string>();
   for (const key of changed) {
     const label = nextOwners.get(key) ?? currentOwners.get(key);
-    if (label !== undefined) counts.destinations.push(label);
+    if (label !== undefined) labels.add(label);
   }
-  counts.destinations.sort();
+  counts.destinations = [...labels].sort();
   return counts;
 }
 
@@ -326,13 +381,20 @@ export function previewReplacement(options: PreviewReplacementOptions): Replacem
   const credentials = options.credentials;
   const bindings = planBindings(current, next, credentials ?? []);
   const flags = collectFlags(next);
-  if (credentials !== undefined) flags.push("credential_change");
   const credentialChanges = credentialChangeCounts(
     current,
     next,
     credentials,
     options.localCredentials,
+    options.registry,
   );
+  const hasCredentialEffect =
+    credentialChanges.additions +
+      credentialChanges.replacements +
+      credentialChanges.removals +
+      credentialChanges.missing >
+    0;
+  if (credentials !== undefined || hasCredentialEffect) flags.push("credential_change");
   const digest = canonicalPreviewDigest(current, next, credentials, options.localCredentials);
   return {
     counts,

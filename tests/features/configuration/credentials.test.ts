@@ -522,3 +522,223 @@ test("configuration credentials: approved export restores provider, preset and c
     await Storage.clear();
   }
 });
+
+test("configuration credentials: unconfigured channel config never matches a local destination", () => {
+  const unconfigured = emptyTestConfigWithTts(null);
+  expect(
+    credentialDestinationMatches(unconfigured, unconfigured, {
+      kind: "channel",
+      capability: "tts",
+      id: "azure",
+      fields: { apiKey: "secret" },
+    }),
+  ).toBe(false);
+});
+
+function emptyTestConfigWithTts(config: unknown): ConfigurationV1 {
+  return {
+    version: 1,
+    general: {
+      language: "en",
+      appearance: "system",
+      nativeLanguage: "zh",
+      preferredTranslationLanguage: "en",
+    },
+    models: { providers: [], items: [] },
+    presets: { items: [] },
+    channels: {
+      detect: [],
+      ocr: [],
+      tts: [{ id: "azure", enabled: false, config }],
+      dictionary: [],
+    },
+    translation: {
+      quick: {
+        autoTranslate: false,
+        markdownEnabled: false,
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+        cards: [],
+      },
+      image: { sourceLanguage: "auto", targetLanguage: "auto", presetId: null },
+      document: { sourceLanguage: "auto", targetLanguage: "auto", presetId: null, route: null },
+    },
+  };
+}
+
+test("configuration credentials: plain destination changes, [] removals, explicit replacements and key-only invalidation match owner readers", async () => {
+  try {
+    // 1. Plain import with unchanged DeepL destination and changed DeepLX endpoint removes only DeepLX secret.
+    const source = await seed();
+    const local = await collectCredentials(source, { include: true, registry });
+    expect(local.ok).toBe(true);
+    if (!local.ok) return;
+
+    const changedDest = clone(source);
+    changedDest.presets.items = changedDest.presets.items.map((preset) =>
+      preset.id === "p-deeplx"
+        ? { ...preset, engine: { kind: "deeplx", endpointUrl: "https://changed.dlx/translate" } }
+        : preset,
+    );
+    const plainPreview = previewReplacement({
+      current: source,
+      next: changedDest,
+      localCredentials: local.value,
+      registry,
+    });
+    expect(plainPreview.credentialChanges).toEqual({
+      additions: 0,
+      replacements: 0,
+      removals: 1,
+      missing: 0,
+      destinations: ["Preset p-deeplx"],
+    });
+    const plainStaged = await stageConfigurationReplacement({
+      previous: source,
+      next: changedDest,
+      reader,
+      registry,
+      localCredentials: local.value,
+      approvalDigest: plainPreview.digest,
+      now: "2026-06-01T00:00:00.000Z",
+    });
+    expect(plainStaged.status).toBe("staged");
+    await applyPreparedConfigurationReplacement();
+    await cleanupJournal();
+    await loadModelsState();
+    await presetsStore.load();
+    await detectChannels.load();
+    await ocrChannels.load();
+    await ttsChannels.load();
+    expect(await getSavedChannelCredential("ch-openai")).toBe("sk-provider-secret");
+    expect(await presetsStore.readDeepLCredential("p-deepl")).toBe("deepl-secret");
+    const changedPreset = presetsStore.records().find((item) => item.id === "p-deeplx");
+    expect(changedPreset?.engine.kind).toBe("deeplx");
+    if (changedPreset?.engine.kind === "deeplx") {
+      expect(changedPreset.engine.credentialRef).toBeNull();
+    }
+    expect(await Storage.getItem("presets.v1.deeplxTokens.ref-deeplx")).toBeNull();
+    expect(
+      await ocrChannels.readCredential(ocrChannels.binding("baidu")?.credentialRef ?? null),
+    ).toEqual({ apiKey: "baidu-api", secretKey: "baidu-secret" });
+
+    // 2. Explicit [] removing an owner and clearing remaining owners deletes all listed secrets.
+    const fresh = await seed();
+    const freshLocal = await collectCredentials(fresh, { include: true, registry });
+    expect(freshLocal.ok).toBe(true);
+    if (!freshLocal.ok) return;
+    const pruned = clone(fresh);
+    pruned.channels.tts = [];
+    const emptyPreview = previewReplacement({
+      current: fresh,
+      next: pruned,
+      credentials: [],
+      localCredentials: freshLocal.value,
+      registry,
+    });
+    expect(emptyPreview.credentialChanges.removals).toBe(5);
+    expect(emptyPreview.credentialChanges.missing).toBe(0);
+    const emptyStaged = await stageConfigurationReplacement({
+      previous: fresh,
+      next: pruned,
+      reader,
+      registry,
+      credentials: [],
+      localCredentials: freshLocal.value,
+      approvalDigest: emptyPreview.digest,
+      now: "2026-06-02T00:00:00.000Z",
+    });
+    expect(emptyStaged.status).toBe("staged");
+    await applyPreparedConfigurationReplacement();
+    await cleanupJournal();
+    await loadModelsState();
+    await presetsStore.load();
+    await ocrChannels.load();
+    await ttsChannels.load();
+    expect(await getSavedChannelCredential("ch-openai")).toBeNull();
+    expect(await presetsStore.readDeepLCredential("p-deepl")).toBeNull();
+    expect(
+      await ocrChannels.readCredential(ocrChannels.binding("baidu")?.credentialRef ?? null),
+    ).toBeNull();
+    expect(await Storage.getItem("secret.tts.azure-ref")).toBeNull();
+
+    // 3. Explicit replacement updates only listed secret, keeps unchanged binding, removes omitted owner,
+    //    and a key-only local edit between preview and staging rejects stale_preview.
+    const seededAgain = await seed();
+    const againLocal = await collectCredentials(seededAgain, { include: true, registry });
+    expect(againLocal.ok).toBe(true);
+    if (!againLocal.ok) return;
+    const replacementCreds: PortableCredential[] = [
+      { kind: "provider", id: "ch-openai", key: "sk-provider-secret" },
+      { kind: "preset", id: "p-deepl", engine: "deepl", value: "deepl-rotated" },
+      {
+        kind: "channel",
+        capability: "ocr",
+        id: "baidu",
+        fields: { apiKey: "baidu-new-api", secretKey: "baidu-new-secret" },
+      },
+    ];
+    const replacePreview = previewReplacement({
+      current: seededAgain,
+      next: seededAgain,
+      credentials: replacementCreds,
+      localCredentials: againLocal.value,
+      registry,
+    });
+    expect(replacePreview.credentialChanges).toEqual({
+      additions: 0,
+      replacements: 2,
+      removals: 2,
+      missing: 0,
+      destinations: ["Preset p-deepl", "Preset p-deeplx", "ocr: baidu", "tts: azure"],
+    });
+
+    await Storage.setItem("models.v2.credentials.ch-openai", "sk-edited-mid-review");
+    let keyEditError: unknown = null;
+    try {
+      await stageConfigurationReplacement({
+        previous: seededAgain,
+        next: seededAgain,
+        reader,
+        registry,
+        credentials: replacementCreds,
+        localCredentials: againLocal.value,
+        approvalDigest: replacePreview.digest,
+        now: "2026-06-03T00:00:00.000Z",
+      });
+    } catch (caught) {
+      keyEditError = caught;
+    }
+    expect(keyEditError).toMatchObject({ code: "stale_preview" });
+    await Storage.setItem("models.v2.credentials.ch-openai", "sk-provider-secret");
+
+    const replaceStaged = await stageConfigurationReplacement({
+      previous: seededAgain,
+      next: seededAgain,
+      reader,
+      registry,
+      credentials: replacementCreds,
+      localCredentials: againLocal.value,
+      approvalDigest: replacePreview.digest,
+      now: "2026-06-03T00:00:00.000Z",
+    });
+    expect(replaceStaged.status).toBe("staged");
+    await applyPreparedConfigurationReplacement();
+    await cleanupJournal();
+    await loadModelsState();
+    await presetsStore.load();
+    await ocrChannels.load();
+    await ttsChannels.load();
+    expect(await getSavedChannelCredential("ch-openai")).toBe("sk-provider-secret");
+    expect(await presetsStore.readDeepLCredential("p-deepl")).toBe("deepl-rotated");
+    expect(
+      await ocrChannels.readCredential(ocrChannels.binding("baidu")?.credentialRef ?? null),
+    ).toEqual({ apiKey: "baidu-new-api", secretKey: "baidu-new-secret" });
+    expect(
+      await ttsChannels.readCredential(ttsChannels.binding("azure")?.credentialRef ?? null),
+    ).toBeNull();
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
+  }
+});

@@ -147,10 +147,6 @@ export function TransferSection(props: { compact: boolean }) {
 
   const chooseImportFile = async () => {
     if (busy()) return;
-    if (password().length === 0) {
-      error.set("password_required");
-      return;
-    }
     busy.set(true);
     error.set("");
     try {
@@ -173,6 +169,7 @@ export function TransferSection(props: { compact: boolean }) {
         next: inspected.payload.configuration,
         credentials: inspected.payload.credentials,
         localCredentials: localCredentials.value,
+        registry: registry(),
       });
       credentialConsent.set(false);
       pending.set({
@@ -188,15 +185,13 @@ export function TransferSection(props: { compact: boolean }) {
     }
   };
 
-  const needsCredentialConsent = () => {
-    const current = pending();
-    if (current === null || current.payload.credentials === undefined) return false;
+  const hasCredentialChanges = (current: PendingConfigurationImport | null = pending()) => {
+    if (current === null) return false;
     const changes = current.preview.credentialChanges;
-    return (
-      !credentialConsent() &&
-      changes.additions + changes.replacements + changes.removals + changes.missing > 0
-    );
+    return changes.additions + changes.replacements + changes.removals + changes.missing > 0;
   };
+
+  const needsCredentialConsent = () => hasCredentialChanges() && !credentialConsent();
 
   const confirmImport = async () => {
     const current = pending();
@@ -508,7 +503,7 @@ export function TransferSection(props: { compact: boolean }) {
                   })}
                 </Text>
               </If>
-              <If when={pending()!.payload.credentials !== undefined}>
+              <If when={hasCredentialChanges()}>
                 <View class="gap-2">
                   <Text testID="settings-transfer-credential-counts" class="text-sm">
                     {t("settings.transfer.credentialChanges", {

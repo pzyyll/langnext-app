@@ -138,9 +138,11 @@ export function parsePortableCredentials(
       }
       if (!nonEmptyString(raw.id) || !isRecord(raw.fields)) return malformed();
       const capability = raw.capability;
-      if (!configuration.channels[capability].some((item) => item.id === raw.id)) {
+      const channel = configuration.channels[capability].find((item) => item.id === raw.id);
+      if (channel === undefined) {
         return configurationFailure("channels", "broken_reference");
       }
+      if (channel.config === null) return malformed();
       const definition = registry.findCapability(capability, raw.id);
       if (definition === null || definition.credential === null) return malformed();
       const allowed = definition.credential.map((field) => field.key);
@@ -214,6 +216,7 @@ export async function collectCredentials(
   for (const capability of ["detect", "ocr", "tts"] as const) {
     const collection = CHANNEL_COLLECTIONS[capability];
     for (const item of configuration.channels[capability]) {
+      if (item.config === null) continue;
       const definition = options.registry.findCapability(capability, item.id);
       if (definition === null || definition.credential === null) continue;
       const binding = collection.binding(item.id);
@@ -317,6 +320,7 @@ function sameChannelDestination(
   const before = previous.channels[credential.capability].find((item) => item.id === credential.id);
   const after = next.channels[credential.capability].find((item) => item.id === credential.id);
   if (before === undefined || after === undefined) return false;
+  if (before.config === null || after.config === null) return false;
   return JSON.stringify(before.config) === JSON.stringify(after.config);
 }
 

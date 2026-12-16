@@ -214,6 +214,7 @@ export async function stageConfigurationReplacement(
       next: input.next,
       credentials: input.credentials,
       localCredentials: input.localCredentials,
+      registry: input.registry,
     }).digest;
     if (computed !== expectedDigest) throw new ConfigurationReplacementError("stale_preview");
   }
