@@ -31,11 +31,19 @@ function destinationMaterial(
 ): string {
   if (credential.kind === "provider") {
     const provider = configuration.models.providers.find((item) => item.id === credential.id);
+    const routing = configuration.models.items
+      .filter((model) => model.providerId === credential.id)
+      .map((model) =>
+        [model.id, model.modelKey, model.apiOverride ?? provider?.defaultApi ?? ""].join("\u0000"),
+      )
+      .sort()
+      .join("\u0001");
     return JSON.stringify([
       "provider",
       provider?.presetId ?? "",
       provider?.defaultApi ?? "",
       provider?.baseUrl ?? "",
+      routing,
     ]);
   }
   if (credential.kind === "preset") {

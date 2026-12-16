@@ -26,16 +26,15 @@ import { decodeSyncHead, type SyncHeadSummary } from "../sync/head";
 import {
   cancelSyncReplacement,
   confirmSyncReplacement,
+  createFirstSyncCopy,
   inspectRemoteSyncDataset,
-  prepareSyncUpload,
   publishLocalFirstUse,
-  recoverSyncUpload,
   resolveConflictWithLocal,
   resolveSyncConflict,
-  sendPreparedSyncUpload,
   stageSyncReplacement,
   syncNow,
   type RemoteSyncDatasetInspection,
+  type SyncCredentialApproval,
   type SyncEngineContext,
   type SyncNowResult,
 } from "../sync/engine";
@@ -255,12 +254,48 @@ export function SyncSection(props: { compact: boolean }) {
     busy.set(true);
     error.set("");
     try {
-      acceptOutcome(
-        await syncNow(context, ledgerValue, {
-          localDigest: current.localDigest,
-          reviewed: current.reviewed,
-        }),
-      );
+      const approval: SyncCredentialApproval = {
+        account: accountValue,
+        datasetSalt: ledgerValue.datasetSalt,
+        includeCredentials: ledgerValue.includeCredentials,
+        writer: context.writer,
+        action: current.action,
+        ...(current.chosenFileId === undefined ? {} : { chosenFileId: current.chosenFileId }),
+        localDigest: current.localDigest,
+        reviewed: current.reviewed,
+        versions: current.versions,
+      };
+      if (current.action === "create_first") {
+        acceptOutcome(await createFirstSyncCopy(context, ledgerValue, approval));
+      } else if (current.action === "first_use_local") {
+        acceptOutcome(await publishLocalFirstUse(context, ledgerValue, current.reviewed, approval));
+      } else if (current.action === "conflict_local") {
+        acceptOutcome(
+          await resolveConflictWithLocal(
+            context,
+            ledgerValue,
+            current.reviewed,
+            current.localDigest,
+            approval,
+          ),
+        );
+      } else if (
+        current.action === "conflict_remote" &&
+        ledgerValue.pendingTransferId === null &&
+        current.chosenFileId !== undefined
+      ) {
+        acceptOutcome(
+          await resolveSyncConflict(
+            context,
+            ledgerValue,
+            current.reviewed,
+            current.chosenFileId,
+            approval,
+          ),
+        );
+      } else {
+        acceptOutcome(await syncNow(context, ledgerValue, approval));
+      }
     } catch (caught) {
       error.set(errorCode(caught));
     } finally {
@@ -608,27 +643,12 @@ export function SyncSection(props: { compact: boolean }) {
     const sessionValue = session();
     if (accountValue === null || ledgerValue === null || sessionValue === null || busy()) return;
     const context = contextFor(accountValue, ledgerValue, sessionValue);
-    if (context === null || ledgerValue.writer === null) return;
+    if (context === null) return;
     busy.set(true);
     error.set("");
+    notice.set("");
     try {
-      const prepared = await prepareSyncUpload(context, ledgerValue, {
-        [ledgerValue.writer]: 1,
-      });
-      const sent = await sendPreparedSyncUpload(context.provider, prepared.ledger);
-      if (sent.status !== "ok") {
-        ledger.set(prepared.ledger);
-        result.set({ status: "upload_uncertain", ledger: prepared.ledger });
-        return;
-      }
-      const confirmed = await recoverSyncUpload(context, prepared.ledger);
-      if (confirmed.status !== "confirmed") {
-        ledger.set(confirmed.ledger);
-        result.set({ status: "upload_uncertain", ledger: confirmed.ledger });
-        return;
-      }
-      ledger.set(confirmed.ledger);
-      acceptOutcome(await syncNow(context, confirmed.ledger));
+      acceptOutcome(await createFirstSyncCopy(context, ledgerValue));
     } catch (caught) {
       error.set(errorCode(caught));
     } finally {
@@ -1149,7 +1169,11 @@ export function SyncSection(props: { compact: boolean }) {
             </View>
           </View>
         </If>
-        <If when={ledger()?.pendingTransferId !== null}>
+        <If
+          when={
+            ledger()?.pendingTransferId != null && ledger()?.pendingTransfer?.resolution !== "ready"
+          }
+        >
           <View class="gap-2 rounded-xl border border-border p-3">
             <Text testID="settings-sync-pending" class="text-sm">
               {t("settings.sync.pendingTitle")}
@@ -1189,19 +1213,44 @@ export function SyncSection(props: { compact: boolean }) {
                 })}
               </Text>
             </If>
+            <If
+              when={
+                (credentialReview()?.credentialChanges.additions ?? 0) +
+                  (credentialReview()?.credentialChanges.replacements ?? 0) +
+                  (credentialReview()?.credentialChanges.removals ?? 0) +
+                  (credentialReview()?.credentialChanges.missing ?? 0) ===
+                0
+              }
+            >
+              <Text class="text-xs text-muted-foreground">
+                {t("settings.sync.credentialReviewUnknownBaseline")}
+              </Text>
+            </If>
             <Switch
               testID="settings-sync-accept-credential-review"
               label={t("settings.sync.credentialReviewConsent")}
               checked={acceptReview()}
               onChange={(checked: boolean) => acceptReview.set(checked)}
             />
-            <Button
-              testID="settings-sync-approve-credentials"
-              variant="primary"
-              label={t("settings.sync.approveCredentials")}
-              disabled={busy() || !acceptReview()}
-              onPress={() => void approveCredentialPublish()}
-            />
+            <View class="flex-row flex-wrap gap-2">
+              <Button
+                testID="settings-sync-approve-credentials"
+                variant="primary"
+                label={t("settings.sync.approveCredentials")}
+                disabled={busy() || !acceptReview()}
+                onPress={() => void approveCredentialPublish()}
+              />
+              <Button
+                testID="settings-sync-cancel-credential-review"
+                variant="ghost"
+                label={t("settings.sync.cancelReview")}
+                disabled={busy()}
+                onPress={() => {
+                  result.set(null);
+                  acceptReview.set(false);
+                }}
+              />
+            </View>
           </View>
         </If>
         <If when={result()?.status === "first_use_empty"}>

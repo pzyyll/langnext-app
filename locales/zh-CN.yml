@@ -241,6 +241,7 @@ settings:
     flagNotice: 此版本会改变数据发送目的地、自动发送或凭据。
     pendingCredentials: "%{count} 个凭据需要单独在本机绑定"
     credentialReview: "发布前需要批准凭据变更：新增 %{additions}，修改 %{replacements}，移除 %{removals}，缺失 %{missing}。"
+    credentialReviewUnknownBaseline: "此设备已验证的凭据基线尚未知；发布前请先审查。"
     credentialReviewDestinations: "受影响的属主：%{destinations}"
     credentialReviewConsent: "我批准发布这些凭据变更"
     approveCredentials: "批准并发布"

@@ -8,7 +8,14 @@ import {
 } from "../../../src/features/models/persistence";
 import { PRESETS_STORAGE_KEY } from "../../../src/features/presets/store";
 import { OCR_CHANNELS_STORAGE_KEY } from "../../../src/features/ocr/store";
-import { encodeSyncHead, type SyncHead } from "../../../src/features/sync/head";
+import { buildCredentialSummary } from "../../../src/features/sync/credential-summary";
+import {
+  decodeSyncHead,
+  encodeSyncHead,
+  summarizeSyncHead,
+  syncPayloadDigest,
+  type SyncHead,
+} from "../../../src/features/sync/head";
 import { SYNC_ACCOUNT_STORAGE_KEY } from "../../../src/features/sync/preferences";
 import {
   clearSyncLedger,
@@ -20,6 +27,7 @@ import { GOOGLE_DRIVE_SCOPE } from "../../../src/integrations/sync/google-drive/
 import {
   closeSession,
   createSyncSession,
+  openSync,
   removeSyncKey,
   sealSync,
   unlockSyncSession,
@@ -276,11 +284,15 @@ test("settings sync section: declining a key-enabled dataset policy after unlock
 
     await app.press("id:settings-sync-policy-consent");
     await app.press("id:settings-sync-policy-accept");
-    await app.waitFor("id:settings-sync-credential-review");
+    await app.waitFor("id:settings-sync-publish-local-first");
     const saved = await loadSyncLedger(account);
     expect(saved?.policyAccepted).toBe(true);
     expect(saved?.includeCredentials).toBe(true);
     expect(saved?.acceptedDigest).toBeNull();
+    expect(uploads).toEqual([]);
+    await app.press("id:settings-sync-accept-review");
+    await app.press("id:settings-sync-publish-local-first");
+    await app.waitFor("id:settings-sync-credential-review");
     expect(uploads).toEqual([]);
     const remembered = await unlockSyncSession({ salt: sessionA.salt, account });
     await closeSession(remembered.handle);
@@ -455,6 +467,442 @@ test("settings sync section: existing unconfirmed profile requires policy consen
     }
     expect(disabledBeforeConsent).toBe(true);
     expect(secretReads).toEqual([]);
+  } finally {
+    await closeSession(sessionA.handle).catch(() => {});
+    await clearSyncLedger(account);
+    await removeSyncKey(account, sessionA.salt);
+  }
+});
+
+test("settings sync section: create first copy with keys enabled requires owner key review before reserving ID or writing", async () => {
+  const account = `sync-create-first-${crypto.randomUUID()}`;
+  const registry = getIntegrationRegistry();
+  const defaults = await readConfiguration({ getItem: async () => null }, registry);
+  expect(defaults.ok).toBe(true);
+  if (!defaults.ok) return;
+
+  const disk: Record<string, string> = {
+    "settings.language": "en",
+    [SYNC_ACCOUNT_STORAGE_KEY]: account,
+    [PROVIDERS_STORAGE_KEY]: JSON.stringify([
+      {
+        id: "ch-a",
+        presetId: "openai",
+        displayName: "A Provider",
+        defaultApi: "openai-completions",
+        baseUrl: "https://api.example.test/v1",
+        hasCredential: true,
+        enabled: true,
+        sortOrder: 0,
+        revision: 1,
+        insecureHttpConfirmedAt: null,
+        modelsLastSyncedAt: null,
+        modelsLastSyncError: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]),
+    [MODELS_STORAGE_KEY]: JSON.stringify([]),
+    "models.v2.credentials.ch-a": "sk-a-create-secret",
+  };
+
+  let reserveCalls = 0;
+  let uploadCalls = 0;
+  let createdBody = "";
+  let createdSalt = "";
+  const createdFileId = "reserved-first-1";
+  const remoteFiles = new Map<string, { version: string; bytes: string }>();
+
+  try {
+    await clearSyncLedger(account);
+    const app = await open(APP_ENTRY, {
+      ...viewport,
+      storage: disk,
+      modules: {
+        nsh: {
+          "Storage.getItem": (key: string) => disk[key] ?? null,
+          "Storage.setItem": (key: string, value: string) => {
+            disk[key] = value;
+          },
+          "Storage.removeItem": (key: string) => {
+            delete disk[key];
+          },
+        },
+        "langnext-native": {
+          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "SecureStoreNative.protectedStoreAvailable": () => true,
+          "SecureStoreNative.googleRefreshToken": (requestedAccount: string) =>
+            requestedAccount === account ? "refresh-tok-a" : null,
+        },
+      },
+      network: {
+        "POST https://oauth2.googleapis.com/token": {
+          status: 200,
+          body: { access_token: "at-a", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+        },
+        "https://www.googleapis.com/drive/v3/files/generateIds*": () => {
+          reserveCalls += 1;
+          return { status: 200, body: { ids: [createdFileId] } };
+        },
+        "POST https://www.googleapis.com/upload/drive/v3/files*": (req) => {
+          uploadCalls += 1;
+          createdBody = req.body ?? "";
+          const part = createdBody.split("\r\n\r\n")[2] ?? "";
+          const endIdx = part.lastIndexOf("\r\n--");
+          const envelope = endIdx >= 0 ? part.slice(0, endIdx) : part;
+          remoteFiles.set(createdFileId, { version: "1", bytes: envelope });
+          return { status: 200, body: { id: createdFileId, version: "1" } };
+        },
+        "PATCH https://www.googleapis.com/upload/drive/v3/files/*": (req) => {
+          uploadCalls += 1;
+          const prev = remoteFiles.get(createdFileId);
+          const nextVersion = String(Number(prev?.version ?? "0") + 1);
+          remoteFiles.set(createdFileId, { version: nextVersion, bytes: req.body ?? "" });
+          return { status: 200, body: { id: createdFileId, version: nextVersion } };
+        },
+        "https://www.googleapis.com/drive/v3/files*": (req) => {
+          if (req.url.includes("alt=media")) {
+            const file = remoteFiles.get(createdFileId);
+            return file ? { status: 200, body: file.bytes } : { status: 404, body: {} };
+          }
+          if (req.url.includes(`/drive/v3/files/${createdFileId}`)) {
+            const file = remoteFiles.get(createdFileId);
+            return file
+              ? {
+                  status: 200,
+                  body: {
+                    id: createdFileId,
+                    version: file.version,
+                    size: file.bytes.length,
+                    appProperties: { langnextProtocol: "config-v1" },
+                  },
+                }
+              : { status: 404, body: {} };
+          }
+          const files = [...remoteFiles.entries()].map(([id, file]) => ({
+            id,
+            version: file.version,
+            size: file.bytes.length,
+            appProperties: { langnextProtocol: "config-v1" },
+          }));
+          return { status: 200, body: { files } };
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-sync");
+    await app.waitFor("id:settings-sync-include-credentials");
+
+    await app.press("id:settings-sync-include-credentials");
+    await app.type("id:settings-sync-password", "sync-pass-a");
+    await app.press("id:settings-sync-submit-setup");
+    await app.waitFor("id:settings-sync-create-first");
+
+    const ledgerAfterCreate = await loadSyncLedger(account);
+    createdSalt = ledgerAfterCreate?.datasetSalt ?? "";
+    expect(reserveCalls).toBe(0);
+    expect(uploadCalls).toBe(0);
+
+    // Pressing Create first copy with keys enabled must show owner-level key review BEFORE reserving or writing.
+    await app.press("id:settings-sync-create-first");
+    await app.waitFor("id:settings-sync-credential-review");
+    expect(reserveCalls).toBe(0);
+    expect(uploadCalls).toBe(0);
+    expect(app.texts().join(" ")).toContain("1 added");
+    expect(app.texts().join(" ")).toContain("provider:ch-a");
+    expect(app.texts().join(" ")).not.toContain("sk-a-create-secret");
+
+    await app.press("id:settings-sync-accept-credential-review");
+    await app.press("id:settings-sync-approve-credentials");
+    await app.waitUntil(() => uploadCalls === 1);
+    expect(reserveCalls).toBe(1);
+
+    // Key-only change triggers credential review; version-only remote bump invalidates approval without writing;
+    // cancelling writes nothing; fresh approval publishes exact rotated key!
+    disk["models.v2.credentials.ch-a"] = "sk-a-rotated-secret";
+    await app.press("id:settings-sync-now");
+    await app.waitFor("id:settings-sync-credential-review");
+    expect(app.texts().join(" ")).toContain("1 changed");
+    expect(app.texts().join(" ")).toContain("provider:ch-a");
+    expect(app.texts().join(" ")).not.toContain("sk-a-rotated-secret");
+
+    await app.press("id:settings-sync-cancel-credential-review");
+    await app.waitUntil(() => !app.shows("id:settings-sync-credential-review"));
+    expect(uploadCalls).toBe(1);
+
+    await app.press("id:settings-sync-now");
+    await app.waitFor("id:settings-sync-credential-review");
+    // Simulate version-only remote change on Drive while user is reviewing.
+    const existingRemote = remoteFiles.get(createdFileId)!;
+    remoteFiles.set(createdFileId, { version: "2", bytes: existingRemote.bytes });
+    await app.press("id:settings-sync-accept-credential-review");
+    await app.press("id:settings-sync-approve-credentials");
+    // Stale approval must NOT write; reloads review bound to version "2" and resets consent switch.
+    await app.waitUntil(() => !app.enabled("id:settings-sync-approve-credentials"));
+    expect(uploadCalls).toBe(1);
+
+    await app.press("id:settings-sync-accept-credential-review");
+    await app.press("id:settings-sync-approve-credentials");
+    await app.waitUntil(() => uploadCalls === 2);
+
+    const inspectSession = await unlockSyncSession({
+      salt: createdSalt,
+      password: "sync-pass-a",
+      account,
+    });
+    try {
+      const plainHead = await openSync(
+        inspectSession.handle,
+        account,
+        createdFileId,
+        remoteFiles.get(createdFileId)!.bytes,
+      );
+      const decodedHead = await decodeSyncHead(new TextDecoder().decode(plainHead), registry);
+      expect(decodedHead.payload.credentials).toEqual([
+        { kind: "provider", id: "ch-a", key: "sk-a-rotated-secret" },
+      ]);
+    } finally {
+      await closeSession(inspectSession.handle);
+    }
+  } finally {
+    await clearSyncLedger(account);
+    if (createdSalt) await removeSyncKey(account, createdSalt);
+  }
+});
+
+test("settings sync section: remote conflict winner across restart requires separate publish consent in UI before writing", async () => {
+  const account = `sync-ui-restart-publish-${crypto.randomUUID()}`;
+  const writerA = crypto.randomUUID();
+  const writerB = crypto.randomUUID();
+  const registry = getIntegrationRegistry();
+  const defaults = await readConfiguration({ getItem: async () => null }, registry);
+  expect(defaults.ok).toBe(true);
+  if (!defaults.ok) return;
+
+  const disk: Record<string, string> = {
+    "settings.language": "en",
+    [SYNC_ACCOUNT_STORAGE_KEY]: account,
+    [PROVIDERS_STORAGE_KEY]: JSON.stringify([
+      {
+        id: "ch-a",
+        presetId: "openai",
+        displayName: "A Provider",
+        defaultApi: "openai-completions",
+        baseUrl: "https://a.example.test/v1",
+        hasCredential: true,
+        enabled: true,
+        sortOrder: 0,
+        revision: 1,
+        insecureHttpConfirmedAt: null,
+        modelsLastSyncedAt: null,
+        modelsLastSyncError: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]),
+    [MODELS_STORAGE_KEY]: JSON.stringify([]),
+    "models.v2.credentials.ch-a": "sk-baseline",
+  };
+  const cfgBase = await readConfiguration({ getItem: async (k) => disk[k] ?? null }, registry);
+  expect(cfgBase.ok).toBe(true);
+  if (!cfgBase.ok) return;
+
+  const sessionA = await createSyncSession("sync-pass-conflict", {
+    account,
+    remember: true,
+  });
+  const remoteCfg = JSON.parse(JSON.stringify(cfgBase.value)) as typeof cfgBase.value;
+  remoteCfg.general.language = "zh-CN";
+  const remoteCreds = [{ kind: "provider" as const, id: "ch-a", key: "sk-remote-after-restart" }];
+  const sealedRemote = await sealSync(
+    sessionA.handle,
+    account,
+    "remote-winner-file",
+    new TextEncoder().encode(
+      encodeSyncHead({
+        version: 1,
+        writer: writerA,
+        clock: { [writerB]: 1, [writerA]: 1 },
+        includeCredentials: true,
+        payload: { configuration: remoteCfg, credentials: remoteCreds },
+      }),
+    ),
+  );
+  const sealedOwn = await sealSync(
+    sessionA.handle,
+    account,
+    "own-b-file",
+    new TextEncoder().encode(
+      encodeSyncHead({
+        version: 1,
+        writer: writerB,
+        clock: { [writerB]: 1 },
+        includeCredentials: true,
+        payload: {
+          configuration: cfgBase.value,
+          credentials: [{ kind: "provider", id: "ch-a", key: "sk-baseline" }],
+        },
+      }),
+    ),
+  );
+  // Seed a committed-then-confirmed conflict receipt ("ready") across restart:
+  await clearSyncLedger(account);
+  const readyTx = crypto.randomUUID();
+  const baseDigest = syncPayloadDigest({
+    configuration: cfgBase.value,
+    credentials: [{ kind: "provider", id: "ch-a", key: "sk-baseline" }],
+  });
+  const baseSummary = await buildCredentialSummary(cfgBase.value, [
+    { kind: "provider", id: "ch-a", key: "sk-baseline" },
+  ]);
+  const remoteHeadSummary = summarizeSyncHead("remote-winner-file", {
+    version: 1,
+    writer: writerA,
+    clock: { [writerB]: 1, [writerA]: 1 },
+    includeCredentials: true,
+    payload: { configuration: remoteCfg, credentials: remoteCreds },
+  });
+  const ownHeadSummary = summarizeSyncHead("own-b-file", {
+    version: 1,
+    writer: writerB,
+    clock: { [writerB]: 1 },
+    includeCredentials: true,
+    payload: {
+      configuration: cfgBase.value,
+      credentials: [{ kind: "provider", id: "ch-a", key: "sk-baseline" }],
+    },
+  });
+  // Apply remote config to local disk (simulating completed restart before final upload).
+  disk["settings.language"] = "zh-CN";
+  disk["models.v2.credentials.ch-a"] = "sk-remote-after-restart";
+  await saveSyncLedger(account, {
+    version: 1,
+    account,
+    writer: writerB,
+    ownedFileId: "own-b-file",
+    datasetSalt: sessionA.salt,
+    includeCredentials: true,
+    policyAccepted: true,
+    acceptedClock: { [writerB]: 1 },
+    acceptedDigest: baseDigest,
+    knownHeads: [
+      { ...ownHeadSummary, version: "1" },
+      { ...remoteHeadSummary, version: "1" },
+    ],
+    pendingTransferId: readyTx,
+    pendingTransfer: {
+      transactionId: readyTx,
+      reviewed: [ownHeadSummary, remoteHeadSummary],
+      chosenFileId: "remote-winner-file",
+      chosenVersion: "1",
+      resolution: "ready",
+    },
+    acknowledgedReceiptId: null,
+    uploadIntent: null,
+    lastConfirmedAt: 1700000000000,
+    credentialSummary: baseSummary,
+  });
+  // Keep Drive files aligned with the remote state:
+  const files = new Map<string, { version: string; bytes: string }>([
+    ["own-b-file", { version: "1", bytes: sealedOwn }],
+    ["remote-winner-file", { version: "1", bytes: sealedRemote }],
+  ]);
+  let writes = 0;
+
+  try {
+    const app = await open(APP_ENTRY, {
+      ...viewport,
+      storage: disk,
+      modules: {
+        nsh: {
+          "Storage.getItem": (key: string) => disk[key] ?? null,
+          "Storage.setItem": (key: string, value: string) => {
+            disk[key] = value;
+          },
+          "Storage.removeItem": (key: string) => {
+            delete disk[key];
+          },
+        },
+        "langnext-native": {
+          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "SecureStoreNative.protectedStoreAvailable": () => true,
+          "SecureStoreNative.googleRefreshToken": (requestedAccount: string) =>
+            requestedAccount === account ? "refresh-tok-restart" : null,
+        },
+      },
+      network: {
+        "POST https://oauth2.googleapis.com/token": {
+          status: 200,
+          body: { access_token: "at-r", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+        },
+        "PATCH https://www.googleapis.com/upload/drive/v3/files/*": (req) => {
+          writes += 1;
+          files.set("own-b-file", { version: "2", bytes: req.body ?? "" });
+          return { status: 200, body: { id: "own-b-file", version: "2" } };
+        },
+        "https://www.googleapis.com/drive/v3/files*": (req) => {
+          for (const [id, file] of files) {
+            if (req.url.includes(`/drive/v3/files/${id}`) && req.url.includes("alt=media")) {
+              return { status: 200, body: file.bytes };
+            }
+            if (req.url.includes(`/drive/v3/files/${id}`)) {
+              return {
+                status: 200,
+                body: {
+                  id,
+                  version: file.version,
+                  size: file.bytes.length,
+                  appProperties: { langnextProtocol: "config-v1" },
+                },
+              };
+            }
+          }
+          return {
+            status: 200,
+            body: {
+              files: [...files.entries()].map(([id, file]) => ({
+                id,
+                version: file.version,
+                size: file.bytes.length,
+                appProperties: { langnextProtocol: "config-v1" },
+              })),
+            },
+          };
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-sync");
+    await app.waitFor("id:settings-sync-password");
+    await app.type("id:settings-sync-password", "sync-pass-conflict");
+    await app.press("id:settings-sync-submit-setup");
+
+    // Restarted remote conflict with credential changes keeps resolution pending and shows publish approval!
+    await app.waitFor("id:settings-sync-credential-review");
+    expect(app.shows("id:settings-sync-pending")).toBe(false);
+    expect(writes).toBe(0);
+    expect(app.texts().join(" ")).toContain("修改 1");
+    expect(app.texts().join(" ")).toContain("provider:ch-a");
+    expect(app.texts().join(" ")).not.toContain("sk-remote-after-restart");
+
+    // Cancel keeps pendingTransfer ready and writes nothing.
+    await app.press("id:settings-sync-cancel-credential-review");
+    await app.waitUntil(() => !app.shows("id:settings-sync-credential-review"));
+    expect(writes).toBe(0);
+    expect((await loadSyncLedger(account))?.pendingTransfer?.resolution).toBe("ready");
+
+    // Sync now resumes credential review; approving publishes the joined head once!
+    await app.press("id:settings-sync-now");
+    await app.waitFor("id:settings-sync-credential-review");
+    await app.press("id:settings-sync-accept-credential-review");
+    await app.press("id:settings-sync-approve-credentials");
+    await app.waitUntil(() => writes === 1);
+
+    const finalLedger = await loadSyncLedger(account);
+    expect(finalLedger?.pendingTransfer).toBeNull();
+    expect(finalLedger?.acceptedClock).toEqual({ [writerB]: 2, [writerA]: 1 });
   } finally {
     await closeSession(sessionA.handle).catch(() => {});
     await clearSyncLedger(account);

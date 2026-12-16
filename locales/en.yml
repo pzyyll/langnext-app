@@ -241,6 +241,7 @@ settings:
     flagNotice: This version changes destinations, automatic sending or credentials.
     pendingCredentials: "%{count} credentials need a separate local binding"
     credentialReview: "Credential changes need approval before publishing: %{additions} added, %{replacements} changed, %{removals} removed, %{missing} missing keys."
+    credentialReviewUnknownBaseline: "This device's verified credential baseline is unknown; review before publishing."
     credentialReviewDestinations: "Affected owners: %{destinations}"
     credentialReviewConsent: "I approve publishing these credential changes"
     approveCredentials: "Approve and publish"

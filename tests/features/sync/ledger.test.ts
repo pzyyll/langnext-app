@@ -179,3 +179,34 @@ test("sync ledger: validates acknowledgedReceiptId invariants and round-trips sa
     await cleanup();
   }
 });
+
+test("sync ledger: validates policyAccepted and credentialSummary invariants and round-trips safely", async () => {
+  await cleanup();
+  try {
+    const withPolicyAndSummary: SyncLedgerState = {
+      ...state(ACCOUNT),
+      policyAccepted: true,
+      credentialSummary: [
+        { owner: "provider:ch-a", destination: "dest-hash-1", digest: "val-hash-1" },
+      ],
+    };
+    await saveSyncLedger(ACCOUNT, withPolicyAndSummary);
+    expect(await loadSyncLedger(ACCOUNT)).toEqual(withPolicyAndSummary);
+
+    await expect(
+      saveSyncLedger(ACCOUNT, {
+        ...withPolicyAndSummary,
+        policyAccepted: "yes" as unknown as boolean,
+      }),
+    ).rejects.toMatchObject({ code: "ledger_invalid" });
+
+    await expect(
+      saveSyncLedger(ACCOUNT, {
+        ...withPolicyAndSummary,
+        credentialSummary: [{ owner: "", destination: "d", digest: "v" }],
+      }),
+    ).rejects.toMatchObject({ code: "ledger_invalid" });
+  } finally {
+    await cleanup();
+  }
+});

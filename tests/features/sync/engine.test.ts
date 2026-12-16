@@ -39,13 +39,17 @@ import { previewReplacement } from "../../../src/features/configuration/replacem
 import {
   cancelSyncReplacement,
   confirmSyncReplacement,
+  createFirstSyncCopy,
   observeSyncHeads,
   prepareSyncUpload,
+  publishLocalFirstUse,
   recoverSyncUpload,
+  resolveConflictWithLocal,
   resolveSyncConflict,
   sendPreparedSyncUpload,
   stageSyncReplacement,
   syncNow,
+  type SyncCredentialApproval,
   type SyncEngineContext,
 } from "../../../src/features/sync/engine";
 import { confirmStartedSyncReplacement } from "../../../src/features/sync/automatic";
@@ -1565,6 +1569,438 @@ test("sync engine: keys-off flows forbid owner key reads, reuse captures when ke
     // Exact 1 read per declared secret (reuses readConfigurationForExport capture in reviewPreviews):
     expect(accessedSecrets.filter((k) => k === "models.v2.credentials.ch-keep")).toHaveLength(1);
     expect(await getSavedChannelCredential("ch-keep")).toBe("sk-keep");
+  } finally {
+    Storage.getItem = originalGet;
+    await cleanupJournal();
+    await Storage.clear();
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+test("sync engine: unified publish authorization checks action, versions, exact capture, uncertain retries and baseline summaries", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const originalGet = Storage.getItem;
+  try {
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    await Storage.setItem(
+      PROVIDERS_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: "ch-a",
+          presetId: "openai",
+          displayName: "A Provider",
+          defaultApi: "openai-completions",
+          baseUrl: "https://a.example.test/v1",
+          hasCredential: true,
+          enabled: true,
+          sortOrder: 0,
+          revision: 1,
+          insecureHttpConfirmedAt: null,
+          modelsLastSyncedAt: null,
+          modelsLastSyncError: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ]),
+    );
+    await Storage.setItem(MODELS_STORAGE_KEY, JSON.stringify([]));
+    await Storage.setItem("models.v2.credentials.ch-a", "sk-initial-key");
+    await loadModelsState();
+    await presetsStore.load();
+    await ocrChannels.load();
+
+    const ctx: SyncEngineContext = {
+      account: ACCOUNT,
+      writer: WRITER,
+      sessionHandle: session.handle,
+      provider,
+      registry,
+      reader: { getItem: (k: string) => Storage.getItem(k) },
+      now: () => 1700000000000,
+    };
+
+    const decryptHead = async (fileId: string) => {
+      const file = provider.files.get(fileId)!;
+      const plain = await openSync(
+        session.handle,
+        ACCOUNT,
+        fileId,
+        new TextDecoder().decode(file.bytes),
+      );
+      return decodeSyncHead(new TextDecoder().decode(plain), registry);
+    };
+
+    const keysOnStart: SyncLedgerState = {
+      ...newLedger(),
+      datasetSalt: session.salt,
+      includeCredentials: true,
+      policyAccepted: true,
+    };
+
+    // 1. syncNow decides first_use_empty without credential review first; createFirstSyncCopy requires create_first review.
+    expect(await syncNow(ctx, keysOnStart)).toMatchObject({ status: "first_use_empty" });
+    const createReview = await createFirstSyncCopy(ctx, keysOnStart);
+    expect(createReview.status).toBe("credential_review_required");
+    if (createReview.status !== "credential_review_required") return;
+    expect(createReview.action).toBe("create_first");
+    expect(provider.reserveCalls).toBe(0);
+    expect(provider.writes).toBe(0);
+
+    // Wrong action (sync_local instead of create_first) or local edit is rejected without reserving or writing.
+    const approvalCreate: SyncCredentialApproval = {
+      account: ACCOUNT,
+      datasetSalt: session.salt,
+      includeCredentials: true,
+      writer: WRITER,
+      action: "create_first",
+      localDigest: createReview.localDigest,
+      reviewed: createReview.reviewed,
+      versions: createReview.versions,
+    };
+    const wrongAction = await createFirstSyncCopy(ctx, keysOnStart, {
+      ...approvalCreate,
+      action: "sync_local",
+    });
+    expect(wrongAction.status).toBe("credential_review_required");
+    expect(provider.reserveCalls).toBe(0);
+
+    // If a remote dataset appears before first create, createFirstSyncCopy re-lists and returns to join cleanly.
+    const baseCfg = await readConfiguration(ctx.reader, registry);
+    if (!baseCfg.ok) return;
+    const remoteWriter = crypto.randomUUID();
+    const remoteCfg = JSON.parse(JSON.stringify(baseCfg.value)) as typeof baseCfg.value;
+    remoteCfg.general.language = "zh-CN";
+    const sealedRemote1 = new TextEncoder().encode(
+      await sealSync(
+        session.handle,
+        ACCOUNT,
+        "remote-existing",
+        new TextEncoder().encode(
+          encodeSyncHead({
+            version: 1,
+            writer: remoteWriter,
+            clock: { [remoteWriter]: 1 },
+            includeCredentials: true,
+            payload: { configuration: remoteCfg, credentials: [] },
+          }),
+        ),
+      ),
+    );
+    provider.files.set("remote-existing", { version: "1", bytes: sealedRemote1 });
+    const joinedInstead = await createFirstSyncCopy(ctx, keysOnStart, approvalCreate);
+    expect(joinedInstead.status).toBe("first_use_existing");
+    expect(provider.reserveCalls).toBe(0);
+    if (joinedInstead.status !== "first_use_existing") return;
+
+    // publishLocalFirstUse requires first_use_local review, rejects version bumps and never writes early.
+    const firstLocalReview = await publishLocalFirstUse(
+      ctx,
+      joinedInstead.ledger,
+      joinedInstead.heads,
+    );
+    expect(firstLocalReview.status).toBe("credential_review_required");
+    if (firstLocalReview.status !== "credential_review_required") return;
+    expect(firstLocalReview.action).toBe("first_use_local");
+    provider.files.set("remote-existing", { version: "2", bytes: sealedRemote1 });
+    const firstLocalStale = await publishLocalFirstUse(
+      ctx,
+      joinedInstead.ledger,
+      joinedInstead.heads,
+      {
+        account: ACCOUNT,
+        datasetSalt: session.salt,
+        includeCredentials: true,
+        writer: WRITER,
+        action: "first_use_local",
+        localDigest: firstLocalReview.localDigest,
+        reviewed: firstLocalReview.reviewed,
+        versions: firstLocalReview.versions,
+      },
+    );
+    expect(firstLocalStale.status).toBe("credential_review_required");
+    if (firstLocalStale.status !== "credential_review_required") return;
+    expect(firstLocalStale.versions["remote-existing"]).toBe("2");
+    expect(provider.reserveCalls).toBe(0);
+    expect(provider.writes).toBe(0);
+
+    // Uncertain create + retry of SAME intent bytes, and verify decrypted head has exact approved payload & summary.
+    provider.files.delete("remote-existing");
+    provider.conflictOnWrite = true;
+    const uncertainCreate = await createFirstSyncCopy(ctx, keysOnStart, approvalCreate);
+    expect(uncertainCreate.status).toBe("upload_uncertain");
+    if (uncertainCreate.status !== "upload_uncertain") return;
+    expect(provider.reserveCalls).toBe(1);
+    expect(provider.writes).toBe(1);
+    const savedIntent = uncertainCreate.ledger.uploadIntent!;
+
+    // Simulate transient network failure cleared -> retrying via createFirstSyncCopy reads back not_found on empty Drive,
+    // resends EXACT original approved bytes and fileId without reserving a second fileId!
+    provider.conflictOnWrite = false;
+    const retriedCreate = await createFirstSyncCopy(ctx, uncertainCreate.ledger);
+    expect(retriedCreate.status).toBe("up_to_date");
+    if (retriedCreate.status !== "up_to_date") return;
+    expect(provider.reserveCalls).toBe(1);
+    expect(provider.writes).toBe(2);
+    expect(retriedCreate.ledger.ownedFileId).toBe(savedIntent.fileId);
+    expect(retriedCreate.ledger.credentialSummary).toHaveLength(1);
+    let head1 = await decryptHead(savedIntent.fileId);
+    expect(head1.payload.credentials).toEqual([
+      { kind: "provider", id: "ch-a", key: "sk-initial-key" },
+    ]);
+
+    // 2. Key-only edit: test unrelated edit immediately after key change, version-only remote bump, and sealing verified capture!
+    await Storage.setItem("models.v2.credentials.ch-a", "sk-rotated-key");
+    const keyEditReview = await syncNow(ctx, retriedCreate.ledger);
+    expect(keyEditReview.status).toBe("credential_review_required");
+    if (keyEditReview.status !== "credential_review_required") return;
+    expect(keyEditReview.credentialChanges).toMatchObject({
+      replacements: 1,
+      destinations: ["provider:ch-a"],
+    });
+
+    // Version-only remote bump (version "1" -> "2" with identical content) must invalidate stale approval with ZERO writes!
+    provider.files.set(savedIntent.fileId, {
+      version: "2",
+      bytes: provider.files.get(savedIntent.fileId)!.bytes,
+    });
+    const staleVersionResult = await syncNow(ctx, retriedCreate.ledger, {
+      account: ACCOUNT,
+      datasetSalt: session.salt,
+      includeCredentials: true,
+      writer: WRITER,
+      action: keyEditReview.action,
+      localDigest: keyEditReview.localDigest,
+      reviewed: keyEditReview.reviewed,
+      versions: keyEditReview.versions,
+    });
+    expect(staleVersionResult.status).toBe("credential_review_required");
+    if (staleVersionResult.status !== "credential_review_required") return;
+    expect(staleVersionResult.versions[savedIntent.fileId]).toBe("2");
+    expect(provider.writes).toBe(2);
+
+    // Local edit invalidates staleVersionResult approval; fresh approval seals verified capture (even if reader throws on 2nd read!).
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "zh-CN");
+    const staleLocalResult = await syncNow(ctx, retriedCreate.ledger, {
+      account: ACCOUNT,
+      datasetSalt: session.salt,
+      includeCredentials: true,
+      writer: WRITER,
+      action: staleVersionResult.action,
+      localDigest: staleVersionResult.localDigest,
+      reviewed: staleVersionResult.reviewed,
+      versions: staleVersionResult.versions,
+    });
+    expect(staleLocalResult.status).toBe("credential_review_required");
+    if (staleLocalResult.status !== "credential_review_required") return;
+    expect(provider.writes).toBe(2);
+
+    const publishedKey = await syncNow(ctx, retriedCreate.ledger, {
+      account: ACCOUNT,
+      datasetSalt: session.salt,
+      includeCredentials: true,
+      writer: WRITER,
+      action: staleLocalResult.action,
+      localDigest: staleLocalResult.localDigest,
+      reviewed: staleLocalResult.reviewed,
+      versions: staleLocalResult.versions,
+    });
+    expect(publishedKey.status).toBe("published");
+    if (publishedKey.status !== "published") return;
+    head1 = await decryptHead(savedIntent.fileId);
+    expect(head1.payload.credentials).toEqual([
+      { kind: "provider", id: "ch-a", key: "sk-rotated-key" },
+    ]);
+
+    // Unrelated edit immediately after key change publishes WITHOUT credential review!
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    const unrelatedFollowup = await syncNow(ctx, publishedKey.ledger);
+    expect(unrelatedFollowup.status).toBe("published");
+    if (unrelatedFollowup.status !== "published") return;
+
+    // 3. Conflict: first test local conflict winner, then test remote winner across restart + pending conflict_remote!
+    const concurrentWriter = crypto.randomUUID();
+    const conflictRemoteCfg = JSON.parse(
+      JSON.stringify(head1.payload.configuration),
+    ) as typeof baseCfg.value;
+    conflictRemoteCfg.general.language = "zh-CN";
+    const conflictRemoteCreds = [
+      { kind: "provider" as const, id: "ch-a", key: "sk-remote-winner" },
+    ];
+    provider.files.set("remote-conflict", {
+      version: "1",
+      bytes: new TextEncoder().encode(
+        await sealSync(
+          session.handle,
+          ACCOUNT,
+          "remote-conflict",
+          new TextEncoder().encode(
+            encodeSyncHead({
+              version: 1,
+              writer: concurrentWriter,
+              clock: { ...unrelatedFollowup.ledger.acceptedClock, [concurrentWriter]: 1 },
+              includeCredentials: true,
+              payload: { configuration: conflictRemoteCfg, credentials: conflictRemoteCreds },
+            }),
+          ),
+        ),
+      ),
+    });
+    await Storage.setItem("models.v2.credentials.ch-a", "sk-local-conflict");
+    const conflictReview = await syncNow(ctx, unrelatedFollowup.ledger);
+    expect(conflictReview.status).toBe("review_required");
+    if (conflictReview.status !== "review_required") return;
+
+    // Local conflict winner requires conflict_local approval before writing; cannot use sync_local approval!
+    const localWinnerPrompt = await resolveConflictWithLocal(
+      ctx,
+      conflictReview.ledger,
+      conflictReview.reviewed,
+      conflictReview.localDigest,
+    );
+    expect(localWinnerPrompt.status).toBe("credential_review_required");
+    if (localWinnerPrompt.status !== "credential_review_required") return;
+    expect(localWinnerPrompt.action).toBe("conflict_local");
+    expect(
+      await syncNow(ctx, localWinnerPrompt.ledger, {
+        account: ACCOUNT,
+        datasetSalt: session.salt,
+        includeCredentials: true,
+        writer: WRITER,
+        action: "conflict_local",
+        localDigest: localWinnerPrompt.localDigest,
+        reviewed: localWinnerPrompt.reviewed,
+        versions: localWinnerPrompt.versions,
+      }),
+    ).toMatchObject({ status: "review_required" });
+
+    // Choosing remote winner across restart keeps resolution pending until separate conflict_remote approval!
+    const stagedRemote = await stageSyncReplacement({
+      context: ctx,
+      ledger: conflictReview.ledger,
+      reviewed: conflictReview.reviewed,
+      chosenFileId: "remote-conflict",
+      localDigest: conflictReview.localDigest,
+      consentConfirmed: true,
+    });
+    expect(stagedRemote.status).toBe("staged");
+    if (stagedRemote.status !== "staged") return;
+    await applyPreparedConfigurationReplacement();
+    const confirmedRemote = await confirmSyncReplacement(ctx, stagedRemote.ledger);
+    expect(confirmedRemote.status).toBe("committed");
+    expect(confirmedRemote.ledger.pendingTransfer?.resolution).toBe("ready");
+
+    // Remote restore approval alone does NOT authorize publication after restart! Pending resolution stays intact.
+    const resumePrompt = await syncNow(ctx, confirmedRemote.ledger);
+    expect(resumePrompt.status).toBe("credential_review_required");
+    if (resumePrompt.status !== "credential_review_required") return;
+    expect(resumePrompt.action).toBe("conflict_remote");
+    expect(resumePrompt.chosenFileId).toBe("remote-conflict");
+    expect(resumePrompt.ledger.pendingTransfer?.resolution).toBe("ready");
+
+    // Approving conflict_remote publishes joined head and clears pendingTransfer.
+    const resolvedRemote = await syncNow(ctx, resumePrompt.ledger, {
+      account: ACCOUNT,
+      datasetSalt: session.salt,
+      includeCredentials: true,
+      writer: WRITER,
+      action: "conflict_remote",
+      chosenFileId: "remote-conflict",
+      localDigest: resumePrompt.localDigest,
+      reviewed: resumePrompt.reviewed,
+      versions: resumePrompt.versions,
+    });
+    expect(resolvedRemote.status).toBe("up_to_date");
+    if (resolvedRemote.status !== "up_to_date") return;
+    expect(resolvedRemote.ledger.pendingTransfer).toBeNull();
+    const resolvedHead = await decryptHead(savedIntent.fileId);
+    expect(resolvedHead.payload.credentials).toEqual(conflictRemoteCreds);
+
+    // 4. Matching remote winner (already matches remote locally) routes through resolveSyncConflict publish review!
+    const matchingRemoteCreds = [
+      { kind: "provider" as const, id: "ch-a", key: "sk-matching-winner" },
+    ];
+    const otherWriter = crypto.randomUUID();
+    provider.files.set("remote-conflict", {
+      version: "2",
+      bytes: new TextEncoder().encode(
+        await sealSync(
+          session.handle,
+          ACCOUNT,
+          "remote-conflict",
+          new TextEncoder().encode(
+            encodeSyncHead({
+              version: 1,
+              writer: concurrentWriter,
+              clock: { ...resolvedRemote.ledger.acceptedClock, [concurrentWriter]: 2 },
+              includeCredentials: true,
+              payload: { configuration: conflictRemoteCfg, credentials: matchingRemoteCreds },
+            }),
+          ),
+        ),
+      ),
+    });
+    provider.files.set("remote-other", {
+      version: "1",
+      bytes: new TextEncoder().encode(
+        await sealSync(
+          session.handle,
+          ACCOUNT,
+          "remote-other",
+          new TextEncoder().encode(
+            encodeSyncHead({
+              version: 1,
+              writer: otherWriter,
+              clock: { ...resolvedRemote.ledger.acceptedClock, [otherWriter]: 1 },
+              includeCredentials: true,
+              payload: {
+                configuration: conflictRemoteCfg,
+                credentials: [{ kind: "provider", id: "ch-a", key: "sk-divergent-other" }],
+              },
+            }),
+          ),
+        ),
+      ),
+    });
+    await Storage.setItem("models.v2.credentials.ch-a", "sk-matching-winner");
+    const matchingReview = await syncNow(ctx, resolvedRemote.ledger);
+    expect(matchingReview.status).toBe("review_required");
+    if (matchingReview.status !== "review_required") return;
+    const matchPrompt = await resolveSyncConflict(
+      ctx,
+      matchingReview.ledger,
+      matchingReview.reviewed,
+      "remote-conflict",
+    );
+    expect(matchPrompt.status).toBe("credential_review_required");
+    if (matchPrompt.status !== "credential_review_required") return;
+    expect(matchPrompt.action).toBe("conflict_remote");
+    expect(matchPrompt.chosenFileId).toBe("remote-conflict");
+    const matchPublished = await resolveSyncConflict(
+      ctx,
+      matchPrompt.ledger,
+      matchPrompt.reviewed,
+      "remote-conflict",
+      {
+        account: ACCOUNT,
+        datasetSalt: session.salt,
+        includeCredentials: true,
+        writer: WRITER,
+        action: "conflict_remote",
+        chosenFileId: "remote-conflict",
+        localDigest: matchPrompt.localDigest,
+        reviewed: matchPrompt.reviewed,
+        versions: matchPrompt.versions,
+      },
+    );
+    expect(matchPublished.status).toBe("up_to_date");
+    expect((await decryptHead(savedIntent.fileId)).payload.credentials).toEqual(
+      matchingRemoteCreds,
+    );
   } finally {
     Storage.getItem = originalGet;
     await cleanupJournal();
