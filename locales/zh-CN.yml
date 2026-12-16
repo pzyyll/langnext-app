@@ -206,6 +206,7 @@ settings:
     uploadUncertain: 上传结果不确定。同步会通过读回已存文件来验证。
     firstUseEmpty: 批准首次加密上传以创建数据集。
     firstUseExisting: 已有同步数据可供审查。
+    publishLocalFirst: 审查后发布此设备的配置
     reviewTitle: 审查远端版本
     reviewNote: 选择哪个版本生效。只有发布解决结果后，其他设备才会收到新的同步。
     useVersion: 使用此版本

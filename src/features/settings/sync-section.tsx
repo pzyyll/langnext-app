@@ -27,6 +27,7 @@ import {
   confirmSyncReplacement,
   inspectRemoteSyncDataset,
   prepareSyncUpload,
+  publishLocalFirstUse,
   recoverSyncUpload,
   resolveSyncConflict,
   sendPreparedSyncUpload,
@@ -175,7 +176,9 @@ export function SyncSection(props: { compact: boolean }) {
 
   const acceptOutcome = (outcome: SyncNowResult) => {
     result.set(outcome);
-    if (outcome.status === "review_required") acceptReview.set(false);
+    if (outcome.status === "review_required" || outcome.status === "first_use_existing") {
+      acceptReview.set(false);
+    }
     if (outcome.status !== "busy") ledger.set(outcome.ledger);
   };
 
@@ -411,7 +414,7 @@ export function SyncSection(props: { compact: boolean }) {
       ledgerValue === null ||
       sessionValue === null ||
       current === null ||
-      current.status !== "review_required" ||
+      (current.status !== "review_required" && current.status !== "first_use_existing") ||
       busy()
     )
       return;
@@ -425,20 +428,23 @@ export function SyncSection(props: { compact: boolean }) {
     error.set("");
     notice.set("");
     try {
-      const resolved = await resolveSyncConflict(
-        context,
-        ledgerValue,
-        current.reviewed,
-        chosenFileId,
-      );
-      if (resolved.status !== "paused" || resolved.reason !== "remote_not_applied") {
-        acceptOutcome(resolved);
-        return;
+      if (current.status === "review_required") {
+        const resolved = await resolveSyncConflict(
+          context,
+          ledgerValue,
+          current.reviewed,
+          chosenFileId,
+        );
+        if (resolved.status !== "paused" || resolved.reason !== "remote_not_applied") {
+          acceptOutcome(resolved);
+          return;
+        }
       }
+      const reviewed = current.status === "review_required" ? current.reviewed : current.heads;
       const staged = await stageSyncReplacement({
         context,
         ledger: ledgerValue,
-        reviewed: current.reviewed,
+        reviewed,
         chosenFileId,
       });
       if (staged.status === "paused") {
@@ -454,6 +460,38 @@ export function SyncSection(props: { compact: boolean }) {
       result.set(null);
       acceptReview.set(false);
       notice.set("pending_activation");
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const publishLocal = async () => {
+    const accountValue = account();
+    const ledgerValue = ledger();
+    const sessionValue = session();
+    const current = result();
+    if (
+      accountValue === null ||
+      ledgerValue === null ||
+      sessionValue === null ||
+      current === null ||
+      current.status !== "first_use_existing" ||
+      busy()
+    )
+      return;
+    if (requiresReviewConsent(current.heads[0]?.fileId ?? "") && !acceptReview()) {
+      error.set("consent_required");
+      return;
+    }
+    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    if (context === null) return;
+    busy.set(true);
+    error.set("");
+    notice.set("");
+    try {
+      acceptOutcome(await publishLocalFirstUse(context, ledgerValue, current.heads));
     } catch (caught) {
       error.set(errorCode(caught));
     } finally {
@@ -548,7 +586,11 @@ export function SyncSection(props: { compact: boolean }) {
 
   const previewLines = (fileId: string): string[] => {
     const current = result();
-    if (current === null || current.status !== "review_required") return [];
+    if (
+      current === null ||
+      (current.status !== "review_required" && current.status !== "first_use_existing")
+    )
+      return [];
     const preview = current.previews[fileId];
     if (preview === null || preview === undefined) return [];
     const lines: string[] = [];
@@ -580,7 +622,9 @@ export function SyncSection(props: { compact: boolean }) {
   };
   const requiresReviewConsent = (fileId: string): boolean => {
     const current = result();
-    if (current === null || current.status !== "review_required") return false;
+    if (current === null) return false;
+    if (current.status === "first_use_existing") return true;
+    if (current.status !== "review_required") return false;
     const preview = current.previews[fileId];
     if (preview === null || preview === undefined) return false;
     return preview.flags.length > 0 || preview.pendingCredentials > 0;
@@ -588,8 +632,10 @@ export function SyncSection(props: { compact: boolean }) {
 
   const reviewedHeads = (): SyncHeadSummary[] => {
     const current = result();
-    if (current === null || current.status !== "review_required") return [];
-    return current.reviewed;
+    if (current === null) return [];
+    if (current.status === "review_required") return current.reviewed;
+    if (current.status === "first_use_existing") return current.heads;
+    return [];
   };
 
   return (
@@ -765,6 +811,15 @@ export function SyncSection(props: { compact: boolean }) {
             label={t("settings.sync.createFirstCopy")}
             disabled={busy()}
             onPress={() => void createFirstCopy()}
+          />
+        </If>
+        <If when={result()?.status === "first_use_existing"}>
+          <Button
+            testID="settings-sync-publish-local-first"
+            variant="outline"
+            label={t("settings.sync.publishLocalFirst")}
+            disabled={busy() || !acceptReview()}
+            onPress={() => void publishLocal()}
           />
         </If>
         <If when={reviewedHeads().length > 0}>

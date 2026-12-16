@@ -206,6 +206,7 @@ settings:
     uploadUncertain: The upload result is uncertain. Sync will verify the stored file by reading it back.
     firstUseEmpty: Approve the first encrypted upload to create the dataset.
     firstUseExisting: Existing sync data is ready for review.
+    publishLocalFirst: Publish this device's configuration after review
     reviewTitle: Review remote versions
     reviewNote: Choose which version should win. Other devices receive a new sync only when you publish the resolution.
     useVersion: Use this version

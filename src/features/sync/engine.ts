@@ -327,6 +327,7 @@ export type SyncNowResult =
       ledger: SyncLedgerState;
       heads: SyncHeadSummary[];
       identicalToLocal: boolean;
+      previews: Record<string, ReplacementPreview | null>;
     }
   | { status: "accepted_remote_clock"; ledger: SyncLedgerState }
   | {
@@ -440,6 +441,59 @@ export async function resolveSyncConflict(
   if (confirmed.status !== "confirmed") return syncPaused("upload_unverified", confirmed.ledger);
   const after = await syncNow(context, confirmed.ledger);
   return after;
+}
+
+/**
+ * Publishes this device's reviewed local configuration into an existing dataset on first use.
+ * The joined reviewed clocks dominate every candidate; the prepared upload intent is reused.
+ */
+export async function publishLocalFirstUse(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+  reviewed: readonly SyncHeadSummary[],
+): Promise<SyncNowResult> {
+  if (ledger.account !== context.account) return syncPaused("account_mismatch", ledger);
+  if (ledger.writer === null) return syncPaused("writer_missing", ledger);
+  if (ledger.writer !== context.writer) return syncPaused("writer_mismatch", ledger);
+  if (ledger.acceptedDigest !== null) return syncPaused("not_first_use", ledger);
+  if (ledger.uploadIntent !== null || ledger.pendingTransferId !== null) {
+    return syncPaused("pending_transfer", ledger);
+  }
+  const observed = await observeSyncHeads(context, ledger);
+  if (!observed.ok) return syncPaused(observed.reason, ledger);
+  if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
+  if (observed.policyChanged) return syncPaused("policy_changed", ledger);
+  if (!sameReviewSet(observed.heads, reviewed)) return syncPaused("stale_review", ledger);
+  let nextClock;
+  try {
+    nextClock = nextSyncClock(
+      context.writer,
+      reviewed.map((head) => head.clock),
+    );
+  } catch {
+    return syncPaused("counter_overflow", ledger);
+  }
+  let prepared;
+  try {
+    prepared = await prepareSyncUpload(context, ledger, nextClock);
+  } catch {
+    return syncPaused("prepare_failed", ledger);
+  }
+  const sent = await safeSendPreparedSyncUpload(context.provider, prepared.ledger);
+  if (sent === null || sent.status !== "ok") {
+    return { status: "upload_uncertain", ledger: prepared.ledger };
+  }
+  let confirmed = await recoverSyncUpload(context, prepared.ledger);
+  if (confirmed.status === "retry") {
+    const again = await safeSendPreparedSyncUpload(context.provider, confirmed.ledger);
+    if (again === null || again.status !== "ok") {
+      return { status: "upload_uncertain", ledger: confirmed.ledger };
+    }
+    confirmed = await recoverSyncUpload(context, confirmed.ledger);
+  }
+  if (confirmed.status === "paused") return syncPaused(confirmed.reason, confirmed.ledger);
+  if (confirmed.status !== "confirmed") return syncPaused("upload_unverified", confirmed.ledger);
+  return syncNow(context, confirmed.ledger);
 }
 
 /**
@@ -569,11 +623,34 @@ async function syncNowInner(
   if (decision.kind === "none") return { status: "up_to_date", ledger };
   if (decision.kind === "first_use_empty") return { status: "first_use_empty", ledger };
   if (decision.kind === "first_use_existing") {
+    if (decision.identicalToLocal && decision.heads.length === 1) {
+      const head = decision.heads[0]!;
+      const version = observed.versions[head.fileId];
+      if (version === undefined) return syncPaused("invalid_head", ledger);
+      const adopted: SyncLedgerState = {
+        ...ledger,
+        acceptedClock: { ...head.clock },
+        acceptedDigest: head.payloadDigest,
+        knownHeads: [{ ...head, version }],
+        lastConfirmedAt: context.now(),
+      };
+      await saveSyncLedger(context.account, adopted);
+      return { status: "accepted_remote_clock", ledger: adopted };
+    }
+    const localCredentialSnapshot = await collectCredentials(captured.value.configuration, {
+      include: true,
+      registry: context.registry,
+    });
     return {
       status: "first_use_existing",
       ledger,
       heads: decision.heads,
       identicalToLocal: decision.identicalToLocal,
+      previews: reviewPreviews(
+        captured.value.configuration,
+        observed,
+        localCredentialSnapshot.ok ? localCredentialSnapshot.value : undefined,
+      ),
     };
   }
   if (decision.kind === "accept_remote_clock") {
