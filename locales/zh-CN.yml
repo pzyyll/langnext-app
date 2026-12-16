@@ -229,6 +229,10 @@ settings:
     sectionChange: "%{section}：+%{added} ~%{changed} −%{removed}"
     flagNotice: 此版本会改变数据发送目的地、自动发送或凭据。
     pendingCredentials: "%{count} 个凭据需要单独在本机绑定"
+    credentialReview: "发布前需要批准凭据变更：新增 %{additions}，修改 %{replacements}，移除 %{removals}，缺失 %{missing}。"
+    credentialReviewDestinations: "受影响的属主：%{destinations}"
+    credentialReviewConsent: "我批准发布这些凭据变更"
+    approveCredentials: "批准并发布"
     noConfigurationChange: 可移植配置没有差异。
     pendingTitle: 配置更改等待重启
     pendingBody: 所选版本已在本地暂存。在 Langnext 再次启动之前不会生效。你可以在重启前取消它。

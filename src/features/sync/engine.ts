@@ -32,6 +32,12 @@ import {
   type SyncUploadIntent,
 } from "./ledger";
 import type { SyncProvider, SyncWriteResult } from "./provider";
+import {
+  buildCredentialSummary,
+  credentialSummaryChanges,
+  sameCredentialSummary,
+  type SyncCredentialSummaryChanges,
+} from "./credential-summary";
 
 export interface SyncEngineContext {
   account: string;
@@ -331,6 +337,13 @@ export type SyncNowResult =
       localDigest: string;
     }
   | { status: "accepted_remote_clock"; ledger: SyncLedgerState }
+  | {
+      status: "credential_review_required";
+      ledger: SyncLedgerState;
+      localDigest: string;
+      reviewed: SyncHeadSummary[];
+      credentialChanges: SyncCredentialSummaryChanges;
+    }
   | {
       status: "review_required";
       ledger: SyncLedgerState;
@@ -694,6 +707,7 @@ async function finalizeSyncResolution(
 async function syncNowInner(
   context: SyncEngineContext,
   initialLedger: SyncLedgerState,
+  approval?: SyncCredentialApproval,
 ): Promise<SyncNowResult> {
   let ledger = initialLedger;
   if (ledger.account !== context.account) return syncPaused("account_mismatch", ledger);
@@ -735,6 +749,36 @@ async function syncNowInner(
   const localDigest = syncPayloadDigest(captured.value);
   const observed = await observeSyncHeads(context, ledger);
   if (!observed.ok) return syncPaused(observed.reason, ledger);
+  if (ledger.includeCredentials) {
+    const currentSummary = await buildCredentialSummary(
+      captured.value.configuration,
+      captured.value.credentials ?? [],
+    );
+    if (ledger.acceptedDigest !== null && localDigest === ledger.acceptedDigest) {
+      if (!sameCredentialSummary(ledger.credentialSummary, currentSummary)) {
+        ledger = { ...ledger, credentialSummary: currentSummary };
+        await saveSyncLedger(context.account, ledger);
+      }
+    } else {
+      const approved =
+        approval !== undefined &&
+        approval.localDigest === localDigest &&
+        sameReviewSet(observed.heads, approval.reviewed);
+      const unchanged =
+        ledger.credentialSummary != null &&
+        sameCredentialSummary(ledger.credentialSummary, currentSummary);
+      const nothingToProtect = ledger.credentialSummary == null && currentSummary.length === 0;
+      if (!approved && !unchanged && !nothingToProtect) {
+        return {
+          status: "credential_review_required",
+          ledger,
+          localDigest,
+          reviewed: observed.heads,
+          credentialChanges: credentialSummaryChanges(ledger.credentialSummary, currentSummary),
+        };
+      }
+    }
+  }
   const baseline: SyncBaseline | null =
     ledger.acceptedDigest === null
       ? null
@@ -909,14 +953,20 @@ async function safeSendPreparedSyncUpload(
  * One serialized engine operation per account. It recovers a pending upload first, then
  * observes, decides, persists and sends; success is acknowledged only after authenticated readback.
  */
+export interface SyncCredentialApproval {
+  localDigest: string;
+  reviewed: readonly SyncHeadSummary[];
+}
+
 export async function syncNow(
   context: SyncEngineContext,
   ledger: SyncLedgerState,
+  approval?: SyncCredentialApproval,
 ): Promise<SyncNowResult> {
   if (activeAccounts.has(context.account)) return { status: "busy" };
   activeAccounts.add(context.account);
   try {
-    return await syncNowInner(context, ledger);
+    return await syncNowInner(context, ledger, approval);
   } finally {
     activeAccounts.delete(context.account);
   }

@@ -229,6 +229,10 @@ settings:
     sectionChange: "%{section}: +%{added} ~%{changed} −%{removed}"
     flagNotice: This version changes destinations, automatic sending or credentials.
     pendingCredentials: "%{count} credentials need a separate local binding"
+    credentialReview: "Credential changes need approval before publishing: %{additions} added, %{replacements} changed, %{removals} removed, %{missing} missing keys."
+    credentialReviewDestinations: "Affected owners: %{destinations}"
+    credentialReviewConsent: "I approve publishing these credential changes"
+    approveCredentials: "Approve and publish"
     noConfigurationChange: No portable configuration differences.
     pendingTitle: Configuration change waiting for restart
     pendingBody: The reviewed version is staged locally. It will not be used until Langnext starts again. You can cancel it before restarting.

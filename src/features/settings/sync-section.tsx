@@ -177,7 +177,11 @@ export function SyncSection(props: { compact: boolean }) {
 
   const acceptOutcome = (outcome: SyncNowResult) => {
     result.set(outcome);
-    if (outcome.status === "review_required" || outcome.status === "first_use_existing") {
+    if (
+      outcome.status === "review_required" ||
+      outcome.status === "first_use_existing" ||
+      outcome.status === "credential_review_required"
+    ) {
       acceptReview.set(false);
     }
     if (outcome.status !== "busy") ledger.set(outcome.ledger);
@@ -197,6 +201,43 @@ export function SyncSection(props: { compact: boolean }) {
     if (confirmed.status === "paused") error.set(confirmed.reason);
     else notice.set("pending_activation");
     return null;
+  };
+
+  const approveCredentialPublish = async () => {
+    const current = result();
+    const ledgerValue = ledger();
+    const sessionValue = session();
+    const accountValue = account();
+    if (
+      current === null ||
+      current.status !== "credential_review_required" ||
+      ledgerValue === null ||
+      sessionValue === null ||
+      accountValue === null ||
+      busy() ||
+      !acceptReview()
+    ) {
+      if (current?.status === "credential_review_required" && !acceptReview()) {
+        error.set("consent_required");
+      }
+      return;
+    }
+    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    if (context === null) return;
+    busy.set(true);
+    error.set("");
+    try {
+      acceptOutcome(
+        await syncNow(context, ledgerValue, {
+          localDigest: current.localDigest,
+          reviewed: current.reviewed,
+        }),
+      );
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
   };
 
   const performSync = async () => {
@@ -686,6 +727,10 @@ export function SyncSection(props: { compact: boolean }) {
       current.decision.kind === "conflict"
     );
   };
+  const credentialReview = () => {
+    const current = result();
+    return current !== null && current.status === "credential_review_required" ? current : null;
+  };
 
   return (
     <>
@@ -852,6 +897,41 @@ export function SyncSection(props: { compact: boolean }) {
           <Text testID="settings-sync-result" class="text-sm text-muted-foreground">
             {resultText()}
           </Text>
+        </If>
+        <If when={credentialReview() !== null}>
+          <View class="gap-2 rounded-xl border border-border p-3">
+            <Text testID="settings-sync-credential-review" class="text-sm">
+              {t("settings.sync.credentialReview", {
+                additions: credentialReview()?.credentialChanges.additions ?? 0,
+                replacements: credentialReview()?.credentialChanges.replacements ?? 0,
+                removals: credentialReview()?.credentialChanges.removals ?? 0,
+                missing: credentialReview()?.credentialChanges.missing ?? 0,
+              })}
+            </Text>
+            <If when={(credentialReview()?.credentialChanges.destinations.length ?? 0) > 0}>
+              <Text
+                testID="settings-sync-credential-destinations"
+                class="text-xs text-muted-foreground"
+              >
+                {t("settings.sync.credentialReviewDestinations", {
+                  destinations: credentialReview()?.credentialChanges.destinations.join(", ") ?? "",
+                })}
+              </Text>
+            </If>
+            <Switch
+              testID="settings-sync-accept-credential-review"
+              label={t("settings.sync.credentialReviewConsent")}
+              checked={acceptReview()}
+              onChange={(checked: boolean) => acceptReview.set(checked)}
+            />
+            <Button
+              testID="settings-sync-approve-credentials"
+              variant="primary"
+              label={t("settings.sync.approveCredentials")}
+              disabled={busy() || !acceptReview()}
+              onPress={() => void approveCredentialPublish()}
+            />
+          </View>
         </If>
         <If when={result()?.status === "first_use_empty"}>
           <Button

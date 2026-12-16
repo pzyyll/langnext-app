@@ -6,6 +6,7 @@ import {
   sealLedger,
 } from "../../platform/configuration-crypto";
 import { isSyncWriterId, type SyncHeadSummary } from "./head";
+import type { SyncCredentialSummary } from "./credential-summary";
 
 export const SYNC_LEDGER_VERSION = 1;
 
@@ -41,6 +42,8 @@ export interface SyncLedgerState {
   pendingTransfer: SyncPendingTransfer | null;
   uploadIntent: SyncUploadIntent | null;
   lastConfirmedAt: number | null;
+  /** Hashes of the verified baseline's credential owners and destinations. */
+  credentialSummary?: SyncCredentialSummary | null;
 }
 
 export interface SyncPendingTransfer {
@@ -179,24 +182,46 @@ function isPendingTransfer(value: unknown): value is SyncPendingTransfer {
   );
 }
 
+function isCredentialSummary(value: unknown): value is SyncCredentialSummary {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        isRecord(entry) &&
+        exactKeys(entry, ["owner", "destination", "digest"]) &&
+        typeof entry.owner === "string" &&
+        entry.owner.length > 0 &&
+        typeof entry.destination === "string" &&
+        entry.destination.length > 0 &&
+        typeof entry.digest === "string" &&
+        entry.digest.length > 0,
+    )
+  );
+}
+
 function validateLedger(value: unknown, account: string): SyncLedgerState {
+  if (!isRecord(value)) throw new SyncLedgerError("ledger_invalid");
+  const ledgerKeys = [
+    "version",
+    "account",
+    "writer",
+    "ownedFileId",
+    "datasetSalt",
+    "includeCredentials",
+    "acceptedClock",
+    "acceptedDigest",
+    "knownHeads",
+    "pendingTransferId",
+    "pendingTransfer",
+    "uploadIntent",
+    "lastConfirmedAt",
+  ];
+  const hasCredentialSummary = Object.hasOwn(value, "credentialSummary");
   if (
-    !isRecord(value) ||
-    !exactKeys(value, [
-      "version",
-      "account",
-      "writer",
-      "ownedFileId",
-      "datasetSalt",
-      "includeCredentials",
-      "acceptedClock",
-      "acceptedDigest",
-      "knownHeads",
-      "pendingTransferId",
-      "pendingTransfer",
-      "uploadIntent",
-      "lastConfirmedAt",
-    ])
+    !exactKeys(value, hasCredentialSummary ? [...ledgerKeys, "credentialSummary"] : ledgerKeys) ||
+    (hasCredentialSummary &&
+      value.credentialSummary !== null &&
+      !isCredentialSummary(value.credentialSummary))
   ) {
     throw new SyncLedgerError("ledger_invalid");
   }
@@ -267,6 +292,7 @@ export function emptySyncLedger(account: string): SyncLedgerState {
     pendingTransfer: null,
     uploadIntent: null,
     lastConfirmedAt: null,
+    credentialSummary: null,
   };
 }
 
