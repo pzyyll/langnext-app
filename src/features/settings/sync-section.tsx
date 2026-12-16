@@ -436,7 +436,7 @@ export function SyncSection(props: { compact: boolean }) {
   const disconnectAccount = async () => {
     const accountValue = account();
     if (accountValue === null) return;
-    if (ledger()?.pendingTransferId != null) {
+    if (ledger()?.pendingTransferId != null || ledger()?.uploadIntent != null) {
       error.set("pending_transfer");
       disconnectOpen.set(false);
       return;

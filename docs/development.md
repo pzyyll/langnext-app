@@ -164,6 +164,25 @@ Adding a portable field or channel: update its owner's validator and local encod
 
 Quick Translate history (the `translation_history` tables) is never a configuration owner: transfer and sync must not include it, and its separate read API exists only for explicit local history export and merge. Image/document history, dictionaries, Anki content, paths, files, logs and sync state are also outside the snapshot. Writer guards live in `src/framework/configuration-access.ts`: every logical portable save bumps the shared generation, a read that overlaps returns `busy`, successful saves emit `onConfigurationCommitted` once (owner plus credential-only flag, no values or IDs), and a failed save leaves its owner marked for review until a clean retry or an acknowledged reviewed capture.
 
+## Google Drive configuration sync
+
+Google Drive sync is optional and configuration-only. It never reads or publishes Quick Translate, image or document history, attachments, dictionaries, logs or device settings. The local recovery journal and the sync ledger are separate: `configuration-recovery.sqlite3` belongs to local import, undo and inbound sync activation; `configuration-sync.sqlite3` stores encrypted account-scoped sync state. The sync ledger is sealed with an independent OS key (`sync-ledger` purpose) and never stores provider credentials or an unsealed configuration.
+
+### Build configuration
+
+The native OAuth callback exposes `LANGNEXT_GOOGLE_CLIENT_ID` from a compile-time environment variable. Set the public desktop client ID and rebuild the native crate/app after changing it; without it Settings disables Connect and local transfer keeps working. The only requested scope is `https://www.googleapis.com/auth/drive.appdata`. The authorization code flow uses the system browser, a loopback listener on an OS-assigned `127.0.0.1` port, PKCE S256 and a five-minute limit. No client secret, developer token or authorization code is stored. Release gates and approval for a production Google Cloud project are described in the sync plan; tests use an injected HTTP boundary only.
+
+### Files and boundaries
+
+Each writer owns one marked `config-v1` file in the hidden app data folder. Its authenticated sync envelope contains the exact five fields documented in `src/features/sync/head.ts`: version 1, a random installation UUID writer, a positive integer vector clock, the credential-policy boolean and the strict portable configuration payload. Clocks, not timestamps, order concurrent histories. Both branches remain in Drive until an explicit conflict choice publishes a new head that dominates the reviewed clocks. A missing known head, mixed dataset salts, changed policy, incomplete listing, changed version, quota failure, invalid grant or locked ledger pauses sync and never becomes an empty dataset.
+
+### Setup, activation and recovery
+
+Connect Google Drive from Settings → Google Drive sync. On a new account, create a dataset with a sync password (and choose whether credentials are part of that dataset); the first device fixes this policy. Join an existing dataset only by unlocking its salt with its password. `Remember unlock on this device` is optional and stores only the derived unlock key in an OS slot bound to the account and salt. There is no password reset or rotation in v1.
+
+Manual `Sync now` compares validated clock/digest summaries, then either persists an upload intent before sending or offers the remote candidates for review. An uncertain upload is resolved by reading the same owned file back; it is never blindly retried with another ID. A downloaded replacement is staged through the configuration recovery journal and becomes active on the next launch after the journal is verified; a staged proposal never advances the accepted clock. Local configuration imports and undo are local changes that require a later explicit publication. `Disconnect` removes local authorization and remembered unlock material but keeps local configuration and Drive files; explicit Google revocation is a separate opt-in and may affect other devices. Deleting Drive app data is a Google-side action and is not offered by the app.
+
+Optional automatic checks start only when enabled for an active, reconciled account with its remembered key and after startup recovery. They subscribe to `onConfigurationCommitted`, debounce for five seconds, check at ready startup, on foreground after at least one minute and every fifteen minutes; retryable failures back off with jitter, refresh authorization once, and cap retries at five. A conflict, review requirement, invalid grant, denied scope, quota or uncertain listing pauses automation until a reviewed/manual continuation. Hiding the window is not quitting; quitting removes timers and listeners.
 ## Release a version
 
 In **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**. The workflow uses the built-in token. A maintainer reviews and merges the PR.

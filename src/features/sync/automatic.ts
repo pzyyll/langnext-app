@@ -54,6 +54,12 @@ export async function startAutomaticSync(): Promise<boolean> {
   } catch {
     return false;
   }
+  try {
+    await refreshDrive(account);
+  } catch {
+    await closeSession(session.handle).catch(() => {});
+    return false;
+  }
   let currentLedger = ledger;
   let stopped = false;
   const provider = createGoogleDriveProvider({

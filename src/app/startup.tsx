@@ -27,6 +27,7 @@ import {
   ConfigurationRecoveryError,
   recoverConfigurationJournal,
 } from "../features/configuration/recovery";
+import { applyPreparedConfigurationReplacement } from "../features/configuration/replacement-application";
 import type { IntegrationRegistry } from "../framework/integrations";
 import { wordbookDestinations } from "../features/wordbook/destinations";
 import { initializeIntegrations } from "./integrations-setup";
@@ -57,6 +58,14 @@ async function startWork(options: StartAppOptions) {
     const recovery = await recoverConfigurationJournal();
     if (recovery.status === "blocked") {
       throw new ConfigurationRecoveryError(recovery.code);
+    }
+    // A transaction confirmed in an earlier run is activated only now, after recovery and before
+    // any store reads the live configuration. Applying is idempotent and never replays a committed plan.
+    if (recovery.status === "prepared") {
+      const applied = await applyPreparedConfigurationReplacement();
+      if (applied.status === "blocked") {
+        throw new ConfigurationRecoveryError(applied.code);
+      }
     }
     try {
       await cleanupTtsPlaybackFiles();
