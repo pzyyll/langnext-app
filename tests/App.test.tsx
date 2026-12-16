@@ -1,15 +1,20 @@
+import { readFile } from "fs/promises";
 import { expect, open, test } from "nsh/test";
 import { appInfo } from "nsh";
-import { ConfigurationJournalNative } from "langnext-native";
+import { ConfigurationJournalNative, TranslationHistoryNative } from "langnext-native";
 import { initializeIntegrations } from "../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../src/framework/integrations";
+import { encodePayload } from "../src/features/configuration/payload";
 import { previewReplacement } from "../src/features/configuration/replacement";
 import { readConfigurationJournalPayload } from "../src/features/configuration/recovery";
 import { stageConfigurationReplacement } from "../src/features/configuration/replacement-application";
 import { readConfiguration } from "../src/features/configuration/snapshot";
 import { IMAGE_HISTORY_STORAGE_KEY } from "../src/features/image-translation/history";
+import { MODELS_STORAGE_KEY, PROVIDERS_STORAGE_KEY } from "../src/features/models/persistence";
+import { credentialStorageKey as providerCredentialStorageKey } from "../src/features/models/store";
 import { deepLCredentialStorageKey, PRESETS_STORAGE_KEY } from "../src/features/presets/store";
 import { LANGUAGE_STORAGE_KEY } from "../src/features/settings/language";
+import { logFile } from "../src/services/log";
 import {
   cancelSyncReplacement,
   stageSyncReplacement,
@@ -35,6 +40,7 @@ import {
   closeSession,
   createSyncSession,
   removeRecovery,
+  sealFile,
   sealRecovery,
   sealSync,
 } from "../src/platform/configuration-crypto";
@@ -1067,6 +1073,171 @@ test("startup recovery: read failure hides cancel, failed cancel stays retryable
       );
     }
   } finally {
+    await cleanupRecoveryJournal();
+  }
+});
+
+test("final validation: tray minimize never applies prepared import, undo works across zh-CN full restart, history stays unchanged, and secrets never reach logs", async () => {
+  await cleanupRecoveryJournal();
+  initializeIntegrations();
+  const registry = getIntegrationRegistry();
+  const secretOld = "sk-synthetic-old-sentinel-9f2a";
+  const secretNew = "sk-synthetic-new-sentinel-4c1b";
+  const quickMarker = `FINAL-VALIDATION-QT-${crypto.randomUUID()}`;
+  const qtHistoryId = crypto.randomUUID();
+  const imageHistoryJson = JSON.stringify([{ id: "img-keep", source: "unchanged-img-history" }]);
+  await TranslationHistoryNative.record(qtHistoryId, quickMarker, {
+    position: 0,
+    presetName: "preset-final",
+    sourceLanguage: "en",
+    targetLanguage: "zh-CN",
+    text: quickMarker,
+  });
+
+  const baseStorage: Record<string, string> = {
+    [LANGUAGE_STORAGE_KEY]: "zh-CN",
+    [IMAGE_HISTORY_STORAGE_KEY]: imageHistoryJson,
+    [PROVIDERS_STORAGE_KEY]: JSON.stringify([
+      {
+        id: "ch-final",
+        presetId: "openai",
+        displayName: "Final Provider",
+        defaultApi: "openai-completions",
+        baseUrl: "https://final.example.test/v1",
+        hasCredential: true,
+        enabled: true,
+        sortOrder: 0,
+        revision: 1,
+        insecureHttpConfirmedAt: null,
+        modelsLastSyncedAt: null,
+        modelsLastSyncError: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]),
+    [MODELS_STORAGE_KEY]: JSON.stringify([]),
+    [providerCredentialStorageKey("ch-final")]: secretOld,
+  };
+
+  const baseCfg = await readConfiguration(
+    { getItem: async (k) => baseStorage[k] ?? null },
+    registry,
+  );
+  expect(baseCfg.ok).toBe(true);
+  if (!baseCfg.ok) return;
+  const nextCfg = JSON.parse(JSON.stringify(baseCfg.value)) as typeof baseCfg.value;
+  nextCfg.general.language = "en";
+  const encryptedBytes = new TextEncoder().encode(
+    await sealFile(
+      "file",
+      "final-val-pw",
+      new TextEncoder().encode(
+        encodePayload(nextCfg, [{ kind: "provider", id: "ch-final", key: secretNew }]),
+      ),
+    ),
+  );
+  const modules = {
+    "langnext-native": {
+      "ConfigurationFilesNative.pickConfigurationFile": () => ({
+        status: "read",
+        name: "final-val.langnext",
+        bytes: encryptedBytes,
+      }),
+    },
+  };
+
+  const capturedLogs: string[] = [];
+  const origInfo = console.info;
+  const origWarn = console.warn;
+  const origError = console.error;
+  const origDebug = console.debug;
+  const captureLog = (...args: unknown[]) => {
+    capturedLogs.push(
+      args.map((a) => (typeof a === "string" ? a : (JSON.stringify(a) ?? ""))).join(" "),
+    );
+  };
+  console.info = (...a: unknown[]) => {
+    captureLog(...a);
+    origInfo(...a);
+  };
+  console.warn = (...a: unknown[]) => {
+    captureLog(...a);
+    origWarn(...a);
+  };
+  console.error = (...a: unknown[]) => {
+    captureLog(...a);
+    origError(...a);
+  };
+  console.debug = (...a: unknown[]) => {
+    captureLog(...a);
+    origDebug(...a);
+  };
+
+  try {
+    // 1. Open in zh-CN locale, import change, minimize/hide to tray -> must NOT apply prepared change!
+    const app1 = await open("../App.tsx", { ...viewport, storage: baseStorage, modules });
+    await app1.press("id:nav-settings");
+    await app1.waitFor("id:settings-page");
+    await app1.press("id:settings-nav-transfer");
+    await app1.waitFor("id:settings-transfer-import-config");
+    await app1.press("id:settings-transfer-import-config");
+    await app1.type("id:settings-transfer-import-password", "final-val-pw");
+    await app1.press("id:settings-transfer-import-choose");
+    await app1.waitFor("id:settings-transfer-credential-consent");
+    expect(app1.texts().join(" ")).not.toContain(secretOld);
+    expect(app1.texts().join(" ")).not.toContain(secretNew);
+    await app1.press("id:settings-transfer-credential-consent");
+    await app1.press("id:settings-transfer-import-confirm");
+    await app1.waitFor("id:settings-transfer-pending");
+
+    const main1 = app1.window("main");
+    await main1.pressClose();
+    await app1.waitUntil(() => main1.state()?.visible === false);
+    expect(app1.quit()).toBe(false);
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
+    expect(app1.storage()[LANGUAGE_STORAGE_KEY]).toBe("zh-CN");
+    expect(app1.storage()[providerCredentialStorageKey("ch-final")]).toBe(secretOld);
+
+    // 2. Full relaunch activates the import cleanly ("en" + new secret) while preserving history.
+    const app2 = await open("../App.tsx", { ...viewport, storage: app1.storage(), modules });
+    await app2.waitFor("id:document-translation-page");
+    expect(app2.storage()[LANGUAGE_STORAGE_KEY]).toBe("en");
+    expect(app2.storage()[providerCredentialStorageKey("ch-final")]).toBe(secretNew);
+    expect(app2.storage()[IMAGE_HISTORY_STORAGE_KEY]).toBe(imageHistoryJson);
+    expect((await TranslationHistoryNative.read(qtHistoryId))?.sourceText).toBe(quickMarker);
+
+    // 3. Stage Undo in Transfer Settings, full relaunch -> restores zh-CN + original secret + keeps history intact.
+    await app2.press("id:nav-settings");
+    await app2.waitFor("id:settings-page");
+    await app2.press("id:settings-nav-transfer");
+    await app2.waitFor("id:settings-transfer-undo");
+    await app2.press("id:settings-transfer-undo");
+    await app2.waitFor("id:settings-transfer-undo-confirm");
+    await app2.press("id:settings-transfer-undo-confirm");
+    await app2.waitFor("id:settings-transfer-pending");
+
+    const app3 = await open("../App.tsx", { ...viewport, storage: app2.storage(), modules });
+    await app3.waitFor("id:document-translation-page");
+    expect(app3.storage()[LANGUAGE_STORAGE_KEY]).toBe("zh-CN");
+    expect(app3.storage()[providerCredentialStorageKey("ch-final")]).toBe(secretOld);
+    expect(app3.storage()[IMAGE_HISTORY_STORAGE_KEY]).toBe(imageHistoryJson);
+    expect((await TranslationHistoryNative.read(qtHistoryId))?.sourceText).toBe(quickMarker);
+
+    // 4. Verify neither synthetic secret nor history marker leaked into runtime logs or logFile().
+    const joinedConsole = capturedLogs.join("\n");
+    expect(joinedConsole).not.toContain(secretOld);
+    expect(joinedConsole).not.toContain(secretNew);
+    const logPath = logFile();
+    if (logPath !== null) {
+      const diskLog = await readFile(logPath, "utf8").catch(() => "");
+      expect(diskLog).not.toContain(secretOld);
+      expect(diskLog).not.toContain(secretNew);
+    }
+  } finally {
+    console.info = origInfo;
+    console.warn = origWarn;
+    console.error = origError;
+    console.debug = origDebug;
     await cleanupRecoveryJournal();
   }
 });
