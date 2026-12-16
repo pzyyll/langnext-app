@@ -184,6 +184,8 @@ settings:
     retry: 重新检查
     ledgerError: 无法打开本地同步账本。它不会被当作空账本处理。
     syncNow: 立即同步
+    autoSync: 运行期间检查更改
+    autoSyncNote: 配置提交后等待 5 秒比较；回到前台满一分钟后以及每 15 分钟检查一次，前提是此账号保持解锁。
     syncing: 正在同步…
     lastConfirmed: "上次确认：%{time}"
     neverConfirmed: 此设备尚未确认过同步。
@@ -224,6 +226,7 @@ settings:
       captureFailed: 无法读取当前配置。未上传任何内容。
       staleReview: 审查的版本已变化。请重新比较。
       consentRequired: 使用此版本前，请先确认其影响。
+      pendingTransfer: 断开连接前，请先完成或取消待处理的配置传输。
       mixedSalts: 发现多个同步数据集的数据。
       failed: 无法完成同步。请检查连接并重试。
   capabilities:

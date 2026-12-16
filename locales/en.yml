@@ -184,6 +184,8 @@ settings:
     retry: Check again
     ledgerError: The local sync ledger could not be opened. It is not treated as empty.
     syncNow: Sync now
+    autoSync: Check for changes while running
+    autoSyncNote: Runs a debounced comparison after configuration commits, on foreground after a minute, and every 15 minutes while this account stays unlocked.
     syncing: Syncing…
     lastConfirmed: "Last confirmed %{time}"
     neverConfirmed: Not confirmed on this device yet.
@@ -224,6 +226,7 @@ settings:
       captureFailed: The current configuration could not be read. Nothing was uploaded.
       staleReview: The reviewed versions changed. Compare them again.
       consentRequired: Confirm the consequences of this version before using it.
+      pendingTransfer: Finish or cancel the pending configuration transfer before disconnecting.
       mixedSalts: Data from multiple sync datasets was found.
       failed: Could not complete sync. Check the connection and try again.
   capabilities:

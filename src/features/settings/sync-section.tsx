@@ -44,8 +44,10 @@ import {
   type SyncLedgerState,
 } from "../sync/ledger";
 import { SyncProviderError, type SyncProvider } from "../sync/provider";
+import { stopAutomaticSync } from "../sync/automatic";
+import { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY } from "../sync/preferences";
 
-export const SYNC_ACCOUNT_STORAGE_KEY = "settings.sync.account";
+export { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY };
 
 export function maskSyncAccount(account: string): string {
   return `••••${account.slice(-4)}`;
@@ -98,6 +100,7 @@ export function SyncSection(props: { compact: boolean }) {
   const disconnectOpen = signal(false);
   const revoke = signal(false);
   const acceptReview = signal(false);
+  const autoSync = signal(false);
   const configured = OAuthCallbackNative.oauthClientId() !== null;
 
   const refreshRemote = async (accountValue: string) => {
@@ -113,6 +116,8 @@ export function SyncSection(props: { compact: boolean }) {
     let alive = true;
     void (async () => {
       try {
+        const auto = await Storage.getItem(SYNC_AUTO_STORAGE_KEY);
+        if (alive) autoSync.set(auto === "true");
         const stored = await Storage.getItem(SYNC_ACCOUNT_STORAGE_KEY);
         if (!alive) return;
         if (stored !== null && stored.length > 0) {
@@ -431,6 +436,12 @@ export function SyncSection(props: { compact: boolean }) {
   const disconnectAccount = async () => {
     const accountValue = account();
     if (accountValue === null) return;
+    if (ledger()?.pendingTransferId != null) {
+      error.set("pending_transfer");
+      disconnectOpen.set(false);
+      return;
+    }
+    stopAutomaticSync();
     const salt = ledger()?.datasetSalt ?? null;
     busy.set(true);
     try {
@@ -468,6 +479,7 @@ export function SyncSection(props: { compact: boolean }) {
     if (code === "capture_failed") return t("settings.sync.errors.captureFailed");
     if (code === "stale_review") return t("settings.sync.errors.staleReview");
     if (code === "consent_required") return t("settings.sync.errors.consentRequired");
+    if (code === "pending_transfer") return t("settings.sync.errors.pendingTransfer");
     if (code === "mixed_salts") return t("settings.sync.errors.mixedSalts");
     return t("settings.sync.errors.failed");
   };
@@ -664,6 +676,16 @@ export function SyncSection(props: { compact: boolean }) {
             <Text testID="settings-sync-last-confirmed" class="text-sm text-muted-foreground">
               {lastConfirmed()}
             </Text>
+            <Switch
+              testID="settings-sync-auto"
+              label={t("settings.sync.autoSync")}
+              checked={autoSync()}
+              onChange={(checked: boolean) => {
+                autoSync.set(checked);
+                void Storage.setItem(SYNC_AUTO_STORAGE_KEY, checked ? "true" : "false");
+              }}
+            />
+            <Text class="text-xs text-muted-foreground">{t("settings.sync.autoSyncNote")}</Text>
             <View class="flex-row flex-wrap gap-2">
               <Button
                 testID="settings-sync-now"

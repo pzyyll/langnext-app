@@ -19,6 +19,7 @@ import { loadSelectionCopy } from "../features/settings/selection-copy";
 import { loadSelectionHint } from "../features/settings/selection-hint";
 import { loadSilentLaunch } from "../features/settings/silent-launch";
 import { loadTransparency } from "../features/settings/transparency";
+import { startAutomaticSync } from "../features/sync/automatic";
 import { cleanupTtsPlaybackFiles } from "../features/tts/playback";
 import { ttsChannels } from "../features/tts/store";
 import { createLogger, logFile } from "../services/log";
@@ -86,6 +87,11 @@ async function startWork(options: StartAppOptions) {
       wordbookDestinations.load(),
       loadSplitRailWidths(),
     ]);
+    try {
+      await startAutomaticSync();
+    } catch {
+      log.warn("Could not start automatic sync; manual sync remains available.");
+    }
     startup.set("ready");
   } catch (error) {
     startup.set({ message: reportStartupFailure(error) });
