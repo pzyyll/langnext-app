@@ -1,4 +1,3 @@
-import { ConfigurationJournalNative } from "langnext-native";
 import { withConfigurationRead } from "../../framework/configuration-access";
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
 import { sha256Hex } from "../../platform/configuration-crypto";
@@ -238,9 +237,21 @@ export async function stageConfigurationReplacement(
       }
     }
 
-    const existing = await ConfigurationJournalNative.loadConfigurationJournal();
-    if (existing !== null && existing.state !== "committed") {
-      throw new ConfigurationReplacementError("pending_restore");
+    let existing: Awaited<ReturnType<typeof readConfigurationJournalPayload>>;
+    try {
+      existing = await readConfigurationJournalPayload();
+    } catch (error) {
+      throw new ConfigurationReplacementError(
+        error instanceof ConfigurationRecoveryError ? error.code : "journal_unavailable",
+      );
+    }
+    if (existing !== null) {
+      if (existing.record.state !== "committed") {
+        throw new ConfigurationReplacementError("pending_restore");
+      }
+      if (existing.payload.origin === "sync") {
+        throw new ConfigurationReplacementError("pending_sync_receipt");
+      }
     }
 
     const entries = await buildConfigurationWriteEntries(
@@ -271,7 +282,7 @@ export async function stageConfigurationReplacement(
     };
     try {
       if (existing !== null) {
-        await stageSuccessorConfigurationJournal(payload, existing.transactionId);
+        await stageSuccessorConfigurationJournal(payload, existing.record.transactionId);
       } else {
         await stageConfigurationJournal(payload);
       }

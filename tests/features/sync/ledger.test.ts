@@ -132,3 +132,50 @@ test("sync ledger: tampered ciphertext and invalid plaintext shapes are errors, 
     await cleanup();
   }
 });
+
+test("sync ledger: validates acknowledgedReceiptId invariants and round-trips safely", async () => {
+  await cleanup();
+  try {
+    const receiptId = "11111111-1111-4111-8111-111111111111";
+    const ordinaryCleanup: SyncLedgerState = {
+      ...state(ACCOUNT),
+      pendingTransferId: null,
+      pendingTransfer: null,
+      acknowledgedReceiptId: receiptId,
+    };
+    await saveSyncLedger(ACCOUNT, ordinaryCleanup);
+    expect(await loadSyncLedger(ACCOUNT)).toEqual(ordinaryCleanup);
+
+    const conflictCleanup: SyncLedgerState = {
+      ...state(ACCOUNT),
+      acknowledgedReceiptId: receiptId,
+      pendingTransfer: {
+        ...state(ACCOUNT).pendingTransfer!,
+        resolution: "ready",
+      },
+    };
+    await saveSyncLedger(ACCOUNT, conflictCleanup);
+    expect(await loadSyncLedger(ACCOUNT)).toEqual(conflictCleanup);
+
+    await expect(
+      saveSyncLedger(ACCOUNT, { ...ordinaryCleanup, acknowledgedReceiptId: "not-a-uuid" }),
+    ).rejects.toMatchObject({ code: "ledger_invalid" });
+    await expect(
+      saveSyncLedger(ACCOUNT, { ...ordinaryCleanup, acknowledgedReceiptId: "" }),
+    ).rejects.toMatchObject({ code: "ledger_invalid" });
+    await expect(
+      saveSyncLedger(ACCOUNT, {
+        ...state(ACCOUNT),
+        acknowledgedReceiptId: "99999999-9999-4999-8999-999999999999",
+      }),
+    ).rejects.toMatchObject({ code: "ledger_invalid" });
+    await expect(
+      saveSyncLedger(ACCOUNT, {
+        ...state(ACCOUNT),
+        acknowledgedReceiptId: receiptId,
+      }),
+    ).rejects.toMatchObject({ code: "ledger_invalid" });
+  } finally {
+    await cleanup();
+  }
+});

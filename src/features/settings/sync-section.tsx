@@ -192,15 +192,23 @@ export function SyncSection(props: { compact: boolean }) {
     ledgerValue: SyncLedgerState,
     sessionValue: SyncSession,
   ): Promise<SyncLedgerState | null> => {
-    if (ledgerValue.pendingTransferId === null) return ledgerValue;
+    if (ledgerValue.pendingTransferId === null && ledgerValue.acknowledgedReceiptId == null) {
+      return ledgerValue;
+    }
     const context = contextFor(accountValue, ledgerValue, sessionValue);
     if (context === null) return null;
-    const confirmed = await confirmSyncReplacement(context, ledgerValue);
-    ledger.set(confirmed.ledger);
-    if (confirmed.status === "committed" || confirmed.status === "none") return confirmed.ledger;
-    if (confirmed.status === "paused") error.set(confirmed.reason);
-    else notice.set("pending_activation");
-    return null;
+    try {
+      const confirmed = await confirmSyncReplacement(context, ledgerValue);
+      ledger.set(confirmed.ledger);
+      if (confirmed.status === "committed" || confirmed.status === "none") return confirmed.ledger;
+      if (confirmed.status === "paused") error.set(confirmed.reason);
+      else notice.set("pending_activation");
+      return null;
+    } catch (caught) {
+      const latest = await loadSyncLedger(accountValue).catch(() => null);
+      if (latest !== null) ledger.set(latest);
+      throw caught;
+    }
   };
 
   const approveCredentialPublish = async () => {
@@ -622,7 +630,11 @@ export function SyncSection(props: { compact: boolean }) {
   const disconnectAccount = async () => {
     const accountValue = account();
     if (accountValue === null) return;
-    if (ledger()?.pendingTransferId != null || ledger()?.uploadIntent != null) {
+    if (
+      ledger()?.pendingTransferId != null ||
+      ledger()?.acknowledgedReceiptId != null ||
+      ledger()?.uploadIntent != null
+    ) {
       error.set("pending_transfer");
       disconnectOpen.set(false);
       return;

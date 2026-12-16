@@ -54,7 +54,12 @@ export async function confirmStartedSyncReplacement(): Promise<boolean> {
   } catch {
     return false;
   }
-  if (ledger === null || ledger.pendingTransferId === null) return false;
+  if (
+    ledger === null ||
+    (ledger.pendingTransferId === null && ledger.acknowledgedReceiptId == null)
+  ) {
+    return false;
+  }
   try {
     const confirmed = await confirmSyncReplacement(
       {
@@ -111,7 +116,7 @@ export async function startAutomaticSync(borrowedSession?: SyncSession): Promise
     return false;
   }
   if (ledger === null || ledger.writer === null || ledger.datasetSalt === null) return false;
-  if (ledger.pendingTransferId !== null) return false;
+  if (ledger.pendingTransferId !== null || ledger.acknowledgedReceiptId != null) return false;
   const ownsSession = borrowedSession === undefined;
   let session: SyncSession;
   if (borrowedSession !== undefined) {

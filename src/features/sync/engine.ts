@@ -15,6 +15,7 @@ import {
 import {
   cancelPreparedConfigurationJournal,
   readConfigurationJournalPayload,
+  releaseCommittedConfigurationJournal,
 } from "../configuration/recovery";
 import {
   decodeSyncHead,
@@ -97,6 +98,12 @@ export async function prepareSyncUpload(
   nextClock: Readonly<Record<string, number>>,
 ): Promise<PreparedSyncUpload> {
   requireLedgerOwner(context, ledger);
+  if (
+    ledger.acknowledgedReceiptId != null ||
+    (ledger.pendingTransferId !== null && ledger.pendingTransfer?.resolution !== "ready")
+  ) {
+    throw new SyncEngineError("pending_transfer");
+  }
   if (ledger.uploadIntent !== null) throw new SyncEngineError("upload_pending");
   const captured = await readConfigurationForExport(
     context.reader,
@@ -407,7 +414,11 @@ export async function resolveSyncConflict(
 ): Promise<SyncNowResult> {
   if (ledger.account !== context.account) return syncPaused("account_mismatch", ledger);
   if (ledger.writer !== context.writer) return syncPaused("writer_mismatch", ledger);
-  if (ledger.uploadIntent !== null || ledger.pendingTransferId !== null) {
+  if (
+    ledger.uploadIntent !== null ||
+    ledger.pendingTransferId !== null ||
+    ledger.acknowledgedReceiptId != null
+  ) {
     return syncPaused("pending_transfer", ledger);
   }
   const chosen = reviewed.find((head) => head.fileId === chosenFileId);
@@ -467,7 +478,11 @@ export async function resolveConflictWithLocal(
 ): Promise<SyncNowResult> {
   if (ledger.account !== context.account) return syncPaused("account_mismatch", ledger);
   if (ledger.writer !== context.writer) return syncPaused("writer_mismatch", ledger);
-  if (ledger.uploadIntent !== null || ledger.pendingTransferId !== null) {
+  if (
+    ledger.uploadIntent !== null ||
+    ledger.pendingTransferId !== null ||
+    ledger.acknowledgedReceiptId != null
+  ) {
     return syncPaused("pending_transfer", ledger);
   }
   const local = await readConfigurationForExport(
@@ -527,7 +542,11 @@ export async function publishLocalFirstUse(
   if (ledger.writer === null) return syncPaused("writer_missing", ledger);
   if (ledger.writer !== context.writer) return syncPaused("writer_mismatch", ledger);
   if (ledger.acceptedDigest !== null) return syncPaused("not_first_use", ledger);
-  if (ledger.uploadIntent !== null || ledger.pendingTransferId !== null) {
+  if (
+    ledger.uploadIntent !== null ||
+    ledger.pendingTransferId !== null ||
+    ledger.acknowledgedReceiptId != null
+  ) {
     return syncPaused("pending_transfer", ledger);
   }
   const observed = await observeSyncHeads(context, ledger);
@@ -714,6 +733,9 @@ async function syncNowInner(
   if (ledger.writer === null) return syncPaused("writer_missing", ledger);
   if (ledger.writer !== context.writer) return syncPaused("writer_mismatch", ledger);
   if (context.provider.account !== context.account) return syncPaused("account_mismatch", ledger);
+  if (ledger.acknowledgedReceiptId != null) {
+    return syncPaused("pending_transfer", ledger);
+  }
   if (ledger.pendingTransferId !== null) {
     if (ledger.pendingTransfer?.resolution === "ready") {
       return finalizeSyncResolution(context, ledger);
@@ -1024,7 +1046,11 @@ export async function stageSyncReplacement(
   if (ledger.writer === null) return { status: "paused", reason: "writer_missing", ledger };
   if (ledger.writer !== context.writer)
     return { status: "paused", reason: "writer_mismatch", ledger };
-  if (ledger.uploadIntent !== null || ledger.pendingTransferId !== null) {
+  if (
+    ledger.uploadIntent !== null ||
+    ledger.pendingTransferId !== null ||
+    ledger.acknowledgedReceiptId != null
+  ) {
     return { status: "paused", reason: "pending_transfer", ledger };
   }
   if (!reviewed.some((head) => head.fileId === chosenFileId)) {
@@ -1169,6 +1195,38 @@ export async function confirmSyncReplacement(
   if (ledger.account !== context.account) {
     return { status: "paused", reason: "account_mismatch", ledger };
   }
+  if (ledger.acknowledgedReceiptId != null) {
+    const ackId = ledger.acknowledgedReceiptId;
+    let loaded;
+    try {
+      loaded = await readConfigurationJournalPayload();
+    } catch {
+      return { status: "paused", reason: "journal_unreadable", ledger };
+    }
+    if (loaded !== null) {
+      if (
+        loaded.record.transactionId !== ackId ||
+        loaded.record.state !== "committed" ||
+        loaded.payload.origin !== "sync"
+      ) {
+        return { status: "paused", reason: "journal_conflict", ledger };
+      }
+      let released = false;
+      try {
+        released = await releaseCommittedConfigurationJournal(ackId, "sync");
+      } catch {
+        return { status: "paused", reason: "journal_unavailable", ledger };
+      }
+      if (!released) return { status: "paused", reason: "journal_conflict", ledger };
+    }
+    const cleaned: SyncLedgerState = {
+      ...ledger,
+      acknowledgedReceiptId: null,
+    };
+    await saveSyncLedger(context.account, cleaned);
+    return { status: "committed", ledger: cleaned };
+  }
+
   const pending = ledger.pendingTransfer;
   if (pending === null || ledger.pendingTransferId === null) return { status: "none", ledger };
   let loaded;
@@ -1176,6 +1234,10 @@ export async function confirmSyncReplacement(
     loaded = await readConfigurationJournalPayload();
   } catch {
     return { status: "paused", reason: "journal_unreadable", ledger };
+  }
+  if (pending.resolution === "ready") {
+    if (loaded === null) return { status: "committed", ledger };
+    return { status: "paused", reason: "journal_conflict", ledger };
   }
   if (loaded === null) return { status: "pending", ledger };
   if (loaded.record.transactionId !== ledger.pendingTransferId) {
@@ -1199,38 +1261,60 @@ export async function confirmSyncReplacement(
   if (syncPayloadDigest(captured.value) !== chosen.payloadDigest) {
     return { status: "paused", reason: "local_changed", ledger };
   }
-  if (pending.resolution === "ready") return { status: "committed", ledger };
   const knownHeads = ledger.knownHeads
     .filter((head) => head.fileId !== chosen.fileId)
     .concat({ ...chosen, clock: { ...chosen.clock }, version: pending.chosenVersion });
-  if (pending.resolution === "conflict") {
-    const ready: SyncLedgerState = {
-      ...ledger,
-      knownHeads,
-      pendingTransfer: { ...pending, resolution: "ready" },
-      lastConfirmedAt: context.now(),
-    };
-    await saveSyncLedger(context.account, ready);
-    return { status: "committed", ledger: ready };
+  const savedLedger: SyncLedgerState =
+    pending.resolution === "conflict"
+      ? {
+          ...ledger,
+          knownHeads,
+          pendingTransfer: { ...pending, resolution: "ready" },
+          acknowledgedReceiptId: ledger.pendingTransferId,
+          lastConfirmedAt: context.now(),
+        }
+      : {
+          ...ledger,
+          acceptedClock: { ...chosen.clock },
+          acceptedDigest: chosen.payloadDigest,
+          knownHeads,
+          pendingTransferId: null,
+          pendingTransfer: null,
+          acknowledgedReceiptId: ledger.pendingTransferId,
+          lastConfirmedAt: context.now(),
+        };
+  await saveSyncLedger(context.account, savedLedger);
+
+  let released = false;
+  try {
+    released = await releaseCommittedConfigurationJournal(
+      savedLedger.acknowledgedReceiptId!,
+      "sync",
+    );
+  } catch {
+    return { status: "paused", reason: "journal_unavailable", ledger: savedLedger };
   }
-  const next: SyncLedgerState = {
-    ...ledger,
-    acceptedClock: { ...chosen.clock },
-    acceptedDigest: chosen.payloadDigest,
-    knownHeads,
-    pendingTransferId: null,
-    pendingTransfer: null,
-    lastConfirmedAt: context.now(),
+  if (!released) {
+    return { status: "paused", reason: "journal_conflict", ledger: savedLedger };
+  }
+  const cleaned: SyncLedgerState = {
+    ...savedLedger,
+    acknowledgedReceiptId: null,
   };
-  await saveSyncLedger(context.account, next);
-  return { status: "committed", ledger: next };
+  await saveSyncLedger(context.account, cleaned);
+  return { status: "committed", ledger: cleaned };
 }
 
 /** Cancels a prepared sync transaction or a crash-before-staging ledger intent only. */
 export async function cancelSyncReplacement(
   ledger: SyncLedgerState,
 ): Promise<{ cancelled: boolean; ledger: SyncLedgerState }> {
-  if (ledger.pendingTransferId === null || ledger.pendingTransfer === null) {
+  if (
+    ledger.acknowledgedReceiptId != null ||
+    ledger.pendingTransferId === null ||
+    ledger.pendingTransfer === null ||
+    ledger.pendingTransfer.resolution === "ready"
+  ) {
     return { cancelled: false, ledger };
   }
   try {

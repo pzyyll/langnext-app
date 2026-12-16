@@ -358,3 +358,30 @@ export async function cancelPreparedConfigurationJournal(
   }
   return cleared;
 }
+
+/**
+ * Releases an authenticated committed receipt and its recovery slot only when transaction ID,
+ * `committed` state and origin match. Returns true when cleared or already absent.
+ */
+export async function releaseCommittedConfigurationJournal(
+  transactionId: string,
+  expectedOrigin: ConfigurationJournalOrigin,
+): Promise<boolean> {
+  const loaded = await readConfigurationJournalPayload();
+  if (loaded === null) return true;
+  if (
+    loaded.record.transactionId !== transactionId ||
+    loaded.record.state !== "committed" ||
+    loaded.payload.origin !== expectedOrigin
+  ) {
+    return false;
+  }
+  const cleared = await ConfigurationJournalNative.clearConfigurationJournal(transactionId);
+  if (!cleared) return false;
+  try {
+    await removeRecovery(transactionId);
+  } catch {
+    // The durable committed receipt is already released; an orphaned OS slot grants no access.
+  }
+  return true;
+}

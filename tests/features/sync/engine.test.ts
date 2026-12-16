@@ -3,6 +3,7 @@ import { Storage } from "nsh";
 import {
   ConfigurationJournalNative,
   DocumentHistoryNative,
+  SyncLedgerNative,
   TranslationHistoryNative,
 } from "langnext-native";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
@@ -19,8 +20,14 @@ import { IMAGE_HISTORY_STORAGE_KEY } from "../../../src/features/image-translati
 import { CREDENTIAL_KEY_PREFIX } from "../../../src/features/models/store";
 import { readConfiguration } from "../../../src/features/configuration/snapshot";
 import { readConfigurationJournalPayload } from "../../../src/features/configuration/recovery";
-import { applyPreparedConfigurationReplacement } from "../../../src/features/configuration/replacement-application";
 import {
+  activatePreparedConfigurationReplacement,
+  applyPreparedConfigurationReplacement,
+  stageConfigurationReplacement,
+} from "../../../src/features/configuration/replacement-application";
+import { previewReplacement } from "../../../src/features/configuration/replacement";
+import {
+  cancelSyncReplacement,
   confirmSyncReplacement,
   observeSyncHeads,
   prepareSyncUpload,
@@ -31,6 +38,11 @@ import {
   syncNow,
   type SyncEngineContext,
 } from "../../../src/features/sync/engine";
+import { confirmStartedSyncReplacement } from "../../../src/features/sync/automatic";
+import {
+  SYNC_ACCOUNT_STORAGE_KEY,
+  SYNC_AUTO_STORAGE_KEY,
+} from "../../../src/features/sync/preferences";
 import {
   decodeSyncHead,
   encodeSyncHead,
@@ -757,6 +769,348 @@ test("sync engine: unchanged predecessor permits retry; a newer successor pauses
     expect(provider.files.get(FILE_ID)?.version).toBe("3");
     expect((await loadSyncLedger(ACCOUNT))?.acceptedClock).toEqual({ [WRITER]: 2 });
   } finally {
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+test("sync engine: committed sync receipts survive interruptions on both sides of ledger save and retry without network", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const storageReader = { getItem: async (key: string) => Storage.getItem(key) };
+  const ctx: SyncEngineContext = {
+    account: ACCOUNT,
+    writer: WRITER,
+    sessionHandle: session.handle,
+    provider,
+    registry,
+    reader: storageReader,
+    now: () => 1700000000000,
+  };
+  try {
+    await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, ACCOUNT);
+    await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "false");
+    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
+    await sendPreparedSyncUpload(provider, first.ledger);
+    const confirmedFirst = await recoverSyncUpload(ctx, first.ledger);
+    if (confirmedFirst.status !== "confirmed") throw new Error("initial upload must confirm");
+    let baseline = confirmedFirst.ledger;
+
+    const baseCfg = await readConfiguration(storageReader, registry);
+    if (!baseCfg.ok) throw new Error("base configuration must read");
+    const remoteWriter = crypto.randomUUID();
+
+    // 1. Ordinary remote download, interrupted BEFORE ledger save.
+    const nextCfg1 = JSON.parse(JSON.stringify(baseCfg.value)) as typeof baseCfg.value;
+    nextCfg1.general.language = "zh-CN";
+    const head1: SyncHead = {
+      version: 1,
+      writer: remoteWriter,
+      clock: { [WRITER]: 1, [remoteWriter]: 1 },
+      includeCredentials: false,
+      payload: { configuration: nextCfg1 },
+    };
+    const sealed1 = await sealSync(
+      session.handle,
+      ACCOUNT,
+      "file-2",
+      new TextEncoder().encode(encodeSyncHead(head1)),
+    );
+    provider.files.set("file-2", { version: "1", bytes: new TextEncoder().encode(sealed1) });
+
+    const obs1 = await observeSyncHeads(ctx, baseline);
+    if (!obs1.ok) throw new Error("obs1 must succeed");
+    const staged1 = await stageSyncReplacement({
+      context: ctx,
+      ledger: baseline,
+      reviewed: obs1.heads,
+      chosenFileId: "file-2",
+    });
+    expect(staged1.status).toBe("staged");
+    if (staged1.status !== "staged") return;
+    expect(
+      (await activatePreparedConfigurationReplacement({ reader: storageReader, registry })).status,
+    ).toBe("committed");
+
+    const originalSave = SyncLedgerNative.saveSyncLedger;
+    SyncLedgerNative.saveSyncLedger = async () => {
+      throw new Error("ledger write failed");
+    };
+    try {
+      await expect(confirmSyncReplacement(ctx, staged1.ledger)).rejects.toMatchObject({
+        code: "ledger_unavailable",
+      });
+    } finally {
+      SyncLedgerNative.saveSyncLedger = originalSave;
+    }
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.transactionId).toBe(
+      staged1.transactionId,
+    );
+    expect((await syncNow(ctx, staged1.ledger)).status).toBe("paused");
+    await expect(
+      stageConfigurationReplacement({
+        previous: nextCfg1,
+        next: baseCfg.value,
+        reader: storageReader,
+        registry,
+      }),
+    ).rejects.toMatchObject({ code: "pending_sync_receipt" });
+
+    // Launch retry with automatic sync off and no provider network calls confirms once and releases.
+    const writesBeforeRetry = provider.writes;
+    expect(await confirmStartedSyncReplacement()).toBe(true);
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+    const afterRetry1 = await loadSyncLedger(ACCOUNT);
+    expect(afterRetry1?.pendingTransferId).toBeNull();
+    expect(afterRetry1?.acknowledgedReceiptId).toBeNull();
+    expect(afterRetry1?.acceptedClock).toEqual({ [WRITER]: 1, [remoteWriter]: 1 });
+    expect(await confirmSyncReplacement(ctx, afterRetry1!)).toEqual({
+      status: "none",
+      ledger: afterRetry1,
+    });
+    expect((await syncNow(ctx, afterRetry1!)).status).toBe("up_to_date");
+    expect(provider.writes).toBe(writesBeforeRetry);
+    baseline = afterRetry1!;
+
+    // 2. Ordinary remote download, interrupted AFTER ledger save and BEFORE releasing journal row.
+    const nextCfg2 = JSON.parse(JSON.stringify(nextCfg1)) as typeof nextCfg1;
+    nextCfg2.general.appearance = "dark";
+    const head2: SyncHead = {
+      version: 1,
+      writer: remoteWriter,
+      clock: { [WRITER]: 1, [remoteWriter]: 2 },
+      includeCredentials: false,
+      payload: { configuration: nextCfg2 },
+    };
+    const sealed2 = await sealSync(
+      session.handle,
+      ACCOUNT,
+      "file-2",
+      new TextEncoder().encode(encodeSyncHead(head2)),
+    );
+    provider.files.set("file-2", { version: "2", bytes: new TextEncoder().encode(sealed2) });
+
+    const obs2 = await observeSyncHeads(ctx, baseline);
+    if (!obs2.ok) throw new Error("obs2 must succeed");
+    const staged2 = await stageSyncReplacement({
+      context: ctx,
+      ledger: baseline,
+      reviewed: obs2.heads,
+      chosenFileId: "file-2",
+    });
+    expect(staged2.status).toBe("staged");
+    if (staged2.status !== "staged") return;
+    expect(
+      (await activatePreparedConfigurationReplacement({ reader: storageReader, registry })).status,
+    ).toBe("committed");
+
+    const originalClear = ConfigurationJournalNative.clearConfigurationJournal;
+    ConfigurationJournalNative.clearConfigurationJournal = async () => {
+      throw new Error("journal clear interrupted");
+    };
+    let pausedAck: SyncLedgerState;
+    try {
+      const interrupted = await confirmSyncReplacement(ctx, staged2.ledger);
+      expect(interrupted.status).toBe("paused");
+      pausedAck = interrupted.ledger;
+    } finally {
+      ConfigurationJournalNative.clearConfigurationJournal = originalClear;
+    }
+    expect(pausedAck!.acknowledgedReceiptId).toBe(staged2.transactionId);
+    expect(pausedAck!.pendingTransferId).toBeNull();
+    expect(pausedAck!.acceptedClock).toEqual({ [WRITER]: 1, [remoteWriter]: 2 });
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.transactionId).toBe(
+      staged2.transactionId,
+    );
+    expect(await syncNow(ctx, pausedAck!)).toMatchObject({
+      status: "paused",
+      reason: "pending_transfer",
+    });
+    expect(
+      await stageSyncReplacement({
+        context: ctx,
+        ledger: pausedAck!,
+        reviewed: obs2.heads,
+        chosenFileId: "file-2",
+      }),
+    ).toMatchObject({ status: "paused", reason: "pending_transfer" });
+    await expect(
+      stageConfigurationReplacement({
+        previous: nextCfg2,
+        next: nextCfg1,
+        reader: storageReader,
+        registry,
+      }),
+    ).rejects.toMatchObject({ code: "pending_sync_receipt" });
+
+    // Launch retry finishes releasing the committed receipt and clears acknowledgedReceiptId without double ack.
+    expect(await confirmStartedSyncReplacement()).toBe(true);
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+    const afterRetry2 = await loadSyncLedger(ACCOUNT);
+    expect(afterRetry2?.acknowledgedReceiptId).toBeNull();
+    expect(afterRetry2?.acceptedClock).toEqual({ [WRITER]: 1, [remoteWriter]: 2 });
+    expect(await confirmStartedSyncReplacement()).toBe(false);
+    expect((await syncNow(ctx, afterRetry2!)).status).toBe("up_to_date");
+    expect(provider.writes).toBe(writesBeforeRetry);
+
+    // Once released, normal local file import and committed file exchange work again.
+    const filePreview = previewReplacement({ current: nextCfg2, next: nextCfg1 });
+    const fileStaged = await stageConfigurationReplacement({
+      previous: nextCfg2,
+      next: nextCfg1,
+      reader: storageReader,
+      registry,
+      approvalDigest: filePreview.digest,
+    });
+    expect(fileStaged.status).toBe("staged");
+    await applyPreparedConfigurationReplacement();
+    const secondFilePreview = previewReplacement({ current: nextCfg1, next: nextCfg2 });
+    const exchangedFile = await stageConfigurationReplacement({
+      previous: nextCfg1,
+      next: nextCfg2,
+      reader: storageReader,
+      registry,
+      approvalDigest: secondFilePreview.digest,
+    });
+    expect(exchangedFile.status).toBe("staged");
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+test("sync engine: unreadable ledger preserves receipt, conflict retains resolution, and missing row never confirms", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const storageReader = { getItem: async (key: string) => Storage.getItem(key) };
+  const ctx: SyncEngineContext = {
+    account: ACCOUNT,
+    writer: WRITER,
+    sessionHandle: session.handle,
+    provider,
+    registry,
+    reader: storageReader,
+    now: () => 1700000000000,
+  };
+  try {
+    await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, ACCOUNT);
+    await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "false");
+    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
+    await sendPreparedSyncUpload(provider, first.ledger);
+    const confirmedFirst = await recoverSyncUpload(ctx, first.ledger);
+    if (confirmedFirst.status !== "confirmed") throw new Error("initial upload must confirm");
+    const baseline = confirmedFirst.ledger;
+
+    const baseCfg = await readConfiguration(storageReader, registry);
+    if (!baseCfg.ok) throw new Error("base configuration must read");
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "zh-CN");
+    const localChanged = await readConfiguration(storageReader, registry);
+    if (!localChanged.ok) throw new Error("changed config must read");
+    const localDigest = syncPayloadDigest({ configuration: localChanged.value });
+
+    const remoteConfig = JSON.parse(JSON.stringify(baseCfg.value)) as typeof baseCfg.value;
+    remoteConfig.general.appearance = "dark";
+    const remoteWriter = crypto.randomUUID();
+    const remoteHead: SyncHead = {
+      version: 1,
+      writer: remoteWriter,
+      clock: { [WRITER]: 1, [remoteWriter]: 1 },
+      includeCredentials: false,
+      payload: { configuration: remoteConfig },
+    };
+    const sealedRemote = await sealSync(
+      session.handle,
+      ACCOUNT,
+      "file-b",
+      new TextEncoder().encode(encodeSyncHead(remoteHead)),
+    );
+    provider.files.set("file-b", { version: "1", bytes: new TextEncoder().encode(sealedRemote) });
+
+    const review = await syncNow(ctx, baseline);
+    expect(review.status).toBe("review_required");
+    if (review.status !== "review_required") return;
+    const staged = await stageSyncReplacement({
+      context: ctx,
+      ledger: review.ledger,
+      reviewed: review.reviewed,
+      chosenFileId: "file-b",
+      localDigest,
+    });
+    expect(staged.status).toBe("staged");
+    if (staged.status !== "staged") return;
+    await applyPreparedConfigurationReplacement();
+
+    // Unreadable ledger never releases the committed journal row.
+    const savedEnvelope = (await SyncLedgerNative.loadSyncLedger(ACCOUNT))!;
+    await SyncLedgerNative.saveSyncLedger(ACCOUNT, savedEnvelope.slice(0, -2) + "xx");
+    expect(await confirmStartedSyncReplacement()).toBe(false);
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.transactionId).toBe(
+      staged.transactionId,
+    );
+    await SyncLedgerNative.saveSyncLedger(ACCOUNT, savedEnvelope);
+
+    // Conflict confirmation interrupted before journal release retains both resolution and receipt ID.
+    const originalClear = ConfigurationJournalNative.clearConfigurationJournal;
+    ConfigurationJournalNative.clearConfigurationJournal = async () => {
+      throw new Error("journal clear interrupted");
+    };
+    try {
+      const interrupted = await confirmSyncReplacement(ctx, staged.ledger);
+      expect(interrupted.status).toBe("paused");
+      expect(interrupted.ledger.acknowledgedReceiptId).toBe(staged.transactionId);
+      expect(interrupted.ledger.pendingTransfer?.resolution).toBe("ready");
+      expect((await syncNow(ctx, interrupted.ledger)).status).toBe("paused");
+    } finally {
+      ConfigurationJournalNative.clearConfigurationJournal = originalClear;
+    }
+
+    expect(await confirmStartedSyncReplacement()).toBe(true);
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+    const readyLedger = (await loadSyncLedger(ACCOUNT))!;
+    expect(readyLedger.acknowledgedReceiptId).toBeNull();
+    expect(readyLedger.pendingTransfer?.resolution).toBe("ready");
+    expect(readyLedger.acceptedClock).toEqual({ [WRITER]: 1 });
+
+    // Only publication clears the conflict resolution and advances the joined clock.
+    const published = await syncNow(ctx, readyLedger);
+    expect(published.status).toBe("up_to_date");
+    if (published.status !== "up_to_date") return;
+    expect(published.ledger.pendingTransfer).toBeNull();
+    expect(published.ledger.acceptedClock).toEqual({ [WRITER]: 2, [remoteWriter]: 1 });
+
+    // A never-staged (missing row) proposal never infers success; only cancellation clears it.
+    const missingId = crypto.randomUUID();
+    const neverStaged: SyncLedgerState = {
+      ...published.ledger,
+      pendingTransferId: missingId,
+      pendingTransfer: {
+        transactionId: missingId,
+        reviewed: review.reviewed,
+        chosenFileId: "file-b",
+        chosenVersion: "1",
+      },
+    };
+    expect(await confirmSyncReplacement(ctx, neverStaged)).toEqual({
+      status: "pending",
+      ledger: neverStaged,
+    });
+    const cancelled = await cancelSyncReplacement(neverStaged);
+    expect(cancelled.cancelled).toBe(true);
+    expect(cancelled.ledger.pendingTransferId).toBeNull();
+    expect(cancelled.ledger.acceptedClock).toEqual({ [WRITER]: 2, [remoteWriter]: 1 });
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
     await closeSession(session.handle);
     await cleanup();
   }

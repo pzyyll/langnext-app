@@ -40,6 +40,8 @@ export interface SyncLedgerState {
   pendingTransferId: string | null;
   /** Reviewed head set bound to the reserved sync transaction, at most one proposal. */
   pendingTransfer: SyncPendingTransfer | null;
+  /** Transaction ID of a verified committed sync receipt awaiting journal release. */
+  acknowledgedReceiptId?: string | null;
   uploadIntent: SyncUploadIntent | null;
   lastConfirmedAt: number | null;
   /** Hashes of the verified baseline's credential owners and destinations. */
@@ -216,12 +218,22 @@ function validateLedger(value: unknown, account: string): SyncLedgerState {
     "uploadIntent",
     "lastConfirmedAt",
   ];
-  const hasCredentialSummary = Object.hasOwn(value, "credentialSummary");
+  const optionalKeys: string[] = [];
+  if (Object.hasOwn(value, "acknowledgedReceiptId")) optionalKeys.push("acknowledgedReceiptId");
+  if (Object.hasOwn(value, "credentialSummary")) optionalKeys.push("credentialSummary");
   if (
-    !exactKeys(value, hasCredentialSummary ? [...ledgerKeys, "credentialSummary"] : ledgerKeys) ||
-    (hasCredentialSummary &&
+    !exactKeys(value, optionalKeys.length > 0 ? [...ledgerKeys, ...optionalKeys] : ledgerKeys) ||
+    (Object.hasOwn(value, "credentialSummary") &&
       value.credentialSummary !== null &&
       !isCredentialSummary(value.credentialSummary))
+  ) {
+    throw new SyncLedgerError("ledger_invalid");
+  }
+  if (
+    Object.hasOwn(value, "acknowledgedReceiptId") &&
+    value.acknowledgedReceiptId !== null &&
+    (typeof value.acknowledgedReceiptId !== "string" ||
+      !isSyncWriterId(value.acknowledgedReceiptId))
   ) {
     throw new SyncLedgerError("ledger_invalid");
   }
@@ -265,6 +277,16 @@ function validateLedger(value: unknown, account: string): SyncLedgerState {
   ) {
     throw new SyncLedgerError("ledger_invalid");
   }
+  const ackId =
+    typeof value.acknowledgedReceiptId === "string" ? value.acknowledgedReceiptId : null;
+  if (
+    ackId !== null &&
+    value.pendingTransferId !== null &&
+    (value.pendingTransferId !== ackId ||
+      (value.pendingTransfer as SyncPendingTransfer).resolution !== "ready")
+  ) {
+    throw new SyncLedgerError("ledger_invalid");
+  }
   if (value.uploadIntent !== null && !isUploadIntent(value.uploadIntent)) {
     throw new SyncLedgerError("ledger_invalid");
   }
@@ -290,6 +312,7 @@ export function emptySyncLedger(account: string): SyncLedgerState {
     knownHeads: [],
     pendingTransferId: null,
     pendingTransfer: null,
+    acknowledgedReceiptId: null,
     uploadIntent: null,
     lastConfirmedAt: null,
     credentialSummary: null,

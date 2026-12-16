@@ -1,9 +1,14 @@
 import { expect, test } from "nsh/test";
 import { Storage } from "nsh";
-import { ConfigurationJournalNative } from "langnext-native";
+import { ConfigurationJournalNative, SyncLedgerNative } from "langnext-native";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
-import { removeRecovery } from "../../../src/platform/configuration-crypto";
+import {
+  closeSession,
+  createSyncSession,
+  removeRecovery,
+  sealSync,
+} from "../../../src/platform/configuration-crypto";
 import {
   readConfiguration,
   type ConfigurationV1,
@@ -19,6 +24,26 @@ import {
 } from "../../../src/features/configuration/replacement-application";
 import { readConfigurationJournalPayload } from "../../../src/features/configuration/recovery";
 import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
+import {
+  confirmSyncReplacement,
+  stageSyncReplacement,
+  type SyncEngineContext,
+} from "../../../src/features/sync/engine";
+import { encodeSyncHead, syncPayloadDigest, type SyncHead } from "../../../src/features/sync/head";
+import {
+  clearSyncLedger,
+  emptySyncLedger,
+  loadSyncLedger,
+  saveSyncLedger,
+  type SyncLedgerState,
+} from "../../../src/features/sync/ledger";
+import {
+  SyncProviderError,
+  type SyncFileContents,
+  type SyncFileEntry,
+  type SyncProvider,
+  type SyncWriteResult,
+} from "../../../src/features/sync/provider";
 
 initializeIntegrations();
 const registry = getIntegrationRegistry();
@@ -216,6 +241,144 @@ test("replacement application: changed baseline is rejected without staging, and
       stageConfigurationReplacement({ previous: fresh.value, next, reader, registry, now: NOW }),
     ).rejects.toMatchObject({ code: "pending_restore" });
   } finally {
+    await cleanupJournal();
+    await Storage.clear();
+  }
+});
+
+test("replacement application: an unacknowledged committed sync receipt blocks local imports until confirmed", async () => {
+  await cleanupJournal();
+  const account = `repl-sync-receipt-${crypto.randomUUID()}`;
+  const writer = crypto.randomUUID();
+  const remoteWriter = crypto.randomUUID();
+  const session = await createSyncSession("sync-receipt-test-password");
+  await clearSyncLedger(account);
+  await Storage.clear();
+  try {
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    const base = await readConfiguration(reader, registry);
+    expect(base.ok).toBe(true);
+    if (!base.ok) return;
+    const baseDigest = syncPayloadDigest({ configuration: base.value });
+
+    const remoteConfig = JSON.parse(JSON.stringify(base.value)) as ConfigurationV1;
+    remoteConfig.general.language = "zh-CN";
+    const remoteHead: SyncHead = {
+      version: 1,
+      writer: remoteWriter,
+      clock: { [writer]: 1, [remoteWriter]: 1 },
+      includeCredentials: false,
+      payload: { configuration: remoteConfig },
+    };
+    const sealedRemote = await sealSync(
+      session.handle,
+      account,
+      "remote-file-1",
+      new TextEncoder().encode(encodeSyncHead(remoteHead)),
+    );
+    const files = new Map<string, { version: string; bytes: Uint8Array }>([
+      ["remote-file-1", { version: "1", bytes: new TextEncoder().encode(sealedRemote) }],
+    ]);
+    const provider: SyncProvider = {
+      account,
+      listFiles: async (): Promise<SyncFileEntry[]> =>
+        [...files.entries()].map(([id, file]) => ({
+          id,
+          version: file.version,
+          size: file.bytes.byteLength,
+        })),
+      reserveFileId: async () => {
+        throw new SyncProviderError("forbidden");
+      },
+      readFile: async (fileId): Promise<SyncFileContents> => {
+        const entry = files.get(fileId);
+        if (!entry) throw new SyncProviderError("not_found");
+        return { fileId, version: entry.version, bytes: entry.bytes.slice() };
+      },
+      createFile: async (): Promise<SyncWriteResult> => {
+        throw new SyncProviderError("forbidden");
+      },
+      updateFile: async (): Promise<SyncWriteResult> => {
+        throw new SyncProviderError("forbidden");
+      },
+    };
+    const baselineLedger: SyncLedgerState = {
+      ...emptySyncLedger(account),
+      writer,
+      datasetSalt: session.salt,
+      includeCredentials: false,
+      acceptedClock: { [writer]: 1 },
+      acceptedDigest: baseDigest,
+    };
+    await saveSyncLedger(account, baselineLedger);
+    const ctx: SyncEngineContext = {
+      account,
+      writer,
+      sessionHandle: session.handle,
+      provider,
+      registry,
+      reader,
+      now: () => 1700000000000,
+    };
+    const staged = await stageSyncReplacement({
+      context: ctx,
+      ledger: baselineLedger,
+      reviewed: [
+        {
+          fileId: "remote-file-1",
+          writer: remoteWriter,
+          clock: { [writer]: 1, [remoteWriter]: 1 },
+          includeCredentials: false,
+          payloadDigest: syncPayloadDigest(remoteHead.payload),
+        },
+      ],
+      chosenFileId: "remote-file-1",
+      localDigest: baseDigest,
+    });
+    expect(staged.status).toBe("staged");
+    if (staged.status !== "staged") return;
+
+    const activated = await activatePreparedConfigurationReplacement({ reader, registry });
+    expect(activated).toEqual({
+      status: "committed",
+      transactionId: staged.transactionId,
+      origin: "sync",
+    });
+
+    const originalSave = SyncLedgerNative.saveSyncLedger;
+    SyncLedgerNative.saveSyncLedger = async () => {
+      throw new Error("ledger write failed");
+    };
+    try {
+      await expect(confirmSyncReplacement(ctx, staged.ledger)).rejects.toMatchObject({
+        code: "ledger_unavailable",
+      });
+    } finally {
+      SyncLedgerNative.saveSyncLedger = originalSave;
+    }
+
+    const localImport = JSON.parse(JSON.stringify(remoteConfig)) as ConfigurationV1;
+    localImport.general.language = "en";
+    await expect(
+      stageConfigurationReplacement({
+        previous: remoteConfig,
+        next: localImport,
+        reader,
+        registry,
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "pending_sync_receipt" });
+
+    const journal = await ConfigurationJournalNative.loadConfigurationJournal();
+    expect(journal?.transactionId).toBe(staged.transactionId);
+    expect(journal?.state).toBe("committed");
+    const saved = await loadSyncLedger(account);
+    expect(saved?.pendingTransferId).toBe(staged.transactionId);
+    expect(saved?.acceptedClock).toEqual({ [writer]: 1 });
+    expect(saved?.acceptedDigest).toBe(baseDigest);
+  } finally {
+    await closeSession(session.handle);
+    await clearSyncLedger(account);
     await cleanupJournal();
     await Storage.clear();
   }
