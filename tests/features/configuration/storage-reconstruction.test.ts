@@ -73,7 +73,8 @@ test("storage reconstruction: approved portable fields round-trip through owner 
     );
     expect(entries.length).toBeGreaterThan(5);
     // Baseline defaults may already produce missing normalized keys; only changes are emitted.
-    for (const entry of entries) await Storage.setItem(entry.key, entry.next);
+    for (const entry of entries)
+      if (entry.next !== null) await Storage.setItem(entry.key, entry.next);
     const after = await readConfiguration(reader, registry);
     expect(after.ok).toBe(true);
     if (!after.ok) return;
@@ -106,7 +107,8 @@ test("storage reconstruction: local card collapse, double copy, OCR choice and u
       registry,
       "2026-06-01T00:00:00.000Z",
     );
-    for (const entry of entries) await Storage.setItem(entry.key, entry.next);
+    for (const entry of entries)
+      if (entry.next !== null) await Storage.setItem(entry.key, entry.next);
     expect(await Storage.getItem("unrelated.test.key")).toBe("kept");
     const after = await readConfiguration(reader, registry);
     expect(after.ok).toBe(true);

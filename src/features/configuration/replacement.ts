@@ -200,9 +200,10 @@ function countsFor(previous: ConfigurationV1, next: ConfigurationV1): Replacemen
 function canonicalPreviewDigest(
   current: ConfigurationV1,
   next: ConfigurationV1,
-  credentials: readonly PortableCredential[],
+  credentials: readonly PortableCredential[] | undefined,
 ): string {
-  const canonical = JSON.stringify({ current, next, credentials });
+  // Omitted credentials preserve matching local bindings; an explicit empty set clears them.
+  const canonical = JSON.stringify({ current, next, credentials: credentials ?? null });
   return sha256Hex(canonical);
 }
 
@@ -219,10 +220,10 @@ export function previewReplacement(options: PreviewReplacementOptions): Replacem
     throw new ReplacementPreviewError("invalid_baseline");
   }
   const counts = countsFor(current, next);
-  const credentials = options.credentials ?? [];
-  const bindings = planBindings(current, next, credentials);
+  const credentials = options.credentials;
+  const bindings = planBindings(current, next, credentials ?? []);
   const flags = collectFlags(next);
-  if (credentials.length > 0) flags.push("credential_change");
+  if (credentials !== undefined) flags.push("credential_change");
   const digest = canonicalPreviewDigest(current, next, credentials);
   return {
     counts,

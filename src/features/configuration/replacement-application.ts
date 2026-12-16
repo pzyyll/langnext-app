@@ -86,6 +86,7 @@ export async function stageConfigurationReplacement(
       input.reader,
       input.registry,
       input.now,
+      input.credentials,
     );
     if (entries.length === 0) return { status: "unchanged" as const };
 

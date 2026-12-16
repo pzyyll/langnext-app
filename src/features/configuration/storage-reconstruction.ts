@@ -3,13 +3,17 @@ import {
   serializeChannelCollection,
   type StoredChannel,
 } from "../../framework/integrations/channel-collection";
+import { credentialStorageKey as channelCredentialStorageKey } from "../../framework/integrations/credential-vault";
 import {
   LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY,
   serializePreferences,
 } from "../language-detection/preferences";
-import { DETECT_COLLECTION_STORAGE_KEY } from "../language-detection/store";
+import {
+  DETECT_COLLECTION_STORAGE_KEY,
+  DETECT_CREDENTIAL_NAMESPACE,
+} from "../language-detection/store";
 import { DICTIONARY_CHANNELS_STORAGE_KEY } from "../dictionary/store";
-import { OCR_CHANNELS_STORAGE_KEY } from "../ocr/store";
+import { OCR_CHANNELS_STORAGE_KEY, OCR_CREDENTIAL_NAMESPACE } from "../ocr/store";
 import { TTS_CHANNELS_STORAGE_KEY } from "../tts/store";
 import {
   DOCUMENT_PREFERENCES_STORAGE_KEY,
@@ -33,6 +37,12 @@ import {
 } from "../models/persistence";
 import { PRESETS_STORAGE_KEY } from "../presets/persistence";
 import {
+  deepLCredentialStorageKey,
+  deeplxTokenStorageKey,
+  googleCloudCredentialStorageKey,
+} from "../presets/store";
+import { credentialStorageKey as providerCredentialStorageKey } from "../models/store";
+import {
   QUICK_TRANSLATE_PREFERENCES_KEY,
   defaultQuickTranslatePreferences,
   encodeQuickTranslatePreferences,
@@ -45,7 +55,11 @@ import type { TranslationPreset } from "../../modules/translation/types";
 import type { ChannelConfiguration } from "./channels";
 import type { ConfigurationReader } from "./result";
 import type { ConfigurationV1 } from "./snapshot";
-import { credentialDestinationMatches } from "./credentials";
+import {
+  collectCredentials,
+  credentialDestinationMatches,
+  type PortableCredential,
+} from "./credentials";
 import { reconstructModelRecords } from "./model-reconstruction";
 
 type ChannelCapability = keyof ChannelConfiguration;
@@ -59,7 +73,38 @@ const CHANNEL_KEYS: Record<ChannelCapability, string> = {
 
 export interface ConfigurationWriteEntry {
   key: string;
-  next: string;
+  next: string | null;
+}
+
+const CHANNEL_CREDENTIAL_NAMESPACES = {
+  detect: DETECT_CREDENTIAL_NAMESPACE,
+  ocr: OCR_CREDENTIAL_NAMESPACE,
+  tts: "secret.tts",
+} as const;
+
+function credentialIdentity(credential: PortableCredential): string {
+  if (credential.kind === "provider") return `provider:${credential.id}`;
+  if (credential.kind === "preset") {
+    return `preset:${credential.id}:${credential.engine}`;
+  }
+  return `channel:${credential.capability}:${credential.id}`;
+}
+
+function sameCredentialValue(left: PortableCredential, right: PortableCredential): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function presetSecretKey(engine: "deepl" | "google-cloud" | "deeplx", ref: string): string {
+  if (engine === "deepl") return deepLCredentialStorageKey(ref);
+  if (engine === "google-cloud") return googleCloudCredentialStorageKey(ref);
+  return deeplxTokenStorageKey(ref);
+}
+
+function channelSecretKey(
+  capability: keyof typeof CHANNEL_CREDENTIAL_NAMESPACES,
+  ref: string,
+): string {
+  return channelCredentialStorageKey(CHANNEL_CREDENTIAL_NAMESPACES[capability], ref);
 }
 
 interface LegacyCollection {
@@ -220,12 +265,50 @@ export async function buildConfigurationWriteEntries(
   reader: ConfigurationReader,
   registry: IntegrationRegistry,
   now: string = new Date().toISOString(),
+  credentials?: readonly PortableCredential[],
 ): Promise<ConfigurationWriteEntry[]> {
-  void registry;
   const desired = new Map<string, string>();
   desired.set(LANGUAGE_STORAGE_KEY, next.general.language);
   desired.set(APPEARANCE_STORAGE_KEY, next.general.appearance);
   desired.set(LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY, serializePreferences(next.general));
+
+  const approved = new Set<string>();
+  const nextRefFor = new Map<string, string>();
+  const secretWrites = new Map<string, string | null>();
+  const localCredentials = new Map<string, PortableCredential>();
+  if (credentials !== undefined) {
+    const collected = await collectCredentials(previous, { include: true, registry });
+    if (collected.ok) {
+      for (const credential of collected.value) {
+        localCredentials.set(credentialIdentity(credential), credential);
+      }
+    }
+    for (const credential of credentials) {
+      const identity = credentialIdentity(credential);
+      approved.add(identity);
+      const local = localCredentials.get(identity);
+      const unchanged =
+        local !== undefined &&
+        credentialDestinationMatches(previous, next, credential) &&
+        sameCredentialValue(local, credential);
+      if (unchanged) continue;
+      if (credential.kind === "provider") {
+        secretWrites.set(providerCredentialStorageKey(credential.id), credential.key.trim());
+        continue;
+      }
+      const ref = crypto.randomUUID();
+      nextRefFor.set(identity, ref);
+      if (credential.kind === "preset") {
+        secretWrites.set(presetSecretKey(credential.engine, ref), credential.value.trim());
+        continue;
+      }
+      const fields: Record<string, string> = {};
+      for (const key of Object.keys(credential.fields).sort()) {
+        fields[key] = credential.fields[key]!.trim();
+      }
+      secretWrites.set(channelSecretKey(credential.capability, ref), JSON.stringify(fields));
+    }
+  }
 
   const oldProviders = decodeStoredProviders(await reader.getItem(PROVIDERS_STORAGE_KEY));
   const oldModels = decodeStoredModels(await reader.getItem(MODELS_STORAGE_KEY));
@@ -235,25 +318,62 @@ export async function buildConfigurationWriteEntries(
     { providers: oldProviders, models: oldModels },
     now,
   );
-  desired.set(PROVIDERS_STORAGE_KEY, encodeStoredProviders(rebuilt.providers));
+  const providers =
+    credentials === undefined
+      ? rebuilt.providers
+      : rebuilt.providers.map((provider) => ({
+          ...provider,
+          hasCredential: approved.has(`provider:${provider.id}`),
+        }));
+  desired.set(PROVIDERS_STORAGE_KEY, encodeStoredProviders(providers));
   desired.set(MODELS_STORAGE_KEY, encodeStoredModels(rebuilt.models));
 
   const oldPresets = oldPresetItems(await reader.getItem(PRESETS_STORAGE_KEY));
-  desired.set(
-    PRESETS_STORAGE_KEY,
-    JSON.stringify({
-      version: 1,
-      items: next.presets.items.map((preset) =>
-        storedPreset(previous, next, preset, oldPresets, now),
-      ),
-    }),
-  );
+  const presetRecords = next.presets.items.map((preset) => {
+    const record = storedPreset(previous, next, preset, oldPresets, now);
+    if (credentials === undefined) return record;
+    const engine = record.engine;
+    if (engine.kind !== "deepl" && engine.kind !== "google-cloud" && engine.kind !== "deeplx") {
+      return record;
+    }
+    const identity = `preset:${record.id}:${engine.kind}`;
+    if (!approved.has(identity)) {
+      return { ...record, engine: { ...engine, credentialRef: null } };
+    }
+    const nextRef = nextRefFor.get(identity);
+    return nextRef === undefined
+      ? record
+      : { ...record, engine: { ...engine, credentialRef: nextRef } };
+  });
+  desired.set(PRESETS_STORAGE_KEY, JSON.stringify({ version: 1, items: presetRecords }));
 
+  const oldChannelRaw: Partial<Record<ChannelCapability, string | null>> = {};
   for (const capability of ["detect", "ocr", "tts", "dictionary"] as const) {
-    desired.set(
-      CHANNEL_KEYS[capability],
-      channelWrites(previous, next, capability, await reader.getItem(CHANNEL_KEYS[capability])),
-    );
+    const oldRaw = await reader.getItem(CHANNEL_KEYS[capability]);
+    oldChannelRaw[capability] = oldRaw;
+    let serialized = channelWrites(previous, next, capability, oldRaw);
+    if (credentials !== undefined && capability !== "dictionary") {
+      const collection = JSON.parse(serialized) as {
+        version: 1;
+        order: string[];
+        channels: Record<string, StoredChannel>;
+      };
+      for (const id of collection.order) {
+        const stored = collection.channels[id];
+        if (stored === undefined) continue;
+        const definition = registry.findCapability(capability, id);
+        if (definition === null || definition.credential === null) continue;
+        const identity = `channel:${capability}:${id}`;
+        if (!approved.has(identity)) {
+          stored.credentialRef = null;
+        } else {
+          const nextRef = nextRefFor.get(identity);
+          if (nextRef !== undefined) stored.credentialRef = nextRef;
+        }
+      }
+      serialized = JSON.stringify(collection);
+    }
+    desired.set(CHANNEL_KEYS[capability], serialized);
   }
 
   const oldQuick = parseQuickTranslatePreferencesResult(
@@ -308,10 +428,48 @@ export async function buildConfigurationWriteEntries(
     }),
   );
 
+  for (const provider of oldProviders) {
+    const key = providerCredentialStorageKey(provider.id);
+    if (secretWrites.has(key)) continue;
+    const nextHas = providers.find((item) => item.id === provider.id)?.hasCredential === true;
+    if (provider.hasCredential && !nextHas) secretWrites.set(key, null);
+  }
+  for (const old of oldPresets) {
+    const engine = old.engine;
+    if (engine.kind !== "deepl" && engine.kind !== "google-cloud" && engine.kind !== "deeplx")
+      continue;
+    if (engine.credentialRef === null) continue;
+    const nowRecord = presetRecords.find((item) => item.id === old.id);
+    const nowEngine = nowRecord?.engine;
+    const nowRef =
+      nowEngine !== undefined && nowEngine.kind === engine.kind && "credentialRef" in nowEngine
+        ? nowEngine.credentialRef
+        : null;
+    if (nowRef !== engine.credentialRef) {
+      secretWrites.set(presetSecretKey(engine.kind, engine.credentialRef), null);
+    }
+  }
+  for (const capability of ["detect", "ocr", "tts"] as const) {
+    const old = parseLegacyCollection(oldChannelRaw[capability] ?? null);
+    const final = JSON.parse(desired.get(CHANNEL_KEYS[capability])!) as {
+      channels: Record<string, StoredChannel>;
+    };
+    for (const [id, item] of Object.entries(old.channels)) {
+      const oldRef = item.credentialRef;
+      if (typeof oldRef !== "string" || oldRef.length === 0) continue;
+      const finalRef = final.channels[id]?.credentialRef ?? null;
+      if (finalRef !== oldRef) secretWrites.set(channelSecretKey(capability, oldRef), null);
+    }
+  }
+
   const entries: ConfigurationWriteEntry[] = [];
   for (const [key, value] of desired) {
     const old = await reader.getItem(key);
     if (!textFieldsEqual(old, value)) entries.push({ key, next: value });
+  }
+  for (const [key, value] of secretWrites) {
+    const old = await reader.getItem(key);
+    if (old !== value) entries.push({ key, next: value });
   }
   return entries;
 }

@@ -222,3 +222,28 @@ test("replacement preview: duplicate ids and another pending restore never previ
   }
   expect(error).toMatchObject({ code: "pending_restore" });
 });
+
+test("replacement preview: omitted credentials differ from an explicit empty set and key-only edits invalidate approval", () => {
+  const current = emptyConfiguration();
+  const next = emptyConfiguration();
+  next.models.providers.push({
+    id: "ch-local",
+    presetId: "openai",
+    displayName: "Local model",
+    defaultApi: "openai-completions",
+    baseUrl: "https://api.example.test/v1",
+    enabled: true,
+  });
+  const credential = { kind: "provider", id: "ch-local", key: "sk-a" } as const;
+  const omitted = previewReplacement({ current, next });
+  const explicitEmpty = previewReplacement({ current, next, credentials: [] });
+  expect(omitted.digest).not.toBe(explicitEmpty.digest);
+  const before = previewReplacement({ current, next, credentials: [credential] });
+  const keyOnly = previewReplacement({
+    current,
+    next,
+    credentials: [{ ...credential, key: "sk-b" }],
+  });
+  expect(before.digest).not.toBe(keyOnly.digest);
+  expect(explicitEmpty.flags).toContain("credential_change");
+});

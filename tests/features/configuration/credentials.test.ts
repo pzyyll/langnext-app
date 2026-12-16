@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { Storage } from "nsh";
+import { ConfigurationJournalNative } from "langnext-native";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
 import {
@@ -7,6 +8,12 @@ import {
   type ConfigurationV1,
 } from "../../../src/features/configuration/snapshot";
 import { decodePayload, encodePayload } from "../../../src/features/configuration/payload";
+import { previewReplacement } from "../../../src/features/configuration/replacement";
+import {
+  applyPreparedConfigurationReplacement,
+  stageConfigurationReplacement,
+} from "../../../src/features/configuration/replacement-application";
+import { removeRecovery } from "../../../src/platform/configuration-crypto";
 import {
   collectCredentials,
   credentialDestinationMatches,
@@ -38,6 +45,7 @@ import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
 
 initializeIntegrations();
 const registry = getIntegrationRegistry();
+const reader = { getItem: (key: string) => Storage.getItem(key) };
 
 function provider(overrides: Record<string, unknown> = {}) {
   return {
@@ -237,6 +245,46 @@ test("configuration credentials: collects opt-in provider, preset and Baidu pair
   }
 });
 
+test("configuration credentials: an explicit empty set clears local credential bindings", async () => {
+  try {
+    const source = await seed();
+    const preview = previewReplacement({ current: source, next: source, credentials: [] });
+    const staged = await stageConfigurationReplacement({
+      previous: source,
+      next: source,
+      reader,
+      registry,
+      credentials: [],
+      approvalDigest: preview.digest,
+      now: "2026-06-01T00:00:00.000Z",
+    });
+    expect(staged.status).toBe("staged");
+    if (staged.status !== "staged") return;
+    await applyPreparedConfigurationReplacement();
+    await loadModelsState();
+    await presetsStore.load();
+    await detectChannels.load();
+    await ocrChannels.load();
+    await ttsChannels.load();
+    expect(await getSavedChannelCredential("ch-openai")).toBeNull();
+    expect(await presetsStore.readDeepLCredential("p-deepl")).toBeNull();
+    const deepl = presetsStore.records().find((item) => item.id === "p-deepl");
+    expect(deepl?.engine.kind).toBe("deepl");
+    if (deepl?.engine.kind === "deepl") expect(deepl.engine.credentialRef).toBeNull();
+    expect(await Storage.getItem("secret.ocr.baidu-ref")).toBeNull();
+    const after = await readConfiguration(reader, registry);
+    expect(after.ok).toBe(true);
+    if (after.ok)
+      expect(await collectCredentials(after.value, { include: true, registry })).toEqual({
+        ok: true,
+        value: [],
+      });
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
+  }
+});
+
 test("configuration credentials: credentials-off export calls no credential reader", async () => {
   try {
     const snapshot = await seed();
@@ -366,6 +414,68 @@ test("configuration credentials: destination changes never reuse a local binding
     expect(credentialDestinationMatches(previous, changedRegion, azureCredential)).toBe(false);
     expect(planBindings(previous, changedRegion, [azureCredential]).replacements).toHaveLength(1);
   } finally {
+    await Storage.clear();
+  }
+});
+
+async function cleanupJournal(): Promise<void> {
+  const record = await ConfigurationJournalNative.loadConfigurationJournal();
+  if (record !== null) {
+    await ConfigurationJournalNative.clearConfigurationJournal(record.transactionId);
+    try {
+      await removeRecovery(record.transactionId);
+    } catch {
+      // test cleanup
+    }
+  }
+}
+
+test("configuration credentials: approved export restores provider, preset and channel secrets", async () => {
+  try {
+    const source = await seed();
+    const collected = await collectCredentials(source, { include: true, registry });
+    expect(collected.ok).toBe(true);
+    if (!collected.ok) return;
+    await Storage.clear();
+    const empty = await readConfiguration(reader, registry);
+    expect(empty.ok).toBe(true);
+    if (!empty.ok) return;
+    const preview = previewReplacement({
+      current: empty.value,
+      next: source,
+      credentials: collected.value,
+    });
+    const staged = await stageConfigurationReplacement({
+      previous: empty.value,
+      next: source,
+      reader,
+      registry,
+      credentials: collected.value,
+      approvalDigest: preview.digest,
+      now: "2026-06-01T00:00:00.000Z",
+    });
+    expect(staged.status).toBe("staged");
+    if (staged.status !== "staged") return;
+    expect(await Storage.getItem("models.v2.credentials.ch-openai")).toBeNull();
+    expect(await Storage.getItem("presets.v1.deeplKeys.ref-deepl")).toBeNull();
+    expect(await applyPreparedConfigurationReplacement()).toEqual({
+      status: "committed",
+      transactionId: staged.transactionId,
+      origin: "file",
+    });
+    await loadModelsState();
+    await presetsStore.load();
+    await detectChannels.load();
+    await ocrChannels.load();
+    await ttsChannels.load();
+    const after = await readConfiguration(reader, registry);
+    expect(after.ok).toBe(true);
+    if (!after.ok) return;
+    expect(after.value).toEqual(source);
+    const restored = await collectCredentials(after.value, { include: true, registry });
+    expect(restored).toEqual(collected);
+  } finally {
+    await cleanupJournal();
     await Storage.clear();
   }
 });
