@@ -39,6 +39,11 @@ startup:
     title: 无法启动
     log: "日志：%{path}"
     exit: 退出
+    cancelPending: 取消待处理的更改
+    cancelling: 正在取消…
+    cancelNote: 取消将保留当前设置，且需要完全重启。
+    cancelled: 已取消待处理的更改。当前设置将继续保留使用。请退出并重新打开 Langnext 以完成重启。
+    cancelFailed: 无法取消待处理的更改。请重试，或退出以保持其密封状态。
     recoveryBlocked: 配置恢复已阻止启动，待处理的更改仍保持密封。请退出、检查恢复数据，然后重试。
     reviewRequired: 待处理的配置更改与当前设置不再一致。请先检查或取消它，再启动 Langnext。
 tray:

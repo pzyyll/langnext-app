@@ -151,6 +151,41 @@ test("settings transfer section: a setting edited after staging makes restart sh
     expect(reopened.texts().join(" ")).toContain("no longer matches the current settings");
     expect(reopened.shows("id:document-translation-page")).toBe(false);
     expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
+
+    // Exit alone retains the sealed proposal so the next launch still blocks safely.
+    await reopened.press("role:button[Exit]");
+    expect(reopened.quit()).toBe(true);
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
+
+    const second = await open(APP_ENTRY, { ...viewport, storage: reopened.storage(), modules });
+    await second.waitFor("id:startup-error");
+    expect(second.shows("role:button[Cancel pending change]")).toBe(true);
+    await second.press("role:button[Cancel pending change]");
+    await second.waitUntil(() => !second.shows("role:button[Cancel pending change]"));
+    expect(second.texts().join(" ")).toContain("current settings");
+    expect(second.texts().join(" ")).toContain("restart");
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+    await second.press("role:button[Exit]");
+    expect(second.quit()).toBe(true);
+
+    const recoveredOnce = await open(APP_ENTRY, {
+      ...viewport,
+      storage: second.storage(),
+      modules,
+    });
+    await recoveredOnce.waitFor("id:document-translation-page");
+    expect(recoveredOnce.storage()["settings.language"]).toBe("zh-CN");
+    expect(recoveredOnce.texts()).toContain("文档翻译");
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+
+    const recoveredTwice = await open(APP_ENTRY, {
+      ...viewport,
+      storage: recoveredOnce.storage(),
+      modules,
+    });
+    await recoveredTwice.waitFor("id:document-translation-page");
+    expect(recoveredTwice.storage()["settings.language"]).toBe("zh-CN");
+    expect(recoveredTwice.texts()).toContain("文档翻译");
   } finally {
     await cleanupJournal();
   }

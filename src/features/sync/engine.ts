@@ -1239,7 +1239,12 @@ export async function cancelSyncReplacement(
       if (loaded.record.transactionId !== ledger.pendingTransferId)
         return { cancelled: false, ledger };
       if (loaded.record.state !== "prepared") return { cancelled: false, ledger };
-      if (!(await cancelPreparedConfigurationJournal(ledger.pendingTransferId))) {
+      if (loaded.payload.origin !== "sync") return { cancelled: false, ledger };
+      if (
+        !(await cancelPreparedConfigurationJournal(ledger.pendingTransferId, {
+          expectedOrigin: "sync",
+        }))
+      ) {
         return { cancelled: false, ledger };
       }
     }

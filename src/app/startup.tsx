@@ -19,7 +19,11 @@ import { loadSelectionCopy } from "../features/settings/selection-copy";
 import { loadSelectionHint } from "../features/settings/selection-hint";
 import { loadSilentLaunch } from "../features/settings/silent-launch";
 import { loadTransparency } from "../features/settings/transparency";
-import { confirmStartedSyncReplacement, startAutomaticSync } from "../features/sync/automatic";
+import {
+  cancelPendingSyncReplacementForStartup,
+  confirmStartedSyncReplacement,
+  startAutomaticSync,
+} from "../features/sync/automatic";
 import { cleanupTtsPlaybackFiles } from "../features/tts/playback";
 import { ttsChannels } from "../features/tts/store";
 import { createLogger, logFile } from "../services/log";
@@ -27,22 +31,38 @@ import {
   ConfigurationRecoveryError,
   recoverConfigurationJournal,
 } from "../features/configuration/recovery";
-import { activatePreparedConfigurationReplacement } from "../features/configuration/replacement-application";
+import {
+  activatePreparedConfigurationReplacement,
+  cancelStaleConfigurationReplacement,
+} from "../features/configuration/replacement-application";
 import { getIntegrationRegistry, type IntegrationRegistry } from "../framework/integrations";
 import { wordbookDestinations } from "../features/wordbook/destinations";
 import { initializeIntegrations } from "./integrations-setup";
 import { AppShell } from "./shell";
-import { StartupError, startupFailureMessage } from "./startup-error";
+import { StartupError, startupFailureMessage, type StartupFailure } from "./startup-error";
 
 const log = createLogger("app");
 
-type StartupState = "idle" | "loading" | "ready" | { message: string };
+type StartupState = "idle" | "loading" | "ready" | StartupFailure;
 
 const startup = signal<StartupState>("idle");
 
-function reportStartupFailure(error: unknown): string {
+function reportStartupFailure(error: unknown): StartupFailure {
   log.error("Could not start the app", error);
-  return startupFailureMessage(error);
+  const message = startupFailureMessage(error);
+  if (
+    error instanceof ConfigurationRecoveryError &&
+    error.code === "review_required" &&
+    typeof error.transactionId === "string" &&
+    error.transactionId.length > 0
+  ) {
+    return {
+      kind: "review_required",
+      transactionId: error.transactionId,
+      message,
+    };
+  }
+  return { kind: "error", message };
 }
 
 export interface StartAppOptions {
@@ -68,7 +88,7 @@ async function startWork(options: StartAppOptions) {
         throw new ConfigurationRecoveryError(activated.code);
       }
       if (activated.status === "review_required") {
-        throw new ConfigurationRecoveryError("review_required");
+        throw new ConfigurationRecoveryError("review_required", activated.transactionId);
       }
     }
     try {
@@ -113,20 +133,28 @@ async function startWork(options: StartAppOptions) {
       log.warn("Could not start automatic sync; manual sync remains available.");
     });
   } catch (error) {
-    startup.set({ message: reportStartupFailure(error) });
+    startup.set(reportStartupFailure(error));
   }
 }
 
+async function cancelPendingProposal(transactionId: string): Promise<boolean> {
+  const result = await cancelStaleConfigurationReplacement({
+    transactionId,
+    cancelSync: cancelPendingSyncReplacementForStartup,
+  });
+  return result.status === "cancelled";
+}
+
 function App() {
-  const startupError = () => {
+  const startupFailure = () => {
     const state = startup();
-    return typeof state === "object" && "message" in state ? state.message : null;
+    return typeof state === "object" ? state : null;
   };
   // Declaring the closed error window keeps NSH from opening an implicit window while settings load.
   return [
-    <StartupError message={startupError()} />,
+    <StartupError failure={startupFailure()} onCancelPending={cancelPendingProposal} />,
     <If when={startup() === "ready"}>
-      <ErrorBoundary fallback={(error) => <StartupError message={reportStartupFailure(error)} />}>
+      <ErrorBoundary fallback={(error) => <StartupError failure={reportStartupFailure(error)} />}>
         <AppShell />
       </ErrorBoundary>
     </If>,

@@ -39,6 +39,11 @@ startup:
     title: Could not start
     log: "Log: %{path}"
     exit: Exit
+    cancelPending: Cancel pending change
+    cancelling: Cancelling…
+    cancelNote: Cancelling keeps your current settings and requires a full restart.
+    cancelled: Pending change cancelled. Your current settings will stay in use. Exit and reopen Langnext for a full restart.
+    cancelFailed: Could not cancel the pending change. Try again or exit to keep it sealed.
     recoveryBlocked: Configuration recovery stopped startup and kept the pending change sealed. Exit, review the recovery data, then try again.
     reviewRequired: A pending configuration change no longer matches the current settings. Review or cancel it before starting Langnext.
 tray:

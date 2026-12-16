@@ -38,11 +38,13 @@ export type ConfigurationRecoveryOutcome =
 
 export class ConfigurationRecoveryError extends Error {
   readonly code: string;
+  readonly transactionId?: string;
 
-  constructor(code: string) {
+  constructor(code: string, transactionId?: string) {
     super(code);
     this.name = "ConfigurationRecoveryError";
     this.code = code;
+    if (transactionId !== undefined) this.transactionId = transactionId;
   }
 }
 
@@ -330,11 +332,21 @@ export async function recoverConfigurationJournal(): Promise<ConfigurationRecove
   return { status: "rolled_back", transactionId: record.transactionId };
 }
 
-/** Cancels only a still-staged transaction; applying and committed rows are left alone. */
-export async function cancelPreparedConfigurationJournal(transactionId: string): Promise<boolean> {
-  const record = await ConfigurationJournalNative.loadConfigurationJournal();
-  if (record === null || record.transactionId !== transactionId || record.state !== "prepared") {
+/** Cancels only an authenticated, still-staged transaction; applying, unreadable and committed rows are left alone. */
+export async function cancelPreparedConfigurationJournal(
+  transactionId: string,
+  options?: { expectedOrigin?: ConfigurationJournalOrigin | readonly ConfigurationJournalOrigin[] },
+): Promise<boolean> {
+  const loaded = await readConfigurationJournalPayload();
+  if (loaded === null) return false;
+  if (loaded.record.transactionId !== transactionId || loaded.record.state !== "prepared") {
     return false;
+  }
+  if (options?.expectedOrigin !== undefined) {
+    const allowed = Array.isArray(options.expectedOrigin)
+      ? options.expectedOrigin
+      : [options.expectedOrigin];
+    if (!allowed.includes(loaded.payload.origin)) return false;
   }
   const cleared = await ConfigurationJournalNative.clearConfigurationJournal(transactionId);
   if (cleared) {

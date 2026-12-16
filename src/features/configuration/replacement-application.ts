@@ -5,6 +5,7 @@ import { sha256Hex } from "../../platform/configuration-crypto";
 import { collectCredentials, type PortableCredential } from "./credentials";
 import { previewReplacement } from "./replacement";
 import {
+  ConfigurationRecoveryError,
   applyConfigurationJournal,
   cancelPreparedConfigurationJournal,
   newConfigurationTransactionId,
@@ -12,6 +13,7 @@ import {
   recoverConfigurationJournal,
   stageConfigurationJournal,
   stageSuccessorConfigurationJournal,
+  type ConfigurationJournalOrigin,
   type ConfigurationRecoveryOutcome,
 } from "./recovery";
 import type { ConfigurationReader } from "./result";
@@ -309,7 +311,15 @@ export interface ActivatePreparedOptions {
 export async function activatePreparedConfigurationReplacement(
   options: ActivatePreparedOptions,
 ): Promise<ConfigurationRecoveryOutcome> {
-  const loaded = await readConfigurationJournalPayload();
+  let loaded;
+  try {
+    loaded = await readConfigurationJournalPayload();
+  } catch (error) {
+    if (error instanceof ConfigurationRecoveryError) {
+      return { status: "blocked", code: error.code };
+    }
+    return { status: "blocked", code: "journal_unavailable" };
+  }
   if (loaded === null) return { status: "none" };
   if (loaded.record.state !== "prepared") return recoverConfigurationJournal();
   for (const entry of loaded.payload.entries) {
@@ -330,4 +340,61 @@ export async function activatePreparedConfigurationReplacement(
       return snapshot.ok && JSON.stringify(snapshot.value) === JSON.stringify(expected);
     },
   });
+}
+
+export type CancelStaleReplacementResult =
+  | { status: "cancelled"; origin: ConfigurationJournalOrigin }
+  | { status: "failed"; code: string };
+
+/**
+ * Rechecks the authenticated journal ID, state and origin before cancelling a stale prepared
+ * proposal from startup recovery. Different, applying, unreadable or committed rows stay intact.
+ */
+export async function cancelStaleConfigurationReplacement(options: {
+  transactionId: string;
+  cancelSync: (transactionId: string) => Promise<boolean>;
+}): Promise<CancelStaleReplacementResult> {
+  let loaded;
+  try {
+    loaded = await readConfigurationJournalPayload();
+  } catch (error) {
+    if (error instanceof ConfigurationRecoveryError) {
+      return { status: "failed", code: error.code };
+    }
+    return { status: "failed", code: "journal_unavailable" };
+  }
+  if (loaded === null) {
+    // Allow retrying a sync cancellation whose journal row was already cleared before ledger save failed.
+    try {
+      const cancelled = await options.cancelSync(options.transactionId);
+      if (cancelled) return { status: "cancelled", origin: "sync" };
+    } catch {
+      return { status: "failed", code: "cancel_failed" };
+    }
+    return { status: "failed", code: "journal_missing" };
+  }
+  if (loaded.record.transactionId !== options.transactionId || loaded.record.state !== "prepared") {
+    return { status: "failed", code: "journal_conflict" };
+  }
+  const origin = loaded.payload.origin;
+  if (origin === "sync") {
+    try {
+      const cancelled = await options.cancelSync(options.transactionId);
+      return cancelled
+        ? { status: "cancelled", origin }
+        : { status: "failed", code: "cancel_failed" };
+    } catch {
+      return { status: "failed", code: "cancel_failed" };
+    }
+  }
+  try {
+    const cancelled = await cancelPreparedConfigurationJournal(options.transactionId, {
+      expectedOrigin: origin,
+    });
+    return cancelled
+      ? { status: "cancelled", origin }
+      : { status: "failed", code: "cancel_failed" };
+  } catch {
+    return { status: "failed", code: "cancel_failed" };
+  }
 }

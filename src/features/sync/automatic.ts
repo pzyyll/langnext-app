@@ -10,6 +10,7 @@ import {
 import { refreshDrive } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
 import {
+  cancelSyncReplacement,
   confirmSyncReplacement,
   syncNow,
   type SyncEngineContext,
@@ -65,6 +66,30 @@ export async function confirmStartedSyncReplacement(): Promise<boolean> {
       ledger,
     );
     return confirmed.status === "committed";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cancels a stale prepared sync proposal from startup recovery using only the local account
+ * ledger and local recovery journal. Never calls Google or accepts a mismatched account/ID.
+ */
+export async function cancelPendingSyncReplacementForStartup(
+  transactionId: string,
+): Promise<boolean> {
+  const account = await Storage.getItem(SYNC_ACCOUNT_STORAGE_KEY);
+  if (account === null || account.length === 0) return false;
+  let ledger: SyncLedgerState | null;
+  try {
+    ledger = await loadSyncLedger(account);
+  } catch {
+    return false;
+  }
+  if (ledger === null || ledger.pendingTransferId !== transactionId) return false;
+  try {
+    const result = await cancelSyncReplacement(ledger);
+    return result.cancelled;
   } catch {
     return false;
   }

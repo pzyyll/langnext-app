@@ -1,7 +1,43 @@
 import { expect, open, test } from "nsh/test";
 import { appInfo } from "nsh";
+import { ConfigurationJournalNative } from "langnext-native";
+import { initializeIntegrations } from "../src/app/integrations-setup";
+import { getIntegrationRegistry } from "../src/framework/integrations";
+import { previewReplacement } from "../src/features/configuration/replacement";
+import { readConfigurationJournalPayload } from "../src/features/configuration/recovery";
+import { stageConfigurationReplacement } from "../src/features/configuration/replacement-application";
+import { readConfiguration } from "../src/features/configuration/snapshot";
 import { IMAGE_HISTORY_STORAGE_KEY } from "../src/features/image-translation/history";
 import { deepLCredentialStorageKey, PRESETS_STORAGE_KEY } from "../src/features/presets/store";
+import { LANGUAGE_STORAGE_KEY } from "../src/features/settings/language";
+import {
+  cancelSyncReplacement,
+  stageSyncReplacement,
+  type SyncEngineContext,
+} from "../src/features/sync/engine";
+import { encodeSyncHead, syncPayloadDigest, type SyncHead } from "../src/features/sync/head";
+import {
+  clearSyncLedger,
+  emptySyncLedger,
+  loadSyncLedger,
+  saveSyncLedger,
+  type SyncLedgerState,
+} from "../src/features/sync/ledger";
+import { SYNC_ACCOUNT_STORAGE_KEY } from "../src/features/sync/preferences";
+import {
+  SyncProviderError,
+  type SyncFileContents,
+  type SyncFileEntry,
+  type SyncProvider,
+  type SyncWriteResult,
+} from "../src/features/sync/provider";
+import {
+  closeSession,
+  createSyncSession,
+  removeRecovery,
+  sealRecovery,
+  sealSync,
+} from "../src/platform/configuration-crypto";
 
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 const transparencySwitch = "role:switch[Transparent title bar]";
@@ -674,5 +710,363 @@ test("document translation: opening the page does not read a DeepL key or start 
     expect(app.texts()).toContain("Drop or choose a document");
     expect(storage.reads).not.toContain(key);
     expect(app.requests().some((item) => item.url.includes("/v2/document"))).toBe(false);
+  }
+});
+
+async function cleanupRecoveryJournal(): Promise<void> {
+  const record = await ConfigurationJournalNative.loadConfigurationJournal();
+  if (record !== null) {
+    await ConfigurationJournalNative.clearConfigurationJournal(record.transactionId);
+    try {
+      await removeRecovery(record.transactionId);
+    } catch {
+      // test fixture cleanup
+    }
+  }
+}
+
+test("startup recovery: cancels a stale sync proposal without contacting Google and retains it on exit alone", async () => {
+  await cleanupRecoveryJournal();
+  initializeIntegrations();
+  const registry = getIntegrationRegistry();
+  const account = `app-sync-stale-${crypto.randomUUID()}`;
+  const writer = crypto.randomUUID();
+  const remoteWriter = crypto.randomUUID();
+  const session = await createSyncSession("sync-stale-test-password");
+  const initialStorage: Record<string, string> = {
+    [LANGUAGE_STORAGE_KEY]: "en",
+    [SYNC_ACCOUNT_STORAGE_KEY]: account,
+  };
+  const memoryReader = { getItem: async (key: string) => initialStorage[key] ?? null };
+  try {
+    await clearSyncLedger(account);
+    const baseSnapshot = await readConfiguration(memoryReader, registry);
+    expect(baseSnapshot.ok).toBe(true);
+    if (!baseSnapshot.ok) return;
+    const baseDigest = syncPayloadDigest({ configuration: baseSnapshot.value });
+    const remoteConfig = JSON.parse(
+      JSON.stringify(baseSnapshot.value),
+    ) as typeof baseSnapshot.value;
+    remoteConfig.general.language = "system";
+    const remoteHead: SyncHead = {
+      version: 1,
+      writer: remoteWriter,
+      clock: { [writer]: 1, [remoteWriter]: 1 },
+      includeCredentials: false,
+      payload: { configuration: remoteConfig },
+    };
+    const sealedRemote = await sealSync(
+      session.handle,
+      account,
+      "remote-file-1",
+      new TextEncoder().encode(encodeSyncHead(remoteHead)),
+    );
+    const files = new Map<string, { version: string; bytes: Uint8Array }>([
+      ["remote-file-1", { version: "1", bytes: new TextEncoder().encode(sealedRemote) }],
+    ]);
+    const provider: SyncProvider = {
+      account,
+      listFiles: async (): Promise<SyncFileEntry[]> =>
+        [...files.entries()].map(([id, file]) => ({
+          id,
+          version: file.version,
+          size: file.bytes.byteLength,
+        })),
+      reserveFileId: async () => {
+        throw new SyncProviderError("forbidden");
+      },
+      readFile: async (fileId): Promise<SyncFileContents> => {
+        const entry = files.get(fileId);
+        if (!entry) throw new SyncProviderError("not_found");
+        return { fileId, version: entry.version, bytes: entry.bytes.slice() };
+      },
+      createFile: async (): Promise<SyncWriteResult> => {
+        throw new SyncProviderError("forbidden");
+      },
+      updateFile: async (): Promise<SyncWriteResult> => {
+        throw new SyncProviderError("forbidden");
+      },
+    };
+    const baselineLedger: SyncLedgerState = {
+      ...emptySyncLedger(account),
+      writer,
+      datasetSalt: session.salt,
+      includeCredentials: false,
+      acceptedClock: { [writer]: 1 },
+      acceptedDigest: baseDigest,
+      knownHeads: [
+        {
+          fileId: "remote-file-1",
+          writer: remoteWriter,
+          version: "1",
+          clock: { [writer]: 1, [remoteWriter]: 1 },
+          includeCredentials: false,
+          payloadDigest: syncPayloadDigest(remoteHead.payload),
+        },
+      ],
+    };
+    await saveSyncLedger(account, baselineLedger);
+    const context: SyncEngineContext = {
+      account,
+      writer,
+      sessionHandle: session.handle,
+      provider,
+      registry,
+      reader: memoryReader,
+      now: () => 1700000000000,
+    };
+    const staged = await stageSyncReplacement({
+      context,
+      ledger: baselineLedger,
+      reviewed: [
+        {
+          fileId: "remote-file-1",
+          writer: remoteWriter,
+          clock: { [writer]: 1, [remoteWriter]: 1 },
+          includeCredentials: false,
+          payloadDigest: syncPayloadDigest(remoteHead.payload),
+        },
+      ],
+      chosenFileId: "remote-file-1",
+      localDigest: baseDigest,
+    });
+    expect(staged.status).toBe("staged");
+    if (staged.status !== "staged") return;
+
+    const networkCalls: string[] = [];
+    const network = {
+      "*": (req: { url: string }) => {
+        networkCalls.push(req.url);
+        return { status: 500, body: "{}" };
+      },
+    };
+    const staleStorage = { ...initialStorage, [LANGUAGE_STORAGE_KEY]: "zh-CN" };
+
+    // Exit alone retains both the prepared journal and pending sync transfer.
+    const app1 = await open("../App.tsx", { ...viewport, storage: staleStorage, network });
+    await app1.waitFor("id:startup-error");
+    expect(app1.shows("role:button[Cancel pending change]")).toBe(true);
+    expect(app1.shows("id:document-translation-page")).toBe(false);
+    await app1.press("role:button[Exit]");
+    expect(app1.quit()).toBe(true);
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.transactionId).toBe(
+      staged.transactionId,
+    );
+    expect((await loadSyncLedger(account))?.pendingTransferId).toBe(staged.transactionId);
+    expect(networkCalls).toEqual([]);
+
+    // Cancelling through StartupError clears both without calling Google, keeping the current settings.
+    const app2 = await open("../App.tsx", { ...viewport, storage: app1.storage(), network });
+    await app2.waitFor("id:startup-error");
+    await app2.press("role:button[Cancel pending change]");
+    await app2.waitUntil(() => !app2.shows("role:button[Cancel pending change]"));
+    expect(networkCalls).toEqual([]);
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+    const afterCancel = await loadSyncLedger(account);
+    expect(afterCancel?.pendingTransferId).toBeNull();
+    expect(afterCancel?.pendingTransfer).toBeNull();
+    expect(afterCancel?.acceptedClock).toEqual({ [writer]: 1 });
+    expect(afterCancel?.acceptedDigest).toBe(baseDigest);
+    await app2.press("role:button[Exit]");
+    expect(app2.quit()).toBe(true);
+
+    // Reopening twice reaches the shell with the later language and no remote writes.
+    const app3 = await open("../App.tsx", { ...viewport, storage: app2.storage(), network });
+    await app3.waitFor("id:document-translation-page");
+    expect(app3.storage()[LANGUAGE_STORAGE_KEY]).toBe("zh-CN");
+    expect(app3.texts()).toContain("文档翻译");
+    expect(networkCalls).toEqual([]);
+
+    const app4 = await open("../App.tsx", { ...viewport, storage: app3.storage(), network });
+    await app4.waitFor("id:document-translation-page");
+    expect(app4.storage()[LANGUAGE_STORAGE_KEY]).toBe("zh-CN");
+    expect(networkCalls).toEqual([]);
+    expect((await loadSyncLedger(account))?.acceptedClock).toEqual({ [writer]: 1 });
+  } finally {
+    await closeSession(session.handle);
+    await clearSyncLedger(account);
+    await cleanupRecoveryJournal();
+  }
+});
+
+test("startup recovery: read failure hides cancel, failed cancel stays retryable, and wrong states stay intact", async () => {
+  await cleanupRecoveryJournal();
+  initializeIntegrations();
+  const registry = getIntegrationRegistry();
+  const baseStorage: Record<string, string> = { [LANGUAGE_STORAGE_KEY]: "en" };
+  const memoryReader = { getItem: async (key: string) => baseStorage[key] ?? null };
+  try {
+    const current = await readConfiguration(memoryReader, registry);
+    expect(current.ok).toBe(true);
+    if (!current.ok) return;
+    const next = JSON.parse(JSON.stringify(current.value)) as typeof current.value;
+    next.general.language = "system";
+    const preview = previewReplacement({ current: current.value, next });
+    const staged = await stageConfigurationReplacement({
+      previous: current.value,
+      next,
+      reader: memoryReader,
+      registry,
+      approvalDigest: preview.digest,
+      now: "2026-06-01T00:00:00.000Z",
+    });
+    expect(staged.status).toBe("staged");
+    if (staged.status !== "staged") return;
+
+    // A storage read failure during recovery must not expose the cancel action.
+    const readFailApp = await open("../App.tsx", {
+      ...viewport,
+      storage: baseStorage,
+      modules: {
+        nsh: {
+          "Storage.getItem": (key: string) => {
+            if (key === LANGUAGE_STORAGE_KEY) throw new Error("disk read failure");
+            return baseStorage[key] ?? null;
+          },
+        },
+      },
+    });
+    await readFailApp.waitFor("id:startup-error");
+    expect(readFailApp.shows("role:button[Cancel pending change]")).toBe(false);
+    expect(readFailApp.shows("role:button[Exit]")).toBe(true);
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
+
+    // Failed cancellation keeps the button retryable and succeeds on retry.
+    const staleStorage = { [LANGUAGE_STORAGE_KEY]: "zh-CN" };
+    let clearAttempts = 0;
+    const retryApp = await open("../App.tsx", {
+      ...viewport,
+      storage: staleStorage,
+      modules: {
+        "langnext-native": {
+          "ConfigurationJournalNative.clearConfigurationJournal": async (id: string) => {
+            clearAttempts += 1;
+            if (clearAttempts === 1) throw new Error("journal locked");
+            return ConfigurationJournalNative.clearConfigurationJournal(id);
+          },
+        },
+      },
+    });
+    await retryApp.waitFor("id:startup-error");
+    await retryApp.press("role:button[Cancel pending change]");
+    await retryApp.waitFor("id:startup-error-cancel-error");
+    expect(retryApp.shows("role:button[Cancel pending change]")).toBe(true);
+    expect(retryApp.enabled("id:startup-error-cancel-pending")).toBe(true);
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.transactionId).toBe(
+      staged.transactionId,
+    );
+
+    // While the startup window holds staged.transactionId, it must refuse to clear different,
+    // applying, unreadable, or committed rows.
+    const loadedStaged = await readConfigurationJournalPayload();
+    expect(loadedStaged).not.toBeNull();
+    if (loadedStaged === null) return;
+    const originalEnvelope = loadedStaged.record.envelope;
+
+    // 1. Applying state
+    await ConfigurationJournalNative.writeConfigurationJournal(
+      staged.transactionId,
+      "applying",
+      originalEnvelope,
+    );
+    await retryApp.press("role:button[Cancel pending change]");
+    await retryApp.waitFor("id:startup-error-cancel-error");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("applying");
+
+    // 2. Committed state
+    await ConfigurationJournalNative.writeConfigurationJournal(
+      staged.transactionId,
+      "committed",
+      originalEnvelope,
+    );
+    await retryApp.press("role:button[Cancel pending change]");
+    await retryApp.waitFor("id:startup-error-cancel-error");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("committed");
+
+    // 3. Unreadable prepared row
+    await ConfigurationJournalNative.writeConfigurationJournal(
+      staged.transactionId,
+      "prepared",
+      "tampered-ciphertext",
+    );
+    await retryApp.press("role:button[Cancel pending change]");
+    await retryApp.waitFor("id:startup-error-cancel-error");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.envelope).toBe(
+      "tampered-ciphertext",
+    );
+
+    // 4. Different transaction ID
+    await ConfigurationJournalNative.clearConfigurationJournal(staged.transactionId);
+    const otherId = crypto.randomUUID();
+    const otherEnvelope = await sealRecovery(
+      otherId,
+      new TextEncoder().encode(JSON.stringify({ ...loadedStaged.payload, transactionId: otherId })),
+    );
+    await ConfigurationJournalNative.writeConfigurationJournal(otherId, "prepared", otherEnvelope);
+    await retryApp.press("role:button[Cancel pending change]");
+    await retryApp.waitFor("id:startup-error-cancel-error");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.transactionId).toBe(
+      otherId,
+    );
+    await ConfigurationJournalNative.clearConfigurationJournal(otherId);
+    await removeRecovery(otherId);
+
+    // 5. Restore the matching prepared row and complete the retryable cancellation.
+    await ConfigurationJournalNative.writeConfigurationJournal(
+      staged.transactionId,
+      "prepared",
+      originalEnvelope,
+    );
+    await retryApp.press("role:button[Cancel pending change]");
+    await retryApp.waitUntil(() => !retryApp.shows("role:button[Cancel pending change]"));
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+    await retryApp.press("role:button[Exit]");
+    expect(retryApp.quit()).toBe(true);
+
+    const recovered = await open("../App.tsx", { ...viewport, storage: retryApp.storage() });
+    await recovered.waitFor("id:document-translation-page");
+    expect(recovered.storage()[LANGUAGE_STORAGE_KEY]).toBe("zh-CN");
+
+    // Also verify cancelSyncReplacement refuses a non-sync origin row.
+    const fileStaged = await stageConfigurationReplacement({
+      previous: current.value,
+      next,
+      reader: memoryReader,
+      registry,
+      approvalDigest: preview.digest,
+      now: "2026-06-01T00:00:00.000Z",
+    });
+    expect(fileStaged.status).toBe("staged");
+    if (fileStaged.status === "staged") {
+      const remoteW = crypto.randomUUID();
+      const fakeLedger: SyncLedgerState = {
+        ...emptySyncLedger("acct-origin-check"),
+        writer: crypto.randomUUID(),
+        pendingTransferId: fileStaged.transactionId,
+        pendingTransfer: {
+          transactionId: fileStaged.transactionId,
+          reviewed: [
+            {
+              fileId: "f1",
+              writer: remoteW,
+              clock: { [remoteW]: 1 },
+              includeCredentials: false,
+              payloadDigest: "d1",
+            },
+          ],
+          chosenFileId: "f1",
+          chosenVersion: "1",
+        },
+      };
+      expect(await cancelSyncReplacement(fakeLedger)).toEqual({
+        cancelled: false,
+        ledger: fakeLedger,
+      });
+      expect((await ConfigurationJournalNative.loadConfigurationJournal())?.transactionId).toBe(
+        fileStaged.transactionId,
+      );
+    }
+  } finally {
+    await cleanupRecoveryJournal();
   }
 });
