@@ -228,9 +228,13 @@ settings:
     flagNotice: 此版本会改变数据发送目的地、自动发送或凭据。
     pendingCredentials: "%{count} 个凭据需要单独在本机绑定"
     noConfigurationChange: 可移植配置没有差异。
+    pendingTitle: 配置更改等待重启
+    pendingBody: 所选版本已在本地暂存。在 Langnext 再次启动之前不会生效。你可以在重启前取消它。
+    cancelPending: 取消待应用的更改
     notice:
       appliedRemote: 已在本机应用所选版本。下次启动将使用它。
       pendingActivation: 已下载的配置正在等待下次启动激活。
+      pendingCancelled: 已取消待应用的配置更改。
       unchanged: 所选版本与本地配置相同。
     errors:
       passwordRequired: 请先输入同步密码。

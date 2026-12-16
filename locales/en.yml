@@ -228,9 +228,13 @@ settings:
     flagNotice: This version changes destinations, automatic sending or credentials.
     pendingCredentials: "%{count} credentials need a separate local binding"
     noConfigurationChange: No portable configuration differences.
+    pendingTitle: Configuration change waiting for restart
+    pendingBody: The reviewed version is staged locally. It will not be used until Langnext starts again. You can cancel it before restarting.
+    cancelPending: Cancel pending change
     notice:
       appliedRemote: The reviewed version was applied locally. Next launch will use it.
       pendingActivation: A configuration is waiting for next-launch activation.
+      pendingCancelled: The pending configuration change was cancelled.
       unchanged: The reviewed version matches local configuration.
     errors:
       passwordRequired: Enter the sync password first.

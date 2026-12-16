@@ -516,6 +516,7 @@ async function syncNowInner(
   if (ledger.writer === null) return syncPaused("writer_missing", ledger);
   if (ledger.writer !== context.writer) return syncPaused("writer_mismatch", ledger);
   if (context.provider.account !== context.account) return syncPaused("account_mismatch", ledger);
+  if (ledger.pendingTransferId !== null) return syncPaused("pending_transfer", ledger);
 
   if (ledger.uploadIntent !== null) {
     let recovered = await recoverSyncUpload(context, ledger);
@@ -887,9 +888,12 @@ export type SyncReplacementConfirmation =
  * local capture equals the chosen remote payload digest; stale previews and rollbacks do not.
  */
 export async function confirmSyncReplacement(
-  context: SyncEngineContext,
+  context: Pick<SyncEngineContext, "account" | "registry" | "reader" | "now">,
   ledger: SyncLedgerState,
 ): Promise<SyncReplacementConfirmation> {
+  if (ledger.account !== context.account) {
+    return { status: "paused", reason: "account_mismatch", ledger };
+  }
   const pending = ledger.pendingTransfer;
   if (pending === null || ledger.pendingTransferId === null) return { status: "none", ledger };
   let loaded;

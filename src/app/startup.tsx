@@ -19,7 +19,7 @@ import { loadSelectionCopy } from "../features/settings/selection-copy";
 import { loadSelectionHint } from "../features/settings/selection-hint";
 import { loadSilentLaunch } from "../features/settings/silent-launch";
 import { loadTransparency } from "../features/settings/transparency";
-import { startAutomaticSync } from "../features/sync/automatic";
+import { confirmStartedSyncReplacement, startAutomaticSync } from "../features/sync/automatic";
 import { cleanupTtsPlaybackFiles } from "../features/tts/playback";
 import { ttsChannels } from "../features/tts/store";
 import { createLogger, logFile } from "../services/log";
@@ -100,6 +100,12 @@ async function startWork(options: StartAppOptions) {
       wordbookDestinations.load(),
       loadSplitRailWidths(),
     ]);
+    // Consume a committed sync-origin receipt locally before any Google operation or opt-in.
+    try {
+      await confirmStartedSyncReplacement();
+    } catch {
+      log.warn("Could not reconcile a staged sync receipt; it remains pending for retry.");
+    }
     startup.set("ready");
     // Do not delay first paint for optional background sync; it starts only after recovery and
     // all store loads above have completed.

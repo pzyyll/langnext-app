@@ -21,9 +21,9 @@ import {
   refreshDrive,
 } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
-import { applyPreparedConfigurationReplacement } from "../configuration/replacement-application";
 import { decodeSyncHead, type SyncHeadSummary } from "../sync/head";
 import {
+  cancelSyncReplacement,
   confirmSyncReplacement,
   inspectRemoteSyncDataset,
   prepareSyncUpload,
@@ -179,6 +179,22 @@ export function SyncSection(props: { compact: boolean }) {
     if (outcome.status !== "busy") ledger.set(outcome.ledger);
   };
 
+  const confirmPendingBeforeSync = async (
+    accountValue: string,
+    ledgerValue: SyncLedgerState,
+    sessionValue: SyncSession,
+  ): Promise<SyncLedgerState | null> => {
+    if (ledgerValue.pendingTransferId === null) return ledgerValue;
+    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    if (context === null) return null;
+    const confirmed = await confirmSyncReplacement(context, ledgerValue);
+    ledger.set(confirmed.ledger);
+    if (confirmed.status === "committed" || confirmed.status === "none") return confirmed.ledger;
+    if (confirmed.status === "paused") error.set(confirmed.reason);
+    else notice.set("pending_activation");
+    return null;
+  };
+
   const performSync = async () => {
     const accountValue = account();
     const ledgerValue = ledger();
@@ -193,7 +209,32 @@ export function SyncSection(props: { compact: boolean }) {
     error.set("");
     notice.set("");
     try {
-      acceptOutcome(await syncNow(context, ledgerValue));
+      const readyLedger = await confirmPendingBeforeSync(accountValue, ledgerValue, sessionValue);
+      if (readyLedger === null) return;
+      acceptOutcome(await syncNow(context, readyLedger));
+    } catch (caught) {
+      error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const cancelPendingSync = async () => {
+    const ledgerValue = ledger();
+    if (ledgerValue === null || ledgerValue.pendingTransferId === null || busy()) return;
+    busy.set(true);
+    error.set("");
+    notice.set("");
+    try {
+      const cancelled = await cancelSyncReplacement(ledgerValue);
+      ledger.set(cancelled.ledger);
+      if (cancelled.cancelled) {
+        result.set(null);
+        acceptReview.set(false);
+        notice.set("pending_cancelled");
+      } else {
+        error.set("pending_transfer");
+      }
     } catch (caught) {
       error.set(errorCode(caught));
     } finally {
@@ -281,7 +322,10 @@ export function SyncSection(props: { compact: boolean }) {
       session.set(unlocked);
       ledger.set(nextLedger);
       const context = contextFor(accountValue, nextLedger, unlocked);
-      if (context !== null) acceptOutcome(await syncNow(context, nextLedger));
+      if (context !== null) {
+        const readyLedger = await confirmPendingBeforeSync(accountValue, nextLedger, unlocked);
+        if (readyLedger !== null) acceptOutcome(await syncNow(context, readyLedger));
+      }
     } catch (caught) {
       error.set(errorCode(caught));
     } finally {
@@ -407,20 +451,9 @@ export function SyncSection(props: { compact: boolean }) {
         notice.set("unchanged");
         return;
       }
-      const applied = await applyPreparedConfigurationReplacement();
-      if (applied.status !== "committed") {
-        if (applied.status === "blocked") error.set(applied.code);
-        else notice.set("pending_activation");
-        return;
-      }
-      const confirmed = await confirmSyncReplacement(context, staged.ledger);
-      if (confirmed.status !== "committed") {
-        if (confirmed.status === "paused") error.set(confirmed.reason);
-        return;
-      }
-      ledger.set(confirmed.ledger);
-      notice.set("applied_remote");
-      acceptOutcome(await syncNow(context, confirmed.ledger));
+      result.set(null);
+      acceptReview.set(false);
+      notice.set("pending_activation");
     } catch (caught) {
       error.set(errorCode(caught));
     } finally {
@@ -487,6 +520,7 @@ export function SyncSection(props: { compact: boolean }) {
   const noticeText = () => {
     if (notice() === "applied_remote") return t("settings.sync.notice.appliedRemote");
     if (notice() === "pending_activation") return t("settings.sync.notice.pendingActivation");
+    if (notice() === "pending_cancelled") return t("settings.sync.notice.pendingCancelled");
     if (notice() === "unchanged") return t("settings.sync.notice.unchanged");
     return "";
   };
@@ -702,6 +736,21 @@ export function SyncSection(props: { compact: boolean }) {
                 onPress={openDisconnect}
               />
             </View>
+          </View>
+        </If>
+        <If when={ledger()?.pendingTransferId !== null}>
+          <View class="gap-2 rounded-xl border border-border p-3">
+            <Text testID="settings-sync-pending" class="text-sm">
+              {t("settings.sync.pendingTitle")}
+            </Text>
+            <Text class="text-xs text-muted-foreground">{t("settings.sync.pendingBody")}</Text>
+            <Button
+              testID="settings-sync-cancel-pending"
+              variant="outline"
+              label={t("settings.sync.cancelPending")}
+              disabled={busy()}
+              onPress={() => void cancelPendingSync()}
+            />
           </View>
         </If>
         <If when={resultText().length > 0}>

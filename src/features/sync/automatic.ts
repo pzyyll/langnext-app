@@ -5,7 +5,12 @@ import { getIntegrationRegistry } from "../../framework/integrations";
 import { unlockSyncSession, closeSession } from "../../platform/configuration-crypto";
 import { refreshDrive } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
-import { syncNow, type SyncEngineContext, type SyncNowResult } from "./engine";
+import {
+  confirmSyncReplacement,
+  syncNow,
+  type SyncEngineContext,
+  type SyncNowResult,
+} from "./engine";
 import { loadSyncLedger, type SyncLedgerState } from "./ledger";
 import { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY } from "./preferences";
 import { startSync, type SyncScheduler, type SyncSchedulerOutcome } from "./scheduler";
@@ -30,6 +35,36 @@ function classify(result: SyncNowResult): SyncSchedulerOutcome {
   return { status: "paused", reason: result.status };
 }
 
+/**
+ * Consumes a committed sync-origin receipt after stores load, before automatic or manual sync.
+ * This is local-only: it never refreshes Google or needs a Drive provider. A locked ledger or
+ * unresolved recovery leaves the receipt and ledger untouched for later retry.
+ */
+export async function confirmStartedSyncReplacement(): Promise<boolean> {
+  const account = await Storage.getItem(SYNC_ACCOUNT_STORAGE_KEY);
+  if (account === null || account.length === 0) return false;
+  let ledger;
+  try {
+    ledger = await loadSyncLedger(account);
+  } catch {
+    return false;
+  }
+  if (ledger === null || ledger.pendingTransferId === null) return false;
+  try {
+    const confirmed = await confirmSyncReplacement(
+      {
+        account,
+        registry: getIntegrationRegistry(),
+        reader: { getItem: (key: string) => Storage.getItem(key) },
+        now: () => Date.now(),
+      },
+      ledger,
+    );
+    return confirmed.status === "committed";
+  } catch {
+    return false;
+  }
+}
 /**
  * Starts one app-bound scheduler only for an opted-in, active account with a local ledger,
  * remembered sync key and no pending staged transfer. Startup recovery runs before this.

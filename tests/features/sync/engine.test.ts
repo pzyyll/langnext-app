@@ -586,6 +586,12 @@ test("sync engine: reviewed remote head stages via stage C and confirms by fresh
     const stillBefore = await readConfiguration(storageReader, registry);
     expect(stillBefore.ok).toBe(true);
     if (stillBefore.ok) expect(stillBefore.value).toEqual(before.value);
+    const blocked = await syncNow(ctx, staged.ledger);
+    expect(blocked.status).toBe("paused");
+    if (blocked.status === "paused") expect(blocked.reason).toBe("pending_transfer");
+    expect(
+      await confirmSyncReplacement({ ...ctx, account: "other-account" }, staged.ledger),
+    ).toMatchObject({ status: "paused", reason: "account_mismatch" });
 
     const applied = await applyPreparedConfigurationReplacement();
     expect(applied).toEqual({
