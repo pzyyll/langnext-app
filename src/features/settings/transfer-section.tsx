@@ -11,11 +11,15 @@ import { ConfigurationFileError, exportConfiguration, inspectFile } from "../con
 import type { ConfigurationPayload } from "../configuration/payload";
 import { collectCredentials, type PortableCredential } from "../configuration/credentials";
 import { previewReplacement, type ReplacementPreview } from "../configuration/replacement";
-import { stageConfigurationReplacement } from "../configuration/replacement-application";
+import {
+  previewUndoConfigurationReplacement,
+  stageConfigurationReplacement,
+  stageUndoConfigurationReplacement,
+  type UndoConfigurationPreview,
+} from "../configuration/replacement-application";
 import {
   cancelPreparedConfigurationJournal,
   readConfigurationJournalPayload,
-  undoCommittedConfigurationJournal,
 } from "../configuration/recovery";
 import { readConfiguration, type ConfigurationV1 } from "../configuration/snapshot";
 import type { HistoryMergePreview, HistorySnapshot, HistorySummary } from "langnext-native";
@@ -65,6 +69,7 @@ export function TransferSection(props: { compact: boolean }) {
   const pending = signal<PendingConfigurationImport | null>(null);
   const credentialConsent = signal(false);
   const pendingJournal = signal<{ transactionId: string; origin: "file" | "undo" } | null>(null);
+  const undoPreview = signal<UndoConfigurationPreview | null>(null);
 
   effect(() => {
     let live = true;
@@ -226,13 +231,43 @@ export function TransferSection(props: { compact: boolean }) {
     busy.set(true);
     error.set("");
     notice.set("");
+    undoPreview.set(null);
     try {
-      const result = await undoCommittedConfigurationJournal();
-      if (result.status === "committed") notice.set("undone");
-      else if (result.status === "blocked") error.set(result.code);
-      else notice.set("undo_unavailable");
+      const result = await previewUndoConfigurationReplacement(reader, registry());
+      if (result.status === "available") {
+        undoPreview.set(result.preview);
+      } else if (result.status === "stale") {
+        error.set("stale_preview");
+      } else if (result.status === "blocked") {
+        if (result.code === "no_committed_transaction") notice.set("undo_unavailable");
+        else error.set(result.code);
+      } else {
+        notice.set("undo_unavailable");
+      }
     } catch (caught) {
       fail(caught);
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const confirmUndo = async () => {
+    const current = undoPreview();
+    if (current === null || busy()) return;
+    busy.set(true);
+    error.set("");
+    try {
+      const staged = await stageUndoConfigurationReplacement({
+        reader,
+        registry: registry(),
+        approvalDigest: current.digest,
+      });
+      undoPreview.set(null);
+      notice.set("undone");
+      pendingJournal.set({ transactionId: staged.transactionId, origin: "undo" });
+    } catch (caught) {
+      fail(caught);
+      undoPreview.set(null);
     } finally {
       busy.set(false);
     }
@@ -281,6 +316,7 @@ export function TransferSection(props: { compact: boolean }) {
     const code = error();
     if (code === "") return "";
     if (code === "password_required") return t("settings.transfer.error.passwordRequired");
+    if (code === "stale_preview") return t("settings.transfer.error.stalePreview");
     return t("settings.transfer.error.failed");
   };
 
@@ -324,6 +360,29 @@ export function TransferSection(props: { compact: boolean }) {
               onPress={() => void undo()}
             />
           </View>
+          <If when={undoPreview() !== null}>
+            <View class="gap-2">
+              <Text testID="settings-transfer-undo-preview" class="text-sm">
+                {t("settings.transfer.undoPreview", { count: undoPreview()!.changes })}
+              </Text>
+              <View class="flex-row gap-2">
+                <Button
+                  testID="settings-transfer-undo-confirm"
+                  variant="primary"
+                  label={t("settings.transfer.confirmUndo")}
+                  disabled={busy()}
+                  onPress={() => void confirmUndo()}
+                />
+                <Button
+                  testID="settings-transfer-undo-cancel"
+                  variant="ghost"
+                  label={t("settings.transfer.cancel")}
+                  disabled={busy()}
+                  onPress={() => undoPreview.set(null)}
+                />
+              </View>
+            </View>
+          </If>
           <If when={noticeText().length > 0}>
             <Text testID="settings-transfer-notice" class="text-sm text-muted-foreground">
               {noticeText()}

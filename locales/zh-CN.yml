@@ -109,6 +109,8 @@ settings:
     exportConfiguration: 导出配置
     importConfiguration: 导入配置
     undo: 撤销上次配置更改
+    undoPreview: 撤销将恢复 %{count} 项受影响的设置。无关的修改会保留。
+    confirmUndo: 确认撤销
     exportDialogTitle: 导出配置
     importDialogTitle: 导入配置
     password: 密码
@@ -137,6 +139,7 @@ settings:
       pendingUnavailable: 待应用的配置替换已被应用或取消。
     error:
       passwordRequired: 请先输入密码。
+      stalePreview: 审核后有受影响的设置发生变化。请重新检查配置后再继续。
       failed: 无法完成传输。请检查文件和可用存储后重试。
     history:
       title: 快捷翻译历史

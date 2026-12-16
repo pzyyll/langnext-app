@@ -11,9 +11,14 @@ import {
 import { previewReplacement } from "../../../src/features/configuration/replacement";
 import {
   ConfigurationReplacementError,
+  activatePreparedConfigurationReplacement,
   applyPreparedConfigurationReplacement,
+  previewUndoConfigurationReplacement,
   stageConfigurationReplacement,
+  stageUndoConfigurationReplacement,
 } from "../../../src/features/configuration/replacement-application";
+import { readConfigurationJournalPayload } from "../../../src/features/configuration/recovery";
+import { LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY } from "../../../src/features/language-detection/preferences";
 import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
 
 initializeIntegrations();
@@ -84,6 +89,89 @@ test("replacement application: staging leaves live storage untouched and apply u
     expect(after.ok).toBe(true);
     if (after.ok) expect(after.value).toEqual(next);
     expect(await applyPreparedConfigurationReplacement()).toEqual(applied);
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
+  }
+});
+
+test("replacement undo: preview and confirm stage origin undo only, preserving unrelated edits", async () => {
+  await cleanupJournal();
+  try {
+    const { previous, next } = await nextConfiguration();
+    const preview = previewReplacement({ current: previous, next });
+    const staged = await stageConfigurationReplacement({
+      previous,
+      next,
+      reader,
+      registry,
+      approvalDigest: preview.digest,
+      now: NOW,
+    });
+    expect(staged.status).toBe("staged");
+    await applyPreparedConfigurationReplacement();
+    await Storage.setItem("unrelated.test.key", "kept");
+
+    const undo = await previewUndoConfigurationReplacement(reader, registry);
+    expect(undo.status).toBe("available");
+    if (undo.status !== "available") return;
+    expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBe("zh-CN");
+    const stagedUndo = await stageUndoConfigurationReplacement({
+      reader,
+      registry,
+      approvalDigest: undo.preview.digest,
+    });
+    expect(stagedUndo.status).toBe("staged");
+    expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBe("zh-CN");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
+    const loaded = await readConfigurationJournalPayload();
+    expect(loaded?.payload.origin).toBe("undo");
+    const applied = await activatePreparedConfigurationReplacement({ reader, registry });
+    expect(applied.status).toBe("committed");
+    const after = await readConfiguration(reader, registry);
+    expect(after.ok).toBe(true);
+    if (after.ok) {
+      expect(after.value.general.language).toBe(previous.general.language);
+      expect(await Storage.getItem("unrelated.test.key")).toBe("kept");
+      expect(after.value.translation.quick.autoTranslate).toBe(
+        previous.translation.quick.autoTranslate,
+      );
+      expect(after.value.presets.items.some((item) => item.id === "p-web")).toBe(false);
+    }
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
+  }
+});
+
+test("replacement undo: an affected edit after commit makes undo stale without writes or loss of receipt", async () => {
+  await cleanupJournal();
+  try {
+    const { previous, next } = await nextConfiguration();
+    const preview = previewReplacement({ current: previous, next });
+    const staged = await stageConfigurationReplacement({
+      previous,
+      next,
+      reader,
+      registry,
+      approvalDigest: preview.digest,
+      now: NOW,
+    });
+    expect(staged.status).toBe("staged");
+    await applyPreparedConfigurationReplacement();
+    const record = await ConfigurationJournalNative.loadConfigurationJournal();
+    expect(record?.state).toBe("committed");
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    expect(await previewUndoConfigurationReplacement(reader, registry)).toEqual({
+      status: "stale",
+    });
+    await expect(stageUndoConfigurationReplacement({ reader, registry })).rejects.toMatchObject({
+      code: "stale_preview",
+    });
+    expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBe("en");
+    const same = await ConfigurationJournalNative.loadConfigurationJournal();
+    expect(same?.transactionId).toBe(record?.transactionId);
+    expect(same?.state).toBe("committed");
   } finally {
     await cleanupJournal();
     await Storage.clear();

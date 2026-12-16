@@ -115,6 +115,51 @@ export async function stageConfigurationJournal(
   return record;
 }
 
+/**
+ * Seals and verifies a successor, then atomically exchanges the expected committed row for
+ * the prepared successor. The old recovery key is retired only after the durable exchange.
+ */
+export async function stageSuccessorConfigurationJournal(
+  payload: ConfigurationJournalPayload,
+  expectedTransactionId: string,
+): Promise<ConfigurationJournalRecord> {
+  if (!validPayload(payload)) throw new ConfigurationRecoveryError("journal_invalid");
+  let envelope: string;
+  try {
+    envelope = await sealRecovery(payload.transactionId, encoder.encode(JSON.stringify(payload)));
+  } catch (error) {
+    if (error instanceof ConfigurationCryptoError) {
+      throw new ConfigurationRecoveryError(error.code);
+    }
+    throw new ConfigurationRecoveryError("journal_unavailable");
+  }
+  let exchanged: boolean;
+  try {
+    exchanged = await ConfigurationJournalNative.exchangeCommittedConfigurationJournal(
+      expectedTransactionId,
+      payload.transactionId,
+      envelope,
+    );
+  } catch {
+    throw new ConfigurationRecoveryError("journal_unavailable");
+  }
+  if (!exchanged) throw new ConfigurationRecoveryError("journal_conflict");
+  const record = await ConfigurationJournalNative.loadConfigurationJournal();
+  if (
+    record === null ||
+    record.transactionId !== payload.transactionId ||
+    record.state !== "prepared" ||
+    record.envelope !== envelope
+  ) {
+    throw new ConfigurationRecoveryError("journal_verify_failed");
+  }
+  try {
+    await removeRecovery(expectedTransactionId);
+  } catch {
+    // The durable row already points at the successor; an orphaned old slot grants no access.
+  }
+  return record;
+}
 async function decodeRecord(
   record: ConfigurationJournalRecord,
 ): Promise<ConfigurationJournalPayload | null> {
@@ -300,44 +345,4 @@ export async function cancelPreparedConfigurationJournal(transactionId: string):
     }
   }
   return cleared;
-}
-
-/**
- * Turns a committed local transaction into a new local undo transaction using the same
- * journal and confirmed entries. The superseded committed record and its OS slot are retired
- * before the new entry is staged; undo restores original values and explicit absence.
- */
-export async function undoCommittedConfigurationJournal(): Promise<ConfigurationRecoveryOutcome> {
-  const record = await ConfigurationJournalNative.loadConfigurationJournal();
-  if (record === null || record.state !== "committed") {
-    return { status: "blocked", code: "no_committed_transaction" };
-  }
-  const payload = await decodeRecord(record);
-  if (payload === null) return { status: "blocked", code: "journal_unreadable" };
-  const undo: ConfigurationJournalPayload = {
-    version: 1,
-    transactionId: newConfigurationTransactionId(),
-    origin: "undo",
-    entries: payload.entries.map((entry) => ({
-      key: entry.key,
-      previous: entry.next,
-      next: entry.previous,
-    })),
-    expected: payload.expected,
-  };
-  try {
-    const cleared = await ConfigurationJournalNative.clearConfigurationJournal(
-      record.transactionId,
-    );
-    if (!cleared) return { status: "blocked", code: "journal_conflict" };
-    try {
-      await removeRecovery(record.transactionId);
-    } catch {
-      // The old row is durably retired; an orphaned OS slot grants no access.
-    }
-    await stageConfigurationJournal(undo);
-  } catch {
-    return { status: "blocked", code: "journal_unavailable" };
-  }
-  return applyConfigurationJournal(undo);
 }

@@ -143,6 +143,37 @@ fn clear_at(directory: &Path, transaction_id: &str) -> Result<bool, JournalError
     Ok(changed > 0)
 }
 
+fn exchange_committed_at(
+    directory: &Path,
+    expected_transaction_id: &str,
+    transaction_id: &str,
+    envelope: &str,
+) -> Result<bool, JournalError> {
+    if !valid_transaction_id(expected_transaction_id)
+        || !valid_transaction_id(transaction_id)
+        || expected_transaction_id == transaction_id
+        || envelope.is_empty()
+    {
+        return Err(JournalError::Invalid);
+    }
+    let mut db =
+        open_file(directory, JOURNAL_FILE, MIGRATIONS).map_err(|_| JournalError::Unavailable)?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| JournalError::Unavailable)?;
+    let changed = tx
+        .execute(
+            "UPDATE configuration_journal SET transaction_id = ?1, state = 'prepared', envelope = ?2 WHERE slot = 1 AND transaction_id = ?3 AND state = 'committed'",
+            rusqlite::params![transaction_id, envelope, expected_transaction_id],
+        )
+        .map_err(|_| JournalError::Unavailable)?;
+    if changed == 0 {
+        return Ok(false);
+    }
+    tx.commit().map_err(|_| JournalError::Unavailable)?;
+    Ok(true)
+}
+
 fn journal_directory() -> Result<PathBuf, JournalError> {
     if let Some(directory) = data_dir() {
         return Ok(directory);
@@ -191,6 +222,26 @@ impl ConfigurationJournalNative {
             .map_err(|error| error.code().to_owned())
     }
 
+    /// Atomically replaces the expected committed transaction with a new prepared successor.
+    pub async fn exchange_committed_configuration_journal(
+        expected_transaction_id: String,
+        transaction_id: String,
+        envelope: String,
+    ) -> Result<bool, String> {
+        let directory = journal_directory().map_err(|error| error.code().to_owned())?;
+        blocking(move || {
+            exchange_committed_at(
+                &directory,
+                &expected_transaction_id,
+                &transaction_id,
+                &envelope,
+            )
+        })
+        .await
+        .map_err(|_| "journal_unavailable".to_owned())?
+        .map_err(|error| error.code().to_owned())
+    }
+
     /// Clears the record only when the transaction UUID still matches (idempotent).
     pub async fn clear_configuration_journal(transaction_id: String) -> Result<bool, String> {
         let directory = journal_directory().map_err(|error| error.code().to_owned())?;
@@ -232,6 +283,24 @@ mod tests {
         assert!(clear_at(dir.path(), ID).unwrap());
         assert!(load_at(dir.path()).unwrap().is_none());
         assert!(!clear_at(dir.path(), ID).unwrap());
+    }
+
+    #[test]
+    fn swaps_only_the_expected_committed_transaction_for_a_prepared_successor() {
+        let dir = tempdir().unwrap();
+        write_at(dir.path(), ID, "committed", "ciphertext-1").unwrap();
+        assert!(!exchange_committed_at(dir.path(), OTHER, ID, "next").unwrap());
+        assert_eq!(
+            exchange_committed_at(dir.path(), ID, ID, "next"),
+            Err(JournalError::Invalid)
+        );
+        assert!(exchange_committed_at(dir.path(), ID, OTHER, "ciphertext-2").unwrap());
+        let record = load_at(dir.path()).unwrap().unwrap();
+        assert_eq!(record.transaction_id, OTHER);
+        assert_eq!(record.state, "prepared");
+        assert_eq!(record.envelope, "ciphertext-2");
+        assert!(!exchange_committed_at(dir.path(), OTHER, ID, "next").unwrap());
+        assert_eq!(load_at(dir.path()).unwrap().unwrap().transaction_id, OTHER);
     }
 
     #[test]

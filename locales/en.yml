@@ -109,6 +109,8 @@ settings:
     exportConfiguration: Export configuration
     importConfiguration: Import configuration
     undo: Undo last configuration change
+    undoPreview: Undo will restore %{count} affected values. Unrelated edits will be kept.
+    confirmUndo: Confirm undo
     exportDialogTitle: Export configuration
     importDialogTitle: Import configuration
     password: Password
@@ -137,6 +139,7 @@ settings:
       pendingUnavailable: The pending configuration replacement was already applied or cancelled.
     error:
       passwordRequired: Enter a password first.
+      stalePreview: An affected setting changed after the review. Review the configuration again before continuing.
       failed: Could not complete the transfer. Check the file and available storage, then try again.
     history:
       title: Quick Translate history

@@ -1,7 +1,7 @@
 import { ConfigurationJournalNative } from "langnext-native";
 import { withConfigurationRead } from "../../framework/configuration-access";
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
-import { removeRecovery } from "../../platform/configuration-crypto";
+import { sha256Hex } from "../../platform/configuration-crypto";
 import { collectCredentials, type PortableCredential } from "./credentials";
 import { previewReplacement } from "./replacement";
 import {
@@ -11,6 +11,7 @@ import {
   readConfigurationJournalPayload,
   recoverConfigurationJournal,
   stageConfigurationJournal,
+  stageSuccessorConfigurationJournal,
   type ConfigurationRecoveryOutcome,
 } from "./recovery";
 import type { ConfigurationReader } from "./result";
@@ -25,6 +26,151 @@ export class ConfigurationReplacementError extends Error {
     this.name = "ConfigurationReplacementError";
     this.code = code;
   }
+}
+
+export interface UndoConfigurationPreview {
+  transactionId: string;
+  digest: string;
+  changes: number;
+}
+
+export type UndoConfigurationPreviewResult =
+  | { status: "available"; preview: UndoConfigurationPreview }
+  | { status: "unavailable" }
+  | { status: "stale" }
+  | { status: "blocked"; code: string };
+
+type UndoCapture =
+  | {
+      ok: true;
+      transactionId: string;
+      payload: NonNullable<Awaited<ReturnType<typeof readConfigurationJournalPayload>>>["payload"];
+      target: ConfigurationV1;
+      digest: string;
+    }
+  | { ok: false; status: "unavailable" | "stale" | "blocked"; code?: string };
+
+async function captureUndoBasis(
+  reader: ConfigurationReader,
+  registry: IntegrationRegistry,
+): Promise<UndoCapture> {
+  let loaded: Awaited<ReturnType<typeof readConfigurationJournalPayload>>;
+  try {
+    loaded = await readConfigurationJournalPayload();
+  } catch {
+    return { ok: false, status: "blocked", code: "journal_unreadable" };
+  }
+  if (loaded === null) return { ok: false, status: "unavailable" };
+  if (loaded.record.state !== "committed") {
+    return { ok: false, status: "blocked", code: "no_committed_transaction" };
+  }
+  if (loaded.payload.origin === "sync") {
+    return { ok: false, status: "blocked", code: "pending_sync_receipt" };
+  }
+  const previousByKey = new Map(loaded.payload.entries.map((entry) => [entry.key, entry.previous]));
+  for (const entry of loaded.payload.entries) {
+    let current: string | null;
+    try {
+      current = await reader.getItem(entry.key);
+    } catch {
+      return { ok: false, status: "blocked", code: "journal_read_failed" };
+    }
+    if (current !== entry.next) return { ok: false, status: "stale" };
+  }
+  const target = await readConfigurationValue(
+    {
+      getItem: async (key: string) => {
+        if (previousByKey.has(key)) return previousByKey.get(key) ?? null;
+        return reader.getItem(key);
+      },
+    },
+    registry,
+  );
+  if (!target.ok) return { ok: false, status: "blocked", code: target.issue.code };
+  const digest = await sha256Hex(
+    JSON.stringify({
+      version: 1,
+      transactionId: loaded.record.transactionId,
+      entries: loaded.payload.entries,
+      expected: target.value,
+    }),
+  );
+  return {
+    ok: true,
+    transactionId: loaded.record.transactionId,
+    payload: loaded.payload,
+    target: target.value,
+    digest,
+  };
+}
+
+export async function previewUndoConfigurationReplacement(
+  reader: ConfigurationReader,
+  registry: IntegrationRegistry,
+): Promise<UndoConfigurationPreviewResult> {
+  const guarded = await withConfigurationRead(async () => captureUndoBasis(reader, registry));
+  if (!guarded.ok) return { status: "blocked", code: "busy" };
+  const capture = guarded.value;
+  if (!capture.ok) {
+    if (capture.status === "blocked") {
+      return { status: "blocked", code: capture.code ?? "journal_unreadable" };
+    }
+    return { status: capture.status };
+  }
+  return {
+    status: "available",
+    preview: {
+      transactionId: capture.transactionId,
+      digest: capture.digest,
+      changes: capture.payload.entries.length,
+    },
+  };
+}
+
+export async function stageUndoConfigurationReplacement(input: {
+  reader: ConfigurationReader;
+  registry: IntegrationRegistry;
+  approvalDigest?: string;
+}): Promise<{ status: "staged"; transactionId: string }> {
+  const guarded = await withConfigurationRead(async (isCurrent) => {
+    const capture = await captureUndoBasis(input.reader, input.registry);
+    if (!capture.ok) {
+      if (capture.status === "stale") throw new ConfigurationReplacementError("stale_preview");
+      throw new ConfigurationReplacementError(
+        capture.status === "blocked" ? (capture.code ?? "journal_unavailable") : "undo_unavailable",
+      );
+    }
+    if (input.approvalDigest !== undefined && capture.digest !== input.approvalDigest) {
+      throw new ConfigurationReplacementError("stale_preview");
+    }
+    const transactionId = newConfigurationTransactionId();
+    const undo = {
+      version: 1 as const,
+      transactionId,
+      origin: "undo" as const,
+      entries: capture.payload.entries.map((entry) => ({
+        key: entry.key,
+        previous: entry.next,
+        next: entry.previous,
+      })),
+      expected: capture.target,
+    };
+    if (!isCurrent()) throw new ConfigurationReplacementError("busy");
+    try {
+      await stageSuccessorConfigurationJournal(undo, capture.transactionId);
+    } catch (error) {
+      throw new ConfigurationReplacementError(
+        error instanceof Error && error.message ? error.message : "journal_unavailable",
+      );
+    }
+    if (!isCurrent()) {
+      await cancelPreparedConfigurationJournal(transactionId);
+      throw new ConfigurationReplacementError("busy");
+    }
+    return { status: "staged" as const, transactionId };
+  });
+  if (!guarded.ok) throw new ConfigurationReplacementError("busy");
+  return guarded.value;
 }
 
 export interface StageConfigurationReplacementInput {
@@ -105,18 +251,6 @@ export async function stageConfigurationReplacement(
     );
     if (entries.length === 0) return { status: "unchanged" as const };
 
-    if (existing !== null) {
-      const cleared = await ConfigurationJournalNative.clearConfigurationJournal(
-        existing.transactionId,
-      );
-      if (!cleared) throw new ConfigurationReplacementError("pending_restore");
-      try {
-        await removeRecovery(existing.transactionId);
-      } catch {
-        // The old committed receipt is retired; an orphaned OS slot grants no access.
-      }
-    }
-
     const journalEntries = [];
     for (const entry of entries) {
       journalEntries.push({
@@ -134,7 +268,11 @@ export async function stageConfigurationReplacement(
       expected: input.next,
     };
     try {
-      await stageConfigurationJournal(payload);
+      if (existing !== null) {
+        await stageSuccessorConfigurationJournal(payload, existing.transactionId);
+      } else {
+        await stageConfigurationJournal(payload);
+      }
     } catch (error) {
       throw new ConfigurationReplacementError(
         error instanceof Error && error.message ? error.message : "journal_unavailable",
