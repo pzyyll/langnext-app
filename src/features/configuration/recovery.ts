@@ -33,6 +33,7 @@ export type ConfigurationRecoveryOutcome =
   | { status: "prepared"; transactionId: string }
   | { status: "committed"; transactionId: string; origin: ConfigurationJournalOrigin }
   | { status: "rolled_back"; transactionId: string }
+  | { status: "review_required"; transactionId: string }
   | { status: "blocked"; code: string };
 
 export class ConfigurationRecoveryError extends Error {
@@ -160,8 +161,14 @@ async function commitState(
  * failed write or verification the originals (including absence) are restored. A durable
  * `committed` marker is written only after every written value reads back exactly.
  */
+export interface ApplyConfigurationJournalOptions {
+  /** Final invariant check before committing; a rejection rolls the writes back. */
+  verify?: () => Promise<boolean>;
+}
+
 export async function applyConfigurationJournal(
   payload: ConfigurationJournalPayload,
+  options: ApplyConfigurationJournalOptions = {},
 ): Promise<ConfigurationRecoveryOutcome> {
   let record: ConfigurationJournalRecord | null;
   try {
@@ -206,6 +213,13 @@ export async function applyConfigurationJournal(
         writeFailed = true;
         break;
       }
+    }
+  }
+  if (!writeFailed && options.verify !== undefined) {
+    try {
+      if (!(await options.verify())) writeFailed = true;
+    } catch {
+      writeFailed = true;
     }
   }
   if (writeFailed) {

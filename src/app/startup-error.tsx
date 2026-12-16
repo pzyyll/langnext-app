@@ -2,12 +2,17 @@ import { platform, Text, View } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Button } from "../components/ui/button";
+import { ConfigurationRecoveryError } from "../features/configuration/recovery";
 import { logFile } from "../services/log";
 
 const DESKTOP_OS: ReadonlySet<string> = new Set(["macos", "windows", "linux"]);
 
 /** The text a start that failed before the shell mounted shows. */
 export function startupFailureMessage(error: unknown): string {
+  if (error instanceof ConfigurationRecoveryError) {
+    if (error.code === "review_required") return t("startup.failed.reviewRequired");
+    return t("startup.failed.recoveryBlocked");
+  }
   return error instanceof Error && error.message !== "" ? error.message : String(error);
 }
 

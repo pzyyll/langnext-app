@@ -44,6 +44,141 @@ test("settings transfer section: opens from the rail and shows configuration tra
   }
 });
 
+test("settings transfer section: a setting edited after staging makes restart show review required without writes", async () => {
+  await cleanupJournal();
+  const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
+  expect(defaults.ok).toBe(true);
+  if (!defaults.ok) return;
+  const next = JSON.parse(JSON.stringify(defaults.value)) as typeof defaults.value;
+  next.general.language = "zh-CN";
+  const bytes = new TextEncoder().encode(
+    await sealFile("file", "ui-test-password", new TextEncoder().encode(encodePayload(next))),
+  );
+  const modules = {
+    "langnext-native": {
+      "ConfigurationFilesNative.pickConfigurationFile": () => ({
+        status: "read",
+        name: "config.langnext",
+        bytes,
+      }),
+    },
+  };
+  const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" }, modules });
+  try {
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-transfer");
+    await app.waitFor("id:settings-transfer-import-config");
+    await app.press("id:settings-transfer-import-config");
+    await app.type("id:settings-transfer-import-password", "ui-test-password");
+    await app.press("id:settings-transfer-import-choose");
+    await app.waitFor("id:settings-transfer-preview-counts");
+    await app.press("id:settings-transfer-import-confirm");
+    await app.waitFor("id:settings-transfer-pending");
+    const staleStorage = app.storage();
+    staleStorage["settings.language"] = "zh-CN";
+    const reopened = await open(APP_ENTRY, { ...viewport, storage: staleStorage, modules });
+    await reopened.waitFor("id:startup-error");
+    expect(reopened.texts().join(" ")).toContain("no longer matches the current settings");
+    expect(reopened.shows("id:document-translation-page")).toBe(false);
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
+  } finally {
+    await cleanupJournal();
+  }
+});
+
+
+test("settings transfer section: staged import applies once on relaunch and reports a stale restart", async () => {
+  await cleanupJournal();
+  const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
+  expect(defaults.ok).toBe(true);
+  if (!defaults.ok) return;
+  const next = JSON.parse(JSON.stringify(defaults.value)) as typeof defaults.value;
+  next.general.language = "zh-CN";
+  const bytes = new TextEncoder().encode(
+    await sealFile("file", "ui-test-password", new TextEncoder().encode(encodePayload(next))),
+  );
+  const modules = {
+    "langnext-native": {
+      "ConfigurationFilesNative.pickConfigurationFile": () => ({
+        status: "read",
+        name: "config.langnext",
+        bytes,
+      }),
+    },
+  };
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules,
+  });
+  try {
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-transfer");
+    await app.waitFor("id:settings-transfer-import-config");
+    await app.press("id:settings-transfer-import-config");
+    await app.type("id:settings-transfer-import-password", "ui-test-password");
+    await app.press("id:settings-transfer-import-choose");
+    await app.waitFor("id:settings-transfer-preview-counts");
+    await app.press("id:settings-transfer-import-confirm");
+    await app.waitFor("id:settings-transfer-pending");
+    expect(app.storage()["settings.language"]).toBe("en");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
+
+    const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage(), modules });
+    expect(reopened.storage()["settings.language"]).toBe("zh-CN");
+    expect(reopened.texts()).toContain("文档翻译");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("committed");
+    const second = await open(APP_ENTRY, { ...viewport, storage: reopened.storage(), modules });
+    expect(second.storage()["settings.language"]).toBe("zh-CN");
+  } finally {
+    await cleanupJournal();
+  }
+});
+
+test("settings transfer section: pending prepared import can be cancelled before restart", async () => {
+  await cleanupJournal();
+  const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
+  expect(defaults.ok).toBe(true);
+  if (!defaults.ok) return;
+  const next = JSON.parse(JSON.stringify(defaults.value)) as typeof defaults.value;
+  next.general.language = "zh-CN";
+  const bytes = new TextEncoder().encode(
+    await sealFile("file", "ui-test-password", new TextEncoder().encode(encodePayload(next))),
+  );
+  const modules = {
+    "langnext-native": {
+      "ConfigurationFilesNative.pickConfigurationFile": () => ({
+        status: "read",
+        name: "config.langnext",
+        bytes,
+      }),
+    },
+  };
+  const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" }, modules });
+  try {
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-transfer");
+    await app.waitFor("id:settings-transfer-import-config");
+    await app.press("id:settings-transfer-import-config");
+    await app.type("id:settings-transfer-import-password", "ui-test-password");
+    await app.press("id:settings-transfer-import-choose");
+    await app.waitFor("id:settings-transfer-preview-counts");
+    await app.press("id:settings-transfer-import-confirm");
+    await app.waitFor("id:settings-transfer-pending");
+    await app.press("id:settings-transfer-cancel-pending");
+    await app.waitUntil(() => !app.shows("id:settings-transfer-pending"));
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+    const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage(), modules });
+    expect(reopened.storage()["settings.language"]).toBe("en");
+  } finally {
+    await cleanupJournal();
+  }
+});
+
+
 test("settings transfer section: shows a separate Quick Translate history card with export and merge actions", async () => {
   await cleanupJournal();
   const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });

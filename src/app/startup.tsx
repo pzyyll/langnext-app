@@ -1,4 +1,4 @@
-import { ErrorBoundary, mount, platform, signal } from "nsh";
+import { ErrorBoundary, mount, platform, signal, Storage } from "nsh";
 import { loadSplitRailWidths } from "../components/layout/split-rail";
 import { documentPreferences } from "../features/document-translation/preferences";
 import { dictionaryChannels } from "../features/dictionary/store";
@@ -27,7 +27,8 @@ import {
   ConfigurationRecoveryError,
   recoverConfigurationJournal,
 } from "../features/configuration/recovery";
-import type { IntegrationRegistry } from "../framework/integrations";
+import { activatePreparedConfigurationReplacement } from "../features/configuration/replacement-application";
+import { getIntegrationRegistry, type IntegrationRegistry } from "../framework/integrations";
 import { wordbookDestinations } from "../features/wordbook/destinations";
 import { initializeIntegrations } from "./integrations-setup";
 import { AppShell } from "./shell";
@@ -57,6 +58,18 @@ async function startWork(options: StartAppOptions) {
     const recovery = await recoverConfigurationJournal();
     if (recovery.status === "blocked") {
       throw new ConfigurationRecoveryError(recovery.code);
+    }
+    if (recovery.status === "prepared") {
+      const activated = await activatePreparedConfigurationReplacement({
+        reader: { getItem: (key) => Storage.getItem(key) },
+        registry: getIntegrationRegistry(),
+      });
+      if (activated.status === "blocked") {
+        throw new ConfigurationRecoveryError(activated.code);
+      }
+      if (activated.status === "review_required") {
+        throw new ConfigurationRecoveryError("review_required");
+      }
     }
     try {
       await cleanupTtsPlaybackFiles();

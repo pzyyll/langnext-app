@@ -39,6 +39,8 @@ startup:
     title: Could not start
     log: "Log: %{path}"
     exit: Exit
+    recoveryBlocked: Configuration recovery stopped startup and kept the pending change sealed. Exit, review the recovery data, then try again.
+    reviewRequired: A pending configuration change no longer matches the current settings. Review or cancel it before starting Langnext.
 tray:
   quickTranslate: Quick Translate
   screenshotTranslate: Screenshot Translate
@@ -102,6 +104,8 @@ settings:
     configurationTitle: Configuration transfer
     configurationDescription: Export or restore portable settings. Credentials are excluded unless you opt in, and then encryption is required.
     restartNote: Configuration changes apply on the next launch.
+    pendingLocal: A configuration replacement is prepared for the next launch. It has not changed your live settings yet.
+    cancelPending: Cancel pending replacement
     exportConfiguration: Export configuration
     importConfiguration: Import configuration
     undo: Undo last configuration change
@@ -126,6 +130,8 @@ settings:
       unchanged: The incoming configuration is already active.
       undone: The previous configuration will be restored on the next launch.
       undoUnavailable: There is no committed configuration change to undo.
+      cancelledPending: The prepared configuration replacement was cancelled.
+      pendingUnavailable: The pending configuration replacement was already applied or cancelled.
     error:
       passwordRequired: Enter a password first.
       failed: Could not complete the transfer. Check the file and available storage, then try again.

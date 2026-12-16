@@ -9,6 +9,7 @@ import {
   cancelPreparedConfigurationJournal,
   newConfigurationTransactionId,
   readConfigurationJournalPayload,
+  recoverConfigurationJournal,
   stageConfigurationJournal,
   type ConfigurationRecoveryOutcome,
 } from "./recovery";
@@ -139,4 +140,40 @@ export async function applyPreparedConfigurationReplacement(): Promise<Configura
   const loaded = await readConfigurationJournalPayload();
   if (loaded === null) return { status: "none" };
   return applyConfigurationJournal(loaded.payload);
+}
+
+export interface ActivatePreparedOptions {
+  reader: ConfigurationReader;
+  registry: IntegrationRegistry;
+}
+
+/**
+ * Next-launch activation of the single prepared journal. Compares every affected value,
+ * including explicit absence, with its recorded original before any write, then verifies
+ * the normalized portable snapshot against `expected` before the durable committed marker.
+ */
+export async function activatePreparedConfigurationReplacement(
+  options: ActivatePreparedOptions,
+): Promise<ConfigurationRecoveryOutcome> {
+  const loaded = await readConfigurationJournalPayload();
+  if (loaded === null) return { status: "none" };
+  if (loaded.record.state !== "prepared") return recoverConfigurationJournal();
+  for (const entry of loaded.payload.entries) {
+    let current: string | null;
+    try {
+      current = await options.reader.getItem(entry.key);
+    } catch {
+      return { status: "blocked", code: "journal_read_failed" };
+    }
+    if (current !== entry.previous) {
+      return { status: "review_required", transactionId: loaded.record.transactionId };
+    }
+  }
+  const expected = loaded.payload.expected;
+  return applyConfigurationJournal(loaded.payload, {
+    verify: async () => {
+      const snapshot = await readConfigurationValue(options.reader, options.registry);
+      return snapshot.ok && JSON.stringify(snapshot.value) === JSON.stringify(expected);
+    },
+  });
 }

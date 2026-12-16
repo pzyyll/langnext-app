@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
@@ -11,7 +11,11 @@ import { ConfigurationFileError, exportConfiguration, inspectFile } from "../con
 import type { ConfigurationPayload } from "../configuration/payload";
 import { previewReplacement, type ReplacementPreview } from "../configuration/replacement";
 import { stageConfigurationReplacement } from "../configuration/replacement-application";
-import { undoCommittedConfigurationJournal } from "../configuration/recovery";
+import {
+  cancelPreparedConfigurationJournal,
+  readConfigurationJournalPayload,
+  undoCommittedConfigurationJournal,
+} from "../configuration/recovery";
 import { readConfiguration, type ConfigurationV1 } from "../configuration/snapshot";
 import type { HistoryMergePreview, HistorySnapshot, HistorySummary } from "langnext-native";
 import { listRecentHistory } from "../quick-translate/history";
@@ -57,6 +61,33 @@ export function TransferSection(props: { compact: boolean }) {
   const error = signal("");
   const notice = signal("");
   const pending = signal<PendingConfigurationImport | null>(null);
+  const pendingJournal = signal<{ transactionId: string; origin: "file" | "undo" } | null>(null);
+
+  effect(() => {
+    let live = true;
+    void readConfigurationJournalPayload()
+      .then((loaded) => {
+        if (!live) return;
+        if (
+          loaded !== null &&
+          loaded.record.state === "prepared" &&
+          loaded.payload.origin !== "sync"
+        ) {
+          pendingJournal.set({
+            transactionId: loaded.record.transactionId,
+            origin: loaded.payload.origin,
+          });
+        } else {
+          pendingJournal.set(null);
+        }
+      })
+      .catch(() => {
+        if (live) pendingJournal.set(null);
+      });
+    return () => {
+      live = false;
+    };
+  });
 
   const resetDialog = () => {
     dialog.set(null);
@@ -149,6 +180,9 @@ export function TransferSection(props: { compact: boolean }) {
       });
       resetDialog();
       notice.set(staged.status === "staged" ? "staged" : "unchanged");
+      if (staged.status === "staged") {
+        pendingJournal.set({ transactionId: staged.transactionId, origin: "file" });
+      }
     } catch (caught) {
       fail(caught);
     } finally {
@@ -173,6 +207,22 @@ export function TransferSection(props: { compact: boolean }) {
     }
   };
 
+  const cancelPendingReplacement = async () => {
+    const current = pendingJournal();
+    if (current === null || busy()) return;
+    busy.set(true);
+    error.set("");
+    try {
+      const cancelled = await cancelPreparedConfigurationJournal(current.transactionId);
+      pendingJournal.set(null);
+      notice.set(cancelled ? "cancelled_pending" : "pending_unavailable");
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      busy.set(false);
+    }
+  };
+
   const noticeText = () => {
     switch (notice()) {
       case "exported_json":
@@ -183,6 +233,10 @@ export function TransferSection(props: { compact: boolean }) {
         return t("settings.transfer.notice.staged");
       case "unchanged":
         return t("settings.transfer.notice.unchanged");
+      case "cancelled_pending":
+        return t("settings.transfer.notice.cancelledPending");
+      case "pending_unavailable":
+        return t("settings.transfer.notice.pendingUnavailable");
       case "undone":
         return t("settings.transfer.notice.undone");
       case "undo_unavailable":
@@ -248,6 +302,20 @@ export function TransferSection(props: { compact: boolean }) {
             <Text testID="settings-transfer-error" class="text-sm text-destructive">
               {errorText()}
             </Text>
+          </If>
+          <If when={pendingJournal() !== null}>
+            <View class="gap-2">
+              <Text testID="settings-transfer-pending" class="text-sm text-muted-foreground">
+                {t("settings.transfer.pendingLocal")}
+              </Text>
+              <Button
+                testID="settings-transfer-cancel-pending"
+                variant="outline"
+                label={t("settings.transfer.cancelPending")}
+                disabled={busy()}
+                onPress={() => void cancelPendingReplacement()}
+              />
+            </View>
           </If>
         </Card>
         <HistoryTransferCard compact={props.compact} />

@@ -39,6 +39,8 @@ startup:
     title: 无法启动
     log: "日志：%{path}"
     exit: 退出
+    recoveryBlocked: 配置恢复已阻止启动，待处理的更改仍保持密封。请退出、检查恢复数据，然后重试。
+    reviewRequired: 待处理的配置更改与当前设置不再一致。请先检查或取消它，再启动 Langnext。
 tray:
   quickTranslate: 快速翻译
   screenshotTranslate: 截图翻译
@@ -102,6 +104,8 @@ settings:
     configurationTitle: 配置传输
     configurationDescription: 导出或恢复可移植的设置。凭据默认不包含；如包含则必须加密。
     restartNote: 配置更改将在下次启动时生效。
+    pendingLocal: 已准备在下次启动时应用的配置替换。它尚未更改当前正在使用的设置。
+    cancelPending: 取消待应用的替换
     exportConfiguration: 导出配置
     importConfiguration: 导入配置
     undo: 撤销上次配置更改
@@ -126,6 +130,8 @@ settings:
       unchanged: 传入的配置已经生效。
       undone: 将在下次启动时恢复上一份配置。
       undoUnavailable: 没有可撤销的已提交配置更改。
+      cancelledPending: 已取消已准备的配置替换。
+      pendingUnavailable: 待应用的配置替换已被应用或取消。
     error:
       passwordRequired: 请先输入密码。
       failed: 无法完成传输。请检查文件和可用存储后重试。
