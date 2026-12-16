@@ -308,16 +308,18 @@ export function SyncSection(props: { compact: boolean }) {
     const ledgerValue = ledger();
     const sessionValue = session();
     if (accountValue === null || ledgerValue === null || sessionValue === null) return;
-    const context = contextFor(accountValue, ledgerValue, sessionValue);
-    if (context === null) {
-      error.set("writer_missing");
-      return;
-    }
     busy.set(true);
     error.set("");
     notice.set("");
     try {
-      const readyLedger = await confirmPendingBeforeSync(accountValue, ledgerValue, sessionValue);
+      const freshLedger = (await loadSyncLedger(accountValue)) ?? ledgerValue;
+      ledger.set(freshLedger);
+      const context = contextFor(accountValue, freshLedger, sessionValue);
+      if (context === null) {
+        error.set("writer_missing");
+        return;
+      }
+      const readyLedger = await confirmPendingBeforeSync(accountValue, freshLedger, sessionValue);
       if (readyLedger === null) return;
       acceptOutcome(await syncNow(context, readyLedger));
     } catch (caught) {
@@ -680,7 +682,10 @@ export function SyncSection(props: { compact: boolean }) {
     error.set("");
     notice.set("");
     try {
-      if (current.status === "review_required") {
+      if (
+        (current.status === "review_required" && current.decision.kind === "conflict") ||
+        current.status === "first_use_existing"
+      ) {
         const resolved = await resolveSyncConflict(
           context,
           ledgerValue,
@@ -692,12 +697,18 @@ export function SyncSection(props: { compact: boolean }) {
           return;
         }
       }
-      const reviewed = current.status === "review_required" ? current.reviewed : current.heads;
+      const decisionKind =
+        current.status === "first_use_existing"
+          ? "first_use_existing"
+          : current.decision.kind === "stage_remote" || current.decision.kind === "conflict"
+            ? current.decision.kind
+            : undefined;
       const staged = await stageSyncReplacement({
         context,
         ledger: ledgerValue,
-        reviewed,
+        reviewed: current.reviewed,
         chosenFileId,
+        decisionKind,
         localDigest: current.localDigest,
         consentConfirmed: !requiresReviewConsent(chosenFileId) || acceptReview(),
       });
@@ -708,6 +719,10 @@ export function SyncSection(props: { compact: boolean }) {
       }
       ledger.set(staged.ledger);
       if (staged.status === "unchanged") {
+        if (staged.ledger.pendingTransfer?.resolution === "ready") {
+          acceptOutcome(await syncNow(context, staged.ledger));
+          return;
+        }
         notice.set("unchanged");
         return;
       }
@@ -780,7 +795,7 @@ export function SyncSection(props: { compact: boolean }) {
     error.set("");
     notice.set("");
     try {
-      acceptOutcome(await publishLocalFirstUse(context, ledgerValue, current.heads));
+      acceptOutcome(await publishLocalFirstUse(context, ledgerValue, current.reviewed));
     } catch (caught) {
       error.set(errorCode(caught));
     } finally {
@@ -966,7 +981,9 @@ export function SyncSection(props: { compact: boolean }) {
     const current = result();
     if (current === null) return [];
     if (current.status === "review_required") {
-      return current.decision.kind === "conflict" ? current.decision.candidates : current.reviewed;
+      if (current.decision.kind === "conflict") return current.decision.candidates;
+      if (current.decision.kind === "stage_remote") return [current.decision.head];
+      return [];
     }
     if (current.status === "first_use_existing") return current.heads;
     return [];

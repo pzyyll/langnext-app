@@ -143,17 +143,7 @@ export function decideSync(input: SyncDecisionInput): SyncDecision {
     }
   }
 
-  if (input.baseline === null) {
-    if (input.heads.length === 0) return { kind: "first_use_empty" };
-    return {
-      kind: "first_use_existing",
-      heads: [...input.heads],
-      identicalToLocal: input.heads.every((head) => head.payloadDigest === input.localDigest),
-    };
-  }
-  const baseline = input.baseline;
   const frontier = frontierOf(input.heads);
-  if (frontier.length === 0) return paused("remote_empty");
   for (let left = 0; left < frontier.length; left += 1) {
     for (let right = left + 1; right < frontier.length; right += 1) {
       const first = frontier[left]!;
@@ -166,6 +156,17 @@ export function decideSync(input: SyncDecisionInput): SyncDecision {
       }
     }
   }
+
+  if (input.baseline === null) {
+    if (frontier.length === 0) return { kind: "first_use_empty" };
+    return {
+      kind: "first_use_existing",
+      heads: frontier,
+      identicalToLocal: frontier.every((head) => head.payloadDigest === input.localDigest),
+    };
+  }
+  const baseline = input.baseline;
+  if (frontier.length === 0) return paused("remote_empty");
   for (const head of frontier) {
     if (
       compareSyncClocks(head.clock, baseline.clock) === "equal" &&

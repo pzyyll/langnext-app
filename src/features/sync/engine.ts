@@ -31,6 +31,7 @@ import { decideSync, nextSyncClock, type SyncBaseline, type SyncDecision } from 
 import {
   saveSyncLedger,
   type SyncLedgerState,
+  type SyncPendingDecisionKind,
   type SyncPendingTransfer,
   type SyncUploadIntent,
 } from "./ledger";
@@ -245,12 +246,14 @@ export async function recoverSyncUpload(
     const knownHeads = ledger.knownHeads
       .filter((known) => known.fileId !== intent.fileId)
       .concat({ ...summary, version: remote.version });
+    const clearingReadyPending = ledger.pendingTransfer?.resolution === "ready";
     const next: SyncLedgerState = {
       ...ledger,
       acceptedClock: { ...intent.clock },
       acceptedDigest: intent.digest,
       knownHeads,
       uploadIntent: null,
+      ...(clearingReadyPending ? { pendingTransferId: null, pendingTransfer: null } : {}),
       lastConfirmedAt: context.now(),
       credentialSummary,
     };
@@ -369,6 +372,7 @@ export type SyncNowResult =
       status: "first_use_existing";
       ledger: SyncLedgerState;
       heads: SyncHeadSummary[];
+      reviewed: SyncHeadSummary[];
       identicalToLocal: boolean;
       previews: Record<string, ReplacementPreview | null>;
       localDigest: string;
@@ -642,7 +646,10 @@ async function authorizeAndPublish(input: AuthorizeAndPublishInput): Promise<Syn
   if (confirmed.status !== "confirmed") return syncPaused("upload_unverified", confirmed.ledger);
 
   let nextLedger = confirmed.ledger;
-  if (clearReadyPending === true) {
+  if (
+    clearReadyPending === true &&
+    (nextLedger.pendingTransferId !== null || nextLedger.pendingTransfer !== null)
+  ) {
     nextLedger = {
       ...nextLedger,
       pendingTransferId: null,
@@ -802,6 +809,15 @@ export async function resolveSyncConflict(
   if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
   if (observed.policyChanged) return syncPaused("policy_changed", ledger);
   if (!sameReviewSet(observed.heads, reviewed)) return syncPaused("stale_review", ledger);
+  const freshDecision = evaluateDecisionForObserved(context, ledger, localDigest, observed);
+  const validated = validatedChoiceDecision(freshDecision, chosenFileId);
+  if (!validated.ok) return syncPaused(validated.reason, ledger);
+  if (!validated.conflictResolution) {
+    if (validated.kind === "first_use_existing") {
+      return syncNowInner(context, ledger, approval);
+    }
+    return syncPaused("stale_review", ledger);
+  }
   let nextClock;
   try {
     nextClock = nextSyncClock(context.writer, [
@@ -861,6 +877,9 @@ export async function resolveConflictWithLocal(
   if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
   if (observed.policyChanged) return syncPaused("policy_changed", ledger);
   if (!sameReviewSet(observed.heads, reviewed)) return syncPaused("stale_review", ledger);
+  const freshDecision = evaluateDecisionForObserved(context, ledger, freshDigest, observed);
+  if (freshDecision.kind === "paused") return syncPaused(freshDecision.reason, ledger);
+  if (freshDecision.kind !== "conflict") return syncPaused("stale_review", ledger);
   let nextClock;
   try {
     nextClock = nextSyncClock(context.writer, [
@@ -916,11 +935,15 @@ export async function publishLocalFirstUse(
     return syncPaused("capture_failed", ledger);
   }
   if (!local.ok) return syncPaused("capture_failed", ledger);
+  const localDigest = syncPayloadDigest(local.value);
   const observed = await observeSyncHeads(context, ledger);
   if (!observed.ok) return syncPaused(observed.reason, ledger);
   if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
   if (observed.policyChanged) return syncPaused("policy_changed", ledger);
   if (!sameReviewSet(observed.heads, reviewed)) return syncPaused("stale_review", ledger);
+  const freshDecision = evaluateDecisionForObserved(context, ledger, localDigest, observed);
+  if (freshDecision.kind === "paused") return syncPaused(freshDecision.reason, ledger);
+  if (freshDecision.kind !== "first_use_existing") return syncPaused("stale_review", ledger);
   let nextClock;
   try {
     nextClock = nextSyncClock(
@@ -935,7 +958,7 @@ export async function publishLocalFirstUse(
     ledger,
     action: "first_use_local",
     capture: local.value,
-    localDigest: syncPayloadDigest(local.value),
+    localDigest,
     observed,
     nextClock,
     approval,
@@ -1030,16 +1053,19 @@ async function finalizeSyncResolution(
   }
   if (!local.ok) return syncPaused("capture_failed", ledger);
   const localDigest = syncPayloadDigest(local.value);
-  if (localDigest !== chosen.payloadDigest) {
-    return syncPaused("local_changed", ledger);
-  }
 
   const observed = await observeSyncHeads(context, ledger);
   if (!observed.ok) return syncPaused(observed.reason, ledger);
   if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
   if (observed.policyChanged) return syncPaused("policy_changed", ledger);
-  if (!sameReviewSet(observed.heads, pending.reviewed)) {
-    return syncPaused("stale_review", ledger);
+  if (localDigest !== chosen.payloadDigest || !sameReviewSet(observed.heads, pending.reviewed)) {
+    const cleared: SyncLedgerState = {
+      ...ledger,
+      pendingTransferId: null,
+      pendingTransfer: null,
+    };
+    await saveSyncLedger(context.account, cleared);
+    return syncNowInner(context, cleared);
   }
   let nextClock;
   try {
@@ -1156,6 +1182,7 @@ async function syncNowInner(
       status: "first_use_existing",
       ledger,
       heads: decision.heads,
+      reviewed: observed.heads,
       identicalToLocal: decision.identicalToLocal,
       previews: reviewPreviews(context, captured.value.configuration, observed, reviewInputs),
       localDigest,
@@ -1268,10 +1295,78 @@ export interface StageSyncReplacementInput {
   ledger: SyncLedgerState;
   reviewed: readonly SyncHeadSummary[];
   chosenFileId: string;
+  /** Validated decision kind shown to the user before staging. */
+  decisionKind?: SyncPendingDecisionKind;
   /** Digest of the local configuration shown in this review; a later edit is stale. */
   localDigest?: string;
   /** Separate user consent for adding, replacing, removing or clearing credential bindings. */
   consentConfirmed?: boolean;
+}
+
+function evaluateDecisionForObserved(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+  localDigest: string,
+  observed: Extract<SyncObservation, { ok: true }>,
+): SyncDecision {
+  const baseline: SyncBaseline | null =
+    ledger.acceptedDigest === null
+      ? null
+      : {
+          clock: ledger.acceptedClock,
+          digest: ledger.acceptedDigest,
+          includeCredentials: ledger.includeCredentials,
+        };
+  return decideSync({
+    baseline,
+    localDigest,
+    includeCredentials: ledger.includeCredentials,
+    writer: context.writer,
+    heads: observed.heads,
+    completeListing: !observed.mixedSalts,
+    knownHeadMissing: observed.missingKnownHead,
+    mixedSalts: observed.mixedSalts,
+    policyChanged: observed.policyChanged,
+  });
+}
+
+function validatedChoiceDecision(
+  decision: SyncDecision,
+  chosenFileId: string,
+  expectedKind?: SyncPendingDecisionKind,
+):
+  | { ok: true; kind: SyncPendingDecisionKind; conflictResolution: boolean }
+  | { ok: false; reason: string } {
+  if (decision.kind === "paused") return { ok: false, reason: decision.reason };
+  if (
+    decision.kind !== "stage_remote" &&
+    decision.kind !== "conflict" &&
+    decision.kind !== "first_use_existing"
+  ) {
+    return { ok: false, reason: "stale_review" };
+  }
+  if (expectedKind !== undefined && decision.kind !== expectedKind) {
+    return { ok: false, reason: "stale_review" };
+  }
+  if (decision.kind === "stage_remote") {
+    if (decision.head.fileId !== chosenFileId) return { ok: false, reason: "stale_review" };
+    return { ok: true, kind: decision.kind, conflictResolution: false };
+  }
+  if (decision.kind === "conflict") {
+    if (!decision.candidates.some((head) => head.fileId === chosenFileId)) {
+      return { ok: false, reason: "stale_review" };
+    }
+    return { ok: true, kind: decision.kind, conflictResolution: true };
+  }
+  if (!decision.heads.some((head) => head.fileId === chosenFileId)) {
+    return { ok: false, reason: "stale_review" };
+  }
+  const divergentDigests = new Set(decision.heads.map((head) => head.payloadDigest)).size > 1;
+  return {
+    ok: true,
+    kind: decision.kind,
+    conflictResolution: decision.heads.length > 1 || divergentDigests,
+  };
 }
 
 export type StageSyncReplacementResult =
@@ -1347,8 +1442,15 @@ export async function stageSyncReplacement(
   } else if (ledger.acceptedDigest !== null && localDigest !== ledger.acceptedDigest) {
     return { status: "paused", reason: "local_changed", ledger };
   }
-  const conflictResolution =
-    ledger.acceptedDigest !== null && localDigest !== ledger.acceptedDigest;
+  const validatedDecision = validatedChoiceDecision(
+    evaluateDecisionForObserved(context, ledger, localDigest, observed),
+    chosenFileId,
+    input.decisionKind,
+  );
+  if (!validatedDecision.ok) {
+    return { status: "paused", reason: validatedDecision.reason, ledger };
+  }
+  const conflictResolution = validatedDecision.conflictResolution;
   const reviewInputs = await reviewInputsForCapture(context, ledger, local.value);
   if (!reviewInputs.ok) return { status: "paused", reason: "capture_failed", ledger };
   let preview;
@@ -1379,8 +1481,22 @@ export async function stageSyncReplacement(
     reviewed: reviewed.map((head) => ({ ...head, clock: { ...head.clock } })),
     chosenFileId,
     chosenVersion,
+    decisionKind: validatedDecision.kind,
     ...(conflictResolution ? { resolution: "conflict" as const } : {}),
   };
+  const knownHeadsWithChosen = ledger.knownHeads
+    .filter((head) => head.fileId !== chosen.fileId)
+    .concat({ ...chosen, clock: { ...chosen.clock }, version: chosenVersion });
+  if (conflictResolution && localDigest === chosen.payloadDigest) {
+    const readyLedger: SyncLedgerState = {
+      ...ledger,
+      knownHeads: knownHeadsWithChosen,
+      pendingTransferId: transactionId,
+      pendingTransfer: { ...pendingTransfer, resolution: "ready" },
+    };
+    await saveSyncLedger(context.account, readyLedger);
+    return { status: "unchanged", ledger: readyLedger };
+  }
   const pendingLedger: SyncLedgerState = {
     ...ledger,
     pendingTransferId: transactionId,
@@ -1401,6 +1517,15 @@ export async function stageSyncReplacement(
       origin: "sync",
     });
     if (staged.status === "unchanged") {
+      if (conflictResolution) {
+        const readyLedger: SyncLedgerState = {
+          ...pendingLedger,
+          knownHeads: knownHeadsWithChosen,
+          pendingTransfer: { ...pendingTransfer, resolution: "ready" },
+        };
+        await saveSyncLedger(context.account, readyLedger);
+        return { status: "unchanged", ledger: readyLedger };
+      }
       const cleared: SyncLedgerState = {
         ...pendingLedger,
         pendingTransferId: null,

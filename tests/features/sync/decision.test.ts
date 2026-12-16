@@ -249,3 +249,28 @@ test("sync head: a canonical payload digest changes with portable configuration 
     payloadDigest: syncPayloadDigest(payload),
   });
 });
+
+test("sync decision: first join considers only undominated frontier heads and pauses equal clocks with differing content", () => {
+  const dominated = summary("fo", "O", { O: 1 }, "d-old");
+  const dominantMatching = summary("fb", "B", { O: 1, B: 1 }, "d-local");
+  expect(decideSync(input(null, "d-local", [dominated, dominantMatching]))).toEqual({
+    kind: "first_use_existing",
+    heads: [dominantMatching],
+    identicalToLocal: true,
+  });
+
+  const forkA = summary("fa", "A", { O: 1, A: 1 }, "d-a");
+  const forkB = summary("fb", "B", { O: 1, B: 1 }, "d-local");
+  expect(decideSync(input(null, "d-local", [dominated, forkA, forkB]))).toEqual({
+    kind: "first_use_existing",
+    heads: [forkA, forkB],
+    identicalToLocal: false,
+  });
+
+  const equalClockA = summary("fa", "A", { A: 1, B: 1 }, "d-1");
+  const equalClockB = summary("fb", "B", { A: 1, B: 1 }, "d-2");
+  expect(decideSync(input(null, "d-1", [equalClockA, equalClockB]))).toMatchObject({
+    kind: "paused",
+    reason: "same_clock_different_content",
+  });
+});

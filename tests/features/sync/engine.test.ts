@@ -2009,3 +2009,433 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     await cleanup();
   }
 });
+
+test("sync engine: bystander device with no local edits resolves concurrent remote heads by joining clocks and converges A and B without loops", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  try {
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "system");
+    await Storage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify([]));
+    await Storage.setItem(MODELS_STORAGE_KEY, JSON.stringify([]));
+    await loadModelsState();
+    await presetsStore.load();
+    await ocrChannels.load();
+
+    const baseCtx: SyncEngineContext = {
+      account: ACCOUNT,
+      writer: WRITER,
+      sessionHandle: session.handle,
+      provider,
+      registry,
+      reader: { getItem: (k: string) => Storage.getItem(k) },
+      now: () => 1700000000000,
+    };
+
+    const baseCfg = await readConfiguration(baseCtx.reader, registry);
+    expect(baseCfg.ok).toBe(true);
+    if (!baseCfg.ok) return;
+
+    const writerA = crypto.randomUUID();
+    const writerB = crypto.randomUUID();
+
+    const sealFile = async (
+      fileId: string,
+      version: string,
+      writer: string,
+      clock: Record<string, number>,
+      language: "system" | "en" | "zh-CN",
+    ) => {
+      const cfg = JSON.parse(JSON.stringify(baseCfg.value)) as typeof baseCfg.value;
+      cfg.general.language = language;
+      const head: SyncHead = {
+        version: 1,
+        writer,
+        clock,
+        includeCredentials: false,
+        payload: { configuration: cfg },
+      };
+      const bytes = new TextEncoder().encode(
+        await sealSync(
+          session.handle,
+          ACCOUNT,
+          fileId,
+          new TextEncoder().encode(encodeSyncHead(head)),
+        ),
+      );
+      provider.files.set(fileId, { version, bytes });
+      return { ...summarizeSyncHead(fileId, head), version };
+    };
+
+    const headA1 = await sealFile("file-a", "1", writerA, { [writerA]: 1 }, "system");
+    const ledgerC: SyncLedgerState = {
+      ...newLedger(),
+      datasetSalt: session.salt,
+      includeCredentials: false,
+      policyAccepted: true,
+      acceptedDigest: headA1.payloadDigest,
+      acceptedClock: { [writerA]: 1 },
+      knownHeads: [headA1],
+    };
+
+    // Concurrent updates from A and B while C made zero local edits.
+    const headA2 = await sealFile("file-a", "2", writerA, { [writerA]: 2 }, "en");
+    const headB1 = await sealFile("file-b", "1", writerB, { [writerA]: 1, [writerB]: 1 }, "zh-CN");
+
+    const reviewC = await syncNow(baseCtx, ledgerC);
+    expect(reviewC.status).toBe("review_required");
+    if (reviewC.status !== "review_required") return;
+    expect(reviewC.decision.kind).toBe("conflict");
+
+    // C chooses B's state even though C had no local edits.
+    const stagedC = await stageSyncReplacement({
+      context: baseCtx,
+      ledger: reviewC.ledger,
+      reviewed: reviewC.reviewed,
+      chosenFileId: "file-b",
+      localDigest: reviewC.localDigest,
+      consentConfirmed: true,
+    });
+    expect(stagedC.status).toBe("staged");
+    if (stagedC.status !== "staged") return;
+    expect(stagedC.ledger.pendingTransfer?.resolution).toBe("conflict");
+
+    await applyPreparedConfigurationReplacement();
+    const confirmedC = await confirmSyncReplacement(baseCtx, stagedC.ledger);
+    expect(confirmedC.status).toBe("committed");
+    expect(confirmedC.ledger.pendingTransfer?.resolution).toBe("ready");
+
+    // Restart finishes resolution by publishing joined clock {A:2, B:1, C:1}.
+    const writesBeforeC = provider.writes;
+    const publishedC = await syncNow(baseCtx, confirmedC.ledger);
+    expect(publishedC.status).toBe("up_to_date");
+    if (publishedC.status !== "up_to_date") return;
+    expect(provider.writes).toBe(writesBeforeC + 1);
+    expect(publishedC.ledger.pendingTransfer).toBeNull();
+    expect(publishedC.ledger.acceptedClock).toEqual({
+      [writerA]: 2,
+      [writerB]: 1,
+      [WRITER]: 1,
+    });
+    expect(publishedC.ledger.acceptedDigest).toBe(headB1.payloadDigest);
+
+    const settledC = await syncNow(baseCtx, publishedC.ledger);
+    expect(settledC.status).toBe("up_to_date");
+    expect(provider.writes).toBe(writesBeforeC + 1);
+
+    // Device A later syncs: sees only dominant joined head C and downloads once (0 writes).
+    await cleanup();
+    const ledgerA: SyncLedgerState = {
+      ...emptySyncLedger(ACCOUNT),
+      writer: writerA,
+      includeCredentials: false,
+      policyAccepted: true,
+      datasetSalt: session.salt,
+      acceptedDigest: headA2.payloadDigest,
+      acceptedClock: { [writerA]: 2 },
+      knownHeads: [headA2],
+    };
+    const ctxA: SyncEngineContext = { ...baseCtx, writer: writerA };
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    const writesBeforeA = provider.writes;
+    const syncA = await syncNow(ctxA, ledgerA);
+    expect(syncA.status).toBe("review_required");
+    if (syncA.status !== "review_required") return;
+    expect(syncA.decision.kind).toBe("stage_remote");
+    if (syncA.decision.kind !== "stage_remote") return;
+    const joinedFileId = syncA.decision.head.fileId;
+    const stagedA = await stageSyncReplacement({
+      context: ctxA,
+      ledger: syncA.ledger,
+      reviewed: syncA.reviewed,
+      chosenFileId: joinedFileId,
+      localDigest: syncA.localDigest,
+      consentConfirmed: true,
+    });
+    expect(stagedA.status).toBe("staged");
+    if (stagedA.status !== "staged") return;
+    await applyPreparedConfigurationReplacement();
+    const confirmedA = await confirmSyncReplacement(ctxA, stagedA.ledger);
+    expect(confirmedA.status).toBe("committed");
+    expect((await syncNow(ctxA, confirmedA.ledger)).status).toBe("up_to_date");
+    expect(provider.writes).toBe(writesBeforeA);
+
+    // Device B already has zh-CN matching joined head C: metadata-only adopt, 0 writes, 0 prompts.
+    await cleanup();
+    const ledgerB: SyncLedgerState = {
+      ...emptySyncLedger(ACCOUNT),
+      writer: writerB,
+      includeCredentials: false,
+      policyAccepted: true,
+      datasetSalt: session.salt,
+      acceptedDigest: headB1.payloadDigest,
+      acceptedClock: { [writerA]: 1, [writerB]: 1 },
+      knownHeads: [headB1],
+    };
+    const ctxB: SyncEngineContext = { ...baseCtx, writer: writerB };
+    const syncB = await syncNow(ctxB, ledgerB);
+    expect(syncB.status).toBe("accepted_remote_clock");
+    expect(provider.writes).toBe(writesBeforeA);
+    if (syncB.status === "accepted_remote_clock") {
+      expect(syncB.ledger.acceptedClock).toEqual({
+        [writerA]: 2,
+        [writerB]: 1,
+        [WRITER]: 1,
+      });
+      expect((await syncNow(ctxB, syncB.ledger)).status).toBe("up_to_date");
+      expect(provider.writes).toBe(writesBeforeA);
+    }
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+test("sync engine: ready resolution clears on remote/local drift without looping, survives offline, atomically clears on upload recovery, and joins divergent first-join", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  try {
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "system");
+    await Storage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify([]));
+    await Storage.setItem(MODELS_STORAGE_KEY, JSON.stringify([]));
+    await loadModelsState();
+    await presetsStore.load();
+    await ocrChannels.load();
+
+    const ctx: SyncEngineContext = {
+      account: ACCOUNT,
+      writer: WRITER,
+      sessionHandle: session.handle,
+      provider,
+      registry,
+      reader: { getItem: (k: string) => Storage.getItem(k) },
+      now: () => 1700000000000,
+    };
+    const baseCfg = await readConfiguration(ctx.reader, registry);
+    expect(baseCfg.ok).toBe(true);
+    if (!baseCfg.ok) return;
+
+    const writerA = crypto.randomUUID();
+    const writerB = crypto.randomUUID();
+    const writerD = crypto.randomUUID();
+
+    const sealFile = async (
+      fileId: string,
+      version: string,
+      writer: string,
+      clock: Record<string, number>,
+      language: "system" | "en" | "zh-CN",
+    ) => {
+      const cfg = JSON.parse(JSON.stringify(baseCfg.value)) as typeof baseCfg.value;
+      cfg.general.language = language;
+      const head: SyncHead = {
+        version: 1,
+        writer,
+        clock,
+        includeCredentials: false,
+        payload: { configuration: cfg },
+      };
+      const bytes = new TextEncoder().encode(
+        await sealSync(
+          session.handle,
+          ACCOUNT,
+          fileId,
+          new TextEncoder().encode(encodeSyncHead(head)),
+        ),
+      );
+      provider.files.set(fileId, { version, bytes });
+      return { ...summarizeSyncHead(fileId, head), version };
+    };
+
+    // 1. Divergent first_use_existing with older dominated head: only frontier heads eligible;
+    // picking remote matching local skips restore and joins concurrent clocks cleanly.
+    const oldHead = await sealFile("old-a", "1", writerA, { [writerA]: 1 }, "zh-CN");
+    const forkB = await sealFile("fork-b", "1", writerB, { [writerA]: 1, [writerB]: 1 }, "system");
+    await sealFile("fork-d", "1", writerD, { [writerA]: 1, [writerD]: 1 }, "en");
+
+    const initialLedger: SyncLedgerState = {
+      ...newLedger(),
+      datasetSalt: session.salt,
+      includeCredentials: false,
+      policyAccepted: true,
+    };
+    const firstJoin = await syncNow(ctx, initialLedger);
+    expect(firstJoin.status).toBe("first_use_existing");
+    if (firstJoin.status !== "first_use_existing") return;
+    expect(firstJoin.heads.map((h) => h.fileId).sort()).toEqual(["fork-b", "fork-d"]);
+    expect(firstJoin.reviewed).toHaveLength(3);
+
+    // Dominated head cannot be staged; staging requires valid frontier candidate.
+    const dominatedAttempt = await stageSyncReplacement({
+      context: ctx,
+      ledger: firstJoin.ledger,
+      reviewed: firstJoin.reviewed,
+      chosenFileId: oldHead.fileId,
+      decisionKind: "first_use_existing",
+      localDigest: firstJoin.localDigest,
+      consentConfirmed: true,
+    });
+    expect(dominatedAttempt.status).toBe("paused");
+
+    // Choosing matching divergent remote head via resolveSyncConflict skips restore and joins clocks!
+    const joinedMatch = await resolveSyncConflict(
+      ctx,
+      firstJoin.ledger,
+      firstJoin.reviewed,
+      forkB.fileId,
+    );
+    expect(joinedMatch.status).toBe("up_to_date");
+    if (joinedMatch.status !== "up_to_date") return;
+    expect(joinedMatch.ledger.acceptedClock).toEqual({
+      [writerA]: 1,
+      [writerB]: 1,
+      [writerD]: 1,
+      [WRITER]: 1,
+    });
+
+    // 2. Single-successor stage_remote -> cancel before restart leaves ledger clean and resolution undefined.
+    await sealFile(
+      "fork-b",
+      "2",
+      writerB,
+      { [writerA]: 1, [writerB]: 2, [writerD]: 1, [WRITER]: 1 },
+      "en",
+    );
+    const review2 = await syncNow(ctx, joinedMatch.ledger);
+    expect(review2.status).toBe("review_required");
+    if (review2.status !== "review_required") return;
+    expect(review2.decision.kind).toBe("stage_remote");
+    const cancelCandidate = await stageSyncReplacement({
+      context: ctx,
+      ledger: review2.ledger,
+      reviewed: review2.reviewed,
+      chosenFileId: "fork-b",
+      decisionKind: "stage_remote",
+      localDigest: review2.localDigest,
+      consentConfirmed: true,
+    });
+    expect(cancelCandidate.status).toBe("staged");
+    if (cancelCandidate.status !== "staged") return;
+    expect(cancelCandidate.ledger.pendingTransfer?.resolution).toBeUndefined();
+    const cancelled = await cancelSyncReplacement(cancelCandidate.ledger);
+    expect(cancelled.cancelled).toBe(true);
+    expect(cancelled.ledger.pendingTransfer).toBeNull();
+
+    // 3. Stage & commit conflict, go offline (preserve ready), then remote drifts (clear ready without loop, preserve local config).
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "zh-CN");
+    const conflict3 = await syncNow(ctx, cancelled.ledger);
+    expect(conflict3.status).toBe("review_required");
+    if (conflict3.status !== "review_required") return;
+    expect(conflict3.decision.kind).toBe("conflict");
+    const staged3 = await stageSyncReplacement({
+      context: ctx,
+      ledger: conflict3.ledger,
+      reviewed: conflict3.reviewed,
+      chosenFileId: "fork-b",
+      decisionKind: "conflict",
+      localDigest: conflict3.localDigest,
+      consentConfirmed: true,
+    });
+    expect(staged3.status).toBe("staged");
+    if (staged3.status !== "staged") return;
+    await applyPreparedConfigurationReplacement();
+    const confirmed3 = await confirmSyncReplacement(ctx, staged3.ledger);
+    expect(confirmed3.status).toBe("committed");
+    expect(confirmed3.ledger.pendingTransfer?.resolution).toBe("ready");
+
+    // Offline read must preserve pendingTransfer.resolution === "ready".
+    const originalListFiles = provider.listFiles.bind(provider);
+    provider.listFiles = async () => {
+      throw new SyncProviderError("read_failed");
+    };
+    const offlinePause = await syncNow(ctx, confirmed3.ledger);
+    expect(offlinePause.status).toBe("paused");
+    if (offlinePause.status === "paused") {
+      expect(offlinePause.ledger.pendingTransfer?.resolution).toBe("ready");
+    }
+    provider.listFiles = originalListFiles;
+
+    // Remote changes while restarted: syncNow clears stale ready intent, preserves applied "en", returns fresh review.
+    await sealFile(
+      "fork-d",
+      "2",
+      writerD,
+      { [writerA]: 1, [writerB]: 2, [writerD]: 2, [WRITER]: 1 },
+      "system",
+    );
+    const afterRemoteDrift = await syncNow(ctx, confirmed3.ledger);
+    expect(afterRemoteDrift.status).toBe("review_required");
+    if (afterRemoteDrift.status !== "review_required") return;
+    expect(afterRemoteDrift.ledger.pendingTransfer).toBeNull();
+    expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBe("en");
+
+    // 4. Local edit during "ready" also clears stale ready intent cleanly without looping.
+    const stagedLocalChange = await stageSyncReplacement({
+      context: ctx,
+      ledger: afterRemoteDrift.ledger,
+      reviewed: afterRemoteDrift.reviewed,
+      chosenFileId: "fork-d",
+      decisionKind: afterRemoteDrift.decision.kind === "conflict" ? "conflict" : "stage_remote",
+      localDigest: afterRemoteDrift.localDigest,
+      consentConfirmed: true,
+    });
+    expect(stagedLocalChange.status).toBe("staged");
+    if (stagedLocalChange.status !== "staged") return;
+    await applyPreparedConfigurationReplacement();
+    const readyForLocalDrift = await confirmSyncReplacement(ctx, stagedLocalChange.ledger);
+    expect(readyForLocalDrift.status).toBe("committed");
+
+    if (readyForLocalDrift.ledger.pendingTransfer?.resolution === "ready") {
+      await Storage.setItem(LANGUAGE_STORAGE_KEY, "zh-CN");
+      const afterLocalDrift = await syncNow(ctx, readyForLocalDrift.ledger);
+      expect(afterLocalDrift.status).toBe("review_required");
+      if (afterLocalDrift.status === "review_required") {
+        expect(afterLocalDrift.ledger.pendingTransfer).toBeNull();
+      }
+    }
+
+    // 5. recoverSyncUpload clears ready pendingTransfer atomically with uploadIntent in a single save.
+    const readyTx = crypto.randomUUID();
+    const forkBSummary = firstJoin.reviewed.find((head) => head.fileId === forkB.fileId)!;
+    const readyWithIntent: SyncLedgerState = {
+      ...joinedMatch.ledger,
+      acceptedClock: joinedMatch.ledger.acceptedClock,
+      pendingTransferId: readyTx,
+      pendingTransfer: {
+        transactionId: readyTx,
+        reviewed: [forkBSummary],
+        chosenFileId: forkB.fileId,
+        chosenVersion: forkB.version,
+        decisionKind: "conflict",
+        resolution: "ready",
+      },
+    };
+    const nextHeadClock = { ...joinedMatch.ledger.acceptedClock, [WRITER]: 2 };
+    const prep = await prepareSyncUpload(ctx, readyWithIntent, nextHeadClock);
+    expect(prep.ledger.uploadIntent).not.toBeNull();
+    expect(prep.ledger.pendingTransfer?.resolution).toBe("ready");
+    await sendPreparedSyncUpload(provider, prep.ledger);
+    const recovered = await recoverSyncUpload(ctx, prep.ledger);
+    expect(recovered.status).toBe("confirmed");
+    if (recovered.status === "confirmed") {
+      expect(recovered.ledger.uploadIntent).toBeNull();
+      expect(recovered.ledger.pendingTransfer).toBeNull();
+      expect(recovered.ledger.pendingTransferId).toBeNull();
+      const persisted = await loadSyncLedger(ACCOUNT);
+      expect(persisted?.pendingTransfer).toBeNull();
+      expect(persisted?.uploadIntent).toBeNull();
+    }
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});

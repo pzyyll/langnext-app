@@ -206,6 +206,28 @@ test("sync ledger: validates policyAccepted and credentialSummary invariants and
         credentialSummary: [{ owner: "", destination: "d", digest: "v" }],
       }),
     ).rejects.toMatchObject({ code: "ledger_invalid" });
+
+    for (const decisionKind of ["stage_remote", "conflict", "first_use_existing"] as const) {
+      const withKind: SyncLedgerState = {
+        ...withPolicyAndSummary,
+        pendingTransfer: {
+          ...withPolicyAndSummary.pendingTransfer!,
+          decisionKind,
+        },
+      };
+      await saveSyncLedger(ACCOUNT, withKind);
+      expect((await loadSyncLedger(ACCOUNT))?.pendingTransfer?.decisionKind).toBe(decisionKind);
+    }
+
+    await expect(
+      saveSyncLedger(ACCOUNT, {
+        ...withPolicyAndSummary,
+        pendingTransfer: {
+          ...withPolicyAndSummary.pendingTransfer!,
+          decisionKind: "other" as unknown as "conflict",
+        },
+      }),
+    ).rejects.toMatchObject({ code: "ledger_invalid" });
   } finally {
     await cleanup();
   }

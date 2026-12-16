@@ -50,11 +50,15 @@ export interface SyncLedgerState {
   credentialSummary?: SyncCredentialSummary | null;
 }
 
+export type SyncPendingDecisionKind = "stage_remote" | "conflict" | "first_use_existing";
+
 export interface SyncPendingTransfer {
   transactionId: string;
   reviewed: SyncHeadSummary[];
   chosenFileId: string;
   chosenVersion: string;
+  /** Validated decision kind carried from review through staging into resolution. */
+  decisionKind?: SyncPendingDecisionKind;
   /** Set for a reviewed conflict choice; `ready` means its staged receipt is applied. */
   resolution?: "conflict" | "ready";
 }
@@ -170,8 +174,19 @@ function isSummary(value: unknown): value is SyncHeadSummary {
 function isPendingTransfer(value: unknown): value is SyncPendingTransfer {
   if (!isRecord(value)) return false;
   const keys = ["transactionId", "reviewed", "chosenFileId", "chosenVersion"];
+  const hasDecisionKind = Object.hasOwn(value, "decisionKind");
   const hasResolution = Object.hasOwn(value, "resolution");
-  if (!exactKeys(value, hasResolution ? [...keys, "resolution"] : keys)) return false;
+  if (hasDecisionKind) keys.push("decisionKind");
+  if (hasResolution) keys.push("resolution");
+  if (!exactKeys(value, keys)) return false;
+  if (
+    hasDecisionKind &&
+    value.decisionKind !== "stage_remote" &&
+    value.decisionKind !== "conflict" &&
+    value.decisionKind !== "first_use_existing"
+  ) {
+    return false;
+  }
   if (hasResolution && value.resolution !== "conflict" && value.resolution !== "ready") {
     return false;
   }

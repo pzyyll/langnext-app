@@ -898,7 +898,7 @@ test("settings sync section: remote conflict winner across restart requires sepa
     await app.waitFor("id:settings-sync-credential-review");
     await app.press("id:settings-sync-accept-credential-review");
     await app.press("id:settings-sync-approve-credentials");
-    await app.waitUntil(() => writes === 1);
+    await app.waitUntil(() => writes === 1 && !app.shows("id:settings-sync-credential-review"));
 
     const finalLedger = await loadSyncLedger(account);
     expect(finalLedger?.pendingTransfer).toBeNull();
@@ -907,5 +907,213 @@ test("settings sync section: remote conflict winner across restart requires sepa
     await closeSession(sessionA.handle).catch(() => {});
     await clearSyncLedger(account);
     await removeSyncKey(account, sessionA.salt);
+  }
+});
+
+test("settings sync section: frontier-only choices hide dominated files, matching divergent first-join skips restore, and remote drift clears ready state", async () => {
+  const account = `sync-ui-t6-${crypto.randomUUID()}`;
+  const writerOld = crypto.randomUUID();
+  const writerFork1 = crypto.randomUUID();
+  const writerFork2 = crypto.randomUUID();
+  const writerDrift = crypto.randomUUID();
+  const registry = getIntegrationRegistry();
+  const defaults = await readConfiguration({ getItem: async () => null }, registry);
+  expect(defaults.ok).toBe(true);
+  if (!defaults.ok) return;
+
+  const disk: Record<string, string> = {
+    "settings.language": "en",
+    [SYNC_ACCOUNT_STORAGE_KEY]: account,
+    [PROVIDERS_STORAGE_KEY]: JSON.stringify([]),
+    [MODELS_STORAGE_KEY]: JSON.stringify([]),
+  };
+  const cfgBase = await readConfiguration({ getItem: async (k) => disk[k] ?? null }, registry);
+  expect(cfgBase.ok).toBe(true);
+  if (!cfgBase.ok) return;
+
+  const session = await createSyncSession("sync-pass-t6", { account, remember: true });
+  const seal = async (
+    fileId: string,
+    writer: string,
+    clock: Record<string, number>,
+    language: "system" | "en" | "zh-CN",
+  ) => {
+    const cfg = JSON.parse(JSON.stringify(cfgBase.value)) as typeof cfgBase.value;
+    cfg.general.language = language;
+    const head: SyncHead = {
+      version: 1,
+      writer,
+      clock,
+      includeCredentials: false,
+      payload: { configuration: cfg },
+    };
+    const sealed = await sealSync(
+      session.handle,
+      account,
+      fileId,
+      new TextEncoder().encode(encodeSyncHead(head)),
+    );
+    return { summary: summarizeSyncHead(fileId, head), bytes: sealed };
+  };
+
+  const oldHead = await seal("old-dominated", writerOld, { [writerOld]: 1 }, "system");
+  const fork1 = await seal("fork-match", writerFork1, { [writerOld]: 1, [writerFork1]: 1 }, "en");
+  const fork2 = await seal(
+    "fork-other",
+    writerFork2,
+    { [writerOld]: 1, [writerFork2]: 1 },
+    "zh-CN",
+  );
+
+  await clearSyncLedger(account);
+  const localWriter = crypto.randomUUID();
+  await saveSyncLedger(account, {
+    ...emptySyncLedger(account),
+    writer: localWriter,
+    datasetSalt: session.salt,
+    includeCredentials: false,
+    policyAccepted: true,
+  });
+
+  const files = new Map<string, { version: string; bytes: string }>([
+    ["old-dominated", { version: "1", bytes: oldHead.bytes }],
+    ["fork-match", { version: "1", bytes: fork1.bytes }],
+    ["fork-other", { version: "1", bytes: fork2.bytes }],
+  ]);
+  let writes = 0;
+
+  try {
+    const app = await open(APP_ENTRY, {
+      ...viewport,
+      storage: disk,
+      modules: {
+        nsh: {
+          "Storage.getItem": (key: string) => disk[key] ?? null,
+          "Storage.setItem": (key: string, value: string) => {
+            disk[key] = value;
+          },
+          "Storage.removeItem": (key: string) => {
+            delete disk[key];
+          },
+        },
+        "langnext-native": {
+          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "SecureStoreNative.protectedStoreAvailable": () => true,
+          "SecureStoreNative.googleRefreshToken": (requestedAccount: string) =>
+            requestedAccount === account ? "refresh-tok-t6" : null,
+        },
+      },
+      network: {
+        "POST https://oauth2.googleapis.com/token": {
+          status: 200,
+          body: { access_token: "at-t6", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+        },
+        "https://www.googleapis.com/drive/v3/files/generateIds*": () => ({
+          status: 200,
+          body: { ids: ["joined-file"] },
+        }),
+        "POST https://www.googleapis.com/upload/drive/v3/files*": (req) => {
+          writes += 1;
+          const part = (req.body ?? "").split("\r\n\r\n")[2] ?? "";
+          const endIdx = part.lastIndexOf("\r\n--");
+          const envelope = endIdx >= 0 ? part.slice(0, endIdx) : part;
+          files.set("joined-file", { version: "1", bytes: envelope });
+          return { status: 200, body: { id: "joined-file", version: "1" } };
+        },
+        "PATCH https://www.googleapis.com/upload/drive/v3/files/*": (req) => {
+          writes += 1;
+          files.set("joined-file", { version: "2", bytes: req.body ?? "" });
+          return { status: 200, body: { id: "joined-file", version: "2" } };
+        },
+        "https://www.googleapis.com/drive/v3/files*": (req) => {
+          for (const [id, file] of files) {
+            if (req.url.includes(`/drive/v3/files/${id}`) && req.url.includes("alt=media")) {
+              return { status: 200, body: file.bytes };
+            }
+            if (req.url.includes(`/drive/v3/files/${id}`)) {
+              return {
+                status: 200,
+                body: {
+                  id,
+                  version: file.version,
+                  size: file.bytes.length,
+                  appProperties: { langnextProtocol: "config-v1" },
+                },
+              };
+            }
+          }
+          return {
+            status: 200,
+            body: {
+              files: [...files.entries()].map(([id, file]) => ({
+                id,
+                version: file.version,
+                size: file.bytes.length,
+                appProperties: { langnextProtocol: "config-v1" },
+              })),
+            },
+          };
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-sync");
+    await app.waitFor("id:settings-sync-password");
+    await app.type("id:settings-sync-password", "sync-pass-t6");
+    await app.press("id:settings-sync-submit-setup");
+
+    // Dominated file is filtered out of UI choices; only frontier forks are shown.
+    await app.waitFor("id:settings-sync-use-fork-match");
+    expect(app.shows("id:settings-sync-use-fork-other")).toBe(true);
+    expect(app.shows("id:settings-sync-use-old-dominated")).toBe(false);
+
+    // Accepting matching divergent remote choice skips restart and publishes joined clock once.
+    await app.press("id:settings-sync-accept-review");
+    await app.press("id:settings-sync-use-fork-match");
+    await app.waitUntil(() => writes === 1 && !app.shows("id:settings-sync-use-fork-match"));
+    const joined = await loadSyncLedger(account);
+    expect(joined?.acceptedClock).toEqual({
+      [writerOld]: 1,
+      [writerFork1]: 1,
+      [writerFork2]: 1,
+      [localWriter]: 1,
+    });
+    const decoded = await decodeSyncHead(
+      new TextDecoder().decode(
+        await openSync(session.handle, account, "joined-file", files.get("joined-file")!.bytes),
+      ),
+      registry,
+    );
+    expect(decoded.clock).toEqual(joined?.acceptedClock);
+
+    // Seed a "ready" pending transfer across restart while Drive advances further -> clears ready without loop.
+    const drift = await seal(
+      "fork-drift",
+      writerDrift,
+      { ...joined!.acceptedClock, [writerDrift]: 1 },
+      "zh-CN",
+    );
+    files.set("fork-drift", { version: "1", bytes: drift.bytes });
+    await saveSyncLedger(account, {
+      ...joined!,
+      pendingTransferId: "tx-ready-drift",
+      pendingTransfer: {
+        transactionId: "tx-ready-drift",
+        reviewed: [fork1.summary],
+        chosenFileId: "fork-match",
+        chosenVersion: "1",
+        decisionKind: "conflict",
+        resolution: "ready",
+      },
+    });
+    await app.press("id:settings-sync-now");
+    await app.waitFor("id:settings-sync-use-fork-drift");
+    expect((await loadSyncLedger(account))?.pendingTransfer).toBeNull();
+    expect(disk["settings.language"]).toBe("en");
+  } finally {
+    await closeSession(session.handle).catch(() => {});
+    await clearSyncLedger(account);
+    await removeSyncKey(account, session.salt);
   }
 });
