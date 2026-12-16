@@ -769,6 +769,18 @@ export function SyncSection(props: { compact: boolean }) {
                 {t("settings.sync.acceptReviewNote")}
               </Text>
             </If>
+            <Button
+              testID="settings-sync-cancel-review"
+              variant="ghost"
+              label={t("settings.sync.cancelReview")}
+              disabled={busy()}
+              onPress={() => {
+                result.set(null);
+                acceptReview.set(false);
+                notice.set("");
+                error.set("");
+              }}
+            />
           </View>
         </If>
         <If when={noticeText().length > 0}>
