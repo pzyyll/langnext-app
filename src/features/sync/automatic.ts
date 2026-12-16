@@ -2,7 +2,11 @@ import { Storage } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import { onConfigurationCommitted } from "../../framework/configuration-access";
 import { getIntegrationRegistry } from "../../framework/integrations";
-import { unlockSyncSession, closeSession } from "../../platform/configuration-crypto";
+import {
+  closeSession,
+  unlockSyncSession,
+  type SyncSession,
+} from "../../platform/configuration-crypto";
 import { refreshDrive } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
 import {
@@ -69,7 +73,7 @@ export async function confirmStartedSyncReplacement(): Promise<boolean> {
  * Starts one app-bound scheduler only for an opted-in, active account with a local ledger,
  * remembered sync key and no pending staged transfer. Startup recovery runs before this.
  */
-export async function startAutomaticSync(): Promise<boolean> {
+export async function startAutomaticSync(borrowedSession?: SyncSession): Promise<boolean> {
   if (activeScheduler !== null) return true;
   const enabled = await Storage.getItem(SYNC_AUTO_STORAGE_KEY);
   if (enabled !== "true") return false;
@@ -83,16 +87,21 @@ export async function startAutomaticSync(): Promise<boolean> {
   }
   if (ledger === null || ledger.writer === null || ledger.datasetSalt === null) return false;
   if (ledger.pendingTransferId !== null) return false;
-  let session;
-  try {
-    session = await unlockSyncSession({ salt: ledger.datasetSalt, account });
-  } catch {
-    return false;
+  const ownsSession = borrowedSession === undefined;
+  let session: SyncSession;
+  if (borrowedSession !== undefined) {
+    session = borrowedSession;
+  } else {
+    try {
+      session = await unlockSyncSession({ salt: ledger.datasetSalt, account });
+    } catch {
+      return false;
+    }
   }
   try {
     await refreshDrive(account);
   } catch {
-    await closeSession(session.handle).catch(() => {});
+    if (ownsSession) await closeSession(session.handle).catch(() => {});
     return false;
   }
   let currentLedger = ledger;
@@ -136,7 +145,7 @@ export async function startAutomaticSync(): Promise<boolean> {
   activeScheduler = scheduler;
   stopRuntime = () => {
     stopped = true;
-    void closeSession(session.handle).catch(() => {});
+    if (ownsSession) void closeSession(session.handle).catch(() => {});
   };
   stopQuitListener = Application.on("quit", () => {
     stopAutomaticSync();

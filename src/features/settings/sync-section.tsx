@@ -46,7 +46,7 @@ import {
   type SyncLedgerState,
 } from "../sync/ledger";
 import { SyncProviderError, type SyncProvider } from "../sync/provider";
-import { stopAutomaticSync } from "../sync/automatic";
+import { startAutomaticSync, stopAutomaticSync } from "../sync/automatic";
 import { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY } from "../sync/preferences";
 
 export { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY };
@@ -282,6 +282,43 @@ export function SyncSection(props: { compact: boolean }) {
       }
     } catch (caught) {
       error.set(errorCode(caught));
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const changeAutoSync = async (checked: boolean) => {
+    if (busy()) return;
+    const ledgerValue = ledger();
+    const sessionValue = session();
+    if (
+      checked &&
+      (ledgerValue === null || sessionValue === null || ledgerValue.acceptedDigest === null)
+    ) {
+      error.set("auto_sync_unavailable");
+      return;
+    }
+    busy.set(true);
+    error.set("");
+    try {
+      if (checked) {
+        await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "true");
+        const started = await startAutomaticSync(sessionValue!);
+        if (!started) {
+          autoSync.set(false);
+          await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "false").catch(() => {});
+          error.set("auto_sync_unavailable");
+          return;
+        }
+        autoSync.set(true);
+      } else {
+        stopAutomaticSync();
+        await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "false");
+        autoSync.set(false);
+      }
+    } catch {
+      if (!checked) autoSync.set(true);
+      error.set("auto_sync_failed");
     } finally {
       busy.set(false);
     }
@@ -629,6 +666,8 @@ export function SyncSection(props: { compact: boolean }) {
     if (code === "stale_review") return t("settings.sync.errors.staleReview");
     if (code === "consent_required") return t("settings.sync.errors.consentRequired");
     if (code === "pending_transfer") return t("settings.sync.errors.pendingTransfer");
+    if (code === "auto_sync_unavailable") return t("settings.sync.errors.autoSyncUnavailable");
+    if (code === "auto_sync_failed") return t("settings.sync.errors.autoSyncFailed");
     if (code === "mixed_salts") return t("settings.sync.errors.mixedSalts");
     return t("settings.sync.errors.failed");
   };
@@ -854,10 +893,8 @@ export function SyncSection(props: { compact: boolean }) {
               testID="settings-sync-auto"
               label={t("settings.sync.autoSync")}
               checked={autoSync()}
-              onChange={(checked: boolean) => {
-                autoSync.set(checked);
-                void Storage.setItem(SYNC_AUTO_STORAGE_KEY, checked ? "true" : "false");
-              }}
+              disabled={busy()}
+              onChange={(checked: boolean) => void changeAutoSync(checked)}
             />
             <Text class="text-xs text-muted-foreground">{t("settings.sync.autoSyncNote")}</Text>
             <View class="flex-row flex-wrap gap-2">

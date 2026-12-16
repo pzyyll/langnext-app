@@ -250,6 +250,8 @@ settings:
       staleReview: The reviewed versions changed. Compare them again.
       consentRequired: Confirm the consequences of this version before using it.
       pendingTransfer: Finish or cancel the pending configuration transfer before disconnecting.
+      autoSyncUnavailable: Keep the account unlocked and send a configuration once before enabling automatic sync.
+      autoSyncFailed: The automatic sync preference could not be saved. Check available storage and try again.
       mixedSalts: Data from multiple sync datasets was found.
       failed: Could not complete sync. Check the connection and try again.
   capabilities:

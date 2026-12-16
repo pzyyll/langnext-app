@@ -250,6 +250,8 @@ settings:
       staleReview: 审查的版本已变化。请重新比较。
       consentRequired: 使用此版本前，请先确认其影响。
       pendingTransfer: 断开连接前，请先完成或取消待处理的配置传输。
+      autoSyncUnavailable: 请保持账户解锁并先发送一次配置，再启用自动同步。
+      autoSyncFailed: 无法保存自动同步偏好设置。请检查可用存储后重试。
       mixedSalts: 发现多个同步数据集的数据。
       failed: 无法完成同步。请检查连接并重试。
   capabilities:
