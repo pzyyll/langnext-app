@@ -6,12 +6,14 @@ import {
   QUICK_HISTORY_MAX_BYTES,
   QUICK_HISTORY_RETENTION,
   QuickHistoryReadError,
+  readAllQuickHistory,
   readQuickHistory,
 } from "../../../src/features/quick-translate/history";
 
 interface NativeDouble {
   record: (id: string, sourceText: string | null, result: HistoryResult) => Promise<void>;
   readMany: (ids: string[]) => Promise<HistorySnapshot[]>;
+  listRecent: () => Promise<{ id: string; preview: string }[]>;
 }
 
 function nativeDouble(): NativeDouble {
@@ -212,6 +214,35 @@ test("quick history: rejects missing, malformed and oversized native selections 
     }
     expect(caught instanceof QuickHistoryReadError).toBe(true);
   } finally {
+    native.readMany = originalReadMany;
+  }
+});
+
+test("quick history: reads every retained action for an all-history backup", async () => {
+  const native = nativeDouble();
+  const originalList = native.listRecent;
+  const originalReadMany = native.readMany;
+  const requested: string[][] = [];
+  try {
+    native.listRecent = async () => [
+      { id: "newest", preview: "First" },
+      { id: "oldest", preview: "Second" },
+    ];
+    native.readMany = async (ids) => {
+      requested.push(ids);
+      return ids.map((id) => validSnapshot(id));
+    };
+    const all = await readAllQuickHistory();
+    expect(requested).toEqual([["newest", "oldest"]]);
+    expect(all.map((item) => item.id)).toEqual(["newest", "oldest"]);
+
+    native.listRecent = async () => [];
+    native.readMany = async () => {
+      throw new Error("empty history must not call readMany");
+    };
+    expect(await readAllQuickHistory()).toEqual([]);
+  } finally {
+    native.listRecent = originalList;
     native.readMany = originalReadMany;
   }
 });

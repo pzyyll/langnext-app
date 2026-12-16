@@ -184,3 +184,10 @@ export async function readQuickHistory(ids: readonly string[]): Promise<HistoryS
   }
   return snapshots;
 }
+
+/** Reads every retained local action in newest-first order for an all-history backup. */
+export async function readAllQuickHistory(): Promise<HistorySnapshot[]> {
+  const summaries = await listRecentHistory();
+  if (summaries.length === 0) return [];
+  return readQuickHistory(summaries.map((summary) => summary.id));
+}

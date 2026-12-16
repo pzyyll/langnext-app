@@ -46,8 +46,8 @@ test("settings sync section: opens from the rail and shows scope plus the unconf
   const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-page");
-  expect(app.shows("id:settings-nav-sync")).toBe(true);
-  await app.press("id:settings-nav-sync");
+  expect(app.shows("id:settings-nav-backup")).toBe(true);
+  await app.press("id:settings-nav-backup");
   await app.waitFor("id:settings-sync-card");
   expect(app.shows("id:settings-sync-connect")).toBe(true);
   expect(app.shows("id:settings-sync-unconfigured")).toBe(true);
@@ -77,7 +77,7 @@ test("settings sync section: a stored locked account shows masked identity, devi
     });
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-sync");
+    await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-sync-account");
     const text = app.texts().join(" ");
     expect(text).toContain(`••••${account.slice(-4)}`);
@@ -254,7 +254,7 @@ test("settings sync section: declining a key-enabled dataset policy after unlock
     });
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-sync");
+    await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-sync-password");
     await app.press("id:settings-sync-remember");
     await app.type("id:settings-sync-password", "sync-pass-b");
@@ -435,7 +435,7 @@ test("settings sync section: existing unconfirmed profile requires policy consen
     });
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-sync");
+    await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-sync-password");
 
     // 1. Mismatch between unconfirmed profile (false) and remote head (true) pauses with policyChanged, no secret reads.
@@ -595,7 +595,7 @@ test("settings sync section: create first copy with keys enabled requires owner 
     });
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-sync");
+    await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-sync-include-credentials");
 
     await app.press("id:settings-sync-include-credentials");
@@ -878,7 +878,7 @@ test("settings sync section: remote conflict winner across restart requires sepa
     });
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-sync");
+    await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-sync-password");
     await app.type("id:settings-sync-password", "sync-pass-conflict");
     await app.press("id:settings-sync-submit-setup");
@@ -1062,7 +1062,7 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
     });
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-sync");
+    await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-sync-password");
     await app.type("id:settings-sync-password", "sync-pass-t6");
     await app.press("id:settings-sync-submit-setup");
@@ -1256,7 +1256,7 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
     });
     await app1.press("id:nav-settings");
     await app1.waitFor("id:settings-page");
-    await app1.press("id:settings-nav-sync");
+    await app1.press("id:settings-nav-backup");
     await app1.waitFor("id:settings-sync-password");
     await app1.type("id:settings-sync-password", "sync-pass-t8-a");
     await app1.press("id:settings-sync-submit-setup");
@@ -1345,7 +1345,7 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
     });
     await app2.press("id:nav-settings");
     await app2.waitFor("id:settings-page");
-    await app2.press("id:settings-nav-sync");
+    await app2.press("id:settings-nav-backup");
     await app2.waitFor("id:settings-sync-password");
     expect(accountBListCalls).toBe(0);
     await app2.type("id:settings-sync-password", "sync-pass-t8-b");

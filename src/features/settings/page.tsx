@@ -24,16 +24,9 @@ import { ShortcutsSection } from "./shortcuts-section";
 import type { TranslationShortcutSettings } from "./shortcuts";
 import { selectSilentLaunch, silentLaunch, silentLaunchError } from "./silent-launch";
 import { selectTransparency, transparency, transparencyError } from "./transparency";
-import { SyncSection } from "./sync-section";
-import { TransferSection } from "./transfer-section";
+import { BackupSection } from "./backup-section";
 
-export type SettingsSection =
-  | "general"
-  | "appearance"
-  | "shortcuts"
-  | "quick-translate"
-  | "transfer"
-  | "sync";
+export type SettingsSection = "general" | "appearance" | "shortcuts" | "quick-translate" | "backup";
 
 interface SettingsSectionEntry {
   id: SettingsSection;
@@ -45,8 +38,7 @@ const SETTINGS_SECTIONS: readonly SettingsSectionEntry[] = [
   { id: "appearance", labelKey: "settings.sections.appearance" },
   { id: "shortcuts", labelKey: "settings.sections.shortcuts" },
   { id: "quick-translate", labelKey: "settings.sections.quickTranslate" },
-  { id: "transfer", labelKey: "settings.sections.transfer" },
-  { id: "sync", labelKey: "settings.sections.sync" },
+  { id: "backup", labelKey: "settings.sections.backup" },
 ];
 
 function sectionLabelKey(section: SettingsSection): TranslationKey {
@@ -353,11 +345,8 @@ export function SettingsPage(props: {
               <If when={selectedSection() === "quick-translate"}>
                 <QuickTranslateSection compact={compact()} platformOs={currentOs()} />
               </If>
-              <If when={selectedSection() === "transfer"}>
-                <TransferSection compact={compact()} />
-              </If>
-              <If when={selectedSection() === "sync"}>
-                <SyncSection compact={compact()} />
+              <If when={selectedSection() === "backup"}>
+                <BackupSection compact={compact()} />
               </If>
             </View>
           </Scroll>

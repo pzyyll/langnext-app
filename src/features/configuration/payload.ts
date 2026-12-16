@@ -1,4 +1,5 @@
 import { ConfigurationJsonNative } from "langnext-native";
+import type { HistorySnapshot } from "langnext-native";
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
 import type { LanguageId } from "../../framework/languages";
 import type { ProviderChannel } from "../../modules/ai/contracts/channel";
@@ -46,6 +47,8 @@ import { readGeneralSettings } from "./general";
 import { readTranslationPreferences } from "./translation";
 import type { ConfigurationV1 } from "./snapshot";
 import { parsePortableCredentials, type PortableCredential } from "./credentials";
+import { QUICK_HISTORY_MAX_BYTES } from "../quick-translate/history";
+import { validateQuickHistorySnapshots } from "../quick-translate/history-transfer";
 
 /** Which container holds the configuration object. The container is chosen by the command. */
 export type ConfigurationPayloadMode = "plain" | "encrypted";
@@ -55,6 +58,8 @@ export interface ConfigurationPayload {
   configuration: ConfigurationV1;
   /** Present only in an explicitly encrypted document. Validated by the credential seam. */
   credentials?: PortableCredential[];
+  /** Complete retained Quick Translate history, present only in an encrypted backup. */
+  history?: HistorySnapshot[];
 }
 
 export type ConfigurationPayloadResult = ConfigurationResult<ConfigurationPayload>;
@@ -353,6 +358,7 @@ export async function validateConfiguration(
 export function encodePayload(
   configuration: ConfigurationV1,
   credentials?: PortableCredential[],
+  history?: readonly HistorySnapshot[],
 ): string {
   const payload: Record<string, unknown> = {
     format: "langnext.config",
@@ -360,6 +366,7 @@ export function encodePayload(
     configuration,
   };
   if (credentials !== undefined) payload.credentials = credentials;
+  if (history !== undefined && history.length > 0) payload.history = history;
   return `${JSON.stringify(payload, null, 2)}\n`;
 }
 
@@ -368,6 +375,7 @@ export async function decodePayload(
   text: string,
   mode: ConfigurationPayloadMode,
   registry: IntegrationRegistry,
+  options: { allowHistory?: boolean } = {},
 ): Promise<ConfigurationPayloadResult> {
   try {
     ConfigurationJsonNative.validateStrictJson(text);
@@ -390,17 +398,21 @@ export async function decodePayload(
     );
   }
   const encrypted = mode === "encrypted";
-  if (!encrypted && Object.prototype.hasOwnProperty.call(parsed, "credentials")) {
-    return configurationFailure("snapshot", "malformed");
-  }
-  const keys = Object.keys(parsed).sort().join(",");
-  if (
-    keys !== "configuration,format,version" &&
-    !(encrypted && keys === "configuration,credentials,format,version")
-  ) {
-    return configurationFailure("snapshot", "malformed");
-  }
   const hasCredentials = Object.prototype.hasOwnProperty.call(parsed, "credentials");
+  const hasHistory = Object.prototype.hasOwnProperty.call(parsed, "history");
+  if (!encrypted && hasCredentials) {
+    return configurationFailure("snapshot", "malformed");
+  }
+  if (hasHistory && (!encrypted || options.allowHistory !== true)) {
+    return configurationFailure("snapshot", "malformed");
+  }
+  const allowedKeys = ["configuration", "format", "version"];
+  if (hasCredentials) allowedKeys.push("credentials");
+  if (hasHistory) allowedKeys.push("history");
+  const keys = Object.keys(parsed).sort().join(",");
+  if (keys !== allowedKeys.sort().join(",")) {
+    return configurationFailure("snapshot", "malformed");
+  }
   if (hasCredentials && !Array.isArray(parsed.credentials)) {
     return configurationFailure("snapshot", "malformed");
   }
@@ -412,11 +424,24 @@ export async function decodePayload(
     if (!checked.ok) return checked;
     credentials = checked.value;
   }
+  let history: HistorySnapshot[] | undefined;
+  if (hasHistory) {
+    try {
+      const checked = validateQuickHistorySnapshots(parsed.history);
+      if (new TextEncoder().encode(JSON.stringify(checked)).byteLength > QUICK_HISTORY_MAX_BYTES) {
+        return configurationFailure("snapshot", "malformed");
+      }
+      history = checked;
+    } catch {
+      return configurationFailure("snapshot", "malformed");
+    }
+  }
   return {
     ok: true,
     value: {
       configuration: configuration.value,
       ...(credentials === undefined ? {} : { credentials }),
+      ...(history === undefined ? {} : { history }),
     },
   };
 }

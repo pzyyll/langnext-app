@@ -1178,17 +1178,20 @@ test("final validation: tray minimize never applies prepared import, undo works 
     const app1 = await open("../App.tsx", { ...viewport, storage: baseStorage, modules });
     await app1.press("id:nav-settings");
     await app1.waitFor("id:settings-page");
-    await app1.press("id:settings-nav-transfer");
-    await app1.waitFor("id:settings-transfer-import-config");
-    await app1.press("id:settings-transfer-import-config");
-    await app1.type("id:settings-transfer-import-password", "final-val-pw");
-    await app1.press("id:settings-transfer-import-choose");
-    await app1.waitFor("id:settings-transfer-credential-consent");
+    await app1.press("id:settings-nav-backup");
+    await app1.waitFor("id:settings-backup-import");
+    await app1.press("id:settings-backup-include-credentials");
+    await app1.press("id:settings-backup-import");
+    await app1.press("id:settings-backup-import-choose");
+    await app1.waitFor("id:settings-backup-import-password");
+    await app1.type("id:settings-backup-import-password", "final-val-pw");
+    await app1.press("id:settings-backup-import-preview");
+    await app1.waitFor("id:settings-backup-import-credential-consent");
     expect(app1.texts().join(" ")).not.toContain(secretOld);
     expect(app1.texts().join(" ")).not.toContain(secretNew);
-    await app1.press("id:settings-transfer-credential-consent");
-    await app1.press("id:settings-transfer-import-confirm");
-    await app1.waitFor("id:settings-transfer-pending");
+    await app1.press("id:settings-backup-import-credential-consent");
+    await app1.press("id:settings-backup-import-confirm");
+    await app1.waitFor("id:settings-backup-pending");
 
     const main1 = app1.window("main");
     await main1.pressClose();
@@ -1209,12 +1212,12 @@ test("final validation: tray minimize never applies prepared import, undo works 
     // 3. Stage Undo in Transfer Settings, full relaunch -> restores zh-CN + original secret + keeps history intact.
     await app2.press("id:nav-settings");
     await app2.waitFor("id:settings-page");
-    await app2.press("id:settings-nav-transfer");
-    await app2.waitFor("id:settings-transfer-undo");
-    await app2.press("id:settings-transfer-undo");
-    await app2.waitFor("id:settings-transfer-undo-confirm");
-    await app2.press("id:settings-transfer-undo-confirm");
-    await app2.waitFor("id:settings-transfer-pending");
+    await app2.press("id:settings-nav-backup");
+    await app2.waitFor("id:settings-backup-undo");
+    await app2.press("id:settings-backup-undo");
+    await app2.waitFor("id:settings-backup-undo-confirm");
+    await app2.press("id:settings-backup-undo-confirm");
+    await app2.waitFor("id:settings-backup-pending");
 
     const app3 = await open("../App.tsx", { ...viewport, storage: app2.storage(), modules });
     await app3.waitFor("id:document-translation-page");

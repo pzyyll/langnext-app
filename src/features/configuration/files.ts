@@ -1,4 +1,5 @@
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
+import type { HistorySnapshot } from "langnext-native";
 import {
   CONFIGURATION_FILE_ENCODED_LIMIT,
   CONFIGURATION_FILE_PLAINTEXT_LIMIT,
@@ -15,6 +16,8 @@ import {
 import { readConfigurationForExport } from "./credentials";
 import { decodePayload, encodePayload, type ConfigurationPayload } from "./payload";
 import type { ConfigurationReader } from "./result";
+import { readAllQuickHistory } from "../quick-translate/history";
+import { validateQuickHistorySnapshots } from "../quick-translate/history-transfer";
 
 export type ConfigurationFileErrorCode =
   | "cancelled"
@@ -89,6 +92,10 @@ export interface ExportConfigurationOptions {
   registry: IntegrationRegistry;
   /** Explicit opt-in: credentials are read and included only when true, and then encryption is required. */
   includeCredentials: boolean;
+  /** Also package every retained Quick Translate action; combined backups are always encrypted. */
+  includeHistory?: boolean;
+  /** Private source for all history actions; defaults to the local Quick Translate history. */
+  readHistory?: () => Promise<readonly HistorySnapshot[]>;
   /** Supplying a non-empty password forces an encrypted `.langnext` export. */
   password?: string;
   suggestedName?: string;
@@ -109,7 +116,7 @@ export async function exportConfiguration(
 ): Promise<ExportedConfiguration> {
   const ports = options.ports ?? configurationFilePorts;
   if (
-    options.includeCredentials &&
+    (options.includeCredentials || options.includeHistory === true) &&
     (options.password === undefined || options.password.length === 0)
   ) {
     throw new ConfigurationFileError("password_required");
@@ -122,21 +129,34 @@ export async function exportConfiguration(
   if (!snapshot.ok) throw new ConfigurationFileError(snapshot.issue.code, snapshot.issue.section);
 
   const encrypted =
-    options.includeCredentials || (options.password !== undefined && options.password.length > 0);
+    options.includeCredentials ||
+    options.includeHistory === true ||
+    (options.password !== undefined && options.password.length > 0);
   const mode = encrypted ? ("encrypted" as const) : ("plain" as const);
+  let history: HistorySnapshot[] | undefined;
+  if (options.includeHistory === true) {
+    const readHistory = options.readHistory ?? readAllQuickHistory;
+    const entries = await readHistory();
+    history = entries.length === 0 ? undefined : validateQuickHistorySnapshots(entries);
+  }
   const text = encodePayload(
     snapshot.value.configuration,
     encrypted ? snapshot.value.credentials : undefined,
+    history,
   );
-  const validated = await decodePayload(text, mode, options.registry);
+  const validated = await decodePayload(text, mode, options.registry, { allowHistory: true });
   if (!validated.ok)
     throw new ConfigurationFileError(validated.issue.code, validated.issue.section);
 
   let bytes: Uint8Array;
   if (encrypted) {
+    const plaintext = encoder.encode(text);
+    if (plaintext.byteLength > CONFIGURATION_FILE_PLAINTEXT_LIMIT) {
+      throw new ConfigurationFileError("too_large");
+    }
     let sealed: string;
     try {
-      sealed = await sealFile("file", options.password!, encoder.encode(text));
+      sealed = await sealFile("file", options.password!, plaintext);
     } catch (error) {
       throw cryptoError(error);
     }
@@ -162,22 +182,27 @@ export interface InspectedConfiguration {
   payload: ConfigurationPayload;
 }
 
+export interface PickedConfigurationFile {
+  name: string;
+  bytes: Uint8Array;
+  /** `.langnext` is sealed; plain `.json` carries only portable configuration. */
+  encrypted: boolean;
+}
+
 /**
- * Picks one configuration file and inspects it without touching live stores. The extension
- * selects the expected decoder before any parsing; a sealed file is opened only with the
- * caller-selected password and is decoded only after authentication succeeds.
+ * Picks one configuration or backup file and validates only its name, container kind and
+ * bounded size. Bytes stay in memory until the caller supplies a password and inspects it.
  */
-export async function inspectFile(
-  options: InspectConfigurationOptions,
-): Promise<InspectedConfiguration> {
-  const ports = options.ports ?? configurationFilePorts;
+export async function pickConfigurationFile(
+  ports: ConfigurationFilePorts = configurationFilePorts,
+): Promise<PickedConfigurationFile> {
   const picked = await ports.pick("configuration");
   if (picked.status !== "read") throw readStatusError(picked.status);
   const name = picked.name ?? "";
   const bytes = asConfigurationBytes(picked.bytes);
   if (bytes === null) throw new ConfigurationFileError("failed");
   const lower = name.toLowerCase();
-  if (name.includes("/") || name.includes("\\")) {
+  if (name.length === 0 || name.includes("/") || name.includes("\\")) {
     throw new ConfigurationFileError("unsupported");
   }
   const encrypted = lower.endsWith(".langnext");
@@ -188,9 +213,37 @@ export async function inspectFile(
   ) {
     throw new ConfigurationFileError("too_large");
   }
-  const text = decodeUtf8(bytes);
-  if (!encrypted) {
-    const decoded = await decodePayload(text, "plain", options.registry);
+  return { name, bytes, encrypted };
+}
+
+/**
+ * Inspects a previously picked file without touching live stores. The extension selects the
+ * expected container; sealed backups open only with the caller-selected password and are
+ * decoded only after authentication succeeds.
+ */
+export async function inspectPickedConfigurationFile(options: {
+  source: PickedConfigurationFile;
+  registry: IntegrationRegistry;
+  password?: string;
+}): Promise<InspectedConfiguration> {
+  const { source } = options;
+  if (
+    source.name.length === 0 ||
+    source.name.includes("/") ||
+    source.name.includes("\\") ||
+    (!source.encrypted && !source.name.toLowerCase().endsWith(".json"))
+  ) {
+    throw new ConfigurationFileError("unsupported");
+  }
+  if (
+    source.bytes.byteLength >
+    (source.encrypted ? CONFIGURATION_FILE_ENCODED_LIMIT : CONFIGURATION_FILE_PLAINTEXT_LIMIT)
+  ) {
+    throw new ConfigurationFileError("too_large");
+  }
+  const text = decodeUtf8(source.bytes);
+  if (!source.encrypted) {
+    const decoded = await decodePayload(text, "plain", options.registry, { allowHistory: true });
     if (!decoded.ok) throw new ConfigurationFileError(decoded.issue.code, decoded.issue.section);
     return { format: "json", payload: decoded.value };
   }
@@ -203,7 +256,24 @@ export async function inspectFile(
   } catch (error) {
     throw cryptoError(error);
   }
-  const decoded = await decodePayload(decodeUtf8(plain), "encrypted", options.registry);
+  const decoded = await decodePayload(decodeUtf8(plain), "encrypted", options.registry, {
+    allowHistory: true,
+  });
   if (!decoded.ok) throw new ConfigurationFileError(decoded.issue.code, decoded.issue.section);
   return { format: "langnext", payload: decoded.value };
+}
+
+/**
+ * Picks one configuration or backup file and inspects it without touching live stores.
+ * Callers that show the chosen file before asking for its password use the two-step helpers.
+ */
+export async function inspectFile(
+  options: InspectConfigurationOptions,
+): Promise<InspectedConfiguration> {
+  const source = await pickConfigurationFile(options.ports);
+  return inspectPickedConfigurationFile({
+    source,
+    registry: options.registry,
+    password: options.password,
+  });
 }

@@ -1,4 +1,4 @@
-import { effect, signal, Storage, Text, View } from "nsh";
+import { effect, Image, signal, Storage, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { OAuthCallbackNative } from "langnext-native";
 import { Button } from "../../components/ui/button";
@@ -6,6 +6,7 @@ import { Card, SectionHeading } from "../../components/ui/card";
 import { CredentialInput } from "../../components/ui/credential-input";
 import { AppDialog } from "../../components/ui/dialog";
 import { Switch } from "../../components/ui/switch";
+import googleDriveIcon from "../../../assets/icons/google-drive.svg";
 import {
   acknowledgeConfigurationReview,
   configurationAccessState,
@@ -1018,7 +1019,7 @@ export function SyncSection(props: { compact: boolean }) {
       0
     ) {
       lines.push(
-        t("settings.transfer.credentialChanges", {
+        t("settings.backup.credentialChanges", {
           additions: credentialChanges.additions,
           replacements: credentialChanges.replacements,
           removals: credentialChanges.removals,
@@ -1080,10 +1081,32 @@ export function SyncSection(props: { compact: boolean }) {
   return (
     <>
       <Card testID="settings-sync-card" class={props.compact ? "gap-4 p-4" : "gap-5 p-6"}>
-        <SectionHeading title={t("settings.sync.title")} />
-        <Text testID="settings-sync-scope" class="text-sm text-muted-foreground">
-          {t("settings.sync.scopeNote")}
-        </Text>
+        <SectionHeading title={t("settings.sync.cardTitle")} />
+        <View class="flex-row items-center gap-3">
+          <View class="size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft">
+            <Image src={googleDriveIcon} accessibilityElementsHidden={true} class="size-7" />
+          </View>
+          <View class="min-w-0 flex-1 gap-0.5">
+            <Text class="text-sm font-medium text-card-foreground">
+              {t("settings.sync.provider")}
+            </Text>
+            <Text testID="settings-sync-scope" class="text-xs text-muted-foreground">
+              {t("settings.sync.scopeNote")}
+            </Text>
+          </View>
+          <If when={stage() === "ready"}>
+            <View class="flex-row items-center gap-1.5">
+              <View class="size-1.5 rounded-full bg-success" />
+              <Text class="text-xs text-muted-foreground">{t("settings.sync.connected")}</Text>
+            </View>
+          </If>
+          <If when={stage() === "disconnected"}>
+            <View class="flex-row items-center gap-1.5">
+              <View class="size-1.5 rounded-full bg-input" />
+              <Text class="text-xs text-muted-foreground">{t("settings.sync.disconnected")}</Text>
+            </View>
+          </If>
+        </View>
         <If when={!configured}>
           <Text testID="settings-sync-unconfigured" class="text-sm text-muted-foreground">
             {t("settings.sync.unconfigured")}
@@ -1231,7 +1254,7 @@ export function SyncSection(props: { compact: boolean }) {
           </View>
         </If>
         <If when={stage() === "ready"}>
-          <View class="gap-2">
+          <View class="gap-3 rounded-xl border border-border bg-surface-subtle p-4">
             <Text testID="settings-sync-last-confirmed" class="text-sm text-muted-foreground">
               {lastConfirmed()}
             </Text>

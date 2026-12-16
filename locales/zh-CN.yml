@@ -103,77 +103,79 @@ settings:
     ocr: OCR
     tts: 语音合成
     wordbook: 生词本
-    transfer: 传输
-    sync: Google 云端硬盘同步
-  transfer:
-    configurationTitle: 配置传输
-    configurationDescription: 导出或恢复可移植的设置。凭据默认不包含；如包含则必须加密。
-    restartNote: 配置更改将在下次启动时生效。
-    pendingLocal: 已准备在下次启动时应用的配置替换。它尚未更改当前正在使用的设置。
-    cancelPending: 取消待应用的替换
+    backup: 备份
+  backup:
+    dataTitle: 备份数据
+    includeCredentials: 包含 API 密钥 / 凭据
+    includeHistory: 包含快捷翻译历史
     exportConfiguration: 导出配置
     importConfiguration: 导入配置
+    pendingLocal: 配置更改将在下次启动时生效。
+    cancelPending: 取消待应用的替换
+    historyMerged: "快捷翻译历史已合并：新增 %{added}，相同 %{identical}，冲突 %{conflicts}，被替换 %{displaced}。"
+    undoAvailable: 上次配置更改已生效。
     undo: 撤销上次配置更改
     undoPreview: 撤销将恢复 %{count} 项受影响的设置。无关的修改会保留。
     confirmUndo: 确认撤销
+    cancel: 取消
     exportDialogTitle: 导出配置
     importDialogTitle: 导入配置
-    password: 密码
-    passwordPlaceholder: 密码
-    passwordNote: 请输入密码。加密导出始终使用此密码。
-    importPasswordNote: 请先输入文件密码，再选择配置文件。
-    includeCredentials: 在加密导出中包含凭据
-    cancel: 取消
-    export: 导出
-    chooseFile: 选择文件
-    confirm: 确认替换
+    exportSummaryTitle: 将导出
+    importSummaryTitle: 将导入
+    summaryConfig: 配置
+    summaryCredentials: API 密钥 / 凭据
+    summaryHistory: 快捷翻译历史（全部）
+    exportCredentialsWarning: 将包含 API 密钥与凭据。请妥善保管备份文件和密码。
+    exportPassword: 设置密码
+    importPassword: 备份密码
+    passwordPlaceholder: 输入备份密码
+    exportPasswordHint: 备份文件会使用此密码加密。
+    importPasswordHint: 用于解密加密备份。
+    importPasswordRequired: 请输入备份密码。
+    export: 导出配置
+    confirm: 确认导入
+    chooseFile: 选择备份文件
+    changeFile: 更换
+    fileHint: 支持 .langnext 和 .json
+    encryptedBackup: 加密备份
+    plainBackup: JSON 备份
+    previewFile: 预览导入内容
+    historyMissing: 备份中未包含快捷翻译历史。
     previewChanges: "此配置共有 %{count} 项有效更改"
     pendingCredentials: "确认后将绑定 %{count} 个凭据"
     credentialChanges: "凭据变更：新增 %{additions}，替换 %{replacements}，移除 %{removals}，缺失 %{missing}"
     credentialDestinations: "凭据目的地：%{destinations}"
     credentialConsent: "我同意这些凭据变更"
     confirmNote: 确认后只会写入一个密封的待应用日志记录，直到下次启动才会更改。
+    historyPreviewCounts: "快捷翻译历史：新增 %{added}，相同 %{identical}，冲突 %{conflicts}，被替换 %{displaced}"
+    conflictList: "同 ID 冲突（保留本地）：%{ids}"
+    displacedList: "将移除的最早本地记录：%{items}"
+    acceptConflicts: 跳过冲突的传入记录并保留本地记录
+    acceptDisplacement: 移除列出的最早本地记录以腾出空间
+    historyMergeNote: 快捷翻译历史会立即合并，且无法撤销。
     notice:
-      exportedJson: 已导出明文 JSON 配置文件。
-      exportedEncrypted: 已导出加密配置文件。
-      staged: 配置替换已准备好在下次启动时应用。
+      exported: 已导出配置备份。
       unchanged: 传入的配置已经生效。
+      cancelledPending: 已取消待应用的配置替换。
+      pendingUnavailable: 待应用的配置替换已被应用或取消。
       undone: 将在下次启动时恢复上一份配置。
       undoUnavailable: 没有可撤销的已提交配置更改。
-      cancelledPending: 已取消已准备的配置替换。
-      pendingUnavailable: 待应用的配置替换已被应用或取消。
+      historyFailed: 配置更改已准备在下次启动时生效，但快捷翻译历史未能导入。请重新导入以合并历史。
     error:
       passwordRequired: 请先输入密码。
-      stalePreview: 审核后有受影响的设置发生变化。请重新检查配置后再继续。
-      failed: 无法完成传输。请检查文件和可用存储后重试。
-    history:
-      title: 快捷翻译历史
-      description: 导出选中的快捷翻译记录，或合并一个加密的历史文件。历史仅保留在此设备，不属于配置。
-      localNote: 历史合并会立即生效且不可撤销，也不属于配置撤销的范围。
-      export: 导出历史
-      import: 合并历史
-      exportTitle: 导出快捷翻译历史
-      importTitle: 合并快捷翻译历史
-      selectionHint: 选择要包含的记录。只有已完成的记录会连同全部结果卡片一起导出。
-      selectionCount: "已选择 %{count} 条记录"
-      previewCounts: "新增 %{added}，相同 %{identical}，冲突 %{conflicts}，被替换 %{displaced}"
-      conflictList: "同 ID 冲突（保留本地）：%{ids}"
-      displacedList: "将移除的最早本地记录：%{items}"
-      acceptConflicts: 跳过冲突的传入记录并保留本地记录
-      acceptDisplacement: 移除列出的最早本地记录以腾出空间
-      notice:
-        exported: "已导出 %{count} 条快捷翻译记录。"
-        merged: "历史已合并：新增 %{added}，相同 %{identical}，冲突 %{conflicts}，被替换 %{displaced}。"
-      error:
-        selectAction: 请先至少选择一条记录。
-        conflictConsent: 合并前请确认同 ID 冲突的处理方式。
-        displacementConsent: 合并前请确认被移除的记录。
-        stale: 预览后历史已更改，请重新查看后再合并。
-        failed: 无法完成历史传输。请检查文件和可用存储后重试。
+      passwordIncorrect: 密码不正确或备份文件已损坏。
+      stalePreview: 审查后有受影响的设置发生变化。请重新检查配置后再继续。
+      conflictConsent: 合并前请确认同 ID 冲突的处理方式。
+      displacementConsent: 合并前请确认被移除的记录。
+      historyStale: 预览后历史已更改，请重新查看后再合并。
+      failed: 无法完成备份操作。请检查文件和可用存储后重试。
   sync:
-    title: Google 云端硬盘同步
-    scopeNote: 仅同步配置。快捷翻译历史仍仅在本地传输中处理。
-    unconfigured: 此版本未包含 Google 云端硬盘客户端 ID。本地传输仍可使用。
+    cardTitle: 云同步
+    provider: Google 云端硬盘
+    scopeNote: 仅同步配置，不包含快捷翻译历史。
+    connected: 已连接
+    disconnected: 未连接
+    unconfigured: 此版本未包含 Google 云端硬盘客户端 ID。本地备份仍可使用。
     loading: 正在加载同步状态…
     connect: 连接 Google 云端硬盘
     connecting: 连接中…

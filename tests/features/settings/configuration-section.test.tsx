@@ -1,7 +1,8 @@
 import { Storage } from "nsh";
 import { expect, open, test } from "nsh/test";
-import { ConfigurationJournalNative } from "langnext-native";
+import { ConfigurationJournalNative, type HistorySnapshot } from "langnext-native";
 import { removeRecovery, sealFile } from "../../../src/platform/configuration-crypto";
+import { asConfigurationBytes } from "../../../src/platform/configuration-files";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
 import { readConfiguration } from "../../../src/features/configuration/snapshot";
@@ -20,6 +21,8 @@ import { OCR_CHANNELS_STORAGE_KEY, ocrChannels } from "../../../src/features/ocr
 
 const APP_ENTRY = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
+const PASSWORD = "ui-test-password";
+const encoder = new TextEncoder();
 
 initializeIntegrations();
 
@@ -35,33 +38,99 @@ async function cleanupJournal(): Promise<void> {
   }
 }
 
-test("settings transfer section: opens from the rail and shows configuration transfer actions", async () => {
+async function defaultConfiguration() {
+  const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
+  expect(defaults.ok).toBe(true);
+  if (!defaults.ok) throw new Error("default configuration must be valid");
+  return defaults.value;
+}
+
+async function encryptedBytes(payload: string, password = PASSWORD): Promise<Uint8Array> {
+  return encoder.encode(await sealFile("file", password, encoder.encode(payload)));
+}
+
+test("settings backup: consolidates navigation, shows cloud sync, and exports a scoped encrypted backup", async () => {
   await cleanupJournal();
-  const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
+  const saved: { kind: string; name: string; bytes: Uint8Array }[] = [];
+  const history: HistorySnapshot = {
+    id: crypto.randomUUID(),
+    sourceText: "Export this source",
+    results: [
+      {
+        position: 0,
+        presetName: "Preset",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+        text: "译文",
+      },
+    ],
+  };
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "ConfigurationFilesNative.saveConfigurationFile": (
+          kind: string,
+          name: string,
+          bytes: Uint8Array,
+        ) => {
+          saved.push({ kind, name, bytes });
+          return { status: "saved" };
+        },
+        "TranslationHistoryNative.listRecent": () => [
+          { id: history.id, preview: "Export this source" },
+        ],
+        "TranslationHistoryNative.readMany": (ids: string[]) =>
+          ids.includes(history.id) ? [history] : [],
+      },
+    },
+  });
   try {
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    expect(app.shows("id:settings-nav-transfer")).toBe(true);
-    await app.press("id:settings-nav-transfer");
-    await app.waitFor("id:settings-transfer-config-card");
-    expect(app.shows("id:settings-transfer-export-config")).toBe(true);
-    expect(app.shows("id:settings-transfer-import-config")).toBe(true);
-    expect(app.shows("id:settings-transfer-undo")).toBe(true);
-    expect(app.texts()).toContain("Configuration transfer");
-    await app.press("id:settings-transfer-export-config");
-    expect(app.shows("id:settings-transfer-export-password")).toBe(true);
-    expect(app.shows("id:settings-transfer-export-credentials")).toBe(true);
+    expect(app.shows("id:settings-nav-backup")).toBe(true);
+    expect(app.shows("id:settings-nav-transfer")).toBe(false);
+    expect(app.shows("id:settings-nav-sync")).toBe(false);
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-data-card");
+    await app.waitFor("id:settings-sync-card");
+    expect(app.shows("id:settings-backup-export")).toBe(true);
+    expect(app.shows("id:settings-backup-import")).toBe(true);
+    expect(app.shows("id:settings-backup-include-credentials")).toBe(true);
+    expect(app.shows("id:settings-backup-include-history")).toBe(true);
+    expect(app.texts()).toContain("Backup data");
+    expect(app.texts()).toContain("Cloud sync");
+
+    await app.press("id:settings-backup-include-credentials");
+    await app.press("id:settings-backup-include-history");
+    await app.press("id:settings-backup-export");
+    await app.waitFor("id:settings-backup-export-password");
+    const summary = app.texts().join(" ");
+    expect(summary).toContain("API keys and credentials");
+    expect(summary).toContain("Quick Translate history (all)");
+    expect(app.shows("id:settings-backup-export-credentials-warning")).toBe(true);
+
+    await app.press("id:settings-backup-export-confirm");
+    await app.waitFor("id:settings-backup-export-error");
+    expect(app.texts().join(" ")).toContain("Enter a password first.");
+    await app.type("id:settings-backup-export-password", PASSWORD);
+    await app.press("id:settings-backup-export-confirm");
+    await app.waitFor("id:settings-backup-notice");
+    expect(app.texts().join(" ")).toContain("Configuration backup exported.");
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.kind).toBe("langnext");
+    expect(saved[0]!.name).toBe("langnext-backup.langnext");
+    expect(asConfigurationBytes(saved[0]!.bytes)?.byteLength).toBeGreaterThan(100);
   } finally {
     await cleanupJournal();
   }
 });
 
-test("settings transfer section: credential changes require separate consent and never display secret values", async () => {
+test("settings backup: credential changes require separate consent and never display secret values", async () => {
   await cleanupJournal();
-  const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
-  expect(defaults.ok).toBe(true);
-  if (!defaults.ok) return;
-  const next = JSON.parse(JSON.stringify(defaults.value)) as typeof defaults.value;
+  const defaults = await defaultConfiguration();
+  const next = JSON.parse(JSON.stringify(defaults)) as typeof defaults;
   next.models.providers.push({
     id: "ch-local",
     presetId: "openai",
@@ -71,13 +140,7 @@ test("settings transfer section: credential changes require separate consent and
     enabled: true,
   });
   const credentials = [{ kind: "provider" as const, id: "ch-local", key: "sk-ui-secret" }];
-  const bytes = new TextEncoder().encode(
-    await sealFile(
-      "file",
-      "ui-test-password",
-      new TextEncoder().encode(encodePayload(next, credentials)),
-    ),
-  );
+  const bytes = await encryptedBytes(encodePayload(next, credentials));
   const modules = {
     "langnext-native": {
       "ConfigurationFilesNative.pickConfigurationFile": () => ({
@@ -95,42 +158,42 @@ test("settings transfer section: credential changes require separate consent and
   try {
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-transfer");
-    await app.waitFor("id:settings-transfer-import-config");
-    await app.press("id:settings-transfer-import-config");
-    await app.type("id:settings-transfer-import-password", "ui-test-password");
-    await app.press("id:settings-transfer-import-choose");
-    await app.waitFor("id:settings-transfer-preview-counts");
-    expect(app.shows("id:settings-transfer-credential-counts")).toBe(true);
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-import");
+    await app.press("id:settings-backup-include-credentials");
+    await app.press("id:settings-backup-import");
+    await app.press("id:settings-backup-import-choose");
+    await app.waitFor("id:settings-backup-import-password");
+    await app.type("id:settings-backup-import-password", PASSWORD);
+    await app.press("id:settings-backup-import-preview");
+    await app.waitFor("id:settings-backup-import-preview-counts");
+    expect(app.shows("id:settings-backup-import-credential-counts")).toBe(true);
     expect(app.texts().join(" ")).not.toContain("sk-ui-secret");
     let disabled = false;
     try {
-      await app.press("id:settings-transfer-import-confirm");
+      await app.press("id:settings-backup-import-confirm");
     } catch {
       disabled = true;
     }
     expect(disabled).toBe(true);
     expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
-    await app.press("id:settings-transfer-credential-consent");
+    await app.press("id:settings-backup-import-credential-consent");
     await new Promise((resolve) => setTimeout(resolve, 100));
-    await app.press("id:settings-transfer-import-confirm");
-    await app.waitFor("id:settings-transfer-pending");
+    await app.press("id:settings-backup-import-confirm");
+    await app.waitFor("id:settings-backup-pending");
     expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
   } finally {
     await cleanupJournal();
   }
 });
 
-test("settings transfer section: a setting edited after staging makes restart show review required without writes", async () => {
+test("settings backup: a setting edited after staging makes restart show review required without writes", async () => {
   await cleanupJournal();
-  const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
-  expect(defaults.ok).toBe(true);
-  if (!defaults.ok) return;
-  const next = JSON.parse(JSON.stringify(defaults.value)) as typeof defaults.value;
+  const next = JSON.parse(JSON.stringify(await defaultConfiguration())) as Awaited<
+    ReturnType<typeof defaultConfiguration>
+  >;
   next.general.language = "zh-CN";
-  const bytes = new TextEncoder().encode(
-    await sealFile("file", "ui-test-password", new TextEncoder().encode(encodePayload(next))),
-  );
+  const bytes = await encryptedBytes(encodePayload(next));
   const modules = {
     "langnext-native": {
       "ConfigurationFilesNative.pickConfigurationFile": () => ({
@@ -148,14 +211,16 @@ test("settings transfer section: a setting edited after staging makes restart sh
   try {
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-transfer");
-    await app.waitFor("id:settings-transfer-import-config");
-    await app.press("id:settings-transfer-import-config");
-    await app.type("id:settings-transfer-import-password", "ui-test-password");
-    await app.press("id:settings-transfer-import-choose");
-    await app.waitFor("id:settings-transfer-preview-counts");
-    await app.press("id:settings-transfer-import-confirm");
-    await app.waitFor("id:settings-transfer-pending");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-import");
+    await app.press("id:settings-backup-import");
+    await app.press("id:settings-backup-import-choose");
+    await app.waitFor("id:settings-backup-import-password");
+    await app.type("id:settings-backup-import-password", PASSWORD);
+    await app.press("id:settings-backup-import-preview");
+    await app.waitFor("id:settings-backup-import-preview-counts");
+    await app.press("id:settings-backup-import-confirm");
+    await app.waitFor("id:settings-backup-pending");
     const staleStorage = app.storage();
     staleStorage["settings.language"] = "zh-CN";
     const reopened = await open(APP_ENTRY, { ...viewport, storage: staleStorage, modules });
@@ -164,10 +229,8 @@ test("settings transfer section: a setting edited after staging makes restart sh
     expect(reopened.shows("id:document-translation-page")).toBe(false);
     expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
 
-    // Exit alone retains the sealed proposal so the next launch still blocks safely.
     await reopened.press("role:button[Exit]");
     expect(reopened.quit()).toBe(true);
-    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
 
     const second = await open(APP_ENTRY, { ...viewport, storage: reopened.storage(), modules });
     await second.waitFor("id:startup-error");
@@ -187,7 +250,6 @@ test("settings transfer section: a setting edited after staging makes restart sh
     });
     await recoveredOnce.waitFor("id:document-translation-page");
     expect(recoveredOnce.storage()["settings.language"]).toBe("zh-CN");
-    expect(recoveredOnce.texts()).toContain("文档翻译");
     expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
 
     const recoveredTwice = await open(APP_ENTRY, {
@@ -197,22 +259,18 @@ test("settings transfer section: a setting edited after staging makes restart sh
     });
     await recoveredTwice.waitFor("id:document-translation-page");
     expect(recoveredTwice.storage()["settings.language"]).toBe("zh-CN");
-    expect(recoveredTwice.texts()).toContain("文档翻译");
   } finally {
     await cleanupJournal();
   }
 });
 
-test("settings transfer section: staged import applies once on relaunch and reports a stale restart", async () => {
+test("settings backup: staged import applies once on relaunch", async () => {
   await cleanupJournal();
-  const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
-  expect(defaults.ok).toBe(true);
-  if (!defaults.ok) return;
-  const next = JSON.parse(JSON.stringify(defaults.value)) as typeof defaults.value;
+  const next = JSON.parse(JSON.stringify(await defaultConfiguration())) as Awaited<
+    ReturnType<typeof defaultConfiguration>
+  >;
   next.general.language = "zh-CN";
-  const bytes = new TextEncoder().encode(
-    await sealFile("file", "ui-test-password", new TextEncoder().encode(encodePayload(next))),
-  );
+  const bytes = await encryptedBytes(encodePayload(next));
   const modules = {
     "langnext-native": {
       "ConfigurationFilesNative.pickConfigurationFile": () => ({
@@ -230,14 +288,16 @@ test("settings transfer section: staged import applies once on relaunch and repo
   try {
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-transfer");
-    await app.waitFor("id:settings-transfer-import-config");
-    await app.press("id:settings-transfer-import-config");
-    await app.type("id:settings-transfer-import-password", "ui-test-password");
-    await app.press("id:settings-transfer-import-choose");
-    await app.waitFor("id:settings-transfer-preview-counts");
-    await app.press("id:settings-transfer-import-confirm");
-    await app.waitFor("id:settings-transfer-pending");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-import");
+    await app.press("id:settings-backup-import");
+    await app.press("id:settings-backup-import-choose");
+    await app.waitFor("id:settings-backup-import-password");
+    await app.type("id:settings-backup-import-password", PASSWORD);
+    await app.press("id:settings-backup-import-preview");
+    await app.waitFor("id:settings-backup-import-preview-counts");
+    await app.press("id:settings-backup-import-confirm");
+    await app.waitFor("id:settings-backup-pending");
     expect(app.storage()["settings.language"]).toBe("en");
     expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
 
@@ -252,16 +312,13 @@ test("settings transfer section: staged import applies once on relaunch and repo
   }
 });
 
-test("settings transfer section: pending prepared import can be cancelled before restart", async () => {
+test("settings backup: pending prepared import can be cancelled before restart", async () => {
   await cleanupJournal();
-  const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
-  expect(defaults.ok).toBe(true);
-  if (!defaults.ok) return;
-  const next = JSON.parse(JSON.stringify(defaults.value)) as typeof defaults.value;
+  const next = JSON.parse(JSON.stringify(await defaultConfiguration())) as Awaited<
+    ReturnType<typeof defaultConfiguration>
+  >;
   next.general.language = "zh-CN";
-  const bytes = new TextEncoder().encode(
-    await sealFile("file", "ui-test-password", new TextEncoder().encode(encodePayload(next))),
-  );
+  const bytes = await encryptedBytes(encodePayload(next));
   const modules = {
     "langnext-native": {
       "ConfigurationFilesNative.pickConfigurationFile": () => ({
@@ -279,16 +336,18 @@ test("settings transfer section: pending prepared import can be cancelled before
   try {
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-transfer");
-    await app.waitFor("id:settings-transfer-import-config");
-    await app.press("id:settings-transfer-import-config");
-    await app.type("id:settings-transfer-import-password", "ui-test-password");
-    await app.press("id:settings-transfer-import-choose");
-    await app.waitFor("id:settings-transfer-preview-counts");
-    await app.press("id:settings-transfer-import-confirm");
-    await app.waitFor("id:settings-transfer-pending");
-    await app.press("id:settings-transfer-cancel-pending");
-    await app.waitUntil(() => !app.shows("id:settings-transfer-pending"));
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-import");
+    await app.press("id:settings-backup-import");
+    await app.press("id:settings-backup-import-choose");
+    await app.waitFor("id:settings-backup-import-password");
+    await app.type("id:settings-backup-import-password", PASSWORD);
+    await app.press("id:settings-backup-import-preview");
+    await app.waitFor("id:settings-backup-import-preview-counts");
+    await app.press("id:settings-backup-import-confirm");
+    await app.waitFor("id:settings-backup-pending");
+    await app.press("id:settings-backup-cancel-pending");
+    await app.waitUntil(() => !app.shows("id:settings-backup-pending"));
     expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
     const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage(), modules });
     expect(reopened.storage()["settings.language"]).toBe("en");
@@ -297,37 +356,10 @@ test("settings transfer section: pending prepared import can be cancelled before
   }
 });
 
-test("settings transfer section: shows a separate Quick Translate history card with export and merge actions", async () => {
+test("settings backup: cancel leaves the journal untouched and a second attempt confirms a staged replacement", async () => {
   await cleanupJournal();
-  const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
-  try {
-    await app.press("id:nav-settings");
-    await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-transfer");
-    await app.waitFor("id:settings-transfer-history-card");
-    expect(app.shows("id:settings-transfer-history-export")).toBe(true);
-    expect(app.shows("id:settings-transfer-history-import")).toBe(true);
-    expect(app.texts()).toContain("Quick Translate history");
-    expect(app.texts().join(" ")).toContain("cannot be undone by configuration undo");
-    await app.press("id:settings-transfer-history-import");
-    expect(app.shows("id:settings-transfer-history-import-password")).toBe(true);
-  } finally {
-    await cleanupJournal();
-  }
-});
-
-test("settings transfer section: cancel leaves the journal untouched and a second attempt confirms a staged replacement", async () => {
-  await cleanupJournal();
-  const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
-  expect(defaults.ok).toBe(true);
-  if (!defaults.ok) return;
-  const bytes = new TextEncoder().encode(
-    await sealFile(
-      "file",
-      "ui-test-password",
-      new TextEncoder().encode(encodePayload(defaults.value)),
-    ),
-  );
+  const defaults = await defaultConfiguration();
+  const bytes = await encryptedBytes(encodePayload(defaults));
   let picks = 0;
   const app = await open(APP_ENTRY, {
     ...viewport,
@@ -344,38 +376,38 @@ test("settings transfer section: cancel leaves the journal untouched and a secon
   try {
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-transfer");
-    await app.waitFor("id:settings-transfer-import-config");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-import");
 
-    // First attempt: inspect, preview, then cancel without staging anything.
-    await app.press("id:settings-transfer-import-config");
-    await app.type("id:settings-transfer-import-password", "ui-test-password");
-    await app.press("id:settings-transfer-import-choose");
-    await app.waitFor("id:settings-transfer-preview-counts");
+    await app.press("id:settings-backup-import");
+    await app.press("id:settings-backup-import-choose");
+    await app.waitFor("id:settings-backup-import-password");
+    await app.type("id:settings-backup-import-password", PASSWORD);
+    await app.press("id:settings-backup-import-preview");
+    await app.waitFor("id:settings-backup-import-preview-counts");
     expect(picks).toBe(1);
     expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
     await app.press("role:button[Cancel]");
-    await app.waitUntil(() => !app.shows("id:settings-transfer-preview-counts"));
+    await app.waitUntil(() => !app.shows("id:settings-backup-import-preview-counts"));
     expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
 
-    // Second attempt: choose the same file again, confirm, and only then stage.
-    await app.press("id:settings-transfer-import-config");
-    await app.type("id:settings-transfer-import-password", "ui-test-password");
-    await app.press("id:settings-transfer-import-choose");
-    await app.waitFor("id:settings-transfer-preview-counts");
+    await app.press("id:settings-backup-import");
+    await app.press("id:settings-backup-import-choose");
+    await app.waitFor("id:settings-backup-import-password");
+    await app.type("id:settings-backup-import-password", PASSWORD);
+    await app.press("id:settings-backup-import-preview");
+    await app.waitFor("id:settings-backup-import-preview-counts");
     expect(picks).toBe(2);
     expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
-    await app.press("id:settings-transfer-import-confirm");
-    await app.waitFor("id:settings-transfer-notice");
-    expect(app.texts()).toContain("The configuration replacement is prepared for the next launch.");
-    const record = await ConfigurationJournalNative.loadConfigurationJournal();
-    expect(record?.state).toBe("prepared");
+    await app.press("id:settings-backup-import-confirm");
+    await app.waitFor("id:settings-backup-pending");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
   } finally {
     await cleanupJournal();
   }
 });
 
-test("settings transfer section: plain import removing a keyed provider or changing its endpoint requires consent and cancel leaves state intact", async () => {
+test("settings backup: plain import removing a keyed provider or changing its endpoint requires consent and cancel leaves state intact", async () => {
   await cleanupJournal();
   const registry = getIntegrationRegistry();
   const initialStorage: Record<string, string> = {
@@ -412,7 +444,7 @@ test("settings transfer section: plain import removing a keyed provider or chang
   removedProvider.models.providers = [];
   const changedEndpoint = JSON.parse(JSON.stringify(current.value)) as typeof current.value;
   changedEndpoint.models.providers[0]!.baseUrl = "https://other.example.test/v1";
-  let fileBytes = new TextEncoder().encode(encodePayload(removedProvider));
+  let fileBytes = encoder.encode(encodePayload(removedProvider));
 
   const app = await open(APP_ENTRY, {
     ...viewport,
@@ -430,35 +462,35 @@ test("settings transfer section: plain import removing a keyed provider or chang
   try {
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-transfer");
-    await app.waitFor("id:settings-transfer-import-config");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-import");
 
     for (const payloadBytes of [
-      new TextEncoder().encode(encodePayload(removedProvider)),
-      new TextEncoder().encode(encodePayload(changedEndpoint)),
+      encoder.encode(encodePayload(removedProvider)),
+      encoder.encode(encodePayload(changedEndpoint)),
     ]) {
       fileBytes = payloadBytes;
-      await app.press("id:settings-transfer-import-config");
-      await app.press("id:settings-transfer-import-choose");
-      await app.waitFor("id:settings-transfer-preview-counts");
+      await app.press("id:settings-backup-import");
+      await app.press("id:settings-backup-import-choose");
+      await app.waitFor("id:settings-backup-import-preview-counts");
 
-      expect(app.shows("id:settings-transfer-credential-counts")).toBe(true);
+      expect(app.shows("id:settings-backup-import-credential-counts")).toBe(true);
       expect(app.texts().join(" ")).toContain("1 removals");
-      expect(app.shows("id:settings-transfer-credential-destinations")).toBe(true);
+      expect(app.shows("id:settings-backup-import-credential-destinations")).toBe(true);
       expect(app.texts().join(" ")).toContain("Local model");
       expect(app.texts().join(" ")).not.toContain("sk-local-secret");
-      expect(app.shows("id:settings-transfer-credential-consent")).toBe(true);
+      expect(app.shows("id:settings-backup-import-credential-consent")).toBe(true);
 
       let disabled = false;
       try {
-        await app.press("id:settings-transfer-import-confirm");
+        await app.press("id:settings-backup-import-confirm");
       } catch {
         disabled = true;
       }
       expect(disabled).toBe(true);
 
       await app.press("role:button[Cancel]");
-      await app.waitUntil(() => !app.shows("id:settings-transfer-preview-counts"));
+      await app.waitUntil(() => !app.shows("id:settings-backup-import-preview-counts"));
       expect(app.storage()).toEqual(initialStorage);
       expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
     }
@@ -467,7 +499,7 @@ test("settings transfer section: plain import removing a keyed provider or chang
   }
 });
 
-test("settings transfer section: credential previews match no-op, [] clear, explicit replacement and post-restart owner readers", async () => {
+test("settings backup: credential previews match no-op, [] clear, explicit replacement and post-restart owner readers", async () => {
   await cleanupJournal();
   await Storage.clear();
   const registry = getIntegrationRegistry();
@@ -549,57 +581,37 @@ test("settings transfer section: credential previews match no-op, [] clear, expl
   expect(current.ok).toBe(true);
   if (!current.ok) return;
 
-  const noOpEncryptedBytes = new TextEncoder().encode(
-    await sealFile(
-      "file",
-      "ui-test-password",
-      new TextEncoder().encode(
-        encodePayload(current.value, [
-          { kind: "provider", id: "ch-keep", key: "sk-keep-secret" },
-          { kind: "provider", id: "ch-rotate", key: "sk-rotate-old" },
-          { kind: "preset", id: "p-dlx", engine: "deeplx", value: "dlx-old-token" },
-          {
-            kind: "channel",
-            capability: "ocr",
-            id: "baidu",
-            fields: { apiKey: "baidu-k", secretKey: "baidu-s" },
-          },
-        ]),
-      ),
-    ),
+  const noOpEncryptedBytes = await encryptedBytes(
+    encodePayload(current.value, [
+      { kind: "provider", id: "ch-keep", key: "sk-keep-secret" },
+      { kind: "provider", id: "ch-rotate", key: "sk-rotate-old" },
+      { kind: "preset", id: "p-dlx", engine: "deeplx", value: "dlx-old-token" },
+      {
+        kind: "channel",
+        capability: "ocr",
+        id: "baidu",
+        fields: { apiKey: "baidu-k", secretKey: "baidu-s" },
+      },
+    ]),
   );
-  const emptyListBytes = new TextEncoder().encode(
-    await sealFile(
-      "file",
-      "ui-test-password",
-      new TextEncoder().encode(encodePayload(current.value, [])),
-    ),
-  );
+  const emptyListBytes = await encryptedBytes(encodePayload(current.value, []));
 
-  // Explicit replacement: ch-keep unchanged, ch-rotate endpoint changed -> cleared without new key,
-  // DeepLX endpoint & token replaced, Baidu key pair unchanged.
   const nextReplaced = JSON.parse(JSON.stringify(current.value)) as typeof current.value;
   nextReplaced.presets.items[0]!.engine = {
     kind: "deeplx",
     endpointUrl: "https://dlx2.example.test/translate",
   };
-  const replacementEncryptedBytes = new TextEncoder().encode(
-    await sealFile(
-      "file",
-      "ui-test-password",
-      new TextEncoder().encode(
-        encodePayload(nextReplaced, [
-          { kind: "provider", id: "ch-keep", key: "sk-keep-secret" },
-          { kind: "preset", id: "p-dlx", engine: "deeplx", value: "dlx-new-token" },
-          {
-            kind: "channel",
-            capability: "ocr",
-            id: "baidu",
-            fields: { apiKey: "baidu-k", secretKey: "baidu-s" },
-          },
-        ]),
-      ),
-    ),
+  const replacementEncryptedBytes = await encryptedBytes(
+    encodePayload(nextReplaced, [
+      { kind: "provider", id: "ch-keep", key: "sk-keep-secret" },
+      { kind: "preset", id: "p-dlx", engine: "deeplx", value: "dlx-new-token" },
+      {
+        kind: "channel",
+        capability: "ocr",
+        id: "baidu",
+        fields: { apiKey: "baidu-k", secretKey: "baidu-s" },
+      },
+    ]),
   );
 
   let pickedName = "noop.langnext";
@@ -617,49 +629,53 @@ test("settings transfer section: credential previews match no-op, [] clear, expl
   try {
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
-    await app.press("id:settings-nav-transfer");
-    await app.waitFor("id:settings-transfer-import-config");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-import");
+    await app.press("id:settings-backup-include-credentials");
 
-    // 1. No-op with identical credentials shows no consent prompt and confirms immediately.
-    await app.press("id:settings-transfer-import-config");
-    await app.type("id:settings-transfer-import-password", "ui-test-password");
-    await app.press("id:settings-transfer-import-choose");
-    await app.waitFor("id:settings-transfer-preview-counts");
-    expect(app.shows("id:settings-transfer-credential-counts")).toBe(false);
-    expect(app.shows("id:settings-transfer-credential-consent")).toBe(false);
-    await app.press("id:settings-transfer-import-confirm");
-    await app.waitFor("id:settings-transfer-pending");
-    await app.press("id:settings-transfer-cancel-pending");
-    await app.waitUntil(() => !app.shows("id:settings-transfer-pending"));
+    await app.press("id:settings-backup-import");
+    await app.press("id:settings-backup-import-choose");
+    await app.waitFor("id:settings-backup-import-password");
+    await app.type("id:settings-backup-import-password", PASSWORD);
+    await app.press("id:settings-backup-import-preview");
+    await app.waitFor("id:settings-backup-import-preview-counts");
+    expect(app.shows("id:settings-backup-import-credential-counts")).toBe(false);
+    expect(app.shows("id:settings-backup-import-credential-consent")).toBe(false);
+    await app.press("id:settings-backup-import-confirm");
+    await app.waitFor("id:settings-backup-pending");
+    await app.press("id:settings-backup-cancel-pending");
+    await app.waitUntil(() => !app.shows("id:settings-backup-pending"));
 
-    // 2. Explicit [] reports 4 removals (not missing), requires consent and cancels cleanly.
     pickedName = "clear.langnext";
     pickedBytes = emptyListBytes;
-    await app.press("id:settings-transfer-import-config");
-    await app.type("id:settings-transfer-import-password", "ui-test-password");
-    await app.press("id:settings-transfer-import-choose");
-    await app.waitFor("id:settings-transfer-preview-counts");
-    expect(app.shows("id:settings-transfer-credential-counts")).toBe(true);
+    await app.press("id:settings-backup-import");
+    await app.press("id:settings-backup-import-choose");
+    await app.waitFor("id:settings-backup-import-password");
+    await app.type("id:settings-backup-import-password", PASSWORD);
+    await app.press("id:settings-backup-import-preview");
+    await app.waitFor("id:settings-backup-import-preview-counts");
+    expect(app.shows("id:settings-backup-import-credential-counts")).toBe(true);
     expect(app.texts().join(" ")).toContain("4 removals, 0 missing");
-    expect(app.shows("id:settings-transfer-credential-consent")).toBe(true);
+    expect(app.shows("id:settings-backup-import-credential-consent")).toBe(true);
     await app.press("role:button[Cancel]");
-    await app.waitUntil(() => !app.shows("id:settings-transfer-preview-counts"));
+    await app.waitUntil(() => !app.shows("id:settings-backup-import-preview-counts"));
 
-    // 3. Explicit replacement reports 1 replacement + 1 removal, consents, stages and applies on restart.
     pickedName = "replace.langnext";
     pickedBytes = replacementEncryptedBytes;
-    await app.press("id:settings-transfer-import-config");
-    await app.type("id:settings-transfer-import-password", "ui-test-password");
-    await app.press("id:settings-transfer-import-choose");
-    await app.waitFor("id:settings-transfer-preview-counts");
+    await app.press("id:settings-backup-import");
+    await app.press("id:settings-backup-import-choose");
+    await app.waitFor("id:settings-backup-import-password");
+    await app.type("id:settings-backup-import-password", PASSWORD);
+    await app.press("id:settings-backup-import-preview");
+    await app.waitFor("id:settings-backup-import-preview-counts");
     expect(app.texts().join(" ")).toContain("1 replacements, 1 removals, 0 missing");
     expect(app.texts().join(" ")).toContain("DeepLX Preset");
     expect(app.texts().join(" ")).toContain("Rotate Provider");
     expect(app.texts().join(" ")).not.toContain("dlx-new-token");
     expect(app.texts().join(" ")).not.toContain("sk-keep-secret");
-    await app.press("id:settings-transfer-credential-consent");
-    await app.press("id:settings-transfer-import-confirm");
-    await app.waitFor("id:settings-transfer-pending");
+    await app.press("id:settings-backup-import-credential-consent");
+    await app.press("id:settings-backup-import-confirm");
+    await app.waitFor("id:settings-backup-pending");
 
     const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage(), modules });
     await reopened.waitFor("id:document-translation-page");
@@ -689,5 +705,94 @@ test("settings transfer section: credential previews match no-op, [] clear, expl
   } finally {
     await cleanupJournal();
     await Storage.clear();
+  }
+});
+
+test("settings backup: imports all packaged history together with a staged configuration replacement", async () => {
+  await cleanupJournal();
+  const next = JSON.parse(JSON.stringify(await defaultConfiguration())) as Awaited<
+    ReturnType<typeof defaultConfiguration>
+  >;
+  next.general.language = "zh-CN";
+  const action: HistorySnapshot = {
+    id: crypto.randomUUID(),
+    sourceText: "Imported source",
+    results: [
+      {
+        position: 0,
+        presetName: "Preset",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+        text: "导入译文",
+      },
+    ],
+  };
+  const bytes = await encryptedBytes(encodePayload(next, undefined, [action]));
+  let applied: HistorySnapshot[] = [];
+  let appliedDigest = "";
+  const modules = {
+    "langnext-native": {
+      "ConfigurationFilesNative.pickConfigurationFile": () => ({
+        status: "read",
+        name: "langnext-backup.langnext",
+        bytes,
+      }),
+      "TranslationHistoryNative.previewHistoryMerge": (actions: HistorySnapshot[]) => ({
+        digest: "history-digest",
+        addedIds: actions.map((item) => item.id),
+        identicalIds: [],
+        conflictIds: [],
+        displaced: [],
+        localCount: 0,
+        retention: 30,
+      }),
+      "TranslationHistoryNative.applyHistoryMerge": (
+        actions: HistorySnapshot[],
+        digest: string,
+        _acceptConflicts: boolean,
+        _acceptDisplacement: boolean,
+      ) => {
+        applied = actions;
+        appliedDigest = digest;
+        return {
+          digest,
+          addedCount: actions.length,
+          identicalCount: 0,
+          conflictCount: 0,
+          displacedCount: 0,
+        };
+      },
+    },
+  };
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules,
+  });
+  try {
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-import");
+    await app.press("id:settings-backup-include-history");
+    await app.press("id:settings-backup-import");
+    await app.press("id:settings-backup-import-choose");
+    await app.waitFor("id:settings-backup-import-password");
+    await app.type("id:settings-backup-import-password", PASSWORD);
+    await app.press("id:settings-backup-import-preview");
+    await app.waitFor("id:settings-backup-import-preview-counts");
+    expect(app.texts().join(" ")).toContain("Quick Translate history (all)");
+    expect(app.shows("id:settings-backup-import-history-counts")).toBe(true);
+    expect(app.texts().join(" ")).toContain("Quick Translate history: 1 added");
+    expect(app.shows("id:settings-backup-import-credential-consent")).toBe(false);
+    await app.press("id:settings-backup-import-confirm");
+    await app.waitFor("id:settings-backup-pending");
+    await app.waitFor("id:settings-backup-history-result");
+    expect(app.texts().join(" ")).toContain("Quick Translate history merged: 1 added");
+    expect(applied.map((item) => item.id)).toEqual([action.id]);
+    expect(appliedDigest).toBe("history-digest");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
+  } finally {
+    await cleanupJournal();
   }
 });

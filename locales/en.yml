@@ -103,77 +103,79 @@ settings:
     ocr: OCR
     tts: Text-to-Speech
     wordbook: Wordbook
-    transfer: Transfer
-    sync: Google Drive sync
-  transfer:
-    configurationTitle: Configuration transfer
-    configurationDescription: Export or restore portable settings. Credentials are excluded unless you opt in, and then encryption is required.
-    restartNote: Configuration changes apply on the next launch.
-    pendingLocal: A configuration replacement is prepared for the next launch. It has not changed your live settings yet.
-    cancelPending: Cancel pending replacement
+    backup: Backup
+  backup:
+    dataTitle: Backup data
+    includeCredentials: Include API keys and credentials
+    includeHistory: Include Quick Translate history
     exportConfiguration: Export configuration
     importConfiguration: Import configuration
+    pendingLocal: Configuration changes take effect on the next launch.
+    cancelPending: Cancel pending replacement
+    historyMerged: "Quick Translate history merged: %{added} added, %{identical} identical, %{conflicts} conflicting, %{displaced} displaced."
+    undoAvailable: The last configuration change is active.
     undo: Undo last configuration change
     undoPreview: Undo will restore %{count} affected values. Unrelated edits will be kept.
     confirmUndo: Confirm undo
+    cancel: Cancel
     exportDialogTitle: Export configuration
     importDialogTitle: Import configuration
-    password: Password
-    passwordPlaceholder: Password
-    passwordNote: Enter a password. An encrypted export always uses this password.
-    importPasswordNote: Enter the file password before choosing a configuration file.
-    includeCredentials: Include credentials in encrypted export
-    cancel: Cancel
-    export: Export
-    chooseFile: Choose file
-    confirm: Confirm replacement
+    exportSummaryTitle: Includes
+    importSummaryTitle: Includes
+    summaryConfig: Configuration
+    summaryCredentials: API keys and credentials
+    summaryHistory: Quick Translate history (all)
+    exportCredentialsWarning: This backup will include API keys and credentials. Keep the file and its password safe.
+    exportPassword: Set password
+    importPassword: Backup password
+    passwordPlaceholder: Enter backup password
+    exportPasswordHint: The backup file is encrypted with this password.
+    importPasswordHint: Used to decrypt an encrypted backup.
+    importPasswordRequired: Enter the backup password.
+    export: Export configuration
+    confirm: Import
+    chooseFile: Choose backup file
+    changeFile: Change
+    fileHint: Supports .langnext and .json
+    encryptedBackup: Encrypted backup
+    plainBackup: JSON backup
+    previewFile: Preview import
+    historyMissing: This backup contains no Quick Translate history.
     previewChanges: "%{count} effective changes in this configuration"
     pendingCredentials: "%{count} credentials will be bound after confirmation"
     credentialChanges: "Credential changes: %{additions} additions, %{replacements} replacements, %{removals} removals, %{missing} missing keys"
     credentialDestinations: "Credential destinations: %{destinations}"
     credentialConsent: "I consent to these credential changes"
     confirmNote: Confirming writes a sealed prepared journal record. Nothing is changed until the next launch.
+    historyPreviewCounts: "Quick Translate history: %{added} added, %{identical} identical, %{conflicts} conflicting, %{displaced} displaced"
+    conflictList: "Same-ID conflicts (kept locally): %{ids}"
+    displacedList: "Oldest local actions that would be removed: %{items}"
+    acceptConflicts: Skip conflicting incoming actions and keep the local actions
+    acceptDisplacement: Remove the listed oldest local actions to make room
+    historyMergeNote: Quick Translate history merges immediately and cannot be undone.
     notice:
-      exportedJson: Exported a plain JSON configuration file.
-      exportedEncrypted: Exported an encrypted configuration file.
-      staged: The configuration replacement is prepared for the next launch.
+      exported: Configuration backup exported.
       unchanged: The incoming configuration is already active.
+      cancelledPending: The pending configuration replacement was cancelled.
+      pendingUnavailable: The pending configuration replacement was already applied or cancelled.
       undone: The previous configuration will be restored on the next launch.
       undoUnavailable: There is no committed configuration change to undo.
-      cancelledPending: The prepared configuration replacement was cancelled.
-      pendingUnavailable: The pending configuration replacement was already applied or cancelled.
+      historyFailed: Configuration changes are ready for the next launch, but Quick Translate history could not be imported. Import the backup again to merge history.
     error:
       passwordRequired: Enter a password first.
+      passwordIncorrect: The password is incorrect or the backup file is damaged.
       stalePreview: An affected setting changed after the review. Review the configuration again before continuing.
-      failed: Could not complete the transfer. Check the file and available storage, then try again.
-    history:
-      title: Quick Translate history
-      description: Export selected Quick Translate actions or merge an encrypted history file. History stays on this device and is not part of configuration.
-      localNote: History merges apply immediately, are final, and cannot be undone by configuration undo.
-      export: Export history
-      import: Merge history
-      exportTitle: Export Quick Translate history
-      importTitle: Merge Quick Translate history
-      selectionHint: Select the actions to include. Only completed actions are exported with all their result cards.
-      selectionCount: "%{count} actions selected"
-      previewCounts: "%{added} added, %{identical} identical, %{conflicts} conflicting, %{displaced} displaced"
-      conflictList: "Same-ID conflicts (kept locally): %{ids}"
-      displacedList: "Oldest local actions that would be removed: %{items}"
-      acceptConflicts: Skip conflicting incoming actions and keep the local actions
-      acceptDisplacement: Remove the listed oldest local actions to make room
-      notice:
-        exported: "Exported %{count} Quick Translate actions."
-        merged: "History merged: %{added} added, %{identical} identical, %{conflicts} conflicts, %{displaced} displaced."
-      error:
-        selectAction: Select at least one action first.
-        conflictConsent: Acknowledge the same-ID conflicts before merging.
-        displacementConsent: Acknowledge the displaced actions before merging.
-        stale: The history changed after the preview. Review it again before merging.
-        failed: Could not complete the history transfer. Check the file and available storage, then try again.
+      conflictConsent: Acknowledge the same-ID conflicts before merging.
+      displacementConsent: Acknowledge the displaced actions before merging.
+      historyStale: The history changed after the preview. Review it again before merging.
+      failed: Could not complete the backup operation. Check the file and available storage, then try again.
   sync:
-    title: Google Drive sync
-    scopeNote: Only configuration is synced. Quick Translate history stays local in configuration transfer.
-    unconfigured: This build has no Google Drive client ID. Local transfer still works.
+    cardTitle: Cloud sync
+    provider: Google Drive
+    scopeNote: Only configuration is synced. Quick Translate history stays local.
+    connected: Connected
+    disconnected: Not connected
+    unconfigured: This build has no Google Drive client ID. Local backups still work.
     loading: Loading sync status…
     connect: Connect Google Drive
     connecting: Connecting…

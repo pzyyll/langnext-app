@@ -53,7 +53,7 @@ function malformed(): never {
   throw new QuickHistoryTransferError("malformed_history");
 }
 
-function validateSnapshots(raw: unknown): HistorySnapshot[] {
+export function validateQuickHistorySnapshots(raw: unknown): HistorySnapshot[] {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > QUICK_HISTORY_RETENTION) {
     malformed();
   }
@@ -116,7 +116,7 @@ function validateSnapshots(raw: unknown): HistorySnapshot[] {
 }
 
 function encodeHistory(actions: HistorySnapshot[]): string {
-  const validated = validateSnapshots(actions);
+  const validated = validateQuickHistorySnapshots(actions);
   const text = JSON.stringify({ format: HISTORY_FORMAT, version: 1, actions: validated });
   if (encoder.encode(text).byteLength > QUICK_HISTORY_MAX_BYTES) {
     throw new QuickHistoryTransferError("oversized_selection");
@@ -140,7 +140,7 @@ function parseHistoryEnvelope(text: string): HistorySnapshot[] {
   ) {
     malformed();
   }
-  return validateSnapshots(parsed.actions);
+  return validateQuickHistorySnapshots(parsed.actions);
 }
 
 function mapCryptoError(error: unknown): QuickHistoryTransferError {
@@ -283,7 +283,7 @@ function nativeHistoryError(error: unknown): QuickHistoryTransferError {
 export async function previewHistoryMerge(
   actions: readonly HistorySnapshot[],
 ): Promise<HistoryMergePreview> {
-  const validated = validateSnapshots(actions);
+  const validated = validateQuickHistorySnapshots(actions);
   try {
     return await TranslationHistoryNative.previewHistoryMerge(validated);
   } catch (error) {
@@ -310,7 +310,7 @@ export async function mergeQuickHistory(
   actions: readonly HistorySnapshot[],
   options: MergeQuickHistoryOptions,
 ): Promise<HistoryMergeResult> {
-  const validated = validateSnapshots(actions);
+  const validated = validateQuickHistorySnapshots(actions);
   return runSerializedHistoryWrite(async () => {
     try {
       return await TranslationHistoryNative.applyHistoryMerge(

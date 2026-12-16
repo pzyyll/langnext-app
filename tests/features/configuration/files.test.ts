@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { Storage } from "nsh";
+import type { HistorySnapshot } from "langnext-native";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
 import {
@@ -11,6 +12,8 @@ import {
   ConfigurationFileError,
   exportConfiguration,
   inspectFile,
+  inspectPickedConfigurationFile,
+  pickConfigurationFile,
 } from "../../../src/features/configuration/files";
 import { openFile } from "../../../src/platform/configuration-crypto";
 import type { ConfigurationFilePorts } from "../../../src/platform/configuration-files";
@@ -402,6 +405,92 @@ test("configuration files: inspect uses the extension, never writes and rejects 
     await expect(inspectFile({ registry, ports: filePorts(null) })).rejects.toMatchObject({
       code: "cancelled",
     });
+  } finally {
+    await Storage.clear();
+  }
+});
+
+test("configuration files: packages complete history into an encrypted backup and supports two-step inspection", async () => {
+  try {
+    const { reader } = await seed();
+    const actions: HistorySnapshot[] = [
+      {
+        id: crypto.randomUUID(),
+        sourceText: "private source text",
+        results: [
+          {
+            position: 0,
+            presetName: "Preset",
+            sourceLanguage: "en",
+            targetLanguage: "zh",
+            text: "完整译文",
+          },
+        ],
+      },
+    ];
+    let historyReads = 0;
+    const readHistory = async () => {
+      historyReads += 1;
+      return actions;
+    };
+    const missing = await exportConfiguration({
+      reader,
+      registry,
+      includeCredentials: false,
+      includeHistory: true,
+      readHistory,
+      ports: savePorts("saved", []),
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(missing).toMatchObject({ code: "password_required" });
+    expect(historyReads).toBe(0);
+
+    const saved: SavedFile[] = [];
+    const exported = await exportConfiguration({
+      reader,
+      registry,
+      includeCredentials: false,
+      includeHistory: true,
+      password: "backup password",
+      suggestedName: "langnext-backup",
+      readHistory,
+      ports: savePorts("saved", saved),
+    });
+    expect(exported).toEqual({ format: "langnext" });
+    expect(historyReads).toBe(1);
+    const file = saved[saved.length - 1]!;
+    expect(file.kind).toBe("langnext");
+    expect(file.name).toBe("langnext-backup.langnext");
+    const sealedText = decoder.decode(file.bytes);
+    expect(sealedText).not.toContain("private source text");
+    expect(sealedText).not.toContain("完整译文");
+
+    const plaintext = decoder.decode(await openFile("file", "backup password", sealedText));
+    const decoded = await decodePayload(plaintext, "encrypted", registry, { allowHistory: true });
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.value.history).toEqual(actions);
+    expect(decoded.value.credentials).toBeUndefined();
+    expect((await decodePayload(plaintext, "encrypted", registry)).ok).toBe(false);
+
+    const source = await pickConfigurationFile(filePorts({ name: file.name, bytes: file.bytes }));
+    expect(source.encrypted).toBe(true);
+    await expect(
+      inspectPickedConfigurationFile({ source, registry, password: "wrong password" }),
+    ).rejects.toMatchObject({ code: "authentication_failed" });
+    await expect(inspectPickedConfigurationFile({ source, registry })).rejects.toMatchObject({
+      code: "password_required",
+    });
+    const inspected = await inspectPickedConfigurationFile({
+      source,
+      registry,
+      password: "backup password",
+    });
+    expect(inspected.format).toBe("langnext");
+    expect(inspected.payload.history).toEqual(actions);
+    expect(inspected.payload.credentials).toBeUndefined();
   } finally {
     await Storage.clear();
   }
