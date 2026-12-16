@@ -6,6 +6,10 @@ import { Card, SectionHeading } from "../../components/ui/card";
 import { CredentialInput } from "../../components/ui/credential-input";
 import { AppDialog } from "../../components/ui/dialog";
 import { Switch } from "../../components/ui/switch";
+import {
+  acknowledgeConfigurationReview,
+  configurationAccessState,
+} from "../../framework/configuration-access";
 import { getIntegrationRegistry } from "../../framework/integrations";
 import {
   closeSession,
@@ -204,6 +208,15 @@ export function SyncSection(props: { compact: boolean }) {
       acceptReview.set(false);
     }
     if (outcome.status !== "busy") ledger.set(outcome.ledger);
+    if (
+      outcome.status === "up_to_date" ||
+      outcome.status === "published" ||
+      outcome.status === "accepted_remote_clock"
+    ) {
+      for (const owner of configurationAccessState().reviewRequired) {
+        acknowledgeConfigurationReview(owner);
+      }
+    }
   };
 
   const confirmPendingBeforeSync = async (

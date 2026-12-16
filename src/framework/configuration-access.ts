@@ -24,7 +24,10 @@ export interface ConfigurationReadToken {
 interface ConfigurationAccessRuntime {
   activeWriters: number;
   generation: number;
+  liveCommitGeneration: number;
+  externalChangeGeneration: number;
   listeners: Set<ConfigurationCommittedListener>;
+  externalListeners: Set<(origin: "file" | "undo") => void>;
   reviewRequiredOwners: Set<ConfigurationOwner>;
 }
 
@@ -42,10 +45,17 @@ function runtime(): ConfigurationAccessRuntime {
     state = {
       activeWriters: 0,
       generation: 0,
+      liveCommitGeneration: 0,
+      externalChangeGeneration: 0,
       listeners: new Set(),
+      externalListeners: new Set(),
       reviewRequiredOwners: new Set(),
     };
     host[RUNTIME_KEY] = state;
+  } else {
+    state.liveCommitGeneration ??= 0;
+    state.externalChangeGeneration ??= 0;
+    state.externalListeners ??= new Set();
   }
   return state;
 }
@@ -65,6 +75,7 @@ export function beginConfigurationWrite(owner: ConfigurationOwner): Configuratio
   return {
     commit(credentialOnly = false): void {
       if (!settle()) return;
+      state.liveCommitGeneration += 1;
       state.reviewRequiredOwners.delete(owner);
       for (const listener of state.listeners) {
         try {
@@ -114,6 +125,30 @@ export function onConfigurationCommitted(listener: ConfigurationCommittedListene
   };
 }
 
+/** Subscribes to external file/undo configuration replacements. Returns an unsubscribe callback. */
+export function onExternalConfigurationChange(
+  listener: (origin: "file" | "undo") => void,
+): () => void {
+  const state = runtime();
+  state.externalListeners.add(listener);
+  return () => {
+    state.externalListeners.delete(listener);
+  };
+}
+
+/** Records a committed file import or undo replacement that bypassed live store edits. */
+export function recordExternalConfigurationChange(origin: "file" | "undo"): void {
+  const state = runtime();
+  state.externalChangeGeneration += 1;
+  for (const listener of state.externalListeners) {
+    try {
+      listener(origin);
+    } catch {
+      // A listener must never break recovery settlement.
+    }
+  }
+}
+
 /** Returns null when a writer is already active, otherwise a generation token. */
 export function beginConfigurationRead(): ConfigurationReadToken | null {
   const state = runtime();
@@ -141,12 +176,16 @@ export function acknowledgeConfigurationReview(owner: ConfigurationOwner): void 
 export function configurationAccessState(): {
   activeWriters: number;
   generation: number;
+  liveCommitGeneration: number;
+  externalChangeGeneration: number;
   reviewRequired: ConfigurationOwner[];
 } {
   const state = runtime();
   return {
     activeWriters: state.activeWriters,
     generation: state.generation,
+    liveCommitGeneration: state.liveCommitGeneration,
+    externalChangeGeneration: state.externalChangeGeneration,
     reviewRequired: [...state.reviewRequiredOwners],
   };
 }

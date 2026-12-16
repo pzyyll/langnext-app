@@ -146,3 +146,17 @@ test("sync scheduler: a conflict pause stops intervals and foreground does not b
   expect(h.calls).toHaveLength(2);
   scheduler.stop();
 });
+
+test("sync scheduler: credential-only commits schedule sync with keys enabled and pause on review", async () => {
+  const h = harness([{ status: "ok" }, { status: "paused", reason: "credential_review_required" }]);
+  const scheduler = startSync(h.ports, { includeCredentials: true });
+  await h.timers.advance(0);
+  expect(h.calls).toEqual(["startup"]);
+  for (const listener of h.listeners) listener({ owner: "models", credentialOnly: true });
+  await h.timers.advance(5_000);
+  expect(h.calls).toEqual(["startup", "configuration"]);
+  for (const listener of h.listeners) listener({ owner: "general", credentialOnly: false });
+  await h.timers.advance(20 * 60_000);
+  expect(h.calls).toEqual(["startup", "configuration"]);
+  scheduler.stop();
+});

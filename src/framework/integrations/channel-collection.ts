@@ -222,7 +222,9 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
    * Serializes writes and refuses every one while a load error is outstanding,
    * so a malformed record stays byte-for-byte intact until a successful reload.
    */
-  function enqueueWrite<T extends Result>(task: () => Promise<T>): Promise<T> {
+  function enqueueWrite<T extends Result>(
+    task: (setCredentialOnly: (value: boolean) => void) => Promise<T>,
+  ): Promise<T> {
     const queued = writeQueue.then(async (): Promise<T> => {
       const outstanding = errorSignal();
       if (outstanding !== null) {
@@ -232,7 +234,18 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
           message: outstanding.message,
         } as T;
       }
-      return runConfigurationWrite("channels", task, { isSuccess: (result) => result.ok });
+      let credentialOnly = false;
+      return runConfigurationWrite(
+        "channels",
+        () =>
+          task((value) => {
+            credentialOnly = value;
+          }),
+        {
+          isSuccess: (result) => result.ok,
+          credentialOnly: () => credentialOnly,
+        },
+      );
     });
     writeQueue = queued.catch(() => undefined);
     return queued;
@@ -365,7 +378,7 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
         return persist(current);
       }),
     save: (id, config, credential) =>
-      enqueueWrite(async () => {
+      enqueueWrite(async (setCredentialOnly) => {
         const definition = definitionOf(id);
         if (definition === null) return failure("unknown_channel");
         if (!definition.configurable) return failure("channel_not_configurable");
@@ -424,6 +437,13 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
           return written;
         }
         if (credentialRef !== previousRef) await discardCredential(previousRef);
+        setCredentialOnly(
+          existing !== null &&
+            credential.mode !== "keep" &&
+            enabled === existing.enabled &&
+            configured === existing.configured &&
+            JSON.stringify(parsedConfig) === JSON.stringify(existing.config),
+        );
         return { ok: true as const };
       }),
     setEnabled: (id, enabled) =>

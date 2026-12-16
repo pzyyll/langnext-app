@@ -1,6 +1,7 @@
 import { Storage } from "nsh";
 import { ConfigurationJournalNative } from "langnext-native";
 import type { ConfigurationJournalRecord } from "langnext-native";
+import { recordExternalConfigurationChange } from "../../framework/configuration-access";
 import {
   ConfigurationCryptoError,
   openRecovery,
@@ -284,6 +285,9 @@ export async function applyConfigurationJournal(
     await commitState(payload.transactionId, "committed", record.envelope);
   } catch {
     return { status: "blocked", code: "journal_unavailable" };
+  }
+  if (payload.origin === "file" || payload.origin === "undo") {
+    recordExternalConfigurationChange(payload.origin);
   }
   return { status: "committed", transactionId: payload.transactionId, origin: payload.origin };
 }

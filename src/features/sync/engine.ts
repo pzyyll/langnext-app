@@ -29,6 +29,8 @@ import {
 } from "./head";
 import { decideSync, nextSyncClock, type SyncBaseline, type SyncDecision } from "./decision";
 import {
+  emptySyncLedger,
+  loadSyncLedger,
   saveSyncLedger,
   type SyncLedgerState,
   type SyncPendingDecisionKind,
@@ -96,6 +98,17 @@ function clockMatches(
  * ID at this moment; an existing device must still have its previous known head version.
  */
 export async function prepareSyncUpload(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+  nextClock: Readonly<Record<string, number>>,
+  verifiedCapture?: ConfigurationPayload,
+): Promise<PreparedSyncUpload> {
+  return withSyncAccountLock(context.account, () =>
+    prepareSyncUploadInner(context, ledger, nextClock, verifiedCapture),
+  );
+}
+
+async function prepareSyncUploadInner(
   context: SyncEngineContext,
   ledger: SyncLedgerState,
   nextClock: Readonly<Record<string, number>>,
@@ -174,6 +187,13 @@ export async function sendPreparedSyncUpload(
   provider: SyncProvider,
   ledger: SyncLedgerState,
 ): Promise<SyncWriteResult> {
+  return withSyncAccountLock(ledger.account, () => sendPreparedSyncUploadInner(provider, ledger));
+}
+
+async function sendPreparedSyncUploadInner(
+  provider: SyncProvider,
+  ledger: SyncLedgerState,
+): Promise<SyncWriteResult> {
   const intent = ledger.uploadIntent;
   if (intent === null) throw new SyncEngineError("no_upload_intent");
   const bytes = new TextEncoder().encode(intent.bytes);
@@ -188,6 +208,13 @@ export async function sendPreparedSyncUpload(
  * clock/digest. A different newer successor pauses sync and never gets overwritten.
  */
 export async function recoverSyncUpload(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+): Promise<SyncUploadRecovery> {
+  return withSyncAccountLock(context.account, () => recoverSyncUploadInner(context, ledger));
+}
+
+async function recoverSyncUploadInner(
   context: SyncEngineContext,
   ledger: SyncLedgerState,
 ): Promise<SyncUploadRecovery> {
@@ -535,7 +562,7 @@ async function recoverOrRetryPendingIntent(
   if (ledger.uploadIntent === null) {
     return { ok: true, ledger, recoveredNow: false };
   }
-  let recovered = await recoverSyncUpload(context, ledger);
+  let recovered = await recoverSyncUploadInner(context, ledger);
   if (recovered.status === "paused") {
     return { ok: false, result: syncPaused(recovered.reason, recovered.ledger) };
   }
@@ -544,7 +571,7 @@ async function recoverOrRetryPendingIntent(
     if (sent === null || sent.status !== "ok") {
       return { ok: false, result: { status: "upload_uncertain", ledger: recovered.ledger } };
     }
-    recovered = await recoverSyncUpload(context, recovered.ledger);
+    recovered = await recoverSyncUploadInner(context, recovered.ledger);
   }
   if (recovered.status === "paused") {
     return { ok: false, result: syncPaused(recovered.reason, recovered.ledger) };
@@ -626,7 +653,7 @@ async function authorizeAndPublish(input: AuthorizeAndPublishInput): Promise<Syn
 
   let prepared;
   try {
-    prepared = await prepareSyncUpload(context, ledger, nextClock, capture);
+    prepared = await prepareSyncUploadInner(context, ledger, nextClock, capture);
   } catch {
     return syncPaused("prepare_failed", ledger);
   }
@@ -634,13 +661,13 @@ async function authorizeAndPublish(input: AuthorizeAndPublishInput): Promise<Syn
   if (sent === null || sent.status !== "ok") {
     return { status: "upload_uncertain", ledger: prepared.ledger };
   }
-  let confirmed = await recoverSyncUpload(context, prepared.ledger);
+  let confirmed = await recoverSyncUploadInner(context, prepared.ledger);
   if (confirmed.status === "retry") {
     const again = await safeSendPreparedSyncUpload(context.provider, confirmed.ledger);
     if (again === null || again.status !== "ok") {
       return { status: "upload_uncertain", ledger: confirmed.ledger };
     }
-    confirmed = await recoverSyncUpload(context, confirmed.ledger);
+    confirmed = await recoverSyncUploadInner(context, confirmed.ledger);
   }
   if (confirmed.status === "paused") return syncPaused(confirmed.reason, confirmed.ledger);
   if (confirmed.status !== "confirmed") return syncPaused("upload_unverified", confirmed.ledger);
@@ -721,6 +748,16 @@ export async function createFirstSyncCopy(
   initialLedger: SyncLedgerState,
   approval?: SyncCredentialApproval,
 ): Promise<SyncNowResult> {
+  return withSyncAccountLock(context.account, () =>
+    createFirstSyncCopyInner(context, initialLedger, approval),
+  );
+}
+
+async function createFirstSyncCopyInner(
+  context: SyncEngineContext,
+  initialLedger: SyncLedgerState,
+  approval?: SyncCredentialApproval,
+): Promise<SyncNowResult> {
   if (initialLedger.account !== context.account)
     return syncPaused("account_mismatch", initialLedger);
   if (initialLedger.writer === null) return syncPaused("writer_missing", initialLedger);
@@ -770,6 +807,18 @@ export async function createFirstSyncCopy(
  * and this accepted baseline, increments once, then persists and publishes a new head.
  */
 export async function resolveSyncConflict(
+  context: SyncEngineContext,
+  initialLedger: SyncLedgerState,
+  reviewed: readonly SyncHeadSummary[],
+  chosenFileId: string,
+  approval?: SyncCredentialApproval,
+): Promise<SyncNowResult> {
+  return withSyncAccountLock(context.account, () =>
+    resolveSyncConflictInner(context, initialLedger, reviewed, chosenFileId, approval),
+  );
+}
+
+async function resolveSyncConflictInner(
   context: SyncEngineContext,
   initialLedger: SyncLedgerState,
   reviewed: readonly SyncHeadSummary[],
@@ -848,6 +897,18 @@ export async function resolveConflictWithLocal(
   localDigest: string,
   approval?: SyncCredentialApproval,
 ): Promise<SyncNowResult> {
+  return withSyncAccountLock(context.account, () =>
+    resolveConflictWithLocalInner(context, initialLedger, reviewed, localDigest, approval),
+  );
+}
+
+async function resolveConflictWithLocalInner(
+  context: SyncEngineContext,
+  initialLedger: SyncLedgerState,
+  reviewed: readonly SyncHeadSummary[],
+  localDigest: string,
+  approval?: SyncCredentialApproval,
+): Promise<SyncNowResult> {
   if (initialLedger.account !== context.account)
     return syncPaused("account_mismatch", initialLedger);
   if (initialLedger.writer !== context.writer) return syncPaused("writer_mismatch", initialLedger);
@@ -906,6 +967,17 @@ export async function resolveConflictWithLocal(
  * The joined reviewed clocks dominate every candidate; the prepared upload intent is reused.
  */
 export async function publishLocalFirstUse(
+  context: SyncEngineContext,
+  initialLedger: SyncLedgerState,
+  reviewed: readonly SyncHeadSummary[],
+  approval?: SyncCredentialApproval,
+): Promise<SyncNowResult> {
+  return withSyncAccountLock(context.account, () =>
+    publishLocalFirstUseInner(context, initialLedger, reviewed, approval),
+  );
+}
+
+async function publishLocalFirstUseInner(
   context: SyncEngineContext,
   initialLedger: SyncLedgerState,
   reviewed: readonly SyncHeadSummary[],
@@ -1024,7 +1096,39 @@ export async function inspectRemoteSyncDataset(
   };
 }
 
-const activeAccounts = new Set<string>();
+const LOCKS_KEY = "__langnextSyncAccountLocksV1__";
+
+function accountLocks(): Map<string, Promise<void>> {
+  const host = globalThis as unknown as Record<string, Map<string, Promise<void>> | undefined>;
+  let map = host[LOCKS_KEY];
+  if (map === undefined) {
+    map = new Map();
+    host[LOCKS_KEY] = map;
+  }
+  return map;
+}
+
+/**
+ * Serializes all state-changing sync operations for one account strictly FIFO so concurrent
+ * UI and background operations never interleave Drive writes or overwrite ledger updates.
+ */
+export async function withSyncAccountLock<T>(account: string, task: () => Promise<T>): Promise<T> {
+  const locks = accountLocks();
+  const previous = locks.get(account) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => current);
+  locks.set(account, tail);
+  await previous;
+  try {
+    return await task();
+  } finally {
+    release();
+    if (locks.get(account) === tail) locks.delete(account);
+  }
+}
 
 function syncPaused(reason: string, ledger: SyncLedgerState): SyncNowResult {
   return { status: "paused", reason, ledger };
@@ -1242,10 +1346,38 @@ async function safeSendPreparedSyncUpload(
   ledger: SyncLedgerState,
 ): Promise<SyncWriteResult | null> {
   try {
-    return await sendPreparedSyncUpload(provider, ledger);
+    return await sendPreparedSyncUploadInner(provider, ledger);
   } catch {
     return null;
   }
+}
+
+/**
+ * Reloads the latest encrypted ledger inside the per-account lock and runs one sync turn
+ * only when the caller-supplied guard confirms automatic/scheduled preconditions hold.
+ */
+export async function runLockedAccountSync(
+  account: string,
+  prepare: (
+    latestLedger: SyncLedgerState | null,
+  ) => Promise<
+    | { ok: true; context: SyncEngineContext; ledger: SyncLedgerState }
+    | { ok: false; reason: string; ledger?: SyncLedgerState }
+  >,
+): Promise<SyncNowResult> {
+  return withSyncAccountLock(account, async () => {
+    let latest: SyncLedgerState | null;
+    try {
+      latest = await loadSyncLedger(account);
+    } catch {
+      return syncPaused("ledger_unreadable", emptySyncLedger(account));
+    }
+    const prepared = await prepare(latest);
+    if (!prepared.ok) {
+      return syncPaused(prepared.reason, prepared.ledger ?? latest ?? emptySyncLedger(account));
+    }
+    return syncNowInner(prepared.context, prepared.ledger);
+  });
 }
 
 /**
@@ -1257,13 +1389,7 @@ export async function syncNow(
   ledger: SyncLedgerState,
   approval?: SyncCredentialApproval,
 ): Promise<SyncNowResult> {
-  if (activeAccounts.has(context.account)) return { status: "busy" };
-  activeAccounts.add(context.account);
-  try {
-    return await syncNowInner(context, ledger, approval);
-  } finally {
-    activeAccounts.delete(context.account);
-  }
+  return withSyncAccountLock(context.account, () => syncNowInner(context, ledger, approval));
 }
 
 function summaryKey(head: SyncHeadSummary): string {
@@ -1380,6 +1506,12 @@ export type StageSyncReplacementResult =
  * transaction ID and sync origin. The previous accepted baseline is not changed here.
  */
 export async function stageSyncReplacement(
+  input: StageSyncReplacementInput,
+): Promise<StageSyncReplacementResult> {
+  return withSyncAccountLock(input.context.account, () => stageSyncReplacementInner(input));
+}
+
+async function stageSyncReplacementInner(
   input: StageSyncReplacementInput,
 ): Promise<StageSyncReplacementResult> {
   const { context, ledger, reviewed, chosenFileId, localDigest: reviewedLocalDigest } = input;
@@ -1572,6 +1704,13 @@ export async function confirmSyncReplacement(
   context: Pick<SyncEngineContext, "account" | "registry" | "reader" | "now">,
   ledger: SyncLedgerState,
 ): Promise<SyncReplacementConfirmation> {
+  return withSyncAccountLock(context.account, () => confirmSyncReplacementInner(context, ledger));
+}
+
+async function confirmSyncReplacementInner(
+  context: Pick<SyncEngineContext, "account" | "registry" | "reader" | "now">,
+  ledger: SyncLedgerState,
+): Promise<SyncReplacementConfirmation> {
   if (ledger.account !== context.account) {
     return { status: "paused", reason: "account_mismatch", ledger };
   }
@@ -1692,6 +1831,12 @@ export async function confirmSyncReplacement(
 
 /** Cancels a prepared sync transaction or a crash-before-staging ledger intent only. */
 export async function cancelSyncReplacement(
+  ledger: SyncLedgerState,
+): Promise<{ cancelled: boolean; ledger: SyncLedgerState }> {
+  return withSyncAccountLock(ledger.account, () => cancelSyncReplacementInner(ledger));
+}
+
+async function cancelSyncReplacementInner(
   ledger: SyncLedgerState,
 ): Promise<{ cancelled: boolean; ledger: SyncLedgerState }> {
   if (

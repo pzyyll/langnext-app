@@ -86,11 +86,12 @@ const WRITER = crypto.randomUUID();
 const FILE_ID = "drive-file-1";
 
 class MemorySyncProvider implements SyncProvider {
-  readonly account = ACCOUNT;
   readonly files = new Map<string, { version: string; bytes: Uint8Array }>();
   reserveCalls = 0;
   writes = 0;
   conflictOnWrite = false;
+
+  constructor(readonly account: string = ACCOUNT) {}
 
   async listFiles(): Promise<SyncFileEntry[]> {
     return [...this.files.entries()].map(([id, file]) => ({
@@ -2433,6 +2434,187 @@ test("sync engine: ready resolution clears on remote/local drift without looping
       expect(persisted?.uploadIntent).toBeNull();
     }
   } finally {
+    await cleanupJournal();
+    await Storage.clear();
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
+test("sync engine: serializes all mutating engine operations per account while isolating distinct accounts", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const accountB = `${ACCOUNT}-iso`;
+  try {
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    await Storage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify([]));
+    await Storage.setItem(MODELS_STORAGE_KEY, JSON.stringify([]));
+    await loadModelsState();
+    await presetsStore.load();
+    await ocrChannels.load();
+
+    const baseCtx: SyncEngineContext = {
+      account: ACCOUNT,
+      writer: WRITER,
+      sessionHandle: session.handle,
+      provider,
+      registry,
+      reader: { getItem: (k: string) => Storage.getItem(k) },
+      now: () => 1700000000000,
+    };
+    const baseCfg = await readConfiguration(baseCtx.reader, registry);
+    expect(baseCfg.ok).toBe(true);
+    if (!baseCfg.ok) return;
+
+    const remoteWriter = crypto.randomUUID();
+    const remoteCfg = JSON.parse(JSON.stringify(baseCfg.value)) as typeof baseCfg.value;
+    remoteCfg.general.language = "zh-CN";
+    const baselineHead: SyncHead = {
+      version: 1,
+      writer: WRITER,
+      clock: { [WRITER]: 1 },
+      includeCredentials: false,
+      payload: { configuration: baseCfg.value },
+    };
+    const remoteHead: SyncHead = {
+      version: 1,
+      writer: remoteWriter,
+      clock: { [WRITER]: 1, [remoteWriter]: 1 },
+      includeCredentials: false,
+      payload: { configuration: remoteCfg },
+    };
+    provider.files.set(FILE_ID, {
+      version: "1",
+      bytes: new TextEncoder().encode(
+        await sealSync(
+          session.handle,
+          ACCOUNT,
+          FILE_ID,
+          new TextEncoder().encode(encodeSyncHead(baselineHead)),
+        ),
+      ),
+    });
+    provider.files.set("remote-next", {
+      version: "1",
+      bytes: new TextEncoder().encode(
+        await sealSync(
+          session.handle,
+          ACCOUNT,
+          "remote-next",
+          new TextEncoder().encode(encodeSyncHead(remoteHead)),
+        ),
+      ),
+    });
+
+    const baselineSummary = summarizeSyncHead(FILE_ID, baselineHead);
+    const remoteSummary = summarizeSyncHead("remote-next", remoteHead);
+    const ledgerA: SyncLedgerState = {
+      ...newLedger(),
+      ownedFileId: FILE_ID,
+      datasetSalt: session.salt,
+      includeCredentials: false,
+      policyAccepted: true,
+      acceptedClock: { [WRITER]: 1 },
+      acceptedDigest: baselineSummary.payloadDigest,
+      knownHeads: [
+        { ...baselineSummary, version: "1" },
+        { ...remoteSummary, version: "1" },
+      ],
+    };
+
+    const events: string[] = [];
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const gatedProvider: SyncProvider = {
+      account: ACCOUNT,
+      listFiles: async () => {
+        events.push("syncNow:listFiles:start");
+        if (events.filter((e) => e === "syncNow:listFiles:start").length === 1) {
+          await gate;
+        }
+        events.push("syncNow:listFiles:end");
+        return provider.listFiles();
+      },
+      reserveFileId: () => provider.reserveFileId(),
+      readFile: (id, expected) => provider.readFile(id, expected),
+      createFile: (id, bytes) => provider.createFile(id, bytes),
+      updateFile: (id, bytes) => provider.updateFile(id, bytes),
+    };
+    const gatedCtx: SyncEngineContext = { ...baseCtx, provider: gatedProvider };
+
+    const stageProvider: SyncProvider = {
+      account: ACCOUNT,
+      listFiles: async () => {
+        events.push("stage:listFiles:start");
+        return provider.listFiles();
+      },
+      reserveFileId: () => provider.reserveFileId(),
+      readFile: (id, expected) => provider.readFile(id, expected),
+      createFile: (id, bytes) => provider.createFile(id, bytes),
+      updateFile: (id, bytes) => provider.updateFile(id, bytes),
+    };
+
+    let firstPromise: Promise<unknown> | null = null;
+    let stagePromise: Promise<unknown> | null = null;
+    try {
+      firstPromise = syncNow(gatedCtx, ledgerA);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      stagePromise = stageSyncReplacement({
+        context: { ...baseCtx, provider: stageProvider },
+        ledger: ledgerA,
+        reviewed: [baselineSummary, remoteSummary],
+        chosenFileId: "remote-next",
+        localDigest: baselineSummary.payloadDigest,
+      }).then((res) => {
+        events.push(`stage:done:${res.status}`);
+        return res;
+      });
+
+      // Different account B must NOT be blocked by account A's in-flight gate.
+      const providerB = new MemorySyncProvider(accountB);
+      const ctxB: SyncEngineContext = {
+        ...baseCtx,
+        account: accountB,
+        provider: providerB,
+      };
+      const bOutcome = await syncNow(ctxB, {
+        ...emptySyncLedger(accountB),
+        writer: WRITER,
+        datasetSalt: session.salt,
+        includeCredentials: false,
+        policyAccepted: true,
+      });
+      expect(bOutcome.status).toBe("first_use_empty");
+      events.push("accountB:done");
+
+      // Allow time for any un-serialized second call on account A to wrongly enter I/O.
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(events).toEqual(["syncNow:listFiles:start", "accountB:done"]);
+
+      releaseFirst();
+      const [firstResult, secondResult] = await Promise.all([firstPromise, stagePromise]);
+      expect((firstResult as Awaited<ReturnType<typeof syncNow>>).status).toBe("review_required");
+      expect((secondResult as Awaited<ReturnType<typeof stageSyncReplacement>>).status).toBe(
+        "staged",
+      );
+      expect(events).toEqual([
+        "syncNow:listFiles:start",
+        "accountB:done",
+        "syncNow:listFiles:end",
+        "stage:listFiles:start",
+        "stage:done:staged",
+      ]);
+    } finally {
+      releaseFirst();
+      await Promise.allSettled([firstPromise, stagePromise]);
+    }
+  } finally {
+    await clearSyncLedger(accountB).catch(() => {});
     await cleanupJournal();
     await Storage.clear();
     await closeSession(session.handle);
