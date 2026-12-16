@@ -9,6 +9,7 @@ import { getIntegrationRegistry } from "../../framework/integrations";
 import { Storage } from "nsh";
 import { ConfigurationFileError, exportConfiguration, inspectFile } from "../configuration/files";
 import type { ConfigurationPayload } from "../configuration/payload";
+import { collectCredentials, type PortableCredential } from "../configuration/credentials";
 import { previewReplacement, type ReplacementPreview } from "../configuration/replacement";
 import { stageConfigurationReplacement } from "../configuration/replacement-application";
 import {
@@ -33,6 +34,7 @@ interface PendingConfigurationImport {
   payload: ConfigurationPayload;
   baseline: ConfigurationV1;
   preview: ReplacementPreview;
+  localCredentials: readonly PortableCredential[];
 }
 
 type TransferDialog = "export-config" | "import-config" | null;
@@ -61,6 +63,7 @@ export function TransferSection(props: { compact: boolean }) {
   const error = signal("");
   const notice = signal("");
   const pending = signal<PendingConfigurationImport | null>(null);
+  const credentialConsent = signal(false);
   const pendingJournal = signal<{ transactionId: string; origin: "file" | "undo" } | null>(null);
 
   effect(() => {
@@ -94,6 +97,7 @@ export function TransferSection(props: { compact: boolean }) {
     password.set("");
     includeCredentials.set(false);
     pending.set(null);
+    credentialConsent.set(false);
     error.set("");
   };
 
@@ -151,12 +155,27 @@ export function TransferSection(props: { compact: boolean }) {
         error.set(current.issue.code);
         return;
       }
+      const localCredentials = await collectCredentials(current.value, {
+        include: true,
+        registry: registry(),
+      });
+      if (!localCredentials.ok) {
+        error.set(localCredentials.issue.code);
+        return;
+      }
       const preview = previewReplacement({
         current: current.value,
         next: inspected.payload.configuration,
         credentials: inspected.payload.credentials,
+        localCredentials: localCredentials.value,
       });
-      pending.set({ payload: inspected.payload, baseline: current.value, preview });
+      credentialConsent.set(false);
+      pending.set({
+        payload: inspected.payload,
+        baseline: current.value,
+        preview,
+        localCredentials: localCredentials.value,
+      });
     } catch (caught) {
       fail(caught);
     } finally {
@@ -164,9 +183,20 @@ export function TransferSection(props: { compact: boolean }) {
     }
   };
 
+  const needsCredentialConsent = () => {
+    const current = pending();
+    if (current === null || current.payload.credentials === undefined) return false;
+    const changes = current.preview.credentialChanges;
+    return (
+      !credentialConsent() &&
+      changes.additions + changes.replacements + changes.removals + changes.missing > 0
+    );
+  };
+
   const confirmImport = async () => {
     const current = pending();
     if (current === null || busy()) return;
+    if (needsCredentialConsent()) return;
     busy.set(true);
     error.set("");
     try {
@@ -176,6 +206,7 @@ export function TransferSection(props: { compact: boolean }) {
         reader,
         registry: registry(),
         credentials: current.payload.credentials,
+        localCredentials: current.localCredentials,
         approvalDigest: current.preview.digest,
       });
       resetDialog();
@@ -384,7 +415,7 @@ export function TransferSection(props: { compact: boolean }) {
                 testID="settings-transfer-import-confirm"
                 variant="primary"
                 label={t("settings.transfer.confirm")}
-                disabled={busy()}
+                disabled={busy() || needsCredentialConsent()}
                 onPress={() => void confirmImport()}
               />
             </View>
@@ -417,6 +448,34 @@ export function TransferSection(props: { compact: boolean }) {
                     count: pending()!.preview.pendingCredentials,
                   })}
                 </Text>
+              </If>
+              <If when={pending()!.payload.credentials !== undefined}>
+                <View class="gap-2">
+                  <Text testID="settings-transfer-credential-counts" class="text-sm">
+                    {t("settings.transfer.credentialChanges", {
+                      additions: pending()!.preview.credentialChanges.additions,
+                      replacements: pending()!.preview.credentialChanges.replacements,
+                      removals: pending()!.preview.credentialChanges.removals,
+                      missing: pending()!.preview.credentialChanges.missing,
+                    })}
+                  </Text>
+                  <If when={pending()!.preview.credentialChanges.destinations.length > 0}>
+                    <Text
+                      testID="settings-transfer-credential-destinations"
+                      class="text-xs text-muted-foreground"
+                    >
+                      {t("settings.transfer.credentialDestinations", {
+                        destinations: pending()!.preview.credentialChanges.destinations.join(", "),
+                      })}
+                    </Text>
+                  </If>
+                  <Switch
+                    testID="settings-transfer-credential-consent"
+                    label={t("settings.transfer.credentialConsent")}
+                    checked={credentialConsent()}
+                    onChange={(checked: boolean) => credentialConsent.set(checked)}
+                  />
+                </View>
               </If>
               <Text class="text-xs text-muted-foreground">
                 {t("settings.transfer.confirmNote")}

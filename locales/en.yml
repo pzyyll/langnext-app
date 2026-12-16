@@ -122,6 +122,9 @@ settings:
     confirm: Confirm replacement
     previewChanges: "%{count} effective changes in this configuration"
     pendingCredentials: "%{count} credentials will be bound after confirmation"
+    credentialChanges: "Credential changes: %{additions} additions, %{replacements} replacements, %{removals} removals, %{missing} missing keys"
+    credentialDestinations: "Credential destinations: %{destinations}"
+    credentialConsent: "I consent to these credential changes"
     confirmNote: Confirming writes a sealed prepared journal record. Nothing is changed until the next launch.
     notice:
       exportedJson: Exported a plain JSON configuration file.

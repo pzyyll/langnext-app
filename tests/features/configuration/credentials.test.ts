@@ -245,6 +245,49 @@ test("configuration credentials: collects opt-in provider, preset and Baidu pair
   }
 });
 
+test("configuration credentials: a key-only local edit after preview is rejected and counted as replacement", async () => {
+  try {
+    const source = await seed();
+    const collected = await collectCredentials(source, { include: true, registry });
+    expect(collected.ok).toBe(true);
+    if (!collected.ok) return;
+    const preview = previewReplacement({
+      current: source,
+      next: source,
+      credentials: collected.value,
+      localCredentials: collected.value,
+    });
+    expect(preview.credentialChanges.replacements).toBe(0);
+    await Storage.setItem("models.v2.credentials.ch-openai", "sk-changed-locally");
+    const changed = await collectCredentials(source, { include: true, registry });
+    expect(changed.ok).toBe(true);
+    if (!changed.ok) return;
+    const afterEdit = previewReplacement({
+      current: source,
+      next: source,
+      credentials: collected.value,
+      localCredentials: changed.value,
+    });
+    expect(afterEdit.credentialChanges.replacements).toBe(1);
+    await expect(
+      stageConfigurationReplacement({
+        previous: source,
+        next: source,
+        reader,
+        registry,
+        credentials: collected.value,
+        localCredentials: collected.value,
+        approvalDigest: preview.digest,
+        now: "2026-06-01T00:00:00.000Z",
+      }),
+    ).rejects.toMatchObject({ code: "stale_preview" });
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
+  }
+});
+
 test("configuration credentials: an explicit empty set clears local credential bindings", async () => {
   try {
     const source = await seed();

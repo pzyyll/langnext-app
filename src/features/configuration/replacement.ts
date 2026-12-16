@@ -1,6 +1,6 @@
 import { sha256Hex } from "../../platform/configuration-crypto";
 import type { ConfigurationV1 } from "./snapshot";
-import { planBindings, type PortableCredential } from "./credentials";
+import { credentialDestinationMatches, planBindings, type PortableCredential } from "./credentials";
 
 /** A preview flag names a consequence that can affect where data is sent. */
 export type ReplacementFlag =
@@ -25,10 +25,21 @@ export interface ReplacementCounts {
   translation: SectionChangeCounts;
 }
 
+export interface CredentialChangeCounts {
+  additions: number;
+  replacements: number;
+  removals: number;
+  missing: number;
+  /** Owner labels only; never credential values or references. */
+  destinations: string[];
+}
+
 export interface ReplacementPreview {
   counts: ReplacementCounts;
   /** Incoming credentials that need a new local binding after separate consent. */
   pendingCredentials: number;
+  /** Changes to credential bindings, counted without disclosing a value or digest. */
+  credentialChanges: CredentialChangeCounts;
   /** Local-only values the replacement leaves untouched (caller-supplied count). */
   localExclusions: number;
   flags: ReplacementFlag[];
@@ -56,6 +67,8 @@ export interface PreviewReplacementOptions {
   pendingRestore?: boolean;
   /** Local-only values a caller knows its replacement keeps untouched. */
   localExclusions?: number;
+  /** Local credential values read privately for comparison; never included in the preview. */
+  localCredentials?: readonly PortableCredential[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -197,13 +210,103 @@ function countsFor(previous: ConfigurationV1, next: ConfigurationV1): Replacemen
   };
 }
 
+function credentialOwnerKey(credential: PortableCredential): string {
+  if (credential.kind === "provider") return `provider:${credential.id}`;
+  if (credential.kind === "preset") return `preset:${credential.id}:${credential.engine}`;
+  return `channel:${credential.capability}:${credential.id}`;
+}
+
+function credentialOwners(configuration: ConfigurationV1): Map<string, string> {
+  const owners = new Map<string, string>();
+  for (const provider of configuration.models.providers) {
+    owners.set(`provider:${provider.id}`, provider.displayName || provider.id);
+  }
+  for (const preset of configuration.presets.items) {
+    const engine = preset.engine.kind;
+    if (engine === "deepl" || engine === "google-cloud" || engine === "deeplx") {
+      owners.set(`preset:${preset.id}:${engine}`, preset.name || preset.id);
+    }
+  }
+  for (const capability of ["detect", "ocr", "tts"] as const) {
+    for (const channel of configuration.channels[capability]) {
+      owners.set(`channel:${capability}:${channel.id}`, `${capability}: ${channel.id}`);
+    }
+  }
+  return owners;
+}
+
+function credentialChangeCounts(
+  current: ConfigurationV1,
+  next: ConfigurationV1,
+  credentials: readonly PortableCredential[] | undefined,
+  localCredentials: readonly PortableCredential[] | undefined,
+): CredentialChangeCounts {
+  const counts: CredentialChangeCounts = {
+    additions: 0,
+    replacements: 0,
+    removals: 0,
+    missing: 0,
+    destinations: [],
+  };
+  const changed = new Set<string>();
+  const incoming = credentials ?? [];
+  const incomingKeys = new Set(incoming.map(credentialOwnerKey));
+  const local = new Map((localCredentials ?? []).map((item) => [credentialOwnerKey(item), item]));
+  const currentOwners = credentialOwners(current);
+  const nextOwners = credentialOwners(next);
+  if (credentials === undefined) {
+    for (const [key, credential] of local) {
+      if (!nextOwners.has(key) || !credentialDestinationMatches(current, next, credential)) {
+        counts.removals += 1;
+        changed.add(key);
+      }
+    }
+  } else {
+    for (const credential of incoming) {
+      const key = credentialOwnerKey(credential);
+      const old = local.get(key);
+      if (old === undefined) {
+        counts.additions += 1;
+        changed.add(key);
+        continue;
+      }
+      if (
+        !credentialDestinationMatches(current, next, credential) ||
+        JSON.stringify(old) !== JSON.stringify(credential)
+      ) {
+        counts.replacements += 1;
+        changed.add(key);
+      }
+    }
+    for (const key of nextOwners.keys()) {
+      if (!incomingKeys.has(key)) {
+        counts.missing += 1;
+        changed.add(key);
+      }
+    }
+  }
+  for (const key of changed) {
+    const label = nextOwners.get(key) ?? currentOwners.get(key);
+    if (label !== undefined) counts.destinations.push(label);
+  }
+  counts.destinations.sort();
+  return counts;
+}
+
 function canonicalPreviewDigest(
   current: ConfigurationV1,
   next: ConfigurationV1,
   credentials: readonly PortableCredential[] | undefined,
+  localCredentials: readonly PortableCredential[] | undefined,
 ): string {
   // Omitted credentials preserve matching local bindings; an explicit empty set clears them.
-  const canonical = JSON.stringify({ current, next, credentials: credentials ?? null });
+  // The local credential snapshot is hashed, not returned, so a key-only edit stales approval.
+  const canonical = JSON.stringify({
+    current,
+    next,
+    credentials: credentials ?? null,
+    localCredentials: localCredentials ?? null,
+  });
   return sha256Hex(canonical);
 }
 
@@ -224,10 +327,17 @@ export function previewReplacement(options: PreviewReplacementOptions): Replacem
   const bindings = planBindings(current, next, credentials ?? []);
   const flags = collectFlags(next);
   if (credentials !== undefined) flags.push("credential_change");
-  const digest = canonicalPreviewDigest(current, next, credentials);
+  const credentialChanges = credentialChangeCounts(
+    current,
+    next,
+    credentials,
+    options.localCredentials,
+  );
+  const digest = canonicalPreviewDigest(current, next, credentials, options.localCredentials);
   return {
     counts,
     pendingCredentials: bindings.replacements.length,
+    credentialChanges,
     localExclusions: options.localExclusions ?? 0,
     flags,
     digest,

@@ -2,7 +2,7 @@ import { ConfigurationJournalNative } from "langnext-native";
 import { withConfigurationRead } from "../../framework/configuration-access";
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
 import { removeRecovery } from "../../platform/configuration-crypto";
-import type { PortableCredential } from "./credentials";
+import { collectCredentials, type PortableCredential } from "./credentials";
 import { previewReplacement } from "./replacement";
 import {
   applyConfigurationJournal,
@@ -33,6 +33,8 @@ export interface StageConfigurationReplacementInput {
   reader: ConfigurationReader;
   registry: IntegrationRegistry;
   credentials?: readonly PortableCredential[];
+  /** Local credential snapshot read privately when the preview digest was built. */
+  localCredentials?: readonly PortableCredential[];
   /** The private digest returned with the reviewed preview. */
   approvalDigest?: string;
   now?: string;
@@ -64,6 +66,7 @@ export async function stageConfigurationReplacement(
       current: input.previous,
       next: input.next,
       credentials: input.credentials,
+      localCredentials: input.localCredentials,
     }).digest;
     if (computed !== expectedDigest) throw new ConfigurationReplacementError("stale_preview");
   }
@@ -73,6 +76,18 @@ export async function stageConfigurationReplacement(
     if (!fresh.ok) throw new ConfigurationReplacementError(fresh.issue.code);
     if (JSON.stringify(fresh.value) !== JSON.stringify(input.previous)) {
       throw new ConfigurationReplacementError("stale_preview");
+    }
+    if (input.localCredentials !== undefined) {
+      const freshCredentials = await collectCredentials(fresh.value, {
+        include: true,
+        registry: input.registry,
+      });
+      if (!freshCredentials.ok) {
+        throw new ConfigurationReplacementError("credential_read_failed");
+      }
+      if (JSON.stringify(freshCredentials.value) !== JSON.stringify(input.localCredentials)) {
+        throw new ConfigurationReplacementError("stale_preview");
+      }
     }
 
     const existing = await ConfigurationJournalNative.loadConfigurationJournal();

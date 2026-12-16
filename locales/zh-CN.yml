@@ -122,6 +122,9 @@ settings:
     confirm: 确认替换
     previewChanges: "此配置共有 %{count} 项有效更改"
     pendingCredentials: "确认后将绑定 %{count} 个凭据"
+    credentialChanges: "凭据变更：新增 %{additions}，替换 %{replacements}，移除 %{removals}，缺失 %{missing}"
+    credentialDestinations: "凭据目的地：%{destinations}"
+    credentialConsent: "我同意这些凭据变更"
     confirmNote: 确认后只会写入一个密封的待应用日志记录，直到下次启动才会更改。
     notice:
       exportedJson: 已导出明文 JSON 配置文件。

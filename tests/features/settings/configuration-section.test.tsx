@@ -44,6 +44,71 @@ test("settings transfer section: opens from the rail and shows configuration tra
   }
 });
 
+test("settings transfer section: credential changes require separate consent and never display secret values", async () => {
+  await cleanupJournal();
+  const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());
+  expect(defaults.ok).toBe(true);
+  if (!defaults.ok) return;
+  const next = JSON.parse(JSON.stringify(defaults.value)) as typeof defaults.value;
+  next.models.providers.push({
+    id: "ch-local",
+    presetId: "openai",
+    displayName: "Local model",
+    defaultApi: "openai-completions",
+    baseUrl: "https://api.example.test/v1",
+    enabled: true,
+  });
+  const credentials = [{ kind: "provider" as const, id: "ch-local", key: "sk-ui-secret" }];
+  const bytes = new TextEncoder().encode(
+    await sealFile(
+      "file",
+      "ui-test-password",
+      new TextEncoder().encode(encodePayload(next, credentials)),
+    ),
+  );
+  const modules = {
+    "langnext-native": {
+      "ConfigurationFilesNative.pickConfigurationFile": () => ({
+        status: "read",
+        name: "config.langnext",
+        bytes,
+      }),
+    },
+  };
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules,
+  });
+  try {
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-transfer");
+    await app.waitFor("id:settings-transfer-import-config");
+    await app.press("id:settings-transfer-import-config");
+    await app.type("id:settings-transfer-import-password", "ui-test-password");
+    await app.press("id:settings-transfer-import-choose");
+    await app.waitFor("id:settings-transfer-preview-counts");
+    expect(app.shows("id:settings-transfer-credential-counts")).toBe(true);
+    expect(app.texts().join(" ")).not.toContain("sk-ui-secret");
+    let disabled = false;
+    try {
+      await app.press("id:settings-transfer-import-confirm");
+    } catch {
+      disabled = true;
+    }
+    expect(disabled).toBe(true);
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+    await app.press("id:settings-transfer-credential-consent");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await app.press("id:settings-transfer-import-confirm");
+    await app.waitFor("id:settings-transfer-pending");
+    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
+  } finally {
+    await cleanupJournal();
+  }
+});
+
 test("settings transfer section: a setting edited after staging makes restart show review required without writes", async () => {
   await cleanupJournal();
   const defaults = await readConfiguration({ getItem: async () => null }, getIntegrationRegistry());

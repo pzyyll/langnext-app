@@ -2,7 +2,11 @@ import type { IntegrationRegistry } from "../../framework/integrations/registry"
 import { openSync, sealSync } from "../../platform/configuration-crypto";
 import type { ConfigurationReader } from "../configuration/result";
 import type { ConfigurationV1 } from "../configuration/snapshot";
-import { readConfigurationForExport } from "../configuration/credentials";
+import {
+  collectCredentials,
+  readConfigurationForExport,
+  type PortableCredential,
+} from "../configuration/credentials";
 import { previewReplacement, type ReplacementPreview } from "../configuration/replacement";
 import {
   ConfigurationReplacementError,
@@ -338,6 +342,7 @@ export type SyncNowResult =
 function reviewPreviews(
   current: ConfigurationV1,
   observation: { heads: SyncHeadSummary[]; payloads: Record<string, SyncHead["payload"]> },
+  localCredentials?: readonly PortableCredential[],
 ): Record<string, ReplacementPreview | null> {
   const previews: Record<string, ReplacementPreview | null> = {};
   for (const head of observation.heads) {
@@ -351,6 +356,7 @@ function reviewPreviews(
         current,
         next: payload.configuration,
         credentials: payload.credentials,
+        localCredentials,
       });
     } catch {
       previews[head.fileId] = null;
@@ -580,12 +586,20 @@ async function syncNowInner(
     return { status: "accepted_remote_clock", ledger: next };
   }
   if (decision.kind === "stage_remote" || decision.kind === "conflict") {
+    const localCredentials = await collectCredentials(captured.value.configuration, {
+      include: true,
+      registry: context.registry,
+    });
     return {
       status: "review_required",
       ledger,
       decision,
       reviewed: observed.heads,
-      previews: reviewPreviews(captured.value.configuration, observed),
+      previews: reviewPreviews(
+        captured.value.configuration,
+        observed,
+        localCredentials.ok ? localCredentials.value : undefined,
+      ),
     };
   }
 
@@ -644,12 +658,20 @@ async function syncNowInner(
     policyChanged: afterObserved.policyChanged,
   });
   if (after.kind === "stage_remote" || after.kind === "conflict") {
+    const localCredentials = await collectCredentials(localAfter.value.configuration, {
+      include: true,
+      registry: context.registry,
+    });
     return {
       status: "review_required",
       ledger,
       decision: after,
       reviewed: afterObserved.heads,
-      previews: reviewPreviews(localAfter.value.configuration, afterObserved),
+      previews: reviewPreviews(
+        localAfter.value.configuration,
+        afterObserved,
+        localCredentials.ok ? localCredentials.value : undefined,
+      ),
     };
   }
   if (after.kind === "paused") return syncPaused(after.reason, ledger);
@@ -779,12 +801,18 @@ export async function stageSyncReplacement(
   if (ledger.acceptedDigest !== null && syncPayloadDigest(local.value) !== ledger.acceptedDigest) {
     return { status: "paused", reason: "local_changed", ledger };
   }
+  const localCredentialSnapshot = await collectCredentials(local.value.configuration, {
+    include: true,
+    registry: context.registry,
+  });
+  const localCredentials = localCredentialSnapshot.ok ? localCredentialSnapshot.value : undefined;
   let preview;
   try {
     preview = previewReplacement({
       current: local.value.configuration,
       next: chosenHead.payload.configuration,
       credentials: chosenHead.payload.credentials,
+      localCredentials,
     });
   } catch {
     return { status: "paused", reason: "preview_failed", ledger };
@@ -810,6 +838,7 @@ export async function stageSyncReplacement(
       reader: context.reader,
       registry: context.registry,
       credentials: chosenHead.payload.credentials,
+      localCredentials,
       approvalDigest: preview.digest,
       transactionId,
       origin: "sync",
