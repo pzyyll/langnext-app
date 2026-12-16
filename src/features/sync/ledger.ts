@@ -48,6 +48,8 @@ export interface SyncPendingTransfer {
   reviewed: SyncHeadSummary[];
   chosenFileId: string;
   chosenVersion: string;
+  /** Set for a reviewed conflict choice; `ready` means its staged receipt is applied. */
+  resolution?: "conflict" | "ready";
 }
 
 export type SyncLedgerErrorCode =
@@ -159,10 +161,11 @@ function isSummary(value: unknown): value is SyncHeadSummary {
 }
 
 function isPendingTransfer(value: unknown): value is SyncPendingTransfer {
-  if (
-    !isRecord(value) ||
-    !exactKeys(value, ["transactionId", "reviewed", "chosenFileId", "chosenVersion"])
-  ) {
+  if (!isRecord(value)) return false;
+  const keys = ["transactionId", "reviewed", "chosenFileId", "chosenVersion"];
+  const hasResolution = Object.hasOwn(value, "resolution");
+  if (!exactKeys(value, hasResolution ? [...keys, "resolution"] : keys)) return false;
+  if (hasResolution && value.resolution !== "conflict" && value.resolution !== "ready") {
     return false;
   }
   if (typeof value.transactionId !== "string" || value.transactionId.length === 0) return false;

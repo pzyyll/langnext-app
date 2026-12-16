@@ -210,6 +210,7 @@ settings:
     reviewTitle: Review remote versions
     reviewNote: Choose which version should win. Other devices receive a new sync only when you publish the resolution.
     useVersion: Use this version
+    useLocalVersion: Publish this device's version after review
     cancelReview: Cancel review
     acceptReview: I reviewed these changes and consent to them
     acceptReviewNote: A changed destination, automatic sending, enabled service or credential requires this confirmation.

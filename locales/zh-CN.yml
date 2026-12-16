@@ -210,6 +210,7 @@ settings:
     reviewTitle: 审查远端版本
     reviewNote: 选择哪个版本生效。只有发布解决结果后，其他设备才会收到新的同步。
     useVersion: 使用此版本
+    useLocalVersion: 审核后发布此设备的版本
     cancelReview: 取消审查
     acceptReview: 我已审查这些更改并同意
     acceptReviewNote: 目的地、自动发送、启用的服务或凭据发生变化时，需要此确认。

@@ -273,6 +273,90 @@ test("sync engine: resolveSyncConflict joins the reviewed concurrent clocks and 
   }
 });
 
+test("sync engine: selecting a divergent remote conflict resolution publishes one joined head and then converges", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  const provider = new MemorySyncProvider();
+  const session = await createSyncSession("sync-password");
+  const storageReader = { getItem: async (key: string) => Storage.getItem(key) };
+  const ctx: SyncEngineContext = {
+    account: ACCOUNT,
+    writer: WRITER,
+    sessionHandle: session.handle,
+    provider,
+    registry,
+    reader: storageReader,
+    now: () => 1700000000000,
+  };
+  try {
+    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
+    await sendPreparedSyncUpload(provider, first.ledger);
+    const initialConfirmed = await recoverSyncUpload(ctx, first.ledger);
+    if (initialConfirmed.status !== "confirmed") throw new Error("initial upload must confirm");
+    const baseline = initialConfirmed.ledger;
+    const before = await readConfiguration(storageReader, registry);
+    if (!before.ok) throw new Error("configuration must read");
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "zh-CN");
+    const changed = await readConfiguration(storageReader, registry);
+    if (!changed.ok) throw new Error("changed configuration must read");
+    const changedDigest = syncPayloadDigest({ configuration: changed.value });
+    const remoteConfig = JSON.parse(JSON.stringify(before.value)) as typeof before.value;
+    remoteConfig.general.language = "en";
+    const remoteWriter = crypto.randomUUID();
+    const remoteHead: SyncHead = {
+      version: 1,
+      writer: remoteWriter,
+      clock: { [WRITER]: 1, [remoteWriter]: 1 },
+      includeCredentials: false,
+      payload: { configuration: remoteConfig },
+    };
+    const sealed = await sealSync(
+      session.handle,
+      ACCOUNT,
+      "file-b",
+      new TextEncoder().encode(encodeSyncHead(remoteHead)),
+    );
+    provider.files.set("file-b", { version: "1", bytes: new TextEncoder().encode(sealed) });
+    const review = await syncNow(ctx, baseline);
+    expect(review.status).toBe("review_required");
+    if (review.status !== "review_required") return;
+    expect(review.decision.kind).toBe("conflict");
+    expect(review.localDigest).toBe(changedDigest);
+    const staged = await stageSyncReplacement({
+      context: ctx,
+      ledger: review.ledger,
+      reviewed: review.reviewed,
+      chosenFileId: "file-b",
+      localDigest: review.localDigest,
+    });
+    expect(staged.status).toBe("staged");
+    if (staged.status !== "staged") return;
+    expect(staged.ledger.pendingTransfer?.resolution).toBe("conflict");
+    await applyPreparedConfigurationReplacement();
+    const confirmed = await confirmSyncReplacement(ctx, staged.ledger);
+    expect(confirmed.status).toBe("committed");
+    expect(confirmed.ledger.pendingTransfer?.resolution).toBe("ready");
+    expect(confirmed.ledger.acceptedClock).toEqual(baseline.acceptedClock);
+    const writesBeforeResolution = provider.writes;
+    const finalized = await syncNow(ctx, confirmed.ledger);
+    expect(finalized.status).toBe("up_to_date");
+    if (finalized.status !== "up_to_date") return;
+    expect(finalized.ledger.acceptedClock).toEqual({ [WRITER]: 2, [remoteWriter]: 1 });
+    expect(finalized.ledger.pendingTransfer).toBeNull();
+    expect(provider.writes).toBe(writesBeforeResolution + 1);
+    const again = await syncNow(ctx, finalized.ledger);
+    expect(again.status).toBe("up_to_date");
+    expect(provider.writes).toBe(writesBeforeResolution + 1);
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
+    await closeSession(session.handle);
+    await cleanup();
+  }
+});
+
 test("sync engine: missing writer, ledger account mismatch and provider account switch pause before any upload", async () => {
   await cleanup();
   const provider = new MemorySyncProvider();

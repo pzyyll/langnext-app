@@ -328,6 +328,7 @@ export type SyncNowResult =
       heads: SyncHeadSummary[];
       identicalToLocal: boolean;
       previews: Record<string, ReplacementPreview | null>;
+      localDigest: string;
     }
   | { status: "accepted_remote_clock"; ledger: SyncLedgerState }
   | {
@@ -336,6 +337,7 @@ export type SyncNowResult =
       decision: SyncDecision;
       reviewed: SyncHeadSummary[];
       previews: Record<string, ReplacementPreview | null>;
+      localDigest: string;
     }
   | { status: "paused"; reason: string; ledger: SyncLedgerState }
   | { status: "busy" };
@@ -441,6 +443,62 @@ export async function resolveSyncConflict(
   if (confirmed.status !== "confirmed") return syncPaused("upload_unverified", confirmed.ledger);
   const after = await syncNow(context, confirmed.ledger);
   return after;
+}
+
+/** Resolves a reviewed conflict by publishing the current local content over joined clocks. */
+export async function resolveConflictWithLocal(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+  reviewed: readonly SyncHeadSummary[],
+  localDigest: string,
+): Promise<SyncNowResult> {
+  if (ledger.account !== context.account) return syncPaused("account_mismatch", ledger);
+  if (ledger.writer !== context.writer) return syncPaused("writer_mismatch", ledger);
+  if (ledger.uploadIntent !== null || ledger.pendingTransferId !== null) {
+    return syncPaused("pending_transfer", ledger);
+  }
+  const local = await readConfigurationForExport(
+    context.reader,
+    context.registry,
+    ledger.includeCredentials,
+  );
+  if (!local.ok) return syncPaused("capture_failed", ledger);
+  if (syncPayloadDigest(local.value) !== localDigest) return syncPaused("stale_review", ledger);
+  const observed = await observeSyncHeads(context, ledger);
+  if (!observed.ok) return syncPaused(observed.reason, ledger);
+  if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
+  if (observed.policyChanged) return syncPaused("policy_changed", ledger);
+  if (!sameReviewSet(observed.heads, reviewed)) return syncPaused("stale_review", ledger);
+  let nextClock;
+  try {
+    nextClock = nextSyncClock(context.writer, [
+      ledger.acceptedClock,
+      ...reviewed.map((head) => head.clock),
+    ]);
+  } catch {
+    return syncPaused("counter_overflow", ledger);
+  }
+  let prepared;
+  try {
+    prepared = await prepareSyncUpload(context, ledger, nextClock);
+  } catch {
+    return syncPaused("prepare_failed", ledger);
+  }
+  const sent = await safeSendPreparedSyncUpload(context.provider, prepared.ledger);
+  if (sent === null || sent.status !== "ok") {
+    return { status: "upload_uncertain", ledger: prepared.ledger };
+  }
+  let confirmed = await recoverSyncUpload(context, prepared.ledger);
+  if (confirmed.status === "retry") {
+    const again = await safeSendPreparedSyncUpload(context.provider, confirmed.ledger);
+    if (again === null || again.status !== "ok") {
+      return { status: "upload_uncertain", ledger: confirmed.ledger };
+    }
+    confirmed = await recoverSyncUpload(context, confirmed.ledger);
+  }
+  if (confirmed.status === "paused") return syncPaused(confirmed.reason, confirmed.ledger);
+  if (confirmed.status !== "confirmed") return syncPaused("upload_unverified", confirmed.ledger);
+  return syncNow(context, confirmed.ledger);
 }
 
 /**
@@ -561,6 +619,78 @@ function syncPaused(reason: string, ledger: SyncLedgerState): SyncNowResult {
   return { status: "paused", reason, ledger };
 }
 
+async function finalizeSyncResolution(
+  context: SyncEngineContext,
+  ledger: SyncLedgerState,
+): Promise<SyncNowResult> {
+  const pending = ledger.pendingTransfer;
+  if (pending === null || pending.resolution !== "ready") {
+    return syncPaused("pending_transfer", ledger);
+  }
+  const chosen = pending.reviewed.find((head) => head.fileId === pending.chosenFileId);
+  if (chosen === undefined) return syncPaused("invalid_proposal", ledger);
+  let local;
+  try {
+    local = await readConfigurationForExport(
+      context.reader,
+      context.registry,
+      ledger.includeCredentials,
+    );
+  } catch {
+    return syncPaused("capture_failed", ledger);
+  }
+  if (!local.ok) return syncPaused("capture_failed", ledger);
+  if (syncPayloadDigest(local.value) !== chosen.payloadDigest) {
+    return syncPaused("local_changed", ledger);
+  }
+
+  let nextLedger = ledger;
+  if (nextLedger.uploadIntent === null) {
+    const observed = await observeSyncHeads(context, nextLedger);
+    if (!observed.ok) return syncPaused(observed.reason, nextLedger);
+    if (observed.mixedSalts) return syncPaused("mixed_salts", nextLedger);
+    if (observed.policyChanged) return syncPaused("policy_changed", nextLedger);
+    if (!sameReviewSet(observed.heads, pending.reviewed)) {
+      return syncPaused("stale_review", nextLedger);
+    }
+    let nextClock;
+    try {
+      nextClock = nextSyncClock(context.writer, [
+        nextLedger.acceptedClock,
+        ...pending.reviewed.map((head) => head.clock),
+      ]);
+    } catch {
+      return syncPaused("counter_overflow", nextLedger);
+    }
+    try {
+      nextLedger = (await prepareSyncUpload(context, nextLedger, nextClock)).ledger;
+    } catch {
+      return syncPaused("prepare_failed", nextLedger);
+    }
+  }
+  const sent = await safeSendPreparedSyncUpload(context.provider, nextLedger);
+  if (sent === null || sent.status !== "ok") {
+    return { status: "upload_uncertain", ledger: nextLedger };
+  }
+  let confirmed = await recoverSyncUpload(context, nextLedger);
+  if (confirmed.status === "retry") {
+    const again = await safeSendPreparedSyncUpload(context.provider, confirmed.ledger);
+    if (again === null || again.status !== "ok") {
+      return { status: "upload_uncertain", ledger: confirmed.ledger };
+    }
+    confirmed = await recoverSyncUpload(context, confirmed.ledger);
+  }
+  if (confirmed.status === "paused") return syncPaused(confirmed.reason, confirmed.ledger);
+  if (confirmed.status !== "confirmed") return syncPaused("upload_unverified", confirmed.ledger);
+  const cleared: SyncLedgerState = {
+    ...confirmed.ledger,
+    pendingTransferId: null,
+    pendingTransfer: null,
+  };
+  await saveSyncLedger(context.account, cleared);
+  return syncNowInner(context, cleared);
+}
+
 async function syncNowInner(
   context: SyncEngineContext,
   initialLedger: SyncLedgerState,
@@ -570,7 +700,12 @@ async function syncNowInner(
   if (ledger.writer === null) return syncPaused("writer_missing", ledger);
   if (ledger.writer !== context.writer) return syncPaused("writer_mismatch", ledger);
   if (context.provider.account !== context.account) return syncPaused("account_mismatch", ledger);
-  if (ledger.pendingTransferId !== null) return syncPaused("pending_transfer", ledger);
+  if (ledger.pendingTransferId !== null) {
+    if (ledger.pendingTransfer?.resolution === "ready") {
+      return finalizeSyncResolution(context, ledger);
+    }
+    return syncPaused("pending_transfer", ledger);
+  }
 
   if (ledger.uploadIntent !== null) {
     let recovered = await recoverSyncUpload(context, ledger);
@@ -651,6 +786,7 @@ async function syncNowInner(
         observed,
         localCredentialSnapshot.ok ? localCredentialSnapshot.value : undefined,
       ),
+      localDigest,
     };
   }
   if (decision.kind === "accept_remote_clock") {
@@ -678,6 +814,7 @@ async function syncNowInner(
         observed,
         localCredentials.ok ? localCredentials.value : undefined,
       ),
+      localDigest,
     };
   }
 
@@ -750,6 +887,7 @@ async function syncNowInner(
         afterObserved,
         localCredentials.ok ? localCredentials.value : undefined,
       ),
+      localDigest: syncPayloadDigest(localAfter.value),
     };
   }
   if (after.kind === "paused") return syncPaused(after.reason, ledger);
@@ -813,6 +951,8 @@ export interface StageSyncReplacementInput {
   ledger: SyncLedgerState;
   reviewed: readonly SyncHeadSummary[];
   chosenFileId: string;
+  /** Digest of the local configuration shown in this review; a later edit is stale. */
+  localDigest?: string;
 }
 
 export type StageSyncReplacementResult =
@@ -828,7 +968,7 @@ export type StageSyncReplacementResult =
 export async function stageSyncReplacement(
   input: StageSyncReplacementInput,
 ): Promise<StageSyncReplacementResult> {
-  const { context, ledger, reviewed, chosenFileId } = input;
+  const { context, ledger, reviewed, chosenFileId, localDigest: reviewedLocalDigest } = input;
   if (ledger.account !== context.account)
     return { status: "paused", reason: "account_mismatch", ledger };
   if (ledger.writer === null) return { status: "paused", reason: "writer_missing", ledger };
@@ -876,9 +1016,16 @@ export async function stageSyncReplacement(
     ledger.includeCredentials,
   );
   if (!local.ok) return { status: "paused", reason: "capture_failed", ledger };
-  if (ledger.acceptedDigest !== null && syncPayloadDigest(local.value) !== ledger.acceptedDigest) {
+  const localDigest = syncPayloadDigest(local.value);
+  if (reviewedLocalDigest !== undefined) {
+    if (reviewedLocalDigest !== localDigest) {
+      return { status: "paused", reason: "stale_review", ledger };
+    }
+  } else if (ledger.acceptedDigest !== null && localDigest !== ledger.acceptedDigest) {
     return { status: "paused", reason: "local_changed", ledger };
   }
+  const conflictResolution =
+    ledger.acceptedDigest !== null && localDigest !== ledger.acceptedDigest;
   const localCredentialSnapshot = await collectCredentials(local.value.configuration, {
     include: true,
     registry: context.registry,
@@ -902,6 +1049,7 @@ export async function stageSyncReplacement(
     reviewed: reviewed.map((head) => ({ ...head, clock: { ...head.clock } })),
     chosenFileId,
     chosenVersion,
+    ...(conflictResolution ? { resolution: "conflict" as const } : {}),
   };
   const pendingLedger: SyncLedgerState = {
     ...ledger,
@@ -1001,9 +1149,20 @@ export async function confirmSyncReplacement(
   if (syncPayloadDigest(captured.value) !== chosen.payloadDigest) {
     return { status: "paused", reason: "local_changed", ledger };
   }
+  if (pending.resolution === "ready") return { status: "committed", ledger };
   const knownHeads = ledger.knownHeads
     .filter((head) => head.fileId !== chosen.fileId)
     .concat({ ...chosen, clock: { ...chosen.clock }, version: pending.chosenVersion });
+  if (pending.resolution === "conflict") {
+    const ready: SyncLedgerState = {
+      ...ledger,
+      knownHeads,
+      pendingTransfer: { ...pending, resolution: "ready" },
+      lastConfirmedAt: context.now(),
+    };
+    await saveSyncLedger(context.account, ready);
+    return { status: "committed", ledger: ready };
+  }
   const next: SyncLedgerState = {
     ...ledger,
     acceptedClock: { ...chosen.clock },
