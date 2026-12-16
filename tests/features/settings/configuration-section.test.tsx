@@ -63,7 +63,11 @@ test("settings transfer section: a setting edited after staging makes restart sh
       }),
     },
   };
-  const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" }, modules });
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules,
+  });
   try {
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
@@ -86,7 +90,6 @@ test("settings transfer section: a setting edited after staging makes restart sh
     await cleanupJournal();
   }
 });
-
 
 test("settings transfer section: staged import applies once on relaunch and reports a stale restart", async () => {
   await cleanupJournal();
@@ -156,7 +159,11 @@ test("settings transfer section: pending prepared import can be cancelled before
       }),
     },
   };
-  const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" }, modules });
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules,
+  });
   try {
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
@@ -177,7 +184,6 @@ test("settings transfer section: pending prepared import can be cancelled before
     await cleanupJournal();
   }
 });
-
 
 test("settings transfer section: shows a separate Quick Translate history card with export and merge actions", async () => {
   await cleanupJournal();
