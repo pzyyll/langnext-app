@@ -11,6 +11,7 @@ import { loadSkippedNoticeDismissal } from "../features/presets/skipped-notice";
 import { presetsStore } from "../features/presets/store";
 import { loadQuickTranslatePreferences } from "../features/quick-translate/preferences";
 import { loadAppearance } from "../features/settings/appearance";
+import { loadBackupPreferences } from "../features/settings/backup-preferences";
 import { loadFontSettings } from "../features/settings/font";
 import { loadLanguage } from "../features/settings/language";
 import { loadLogLevel } from "../features/settings/log-level";
@@ -98,6 +99,7 @@ async function startWork(options: StartAppOptions) {
     }
     await Promise.all([
       loadAppearance(),
+      loadBackupPreferences(),
       loadFontSettings(),
       loadLanguage(),
       loadSentenceAlignment(),

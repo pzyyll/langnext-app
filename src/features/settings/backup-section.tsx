@@ -31,6 +31,12 @@ import {
 } from "../configuration/recovery";
 import { readConfiguration, type ConfigurationV1 } from "../configuration/snapshot";
 import { mergeQuickHistory, previewHistoryMerge } from "../quick-translate/history-transfer";
+import {
+  backupIncludesCredentials,
+  backupIncludesHistory,
+  selectBackupIncludeCredentials,
+  selectBackupIncludeHistory,
+} from "./backup-preferences";
 import { SyncSection } from "./sync-section";
 
 const reader = { getItem: (key: string) => Storage.getItem(key) };
@@ -74,8 +80,8 @@ export function BackupSection(props: { compact: boolean }) {
   const actionError = signal("");
   const pending = signal<PendingImport | null>(null);
   const pickedFile = signal<PickedConfigurationFile | null>(null);
-  const includeCredentials = signal(false);
-  const includeHistory = signal(false);
+  const includeCredentials = () => backupIncludesCredentials();
+  const includeHistory = () => backupIncludesHistory();
   const credentialConsent = signal(false);
   const acceptConflicts = signal(false);
   const acceptDisplacement = signal(false);
@@ -473,7 +479,7 @@ export function BackupSection(props: { compact: boolean }) {
               label={t("settings.backup.includeCredentials")}
               labelClass="font-medium text-card-foreground"
               checked={includeCredentials()}
-              onChange={(checked) => includeCredentials.set(checked)}
+              onChange={(checked) => void selectBackupIncludeCredentials(checked)}
               class="w-full min-h-12 flex-row-reverse items-center justify-between gap-3 rounded-none px-4 py-2.5 hover:bg-accent active:bg-border"
             />
             <View class="h-px bg-border" />
@@ -483,7 +489,7 @@ export function BackupSection(props: { compact: boolean }) {
               label={t("settings.backup.includeHistory")}
               labelClass="font-medium text-card-foreground"
               checked={includeHistory()}
-              onChange={(checked) => includeHistory.set(checked)}
+              onChange={(checked) => void selectBackupIncludeHistory(checked)}
               class="w-full min-h-12 flex-row-reverse items-center justify-between gap-3 rounded-none px-4 py-2.5 hover:bg-accent active:bg-border"
             />
           </View>

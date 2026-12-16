@@ -127,6 +127,53 @@ test("settings backup: consolidates navigation, shows cloud sync, and exports a 
   }
 });
 
+test("settings backup: remembers scope selections across page switches and relaunch", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+  try {
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-data-card");
+
+    const credentials = "id:settings-backup-include-credentials";
+    const history = "id:settings-backup-include-history";
+    expect(app.accessibility(credentials)?.checked).toBe("false");
+    expect(app.accessibility(history)?.checked).toBe("false");
+    await app.press(credentials);
+    await app.press(history);
+    expect(app.accessibility(credentials)?.checked).toBe("true");
+    expect(app.accessibility(history)?.checked).toBe("true");
+    await app.waitUntil(
+      () =>
+        app.storage()["settings.backup.includeCredentials"] === "true" &&
+        app.storage()["settings.backup.includeHistory"] === "true",
+    );
+
+    await app.press("id:settings-nav-general");
+    await app.waitFor("id:settings-general-card");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-data-card");
+    expect(app.accessibility(credentials)?.checked).toBe("true");
+    expect(app.accessibility(history)?.checked).toBe("true");
+
+    const reopened = await open(APP_ENTRY, {
+      ...viewport,
+      storage: app.storage(),
+    });
+    await reopened.press("id:nav-settings");
+    await reopened.waitFor("id:settings-page");
+    await reopened.press("id:settings-nav-backup");
+    await reopened.waitFor("id:settings-backup-data-card");
+    expect(reopened.accessibility(credentials)?.checked).toBe("true");
+    expect(reopened.accessibility(history)?.checked).toBe("true");
+  } finally {
+    await cleanupJournal();
+  }
+});
+
 test("settings backup: credential changes require separate consent and never display secret values", async () => {
   await cleanupJournal();
   const defaults = await defaultConfiguration();
