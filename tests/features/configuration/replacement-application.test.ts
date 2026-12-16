@@ -18,7 +18,6 @@ import {
   stageUndoConfigurationReplacement,
 } from "../../../src/features/configuration/replacement-application";
 import { readConfigurationJournalPayload } from "../../../src/features/configuration/recovery";
-import { LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY } from "../../../src/features/language-detection/preferences";
 import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
 
 initializeIntegrations();
