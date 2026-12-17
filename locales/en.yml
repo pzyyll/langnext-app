@@ -176,11 +176,12 @@ settings:
     scopeNote: Only configuration is synced. Quick Translate history stays local.
     connected: Connected
     disconnected: Not connected
+    disconnectedNote: Configuration is encrypted locally before uploading to Google Drive.
     unconfigured: Google Drive is not configured for this build. Local backups still work.
     loading: Loading sync status…
     connect: Connect Google Drive
     connecting: Connecting…
-    account: "Google Drive account ••••%{suffix}"
+    account: "Account %{suffix}"
     device: "Device %{id}"
     disconnect: Disconnect
     disconnectTitle: Disconnect Google Drive?
@@ -188,14 +189,41 @@ settings:
     revoke: Also revoke this app's Google access (other devices may need to reconnect)
     confirmDisconnect: Disconnect
     cancel: Cancel
+    e2eTitle: End-to-end encryption
     password: Sync password
     passwordPlaceholder: Sync password
+    passwordPlaceholderCreate: Enter password to encrypt sync data
+    passwordPlaceholderUnlock: Enter sync password to unlock
     passwordNote: The sync password is never stored. It encrypts uploads and unlocks existing sync data.
+    passwordNoteCreate: Keep this password safe. Forgotten passwords cannot be recovered or used to decrypt cloud data.
+    passwordNoteUnlock: Your sync password is never stored and only unlocks this dataset locally.
     remember: Remember unlock on this device
+    rememberNote: Stored only in this device's keychain so future launches stay unlocked.
     includeCredentials: Include credentials in this sync dataset
+    includeCredentialsFixedBadge: Fixed after creation
+    includeCredentialsDescription: Encrypt and sync API keys and credentials to the cloud.
     includeCredentialsNote: This choice is fixed when the dataset is created. Other devices must accept it.
+    footerEncryptionNote: All configuration is encrypted locally before uploading to Google Drive
     create: Create sync dataset
+    creating: Creating…
     unlock: Unlock sync
+    unlocking: Unlocking…
+    status:
+      loading: Loading
+      disconnected: Not connected
+      ledgerError: Ledger error
+      checking: Checking
+      noDataset: No sync dataset
+      locked: Locked
+      policyReview: Policy review
+      mixed: Multiple datasets
+      invalid: Inspection failed
+      syncing: Syncing
+      pendingRestart: Restart pending
+      reviewNeeded: Review required
+      paused: Paused
+      noRemoteCopy: Not uploaded yet
+      active: Active
     policyReviewTitle: Accept dataset credential policy
     policyReviewIncluded: This sync dataset includes encrypted credentials for configured AI providers, translation presets, and channels. Accepting this policy only compares your settings; separate approval is required before uploading or changing keys.
     policyReviewExcluded: This sync dataset excludes credentials. Accepting this policy only compares your portable settings without reading or uploading local keys.
@@ -203,8 +231,8 @@ settings:
     acceptPolicy: Accept and continue
     declinePolicy: Decline
     checking: Checking Google Drive…
-    existing: Encrypted sync data exists for this account. Enter its password to compare it.
-    empty: No sync data exists for this account yet. Set a sync password to create it.
+    existing: Encrypted sync data exists for this account. Enter your sync password to compare it. Your password is never stored.
+    empty: No sync data exists for this account yet. Set a sync password to create it; your password is never stored and only encrypts uploads and unlocks existing sync data.
     mixedSalts: More than one sync dataset exists. Sync is paused; recover them separately.
     invalidRemote: Sync data could not be inspected. Check the connection and try again.
     retry: Check again

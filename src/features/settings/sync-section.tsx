@@ -1,10 +1,14 @@
-import { effect, Image, signal, Storage, Text, View } from "nsh";
+import { effect, Image, locale, signal, Storage, Text, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { OAuthCallbackNative } from "langnext-native";
+import { Badge, type BadgeTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
 import { CredentialInput } from "../../components/ui/credential-input";
 import { AppDialog } from "../../components/ui/dialog";
+import { Icon, type IconName, type IconTone } from "../../components/ui/icon";
+import { InlineNotice } from "../../components/ui/inline-notice";
+import { Progress } from "../../components/ui/progress";
 import { Switch } from "../../components/ui/switch";
 import googleDriveIcon from "../../../assets/icons/google-drive.svg";
 import {
@@ -93,6 +97,253 @@ function driveProvider(account: string, signal?: AbortSignal): SyncProvider {
         })
       ).accessToken,
   });
+}
+
+type CalloutTone = "brand" | "warning" | "destructive";
+
+const CALLOUT_STYLE: Record<CalloutTone, { container: string; iconTone: IconTone; title: string }> =
+  {
+    brand: {
+      container: "border-brand/40 bg-brand-soft",
+      iconTone: "brand",
+      title: "text-sm font-medium text-brand",
+    },
+    warning: {
+      container: "border-warning/40 bg-warning/15",
+      iconTone: "warning",
+      title: "text-sm font-medium text-foreground",
+    },
+    destructive: {
+      container: "border-destructive/40 bg-destructive/15",
+      iconTone: "destructive",
+      title: "text-sm font-medium text-destructive",
+    },
+  };
+
+function formatConfirmedTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return String(timestamp);
+  try {
+    return new Intl.DateTimeFormat(locale(), {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date);
+  } catch {
+    return date.toISOString();
+  }
+}
+
+function SyncCallout(props: {
+  tone: CalloutTone;
+  icon: IconName;
+  title?: string;
+  titleTestID?: string;
+  body: string;
+  bodyTestID?: string;
+  role?: "alert";
+  compact?: boolean;
+  action?: JSX.Element;
+}) {
+  const style = () => CALLOUT_STYLE[props.tone];
+  const alignClass = () =>
+    props.compact && props.title === undefined ? "items-center" : "items-start";
+
+  return (
+    <View
+      class={`flex-row ${alignClass()} gap-3 border ${style().container} ${
+        props.compact ? "rounded-lg px-3 py-2" : "rounded-xl px-4 py-3"
+      }`}
+    >
+      <Icon
+        name={props.icon}
+        tone={style().iconTone}
+        class={`${props.compact && props.title === undefined ? "" : "mt-0.5"} size-4 shrink-0`}
+      />
+      <View class="min-w-0 flex-1 gap-1">
+        <If when={props.title !== undefined}>
+          <Text testID={props.titleTestID} class={style().title}>
+            {props.title}
+          </Text>
+        </If>
+        <Text
+          testID={props.bodyTestID}
+          role={props.role}
+          class="text-xs leading-relaxed text-foreground"
+        >
+          {props.body}
+        </Text>
+        <If when={props.action !== undefined}>
+          <View class="pt-1.5">{props.action}</View>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+function SyncStatusMessages(props: {
+  notice: string;
+  error: string;
+  onDismissNotice: () => void;
+  onDismissError: () => void;
+}) {
+  return (
+    <>
+      <If when={props.notice.length > 0}>
+        <InlineNotice
+          testID="settings-sync-notice"
+          tone="neutral"
+          message={props.notice}
+          onDismiss={props.onDismissNotice}
+        />
+      </If>
+      <If when={props.error.length > 0}>
+        <InlineNotice
+          testID="settings-sync-error"
+          tone="destructive"
+          message={props.error}
+          onDismiss={props.onDismissError}
+        />
+      </If>
+    </>
+  );
+}
+
+function SyncFooterBar(props: { caption?: string; actions: JSX.Element }) {
+  return (
+    <View
+      class={`flex-row flex-wrap items-center gap-3 border-t border-border pt-4 ${
+        props.caption !== undefined ? "justify-between" : "justify-end"
+      }`}
+    >
+      <If when={props.caption !== undefined}>
+        <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{props.caption}</Text>
+      </If>
+      <View class="flex-row flex-wrap items-center justify-end gap-2">{props.actions}</View>
+    </View>
+  );
+}
+
+function SyncProviderBanner(props: {
+  loading: boolean;
+  account: string | null;
+  writer: string | null;
+  busy: boolean;
+  onDisconnect: () => void;
+}) {
+  return (
+    <View class="flex-row flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-subtle px-4 py-3">
+      <View class="min-w-0 flex-1 flex-row items-center gap-3">
+        <View class="size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-card shadow-control">
+          <Image src={googleDriveIcon} accessibilityElementsHidden={true} class="size-6" />
+        </View>
+        <View class="min-w-0 flex-1 gap-0.5">
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Text class="text-sm font-semibold text-card-foreground">
+              {t("settings.sync.provider")}
+            </Text>
+            <If when={!props.loading}>
+              <Badge
+                pill
+                dot
+                tone={props.account !== null ? "success" : "neutral"}
+                label={
+                  props.account !== null
+                    ? t("settings.sync.connected")
+                    : t("settings.sync.disconnected")
+                }
+              />
+            </If>
+          </View>
+          <If when={props.account !== null}>
+            <View class="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+              <Text testID="settings-sync-account" class="text-xs text-muted-foreground">
+                {t("settings.sync.account", { suffix: maskSyncAccount(props.account ?? "") })}
+              </Text>
+              <If when={props.writer !== null}>
+                <Text class="text-xs text-muted-foreground">·</Text>
+                <Text testID="settings-sync-device" class="text-xs text-muted-foreground">
+                  {t("settings.sync.device", {
+                    id: (props.writer ?? "").slice(0, 8),
+                  })}
+                </Text>
+              </If>
+            </View>
+          </If>
+        </View>
+      </View>
+      <If when={props.account !== null}>
+        <Button
+          testID="settings-sync-disconnect"
+          variant="destructive-outline"
+          size="sm"
+          disabled={props.busy}
+          accessibilityLabel={t("settings.sync.disconnect")}
+          onPress={props.onDisconnect}
+        >
+          <Icon name="mdi:link-variant-off" tone="destructive" class="size-3.5 shrink-0" />
+          <Text class="text-sm font-medium text-destructive">{t("settings.sync.disconnect")}</Text>
+        </Button>
+      </If>
+    </View>
+  );
+}
+
+interface SyncStatusBadgeInfo {
+  tone: BadgeTone;
+  label: string;
+}
+
+function resolveStatusBadge(
+  currentStage: SyncStage,
+  isBusy: boolean,
+  currentLedger: SyncLedgerState | null,
+  currentResult: SyncNowResult | null,
+): SyncStatusBadgeInfo {
+  switch (currentStage) {
+    case "loading":
+      return { tone: "neutral", label: t("settings.sync.status.loading") };
+    case "disconnected":
+      return { tone: "neutral", label: t("settings.sync.status.disconnected") };
+    case "ledger_error":
+      return { tone: "destructive", label: t("settings.sync.status.ledgerError") };
+    case "checking":
+      return { tone: "brand", label: t("settings.sync.status.checking") };
+    case "create":
+      return { tone: "neutral", label: t("settings.sync.status.noDataset") };
+    case "unlock":
+      return { tone: "warning", label: t("settings.sync.status.locked") };
+    case "policy":
+      return { tone: "warning", label: t("settings.sync.status.policyReview") };
+    case "mixed":
+      return { tone: "destructive", label: t("settings.sync.status.mixed") };
+    case "invalid":
+      return { tone: "destructive", label: t("settings.sync.status.invalid") };
+    case "ready": {
+      if (isBusy || currentResult?.status === "busy") {
+        return { tone: "brand", label: t("settings.sync.status.syncing") };
+      }
+      if (
+        currentLedger?.pendingTransferId != null &&
+        currentLedger?.pendingTransfer?.resolution !== "ready"
+      ) {
+        return { tone: "warning", label: t("settings.sync.status.pendingRestart") };
+      }
+      if (
+        currentResult?.status === "review_required" ||
+        currentResult?.status === "first_use_existing" ||
+        currentResult?.status === "credential_review_required"
+      ) {
+        return { tone: "warning", label: t("settings.sync.status.reviewNeeded") };
+      }
+      if (currentResult?.status === "paused") {
+        return { tone: "warning", label: t("settings.sync.status.paused") };
+      }
+      if (currentLedger?.acceptedDigest === null) {
+        return { tone: "neutral", label: t("settings.sync.status.noRemoteCopy") };
+      }
+      return { tone: "success", label: t("settings.sync.status.active") };
+    }
+  }
 }
 
 type SyncStage =
@@ -959,7 +1210,7 @@ export function SyncSection(props: { compact: boolean }) {
   const lastConfirmed = () => {
     const value = ledger()?.lastConfirmedAt;
     if (value === null || value === undefined) return t("settings.sync.neverConfirmed");
-    return t("settings.sync.lastConfirmed", { time: new Date(value).toISOString() });
+    return t("settings.sync.lastConfirmed", { time: formatConfirmedTime(value) });
   };
 
   const resultText = () => {
@@ -1078,415 +1329,691 @@ export function SyncSection(props: { compact: boolean }) {
     return current !== null && current.status === "credential_review_required" ? current : null;
   };
 
+  const statusBadge = () => resolveStatusBadge(stage(), busy(), ledger(), result());
+  const isCreateStage = () => stage() === "create";
+  const setupSubmitLabel = () => {
+    if (isCreateStage()) {
+      return busy() ? t("settings.sync.creating") : t("settings.sync.create");
+    }
+    return busy() ? t("settings.sync.unlocking") : t("settings.sync.unlock");
+  };
+
   return (
     <>
       <Card testID="settings-sync-card" class={props.compact ? "gap-4 p-4" : "gap-5 p-6"}>
-        <SectionHeading title={t("settings.sync.cardTitle")} />
-        <View class="flex-row items-center gap-3">
-          <View class="size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft">
-            <Image src={googleDriveIcon} accessibilityElementsHidden={true} class="size-7" />
+        <View class="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+          <View class="min-w-0 flex-row flex-wrap items-center gap-2.5">
+            <SectionHeading title={t("settings.sync.cardTitle")} />
+            <Badge
+              testID="settings-sync-status-badge"
+              pill
+              dot
+              tone={statusBadge().tone}
+              label={statusBadge().label}
+            />
           </View>
-          <View class="min-w-0 flex-1 gap-0.5">
-            <Text class="text-sm font-medium text-card-foreground">
-              {t("settings.sync.provider")}
-            </Text>
-            <Text testID="settings-sync-scope" class="text-xs text-muted-foreground">
-              {t("settings.sync.scopeNote")}
-            </Text>
-          </View>
-          <If when={stage() === "ready"}>
-            <View class="flex-row items-center gap-1.5">
-              <View class="size-1.5 rounded-full bg-success" />
-              <Text class="text-xs text-muted-foreground">{t("settings.sync.connected")}</Text>
-            </View>
-          </If>
-          <If when={stage() === "disconnected"}>
-            <View class="flex-row items-center gap-1.5">
-              <View class="size-1.5 rounded-full bg-input" />
-              <Text class="text-xs text-muted-foreground">{t("settings.sync.disconnected")}</Text>
-            </View>
-          </If>
-        </View>
-        <If when={!configured}>
-          <Text testID="settings-sync-unconfigured" class="text-sm text-muted-foreground">
-            {t("settings.sync.unconfigured")}
+          <Text testID="settings-sync-scope" class="text-xs text-muted-foreground">
+            {t("settings.sync.scopeNote")}
           </Text>
-        </If>
-        <If when={stage() === "loading"}>
-          <Text class="text-sm text-muted-foreground">{t("settings.sync.loading")}</Text>
-        </If>
-        <If when={stage() === "disconnected"}>
-          <Button
-            testID="settings-sync-connect"
-            variant="primary"
-            label={busy() ? t("settings.sync.connecting") : t("settings.sync.connect")}
-            disabled={busy() || !configured}
-            onPress={() => void connectAccount()}
+        </View>
+
+        <SyncProviderBanner
+          loading={loading()}
+          account={account()}
+          writer={ledger()?.writer ?? null}
+          busy={busy()}
+          onDisconnect={openDisconnect}
+        />
+
+        <If when={!configured}>
+          <InlineNotice
+            testID="settings-sync-unconfigured"
+            tone="neutral"
+            message={t("settings.sync.unconfigured")}
           />
         </If>
-        <If when={account() !== null}>
-          <View class="gap-2">
-            <Text testID="settings-sync-account" class="text-sm font-medium">
-              {t("settings.sync.account", { suffix: maskSyncAccount(account() ?? "") })}
-            </Text>
-            <If when={ledger()?.writer !== null && ledger() !== null}>
-              <Text testID="settings-sync-device" class="text-sm text-muted-foreground">
-                {t("settings.sync.device", { id: syncDeviceAlias(ledger()?.writer ?? null) })}
-              </Text>
-            </If>
+
+        <If when={stage() === "loading"}>
+          <View class="flex-row items-center gap-2.5 rounded-xl border border-border bg-surface-subtle px-4 py-3">
+            <Icon name="info" tone="muted-foreground" class="size-4 shrink-0" />
+            <Text class="text-sm text-muted-foreground">{t("settings.sync.loading")}</Text>
           </View>
         </If>
-        <If when={stage() === "ledger_error"}>
-          <Text testID="settings-sync-ledger-error" role="alert" class="text-sm text-destructive">
-            {t("settings.sync.ledgerError")}
-          </Text>
-        </If>
+
         <If when={stage() === "checking"}>
-          <Text class="text-sm text-muted-foreground">{t("settings.sync.checking")}</Text>
-        </If>
-        <If when={stage() === "mixed"}>
-          <Text testID="settings-sync-mixed" class="text-sm text-destructive">
-            {t("settings.sync.mixedSalts")}
-          </Text>
-        </If>
-        <If when={stage() === "invalid"}>
-          <View class="gap-2">
-            <Text testID="settings-sync-invalid" class="text-sm text-destructive">
-              {t("settings.sync.invalidRemote")}
-            </Text>
-            <Button
-              testID="settings-sync-recheck"
-              variant="outline"
-              label={t("settings.sync.retry")}
-              disabled={busy()}
-              onPress={() => void refreshRemote(account() ?? "")}
-            />
-          </View>
-        </If>
-        <If when={stage() === "create" || stage() === "unlock"}>
-          <View class="gap-3">
-            <Text testID="settings-sync-setup-note" class="text-sm text-muted-foreground">
-              {stage() === "create" ? t("settings.sync.empty") : t("settings.sync.existing")}
-            </Text>
-            <Text class="text-sm text-muted-foreground">{t("settings.sync.passwordNote")}</Text>
-            <CredentialInput
-              testID="settings-sync-password"
-              value={password()}
-              placeholder={t("settings.sync.passwordPlaceholder")}
-              accessibilityLabel={t("settings.sync.password")}
-              onChange={(value: string) => password.set(value)}
-            />
-            <Switch
-              testID="settings-sync-remember"
-              label={t("settings.sync.remember")}
-              checked={remember()}
-              onChange={(checked: boolean) => remember.set(checked)}
-            />
-            <If when={stage() === "create"}>
-              <Switch
-                testID="settings-sync-include-credentials"
-                label={t("settings.sync.includeCredentials")}
-                checked={includeCredentials()}
-                onChange={(checked: boolean) => includeCredentials.set(checked)}
-              />
-            </If>
-            <If when={stage() === "create"}>
-              <Text class="text-xs text-muted-foreground">
-                {t("settings.sync.includeCredentialsNote")}
-              </Text>
-            </If>
-            <View class="flex-row flex-wrap gap-2">
-              <Button
-                testID="settings-sync-submit-setup"
-                variant="primary"
-                label={stage() === "create" ? t("settings.sync.create") : t("settings.sync.unlock")}
-                disabled={busy()}
-                onPress={() => void (stage() === "create" ? createDataset() : unlockDataset())}
-              />
-              <Button
-                testID="settings-sync-disconnect"
-                variant="ghost"
-                label={t("settings.sync.disconnect")}
-                disabled={busy()}
-                onPress={openDisconnect}
-              />
+          <View class="gap-2.5 rounded-xl border border-border bg-surface-subtle px-4 py-3">
+            <View class="flex-row items-center gap-2.5">
+              <Icon name="mdi:cloud-sync-outline" tone="brand" class="size-4 shrink-0" />
+              <Text class="text-sm text-foreground">{t("settings.sync.checking")}</Text>
             </View>
+            <Progress indeterminate size="sm" accessibilityLabel={t("settings.sync.checking")} />
           </View>
         </If>
+
+        <If when={stage() === "ledger_error"}>
+          <SyncCallout
+            tone="destructive"
+            icon="alert-circle"
+            role="alert"
+            bodyTestID="settings-sync-ledger-error"
+            body={t("settings.sync.ledgerError")}
+          />
+        </If>
+
+        <If when={stage() === "mixed"}>
+          <SyncCallout
+            tone="destructive"
+            icon="alert-circle"
+            role="alert"
+            bodyTestID="settings-sync-mixed"
+            body={t("settings.sync.mixedSalts")}
+          />
+        </If>
+
+        <If when={stage() === "invalid"}>
+          <SyncCallout
+            tone="destructive"
+            icon="alert-circle"
+            role="alert"
+            bodyTestID="settings-sync-invalid"
+            body={t("settings.sync.invalidRemote")}
+            action={
+              <Button
+                testID="settings-sync-recheck"
+                variant="outline"
+                size="sm"
+                label={t("settings.sync.retry")}
+                disabled={busy()}
+                onPress={() => void refreshRemote(account() ?? "")}
+              />
+            }
+          />
+        </If>
+
+        <If when={stage() === "disconnected"}>
+          <SyncFooterBar
+            caption={t("settings.sync.disconnectedNote")}
+            actions={
+              <Button
+                testID="settings-sync-connect"
+                variant="primary"
+                disabled={busy() || !configured}
+                accessibilityLabel={
+                  busy() ? t("settings.sync.connecting") : t("settings.sync.connect")
+                }
+                onPress={() => void connectAccount()}
+              >
+                <Icon name="mdi:link-variant" tone="primary-foreground" class="size-4 shrink-0" />
+                <Text class="text-sm font-medium text-primary-foreground">
+                  {busy() ? t("settings.sync.connecting") : t("settings.sync.connect")}
+                </Text>
+              </Button>
+            }
+          />
+        </If>
+
+        <If when={stage() === "create" || stage() === "unlock"}>
+          <View class="gap-4">
+            <SyncCallout
+              tone="brand"
+              icon="mdi:shield-lock-outline"
+              title={t("settings.sync.e2eTitle")}
+              bodyTestID="settings-sync-setup-note"
+              body={isCreateStage() ? t("settings.sync.empty") : t("settings.sync.existing")}
+            />
+
+            <View class="gap-1.5">
+              <Text class="text-sm font-medium text-foreground">{t("settings.sync.password")}</Text>
+              <CredentialInput
+                testID="settings-sync-password"
+                leadingIcon="mdi:key-outline"
+                alwaysShowToggle={true}
+                value={password()}
+                placeholder={
+                  isCreateStage()
+                    ? t("settings.sync.passwordPlaceholderCreate")
+                    : t("settings.sync.passwordPlaceholderUnlock")
+                }
+                accessibilityLabel={t("settings.sync.password")}
+                onChange={(value: string) => {
+                  password.set(value);
+                  if (error() !== "") error.set("");
+                }}
+                onSubmit={() => void (isCreateStage() ? createDataset() : unlockDataset())}
+              />
+              <Text class="text-xs text-muted-foreground">
+                {isCreateStage()
+                  ? t("settings.sync.passwordNoteCreate")
+                  : t("settings.sync.passwordNoteUnlock")}
+              </Text>
+            </View>
+
+            <View class="rounded-xl border border-border bg-card">
+              <View class="p-1">
+                <Switch
+                  testID="settings-sync-remember"
+                  label={t("settings.sync.remember")}
+                  description={t("settings.sync.rememberNote")}
+                  checked={remember()}
+                  onChange={(checked: boolean) => remember.set(checked)}
+                  class="rounded-lg px-3 py-2.5"
+                />
+              </View>
+              <If when={isCreateStage()}>
+                <View class="h-px bg-border" />
+                <View class="gap-1.5 p-1">
+                  <Switch
+                    testID="settings-sync-include-credentials"
+                    label={t("settings.sync.includeCredentials")}
+                    description={t("settings.sync.includeCredentialsDescription")}
+                    badge={
+                      <Badge
+                        pill
+                        tone="warning"
+                        icon="mdi:lock-outline"
+                        label={t("settings.sync.includeCredentialsFixedBadge")}
+                      />
+                    }
+                    checked={includeCredentials()}
+                    onChange={(checked: boolean) => includeCredentials.set(checked)}
+                    class="rounded-lg px-3 py-2.5"
+                  />
+                  <View class="px-3 pb-2.5">
+                    <SyncCallout
+                      tone="warning"
+                      icon="mdi:lock-outline"
+                      compact
+                      body={t("settings.sync.includeCredentialsNote")}
+                    />
+                  </View>
+                </View>
+              </If>
+            </View>
+
+            <SyncStatusMessages
+              notice={noticeText()}
+              error={errorText()}
+              onDismissNotice={() => notice.set("")}
+              onDismissError={() => error.set("")}
+            />
+
+            <SyncFooterBar
+              caption={t("settings.sync.footerEncryptionNote")}
+              actions={
+                <Button
+                  testID="settings-sync-submit-setup"
+                  variant="primary"
+                  disabled={busy()}
+                  accessibilityLabel={setupSubmitLabel()}
+                  onPress={() => void (isCreateStage() ? createDataset() : unlockDataset())}
+                >
+                  <Icon
+                    name={isCreateStage() ? "mdi:shield-check-outline" : "mdi:lock-open-outline"}
+                    tone="primary-foreground"
+                    class="size-4 shrink-0"
+                  />
+                  <Text class="text-sm font-medium text-primary-foreground">
+                    {setupSubmitLabel()}
+                  </Text>
+                </Button>
+              }
+            />
+          </View>
+        </If>
+
         <If when={stage() === "policy"}>
           <View
             testID="settings-sync-policy-review"
-            class="gap-3 rounded-xl border border-border p-3"
+            class="gap-4 rounded-xl border border-border bg-surface-subtle p-4"
           >
-            <Text class="text-sm font-medium">{t("settings.sync.policyReviewTitle")}</Text>
-            <Text testID="settings-sync-policy-status" class="text-sm">
-              {provisionalPolicy()?.includeCredentials
-                ? t("settings.sync.credentialsIncluded")
-                : t("settings.sync.credentialsExcluded")}
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              {provisionalPolicy()?.includeCredentials
-                ? t("settings.sync.policyReviewIncluded")
-                : t("settings.sync.policyReviewExcluded")}
-            </Text>
-            <Switch
-              testID="settings-sync-policy-consent"
-              label={t("settings.sync.policyReviewConsent")}
-              checked={policyConsent()}
-              onChange={(checked: boolean) => policyConsent.set(checked)}
-            />
-            <View class="flex-row flex-wrap gap-2">
-              <Button
-                testID="settings-sync-policy-accept"
-                variant="primary"
-                label={t("settings.sync.acceptPolicy")}
-                disabled={busy() || !policyConsent()}
-                onPress={() => void acceptPolicy()}
-              />
-              <Button
-                testID="settings-sync-policy-decline"
-                variant="ghost"
-                label={t("settings.sync.declinePolicy")}
-                disabled={busy()}
-                onPress={() => void declinePolicy()}
-              />
-            </View>
-          </View>
-        </If>
-        <If when={stage() === "ready"}>
-          <View class="gap-3 rounded-xl border border-border bg-surface-subtle p-4">
-            <Text testID="settings-sync-last-confirmed" class="text-sm text-muted-foreground">
-              {lastConfirmed()}
-            </Text>
-            <Switch
-              testID="settings-sync-auto"
-              label={t("settings.sync.autoSync")}
-              checked={autoSync()}
-              disabled={busy()}
-              onChange={(checked: boolean) => void changeAutoSync(checked)}
-            />
-            <Text class="text-xs text-muted-foreground">{t("settings.sync.autoSyncNote")}</Text>
-            <View class="flex-row flex-wrap gap-2">
-              <Button
-                testID="settings-sync-now"
-                variant="primary"
-                label={busy() ? t("settings.sync.syncing") : t("settings.sync.syncNow")}
-                disabled={busy()}
-                onPress={() => void performSync()}
-              />
-              <Button
-                testID="settings-sync-disconnect"
-                variant="ghost"
-                label={t("settings.sync.disconnect")}
-                disabled={busy()}
-                onPress={openDisconnect}
-              />
-            </View>
-          </View>
-        </If>
-        <If
-          when={
-            ledger()?.pendingTransferId != null && ledger()?.pendingTransfer?.resolution !== "ready"
-          }
-        >
-          <View class="gap-2 rounded-xl border border-border p-3">
-            <Text testID="settings-sync-pending" class="text-sm">
-              {t("settings.sync.pendingTitle")}
-            </Text>
-            <Text class="text-xs text-muted-foreground">{t("settings.sync.pendingBody")}</Text>
-            <Button
-              testID="settings-sync-cancel-pending"
-              variant="outline"
-              label={t("settings.sync.cancelPending")}
-              disabled={busy()}
-              onPress={() => void cancelPendingSync()}
-            />
-          </View>
-        </If>
-        <If when={resultText().length > 0}>
-          <Text testID="settings-sync-result" class="text-sm text-muted-foreground">
-            {resultText()}
-          </Text>
-        </If>
-        <If when={credentialReview() !== null}>
-          <View class="gap-2 rounded-xl border border-border p-3">
-            <Text testID="settings-sync-credential-review" class="text-sm">
-              {t("settings.sync.credentialReview", {
-                additions: credentialReview()?.credentialChanges.additions ?? 0,
-                replacements: credentialReview()?.credentialChanges.replacements ?? 0,
-                removals: credentialReview()?.credentialChanges.removals ?? 0,
-                missing: credentialReview()?.credentialChanges.missing ?? 0,
-              })}
-            </Text>
-            <If when={(credentialReview()?.credentialChanges.destinations.length ?? 0) > 0}>
-              <Text
-                testID="settings-sync-credential-destinations"
-                class="text-xs text-muted-foreground"
-              >
-                {t("settings.sync.credentialReviewDestinations", {
-                  destinations: credentialReview()?.credentialChanges.destinations.join(", ") ?? "",
-                })}
-              </Text>
-            </If>
-            <If
-              when={
-                (credentialReview()?.credentialChanges.additions ?? 0) +
-                  (credentialReview()?.credentialChanges.replacements ?? 0) +
-                  (credentialReview()?.credentialChanges.removals ?? 0) +
-                  (credentialReview()?.credentialChanges.missing ?? 0) ===
-                0
-              }
-            >
-              <Text class="text-xs text-muted-foreground">
-                {t("settings.sync.credentialReviewUnknownBaseline")}
-              </Text>
-            </If>
-            <Switch
-              testID="settings-sync-accept-credential-review"
-              label={t("settings.sync.credentialReviewConsent")}
-              checked={acceptReview()}
-              onChange={(checked: boolean) => acceptReview.set(checked)}
-            />
-            <View class="flex-row flex-wrap gap-2">
-              <Button
-                testID="settings-sync-approve-credentials"
-                variant="primary"
-                label={t("settings.sync.approveCredentials")}
-                disabled={busy() || !acceptReview()}
-                onPress={() => void approveCredentialPublish()}
-              />
-              <Button
-                testID="settings-sync-cancel-credential-review"
-                variant="ghost"
-                label={t("settings.sync.cancelReview")}
-                disabled={busy()}
-                onPress={() => {
-                  result.set(null);
-                  acceptReview.set(false);
-                }}
-              />
-            </View>
-          </View>
-        </If>
-        <If when={result()?.status === "first_use_empty"}>
-          <Button
-            testID="settings-sync-create-first"
-            variant="outline"
-            label={t("settings.sync.createFirstCopy")}
-            disabled={busy()}
-            onPress={() => void createFirstCopy()}
-          />
-        </If>
-        <If when={isConflictReview()}>
-          <Button
-            testID="settings-sync-use-local"
-            variant="outline"
-            label={t("settings.sync.useLocalVersion")}
-            disabled={busy() || !acceptReview()}
-            onPress={() => void chooseLocalConflict()}
-          />
-        </If>
-        <If when={result()?.status === "first_use_existing"}>
-          <Button
-            testID="settings-sync-publish-local-first"
-            variant="outline"
-            label={t("settings.sync.publishLocalFirst")}
-            disabled={busy() || !acceptReview()}
-            onPress={() => void publishLocal()}
-          />
-        </If>
-        <If when={reviewedHeads().length > 0}>
-          <View class="gap-3">
-            <Text class="text-sm font-medium">{t("settings.sync.reviewTitle")}</Text>
-            <Text class="text-sm text-muted-foreground">{t("settings.sync.reviewNote")}</Text>
-            {reviewedHeads().map((head: SyncHeadSummary) => (
-              <View class="gap-2 rounded-xl border border-border p-3">
-                <Text class="text-sm font-medium">
-                  {head.writer === ledger()?.writer
-                    ? t("settings.sync.thisDevice")
-                    : syncDeviceAlias(head.writer)}
+            <View class="flex-row flex-wrap items-center justify-between gap-2">
+              <View class="flex-row items-center gap-2">
+                <Icon name="mdi:shield-lock-outline" tone="brand" class="size-4 shrink-0" />
+                <Text class="text-sm font-semibold text-card-foreground">
+                  {t("settings.sync.policyReviewTitle")}
                 </Text>
-                <Text class="text-xs text-muted-foreground">
-                  {head.includeCredentials
+              </View>
+              <Badge
+                testID="settings-sync-policy-status"
+                pill
+                dot
+                tone={provisionalPolicy()?.includeCredentials ? "warning" : "neutral"}
+                label={
+                  provisionalPolicy()?.includeCredentials
                     ? t("settings.sync.credentialsIncluded")
-                    : t("settings.sync.credentialsExcluded")}
-                </Text>
-                <Text class="text-xs text-muted-foreground">
-                  {t("settings.sync.digest", { digest: head.payloadDigest.slice(0, 12) })}
-                </Text>
-                {previewLines(head.fileId).map((line: string) => (
+                    : t("settings.sync.credentialsExcluded")
+                }
+              />
+            </View>
+
+            <SyncCallout
+              tone={provisionalPolicy()?.includeCredentials ? "warning" : "brand"}
+              icon={
+                provisionalPolicy()?.includeCredentials ? "mdi:key-outline" : "mdi:lock-outline"
+              }
+              body={
+                provisionalPolicy()?.includeCredentials
+                  ? t("settings.sync.policyReviewIncluded")
+                  : t("settings.sync.policyReviewExcluded")
+              }
+            />
+
+            <View class="rounded-xl border border-border bg-card p-1">
+              <Switch
+                testID="settings-sync-policy-consent"
+                label={t("settings.sync.policyReviewConsent")}
+                checked={policyConsent()}
+                onChange={(checked: boolean) => policyConsent.set(checked)}
+                class="rounded-lg px-3 py-2.5"
+              />
+            </View>
+
+            <SyncStatusMessages
+              notice=""
+              error={errorText()}
+              onDismissNotice={() => notice.set("")}
+              onDismissError={() => error.set("")}
+            />
+
+            <SyncFooterBar
+              actions={
+                <>
+                  <Button
+                    testID="settings-sync-policy-decline"
+                    variant="ghost"
+                    label={t("settings.sync.declinePolicy")}
+                    disabled={busy()}
+                    onPress={() => void declinePolicy()}
+                  />
+                  <Button
+                    testID="settings-sync-policy-accept"
+                    variant="primary"
+                    label={t("settings.sync.acceptPolicy")}
+                    disabled={busy() || !policyConsent()}
+                    onPress={() => void acceptPolicy()}
+                  />
+                </>
+              }
+            />
+          </View>
+        </If>
+
+        <If when={stage() === "ready"}>
+          <View class="gap-4">
+            <View class="rounded-xl border border-border bg-card">
+              <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-t-xl bg-surface-subtle px-4 py-3">
+                <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                  <Icon name="mdi:history" tone="muted-foreground" class="size-4 shrink-0" />
                   <Text
-                    testID={`settings-sync-diff-${head.fileId}`}
-                    class="text-xs text-muted-foreground"
+                    testID="settings-sync-last-confirmed"
+                    class="min-w-0 flex-1 text-xs text-muted-foreground"
                   >
-                    {line}
+                    {lastConfirmed()}
                   </Text>
-                ))}
-                <Button
-                  testID={`settings-sync-use-${head.fileId}`}
-                  variant="outline"
-                  label={t("settings.sync.useVersion")}
-                  disabled={busy() || (requiresReviewConsent(head.fileId) && !acceptReview())}
-                  onPress={() => void chooseReviewed(head.fileId)}
+                </View>
+                <Badge
+                  pill
+                  icon={ledger()?.includeCredentials ? "mdi:key-outline" : "mdi:lock-outline"}
+                  tone={ledger()?.includeCredentials ? "primary" : "neutral"}
+                  label={
+                    ledger()?.includeCredentials
+                      ? t("settings.sync.credentialsIncluded")
+                      : t("settings.sync.credentialsExcluded")
+                  }
                 />
               </View>
-            ))}
+              <View class="h-px bg-border" />
+              <View class="p-1">
+                <Switch
+                  testID="settings-sync-auto"
+                  label={t("settings.sync.autoSync")}
+                  description={t("settings.sync.autoSyncNote")}
+                  checked={autoSync()}
+                  disabled={busy()}
+                  onChange={(checked: boolean) => void changeAutoSync(checked)}
+                  class="rounded-lg px-3 py-2.5"
+                />
+              </View>
+            </View>
+
             <If
-              when={reviewedHeads().some((head: SyncHeadSummary) =>
-                requiresReviewConsent(head.fileId),
-              )}
+              when={
+                ledger()?.pendingTransferId != null &&
+                ledger()?.pendingTransfer?.resolution !== "ready"
+              }
             >
-              <Switch
-                testID="settings-sync-accept-review"
-                label={t("settings.sync.acceptReview")}
-                checked={acceptReview()}
-                onChange={(checked: boolean) => acceptReview.set(checked)}
+              <SyncCallout
+                tone="warning"
+                icon="mdi:refresh"
+                titleTestID="settings-sync-pending"
+                title={t("settings.sync.pendingTitle")}
+                body={t("settings.sync.pendingBody")}
+                action={
+                  <Button
+                    testID="settings-sync-cancel-pending"
+                    variant="outline"
+                    size="sm"
+                    label={t("settings.sync.cancelPending")}
+                    disabled={busy()}
+                    onPress={() => void cancelPendingSync()}
+                  />
+                }
               />
-              <Text class="text-xs text-muted-foreground">
-                {t("settings.sync.acceptReviewNote")}
-              </Text>
             </If>
-            <Button
-              testID="settings-sync-cancel-review"
-              variant="ghost"
-              label={t("settings.sync.cancelReview")}
-              disabled={busy()}
-              onPress={() => {
-                result.set(null);
-                acceptReview.set(false);
-                notice.set("");
-                error.set("");
-              }}
+
+            <If when={result()?.status === "first_use_empty"}>
+              <SyncCallout
+                tone="brand"
+                icon="mdi:shield-check-outline"
+                body={t("settings.sync.firstUseEmpty")}
+                action={
+                  <Button
+                    testID="settings-sync-create-first"
+                    variant="primary"
+                    size="sm"
+                    label={t("settings.sync.createFirstCopy")}
+                    disabled={busy()}
+                    onPress={() => void createFirstCopy()}
+                  />
+                }
+              />
+            </If>
+
+            <If when={credentialReview() !== null}>
+              <View class="gap-3 rounded-xl border border-warning/40 bg-surface-subtle p-4">
+                <View class="flex-row items-start gap-2.5">
+                  <Icon name="mdi:key-outline" tone="warning" class="mt-0.5 size-4 shrink-0" />
+                  <View class="min-w-0 flex-1 gap-1">
+                    <Text
+                      testID="settings-sync-credential-review"
+                      class="text-sm font-medium text-card-foreground"
+                    >
+                      {t("settings.sync.credentialReview", {
+                        additions: credentialReview()?.credentialChanges.additions ?? 0,
+                        replacements: credentialReview()?.credentialChanges.replacements ?? 0,
+                        removals: credentialReview()?.credentialChanges.removals ?? 0,
+                        missing: credentialReview()?.credentialChanges.missing ?? 0,
+                      })}
+                    </Text>
+                    <If when={(credentialReview()?.credentialChanges.destinations.length ?? 0) > 0}>
+                      <Text
+                        testID="settings-sync-credential-destinations"
+                        class="text-xs text-muted-foreground"
+                      >
+                        {t("settings.sync.credentialReviewDestinations", {
+                          destinations:
+                            credentialReview()?.credentialChanges.destinations.join(", ") ?? "",
+                        })}
+                      </Text>
+                    </If>
+                    <If
+                      when={
+                        (credentialReview()?.credentialChanges.additions ?? 0) +
+                          (credentialReview()?.credentialChanges.replacements ?? 0) +
+                          (credentialReview()?.credentialChanges.removals ?? 0) +
+                          (credentialReview()?.credentialChanges.missing ?? 0) ===
+                        0
+                      }
+                    >
+                      <Text class="text-xs text-muted-foreground">
+                        {t("settings.sync.credentialReviewUnknownBaseline")}
+                      </Text>
+                    </If>
+                  </View>
+                </View>
+
+                <View class="rounded-xl border border-border bg-card p-1">
+                  <Switch
+                    testID="settings-sync-accept-credential-review"
+                    label={t("settings.sync.credentialReviewConsent")}
+                    checked={acceptReview()}
+                    onChange={(checked: boolean) => acceptReview.set(checked)}
+                    class="rounded-lg px-3 py-2"
+                  />
+                </View>
+
+                <View class="flex-row flex-wrap items-center justify-end gap-2">
+                  <Button
+                    testID="settings-sync-cancel-credential-review"
+                    variant="ghost"
+                    size="sm"
+                    label={t("settings.sync.cancelReview")}
+                    disabled={busy()}
+                    onPress={() => {
+                      result.set(null);
+                      acceptReview.set(false);
+                    }}
+                  />
+                  <Button
+                    testID="settings-sync-approve-credentials"
+                    variant="primary"
+                    size="sm"
+                    label={t("settings.sync.approveCredentials")}
+                    disabled={busy() || !acceptReview()}
+                    onPress={() => void approveCredentialPublish()}
+                  />
+                </View>
+              </View>
+            </If>
+
+            <If when={reviewedHeads().length > 0}>
+              <View class="gap-3 rounded-xl border border-border bg-surface-subtle p-4">
+                <View class="gap-1">
+                  <Text class="text-sm font-semibold text-card-foreground">
+                    {t("settings.sync.reviewTitle")}
+                  </Text>
+                  <Text class="text-xs text-muted-foreground">{t("settings.sync.reviewNote")}</Text>
+                </View>
+
+                <View class="gap-2.5">
+                  {reviewedHeads().map((head: SyncHeadSummary) => (
+                    <View class="gap-2.5 rounded-xl border border-border bg-card p-3.5">
+                      <View class="flex-row flex-wrap items-center justify-between gap-2">
+                        <View class="flex-row flex-wrap items-center gap-2">
+                          <Text class="text-sm font-medium text-card-foreground">
+                            {head.writer === ledger()?.writer
+                              ? t("settings.sync.thisDevice")
+                              : head.writer === null
+                                ? ""
+                                : t("settings.sync.device", { id: head.writer.slice(0, 8) })}
+                          </Text>
+                          <Badge
+                            pill
+                            tone={head.includeCredentials ? "warning" : "neutral"}
+                            label={
+                              head.includeCredentials
+                                ? t("settings.sync.credentialsIncluded")
+                                : t("settings.sync.credentialsExcluded")
+                            }
+                          />
+                        </View>
+                        <Badge
+                          mono
+                          tone="neutral"
+                          label={t("settings.sync.digest", {
+                            digest: head.payloadDigest.slice(0, 12),
+                          })}
+                        />
+                      </View>
+                      <View class="gap-1">
+                        {previewLines(head.fileId).map((line: string) => (
+                          <Text
+                            testID={`settings-sync-diff-${head.fileId}`}
+                            class="text-xs text-muted-foreground"
+                          >
+                            {line}
+                          </Text>
+                        ))}
+                      </View>
+                      <View class="flex-row justify-end">
+                        <Button
+                          testID={`settings-sync-use-${head.fileId}`}
+                          variant="outline"
+                          size="sm"
+                          label={t("settings.sync.useVersion")}
+                          disabled={
+                            busy() || (requiresReviewConsent(head.fileId) && !acceptReview())
+                          }
+                          onPress={() => void chooseReviewed(head.fileId)}
+                        />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+
+                <If
+                  when={reviewedHeads().some((head: SyncHeadSummary) =>
+                    requiresReviewConsent(head.fileId),
+                  )}
+                >
+                  <View class="rounded-xl border border-border bg-card p-1">
+                    <Switch
+                      testID="settings-sync-accept-review"
+                      label={t("settings.sync.acceptReview")}
+                      description={t("settings.sync.acceptReviewNote")}
+                      checked={acceptReview()}
+                      onChange={(checked: boolean) => acceptReview.set(checked)}
+                      class="rounded-lg px-3 py-2"
+                    />
+                  </View>
+                </If>
+
+                <View class="flex-row flex-wrap items-center justify-end gap-2">
+                  <Button
+                    testID="settings-sync-cancel-review"
+                    variant="ghost"
+                    size="sm"
+                    label={t("settings.sync.cancelReview")}
+                    disabled={busy()}
+                    onPress={() => {
+                      result.set(null);
+                      acceptReview.set(false);
+                      notice.set("");
+                      error.set("");
+                    }}
+                  />
+                  <If when={isConflictReview()}>
+                    <Button
+                      testID="settings-sync-use-local"
+                      variant="outline"
+                      size="sm"
+                      label={t("settings.sync.useLocalVersion")}
+                      disabled={busy() || !acceptReview()}
+                      onPress={() => void chooseLocalConflict()}
+                    />
+                  </If>
+                  <If when={result()?.status === "first_use_existing"}>
+                    <Button
+                      testID="settings-sync-publish-local-first"
+                      variant="outline"
+                      size="sm"
+                      label={t("settings.sync.publishLocalFirst")}
+                      disabled={busy() || !acceptReview()}
+                      onPress={() => void publishLocal()}
+                    />
+                  </If>
+                </View>
+              </View>
+            </If>
+
+            <If when={resultText().length > 0}>
+              <View class="flex-row items-center gap-2 rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5">
+                <Icon
+                  name={
+                    result()?.status === "up_to_date" || result()?.status === "published"
+                      ? "check-circle"
+                      : result()?.status === "paused" || result()?.status === "upload_uncertain"
+                        ? "alert-circle"
+                        : "info"
+                  }
+                  tone={
+                    result()?.status === "up_to_date" || result()?.status === "published"
+                      ? "success"
+                      : result()?.status === "paused" || result()?.status === "upload_uncertain"
+                        ? "warning"
+                        : "muted-foreground"
+                  }
+                  class="size-4 shrink-0"
+                />
+                <Text testID="settings-sync-result" class="min-w-0 flex-1 text-xs text-foreground">
+                  {resultText()}
+                </Text>
+              </View>
+            </If>
+
+            <SyncStatusMessages
+              notice={noticeText()}
+              error={errorText()}
+              onDismissNotice={() => notice.set("")}
+              onDismissError={() => error.set("")}
+            />
+
+            <SyncFooterBar
+              caption={t("settings.sync.footerEncryptionNote")}
+              actions={
+                <Button
+                  testID="settings-sync-now"
+                  variant="primary"
+                  disabled={busy()}
+                  accessibilityLabel={
+                    busy() ? t("settings.sync.syncing") : t("settings.sync.syncNow")
+                  }
+                  onPress={() => void performSync()}
+                >
+                  <Icon
+                    name="mdi:cloud-sync-outline"
+                    tone="primary-foreground"
+                    class="size-4 shrink-0"
+                  />
+                  <Text class="text-sm font-medium text-primary-foreground">
+                    {busy() ? t("settings.sync.syncing") : t("settings.sync.syncNow")}
+                  </Text>
+                </Button>
+              }
             />
           </View>
         </If>
-        <If when={noticeText().length > 0}>
-          <Text testID="settings-sync-notice" class="text-sm text-muted-foreground">
-            {noticeText()}
-          </Text>
-        </If>
-        <If when={errorText().length > 0}>
-          <Text testID="settings-sync-error" role="alert" class="text-sm text-destructive">
-            {errorText()}
-          </Text>
+
+        <If
+          when={
+            stage() !== "create" &&
+            stage() !== "unlock" &&
+            stage() !== "policy" &&
+            stage() !== "ready"
+          }
+        >
+          <SyncStatusMessages
+            notice={noticeText()}
+            error={errorText()}
+            onDismissNotice={() => notice.set("")}
+            onDismissError={() => error.set("")}
+          />
         </If>
       </Card>
+
       <AppDialog
         open={disconnectOpen()}
         title={t("settings.sync.disconnectTitle")}
+        description={t("settings.sync.disconnectNote")}
+        role="alertdialog"
+        closeOnEscape={!busy()}
+        closeOnBackdropPress={!busy()}
         onOpenChange={(open) => {
-          if (!open) disconnectOpen.set(false);
+          if (!open && !busy()) disconnectOpen.set(false);
         }}
         footer={
           <View class="flex-row gap-2">
             <Button
-              variant="ghost"
+              variant="outline"
+              size="sm"
               label={t("settings.sync.cancel")}
+              disabled={busy()}
               onPress={() => disconnectOpen.set(false)}
             />
             <Button
               testID="settings-sync-confirm-disconnect"
-              variant="primary"
+              variant="destructive"
+              size="sm"
               label={t("settings.sync.confirmDisconnect")}
               disabled={busy()}
               onPress={() => void disconnectAccount()}
@@ -1494,13 +2021,14 @@ export function SyncSection(props: { compact: boolean }) {
           </View>
         }
       >
-        <View class="gap-3">
-          <Text class="text-sm text-muted-foreground">{t("settings.sync.disconnectNote")}</Text>
+        <View class="rounded-xl border border-border bg-surface-subtle p-1">
           <Switch
             testID="settings-sync-revoke"
             label={t("settings.sync.revoke")}
             checked={revoke()}
+            disabled={busy()}
             onChange={(checked: boolean) => revoke.set(checked)}
+            class="rounded-lg px-3 py-2"
           />
         </View>
       </AppDialog>

@@ -89,3 +89,13 @@ Every color is an OKLCH token in `theme.json`; the hex values below are sRGB ref
 | The first token arrives                      | The waiting row is replaced by the streaming result; no additional entrance motion.                                                                                                                                                                                                                                                                                                         | Same.                                                                            |
 
 The label carries the state; the dots are decorative and hidden from assistive technologies. The shared tokens live in `motion.translatingDots`.
+
+### Settings → Backup → Cloud sync
+
+| Change                                                                     | Motion                                                                                                                            | Reduced motion                                                        |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Primary, outline, or destructive button pressed                            | Scale to 0.95 with hover/active color transition (`motion.pressScale`, 150ms ease-out).                                           | No scale (`scale-100`), color changes instantaneously (`duration-0`). |
+| Switch toggled (remember unlock, include credentials, auto-sync, consents) | Track color fades (`motion.navigationFeedback`, 150ms ease-out) while thumb slides across (`motion.switchThumb`, 150ms ease-out). | Track and thumb snap immediately (`duration-0`).                      |
+| Checking Google Drive dataset                                              | Indeterminate progress bar sweeps smoothly across track (`motion.progressIndeterminate`, 1400ms ease-in-out).                     | Indicator rests statically at the start of the track (`opacity-70`).  |
+| Inline notices and errors appear                                           | Container fades in while rising 4px (`motion.popupEnter`, 150ms ease-out).                                                        | Appears in place without opacity or vertical motion.                  |
+| Disconnect confirmation dialog opens or closes                             | Modal and scrim fade (`motion.dialogAnimation`).                                                                                  | Opens and closes instantaneously.                                     |

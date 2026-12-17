@@ -37,6 +37,7 @@ import mdiCheckIcon from "../../../assets/icons/mdi--check.svg";
 import mdiChevronDownIcon from "../../../assets/icons/mdi--chevron-down.svg";
 import mdiChevronRightIcon from "../../../assets/icons/mdi--chevron-right.svg";
 import mdiChevronUpIcon from "../../../assets/icons/mdi--chevron-up.svg";
+import mdiCloudSyncOutlineIcon from "../../../assets/icons/mdi--cloud-sync-outline.svg";
 import mdiCloseCircleIcon from "../../../assets/icons/mdi--close-circle.svg";
 import mdiCloseIcon from "../../../assets/icons/mdi--close.svg";
 import mdiCompareIcon from "../../../assets/icons/mdi--compare.svg";
@@ -62,7 +63,10 @@ import mdiKeyOutlineIcon from "../../../assets/icons/mdi--key-outline.svg";
 import mdiLanguageMarkdownIcon from "../../../assets/icons/mdi--language-markdown.svg";
 import mdiLanguageMarkdownOutlineIcon from "../../../assets/icons/mdi--language-markdown-outline.svg";
 import mdiLightningBoltOutlineIcon from "../../../assets/icons/mdi--lightning-bolt-outline.svg";
+import mdiLinkVariantIcon from "../../../assets/icons/mdi--link-variant.svg";
+import mdiLinkVariantOffIcon from "../../../assets/icons/mdi--link-variant-off.svg";
 import mdiListBoxOutlineIcon from "../../../assets/icons/mdi--list-box-outline.svg";
+import mdiLockOpenOutlineIcon from "../../../assets/icons/mdi--lock-open-outline.svg";
 import mdiLockOutlineIcon from "../../../assets/icons/mdi--lock-outline.svg";
 import mdiNumeric1BoxOutlineIcon from "../../../assets/icons/mdi--numeric-1-box-outline.svg";
 import mdiNumeric2BoxOutlineIcon from "../../../assets/icons/mdi--numeric-2-box-outline.svg";
@@ -77,6 +81,8 @@ import mdiPlayIcon from "../../../assets/icons/mdi--play.svg";
 import mdiPlusIcon from "../../../assets/icons/mdi--plus.svg";
 import mdiRefreshIcon from "../../../assets/icons/mdi--refresh.svg";
 import mdiShareVariantOutlineIcon from "../../../assets/icons/mdi--share-variant-outline.svg";
+import mdiShieldCheckOutlineIcon from "../../../assets/icons/mdi--shield-check-outline.svg";
+import mdiShieldLockOutlineIcon from "../../../assets/icons/mdi--shield-lock-outline.svg";
 import mdiStopCircleOutlineIcon from "../../../assets/icons/mdi--stop-circle-outline.svg";
 import mdiStopIcon from "../../../assets/icons/mdi--stop.svg";
 import mdiSwapHorizontalIcon from "../../../assets/icons/mdi--swap-horizontal.svg";
@@ -137,6 +143,7 @@ const ICONS = {
   "mdi:chevron-down": mdiChevronDownIcon,
   "mdi:chevron-right": mdiChevronRightIcon,
   "mdi:chevron-up": mdiChevronUpIcon,
+  "mdi:cloud-sync-outline": mdiCloudSyncOutlineIcon,
   "mdi:close": mdiCloseIcon,
   "mdi:close-circle": mdiCloseCircleIcon,
   "mdi:compare": mdiCompareIcon,
@@ -162,7 +169,10 @@ const ICONS = {
   "mdi:language-markdown": mdiLanguageMarkdownIcon,
   "mdi:language-markdown-outline": mdiLanguageMarkdownOutlineIcon,
   "mdi:lightning-bolt-outline": mdiLightningBoltOutlineIcon,
+  "mdi:link-variant": mdiLinkVariantIcon,
+  "mdi:link-variant-off": mdiLinkVariantOffIcon,
   "mdi:list-box-outline": mdiListBoxOutlineIcon,
+  "mdi:lock-open-outline": mdiLockOpenOutlineIcon,
   "mdi:lock-outline": mdiLockOutlineIcon,
   "mdi:numeric-1-box-outline": mdiNumeric1BoxOutlineIcon,
   "mdi:numeric-2-box-outline": mdiNumeric2BoxOutlineIcon,
@@ -177,6 +187,8 @@ const ICONS = {
   "mdi:plus": mdiPlusIcon,
   "mdi:refresh": mdiRefreshIcon,
   "mdi:share-variant-outline": mdiShareVariantOutlineIcon,
+  "mdi:shield-check-outline": mdiShieldCheckOutlineIcon,
+  "mdi:shield-lock-outline": mdiShieldLockOutlineIcon,
   "mdi:stop": mdiStopIcon,
   "mdi:stop-circle-outline": mdiStopCircleOutlineIcon,
   "mdi:swap-horizontal": mdiSwapHorizontalIcon,

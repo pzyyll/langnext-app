@@ -1,4 +1,4 @@
-import { Text, type ViewRef } from "nsh";
+import { Text, View, type JSX, type ViewRef } from "nsh";
 import { Switch as BaseSwitch } from "nsh/base";
 import { motion } from "../motion";
 import { buildTooltip } from "./tooltip";
@@ -8,6 +8,8 @@ export type SwitchSize = "sm" | "md";
 interface SwitchProps {
   label?: string;
   labelTestID?: string;
+  description?: string;
+  badge?: JSX.Element;
   tooltip?: string;
   accessibilityLabel?: string;
   checked: boolean;
@@ -15,6 +17,7 @@ interface SwitchProps {
   variant?: "row" | "inline";
   size?: SwitchSize;
   testID?: string;
+  class?: string;
   ref?: (node: ViewRef) => void;
   onChange: (checked: boolean) => void;
 }
@@ -29,6 +32,7 @@ export function Switch(props: SwitchProps) {
       ref={(node) => props.ref?.(node)}
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityDescription={props.description ?? props.tooltip}
       tooltip={
         props.label === undefined && props.tooltip ? buildTooltip(props.tooltip, "top") : undefined
       }
@@ -37,27 +41,51 @@ export function Switch(props: SwitchProps) {
       onChange={({ checked }) => props.onChange(checked)}
       class={
         mode() === "row"
-          ? `flex-row-reverse items-center justify-between gap-4 rounded-xl px-3 py-2 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${motion.navigationFeedback}`
-          : `flex-row-reverse items-center gap-2 rounded-xl focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50`
+          ? `flex-row-reverse items-center justify-between gap-4 rounded-xl px-3 py-2 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${motion.navigationFeedback} ${props.class ?? ""}`
+          : `flex-row-reverse items-center gap-2 rounded-xl focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${props.class ?? ""}`
       }
       trackClass={`${isSmall() ? "w-8" : "w-10"} shrink-0 rounded-full bg-input p-0.5 checked:bg-primary ${motion.navigationFeedback}`}
       thumbClass={`${isSmall() ? "size-3.5 checked:translate-x-3.5" : "size-4 checked:translate-x-5"} rounded-full bg-background shadow-sm ${motion.switchThumb}`}
     >
       <If when={props.label !== undefined}>
-        <Text
-          testID={props.labelTestID}
-          accessibilityDescription={props.tooltip}
-          tooltip={
-            props.tooltip ? buildTooltip(props.tooltip, "top", { align: "start" }) : undefined
-          }
-          class={
-            mode() === "row"
-              ? "text-sm font-medium text-card-foreground"
-              : "text-sm text-foreground"
+        <If
+          when={props.description !== undefined || props.badge !== undefined}
+          else={
+            <Text
+              testID={props.labelTestID}
+              accessibilityDescription={props.tooltip}
+              tooltip={
+                props.tooltip ? buildTooltip(props.tooltip, "top", { align: "start" }) : undefined
+              }
+              class={
+                mode() === "row"
+                  ? "text-sm font-medium text-card-foreground"
+                  : "text-sm text-foreground"
+              }
+            >
+              {props.label}
+            </Text>
           }
         >
-          {props.label}
-        </Text>
+          <View class="min-w-0 flex-1 gap-0.5">
+            <View class="flex-row flex-wrap items-center gap-2">
+              <Text
+                testID={props.labelTestID}
+                accessibilityDescription={props.tooltip}
+                tooltip={
+                  props.tooltip ? buildTooltip(props.tooltip, "top", { align: "start" }) : undefined
+                }
+                class="text-sm font-medium text-card-foreground"
+              >
+                {props.label}
+              </Text>
+              {props.badge}
+            </View>
+            <If when={props.description !== undefined}>
+              <Text class="text-xs text-muted-foreground">{props.description}</Text>
+            </If>
+          </View>
+        </If>
       </If>
     </BaseSwitch>
   );

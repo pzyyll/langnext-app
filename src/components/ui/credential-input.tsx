@@ -1,7 +1,7 @@
 import { cleanup, effect, signal, type InputRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "./button";
-import { Icon } from "./icon";
+import { Icon, type IconName } from "./icon";
 import { Input } from "./input";
 import { toast } from "./toast";
 
@@ -20,6 +20,8 @@ interface CredentialInputProps {
   autoFocus?: boolean;
   class?: string;
   inputClass?: string;
+  leadingIcon?: IconName;
+  alwaysShowToggle?: boolean;
   /** A saved credential exists behind this field; an empty draft shows the bullet mask. */
   hasSavedValue?: boolean;
   /** Owner identity; changing it hides any revealed saved value. */
@@ -72,11 +74,13 @@ export function CredentialInput(props: CredentialInputProps) {
 
   const canToggleVisibility = () =>
     !props.readonly &&
-    (showingSavedValue() ||
+    (Boolean(props.alwaysShowToggle) ||
+      showingSavedValue() ||
       props.value.length > 0 ||
       (props.hasSavedValue && props.readSavedValue !== undefined));
 
-  const shownPlain = () => visible() && (showingSavedValue() || props.value.length > 0);
+  const shownPlain = () =>
+    visible() && (showingSavedValue() || props.value.length > 0 || Boolean(props.alwaysShowToggle));
 
   const handleChange = (value: string) => {
     if (showingSavedValue() && value !== revealedValue()) {
@@ -91,7 +95,7 @@ export function CredentialInput(props: CredentialInputProps) {
       hide();
       return;
     }
-    if (props.value.length > 0) {
+    if (props.value.length > 0 || (props.alwaysShowToggle && !props.hasSavedValue)) {
       visible.set(!visible());
       return;
     }
@@ -124,6 +128,7 @@ export function CredentialInput(props: CredentialInputProps) {
       disabled={props.disabled}
       readonly={props.readonly}
       autoFocus={props.autoFocus}
+      leadingIcon={props.leadingIcon}
       class={props.class}
       inputClass={props.inputClass}
       onChange={handleChange}
