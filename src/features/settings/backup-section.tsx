@@ -437,6 +437,7 @@ export function BackupSection(props: { compact: boolean }) {
     if (code === "authentication_failed" || code === "invalid_password") {
       return t("settings.backup.error.passwordIncorrect");
     }
+    if (code === "malformed") return t("settings.backup.error.malformed");
     if (code === "stale_preview") return t("settings.backup.error.stalePreview");
     if (code === "conflict_consent_required") return t("settings.backup.error.conflictConsent");
     if (code === "displacement_consent_required")

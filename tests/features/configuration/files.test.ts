@@ -223,6 +223,41 @@ function filePorts(file: { name: string; bytes: Uint8Array } | null): Configurat
   };
 }
 
+test("configuration files: encrypted backup preserves Google Cloud TTS without credentials", async () => {
+  const preferences = {
+    voiceTier: "standard",
+    voiceGender: "female",
+    voiceOverrides: { en: "en-US-Standard-A" },
+    speakingRate: 1.25,
+    pitch: 2,
+  };
+  const storage: Record<string, string> = {
+    ...baseStorage(),
+    [TTS_CHANNELS_STORAGE_KEY]: collection(["google-cloud"], {
+      "google-cloud": {
+        enabled: true,
+        configured: true,
+        config: { preferences },
+        credentialRef: "secret.tts",
+      },
+    }),
+  };
+  const saved: SavedFile[] = [];
+  const password = "backup password";
+  await exportConfiguration({
+    reader: { getItem: async (key) => storage[key] ?? null },
+    registry,
+    includeCredentials: false,
+    password,
+    ports: savePorts("saved", saved),
+  });
+  const { payload } = await inspectFile({ registry, password, ports: filePorts(saved[0]!) });
+  expect(payload.credentials).toBeUndefined();
+  expect(payload.configuration.channels.tts).toEqual([
+    { id: "google-cloud", enabled: true, config: { preferences } },
+  ]);
+});
+
 test("configuration files: exports plain JSON by default and respects cancel and exists", async () => {
   try {
     const { reader } = await seed();

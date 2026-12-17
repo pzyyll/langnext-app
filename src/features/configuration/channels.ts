@@ -121,11 +121,13 @@ function projectConfiguredChannel(
   return {
     ok: true,
     value: {
-      voiceTier,
-      voiceGender,
-      voiceOverrides: sortedOverrides,
-      speakingRate,
-      pitch,
+      preferences: {
+        voiceTier,
+        voiceGender,
+        voiceOverrides: sortedOverrides,
+        speakingRate,
+        pitch,
+      },
     },
   };
 }

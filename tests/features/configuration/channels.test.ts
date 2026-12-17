@@ -132,13 +132,7 @@ test("channel configuration: projects all four capabilities by type and keeps or
     {
       id: "google-cloud",
       enabled: true,
-      config: {
-        voiceTier: "standard",
-        voiceGender: "female",
-        voiceOverrides: { en: "en-US-Standard-A", fr: "fr-FR-Standard-A" },
-        speakingRate: 1.25,
-        pitch: 2,
-      },
+      config: { preferences: GOOGLE_PREFERENCES },
     },
   ]);
   expect(JSON.stringify(result.value.tts[1]!.config)).toContain(

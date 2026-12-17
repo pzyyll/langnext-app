@@ -168,6 +168,7 @@ settings:
       conflictConsent: Acknowledge the same-ID conflicts before merging.
       displacementConsent: Acknowledge the displaced actions before merging.
       historyStale: The history changed after the preview. Review it again before merging.
+      malformed: The backup data is invalid. Check your settings or select another backup file.
       failed: Could not complete the backup operation. Check the file and available storage, then try again.
   sync:
     cardTitle: Cloud sync
