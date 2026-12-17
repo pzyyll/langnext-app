@@ -125,6 +125,35 @@ test("google auth: connects with PKCE, verifies permission id and persists the r
   }
 });
 
+test("google auth: exchange failures log only recognized OAuth diagnostics", async () => {
+  const original = console.error;
+  const logs: string[] = [];
+  console.error = (...args: unknown[]) => {
+    logs.push(JSON.stringify(args));
+  };
+  try {
+    for (const [error, description, expected] of [
+      ["invalid_request", "client_secret is missing.", "invalid_request missing_client_secret"],
+      ["invalid_grant", "rejected private-marker", "invalid_grant"],
+      ["private-marker", "private-marker", "unknown"],
+    ] as const) {
+      logs.length = 0;
+      const deps = baseDeps({
+        fetchImpl: async () =>
+          response(400, { error, error_description: description, access_token: "private-marker" }),
+      });
+      await expect(connectDrive(deps)).rejects.toMatchObject({ code: "exchange_failed" });
+      const output = logs.join("\n");
+      expect(output).toContain(`OAuth exchange failed: HTTP 400 ${expected}`);
+      expect(output).not.toContain("private-marker");
+      expect(output).not.toContain("auth-code");
+      expect(output).not.toContain("desktop-client-test");
+    }
+  } finally {
+    console.error = original;
+  }
+});
+
 test("google auth: invalid state, denial, cancellation and timeout never exchange the code", async () => {
   for (const status of ["invalid_state", "denied", "cancelled", "timeout"]) {
     const calls: Call[] = [];

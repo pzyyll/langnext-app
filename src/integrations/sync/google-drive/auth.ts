@@ -2,6 +2,22 @@ import { openUrl } from "nsh";
 import { OAuthCallbackNative, SecureStoreNative } from "langnext-native";
 import { sha256Hex } from "../../../platform/configuration-crypto";
 import { createHttpFetch, type FetchLike, type HttpResponseLike } from "../../../services/http";
+import { createLogger } from "../../../services/log";
+
+const AUTH_SCOPE = "sync/google-drive/auth";
+const log = createLogger(AUTH_SCOPE);
+const TOKEN_ERRORS = new Set([
+  "invalid_request",
+  "invalid_client",
+  "invalid_grant",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "invalid_scope",
+  "redirect_uri_mismatch",
+  "access_denied",
+  "server_error",
+  "temporarily_unavailable",
+]);
 
 export const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
 export const GOOGLE_OAUTH_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -178,7 +194,7 @@ function includesDriveScope(scope: string | null): boolean {
 
 function tokenHttp(deps: DriveAuthDeps, logLabel: string): FetchLike {
   return createHttpFetch({
-    scope: "sync/google-drive/auth",
+    scope: AUTH_SCOPE,
     logBodies: false,
     logFailures: false,
     logLabel,
@@ -360,9 +376,23 @@ export async function connectDrive(
     code_verifier: verifier,
   });
   if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
-  if (tokenResponse === null || !tokenResponse.ok)
+  if (tokenResponse === null) {
+    log.error("OAuth exchange failed: no response");
     throw new GoogleDriveAuthError("exchange_failed");
+  }
   const tokenJson = await readJson(tokenResponse);
+  if (!tokenResponse.ok) {
+    // OAuth error fields can echo credentials. Only emit known codes and fixed labels.
+    const error = tokenJson?.error;
+    const code = typeof error === "string" && TOKEN_ERRORS.has(error) ? error : "unknown";
+    const description = tokenJson?.error_description;
+    const reason =
+      description === "client_secret is missing." || description === "client_secret is missing"
+        ? " missing_client_secret"
+        : "";
+    log.error(`OAuth exchange failed: HTTP ${tokenResponse.status} ${code}${reason}`);
+    throw new GoogleDriveAuthError("exchange_failed");
+  }
   const tokens = tokenJson === null ? null : readTokenJson(tokenJson);
   if (tokens === null) throw new GoogleDriveAuthError("exchange_failed");
   if (!includesDriveScope(tokens.scope)) throw new GoogleDriveAuthError("missing_scope");
