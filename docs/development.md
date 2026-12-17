@@ -170,7 +170,11 @@ Google Drive sync is optional and configuration-only. It never reads or publishe
 
 ### Build configuration
 
-The native OAuth callback exposes `LANGNEXT_GOOGLE_CLIENT_ID` from a compile-time environment variable. The repository's `.cargo/config.toml` supplies the public desktop client ID for local and packaged builds; an existing `LANGNEXT_GOOGLE_CLIENT_ID` environment variable takes precedence. Rebuild the native crate/app after changing it; without a value Settings disables Connect and local backup keeps working. The only requested scope is `https://www.googleapis.com/auth/drive.appdata`. The authorization code flow uses the system browser, a loopback listener on an OS-assigned `127.0.0.1` port, PKCE S256 and a five-minute limit. No client secret, developer token or authorization code is stored. Release gates and approval for a production Google Cloud project are described in the sync plan; tests use an injected HTTP boundary only.
+Set `LANGNEXT_GOOGLE_CLIENT_ID` and `LANGNEXT_GOOGLE_CLIENT_SECRET` in the `[env]` section of the ignored `mise.local.toml`. Use the same Google desktop OAuth client for both values. Rebuild the native app after a change. If either value is missing or blank, Connect is disabled. Local backup still works.
+
+For Windows and macOS releases, set both names as GitHub Actions repository secrets. The package steps require both values. Do not commit credentials. Desktop binaries contain the two values, so do not use a web client secret.
+
+The app requests only `https://www.googleapis.com/auth/drive.appdata`. It uses the system browser, a loopback listener on an OS-assigned `127.0.0.1` port, PKCE S256 and a five-minute limit. The app sends the client secret only to the Google token endpoint for code exchange and token refresh. Tests use an injected HTTP boundary.
 
 ### Files and boundaries
 

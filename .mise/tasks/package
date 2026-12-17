@@ -2,6 +2,13 @@
 #MISE description="Package the desktop application (default target: this platform)."
 set -euo pipefail
 
+for name in LANGNEXT_GOOGLE_CLIENT_ID LANGNEXT_GOOGLE_CLIENT_SECRET; do
+  if [[ ! ${!name:-} =~ [^[:space:]] ]]; then
+    echo "package: set $name before packaging Google Drive sync" >&2
+    exit 1
+  fi
+done
+
 # `nsh package` builds the runner on the host it runs on, so the host platform is
 # the default target. An explicit `--target` in the arguments takes precedence.
 current_target() {

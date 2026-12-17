@@ -1,5 +1,5 @@
 import { openUrl } from "nsh";
-import { OAuthCallbackNative, SecureStoreNative } from "langnext-native";
+import { OAuthCallbackNative, SecureStoreNative, type OAuthClient } from "langnext-native";
 import { sha256Hex } from "../../../platform/configuration-crypto";
 import { createHttpFetch, type FetchLike, type HttpResponseLike } from "../../../services/http";
 import { createLogger } from "../../../services/log";
@@ -57,7 +57,7 @@ export class GoogleDriveAuthError extends Error {
 }
 
 export interface DriveAuthDeps {
-  clientId(): string | null;
+  client(): OAuthClient | null;
   startCallback(state: string): Promise<{ handle: number; redirectUri: string }>;
   waitCallback(
     handle: number,
@@ -77,7 +77,7 @@ export interface DriveAuthDeps {
 
 export function defaultDriveAuthDeps(): DriveAuthDeps {
   return {
-    clientId: () => OAuthCallbackNative.oauthClientId(),
+    client: () => OAuthCallbackNative.oauthClient(),
     startCallback: (state) => OAuthCallbackNative.startOauthCallback(state),
     waitCallback: (handle, timeoutMs) => OAuthCallbackNative.waitOauthCallback(handle, timeoutMs),
     cancelCallback: (handle) => OAuthCallbackNative.cancelOauthCallback(handle),
@@ -312,10 +312,8 @@ export async function connectDrive(
   deps: DriveAuthDeps = defaultDriveAuthDeps(),
 ): Promise<{ account: string }> {
   if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
-  const clientId = deps.clientId();
-  if (clientId === null || clientId.trim().length === 0) {
-    throw new GoogleDriveAuthError("not_configured");
-  }
+  const client = deps.client();
+  if (client === null) throw new GoogleDriveAuthError("not_configured");
   if (!deps.secureAvailable()) throw new GoogleDriveAuthError("secure_store_unavailable");
   const state = randomPkceValue();
   const verifier = randomPkceValue();
@@ -331,7 +329,7 @@ export async function connectDrive(
     throw new GoogleDriveAuthError("cancelled");
   }
   const authorize = new URL(GOOGLE_OAUTH_AUTHORIZE_URL);
-  authorize.searchParams.set("client_id", clientId);
+  authorize.searchParams.set("client_id", client.clientId);
   authorize.searchParams.set("redirect_uri", callback.redirectUri);
   authorize.searchParams.set("response_type", "code");
   authorize.searchParams.set("scope", GOOGLE_DRIVE_SCOPE);
@@ -370,7 +368,8 @@ export async function connectDrive(
 
   const tokenResponse = await sendForm(deps, "google-oauth/exchange", GOOGLE_OAUTH_TOKEN_URL, {
     code,
-    client_id: clientId,
+    client_id: client.clientId,
+    client_secret: client.clientSecret,
     redirect_uri: callback.redirectUri,
     grant_type: "authorization_code",
     code_verifier: verifier,
@@ -430,8 +429,8 @@ export async function refreshDrive(
   if (paused.has(account)) throw new GoogleDriveAuthError("reconnect_required");
   const refreshToken = deps.secureGet(account);
   if (refreshToken === null) throw new GoogleDriveAuthError("reconnect_required");
-  const clientId = deps.clientId();
-  if (clientId === null) throw new GoogleDriveAuthError("not_configured");
+  const client = deps.client();
+  if (client === null) throw new GoogleDriveAuthError("not_configured");
   const epoch = epochs.get(account) ?? 0;
   const ownController = new AbortController();
   const onExternalAbort = () => ownController.abort(deps.signal?.reason);
@@ -443,7 +442,8 @@ export async function refreshDrive(
       "google-oauth/refresh",
       GOOGLE_OAUTH_TOKEN_URL,
       {
-        client_id: clientId,
+        client_id: client.clientId,
+        client_secret: client.clientSecret,
         grant_type: "refresh_token",
         refresh_token: refreshToken,
       },

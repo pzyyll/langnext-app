@@ -16,6 +16,12 @@ const MAX_REQUEST_BYTES: usize = 8 * 1024;
 const MAX_WAIT_MS: u32 = 5 * 60 * 1000;
 const MAX_TIMEOUT: Duration = Duration::from_millis(MAX_WAIT_MS as u64);
 
+#[derive(JsObject)]
+pub struct OAuthClient {
+    pub client_id: String,
+    pub client_secret: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct OAuthCallbackStart {
     pub handle: u64,
@@ -289,12 +295,17 @@ pub struct OAuthCallbackNative;
 
 #[module]
 impl OAuthCallbackNative {
-    /// Public desktop client ID supplied at build time; absent means Connect is disabled.
-    pub fn oauth_client_id() -> Option<String> {
-        option_env!("LANGNEXT_GOOGLE_CLIENT_ID")
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
+    /// Only enable Drive when the build includes both desktop OAuth parameters.
+    pub fn oauth_client() -> Option<OAuthClient> {
+        let client_id = option_env!("LANGNEXT_GOOGLE_CLIENT_ID")?.trim();
+        let client_secret = option_env!("LANGNEXT_GOOGLE_CLIENT_SECRET")?.trim();
+        if client_id.is_empty() || client_secret.is_empty() {
+            return None;
+        }
+        Some(OAuthClient {
+            client_id: client_id.to_owned(),
+            client_secret: client_secret.to_owned(),
+        })
     }
 
     /// Starts a loopback listener bound to an OS-assigned 127.0.0.1 port for one state.

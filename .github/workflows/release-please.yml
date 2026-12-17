@@ -31,6 +31,9 @@ jobs:
     uses: ./.github/workflows/package-macos.yml
     with:
       tag: ${{ needs.release.outputs.tag_name }}
+    secrets:
+      LANGNEXT_GOOGLE_CLIENT_ID: ${{ secrets.LANGNEXT_GOOGLE_CLIENT_ID }}
+      LANGNEXT_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGNEXT_GOOGLE_CLIENT_SECRET }}
 
   package-windows:
     needs: release
@@ -41,4 +44,6 @@ jobs:
     with:
       tag: ${{ needs.release.outputs.tag_name }}
     secrets:
+      LANGNEXT_GOOGLE_CLIENT_ID: ${{ secrets.LANGNEXT_GOOGLE_CLIENT_ID }}
+      LANGNEXT_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGNEXT_GOOGLE_CLIENT_SECRET }}
       NSH_UPDATE_SIGNING_KEY: ${{ secrets.NSH_UPDATE_SIGNING_KEY }}

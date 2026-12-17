@@ -1,5 +1,4 @@
 import { expect, open, test } from "nsh/test";
-import { OAuthCallbackNative } from "langnext-native";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
 import { readConfiguration } from "../../../src/features/configuration/snapshot";
@@ -40,14 +39,9 @@ import {
 
 initializeIntegrations();
 
+const testOAuthClient = () => ({ clientId: "test-client-id", clientSecret: "test-client-secret" });
 const APP_ENTRY = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
-
-test("settings sync build: exposes a public desktop OAuth client ID", () => {
-  const clientId = OAuthCallbackNative.oauthClientId();
-  expect((clientId ?? "").endsWith(".apps.googleusercontent.com")).toBe(true);
-  expect((clientId ?? "").length).toBeGreaterThan(30);
-});
 
 test("settings sync section: opens from the rail and shows scope plus the unconfigured Connect state", async () => {
   const app = await open(APP_ENTRY, {
@@ -55,7 +49,7 @@ test("settings sync section: opens from the rail and shows scope plus the unconf
     storage: { "settings.language": "en" },
     modules: {
       "langnext-native": {
-        "OAuthCallbackNative.oauthClientId": null,
+        "OAuthCallbackNative.oauthClient": null,
       },
     },
   });
@@ -69,7 +63,7 @@ test("settings sync section: opens from the rail and shows scope plus the unconf
   const text = app.texts().join(" ");
   expect(text).toContain("Only configuration is synced.");
   expect(text).toContain("Quick Translate history stays local");
-  expect(text).toContain("no Google Drive client ID");
+  expect(text).toContain("Google Drive is not configured");
 });
 
 test("settings sync section: a stored locked account shows masked identity, device alias and unlock controls", async () => {
@@ -217,7 +211,7 @@ test("settings sync section: declining a key-enabled dataset policy after unlock
           },
         },
         "langnext-native": {
-          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
           "SecureStoreNative.protectedStoreAvailable": () => true,
           "SecureStoreNative.googleRefreshToken": (requestedAccount: string) =>
             requestedAccount === account ? "refresh-tok-b" : null,
@@ -408,7 +402,7 @@ test("settings sync section: existing unconfirmed profile requires policy consen
           },
         },
         "langnext-native": {
-          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
           "SecureStoreNative.protectedStoreAvailable": () => true,
           "SecureStoreNative.googleRefreshToken": (requestedAccount: string) =>
             requestedAccount === account ? "refresh-tok-off" : null,
@@ -548,7 +542,7 @@ test("settings sync section: create first copy with keys enabled requires owner 
           },
         },
         "langnext-native": {
-          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
           "SecureStoreNative.protectedStoreAvailable": () => true,
           "SecureStoreNative.googleRefreshToken": (requestedAccount: string) =>
             requestedAccount === account ? "refresh-tok-a" : null,
@@ -844,7 +838,7 @@ test("settings sync section: remote conflict winner across restart requires sepa
           },
         },
         "langnext-native": {
-          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
           "SecureStoreNative.protectedStoreAvailable": () => true,
           "SecureStoreNative.googleRefreshToken": (requestedAccount: string) =>
             requestedAccount === account ? "refresh-tok-restart" : null,
@@ -1016,7 +1010,7 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
           },
         },
         "langnext-native": {
-          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
           "SecureStoreNative.protectedStoreAvailable": () => true,
           "SecureStoreNative.googleRefreshToken": (requestedAccount: string) =>
             requestedAccount === account ? "refresh-tok-t6" : null,
@@ -1227,7 +1221,7 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
           },
         },
         "langnext-native": {
-          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
           "SecureStoreNative.protectedStoreAvailable": () => true,
           "SecureStoreNative.googleRefreshToken": (acc: string) =>
             acc === accountA ? "rt-a" : acc === accountB ? "rt-b" : null,
@@ -1313,7 +1307,7 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
           },
         },
         "langnext-native": {
-          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
           "SecureStoreNative.protectedStoreAvailable": () => true,
           "SecureStoreNative.googleRefreshToken": (acc: string) =>
             acc === accountB ? "rt-b" : null,

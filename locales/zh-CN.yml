@@ -176,7 +176,7 @@ settings:
     scopeNote: 仅同步配置，不包含快捷翻译历史。
     connected: 已连接
     disconnected: 未连接
-    unconfigured: 此版本未包含 Google 云端硬盘客户端 ID。本地备份仍可使用。
+    unconfigured: 此版本未配置 Google 云端硬盘。本地备份仍可使用。
     loading: 正在加载同步状态…
     connect: 连接 Google 云端硬盘
     connecting: 连接中…
