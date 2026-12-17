@@ -39,10 +39,13 @@ export type DocumentFileChoice =
   | ({ ok: true } & DocumentSelection)
   | { ok: false; reason: DocumentFileFailure };
 
+/** The picked-file fields this app reads; `pickFolder` adds `relativePath`, drops do not carry it. */
+type PickedFileEntry = Omit<PickedFile, "relativePath">;
+
 export interface DocumentDrop {
   uris: readonly string[];
   links: readonly string[];
-  files: readonly PickedFile[];
+  files: readonly PickedFileEntry[];
 }
 
 export interface DocumentRead {
@@ -52,7 +55,7 @@ export interface DocumentRead {
 }
 
 export interface DocumentFilePorts {
-  pickFiles(options: PickFilesOptions): Promise<PickedFile[]>;
+  pickFiles(options: PickFilesOptions): Promise<PickedFileEntry[]>;
   readDocument(path: string, limit: number): Promise<DocumentRead>;
   chooseSavePath(suggestedName: string): Promise<string | null>;
   writeNewFile(path: string, bytes: Uint8Array): Promise<"saved" | "exists" | "failed">;
@@ -100,7 +103,7 @@ function baseName(path: string): string {
 }
 
 async function fromPicked(
-  item: PickedFile,
+  item: PickedFileEntry,
   route: DocumentTranslationRoute,
 ): Promise<DocumentFileChoice> {
   const mediaType = documentMediaType(item.name);

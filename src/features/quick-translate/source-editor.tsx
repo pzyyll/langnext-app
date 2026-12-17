@@ -284,7 +284,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
   const enterPlugin = new RichEditorPlugin("quick-translate-source-enter");
   enterPlugin.captureKeys(["Enter"], (key) => {
     if (disposed || key !== "Enter") return;
-    if (!session.composing) {
+    if (!composing()) {
       props.onSubmitEditing?.();
     }
   });

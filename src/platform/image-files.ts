@@ -46,10 +46,13 @@ export type ImageFileFailure =
 
 export type ImageFileChoice = ({ ok: true } & ImageInput) | { ok: false; reason: ImageFileFailure };
 
+/** The picked-file fields this app reads; `pickFolder` adds `relativePath`, drops do not carry it. */
+type PickedFileEntry = Omit<PickedFile, "relativePath">;
+
 export interface ImageDrop {
   uris: readonly string[];
   links: readonly string[];
-  files: readonly PickedFile[];
+  files: readonly PickedFileEntry[];
 }
 
 /** What one native decode reported, as the platform adapter hands it over. */
@@ -82,7 +85,7 @@ export type ImageSaveResult =
   | { ok: false; reason: "cancelled" | "exists" | "failed" };
 
 export interface ImageFilePorts {
-  pickFiles(options: PickFilesOptions): Promise<PickedFile[]>;
+  pickFiles(options: PickFilesOptions): Promise<PickedFileEntry[]>;
   readFile(path: string, limit: number): Promise<ImageFileRead>;
   /** The image on the system clipboard, only after a paste action. */
   readClipboardImage(): Promise<{ url: string } | null>;
@@ -205,7 +208,7 @@ export function createImageFiles(ports: ImageFilePorts) {
     };
   };
 
-  const fromPicked = async (item: PickedFile, sourcePath: string | null) => {
+  const fromPicked = async (item: PickedFileEntry, sourcePath: string | null) => {
     if (item.status === "tooLarge" || item.size > IMAGE_INPUT_LIMIT_BYTES) {
       return { ok: false, reason: "tooLarge" } as const;
     }

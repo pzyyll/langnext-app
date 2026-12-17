@@ -5155,15 +5155,15 @@ test("back-translation alignment: highlights a formatted translation even withou
   await app.waitFor(source, { state: "gone" });
 
   const formatted = `${back} >> id:result-seg-1-frag-1`;
-  expect(app.spanStyle(`${formatted} >> text:NSH`).fontWeight).toBeGreaterThanOrEqual(600);
-  await app.hover(formatted);
-  const highlight = app.viewStyle(formatted)?.backgroundColor;
+  expect(app.spanStyle(formatted).fontWeight).toBeGreaterThanOrEqual(600);
+  await app.hover(`${back} >> text:NSH`);
+  const highlight = app.spanStyle(formatted).backgroundColor;
   expect(highlight).toBeTruthy();
-  expect(app.viewStyle(matchingTranslation)?.backgroundColor).toEqual(highlight);
-  expect(app.viewStyle("id:comparison-seg-0")?.backgroundColor).toBeUndefined();
+  expect(app.spanStyle(matchingTranslation).backgroundColor).toEqual(highlight);
+  expect(app.spanStyle("id:comparison-seg-0").backgroundColor).toBeUndefined();
   // Inline fragments share the paragraph's frame; press near its start so the
   // point lands on this fragment's glyphs, not the one painted after it.
-  await app.press(formatted, { position: { x: 4, y: 8 } });
+  await app.press(`${back} >> text:NSH`, { position: { x: 4, y: 8 } });
   const popover = "id:quick-translate-sentence-popover";
   await app.waitFor(`${popover} >> text:Bonjour NSH !`);
   expect(app.accessibility(popover)?.label).toBe("Matched translation");
@@ -5966,10 +5966,9 @@ test("sentence source popover: opens on non-link Markdown fragments, preserves l
   const popoverShowsText = (expected: string) => app.shows(`${popover} >> text:${expected}`);
 
   // Clicking a non-link formatted fragment opens the popover with the aligned source sentence.
-  await app.press(
-    "id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:bold",
-    { position: { x: 4, y: 8 } },
-  );
+  await app.press("id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:bold", {
+    position: { x: 4, y: 8 },
+  });
   await app.waitFor(popover);
   expect(popoverShowsText("First sentence has bold link 42.")).toBe(true);
 
