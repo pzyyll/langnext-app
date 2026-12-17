@@ -155,7 +155,10 @@ test("automatic sync: unexplained startup diff against accepted baseline pauses 
           },
         },
         "langnext-native": {
-          "OAuthCallbackNative.oauthClientId": () => "test-client-id",
+          "OAuthCallbackNative.oauthClient": () => ({
+            clientId: "test-client-id",
+            clientSecret: "test-client-secret",
+          }),
           "SecureStoreNative.protectedStoreAvailable": () => true,
           "SecureStoreNative.googleRefreshToken": (requestedAccount: string) =>
             requestedAccount === account ? "refresh-tok-auto" : null,

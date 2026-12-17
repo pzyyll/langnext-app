@@ -176,7 +176,7 @@ settings:
     scopeNote: Only configuration is synced. Quick Translate history stays local.
     connected: Connected
     disconnected: Not connected
-    unconfigured: This build has no Google Drive client ID. Local backups still work.
+    unconfigured: Google Drive is not configured for this build. Local backups still work.
     loading: Loading sync status…
     connect: Connect Google Drive
     connecting: Connecting…

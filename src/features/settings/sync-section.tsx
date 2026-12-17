@@ -138,7 +138,7 @@ export function SyncSection(props: { compact: boolean }) {
   const revoke = signal(false);
   const acceptReview = signal(false);
   const autoSync = signal(false);
-  const configured = OAuthCallbackNative.oauthClientId() !== null;
+  const configured = OAuthCallbackNative.oauthClient() !== null;
   let uiController = new AbortController();
   let alive = true;
 

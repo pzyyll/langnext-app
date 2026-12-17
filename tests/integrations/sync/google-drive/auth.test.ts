@@ -32,7 +32,7 @@ function baseDeps(overrides: Partial<DriveAuthDeps> = {}): DriveAuthDeps {
   const saved = new Map<string, string>();
   return {
     ...defaultDriveAuthDeps(),
-    clientId: () => "desktop-client-test",
+    client: () => ({ clientId: "desktop-client-test", clientSecret: "desktop-secret-test" }),
     secureAvailable: () => true,
     startCallback: async () => ({ handle: 1, redirectUri: "http://127.0.0.1:5555/callback" }),
     waitCallback: async () => ({ status: "ok", code: "auth-code" }),
@@ -96,6 +96,7 @@ test("google auth: connects with PKCE, verifies permission id and persists the r
     expect(url.origin).toBe("https://accounts.google.com");
     expect(url.pathname).toBe("/o/oauth2/v2/auth");
     expect(url.searchParams.get("client_id")).toBe("desktop-client-test");
+    expect(url.href).not.toContain("desktop-secret-test");
     expect(url.searchParams.get("redirect_uri")).toBe("http://127.0.0.1:5555/callback");
     expect(url.searchParams.get("response_type")).toBe("code");
     expect(url.searchParams.get("scope")).toBe(GOOGLE_DRIVE_SCOPE);
@@ -113,6 +114,7 @@ test("google auth: connects with PKCE, verifies permission id and persists the r
     expect(form.get("code")).toBe("auth-code");
     expect(form.get("redirect_uri")).toBe("http://127.0.0.1:5555/callback");
     expect(form.get("client_id")).toBe("desktop-client-test");
+    expect(form.get("client_secret")).toBe("desktop-secret-test");
     const verifier = form.get("code_verifier") ?? "";
     expect(verifier.length).toBeGreaterThanOrEqual(43);
     expect(drivePkceChallenge(verifier)).toBe(url.searchParams.get("code_challenge"));
@@ -148,6 +150,7 @@ test("google auth: exchange failures log only recognized OAuth diagnostics", asy
       expect(output).not.toContain("private-marker");
       expect(output).not.toContain("auth-code");
       expect(output).not.toContain("desktop-client-test");
+      expect(output).not.toContain("desktop-secret-test");
     }
   } finally {
     console.error = original;
@@ -170,7 +173,7 @@ test("google auth: invalid state, denial, cancellation and timeout never exchang
     expect(error).toMatchObject({ code: status });
     expect(calls).toHaveLength(0);
   }
-  const notConfigured = baseDeps({ clientId: () => null });
+  const notConfigured = baseDeps({ client: () => null });
   await expect(connectDrive(notConfigured)).rejects.toMatchObject({ code: "not_configured" });
 });
 
@@ -178,14 +181,16 @@ test("google auth: simultaneous expired requests share one refresh and invalid_g
   let now = 1000;
   let tokenCalls = 0;
   let aboutCalls = 0;
+  let refreshForm: URLSearchParams | undefined;
   const sessions: DriveAuthDeps = baseDeps({
     now: () => now,
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, init) => {
       if (url === GOOGLE_DRIVE_ABOUT_URL) {
         aboutCalls += 1;
         return response(200, { user: { permissionId: "permission-123" } });
       }
       tokenCalls += 1;
+      if (tokenCalls === 2) refreshForm = new URLSearchParams(init.body as string);
       return response(200, {
         access_token: `access-${tokenCalls}`,
         expires_in: 3600,
@@ -205,6 +210,7 @@ test("google auth: simultaneous expired requests share one refresh and invalid_g
       refreshDrive("permission-123", sessions),
     ]);
     expect(tokenCalls).toBe(2);
+    expect(refreshForm?.get("client_secret")).toBe("desktop-secret-test");
     expect(one.accessToken).toBe("access-2");
     expect(two.accessToken).toBe("access-2");
     expect(three.accessToken).toBe("access-2");
