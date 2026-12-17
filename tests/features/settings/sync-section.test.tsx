@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { OAuthCallbackNative } from "langnext-native";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
 import { readConfiguration } from "../../../src/features/configuration/snapshot";
@@ -42,8 +43,22 @@ initializeIntegrations();
 const APP_ENTRY = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 
+test("settings sync build: exposes a public desktop OAuth client ID", () => {
+  const clientId = OAuthCallbackNative.oauthClientId();
+  expect((clientId ?? "").endsWith(".apps.googleusercontent.com")).toBe(true);
+  expect((clientId ?? "").length).toBeGreaterThan(30);
+});
+
 test("settings sync section: opens from the rail and shows scope plus the unconfigured Connect state", async () => {
-  const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "OAuthCallbackNative.oauthClientId": null,
+      },
+    },
+  });
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-page");
   expect(app.shows("id:settings-nav-backup")).toBe(true);

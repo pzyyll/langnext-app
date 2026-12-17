@@ -170,7 +170,7 @@ Google Drive sync is optional and configuration-only. It never reads or publishe
 
 ### Build configuration
 
-The native OAuth callback exposes `LANGNEXT_GOOGLE_CLIENT_ID` from a compile-time environment variable. Set the public desktop client ID and rebuild the native crate/app after changing it; without it Settings disables Connect and local transfer keeps working. The only requested scope is `https://www.googleapis.com/auth/drive.appdata`. The authorization code flow uses the system browser, a loopback listener on an OS-assigned `127.0.0.1` port, PKCE S256 and a five-minute limit. No client secret, developer token or authorization code is stored. Release gates and approval for a production Google Cloud project are described in the sync plan; tests use an injected HTTP boundary only.
+The native OAuth callback exposes `LANGNEXT_GOOGLE_CLIENT_ID` from a compile-time environment variable. The repository's `.cargo/config.toml` supplies the public desktop client ID for local and packaged builds; an existing `LANGNEXT_GOOGLE_CLIENT_ID` environment variable takes precedence. Rebuild the native crate/app after changing it; without a value Settings disables Connect and local backup keeps working. The only requested scope is `https://www.googleapis.com/auth/drive.appdata`. The authorization code flow uses the system browser, a loopback listener on an OS-assigned `127.0.0.1` port, PKCE S256 and a five-minute limit. No client secret, developer token or authorization code is stored. Release gates and approval for a production Google Cloud project are described in the sync plan; tests use an injected HTTP boundary only.
 
 ### Files and boundaries
 
