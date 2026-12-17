@@ -119,16 +119,23 @@ test("update dialog: completes install on quit and install and restart flows", a
   const sampleUpdate: AppUpdate = {
     version: "0.2.0",
     notes: "## What changed\n\n- Compact themed updater.",
-    url: "https://example.com/Langnext-0.2.0.zip",
+    url: "https://github.com/pzyyll/langnext-app/releases/download/v0.2.0/Langnext-0.2.0.zip",
     canInstall: true,
     shell: false,
   };
+  const openedUrls: string[] = [];
   let installOnQuitCalls = 0;
   let installAndRestartCalls = 0;
 
   const quitApp = await open(APP_ENTRY, {
     ...viewport,
     modules: {
+      nsh: {
+        openUrl: (url: string) => {
+          openedUrls.push(url);
+          return { opened: true };
+        },
+      },
       "nsh/updater": {
         checkForUpdate: () => sampleUpdate,
         downloadUpdate: () => {},
@@ -147,7 +154,14 @@ test("update dialog: completes install on quit and install and restart flows", a
   await quitApp.press("role:menuitem[Check for Updates…]");
   await quitApp.waitFor("id:update-install-button");
   expect(quitApp.texts()).toContain("Update 0.2.0 available");
-  expect(quitApp.shows("id:update-release-notes")).toBe(true);
+  expect(quitApp.shows("id:update-release-notes")).toBe(false);
+  expect(quitApp.shows("role:link[What's new]")).toBe(true);
+  expect(quitApp.texts()).not.toContain("Compact themed updater.");
+
+  await quitApp.press("role:link[What's new]");
+  await quitApp.waitUntil(() => openedUrls.length === 1);
+  expect(openedUrls).toEqual(["https://github.com/pzyyll/langnext-app/releases/tag/v0.2.0"]);
+  expect(quitApp.shows("id:update-dialog")).toBe(true);
 
   await quitApp.press("id:update-install-button");
   await quitApp.waitFor("id:update-restart-button");
@@ -178,6 +192,49 @@ test("update dialog: completes install on quit and install and restart flows", a
   await restartApp.waitFor("id:update-restart-button");
   await restartApp.press("id:update-restart-button");
   await restartApp.waitUntil(() => installAndRestartCalls === 1);
+});
+
+test("update dialog: shows a localized GitHub Release link instead of changelog details", async () => {
+  const openedUrls: string[] = [];
+  const update: AppUpdate = {
+    version: "0.5.0",
+    notes: "## Features\n\n- **ai:** register provider ([8882e1f](https://example.com/commit))",
+    url: "https://github.com/pzyyll/langnext-app/releases/download/v0.5.0/Langnext-0.5.0-windows-x86_64.zip",
+    canInstall: true,
+    shell: false,
+  };
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    locale: "zh-CN",
+    storage: { "settings.language": "zh-CN" },
+    modules: {
+      nsh: {
+        openUrl: (url: string) => {
+          openedUrls.push(url);
+          return { opened: true };
+        },
+      },
+      "nsh/updater": { checkForUpdate: () => update },
+    },
+  });
+
+  await app.press("role:button[应用菜单]");
+  await app.waitFor("role:menuitem[检查更新…]");
+  await app.press("role:menuitem[检查更新…]");
+  await app.waitFor("id:update-release-link");
+
+  expect(app.shows("id:update-release-notes")).toBe(false);
+  expect(app.shows("role:link[更新内容]")).toBe(true);
+  expect(app.texts()).not.toContain("Features");
+  expect(app.texts()).not.toContain("register provider");
+
+  await app.press("role:link[更新内容]");
+  await app.waitUntil(() => openedUrls.length === 1);
+  expect(openedUrls).toEqual(["https://github.com/pzyyll/langnext-app/releases/tag/v0.5.0"]);
+  expect(app.shows("id:update-dialog")).toBe(true);
+
+  await app.press("id:update-later-button");
+  await app.waitUntil(() => !app.shows("id:update-dialog"));
 });
 
 test("update dialog: handles read-only fallback and retry recovery after failures", async () => {
@@ -214,6 +271,7 @@ test("update dialog: handles read-only fallback and retry recovery after failure
   await readOnlyApp.press("role:menuitem[Check for Updates…]");
   await readOnlyApp.waitFor("id:update-readonly-notice");
   expect(readOnlyApp.shows("id:update-install-button")).toBe(false);
+  expect(readOnlyApp.shows("role:link[What's new]")).toBe(true);
   await readOnlyApp.press("id:update-download-button");
   await readOnlyApp.waitUntil(() => !readOnlyApp.shows("id:update-dialog"));
   expect(openedUrls).toEqual(["https://example.com/releases/v0.2.0"]);

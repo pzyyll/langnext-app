@@ -99,3 +99,13 @@ The label carries the state; the dots are decorative and hidden from assistive t
 | Checking Google Drive dataset                                              | Indeterminate progress bar sweeps smoothly across track (`motion.progressIndeterminate`, 1400ms ease-in-out).                     | Indicator rests statically at the start of the track (`opacity-70`).  |
 | Inline notices and errors appear                                           | Container fades in while rising 4px (`motion.popupEnter`, 150ms ease-out).                                                        | Appears in place without opacity or vertical motion.                  |
 | Disconnect confirmation dialog opens or closes                             | Modal and scrim fade (`motion.dialogAnimation`).                                                                                  | Opens and closes instantaneously.                                     |
+
+### Update dialog — release link
+
+| Change                                                | Motion                                                                                                                                                       | Reduced motion                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| “What's new” / “更新内容” link hovered or pressed     | Background changes to `brand-soft` on hover and `brand/20` while pressed through `motion.navigationFeedback` (150ms ease-out). No movement or layout change. | Background changes instantaneously (`duration-0`). |
+| “Later” / “Install” or “Dismiss” / “Download” pressed | Existing `motion.pressScale` (scale 0.95, 150ms ease-out); unchanged.                                                                                        | No scale (`scale-100`), instant color.             |
+| Update dialog opens or closes                         | Existing `motion.dialogAnimation` fade; unchanged.                                                                                                           | Instant.                                           |
+
+The release link opens the GitHub Release page outside the app, so it adds no in-app state or layout change.

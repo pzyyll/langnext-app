@@ -19,6 +19,7 @@ app:
     upToDateBodyFallback: "%{name} is up to date."
     availableTitle: "Update %{version} available"
     currentVersion: "Current version: %{version}"
+    whatsNew: "What's new"
     readOnlyNotice: This install location cannot update in place. Download the update manually instead.
     downloadingTitle: Downloading update…
     downloadProgress: "%{received} / %{total}"

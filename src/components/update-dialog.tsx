@@ -1,4 +1,5 @@
-import { appInfo, openUrl, Scroll, signal, Text, View } from "nsh";
+import { appInfo, openUrl, signal, Text, View } from "nsh";
+import { Link as BaseLink } from "nsh/base";
 import { t } from "nsh/i18n";
 import {
   checkForUpdate,
@@ -10,10 +11,11 @@ import {
 } from "nsh/updater";
 import type { LanguagePreference } from "../features/settings/language";
 import { createLogger } from "../services/log";
+import { motion } from "./motion";
 import { Button } from "./ui/button";
 import { AppDialog } from "./ui/dialog";
+import { Icon } from "./ui/icon";
 import { InlineNotice } from "./ui/inline-notice";
-import { MarkdownView } from "./ui/markdown-view";
 import { Progress } from "./ui/progress";
 
 const log = createLogger("app/updater");
@@ -40,6 +42,28 @@ function formatByteCount(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${Math.max(0, Math.round(bytes))} B`;
+}
+
+const GITHUB_RELEASES_URL = "https://github.com/pzyyll/langnext-app/releases";
+
+/** Maps an update asset URL to its GitHub Release page. */
+function releasePageUrl(update: AppUpdate): string {
+  try {
+    const url = new URL(update.url);
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (
+      url.protocol === "https:" &&
+      url.hostname === "github.com" &&
+      parts.length >= 5 &&
+      parts[2] === "releases" &&
+      parts[3] === "download"
+    ) {
+      return `https://github.com/${parts[0]}/${parts[1]}/releases/tag/${parts[4]}`;
+    }
+  } catch {
+    // Use the app-owned Release page for any non-GitHub or malformed update URL.
+  }
+  return `${GITHUB_RELEASES_URL}/tag/v${encodeURIComponent(update.version)}`;
 }
 
 export interface UpdaterOperations {
@@ -70,6 +94,7 @@ export interface UpdateController {
   startCheck: (selectedLanguage: LanguagePreference) => void;
   startDownload: () => void;
   openDownloadPage: () => void;
+  openReleasePage: () => void;
   installNow: () => void;
   installOnNextQuit: () => void;
   retry: () => void;
@@ -197,6 +222,19 @@ export function createUpdateController(operations?: Partial<UpdaterOperations>):
       });
   };
 
+  const openReleasePage = () => {
+    const current = phase();
+    if (current.kind !== "available") return;
+    void ops
+      .openUrl(releasePageUrl(current.update))
+      .then((result) => {
+        if (!result.opened) log.warn("Could not open the update release page.");
+      })
+      .catch((error) => {
+        log.warn("Could not open the update release page.", error);
+      });
+  };
+
   const runInstall = (mode: "restart" | "quit") => {
     const current = phase();
     if (current.kind !== "ready") return;
@@ -257,6 +295,7 @@ export function createUpdateController(operations?: Partial<UpdaterOperations>):
     startCheck,
     startDownload,
     openDownloadPage,
+    openReleasePage,
     installNow,
     installOnNextQuit,
     retry,
@@ -325,9 +364,9 @@ export function UpdateDialog(props: { controller: UpdateController }) {
     if (p.kind !== "available" || p.currentVersion === null) return "";
     return t("app.update.currentVersion", { version: p.currentVersion });
   };
-  const releaseNotes = () => {
+  const releaseUrl = () => {
     const p = phase();
-    return p.kind === "available" ? (p.update.notes?.trim() ?? "") : "";
+    return p.kind === "available" ? releasePageUrl(p.update) : null;
   };
   const upToDateMessage = () => {
     const p = phase();
@@ -467,13 +506,21 @@ export function UpdateDialog(props: { controller: UpdateController }) {
               {currentVersionLabel()}
             </Text>
           </If>
-          <If when={releaseNotes().length > 0}>
-            <Scroll class="max-h-40 rounded-xl border border-border bg-card">
-              <View class="p-3">
-                <MarkdownView testID="update-release-notes" text={releaseNotes()} />
-              </View>
-            </Scroll>
-          </If>
+          <View class="flex-row">
+            <BaseLink
+              testID="update-release-link"
+              href={releaseUrl()}
+              openWith="app"
+              accessibilityLabel={t("app.update.whatsNew")}
+              onOpen={() => props.controller.openReleasePage()}
+              class={`-mx-1 flex-row items-center gap-1 rounded-md px-1 py-1 hover:bg-brand-soft active:bg-brand/20 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
+            >
+              <Text class="text-sm font-medium text-brand underline">
+                {t("app.update.whatsNew")}
+              </Text>
+              <Icon name="mdi:open-in-new" tone="brand" class="size-3.5 shrink-0" />
+            </BaseLink>
+          </View>
           <If when={isAvailableReadOnly()}>
             <InlineNotice
               testID="update-readonly-notice"
