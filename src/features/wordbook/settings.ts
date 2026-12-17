@@ -1,6 +1,8 @@
 import { signal, Storage } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { createLogger } from "../../services/log";
+import type { ChannelBindingStore, ChannelStoreError, Result } from "../../framework/integrations";
+import type { AnkiDestinationConfig } from "../../integrations/wordbook/types";
 
 const STORAGE_KEY = "settings.wordbook.anki.v1";
 const CREDENTIAL_PREFIX = "settings.wordbook.anki.credentials.";
@@ -349,3 +351,60 @@ export function createWordbookSettingsStore(storage: WordbookSettingsStorage) {
 }
 
 export const wordbookSettingsStore = createWordbookSettingsStore(Storage);
+
+export type WordbookSettingsStore = ReturnType<typeof createWordbookSettingsStore>;
+
+function asResult(result: WordbookSettingsResult): Result {
+  return result.ok ? { ok: true } : { ok: false, key: result.key, message: result.message };
+}
+
+/** Whether a saved destination has every field an entry write needs. */
+export function isCompleteAnkiConfig(config: AnkiDestinationConfig): boolean {
+  return complete({ ...config });
+}
+
+function configOf(target: WordbookAnkiTarget): AnkiDestinationConfig {
+  return withoutCredential(target);
+}
+
+/**
+ * Presents the saved Anki record as the channel's binding store. The host
+ * reads bindings and hands drafts back; it never parses this record.
+ */
+export function createAnkiBindingStore(
+  store: WordbookSettingsStore,
+): ChannelBindingStore<AnkiDestinationConfig> {
+  return {
+    load: async () => {
+      const snapshot = await store.load();
+      const target = snapshot.target;
+      if (target === null || !complete(target)) return null;
+      return {
+        enabled: snapshot.enabled,
+        configured: true,
+        config: configOf(target),
+        credentialRef: target.credentialRef ?? null,
+      };
+    },
+    save: async (config, credential) => {
+      const change =
+        credential.mode === "clear"
+          ? { removeKey: true }
+          : credential.mode === "replace"
+            ? { apiKey: credential.value.apiKey ?? "" }
+            : undefined;
+      return asResult(await store.save({ ...config }, change));
+    },
+    setEnabled: async (enabled) => asResult(await store.setEnabled(enabled)),
+    readCredential: async () => {
+      const key = await store.readApiKey();
+      return key === null ? null : { apiKey: key };
+    },
+    loadError: (): ChannelStoreError | null => {
+      const error = store.view().error;
+      return error === null ? null : { key: error.key, message: error.message };
+    },
+  };
+}
+
+export const ankiBindingStore = createAnkiBindingStore(wordbookSettingsStore);

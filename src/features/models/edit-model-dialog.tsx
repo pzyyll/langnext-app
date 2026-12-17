@@ -6,28 +6,50 @@ import { AppDialog } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { toast } from "../../components/ui/toast";
+import type { Api, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
-import type { ProtocolId } from "../../modules/ai/contracts/protocol";
 import { FormField } from "../../modules/ai/ui/form-field";
+import {
+  effectiveThinkingFacts,
+  type ThinkingLevelMap,
+  type ThinkingLevelRuleContext,
+} from "../../modules/ai/runtime/thinking-levels";
+import {
+  resolveThinkingModel,
+  resolveThinkingRuleContext,
+} from "../../modules/ai/runtime/pi-model";
 import {
   getModelApiTypeItems,
   MODEL_DEFAULT_API_VALUE,
+  resolveEffectiveApi,
   resolveEffectiveCapabilities,
 } from "./model-helpers";
-import type { CapabilityOverrides, ProviderModel } from "../../modules/ai/contracts/model";
+import {
+  createBuiltInThinkingLevelRows,
+  restoreThinkingLevelRows,
+  ThinkingLevelsField,
+  type ThinkingLevelRow,
+  toThinkingLevelMap,
+  validateThinkingLevelRows,
+} from "./thinking-levels-field";
+import type { CapabilityFlags, ModelFacts, ProviderModel } from "../../modules/ai/contracts/model";
 
 export interface EditModelSubmission {
   id: string;
   displayNameOverride: string | null;
-  apiTypeOverride: ProtocolId | null;
-  capabilitiesOverride: CapabilityOverrides | null;
+  apiOverride: Api | null;
+  capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;
+  thinkingLevelsCustomized: boolean;
+  customThinkingLevelMap: ThinkingLevelMap | null;
 }
 
 interface EditModelDialogProps {
   open: boolean;
   presetId: ProviderTypeId;
+  channelDefaultApi: Api;
+  channelBaseUrl?: string | null;
   model: ProviderModel | null;
   onOpenChange: (open: boolean) => void;
   onSubmit: (input: EditModelSubmission) => Promise<void> | void;
@@ -54,7 +76,7 @@ function parseOptionalPositiveInt(
 
 export function EditModelDialog(props: EditModelDialogProps) {
   const displayNameOverride = signal("");
-  const apiTypeOverride = signal(MODEL_DEFAULT_API_VALUE);
+  const apiOverride = signal(MODEL_DEFAULT_API_VALUE);
   const capText = signal(true);
   const capImage = signal(false);
   const capPdf = signal(false);
@@ -63,23 +85,144 @@ export function EditModelDialog(props: EditModelDialogProps) {
   const maxTokens = signal("");
   const submitting = signal(false);
   const submitError = signal<string | null>(null);
+  const thinkingCustomized = signal(false);
+  const thinkingRows = signal<ThinkingLevelRow[]>([]);
+  const thinkingInitialized = signal(false);
+  const thinkingRowErrors = signal<Readonly<Record<string, string>>>({});
+  const thinkingSummaryError = signal<string | null>(null);
+  let focusThinkingRow: ((rowId: string) => void) | null = null;
+
+  const thinkingRules = signal<ThinkingLevelRuleContext>({
+    api: props.channelDefaultApi,
+    modelId: "",
+  });
+
+  const effectiveApiFor = (override: string): Api =>
+    resolveEffectiveApi(
+      { apiOverride: override === MODEL_DEFAULT_API_VALUE ? null : (override as Api) },
+      props.channelDefaultApi,
+    );
+
+  /** Resolves the unsaved API preview once; row checks then use pure rule data. */
+  const refreshThinkingRules = (model: ProviderModel, override: string) => {
+    const api = effectiveApiFor(override);
+    try {
+      thinkingRules.set(
+        resolveThinkingRuleContext({
+          providerTypeId: props.presetId,
+          api,
+          baseUrl: props.channelBaseUrl ?? null,
+          modelId: model.modelKey,
+        }),
+      );
+    } catch {
+      thinkingRules.set({ api, modelId: model.modelKey });
+    }
+  };
+
+  const builtInThinkingLevels = (
+    model: ProviderModel,
+    override: string,
+  ): readonly ModelThinkingLevel[] => {
+    const api = effectiveApiFor(override);
+    const facts: ModelFacts = {
+      capabilities: resolveEffectiveCapabilities(model),
+      contextLimit: model.contextLimit,
+      maxTokens: model.maxTokens,
+      ...effectiveThinkingFacts({
+        ...model,
+        thinkingLevelsCustomized: false,
+        customThinkingLevelMap: null,
+      }),
+    };
+    try {
+      return resolveThinkingModel({
+        providerTypeId: props.presetId,
+        api,
+        baseUrl: props.channelBaseUrl ?? null,
+        modelId: model.modelKey,
+        modelFacts: facts,
+      }).levels;
+    } catch {
+      return [];
+    }
+  };
 
   effect(() => {
     const model = props.model;
     if (props.open && model) {
       const caps = resolveEffectiveCapabilities(model);
       displayNameOverride.set(model.displayNameOverride ?? "");
-      apiTypeOverride.set(model.apiTypeOverride ?? MODEL_DEFAULT_API_VALUE);
+      apiOverride.set(model.apiOverride ?? MODEL_DEFAULT_API_VALUE);
       capText.set(caps.text);
       capImage.set(caps.image);
       capPdf.set(caps.pdf);
       capVideo.set(caps.video);
-      contextLimit.set(model.contextLimit !== null ? String(model.contextLimit) : "");
-      maxTokens.set(model.maxTokens !== null ? String(model.maxTokens) : "");
+      contextLimit.set(model.contextLimit != null ? String(model.contextLimit) : "");
+      maxTokens.set(model.maxTokens != null ? String(model.maxTokens) : "");
+      const customMap = model.customThinkingLevelMap ?? null;
+      const customized = Boolean(model.thinkingLevelsCustomized);
+      const override = model.apiOverride ?? MODEL_DEFAULT_API_VALUE;
+      refreshThinkingRules(model, override);
+      thinkingCustomized.set(customized);
+      thinkingInitialized.set(customMap !== null || customized);
+      thinkingRows.set(
+        customMap !== null
+          ? restoreThinkingLevelRows(customMap)
+          : customized
+            ? createBuiltInThinkingLevelRows(model, builtInThinkingLevels(model, override))
+            : [],
+      );
+      thinkingRowErrors.set({});
+      thinkingSummaryError.set(null);
       submitting.set(false);
       submitError.set(null);
     }
   });
+
+  const handleThinkingEnabledChange = (enabled: boolean) => {
+    if (enabled && !thinkingInitialized() && props.model) {
+      thinkingRows.set(
+        createBuiltInThinkingLevelRows(
+          props.model,
+          builtInThinkingLevels(props.model, apiOverride()),
+        ),
+      );
+      thinkingInitialized.set(true);
+    }
+    thinkingCustomized.set(enabled);
+    thinkingSummaryError.set(null);
+  };
+
+  const clearThinkingRowError = (rowId: string) => {
+    const current = thinkingRowErrors();
+    if (!(rowId in current)) return;
+    const next = { ...current };
+    delete next[rowId];
+    thinkingRowErrors.set(next);
+    thinkingSummaryError.set(null);
+  };
+
+  /** Blocks a save until every initialized row has a level and a protocol-valid value. */
+  const validateThinking = (): boolean => {
+    if (!thinkingInitialized()) return true;
+    const errors = validateThinkingLevelRows(thinkingRows(), thinkingRules());
+    if (errors.length === 0) {
+      thinkingRowErrors.set({});
+      thinkingSummaryError.set(null);
+      return true;
+    }
+    const next: Record<string, string> = {};
+    for (const error of errors) next[error.rowId] = error.message;
+    thinkingRowErrors.set(next);
+    if (!thinkingCustomized()) {
+      thinkingSummaryError.set(t("models.error.thinkingLevelsHiddenIncomplete"));
+      return false;
+    }
+    thinkingSummaryError.set(null);
+    focusThinkingRow?.(errors[0]!.rowId);
+    return false;
+  };
 
   const handleSave = async () => {
     const model = props.model;
@@ -97,15 +240,16 @@ export function EditModelDialog(props: EditModelDialogProps) {
       return;
     }
 
+    if (!validateThinking()) return;
+
     submitting.set(true);
     submitError.set(null);
     try {
       await props.onSubmit({
         id: model.id,
         displayNameOverride: displayNameOverride().trim() || null,
-        apiTypeOverride:
-          apiTypeOverride() === MODEL_DEFAULT_API_VALUE ? null : (apiTypeOverride() as ProtocolId),
-        capabilitiesOverride: {
+        apiOverride: apiOverride() === MODEL_DEFAULT_API_VALUE ? null : (apiOverride() as Api),
+        capabilities: {
           text: capText(),
           image: capImage(),
           pdf: capPdf(),
@@ -113,6 +257,8 @@ export function EditModelDialog(props: EditModelDialogProps) {
         },
         contextLimit: ctxParsed.value,
         maxTokens: maxParsed.value,
+        thinkingLevelsCustomized: thinkingCustomized(),
+        customThinkingLevelMap: thinkingInitialized() ? toThinkingLevelMap(thinkingRows()) : null,
       });
       toast.success(t("models.model.updated", { key: model.modelKey }));
       props.onOpenChange(false);
@@ -186,10 +332,15 @@ export function EditModelDialog(props: EditModelDialogProps) {
               <Select
                 testID="edit-model-api-select"
                 accessibilityLabel={t("models.column.apiType")}
-                items={getModelApiTypeItems(props.presetId, props.model?.apiTypeOverride ?? null)}
-                value={apiTypeOverride()}
+                items={getModelApiTypeItems(props.presetId, props.model?.apiOverride ?? null)}
+                value={apiOverride()}
                 onChange={(v) => {
-                  if (v) apiTypeOverride.set(v);
+                  if (v) {
+                    apiOverride.set(v);
+                    if (props.model) refreshThinkingRules(props.model, v);
+                    thinkingRowErrors.set({});
+                    thinkingSummaryError.set(null);
+                  }
                 }}
               />
             </FormField>
@@ -253,6 +404,24 @@ export function EditModelDialog(props: EditModelDialogProps) {
                 {submitError()}
               </Text>
             </If>
+
+            <ThinkingLevelsField
+              context={thinkingRules()}
+              enabled={thinkingCustomized()}
+              rows={() => thinkingRows()}
+              rowErrors={() => thinkingRowErrors()}
+              summaryError={thinkingSummaryError()}
+              disabled={submitting()}
+              onEnabledChange={handleThinkingEnabledChange}
+              onRowsChange={(rows) => {
+                thinkingRows.set(rows);
+                thinkingSummaryError.set(null);
+              }}
+              onEdit={clearThinkingRowError}
+              onRegisterFocusRow={(focus) => {
+                focusThinkingRow = focus;
+              }}
+            />
           </>
         )}
       </If>

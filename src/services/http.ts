@@ -1,12 +1,24 @@
-import { createHttpLog, HTTP_LOG_PAYLOAD_LIMIT, type HttpLog } from "./http-log";
+import {
+  createHttpLog,
+  httpLogTarget,
+  HTTP_LOG_PAYLOAD_LIMIT,
+  isCredentialName,
+  type HttpLog,
+} from "./http-log";
 
-/** What one call sends; every field maps onto `RequestInit`. */
+/** What one call sends. `logLabel` stays here; every other field maps onto `RequestInit`. */
 export interface HttpRequestInit {
   method: string;
   headers: Record<string, string>;
-  body?: string;
+  /** Text, or multipart form data whose boundary the runtime sets. */
+  body?: string | FormData;
   redirect?: "follow" | "manual" | "error";
   signal: AbortSignal;
+  /**
+   * Static route used in place of the URL. Document calls set it so ids in the
+   * path, and the body, never reach the log.
+   */
+  logLabel?: string;
 }
 
 /** Minimal response shape the app reads; a real `Response` satisfies it. */
@@ -33,6 +45,8 @@ export interface CreateHttpFetchOptions {
   logFailures?: boolean;
   /** Set false to keep request and response bodies out of the log. Defaults to true. */
   logBodies?: boolean;
+  /** Static route in place of a potentially sensitive URL on every log line. */
+  logLabel?: string;
 }
 
 /** Only network calls are logged; `asset:` and `data:` reads stay out of the log. */
@@ -51,22 +65,126 @@ export function createHttpFetch(options: CreateHttpFetchOptions): FetchLike {
   const send: FetchLike =
     options.fetchImpl ?? ((url: string, init: HttpRequestInit) => fetch(url, init));
   return async (url, init) => {
+    const request = options.logLabel === undefined ? init : { ...init, logLabel: options.logLabel };
     const logged = NETWORK_URL.test(url);
-    if (logged) httpLog.request(init.method, url, logBodies ? init.body : undefined);
+    const labeled = request.logLabel !== undefined;
+    const target = httpLogTarget(url, request.logLabel);
+    const textBody =
+      !labeled && logBodies && typeof request.body === "string" ? request.body : undefined;
+    if (logged) httpLog.request(init.method, target, textBody);
     let response: HttpResponseLike;
     try {
-      response = await send(url, init);
+      response = await send(url, requestInit(request));
     } catch (error) {
       if (!logged) throw error;
-      if (init.signal.aborted) httpLog.aborted(init.method, url);
-      else if (options.logFailures !== false) httpLog.failure(init.method, url, error);
+      if (init.signal.aborted) httpLog.aborted(init.method, target);
+      else if (options.logFailures !== false) httpLog.failure(init.method, target, error, labeled);
       throw error;
     }
     if (!logged) return response;
-    httpLog.response(init.method, url, response.status);
-    if (!logBodies) return response;
-    return watchResponse(response, init.method, url, httpLog);
+    httpLog.response(init.method, target, response.status);
+    // A labeled document call never logs a body, even when other callers do.
+    if (labeled || !logBodies) return response;
+    return watchResponse(response, init.method, target, httpLog);
   };
+}
+
+/** A local resource URL: `data:` and `asset:` reads never leave the machine. */
+const DATA_RESOURCE_URL = /^data:/i;
+const ASSET_RESOURCE_URL = /^asset:/i;
+
+/**
+ * Reads one local resource URL with a byte bound, refusing every other scheme so a
+ * provider or vendor URL can never be reached through this path. A `data:` URL, such
+ * as the one `Clipboard.readImage` gives, is decoded here: it is never sent to the
+ * network stack. A shipped `asset:` file goes through the transport's asset read.
+ */
+export async function readLocalResourceBytes(
+  url: string,
+  limit: number,
+  options: { fetchImpl?: FetchLike } = {},
+): Promise<Uint8Array | "tooLarge" | "failed"> {
+  const trimmed = url.trim();
+  if (DATA_RESOURCE_URL.test(trimmed)) return decodeDataResource(trimmed, limit);
+  if (!ASSET_RESOURCE_URL.test(trimmed)) return "failed";
+  const send = createHttpFetch({
+    fetchImpl: options.fetchImpl,
+    scope: "services/local-resource",
+    logBodies: false,
+  });
+  const controller = new AbortController();
+  try {
+    const response = await send(trimmed, {
+      method: "GET",
+      headers: {},
+      redirect: "error",
+      signal: controller.signal,
+    });
+    if (!response.ok || !response.body) return "failed";
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const next = await reader.read();
+        if (next.done) break;
+        const value = next.value;
+        if (!value || value.byteLength === 0) continue;
+        total += value.byteLength;
+        if (total > limit) return "tooLarge";
+        chunks.push(value);
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    if (total === 0) return "failed";
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return bytes;
+  } catch {
+    return "failed";
+  }
+}
+
+/** Decodes one `data:` URL without allocating more than `limit` bytes. */
+function decodeDataResource(url: string, limit: number): Uint8Array | "tooLarge" | "failed" {
+  const comma = url.indexOf(",");
+  if (comma === -1) return "failed";
+  const meta = url.slice(5, comma);
+  const payload = url.slice(comma + 1);
+  const base64 = /;base64$/i.test(meta);
+  try {
+    if (base64) {
+      // Three bytes per four base64 characters: bound the decoded size first.
+      if (Math.floor((payload.length * 3) / 4) > limit + 2) return "tooLarge";
+      const bytes = Uint8Array.from(Buffer.from(payload, "base64"));
+      if (bytes.byteLength > limit) return "tooLarge";
+      return bytes.byteLength === 0 ? "failed" : bytes;
+    }
+    if (payload.length > limit) return "tooLarge";
+    const bytes = new TextEncoder().encode(decodeURIComponent(payload));
+    if (bytes.byteLength > limit) return "tooLarge";
+    return bytes.byteLength === 0 ? "failed" : bytes;
+  } catch {
+    return "failed";
+  }
+}
+
+function hasCredentialHeader(headers: Record<string, string>): boolean {
+  return Object.keys(headers).some((name) => isCredentialName(name));
+}
+
+/** Drops the log label and refuses to follow a redirect that could carry a document credential. */
+function requestInit(init: HttpRequestInit): HttpRequestInit {
+  const { logLabel, ...request } = init;
+  if (logLabel !== undefined && hasCredentialHeader(init.headers) && init.redirect !== "manual") {
+    return { ...request, redirect: "error" };
+  }
+  return request;
 }
 
 /** Wraps the response so the log sees the body once the caller reads it. */

@@ -1,4 +1,4 @@
-import type { TextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { TextGenerationRequest } from "../../modules/ai/contracts/generation";
 import type { AiClientCallOptions, AiClientInput } from "../../modules/ai/runtime/client";
 import type { FetchLike } from "../../services/http";
 import { createLogger } from "../../services/log";

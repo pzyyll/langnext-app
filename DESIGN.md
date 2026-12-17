@@ -59,7 +59,7 @@ Every color is an OKLCH token in `theme.json`; the hex values below are sRGB ref
 - **Selects, menus, popovers**: a 16px-radius floating `popover` surface with a hairline and card shadow, 4px padding, and 12px-radius items with 12px horizontal and 8px vertical padding; open and close fade with a 4px rise over 150ms.
 - **Switches**: a 40×20 track (32×18 small) in the input fill with a 16px thumb; the checked track uses `primary`, and the thumb slides in 150ms.
 - **Badges**: 12px medium text in a 6px-radius chip or a full pill, with a 1px 40% tone border over a 15% tone fill and an optional 6px dot.
-- **Progress**: an 8px `muted` track with a `primary` indicator; indeterminate shows a third-width pulse, and status text is 12px tabular.
+- **Progress**: an 8px (`md`) or 6px (`sm`) `muted` track with a `primary` indicator; indeterminate sweeps a third-width bar continuously across the track (resting under reduced motion), and status text is 12px tabular.
 - **Navigation rail**: 56px wide, with 36px square icon buttons at a 12px radius and 20px icons; hover is `sidebar-foreground` at 10%, press at 15%, and the selected destination becomes a `sidebar-accent` card with a control shadow. Labels appear in right-side tooltips.
 - **Shared interaction states**: hover `accent`, press `border` or a 90% fill, focus the 2px `ring`, selection `selection` or `brand-soft`, disabled 50%; color and opacity transitions run 150ms ease-out, page content fades in over 200ms, and reduced motion makes all of it instant.
 
@@ -78,3 +78,14 @@ Every color is an OKLCH token in `theme.json`; the hex values below are sRGB ref
 - **Atmosphere keywords**: cool slate desktop utility, paper-white work surface over slate chrome, crisp 1px hairlines, soft layered shadows, quiet precision, flat surfaces with only a surface-colored fade mask on overflowing tab strips, no decorative color.
 - **Canonical colors**: background `#FFFFFF`/`#0C111A`, card `#FFFFFF`/`#171E27`, sidebar `#E6ECF4`/`#080C12`, surface-rail `#F3F7FA`/`#121720`, primary `#0F172B`/`#E5EAF0`, brand `#2563EB`/`#348BFF`, muted text `#5A697E`/`#9BA6B5`, hairline `#DDE4ED`/white 11%, ring `#8493AA`/`#6E7B8E`.
 - **Component prompts**: a 1040×720 translator window with a 42px slate title bar, a 56px icon rail, a 240px list rail, and white 16px-radius cards behind 1px hairlines; 36px slate-primary buttons with 12px radius and 14px medium labels; a 420×360 popup that streams source text into result cards above a compact footer toolbar.
+
+## 7. Motion Inventory
+
+### Quick Translate — pending result
+
+| Change                                       | Motion                                                                                                                                                                                                                                                                                                                                                                                      | Reduced motion                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| A result card is waiting for its first token | The 12px “正在翻译” label is followed by three 4px `muted-foreground` dots that rest on the bottom of a 16px line (1px above the line edge, about 5px below the line centre). Each dot rises 4px at 18% of the cycle and returns at 36%, staggered by 100ms; the whole dot group lifts 2.5px at 30% and returns at 60%. One 1200ms loop, native `AnimatedValue.keyframes` on the UI thread. | The label stays, and all three dots rest at the low baseline with no transforms. |
+| The first token arrives                      | The waiting row is replaced by the streaming result; no additional entrance motion.                                                                                                                                                                                                                                                                                                         | Same.                                                                            |
+
+The label carries the state; the dots are decorative and hidden from assistive technologies. The shared tokens live in `motion.translatingDots`.

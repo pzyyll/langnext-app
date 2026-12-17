@@ -20,17 +20,19 @@ export function ProviderSettingsHost(props: ProviderSettingsHostProps) {
     <Settings
       provider={provider}
       mode={props.mode}
-      protocolId={props.protocolId}
+      api={props.api}
       baseUrl={props.baseUrl}
       credential={props.credential}
       hasSavedCredential={props.hasSavedCredential}
       credentialMode={props.credentialMode}
+      readSavedCredential={props.readSavedCredential}
+      credentialRevealKey={props.credentialRevealKey}
       urlError={props.urlError}
       isInsecureHttp={props.isInsecureHttp}
       allowInsecureHttp={props.allowInsecureHttp}
       compact={props.compact}
       disabled={props.disabled}
-      onProtocolChange={props.onProtocolChange}
+      onApiChange={props.onApiChange}
       onBaseUrlChange={props.onBaseUrlChange}
       onCredentialChange={props.onCredentialChange}
       onCredentialModeChange={props.onCredentialModeChange}

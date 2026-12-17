@@ -1,6 +1,6 @@
+import type { Api } from "@earendil-works/pi-ai";
 import type { ImageAsset, JSX } from "nsh";
 import type { ProviderTypeId } from "../contracts/channel";
-import type { ProtocolId } from "../contracts/protocol";
 import type { ProviderDefinition } from "../contracts/provider";
 
 export type ProviderSettingsMode = "draft" | "saved";
@@ -15,17 +15,21 @@ export type ProviderCredentialMode = "keep" | "replace" | "clear";
 export interface ProviderSettingsProps {
   provider: ProviderDefinition;
   mode: ProviderSettingsMode;
-  protocolId: ProtocolId;
+  api: Api;
   baseUrl: string;
   credential: string;
   hasSavedCredential: boolean;
   credentialMode: ProviderCredentialMode;
+  /** Lazily reads the saved credential for reveal; null when none is stored. */
+  readSavedCredential?: () => Promise<string | null>;
+  /** Changes when the edited channel changes, hiding any revealed credential. */
+  credentialRevealKey?: string;
   urlError: string | null;
   isInsecureHttp: boolean;
   allowInsecureHttp: boolean;
   compact: boolean;
   disabled: boolean;
-  onProtocolChange: (protocolId: ProtocolId) => void;
+  onApiChange: (api: Api) => void;
   onBaseUrlChange: (value: string) => void;
   onCredentialChange: (value: string) => void;
   onCredentialModeChange: (mode: ProviderCredentialMode) => void;

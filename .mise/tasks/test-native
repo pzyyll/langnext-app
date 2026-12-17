@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run native tests with an optional Cargo test filter."
+set -euo pipefail
+
+cargo test --manifest-path ext/langnext-native/Cargo.toml "$@"

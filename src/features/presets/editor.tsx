@@ -1,12 +1,22 @@
-import { Scroll, signal, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { Scroll, signal, Text, View, type InputRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import {
+  contentBodyClass,
+  contentCardClass,
+  contentHeaderClass,
+  isCompactPageLayout,
+} from "../../components/layout/page-surface";
 import { Badge } from "../../components/ui/badge";
+import { BreadcrumbPrefix, type DetailBreadcrumbRoot } from "../../components/ui/breadcrumb";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
+import { CredentialInput } from "../../components/ui/credential-input";
 import { Icon } from "../../components/ui/icon";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";
 import { toast } from "../../components/ui/toast";
+import { documentTranslationAvailable } from "../../integrations/document-translation";
 import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
 import { FormField } from "../../modules/ai/ui/form-field";
 import { DeepLUsageSection } from "./deepl-usage-section";
@@ -18,16 +28,12 @@ import type { ModelChoice, PresetValidationField, PromptTemplate } from "./types
 
 export type FocusableEditorField =
   | {
-      kind:
-        | "name"
-        | "temperature"
-        | "maxOutputTokens"
-        | "deeplKey"
-        | "deeplxEndpoint"
-        | "deeplxToken"
-        | "googleCloudKey";
+      kind: "name" | "deeplKey" | "deeplxEndpoint" | "deeplxToken" | "googleCloudKey";
     }
   | { kind: "template"; templateId: string; field: TemplateEditableField };
+
+/** Saved credential kinds the preset editor can reveal on request. */
+export type PresetCredentialKind = "deepl" | "google-cloud" | "deeplx";
 
 interface PresetEditorProps {
   draft: PresetDraft;
@@ -41,6 +47,7 @@ interface PresetEditorProps {
   errorFallbackIndex: number | null;
   errorTemplateId: string | null;
   autoFocusName: boolean;
+  breadcrumbRoot?: DetailBreadcrumbRoot;
   onChange: (patch: Partial<PresetDraft>) => void;
   onRename: (name: string) => Promise<void>;
   onSelectTemplate: (templateId: string) => void;
@@ -49,6 +56,7 @@ interface PresetEditorProps {
   onDelete: () => void;
   onManageModels: () => void;
   onNameRef: (node: InputRef) => void;
+  onReadSavedCredential: (kind: PresetCredentialKind) => Promise<string | null>;
   onRenameButtonRef: (node: ViewRef) => void;
   onDeepLKeyRef: (node: InputRef) => void;
   onDeepLXEndpointRef: (node: InputRef) => void;
@@ -56,8 +64,6 @@ interface PresetEditorProps {
   onGoogleCloudKeyRef: (node: InputRef) => void;
   onPrimaryModelRef: (node: ViewRef) => void;
   onFallbackRef: (index: number, node: ViewRef | null) => void;
-  onTemperatureRef: (node: InputRef) => void;
-  onMaxTokensRef: (node: InputRef) => void;
   onDeleteRef: (node: ViewRef) => void;
   onTemplateFieldRef: (templateId: string, field: TemplateEditableField, node: InputRef) => void;
   onClearTemplateRefs: (templateId: string) => void;
@@ -65,9 +71,9 @@ interface PresetEditorProps {
 }
 
 export function PresetEditor(props: PresetEditorProps) {
-  const compact = () => windowSize().width < 860;
-  const bodyPaddingClass = () => (compact() ? "px-4 pb-4 pt-1" : "px-6 pb-6 pt-2");
-  const cardClass = () => (compact() ? "gap-4 p-4" : "gap-5 p-6");
+  const compact = isCompactPageLayout;
+  const bodyClass = () => contentBodyClass(compact());
+  const cardClass = () => contentCardClass(compact());
 
   const fieldError = (field: PresetValidationField): string | null =>
     props.errorField === field ? props.errorMessage : null;
@@ -182,76 +188,118 @@ export function PresetEditor(props: PresetEditorProps) {
     }
   };
 
+  // Reordering keeps a model's level; removing or newly picking a model starts it from Default.
+  const applyModelIds = (modelIds: string[]) => {
+    const previous = new Set(
+      [props.draft.primaryModelId ?? "", ...props.draft.fallbackModelIds]
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0),
+    );
+    const nextIds = modelIds.map((id) => id.trim()).filter((id) => id.length > 0);
+    const next = new Set(nextIds);
+    const thinkingLevelsByModelId = { ...props.draft.thinkingLevelsByModelId };
+    for (const modelId of Object.keys(thinkingLevelsByModelId)) {
+      if (!next.has(modelId)) delete thinkingLevelsByModelId[modelId];
+    }
+    for (const modelId of nextIds) {
+      if (!previous.has(modelId)) delete thinkingLevelsByModelId[modelId];
+    }
+    props.onChange({
+      primaryModelId: modelIds[0] || null,
+      fallbackModelIds: modelIds.slice(1),
+      thinkingLevelsByModelId,
+    });
+  };
+
+  const changeThinkingLevel = (modelId: string, level: ModelThinkingLevel | null) => {
+    const thinkingLevelsByModelId = { ...props.draft.thinkingLevelsByModelId };
+    if (level === null) {
+      delete thinkingLevelsByModelId[modelId];
+    } else {
+      thinkingLevelsByModelId[modelId] = level;
+    }
+    props.onChange({ thinkingLevelsByModelId });
+  };
+
+  const headerPaddingClass = () =>
+    props.breadcrumbRoot ? (compact() ? "pl-2 pr-4" : "pl-4 pr-6") : undefined;
+
   return (
     <View testID="preset-editor" class="min-w-0 flex-1 bg-background">
       <View class="shrink-0">
-        <View
-          class={`mx-auto h-14 w-full max-w-4xl flex-row items-center justify-between gap-3 ${compact() ? "px-4" : "px-6"}`}
-        >
-          <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-            <If
-              when={!isNew() && renaming()}
-              else={
-                <>
-                  <Text
-                    testID="preset-title"
-                    role="header"
-                    class="min-w-0 truncate text-lg font-semibold text-foreground"
-                  >
-                    {props.draft.name.trim() || t("presets.editor.untitled")}
-                  </Text>
-                  <If when={props.dirty || isNew()}>
-                    <Badge tone="warning" label={t("presets.editor.unsaved")} />
-                  </If>
-                  <If when={!isNew()}>
-                    <Button
-                      testID="rename-preset-button"
-                      ref={(node) => props.onRenameButtonRef(node)}
-                      size="icon-sm"
-                      variant="ghost"
-                      tooltip={t("presets.editor.rename")}
-                      accessibilityLabel={t("presets.editor.renameLabel")}
-                      disabled={props.saving}
-                      onPress={() => startRename()}
+        <View class={contentHeaderClass(compact(), headerPaddingClass())}>
+          <View
+            role={props.breadcrumbRoot ? "navigation" : undefined}
+            testID={props.breadcrumbRoot ? "presets-breadcrumb" : undefined}
+            accessibilityLabel={props.breadcrumbRoot?.accessibilityLabel}
+            class="min-w-0 flex-1 flex-row items-center gap-1.5"
+          >
+            <If when={props.breadcrumbRoot}>{(root) => <BreadcrumbPrefix root={root()} />}</If>
+            <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+              <If
+                when={!isNew() && renaming()}
+                else={
+                  <>
+                    <Text
+                      testID="preset-title"
+                      role="header"
+                      class="min-w-0 truncate text-lg font-semibold text-foreground"
                     >
-                      <Icon name="edit" tone="muted-foreground" class="size-3.5" />
-                    </Button>
-                  </If>
-                </>
-              }
-            >
-              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                <Input
-                  testID="rename-preset-input"
-                  size="sm"
-                  autoFocus
-                  accessibilityLabel={t("presets.field.name")}
-                  value={renameDraft()}
-                  onChange={(name) => renameDraft.set(name)}
-                  onSubmit={() => void submitRename()}
-                  onKeyPress={(key) => {
-                    if (key === "Escape") renaming.set(false);
-                  }}
-                  class="min-w-0 max-w-52 flex-1"
-                />
-                <Button
-                  testID="confirm-rename-preset"
-                  variant="primary"
-                  size="sm"
-                  label={renameSaving() ? t("common.saving") : t("common.save")}
-                  disabled={renameDraft().trim().length === 0 || renameSaving() || props.saving}
-                  onPress={() => void submitRename()}
-                />
-                <Button
-                  testID="cancel-rename-preset"
-                  variant="outline"
-                  size="sm"
-                  label={t("common.cancel")}
-                  disabled={renameSaving()}
-                  onPress={() => renaming.set(false)}
-                />
-              </View>
-            </If>
+                      {props.draft.name.trim() || t("presets.editor.untitled")}
+                    </Text>
+                    <If when={props.dirty || isNew()}>
+                      <Badge tone="warning" label={t("presets.editor.unsaved")} />
+                    </If>
+                    <If when={!isNew()}>
+                      <Button
+                        testID="rename-preset-button"
+                        ref={(node) => props.onRenameButtonRef(node)}
+                        size="icon-sm"
+                        variant="ghost"
+                        tooltip={t("presets.editor.rename")}
+                        accessibilityLabel={t("presets.editor.renameLabel")}
+                        disabled={props.saving}
+                        onPress={() => startRename()}
+                      >
+                        <Icon name="edit" tone="muted-foreground" class="size-3.5" />
+                      </Button>
+                    </If>
+                  </>
+                }
+              >
+                <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                  <Input
+                    testID="rename-preset-input"
+                    size="sm"
+                    autoFocus
+                    accessibilityLabel={t("presets.field.name")}
+                    value={renameDraft()}
+                    onChange={(name) => renameDraft.set(name)}
+                    onSubmit={() => void submitRename()}
+                    onKeyPress={(key) => {
+                      if (key === "Escape") renaming.set(false);
+                    }}
+                    class="min-w-0 max-w-52 flex-1"
+                  />
+                  <Button
+                    testID="confirm-rename-preset"
+                    variant="primary"
+                    size="sm"
+                    label={renameSaving() ? t("common.saving") : t("common.save")}
+                    disabled={renameDraft().trim().length === 0 || renameSaving() || props.saving}
+                    onPress={() => void submitRename()}
+                  />
+                  <Button
+                    testID="cancel-rename-preset"
+                    variant="outline"
+                    size="sm"
+                    label={t("common.cancel")}
+                    disabled={renameSaving()}
+                    onPress={() => renaming.set(false)}
+                  />
+                </View>
+              </If>
+            </View>
           </View>
 
           <View class="shrink-0 flex-row items-center gap-2.5">
@@ -304,7 +352,7 @@ export function PresetEditor(props: PresetEditorProps) {
       </View>
 
       <Scroll class="min-h-0 flex-1">
-        <View class={`${bodyPaddingClass()} mx-auto w-full max-w-4xl gap-5`}>
+        <View class={bodyClass()}>
           <If when={Boolean(props.errorMessage) && props.errorField === null}>
             <View
               testID="preset-error-banner"
@@ -338,32 +386,18 @@ export function PresetEditor(props: PresetEditorProps) {
             <ModelsSection
               primaryModelId={props.draft.primaryModelId}
               fallbackModelIds={props.draft.fallbackModelIds}
-              temperatureText={props.draft.temperatureText}
-              maxOutputTokensText={props.draft.maxOutputTokensText}
-              disableReasoning={props.draft.disableReasoning}
+              thinkingLevelsByModelId={props.draft.thinkingLevelsByModelId}
               saving={props.saving}
               modelChoices={props.modelChoices}
               modelsError={props.modelsError}
               errorMessage={props.errorMessage}
               errorField={props.errorField}
               errorFallbackIndex={props.errorFallbackIndex}
-              onChangeModelIds={(modelIds) =>
-                props.onChange({
-                  primaryModelId: modelIds[0] || null,
-                  fallbackModelIds: modelIds.slice(1),
-                })
-              }
-              onChangeTemperature={(temperatureText) => props.onChange({ temperatureText })}
-              onChangeMaxOutputTokens={(maxOutputTokensText) =>
-                props.onChange({ maxOutputTokensText })
-              }
-              onChangeDisableReasoning={(disableReasoning) => props.onChange({ disableReasoning })}
+              onChangeModelIds={(modelIds) => applyModelIds(modelIds)}
+              onChangeThinkingLevel={(modelId, level) => changeThinkingLevel(modelId, level)}
               onManageModels={() => props.onManageModels()}
               onPrimaryModelRef={(node) => props.onPrimaryModelRef(node)}
               onFallbackRef={(index, node) => props.onFallbackRef(index, node)}
-              onTemperatureRef={(node) => props.onTemperatureRef(node)}
-              onMaxTokensRef={(node) => props.onMaxTokensRef(node)}
-              onFieldFocus={(field) => props.onFieldFocus({ kind: field })}
             />
 
             <PromptTemplates
@@ -403,16 +437,15 @@ export function PresetEditor(props: PresetEditorProps) {
                 label={t("presets.googleCloud.keyLabel")}
                 error={fieldError("googleCloudKey")}
               >
-                <Input
+                <CredentialInput
                   testID="preset-google-cloud-api-key"
+                  toggleTestID="preset-google-cloud-api-key-toggle"
                   ref={(node) => props.onGoogleCloudKeyRef(node)}
-                  masked
                   value={props.draft.googleCloudApiKey}
-                  placeholder={
-                    props.draft.googleCloudApiKeyStored
-                      ? t("presets.googleCloud.keyStored")
-                      : t("presets.googleCloud.keyPlaceholder")
-                  }
+                  placeholder={t("presets.googleCloud.keyPlaceholder")}
+                  hasSavedValue={props.draft.googleCloudApiKeyStored}
+                  revealKey={`${props.draft.sourceId ?? "new"}:google-cloud`}
+                  readSavedValue={() => props.onReadSavedCredential("google-cloud")}
                   accessibilityLabel={t("presets.googleCloud.keyLabel")}
                   disabled={props.saving}
                   onFocus={() => props.onFieldFocus({ kind: "googleCloudKey" })}
@@ -429,22 +462,35 @@ export function PresetEditor(props: PresetEditorProps) {
           <If when={isDeepL()}>
             <Card class={cardClass()}>
               <FormField label={t("presets.deepl.keyLabel")} error={fieldError("deeplKey")}>
-                <Input
+                <CredentialInput
                   testID="preset-deepl-api-key"
+                  toggleTestID="preset-deepl-api-key-toggle"
                   ref={(node) => props.onDeepLKeyRef(node)}
-                  masked
                   value={props.draft.deepLApiKey}
-                  placeholder={
-                    props.draft.deepLApiKeyStored
-                      ? t("presets.deepl.keyStored")
-                      : t("presets.deepl.keyPlaceholder")
-                  }
+                  placeholder={t("presets.deepl.keyPlaceholder")}
+                  hasSavedValue={props.draft.deepLApiKeyStored}
+                  revealKey={`${props.draft.sourceId ?? "new"}:deepl`}
+                  readSavedValue={() => props.onReadSavedCredential("deepl")}
                   accessibilityLabel={t("presets.deepl.keyLabel")}
                   disabled={props.saving}
                   onFocus={() => props.onFieldFocus({ kind: "deeplKey" })}
                   onChange={(deepLApiKey) => props.onChange({ deepLApiKey })}
                 />
               </FormField>
+              <If when={documentTranslationAvailable()}>
+                <View class="flex-row items-center justify-between gap-3">
+                  <Text class="text-sm font-medium text-foreground">
+                    {t("presets.deepl.documentTranslation")}
+                  </Text>
+                  <Switch
+                    testID="preset-document-translation"
+                    checked={props.draft.documentTranslationEnabled}
+                    disabled={props.saving}
+                    accessibilityLabel={t("presets.deepl.documentTranslation")}
+                    onChange={(checked) => props.onChange({ documentTranslationEnabled: checked })}
+                  />
+                </View>
+              </If>
             </Card>
 
             <If when={props.draft.sourceId !== null}>
@@ -471,16 +517,15 @@ export function PresetEditor(props: PresetEditorProps) {
               </FormField>
 
               <FormField label={t("presets.deeplx.tokenLabel")} error={fieldError("deeplxToken")}>
-                <Input
+                <CredentialInput
                   testID="preset-deeplx-token"
+                  toggleTestID="preset-deeplx-token-toggle"
                   ref={(node) => props.onDeepLXTokenRef(node)}
-                  masked
                   value={props.draft.deepLXToken}
-                  placeholder={
-                    props.draft.deepLXTokenStored && !props.draft.deepLXTokenRemoved
-                      ? t("presets.deeplx.tokenStored")
-                      : t("presets.deeplx.tokenPlaceholder")
-                  }
+                  placeholder={t("presets.deeplx.tokenPlaceholder")}
+                  hasSavedValue={props.draft.deepLXTokenStored && !props.draft.deepLXTokenRemoved}
+                  revealKey={`${props.draft.sourceId ?? "new"}:deeplx`}
+                  readSavedValue={() => props.onReadSavedCredential("deeplx")}
                   accessibilityLabel={t("presets.deeplx.tokenLabel")}
                   disabled={props.saving}
                   onFocus={() => props.onFieldFocus({ kind: "deeplxToken" })}

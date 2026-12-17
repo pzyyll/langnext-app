@@ -2,13 +2,53 @@ import { t } from "nsh/i18n";
 import { createHttpFetch, type FetchLike, type HttpResponseLike } from "../../../services/http";
 import { createHttpLog } from "../../../services/http-log";
 import { ProviderProtocolError } from "../contracts/errors";
-import type {
-  ErrorResponseClassifier,
-  JsonEventStreamOptions,
-  JsonHttpClient,
-  JsonHttpOptions,
-  ResolvedRequestTarget,
-} from "../contracts/protocol";
+
+export interface ResolvedRequestTarget {
+  method: "GET" | "POST";
+  url: string;
+  headers: Record<string, string>;
+}
+
+/** Optional classifier for buffered non-2xx responses; returning null falls back to defaults. */
+export type ErrorResponseClassifier = (
+  status: number,
+  body: unknown,
+) => ProviderProtocolError | null;
+
+export interface JsonHttpOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  redirect?: "follow" | "manual" | "error";
+  classifyErrorResponse?: ErrorResponseClassifier;
+}
+
+/** Event-stream call options; `timeoutMs` bounds inactivity between events, not the whole run. */
+export interface JsonEventStreamOptions extends JsonHttpOptions {
+  /**
+   * Receives one `data:` payload from a server-sent event stream. When the response is a
+   * single buffered body instead of an event stream, it receives that body once.
+   */
+  onEvent: (data: string) => void;
+}
+
+/** Shared JSON HTTP boundary used by AI discovery and translation provider clients. */
+export interface JsonHttpClient {
+  getJson(
+    target: ResolvedRequestTarget,
+    options?: JsonHttpOptions,
+  ): Promise<Record<string, unknown>>;
+  postJson(
+    target: ResolvedRequestTarget,
+    body: Record<string, unknown>,
+    options?: JsonHttpOptions,
+  ): Promise<Record<string, unknown>>;
+  /** Posts a body and reads the response as server-sent events, letting the caller consume as it arrives. */
+  postEventStream(
+    target: ResolvedRequestTarget,
+    body: Record<string, unknown>,
+    options: JsonEventStreamOptions,
+  ): Promise<void>;
+}
 
 /** Default timeout shared by every AI HTTP request; event streams measure it as inactivity. */
 export const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
@@ -33,6 +73,8 @@ export interface CreateJsonHttpClientOptions {
    * generic network copy. A failed answer is never read just to fill the log.
    */
   privatePayloads?: boolean;
+  /** Static route in place of the resolved endpoint, including on failure lines. */
+  logLabel?: string;
 }
 
 function cancelling(error: unknown): boolean {
@@ -44,7 +86,7 @@ function isTimeoutError(error: unknown): boolean {
 }
 
 /** Maps an unsuccessful HTTP status onto the shared error categories. */
-function statusError(status: number): ProviderProtocolError {
+export function statusError(status: number): ProviderProtocolError {
   if (status === 401 || status === 403) {
     return new ProviderProtocolError("auth", t("protocol.error.auth", { status }), status);
   }
@@ -107,6 +149,7 @@ async function requestJson(
   options: JsonHttpOptions,
   classifyErrorResponse?: (status: number, body: unknown) => ProviderProtocolError | null,
   privatePayloads = false,
+  logLabel?: string,
 ): Promise<Record<string, unknown>> {
   const externalSignal = options.signal;
   const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
@@ -237,7 +280,7 @@ async function requestJson(
 
     return parsed as Record<string, unknown>;
   } catch (error) {
-    httpLog.failure(target.method, target.url, error);
+    httpLog.failure(target.method, logLabel ?? target.url, error, privatePayloads);
     throw error;
   } finally {
     clearTimeout(timer);
@@ -262,6 +305,7 @@ export function createJsonHttpClient(options: CreateJsonHttpClientOptions = {}):
     scope: options.logScope ?? "ai/http",
     logFailures: false,
     logBodies: !privatePayloads,
+    logLabel: options.logLabel,
   });
   return {
     getJson: (target, callOptions) =>
@@ -272,6 +316,7 @@ export function createJsonHttpClient(options: CreateJsonHttpClientOptions = {}):
         callOptions ?? {},
         composeErrorClassifier(options.classifyErrorResponse, callOptions?.classifyErrorResponse),
         privatePayloads,
+        options.logLabel,
       ),
     postJson: (target, body, callOptions) =>
       requestJson(
@@ -284,12 +329,20 @@ export function createJsonHttpClient(options: CreateJsonHttpClientOptions = {}):
         },
         composeErrorClassifier(options.classifyErrorResponse, callOptions?.classifyErrorResponse),
         privatePayloads,
+        options.logLabel,
       ),
     postEventStream: (target, body, callOptions) =>
-      requestEventStream(fetchImpl, target, JSON.stringify(body), {
-        ...callOptions,
-        redirect: callOptions.redirect ?? "error",
-      }),
+      requestEventStream(
+        fetchImpl,
+        target,
+        JSON.stringify(body),
+        {
+          ...callOptions,
+          redirect: callOptions.redirect ?? "error",
+        },
+        privatePayloads,
+        options.logLabel,
+      ),
   };
 }
 
@@ -307,6 +360,8 @@ async function requestEventStream(
   target: ResolvedRequestTarget,
   body: string,
   options: JsonEventStreamOptions,
+  privatePayloads = false,
+  logLabel?: string,
 ): Promise<void> {
   const externalSignal = options.signal;
   const idleTimeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
@@ -363,6 +418,9 @@ async function requestEventStream(
       return new ProviderProtocolError("cancelled", t("protocol.error.cancelled"));
     }
     const rawDetail = error instanceof Error ? error.message : t("protocol.error.networkDefault");
+    if (privatePayloads) {
+      return new ProviderProtocolError("network", t("protocol.error.networkDefault"));
+    }
     return new ProviderProtocolError(
       "network",
       t("protocol.error.network", { detail: sanitizeNetworkDetail(rawDetail) }),
@@ -390,7 +448,7 @@ async function requestEventStream(
     }
 
     if (!response.ok) {
-      await readFailureBody(response);
+      if (!privatePayloads) await readFailureBody(response);
       throw statusError(response.status);
     }
 
@@ -447,7 +505,7 @@ async function requestEventStream(
   } catch (error) {
     // Keep category errors raised by the protocol or by cancellation; wrap transport failures.
     const failure = error instanceof ProviderProtocolError ? error : streamError(error);
-    httpLog.failure(target.method, target.url, failure);
+    httpLog.failure(target.method, logLabel ?? target.url, failure, privatePayloads);
     throw failure;
   } finally {
     clearTimeout(timer ?? undefined);

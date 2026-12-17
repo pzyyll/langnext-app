@@ -1,5 +1,6 @@
 import { signal } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
+import { runConfigurationWrite } from "../configuration-access";
 import type {
   CapabilityChannelDefinition,
   ChannelBinding,
@@ -115,6 +116,8 @@ export interface ChannelCollection {
   moveTo(id: string, targetIndex: number): Promise<Result>;
   remove(id: string): Promise<Result>;
   readCredential(credentialRef: string | null): Promise<CredentialRecord | null>;
+  /** Strict owner read: rejects on storage failure instead of masking it as absent. */
+  readCredentialStrict(credentialRef: string | null): Promise<CredentialRecord | null>;
   describe(id: string): string;
 }
 
@@ -135,11 +138,11 @@ function isVisibleRecord(value: unknown): value is StoredChannel {
   return "config" in value;
 }
 
-type ParsedCollection =
+export type ParsedChannelCollection =
   | { ok: true; record: StoredCollection }
   | { ok: false; key: ChannelCollectionErrorKey };
 
-function parseCollection(raw: string): ParsedCollection {
+export function parseChannelCollection(raw: string): ParsedChannelCollection {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -178,7 +181,7 @@ function parseCollection(raw: string): ParsedCollection {
   return { ok: true, record: { version: CHANNEL_COLLECTION_VERSION, order, channels } };
 }
 
-function serialize(record: StoredCollection): string {
+export function serializeChannelCollection(record: StoredCollection): string {
   return JSON.stringify({
     version: CHANNEL_COLLECTION_VERSION,
     order: record.order,
@@ -219,8 +222,10 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
    * Serializes writes and refuses every one while a load error is outstanding,
    * so a malformed record stays byte-for-byte intact until a successful reload.
    */
-  function enqueueWrite<T extends Result>(task: () => Promise<T>): Promise<T> {
-    const queued = writeQueue.then(() => {
+  function enqueueWrite<T extends Result>(
+    task: (setCredentialOnly: (value: boolean) => void) => Promise<T>,
+  ): Promise<T> {
+    const queued = writeQueue.then(async (): Promise<T> => {
       const outstanding = errorSignal();
       if (outstanding !== null) {
         return {
@@ -229,7 +234,18 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
           message: outstanding.message,
         } as T;
       }
-      return task();
+      let credentialOnly = false;
+      return runConfigurationWrite(
+        "channels",
+        () =>
+          task((value) => {
+            credentialOnly = value;
+          }),
+        {
+          isSuccess: (result) => result.ok,
+          credentialOnly: () => credentialOnly,
+        },
+      );
     });
     writeQueue = queued.catch(() => undefined);
     return queued;
@@ -242,7 +258,7 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
   function persist(record: StoredCollection): Promise<Result> {
     return (async () => {
       try {
-        await storage.setItem(storageKey, serialize(record));
+        await storage.setItem(storageKey, serializeChannelCollection(record));
       } catch {
         return failure("storage_write_failed");
       }
@@ -289,7 +305,7 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
         errorSignal.set(null);
         return;
       }
-      const parsed = parseCollection(raw);
+      const parsed = parseChannelCollection(raw);
       if (!parsed.ok) {
         stateSignal.set(emptyCollection());
         skippedSignal.set(0);
@@ -362,7 +378,7 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
         return persist(current);
       }),
     save: (id, config, credential) =>
-      enqueueWrite(async () => {
+      enqueueWrite(async (setCredentialOnly) => {
         const definition = definitionOf(id);
         if (definition === null) return failure("unknown_channel");
         if (!definition.configurable) return failure("channel_not_configurable");
@@ -421,6 +437,13 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
           return written;
         }
         if (credentialRef !== previousRef) await discardCredential(previousRef);
+        setCredentialOnly(
+          existing !== null &&
+            credential.mode !== "keep" &&
+            enabled === existing.enabled &&
+            configured === existing.configured &&
+            JSON.stringify(parsedConfig) === JSON.stringify(existing.config),
+        );
         return { ok: true as const };
       }),
     setEnabled: (id, enabled) =>
@@ -478,6 +501,10 @@ export function createChannelCollection(options: ChannelCollectionOptions): Chan
       } catch {
         return null;
       }
+    },
+    readCredentialStrict: async (credentialRef) => {
+      if (credentialRef === null) return null;
+      return vault.read(credentialRef);
     },
     describe: (id) => {
       const binding = bindingOf(stateSignal(), id);

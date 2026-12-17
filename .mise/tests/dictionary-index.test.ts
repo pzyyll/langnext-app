@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 // Run with --target windows: this exercises the real native index and SQLite.
 test("native dictionary index builds, reports ready, and serves a lookup", async () => {
-  const app = await open("../../src/features/settings/__tests__/dictionary-index-app.tsx", {
+  const app = await open("../../tests/features/settings/__tests__/dictionary-index-app.tsx", {
     width: 900,
     height: 600,
     platform: "windows",

@@ -18,7 +18,7 @@ import {
   type DictionaryLookupInput,
   type DictionaryLookupResult,
 } from "../../integrations/dictionary";
-import type { BufferedTextGenerationRequest } from "../../modules/ai/contracts/protocol";
+import type { TextGenerationRequest } from "../../modules/ai/contracts/generation";
 import {
   createAiClient,
   type AiClientCallOptions,
@@ -58,7 +58,7 @@ export interface LookupWordOptions {
   resolveSavedModelRequest?: (modelId: string) => Promise<SavedModelRequestResolution>;
   generateText?: (
     connection: AiClientInput,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     options?: AiClientCallOptions,
   ) => Promise<string>;
   fetchImpl?: FetchLike;
@@ -268,6 +268,7 @@ async function executeLookupChain(
       ? createAiClient({
           registry: aiRegistry,
           http: createJsonHttpClient({ fetchImpl: options.fetchImpl }),
+          fetchImpl: options.fetchImpl,
         }).generateText
       : undefined);
 
@@ -465,7 +466,7 @@ function routeFingerprint(resolved: SavedModelRequestResolution): string {
     resolved.modelKey,
     resolved.maxTokens ?? "",
     resolved.connection.providerTypeId,
-    resolved.connection.protocolId,
+    resolved.connection.api,
     resolved.connection.baseUrl ?? "",
   ].join("\u0002");
 }
@@ -505,6 +506,7 @@ function textHostModels(options: LookupWordOptions): HostModels {
       ? createAiClient({
           registry: aiRegistry,
           http: createJsonHttpClient({ fetchImpl: options.fetchImpl }),
+          fetchImpl: options.fetchImpl,
         }).generateText
       : undefined);
   return createTextHostModels({

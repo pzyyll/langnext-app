@@ -17,3 +17,13 @@ export async function openFolder(path: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Opens an existing translated document in its default application; false when it could not. */
+export async function openDocumentFile(path: string): Promise<boolean> {
+  try {
+    return await AppPathsNative.openFile(path);
+  } catch (error) {
+    log.warn("Could not open the document file.", error);
+    return false;
+  }
+}

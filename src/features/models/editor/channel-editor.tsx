@@ -1,6 +1,8 @@
 import { Scroll, Text, View } from "nsh";
 import { t } from "nsh/i18n";
+import { contentBodyClass, contentHeaderClass } from "../../../components/layout/page-surface";
 import { Badge } from "../../../components/ui/badge";
+import { BreadcrumbPrefix } from "../../../components/ui/breadcrumb";
 import { Button } from "../../../components/ui/button";
 import { Card, SectionHeading } from "../../../components/ui/card";
 import { ConfirmDialog } from "../../../components/ui/dialog";
@@ -12,6 +14,7 @@ import { ProviderMark } from "../../../modules/ai/ui/provider-mark";
 import { AddModelDialog } from "../add-model-dialog";
 import { EditModelDialog } from "../edit-model-dialog";
 import { ModelsTable } from "../models-table";
+import { getSavedChannelCredential } from "../store";
 import { createChannelEditorController, type ChannelEditorProps } from "./controller";
 import { ProviderSettingsHost } from "./provider-settings";
 
@@ -23,9 +26,10 @@ export function ChannelEditor(props: ChannelEditorProps) {
     providerLabel,
     providerPresentation,
     providerSupported,
+    usesBuiltinDiscovery,
     currentDisplayName,
     currentEnabled,
-    currentAdapterId,
+    currentDefaultApi,
     currentBaseUrl,
     currentCredential,
     currentAllowInsecureHttp,
@@ -71,7 +75,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
     handleEditModelSubmit,
     handleToggleModelEnabled,
     handleDeleteModels,
-    handleProtocolChange,
+    handleApiChange,
     handleBaseUrlChange,
     handleCredentialChange,
     handleCredentialModeChange,
@@ -80,77 +84,88 @@ export function ChannelEditor(props: ChannelEditorProps) {
     setDraftNameInput,
   } = editor;
 
+  const headerPaddingClass = () =>
+    props.breadcrumbRoot ? (compactLayout() ? "pl-2 pr-4" : "pl-4 pr-6") : undefined;
+
   return (
     <View testID="provider-editor" class="min-w-0 flex-1 bg-background">
       <View class="shrink-0">
-        <View
-          class={`mx-auto h-14 w-full max-w-4xl flex-row items-center justify-between gap-3 ${compactLayout() ? "px-4" : "px-6"}`}
-        >
-          <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-            <View class="size-7 shrink-0 items-center justify-center rounded-lg bg-muted">
+        <View class={contentHeaderClass(compactLayout(), headerPaddingClass())}>
+          <View
+            role={props.breadcrumbRoot ? "navigation" : undefined}
+            testID={props.breadcrumbRoot ? "models-breadcrumb" : undefined}
+            accessibilityLabel={props.breadcrumbRoot?.accessibilityLabel}
+            class="min-w-0 flex-1 flex-row items-center gap-1.5"
+          >
+            <If when={props.breadcrumbRoot}>{(root) => <BreadcrumbPrefix root={root()} />}</If>
+            <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+              <View class="size-7 shrink-0 items-center justify-center rounded-lg bg-muted">
+                <If
+                  when={providerPresentation() !== null}
+                  else={
+                    <Icon name="cube-outline" tone="muted-foreground" class="size-4 shrink-0" />
+                  }
+                >
+                  <ProviderMark presentation={providerPresentation()!} class="size-4 shrink-0" />
+                </If>
+              </View>
               <If
-                when={providerPresentation() !== null}
-                else={<Icon name="cube-outline" tone="muted-foreground" class="size-4 shrink-0" />}
+                when={!isDraftMode() && renaming()}
+                else={
+                  <>
+                    <Text role="header" class="truncate text-lg font-semibold text-foreground">
+                      {currentDisplayName().trim() || providerLabel()}
+                    </Text>
+                    <If when={isDraftMode()}>
+                      <Badge label={t("models.channel.unsaved")} tone="warning" />
+                    </If>
+                    <If when={!isDraftMode()}>
+                      <Button
+                        testID="rename-channel-button"
+                        size="icon-sm"
+                        variant="ghost"
+                        tooltip={t("models.channel.rename")}
+                        accessibilityLabel={t("models.channel.renameLabel")}
+                        onPress={startRename}
+                      >
+                        <Icon name="edit" tone="muted-foreground" class="size-3.5" />
+                      </Button>
+                    </If>
+                  </>
+                }
               >
-                <ProviderMark presentation={providerPresentation()!} class="size-4 shrink-0" />
+                <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                  <Input
+                    testID="rename-channel-input"
+                    size="sm"
+                    autoFocus
+                    accessibilityLabel={t("models.channel.nameLabel")}
+                    value={renameDraft()}
+                    onChange={(v) => setRenameDraft(v)}
+                    onSubmit={() => void submitRename()}
+                    onKeyPress={(key) => {
+                      if (key === "Escape") setRenaming(false);
+                    }}
+                    class="min-w-0 max-w-52 flex-1"
+                  />
+                  <Button
+                    testID="confirm-rename-channel"
+                    variant="primary"
+                    size="sm"
+                    label={renameSaving() ? t("common.saving") : t("common.save")}
+                    disabled={renameDraft().trim().length === 0 || renameSaving()}
+                    onPress={() => void submitRename()}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    label={t("common.cancel")}
+                    disabled={renameSaving()}
+                    onPress={() => setRenaming(false)}
+                  />
+                </View>
               </If>
             </View>
-            <If
-              when={!isDraftMode() && renaming()}
-              else={
-                <>
-                  <Text role="header" class="truncate text-lg font-semibold text-foreground">
-                    {currentDisplayName().trim() || providerLabel()}
-                  </Text>
-                  <If when={isDraftMode()}>
-                    <Badge label={t("models.channel.unsaved")} tone="warning" />
-                  </If>
-                  <If when={!isDraftMode()}>
-                    <Button
-                      testID="rename-channel-button"
-                      size="icon-sm"
-                      variant="ghost"
-                      tooltip={t("models.channel.rename")}
-                      accessibilityLabel={t("models.channel.renameLabel")}
-                      onPress={startRename}
-                    >
-                      <Icon name="edit" tone="muted-foreground" class="size-3.5" />
-                    </Button>
-                  </If>
-                </>
-              }
-            >
-              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                <Input
-                  testID="rename-channel-input"
-                  size="sm"
-                  autoFocus
-                  accessibilityLabel={t("models.channel.nameLabel")}
-                  value={renameDraft()}
-                  onChange={(v) => setRenameDraft(v)}
-                  onSubmit={() => void submitRename()}
-                  onKeyPress={(key) => {
-                    if (key === "Escape") setRenaming(false);
-                  }}
-                  class="min-w-0 max-w-52 flex-1"
-                />
-                <Button
-                  testID="confirm-rename-channel"
-                  variant="primary"
-                  size="sm"
-                  label={renameSaving() ? t("common.saving") : t("common.save")}
-                  disabled={renameDraft().trim().length === 0 || renameSaving()}
-                  onPress={() => void submitRename()}
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  label={t("common.cancel")}
-                  disabled={renameSaving()}
-                  onPress={() => setRenaming(false)}
-                />
-              </View>
-            </If>
           </View>
 
           <View class="shrink-0 flex-row items-center gap-2.5">
@@ -234,13 +249,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
       </If>
 
       <Scroll class="min-h-0 flex-1">
-        <View
-          class={
-            compactLayout()
-              ? "mx-auto w-full max-w-4xl gap-4 px-4 pb-4 pt-1"
-              : "mx-auto w-full max-w-4xl gap-6 px-6 pb-6 pt-2"
-          }
-        >
+        <View class={contentBodyClass(compactLayout(), "gap-6")}>
           <If when={isDraftMode()}>
             <Card testID="draft-channel-card" class={compactLayout() ? "gap-3.5 p-4" : "gap-4 p-6"}>
               <View class={compactLayout() ? "gap-3.5" : "flex-row items-start gap-4"}>
@@ -336,21 +345,23 @@ export function ChannelEditor(props: ChannelEditorProps) {
                     onPress={() => void handleSaveSaved()}
                   />
                 </If>
-                <Button
-                  testID="test-connection-button"
-                  variant="outline"
-                  size="sm"
-                  accessibilityLabel={
-                    testing() ? t("models.connection.testing") : t("models.connection.test")
-                  }
-                  disabled={testing() || syncing() || connectionBlocked()}
-                  onPress={() => void handleTest()}
-                >
-                  <Icon name="mdi:lightning-bolt-outline" tone="foreground" class="size-3.5" />
-                  <Text class="text-sm font-medium text-foreground">
-                    {testing() ? t("models.connection.testing") : t("models.connection.test")}
-                  </Text>
-                </Button>
+                <If when={!usesBuiltinDiscovery()}>
+                  <Button
+                    testID="test-connection-button"
+                    variant="outline"
+                    size="sm"
+                    accessibilityLabel={
+                      testing() ? t("models.connection.testing") : t("models.connection.test")
+                    }
+                    disabled={testing() || syncing() || connectionBlocked()}
+                    onPress={() => void handleTest()}
+                  >
+                    <Icon name="mdi:lightning-bolt-outline" tone="foreground" class="size-3.5" />
+                    <Text class="text-sm font-medium text-foreground">
+                      {testing() ? t("models.connection.testing") : t("models.connection.test")}
+                    </Text>
+                  </Button>
+                </If>
               </View>
             </View>
 
@@ -358,17 +369,23 @@ export function ChannelEditor(props: ChannelEditorProps) {
               <ProviderSettingsHost
                 providerTypeId={currentPresetId()}
                 mode={isDraftMode() ? "draft" : "saved"}
-                protocolId={currentAdapterId()}
+                api={currentDefaultApi()}
                 baseUrl={currentBaseUrl()}
                 credential={currentCredential()}
                 hasSavedCredential={props.mode === "saved" && props.channel.hasCredential}
                 credentialMode={isDraftMode() ? "keep" : credentialMode()}
+                readSavedCredential={
+                  props.mode === "saved"
+                    ? () => getSavedChannelCredential(props.channel.id)
+                    : undefined
+                }
+                credentialRevealKey={props.mode === "saved" ? props.channel.id : props.draft.id}
                 urlError={urlCheck().error}
                 isInsecureHttp={urlCheck().isInsecureHttp}
                 allowInsecureHttp={currentAllowInsecureHttp()}
                 compact={compactLayout()}
                 disabled={saving()}
-                onProtocolChange={handleProtocolChange}
+                onApiChange={handleApiChange}
                 onBaseUrlChange={handleBaseUrlChange}
                 onCredentialChange={handleCredentialChange}
                 onCredentialModeChange={handleCredentialModeChange}
@@ -413,6 +430,8 @@ export function ChannelEditor(props: ChannelEditorProps) {
       <EditModelDialog
         open={editingModel() !== null}
         presetId={currentPresetId()}
+        channelDefaultApi={currentDefaultApi()}
+        channelBaseUrl={currentBaseUrl()}
         model={editingModel()}
         onOpenChange={(open) => {
           if (!open) setEditingModel(null);

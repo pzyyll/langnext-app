@@ -16,9 +16,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
     VIRTUAL_KEY, VK_C, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowThreadProcessId};
+use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
 
-use super::{ReadFailure, ReadTrace, SelectionTextResult, is_current};
+use super::{ReadFailure, ReadTrace, SelectionTextResult, is_current, window_process};
 
 const KEY_RELEASE_TIMEOUT: Duration = Duration::from_millis(400);
 const CLIPBOARD_TIMEOUT: Duration = Duration::from_millis(350);
@@ -33,7 +33,7 @@ pub(super) fn read(
     focus_matches: impl Fn() -> Result<bool, ReadFailure>,
 ) -> Result<SelectionTextResult, ReadFailure> {
     trace.on("copy-window");
-    let pid = window_process(foreground.0);
+    let pid = window_process(foreground);
     if pid == 0 || !allows_copy_shortcut(foreground.0) {
         return Ok(trace.unavailable("the foreground window cannot be asked to copy"));
     }
@@ -71,6 +71,7 @@ pub(super) fn read(
     if copy_keys_held() || !send_copy() {
         return Ok(trace.unavailable("the copy chord could not be sent"));
     }
+    trace.copy_sent.set(true);
 
     let deadline = Instant::now() + CLIPBOARD_TIMEOUT;
     let mut refused_opens = 0_u32;
@@ -100,7 +101,7 @@ pub(super) fn read(
                     {
                         // Some applications copy through a helper process, which Windows names as
                         // the owner: fresh text is the proof of the copy, not the owner.
-                        let owner_pid = window_process(owner);
+                        let owner_pid = window_process(HWND(owner));
                         if owner_pid == pid {
                             log::debug!("Copied {} characters", text.chars().count());
                         } else {
@@ -206,16 +207,6 @@ fn key(code: VIRTUAL_KEY, up: bool) -> INPUT {
 fn clipboard_sequence() -> u32 {
     // SAFETY: this queries system state without opening or changing the clipboard.
     unsafe { GetClipboardSequenceNumber() }
-}
-
-fn window_process(window: RawHwnd) -> u32 {
-    if window.is_null() {
-        return 0;
-    }
-    let mut pid = 0;
-    // SAFETY: `pid` is writable, and Win32 checks the window handle.
-    unsafe { GetWindowThreadProcessId(window, &mut pid) };
-    pid
 }
 
 struct ClipboardRead;

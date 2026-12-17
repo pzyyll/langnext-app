@@ -2,44 +2,44 @@ import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../../components/ui/button";
 import { Checkbox } from "../../../components/ui/checkbox";
+import { CredentialInput } from "../../../components/ui/credential-input";
 import { Input } from "../../../components/ui/input";
 import { Select, type SelectItem } from "../../../components/ui/select";
+import { isExecutableApi } from "../runtime/executable-apis";
 import type { ProviderCredentialMode, ProviderSettingsProps } from "./contracts";
 import { FormField } from "./form-field";
-import { getProtocolLabel } from "./labels";
+import { getApiLabel } from "./labels";
 
 /**
- * The shared controlled connection fields: protocol, URL, insecure-HTTP consent,
+ * The shared controlled connection fields: wire API, URL, insecure-HTTP consent,
  * and credential input. Card actions, persistence, and request status stay with
  * the common editor.
  */
 export function ConnectionFields(props: ProviderSettingsProps) {
-  const currentProtocolSupported = () =>
-    props.provider.allowedProtocolIds.includes(props.protocolId);
+  const supportedExecutableApis = () => props.provider.supportedApis.filter(isExecutableApi);
+  const currentApiSupported = () =>
+    isExecutableApi(props.api) && props.provider.supportedApis.includes(props.api);
 
-  const protocolItems = (): SelectItem[] => {
-    const items: SelectItem[] = props.provider.allowedProtocolIds.map((id) => ({
+  const apiItems = (): SelectItem[] => {
+    const items: SelectItem[] = supportedExecutableApis().map((id) => ({
       value: id,
-      title: getProtocolLabel(id),
+      title: getApiLabel(id),
     }));
-    if (!currentProtocolSupported()) {
+    if (!currentApiSupported()) {
       // Keep an unsupported stored value visible so the user can replace it.
-      items.unshift({ value: props.protocolId, title: getProtocolLabel(props.protocolId) });
+      items.unshift({ value: props.api, title: getApiLabel(props.api) });
     }
     return items;
   };
 
-  const hasFixedApiType = () =>
-    currentProtocolSupported() && props.provider.allowedProtocolIds.length <= 1;
+  const hasFixedApiType = () => currentApiSupported() && supportedExecutableApis().length <= 1;
 
   const urlPlaceholder = () =>
     props.provider.defaultBaseUrl ?? t("models.connection.baseUrlPlaceholder");
 
   const tokenPlaceholder = () => {
-    if (props.mode === "saved") {
-      if (props.credentialMode === "clear") return t("models.connection.tokenWillClear");
-      if (props.hasSavedCredential) return t("models.connection.tokenRetained");
-    }
+    if (props.mode === "saved" && props.credentialMode === "clear")
+      return t("models.connection.tokenWillClear");
     return t("models.connection.apiKeyPlaceholder");
   };
 
@@ -62,10 +62,10 @@ export function ConnectionFields(props: ProviderSettingsProps) {
               <Select
                 testID="connection-adapter-select"
                 accessibilityLabel={t("models.connection.apiType")}
-                items={protocolItems()}
-                value={props.protocolId}
+                items={apiItems()}
+                value={props.api}
                 onChange={(value) => {
-                  if (value) props.onProtocolChange(value);
+                  if (value) props.onApiChange(value);
                 }}
               />
             }
@@ -74,9 +74,7 @@ export function ConnectionFields(props: ProviderSettingsProps) {
               testID="connection-fixed-api-type"
               class="h-9 flex-row items-center rounded-xl border border-border bg-muted px-3"
             >
-              <Text class="truncate text-sm text-foreground">
-                {getProtocolLabel(props.protocolId)}
-              </Text>
+              <Text class="truncate text-sm text-foreground">{getApiLabel(props.api)}</Text>
             </View>
           </If>
         </FormField>
@@ -135,13 +133,17 @@ export function ConnectionFields(props: ProviderSettingsProps) {
           </If>
         }
       >
-        <Input
+        <CredentialInput
           testID="connection-token-input"
           accessibilityLabel={t("models.connection.apiKey")}
-          masked
           readonly={props.mode === "saved" && props.credentialMode === "clear"}
           placeholder={tokenPlaceholder()}
           value={props.credential}
+          hasSavedValue={
+            props.mode === "saved" && props.hasSavedCredential && props.credentialMode === "keep"
+          }
+          revealKey={props.credentialRevealKey}
+          readSavedValue={props.readSavedCredential}
           onChange={(value) => props.onCredentialChange(value)}
         />
       </FormField>

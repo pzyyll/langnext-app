@@ -14,10 +14,18 @@ import trayIcon from "../../assets/logos/icon.svg";
 import { AppMenu } from "../components/app-menu";
 import { PageSurface } from "../components/layout/page-surface";
 import type { NavigationLeaveGuard } from "../components/layout/navigation-leave-guard";
-import { Sidebar, type SidebarPage } from "../components/sidebar";
+import { Sidebar, startPage, type SidebarPage } from "../components/sidebar";
 import { toast, ToastViewport } from "../components/ui/toast";
-import { ModelsPage } from "../features/models/page";
-import { PresetsPage } from "../features/presets/page";
+import { DocumentTranslationPage } from "../features/document-translation/page";
+import { createPlatformDocumentSession } from "../features/document-translation/platform";
+import { documentPreferences } from "../features/document-translation/preferences";
+import type { DocumentSessionView } from "../features/document-translation/session";
+import { ImageTranslationPage } from "../features/image-translation/page";
+import { createPlatformImageSession, imageHistory } from "../features/image-translation/platform";
+import { imagePreferences } from "../features/image-translation/preferences";
+import type { ImageSessionView } from "../features/image-translation/session";
+import { IntegrationsPage, selectIntegrationSection } from "../features/integrations/page";
+import { presetsStore } from "../features/presets/store";
 import { SettingsPage } from "../features/settings/page";
 import type {
   TranslationShortcutBinding,
@@ -144,7 +152,7 @@ function useApplicationMenu(currentOs: string) {
   });
 }
 
-export function AppShell(props: AppShellProps = {}) {
+export function AppShell(props: AppShellProps) {
   const quickTranslate = createQuickTranslateController(props.quickTranslateOptions);
   const trayApi = props.trayModule ?? Tray;
   const currentOs = props.platformOs ?? platform.os;
@@ -285,7 +293,33 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
     else win.show();
   });
 
-  const page = signal<SidebarPage>("models");
+  const page = signal<SidebarPage>(startPage);
+  let publishDocument: (view: DocumentSessionView) => void = () => {};
+  const documents = createPlatformDocumentSession(() => {
+    publishDocument(documents.session.view());
+  });
+  // Startup loaded the saved choices before this shell mounted.
+  documents.session.restorePreferences(documentPreferences.snapshot());
+  const documentView = signal(documents.session.view());
+  publishDocument = (view) => documentView.set(view);
+  effect(() => {
+    presetsStore.records();
+    documents.session.refresh();
+  });
+
+  let publishImage: (view: ImageSessionView) => void = () => {};
+  const images = createPlatformImageSession(imageHistory(), () => {
+    publishImage(images.session.view());
+  });
+  // Startup loaded the saved choices before this shell mounted.
+  const savedImagePreferences = imagePreferences.snapshot();
+  if (savedImagePreferences.presetId !== null) {
+    images.session.setPreset(savedImagePreferences.presetId);
+  }
+  images.session.setSource(savedImagePreferences.sourceLanguage);
+  images.session.setTarget(savedImagePreferences.targetLanguage);
+  const imageView = signal(images.session.view());
+  publishImage = (view) => imageView.set(view);
   let activeLeaveGuard: NavigationLeaveGuard | null = null;
 
   const registerLeaveGuard = (guard: NavigationLeaveGuard) => {
@@ -297,17 +331,29 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
     };
   };
 
-  const navigateTo = (nextPage: SidebarPage) => {
-    if (page() === nextPage) return;
-    const proceed = () => page.set(nextPage);
+  const navigateTo = (nextPage: SidebarPage, afterProceed?: () => void) => {
+    const proceed = () => {
+      afterProceed?.();
+      if (page() !== nextPage) page.set(nextPage);
+    };
+    if (page() === nextPage) {
+      proceed();
+      return;
+    }
     if (activeLeaveGuard && !activeLeaveGuard(proceed)) {
       return;
     }
     proceed();
   };
 
-  const selectModels = () => navigateTo("models");
-  const selectPresets = () => navigateTo("presets");
+  const selectDocuments = () => {
+    documents.session.refresh();
+    navigateTo("document-translation");
+  };
+  const selectImages = () => navigateTo("image-translation");
+  const selectIntegrations = () => navigateTo("integrations");
+  const selectOcrSettings = () => navigateTo("integrations", () => selectIntegrationSection("ocr"));
+  const selectPresets = () => navigateTo("integrations", () => selectIntegrationSection("presets"));
   const selectSettings = () => navigateTo("settings");
 
   return (
@@ -334,31 +380,43 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
       <View class="flex-1 flex-row">
         <Sidebar
           page={page()}
-          onSelectModels={selectModels}
-          onSelectPresets={selectPresets}
+          onSelectDocuments={selectDocuments}
+          onSelectImages={selectImages}
+          onSelectIntegrations={selectIntegrations}
           onSelectSettings={selectSettings}
         />
-        <If when={page() === "models"}>
-          <PageSurface testID="models-page" layout="split">
-            <ModelsPage onRegisterLeaveGuard={registerLeaveGuard} />
+        <If when={page() === "document-translation"}>
+          <PageSurface testID="document-translation-page">
+            <DocumentTranslationPage
+              view={documentView()}
+              session={documents.session}
+              files={documents.files}
+              onOpenPresets={selectPresets}
+            />
           </PageSurface>
         </If>
-        <If when={page() === "presets"}>
-          <PageSurface testID="presets-page" layout="split">
-            <PresetsPage
+        <If when={page() === "image-translation"}>
+          <PageSurface testID="image-translation-page">
+            <ImageTranslationPage
+              view={imageView()}
+              session={images.session}
+              files={images.files}
+              onOpenOcrSettings={selectOcrSettings}
+              onOpenPresets={selectPresets}
+            />
+          </PageSurface>
+        </If>
+        <If when={page() === "integrations"}>
+          <PageSurface testID="integrations-page" layout="split">
+            <IntegrationsPage
+              platformOs={props.platformOs}
               onRegisterLeaveGuard={registerLeaveGuard}
-              onNavigateToModels={selectModels}
             />
           </PageSurface>
         </If>
         <If when={page() === "settings"}>
           <PageSurface testID="settings-page" layout="split">
-            <SettingsPage
-              platformOs={props.platformOs}
-              onNavigateToModels={selectModels}
-              onRegisterLeaveGuard={registerLeaveGuard}
-              shortcuts={props.shortcuts}
-            />
+            <SettingsPage platformOs={props.platformOs} shortcuts={props.shortcuts} />
           </PageSurface>
         </If>
       </View>

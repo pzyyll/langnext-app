@@ -63,6 +63,26 @@ export function createVerticalReorder(options: VerticalReorderOptions) {
     return target;
   };
 
+  const targetTops = (
+    order: readonly string[],
+    next: readonly string[],
+  ): Map<string, number> | null => {
+    if (order.length < 2) return null;
+    const first = slots.get(order[0]!);
+    const second = slots.get(order[1]!);
+    if (!first || !second) return null;
+    const gap = Math.max(0, second.top - (first.top + first.height));
+    const tops = new Map<string, number>();
+    let cursor = first.top;
+    for (const row of next) {
+      const slot = slots.get(row);
+      if (!slot) return null;
+      tops.set(row, cursor);
+      cursor += slot.height + gap;
+    }
+    return tops;
+  };
+
   return {
     dragging,
     moving,
@@ -93,12 +113,13 @@ export function createVerticalReorder(options: VerticalReorderOptions) {
           return;
         }
         const next = moved(order, from, target);
+        const tops = targetTops(order, next);
         await Promise.all(
           next.map((row, index) => {
             const fromSlot = slots.get(row);
-            const toSlot = slots.get(order[index]!);
-            if (!fromSlot || !toSlot || fromSlot.top === toSlot.top) return;
-            return animate(row, toSlot.top - fromSlot.top);
+            const targetTop = tops?.get(row) ?? slots.get(order[index]!)?.top;
+            if (!fromSlot || targetTop === undefined || fromSlot.top === targetTop) return;
+            return animate(row, targetTop - fromSlot.top);
           }),
         );
         if (await options.commit(id, target, next)) {

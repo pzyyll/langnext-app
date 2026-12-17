@@ -1,8 +1,11 @@
 import { t } from "nsh/i18n";
 import type { LanguageId } from "../../framework/languages";
 import { ProviderProtocolError } from "../ai/contracts/errors";
-import type { JsonHttpClient, ResolvedRequestTarget } from "../ai/contracts/protocol";
-import { createJsonHttpClient } from "../ai/runtime/http";
+import {
+  createJsonHttpClient,
+  type JsonHttpClient,
+  type ResolvedRequestTarget,
+} from "../ai/runtime/http";
 import type { FetchLike } from "../../services/http";
 import { toGoogleTranslationLanguage } from "./languages";
 
@@ -16,6 +19,8 @@ export interface GoogleCloudTranslateClientOptions {
   /** Transport seam; a client is built from fetch when omitted. */
   http?: JsonHttpClient;
   fetchImpl?: FetchLike;
+  /** Suppresses payloads, endpoint details, and remote failure text. */
+  privatePayloads?: boolean;
 }
 
 export interface GoogleCloudTranslateInput {
@@ -188,6 +193,8 @@ export function createGoogleCloudTranslateClient(
       fetchImpl: options.fetchImpl,
       logScope: "google-cloud/translate",
       classifyErrorResponse: classifyGoogleErrorResponse,
+      privatePayloads: options.privatePayloads,
+      logLabel: options.privatePayloads ? "POST /language/translate/v2" : undefined,
     });
 
   /** Posts one bounded JSON body. Size, key, and transport failures raise the shared errors. */

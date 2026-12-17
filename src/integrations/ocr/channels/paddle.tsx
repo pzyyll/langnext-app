@@ -357,7 +357,17 @@ export function createPaddleOcrChannel(
           switch (result.status) {
             case "recognized": {
               const text = result.text?.trim() ?? "";
-              finish(text.length > 0 ? { status: "recognized", text } : { status: "no_text" });
+              if (!text) {
+                finish({ status: "no_text" });
+              } else if (input.layout && result.lines?.length) {
+                finish({
+                  status: "recognized_layout",
+                  text,
+                  lines: result.lines.map((line, index) => ({ ...line, id: String(index) })),
+                });
+              } else {
+                finish({ status: "recognized", text });
+              }
               return;
             }
             case "noText":

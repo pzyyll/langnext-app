@@ -1,7 +1,7 @@
 import { batch, signal, Storage, windowSize } from "nsh";
 import { createLogger } from "../../services/log";
 
-export type SplitPageId = "models" | "presets" | "settings";
+export type SplitPageId = "integrations" | "settings";
 
 export const SIDEBAR_WIDTH = 52;
 export const MIN_RAIL_WIDTH = 180;
@@ -14,8 +14,7 @@ const COMPACT_BREAKPOINT = 860;
 const log = createLogger("layout/split-rail");
 
 export const SPLIT_RAIL_STORAGE_KEYS: Record<SplitPageId, string> = {
-  models: "split.models.railWidth",
-  presets: "split.presets.railWidth",
+  integrations: "split.integrations.railWidth",
   settings: "split.settings.railWidth",
 };
 
@@ -53,15 +52,12 @@ export function resolveRailWidth(savedWidth: number | null, windowWidth: number)
 
 /** Creates an isolated store managing per-page split rail widths and persistence. */
 export function createSplitRailStore(storage: SplitRailStorage) {
-  const modelsWidth = signal<number | null>(null);
-  const presetsWidth = signal<number | null>(null);
+  const integrationsWidth = signal<number | null>(null);
   const settingsWidth = signal<number | null>(null);
   const widthSignalFor = (page: SplitPageId) => {
     switch (page) {
-      case "models":
-        return modelsWidth;
-      case "presets":
-        return presetsWidth;
+      case "integrations":
+        return integrationsWidth;
       case "settings":
         return settingsWidth;
     }
@@ -69,14 +65,12 @@ export function createSplitRailStore(storage: SplitRailStorage) {
 
   async function load(): Promise<void> {
     try {
-      const [modelsRaw, presetsRaw, settingsRaw] = await Promise.all([
-        storage.getItem(SPLIT_RAIL_STORAGE_KEYS.models),
-        storage.getItem(SPLIT_RAIL_STORAGE_KEYS.presets),
+      const [integrationsRaw, settingsRaw] = await Promise.all([
+        storage.getItem(SPLIT_RAIL_STORAGE_KEYS.integrations),
         storage.getItem(SPLIT_RAIL_STORAGE_KEYS.settings),
       ]);
       batch(() => {
-        modelsWidth.set(parseRailWidth(modelsRaw));
-        presetsWidth.set(parseRailWidth(presetsRaw));
+        integrationsWidth.set(parseRailWidth(integrationsRaw));
         settingsWidth.set(parseRailWidth(settingsRaw));
       });
     } catch (error) {

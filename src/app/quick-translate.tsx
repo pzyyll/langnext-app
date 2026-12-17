@@ -45,8 +45,6 @@ import {
   createQuickTranslateSession,
   type QuickTranslateSession,
 } from "../features/quick-translate/session";
-import { createAnkiClient } from "../features/wordbook/anki-client";
-import { wordbookSettingsStore } from "../features/wordbook/settings";
 import { appFontStyle } from "../features/settings/font";
 import {
   sentenceAlignmentEnabled,
@@ -74,6 +72,8 @@ import {
   readCursorAnchor,
 } from "../platform/quick-translate-native";
 import { logLevel } from "../services/log";
+import { collectWordbookEntry } from "../features/wordbook/collect";
+import { wordbookDestinations } from "../features/wordbook/destinations";
 import {
   createQuickTranslateController as createPureQuickTranslateController,
   POPUP_MIN_SIZE,
@@ -614,6 +614,7 @@ function QuickTranslateWindowBody(props: {
             onRetry={session.handleRetryDictionaryDrawer}
             onSelectCompareTab={session.handleSelectDictionarySource}
             ankiEnabled={session.ankiEnabled()}
+            ankiDestination={session.ankiDestination()}
             onAddToAnki={session.handleAddDrawerDictionaryToAnki}
             onDismissAnkiError={session.handleDismissDrawerDictionaryAnkiError}
             preferHtmlEntry
@@ -638,7 +639,11 @@ function QuickTranslateWindowBody(props: {
   );
 }
 
-/** Floating Quick Translate window with a session that survives native window close. */
+/**
+ * Floating Quick Translate window with a session that survives native window
+ * close. Collection asks the registry-backed destinations for one selected
+ * destination, so a build without one leaves both actions out.
+ */
 export function QuickTranslateWindow(props: { controller: QuickTranslateController }) {
   const session = createQuickTranslateSession({
     windowOpen: props.controller.isOpen,
@@ -649,25 +654,9 @@ export function QuickTranslateWindow(props: { controller: QuickTranslateControll
     beginHistoryAction,
     autoTranslate: props.controller.autoTranslate,
     onOverlayOpenChange: (menuId, open) => props.controller.setMenuOpen(menuId, open),
-    ankiEnabled: () => {
-      const state = wordbookSettingsStore.view();
-      return state.enabled && state.target !== null && state.error === null;
-    },
-    currentAnkiBinding: () => {
-      const binding = wordbookSettingsStore.activeBinding();
-      if (!binding) return null;
-      return {
-        profile: binding.profile,
-        deckId: binding.deckId,
-        noteTypeId: binding.noteTypeId,
-        sourceField: binding.sourceField,
-        translationField: binding.translationField,
-      };
-    },
-    addToAnki: async (input) => {
-      const key = await wordbookSettingsStore.readApiKey();
-      return createAnkiClient(key ? { apiKey: key } : {}).addTranslation(input);
-    },
+    wordbookAvailable: () => wordbookDestinations.selected() !== null,
+    wordbookDestination: wordbookDestinations.selectedLabel,
+    collectWordbook: collectWordbookEntry,
   });
 
   effect(() => {

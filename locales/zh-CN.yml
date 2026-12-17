@@ -39,15 +39,33 @@ startup:
     title: 无法启动
     log: "日志：%{path}"
     exit: 退出
+    cancelPending: 取消待处理的更改
+    cancelling: 正在取消…
+    cancelNote: 取消将保留当前设置，且需要完全重启。
+    cancelled: 已取消待处理的更改。当前设置将继续保留使用。请退出并重新打开 Langnext 以完成重启。
+    cancelFailed: 无法取消待处理的更改。请重试，或退出以保持其密封状态。
+    recoveryBlocked: 配置恢复已阻止启动，待处理的更改仍保持密封。请退出、检查恢复数据，然后重试。
+    reviewRequired: 待处理的配置更改与当前设置不再一致。请先检查或取消它，再启动 Langnext。
 tray:
   quickTranslate: 快速翻译
   screenshotTranslate: 截图翻译
   exit: 退出
 nav:
   label: 主导航
-  models: 模型
-  presets: 预设
+  documentTranslation: 文档翻译
+  images: 图片翻译
+  integrations: 集成
   settings: 设置
+integrations:
+  title: 集成
+  navLabel: 集成分类
+  resizeLabel: 调整集成栏宽度
+  groups:
+    translation: 翻译与模型
+    capabilities: 扩展能力
+  sections:
+    models: 模型服务
+    presets: 翻译预设
 common:
   ok: 确定
   cancel: 取消
@@ -62,16 +80,19 @@ common:
   adding: 添加中…
   displayName: 显示名称
   clearInput: 清除输入
+  showCredential: 显示密钥
+  hideCredential: 隐藏密钥
+  savedCredentialUnavailable: 无法读取已保存的密钥。
   selectPlaceholder: 请选择…
   dismiss: 关闭
   resizePanels: 调整面板宽度
+  thinkingLevels:
+    label: 推理等级
+    default: 默认
 settings:
   title: 设置
   navLabel: 设置分类
   resizeLabel: 调整设置栏宽度
-  groups:
-    application: 应用
-    integrations: 集成
   sections:
     general: 通用
     appearance: 外观
@@ -82,6 +103,173 @@ settings:
     ocr: OCR
     tts: 语音合成
     wordbook: 生词本
+    backup: 备份
+  backup:
+    dataTitle: 备份数据
+    includeCredentials: 包含 API 密钥 / 凭据
+    includeHistory: 包含快捷翻译历史
+    exportConfiguration: 导出配置
+    importConfiguration: 导入配置
+    pendingLocal: 配置更改将在下次启动时生效。
+    cancelPending: 取消待应用的替换
+    historyMerged: "快捷翻译历史已合并：新增 %{added}，相同 %{identical}，冲突 %{conflicts}，被替换 %{displaced}。"
+    undoAvailable: 上次配置更改已生效。
+    undo: 撤销上次配置更改
+    undoPreview: 撤销将恢复 %{count} 项受影响的设置。无关的修改会保留。
+    confirmUndo: 确认撤销
+    cancel: 取消
+    exportDialogTitle: 导出配置
+    importDialogTitle: 导入配置
+    exportSummaryTitle: 将导出
+    importSummaryTitle: 将导入
+    summaryConfig: 配置
+    summaryCredentials: API 密钥 / 凭据
+    summaryHistory: 快捷翻译历史（全部）
+    exportCredentialsWarning: 将包含 API 密钥与凭据。请妥善保管备份文件和密码。
+    exportPassword: 设置密码
+    importPassword: 备份密码
+    passwordPlaceholder: 输入备份密码
+    exportPasswordHint: 备份文件会使用此密码加密。
+    importPasswordHint: 用于解密加密备份。
+    importPasswordRequired: 请输入备份密码。
+    export: 导出配置
+    confirm: 确认导入
+    chooseFile: 选择备份文件
+    changeFile: 更换
+    fileHint: 支持 .langnext 和 .json
+    encryptedBackup: 加密备份
+    plainBackup: JSON 备份
+    previewFile: 预览导入内容
+    historyMissing: 备份中未包含快捷翻译历史。
+    previewChanges: "此配置共有 %{count} 项有效更改"
+    pendingCredentials: "确认后将绑定 %{count} 个凭据"
+    credentialChanges: "凭据变更：新增 %{additions}，替换 %{replacements}，移除 %{removals}，缺失 %{missing}"
+    credentialDestinations: "凭据目的地：%{destinations}"
+    credentialConsent: "我同意这些凭据变更"
+    confirmNote: 确认后只会写入一个密封的待应用日志记录，直到下次启动才会更改。
+    historyPreviewCounts: "快捷翻译历史：新增 %{added}，相同 %{identical}，冲突 %{conflicts}，被替换 %{displaced}"
+    conflictList: "同 ID 冲突（保留本地）：%{ids}"
+    displacedList: "将移除的最早本地记录：%{items}"
+    acceptConflicts: 跳过冲突的传入记录并保留本地记录
+    acceptDisplacement: 移除列出的最早本地记录以腾出空间
+    historyMergeNote: 快捷翻译历史会立即合并，且无法撤销。
+    notice:
+      exported: 已导出配置备份。
+      unchanged: 传入的配置已经生效。
+      cancelledPending: 已取消待应用的配置替换。
+      pendingUnavailable: 待应用的配置替换已被应用或取消。
+      undone: 将在下次启动时恢复上一份配置。
+      undoUnavailable: 没有可撤销的已提交配置更改。
+      historyFailed: 配置更改已准备在下次启动时生效，但快捷翻译历史未能导入。请重新导入以合并历史。
+    error:
+      passwordRequired: 请先输入密码。
+      passwordIncorrect: 密码不正确或备份文件已损坏。
+      stalePreview: 审查后有受影响的设置发生变化。请重新检查配置后再继续。
+      conflictConsent: 合并前请确认同 ID 冲突的处理方式。
+      displacementConsent: 合并前请确认被移除的记录。
+      historyStale: 预览后历史已更改，请重新查看后再合并。
+      malformed: 备份数据格式无效。请检查当前配置或选择其他备份文件。
+      failed: 无法完成备份操作。请检查文件和可用存储后重试。
+  sync:
+    cardTitle: 云同步
+    provider: Google 云端硬盘
+    scopeNote: 仅同步配置，不包含快捷翻译历史。
+    connected: 已连接
+    disconnected: 未连接
+    unconfigured: 此版本未包含 Google 云端硬盘客户端 ID。本地备份仍可使用。
+    loading: 正在加载同步状态…
+    connect: 连接 Google 云端硬盘
+    connecting: 连接中…
+    account: "Google 云端硬盘账号 ••••%{suffix}"
+    device: "设备 %{id}"
+    disconnect: 断开连接
+    disconnectTitle: 要断开 Google 云端硬盘连接吗？
+    disconnectNote: 本地配置和云端硬盘文件会保留。之后可以使用相同的同步密码重新连接。
+    revoke: 同时撤销此应用的 Google 访问权限（其他设备可能需要重新连接）
+    confirmDisconnect: 断开连接
+    cancel: 取消
+    password: 同步密码
+    passwordPlaceholder: 同步密码
+    passwordNote: 同步密码不会被保存。它用于加密上传内容并解锁已有同步数据。
+    remember: 在此设备上记住解锁
+    includeCredentials: 在此同步数据集中包含凭据
+    includeCredentialsNote: 此选择在创建同步数据集时固定下来，其他设备必须接受。
+    create: 创建同步数据集
+    unlock: 解锁同步
+    policyReviewTitle: 接受数据集凭据策略
+    policyReviewIncluded: 此同步数据集包含已配置 AI 服务商、翻译预设和渠道的加密凭据。接受此策略仅会比较当前配置；在上传或更改密钥前仍需单独批准。
+    policyReviewExcluded: 此同步数据集不包含凭据。接受此策略仅会比较可移植设置，不会读取或上传本机密钥。
+    policyReviewConsent: 我接受此设备采用该数据集的凭据策略
+    acceptPolicy: 接受并继续
+    declinePolicy: 拒绝
+    checking: 正在检查 Google 云端硬盘…
+    existing: 此账号已有加密同步数据。请输入其密码以进行比较。
+    empty: 此账号尚无同步数据。设置同步密码即可创建。
+    mixedSalts: 存在多个同步数据集。同步已暂停，请分别恢复它们。
+    invalidRemote: 无法检查同步数据。请检查连接并重试。
+    retry: 重新检查
+    ledgerError: 无法打开本地同步账本。它不会被当作空账本处理。
+    syncNow: 立即同步
+    autoSync: 运行期间检查更改
+    autoSyncNote: 配置提交后等待 5 秒比较；回到前台满一分钟后以及每 15 分钟检查一次，前提是此账号保持解锁。
+    syncing: 正在同步…
+    lastConfirmed: "上次确认：%{time}"
+    neverConfirmed: 此设备尚未确认过同步。
+    upToDate: 已是最新状态。
+    published: 已发布此设备的配置。
+    uploadUncertain: 上传结果不确定。同步会通过读回已存文件来验证。
+    firstUseEmpty: 批准首次加密上传以创建数据集。
+    firstUseExisting: 已有同步数据可供审查。
+    publishLocalFirst: 审查后发布此设备的配置
+    reviewTitle: 审查远端版本
+    reviewNote: 选择哪个版本生效。只有发布解决结果后，其他设备才会收到新的同步。
+    useVersion: 使用此版本
+    useLocalVersion: 审核后发布此设备的版本
+    cancelReview: 取消审查
+    acceptReview: 我已审查这些更改并同意
+    acceptReviewNote: 目的地、自动发送、启用的服务或凭据发生变化时，需要此确认。
+    thisDevice: 此设备
+    credentialsIncluded: 包含凭据
+    credentialsExcluded: 不包含凭据
+    digest: "摘要 %{digest}"
+    syncPaused: "同步已暂停：%{reason}"
+    createFirstCopy: 创建首份加密副本
+    sections:
+      general: 通用
+      models: 模型
+      presets: 预设
+      channels: 渠道
+      translation: 翻译
+    sectionChange: "%{section}：+%{added} ~%{changed} −%{removed}"
+    flagNotice: 此版本会改变数据发送目的地、自动发送或凭据。
+    pendingCredentials: "%{count} 个凭据需要单独在本机绑定"
+    credentialReview: "发布前需要批准凭据变更：新增 %{additions}，修改 %{replacements}，移除 %{removals}，缺失 %{missing}。"
+    credentialReviewUnknownBaseline: "此设备已验证的凭据基线尚未知；发布前请先审查。"
+    credentialReviewDestinations: "受影响的属主：%{destinations}"
+    credentialReviewConsent: "我批准发布这些凭据变更"
+    approveCredentials: "批准并发布"
+    noConfigurationChange: 可移植配置没有差异。
+    pendingTitle: 配置更改等待重启
+    pendingBody: 所选版本已在本地暂存。在 Langnext 再次启动之前不会生效。你可以在重启前取消它。
+    cancelPending: 取消待应用的更改
+    notice:
+      appliedRemote: 已在本机应用所选版本。下次启动将使用它。
+      pendingActivation: 已下载的配置正在等待下次启动激活。
+      pendingCancelled: 已取消待应用的配置更改。
+      unchanged: 所选版本与本地配置相同。
+    errors:
+      passwordRequired: 请先输入同步密码。
+      authenticationFailed: 密码未能解锁此同步数据。
+      reconnectRequired: 需要重新连接 Google 云端硬盘。
+      captureFailed: 无法读取当前配置。未上传任何内容。
+      staleReview: 审查的版本已变化。请重新比较。
+      consentRequired: 使用此版本前，请先确认其影响。
+      pendingTransfer: 断开连接前，请先完成或取消待处理的配置传输。
+      autoSyncUnavailable: 请保持账户解锁并先发送一次配置，再启用自动同步。
+      autoSyncFailed: 无法保存自动同步偏好设置。请检查可用存储后重试。
+      mixedSalts: 发现多个同步数据集的数据。
+      policyChanged: 数据集的凭据策略与本机已接受的策略不一致。
+      failed: 无法完成同步。请检查连接并重试。
   capabilities:
     addChannel: 添加渠道
     priorityHint: 已启用的渠道按从上到下的顺序使用，其余作为备用。
@@ -260,11 +448,9 @@ settings:
     paddleDownloading: "%{downloaded} / %{total} MB"
     paddleDownloadError: 无法下载模型，请重试。
     configured: 已配置
-    model: 模型
     mode: 模式
     apiKey: API Key
     secretKey: Secret Key
-    savedKeys: "•••••••••"
     keysUnreadable: 无法读取已保存的百度密钥。请同时填写两项。
     googleKeyUnreadable: 无法读取已保存的 Google Cloud Vision 密钥。请重新填写。
     operation:
@@ -295,7 +481,6 @@ settings:
     priorityHint: 已启用的渠道按从上到下的顺序使用。排在最前面的渠道用于朗读，关闭它后由下一条已启用的渠道接手。
     notConfigured: 未配置
     configured: 已配置
-    savedKey: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
     keyUnreadable: 无法读取已保存的 API Key。请重新填写。
     breadcrumbLabel: 语音合成导航
     addChannel: 添加渠道
@@ -421,7 +606,6 @@ settings:
     googleCloudSummary: 已保存 API Key
     googleCloudKeyUnreadable: 无法读取已保存的 API Key，请重新填写。
     apiKey: API Key
-    savedApiKey: "•••••••••"
     notConfigured: 未配置
     saved: 检测器已保存
     breadcrumbLabel: 语言检测导航
@@ -441,7 +625,6 @@ settings:
     role:
       primary: 首选
       backup: 备用
-    model: 模型
     preferences: 自动检测语言偏好
     nativeLanguage: 首要语言
     nativeLanguageHelp: 目标语言设为自动时，其他语言的内容译为首要语言。
@@ -466,7 +649,6 @@ settings:
     addChannel: 添加渠道
     ai: AI 词典
     online: 在线
-    model: 模型
     notConfigured: 未配置
     saved: 词典渠道已保存
     breadcrumbLabel: 词典导航
@@ -550,7 +732,7 @@ settings:
       channelUnconfigured: 请先配置此渠道再启用。
   wordbook:
     provider: Anki
-    enable: 启用 Anki
+    enableDestination: "启用%{destination}"
     prerequisite: 请先启动 Anki Desktop 并启用 AnkiConnect，再测试连接。
     key: API 密钥
     keyPlaceholder: 可选
@@ -590,7 +772,7 @@ ocr:
     instruction: 拖动选择区域 · Tab 切换显示器 · 空格与回车确认 · Esc 取消
     instructionMacos: 拖动选择区域 · Esc 取消
   failure:
-    unconfigured: 请先在设置中配置 OCR，或换一种方式获取文本。
+    unconfigured: 请先在集成中配置 OCR，或换一种方式获取文本。
     invalidImage: 无法读取截取的图片，请重新选择区域。
     imageTooLarge: 所选区域过大，请选择更小的区域。
     imageTooSmall: 所选区域太小，请选择更大的区域。
@@ -605,7 +787,7 @@ ocr:
     noText: 所选区域未发现文字。
     timeout: OCR 超时，请重试。
     paddleUnsupported: 本地识别需要 Windows 或 macOS。
-    paddleUnavailable: PaddleOCR 需要先在设置中下载本地模型。
+    paddleUnavailable: PaddleOCR 需要先在集成中下载本地模型。
     paddleBusy: PaddleOCR 正忙，请重试。
     paddleFailed: PaddleOCR 识别失败，请重试。
     malformedAnswer: OCR 模型返回了无法解析的结果，请重试。
@@ -660,7 +842,7 @@ dictionary:
   resizeDrawer: 调整词典区域宽度
   notFound: "未找到“%{term}”的词典释义。"
   error:
-    unconfigured: 请先在设置中配置词典模型。
+    unconfigured: 请先在集成中配置词典模型。
     unsupported: 当前词典渠道不支持该请求。
     auth: 请检查词典模型的 API Key。
     rate_limit: 词典请求触发频率限制。
@@ -671,6 +853,7 @@ dictionary:
     unknown: 词典查询失败。
 models:
   title: 模型
+  breadcrumbLabel: 模型服务导航
   channel:
     provider: 服务商
     displayNamePlaceholder: 例如 OpenAI Main
@@ -702,12 +885,15 @@ models:
     reorderFailed: 无法调整渠道顺序
     moveUp: 上移 %{name}
     moveDown: 下移 %{name}
-    resizeLabel: 调整渠道栏宽度
+    modelsSummary: "已启用 %{enabled} / %{total} 个模型"
+    enableLabel: 启用 %{name}
+    configureLabel: 配置 %{name}
   preset:
     openai: OpenAI
     gemini: Google Gemini
     anthropic: Anthropic
     deepseek: DeepSeek
+    opencodeGo: OpenCode Go
     custom: 自定义
   connection:
     heading: 连接
@@ -720,7 +906,6 @@ models:
     resetToken: 重置令牌
     keepToken: 保留已存令牌
     tokenWillClear: 保存后将清除已存令牌
-    tokenRetained: 已保留已存令牌（输入可替换）
     test: 测试连接
     testing: 测试中…
     getModels: 获取模型
@@ -764,10 +949,25 @@ models:
     idPlaceholder: 例如 gpt-4.1-mini
     configure: 配置模型
     configured: 配置
+    autoNativeApi: 自动（模型原生 API）
     useChannelDefault: 使用渠道默认
     capabilities: 能力
     contextLimit: 上下文上限
     maxTokens: 最大令牌数
+    thinkingLevels: 推理等级
+    thinkingLevelsHelp: 使用 Pi 内置的档位与映射；关闭此开关不会禁用推理。
+    thinkingLevelsHelpLabel: 关于推理等级
+    thinkingLevelCustomize: 自定义推理等级
+    thinkingLevelColumn: 档位
+    thinkingLevelValue: API 参数值
+    thinkingLevelValuePlaceholder: 参数值
+    thinkingLevelValueLabel: "%{level} 的 API 参数值"
+    thinkingLevelNative: Pi 原生转换
+    thinkingLevelSelect: "第 %{index} 行的档位"
+    thinkingLevelsEmpty: 尚无档位。添加一行开始。
+    addThinkingLevel: 添加档位
+    removeThinkingLevel: "删除 %{level}"
+    removeThinkingLevelGeneric: 删除档位
     updated: 已更新 %{key}
     listLabel: 渠道模型
     select: 选择 %{name}
@@ -790,6 +990,7 @@ models:
   error:
     displayNameRequired: 显示名称为必填项。
     unsupportedProtocol: 所选接口协议不受此服务商支持。
+    builtinTestUnsupported: 内置模型目录无法验证 API 密钥，应用也不会发送计费请求来暗中测试连接。
     invalidBaseUrl: 基础 URL 无效。
     baseUrlRequired: 请先填写基础 URL，再测试连接或获取模型。
     baseUrlInvalid: 请输入有效的 http:// 或 https:// 基础 URL。
@@ -823,8 +1024,19 @@ models:
     savePartialModelsFailed: "渠道设置已保存，但模型列表未能保存。可重试保存，或取消以放弃未保存的模型（%{detail}）。"
     channelStatus: 无法更新渠道状态。
     addModel: 无法添加模型。
+    thinkingLevelRequired: 请选择档位。
+    thinkingLevelDuplicate: "%{level} 档位已使用。"
+    thinkingLevelValueRequired: 请填写 API 参数值。
+    thinkingLevelValueInvalid: 请填写单个参数值，不要包含空格或 JSON。
+    thinkingLevelUnsupported: "当前协议和模型不支持 %{level} 档位。"
+    thinkingLevelValueNotAllowed: "不支持的参数值。可选值：%{allowed}。"
+    thinkingLevelBudgetInvalid: "请填写不小于 %{min} 的整数令牌预算。"
+    thinkingLevelBudgetOffInvalid: 请填写 0 或留空以使用原生关闭。
+    thinkingLevelFixedToggleInvalid: "当前协议在此仅支持固定开关（%{allowed}）。"
+    thinkingLevelsHiddenIncomplete: 请先开启推理等级，修正未完成的档位后再保存。
 protocol:
   error:
+    keyRequired: 请为此渠道填写 API 密钥。
     cancelled: 请求已取消。
     timeout: 联系服务商时请求超时。
     network: 网络错误：%{detail}
@@ -833,8 +1045,6 @@ protocol:
     rateLimited: 服务商限流（HTTP %{status}）。请稍后重试。
     server: 服务商返回服务器错误（HTTP %{status}）。
     rejected: 服务商拒绝了请求（HTTP %{status}）。
-    structuredOutputUnsupported: 此模型或接口不支持结构化输出。
-    reasoningUnsupported: 此模型或接口不支持关闭推理。
     unreadable: 服务商返回了无法解析的 JSON 数据。
     unexpectedShape: 服务商返回了意外的响应结构。
     missingModels: 服务商响应中缺少 models 数组。
@@ -842,6 +1052,7 @@ protocol:
     missingGeneratedText: 服务商响应中缺少生成文本。
     outputTruncated: 服务商在文本完整前停止了输出。
     streamInterrupted: 服务商在文本生成完成前中断了流式响应。
+    streamFailed: 服务商以错误结束了流式响应。
 framework:
   integration:
     duplicate: "ID 为“%{id}”的 %{axis} 注册项已注册。"
@@ -853,12 +1064,12 @@ framework:
     unknownProvider: "提供方展示“%{id}”引用了未注册的提供方。"
     invalidCapability: "能力渠道“%{id}”声明了未知能力“%{capability}”。"
 ai:
-  protocol:
-    openaiChat: OpenAI Chat Completions
+  api:
+    openaiCompletions: OpenAI Chat Completions
     openaiResponses: OpenAI Responses
-    anthropic: Anthropic Messages
-    gemini: Gemini API
-    geminiV1Beta: Gemini V1 Beta
+    anthropicMessages: Anthropic Messages
+    geminiInteractions: Gemini Interactions
+    googleGenerativeAi: Google GenerateContent
   error:
     duplicateModule: "已注册 ID 为“%{id}”的模块。"
     unknownProvider: "未知或无效的服务商类型“%{id}”。"
@@ -891,8 +1102,6 @@ presets:
     primaryModelRequired: 请选择主模型。
     modelUnavailable: 所选模型当前不可用。
     modelDuplicate: 主模型与回退模型不能重复。
-    temperatureInvalid: 请输入 0.0 至 2.0 之间的温度，步长为 0.1。
-    maxOutputTokensInvalid: 最大输出令牌数必须是正整数。
     templatesRequired: 至少保留一个提示词模板。
     templateIdInvalid: 提示词模板 ID 无效。
     templateIdDuplicate: 提示词模板 ID 不能重复。
@@ -903,6 +1112,7 @@ presets:
     userTemplateTextDuplicate: 用户提示词只能包含一次 {{text}}。
     defaultTemplateInvalid: 默认提示词模板必须属于当前预设。
   title: 预设
+  breadcrumbLabel: 翻译预设导航
   list:
     title: 预设
     empty: 尚未配置预设
@@ -916,7 +1126,8 @@ presets:
     disabled: 已停用
     modelSummaryWithFallbacks: "%{primary} · +%{count}"
     noModel: 未选择模型
-    resizeLabel: 调整预设栏宽度
+    enableLabel: 启用 %{name}
+    configureLabel: 配置 %{name}
   action:
     add: 添加预设
     delete: 删除预设
@@ -945,7 +1156,7 @@ presets:
   deepl:
     keyLabel: API 密钥
     keyPlaceholder: 粘贴 DeepL API 密钥
-    keyStored: 已保存密钥。输入新密钥可替换。
+    documentTranslation: 文档翻译
     usage:
       title: 使用量
       refresh: 刷新使用量
@@ -960,13 +1171,11 @@ presets:
     endpointPlaceholder: http://localhost:1188/translate
     tokenLabel: 访问令牌（可选）
     tokenPlaceholder: 粘贴服务访问令牌
-    tokenStored: 已保存令牌。输入新令牌可替换。
     removeToken: 移除已保存令牌
     tokenWillBeRemoved: 服务地址已更改。保存时将移除已保存的令牌，除非输入新令牌。
   googleCloud:
     keyLabel: API 密钥
     keyPlaceholder: 粘贴 Google Cloud API 密钥
-    keyStored: 已保存密钥。输入新密钥可替换。
     usage:
       title: 字符用量
       refresh: 刷新字符用量
@@ -1026,23 +1235,17 @@ presets:
   model:
     choiceLabel: "%{channel} · %{model}"
     primary: 主模型
+    primaryBadge: 主模型
+    modelLabel: 模型
+    thinkingLevel: 推理等级
+    thinkingLevelFor: "%{name} 推理等级"
     selectPlaceholder: 选择模型…
     noEligible: 暂无可用的已启用文本模型。
     noEligibleImageModel: 暂无可用的已启用图片模型。
     catalogLoadError: 无法加载模型列表，已保留现有模型绑定。
-    fallbacks: 回退模型
-    addFallback: 添加回退
-    fallbackItemLabel: "回退模型 %{index}"
-    moveUp: "上移回退模型 %{index}"
-    moveDown: "下移回退模型 %{index}"
-    removeFallback: "移除回退模型 %{index}"
-    temperature: 温度
-    temperaturePlaceholder: 0.0–2.0
-    increaseTemperature: 提高温度
-    decreaseTemperature: 降低温度
-    maxOutputTokens: 最大输出令牌数
-    maxOutputTokensPlaceholder: 可选
-    disableReasoning: 关闭思考
+    addModel: 添加模型
+    itemLabel: "模型 %{index}"
+    removeModel: "移除 %{name}"
     unavailableLabel: 不可用模型
     removedLabel: 已删除模型
     reasonDeleted: 该模型已从“模型”中删除。
@@ -1053,6 +1256,7 @@ presets:
     reasonNotImageCapable: 该模型不支持图片能力。
     reasonUnsupported: 当前版本不支持该服务商或接口协议。
     reasonCatalogLoadFailed: “模型”加载失败，暂无法校验模型可用性。
+    thinkingLevelStale: 已保存的推理等级对该模型不再可用，保存时将移除。
   prompt:
     defaultName: 默认
     numberedName: "模板 %{index}"
@@ -1065,7 +1269,7 @@ presets:
     removeLabel: "移除 %{name}"
     systemLabel: 系统提示词
     userLabel: 用户提示词
-    variablesHint: "可用变量：%{vars}"
+    variablesLabel: 可用变量：
     defaultSystem: |-
       你是一名专业翻译引擎。请将用户文本从 {{source_language}} 翻译为 {{target_language}}。
       仅输出译文，不要添加额外说明。
@@ -1118,7 +1322,7 @@ quickTranslate:
   reorderCardHint: 拖动卡片标题栏调整顺序，或按上下方向键。
   moveCardUp: 将“%{name}”上移
   moveCardDown: 将“%{name}”下移
-  translating: 正在翻译…
+  translating: 正在翻译
   detectingLanguage: 正在检测
   enableAutoTranslate: 开启自动翻译
   disableAutoTranslate: 关闭自动翻译
@@ -1126,14 +1330,14 @@ quickTranslate:
   showPlainText: 以纯文本显示译文
   speak: 朗读
   speakBackTranslation: 朗读回译文
-  speakOff: 请在设置中打开语音合成。
+  speakOff: 请在集成中打开语音合成。
   speakUnsupportedAzure: 此语言没有 Azure 语音。
   speakTooLongAzure: 请缩短文字。本应用发给 Azure 的文本最多 5000 字节。
   speakInvalidText: 这段文字含有 Azure 语音无法朗读的字符。
   speakChooseSource: 请先选择源语言。
   speakUnsupported: 此语言没有 Google Cloud 语音合成的语音。
-  speakVoiceUnavailable: 该语言已保存的语音已不可用。请在设置中重新选择。
-  speakVoiceNeedsSettings: 当前 Google 语音家族中没有此语言的语音。请在设置中选择语音。
+  speakVoiceUnavailable: 该语言已保存的语音已不可用。请在集成中重新选择。
+  speakVoiceNeedsSettings: 当前 Google 语音家族中没有此语言的语音。请在集成中选择语音。
   speakTooLong: 请缩短文字。Google 最多接受 5000 字节。
   speakPlayback: 无法播放音频。请重试。
   copy: 复制
@@ -1141,6 +1345,10 @@ quickTranslate:
   ankiAdd: 加入 Anki
   ankiAdding: 正在加入…
   ankiAdded: 已加入 Anki
+  addToDestination: "加入%{destination}"
+  addedToDestination: "已加入%{destination}"
+  collectUnavailable: 请先在集成中选择生词本目的地。
+  collectNotCurrent: 词条或目的地已变化，请重试。
   ankiError:
     unreachable: 请启动 Anki Desktop，并确认已启用 AnkiConnect。
     unauthorized: 请检查 API 密钥。
@@ -1196,11 +1404,128 @@ deepl:
     auth: DeepL 拒绝了该 API 密钥。
     rejected: DeepL 拒绝了该请求。
     tooLarge: 文本对于 DeepL 来说过长。
+    documentTooLarge: 译后的文档过大。
     rateLimited: DeepL 正在限制请求频率，请稍后重试。
     quota: 该 DeepL API 密钥的额度已用完。
     server: DeepL 当前不可用。
     invalidResponse: DeepL 返回了无法解析的响应。
     unsupportedLanguage: DeepL 不支持该语言。
+  documentFileFilter: PDF、DOCX、PPTX 和 TXT
+documentTranslation:
+  title: 文档翻译
+  account: DeepL 账户
+  preset: 翻译预设
+  route: 翻译方式
+  routeLocal: 本地解析
+  routeDeepL: 文档翻译 API
+  scopeDocx: 仅翻译正文和表格单元格。页眉、页脚、批注、脚注、域、修订和绘图文本保持不变。
+  localFileFilter: TXT、Markdown 和 DOCX
+  source: 源语言
+  target: 目标语言
+  swapLanguages: 交换语言
+  open: 选择文件
+  replaceFile: 更换文件
+  removeFile: 移除
+  start: 开始翻译
+  saveAs: 另存为
+  retry: 重试
+  translateAnother: 翻译另一个
+  checkAgain: 重新查询
+  openResult: 打开译文
+  showInFolder: 打开所在文件夹
+  openPresets: 管理翻译预设
+  setupDeepL: 前往设置 DeepL
+  enableDocumentTranslation: 开启文档翻译
+  characterLimit: 50,000 个字符
+  empty: 拖入或选择文档
+  emptySub: PDF · DOCX · PPTX · TXT
+  emptySubLocal: TXT · Markdown · DOCX
+  dropHint: 松开以导入文档
+  footerReadyHint: 最低计费 50,000 字符
+  billedCharacters: "本次计费 %{count} 字符"
+  progress: "已完成 %{completed} / %{total} 段"
+  noPreset: 先设置 DeepL 账户
+  noPresetDescription: 支持 PDF、DOCX、PPTX、TXT，每份最低计费 50,000 字符。
+  optIn: 开启文档翻译
+  optInDescription: 在已有 DeepL 预设中启用文档翻译即可开始。
+  quota:
+    check: 查看额度
+    loading: 正在读取额度…
+    remaining: "剩余额度 %{count} 字符"
+    usedUnlimited: "已用 %{count} 字符"
+    unavailable: 额度不可用
+    tooltipDetail: "已用 %{used} / %{limit} 字符"
+    tooltipUnlimited: 无月度字符上限
+    tooltipLow: 剩余额度低于单份文档 50,000 字符的最低计费
+    refresh: 刷新额度
+  setup:
+    createTitle: 设置 DeepL 账户
+    enableTitle: 开启文档翻译
+    defaultName: DeepL
+    nameLabel: 账户名称
+    namePlaceholder: 例如：DeepL 账户
+    keyLabel: API 密钥
+    keyPlaceholder: 粘贴 DeepL API 密钥
+    billingNote: DeepL 单份 PDF、DOCX 或 PPTX 文档翻译最低计费 50,000 字符。
+    selectAccountLabel: DeepL 账户
+    addAnother: 改用新的 API 密钥
+    saveAndConnect: 保存并连接
+    enableAction: 确认开启
+  history:
+    title: 最近翻译记录
+    countOne: 1 份
+    countMany: "%{count} 份"
+    clear: 清空
+    remove: 移除记录
+    moreActions: "%{name} 的更多操作"
+    metaWithBilled: "%{source} → %{target} · %{billed} 字符 · %{time}"
+    metaWithSize: "%{source} → %{target} · %{size} · %{time}"
+    missingFile: 找不到该译文文件，可能已被移动或删除。
+    justNow: 刚刚
+    minutesAgo: "%{count} 分钟前"
+    hoursAgo: "%{count} 小时前"
+    yesterday: 昨天
+    daysAgo: "%{count} 天前"
+  bytes: 字节
+  phases:
+    detecting: 正在识别语言
+    preparing: 正在读取文档
+    translating: 正在翻译文本
+    uploading: 正在上传
+    processing: 正在翻译
+    ready: 已完成
+    saving: 正在保存
+    saved: 已保存
+    failed: 未能翻译
+  failures:
+    no-preset: 没有已启用的预设支持此翻译方式和文件格式
+    missing-key: 读不到 DeepL 密钥
+    storage: 读不到 DeepL 密钥
+    changed: 账户已更改。要再翻译，请重新开始。
+    unsupported-language: DeepL 不支持该语言
+    same-language: 请选择不同的目标语言
+    prepare: 无法读取这个文档，请选择其他文件。
+    unsupported-format: 此翻译方式不支持该文件格式
+    translation: 所选预设未能翻译这个文档。可从失败的部分重试。
+    empty-response: 所选预设返回了空译文。请更换预设后重新开始。
+    segment-too-large: 有一段文本超出了所选预设的请求上限。请更换预设。
+    limit: 所选预设拒绝了文档请求。请更换预设或缩短文档。
+    render: 无法生成译文文档。请重新开始翻译。
+    retry-charge: 请求可能已到达服务商。重试可能会再次计费。
+    unreadableSample: 无法从该文档提取文本以自动判断语言，请手动选择源语言或目标语言。
+    upload-unknown: DeepL 可能已经接收了这个文件。只有确实要再次提交时才重新开始。
+    poll: 查询状态失败。可以再次查询同一个任务。
+    provider: DeepL 未能翻译这个文件
+    download-unknown: 翻译已完成，但文件没有下载。可以再次下载。
+    save: 文件没有保存。请再次另存。
+  files:
+    empty: 这个文件是空的
+    tooLarge: 这个文件太大
+    unsupported: 此翻译方式不支持该文件格式
+    multiple: 一次翻译一个文件
+    directory: 不能翻译文件夹
+    link: 不能翻译网页链接
+    failed: 打不开这个文件
 deeplx:
   error:
     invalidEndpoint: 请在预设中检查 DeepLX 服务地址。
@@ -1235,3 +1560,115 @@ googleWeb:
     rejected: Google 拒绝了此次翻译请求。
     server: Google 网页翻译当前不可用。
     invalidResponse: Google 网页翻译返回了无法读取的响应。
+imageTranslation:
+  title: 图片翻译
+  fileFilter: 图片
+  clipboardName: 剪贴板图片
+  ocr: OCR 渠道
+  preset: 翻译预设
+  source: 源语言
+  target: 目标语言
+  open: 打开图片
+  pasteFromClipboard: 剪贴板粘贴
+  shortcut: Ctrl+V
+  shortcutMacos: ⌘V
+  emptyTitle: 拖拽图片至此，或从剪贴板粘贴
+  emptyHint: 支持 PNG、JPG、WEBP 格式
+  openFile: 打开图片文件
+  pasteShortcut: 剪贴板粘贴（%{shortcut}）
+  dropTitle: 拖拽图片至此、打开文件，或按 %{shortcut} 粘贴截图
+  dropHint: 松开以导入图片
+  currentImage: "当前图片：%{name} · %{status}"
+  noImage: 尚未选择图片
+  status:
+    ready: 等待开始翻译
+    translating: 正在翻译
+    complete: 翻译已完成
+    cancelled: 翻译已中止
+  originalImage: 原图片
+  translatedImage: 翻译后图片
+  composed: 已合成
+  copyText: 复制文字
+  saveImage: 保存翻译后图片
+  start: 开始翻译
+  retry: 重试
+  cancel: 取消
+  another: 翻译另一张
+  saveCopy: 保存副本
+  copyOriginal: 复制原文
+  copyTranslated: 复制译文
+  dimensions: "%{width} × %{height} 像素"
+  phases:
+    recognizing: 正在识别文字
+    translating: 正在翻译文字
+    composing: 正在合成图片
+    complete: 已翻译
+    cancelled: 已取消
+    failed: 未翻译
+  steps:
+    recognize: 识别
+    translate: 翻译
+    compose: 合成
+  failures:
+    noOcr: 请先在集成中配置 PaddleOCR 或百度 OCR。
+    ocrDisabled: 请在集成中开启所选的 OCR 通道。
+    positionMode: 百度 OCR 需要在集成中选择通用或高精度模式才能返回文字位置。
+    ocr: 无法识别这张图片中的文字，请换一张图片。
+    noText: 这张图片中没有找到文字，请换一张图片。
+    noPreset: 翻译图片前请先添加翻译预设。
+    language: 无法确定翻译语言，请选择源语言。
+    translate: 有一行文字未能翻译，请重试。
+    compose: 无法把译文放回图片，请重试。
+    composeUnfittable: 部分译文在原位置放不下，请换用更短的译文。
+    composeInvalid: 识别区域与这张图片不匹配，请换一张图片。
+    file: 无法读取这张图片。
+    fileTooLarge: 这张图片太大。请选择 10 MB 以内的图片；缩放后工作图须在 3 MB 以内。
+    unsupported: 请选择 PNG、JPEG 或 WebP 格式的图片。
+    animated: 不支持动图，请选择静态图片。
+    multiple: 一次只能选择一张图片。
+    noClipboardImage: 剪贴板里没有图片。请先复制一张图片再粘贴。
+    cancelled: 翻译已中止。
+    history: 对比结果仍在页面上，但未能保存到最近图片。
+  copied: 已复制文字。
+  copyFailed: 复制文字失败，请重试。
+  savedCopy: 已保存副本。
+  saveExists: 该位置已有同名文件，请换一个名字。
+  saveFailed: 保存副本失败，请重试。
+  history:
+    title: 最近图片翻译记录
+    meta: "%{ocr} · %{source} → %{target} · %{preset} · %{time}"
+    countOne: 1 张
+    countMany: "%{count} 张"
+    clear: 清空
+    remove: 移除记录
+    moreActions: "%{name} 的更多操作"
+    view: 查看对比
+    unavailable: 这张对比图已不可用。
+  setup:
+    openOcr: 配置 OCR
+    openPresets: 管理预设
+agent:
+  probe:
+    title: 文档代理试验
+    model: 模型
+    preset: 预设
+    scope: 授权片段
+    scopeValue: "共 %{total} 段，授权 %{authorized} 段 · %{source} → %{target}"
+    start: 开始
+    cancel: 取消
+    resume: 继续
+    confirm: 确认重发
+    loading: 正在加载…
+    unconfigured: 请先选择一个文本模型和一个已启用的预设。
+    status:
+      idle: 就绪
+      running: 运行中
+      done: 已完成
+      failed: 未完成
+      cancelled: 已取消
+      needsConfirmation: 需要确认
+    calls: "模型请求 %{count} 次"
+    translated: "已翻译 %{count} 段"
+    elapsed: "%{ms} 毫秒"
+    pending: "有 %{count} 个请求可能已发送"
+    failure: 任务未完成。请检查模型与预设后重试。

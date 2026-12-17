@@ -1,17 +1,19 @@
 import type { ProviderDefinition } from "../../contracts/provider";
+import { GEMINI_INTERACTIONS_API } from "../../apis/gemini-interactions/shared";
 
 /** Custom provider policy: no default root, no fixed protocol, model-ID-only catalog. */
 export const customProvider: ProviderDefinition = {
   id: "custom",
   labelKey: "models.preset.custom",
-  allowedProtocolIds: [
-    "openai-compatible",
+  supportedApis: [
+    "openai-completions",
     "openai-responses",
-    "anthropic",
-    "gemini",
-    "gemini-v1beta",
+    "anthropic-messages",
+    GEMINI_INTERACTIONS_API,
+    "google-generative-ai",
   ],
-  defaultProtocolId: "openai-compatible",
+  defaultApi: "openai-completions",
   defaultBaseUrl: null,
+  discovery: { kind: "remote" },
   catalogProviderId: null,
 };

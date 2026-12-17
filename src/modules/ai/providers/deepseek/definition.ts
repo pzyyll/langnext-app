@@ -1,47 +1,37 @@
+import { deepseekProvider as createDeepSeekPiProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import type { ProviderDefinition } from "../../contracts/provider";
-import { normalizeRequestRoot } from "../../protocols/shared";
+import { discoverOpenAIModels } from "../../discovery/openai";
+import { normalizeDiscoveryRoot } from "../../discovery/shared";
 
-const DEEPSEEK_OFFICIAL_ORIGIN = "https://api.deepseek.com";
-const DEEPSEEK_CHAT_PATHS = new Set(["/chat/completions", "/v1/chat/completions"]);
-const DEEPSEEK_MESSAGES_PATH = "/anthropic/v1/messages";
+/** Models whose Messages route documents `output_config.effort` (no token budget). */
+const ADAPTIVE_EFFORT_MODELS = new Set(["deepseek-flash", "deepseek-v4-pro"]);
 
 /**
- * DeepSeek provider policy. Its catalog stays fixed to Chat Completions even
- * when Messages is selected, and Messages keeps its `/anthropic` path segment.
+ * DeepSeek provider policy. Its catalog stays fixed to OpenAI-style `GET /models`
+ * even when Messages is selected, and Messages keeps its `/anthropic` path segment.
  */
 export const deepseekProvider: ProviderDefinition = {
   id: "deepseek",
   labelKey: "models.preset.deepseek",
-  allowedProtocolIds: ["openai-compatible", "openai-responses", "anthropic"],
-  defaultProtocolId: "openai-compatible",
+  supportedApis: ["openai-completions", "openai-responses", "anthropic-messages"],
+  defaultApi: "openai-completions",
   defaultBaseUrl: "https://api.deepseek.com",
-  catalogProtocolId: "openai-compatible",
+  discovery: { kind: "remote", discover: discoverOpenAIModels },
+  createPiProvider: createDeepSeekPiProvider,
   catalogProviderId: "deepseek",
-  resolveBaseUrl({ baseUrl, protocolId, operation }) {
-    if (operation.kind !== "model" || protocolId !== "anthropic") {
+  resolveTargetApiCompat({ modelId, api }) {
+    if (api !== "anthropic-messages" || !ADAPTIVE_EFFORT_MODELS.has(modelId.trim())) {
+      return null;
+    }
+    return { forceAdaptiveThinking: true };
+  },
+  resolveBaseUrl({ baseUrl, api, operation }) {
+    if (operation.kind !== "model" || api !== "anthropic-messages") {
       return baseUrl;
     }
-    const base = normalizeRequestRoot(baseUrl)
+    const base = normalizeDiscoveryRoot(baseUrl)
       .replace(/\/anthropic(?:\/v1)?$/, "")
       .replace(/\/v1$/, "");
     return `${base}/anthropic`;
-  },
-  supportsStructuredOutput({ protocolId, targetUrl }) {
-    let parsed: URL;
-    try {
-      parsed = new URL(targetUrl);
-    } catch {
-      return true;
-    }
-    if (parsed.origin !== DEEPSEEK_OFFICIAL_ORIGIN) {
-      return true;
-    }
-    if (protocolId === "openai-compatible") {
-      return !DEEPSEEK_CHAT_PATHS.has(parsed.pathname);
-    }
-    if (protocolId === "anthropic") {
-      return parsed.pathname !== DEEPSEEK_MESSAGES_PATH;
-    }
-    return true;
   },
 };

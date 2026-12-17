@@ -1,27 +1,18 @@
-import { signal, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { isCompactPageLayout } from "../../components/layout/page-surface";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
-import { Icon } from "../../components/ui/icon";
-import { Input } from "../../components/ui/input";
-import { Switch } from "../../components/ui/switch";
-import { FormField } from "../../modules/ai/ui/form-field";
 import { ModelChainFields } from "../../modules/ai/ui/model-chain";
-import { resolveModelBindingInfo } from "./model-choices";
-import {
-  formatTemperature,
-  isTemperatureText,
-  MAX_TEMPERATURE,
-  stepTemperature,
-} from "./temperature";
+import { providerSettingsRegistry } from "../../modules/ai/ui/registry";
+import { resolveModelBindingInfo, resolveModelThinkingLevelInfo } from "./model-choices";
 import type { ModelChoice, PresetValidationField } from "./types";
 
 interface ModelsSectionProps {
   primaryModelId: string | null;
   fallbackModelIds: readonly string[];
-  temperatureText: string;
-  maxOutputTokensText: string;
-  disableReasoning: boolean;
+  thinkingLevelsByModelId: Readonly<Record<string, ModelThinkingLevel>>;
   saving: boolean;
   modelChoices: readonly ModelChoice[];
   modelsError: string | null;
@@ -29,55 +20,63 @@ interface ModelsSectionProps {
   errorField: PresetValidationField | null;
   errorFallbackIndex: number | null;
   onChangeModelIds: (modelIds: string[]) => void;
-  onChangeTemperature: (value: string) => void;
-  onChangeMaxOutputTokens: (value: string) => void;
-  onChangeDisableReasoning: (value: boolean) => void;
+  onChangeThinkingLevel: (modelId: string, level: ModelThinkingLevel | null) => void;
   onManageModels: () => void;
   onPrimaryModelRef: (node: ViewRef) => void;
   onFallbackRef: (index: number, node: ViewRef | null) => void;
-  onTemperatureRef: (node: InputRef) => void;
-  onMaxTokensRef: (node: InputRef) => void;
-  onFieldFocus: (field: "temperature" | "maxOutputTokens") => void;
 }
 
 export function ModelsSection(props: ModelsSectionProps) {
-  const compact = () => windowSize().width < 860;
+  const compact = isCompactPageLayout;
   const cardClass = () => (compact() ? "gap-4 p-4" : "gap-5 p-6");
-
-  const fieldError = (field: PresetValidationField): string | null =>
-    props.errorField === field ? props.errorMessage : null;
-
-  const rejectedTemperatureEdit = signal<string | null>(null);
-  const changeTemperature = (value: string) => {
-    if (isTemperatureText(value)) {
-      props.onChangeTemperature(value);
-      return;
-    }
-    // Echo the rejected native edit once so the controlled binding can restore its value.
-    rejectedTemperatureEdit.set(value);
-    queueMicrotask(() => rejectedTemperatureEdit.set(null));
-  };
-
-  const atTemperatureMin = () =>
-    props.temperatureText === "" || Number(props.temperatureText) === 0;
-  const atTemperatureMax = () => Number(props.temperatureText) === MAX_TEMPERATURE;
-  const step = (direction: -1 | 1) => {
-    if (props.saving || (direction === 1 ? atTemperatureMax() : atTemperatureMin())) return;
-    props.onChangeTemperature(stepTemperature(props.temperatureText, direction));
-  };
-  const normalizeTemperature = () => {
-    if (props.temperatureText) {
-      props.onChangeTemperature(formatTemperature(Number(props.temperatureText)));
-    }
-  };
 
   const modelIds = (): string[] => [props.primaryModelId ?? "", ...props.fallbackModelIds];
 
+  const rowError = (rowIndex: number): string | null => {
+    if (rowIndex === 0 && props.errorField === "primaryModel") {
+      return props.errorMessage;
+    }
+    if (
+      rowIndex > 0 &&
+      props.errorField === "fallbackModel" &&
+      props.errorFallbackIndex === rowIndex - 1
+    ) {
+      return props.errorMessage;
+    }
+    return null;
+  };
+
+  const errorFocusIndex = (): number | null => {
+    if (props.errorField === "primaryModel") return 0;
+    if (props.errorField === "fallbackModel" && props.errorFallbackIndex !== null) {
+      return props.errorFallbackIndex + 1;
+    }
+    return null;
+  };
+
+  const thinkingLevelValue = (modelId: string): ModelThinkingLevel | null =>
+    props.thinkingLevelsByModelId[modelId] ?? null;
+
+  const thinkingLevelsFor = (modelId: string) => resolveModelThinkingLevelInfo(modelId).levels;
+
+  const staleThinkingLevel = (modelId: string): boolean => {
+    const selected = props.thinkingLevelsByModelId[modelId];
+    if (selected === undefined) return false;
+    const info = resolveModelThinkingLevelInfo(modelId);
+    return info.known && !info.levels.includes(selected);
+  };
+
   const hasUnavailableBinding = () => {
     const primary = props.primaryModelId;
-    if (primary !== null && !resolveModelBindingInfo(primary).available) return true;
+    if (
+      primary !== null &&
+      primary.trim().length > 0 &&
+      !resolveModelBindingInfo(primary).available
+    ) {
+      return true;
+    }
     return props.fallbackModelIds.some(
-      (id) => id.length > 0 && !resolveModelBindingInfo(id).available,
+      (id) => id.trim().length > 0 && !resolveModelBindingInfo(id).available,
     );
   };
 
@@ -131,100 +130,34 @@ export function ModelsSection(props: ModelsSectionProps) {
 
       <ModelChainFields
         testID="preset"
-        primaryTestID="preset-primary-model"
-        primaryLabel={t("presets.model.primary")}
         modelIds={modelIds()}
         choices={props.modelChoices}
         disabled={props.saving}
         resolveBinding={(modelId) => {
           const info = resolveModelBindingInfo(modelId);
-          return { label: info.label, reason: info.available ? null : info.reason };
+          const provider = info.providerTypeId
+            ? providerSettingsRegistry.find(info.providerTypeId)
+            : null;
+          return {
+            label: info.label,
+            reason: info.available ? null : info.reason,
+            provider,
+          };
         }}
         onChange={props.onChangeModelIds}
-        primaryError={fieldError("primaryModel")}
-        fallbackError={(index) =>
-          props.errorField === "fallbackModel" && props.errorFallbackIndex === index
-            ? props.errorMessage
-            : null
-        }
+        rowError={rowError}
+        errorFocusIndex={errorFocusIndex()}
+        thinkingLevels={{
+          label: t("presets.model.thinkingLevel"),
+          staleMessage: t("presets.model.thinkingLevelStale"),
+          value: thinkingLevelValue,
+          levels: thinkingLevelsFor,
+          stale: staleThinkingLevel,
+          onChange: props.onChangeThinkingLevel,
+        }}
         onPrimaryRef={props.onPrimaryModelRef}
         onFallbackRef={props.onFallbackRef}
       />
-
-      <View class={compact() ? "gap-4" : "flex-row gap-4"}>
-        <FormField
-          class={compact() ? "" : "min-w-0 flex-1"}
-          label={t("presets.model.temperature")}
-          error={fieldError("temperature")}
-        >
-          <Input
-            testID="preset-temperature"
-            ref={(node) => props.onTemperatureRef(node)}
-            value={rejectedTemperatureEdit() ?? props.temperatureText}
-            placeholder={t("presets.model.temperaturePlaceholder")}
-            accessibilityLabel={t("presets.model.temperature")}
-            keyboardType="decimal-pad"
-            disabled={props.saving}
-            onFocus={() => props.onFieldFocus("temperature")}
-            onBlur={normalizeTemperature}
-            onChange={changeTemperature}
-            trailing={
-              <View class="ml-1 shrink-0">
-                <Button
-                  testID="preset-temperature-up"
-                  variant="ghost"
-                  size="step"
-                  accessibilityLabel={t("presets.model.increaseTemperature")}
-                  disabled={props.saving || atTemperatureMax()}
-                  onPress={() => step(1)}
-                >
-                  <Icon name="chevron-down" tone="foreground" class="size-3.5 rotate-180" />
-                </Button>
-                <Button
-                  testID="preset-temperature-down"
-                  variant="ghost"
-                  size="step"
-                  accessibilityLabel={t("presets.model.decreaseTemperature")}
-                  disabled={props.saving || atTemperatureMin()}
-                  onPress={() => step(-1)}
-                >
-                  <Icon name="chevron-down" tone="foreground" class="size-3.5" />
-                </Button>
-              </View>
-            }
-          />
-        </FormField>
-
-        <FormField
-          class={compact() ? "" : "min-w-0 flex-1"}
-          label={t("presets.model.maxOutputTokens")}
-          error={fieldError("maxOutputTokens")}
-        >
-          <Input
-            testID="preset-max-output-tokens"
-            ref={(node) => props.onMaxTokensRef(node)}
-            value={props.maxOutputTokensText}
-            placeholder={t("presets.model.maxOutputTokensPlaceholder")}
-            accessibilityLabel={t("presets.model.maxOutputTokens")}
-            disabled={props.saving}
-            onFocus={() => props.onFieldFocus("maxOutputTokens")}
-            onChange={(value) => props.onChangeMaxOutputTokens(value)}
-          />
-        </FormField>
-      </View>
-
-      <View class="flex-row items-center justify-between gap-3">
-        <Text class="text-sm font-medium text-foreground">
-          {t("presets.model.disableReasoning")}
-        </Text>
-        <Switch
-          testID="preset-disable-reasoning"
-          checked={props.disableReasoning}
-          disabled={props.saving}
-          accessibilityLabel={t("presets.model.disableReasoning")}
-          onChange={(checked) => props.onChangeDisableReasoning(checked)}
-        />
-      </View>
     </Card>
   );
 }

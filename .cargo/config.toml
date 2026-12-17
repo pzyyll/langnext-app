@@ -1,0 +1,3 @@
+[env]
+# Public desktop OAuth client ID for Google Drive sync. Local or CI environments may override it.
+LANGNEXT_GOOGLE_CLIENT_ID = "642803908914-esn5iur91nuae3qdebeuk7ctoege8ab2.apps.googleusercontent.com"

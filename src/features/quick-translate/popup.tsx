@@ -34,6 +34,7 @@ import { AnchoredPopover } from "../../components/ui/popover";
 import { Select, type SelectItem } from "../../components/ui/select";
 import { Skeleton } from "../../components/ui/skeleton";
 import { Textarea } from "../../components/ui/textarea";
+import { TranslatingDots } from "../../components/ui/translating-dots";
 import {
   TranslationOutput,
   type TranslationOutputSize,
@@ -78,7 +79,7 @@ import {
   type SourceHighlightRange,
   type SourceInputHandle,
 } from "./source-editor";
-import { resolvePresetTemplate } from "./translate";
+import { resolvePresetTemplate } from "../../modules/translation/execute";
 
 const sentencePopoverLog = createLogger("quick-translate/sentence-popover");
 
@@ -505,6 +506,7 @@ interface PresetCardRowProps {
   onRetry: (cardId: string) => void;
   onCopy: (cardId: string) => void;
   ankiEnabled: Accessor<boolean>;
+  ankiDestination: Accessor<string | null>;
   onAddToAnki: (cardId: string) => void;
   onBackTranslate: (cardId: string) => void;
   onCloseBackTranslation: (cardId: string) => void;
@@ -727,10 +729,14 @@ function PresetCardRow(props: PresetCardRowProps) {
 
       <If when={hasBody()}>
         <If when={props.card().result.status === "loading"}>
-          <View class="px-4 pt-1 pb-3">
-            <Text testID="quick-translate-status" class="text-xs text-muted-foreground">
-              {t("quickTranslate.translating")}
-            </Text>
+          <View
+            testID="quick-translate-status"
+            accessibilityLiveRegion="polite"
+            accessibilityState={{ busy: true }}
+            class="flex-row items-start px-4 pt-1 pb-3"
+          >
+            <Text class="text-xs text-muted-foreground">{t("quickTranslate.translating")}</Text>
+            <TranslatingDots testID="quick-translate-status-dots" />
           </View>
         </If>
 
@@ -974,6 +980,7 @@ function PresetCardRow(props: PresetCardRowProps) {
                   <AnkiAddButton
                     testID="quick-translate-add-anki"
                     anki={props.card().anki}
+                    destination={props.ankiDestination()}
                     onPress={() => props.onAddToAnki(props.card().id)}
                   />
                 </If>
@@ -1038,7 +1045,11 @@ function PresetCardRow(props: PresetCardRowProps) {
             </If>
             <If when={props.card().anki.status !== "idle"}>
               <View class="px-4 pb-2.5">
-                <AnkiStatusText testID="quick-translate-anki-status" anki={props.card().anki} />
+                <AnkiStatusText
+                  testID="quick-translate-anki-status"
+                  anki={props.card().anki}
+                  destination={props.ankiDestination()}
+                />
               </View>
             </If>
             <If when={props.card().copyError !== null}>
@@ -2514,6 +2525,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                     onRetry={(id) => props.session.handleRetryCard(id)}
                     onCopy={(id) => props.session.handleCopyCard(id)}
                     ankiEnabled={props.session.ankiEnabled}
+                    ankiDestination={props.session.ankiDestination}
                     onAddToAnki={(id) => props.session.handleAddToAnki(id)}
                     onBackTranslate={(id) => props.session.handleBackTranslate(id)}
                     onCloseBackTranslation={(id) => props.session.handleCloseBackTranslation(id)}

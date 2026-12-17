@@ -5,6 +5,7 @@ import { Button } from "../../../components/ui/button";
 import { SectionHeading } from "../../../components/ui/card";
 import { AppDialog } from "../../../components/ui/dialog";
 import { Icon } from "../../../components/ui/icon";
+import { CredentialInput } from "../../../components/ui/credential-input";
 import { Input } from "../../../components/ui/input";
 import { Select, type SelectItem } from "../../../components/ui/select";
 import { Slider } from "../../../components/ui/slider";
@@ -834,11 +835,13 @@ function GoogleCloudTtsSettings(props: ChannelSettingsProps<GoogleCloudTtsConfig
   return (
     <>
       <FormField label={t("settings.tts.apiKey")}>
-        <Input
+        <CredentialInput
           testID="settings-tts-api-key"
+          toggleTestID="settings-tts-api-key-toggle"
           value={apiKeyDraft()}
-          placeholder={props.savedCredential ? t("settings.tts.savedKey") : undefined}
-          masked={true}
+          hasSavedValue={savedKeyReadable()}
+          revealKey={props.binding.credentialRef ?? ""}
+          readSavedValue={async () => (await props.host.readSavedCredential())?.apiKey ?? null}
           disabled={controlsLocked()}
           accessibilityLabel={t("settings.tts.apiKey")}
           onChange={(value) => props.onCredentialChange("apiKey", value)}

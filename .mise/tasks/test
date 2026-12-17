@@ -1,7 +1,75 @@
 #!/usr/bin/env bash
-#MISE description="Run Rust and headless UI tests."
+#MISE description="Run Rust and headless UI tests, narrowed to the given test files if any."
 set -euo pipefail
 
-cargo test --manifest-path ext/langnext-native/Cargo.toml
-node --test .mise/scripts/*.test.mjs
-nsh test . "$@"
+# Without arguments, run the whole suite: the Rust tests, the node script
+# tests, and every headless UI test.
+#
+#   mise run test
+#
+# With arguments, run only the given test files (or directories of them) —
+# one path or many — and pass every option through to each `nsh test` run.
+# Options may come before, between, or after the paths:
+#
+#   mise run test -- tests/features/settings/capability-section.test.tsx
+#   mise run test -- tests/features/settings tests/modules/ai/runtime/client.test.ts
+#   mise run test -- --filter "capability detail"
+#   mise run test -- a.test.ts b.test.ts --target windows --filter "model editor"
+#
+# `nsh test` takes a single path and runs the crate's `cargo test` first
+# whatever the path is, so several paths run one `nsh test` per path, like
+# `test-desktop` does. The options that take a value keep the following word
+# as their value instead of mistaking it for a path; any other word starting
+# with `-` (a flag, a --option=value pair, or -j4) passes through as one
+# word, and `--` ends option parsing so the rest are paths.
+
+if [ "$#" -eq 0 ]; then
+  mise run test-native
+  node --test .mise/scripts/*.test.mjs
+  nsh test .
+  exit 0
+fi
+
+paths=()
+options=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --)
+      shift
+      while [ "$#" -gt 0 ]; do
+        paths+=("$1")
+        shift
+      done
+      ;;
+    --filter | --junit | --target | --browser | --web-host | --device | --display | --jobs | -j)
+      if [ "$#" -lt 2 ]; then
+        echo "test: $1 needs a value." >&2
+        exit 1
+      fi
+      options+=("$1" "$2")
+      shift 2
+      ;;
+    -*)
+      options+=("$1")
+      shift
+      ;;
+    *)
+      paths+=("$1")
+      shift
+      ;;
+  esac
+done
+
+# Options without a path (for example `--filter <name>`) narrow the whole
+# suite, which is the current directory.
+if [ "${#paths[@]}" -eq 0 ]; then
+  paths=(.)
+fi
+
+for path in "${paths[@]}"; do
+  if [ "${#options[@]}" -eq 0 ]; then
+    nsh test "$path"
+  else
+    nsh test "$path" "${options[@]}"
+  fi
+done

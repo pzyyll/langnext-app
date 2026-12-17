@@ -1,35 +1,55 @@
+import type { Api } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
+import type { FetchLike } from "../../../services/http";
 import { loadCatalog, type CatalogIndex } from "../../../services/models-dev/catalog";
 import type { ProviderTypeId } from "../contracts/channel";
+import type { DiscoveryContext, RemoteDiscoveryFn } from "../contracts/discovery";
 import { ProviderProtocolError } from "../contracts/errors";
 import type { DiscoveredRemoteModel, ModelFacts } from "../contracts/model";
-import type {
-  BufferedTextGenerationRequest,
-  ImageTextGenerationRequest,
-  JsonHttpClient,
-  ProtocolConnection,
-  ProtocolContext,
-  ProtocolDefinition,
-  ProtocolId,
-  ResolvedRequestTarget,
-  RequestOperation,
-  TextGenerationRequest,
-} from "../contracts/protocol";
-import type { ProviderDefinition } from "../contracts/provider";
-import { jsonHttp } from "./http";
+import type { ImageTextGenerationRequest, TextGenerationRequest } from "../contracts/generation";
+import { discoverAnthropicModels } from "../discovery/anthropic";
+import { discoverBuiltinModels, findBuiltinModelFacts } from "../discovery/builtin";
+import { discoverGoogleModels } from "../discovery/google";
+import { discoverOpenAIModels } from "../discovery/openai";
+import { GEMINI_INTERACTIONS_API } from "../apis/gemini-interactions/shared";
+import { resolveOperation, unsupportedProtocol } from "./route";
+import { createJsonHttpClient, jsonHttp, type JsonHttpClient } from "./http";
 import { enrichDiscoveredModels, lookupModelFacts } from "./model-metadata";
 import { aiRegistry, type AiRegistry } from "./registry";
+import { createPiChatGeneration } from "./pi-generation";
+import { getApiCapabilities, isExecutableApi } from "./executable-apis";
+import { officialModelCatalog, officialModelFacts } from "./pi-providers";
 
 export interface AiClientInput {
   providerTypeId: ProviderTypeId;
-  protocolId: ProtocolId;
+  api: Api;
   baseUrl: string | null;
   credential: string | null;
+  /** Effective saved facts for this call; the resolver uses them before any catalog fallback. */
+  modelFacts?: ModelFacts;
 }
+
+export type SavedModelRequestResolution =
+  | {
+      ok: true;
+      modelId: string;
+      modelKey: string;
+      maxTokens?: number | null;
+      facts?: ModelFacts;
+      connection: AiClientInput;
+    }
+  | {
+      ok: false;
+      reason: string;
+    };
 
 export interface AiClientCallOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Keeps this call's request, response, and streamed text out of the log. */
+  privatePayloads?: boolean;
+  /** Opaque random task or request session ID forwarded only to factories that use it. */
+  sessionId?: string;
 }
 
 /** Streaming call options; `onText` receives the complete text generated so far. */
@@ -40,12 +60,19 @@ export interface AiClientStreamOptions extends AiClientCallOptions {
 export interface AiClientOptions {
   registry: AiRegistry;
   http: JsonHttpClient;
+  /** The transport a `privatePayloads` call uses; built over the real fetch when absent. */
+  privateHttp?: JsonHttpClient;
   /** Best-effort models.dev boundary; injected in isolated tests. */
   loadCatalog?: () => Promise<CatalogIndex | null>;
+  /** Standard Fetch boundary for migrated protocols; injected in isolated tests. */
+  fetchImpl?: FetchLike;
+  /** Transport for private-payload calls; falls back to `fetchImpl`. */
+  privateFetchImpl?: FetchLike;
+  /** Keeps migrated requests and responses out of the log. */
+  privatePayloads?: boolean;
 }
 
 export interface AiClient {
-  resolveRequestTarget(input: AiClientInput, operation: RequestOperation): ResolvedRequestTarget;
   testConnection(
     input: AiClientInput,
     options?: AiClientCallOptions,
@@ -60,7 +87,7 @@ export interface AiClient {
   }): Promise<ModelFacts | null>;
   generateText(
     input: AiClientInput,
-    request: BufferedTextGenerationRequest,
+    request: TextGenerationRequest,
     options?: AiClientCallOptions,
   ): Promise<string>;
   /**
@@ -80,114 +107,36 @@ export interface AiClient {
   ): Promise<string>;
 }
 
-interface ResolvedOperation {
-  provider: ProviderDefinition;
-  protocol: ProtocolDefinition;
-  connection: ProtocolConnection;
-  operation: RequestOperation;
-}
-
-function unsupportedProtocol(): ProviderProtocolError {
-  return new ProviderProtocolError("invalid_request", t("models.error.unsupportedProtocol"));
-}
-
 function cancelledError(): ProviderProtocolError {
   return new ProviderProtocolError("cancelled", t("protocol.error.cancelled"));
 }
 
-function normalizedRoot(value: string | null | undefined): string | null {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed.replace(/\/+$/, "") : null;
-}
-
-function assertSameOrigin(configuredRoot: string, adjustedRoot: string): void {
-  let base: URL;
-  let next: URL;
-  try {
-    base = new URL(configuredRoot);
-    next = new URL(adjustedRoot);
-  } catch {
-    throw new ProviderProtocolError("invalid_request", t("ai.error.providerOriginChanged"));
+function remoteDiscoveryForApi(api: Api): RemoteDiscoveryFn {
+  if (api === "openai-completions" || api === "openai-responses") {
+    return discoverOpenAIModels;
   }
-  if (base.origin !== next.origin) {
-    throw new ProviderProtocolError("invalid_request", t("ai.error.providerOriginChanged"));
+  if (api === "anthropic-messages") {
+    return discoverAnthropicModels;
   }
-}
-
-/**
- * Resolves the provider policy before calling a protocol: validate the selected
- * protocol, pick the catalog protocol for discovery, and apply the root policy.
- */
-function resolveOperation(
-  registry: AiRegistry,
-  input: AiClientInput,
-  operation: RequestOperation,
-): ResolvedOperation {
-  const provider: ProviderDefinition = registry.getProvider(input.providerTypeId);
-  if (!provider.allowedProtocolIds.includes(input.protocolId)) {
-    throw unsupportedProtocol();
+  if (api === "google-generative-ai" || api === GEMINI_INTERACTIONS_API) {
+    return discoverGoogleModels;
   }
-
-  const protocolId =
-    operation.kind === "catalog" && provider.catalogProtocolId
-      ? provider.catalogProtocolId
-      : input.protocolId;
-  const protocol = registry.getProtocol(protocolId);
-
-  const root = normalizedRoot(input.baseUrl) ?? normalizedRoot(provider.defaultBaseUrl);
-  if (!root) {
-    throw new ProviderProtocolError("invalid_request", t("models.error.baseUrlRequired"));
-  }
-
-  let baseUrl = root;
-  if (provider.resolveBaseUrl) {
-    const adjusted = provider.resolveBaseUrl({ baseUrl: root, protocolId, operation });
-    assertSameOrigin(root, adjusted);
-    baseUrl = normalizedRoot(adjusted) ?? root;
-  }
-
-  return {
-    provider,
-    protocol,
-    connection: {
-      baseUrl,
-      credential: input.credential?.trim() || null,
-    },
-    operation,
-  };
-}
-
-/**
- * Runs one generation. When the provider rejects the reasoning hint before any text arrived,
- * retries once without that hint; native schema requests retry only on explicit reasoning rejection.
- */
-async function runWithReasoningFallback<T extends TextGenerationRequest>(
-  request: T,
-  run: (request: T) => Promise<string>,
-  delivered: () => boolean,
-  signal?: AbortSignal,
-): Promise<string> {
-  try {
-    return await run(request);
-  } catch (error) {
-    const hasSchema = "structuredOutput" in request && request.structuredOutput !== undefined;
-    const reasoningRejected =
-      error instanceof ProviderProtocolError &&
-      error.kind === "invalid_request" &&
-      (!hasSchema || error.reason === "reasoning_unsupported");
-    const retryable = request.disableReasoning === true && reasoningRejected && !delivered();
-    if (!retryable) throw error;
-    if (signal?.aborted) throw cancelledError();
-    return run({ ...request, disableReasoning: false });
-  }
+  throw unsupportedProtocol();
 }
 
 export function createAiClient(options: AiClientOptions): AiClient {
   const { registry, http } = options;
+  const privateHttp = options.privateHttp ?? createJsonHttpClient({ privatePayloads: true });
+  const piChat = createPiChatGeneration({
+    registry,
+    fetchImpl: options.fetchImpl,
+    privateFetchImpl: options.privateFetchImpl,
+    privatePayloads: options.privatePayloads,
+  });
 
-  function callContext(callOptions: AiClientCallOptions): ProtocolContext {
+  function callContext(callOptions: AiClientCallOptions): DiscoveryContext {
     return {
-      http,
+      http: callOptions.privatePayloads === true ? privateHttp : http,
       signal: callOptions.signal,
       timeoutMs: callOptions.timeoutMs,
     };
@@ -203,113 +152,104 @@ export function createAiClient(options: AiClientOptions): AiClient {
   }
 
   return {
-    resolveRequestTarget(input, operation) {
-      const resolved = resolveOperation(registry, input, operation);
-      return resolved.protocol.resolveTarget(resolved.connection, resolved.operation);
-    },
-
     async testConnection(input, callOptions = {}) {
       const resolved = resolveOperation(registry, input, { kind: "catalog" });
-      const models = await resolved.protocol.listModels(
-        resolved.connection,
-        callContext(callOptions),
-      );
+      if (resolved.provider.discovery?.kind === "builtin") {
+        throw new ProviderProtocolError(
+          "invalid_request",
+          t("models.error.builtinTestUnsupported"),
+        );
+      }
+      const discover = resolved.provider.discovery?.discover ?? remoteDiscoveryForApi(input.api);
+      const models = await discover(resolved.connection, callContext(callOptions));
       return { modelCount: models.length };
     },
 
     async discoverModels(input, callOptions = {}) {
       const resolved = resolveOperation(registry, input, { kind: "catalog" });
-      // Start the catalog lookup and the listing together so neither waits.
-      const catalogPromise = loadCatalogSafely();
-      const records = await resolved.protocol.listModels(
-        resolved.connection,
-        callContext(callOptions),
+      if (resolved.provider.discovery?.kind === "builtin") {
+        const rawModels = resolved.provider.discovery.getModels
+          ? resolved.provider.discovery.getModels()
+          : officialModelCatalog(resolved.provider);
+        const { records, factsByKey, nativeApisByKey } = discoverBuiltinModels({
+          models: rawModels,
+          supportedApis: resolved.provider.supportedApis,
+          isExecutableApi,
+        });
+        if (callOptions.signal?.aborted) throw cancelledError();
+        const needsCatalog =
+          Boolean(resolved.provider.catalogProviderId) &&
+          records.some((record) => record.contextLimit === null || record.maxTokens === null);
+        const index = needsCatalog ? await loadCatalogSafely() : null;
+        if (callOptions.signal?.aborted) throw cancelledError();
+        return enrichDiscoveredModels(records, index, resolved.provider, {
+          officialFactsByKey: factsByKey,
+          nativeApisByKey,
+        });
+      }
+
+      const discover = resolved.provider.discovery?.discover ?? remoteDiscoveryForApi(input.api);
+      const records = await discover(resolved.connection, callContext(callOptions));
+      if (callOptions.signal?.aborted) throw cancelledError();
+      const needsCatalog = records.some(
+        (record) => officialModelFacts(resolved.provider, record.modelKey) === null,
       );
+      const index = needsCatalog ? await loadCatalogSafely() : null;
       if (callOptions.signal?.aborted) throw cancelledError();
-      const index = await catalogPromise;
-      if (callOptions.signal?.aborted) throw cancelledError();
-      return enrichDiscoveredModels(records, index, resolved.provider.catalogProviderId);
+      return enrichDiscoveredModels(records, index, resolved.provider);
     },
 
     async resolveModelFacts(input) {
       const provider = registry.getProvider(input.providerTypeId);
-      const index = await loadCatalogSafely();
-      return lookupModelFacts(index, input.modelKey, provider.catalogProviderId);
+      if (provider.discovery?.kind === "builtin") {
+        const rawModels = provider.discovery.getModels
+          ? provider.discovery.getModels()
+          : officialModelCatalog(provider);
+        const official = findBuiltinModelFacts(
+          rawModels,
+          input.modelKey,
+          provider.supportedApis,
+          isExecutableApi,
+        );
+        const needsCatalog =
+          official === null || official.contextLimit === null || official.maxTokens === null;
+        const index = needsCatalog && provider.catalogProviderId ? await loadCatalogSafely() : null;
+        return lookupModelFacts(index, input.modelKey, provider, official);
+      }
+
+      const official = officialModelFacts(provider, input.modelKey);
+      const index = official ? null : await loadCatalogSafely();
+      return lookupModelFacts(index, input.modelKey, provider);
     },
 
     async generateText(input, request, callOptions = {}) {
-      const resolved = resolveOperation(registry, input, {
-        kind: "model",
-        modelId: request.modelId,
-      });
-      if (!resolved.protocol.generateText) {
+      if (getApiCapabilities(input.api)?.text !== true) {
         throw unsupportedProtocol();
       }
       if (callOptions.signal?.aborted) {
         throw cancelledError();
       }
-      if (request.structuredOutput && resolved.provider.supportsStructuredOutput) {
-        const target = resolved.protocol.resolveTarget(resolved.connection, resolved.operation);
-        if (
-          !resolved.provider.supportsStructuredOutput({
-            protocolId: resolved.protocol.id,
-            targetUrl: target.url,
-          })
-        ) {
-          throw new ProviderProtocolError(
-            "invalid_request",
-            t("protocol.error.structuredOutputUnsupported"),
-            undefined,
-            "structured_output_unsupported",
-          );
-        }
-      }
-      return runWithReasoningFallback(
-        request,
-        (next) =>
-          resolved.protocol.generateText!(resolved.connection, next, callContext(callOptions)),
-        () => false,
-        callOptions.signal,
-      );
+      return piChat.generateText(input, request, callOptions);
     },
 
     async generateTextFromImage(input, request, callOptions = {}) {
-      const resolved = resolveOperation(registry, input, {
-        kind: "model",
-        modelId: request.modelId,
-      });
-      if (!resolved.protocol.generateTextFromImage) {
+      if (getApiCapabilities(input.api)?.image !== true) {
         throw unsupportedProtocol();
       }
-      return resolved.protocol.generateTextFromImage(
-        resolved.connection,
-        request,
-        callContext(callOptions),
-      );
+      if (callOptions.signal?.aborted) {
+        throw cancelledError();
+      }
+      return piChat.generateTextFromImage(input, request, callOptions);
     },
 
     async streamText(input, request, callOptions) {
-      const resolved = resolveOperation(registry, input, {
-        kind: "model",
-        modelId: request.modelId,
-      });
-      if (!resolved.protocol.streamText) {
+      if (getApiCapabilities(input.api)?.text !== true) {
         throw unsupportedProtocol();
       }
-      let delivered = false;
-      return runWithReasoningFallback(
-        request,
-        (next) =>
-          resolved.protocol.streamText!(resolved.connection, next, {
-            ...callContext(callOptions),
-            onText: (text) => {
-              delivered = true;
-              callOptions.onText(text);
-            },
-          }),
-        () => delivered,
-        callOptions.signal,
-      );
+      if (callOptions.signal?.aborted) {
+        throw cancelledError();
+      }
+      return piChat.streamText(input, request, callOptions);
     },
   };
 }
@@ -319,4 +259,12 @@ export const aiClient = createAiClient({
   registry: aiRegistry,
   http: jsonHttp,
   loadCatalog,
+});
+
+/** Document-private generation: the same registry and protocols with a redacted HTTP boundary. */
+export const privateAiClient = createAiClient({
+  registry: aiRegistry,
+  http: createJsonHttpClient({ privatePayloads: true, logLabel: "POST /chat/completions" }),
+  loadCatalog,
+  privatePayloads: true,
 });

@@ -7,6 +7,8 @@ import { createGoogleWebTransport } from "./transport";
 export interface GoogleWebTranslateClientOptions {
   /** Transport seam; defaults to the app's logging HTTP wrapper. */
   fetchImpl?: FetchLike;
+  /** Suppresses endpoint details in addition to the default private payload policy. */
+  privatePayloads?: boolean;
 }
 
 export interface GoogleWebTranslateInput {
@@ -45,6 +47,7 @@ export function createGoogleWebTranslateClient(
     redirect: "error",
     logBodies: false,
     logFailureDetail: false,
+    logLabel: options.privatePayloads ? "POST /translate_a/t" : undefined,
   });
 
   return {

@@ -6,8 +6,10 @@ import {
   describeAiModelChain,
   isAiModelChainSavable,
   modelMaxOutputTokensOption,
+  modelThinkingLevelOption,
   probeAiModelChain,
   runAiModelChain,
+  sanitizeAiModelChainForSave,
   validateAiModelChain,
   type AiModelChainConfig,
   type CapabilityChannelDefinition,
@@ -78,6 +80,8 @@ export const aiOcrChannel: CapabilityChannelDefinition<
   validate: ({ config }) => validateAiModelChain(config, "settings.ocr.error.modelIdBlank"),
   saveAvailable: ({ config, resolveModelBinding }) =>
     isAiModelChainSavable(config, resolveModelBinding, "image"),
+  sanitizeForSave: ({ config, resolveModelThinkingLevels }) =>
+    sanitizeAiModelChainForSave(config, resolveModelThinkingLevels),
   readiness: async (binding, host) => {
     const modelIds = aiModelChainIds(binding.config);
     if (modelIds.length === 0) {
@@ -105,6 +109,7 @@ export const aiOcrChannel: CapabilityChannelDefinition<
             system: OCR_SYSTEM_MESSAGE,
             user: OCR_USER_MESSAGE,
             ...modelMaxOutputTokensOption(route.maxTokens),
+            ...modelThinkingLevelOption(route.thinkingLevel),
             image: { mimeType: "image/png", base64: Buffer.from(input.png).toString("base64") },
           },
           { signal: input.signal, timeoutMs: input.timeoutMs ?? OCR_TIMEOUT_MS },
@@ -141,13 +146,13 @@ function OcrAiSettings(props: ChannelSettingsProps<OcrAiConfig>) {
   return (
     <AiModelChannelSettings
       testIDPrefix="settings-ocr"
-      primaryLabel={t("settings.ocr.model")}
       purpose="image"
       emptyCatalogLabel={t("presets.model.noEligibleImageModel")}
       modelIds={props.binding.config.modelIds}
+      thinkingLevelsByModelId={props.binding.config.thinkingLevelsByModelId}
       host={props.host}
       disabled={props.disabled}
-      onChange={(modelIds) => props.onChange({ modelIds })}
+      onChange={props.onChange}
     />
   );
 }

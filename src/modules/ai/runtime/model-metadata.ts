@@ -1,3 +1,4 @@
+import type { Api } from "@earendil-works/pi-ai";
 import type { CatalogIndex } from "../../../services/models-dev/catalog";
 import type {
   CapabilityFlags,
@@ -5,6 +6,8 @@ import type {
   ModelFacts,
   RemoteModelRecord,
 } from "../contracts/model";
+import type { ProviderDefinition } from "../contracts/provider";
+import { officialModelFacts } from "./pi-providers";
 
 /**
  * Catalog facts assumed for a model the bundled snapshot does not list. The
@@ -26,25 +29,44 @@ function capabilityFacts(facts: CapabilityFlags): CapabilityFlags {
   };
 }
 
+export interface EnrichDiscoveredOptions {
+  officialFactsByKey?: ReadonlyMap<string, ModelFacts>;
+  nativeApisByKey?: ReadonlyMap<string, Api>;
+}
+
 /**
- * Turns raw protocol records into complete discovery results. Catalog
- * capabilities win when known; a model the catalog does not describe keeps text
- * only rather than guessing from its name. The endpoint's own token limits win
- * because it describes the deployment.
+ * Turns raw remote or builtin discovery records into complete discovery results.
+ * Channel-matched Pi facts lead when known; missing fields fall back to
+ * `models.dev`, and an undescribed model stays text-only rather than guessing.
  */
 export function enrichDiscoveredModels(
   records: readonly RemoteModelRecord[],
   index: CatalogIndex | null,
-  catalogProviderId: string | null,
+  provider: ProviderDefinition | null,
+  options: EnrichDiscoveredOptions = {},
 ): DiscoveredRemoteModel[] {
+  const catalogProviderId = provider?.catalogProviderId ?? null;
   return records.map((record) => {
     const facts = index?.lookup(record.modelKey, catalogProviderId) ?? null;
+    const official =
+      options.officialFactsByKey?.get(record.modelKey) ??
+      officialModelFacts(provider, record.modelKey);
+    const nativeApi =
+      provider?.modelApiInitialization === "native"
+        ? (options.nativeApisByKey?.get(record.modelKey) ?? null)
+        : undefined;
     return {
       modelKey: record.modelKey,
       displayName: record.displayName,
-      contextLimit: record.contextLimit ?? facts?.contextLimit ?? null,
-      maxTokens: record.maxTokens ?? facts?.maxTokens ?? null,
-      capabilities: record.capabilities ?? capabilityFacts(facts ?? UNDESCRIBED_FACTS),
+      contextLimit: official?.contextLimit ?? facts?.contextLimit ?? record.contextLimit ?? null,
+      maxTokens: official?.maxTokens ?? facts?.maxTokens ?? record.maxTokens ?? null,
+      capabilities:
+        official?.capabilities ??
+        capabilityFacts(facts ?? record.capabilities ?? UNDESCRIBED_FACTS),
+      reasoning: official?.reasoning ?? record.reasoning ?? false,
+      thinkingLevels: official?.thinkingLevels ?? record.thinkingLevels ?? [],
+      thinkingLevelMap: official?.thinkingLevelMap ?? record.thinkingLevelMap ?? null,
+      ...(nativeApi !== undefined ? { nativeApi } : {}),
     };
   });
 }
@@ -53,13 +75,19 @@ export function enrichDiscoveredModels(
 export function lookupModelFacts(
   index: CatalogIndex | null,
   modelKey: string,
-  catalogProviderId: string | null,
+  provider: ProviderDefinition | null,
+  officialOverride: ModelFacts | null = null,
 ): ModelFacts | null {
+  const catalogProviderId = provider?.catalogProviderId ?? null;
   const facts = index?.lookup(modelKey, catalogProviderId) ?? null;
-  if (!facts) return null;
+  const official = officialOverride ?? officialModelFacts(provider, modelKey);
+  if (!facts && !official) return null;
   return {
-    capabilities: capabilityFacts(facts),
-    contextLimit: facts.contextLimit,
-    maxTokens: facts.maxTokens,
+    capabilities: official?.capabilities ?? capabilityFacts(facts!),
+    contextLimit: official?.contextLimit ?? facts?.contextLimit ?? null,
+    maxTokens: official?.maxTokens ?? facts?.maxTokens ?? null,
+    reasoning: official?.reasoning ?? false,
+    thinkingLevels: official?.thinkingLevels ?? [],
+    thinkingLevelMap: official?.thinkingLevelMap ?? null,
   };
 }

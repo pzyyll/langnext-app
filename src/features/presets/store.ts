@@ -1,14 +1,13 @@
 import { computed, signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
-import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
+import { documentTranslationAvailable } from "../../integrations/document-translation";
+import { runConfigurationWrite } from "../../framework/configuration-access";
 import { createLogger } from "../../services/log";
 import { googleCloudUsageStorageKey } from "./google-cloud-usage";
-import { readAvailableModelChoices } from "./model-choices";
-import { isTemperature } from "./temperature";
+import { readAvailableModelChoices, resolveModelThinkingLevels } from "./model-choices";
+import { isValidStoredPreset, parsePresetEnvelope, PRESETS_STORAGE_KEY } from "./persistence";
 import {
   PresetsStoreError,
-  type DeepLPresetEngine,
-  type GoogleCloudPresetEngine,
   type SavePresetInput,
   type ModelChoiceId,
   type PresetsStorage,
@@ -16,9 +15,16 @@ import {
   type PresetsStoreStatus,
   type TranslationPreset,
 } from "./types";
-import { validatePresetForSave, type ValidatedPresetPayload } from "./validation";
+import {
+  validatePresetForSave,
+  type ThinkingLevelLookup,
+  type ValidatedPresetPayload,
+} from "./validation";
 
-export const PRESETS_STORAGE_KEY = "presets.v1.items";
+export { PRESETS_STORAGE_KEY };
+
+type CredentialEngineKind = "deepl" | "google-cloud";
+
 export const DEEPL_CREDENTIAL_KEY_PREFIX = "presets.v1.deeplKeys.";
 export const DEEPLX_TOKEN_KEY_PREFIX = "presets.v1.deeplxTokens.";
 export const GOOGLE_CLOUD_CREDENTIAL_KEY_PREFIX = "presets.v1.googleCloudKeys.";
@@ -40,108 +46,44 @@ export function deeplxTokenStorageKey(ref: string): string {
   return `${DEEPLX_TOKEN_KEY_PREFIX}${ref}`;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isValidAiEngine(engine: Record<string, unknown>): boolean {
-  if (engine.kind !== "ai") return false;
-  if (!Array.isArray(engine.modelIds) || engine.modelIds.length === 0) return false;
-  if (engine.modelIds.some((id) => typeof id !== "string" || id.trim().length === 0)) return false;
-
-  if (
-    engine.temperature !== null &&
-    (typeof engine.temperature !== "number" || !isTemperature(engine.temperature))
-  ) {
-    return false;
-  }
-  if (
-    engine.maxOutputTokens !== null &&
-    (typeof engine.maxOutputTokens !== "number" ||
-      !Number.isSafeInteger(engine.maxOutputTokens) ||
-      engine.maxOutputTokens <= 0)
-  ) {
-    return false;
-  }
-  if (typeof engine.disableReasoning !== "boolean") return false;
-
-  if (!Array.isArray(engine.templates) || engine.templates.length === 0) return false;
-  const tplIds = new Set<string>();
-  for (const tpl of engine.templates) {
-    if (!isPlainObject(tpl)) return false;
-    if (typeof tpl.id !== "string" || tpl.id.trim().length === 0) return false;
-    if (tplIds.has(tpl.id)) return false;
-    if (typeof tpl.name !== "string" || tpl.name.trim().length === 0) return false;
-    if (typeof tpl.systemTemplate !== "string" || typeof tpl.userTemplate !== "string") {
-      return false;
-    }
-    tplIds.add(tpl.id);
-  }
-  if (typeof engine.defaultTemplateId !== "string" || !tplIds.has(engine.defaultTemplateId)) {
-    return false;
-  }
-  return true;
-}
-
-type CredentialEngineKind = "deepl" | "google-cloud";
-
-function isValidCredentialEngine(
-  engine: Record<string, unknown>,
-  kind: CredentialEngineKind,
+/** Whether one preset is enabled and configured for provider-native document upload. */
+export function supportsNativeDocumentTranslation(
+  preset: TranslationPreset,
+  available = documentTranslationAvailable(),
 ): boolean {
   return (
-    engine.kind === kind &&
-    typeof engine.credentialRef === "string" &&
-    engine.credentialRef.trim().length > 0
+    available &&
+    preset.enabled &&
+    preset.engine.kind === "deepl" &&
+    preset.engine.documentTranslationEnabled === true &&
+    preset.engine.credentialRef !== null &&
+    preset.engine.credentialRef.trim().length > 0
   );
 }
 
-function isValidStoredPreset(value: unknown): value is TranslationPreset {
-  if (!isPlainObject(value)) return false;
-  if (typeof value.id !== "string" || value.id.trim().length === 0) return false;
-  if (typeof value.name !== "string" || value.name.trim().length === 0) return false;
-  if (typeof value.enabled !== "boolean") return false;
-  if (typeof value.createdAt !== "string" || typeof value.updatedAt !== "string") return false;
-  if (!isPlainObject(value.engine)) return false;
-  if (value.engine.kind === "ai") return isValidAiEngine(value.engine);
-  if (value.engine.kind === "deepl") return isValidCredentialEngine(value.engine, "deepl");
-  if (value.engine.kind === "deeplx") {
-    if (typeof value.engine.endpointUrl !== "string") return false;
-    if (normalizeDeepLXEndpoint(value.engine.endpointUrl) === null) return false;
-    const ref = value.engine.credentialRef;
-    return ref === null || (typeof ref === "string" && ref.trim().length > 0);
-  }
-  if (value.engine.kind === "google-cloud") {
-    return isValidCredentialEngine(value.engine, "google-cloud");
-  }
-  // Google Web stores no configuration: the engine tag is the whole record.
-  if (value.engine.kind === "google-web") return true;
-  return false;
+/**
+ * Enabled DeepL presets the user opted into document translation.
+ * A missing flag is off. This does not read the key or contact the network.
+ */
+export function eligibleDocumentTranslationPresets(
+  records: readonly TranslationPreset[],
+  available = documentTranslationAvailable(),
+): TranslationPreset[] {
+  if (!available) return [];
+  return records.filter((preset) => supportsNativeDocumentTranslation(preset, true));
 }
 
 function parseStoredPresets(raw: string): unknown[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new PresetsStoreError("storage_malformed", t("presets.error.storageMalformed"), {
-      cause: error,
-    });
-  }
-  if (!isPlainObject(parsed)) {
-    throw new PresetsStoreError("storage_malformed", t("presets.error.storageMalformed"));
-  }
-  if (typeof parsed.version !== "number") {
-    throw new PresetsStoreError("storage_malformed", t("presets.error.storageMalformed"));
-  }
-  if (parsed.version !== 1) {
+  const parsed = parsePresetEnvelope(raw);
+  if (!parsed.ok) {
     throw new PresetsStoreError(
-      "storage_unsupported_version",
-      t("presets.error.storageUnsupportedVersion"),
+      parsed.code === "unsupported_version" ? "storage_unsupported_version" : "storage_malformed",
+      t(
+        parsed.code === "unsupported_version"
+          ? "presets.error.storageUnsupportedVersion"
+          : "presets.error.storageMalformed",
+      ),
     );
-  }
-  if (!Array.isArray(parsed.items)) {
-    throw new PresetsStoreError("storage_malformed", t("presets.error.storageMalformed"));
   }
   return parsed.items;
 }
@@ -166,15 +108,6 @@ async function writePresets(storage: PresetsStorage, items: unknown[]): Promise<
 /** Storage key for one engine's credential, addressed by its non-secret reference. */
 function credentialStorageKey(kind: CredentialEngineKind, ref: string): string {
   return kind === "deepl" ? deepLCredentialStorageKey(ref) : googleCloudCredentialStorageKey(ref);
-}
-
-function credentialEngine(
-  kind: CredentialEngineKind,
-  credentialRef: string,
-): DeepLPresetEngine | GoogleCloudPresetEngine {
-  return kind === "deepl"
-    ? { kind: "deepl", credentialRef }
-    : { kind: "google-cloud", credentialRef };
 }
 
 /** Removes a deleted preset's monthly usage; it is a local counter, not preset data. */
@@ -215,6 +148,7 @@ async function removeSecretQuietly(
 export function createPresetsStore(
   storage: PresetsStorage,
   readModelChoices: () => readonly ModelChoiceId[],
+  readThinkingLevels?: ThinkingLevelLookup,
 ): PresetsStore {
   // Keep skipped entries in storage even when the user changes a readable preset.
   const itemsSignal = signal<unknown[]>([]);
@@ -240,7 +174,9 @@ export function createPresetsStore(
   const saveCredentialPreset = async (
     existing: TranslationPreset | null,
     meta: Pick<ValidatedPresetPayload, "name" | "enabled">,
-    engine: { kind: CredentialEngineKind; apiKey: string | null },
+    engine:
+      | { kind: "deepl"; apiKey: string | null; documentTranslationEnabled: boolean }
+      | { kind: "google-cloud"; apiKey: string | null },
     now: string,
   ): Promise<TranslationPreset> => {
     const previousRef =
@@ -259,7 +195,12 @@ export function createPresetsStore(
       }
       wroteSecret = true;
     }
-    if (nextRef === null) {
+    const keepsMissingReference =
+      engine.apiKey === null &&
+      existing !== null &&
+      existing.engine.kind === engine.kind &&
+      existing.engine.credentialRef === null;
+    if (nextRef === null && !keepsMissingReference) {
       throw engine.kind === "deepl"
         ? new PresetsStoreError("deepl_key_required", t("presets.error.deeplKeyRequired"), {
             field: "deeplKey",
@@ -277,14 +218,21 @@ export function createPresetsStore(
       enabled: meta.enabled,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
-      engine: credentialEngine(engine.kind, nextRef),
+      engine:
+        engine.kind === "deepl"
+          ? {
+              kind: "deepl",
+              credentialRef: nextRef,
+              documentTranslationEnabled: engine.documentTranslationEnabled,
+            }
+          : { kind: "google-cloud", credentialRef: nextRef },
     };
     const next = replaceItems(existing, record);
 
     try {
       await writePresets(storage, next);
     } catch (error) {
-      if (wroteSecret) await removeSecretQuietly(storage, engine.kind, nextRef);
+      if (wroteSecret && nextRef !== null) await removeSecretQuietly(storage, engine.kind, nextRef);
       throw error;
     }
     itemsSignal.set(next);
@@ -369,6 +317,7 @@ export function createPresetsStore(
   ): Promise<string | null> => {
     const record = records().find((item) => item.id === presetId);
     if (!record || record.engine.kind !== kind) return null;
+    if (record.engine.credentialRef === null) return null;
     let raw: string | null;
     try {
       raw = await storage.getItem(credentialStorageKey(kind, record.engine.credentialRef));
@@ -441,35 +390,37 @@ export function createPresetsStore(
         input.engine?.kind === "ai"
           ? new Set(readModelChoices().map((choice) => choice.id))
           : new Set<string>();
-      const validated = validatePresetForSave(input, availableIds, existing);
+      const validated = validatePresetForSave(input, availableIds, existing, readThinkingLevels);
       const now = new Date().toISOString();
 
       mutatingSignal.set(true);
       try {
-        if (validated.engine.kind === "deeplx") {
-          return await saveDeepLXPreset(existing, validated, validated.engine, now);
-        }
+        return await runConfigurationWrite("presets", async () => {
+          if (validated.engine.kind === "deeplx") {
+            return await saveDeepLXPreset(existing, validated, validated.engine, now);
+          }
 
-        if (validated.engine.kind === "deepl" || validated.engine.kind === "google-cloud") {
-          return await saveCredentialPreset(existing, validated, validated.engine, now);
-        }
+          if (validated.engine.kind === "deepl" || validated.engine.kind === "google-cloud") {
+            return await saveCredentialPreset(existing, validated, validated.engine, now);
+          }
 
-        const engine =
-          validated.engine.kind === "ai"
-            ? validated.engine.engine
-            : ({ kind: "google-web" } as const);
-        const record: TranslationPreset = {
-          id: existing?.id ?? crypto.randomUUID(),
-          name: validated.name,
-          enabled: validated.enabled,
-          createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-          engine,
-        };
-        const next = replaceItems(existing, record);
-        await writePresets(storage, next);
-        itemsSignal.set(next);
-        return record;
+          const engine =
+            validated.engine.kind === "ai"
+              ? validated.engine.engine
+              : ({ kind: "google-web" } as const);
+          const record: TranslationPreset = {
+            id: existing?.id ?? crypto.randomUUID(),
+            name: validated.name,
+            enabled: validated.enabled,
+            createdAt: existing?.createdAt ?? now,
+            updatedAt: now,
+            engine,
+          };
+          const next = replaceItems(existing, record);
+          await writePresets(storage, next);
+          itemsSignal.set(next);
+          return record;
+        });
       } finally {
         mutatingSignal.set(false);
       }
@@ -500,9 +451,40 @@ export function createPresetsStore(
 
       mutatingSignal.set(true);
       try {
-        await writePresets(storage, next);
-        itemsSignal.set(next);
-        return record;
+        return await runConfigurationWrite("presets", async () => {
+          await writePresets(storage, next);
+          itemsSignal.set(next);
+          return record;
+        });
+      } finally {
+        mutatingSignal.set(false);
+      }
+    },
+    setEnabled: async (id: string, enabled: boolean) => {
+      assertReadyForMutation();
+
+      const existing = records().find((item) => item.id === id);
+      if (!existing) {
+        throw new PresetsStoreError("not_found", t("presets.error.notFound"));
+      }
+      if (existing.enabled === enabled) {
+        return existing;
+      }
+
+      const record: TranslationPreset = {
+        ...existing,
+        enabled,
+        updatedAt: new Date().toISOString(),
+      };
+      const next = replaceItems(existing, record);
+
+      mutatingSignal.set(true);
+      try {
+        return await runConfigurationWrite("presets", async () => {
+          await writePresets(storage, next);
+          itemsSignal.set(next);
+          return record;
+        });
       } finally {
         mutatingSignal.set(false);
       }
@@ -518,17 +500,25 @@ export function createPresetsStore(
 
       mutatingSignal.set(true);
       try {
-        await writePresets(storage, next);
-        itemsSignal.set(next);
-        if (existing.engine.kind === "deepl" || existing.engine.kind === "google-cloud") {
-          await removeSecretQuietly(storage, existing.engine.kind, existing.engine.credentialRef);
-        }
-        if (existing.engine.kind === "deeplx" && existing.engine.credentialRef !== null) {
-          await removeDeepLXTokenQuietly(storage, existing.engine.credentialRef);
-        }
-        if (existing.engine.kind === "google-cloud") {
-          await removeUsageQuietly(storage, existing.id);
-        }
+        return await runConfigurationWrite("presets", async () => {
+          await writePresets(storage, next);
+          itemsSignal.set(next);
+          if (existing.engine.kind === "deepl" || existing.engine.kind === "google-cloud") {
+            if (existing.engine.credentialRef !== null) {
+              await removeSecretQuietly(
+                storage,
+                existing.engine.kind,
+                existing.engine.credentialRef,
+              );
+            }
+          }
+          if (existing.engine.kind === "deeplx" && existing.engine.credentialRef !== null) {
+            await removeDeepLXTokenQuietly(storage, existing.engine.credentialRef);
+          }
+          if (existing.engine.kind === "google-cloud") {
+            await removeUsageQuietly(storage, existing.id);
+          }
+        });
       } finally {
         mutatingSignal.set(false);
       }
@@ -539,4 +529,8 @@ export function createPresetsStore(
   };
 }
 
-export const presetsStore = createPresetsStore(Storage, readAvailableModelChoices);
+export const presetsStore = createPresetsStore(
+  Storage,
+  readAvailableModelChoices,
+  resolveModelThinkingLevels,
+);

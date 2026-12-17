@@ -1,15 +1,16 @@
+import type { Api } from "@earendil-works/pi-ai";
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
 import type {
-  CapabilityOverrides,
+  CapabilityFlags,
   DiscoveredRemoteModel,
   ModelFacts,
   ProviderModel,
   SyncModelsResult,
 } from "../../modules/ai/contracts/model";
-import type { ProtocolId } from "../../modules/ai/contracts/protocol";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
+import type { ThinkingLevelMap } from "../../modules/ai/runtime/thinking-levels";
 import { isInsecureHttpConfirmed, resolveConfirmedInsecureUrl } from "./connection";
 import {
   applyModelConfigUpdate,
@@ -21,7 +22,7 @@ import type { PersistedDraftScopes } from "./types";
 export interface AddModelDraftInput {
   modelKey: string;
   displayNameOverride: string | null;
-  apiTypeOverride: ProtocolId | null;
+  apiOverride: Api | null;
   enabled: boolean;
   /** Catalog capability and token facts when the model is known to models.dev. */
   facts?: ModelFacts | null;
@@ -30,10 +31,12 @@ export interface AddModelDraftInput {
 export interface UpdateModelDraftInput {
   id: string;
   displayNameOverride: string | null;
-  apiTypeOverride: ProtocolId | null;
-  capabilitiesOverride: CapabilityOverrides | null;
+  apiOverride: Api | null;
+  capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;
+  thinkingLevelsCustomized?: boolean;
+  customThinkingLevelMap?: ThinkingLevelMap | null;
 }
 
 /** Page-owned transient state for creating a new provider channel before first save. */
@@ -42,8 +45,8 @@ export interface ChannelDraft {
   readonly presetId: ProviderTypeId;
   displayName: () => string;
   setDisplayName: (value: string) => void;
-  adapterId: () => ProtocolId;
-  setAdapterId: (value: ProtocolId) => void;
+  defaultApi: () => Api;
+  setDefaultApi: (value: Api) => void;
   baseUrl: () => string;
   setBaseUrl: (value: string) => void;
   credential: () => string;
@@ -56,10 +59,7 @@ export interface ChannelDraft {
   modelsLastSyncedAt: () => string | null;
   modelsLastSyncError: () => string | null;
   setSyncError: (message: string | null) => void;
-  applyDiscoveredModels: (
-    discovered: DiscoveredRemoteModel[],
-    sourceAdapterId: ProtocolId,
-  ) => SyncModelsResult;
+  applyDiscoveredModels: (discovered: DiscoveredRemoteModel[]) => SyncModelsResult;
   addManualModel: (input: AddModelDraftInput) => ProviderModel;
   updateModel: (input: UpdateModelDraftInput) => ProviderModel;
   setModelEnabled: (modelId: string, enabled: boolean) => void;
@@ -81,7 +81,7 @@ export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
     models: false,
   });
   const displayName = signal(t(provider.labelKey));
-  const adapterId = signal<ProtocolId>(provider.defaultProtocolId);
+  const defaultApi = signal<Api>(provider.defaultApi);
   const baseUrl = signal(provider.defaultBaseUrl ?? "");
   const credential = signal("");
   const confirmedInsecureUrl = signal<string | null>(null);
@@ -95,8 +95,8 @@ export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
     presetId,
     displayName: () => displayName(),
     setDisplayName: (value) => displayName.set(value),
-    adapterId: () => adapterId(),
-    setAdapterId: (value) => adapterId.set(value),
+    defaultApi: () => defaultApi(),
+    setDefaultApi: (value) => defaultApi.set(value),
     baseUrl: () => baseUrl(),
     setBaseUrl: (value) => {
       baseUrl.set(value);
@@ -124,7 +124,7 @@ export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
       if (disposed) return;
       modelsLastSyncError.set(message);
     },
-    applyDiscoveredModels: (discovered, sourceAdapterId) => {
+    applyDiscoveredModels: (discovered) => {
       if (disposed) {
         return { discoveredCount: 0, addedCount: 0, updatedCount: 0, missingCount: 0 };
       }
@@ -132,8 +132,8 @@ export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
       const result = mergeDiscoveredCatalog({
         existingChannelModels: models(),
         providerId: id,
-        sourceAdapterId,
         discovered,
+        modelApiInitialization: provider.modelApiInitialization,
         timestamp,
       });
       models.set(result.models);
@@ -147,10 +147,9 @@ export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
         {
           providerId: id,
           presetId,
-          defaultAdapterId: adapterId(),
           modelKey: input.modelKey,
           displayNameOverride: input.displayNameOverride,
-          apiTypeOverride: input.apiTypeOverride,
+          apiOverride: input.apiOverride,
           enabled: input.enabled,
           facts: input.facts ?? null,
         },
@@ -166,10 +165,12 @@ export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
           id: input.id,
           presetId,
           displayNameOverride: input.displayNameOverride,
-          apiTypeOverride: input.apiTypeOverride,
-          capabilitiesOverride: input.capabilitiesOverride,
+          apiOverride: input.apiOverride,
+          capabilities: input.capabilities,
           contextLimit: input.contextLimit,
           maxTokens: input.maxTokens,
+          thinkingLevelsCustomized: input.thinkingLevelsCustomized,
+          customThinkingLevelMap: input.customThinkingLevelMap,
         },
         new Date().toISOString(),
       );

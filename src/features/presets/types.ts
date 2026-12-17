@@ -1,66 +1,22 @@
-export interface PromptTemplate {
-  id: string;
-  name: string;
-  systemTemplate: string;
-  userTemplate: string;
-}
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { PromptTemplate, TranslationPreset } from "../../modules/translation/types";
 
-export interface AiPresetEngine {
-  kind: "ai";
-  modelIds: string[];
-  temperature: number | null;
-  maxOutputTokens: number | null;
-  /** Asks the models to skip reasoning, so translation starts and finishes sooner. */
-  disableReasoning: boolean;
-  templates: PromptTemplate[];
-  defaultTemplateId: string;
-}
-
-/** DeepL engine: stores only a storage reference; the API key never lives in preset JSON. */
-export interface DeepLPresetEngine {
-  kind: "deepl";
-  credentialRef: string;
-}
-
-export interface DeepLXPresetEngine {
-  kind: "deeplx";
-  endpointUrl: string;
-  credentialRef: string | null;
-}
-
-/** Google Cloud Translation engine: stores only a storage reference; the API key never lives in preset JSON. */
-export interface GoogleCloudPresetEngine {
-  kind: "google-cloud";
-  credentialRef: string;
-}
-
-/** Google Web engine: the free undocumented endpoint needs no stored configuration. */
-export interface GoogleWebPresetEngine {
-  kind: "google-web";
-}
-
-export type PresetEngine =
-  | AiPresetEngine
-  | DeepLPresetEngine
-  | DeepLXPresetEngine
-  | GoogleCloudPresetEngine
-  | GoogleWebPresetEngine;
-
-export interface TranslationPreset {
-  id: string;
-  name: string;
-  enabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-  engine: PresetEngine;
-}
+export type {
+  AiPresetEngine,
+  DeepLPresetEngine,
+  DeepLXPresetEngine,
+  GoogleCloudPresetEngine,
+  GoogleWebPresetEngine,
+  PresetEngine,
+  PromptTemplate,
+  TranslationPreset,
+} from "../../modules/translation/types";
 
 export interface SaveAiPresetEngineInput {
   kind: "ai";
   modelIds: readonly string[];
-  temperature: number | string | null;
-  maxOutputTokens: number | string | null;
-  disableReasoning: boolean;
+  /** Sparse per-model thinking level selection; omit or leave empty for Default everywhere. */
+  thinkingLevelsByModelId?: Readonly<Record<string, ModelThinkingLevel>>;
   templates: readonly PromptTemplate[];
   defaultTemplateId: string;
 }
@@ -69,6 +25,8 @@ export interface SaveDeepLPresetEngineInput {
   kind: "deepl";
   /** New or replacement key; a blank value on an edit keeps the stored key. */
   apiKey?: string | null;
+  /** Omitted on an edit keeps the stored choice. A new preset defaults to off. */
+  documentTranslationEnabled?: boolean;
 }
 
 export interface SaveDeepLXPresetEngineInput {
@@ -133,8 +91,6 @@ export type PresetErrorKey =
   | "primary_model_required"
   | "model_unavailable"
   | "model_duplicate"
-  | "temperature_invalid"
-  | "max_output_tokens_invalid"
   | "templates_required"
   | "template_id_invalid"
   | "template_id_duplicate"
@@ -153,8 +109,6 @@ export type PresetValidationField =
   | "googleCloudKey"
   | "primaryModel"
   | "fallbackModel"
-  | "temperature"
-  | "maxOutputTokens"
   | "templates"
   | "templateName"
   | "systemTemplate"
@@ -205,6 +159,7 @@ export interface PresetsStore {
   status(): PresetsStoreStatus;
   mutating(): boolean;
   save(input: SavePresetInput): Promise<TranslationPreset>;
+  setEnabled(id: string, enabled: boolean): Promise<TranslationPreset>;
   rename(id: string, name: string): Promise<TranslationPreset>;
   remove(id: string): Promise<void>;
   /** Reads a DeepL preset's stored key; returns null for other engines or a missing key. */

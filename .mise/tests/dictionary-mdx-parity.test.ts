@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
-const APP = "../../src/features/quick-translate/__tests__/dictionary-mdx-parity-app.tsx";
-const STYLE_APP = "../../src/features/quick-translate/__tests__/dictionary-mdx-style-app.tsx";
+const APP = "../../tests/features/quick-translate/__tests__/dictionary-mdx-parity-app.tsx";
+const STYLE_APP = "../../tests/features/quick-translate/__tests__/dictionary-mdx-style-app.tsx";
 
 async function openEntry(entry: string) {
   const app = await open(APP, {
@@ -93,7 +93,7 @@ test("entry-style: CSS paths may reach but not cross the dictionary root", async
 for (const theme of ["light", "dark"]) {
   test(`entry-style: the inline budget reports dropped local assets in ${theme}`, async () => {
     const app = await open(
-      "../../src/features/quick-translate/__tests__/dictionary-inline-budget-app.tsx",
+      "../../tests/features/quick-translate/__tests__/dictionary-inline-budget-app.tsx",
       {
         width: 900,
         height: 640,
@@ -167,7 +167,7 @@ test("dictionary-resource-origin-isolation: WebView2 decodes a large image in a 
 });
 
 function openAudioEntry(term: string) {
-  return open("../../src/features/quick-translate/__tests__/dictionary-long-audio-app.tsx", {
+  return open("../../tests/features/quick-translate/__tests__/dictionary-long-audio-app.tsx", {
     width: 900,
     height: 640,
     platform: "windows",
@@ -276,7 +276,7 @@ for (const [term, reason] of [
 }
 
 function openMediaEntry(term: string) {
-  return open("../../src/features/quick-translate/__tests__/dictionary-inline-media-app.tsx", {
+  return open("../../tests/features/quick-translate/__tests__/dictionary-inline-media-app.tsx", {
     width: 900,
     height: 640,
     platform: "windows",

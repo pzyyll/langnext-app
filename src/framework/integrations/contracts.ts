@@ -1,14 +1,21 @@
 import type { ImageAsset, JSX } from "nsh";
+import type { Api, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { TranslationKey } from "nsh/i18n";
-import type { StructuredOutputRequest } from "../../modules/ai/contracts/json-schema";
 import type { FetchLike } from "../../services/http";
 import type { Logger } from "../../services/log";
+import type { ModelFacts } from "../../modules/ai/contracts/model";
 
-/** The four definition axes the app assembles at startup. */
-export type IntegrationAxis = "protocol" | "provider" | "provider-presentation" | "capability";
+/** The three definition axes the app assembles at startup. */
+export type IntegrationAxis = "provider" | "provider-presentation" | "capability";
 
 /** Capability domains that render through one shared settings host. */
-export type CapabilityId = "tts" | "ocr" | "detect" | "dictionary";
+export type CapabilityId =
+  | "tts"
+  | "ocr"
+  | "detect"
+  | "dictionary"
+  | "wordbook"
+  | "document-translation";
 
 export type ModelPurpose = "text" | "image";
 
@@ -44,6 +51,37 @@ export interface ChannelBinding<C = unknown> {
   credentialRef: string | null;
 }
 
+/** What a channel's own saved record reported when it could not be used. */
+export interface ChannelStoreError {
+  key: string;
+  message: string;
+}
+
+/** What an editor host needs from the store behind one destination. */
+export interface ChannelBindingHost {
+  binding(id: string): ChannelBinding | null;
+  save(id: string, config: unknown, credential: CredentialInput): Promise<Result>;
+  readCredential(ref: string | null): Promise<CredentialRecord | null>;
+}
+
+/**
+ * A destination's own saved record, for a channel that keeps its storage
+ * outside a capability collection. The host reads bindings and hands drafts
+ * back without parsing the record itself.
+ */
+export interface ChannelBindingStore<C = unknown> {
+  /** The saved binding, or null when nothing is saved; it never contacts the destination. */
+  load(): Promise<ChannelBinding<C> | null>;
+  /** Writes a draft the host holds, with the credential change it collected. */
+  save(config: C, credential: CredentialInput): Promise<Result>;
+  /** Turns the saved destination on or off. */
+  setEnabled(enabled: boolean): Promise<Result>;
+  /** The credential record the saved binding references, or null when it is absent or unreadable. */
+  readCredential(ref: string | null): Promise<CredentialRecord | null>;
+  /** What the last load reported, such as an unreadable credential. */
+  loadError(): ChannelStoreError | null;
+}
+
 /** One saved model the host offers to a channel's Settings component. */
 export interface ModelChoiceOption {
   id: string;
@@ -53,15 +91,21 @@ export interface ModelChoiceOption {
 }
 
 export type ModelBindingStatus =
-  | { ok: true; label: string }
-  | { ok: false; reason: string; label?: string };
+  | { ok: true; label: string; providerTypeId?: string }
+  | { ok: false; reason: string; label?: string; providerTypeId?: string };
+
+export interface ModelThinkingLevelStatus {
+  known: boolean;
+  levels: readonly ModelThinkingLevel[];
+}
 
 /** The protocol route plus transient credential a model call runs with. */
 export interface ModelConnectionRoute {
   providerTypeId: string;
-  protocolId: string;
+  api: Api;
   baseUrl: string | null;
   credential: string | null;
+  facts?: ModelFacts;
 }
 
 export type ResolvedModelRoute =
@@ -70,6 +114,7 @@ export type ResolvedModelRoute =
       modelId: string;
       modelKey: string;
       maxTokens?: number | null;
+      facts?: ModelFacts;
       connection: ModelConnectionRoute;
     }
   | { ok: false; reason: string };
@@ -79,8 +124,8 @@ export interface HostTextRequest {
   system: string;
   user: string;
   maxOutputTokens?: number | null;
-  disableReasoning?: boolean;
-  structuredOutput?: StructuredOutputRequest;
+  /** Selected level for this request; omitted means the provider default. */
+  thinkingLevel?: ModelThinkingLevel;
 }
 
 export interface HostImageRequest {
@@ -88,6 +133,8 @@ export interface HostImageRequest {
   system: string;
   user: string;
   maxOutputTokens?: number | null;
+  /** Selected level for this request; omitted means the provider default. */
+  thinkingLevel?: ModelThinkingLevel;
   image: { mimeType: "image/png"; base64: string };
 }
 
@@ -142,6 +189,7 @@ export interface ChannelSettingsHost {
   onActionControlChange?: (control: ChannelActionControl | null) => void;
   modelChoices?: () => readonly ModelChoiceOption[];
   resolveModelBinding?: (modelId: string, purpose: ModelPurpose) => ModelBindingStatus;
+  resolveModelThinkingLevels?: (modelId: string) => ModelThinkingLevelStatus;
   onManageModels?: () => void;
   onDialogOpenChange: (open: boolean) => void;
   readSavedCredential(): Promise<CredentialRecord | null>;
@@ -178,6 +226,7 @@ export interface ChannelSaveDraft<C = unknown> {
   /** Whether the saved credential record can be read; false when there is no saved reference. */
   credentialReadable: boolean;
   resolveModelBinding?: (modelId: string, purpose: ModelPurpose) => ModelBindingStatus;
+  resolveModelThinkingLevels?: (modelId: string) => ModelThinkingLevelStatus;
 }
 
 export interface HostServices {
@@ -217,6 +266,8 @@ export interface CapabilityChannelDefinition<
   credential: readonly CredentialField[] | null;
   /** Existing recovery message for an unreadable saved credential; the host renders it once. */
   credentialUnreadableKey?: TranslationKey;
+  /** Present when the destination keeps its own record instead of a capability collection. */
+  bindingStore?: ChannelBindingStore<C>;
   describe(binding: ChannelBinding<C>, host?: ChannelDescribeHost): string;
   signature?(binding: ChannelBinding<C>): string;
   validate?(draft: {
@@ -226,6 +277,8 @@ export interface CapabilityChannelDefinition<
   }): ValidationResult;
   /** Whether the current draft may be submitted; the host disables Save and guards the write. */
   saveAvailable?(draft: ChannelSaveDraft<C>): boolean;
+  /** Cleans or normalizes a drafted config before persistence. */
+  sanitizeForSave?(draft: ChannelSaveDraft<C>): C;
   prepare?(binding: ChannelBinding<C>, input: In): PrepareResult<In>;
   readiness(binding: ChannelBinding<C>, host: HostServices): Promise<Readiness>;
   execute(binding: ChannelBinding<C>, input: In, host: HostServices): Promise<Out>;

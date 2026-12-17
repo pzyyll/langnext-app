@@ -9,13 +9,31 @@ export type CardAnkiState =
   | { status: "added" }
   | { status: "error"; message: string };
 
-export function AnkiAddButton(props: { testID: string; anki: CardAnkiState; onPress: () => void }) {
+function addLabel(destination: string | null | undefined): string {
+  return destination
+    ? t("quickTranslate.addToDestination", { destination })
+    : t("quickTranslate.ankiAdd");
+}
+
+function addedLabel(destination: string | null | undefined): string {
+  return destination
+    ? t("quickTranslate.addedToDestination", { destination })
+    : t("quickTranslate.ankiAdded");
+}
+
+/** The collection control names the selected destination rather than assuming Anki. */
+export function AnkiAddButton(props: {
+  testID: string;
+  anki: CardAnkiState;
+  destination?: string | null;
+  onPress: () => void;
+}) {
   const tooltip = () =>
     props.anki.status === "added"
-      ? t("quickTranslate.ankiAdded")
+      ? addedLabel(props.destination)
       : props.anki.status === "adding"
         ? t("quickTranslate.ankiAdding")
-        : t("quickTranslate.ankiAdd");
+        : addLabel(props.destination);
 
   return (
     <Button
@@ -35,10 +53,15 @@ export function AnkiAddButton(props: { testID: string; anki: CardAnkiState; onPr
   );
 }
 
-export function AnkiStatusText(props: { testID: string; anki: CardAnkiState; class?: string }) {
+export function AnkiStatusText(props: {
+  testID: string;
+  anki: CardAnkiState;
+  destination?: string | null;
+  class?: string;
+}) {
   const message = () => {
     if (props.anki.status === "adding") return t("quickTranslate.ankiAdding");
-    if (props.anki.status === "added") return t("quickTranslate.ankiAdded");
+    if (props.anki.status === "added") return addedLabel(props.destination);
     if (props.anki.status === "error") return props.anki.message;
     return "";
   };

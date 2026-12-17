@@ -7,8 +7,10 @@ import {
   describeAiModelChain,
   isAiModelChainSavable,
   modelMaxOutputTokensOption,
+  modelThinkingLevelOption,
   probeAiModelChain,
   runAiModelChain,
+  sanitizeAiModelChainForSave,
   validateAiModelChain,
   type AiModelChainConfig,
   type AiModelRoute,
@@ -55,6 +57,8 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
   validate: ({ config }) => validateAiModelChain(config, "settings.dictionary.error.modelIdBlank"),
   saveAvailable: ({ config, resolveModelBinding }) =>
     isAiModelChainSavable(config, resolveModelBinding, "text"),
+  sanitizeForSave: ({ config, resolveModelThinkingLevels }) =>
+    sanitizeAiModelChainForSave(config, resolveModelThinkingLevels),
   readiness: async (binding, host) => {
     const modelIds = aiModelChainIds(binding.config);
     if (modelIds.length === 0) return { ready: false, reason: "failed" };
@@ -78,7 +82,7 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
             system: prompt.system,
             user: prompt.user,
             ...modelMaxOutputTokensOption(route.maxTokens),
-            disableReasoning: true,
+            ...modelThinkingLevelOption(route.thinkingLevel),
           },
           input,
           host,
@@ -112,7 +116,7 @@ async function runDictionaryRequest(
 
   const routeMeta = {
     provider: route.connection.providerTypeId,
-    protocol: route.connection.protocolId,
+    protocol: route.connection.api,
     model: route.modelKey,
     reason: parsed.reason,
   };
@@ -136,13 +140,13 @@ function AiDictionarySettings(props: ChannelSettingsProps<AiDictionaryConfig>) {
       </Text>
       <AiModelChannelSettings
         testIDPrefix="settings-dictionary"
-        primaryLabel={t("settings.dictionary.model")}
         purpose="text"
         emptyCatalogLabel={t("presets.model.noEligible")}
         modelIds={props.binding.config.modelIds}
+        thinkingLevelsByModelId={props.binding.config.thinkingLevelsByModelId}
         host={props.host}
         disabled={props.disabled}
-        onChange={(modelIds) => props.onChange({ modelIds })}
+        onChange={props.onChange}
       />
     </View>
   );

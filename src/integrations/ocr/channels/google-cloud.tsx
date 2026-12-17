@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import googleCloudIcon from "../../../../assets/icons/google-cloud.svg";
-import { Input } from "../../../components/ui/input";
+import { CredentialInput } from "../../../components/ui/credential-input";
 import type {
   CapabilityChannelDefinition,
   ChannelSettingsProps,
@@ -29,11 +29,13 @@ function OcrGoogleCloudSettings(props: ChannelSettingsProps<OcrGoogleCloudConfig
   return (
     <View class="gap-3">
       <FormField label={t("settings.ocr.apiKey")}>
-        <Input
+        <CredentialInput
           testID="settings-ocr-google-api-key"
+          toggleTestID="settings-ocr-google-api-key-toggle"
           value={props.credentialDraft.apiKey ?? ""}
-          placeholder={canKeepKey() ? t("settings.ocr.savedKeys") : undefined}
-          masked={true}
+          hasSavedValue={canKeepKey()}
+          revealKey={props.binding.credentialRef ?? ""}
+          readSavedValue={async () => (await props.host.readSavedCredential())?.apiKey ?? null}
           disabled={props.disabled}
           accessibilityLabel={t("settings.ocr.apiKey")}
           onChange={(value) => props.onCredentialChange("apiKey", value)}

@@ -1,6 +1,7 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import { normalizeDeepLXEndpoint } from "../../modules/deeplx/endpoint";
-import { isTemperature, isTemperatureText } from "./temperature";
+import { isModelThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
 import {
   PresetsStoreError,
   type AiPresetEngine,
@@ -10,48 +11,29 @@ import {
 } from "./types";
 
 const ALLOWED_TEMPLATE_VARS = new Set(["source_language", "target_language", "text"]);
-const INTEGER_PATTERN = /^\d+$/;
 
-function parseOptionalTemperature(raw: number | string | null): number | null {
-  if (raw === null || (typeof raw === "string" && raw.trim() === "")) return null;
-  if (typeof raw === "number" ? isTemperature(raw) : isTemperatureText(raw)) {
-    return Number(raw);
-  }
-  throw new PresetsStoreError("temperature_invalid", t("presets.error.temperatureInvalid"), {
-    field: "temperature",
-  });
-}
+/** Returns a model's effective thinking levels, or null when they cannot be resolved. */
+export type ThinkingLevelLookup = (modelId: string) => readonly ModelThinkingLevel[] | null;
 
-function parseOptionalMaxOutputTokens(raw: number | string | null | undefined): number | null {
-  if (raw === null || raw === undefined) return null;
-  if (typeof raw === "number") {
-    if (!Number.isSafeInteger(raw) || raw <= 0) {
-      throw new PresetsStoreError(
-        "max_output_tokens_invalid",
-        t("presets.error.maxOutputTokensInvalid"),
-        { field: "maxOutputTokens" },
-      );
-    }
-    return raw;
+/**
+ * Reads the sparse per-model selection for save: only standard levels still offered by the
+ * bound model survive. Unknown models and removed levels fall back to Default.
+ */
+function parseThinkingLevelsByModelId(
+  raw: unknown,
+  modelIds: readonly string[],
+  resolveThinkingLevels: ThinkingLevelLookup | undefined,
+): Record<string, ModelThinkingLevel> | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const selected: Record<string, ModelThinkingLevel> = {};
+  for (const modelId of modelIds) {
+    const level = (raw as Record<string, unknown>)[modelId];
+    if (typeof level !== "string" || !isModelThinkingLevel(level)) continue;
+    const available = resolveThinkingLevels?.(modelId);
+    if (available !== null && available !== undefined && !available.includes(level)) continue;
+    selected[modelId] = level;
   }
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (!INTEGER_PATTERN.test(trimmed)) {
-    throw new PresetsStoreError(
-      "max_output_tokens_invalid",
-      t("presets.error.maxOutputTokensInvalid"),
-      { field: "maxOutputTokens" },
-    );
-  }
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new PresetsStoreError(
-      "max_output_tokens_invalid",
-      t("presets.error.maxOutputTokensInvalid"),
-      { field: "maxOutputTokens" },
-    );
-  }
-  return parsed;
+  return Object.keys(selected).length > 0 ? selected : undefined;
 }
 
 function validatePromptBody(
@@ -108,7 +90,7 @@ function validatePromptBody(
 /** A validated engine plus the plaintext key the store persists outside the preset record. */
 export type ValidatedPresetEngine =
   | { kind: "ai"; engine: AiPresetEngine }
-  | { kind: "deepl"; apiKey: string | null }
+  | { kind: "deepl"; apiKey: string | null; documentTranslationEnabled: boolean }
   | { kind: "deeplx"; endpointUrl: string; token: string | null | undefined }
   | { kind: "google-cloud"; apiKey: string | null }
   | { kind: "google-web" };
@@ -157,6 +139,7 @@ export function validatePresetForSave(
   input: SavePresetInput,
   availableModelIds: ReadonlySet<string>,
   existing: TranslationPreset | null,
+  resolveThinkingLevels?: ThinkingLevelLookup,
 ): ValidatedPresetPayload {
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (!name) {
@@ -185,16 +168,26 @@ export function validatePresetForSave(
     const hasStoredKey =
       existing !== null &&
       existing.engine.kind === "deepl" &&
+      existing.engine.credentialRef !== null &&
       existing.engine.credentialRef.length > 0;
     if (!hasStoredKey && apiKey === null) {
       throw new PresetsStoreError("deepl_key_required", t("presets.error.deeplKeyRequired"), {
         field: "deeplKey",
       });
     }
+    const requested = input.engine.documentTranslationEnabled;
+    const existingFlag =
+      existing !== null &&
+      existing.engine.kind === "deepl" &&
+      existing.engine.documentTranslationEnabled === true;
     return {
       name,
       enabled: Boolean(input.enabled),
-      engine: { kind: "deepl", apiKey },
+      engine: {
+        kind: "deepl",
+        apiKey,
+        documentTranslationEnabled: typeof requested === "boolean" ? requested : existingFlag,
+      },
     };
   }
 
@@ -223,6 +216,7 @@ export function validatePresetForSave(
     const hasStoredKey =
       existing !== null &&
       existing.engine.kind === "google-cloud" &&
+      existing.engine.credentialRef !== null &&
       existing.engine.credentialRef.length > 0;
     if (!hasStoredKey && apiKey === null) {
       throw new PresetsStoreError(
@@ -254,8 +248,7 @@ export function validatePresetForSave(
   }
 
   const existingAi = existing !== null && existing.engine.kind === "ai" ? existing.engine : null;
-  const existingPrimaryId = existingAi?.modelIds[0] ?? null;
-  const existingFallbackIds = new Set(existingAi?.modelIds.slice(1) ?? []);
+  const existingModelIds = new Set(existingAi?.modelIds ?? []);
 
   const primaryId = rawModelIds[0];
   if (typeof primaryId !== "string" || primaryId.trim().length === 0) {
@@ -263,7 +256,7 @@ export function validatePresetForSave(
       field: "primaryModel",
     });
   }
-  const canKeepExistingPrimary = existing !== null && primaryId === existingPrimaryId;
+  const canKeepExistingPrimary = existing !== null && existingModelIds.has(primaryId);
   if (!canKeepExistingPrimary && !availableModelIds.has(primaryId)) {
     throw new PresetsStoreError("model_unavailable", t("presets.error.modelUnavailable"), {
       field: "primaryModel",
@@ -288,7 +281,7 @@ export function validatePresetForSave(
         fallbackIndex,
       });
     }
-    const canKeepExistingFallback = existing !== null && existingFallbackIds.has(fallbackId);
+    const canKeepExistingFallback = existing !== null && existingModelIds.has(fallbackId);
     if (!canKeepExistingFallback && !availableModelIds.has(fallbackId)) {
       throw new PresetsStoreError("model_unavailable", t("presets.error.modelUnavailable"), {
         field: "fallbackModel",
@@ -299,8 +292,11 @@ export function validatePresetForSave(
     modelIds.push(fallbackId);
   }
 
-  const temperature = parseOptionalTemperature(input.engine.temperature);
-  const maxOutputTokens = parseOptionalMaxOutputTokens(input.engine.maxOutputTokens);
+  const thinkingLevelsByModelId = parseThinkingLevelsByModelId(
+    input.engine.thinkingLevelsByModelId,
+    modelIds,
+    resolveThinkingLevels,
+  );
 
   const rawTemplates = input.engine.templates;
   if (!Array.isArray(rawTemplates) || rawTemplates.length === 0) {
@@ -378,10 +374,7 @@ export function validatePresetForSave(
       engine: {
         kind: "ai",
         modelIds,
-        temperature,
-        maxOutputTokens,
-        // Turning thinking off is the default; only an explicit false keeps it on.
-        disableReasoning: input.engine.disableReasoning !== false,
+        ...(thinkingLevelsByModelId === undefined ? {} : { thinkingLevelsByModelId }),
         templates,
         defaultTemplateId,
       },

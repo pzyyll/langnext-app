@@ -9,7 +9,7 @@ import { buildHoverTooltip, buildTooltip } from "./tooltip";
 export type { SelectItem };
 
 export type SelectSize = "sm" | "md";
-export type SelectVariant = "default" | "chip" | "inline" | "pill-muted" | "ghost-chip";
+export type SelectVariant = "default" | "outline" | "chip" | "inline" | "pill-muted" | "ghost-chip";
 
 interface SelectProps {
   items: SelectItem[];
@@ -42,6 +42,9 @@ interface SelectProps {
 const TRIGGER_VARIANT_CLASSES: Record<SelectVariant, string> = {
   default:
     "justify-between gap-2 rounded-xl border border-input bg-surface-control px-3 hover:bg-accent/50",
+  // The compact toolbar chip beside an icon button: same height and border, tighter radius.
+  outline:
+    "h-8 justify-between gap-2 rounded-lg border border-border bg-surface-subtle px-2.5 hover:bg-accent/50",
   chip: "h-6 justify-between gap-1 rounded-md border border-border bg-surface-control px-2 hover:bg-accent/60 active:bg-accent",
   inline:
     "h-6 justify-between gap-1 rounded-full bg-transparent px-2 hover:bg-accent active:bg-border",

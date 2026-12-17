@@ -117,7 +117,7 @@ export function ModelsTable(props: ModelsTableProps) {
         if (!query) return true;
         const name = resolveEffectiveDisplayName(model).toLowerCase();
         const key = model.modelKey.toLowerCase();
-        const apiLabel = formatModelApiTypeDisplay(model, props.channel.adapterId).toLowerCase();
+        const apiLabel = formatModelApiTypeDisplay(model, props.channel.defaultApi).toLowerCase();
         return name.includes(query) || key.includes(query) || apiLabel.includes(query);
       })
       .sort((a, b) => resolveEffectiveDisplayName(a).localeCompare(resolveEffectiveDisplayName(b)));
@@ -371,7 +371,7 @@ export function ModelsTable(props: ModelsTableProps) {
                   const displayName = () => resolveEffectiveDisplayName(model());
                   const caps = () => resolveEffectiveCapabilities(model());
                   const apiDisplay = () =>
-                    formatModelApiTypeDisplay(model(), props.channel.adapterId);
+                    formatModelApiTypeDisplay(model(), props.channel.defaultApi);
                   const contextText = () => formatTokenCount(model().contextLimit);
                   const maxTokText = () => formatTokenCount(model().maxTokens);
                   const isRowSelected = () => selectedIds().includes(model().id);

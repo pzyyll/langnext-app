@@ -23,7 +23,24 @@ export interface HttpLog {
   responseBody(method: string, url: string, status: number, body: unknown): void;
   /** Writes a call the caller stopped, at debug level. */
   aborted(method: string, url: string): void;
-  failure(method: string, url: string, error: unknown): void;
+  /**
+   * Writes a transport failure. `redact` drops the thrown value, which a document
+   * call can use so a lost response does not put ids or keys in the log.
+   */
+  failure(method: string, url: string, error: unknown, redact?: boolean): void;
+}
+
+/** True when a header or field name carries a credential. */
+export function isCredentialName(name: string): boolean {
+  return SECRET_NAME.test(name);
+}
+
+/**
+ * What a log line may name. A document call passes a static route label; anything else
+ * is a URL whose credential query values are masked.
+ */
+export function httpLogTarget(url: string, label?: string): string {
+  return label === undefined ? maskUrl(url) : label;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -153,7 +170,11 @@ export function createHttpLog(scope: string): HttpLog {
     aborted: (method, url) => {
       log.debug(`aborted ${call(method, url)}`);
     },
-    failure: (method, url, error) => {
+    failure: (method, url, error, redact) => {
+      if (redact) {
+        log.error(`failure ${call(method, url)}`);
+        return;
+      }
       const line = `failure ${call(method, url)} error=${describeError(error)}`;
       if (cancelled(error)) log.debug(line);
       else log.error(line);

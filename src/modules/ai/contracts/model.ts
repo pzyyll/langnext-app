@@ -1,4 +1,4 @@
-import type { ProtocolId } from "./protocol";
+import type { Api, ModelThinkingLevel, ThinkingLevelMap } from "@earendil-works/pi-ai";
 
 export interface CapabilityFlags {
   text: boolean;
@@ -20,6 +20,9 @@ export interface ModelFacts {
   capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;
+  reasoning: boolean;
+  thinkingLevels: readonly ModelThinkingLevel[];
+  thinkingLevelMap: ThinkingLevelMap | null;
 }
 
 export type ProviderModelOrigin = "remote" | "manual";
@@ -30,17 +33,25 @@ export interface ProviderModel {
   id: string;
   providerId: string;
   modelKey: string;
-  sourceAdapterId: ProtocolId;
   origin: ProviderModelOrigin;
   syncStatus: ProviderModelSyncStatus;
   enabled: boolean;
+  /** Whether an otherwise unused saved model stays in the portable configuration. */
+  keepWhenUnused?: boolean;
   displayName: string | null;
   displayNameOverride: string | null;
-  apiTypeOverride: ProtocolId | null;
+  apiOverride: Api | null;
   capabilities: CapabilityFlags;
-  capabilitiesOverride: CapabilityOverrides | null;
   contextLimit: number | null;
   maxTokens: number | null;
+  /** Pi snapshot at initialization; user edits replace the effective values below. */
+  reasoning: boolean;
+  thinkingLevels: readonly ModelThinkingLevel[];
+  thinkingLevelMap: ThinkingLevelMap | null;
+  /** When false, the built-in levels and map above are used. */
+  thinkingLevelsCustomized: boolean;
+  /** null means no custom table has ever been initialized. */
+  customThinkingLevelMap: ThinkingLevelMap | null;
   lastSeenAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -56,6 +67,9 @@ export interface RemoteModelRecord {
   contextLimit: number | null;
   maxTokens: number | null;
   capabilities: CapabilityFlags | null;
+  reasoning?: boolean | null;
+  thinkingLevels?: readonly ModelThinkingLevel[] | null;
+  thinkingLevelMap?: ThinkingLevelMap | null;
 }
 
 /** Normalized remote model returned by the AI client after metadata enrichment. */
@@ -65,6 +79,11 @@ export interface DiscoveredRemoteModel {
   contextLimit: number | null;
   maxTokens: number | null;
   capabilities: CapabilityFlags;
+  reasoning: boolean;
+  thinkingLevels: readonly ModelThinkingLevel[];
+  thinkingLevelMap: ThinkingLevelMap | null;
+  /** Native Pi API recorded when the provider initializes per-model APIs. */
+  nativeApi?: Api | null;
 }
 
 /** Summary of merging a fetched remote catalog into a channel's model collection. */

@@ -1,8 +1,11 @@
 import { t } from "nsh/i18n";
 import type { LanguageId } from "../../framework/languages";
 import { ProviderProtocolError } from "../ai/contracts/errors";
-import type { JsonHttpClient, ResolvedRequestTarget } from "../ai/contracts/protocol";
-import { createJsonHttpClient } from "../ai/runtime/http";
+import {
+  createJsonHttpClient,
+  type JsonHttpClient,
+  type ResolvedRequestTarget,
+} from "../ai/runtime/http";
 import type { FetchLike } from "../../services/http";
 import { toDeepLSourceLanguage, toDeepLTargetLanguage } from "./languages";
 
@@ -19,6 +22,8 @@ export interface DeepLClientOptions {
   /** Transport seam; a client is built from fetch when omitted. */
   http?: JsonHttpClient;
   fetchImpl?: FetchLike;
+  /** Suppresses payloads, endpoint details, and remote failure text. */
+  privatePayloads?: boolean;
 }
 
 export interface DeepLTranslateInput {
@@ -61,11 +66,16 @@ export interface DeepLClient {
 }
 
 /** API Free keys end with `:fx`; every other key uses the Pro host. */
-function deeplApiUrl(apiKey: string, path: string): string {
+export function deeplApiUrl(apiKey: string, path: string): string {
   return `${apiKey.endsWith(":fx") ? DEEPL_FREE_HOST : DEEPL_PRO_HOST}${path}`;
 }
 
-function requireApiKey(raw: string): string {
+/** Authorization value shared by text and document calls. */
+export function deepLAuthorization(apiKey: string): string {
+  return `DeepL-Auth-Key ${apiKey}`;
+}
+
+export function requireApiKey(raw: string): string {
   const apiKey = raw.trim();
   if (!apiKey) {
     throw new ProviderProtocolError("auth", t("deepl.error.missingKey"));
@@ -87,7 +97,7 @@ function invalidResponse(): ProviderProtocolError {
 }
 
 /** Replaces transport categories with DeepL-specific localized copy; never retries. */
-function mapTransportError(error: unknown): never {
+export function mapTransportError(error: unknown): never {
   if (!(error instanceof ProviderProtocolError)) {
     throw new ProviderProtocolError("network", t("protocol.error.networkDefault"));
   }
@@ -120,7 +130,13 @@ function mapTransportError(error: unknown): never {
 /** Creates the DeepL client; it performs no I/O until a call. */
 export function createDeepLClient(options: DeepLClientOptions = {}): DeepLClient {
   const http =
-    options.http ?? createJsonHttpClient({ fetchImpl: options.fetchImpl, logScope: "deepl" });
+    options.http ??
+    createJsonHttpClient({
+      fetchImpl: options.fetchImpl,
+      logScope: "deepl",
+      privatePayloads: options.privatePayloads,
+      logLabel: options.privatePayloads ? "POST /v2/translate" : undefined,
+    });
 
   return {
     translate: async (input, callOptions = {}) => {
@@ -146,7 +162,7 @@ export function createDeepLClient(options: DeepLClientOptions = {}): DeepLClient
         method: "POST",
         url: deeplApiUrl(apiKey, "/v2/translate"),
         headers: {
-          Authorization: `DeepL-Auth-Key ${apiKey}`,
+          Authorization: deepLAuthorization(apiKey),
           "Content-Type": "application/json",
         },
       };
@@ -176,7 +192,7 @@ export function createDeepLClient(options: DeepLClientOptions = {}): DeepLClient
       const target: ResolvedRequestTarget = {
         method: "GET",
         url: deeplApiUrl(apiKey, "/v2/usage"),
-        headers: { Authorization: `DeepL-Auth-Key ${apiKey}` },
+        headers: { Authorization: deepLAuthorization(apiKey) },
       };
 
       let response: Record<string, unknown>;

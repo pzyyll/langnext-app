@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 test("html drawer: a local hit opens the read-only HTML entry", async () => {
   const app = await open(
-    "../../src/features/quick-translate/__tests__/dictionary-html-drawer-app.tsx",
+    "../../tests/features/quick-translate/__tests__/dictionary-html-drawer-app.tsx",
     {
       width: 900,
       height: 900,

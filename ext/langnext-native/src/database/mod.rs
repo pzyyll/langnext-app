@@ -1,19 +1,37 @@
 //! Shared SQLite storage for native app features.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nsh_core::prelude::{blocking, data_dir};
 use rusqlite::{Connection, TransactionBehavior};
 
 const DATABASE_FILE: &str = "langnext.sqlite3";
 const USER_VERSION_PRAGMA: &str = "user_version";
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_translation_history.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_translation_history.sql"),
+    include_str!("migrations/0002_document_history.sql"),
+];
+
+fn run_directory() -> Result<PathBuf, String> {
+    if let Some(directory) = data_dir() {
+        return Ok(directory);
+    }
+    #[cfg(debug_assertions)]
+    {
+        let fallback = std::env::temp_dir().join("langnext-native-debug-app-data");
+        std::fs::create_dir_all(&fallback)
+            .map_err(|_| "The app data directory is unavailable.".to_owned())?;
+        return Ok(fallback);
+    }
+    #[allow(unreachable_code)]
+    Err("The app data directory is unavailable.".to_owned())
+}
 
 /// Runs a database operation on a blocking worker with an up-to-date schema.
 pub(crate) async fn run<T: Send + 'static>(
     operation: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
 ) -> Result<T, String> {
-    let directory = data_dir().ok_or("The app data directory is unavailable.")?;
+    let directory = run_directory()?;
     blocking(move || {
         let mut db = open_at(&directory)?;
         operation(&mut db).map_err(|_| "Could not query the app database.".to_owned())

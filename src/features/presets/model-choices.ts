@@ -1,12 +1,16 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
 import type { ProviderChannel } from "../../modules/ai/contracts/channel";
 import type { ProviderModel } from "../../modules/ai/contracts/model";
+import { effectiveThinkingFacts } from "../../modules/ai/runtime/thinking-levels";
+import { resolveThinkingModel } from "../../modules/ai/runtime/pi-model";
 import type { ProviderPresentation } from "../../modules/ai/ui/contracts";
 import { providerSettingsRegistry } from "../../modules/ai/ui/registry";
 import {
-  isEffectiveProtocolSupported,
+  isEffectiveApiSupported,
   resolveEffectiveCapabilities,
   resolveEffectiveDisplayName,
+  resolveEffectiveApi,
   type ModelPurpose,
 } from "../models/model-helpers";
 import { modelsStore } from "../models/store";
@@ -17,6 +21,7 @@ export interface ModelBindingInfo {
   label: string;
   available: boolean;
   reason: string | null;
+  providerTypeId?: string;
 }
 
 function formatChoiceLabel(channel: ProviderChannel, model: ProviderModel): string {
@@ -42,7 +47,7 @@ export function readAvailableModelChoices(purpose: ModelPurpose = "text"): Model
     const channel = channelById.get(model.providerId);
     if (!channel || !channel.enabled) continue;
     if (!resolveEffectiveCapabilities(model)[purpose]) continue;
-    if (!isEffectiveProtocolSupported(channel, model, purpose)) continue;
+    if (!isEffectiveApiSupported(channel, model, purpose)) continue;
 
     choices.push({
       sortOrder: channel.sortOrder,
@@ -63,6 +68,47 @@ export function readAvailableModelChoices(purpose: ModelPurpose = "text"): Model
   });
 
   return choices.map((entry) => entry.choice);
+}
+
+/** A bound model's effective thinking levels, or whether they could be read at all. */
+export interface ModelThinkingLevelInfo {
+  /** False when the model or its channel cannot be resolved, so its levels are unknown. */
+  known: boolean;
+  /** Pi-ordered effective levels; empty when the model offers no reasoning levels. */
+  levels: readonly ModelThinkingLevel[];
+}
+
+export function resolveModelThinkingLevelInfo(modelId: string): ModelThinkingLevelInfo {
+  if (modelsStore.channelsError() !== null) {
+    return { known: false, levels: [] };
+  }
+  const model = modelsStore.models().find((entry) => entry.id === modelId);
+  if (!model) return { known: false, levels: [] };
+  const channel = modelsStore.channels().find((entry) => entry.id === model.providerId);
+  if (!channel) return { known: false, levels: [] };
+  try {
+    const resolved = resolveThinkingModel({
+      providerTypeId: channel.presetId,
+      api: resolveEffectiveApi(model, channel.defaultApi),
+      baseUrl: channel.baseUrl,
+      modelId: model.modelKey,
+      modelFacts: {
+        capabilities: resolveEffectiveCapabilities(model),
+        contextLimit: model.contextLimit,
+        maxTokens: model.maxTokens,
+        ...effectiveThinkingFacts(model),
+      },
+    });
+    return { known: true, levels: resolved.levels };
+  } catch {
+    return { known: true, levels: [] };
+  }
+}
+
+/** Returns a model's effective levels for saved-preset cleanup; null when they cannot be read. */
+export function resolveModelThinkingLevels(modelId: string): readonly ModelThinkingLevel[] | null {
+  const info = resolveModelThinkingLevelInfo(modelId);
+  return info.known ? info.levels : null;
 }
 
 /** Resolves display label and unavailability reason for any bound model ID without exposing raw IDs. */
@@ -101,13 +147,15 @@ export function resolveModelBindingInfo(
   }
 
   const label = formatChoiceLabel(channel, model);
+  const providerTypeId = channel.presetId;
 
-  if (!isEffectiveProtocolSupported(channel, model, purpose)) {
+  if (!isEffectiveApiSupported(channel, model, purpose)) {
     return {
       id: modelId,
       label,
       available: false,
       reason: t("presets.model.reasonUnsupported"),
+      providerTypeId,
     };
   }
   if (!channel.enabled) {
@@ -116,6 +164,7 @@ export function resolveModelBindingInfo(
       label,
       available: false,
       reason: t("presets.model.reasonChannelDisabled"),
+      providerTypeId,
     };
   }
   if (model.syncStatus === "missing") {
@@ -124,6 +173,7 @@ export function resolveModelBindingInfo(
       label,
       available: false,
       reason: t("presets.model.reasonMissing"),
+      providerTypeId,
     };
   }
   if (!model.enabled) {
@@ -132,6 +182,7 @@ export function resolveModelBindingInfo(
       label,
       available: false,
       reason: t("presets.model.reasonModelDisabled"),
+      providerTypeId,
     };
   }
   if (!resolveEffectiveCapabilities(model)[purpose]) {
@@ -143,6 +194,7 @@ export function resolveModelBindingInfo(
         purpose === "image"
           ? t("presets.model.reasonNotImageCapable")
           : t("presets.model.reasonNotTextCapable"),
+      providerTypeId,
     };
   }
 
@@ -151,6 +203,7 @@ export function resolveModelBindingInfo(
     label,
     available: true,
     reason: null,
+    providerTypeId,
   };
 }
 

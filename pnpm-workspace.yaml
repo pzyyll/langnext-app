@@ -1,0 +1,14 @@
+minimumReleaseAgeExclude:
+  - "@earendil-works/chord@1.10.0"
+  - "@earendil-works/pi-ai@1.10.0"
+  - "@earendil-works/pi-codemode@1.10.0"
+  - "@earendil-works/pi-durable@1.10.0"
+  - "@earendil-works/pi-schema@1.10.0"
+  - "@earendil-works/pi-telemetry@1.10.0"
+allowBuilds:
+  protobufjs: false
+patchedDependencies:
+  # NSH cannot bundle pi-ai's Bun-only node:fs fallback.
+  "@earendil-works/pi-ai@1.10.0": patches/@earendil-works__pi-ai@1.10.0.patch
+  node-fetch@3.3.2: patches/node-fetch@3.3.2.patch
+  undici-types@8.9.0: patches/undici-types@8.9.0.patch

@@ -6,8 +6,10 @@ import {
   describeAiModelChain,
   isAiModelChainSavable,
   modelMaxOutputTokensOption,
+  modelThinkingLevelOption,
   probeAiModelChain,
   runAiModelChain,
+  sanitizeAiModelChainForSave,
   validateAiModelChain,
   type AiModelChainConfig,
   type CapabilityChannelDefinition,
@@ -48,6 +50,8 @@ export const aiDetectionDefinition: CapabilityChannelDefinition<
     validateAiModelChain(config, "settings.languageDetection.error.modelIdBlank"),
   saveAvailable: ({ config, resolveModelBinding }) =>
     isAiModelChainSavable(config, resolveModelBinding, "text"),
+  sanitizeForSave: ({ config, resolveModelThinkingLevels }) =>
+    sanitizeAiModelChainForSave(config, resolveModelThinkingLevels),
   readiness: async (binding, host) => {
     const modelIds = aiModelChainIds(binding.config);
     if (modelIds.length === 0) return { ready: false, reason: "failed" };
@@ -70,8 +74,7 @@ export const aiDetectionDefinition: CapabilityChannelDefinition<
             system: DETECTION_SYSTEM_MESSAGE,
             user: input.sample,
             ...modelMaxOutputTokensOption(route.maxTokens),
-            // One literal ID needs no reasoning; providers that cannot turn it off ignore the hint.
-            disableReasoning: true,
+            ...modelThinkingLevelOption(route.thinkingLevel),
           },
           { signal: input.signal, timeoutMs: input.timeoutMs },
         );
@@ -99,13 +102,13 @@ function AiDetectionSettings(props: ChannelSettingsProps<AiDetectionConfig>) {
   return (
     <AiModelChannelSettings
       testIDPrefix="settings-detection"
-      primaryLabel={t("settings.languageDetection.model")}
       purpose="text"
       emptyCatalogLabel={t("presets.model.noEligible")}
       modelIds={props.binding.config.modelIds}
+      thinkingLevelsByModelId={props.binding.config.thinkingLevelsByModelId}
       host={props.host}
       disabled={props.disabled}
-      onChange={(modelIds) => props.onChange({ modelIds })}
+      onChange={props.onChange}
     />
   );
 }

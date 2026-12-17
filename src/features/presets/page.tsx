@@ -1,8 +1,8 @@
 import {
   batch,
   cleanup,
-  effect,
-  List,
+  createMotion,
+  Scroll,
   setAccessibilityFocus,
   signal,
   Text,
@@ -12,12 +12,19 @@ import {
 } from "nsh";
 import { t } from "nsh/i18n";
 import type { NavigationLeaveGuard } from "../../components/layout/navigation-leave-guard";
-import { SplitPane } from "../../components/layout/split-pane";
+import {
+  contentBodyClass,
+  contentHeaderClass,
+  isCompactPageLayout,
+} from "../../components/layout/page-surface";
 import { motion } from "../../components/motion";
+import { Avatar } from "../../components/ui/avatar";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { Card } from "../../components/ui/card";
 import { ConfirmDialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
+import { Switch } from "../../components/ui/switch";
 import { toast } from "../../components/ui/toast";
 import { modelsStore } from "../models/store";
 import { AddPresetDialog } from "./add-preset-dialog";
@@ -30,14 +37,8 @@ import {
   isDraftDirty,
   type PresetDraft,
 } from "./draft";
-import { PresetEditor, type FocusableEditorField } from "./editor";
-import {
-  presetChannelMark,
-  readAvailableModelChoices,
-  resolvePresetChannelMark,
-  summarizePreset,
-  summarizePresetModels,
-} from "./model-choices";
+import { PresetEditor, type FocusableEditorField, type PresetCredentialKind } from "./editor";
+import { presetChannelMark, readAvailableModelChoices, summarizePreset } from "./model-choices";
 import { PresetMark } from "./preset-mark";
 import type { TemplateEditableField } from "./prompt-templates";
 import { dismissSkippedNotice, skippedNoticeDismissed } from "./skipped-notice";
@@ -49,31 +50,321 @@ import {
   type TranslationPreset,
 } from "./types";
 
-interface PresetsPageProps {
+export interface PresetsSectionProps {
   onRegisterLeaveGuard?: (guard: NavigationLeaveGuard) => () => void;
+  onRegisterResetToList?: (reset: () => void) => () => void;
   onNavigateToModels?: () => void;
 }
 
-export function PresetsPage(props: PresetsPageProps) {
+function engineLabel(kind: PresetEngine["kind"]): string {
+  switch (kind) {
+    case "ai":
+      return t("presets.engine.ai");
+    case "deepl":
+      return t("presets.engine.deepl");
+    case "deeplx":
+      return t("presets.engine.deeplx");
+    case "google-cloud":
+      return t("presets.engine.googleCloud");
+    case "google-web":
+      return t("presets.engine.googleWeb");
+  }
+}
+
+function PresetsListView(props: {
+  compact: boolean;
+  records: readonly TranslationPreset[];
+  isReady: boolean;
+  isLoading: boolean;
+  loadError: string | null;
+  skippedNotice: string | null;
+  mutating: boolean;
+  toggleError: string | null;
+  onAdd: (trigger: ViewRef | null) => void;
+  onSelectPreset: (id: string) => void;
+  onTogglePreset: (id: string, checked: boolean) => void;
+  onDismissSkipped: () => void;
+  onRetry: () => void;
+  onHeaderAddRef: (node: ViewRef | null) => void;
+  onEmptyAddRef: (node: ViewRef | null) => void;
+  onRowRef: (id: string, node: ViewRef | null) => void;
+}) {
+  const entrance = createMotion({ enter: motion.pageEnter });
+  let headerAddRef: ViewRef | null = null;
+  let emptyAddRef: ViewRef | null = null;
+
+  cleanup(() => {
+    props.onHeaderAddRef(null);
+    props.onEmptyAddRef(null);
+  });
+
+  return (
+    <View class="min-w-0 flex-1 bg-background">
+      <View class="shrink-0">
+        <View class={contentHeaderClass(props.compact)}>
+          <View class="min-w-0 flex-1 flex-row items-center gap-2">
+            <Text
+              role="header"
+              class="min-w-0 shrink truncate text-lg font-semibold text-foreground"
+            >
+              {t("integrations.sections.presets")}
+            </Text>
+            <If when={props.records.length > 0}>
+              <Badge label={String(props.records.length)} tone="neutral" pill />
+            </If>
+          </View>
+          <If when={props.isReady && props.records.length > 0}>
+            <Button
+              testID="add-preset-button"
+              ref={(node) => {
+                headerAddRef = node;
+                props.onHeaderAddRef(node);
+              }}
+              variant="primary"
+              size="sm"
+              disabled={props.mutating}
+              accessibilityLabel={t("presets.action.add")}
+              onPress={() => props.onAdd(headerAddRef)}
+              class="shrink-0"
+            >
+              <Icon name="plus" tone="primary-foreground" class="size-3.5" />
+              <Text class="text-sm font-medium text-primary-foreground">
+                {t("presets.action.add")}
+              </Text>
+            </Button>
+          </If>
+        </View>
+      </View>
+
+      <Scroll class="min-h-0 flex-1">
+        <View class={contentBodyClass(props.compact)}>
+          <View style={entrance.style} class="gap-4">
+            <If when={props.skippedNotice !== null}>
+              <View class="flex-row items-start gap-2 rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5">
+                <Text
+                  testID="presets-skipped-notice"
+                  class="min-w-0 flex-1 py-0.5 text-xs text-muted-foreground"
+                >
+                  {props.skippedNotice}
+                </Text>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  class="shrink-0"
+                  tooltip={t("presets.list.dismissSkippedNotice")}
+                  accessibilityLabel={t("presets.list.dismissSkippedNotice")}
+                  onPress={() => props.onDismissSkipped()}
+                >
+                  <Icon name="close" tone="muted-foreground" class="size-3.5" />
+                </Button>
+              </View>
+            </If>
+
+            <If
+              when={props.isLoading}
+              else={
+                <If
+                  when={Boolean(props.loadError)}
+                  else={
+                    <If
+                      when={props.records.length > 0}
+                      else={
+                        <Card
+                          testID="presets-empty"
+                          class={
+                            props.compact ? "items-center gap-4 p-5" : "items-center gap-5 p-8"
+                          }
+                        >
+                          <View class="size-16 items-center justify-center rounded-2xl bg-muted">
+                            <Icon
+                              name="mdi:list-box-outline"
+                              tone="muted-foreground"
+                              class="size-7"
+                            />
+                          </View>
+                          <Text
+                            role="header"
+                            class="text-center text-lg font-semibold text-card-foreground"
+                          >
+                            {t("presets.list.empty")}
+                          </Text>
+                          <If when={props.isReady}>
+                            <Button
+                              testID="empty-add-preset-button"
+                              ref={(node) => {
+                                emptyAddRef = node;
+                                props.onEmptyAddRef(node);
+                              }}
+                              variant="primary"
+                              size="md"
+                              disabled={props.mutating}
+                              accessibilityLabel={t("presets.action.add")}
+                              onPress={() => props.onAdd(emptyAddRef)}
+                            >
+                              <Icon name="plus" tone="primary-foreground" class="size-4" />
+                              <Text class="text-sm font-medium text-primary-foreground">
+                                {t("presets.action.add")}
+                              </Text>
+                            </Button>
+                          </If>
+                        </Card>
+                      }
+                    >
+                      <Card testID="presets-list" class={props.compact ? "gap-1 p-2" : "gap-1 p-3"}>
+                        <Each of={props.records} key={(item) => item.id}>
+                          {(preset, index) => {
+                            const id = () => preset().id;
+                            cleanup(() => props.onRowRef(id(), null));
+
+                            return (
+                              <>
+                                <If when={index() > 0}>
+                                  <View class="mx-2 my-1 h-px bg-border" />
+                                </If>
+                                <View
+                                  testID={`preset-row-${id()}`}
+                                  class={`flex-row items-center gap-1.5 rounded-xl pr-2 hover:bg-accent/60 active:bg-accent ${motion.navigationFeedback}`}
+                                >
+                                  <Button
+                                    testID={`preset-item-${id()}`}
+                                    ref={(node) => props.onRowRef(id(), node)}
+                                    variant="ghost"
+                                    size="row"
+                                    accessibilityLabel={t("presets.list.itemLabel", {
+                                      name: preset().name,
+                                      status: preset().enabled
+                                        ? t("presets.list.enabled")
+                                        : t("presets.list.disabled"),
+                                    })}
+                                    onPress={() => props.onSelectPreset(id())}
+                                    class="min-w-0 flex-1 py-2.5 pl-3 pr-2 hover:bg-transparent active:bg-transparent"
+                                  >
+                                    <Avatar
+                                      size="md"
+                                      accessibilityLabel=""
+                                      fallback={
+                                        <If
+                                          when={presetChannelMark(preset()) !== null}
+                                          else={
+                                            <Icon
+                                              name="mdi:list-box-outline"
+                                              tone="muted-foreground"
+                                              class="size-4"
+                                            />
+                                          }
+                                        >
+                                          <PresetMark
+                                            testID="preset-item-mark"
+                                            mark={() => presetChannelMark(preset())}
+                                            class="size-4 shrink-0"
+                                          />
+                                        </If>
+                                      }
+                                    />
+                                    <View class="min-w-0 flex-1 gap-0.5">
+                                      <View class="flex-row items-center gap-2">
+                                        <Text class="min-w-0 shrink truncate text-sm font-medium text-card-foreground">
+                                          {preset().name}
+                                        </Text>
+                                        <Badge
+                                          label={engineLabel(preset().engine.kind)}
+                                          tone="neutral"
+                                        />
+                                      </View>
+                                      <Text class="min-w-0 truncate text-xs text-muted-foreground">
+                                        {summarizePreset(preset())}
+                                      </Text>
+                                    </View>
+                                  </Button>
+
+                                  <Switch
+                                    testID={`preset-toggle-${id()}`}
+                                    variant="inline"
+                                    checked={preset().enabled}
+                                    disabled={props.mutating}
+                                    accessibilityLabel={t("presets.list.enableLabel", {
+                                      name: preset().name,
+                                    })}
+                                    onChange={(checked) => props.onTogglePreset(id(), checked)}
+                                  />
+
+                                  <Button
+                                    testID={`preset-open-${id()}`}
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    tooltip={t("presets.list.configureLabel", {
+                                      name: preset().name,
+                                    })}
+                                    accessibilityLabel={t("presets.list.configureLabel", {
+                                      name: preset().name,
+                                    })}
+                                    onPress={() => props.onSelectPreset(id())}
+                                  >
+                                    <Icon
+                                      name="chevron-right"
+                                      tone="muted-foreground"
+                                      class="size-3.5"
+                                    />
+                                  </Button>
+                                </View>
+                              </>
+                            );
+                          }}
+                        </Each>
+                      </Card>
+                    </If>
+                  }
+                >
+                  <Card class={props.compact ? "gap-3 p-4" : "gap-3 p-6"}>
+                    <Text role="alert" class="text-sm text-destructive">
+                      {props.loadError}
+                    </Text>
+                    <View class="flex-row">
+                      <Button
+                        testID="presets-retry-button"
+                        size="sm"
+                        variant="outline"
+                        label={t("common.retry")}
+                        onPress={() => props.onRetry()}
+                      />
+                    </View>
+                  </Card>
+                </If>
+              }
+            >
+              <View class="px-1 py-2">
+                <Text class="text-sm text-muted-foreground">{t("presets.list.loading")}</Text>
+              </View>
+            </If>
+
+            <If when={props.toggleError !== null}>
+              <Text role="alert" class="px-1 text-sm text-destructive">
+                {props.toggleError}
+              </Text>
+            </If>
+          </View>
+        </View>
+      </Scroll>
+    </View>
+  );
+}
+
+export function PresetsSection(props: PresetsSectionProps) {
   if (presetsStore.status().kind === "idle") {
     void presetsStore.load();
   }
 
-  const initialFirst =
-    presetsStore.status().kind === "ready" ? (presetsStore.records()[0] ?? null) : null;
-  const initialDraft = initialFirst ? createDraftFromPreset(initialFirst) : null;
-
-  const selectedIdSignal = signal<string | null>(initialFirst?.id ?? null);
-  const selectedTemplateIdSignal = signal<string | null>(
-    initialFirst?.engine.kind === "ai" ? (initialFirst.engine.templates[0]?.id ?? null) : null,
-  );
-  const draftSignal = signal<PresetDraft | null>(initialDraft);
-  const baselineSignal = signal<PresetDraft | null>(initialDraft ? cloneDraft(initialDraft) : null);
+  const compact = isCompactPageLayout;
+  const selectedIdSignal = signal<string | null>(null);
+  const selectedTemplateIdSignal = signal<string | null>(null);
+  const draftSignal = signal<PresetDraft | null>(null);
+  const baselineSignal = signal<PresetDraft | null>(null);
   const autoFocusNameSignal = signal<boolean>(false);
   const errorMessageSignal = signal<string | null>(null);
   const errorFieldSignal = signal<PresetValidationField | null>(null);
   const errorFallbackIndexSignal = signal<number | null>(null);
   const errorTemplateIdSignal = signal<string | null>(null);
+  const toggleErrorSignal = signal<string | null>(null);
   const discardOpenSignal = signal<boolean>(false);
   const addDialogOpenSignal = signal<boolean>(false);
   const deleteTargetSignal = signal<{ id: string; name: string } | null>(null);
@@ -87,10 +378,8 @@ export function PresetsPage(props: PresetsPageProps) {
   let googleCloudKeyInputRef: InputRef | null = null;
   let primaryModelRef: ViewRef | null = null;
   const fallbackRefs = new Map<number, ViewRef>();
-  let temperatureInputRef: InputRef | null = null;
-  let maxTokensInputRef: InputRef | null = null;
   let deleteButtonRef: ViewRef | null = null;
-  let railAddButtonRef: ViewRef | null = null;
+  let headerAddButtonRef: ViewRef | null = null;
   let emptyAddButtonRef: ViewRef | null = null;
   let addDialogTriggerRef: ViewRef | null = null;
 
@@ -101,6 +390,7 @@ export function PresetsPage(props: PresetsPageProps) {
   const templateFieldRefs = new Map<string, Partial<Record<TemplateEditableField, InputRef>>>();
   let pendingTemplateFocus: { templateId: string; field: TemplateEditableField } | null = null;
   let lastFocusedField: FocusableEditorField = { kind: "name" };
+  let lastOpenedPresetId: string | null = null;
   let pendingDiscardAction: (() => void) | null = null;
   let restoreDiscardFocusOnClose = false;
   let pendingPostDeleteFocus:
@@ -128,12 +418,6 @@ export function PresetsPage(props: PresetsPageProps) {
       switch (target.kind) {
         case "name":
           focusNode(nameInputRef ?? renameButtonRef);
-          break;
-        case "temperature":
-          focusNode(temperatureInputRef);
-          break;
-        case "maxOutputTokens":
-          focusNode(maxTokensInputRef);
           break;
         case "deeplKey":
           focusNode(deeplKeyInputRef);
@@ -169,24 +453,6 @@ export function PresetsPage(props: PresetsPageProps) {
     cleanup(unregisterGuard);
   }
 
-  effect(() => {
-    const status = presetsStore.status();
-    const records = presetsStore.records();
-    if (status.kind !== "ready") return;
-    if (draftSignal() !== null) return;
-    const first = records[0] ?? null;
-    if (!first) return;
-    const nextDraft = createDraftFromPreset(first);
-    batch(() => {
-      selectedIdSignal.set(first.id);
-      selectedTemplateIdSignal.set(
-        first.engine.kind === "ai" ? (first.engine.templates[0]?.id ?? null) : null,
-      );
-      baselineSignal.set(cloneDraft(nextDraft));
-      draftSignal.set(nextDraft);
-    });
-  });
-
   const status = () => presetsStore.status();
   const isReady = () => status().kind === "ready";
   const isLoading = () => {
@@ -208,19 +474,6 @@ export function PresetsPage(props: PresetsPageProps) {
   };
   const modelChoices = () => readAvailableModelChoices();
   const modelsError = () => modelsStore.channelsError();
-  const draftEngineSummary = () => {
-    const draft = draftSignal();
-    if (!draft) return "";
-    if (draft.engineKind === "deepl") return t("presets.engine.deepl");
-    if (draft.engineKind === "deeplx") return t("presets.engine.deeplx");
-    if (draft.engineKind === "google-cloud") return t("presets.engine.googleCloud");
-    if (draft.engineKind === "google-web") return t("presets.engine.googleWeb");
-    return summarizePresetModels(draft.primaryModelId ? [draft.primaryModelId] : []);
-  };
-  const draftChannelMark = () => {
-    const draft = draftSignal();
-    return draft ? resolvePresetChannelMark(draft.engineKind, draft.primaryModelId) : null;
-  };
 
   const clearErrors = () => {
     errorMessageSignal.set(null);
@@ -228,6 +481,25 @@ export function PresetsPage(props: PresetsPageProps) {
     errorFallbackIndexSignal.set(null);
     errorTemplateIdSignal.set(null);
     pendingTemplateFocus = null;
+  };
+
+  const closeDetail = () => {
+    batch(() => {
+      selectedIdSignal.set(null);
+      selectedTemplateIdSignal.set(null);
+      baselineSignal.set(null);
+      draftSignal.set(null);
+      autoFocusNameSignal.set(false);
+      clearErrors();
+    });
+  };
+
+  const focusListAfterReturn = (targetId: string | null) => {
+    queueMicrotask(() => {
+      focusNode(
+        (targetId ? presetRowRefs.get(targetId) : null) ?? emptyAddButtonRef ?? headerAddButtonRef,
+      );
+    });
   };
 
   const focusField = (
@@ -241,14 +513,6 @@ export function PresetsPage(props: PresetsPageProps) {
     }
     if (field === "fallbackModel" && fallbackIndex !== undefined) {
       queueMicrotask(() => fallbackRefs.get(fallbackIndex)?.focus());
-      return;
-    }
-    if (field === "temperature") {
-      queueMicrotask(() => temperatureInputRef?.focus());
-      return;
-    }
-    if (field === "maxOutputTokens") {
-      queueMicrotask(() => maxTokensInputRef?.focus());
       return;
     }
     if (field === "deeplKey") {
@@ -310,22 +574,6 @@ export function PresetsPage(props: PresetsPageProps) {
     });
   };
 
-  const selectEmptyOrFirst = () => {
-    const first = presetsStore.records()[0] ?? null;
-    if (first) {
-      applySavedRecord(first);
-      return;
-    }
-    batch(() => {
-      selectedIdSignal.set(null);
-      selectedTemplateIdSignal.set(null);
-      baselineSignal.set(null);
-      draftSignal.set(null);
-      autoFocusNameSignal.set(false);
-      clearErrors();
-    });
-  };
-
   const guardNavigation = (action: () => void) => {
     if (presetsStore.mutating()) return;
     if (!isDirty()) {
@@ -335,6 +583,20 @@ export function PresetsPage(props: PresetsPageProps) {
     pendingDiscardAction = action;
     discardOpenSignal.set(true);
   };
+
+  const handleBackToList = () => {
+    if (draftSignal() === null) return;
+    const returnId = lastOpenedPresetId;
+    guardNavigation(() => {
+      closeDetail();
+      focusListAfterReturn(returnId);
+    });
+  };
+
+  const unregisterReset = props.onRegisterResetToList?.(handleBackToList);
+  if (unregisterReset) {
+    cleanup(unregisterReset);
+  }
 
   const openFreshDraft = (engineKind: PresetEngine["kind"]) => {
     const empty = createEmptyDraft(engineKind);
@@ -373,10 +635,44 @@ export function PresetsPage(props: PresetsPageProps) {
 
   const selectSavedPreset = (id: string) => {
     if (presetsStore.mutating()) return;
-    if (!isNewDraft() && selectedIdSignal() === id) return;
     const target = presetsStore.records().find((item) => item.id === id);
     if (!target) return;
+    lastOpenedPresetId = id;
     guardNavigation(() => applySavedRecord(target));
+  };
+
+  const handleTogglePreset = async (id: string, enabled: boolean) => {
+    if (presetsStore.mutating()) return;
+    toggleErrorSignal.set(null);
+    try {
+      await presetsStore.setEnabled(id, enabled);
+    } catch (error) {
+      const detail =
+        error instanceof PresetsStoreError && error.cause instanceof Error
+          ? error.cause.message
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      const message =
+        error instanceof PresetsStoreError
+          ? error.message
+          : t("presets.error.storageWriteFailed", { detail });
+      toggleErrorSignal.set(message);
+      toast.error(message);
+    }
+  };
+
+  const readSavedPresetCredential = async (kind: PresetCredentialKind): Promise<string | null> => {
+    const sourceId = draftSignal()?.sourceId ?? null;
+    if (sourceId === null) return null;
+    if (kind === "deeplx") {
+      const record = presetsStore.records().find((item) => item.id === sourceId);
+      const ref = record?.engine.kind === "deeplx" ? record.engine.credentialRef : null;
+      return presetsStore.readDeepLXToken(ref);
+    }
+    return kind === "deepl"
+      ? presetsStore.readDeepLCredential(sourceId)
+      : presetsStore.readGoogleCloudCredential(sourceId);
   };
 
   const updateDraft = (patch: Partial<PresetDraft>) => {
@@ -399,6 +695,7 @@ export function PresetsPage(props: PresetsPageProps) {
       if (current.engineKind === "deepl" && current.deepLApiKey.trim().length > 0) {
         void deepLUsageStore.reload(saved.id);
       }
+      lastOpenedPresetId = saved.id;
       applySavedRecord(saved);
       toast.success(t("presets.editor.saved"));
     } catch (error) {
@@ -440,7 +737,8 @@ export function PresetsPage(props: PresetsPageProps) {
     const resetDraft = () => {
       clearErrors();
       if (current.sourceId === null) {
-        selectEmptyOrFirst();
+        closeDetail();
+        focusListAfterReturn(lastOpenedPresetId);
         return;
       }
       const baseline = baselineSignal();
@@ -506,14 +804,15 @@ export function PresetsPage(props: PresetsPageProps) {
       deepLUsageStore.forget(target.id);
       const remaining = presetsStore.records();
       if (remaining.length === 0) {
+        lastOpenedPresetId = null;
         pendingPostDeleteFocus = { kind: "empty" };
-        selectEmptyOrFirst();
       } else {
         const nextIndex = deletedIndex >= 0 ? Math.min(deletedIndex, remaining.length - 1) : 0;
         const nextPreset = remaining[nextIndex]!;
+        lastOpenedPresetId = nextPreset.id;
         pendingPostDeleteFocus = { kind: "row", id: nextPreset.id };
-        applySavedRecord(nextPreset);
       }
+      closeDetail();
       deleteTargetSignal.set(null);
       toast.success(t("presets.editor.deleted", { name: target.name }));
     } catch (error) {
@@ -529,353 +828,126 @@ export function PresetsPage(props: PresetsPageProps) {
 
   const closeSkippedNotice = async () => {
     const saved = dismissSkippedNotice();
-    if (!presetsStore.mutating()) focusNode(railAddButtonRef);
+    if (!presetsStore.mutating()) focusNode(headerAddButtonRef);
     if (!(await saved)) toast.error(t("presets.list.dismissSkippedNoticeFailed"));
   };
 
-  const isNewDraft = () => draftSignal()?.sourceId === null;
+  const breadcrumbRoot = () => ({
+    label: t("integrations.sections.presets"),
+    testID: "presets-breadcrumb-root",
+    accessibilityLabel: t("presets.breadcrumbLabel"),
+    onBack: handleBackToList,
+  });
 
   return (
     <>
-      <SplitPane
-        page="presets"
-        handleAccessibilityLabel={t("presets.list.resizeLabel")}
-        rail={
-          <View testID="presets-rail" class="min-w-0 flex-1 bg-surface-rail">
-            <View class="h-14 shrink-0 flex-row items-center justify-between gap-2 px-4">
-              <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                <Text role="header" class="min-w-0 truncate text-sm font-semibold text-foreground">
-                  {t("presets.list.title")}
-                </Text>
-                <If when={presetsStore.records().length > 0}>
-                  <Badge label={String(presetsStore.records().length)} tone="neutral" pill />
-                </If>
-              </View>
-              <Button
-                testID="add-preset-button"
-                ref={(node) => {
-                  railAddButtonRef = node;
-                }}
-                variant="primary"
-                size="icon-sm"
-                disabled={!isReady() || presetsStore.mutating()}
-                tooltip={t("presets.action.add")}
-                accessibilityLabel={t("presets.action.add")}
-                onPress={() => openAddDialog(railAddButtonRef)}
-              >
-                <Icon name="plus" tone="primary-foreground" class="size-4" />
-              </Button>
-            </View>
-
-            <If when={skippedNotice() !== null}>
-              <View class="shrink-0 flex-row items-start gap-2 px-4 pb-3 pt-1">
-                <Text
-                  testID="presets-skipped-notice"
-                  class="min-w-0 flex-1 py-1 text-xs text-muted-foreground"
-                >
-                  {skippedNotice()}
-                </Text>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  class="shrink-0"
-                  tooltip={t("presets.list.dismissSkippedNotice")}
-                  accessibilityLabel={t("presets.list.dismissSkippedNotice")}
-                  onPress={() => void closeSkippedNotice()}
-                >
-                  <Icon name="close" tone="muted-foreground" class="size-3.5" />
-                </Button>
-              </View>
-            </If>
-
-            <If
-              when={isLoading()}
-              else={
-                <If
-                  when={Boolean(loadError())}
-                  else={
-                    <If
-                      when={presetsStore.records().length > 0 || isNewDraft()}
-                      else={
-                        <View class="px-4 pb-4 pt-1">
-                          <Text class="text-xs text-muted-foreground">
-                            {t("presets.list.empty")}
-                          </Text>
-                        </View>
-                      }
-                    >
-                      <View class="min-h-0 flex-1">
-                        <If when={isNewDraft()}>
-                          <View class="px-2.5 pt-2.5">
-                            <View
-                              testID="preset-draft-item"
-                              class={`min-h-11 flex-row items-center gap-2.5 rounded-xl border border-border bg-card px-2.5 py-1.5 shadow-card dark:shadow-card-dark ${motion.navigationFeedback}`}
-                            >
-                              <View class="w-4 shrink-0" />
-                              <View class="min-w-0 flex-1 gap-0.5">
-                                <View class="flex-row items-center gap-1.5">
-                                  <Text class="min-w-0 shrink truncate text-sm font-semibold text-foreground">
-                                    {draftSignal()?.name.trim() || t("presets.editor.untitled")}
-                                  </Text>
-                                  <Badge tone="warning" label={t("presets.editor.unsaved")} />
-                                </View>
-                                <View class="w-full min-w-0 flex-row items-center gap-1">
-                                  <PresetMark
-                                    testID="preset-draft-mark"
-                                    mark={draftChannelMark}
-                                    class="size-3 shrink-0"
-                                  />
-                                  <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                                    {draftEngineSummary()}
-                                  </Text>
-                                </View>
-                              </View>
-                            </View>
-                          </View>
-                        </If>
-
-                        <If when={presetsStore.records().length > 0}>
-                          <List
-                            each={presetsStore.records()}
-                            keyExtractor={(item) => item.id}
-                            estimatedItemSize={56}
-                            contentClass="gap-1.5 px-2.5 py-2.5"
-                            class="min-h-0 flex-1"
-                          >
-                            {(preset) => {
-                              let rowBtnRef: ViewRef | null = null;
-                              effect(() => {
-                                const id = preset().id;
-                                if (rowBtnRef) {
-                                  presetRowRefs.set(id, rowBtnRef);
-                                }
-                                cleanup(() => {
-                                  if (presetRowRefs.get(id) === rowBtnRef) {
-                                    presetRowRefs.delete(id);
-                                  }
-                                });
-                              });
-                              const isSelected = () =>
-                                !isNewDraft() && selectedIdSignal() === preset().id;
-                              return (
-                                <View
-                                  class={`rounded-xl border ${motion.navigationFeedback}`}
-                                  classList={{
-                                    "border-border bg-card shadow-card dark:shadow-card-dark":
-                                      isSelected(),
-                                    "border-transparent hover:bg-accent/70 active:bg-accent":
-                                      !isSelected(),
-                                  }}
-                                >
-                                  <Button
-                                    testID={`preset-item-${preset().id}`}
-                                    ref={(node) => {
-                                      rowBtnRef = node;
-                                      presetRowRefs.set(preset().id, node);
-                                    }}
-                                    variant="ghost"
-                                    size="row"
-                                    selected={isSelected()}
-                                    accessibilityLabel={t("presets.list.itemLabel", {
-                                      name: preset().name,
-                                      status: preset().enabled
-                                        ? t("presets.list.enabled")
-                                        : t("presets.list.disabled"),
-                                    })}
-                                    onPress={() => selectSavedPreset(preset().id)}
-                                    class="w-full min-w-0 flex-1 hover:bg-transparent active:bg-transparent selected:bg-transparent"
-                                  >
-                                    <View class="w-4 shrink-0 items-center justify-center">
-                                      <If
-                                        when={preset().enabled}
-                                        else={
-                                          <Icon
-                                            name="minus"
-                                            tone="muted-foreground"
-                                            class="size-3.5 opacity-60"
-                                          />
-                                        }
-                                      >
-                                        <Icon name="check-circle" tone="success" class="size-4" />
-                                      </If>
-                                    </View>
-                                    <View class="min-w-0 flex-1 gap-0.5">
-                                      <View class="flex-row items-center gap-1.5">
-                                        <Text
-                                          class={
-                                            isSelected()
-                                              ? "min-w-0 shrink truncate text-sm font-semibold text-foreground"
-                                              : preset().enabled
-                                                ? "min-w-0 shrink truncate text-sm font-medium text-foreground"
-                                                : "min-w-0 shrink truncate text-sm text-muted-foreground"
-                                          }
-                                        >
-                                          {preset().name}
-                                        </Text>
-                                        <If when={!preset().enabled}>
-                                          <Badge
-                                            tone="neutral"
-                                            label={t("presets.list.disabled")}
-                                          />
-                                        </If>
-                                      </View>
-                                      <View class="w-full min-w-0 flex-row items-center gap-1">
-                                        <PresetMark
-                                          testID="preset-item-mark"
-                                          mark={() => presetChannelMark(preset())}
-                                          class="size-3 shrink-0"
-                                        />
-                                        <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                                          {summarizePreset(preset())}
-                                        </Text>
-                                      </View>
-                                    </View>
-                                  </Button>
-                                </View>
-                              );
-                            }}
-                          </List>
-                        </If>
-                      </View>
-                    </If>
-                  }
-                >
-                  <View class="gap-3 px-4 pb-4 pt-1">
-                    <Text role="alert" class="text-xs text-destructive">
-                      {loadError()}
-                    </Text>
-                    <Button
-                      testID="presets-retry-button"
-                      size="sm"
-                      variant="outline"
-                      label={t("common.retry")}
-                      onPress={() => void presetsStore.load()}
-                    />
-                  </View>
-                </If>
-              }
-            >
-              <View class="px-4 pb-4 pt-1">
-                <Text class="text-xs text-muted-foreground">{t("presets.list.loading")}</Text>
-              </View>
-            </If>
-          </View>
+      <If
+        when={draftSignal() !== null}
+        else={
+          <PresetsListView
+            compact={compact()}
+            records={presetsStore.records()}
+            isReady={isReady()}
+            isLoading={isLoading()}
+            loadError={loadError()}
+            skippedNotice={skippedNotice()}
+            mutating={presetsStore.mutating()}
+            toggleError={toggleErrorSignal()}
+            onAdd={openAddDialog}
+            onSelectPreset={selectSavedPreset}
+            onTogglePreset={(id, checked) => void handleTogglePreset(id, checked)}
+            onDismissSkipped={() => void closeSkippedNotice()}
+            onRetry={() => void presetsStore.load()}
+            onHeaderAddRef={(node) => {
+              headerAddButtonRef = node;
+            }}
+            onEmptyAddRef={(node) => {
+              emptyAddButtonRef = node;
+            }}
+            onRowRef={(id, node) => {
+              if (node) presetRowRefs.set(id, node);
+              else presetRowRefs.delete(id);
+            }}
+          />
         }
-        detail={
-          <If
-            when={draftSignal() !== null}
-            else={
-              <View class="min-w-0 flex-1 items-center justify-center gap-4 p-8">
-                <Icon name="file-text" tone="muted-foreground" class="size-10 opacity-50" />
-                <Text role="header" class="text-2xl font-semibold text-foreground">
-                  {t("presets.title")}
-                </Text>
-                <If when={isReady()}>
-                  <Button
-                    testID="empty-add-preset-button"
-                    ref={(node) => {
-                      emptyAddButtonRef = node;
-                    }}
-                    variant="primary"
-                    size="md"
-                    accessibilityLabel={t("presets.action.add")}
-                    onPress={() => openAddDialog(emptyAddButtonRef)}
-                  >
-                    <Icon name="plus" tone="primary-foreground" class="size-4" />
-                    <Text class="text-sm font-medium text-primary-foreground">
-                      {t("presets.action.add")}
-                    </Text>
-                  </Button>
-                </If>
-              </View>
-            }
-          >
-            <Each
-              of={draftSignal() ? [draftSignal()!] : []}
-              key={(item) => item.sourceId ?? "__new__"}
-            >
-              {(draftItem) => (
-                <PresetEditor
-                  draft={draftItem()}
-                  dirty={isDirty()}
-                  saving={presetsStore.mutating()}
-                  selectedTemplateId={selectedTemplateIdSignal()}
-                  modelChoices={modelChoices()}
-                  modelsError={modelsError()}
-                  errorMessage={errorMessageSignal()}
-                  errorField={errorFieldSignal()}
-                  errorFallbackIndex={errorFallbackIndexSignal()}
-                  errorTemplateId={errorTemplateIdSignal()}
-                  autoFocusName={autoFocusNameSignal()}
-                  onChange={(patch) => updateDraft(patch)}
-                  onRename={(name) => renamePreset(name)}
-                  onSelectTemplate={(templateId) => selectedTemplateIdSignal.set(templateId)}
-                  onSave={() => void handleSave()}
-                  onCancel={() => handleCancel()}
-                  onDelete={() => openDeleteDialog()}
-                  onManageModels={() => handleManageModels()}
-                  onNameRef={(node) => {
-                    nameInputRef = node;
-                  }}
-                  onRenameButtonRef={(node) => {
-                    renameButtonRef = node;
-                  }}
-                  onDeepLKeyRef={(node) => {
-                    deeplKeyInputRef = node;
-                  }}
-                  onDeepLXEndpointRef={(node) => {
-                    deeplxEndpointInputRef = node;
-                  }}
-                  onDeepLXTokenRef={(node) => {
-                    deeplxTokenInputRef = node;
-                  }}
-                  onGoogleCloudKeyRef={(node) => {
-                    googleCloudKeyInputRef = node;
-                  }}
-                  onPrimaryModelRef={(node) => {
-                    primaryModelRef = node;
-                  }}
-                  onFallbackRef={(index, node) => {
-                    if (node) {
-                      fallbackRefs.set(index, node);
-                    } else {
-                      fallbackRefs.delete(index);
-                    }
-                  }}
-                  onTemperatureRef={(node) => {
-                    temperatureInputRef = node;
-                  }}
-                  onMaxTokensRef={(node) => {
-                    maxTokensInputRef = node;
-                  }}
-                  onDeleteRef={(node) => {
-                    deleteButtonRef = node;
-                  }}
-                  onTemplateFieldRef={(templateId, field, node) => {
-                    const existing = templateFieldRefs.get(templateId) ?? {};
-                    existing[field] = node;
-                    templateFieldRefs.set(templateId, existing);
-                    if (
-                      pendingTemplateFocus &&
-                      pendingTemplateFocus.templateId === templateId &&
-                      pendingTemplateFocus.field === field
-                    ) {
-                      pendingTemplateFocus = null;
-                      queueMicrotask(() => node.focus());
-                    }
-                  }}
-                  onClearTemplateRefs={(templateId) => {
-                    templateFieldRefs.delete(templateId);
-                  }}
-                  onFieldFocus={(target) => {
-                    lastFocusedField = target;
-                  }}
-                />
-              )}
-            </Each>
-          </If>
-        }
-      />
+      >
+        <Each of={draftSignal() ? [draftSignal()!] : []} key={(item) => item.sourceId ?? "__new__"}>
+          {(draftItem) => (
+            <PresetEditor
+              draft={draftItem()}
+              dirty={isDirty()}
+              saving={presetsStore.mutating()}
+              selectedTemplateId={selectedTemplateIdSignal()}
+              modelChoices={modelChoices()}
+              modelsError={modelsError()}
+              errorMessage={errorMessageSignal()}
+              errorField={errorFieldSignal()}
+              errorFallbackIndex={errorFallbackIndexSignal()}
+              errorTemplateId={errorTemplateIdSignal()}
+              autoFocusName={autoFocusNameSignal()}
+              breadcrumbRoot={breadcrumbRoot()}
+              onChange={(patch) => updateDraft(patch)}
+              onReadSavedCredential={(kind) => readSavedPresetCredential(kind)}
+              onRename={(name) => renamePreset(name)}
+              onSelectTemplate={(templateId) => selectedTemplateIdSignal.set(templateId)}
+              onSave={() => void handleSave()}
+              onCancel={() => handleCancel()}
+              onDelete={() => openDeleteDialog()}
+              onManageModels={() => handleManageModels()}
+              onNameRef={(node) => {
+                nameInputRef = node;
+              }}
+              onRenameButtonRef={(node) => {
+                renameButtonRef = node;
+              }}
+              onDeepLKeyRef={(node) => {
+                deeplKeyInputRef = node;
+              }}
+              onDeepLXEndpointRef={(node) => {
+                deeplxEndpointInputRef = node;
+              }}
+              onDeepLXTokenRef={(node) => {
+                deeplxTokenInputRef = node;
+              }}
+              onGoogleCloudKeyRef={(node) => {
+                googleCloudKeyInputRef = node;
+              }}
+              onPrimaryModelRef={(node) => {
+                primaryModelRef = node;
+              }}
+              onFallbackRef={(index, node) => {
+                if (node) {
+                  fallbackRefs.set(index, node);
+                } else {
+                  fallbackRefs.delete(index);
+                }
+              }}
+              onDeleteRef={(node) => {
+                deleteButtonRef = node;
+              }}
+              onTemplateFieldRef={(templateId, field, node) => {
+                const existing = templateFieldRefs.get(templateId) ?? {};
+                existing[field] = node;
+                templateFieldRefs.set(templateId, existing);
+                if (
+                  pendingTemplateFocus &&
+                  pendingTemplateFocus.templateId === templateId &&
+                  pendingTemplateFocus.field === field
+                ) {
+                  pendingTemplateFocus = null;
+                  queueMicrotask(() => node.focus());
+                }
+              }}
+              onClearTemplateRefs={(templateId) => {
+                templateFieldRefs.delete(templateId);
+              }}
+              onFieldFocus={(target) => {
+                lastFocusedField = target;
+              }}
+            />
+          )}
+        </Each>
+      </If>
 
       <AddPresetDialog
         open={addDialogOpenSignal()}
@@ -938,16 +1010,18 @@ export function PresetsPage(props: PresetsPageProps) {
           focusNode(deleteCancelRef);
         }}
         onClose={() => {
-          const focusTarget = pendingPostDeleteFocus;
+          const target = pendingPostDeleteFocus;
           pendingPostDeleteFocus = null;
-          if (!focusTarget) return;
-          if (focusTarget.kind === "empty") {
-            focusNode(emptyAddButtonRef);
-          } else if (focusTarget.kind === "row") {
-            focusNode(presetRowRefs.get(focusTarget.id));
-          } else {
-            focusNode(deleteButtonRef);
-          }
+          if (!target) return;
+          queueMicrotask(() => {
+            if (target.kind === "empty") {
+              focusNode(emptyAddButtonRef ?? headerAddButtonRef);
+            } else if (target.kind === "row") {
+              focusNode(presetRowRefs.get(target.id) ?? emptyAddButtonRef ?? headerAddButtonRef);
+            } else {
+              focusNode(deleteButtonRef);
+            }
+          });
         }}
         onConfirm={() => void confirmDelete()}
         onOpenChange={(open) => {

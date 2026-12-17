@@ -1,5 +1,6 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { t } from "nsh/i18n";
-import { formatTemperature } from "./temperature";
+import { isModelThinkingLevel } from "../../modules/ai/runtime/thinking-levels";
 import type { PresetEngine, PromptTemplate, SavePresetInput, TranslationPreset } from "./types";
 
 /** Editable form state for a new or existing translation preset. */
@@ -10,15 +11,16 @@ export interface PresetDraft {
   engineKind: PresetEngine["kind"];
   primaryModelId: string | null;
   fallbackModelIds: string[];
-  temperatureText: string;
-  maxOutputTokensText: string;
-  disableReasoning: boolean;
+  /** Sparse per-model thinking level selection; a missing key means Default. */
+  thinkingLevelsByModelId: Record<string, ModelThinkingLevel>;
   templates: PromptTemplate[];
   defaultTemplateId: string;
   /** Replacement or new DeepL key typed in the editor; empty keeps a stored key. */
   deepLApiKey: string;
   /** True when the saved preset references a stored key; only a placeholder is shown. */
   deepLApiKeyStored: boolean;
+  /** DeepL document translation opt-in. Off until the user turns it on. */
+  documentTranslationEnabled: boolean;
   /** Replacement or new Google Cloud key typed in the editor; empty keeps a stored key. */
   googleCloudApiKey: string;
   /** True when the saved preset references a stored key; only a placeholder is shown. */
@@ -45,9 +47,7 @@ export function createEmptyDraft(engineKind: PresetEngine["kind"] = "ai"): Prese
     engineKind,
     primaryModelId: null,
     fallbackModelIds: [],
-    temperatureText: "",
-    maxOutputTokensText: "",
-    disableReasoning: true,
+    thinkingLevelsByModelId: {},
     templates: [
       {
         id: defaultTemplateId,
@@ -59,6 +59,7 @@ export function createEmptyDraft(engineKind: PresetEngine["kind"] = "ai"): Prese
     defaultTemplateId,
     deepLApiKey: "",
     deepLApiKeyStored: false,
+    documentTranslationEnabled: false,
     googleCloudApiKey: "",
     googleCloudApiKeyStored: false,
     deepLXEndpointUrl: "",
@@ -67,6 +68,24 @@ export function createEmptyDraft(engineKind: PresetEngine["kind"] = "ai"): Prese
     deepLXTokenRemoved: false,
     deepLXEndpointSaved: null,
   };
+}
+
+/** Keeps only standard levels still bound to a model in the chain. */
+function readBoundThinkingLevels(
+  modelIds: readonly string[],
+  raw: Readonly<Record<string, ModelThinkingLevel>> | undefined,
+): Record<string, ModelThinkingLevel> {
+  if (!raw) return {};
+  const bound = new Set(modelIds);
+  const selected: Record<string, ModelThinkingLevel> = {};
+  for (const modelId of Object.keys(raw)) {
+    const level = raw[modelId];
+    if (!bound.has(modelId) || typeof level !== "string" || !isModelThinkingLevel(level)) {
+      continue;
+    }
+    selected[modelId] = level;
+  }
+  return selected;
 }
 
 export function createDraftFromPreset(preset: TranslationPreset): PresetDraft {
@@ -78,13 +97,15 @@ export function createDraftFromPreset(preset: TranslationPreset): PresetDraft {
     engineKind: preset.engine.kind,
     primaryModelId: ai?.modelIds[0] ?? null,
     fallbackModelIds: ai ? ai.modelIds.slice(1) : [],
-    temperatureText: ai ? formatTemperature(ai.temperature) : "",
-    maxOutputTokensText: ai && ai.maxOutputTokens !== null ? String(ai.maxOutputTokens) : "",
-    disableReasoning: ai ? ai.disableReasoning : true,
+    thinkingLevelsByModelId: ai
+      ? readBoundThinkingLevels(ai.modelIds, ai.thinkingLevelsByModelId)
+      : {},
     templates: ai ? ai.templates.map((tpl) => ({ ...tpl })) : [],
     defaultTemplateId: ai?.defaultTemplateId ?? "",
     deepLApiKey: "",
     deepLApiKeyStored: preset.engine.kind === "deepl",
+    documentTranslationEnabled:
+      preset.engine.kind === "deepl" && preset.engine.documentTranslationEnabled === true,
     googleCloudApiKey: "",
     googleCloudApiKeyStored: preset.engine.kind === "google-cloud",
     deepLXEndpointUrl: preset.engine.kind === "deeplx" ? preset.engine.endpointUrl : "",
@@ -100,6 +121,7 @@ export function cloneDraft(draft: PresetDraft): PresetDraft {
   return {
     ...draft,
     fallbackModelIds: [...draft.fallbackModelIds],
+    thinkingLevelsByModelId: { ...draft.thinkingLevelsByModelId },
     templates: draft.templates.map((tpl) => ({ ...tpl })),
   };
 }
@@ -111,12 +133,10 @@ export function isDraftDirty(current: PresetDraft, baseline: PresetDraft): boole
     current.enabled !== baseline.enabled ||
     current.engineKind !== baseline.engineKind ||
     current.primaryModelId !== baseline.primaryModelId ||
-    current.temperatureText !== baseline.temperatureText ||
-    current.maxOutputTokensText !== baseline.maxOutputTokensText ||
-    current.disableReasoning !== baseline.disableReasoning ||
     current.defaultTemplateId !== baseline.defaultTemplateId ||
     current.deepLApiKey !== baseline.deepLApiKey ||
     current.deepLApiKeyStored !== baseline.deepLApiKeyStored ||
+    current.documentTranslationEnabled !== baseline.documentTranslationEnabled ||
     current.googleCloudApiKey !== baseline.googleCloudApiKey ||
     current.googleCloudApiKeyStored !== baseline.googleCloudApiKeyStored ||
     current.deepLXEndpointUrl !== baseline.deepLXEndpointUrl ||
@@ -124,6 +144,8 @@ export function isDraftDirty(current: PresetDraft, baseline: PresetDraft): boole
     current.deepLXTokenStored !== baseline.deepLXTokenStored ||
     current.deepLXTokenRemoved !== baseline.deepLXTokenRemoved ||
     current.fallbackModelIds.length !== baseline.fallbackModelIds.length ||
+    Object.keys(current.thinkingLevelsByModelId).length !==
+      Object.keys(baseline.thinkingLevelsByModelId).length ||
     current.templates.length !== baseline.templates.length
   ) {
     return true;
@@ -131,6 +153,12 @@ export function isDraftDirty(current: PresetDraft, baseline: PresetDraft): boole
 
   for (let i = 0; i < current.fallbackModelIds.length; i += 1) {
     if (current.fallbackModelIds[i] !== baseline.fallbackModelIds[i]) {
+      return true;
+    }
+  }
+
+  for (const modelId of Object.keys(current.thinkingLevelsByModelId)) {
+    if (current.thinkingLevelsByModelId[modelId] !== baseline.thinkingLevelsByModelId[modelId]) {
       return true;
     }
   }
@@ -157,7 +185,11 @@ export function draftToSaveInput(draft: PresetDraft): SavePresetInput {
       id: draft.sourceId,
       name: draft.name,
       enabled: draft.enabled,
-      engine: { kind: "deepl", apiKey: draft.deepLApiKey },
+      engine: {
+        kind: "deepl",
+        apiKey: draft.deepLApiKey,
+        documentTranslationEnabled: draft.documentTranslationEnabled,
+      },
     };
   }
 
@@ -195,6 +227,7 @@ export function draftToSaveInput(draft: PresetDraft): SavePresetInput {
 
   // Keep the primary slot distinct even when the user has only chosen fallbacks.
   const modelIds = [draft.primaryModelId ?? "", ...draft.fallbackModelIds];
+  const thinkingLevelsByModelId = readBoundThinkingLevels(modelIds, draft.thinkingLevelsByModelId);
   return {
     id: draft.sourceId,
     name: draft.name,
@@ -202,9 +235,7 @@ export function draftToSaveInput(draft: PresetDraft): SavePresetInput {
     engine: {
       kind: "ai",
       modelIds,
-      temperature: draft.temperatureText,
-      maxOutputTokens: draft.maxOutputTokensText,
-      disableReasoning: draft.disableReasoning,
+      ...(Object.keys(thinkingLevelsByModelId).length > 0 ? { thinkingLevelsByModelId } : {}),
       templates: draft.templates.map((tpl) => ({ ...tpl })),
       defaultTemplateId: draft.defaultTemplateId,
     },

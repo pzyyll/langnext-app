@@ -1,14 +1,31 @@
+import type { Api } from "@earendil-works/pi-ai";
 import { batch, signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
 import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import type { DiscoveredRemoteModel } from "../../modules/ai/contracts/model";
-import { aiClient, type AiClientInput } from "../../modules/ai/runtime/client";
+import type { ModelFacts } from "../../modules/ai/contracts/model";
+import { effectiveThinkingFacts } from "../../modules/ai/runtime/thinking-levels";
+import { resolveThinkingModel } from "../../modules/ai/runtime/pi-model";
+import {
+  aiClient,
+  type AiClientInput,
+  type SavedModelRequestResolution,
+} from "../../modules/ai/runtime/client";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { createLogger } from "../../services/log";
+import { runConfigurationWrite } from "../../framework/configuration-access";
 import { inspectBaseUrl } from "./connection";
 import {
-  isEffectiveProtocolSupported,
-  resolveEffectiveApiType,
+  decodeStoredModels,
+  decodeStoredProviders,
+  encodeStoredModels,
+  encodeStoredProviders,
+  MODELS_STORAGE_KEY,
+  PROVIDERS_STORAGE_KEY,
+} from "./persistence";
+import {
+  isEffectiveApiSupported,
+  resolveEffectiveApi,
   resolveEffectiveCapabilities,
   type ModelPurpose,
 } from "./model-helpers";
@@ -28,8 +45,9 @@ import type {
   UpdateModelConfigInput,
 } from "./types";
 
-export const PROVIDERS_STORAGE_KEY = "models.v2.providers";
-export const MODELS_STORAGE_KEY = "models.v2.items";
+export type { SavedModelRequestResolution } from "../../modules/ai/runtime/client";
+
+export { MODELS_STORAGE_KEY, PROVIDERS_STORAGE_KEY } from "./persistence";
 export const CREDENTIAL_KEY_PREFIX = "models.v2.credentials.";
 const FILTER_KEY = "models.enabledFilter";
 
@@ -71,8 +89,17 @@ const enabledFilterSignal = signal<ModelsEnabledFilter>("all");
 
 let writeQueue: Promise<void> = Promise.resolve();
 
-function withWriteLock<T>(task: () => Promise<T>): Promise<T> {
-  const next = writeQueue.then(task, task);
+function withWriteLock<T>(
+  task: () => Promise<T>,
+  options: { credentialOnly?: (value: T) => boolean } = {},
+): Promise<T> {
+  const run = (): Promise<T> =>
+    runConfigurationWrite(
+      "models",
+      task,
+      options.credentialOnly === undefined ? {} : { credentialOnly: options.credentialOnly },
+    );
+  const next = writeQueue.then(run, run);
   writeQueue = next.then(
     () => undefined,
     () => undefined,
@@ -88,27 +115,16 @@ function isEnabledFilter(value: string | null): value is ModelsEnabledFilter {
   return value === "all" || value === "enabled" || value === "disabled";
 }
 
-function parseJsonArray<T>(raw: string | null): T[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 function sortChannels(list: ProviderChannel[]): ProviderChannel[] {
   return [...list].sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
 async function persistProviders(next: ProviderChannel[]): Promise<void> {
-  const sanitized = next.map((item) => ({ ...item }));
-  await Storage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify(sanitized));
+  await Storage.setItem(PROVIDERS_STORAGE_KEY, encodeStoredProviders(next));
 }
 
 async function persistModels(next: ProviderModel[]): Promise<void> {
-  await Storage.setItem(MODELS_STORAGE_KEY, JSON.stringify(next));
+  await Storage.setItem(MODELS_STORAGE_KEY, encodeStoredModels(next));
 }
 
 async function readSecret(providerId: string): Promise<string | null> {
@@ -139,6 +155,8 @@ export const modelsStore = {
     if (!id) return [];
     return modelsSignal().filter((m) => m.providerId === id);
   },
+  modelsForChannel: (providerId: string) =>
+    modelsSignal().filter((m) => m.providerId === providerId),
   channelsLoading: () => loadingSignal(),
   channelsError: () => errorSignal(),
   enabledFilter: () => enabledFilterSignal(),
@@ -155,8 +173,8 @@ export async function loadModelsState(): Promise<void> {
       Storage.getItem(FILTER_KEY),
     ]);
 
-    const sortedProviders = sortChannels(parseJsonArray<ProviderChannel>(providersRaw));
-    const loadedModels = parseJsonArray<ProviderModel>(modelsRaw);
+    const sortedProviders = sortChannels(decodeStoredProviders(providersRaw));
+    const loadedModels = decodeStoredModels(modelsRaw);
     const filterValue = isEnabledFilter(filterRaw) ? filterRaw : "all";
 
     batch(() => {
@@ -197,7 +215,7 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
     if (!displayName) {
       throw new Error(t("models.error.displayNameRequired"));
     }
-    if (!aiRegistry.isProtocolAllowed(input.presetId, input.adapterId)) {
+    if (!aiRegistry.isApiSupported(input.presetId, input.defaultApi)) {
       throw new Error(t("models.error.unsupportedProtocol"));
     }
 
@@ -212,8 +230,8 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
     const inputModels = input.models ?? [];
     for (const model of inputModels) {
       if (
-        model.apiTypeOverride !== null &&
-        !aiRegistry.isProtocolAllowed(input.presetId, model.apiTypeOverride)
+        model.apiOverride !== null &&
+        !aiRegistry.isApiSupported(input.presetId, model.apiOverride)
       ) {
         throw new Error(t("models.error.unsupportedProtocol"));
       }
@@ -250,7 +268,7 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
       ? {
           ...alreadySaved,
           displayName,
-          adapterId: input.adapterId,
+          defaultApi: input.defaultApi,
           baseUrl: urlCheck.normalizedBaseUrl,
           hasCredential:
             tokenValue !== null
@@ -273,7 +291,7 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
           id: input.id,
           presetId: input.presetId,
           displayName,
-          adapterId: input.adapterId,
+          defaultApi: input.defaultApi,
           baseUrl: urlCheck.normalizedBaseUrl,
           hasCredential: tokenValue !== null,
           enabled: input.enabled,
@@ -289,7 +307,7 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
     const channelNeedsWrite =
       alreadySaved === null ||
       alreadySaved.displayName !== displayName ||
-      alreadySaved.adapterId !== input.adapterId ||
+      alreadySaved.defaultApi !== input.defaultApi ||
       alreadySaved.baseUrl !== urlCheck.normalizedBaseUrl ||
       alreadySaved.enabled !== input.enabled ||
       alreadySaved.hasCredential !== channelRecord.hasCredential ||
@@ -371,74 +389,88 @@ export async function saveChannelDraft(input: SaveChannelDraftInput): Promise<Pr
 }
 
 export async function updateChannel(input: UpdateChannelInput): Promise<ProviderChannel> {
-  return withWriteLock(async () => {
-    const existing = channelsSignal();
-    const index = existing.findIndex((ch) => ch.id === input.id);
-    if (index === -1) {
-      throw new Error(t("models.error.channelGone"));
-    }
-    const current = existing[index]!;
-    if (current.revision !== input.expectedRevision) {
-      throw new RevisionConflictError();
-    }
-
-    const displayName = input.displayName.trim();
-    if (!displayName) {
-      throw new Error(t("models.error.displayNameRequired"));
-    }
-    if (!aiRegistry.isProtocolAllowed(current.presetId, input.adapterId)) {
-      throw new Error(t("models.error.unsupportedProtocol"));
-    }
-
-    const urlCheck = inspectBaseUrl(input.baseUrl ?? "");
-    if (!urlCheck.ok) {
-      throw new Error(urlCheck.error ?? t("models.error.invalidBaseUrl"));
-    }
-    if (urlCheck.isInsecureHttp && !input.allowInsecureHttp) {
-      throw new Error(t("models.error.confirmInsecureFormSave"));
-    }
-
-    const timestamp = nowIso();
-    let hasCredential = current.hasCredential;
-
-    if (input.credentialUpdate.mode === "clear") {
-      await writeSecret(current.id, null);
-      hasCredential = false;
-    } else if (input.credentialUpdate.mode === "replace") {
-      const nextSecret = input.credentialUpdate.value.trim();
-      if (!nextSecret) {
-        throw new Error(t("models.error.tokenRequired"));
+  let previous: ProviderChannel | null = null;
+  return withWriteLock(
+    async () => {
+      const existing = channelsSignal();
+      const index = existing.findIndex((ch) => ch.id === input.id);
+      if (index === -1) {
+        throw new Error(t("models.error.channelGone"));
       }
-      await writeSecret(current.id, nextSecret);
-      hasCredential = true;
-    }
+      const current = existing[index]!;
+      previous = current;
+      if (current.revision !== input.expectedRevision) {
+        throw new RevisionConflictError();
+      }
 
-    const sameInsecureHost =
-      urlCheck.isInsecureHttp &&
-      current.baseUrl === urlCheck.normalizedBaseUrl &&
-      current.insecureHttpConfirmedAt !== null;
+      const displayName = input.displayName.trim();
+      if (!displayName) {
+        throw new Error(t("models.error.displayNameRequired"));
+      }
+      if (!aiRegistry.isApiSupported(current.presetId, input.defaultApi)) {
+        throw new Error(t("models.error.unsupportedProtocol"));
+      }
 
-    const updated: ProviderChannel = {
-      ...current,
-      displayName,
-      adapterId: input.adapterId,
-      baseUrl: urlCheck.normalizedBaseUrl,
-      hasCredential,
-      enabled: input.enabled,
-      revision: current.revision + 1,
-      insecureHttpConfirmedAt: urlCheck.isInsecureHttp
-        ? sameInsecureHost
-          ? current.insecureHttpConfirmedAt
-          : timestamp
-        : null,
-      updatedAt: timestamp,
-    };
+      const urlCheck = inspectBaseUrl(input.baseUrl ?? "");
+      if (!urlCheck.ok) {
+        throw new Error(urlCheck.error ?? t("models.error.invalidBaseUrl"));
+      }
+      if (urlCheck.isInsecureHttp && !input.allowInsecureHttp) {
+        throw new Error(t("models.error.confirmInsecureFormSave"));
+      }
 
-    const nextChannels = existing.map((ch) => (ch.id === updated.id ? updated : ch));
-    await persistProviders(nextChannels);
-    channelsSignal.set(nextChannels);
-    return updated;
-  });
+      const timestamp = nowIso();
+      let hasCredential = current.hasCredential;
+
+      if (input.credentialUpdate.mode === "clear") {
+        await writeSecret(current.id, null);
+        hasCredential = false;
+      } else if (input.credentialUpdate.mode === "replace") {
+        const nextSecret = input.credentialUpdate.value.trim();
+        if (!nextSecret) {
+          throw new Error(t("models.error.tokenRequired"));
+        }
+        await writeSecret(current.id, nextSecret);
+        hasCredential = true;
+      }
+
+      const sameInsecureHost =
+        urlCheck.isInsecureHttp &&
+        current.baseUrl === urlCheck.normalizedBaseUrl &&
+        current.insecureHttpConfirmedAt !== null;
+
+      const updated: ProviderChannel = {
+        ...current,
+        displayName,
+        defaultApi: input.defaultApi,
+        baseUrl: urlCheck.normalizedBaseUrl,
+        hasCredential,
+        enabled: input.enabled,
+        revision: current.revision + 1,
+        insecureHttpConfirmedAt: urlCheck.isInsecureHttp
+          ? sameInsecureHost
+            ? current.insecureHttpConfirmedAt
+            : timestamp
+          : null,
+        updatedAt: timestamp,
+      };
+
+      const nextChannels = existing.map((ch) => (ch.id === updated.id ? updated : ch));
+      await persistProviders(nextChannels);
+      channelsSignal.set(nextChannels);
+      return updated;
+    },
+    {
+      credentialOnly: (updated) =>
+        previous !== null &&
+        input.credentialUpdate.mode !== "keep" &&
+        updated.displayName === previous.displayName &&
+        updated.defaultApi === previous.defaultApi &&
+        updated.baseUrl === previous.baseUrl &&
+        updated.enabled === previous.enabled &&
+        updated.insecureHttpConfirmedAt === previous.insecureHttpConfirmedAt,
+    },
+  );
 }
 
 export async function toggleChannelEnabled(id: string, enabled: boolean): Promise<ProviderChannel> {
@@ -523,11 +555,13 @@ export async function deleteChannel(id: string): Promise<void> {
     );
     const remainingModels = modelsSignal().filter((m) => m.providerId !== id);
 
-    await Promise.all([
+    const results = await Promise.allSettled([
       persistProviders(remainingChannels),
       persistModels(remainingModels),
       writeSecret(id, null),
     ]);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure !== undefined && failure.status === "rejected") throw failure.reason;
 
     batch(() => {
       channelsSignal.set(remainingChannels);
@@ -541,7 +575,13 @@ export async function deleteChannel(id: string): Promise<void> {
 
 async function readSavedChannelCredential(channelId: string): Promise<string | null> {
   const targetChannel = channelsSignal().find((item) => item.id === channelId);
-  return targetChannel && !targetChannel.hasCredential ? null : await readSecret(channelId);
+  if (targetChannel === undefined || !targetChannel.hasCredential) return null;
+  return await readSecret(channelId);
+}
+
+/** Reads the stored credential for explicit reveal in the editor. Never log the value. */
+export async function getSavedChannelCredential(channelId: string): Promise<string | null> {
+  return readSavedChannelCredential(channelId);
 }
 
 /**
@@ -553,7 +593,7 @@ async function resolveConnectionRequestParams(
   action: "test" | "fetch",
 ): Promise<AiClientInput> {
   const provider = aiRegistry.getProvider(snapshot.presetId);
-  if (!provider.allowedProtocolIds.includes(snapshot.adapterId)) {
+  if (!provider.supportedApis.includes(snapshot.defaultApi)) {
     throw new Error(t("models.error.unsupportedProtocol"));
   }
 
@@ -561,7 +601,11 @@ async function resolveConnectionRequestParams(
   if (!urlCheck.ok) {
     throw new Error(urlCheck.error ?? t("models.error.invalidBaseUrl"));
   }
-  if (!urlCheck.normalizedBaseUrl && !provider.defaultBaseUrl) {
+  if (
+    !urlCheck.normalizedBaseUrl &&
+    !provider.defaultBaseUrl &&
+    !(action === "fetch" && provider.discovery?.kind === "builtin")
+  ) {
     throw new Error(t("models.error.baseUrlRequired"));
   }
   if (urlCheck.isInsecureHttp && !snapshot.allowInsecureHttp) {
@@ -588,7 +632,7 @@ async function resolveConnectionRequestParams(
 
   return {
     providerTypeId: snapshot.presetId,
-    protocolId: snapshot.adapterId,
+    api: snapshot.defaultApi,
     baseUrl: urlCheck.normalizedBaseUrl,
     credential,
   };
@@ -621,7 +665,6 @@ export async function syncChannelModels(
   }
 
   const input = await resolveConnectionRequestParams(snapshot, "fetch");
-  const syncAdapterId = input.protocolId;
 
   let discovered;
   try {
@@ -660,11 +703,12 @@ export async function syncChannelModels(
     const allModels = modelsSignal();
     const otherModels = allModels.filter((m) => m.providerId !== providerId);
     const channelModels = allModels.filter((m) => m.providerId === providerId);
+    const currentProvider = aiRegistry.getProvider(channel.presetId);
     const merged = mergeDiscoveredCatalog({
       existingChannelModels: channelModels,
       providerId,
-      sourceAdapterId: syncAdapterId,
       discovered: enriched,
+      modelApiInitialization: currentProvider.modelApiInitialization,
       timestamp,
     });
 
@@ -680,7 +724,12 @@ export async function syncChannelModels(
         : ch,
     );
 
-    await Promise.all([persistModels(nextAllModels), persistProviders(nextChannels)]);
+    const results = await Promise.allSettled([
+      persistModels(nextAllModels),
+      persistProviders(nextChannels),
+    ]);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure !== undefined && failure.status === "rejected") throw failure.reason;
 
     batch(() => {
       modelsSignal.set(nextAllModels);
@@ -716,10 +765,9 @@ export async function createManualModel(input: CreateManualModelInput): Promise<
       {
         providerId: input.providerId,
         presetId: channel.presetId,
-        defaultAdapterId: channel.adapterId,
         modelKey: input.modelKey,
         displayNameOverride: input.displayNameOverride ?? null,
-        apiTypeOverride: input.apiTypeOverride,
+        apiOverride: input.apiOverride,
         enabled: input.enabled,
         facts: input.facts ?? null,
       },
@@ -751,10 +799,12 @@ export async function updateModelConfig(input: UpdateModelConfigInput): Promise<
         id: input.id,
         presetId: channel.presetId,
         displayNameOverride: input.displayNameOverride ?? null,
-        apiTypeOverride: input.apiTypeOverride,
-        capabilitiesOverride: input.capabilitiesOverride,
+        apiOverride: input.apiOverride,
+        capabilities: input.capabilities,
         contextLimit: input.contextLimit,
         maxTokens: input.maxTokens,
+        thinkingLevelsCustomized: input.thinkingLevelsCustomized,
+        customThinkingLevelMap: input.customThinkingLevelMap,
       },
       nowIso(),
     );
@@ -776,18 +826,17 @@ export async function deleteModelsBulk(providerId: string, modelIds: string[]): 
   });
 }
 
-export type SavedModelRequestResolution =
-  | {
-      ok: true;
-      modelId: string;
-      modelKey: string;
-      maxTokens?: number | null;
-      connection: AiClientInput;
-    }
-  | {
-      ok: false;
-      reason: string;
-    };
+/**
+ * Read-only lookup for a saved model's effective API using the currently loaded
+ * channel and model records, without reading credentials or initiating requests.
+ */
+export function resolveSavedModelApi(modelId: string): Api | null {
+  const model = modelsSignal().find((entry) => entry.id === modelId);
+  if (!model) return null;
+  const channel = channelsSignal().find((entry) => entry.id === model.providerId);
+  if (!channel) return null;
+  return resolveEffectiveApi(model, channel.defaultApi);
+}
 
 /**
  * Resolves the effective protocol route and saved credential for a model UUID
@@ -832,8 +881,8 @@ export async function resolveSavedModelRequest(
     return { ok: false, reason: t("presets.model.reasonChannelDisabled") };
   }
 
-  const effectiveProtocol = resolveEffectiveApiType(model, channel.adapterId);
-  if (!isEffectiveProtocolSupported(channel, model, purpose)) {
+  const effectiveApi = resolveEffectiveApi(model, channel.defaultApi);
+  if (!isEffectiveApiSupported(channel, model, purpose)) {
     return { ok: false, reason: t("presets.model.reasonUnsupported") };
   }
   let providerDefaultBaseUrl: string | null = null;
@@ -855,17 +904,44 @@ export async function resolveSavedModelRequest(
   }
 
   const credential = await readSavedChannelCredential(channel.id);
+  const rawFacts: ModelFacts = {
+    capabilities: resolveEffectiveCapabilities(model),
+    contextLimit: model.contextLimit,
+    maxTokens: model.maxTokens,
+    ...effectiveThinkingFacts(model),
+  };
+  let resolved: ReturnType<typeof resolveThinkingModel>;
+  try {
+    // One effective model decides what the editor, presets, and this request can execute.
+    resolved = resolveThinkingModel({
+      providerTypeId: channel.presetId,
+      api: effectiveApi,
+      baseUrl: urlCheck.normalizedBaseUrl,
+      modelId: model.modelKey,
+      modelFacts: rawFacts,
+    });
+  } catch {
+    return { ok: false, reason: t("presets.model.reasonUnsupported") };
+  }
+  const facts: ModelFacts = {
+    ...rawFacts,
+    reasoning: resolved.model.reasoning,
+    thinkingLevels: resolved.levels,
+    thinkingLevelMap: resolved.model.thinkingLevelMap ?? null,
+  };
 
   return {
     ok: true,
     modelId: model.id,
     modelKey: model.modelKey,
     maxTokens: model.maxTokens,
+    facts,
     connection: {
       providerTypeId: channel.presetId,
-      protocolId: effectiveProtocol,
+      api: effectiveApi,
       baseUrl: urlCheck.normalizedBaseUrl,
       credential,
+      modelFacts: facts,
     },
   };
 }

@@ -38,17 +38,22 @@ import type {
   ModelBindingStatus,
   ModelChoiceOption,
   ModelPurpose,
+  ModelThinkingLevelStatus,
 } from "../../framework/integrations";
+import type { ChannelBindingHost } from "../../framework/integrations";
 import { CapabilitySectionAddDialog } from "./capability-section-add-dialog";
 
 type ErasedChannelDefinition = CapabilityChannelDefinition<unknown, unknown, unknown>;
 type CredentialState = "unknown" | "readable" | "missing";
 
-const EMPTY_ICONS: Record<CapabilityId, IconName> = {
+type SettingsCapabilityId = Exclude<CapabilityId, "document-translation">;
+
+const EMPTY_ICONS: Record<SettingsCapabilityId, IconName> = {
   tts: "mdi:tts",
   ocr: "mdi:ocr",
   detect: "mdi:translate",
   dictionary: "mdi:book-open-variant-outline",
+  wordbook: "mdi:book-open-variant-outline",
 };
 
 /** Domain titles and copy the shared host cannot infer from a definition. */
@@ -66,11 +71,12 @@ export interface CapabilitySectionHostServices {
   audio?: ChannelAudioHost;
   modelChoices?: () => readonly ModelChoiceOption[];
   resolveModelBinding?: (modelId: string, purpose: ModelPurpose) => ModelBindingStatus;
+  resolveModelThinkingLevels?: (modelId: string) => ModelThinkingLevelStatus;
   onManageModels?: () => void;
 }
 
 export interface CapabilitySectionProps {
-  capability: CapabilityId;
+  capability: SettingsCapabilityId;
   testIdPrefix: string;
   registry: IntegrationRegistry;
   collection: ChannelCollection;
@@ -599,16 +605,20 @@ function CapabilityList(props: CapabilityListProps) {
 interface CapabilityDetailProps {
   channelId: string;
   definition: ErasedChannelDefinition;
-  collection: ChannelCollection;
+  host: ChannelBindingHost;
   testIdPrefix: string;
   compact: boolean;
   hostServices: CapabilitySectionHostServices;
   onDialogOpenChange: (open: boolean) => void;
+  /** Reports whether the drafts differ from the saved binding; null when the pane closes. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Host-owned controls the pane renders after its action row. */
+  footer?: () => JSX.Element;
 }
 
-function CapabilityDetail(props: CapabilityDetailProps) {
+export function CapabilityDetail(props: CapabilityDetailProps) {
   const entrance = createMotion({ enter: motion.pageEnter });
-  const initial = props.collection.binding(props.channelId);
+  const initial = props.host.binding(props.channelId);
   const configDraft = signal<unknown>(initial?.config ?? props.definition.config.defaults());
   const credentialDraft = signal<CredentialRecord>({});
   const credentialAction = signal<"keep" | "clear">("keep");
@@ -623,7 +633,7 @@ function CapabilityDetail(props: CapabilityDetailProps) {
     previewBusy.set(false);
   });
 
-  const binding = () => props.collection.binding(props.channelId);
+  const binding = () => props.host.binding(props.channelId);
   const automatic = () =>
     props.definition.settingsSave === "automatic" && props.definition.credential === null;
   const savedCredential = () => (binding()?.credentialRef ?? null) !== null;
@@ -635,12 +645,23 @@ function CapabilityDetail(props: CapabilityDetailProps) {
       credentialState.set("unknown");
       return;
     }
-    void props.collection.readCredential(ref).then((record) => {
+    void props.host.readCredential(ref).then((record) => {
       if (!mounted) return;
-      if ((props.collection.binding(props.channelId)?.credentialRef ?? null) !== ref) return;
+      if ((props.host.binding(props.channelId)?.credentialRef ?? null) !== ref) return;
       credentialState.set(record === null ? "missing" : "readable");
     });
   });
+
+  // A draft the user can still lose: config edited, a new key typed, or a key marked for removal.
+  effect(() => {
+    const saved = savedBinding().config;
+    const dirty =
+      JSON.stringify(configDraft()) !== JSON.stringify(saved) ||
+      Object.values(credentialDraft()).some((value) => value.trim().length > 0) ||
+      credentialAction() === "clear";
+    props.onDirtyChange?.(dirty);
+  });
+  cleanup(() => props.onDirtyChange?.(false));
 
   const validate = () => {
     if (!props.definition.validate) return { ok: true as const };
@@ -657,6 +678,7 @@ function CapabilityDetail(props: CapabilityDetailProps) {
     savedBinding: savedBinding(),
     credentialReadable: credentialReadable(),
     resolveModelBinding: props.hostServices.resolveModelBinding,
+    resolveModelThinkingLevels: props.hostServices.resolveModelThinkingLevels,
   });
 
   const saveAvailable = () => props.definition.saveAvailable?.(saveDraftValues()) ?? true;
@@ -678,7 +700,11 @@ function CapabilityDetail(props: CapabilityDetailProps) {
         : hasDraft
           ? { mode: "replace", value: draft }
           : { mode: "keep" };
-    const result = await props.collection.save(props.channelId, configDraft(), credential);
+    const draftValues = saveDraftValues();
+    const configToSave = props.definition.sanitizeForSave
+      ? props.definition.sanitizeForSave(draftValues)
+      : draftValues.config;
+    const result = await props.host.save(props.channelId, configToSave, credential);
     if (!mounted) return;
     saving.set(false);
     if (!result.ok) {
@@ -687,7 +713,7 @@ function CapabilityDetail(props: CapabilityDetailProps) {
     }
     credentialDraft.set({});
     credentialAction.set("keep");
-    configDraft.set(props.collection.binding(props.channelId)?.config ?? configDraft());
+    configDraft.set(props.host.binding(props.channelId)?.config ?? configToSave);
     toast.success(t("settings.capabilities.saved"));
   };
 
@@ -714,7 +740,7 @@ function CapabilityDetail(props: CapabilityDetailProps) {
     onDialogOpenChange: props.onDialogOpenChange,
     onPreviewBusyChange: (busy) => previewBusy.set(busy),
     onActionControlChange: (control) => actionControl.set(control),
-    readSavedCredential: () => props.collection.readCredential(binding()?.credentialRef ?? null),
+    readSavedCredential: () => props.host.readCredential(binding()?.credentialRef ?? null),
   });
 
   const saveConfig = async (patch: Partial<unknown>): Promise<boolean> => {
@@ -723,7 +749,7 @@ function CapabilityDetail(props: CapabilityDetailProps) {
     error.set(null);
     saving.set(true);
     try {
-      const result = await props.collection.save(props.channelId, next, { mode: "keep" });
+      const result = await props.host.save(props.channelId, next, { mode: "keep" });
       if (mounted && !result.ok) error.set(result.message);
       return result.ok;
     } finally {
@@ -837,6 +863,7 @@ function CapabilityDetail(props: CapabilityDetailProps) {
             </If>
           </View>
         </If>
+        <If when={props.footer !== undefined}>{() => props.footer!()}</If>
       </Card>
     </View>
   );
@@ -1061,7 +1088,7 @@ export function CapabilitySection(props: CapabilitySectionProps) {
             <CapabilityDetail
               channelId={selected()!}
               definition={definition()}
-              collection={props.collection}
+              host={props.collection}
               testIdPrefix={props.testIdPrefix}
               compact={props.compact}
               hostServices={props.hostServices ?? {}}

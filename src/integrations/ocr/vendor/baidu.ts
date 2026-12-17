@@ -51,6 +51,24 @@ export type BaiduOcrRecognition =
   | { status: "cancelled" }
   | { status: "failed"; failure: BaiduOcrFailureReason };
 
+/** One recognized line's axis-aligned rectangle in the submitted PNG. */
+export interface BaiduOcrLine {
+  /** The line's index in the response, which the renderer keeps as its id. */
+  id: string;
+  text: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Text plus the rectangle of every line, in response order. */
+export type BaiduOcrLayout =
+  | { status: "recognized"; text: string; lines: BaiduOcrLine[] }
+  | { status: "no_text" }
+  | { status: "cancelled" }
+  | { status: "failed"; failure: BaiduOcrFailureReason };
+
 export interface BaiduOcrRecognizeInput {
   operation: BaiduOcrOperation;
   credentials: BaiduCredentialPair;
@@ -67,6 +85,11 @@ export interface BaiduOcrClient {
     input: BaiduOcrRecognizeInput,
     options?: BaiduOcrRecognizeOptions,
   ): Promise<BaiduOcrRecognition>;
+  /** The same one request, read as positioned lines; a bad rectangle fails the whole job. */
+  recognizeLayout(
+    input: BaiduOcrRecognizeInput,
+    options?: BaiduOcrRecognizeOptions,
+  ): Promise<BaiduOcrLayout>;
 }
 
 function failed(failure: BaiduOcrFailureReason): BaiduOcrRecognition {
@@ -200,6 +223,61 @@ function parseWords(payload: unknown): BaiduOcrRecognition {
   return { status: "recognized", text: lines.join("\n") };
 }
 
+function isPixelCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value);
+}
+
+/**
+ * Reads positioned lines from a recognition response. Every nonblank line must carry an
+ * integer rectangle that lies inside the submitted PNG: a missing or impossible
+ * rectangle fails the whole layout instead of guessing coordinates or reordering lines.
+ */
+function parseLayout(payload: unknown, size: { width: number; height: number }): BaiduOcrLayout {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return layoutFailed("malformed");
+  }
+  const record = payload as Record<string, unknown>;
+  const rows = record.words_result;
+  if (!Array.isArray(rows)) return layoutFailed("malformed");
+  if (record.words_result_num !== undefined && record.words_result_num !== rows.length) {
+    return layoutFailed("malformed");
+  }
+
+  const lines: BaiduOcrLine[] = [];
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index];
+    if (!row || typeof row !== "object" || Array.isArray(row)) return layoutFailed("malformed");
+    const entry = row as Record<string, unknown>;
+    if (typeof entry.words !== "string") return layoutFailed("malformed");
+    const text = entry.words.trim();
+    if (text.length === 0) continue;
+
+    const location = entry.location;
+    if (!location || typeof location !== "object" || Array.isArray(location)) {
+      return layoutFailed("malformed");
+    }
+    const box = location as Record<string, unknown>;
+    const { left, top, width, height } = box;
+    if (
+      !isPixelCount(left) ||
+      !isPixelCount(top) ||
+      !isPixelCount(width) ||
+      !isPixelCount(height)
+    ) {
+      return layoutFailed("malformed");
+    }
+    if (left < 0 || top < 0 || width <= 0 || height <= 0) return layoutFailed("malformed");
+    if (left + width > size.width || top + height > size.height) return layoutFailed("malformed");
+    lines.push({ id: String(index), text, left, top, width, height });
+  }
+  if (lines.length === 0) return { status: "no_text" };
+  return { status: "recognized", text: lines.map((line) => line.text).join("\n"), lines };
+}
+
+function layoutFailed(failure: BaiduOcrFailureReason): BaiduOcrLayout {
+  return { status: "failed", failure };
+}
+
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
   for (const byte of bytes) {
@@ -231,7 +309,9 @@ function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
 
 function acceptedImage(
   png: Uint8Array,
-): { ok: true; image: string } | { ok: false; failure: BaiduOcrFailureReason } {
+):
+  | { ok: true; image: string; size: { width: number; height: number } }
+  | { ok: false; failure: BaiduOcrFailureReason } {
   const size = pngSize(png);
   if (size === null) return { ok: false, failure: "invalid_image" };
   if (png.byteLength > RAW_PNG_LIMIT) return { ok: false, failure: "image_too_large" };
@@ -242,7 +322,7 @@ function acceptedImage(
   const image = Buffer.from(png).toString("base64");
   const encoded = new URLSearchParams({ image }).toString().length - "image=".length;
   if (encoded > ENCODED_IMAGE_LIMIT) return { ok: false, failure: "image_too_large" };
-  return { ok: true, image };
+  return { ok: true, image, size };
 }
 
 function readAccessToken(payload: unknown): string | null {
@@ -285,7 +365,7 @@ function isOAuthError(payload: unknown): boolean {
 
 type Interpreted =
   | { kind: "token"; token: string }
-  | { kind: "words"; result: BaiduOcrRecognition }
+  | { kind: "payload"; value: unknown }
   | { kind: "failure"; failure: BaiduOcrFailureReason }
   | { kind: "aborted" };
 
@@ -325,8 +405,14 @@ async function interpretResponse(
     if (token === null) return { kind: "failure", failure: "malformed" };
     return { kind: "token", token };
   }
-  return { kind: "words", result: parseWords(body.value) };
+  return { kind: "payload", value: body.value };
 }
+
+type OcrExchange =
+  | { status: "payload"; payload: unknown; size: { width: number; height: number } }
+  | { status: "failed"; failure: BaiduOcrFailureReason }
+  | { status: "timeout" }
+  | { status: "cancelled" };
 
 async function postForm(
   fetchImpl: FetchLike,
@@ -352,7 +438,13 @@ async function postForm(
 }
 
 /** `fetchImpl` is the only I/O boundary. */
-export function createBaiduOcrClient(options: { fetchImpl?: FetchLike } = {}): BaiduOcrClient {
+export interface BaiduOcrClientOptions {
+  fetchImpl?: FetchLike;
+  /** Keeps the image form and the recognized lines out of the log; an image workflow sets it. */
+  suppressContent?: boolean;
+}
+
+export function createBaiduOcrClient(options: BaiduOcrClientOptions = {}): BaiduOcrClient {
   // The token exchange sends the API Key and Secret Key and answers with an access token;
   // its bodies stay out of the log while recognition keeps the transport's body lines.
   const tokenFetch = createHttpFetch({
@@ -360,90 +452,126 @@ export function createBaiduOcrClient(options: { fetchImpl?: FetchLike } = {}): B
     scope: "ocr/baidu",
     logBodies: false,
   });
-  const recognitionFetch = createHttpFetch({ fetchImpl: options.fetchImpl, scope: "ocr/baidu" });
+  const recognitionFetch = createHttpFetch({
+    fetchImpl: options.fetchImpl,
+    scope: "ocr/baidu",
+    logBodies: options.suppressContent !== true,
+  });
+
+  const exchange = async (
+    input: BaiduOcrRecognizeInput,
+    callOptions?: BaiduOcrRecognizeOptions,
+  ): Promise<OcrExchange> => {
+    if (callOptions?.signal?.aborted) return { status: "cancelled" };
+    const accepted = acceptedImage(input.png);
+    if (!accepted.ok) return { status: "failed", failure: accepted.failure };
+
+    const controller = new AbortController();
+    const external = callOptions?.signal;
+    let timedOut = false;
+    const onExternalAbort = () => controller.abort();
+    external?.addEventListener("abort", onExternalAbort, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, callOptions?.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    const abort = trackAbort(controller.signal);
+    const abortedResult = (): OcrExchange =>
+      timedOut ? { status: "timeout" } : { status: "cancelled" };
+
+    try {
+      const spec = OPERATION_REQUEST[input.operation];
+      const tokenBody = new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: input.credentials.apiKey,
+        client_secret: input.credentials.secretKey,
+      }).toString();
+      const tokenResponse = await postForm(
+        tokenFetch,
+        TOKEN_URL,
+        tokenBody,
+        controller.signal,
+        abort.promise,
+      );
+      if (tokenResponse === "aborted") return abortedResult();
+      if (tokenResponse === "network") return { status: "failed", failure: "service" };
+
+      const token = await interpretResponse(
+        tokenResponse,
+        TOKEN_BODY_LIMIT,
+        "token",
+        abort.promise,
+        controller.signal,
+      );
+      if (token.kind === "aborted") return abortedResult();
+      if (token.kind === "failure") return { status: "failed", failure: token.failure };
+      if (token.kind !== "token") return { status: "failed", failure: "malformed" };
+
+      const ocrBody = new URLSearchParams({
+        image: accepted.image,
+        language_type: spec.languageType,
+      }).toString();
+      const ocrUrl =
+        BAIDU_ORIGIN +
+        "/rest/2.0/ocr/v1/" +
+        spec.path +
+        "?access_token=" +
+        encodeURIComponent(token.token);
+      const ocrResponse = await postForm(
+        recognitionFetch,
+        ocrUrl,
+        ocrBody,
+        controller.signal,
+        abort.promise,
+      );
+      if (ocrResponse === "aborted") return abortedResult();
+      if (ocrResponse === "network") return { status: "failed", failure: "service" };
+
+      const recognized = await interpretResponse(
+        ocrResponse,
+        OCR_BODY_LIMIT,
+        "ocr",
+        abort.promise,
+        controller.signal,
+      );
+      if (recognized.kind === "aborted") return abortedResult();
+      if (recognized.kind === "failure") {
+        return { status: "failed", failure: recognized.failure };
+      }
+      if (recognized.kind !== "payload") return { status: "failed", failure: "malformed" };
+      return { status: "payload", payload: recognized.value, size: accepted.size };
+    } finally {
+      clearTimeout(timer);
+      external?.removeEventListener("abort", onExternalAbort);
+      abort.stop();
+    }
+  };
 
   return {
     recognize: async (input, callOptions) => {
-      if (callOptions?.signal?.aborted) return { status: "cancelled" };
-      const accepted = acceptedImage(input.png);
-      if (!accepted.ok) return failed(accepted.failure);
-
-      const controller = new AbortController();
-      const external = callOptions?.signal;
-      let timedOut = false;
-      const onExternalAbort = () => controller.abort();
-      external?.addEventListener("abort", onExternalAbort, { once: true });
-      const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, callOptions?.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-      const abort = trackAbort(controller.signal);
-      const abortedResult = (): BaiduOcrRecognition =>
-        timedOut ? failed("timeout") : { status: "cancelled" };
-
-      try {
-        const spec = OPERATION_REQUEST[input.operation];
-        const tokenBody = new URLSearchParams({
-          grant_type: "client_credentials",
-          client_id: input.credentials.apiKey,
-          client_secret: input.credentials.secretKey,
-        }).toString();
-        const tokenResponse = await postForm(
-          tokenFetch,
-          TOKEN_URL,
-          tokenBody,
-          controller.signal,
-          abort.promise,
-        );
-        if (tokenResponse === "aborted") return abortedResult();
-        if (tokenResponse === "network") return failed("service");
-
-        const token = await interpretResponse(
-          tokenResponse,
-          TOKEN_BODY_LIMIT,
-          "token",
-          abort.promise,
-          controller.signal,
-        );
-        if (token.kind === "aborted") return abortedResult();
-        if (token.kind === "failure") return failed(token.failure);
-        if (token.kind !== "token") return failed("malformed");
-
-        const ocrBody = new URLSearchParams({
-          image: accepted.image,
-          language_type: spec.languageType,
-        }).toString();
-        const ocrUrl =
-          BAIDU_ORIGIN +
-          "/rest/2.0/ocr/v1/" +
-          spec.path +
-          "?access_token=" +
-          encodeURIComponent(token.token);
-        const ocrResponse = await postForm(
-          recognitionFetch,
-          ocrUrl,
-          ocrBody,
-          controller.signal,
-          abort.promise,
-        );
-        if (ocrResponse === "aborted") return abortedResult();
-        if (ocrResponse === "network") return failed("service");
-
-        const recognized = await interpretResponse(
-          ocrResponse,
-          OCR_BODY_LIMIT,
-          "ocr",
-          abort.promise,
-          controller.signal,
-        );
-        if (recognized.kind === "aborted") return abortedResult();
-        if (recognized.kind === "failure") return failed(recognized.failure);
-        if (recognized.kind !== "words") return failed("malformed");
-        return recognized.result;
-      } finally {
-        clearTimeout(timer);
-        external?.removeEventListener("abort", onExternalAbort);
-        abort.stop();
+      const outcome = await exchange(input, callOptions);
+      switch (outcome.status) {
+        case "payload":
+          return parseWords(outcome.payload);
+        case "failed":
+          return failed(outcome.failure);
+        case "timeout":
+          return failed("timeout");
+        case "cancelled":
+          return { status: "cancelled" };
+      }
+    },
+    recognizeLayout: async (input, callOptions) => {
+      const outcome = await exchange(input, callOptions);
+      switch (outcome.status) {
+        case "payload":
+          return parseLayout(outcome.payload, outcome.size);
+        case "failed":
+          return layoutFailed(outcome.failure);
+        case "timeout":
+          return layoutFailed("timeout");
+        case "cancelled":
+          return { status: "cancelled" };
       }
     },
   };

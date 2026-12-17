@@ -2,6 +2,7 @@ import { signal } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import microsoftAzureIcon from "../../../../assets/icons/microsoft-azure.svg";
 import { Input } from "../../../components/ui/input";
+import { CredentialInput } from "../../../components/ui/credential-input";
 import type {
   CapabilityChannelDefinition,
   ChannelBinding,
@@ -162,11 +163,13 @@ function AzureTtsSettings(props: ChannelSettingsProps<AzureTtsConfig>) {
       </FormField>
 
       <FormField label={t("settings.tts.apiKey")}>
-        <Input
+        <CredentialInput
           testID="settings-tts-api-key"
+          toggleTestID="settings-tts-api-key-toggle"
           value={apiKeyDraft()}
-          placeholder={props.savedCredential ? t("settings.tts.savedKey") : undefined}
-          masked={true}
+          hasSavedValue={savedKeyReadable()}
+          revealKey={props.binding.credentialRef ?? ""}
+          readSavedValue={async () => (await props.host.readSavedCredential())?.apiKey ?? null}
           disabled={controlsLocked()}
           accessibilityLabel={t("settings.tts.apiKey")}
           onChange={(value) => props.onCredentialChange("apiKey", value)}

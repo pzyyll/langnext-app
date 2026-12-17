@@ -39,15 +39,33 @@ startup:
     title: Could not start
     log: "Log: %{path}"
     exit: Exit
+    cancelPending: Cancel pending change
+    cancelling: Cancelling…
+    cancelNote: Cancelling keeps your current settings and requires a full restart.
+    cancelled: Pending change cancelled. Your current settings will stay in use. Exit and reopen Langnext for a full restart.
+    cancelFailed: Could not cancel the pending change. Try again or exit to keep it sealed.
+    recoveryBlocked: Configuration recovery stopped startup and kept the pending change sealed. Exit, review the recovery data, then try again.
+    reviewRequired: A pending configuration change no longer matches the current settings. Review or cancel it before starting Langnext.
 tray:
   quickTranslate: Quick Translate
   screenshotTranslate: Screenshot Translate
   exit: Exit
 nav:
   label: Main navigation
-  models: Models
-  presets: Presets
+  documentTranslation: Document translation
+  images: Images
+  integrations: Integrations
   settings: Settings
+integrations:
+  title: Integrations
+  navLabel: Integration sections
+  resizeLabel: Resize integrations panel
+  groups:
+    translation: Translation & Models
+    capabilities: Capabilities
+  sections:
+    models: Models
+    presets: Presets
 common:
   ok: OK
   cancel: Cancel
@@ -62,16 +80,19 @@ common:
   adding: Adding…
   displayName: Display Name
   clearInput: Clear input
+  showCredential: Show credential
+  hideCredential: Hide credential
+  savedCredentialUnavailable: Saved credential could not be read.
   selectPlaceholder: Select…
   dismiss: Dismiss
   resizePanels: Resize panels
+  thinkingLevels:
+    label: Thinking level
+    default: Default
 settings:
   title: Settings
   navLabel: Settings sections
   resizeLabel: Resize settings panel
-  groups:
-    application: Application
-    integrations: Integrations
   sections:
     general: General
     appearance: Appearance
@@ -82,6 +103,173 @@ settings:
     ocr: OCR
     tts: Text-to-Speech
     wordbook: Wordbook
+    backup: Backup
+  backup:
+    dataTitle: Backup data
+    includeCredentials: Include API keys and credentials
+    includeHistory: Include Quick Translate history
+    exportConfiguration: Export configuration
+    importConfiguration: Import configuration
+    pendingLocal: Configuration changes take effect on the next launch.
+    cancelPending: Cancel pending replacement
+    historyMerged: "Quick Translate history merged: %{added} added, %{identical} identical, %{conflicts} conflicting, %{displaced} displaced."
+    undoAvailable: The last configuration change is active.
+    undo: Undo last configuration change
+    undoPreview: Undo will restore %{count} affected values. Unrelated edits will be kept.
+    confirmUndo: Confirm undo
+    cancel: Cancel
+    exportDialogTitle: Export configuration
+    importDialogTitle: Import configuration
+    exportSummaryTitle: Includes
+    importSummaryTitle: Includes
+    summaryConfig: Configuration
+    summaryCredentials: API keys and credentials
+    summaryHistory: Quick Translate history (all)
+    exportCredentialsWarning: This backup will include API keys and credentials. Keep the file and its password safe.
+    exportPassword: Set password
+    importPassword: Backup password
+    passwordPlaceholder: Enter backup password
+    exportPasswordHint: The backup file is encrypted with this password.
+    importPasswordHint: Used to decrypt an encrypted backup.
+    importPasswordRequired: Enter the backup password.
+    export: Export configuration
+    confirm: Import
+    chooseFile: Choose backup file
+    changeFile: Change
+    fileHint: Supports .langnext and .json
+    encryptedBackup: Encrypted backup
+    plainBackup: JSON backup
+    previewFile: Preview import
+    historyMissing: This backup contains no Quick Translate history.
+    previewChanges: "%{count} effective changes in this configuration"
+    pendingCredentials: "%{count} credentials will be bound after confirmation"
+    credentialChanges: "Credential changes: %{additions} additions, %{replacements} replacements, %{removals} removals, %{missing} missing keys"
+    credentialDestinations: "Credential destinations: %{destinations}"
+    credentialConsent: "I consent to these credential changes"
+    confirmNote: Confirming writes a sealed prepared journal record. Nothing is changed until the next launch.
+    historyPreviewCounts: "Quick Translate history: %{added} added, %{identical} identical, %{conflicts} conflicting, %{displaced} displaced"
+    conflictList: "Same-ID conflicts (kept locally): %{ids}"
+    displacedList: "Oldest local actions that would be removed: %{items}"
+    acceptConflicts: Skip conflicting incoming actions and keep the local actions
+    acceptDisplacement: Remove the listed oldest local actions to make room
+    historyMergeNote: Quick Translate history merges immediately and cannot be undone.
+    notice:
+      exported: Configuration backup exported.
+      unchanged: The incoming configuration is already active.
+      cancelledPending: The pending configuration replacement was cancelled.
+      pendingUnavailable: The pending configuration replacement was already applied or cancelled.
+      undone: The previous configuration will be restored on the next launch.
+      undoUnavailable: There is no committed configuration change to undo.
+      historyFailed: Configuration changes are ready for the next launch, but Quick Translate history could not be imported. Import the backup again to merge history.
+    error:
+      passwordRequired: Enter a password first.
+      passwordIncorrect: The password is incorrect or the backup file is damaged.
+      stalePreview: An affected setting changed after the review. Review the configuration again before continuing.
+      conflictConsent: Acknowledge the same-ID conflicts before merging.
+      displacementConsent: Acknowledge the displaced actions before merging.
+      historyStale: The history changed after the preview. Review it again before merging.
+      malformed: The backup data is invalid. Check your settings or select another backup file.
+      failed: Could not complete the backup operation. Check the file and available storage, then try again.
+  sync:
+    cardTitle: Cloud sync
+    provider: Google Drive
+    scopeNote: Only configuration is synced. Quick Translate history stays local.
+    connected: Connected
+    disconnected: Not connected
+    unconfigured: This build has no Google Drive client ID. Local backups still work.
+    loading: Loading sync status…
+    connect: Connect Google Drive
+    connecting: Connecting…
+    account: "Google Drive account ••••%{suffix}"
+    device: "Device %{id}"
+    disconnect: Disconnect
+    disconnectTitle: Disconnect Google Drive?
+    disconnectNote: Local configuration and Drive files stay in place. You can reconnect later with the same sync password.
+    revoke: Also revoke this app's Google access (other devices may need to reconnect)
+    confirmDisconnect: Disconnect
+    cancel: Cancel
+    password: Sync password
+    passwordPlaceholder: Sync password
+    passwordNote: The sync password is never stored. It encrypts uploads and unlocks existing sync data.
+    remember: Remember unlock on this device
+    includeCredentials: Include credentials in this sync dataset
+    includeCredentialsNote: This choice is fixed when the dataset is created. Other devices must accept it.
+    create: Create sync dataset
+    unlock: Unlock sync
+    policyReviewTitle: Accept dataset credential policy
+    policyReviewIncluded: This sync dataset includes encrypted credentials for configured AI providers, translation presets, and channels. Accepting this policy only compares your settings; separate approval is required before uploading or changing keys.
+    policyReviewExcluded: This sync dataset excludes credentials. Accepting this policy only compares your portable settings without reading or uploading local keys.
+    policyReviewConsent: I accept this dataset's credential policy for this device
+    acceptPolicy: Accept and continue
+    declinePolicy: Decline
+    checking: Checking Google Drive…
+    existing: Encrypted sync data exists for this account. Enter its password to compare it.
+    empty: No sync data exists for this account yet. Set a sync password to create it.
+    mixedSalts: More than one sync dataset exists. Sync is paused; recover them separately.
+    invalidRemote: Sync data could not be inspected. Check the connection and try again.
+    retry: Check again
+    ledgerError: The local sync ledger could not be opened. It is not treated as empty.
+    syncNow: Sync now
+    autoSync: Check for changes while running
+    autoSyncNote: Runs a debounced comparison after configuration commits, on foreground after a minute, and every 15 minutes while this account stays unlocked.
+    syncing: Syncing…
+    lastConfirmed: "Last confirmed %{time}"
+    neverConfirmed: Not confirmed on this device yet.
+    upToDate: Already up to date.
+    published: Published this device's configuration.
+    uploadUncertain: The upload result is uncertain. Sync will verify the stored file by reading it back.
+    firstUseEmpty: Approve the first encrypted upload to create the dataset.
+    firstUseExisting: Existing sync data is ready for review.
+    publishLocalFirst: Publish this device's configuration after review
+    reviewTitle: Review remote versions
+    reviewNote: Choose which version should win. Other devices receive a new sync only when you publish the resolution.
+    useVersion: Use this version
+    useLocalVersion: Publish this device's version after review
+    cancelReview: Cancel review
+    acceptReview: I reviewed these changes and consent to them
+    acceptReviewNote: A changed destination, automatic sending, enabled service or credential requires this confirmation.
+    thisDevice: This device
+    credentialsIncluded: Includes credentials
+    credentialsExcluded: Does not include credentials
+    digest: "Digest %{digest}"
+    syncPaused: "Sync paused: %{reason}"
+    createFirstCopy: Create first encrypted copy
+    sections:
+      general: General
+      models: Models
+      presets: Presets
+      channels: Channels
+      translation: Translation
+    sectionChange: "%{section}: +%{added} ~%{changed} −%{removed}"
+    flagNotice: This version changes destinations, automatic sending or credentials.
+    pendingCredentials: "%{count} credentials need a separate local binding"
+    credentialReview: "Credential changes need approval before publishing: %{additions} added, %{replacements} changed, %{removals} removed, %{missing} missing keys."
+    credentialReviewUnknownBaseline: "This device's verified credential baseline is unknown; review before publishing."
+    credentialReviewDestinations: "Affected owners: %{destinations}"
+    credentialReviewConsent: "I approve publishing these credential changes"
+    approveCredentials: "Approve and publish"
+    noConfigurationChange: No portable configuration differences.
+    pendingTitle: Configuration change waiting for restart
+    pendingBody: The reviewed version is staged locally. It will not be used until Langnext starts again. You can cancel it before restarting.
+    cancelPending: Cancel pending change
+    notice:
+      appliedRemote: The reviewed version was applied locally. Next launch will use it.
+      pendingActivation: A configuration is waiting for next-launch activation.
+      pendingCancelled: The pending configuration change was cancelled.
+      unchanged: The reviewed version matches local configuration.
+    errors:
+      passwordRequired: Enter the sync password first.
+      authenticationFailed: The password did not unlock this sync data.
+      reconnectRequired: Google Drive needs to be reconnected.
+      captureFailed: The current configuration could not be read. Nothing was uploaded.
+      staleReview: The reviewed versions changed. Compare them again.
+      consentRequired: Confirm the consequences of this version before using it.
+      pendingTransfer: Finish or cancel the pending configuration transfer before disconnecting.
+      autoSyncUnavailable: Keep the account unlocked and send a configuration once before enabling automatic sync.
+      autoSyncFailed: The automatic sync preference could not be saved. Check available storage and try again.
+      mixedSalts: Data from multiple sync datasets was found.
+      policyChanged: The dataset credential policy does not match this device's accepted policy.
+      failed: Could not complete sync. Check the connection and try again.
   capabilities:
     addChannel: Add Channel
     priorityHint: Enabled channels run in order from top to bottom. Later ones act as backups.
@@ -260,11 +448,9 @@ settings:
     paddleDownloading: "%{downloaded} / %{total} MB"
     paddleDownloadError: Could not download the model. Try again.
     configured: Configured
-    model: Model
     mode: Mode
     apiKey: API Key
     secretKey: Secret Key
-    savedKeys: "•••••••••"
     keysUnreadable: The saved Baidu keys could not be read. Enter both keys.
     googleKeyUnreadable: The saved Google Cloud Vision key could not be read. Enter it again.
     operation:
@@ -295,7 +481,6 @@ settings:
     priorityHint: Enabled channels are used top to bottom. The first enabled channel is used; later ones take over when it is off.
     notConfigured: Not configured
     configured: Configured
-    savedKey: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
     keyUnreadable: The saved API key could not be read. Enter it again.
     breadcrumbLabel: Text-to-speech navigation
     addChannel: Add Channel
@@ -421,7 +606,6 @@ settings:
     googleCloudSummary: API key saved
     googleCloudKeyUnreadable: The saved API key could not be read. Enter it again.
     apiKey: API Key
-    savedApiKey: "•••••••••"
     notConfigured: Not configured
     saved: Detector saved
     breadcrumbLabel: Language Detection navigation
@@ -441,7 +625,6 @@ settings:
     role:
       primary: Primary
       backup: Backup
-    model: Model
     preferences: Automatic detection preferences
     nativeLanguage: Primary language
     nativeLanguageHelp: With an Automatic target, other languages are translated into your primary language.
@@ -466,7 +649,6 @@ settings:
     addChannel: Add Channel
     ai: AI Dictionary
     online: Online
-    model: Model
     notConfigured: Not configured
     saved: Dictionary channel saved
     breadcrumbLabel: Dictionary navigation
@@ -550,7 +732,7 @@ settings:
       channelUnconfigured: Configure this channel before enabling it.
   wordbook:
     provider: Anki
-    enable: Enable Anki
+    enableDestination: "Enable %{destination}"
     prerequisite: Start Anki Desktop with AnkiConnect before testing the connection.
     key: API key
     keyPlaceholder: Optional
@@ -590,7 +772,7 @@ ocr:
     instruction: Drag to select · Tab switches display · Space and Enter confirm · Esc cancels
     instructionMacos: Drag to select · Esc cancels
   failure:
-    unconfigured: Configure OCR in Settings, or choose another way to get the text.
+    unconfigured: Configure OCR in Integrations, or choose another way to get the text.
     invalidImage: The captured image could not be read. Select the area again.
     imageTooLarge: The selected area is too large. Select a smaller area.
     imageTooSmall: The selected area is too small. Select a larger area.
@@ -605,7 +787,7 @@ ocr:
     noText: No text was found in the selected area.
     timeout: OCR timed out. Try again.
     paddleUnsupported: On-device recognition needs Windows or macOS.
-    paddleUnavailable: PaddleOCR needs the local model downloaded in Settings.
+    paddleUnavailable: PaddleOCR needs the local model downloaded in Integrations.
     paddleBusy: PaddleOCR is busy. Try again.
     paddleFailed: PaddleOCR failed. Try again.
     malformedAnswer: The OCR model returned an unreadable answer. Try again.
@@ -660,7 +842,7 @@ dictionary:
   resizeDrawer: Resize dictionary panel
   notFound: 'No entry found for "%{term}".'
   error:
-    unconfigured: Configure a dictionary model in Settings.
+    unconfigured: Configure a dictionary model in Integrations.
     unsupported: This dictionary channel does not support the request.
     auth: Check the dictionary model's API key.
     rate_limit: Dictionary requests hit a rate limit.
@@ -671,6 +853,7 @@ dictionary:
     unknown: Dictionary lookup failed.
 models:
   title: Models
+  breadcrumbLabel: Models navigation
   channel:
     provider: Provider
     displayNamePlaceholder: e.g. OpenAI Main
@@ -702,12 +885,15 @@ models:
     reorderFailed: Could not reorder channels
     moveUp: Move %{name} up
     moveDown: Move %{name} down
-    resizeLabel: Resize channels panel
+    modelsSummary: "%{enabled} / %{total} models enabled"
+    enableLabel: Enable %{name}
+    configureLabel: Configure %{name}
   preset:
     openai: OpenAI
     gemini: Google Gemini
     anthropic: Anthropic
     deepseek: DeepSeek
+    opencodeGo: OpenCode Go
     custom: Custom
   connection:
     heading: Connection
@@ -720,7 +906,6 @@ models:
     resetToken: Reset token
     keepToken: Keep stored token
     tokenWillClear: Stored token will be cleared on Save
-    tokenRetained: Stored token retained (type to replace)
     test: Test connection
     testing: Testing…
     getModels: Get models
@@ -764,10 +949,25 @@ models:
     idPlaceholder: e.g. gpt-4.1-mini
     configure: Configure Model
     configured: Configure
+    autoNativeApi: Auto (model native API)
     useChannelDefault: Use channel default
     capabilities: Capabilities
     contextLimit: Context Limit
     maxTokens: Max Tokens
+    thinkingLevels: Reasoning levels
+    thinkingLevelsHelp: Uses the levels and mapping built into Pi. Turning this off keeps reasoning enabled.
+    thinkingLevelsHelpLabel: About reasoning levels
+    thinkingLevelCustomize: Customize reasoning levels
+    thinkingLevelColumn: Level
+    thinkingLevelValue: API parameter value
+    thinkingLevelValuePlaceholder: Value
+    thinkingLevelValueLabel: "API parameter value for %{level}"
+    thinkingLevelNative: Pi native conversion
+    thinkingLevelSelect: "Level for row %{index}"
+    thinkingLevelsEmpty: No levels. Add one to start.
+    addThinkingLevel: Add level
+    removeThinkingLevel: "Remove %{level}"
+    removeThinkingLevelGeneric: Remove level
     updated: Updated %{key}
     listLabel: Channel models
     select: Select %{name}
@@ -790,6 +990,7 @@ models:
   error:
     displayNameRequired: Display name is required.
     unsupportedProtocol: Selected API protocol is not supported by this provider.
+    builtinTestUnsupported: Built-in model catalogs cannot test credentials without a billable request.
     invalidBaseUrl: Invalid base URL.
     baseUrlRequired: Base URL is required before testing or fetching models.
     baseUrlInvalid: Enter a valid http:// or https:// base URL.
@@ -823,8 +1024,19 @@ models:
     savePartialModelsFailed: "Channel settings were saved, but the models could not be saved. Retry Save or Cancel to discard unsaved models (%{detail})."
     channelStatus: Could not update channel status.
     addModel: Could not add the model.
+    thinkingLevelRequired: Choose a level.
+    thinkingLevelDuplicate: 'Level "%{level}" is already used.'
+    thinkingLevelValueRequired: Enter an API parameter value.
+    thinkingLevelValueInvalid: Enter one parameter value without spaces or JSON.
+    thinkingLevelUnsupported: "%{level} is not supported by this protocol and model."
+    thinkingLevelValueNotAllowed: "Unsupported value. Allowed: %{allowed}."
+    thinkingLevelBudgetInvalid: "Enter a whole token budget of at least %{min}."
+    thinkingLevelBudgetOffInvalid: Use 0 or leave native conversion to turn reasoning off.
+    thinkingLevelFixedToggleInvalid: "This protocol only supports a fixed toggle here (%{allowed})."
+    thinkingLevelsHiddenIncomplete: Turn on reasoning levels to fix the incomplete rows before saving.
 protocol:
   error:
+    keyRequired: Enter an API key for this channel.
     cancelled: Request cancelled.
     timeout: Request timed out while contacting provider.
     network: "Network error: %{detail}"
@@ -833,8 +1045,6 @@ protocol:
     rateLimited: Rate limited by provider (HTTP %{status}). Try again shortly.
     server: Provider returned server error (HTTP %{status}).
     rejected: Request rejected by provider (HTTP %{status}).
-    structuredOutputUnsupported: This model or endpoint does not support structured output.
-    reasoningUnsupported: This model or endpoint does not support disabling reasoning.
     unreadable: Provider returned an unreadable JSON payload.
     unexpectedShape: Provider returned an unexpected response shape.
     missingModels: Expected a models array in provider response.
@@ -842,6 +1052,7 @@ protocol:
     missingGeneratedText: Provider response contained no generated text.
     outputTruncated: Provider stopped before the text was complete.
     streamInterrupted: Provider stopped the stream before the text was complete.
+    streamFailed: Provider ended the stream with an error.
 framework:
   integration:
     duplicate: 'A %{axis} entry with the ID "%{id}" is already registered.'
@@ -853,12 +1064,12 @@ framework:
     unknownProvider: 'Presentation "%{id}" references an unregistered provider.'
     invalidCapability: 'Capability channel "%{id}" declares an unknown capability "%{capability}".'
 ai:
-  protocol:
-    openaiChat: OpenAI Chat Completions
+  api:
+    openaiCompletions: OpenAI Chat Completions
     openaiResponses: OpenAI Responses
-    anthropic: Anthropic Messages
-    gemini: Gemini API
-    geminiV1Beta: Gemini V1 Beta
+    anthropicMessages: Anthropic Messages
+    geminiInteractions: Gemini Interactions
+    googleGenerativeAi: Google GenerateContent
   error:
     duplicateModule: 'A module with the ID "%{id}" is already registered.'
     unknownProvider: 'Unknown or invalid provider type "%{id}".'
@@ -891,8 +1102,6 @@ presets:
     primaryModelRequired: Select a primary model.
     modelUnavailable: Selected model is not available.
     modelDuplicate: Models in the primary and fallback chain must be unique.
-    temperatureInvalid: Enter a temperature from 0.0 to 2.0 in steps of 0.1.
-    maxOutputTokensInvalid: Max output tokens must be a positive whole number.
     templatesRequired: Keep at least one prompt template.
     templateIdInvalid: Prompt template ID is invalid.
     templateIdDuplicate: Prompt template IDs must be unique.
@@ -903,6 +1112,7 @@ presets:
     userTemplateTextDuplicate: User prompt must contain {{text}} only once.
     defaultTemplateInvalid: Default prompt template must exist in this preset.
   title: Presets
+  breadcrumbLabel: Presets navigation
   list:
     title: Presets
     empty: No presets yet
@@ -916,7 +1126,8 @@ presets:
     disabled: Disabled
     modelSummaryWithFallbacks: "%{primary} · +%{count}"
     noModel: No model selected
-    resizeLabel: Resize presets panel
+    enableLabel: Enable %{name}
+    configureLabel: Configure %{name}
   action:
     add: Add Preset
     delete: Delete Preset
@@ -945,7 +1156,7 @@ presets:
   deepl:
     keyLabel: API key
     keyPlaceholder: Paste your DeepL API key
-    keyStored: A key is stored. Enter a new key to replace it.
+    documentTranslation: Document translation
     usage:
       title: Usage
       refresh: Refresh usage
@@ -960,13 +1171,11 @@ presets:
     endpointPlaceholder: http://localhost:1188/translate
     tokenLabel: Access token (optional)
     tokenPlaceholder: Paste the server access token
-    tokenStored: A token is stored. Enter a new token to replace it.
     removeToken: Remove saved token
     tokenWillBeRemoved: The endpoint changed. The saved token will be removed on save unless you enter a new one.
   googleCloud:
     keyLabel: API key
     keyPlaceholder: Paste your Google Cloud API key
-    keyStored: A key is stored. Enter a new key to replace it.
     usage:
       title: Character usage
       refresh: Refresh character usage
@@ -1026,23 +1235,17 @@ presets:
   model:
     choiceLabel: "%{channel} · %{model}"
     primary: Primary model
+    primaryBadge: Primary
+    modelLabel: Model
+    thinkingLevel: Thinking level
+    thinkingLevelFor: "%{name} thinking level"
     selectPlaceholder: Select a model…
     noEligible: No enabled text-capable models available.
     noEligibleImageModel: No enabled image-capable models available.
     catalogLoadError: Models could not be loaded. Existing bindings are preserved.
-    fallbacks: Fallback models
-    addFallback: Add fallback
-    fallbackItemLabel: "Fallback model %{index}"
-    moveUp: "Move fallback %{index} up"
-    moveDown: "Move fallback %{index} down"
-    removeFallback: "Remove fallback %{index}"
-    temperature: Temperature
-    temperaturePlaceholder: 0.0–2.0
-    increaseTemperature: Increase temperature
-    decreaseTemperature: Decrease temperature
-    maxOutputTokens: Max output tokens
-    maxOutputTokensPlaceholder: Optional
-    disableReasoning: Disable reasoning
+    addModel: Add model
+    itemLabel: "Model %{index}"
+    removeModel: "Remove %{name}"
     unavailableLabel: Unavailable model
     removedLabel: Deleted model
     reasonDeleted: Model no longer exists in Models.
@@ -1053,6 +1256,7 @@ presets:
     reasonNotImageCapable: Model does not support images.
     reasonUnsupported: Provider or API protocol is unsupported in this build.
     reasonCatalogLoadFailed: Model availability could not be verified while Models failed to load.
+    thinkingLevelStale: The saved thinking level is no longer available for this model. It will be removed when you save.
   prompt:
     defaultName: Default
     numberedName: "Template %{index}"
@@ -1065,7 +1269,7 @@ presets:
     removeLabel: "Remove %{name}"
     systemLabel: System prompt
     userLabel: User prompt
-    variablesHint: "Supported variables: %{vars}"
+    variablesLabel: "Supported variables:"
     defaultSystem: |-
       You are a professional translator. Translate the user's text from {{source_language}} to {{target_language}}.
       Output only the translated text, with no extra explanation.
@@ -1118,7 +1322,7 @@ quickTranslate:
   reorderCardHint: Drag the card header, or press the up and down arrow keys.
   moveCardUp: Move %{name} up
   moveCardDown: Move %{name} down
-  translating: Translating…
+  translating: Translating
   detectingLanguage: Detecting
   enableAutoTranslate: Enable automatic translation
   disableAutoTranslate: Disable automatic translation
@@ -1126,14 +1330,14 @@ quickTranslate:
   showPlainText: Show results as plain text
   speak: Read aloud
   speakBackTranslation: Read back-translation aloud
-  speakOff: Turn on text-to-speech in Settings.
+  speakOff: Turn on text-to-speech in Integrations.
   speakUnsupportedAzure: This language has no Azure Speech voice.
   speakTooLongAzure: Shorten the text. This app sends at most 5,000 bytes to Azure.
   speakInvalidText: This text contains characters Azure Speech cannot read.
   speakChooseSource: Choose a source language.
   speakUnsupported: This language has no Google Cloud TTS voice.
-  speakVoiceUnavailable: The saved voice for this language is no longer available. Choose another voice in Settings.
-  speakVoiceNeedsSettings: No voice for this language is in the chosen Google voice family. Choose a voice in Settings.
+  speakVoiceUnavailable: The saved voice for this language is no longer available. Choose another voice in Integrations.
+  speakVoiceNeedsSettings: No voice for this language is in the chosen Google voice family. Choose a voice in Integrations.
   speakTooLong: Shorten the text. Google accepts at most 5,000 bytes.
   speakPlayback: Could not play the audio. Try again.
   copy: Copy
@@ -1141,6 +1345,10 @@ quickTranslate:
   ankiAdd: Add to Anki
   ankiAdding: Adding…
   ankiAdded: Added to Anki
+  addToDestination: "Add to %{destination}"
+  addedToDestination: "Added to %{destination}"
+  collectUnavailable: Choose a Wordbook destination in Integrations before adding entries.
+  collectNotCurrent: The entry or its destination changed. Try again.
   ankiError:
     unreachable: Start Anki Desktop and check that AnkiConnect is enabled.
     unauthorized: Check the API key.
@@ -1196,11 +1404,128 @@ deepl:
     auth: DeepL rejected the API key.
     rejected: DeepL rejected the request.
     tooLarge: This text is too long for DeepL.
+    documentTooLarge: The translated document is too large.
     rateLimited: DeepL is rate limiting requests. Try again shortly.
     quota: This DeepL API key has used its quota.
     server: DeepL is unavailable right now.
     invalidResponse: DeepL returned an unreadable response.
     unsupportedLanguage: DeepL does not support this language.
+  documentFileFilter: PDF, DOCX, PPTX, TXT
+documentTranslation:
+  title: Document translation
+  account: DeepL account
+  preset: Preset
+  route: Route
+  routeLocal: Local parsing
+  routeDeepL: Document API
+  scopeDocx: Only body text and table cells are translated. Headers, footers, comments, notes, fields, revisions, and drawing text stay unchanged.
+  localFileFilter: TXT, Markdown, DOCX
+  source: Source
+  target: Target language
+  swapLanguages: Swap languages
+  open: Choose file
+  replaceFile: Replace file
+  removeFile: Remove
+  start: Translate
+  saveAs: Save as
+  retry: Retry
+  translateAnother: Translate another
+  checkAgain: Check again
+  openResult: Open file
+  showInFolder: Show in folder
+  openPresets: Manage presets
+  setupDeepL: Set up DeepL
+  enableDocumentTranslation: Turn on document translation
+  characterLimit: 50,000 characters
+  empty: Drop or choose a document
+  emptySub: PDF · DOCX · PPTX · TXT
+  emptySubLocal: TXT · Markdown · DOCX
+  dropHint: Drop document here
+  footerReadyHint: Minimum charge 50,000 characters
+  billedCharacters: "%{count} characters billed"
+  progress: "%{completed} of %{total} parts"
+  noPreset: Set up a DeepL account
+  noPresetDescription: Translates PDF, DOCX, PPTX, and TXT (minimum 50,000 characters).
+  optIn: Turn on document translation
+  optInDescription: Enable document translation on a DeepL preset to start.
+  quota:
+    check: Check quota
+    loading: Reading quota…
+    remaining: "%{count} chars left"
+    usedUnlimited: "%{count} chars used"
+    unavailable: Quota unavailable
+    tooltipDetail: "Used %{used} / %{limit} characters"
+    tooltipUnlimited: No monthly character limit
+    tooltipLow: Remaining quota is below the 50,000-character document minimum
+    refresh: Refresh quota
+  setup:
+    createTitle: Set up DeepL account
+    enableTitle: Turn on document translation
+    defaultName: DeepL
+    nameLabel: Account name
+    namePlaceholder: e.g. DeepL Work
+    keyLabel: API key
+    keyPlaceholder: Paste your DeepL API key
+    billingNote: DeepL charges at least 50,000 characters per translated PDF, DOCX, or PPTX.
+    selectAccountLabel: DeepL account
+    addAnother: Set up a new API key instead
+    saveAndConnect: Save & connect
+    enableAction: Enable
+  history:
+    title: Recent translations
+    countOne: 1 document
+    countMany: "%{count} documents"
+    clear: Clear
+    remove: Remove from history
+    moreActions: "More actions for %{name}"
+    metaWithBilled: "%{source} → %{target} · %{billed} chars · %{time}"
+    metaWithSize: "%{source} → %{target} · %{size} · %{time}"
+    missingFile: The translated file could not be found. It may have been moved or deleted.
+    justNow: Just now
+    minutesAgo: "%{count}m ago"
+    hoursAgo: "%{count}h ago"
+    yesterday: Yesterday
+    daysAgo: "%{count}d ago"
+  bytes: bytes
+  phases:
+    detecting: Detecting language
+    preparing: Reading document
+    translating: Translating text
+    uploading: Uploading
+    processing: Translating
+    ready: Ready
+    saving: Saving
+    saved: Saved
+    failed: Could not translate
+  failures:
+    no-preset: No enabled preset supports this route and file format
+    missing-key: The DeepL key could not be read
+    storage: The DeepL key could not be read
+    changed: The account changed. Start again to translate.
+    unsupported-language: DeepL does not support this language
+    same-language: Choose a different target
+    prepare: This document could not be read. Choose another file.
+    unsupported-format: This route does not support this file format
+    translation: The selected preset could not translate this document. Retry from the failed part.
+    empty-response: The selected preset returned an empty translation. Start again with another preset.
+    segment-too-large: One text span exceeds the selected preset's request limit. Choose another preset.
+    limit: The selected preset rejected the document request. Choose another preset or shorten the document.
+    render: The translated document could not be written. Start again to retranslate it.
+    retry-charge: The request may have reached the provider. Retrying can incur another charge.
+    unreadableSample: Could not extract text from this document for auto-detection. Choose a source or target language explicitly.
+    upload-unknown: DeepL may already have accepted this file. Start again only to submit it again.
+    poll: The status check failed. Check the same job again.
+    provider: DeepL could not translate this file
+    download-unknown: The translation finished, but the file did not download. Download it again.
+    save: The file was not saved. Try Save as again.
+  files:
+    empty: This file is empty
+    tooLarge: This file is too large
+    unsupported: This route does not support this file format
+    multiple: Translate one file at a time
+    directory: Folders cannot be translated
+    link: Web links cannot be translated
+    failed: This file could not be opened
 deeplx:
   error:
     invalidEndpoint: Check the DeepLX endpoint URL in Presets.
@@ -1235,3 +1560,115 @@ googleWeb:
     rejected: Google rejected this translation request.
     server: Google Web translation is unavailable right now.
     invalidResponse: Google Web translation returned an unreadable response.
+imageTranslation:
+  title: Images
+  fileFilter: Images
+  clipboardName: Clipboard image
+  ocr: OCR channel
+  preset: Translation preset
+  source: Source
+  target: Target
+  open: Open image
+  pasteFromClipboard: Paste from clipboard
+  shortcut: Ctrl+V
+  shortcutMacos: ⌘V
+  emptyTitle: Drop an image here, or paste from the clipboard
+  emptyHint: PNG, JPG, or WEBP
+  openFile: Open image file
+  pasteShortcut: Paste from clipboard (%{shortcut})
+  dropTitle: Drop an image here, open a file, or paste a screenshot with %{shortcut}
+  dropHint: Release to import the image
+  currentImage: "Current image: %{name} · %{status}"
+  noImage: No image selected yet
+  status:
+    ready: Ready to translate
+    translating: Translating
+    complete: Translation complete
+    cancelled: Translation stopped
+  originalImage: Original
+  translatedImage: Translated image
+  composed: Composed
+  copyText: Copy Text
+  saveImage: Save translated image
+  start: Translate
+  retry: Try again
+  cancel: Cancel
+  another: Translate another
+  saveCopy: Save copy
+  copyOriginal: Copy original text
+  copyTranslated: Copy translated text
+  dimensions: "%{width} × %{height} px"
+  phases:
+    recognizing: Recognizing text
+    translating: Translating text
+    composing: Composing the image
+    complete: Translated
+    cancelled: Cancelled
+    failed: Not translated
+  steps:
+    recognize: Recognition
+    translate: Translation
+    compose: Composition
+  failures:
+    noOcr: Configure PaddleOCR or Baidu OCR in Integrations.
+    ocrDisabled: Turn on the selected OCR channel in Integrations.
+    positionMode: Baidu OCR needs General or Accurate in Integrations to return line positions.
+    ocr: The text in this image could not be recognized. Try another image.
+    noText: No text was found in this image. Try another image.
+    noPreset: Add a translation preset before translating an image.
+    language: The translation language could not be resolved. Choose the source language.
+    translate: A line could not be translated. Try again.
+    compose: The translation could not be placed in the image. Try again.
+    composeUnfittable: Some translated text is too long for its place in the image. Try a shorter translation.
+    composeInvalid: The recognized areas do not match this image. Try another image.
+    file: This image could not be read.
+    fileTooLarge: This image is too large. Choose one under 10 MB, or under 3 MB once resized.
+    unsupported: Choose a PNG, JPEG, or WebP image.
+    animated: Animated images are not supported. Choose a still image.
+    multiple: Choose one image at a time.
+    noClipboardImage: The clipboard holds no image. Copy an image, then paste again.
+    cancelled: Translation stopped before it finished.
+    history: The comparison stays here, but it was not saved to Recent images.
+  copied: Text copied.
+  copyFailed: Could not copy the text. Try again.
+  savedCopy: Copy saved.
+  saveExists: A file already exists there. Choose another name.
+  saveFailed: Could not save the copy. Try again.
+  history:
+    title: Recent image translations
+    meta: "%{ocr} · %{source} → %{target} · %{preset} · %{time}"
+    countOne: 1 image
+    countMany: "%{count} images"
+    clear: Clear
+    remove: Remove from history
+    moreActions: "More actions for %{name}"
+    view: View comparison
+    unavailable: This comparison is no longer available.
+  setup:
+    openOcr: Open OCR
+    openPresets: Manage presets
+agent:
+  probe:
+    title: Document agent probe
+    model: Model
+    preset: Preset
+    scope: Authorized segments
+    scopeValue: "%{authorized} of %{total} · %{source} → %{target}"
+    start: Start
+    cancel: Cancel
+    resume: Resume
+    confirm: Confirm resend
+    loading: Loading…
+    unconfigured: Choose a text model and an enabled preset first.
+    status:
+      idle: Ready
+      running: Running
+      done: Done
+      failed: Failed
+      cancelled: Cancelled
+      needsConfirmation: Needs confirmation
+    calls: "%{count} model requests"
+    translated: "%{count} segments translated"
+    elapsed: "%{ms} ms"
+    pending: "%{count} requests may already have been sent"
+    failure: The task did not finish. Check the model and preset, then try again.

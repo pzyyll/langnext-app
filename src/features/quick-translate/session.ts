@@ -1,6 +1,6 @@
 import type { HistoryResult, HistorySnapshot } from "langnext-native";
-import type { AnkiAddFailure, AnkiAddInput, AnkiTarget } from "../wordbook/anki-client";
 import { batch, cleanup, Clipboard, effect, signal, untracked, type Accessor } from "nsh";
+import type { WordbookEntryInput, WordbookResult } from "../../integrations/wordbook/types";
 import { t, type TranslationKey } from "nsh/i18n";
 import type { SelectItem } from "../../components/ui/select";
 import { formatDictionaryAnkiNote } from "../dictionary/anki-format";
@@ -64,13 +64,13 @@ import {
   type QuickTranslatePreferencesStore,
   type SavedQuickTranslateCard,
 } from "./preferences";
-import {
-  resolvePresetTemplate,
-  translateWithPreset,
-  type TranslateWithPresetInput,
-  type TranslateWithPresetOptions,
-  type TranslateWithPresetResult,
-} from "./translate";
+import { resolvePresetTemplate } from "../../modules/translation/execute";
+import type {
+  TranslateWithPresetInput,
+  TranslateWithPresetOptions,
+  TranslateWithPresetResult,
+} from "../../modules/translation/types";
+import { translateWithPreset } from "../presets/translate";
 
 export type { SourceDetectionState } from "./source-detection";
 
@@ -105,36 +105,6 @@ export type CardResultState =
 export type { CardAnkiState } from "./anki-control";
 
 const idleAnki: CardAnkiState = { status: "idle" };
-
-function sameAnkiTarget(left: AnkiTarget | null, right: AnkiTarget | null): boolean {
-  if (!left || !right) return false;
-  return (
-    left.profile === right.profile &&
-    left.deckId === right.deckId &&
-    left.noteTypeId === right.noteTypeId &&
-    left.sourceField === right.sourceField &&
-    left.translationField === right.translationField
-  );
-}
-
-const ANKI_FAILURE: Record<AnkiAddFailure, TranslationKey> = {
-  unreachable: "quickTranslate.ankiError.unreachable",
-  unauthorized: "quickTranslate.ankiError.unauthorized",
-  forbidden: "quickTranslate.ankiError.forbidden",
-  unavailable: "quickTranslate.ankiError.unavailable",
-  noCollection: "quickTranslate.ankiError.noCollection",
-  staleSession: "quickTranslate.ankiError.staleSession",
-  malformed: "quickTranslate.ankiError.malformed",
-  timeout: "quickTranslate.ankiError.timeout",
-  blank: "quickTranslate.ankiError.rejected",
-  profileMismatch: "quickTranslate.ankiError.profileMismatch",
-  missingTarget: "quickTranslate.ankiError.missingTarget",
-  incompatible: "quickTranslate.ankiError.incompatible",
-  notCurrent: "quickTranslate.ankiError.notCurrent",
-  duplicate: "quickTranslate.ankiError.duplicate",
-  rejected: "quickTranslate.ankiError.rejected",
-  unconfirmed: "quickTranslate.ankiError.unconfirmed",
-};
 
 export type BackTranslationState =
   | { status: "closed" }
@@ -211,12 +181,12 @@ export interface QuickTranslateSessionOptions {
   /** Source language detection; tests replace it to control timing and answers. */
   detectSource?: DetectSourceLanguage;
   clipboard?: Pick<typeof Clipboard, "writeText">;
-  /** True when Settings has one saved, enabled Anki destination. */
-  ankiEnabled?: Accessor<boolean>;
-  currentAnkiBinding?: () => AnkiTarget | null;
-  addToAnki?: (
-    input: AnkiAddInput,
-  ) => Promise<{ ok: true } | { ok: false; failure: AnkiAddFailure }>;
+  /** True while a configured, enabled Wordbook destination is selected. */
+  wordbookAvailable?: Accessor<boolean>;
+  /** The selected destination's localized name, for collection labels. */
+  wordbookDestination?: Accessor<string | null>;
+  /** Writes one entry to the selected destination; absent when none is registered. */
+  collectWordbook?: (input: WordbookEntryInput) => Promise<WordbookResult>;
   /** Lexical dictionary lookup; tests may pass a stub to control timing or failures. */
   lookupDictionary?: (
     request: LookupWordRequest,
@@ -279,6 +249,8 @@ export interface QuickTranslateSession {
   handleRetryCard: (cardId: string) => void;
   handleCopyCard: (cardId: string) => void;
   ankiEnabled: Accessor<boolean>;
+  /** The selected destination's localized name, or null when nothing is selected. */
+  ankiDestination: Accessor<string | null>;
   handleAddToAnki: (cardId: string) => void;
   handleAddDrawerDictionaryToAnki: () => void;
   handleDismissDrawerDictionaryAnkiError: () => void;
@@ -1395,7 +1367,7 @@ export function createQuickTranslateSession(
         { signal: abort.signal, onText: onStreamedText },
       );
       if (!isPending()) return;
-      if (outcome.ok) {
+      if (outcome.status === "success") {
         finishQuery({
           status: "success",
           resultId: ++nextResultId,
@@ -1414,10 +1386,10 @@ export function createQuickTranslateSession(
             text: outcome.text,
           });
         }
-      } else if (outcome.cancelled) {
+      } else if (outcome.status === "cancelled") {
         finishQuery();
       } else {
-        failQuery(outcome.error);
+        failQuery(outcome.error.message);
       }
     } catch (error) {
       failQuery(error instanceof Error ? error.message : t("protocol.error.networkDefault"));
@@ -1888,7 +1860,7 @@ export function createQuickTranslateSession(
         { signal: abort.signal },
       );
       if (!isStillCurrent()) return;
-      if (outcome.ok) {
+      if (outcome.status === "success") {
         if (outcome.text.trim().length === 0) {
           failReverse(t("quickTranslate.error.emptyBackTranslation"));
           return;
@@ -1898,11 +1870,11 @@ export function createQuickTranslateSession(
           ...item,
           backTranslation: toBackTranslationViewState(bt),
         }));
-      } else if (outcome.cancelled) {
+      } else if (outcome.status === "cancelled") {
         clearBackTranslation(runtime);
         updateCard(cardId, (item) => ({ ...item, backTranslation: { status: "closed" } }));
       } else {
-        failReverse(outcome.error);
+        failReverse(outcome.error.message);
       }
     } catch (error) {
       failReverse(error instanceof Error ? error.message : t("protocol.error.networkDefault"));
@@ -2021,14 +1993,13 @@ export function createQuickTranslateSession(
 
   let ankiInFlight = false;
 
-  const submitAnkiNote = (input: {
+  const submitCollection = (input: {
     note: { sourceText: string; translatedText: string };
     isStillCurrent: () => boolean;
     applyState: (state: CardAnkiState) => void;
   }) => {
-    if (ankiInFlight || !options.addToAnki || !options.currentAnkiBinding) return;
-    const binding = options.currentAnkiBinding();
-    if (!binding) return;
+    if (ankiInFlight || !options.collectWordbook) return;
+    if ((options.wordbookAvailable?.() ?? false) === false) return;
     if (
       input.note.sourceText.trim().length === 0 ||
       input.note.translatedText.trim().length === 0
@@ -2038,19 +2009,13 @@ export function createQuickTranslateSession(
     ankiInFlight = true;
     input.applyState({ status: "adding" });
     void options
-      .addToAnki({
-        target: binding,
+      .collectWordbook({
         sourceText: input.note.sourceText,
         translatedText: input.note.translatedText,
-        isCurrent: () =>
-          sameAnkiTarget(options.currentAnkiBinding?.() ?? null, binding) && input.isStillCurrent(),
+        isCurrent: input.isStillCurrent,
       })
       .then((result) => {
-        const fresh =
-          !disposed &&
-          sameAnkiTarget(options.currentAnkiBinding?.() ?? null, binding) &&
-          input.isStillCurrent();
-        if (!fresh) return;
+        if (disposed || !input.isStillCurrent()) return;
         if (!result.ok && result.failure === "notCurrent") {
           input.applyState(idleAnki);
           return;
@@ -2059,7 +2024,7 @@ export function createQuickTranslateSession(
           input.applyState({ status: "added" });
           return;
         }
-        input.applyState({ status: "error", message: t(ANKI_FAILURE[result.failure]) });
+        input.applyState({ status: "error", message: result.message });
       })
       .finally(() => {
         ankiInFlight = false;
@@ -2073,7 +2038,7 @@ export function createQuickTranslateSession(
     const translated = card.result.text;
     const source = runtime.context?.text ?? "";
     const expectedQuery = runtime.selectedQuery;
-    submitAnkiNote({
+    submitCollection({
       note: { sourceText: source, translatedText: translated },
       isStillCurrent: () => {
         const currentRuntime = cardRuntimes.get(cardId);
@@ -2124,7 +2089,7 @@ export function createQuickTranslateSession(
       }
       return { ...frame, anki };
     };
-    submitAnkiNote({
+    submitCollection({
       note,
       isStillCurrent: sourceStillHasEntry,
       applyState: (anki) => {
@@ -2203,7 +2168,8 @@ export function createQuickTranslateSession(
     handleRemoveCard,
     handleRetryCard: (cardId: string) => void executeCard(cardId, "manual"),
     handleCopyCard,
-    ankiEnabled: () => options.ankiEnabled?.() ?? false,
+    ankiEnabled: () => options.wordbookAvailable?.() ?? false,
+    ankiDestination: () => options.wordbookDestination?.() ?? null,
     handleAddToAnki,
     handleAddDrawerDictionaryToAnki,
     handleDismissDrawerDictionaryAnkiError,

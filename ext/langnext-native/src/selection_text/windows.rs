@@ -10,10 +10,11 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern,
     IUIAutomationTreeWalker, SupportedTextSelection_None, TextPatternRangeEndpoint_End,
-    TextPatternRangeEndpoint_Start, UIA_E_NOTSUPPORTED, UIA_TextPatternId,
+    TextPatternRangeEndpoint_Start, UIA_CONTROLTYPE_ID, UIA_DocumentControlTypeId,
+    UIA_E_NOTSUPPORTED, UIA_TextPatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GUITHREADINFO, GetAncestor, GetForegroundWindow, GetGUIThreadInfo,
+    GA_ROOT, GUITHREADINFO, GetAncestor, GetDesktopWindow, GetForegroundWindow, GetGUIThreadInfo,
     GetWindowThreadProcessId,
 };
 use windows::core::Error;
@@ -75,6 +76,7 @@ struct ReadTrace {
     step: Cell<&'static str>,
     /// Why the read stopped, once a step refused to answer.
     failure: RefCell<Option<ReadFailure>>,
+    copy_sent: Cell<bool>,
 }
 
 impl ReadTrace {
@@ -83,6 +85,7 @@ impl ReadTrace {
             started: Instant::now(),
             step: Cell::new("start"),
             failure: RefCell::new(None),
+            copy_sent: Cell::new(false),
         }
     }
 
@@ -129,13 +132,14 @@ impl ReadTrace {
     /// Writes the single line this read leaves in the log. The text itself never reaches it.
     fn report(&self, target: &str, allow_copy_fallback: bool, result: &SelectionTextResult) {
         let elapsed = self.elapsed().as_millis();
+        let copy_sent = self.copy_sent.get();
         match result.status {
             SelectionTextStatus::Selected => log::info!(
-                "Selection read returned {} characters in {elapsed}ms: target={target} copy_fallback={allow_copy_fallback}",
+                "Selection read returned {} characters in {elapsed}ms: target={target} copy_allowed={allow_copy_fallback} copy_sent={copy_sent}",
                 result.text.as_ref().map_or(0, |text| text.chars().count()),
             ),
             SelectionTextStatus::NoSelection => log::debug!(
-                "Selection read found no selection in {elapsed}ms at {}: target={target}",
+                "Selection read found no selection in {elapsed}ms at {}: target={target} copy_allowed={allow_copy_fallback} copy_sent={copy_sent}",
                 self.step.get(),
             ),
             SelectionTextStatus::Stale => log::debug!(
@@ -150,7 +154,7 @@ impl ReadTrace {
                         (failure.step, failure.reason.as_str())
                     });
                 log::warn!(
-                    "Selection read could not answer in {elapsed}ms at {step} ({reason}): target={target} copy_fallback={allow_copy_fallback} thread={:?}",
+                    "Selection read could not answer in {elapsed}ms at {step} ({reason}): target={target} copy_allowed={allow_copy_fallback} copy_sent={copy_sent} thread={:?}",
                     std::thread::current().id(),
                 );
             }
@@ -168,6 +172,7 @@ enum CandidateText {
 enum FocusKind {
     Standard,
     MonacoEditContext,
+    WindowlessDocument,
 }
 
 impl FocusKind {
@@ -402,7 +407,9 @@ fn read_focused_selection(
                 );
             }
         }
-        if at_foreground_root(&candidate, foreground, trace)? {
+        if kind == FocusKind::WindowlessDocument
+            || at_foreground_root(&candidate, foreground, trace)?
+        {
             if allow_copy_fallback {
                 return try_copy();
             }
@@ -445,7 +452,22 @@ fn foreground_focus_kind(
             kind = FocusKind::MonacoEditContext;
         }
         if let Some(hwnd) = native_hwnd(&current, trace)? {
-            return Ok((window_root(hwnd) == foreground).then_some(kind));
+            // The desktop is the end of the UIA tree, not the document's host.
+            // SAFETY: GetDesktopWindow returns a borrowed system handle.
+            if hwnd == unsafe { GetDesktopWindow() } {
+                break;
+            }
+            let root = window_root(hwnd);
+            if root != foreground {
+                log::debug!(
+                    "Selection focus has another root: depth={level} hwnd={:x} root={:x}",
+                    hwnd.0 as usize,
+                    root.0 as usize
+                );
+                trace.on("foreign-window");
+                return Ok(None);
+            }
+            return Ok(Some(kind));
         }
         if level == MAX_ANCESTORS {
             break;
@@ -455,7 +477,41 @@ fn foreground_focus_kind(
         };
         current = parent;
     }
-    Ok(None)
+    // A windowless document may expose its own selection, but its ancestors are
+    // not verified candidates. Never use this path after a foreign window match.
+    trace.ensure_budget()?;
+    trace.on("windowless-document");
+    let pid = window_process(foreground);
+    // SAFETY: these calls only read properties of the focused UIA element.
+    let accepted = unsafe {
+        accept_windowless_document(
+            start
+                .CurrentControlType()
+                .map_err(|error| trace.com(&error))?,
+            start
+                .CurrentHasKeyboardFocus()
+                .map_err(|error| trace.com(&error))?
+                .as_bool(),
+            start
+                .CurrentProcessId()
+                .map_err(|error| trace.com(&error))?,
+            pid,
+        )
+    };
+    log::debug!("Selection focus has no host window: document_accepted={accepted}");
+    Ok(accepted.then_some(FocusKind::WindowlessDocument))
+}
+
+fn accept_windowless_document(
+    control: UIA_CONTROLTYPE_ID,
+    has_keyboard_focus: bool,
+    process: i32,
+    foreground_process: u32,
+) -> bool {
+    control == UIA_DocumentControlTypeId
+        && has_keyboard_focus
+        && foreground_process != 0
+        && u32::try_from(process) == Ok(foreground_process)
 }
 
 /// Names the focused element for the log: class, control type, and name length, never its text.
@@ -655,6 +711,16 @@ fn native_hwnd(
     }
 }
 
+fn window_process(window: HWND) -> u32 {
+    if window.is_invalid() {
+        return 0;
+    }
+    let mut pid = 0;
+    // SAFETY: `pid` is writable, and Win32 checks the window handle.
+    unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
+    pid
+}
+
 fn window_root(hwnd: HWND) -> HWND {
     // SAFETY: `GA_ROOT` only queries the ancestor of a window id already read from UI Automation.
     let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
@@ -696,4 +762,24 @@ fn decode_target(target: &str) -> Option<(HWND, HWND)> {
 
 fn hwnd_from_bits(value: usize) -> HWND {
     HWND(value as *mut core::ffi::c_void)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_windowless_document_requires_keyboard_focus_in_the_foreground_process() {
+        let document = UIA_DocumentControlTypeId;
+        assert!(accept_windowless_document(document, true, 42, 42));
+        assert!(!accept_windowless_document(document, false, 42, 42));
+        assert!(!accept_windowless_document(document, true, 43, 42));
+        assert!(!accept_windowless_document(document, true, 0, 0));
+        assert!(!accept_windowless_document(
+            windows::Win32::UI::Accessibility::UIA_EditControlTypeId,
+            true,
+            42,
+            42,
+        ));
+    }
 }

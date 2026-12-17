@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 test("html entry: the read-only WebView renders the fixture entry", async () => {
   const app = await open(
-    "../../src/features/quick-translate/__tests__/dictionary-html-entry-app.tsx",
+    "../../tests/features/quick-translate/__tests__/dictionary-html-entry-app.tsx",
     {
       width: 900,
       height: 700,
