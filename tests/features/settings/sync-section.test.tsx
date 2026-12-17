@@ -1378,3 +1378,291 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
     await removeSyncKey(accountB, sessionB.salt);
   }
 });
+
+test("settings sync section: renders create and ready states cleanly across light, dark, and compact Chinese views", async () => {
+  const screenshotDir = process.env.LANGNEXT_VISUAL_DIR;
+  const createAccount = `sync-visual-create-3085`;
+  const readyAccount = `sync-visual-ready-3085`;
+  const writerReady = crypto.randomUUID();
+  const registry = getIntegrationRegistry();
+  const defaults = await readConfiguration({ getItem: async () => null }, registry);
+  expect(defaults.ok).toBe(true);
+  if (!defaults.ok) return;
+
+  const sessionReady = await createSyncSession("sync-pass-visual", {
+    account: readyAccount,
+    remember: false,
+  });
+  const headReady: SyncHead = {
+    version: 1,
+    writer: writerReady,
+    clock: { [writerReady]: 1 },
+    includeCredentials: false,
+    payload: { configuration: defaults.value },
+  };
+  const headReadySummary = summarizeSyncHead("visual-head-1", headReady);
+
+  await clearSyncLedger(createAccount);
+  await clearSyncLedger(readyAccount);
+  await saveSyncLedger(readyAccount, {
+    ...emptySyncLedger(readyAccount),
+    writer: writerReady,
+    ownedFileId: "visual-head-1",
+    datasetSalt: sessionReady.salt,
+    includeCredentials: false,
+    policyAccepted: true,
+    acceptedClock: { [writerReady]: 1 },
+    acceptedDigest: headReadySummary.payloadDigest,
+    knownHeads: [{ ...headReadySummary, version: "1" }],
+    lastConfirmedAt: 1700000000000,
+  });
+
+  try {
+    const cardBgByTheme: Record<"light" | "dark", string | null | undefined> = {
+      light: undefined,
+      dark: undefined,
+    };
+    const noteColorByTheme: Record<"light" | "dark", string> = {
+      light: "",
+      dark: "",
+    };
+
+    for (const theme of ["light", "dark"] as const) {
+      const createApp = await open(APP_ENTRY, {
+        ...viewport,
+        colorScheme: theme,
+        storage: {
+          "settings.language": "zh-CN",
+          "settings.appearance": theme,
+          [SYNC_ACCOUNT_STORAGE_KEY]: createAccount,
+        },
+        modules: {
+          "langnext-native": {
+            "OAuthCallbackNative.oauthClient": testOAuthClient,
+            "SecureStoreNative.protectedStoreAvailable": () => true,
+            "SecureStoreNative.googleRefreshToken": (acc: string) =>
+              acc === createAccount ? "rt-create" : null,
+          },
+        },
+        network: {
+          "POST https://oauth2.googleapis.com/token": {
+            status: 200,
+            body: { access_token: "at-create", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+          },
+          "https://www.googleapis.com/drive/v3/files*": {
+            status: 200,
+            body: { files: [] },
+          },
+        },
+      });
+      await createApp.press("id:nav-settings");
+      await createApp.waitFor("id:settings-page");
+      await createApp.press("id:settings-nav-backup");
+      await createApp.waitFor("id:settings-sync-include-credentials");
+      expect(createApp.shows("id:settings-sync-status-badge")).toBe(true);
+      expect(createApp.shows("id:toggle-credential-visibility-button")).toBe(true);
+      expect(createApp.texts()).toContain("未创建同步数据集");
+      expect(createApp.texts()).toContain("端到端加密说明");
+      expect(createApp.texts()).toContain("创建后不可更改");
+
+      cardBgByTheme[theme] = createApp.viewStyle("id:settings-sync-card")?.backgroundColor;
+      noteColorByTheme[theme] = createApp.spanStyle(
+        "id:settings-sync-card >> text:端到端加密说明",
+      ).color;
+
+      // Eye toggle is available before typing so users can verify password input upfront.
+      await createApp.press("id:toggle-credential-visibility-button");
+      await createApp.type("id:settings-sync-password", "test-pass");
+      expect(createApp.value("id:settings-sync-password")).toBe("test-pass");
+      await createApp.clear("id:settings-sync-password");
+      await createApp.press("id:toggle-credential-visibility-button");
+      await createApp.scroll("id:settings-detail", 320);
+
+      const createCardBox = createApp.layout("id:settings-sync-card");
+      expect(createCardBox).not.toBeNull();
+      for (const selector of [
+        "id:settings-sync-status-badge",
+        "id:settings-sync-disconnect",
+        "id:settings-sync-setup-note",
+        "id:settings-sync-password",
+        "id:settings-sync-remember",
+        "id:settings-sync-include-credentials",
+        "id:settings-sync-submit-setup",
+      ]) {
+        const box = createApp.layout(selector);
+        expect(box?.hidden).toBe(false);
+        expect(box!.width).toBeGreaterThan(0);
+        expect(box!.height).toBeGreaterThan(0);
+        expect(box!.x).toBeGreaterThanOrEqual(createCardBox!.x);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(createCardBox!.x + createCardBox!.width);
+      }
+      expect(createApp.layout("id:settings-sync-submit-setup")?.clipped).toBe(false);
+
+      if (screenshotDir) {
+        await createApp.screenshot(`${screenshotDir}/sync-create-${theme}.png`);
+      }
+    }
+
+    expect(cardBgByTheme.light).toBeTruthy();
+    expect(cardBgByTheme.dark).toBeTruthy();
+    expect(cardBgByTheme.light).not.toBe(cardBgByTheme.dark);
+    expect(noteColorByTheme.light).not.toBe(noteColorByTheme.dark);
+
+    // Compact minimum viewport with reduced motion in dark mode
+    const compactApp = await open(APP_ENTRY, {
+      ...viewport,
+      width: 720,
+      height: 520,
+      colorScheme: "dark",
+      reducedMotion: true,
+      storage: {
+        "settings.language": "zh-CN",
+        "settings.appearance": "dark",
+        [SYNC_ACCOUNT_STORAGE_KEY]: createAccount,
+      },
+      modules: {
+        "langnext-native": {
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
+          "SecureStoreNative.protectedStoreAvailable": () => true,
+          "SecureStoreNative.googleRefreshToken": (acc: string) =>
+            acc === createAccount ? "rt-create" : null,
+        },
+      },
+      network: {
+        "POST https://oauth2.googleapis.com/token": {
+          status: 200,
+          body: { access_token: "at-create", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+        },
+        "https://www.googleapis.com/drive/v3/files*": {
+          status: 200,
+          body: { files: [] },
+        },
+      },
+    });
+    await compactApp.press("id:nav-settings");
+    await compactApp.waitFor("id:settings-page");
+    await compactApp.press("id:settings-nav-backup");
+    await compactApp.waitFor("id:settings-sync-include-credentials");
+    expect(compactApp.shows("id:settings-sync-submit-setup")).toBe(true);
+    await compactApp.scroll("id:settings-detail", 260);
+    await compactApp.scroll("id:settings-detail", 260);
+    const compactCardBox = compactApp.layout("id:settings-sync-card");
+    expect(compactCardBox).not.toBeNull();
+    for (const selector of [
+      "id:settings-sync-password",
+      "id:settings-sync-remember",
+      "id:settings-sync-include-credentials",
+      "id:settings-sync-submit-setup",
+    ]) {
+      const box = compactApp.layout(selector);
+      expect(box?.hidden).toBe(false);
+      expect(box!.width).toBeGreaterThan(0);
+      expect(box!.height).toBeGreaterThan(0);
+      expect(box!.x).toBeGreaterThanOrEqual(compactCardBox!.x);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(compactCardBox!.x + compactCardBox!.width);
+    }
+    expect(compactApp.layout("id:settings-sync-submit-setup")?.clipped).toBe(false);
+    if (screenshotDir) {
+      await compactApp.screenshot(`${screenshotDir}/sync-create-compact-dark.png`);
+    }
+
+    // Ready state after unlock in light and dark mode
+    for (const theme of ["light", "dark"] as const) {
+      const sealedReady = await sealSync(
+        sessionReady.handle,
+        readyAccount,
+        "visual-head-1",
+        new TextEncoder().encode(encodeSyncHead(headReady)),
+      );
+      const readyApp = await open(APP_ENTRY, {
+        ...viewport,
+        colorScheme: theme,
+        storage: {
+          "settings.language": "zh-CN",
+          "settings.appearance": theme,
+          [SYNC_ACCOUNT_STORAGE_KEY]: readyAccount,
+        },
+        modules: {
+          "langnext-native": {
+            "OAuthCallbackNative.oauthClient": testOAuthClient,
+            "SecureStoreNative.protectedStoreAvailable": () => true,
+            "SecureStoreNative.googleRefreshToken": (acc: string) =>
+              acc === readyAccount ? "rt-ready" : null,
+          },
+        },
+        network: {
+          "POST https://oauth2.googleapis.com/token": {
+            status: 200,
+            body: { access_token: "at-ready", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+          },
+          "https://www.googleapis.com/drive/v3/files*": (req) => {
+            if (
+              req.url.includes("/drive/v3/files/visual-head-1") &&
+              req.url.includes("alt=media")
+            ) {
+              return { status: 200, body: sealedReady };
+            }
+            if (req.url.includes("/drive/v3/files/visual-head-1")) {
+              return {
+                status: 200,
+                body: {
+                  id: "visual-head-1",
+                  version: "1",
+                  size: sealedReady.length,
+                  appProperties: { langnextProtocol: "config-v1" },
+                },
+              };
+            }
+            return {
+              status: 200,
+              body: {
+                files: [
+                  {
+                    id: "visual-head-1",
+                    version: "1",
+                    size: sealedReady.length,
+                    appProperties: { langnextProtocol: "config-v1" },
+                  },
+                ],
+              },
+            };
+          },
+        },
+      });
+      await readyApp.press("id:nav-settings");
+      await readyApp.waitFor("id:settings-page");
+      await readyApp.press("id:settings-nav-backup");
+      await readyApp.waitFor("id:settings-sync-password");
+      await readyApp.type("id:settings-sync-password", "sync-pass-visual");
+      await readyApp.press("id:settings-sync-submit-setup");
+      await readyApp.waitUntil(
+        () => readyApp.shows("id:settings-sync-now") && readyApp.enabled("id:settings-sync-now"),
+      );
+      expect(readyApp.texts()).toContain("已启用");
+      await readyApp.scroll("id:settings-detail", 300);
+      const readyCardBox = readyApp.layout("id:settings-sync-card");
+      expect(readyCardBox).not.toBeNull();
+      for (const selector of [
+        "id:settings-sync-last-confirmed",
+        "id:settings-sync-auto",
+        "id:settings-sync-now",
+      ]) {
+        const box = readyApp.layout(selector);
+        expect(box?.hidden).toBe(false);
+        expect(box!.width).toBeGreaterThan(0);
+        expect(box!.height).toBeGreaterThan(0);
+        expect(box!.x).toBeGreaterThanOrEqual(readyCardBox!.x);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(readyCardBox!.x + readyCardBox!.width);
+      }
+      expect(readyApp.layout("id:settings-sync-now")?.clipped).toBe(false);
+      if (screenshotDir) {
+        await readyApp.screenshot(`${screenshotDir}/sync-ready-${theme}.png`);
+      }
+    }
+  } finally {
+    await closeSession(sessionReady.handle).catch(() => {});
+    await clearSyncLedger(createAccount);
+    await clearSyncLedger(readyAccount);
+    await removeSyncKey(readyAccount, sessionReady.salt);
+  }
+});
