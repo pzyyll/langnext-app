@@ -309,7 +309,7 @@ test("alignment settings: model row downloads, cancels, and retries without enab
   });
 
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-quick-translate");
+  await app.press("id:settings-nav-translation");
   const toggle = "id:settings-sentence-alignment-switch";
   const modelRow = "id:settings-alignment-model";
   const downloadButton = "id:settings-alignment-download";
@@ -338,7 +338,7 @@ test("alignment settings: model row downloads, cancels, and retries without enab
   // Returning from another Settings page preserves the active app-wide transfer progress.
   await app.press("id:settings-nav-general");
   await app.waitFor("id:settings-general-card");
-  await app.press("id:settings-nav-quick-translate");
+  await app.press("id:settings-nav-translation");
   await app.waitFor(progressBar);
   expect(app.enabled(toggle)).toBe(false);
 
@@ -376,7 +376,7 @@ test("alignment settings: model row downloads, cancels, and retries without enab
     },
   });
   await installedApp.press("id:nav-settings");
-  await installedApp.press("id:settings-nav-quick-translate");
+  await installedApp.press("id:settings-nav-translation");
   await installedApp.waitFor("text:Downloaded");
   expect(installedApp.shows(downloadButton)).toBe(false);
   expect(installedApp.shows(cancelButton)).toBe(false);
@@ -407,7 +407,7 @@ test("alignment settings: consent asks before downloading and recovers from canc
   expect(app.requests()).toHaveLength(0);
   await app.press("id:quick-translate-close");
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-quick-translate");
+  await app.press("id:settings-nav-translation");
 
   const toggle = "id:settings-sentence-alignment-switch";
   const dialog = "id:settings-alignment-download-dialog";
@@ -501,7 +501,7 @@ test("alignment settings: enabling a verified model stores the choice without lo
     },
   });
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-quick-translate");
+  await app.press("id:settings-nav-translation");
   const toggle = "id:settings-sentence-alignment-switch";
   await app.waitFor("id:settings-alignment-model-downloaded");
   await app.press(toggle);
@@ -572,7 +572,7 @@ test("offline alignment model: cancel in the model row aborts the download befor
     },
   });
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-quick-translate");
+  await app.press("id:settings-nav-translation");
   const toggle = "id:settings-sentence-alignment-switch";
   const progress = "id:settings-alignment-download-progress";
   const progressBar = "id:settings-alignment-download-progress-bar";
@@ -676,7 +676,7 @@ test("alignment settings: existing result clears preview and highlight without r
 
   await app.press("id:quick-translate-pin");
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-quick-translate");
+  await app.press("id:settings-nav-translation");
   const toggle = "id:settings-sentence-alignment-switch";
   expect(app.accessibility(toggle)?.checked).toBe("true");
   await app.press(toggle);
@@ -798,7 +798,7 @@ test("alignment settings: pending enable download keeps complete translation usa
     },
   });
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-quick-translate");
+  await app.press("id:settings-nav-translation");
   await app.press("id:settings-sentence-alignment-switch");
   await app.waitFor("id:settings-alignment-download-dialog");
   await app.press("id:settings-alignment-download-confirm");
@@ -3146,7 +3146,7 @@ test("selection hint setting: starts one listener only for the saved preference 
   expect(app.storage()[SELECTION_HINT_STORAGE_KEY]).toBeUndefined();
 
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-shortcuts");
+  await app.press("id:settings-nav-translation");
   await app.waitFor(switchId);
   expect(app.texts()).toContain("Show Translate Button After Dragging Text");
   expect(app.shows("id:settings-selection-hint-error")).toBe(false);
@@ -3200,7 +3200,7 @@ test("selection hint setting: a refused start or a failed write keeps the featur
   expect(refused.texts().join(" ")).toContain("shortcuts=alt+shift+d,alt+s,alt+d|");
   expect(refused.window("selection-hint").state()).toBeNull();
   await refused.press("id:nav-settings");
-  await refused.press("id:settings-nav-shortcuts");
+  await refused.press("id:settings-nav-translation");
   await refused.waitFor("id:settings-selection-hint-error");
 
   // A failed write keeps the previous value and runtime state. Only a headless run can
@@ -3228,7 +3228,7 @@ test("selection hint setting: a refused start or a failed write keeps the featur
   }
   if (failing === null) return;
   await failing.press("id:nav-settings");
-  await failing.press("id:settings-nav-shortcuts");
+  await failing.press("id:settings-nav-translation");
   await failing.press("id:settings-selection-hint-switch");
   await failing.waitFor("id:settings-selection-hint-error");
   expect(saved[SELECTION_HINT_STORAGE_KEY]).toBeUndefined();
@@ -3250,8 +3250,8 @@ test("selection hint setting: macOS keeps the switch and starts its own listener
   });
 
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-shortcuts");
-  await app.waitFor("id:settings-translation-shortcuts-card");
+  await app.press("id:settings-nav-translation");
+  await app.waitFor("id:settings-translation-window-card");
   expect(app.shows("id:settings-selection-hint-switch")).toBe(true);
   expect(app.texts().join(" ")).toContain("sgReg=1|");
 });

@@ -2,13 +2,19 @@ import { cleanup, setAccessibilityFocus, signal, Text, View, type ViewRef } from
 import { t } from "nsh/i18n";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Card } from "../../components/ui/card";
+import { Card, SectionHeading } from "../../components/ui/card";
 import { ConfirmDialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
 import { Progress } from "../../components/ui/progress";
 import { Switch } from "../../components/ui/switch";
 import { buildTooltip } from "../../components/ui/tooltip";
 import { SentenceAlignmentNative } from "langnext-native";
+import {
+  autoTranslatePreference,
+  markdownEnabledPreference,
+  quickTranslatePreferencesError,
+  saveQuickTranslatePopupState,
+} from "../quick-translate/preferences";
 import { alignmentModel, canUseLocalAlignment } from "../quick-translate/alignment-model";
 import {
   cancelAlignmentModelDownload,
@@ -28,7 +34,8 @@ function focusTarget(node: ViewRef | null | undefined) {
   setAccessibilityFocus(node);
 }
 
-export function QuickTranslateSection(props: { compact: boolean; platformOs: string }) {
+/** The Quick Translate window area: its translation behaviors and alignment model. */
+export function QuickTranslateWindowCard(props: { compact: boolean; platformOs: string }) {
   const label = () => t("settings.quickTranslate.sentenceAlignment");
   const hint = () => t("settings.quickTranslate.alignmentHelp");
   const modelStatus = () => alignmentModel.status();
@@ -37,6 +44,7 @@ export function QuickTranslateSection(props: { compact: boolean; platformOs: str
   // Apple Silicon links ONNX Runtime at build time; an Intel Mac loads the library
   // its bundle carries, so the row appears only once the library answers.
   const available = () => canUseLocalAlignment(props.platformOs) && runtime() === true;
+  const unavailable = () => !canUseLocalAlignment(props.platformOs) || runtime() === false;
   let switchNode: ViewRef | null = null;
   let dialogCancelNode: ViewRef | null = null;
   let downloadCancelNode: ViewRef | null = null;
@@ -72,194 +80,223 @@ export function QuickTranslateSection(props: { compact: boolean; platformOs: str
   };
 
   return (
-    <If
-      when={available()}
-      else={
-        <Card class={props.compact ? "p-4" : "p-6"}>
-          <Text class="text-sm text-muted-foreground">
+    <>
+      <Card
+        testID="settings-translation-window-card"
+        class={props.compact ? "gap-2 p-2" : "gap-2 p-3"}
+      >
+        <SectionHeading title={t("settings.translation.windowTitle")} class="px-3 pt-1 pb-1" />
+        <Switch
+          testID="settings-auto-translate-switch"
+          labelTestID="settings-auto-translate-label"
+          label={t("settings.translation.autoTranslate")}
+          tooltip={t("settings.translation.autoTranslateHelp")}
+          checked={autoTranslatePreference()}
+          onChange={(checked) => void saveQuickTranslatePopupState({ autoTranslate: checked })}
+        />
+        <View class="mx-3 h-px bg-border" />
+        <Switch
+          testID="settings-markdown-switch"
+          labelTestID="settings-markdown-label"
+          label={t("settings.translation.markdown")}
+          tooltip={t("settings.translation.markdownHelp")}
+          checked={markdownEnabledPreference()}
+          onChange={(checked) => void saveQuickTranslatePopupState({ markdownEnabled: checked })}
+        />
+        <If when={quickTranslatePreferencesError() !== null}>
+          <Text
+            testID="settings-translation-preferences-error"
+            role="alert"
+            class="px-3 pb-1 text-sm text-destructive"
+          >
+            {quickTranslatePreferencesError() ?? ""}
+          </Text>
+        </If>
+        <If when={available()}>
+          <>
+            <View class="mx-3 h-px bg-border" />
+            <View class="flex-row items-center justify-between gap-4 px-3 py-2">
+              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                <Text class="text-sm font-medium text-card-foreground">{label()}</Text>
+                <View
+                  testID="settings-sentence-alignment-info"
+                  focusable
+                  accessibilityLabel={hint()}
+                  tooltip={buildTooltip(hint(), "top", {
+                    align: "start",
+                    disabled: downloadDialogOpen(),
+                  })}
+                  class="shrink-0 rounded-md p-1 focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Icon name="info" tone="muted-foreground" class="size-4" />
+                </View>
+              </View>
+              <Switch
+                ref={(node) => {
+                  switchNode = node;
+                }}
+                testID="settings-sentence-alignment-switch"
+                variant="inline"
+                accessibilityLabel={label()}
+                checked={sentenceAlignmentEnabled()}
+                disabled={
+                  sentenceAlignmentSaving() ||
+                  sentenceAlignmentPendingEnable() ||
+                  (!sentenceAlignmentEnabled() && modelStatus() === "downloading")
+                }
+                onChange={(checked) => void handleSwitchChange(checked)}
+              />
+            </View>
+            <If when={sentenceAlignmentPrepareFailed()}>
+              <Text
+                testID="settings-alignment-prepare-error"
+                role="alert"
+                class="px-3 pb-1 text-sm text-destructive"
+              >
+                {t("settings.quickTranslate.alignmentPrepareFailed")}
+              </Text>
+            </If>
+            <If when={sentenceAlignmentSaveFailed()}>
+              <Text role="alert" class="px-3 pb-1 text-sm text-destructive">
+                {t("settings.quickTranslate.alignmentSaveError")}
+              </Text>
+            </If>
+            <View class="mx-3 h-px bg-border" />
+            <View
+              testID="settings-alignment-model"
+              class="flex-row items-center justify-between gap-4 px-3 py-2"
+            >
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Text class="text-sm font-medium text-card-foreground">
+                  {t("settings.quickTranslate.semanticModel")}
+                </Text>
+                <Text class="text-xs text-muted-foreground">
+                  {t("settings.quickTranslate.alignmentModelName")}
+                </Text>
+              </View>
+              <If when={modelStatus() === "ready"}>
+                <Badge
+                  testID="settings-alignment-model-downloaded"
+                  tone="success"
+                  label={t("settings.quickTranslate.alignmentModelDownloaded")}
+                />
+              </If>
+              <If when={modelStatus() === "missing"}>
+                <Button
+                  testID="settings-alignment-download"
+                  variant="outline"
+                  size="sm"
+                  label={t("settings.quickTranslate.downloadAlignmentModel")}
+                  onPress={() => void downloadAlignmentModel()}
+                />
+              </If>
+            </View>
+            <If when={sentenceAlignmentPendingEnable()}>
+              <Text
+                testID="settings-alignment-pending-enable"
+                class="px-3 text-xs text-muted-foreground"
+              >
+                {t("settings.quickTranslate.alignmentPendingEnable")}
+              </Text>
+            </If>
+            <If when={modelStatus() === "downloading"}>
+              <View class="flex-row items-center gap-3 px-3 pb-2">
+                <View class="min-w-0 flex-1">
+                  <Progress
+                    testID="settings-alignment-download-progress-bar"
+                    value={alignmentModel.progress()}
+                  >
+                    <Text
+                      testID="settings-alignment-download-progress"
+                      class="text-sm text-muted-foreground"
+                    >
+                      {t("settings.quickTranslate.downloadingAlignmentModel", {
+                        progress: alignmentModel.progress(),
+                      })}
+                    </Text>
+                  </Progress>
+                </View>
+                <Button
+                  ref={(node) => {
+                    downloadCancelNode = node;
+                  }}
+                  testID="settings-alignment-download-cancel"
+                  variant="outline"
+                  size="sm"
+                  label={t("common.cancel")}
+                  onPress={cancelAlignmentModelDownload}
+                />
+              </View>
+            </If>
+            <If when={modelStatus() === "error"}>
+              <View class="flex-row items-center justify-between gap-3 px-3 pb-2">
+                <Text
+                  testID="settings-alignment-download-error"
+                  role="alert"
+                  class="min-w-0 flex-1 text-sm text-destructive"
+                >
+                  {t("settings.quickTranslate.alignmentModelDownloadFailed")}
+                </Text>
+                <Button
+                  ref={(node) => {
+                    downloadRetryNode = node;
+                  }}
+                  testID="settings-alignment-download-retry"
+                  variant="outline"
+                  size="sm"
+                  label={t("common.retry")}
+                  onPress={() => void downloadAlignmentModel()}
+                />
+              </View>
+            </If>
+          </>
+        </If>
+        <If when={unavailable()}>
+          <Text class="px-3 py-2 text-sm text-muted-foreground">
             {t("settings.quickTranslate.localOnly")}
           </Text>
-        </Card>
-      }
-    >
-      <>
-        <Card class={props.compact ? "gap-2 p-2" : "gap-2 p-3"}>
-          <View class="flex-row items-center justify-between gap-4 px-3 py-2">
-            <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-              <Text class="text-sm font-medium text-card-foreground">{label()}</Text>
-              <View
-                testID="settings-sentence-alignment-info"
-                focusable
-                accessibilityLabel={hint()}
-                tooltip={buildTooltip(hint(), "top", {
-                  align: "start",
-                  disabled: downloadDialogOpen(),
-                })}
-                class="shrink-0 rounded-md p-1 focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Icon name="info" tone="muted-foreground" class="size-4" />
-              </View>
-            </View>
-            <Switch
-              ref={(node) => {
-                switchNode = node;
-              }}
-              testID="settings-sentence-alignment-switch"
-              variant="inline"
-              accessibilityLabel={label()}
-              checked={sentenceAlignmentEnabled()}
-              disabled={
-                sentenceAlignmentSaving() ||
-                sentenceAlignmentPendingEnable() ||
-                (!sentenceAlignmentEnabled() && modelStatus() === "downloading")
-              }
-              onChange={(checked) => void handleSwitchChange(checked)}
-            />
-          </View>
-          <If when={sentenceAlignmentPrepareFailed()}>
-            <Text
-              testID="settings-alignment-prepare-error"
-              role="alert"
-              class="px-3 pb-1 text-sm text-destructive"
-            >
-              {t("settings.quickTranslate.alignmentPrepareFailed")}
-            </Text>
-          </If>
-          <If when={sentenceAlignmentSaveFailed()}>
-            <Text role="alert" class="px-3 pb-1 text-sm text-destructive">
-              {t("settings.quickTranslate.alignmentSaveError")}
-            </Text>
-          </If>
-          <View class="mx-3 h-px bg-border" />
-          <View
-            testID="settings-alignment-model"
-            class="flex-row items-center justify-between gap-4 px-3 py-2"
-          >
-            <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="text-sm font-medium text-card-foreground">
-                {t("settings.quickTranslate.semanticModel")}
-              </Text>
-              <Text class="text-xs text-muted-foreground">
-                {t("settings.quickTranslate.alignmentModelName")}
-              </Text>
-            </View>
-            <If when={modelStatus() === "ready"}>
-              <Badge
-                testID="settings-alignment-model-downloaded"
-                tone="success"
-                label={t("settings.quickTranslate.alignmentModelDownloaded")}
-              />
-            </If>
-            <If when={modelStatus() === "missing"}>
-              <Button
-                testID="settings-alignment-download"
-                variant="outline"
-                size="sm"
-                label={t("settings.quickTranslate.downloadAlignmentModel")}
-                onPress={() => void downloadAlignmentModel()}
-              />
-            </If>
-          </View>
-          <If when={sentenceAlignmentPendingEnable()}>
-            <Text
-              testID="settings-alignment-pending-enable"
-              class="px-3 text-xs text-muted-foreground"
-            >
-              {t("settings.quickTranslate.alignmentPendingEnable")}
-            </Text>
-          </If>
-          <If when={modelStatus() === "downloading"}>
-            <View class="flex-row items-center gap-3 px-3 pb-2">
-              <View class="min-w-0 flex-1">
-                <Progress
-                  testID="settings-alignment-download-progress-bar"
-                  value={alignmentModel.progress()}
-                >
-                  <Text
-                    testID="settings-alignment-download-progress"
-                    class="text-sm text-muted-foreground"
-                  >
-                    {t("settings.quickTranslate.downloadingAlignmentModel", {
-                      progress: alignmentModel.progress(),
-                    })}
-                  </Text>
-                </Progress>
-              </View>
-              <Button
-                ref={(node) => {
-                  downloadCancelNode = node;
-                }}
-                testID="settings-alignment-download-cancel"
-                variant="outline"
-                size="sm"
-                label={t("common.cancel")}
-                onPress={cancelAlignmentModelDownload}
-              />
-            </View>
-          </If>
-          <If when={modelStatus() === "error"}>
-            <View class="flex-row items-center justify-between gap-3 px-3 pb-2">
-              <Text
-                testID="settings-alignment-download-error"
-                role="alert"
-                class="min-w-0 flex-1 text-sm text-destructive"
-              >
-                {t("settings.quickTranslate.alignmentModelDownloadFailed")}
-              </Text>
-              <Button
-                ref={(node) => {
-                  downloadRetryNode = node;
-                }}
-                testID="settings-alignment-download-retry"
-                variant="outline"
-                size="sm"
-                label={t("common.retry")}
-                onPress={() => void downloadAlignmentModel()}
-              />
-            </View>
-          </If>
-        </Card>
-        <ConfirmDialog
-          testID="settings-alignment-download-dialog"
-          open={downloadDialogOpen()}
-          title={t("settings.quickTranslate.alignmentDownloadTitle")}
-          description={t("settings.quickTranslate.alignmentDownloadDescription")}
-          confirmLabel={t("settings.quickTranslate.downloadAndEnable")}
-          cancelLabel={t("common.cancel")}
-          confirmVariant="primary"
-          cancelTestID="settings-alignment-download-cancel-dialog"
-          confirmTestID="settings-alignment-download-confirm"
-          cancelRef={(node) => {
-            dialogCancelNode = node;
-          }}
-          onOpen={() => {
-            focusTarget(dialogCancelNode);
-          }}
-          onClose={() => {
-            const confirmed = confirmedDownload;
-            confirmedDownload = false;
-            if (!confirmed) {
-              focusTarget(switchNode);
-              return;
-            }
-            if (modelStatus() === "downloading") {
-              focusTarget(downloadCancelNode ?? switchNode);
-            } else if (modelStatus() === "error") {
-              focusTarget(downloadRetryNode ?? switchNode);
-            } else {
-              focusTarget(switchNode);
-            }
-          }}
-          onConfirm={() => {
-            confirmedDownload = true;
-            downloadDialogOpen.set(false);
-            void confirmDownloadAndEnableSentenceAlignment();
-          }}
-          onOpenChange={(open) => {
-            downloadDialogOpen.set(open);
-          }}
-        />
-      </>
-    </If>
+        </If>
+      </Card>
+      <ConfirmDialog
+        testID="settings-alignment-download-dialog"
+        open={downloadDialogOpen()}
+        title={t("settings.quickTranslate.alignmentDownloadTitle")}
+        description={t("settings.quickTranslate.alignmentDownloadDescription")}
+        confirmLabel={t("settings.quickTranslate.downloadAndEnable")}
+        cancelLabel={t("common.cancel")}
+        confirmVariant="primary"
+        cancelTestID="settings-alignment-download-cancel-dialog"
+        confirmTestID="settings-alignment-download-confirm"
+        cancelRef={(node) => {
+          dialogCancelNode = node;
+        }}
+        onOpen={() => {
+          focusTarget(dialogCancelNode);
+        }}
+        onClose={() => {
+          const confirmed = confirmedDownload;
+          confirmedDownload = false;
+          if (!confirmed) {
+            focusTarget(switchNode);
+            return;
+          }
+          if (modelStatus() === "downloading") {
+            focusTarget(downloadCancelNode ?? switchNode);
+          } else if (modelStatus() === "error") {
+            focusTarget(downloadRetryNode ?? switchNode);
+          } else {
+            focusTarget(switchNode);
+          }
+        }}
+        onConfirm={() => {
+          confirmedDownload = true;
+          downloadDialogOpen.set(false);
+          void confirmDownloadAndEnableSentenceAlignment();
+        }}
+        onOpenChange={(open) => {
+          downloadDialogOpen.set(open);
+        }}
+      />
+    </>
   );
 }

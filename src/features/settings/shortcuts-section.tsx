@@ -4,8 +4,6 @@ import { Badge } from "../../components/ui/badge";
 import { Button, KeyboardButton } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
 import { Icon } from "../../components/ui/icon";
-import { Switch } from "../../components/ui/switch";
-import { canUseDoubleCopy } from "../../platform/quick-translate";
 import {
   SYSTEM_PERMISSION_PANES,
   requestSystemPermission,
@@ -19,23 +17,6 @@ import {
   selectionPermission,
   type SelectionPermission,
 } from "../../platform/selection-text";
-import {
-  doubleCopyEnabled,
-  doubleCopyError,
-  selectDoubleCopy,
-} from "../quick-translate/preferences";
-import {
-  selectSelectionCopy,
-  selectionCopyEnabled,
-  selectionCopySaveFailed,
-  selectionCopySaving,
-} from "./selection-copy";
-import {
-  selectSelectionHint,
-  selectionHintEnabled,
-  selectionHintError,
-  selectionHintSaving,
-} from "./selection-hint";
 import {
   defaultTranslationShortcut,
   formatShortcut,
@@ -336,21 +317,6 @@ function PermissionsCard() {
   );
 }
 
-/** The double-copy copy names the chord the platform listens for. */
-function doubleCopyLabel(
-  os: string,
-): "settings.doubleCopy.label" | "settings.doubleCopy.labelMacos" {
-  return os === "macos" ? "settings.doubleCopy.labelMacos" : "settings.doubleCopy.label";
-}
-
-function doubleCopyDescription(
-  os: string,
-): "settings.doubleCopy.description" | "settings.doubleCopy.descriptionMacos" {
-  return os === "macos"
-    ? "settings.doubleCopy.descriptionMacos"
-    : "settings.doubleCopy.description";
-}
-
 export function ShortcutsSection(props: {
   compact: boolean;
   platformOs: string;
@@ -385,71 +351,6 @@ export function ShortcutsSection(props: {
       </If>
       <If when={usesSystemPermission(props.platformOs)}>
         <PermissionsCard />
-      </If>
-      <If when={canUseDoubleCopy(props.platformOs)}>
-        <Card testID="settings-copy-card" class={props.compact ? "gap-2 p-2" : "gap-2 p-3"}>
-          <View class="gap-2">
-            <Switch
-              testID="settings-double-copy-switch"
-              labelTestID="settings-double-copy-label"
-              label={t(doubleCopyLabel(props.platformOs))}
-              tooltip={t(doubleCopyDescription(props.platformOs))}
-              checked={doubleCopyEnabled()}
-              onChange={(checked) => void selectDoubleCopy(checked)}
-            />
-            <If when={doubleCopyError() !== null}>
-              <Text
-                testID="settings-double-copy-error"
-                role="alert"
-                class="px-3 pb-1 text-sm text-destructive"
-              >
-                {doubleCopyError()}
-              </Text>
-            </If>
-          </View>
-          <View class="mx-3 h-px bg-border" />
-          <View class="gap-2">
-            <Switch
-              testID="settings-selection-copy-switch"
-              labelTestID="settings-selection-copy-label"
-              label={t("settings.selectionCopy.label")}
-              tooltip={t("settings.selectionCopy.description")}
-              checked={selectionCopyEnabled()}
-              disabled={selectionCopySaving()}
-              onChange={(checked) => void selectSelectionCopy(checked)}
-            />
-            <If when={selectionCopySaveFailed()}>
-              <Text
-                testID="settings-selection-copy-error"
-                role="alert"
-                class="px-3 text-sm text-destructive"
-              >
-                {t("settings.selectionCopy.saveError")}
-              </Text>
-            </If>
-          </View>
-          <View class="mx-3 h-px bg-border" />
-          <View class="gap-2">
-            <Switch
-              testID="settings-selection-hint-switch"
-              labelTestID="settings-selection-hint-label"
-              label={t("settings.selectionHint.label")}
-              tooltip={t("settings.selectionHint.description")}
-              checked={selectionHintEnabled()}
-              disabled={selectionHintSaving()}
-              onChange={(checked) => void selectSelectionHint(checked)}
-            />
-            <If when={selectionHintError() !== null}>
-              <Text
-                testID="settings-selection-hint-error"
-                role="alert"
-                class="px-3 text-sm text-destructive"
-              >
-                {selectionHintError() ?? ""}
-              </Text>
-            </If>
-          </View>
-        </Card>
       </If>
       <If when={offeredShortcuts().length === 0}>
         <Card class={props.compact ? "p-4" : "p-6"}>

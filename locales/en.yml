@@ -98,7 +98,7 @@ settings:
     general: General
     appearance: Appearance
     shortcuts: Shortcuts
-    quickTranslate: Quick Translate
+    translation: Translation
     languageDetection: Language Detection
     dictionary: Dictionary
     ocr: OCR
@@ -336,6 +336,13 @@ settings:
       channelNotConfigurable: This channel has no settings to configure.
       unknownChannel: This channel is not available in this build.
       invalidConfig: Some settings are not valid.
+  translation:
+    windowTitle: Quick Translate window
+    autoTranslate: Auto-translate
+    autoTranslateHelp: Translate automatically after text is typed, pasted, or captured.
+    markdown: Render Markdown
+    markdownHelp: Show translations as formatted Markdown.
+    captureTitle: Selection and copy
   quickTranslate:
     sentenceAlignment: Sentence alignment
     alignmentHelp: Enabling sentence alignment requires an offline download.

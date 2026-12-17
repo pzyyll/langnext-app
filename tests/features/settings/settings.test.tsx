@@ -269,10 +269,12 @@ test("settings ui: groups language under General and theme under Appearance in a
   expect(app.shows("id:settings-nav-general")).toBe(true);
   expect(app.shows("id:settings-nav-appearance")).toBe(true);
   expect(app.shows("id:settings-nav-shortcuts")).toBe(true);
-  expect(app.shows("id:settings-nav-quick-translate")).toBe(true);
+  expect(app.shows("id:settings-nav-translation")).toBe(true);
   expect(app.shows("role:button[General]")).toBe(true);
   expect(app.shows("role:button[Appearance]")).toBe(true);
   expect(app.shows("role:button[Shortcuts]")).toBe(true);
+  expect(app.shows("role:button[Translation]")).toBe(true);
+  expect(app.shows("role:button[Quick Translate]")).toBe(false);
 
   // Settings rail lists flat application categories without group headers.
   expect(app.shows("id:settings-group-application")).toBe(false);
@@ -314,6 +316,7 @@ test("settings ui: groups language under General and theme under Appearance in a
   expect(app.shows("role:button[通用]")).toBe(true);
   expect(app.shows("role:button[外观]")).toBe(true);
   expect(app.shows("role:button[快捷键]")).toBe(true);
+  expect(app.shows("role:button[翻译]")).toBe(true);
   expect(app.texts()).toContain("通用");
   expect(app.texts()).toContain("语言");
   await app.press("id:settings-nav-appearance");
@@ -323,6 +326,102 @@ test("settings ui: groups language under General and theme under Appearance in a
   expect(app.texts()).toContain("透明标题栏");
 });
 
+test("translation settings: renames the section and groups the Quick Translate window and capture options", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings-page");
+  expect(app.shows("role:button[Translation]")).toBe(true);
+  expect(app.shows("role:button[Quick Translate]")).toBe(false);
+
+  await app.press("id:settings-nav-translation");
+  await app.waitFor("id:settings-translation-window-card");
+  await app.waitFor("id:settings-sentence-alignment-switch");
+  expect(app.texts()).toContain("Quick Translate window");
+  expect(app.texts()).toContain("Auto-translate");
+  expect(app.texts()).toContain("Render Markdown");
+  expect(app.texts()).toContain("Selection and copy");
+  expect(app.shows("id:settings-copy-card")).toBe(true);
+  expect(app.shows("id:settings-selection-hint-switch")).toBe(true);
+
+  await app.press("id:settings-nav-general");
+  await app.press("id:language-zh-CN");
+  await app.press("id:settings-nav-translation");
+  await app.waitFor("id:settings-translation-window-card");
+  expect(app.shows("role:button[翻译]")).toBe(true);
+  expect(app.texts()).toContain("快捷翻译窗口");
+  expect(app.texts()).toContain("自动翻译");
+  expect(app.texts()).toContain("Markdown 渲染");
+  expect(app.texts()).toContain("译文对照");
+  expect(app.texts()).toContain("划词与复制");
+});
+
+test("translation settings: window switches persist auto-translate and Markdown preferences", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-translation");
+  const auto = "id:settings-auto-translate-switch";
+  const markdown = "id:settings-markdown-switch";
+  await app.waitFor(auto);
+  expect(app.accessibility(auto)?.checked).toBe("false");
+  expect(app.accessibility(markdown)?.checked).toBe("false");
+
+  await app.press(auto);
+  await app.waitUntil(() => {
+    const raw = app.storage()["quickTranslate.preferences.v1"];
+    return raw !== undefined && JSON.parse(raw).autoTranslate === true;
+  });
+  expect(app.accessibility(auto)?.checked).toBe("true");
+
+  await app.press(markdown);
+  await app.waitUntil(() => {
+    const raw = app.storage()["quickTranslate.preferences.v1"];
+    return raw !== undefined && JSON.parse(raw).markdownEnabled === true;
+  });
+  expect(app.accessibility(markdown)?.checked).toBe("true");
+
+  const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
+  await reopened.press("id:nav-settings");
+  await reopened.press("id:settings-nav-translation");
+  await reopened.waitFor(auto);
+  expect(reopened.accessibility(auto)?.checked).toBe("true");
+  expect(reopened.accessibility(markdown)?.checked).toBe("true");
+  await reopened.hover("id:settings-auto-translate-label");
+  await reopened.waitUntil(() =>
+    reopened.texts().includes(t("settings.translation.autoTranslateHelp")),
+  );
+  await reopened.hover("id:settings-markdown-label");
+  await reopened.waitUntil(() => reopened.texts().includes(t("settings.translation.markdownHelp")));
+});
+
+test("translation settings: a failed preference write keeps the session state and shows the error", async () => {
+  const saved: Record<string, string> = { "settings.language": "en" };
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    modules: {
+      nsh: {
+        "Storage.getItem": async (key: string) => saved[key] ?? null,
+        "Storage.setItem": async (key: string, value: string) => {
+          if (key === "quickTranslate.preferences.v1") throw new Error("Storage unavailable");
+          saved[key] = value;
+        },
+      },
+    },
+  });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-translation");
+  await app.waitFor("id:settings-auto-translate-switch");
+  await app.press("id:settings-auto-translate-switch");
+  await app.waitFor("id:settings-translation-preferences-error");
+  expect(app.texts()).toContain(t("quickTranslate.error.savePreferences"));
+  expect(saved["quickTranslate.preferences.v1"]).toBeUndefined();
+  expect(app.accessibility("id:settings-auto-translate-switch")?.checked).toBe("true");
+});
 test("silent launch: saves the switch and starts the next launch in the background", async () => {
   const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
   expect(app.window("main").state()?.visible).toBe(true);
@@ -587,7 +686,6 @@ test("settings ui: renders cleanly at the minimum viewport in dark mode with red
   await app.waitFor(
     "id:settings-translation-shortcuts-card >> id:settings-quick-translate-shortcut-row",
   );
-  expect(app.shows("id:settings-copy-card")).toBe(true);
   expect(app.texts()).toContain("打开快速翻译");
   expect(app.texts()).toContain("Alt+Shift+D");
   expect(
@@ -599,11 +697,16 @@ test("settings ui: renders cleanly at the minimum viewport in dark mode with red
   expect(app.texts()).toContain("Alt+S");
   expect(app.shows("id:settings-screenshot-translate-shortcut-reset")).toBe(false);
   expect(app.shows("id:settings-quick-translate-shortcut-reset")).toBe(false);
+  expect(app.shows("id:settings-copy-card")).toBe(false);
+
+  await app.press("id:settings-nav-translation");
+  await app.waitFor("id:settings-translation-window-card");
+  expect(app.texts()).toContain("快捷翻译窗口");
+  expect(app.texts()).toContain("翻译");
+  expect(app.texts()).toContain("划词与复制");
+  expect(app.shows("id:settings-copy-card")).toBe(true);
   expect(app.shows("id:settings-double-copy-switch")).toBe(true);
   expect(app.shows("id:settings-copy-card >> id:settings-selection-copy-switch")).toBe(true);
-  expect(
-    app.shows("id:settings-translation-shortcuts-card >> id:settings-selection-copy-switch"),
-  ).toBe(false);
   expect(app.texts()).toContain("模拟复制获取文本");
 });
 
@@ -614,7 +717,7 @@ test("selection copy: defaults off and restores the saved setting", async () => 
     storage: { "settings.language": "en" },
   });
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-shortcuts");
+  await app.press("id:settings-nav-translation");
   await app.waitFor(switchId);
   expect(app.texts()).toContain("Simulate Copy to Get Text");
   expect(app.texts()).not.toContain(COPY_SWITCH_HELP.selectionCopy);
@@ -626,7 +729,7 @@ test("selection copy: defaults off and restores the saved setting", async () => 
   await app.waitUntil(() => app.storage()[SELECTION_COPY_STORAGE_KEY] === "true");
   const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
   await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-nav-shortcuts");
+  await reopened.press("id:settings-nav-translation");
   await reopened.press(switchId);
   await reopened.waitUntil(() => reopened.storage()[SELECTION_COPY_STORAGE_KEY] === "false");
 });
@@ -648,7 +751,7 @@ test("selection copy: a failed write keeps the fallback off and can be retried",
     },
   });
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-shortcuts");
+  await app.press("id:settings-nav-translation");
   await app.press(switchId);
   await app.waitFor("id:settings-selection-copy-error");
   expect(saved[SELECTION_COPY_STORAGE_KEY]).toBeUndefined();
@@ -844,11 +947,14 @@ test("double copy: offers the opt-in off by default and surfaces startup or enab
   await macApp.press("id:nav-settings");
   await macApp.press("id:settings-nav-shortcuts");
   await macApp.waitFor("id:settings-translation-shortcuts-card");
-  // macOS listens through its event tap, so the opt-in is there too.
-  expect(macApp.shows("id:settings-copy-card")).toBe(true);
   expect(macApp.shows("id:settings-quick-translate-shortcut")).toBe(true);
   expect(macApp.shows("id:settings-selection-translate-shortcut")).toBe(true);
   expect(macApp.shows("id:settings-screenshot-translate-shortcut")).toBe(true);
+  expect(macApp.shows("id:settings-copy-card")).toBe(false);
+  // macOS listens through its event tap, so the opt-in is in Translation settings too.
+  await macApp.press("id:settings-nav-translation");
+  await macApp.waitFor("id:settings-copy-card");
+  expect(macApp.shows("id:settings-double-copy-switch")).toBe(true);
 
   const winApp = await open(APP_ENTRY, {
     ...viewport,
@@ -857,7 +963,7 @@ test("double copy: offers the opt-in off by default and surfaces startup or enab
   await winApp.press("id:nav-settings");
   await winApp.waitFor("id:settings-general-card");
   expect(winApp.shows("id:settings-copy-card")).toBe(false);
-  await winApp.press("id:settings-nav-shortcuts");
+  await winApp.press("id:settings-nav-translation");
   await winApp.waitFor("id:settings-copy-card");
   expect(winApp.shows("id:settings-double-copy-switch")).toBe(true);
   expect(winApp.storage()["quickTranslate.preferences.v1"]).toBeUndefined();
@@ -875,7 +981,7 @@ test("double copy: offers the opt-in off by default and surfaces startup or enab
   // Switch to zh-CN and verify localized copy.
   await winApp.press("id:settings-nav-general");
   await winApp.press("id:language-zh-CN");
-  await winApp.press("id:settings-nav-shortcuts");
+  await winApp.press("id:settings-nav-translation");
   await winApp.waitUntil(() => winApp.texts().some((text) => text.includes("双击 Ctrl+C")));
   await winApp.hover("id:settings-double-copy-label");
   await winApp.waitUntil(() => winApp.texts().includes(COPY_SWITCH_HELP.doubleCopyZh));
@@ -896,7 +1002,7 @@ test("double copy: offers the opt-in off by default and surfaces startup or enab
     },
   });
   await enableFail.press("id:nav-settings");
-  await enableFail.press("id:settings-nav-shortcuts");
+  await enableFail.press("id:settings-nav-translation");
   await enableFail.waitFor("id:settings-double-copy-switch");
   expect(enableFail.texts()).toContain("active=false|reads=0");
   await enableFail.press("id:settings-double-copy-switch");
@@ -919,7 +1025,7 @@ test("double copy: offers the opt-in off by default and surfaces startup or enab
     startupFail.texts().some((text) => text.includes("Windows double-copy listener")),
   );
   await startupFail.press("id:nav-settings");
-  await startupFail.press("id:settings-nav-shortcuts");
+  await startupFail.press("id:settings-nav-translation");
   await startupFail.waitFor("id:settings-double-copy-error");
   expect(startupFail.texts()).toContain("active=false|reads=0");
   await startupFail.press("id:dc-harness-trigger");

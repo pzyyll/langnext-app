@@ -19,14 +19,14 @@ import { appearance, appearanceError, selectAppearance, type Appearance } from "
 import { fontError, fontPreference, installedFonts, selectFont, SYSTEM_FONT } from "./font";
 import { language, languageError, selectLanguage, type LanguagePreference } from "./language";
 import { logLevelError, selectLogLevel } from "./log-level";
-import { QuickTranslateSection } from "./quick-translate-section";
 import { ShortcutsSection } from "./shortcuts-section";
 import type { TranslationShortcutSettings } from "./shortcuts";
 import { selectSilentLaunch, silentLaunch, silentLaunchError } from "./silent-launch";
 import { selectTransparency, transparency, transparencyError } from "./transparency";
+import { TranslationSection } from "./translation-section";
 import { BackupSection } from "./backup-section";
 
-export type SettingsSection = "general" | "appearance" | "shortcuts" | "quick-translate" | "backup";
+export type SettingsSection = "general" | "appearance" | "shortcuts" | "translation" | "backup";
 
 interface SettingsSectionEntry {
   id: SettingsSection;
@@ -37,7 +37,7 @@ const SETTINGS_SECTIONS: readonly SettingsSectionEntry[] = [
   { id: "general", labelKey: "settings.sections.general" },
   { id: "appearance", labelKey: "settings.sections.appearance" },
   { id: "shortcuts", labelKey: "settings.sections.shortcuts" },
-  { id: "quick-translate", labelKey: "settings.sections.quickTranslate" },
+  { id: "translation", labelKey: "settings.sections.translation" },
   { id: "backup", labelKey: "settings.sections.backup" },
 ];
 
@@ -342,8 +342,8 @@ export function SettingsPage(props: {
                   shortcuts={props.shortcuts}
                 />
               </If>
-              <If when={selectedSection() === "quick-translate"}>
-                <QuickTranslateSection compact={compact()} platformOs={currentOs()} />
+              <If when={selectedSection() === "translation"}>
+                <TranslationSection compact={compact()} platformOs={currentOs()} />
               </If>
               <If when={selectedSection() === "backup"}>
                 <BackupSection compact={compact()} />

@@ -98,7 +98,7 @@ settings:
     general: 通用
     appearance: 外观
     shortcuts: 快捷键
-    quickTranslate: 快捷翻译
+    translation: 翻译
     languageDetection: 语言检测
     dictionary: 词典
     ocr: OCR
@@ -336,6 +336,13 @@ settings:
       channelNotConfigurable: 此渠道没有可配置的设置。
       unknownChannel: 此渠道在当前版本中不可用。
       invalidConfig: 部分设置无效。
+  translation:
+    windowTitle: 快捷翻译窗口
+    autoTranslate: 自动翻译
+    autoTranslateHelp: 输入、粘贴或读取文本后自动翻译。
+    markdown: Markdown 渲染
+    markdownHelp: 使用 Markdown 格式显示译文。
+    captureTitle: 划词与复制
   quickTranslate:
     sentenceAlignment: 译文对照
     alignmentHelp: 开启译文对照模式需要下载离线资源
