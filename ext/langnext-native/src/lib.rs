@@ -3,6 +3,7 @@
 use nsh_core::prelude::*;
 
 pub mod agent_database;
+pub mod ai_document;
 pub mod app_paths;
 pub mod configuration_crypto;
 pub mod configuration_files;
@@ -36,6 +37,7 @@ fn native(registry: &mut Registry) {
     // beside the executable, and the log line tells which one answered.
     let _ = onnx_runtime::load();
     registry.module::<agent_database::AgentDatabaseNative>();
+    registry.module::<ai_document::AiDocumentNative>();
     registry.module::<app_paths::AppPathsNative>();
     registry.module::<configuration_crypto::ConfigurationCryptoNative>();
     registry.module::<configuration_files::ConfigurationFilesNative>();
