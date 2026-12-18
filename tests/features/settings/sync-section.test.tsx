@@ -17,6 +17,7 @@ import {
   type SyncHead,
 } from "../../../src/features/sync/head";
 import {
+  SYNC_ACCOUNT_EMAIL_STORAGE_KEY,
   SYNC_ACCOUNT_STORAGE_KEY,
   SYNC_AUTO_ACCOUNT_STORAGE_KEY,
   SYNC_AUTO_STORAGE_KEY,
@@ -94,6 +95,86 @@ test("settings sync section: a stored account shows masked identity, device alia
     expect(app.shows("id:settings-sync-revoke")).toBe(true);
     expect(app.texts().join(" ")).toContain("Local configuration and Drive files stay in place");
     await app.press("role:button[Cancel]");
+  } finally {
+    await clearSyncLedger(account);
+  }
+});
+
+test("settings sync section: a stored account shows its email address instead of the masked id", async () => {
+  const account = `sync-ui-email-${crypto.randomUUID()}`;
+  const writer = crypto.randomUUID();
+  await clearSyncLedger(account);
+  await saveSyncLedger(account, {
+    ...emptySyncLedger(account),
+    writer,
+    includeCredentials: false,
+  });
+  try {
+    const app = await open(APP_ENTRY, {
+      ...viewport,
+      storage: {
+        "settings.language": "en",
+        [SYNC_ACCOUNT_STORAGE_KEY]: account,
+        [SYNC_ACCOUNT_EMAIL_STORAGE_KEY]: "person@example.com",
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-sync-account");
+    const text = app.texts().join(" ");
+    expect(text).toContain("Account person@example.com");
+    expect(text).not.toContain(`••••${account.slice(-4)}`);
+  } finally {
+    await clearSyncLedger(account);
+  }
+});
+
+test("settings sync section: a stored account without a cached email resolves it from Drive", async () => {
+  const account = `sync-ui-email-lookup-${crypto.randomUUID()}`;
+  const writer = crypto.randomUUID();
+  await clearSyncLedger(account);
+  await saveSyncLedger(account, {
+    ...emptySyncLedger(account),
+    writer,
+    includeCredentials: false,
+  });
+  try {
+    const app = await open(APP_ENTRY, {
+      ...viewport,
+      storage: {
+        "settings.language": "en",
+        [SYNC_ACCOUNT_STORAGE_KEY]: account,
+      },
+      modules: {
+        "langnext-native": {
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
+          "SecureStoreNative.protectedStoreAvailable": () => true,
+          "SecureStoreNative.googleRefreshToken": (requested: string) =>
+            requested === account ? "rt-email-lookup" : null,
+        },
+      },
+      network: {
+        "POST https://oauth2.googleapis.com/token": {
+          status: 200,
+          body: { access_token: "at-email", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+        },
+        "https://www.googleapis.com/drive/v3/about*": {
+          status: 200,
+          body: { user: { permissionId: account, emailAddress: "lookup@example.com" } },
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-sync-account");
+    await app.waitUntil(
+      () =>
+        app.texts().join(" ").includes("Account lookup@example.com") &&
+        app.storage()[SYNC_ACCOUNT_EMAIL_STORAGE_KEY] === "lookup@example.com",
+    );
+    expect(app.storage()[SYNC_ACCOUNT_STORAGE_KEY]).toBe(account);
   } finally {
     await clearSyncLedger(account);
   }
@@ -1315,6 +1396,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
           "settings.language": "zh-CN",
           "settings.appearance": theme,
           [SYNC_ACCOUNT_STORAGE_KEY]: createAccount,
+          [SYNC_ACCOUNT_EMAIL_STORAGE_KEY]: "visual.create@example.com",
         },
         modules: {
           "langnext-native": {
@@ -1398,6 +1480,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
         "settings.language": "zh-CN",
         "settings.appearance": "dark",
         [SYNC_ACCOUNT_STORAGE_KEY]: createAccount,
+        [SYNC_ACCOUNT_EMAIL_STORAGE_KEY]: "visual.create@example.com",
       },
       modules: {
         "langnext-native": {
@@ -1458,6 +1541,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
           "settings.language": "zh-CN",
           "settings.appearance": theme,
           [SYNC_ACCOUNT_STORAGE_KEY]: readyAccount,
+          [SYNC_ACCOUNT_EMAIL_STORAGE_KEY]: "visual.ready@example.com",
         },
         modules: {
           "langnext-native": {

@@ -23,7 +23,7 @@ export const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata
 export const GOOGLE_OAUTH_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const GOOGLE_DRIVE_ABOUT_URL =
-  "https://www.googleapis.com/drive/v3/about?fields=user(permissionId)";
+  "https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress)";
 export const GOOGLE_OAUTH_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 const CALLBACK_WAIT_MS = 5 * 60 * 1000;
 
@@ -262,7 +262,22 @@ function readTokenJson(json: Record<string, unknown>): TokenResponse | null {
   };
 }
 
-async function authorizedAccount(accessToken: string, deps: DriveAuthDeps): Promise<string> {
+interface DriveIdentity {
+  account: string;
+  email: string | null;
+}
+
+function readEmailAddress(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const email = value.trim();
+  if (email.length === 0 || email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email)) return null;
+  return email;
+}
+
+async function authorizedIdentity(
+  accessToken: string,
+  deps: DriveAuthDeps,
+): Promise<DriveIdentity> {
   const send = tokenHttp(deps, "google-drive/about");
   const { signal, cleanup } = linkSignal(30_000, deps.signal);
   let response: HttpResponseLike | null = null;
@@ -285,14 +300,13 @@ async function authorizedAccount(accessToken: string, deps: DriveAuthDeps): Prom
   }
   const json = await readJson(response);
   const user = json?.user;
-  const permissionId =
-    typeof user === "object" && user !== null
-      ? (user as Record<string, unknown>).permissionId
-      : null;
+  const record =
+    typeof user === "object" && user !== null ? (user as Record<string, unknown>) : null;
+  const permissionId = record?.permissionId;
   if (typeof permissionId !== "string" || permissionId.trim().length === 0) {
     throw new GoogleDriveAuthError("identity_failed");
   }
-  return permissionId;
+  return { account: permissionId, email: readEmailAddress(record?.emailAddress) };
 }
 
 function callbackError(status: string): GoogleDriveAuthError {
@@ -310,7 +324,7 @@ function callbackError(status: string): GoogleDriveAuthError {
  */
 export async function connectDrive(
   deps: DriveAuthDeps = defaultDriveAuthDeps(),
-): Promise<{ account: string }> {
+): Promise<{ account: string; email: string | null }> {
   if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
   const client = deps.client();
   if (client === null) throw new GoogleDriveAuthError("not_configured");
@@ -396,21 +410,34 @@ export async function connectDrive(
   if (tokens === null) throw new GoogleDriveAuthError("exchange_failed");
   if (!includesDriveScope(tokens.scope)) throw new GoogleDriveAuthError("missing_scope");
   if (tokens.refreshToken === null) throw new GoogleDriveAuthError("missing_refresh_token");
-  const account = await authorizedAccount(tokens.accessToken, deps);
+  const identity = await authorizedIdentity(tokens.accessToken, deps);
   if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
-  if (activeAccount !== null && activeAccount !== account) {
+  if (activeAccount !== null && activeAccount !== identity.account) {
     throw new GoogleDriveAuthError("account_mismatch");
   }
-  deps.secureSave(account, tokens.refreshToken);
-  activeAccount = account;
-  paused.delete(account);
-  sessions.set(account, {
-    account,
+  deps.secureSave(identity.account, tokens.refreshToken);
+  activeAccount = identity.account;
+  paused.delete(identity.account);
+  sessions.set(identity.account, {
+    account: identity.account,
     accessToken: tokens.accessToken,
     expiresAt: deps.now() + tokens.expiresIn * 1000,
     scope: GOOGLE_DRIVE_SCOPE,
   });
-  return { account };
+  return identity;
+}
+
+/** Reads the display email for an existing connection without changing its verified account key. */
+export async function lookupDriveAccountEmail(
+  account: string,
+  deps: DriveAuthDeps = defaultDriveAuthDeps(),
+): Promise<string | null> {
+  if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
+  const session = await refreshDrive(account, deps);
+  const identity = await authorizedIdentity(session.accessToken, deps);
+  if (deps.signal?.aborted) throw new GoogleDriveAuthError("cancelled");
+  if (identity.account !== account) throw new GoogleDriveAuthError("account_mismatch");
+  return identity.email;
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   defaultDriveAuthDeps,
   disconnectDrive,
   GoogleDriveAuthError,
+  lookupDriveAccountEmail,
   refreshDrive,
 } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
@@ -53,13 +54,19 @@ import {
   clearAutomaticSyncPreference,
   isAutomaticSyncEnabledForAccount,
   saveAutomaticSyncPreference,
+  SYNC_ACCOUNT_EMAIL_STORAGE_KEY,
   SYNC_ACCOUNT_STORAGE_KEY,
   SYNC_AUTO_ACCOUNT_STORAGE_KEY,
   SYNC_AUTO_STORAGE_KEY,
 } from "../sync/preferences";
 import { SettingsOptionGroup, SETTINGS_OPTION_ROW_CLASS } from "./option-group";
 
-export { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY };
+export {
+  SYNC_ACCOUNT_EMAIL_STORAGE_KEY,
+  SYNC_ACCOUNT_STORAGE_KEY,
+  SYNC_AUTO_ACCOUNT_STORAGE_KEY,
+  SYNC_AUTO_STORAGE_KEY,
+};
 
 export function maskSyncAccount(account: string): string {
   return `••••${account.slice(-4)}`;
@@ -218,6 +225,7 @@ function SyncFooterBar(props: { caption?: string; actions: JSX.Element }) {
 function SyncProviderBanner(props: {
   loading: boolean;
   account: string | null;
+  email: string | null;
   writer: string | null;
   busy: boolean;
   onDisconnect: () => void;
@@ -249,7 +257,9 @@ function SyncProviderBanner(props: {
           <If when={props.account !== null}>
             <View class="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
               <Text testID="settings-sync-account" class="text-xs text-muted-foreground">
-                {t("settings.sync.account", { suffix: maskSyncAccount(props.account ?? "") })}
+                {t("settings.sync.account", {
+                  suffix: props.email ?? maskSyncAccount(props.account ?? ""),
+                })}
               </Text>
               <If when={props.writer !== null}>
                 <Text class="text-xs text-muted-foreground">·</Text>
@@ -347,6 +357,7 @@ type SyncStage =
 export function SyncSection(props: { compact: boolean }) {
   const loading = signal(true);
   const account = signal<string | null>(null);
+  const accountEmail = signal<string | null>(null);
   const ledger = signal<SyncLedgerState | null>(null);
   const ledgerError = signal("");
   const policyConsent = signal(false);
@@ -367,6 +378,20 @@ export function SyncSection(props: { compact: boolean }) {
   const resetUiSignal = () => {
     uiController.abort();
     uiController = new AbortController();
+  };
+
+  const resolveAccountEmail = async (accountValue: string) => {
+    try {
+      const resolved = await lookupDriveAccountEmail(accountValue, {
+        ...defaultDriveAuthDeps(),
+        signal: uiController.signal,
+      });
+      if (!alive || account() !== accountValue || resolved === null) return;
+      accountEmail.set(resolved);
+      await Storage.setItem(SYNC_ACCOUNT_EMAIL_STORAGE_KEY, resolved).catch(() => {});
+    } catch {
+      // Keep the masked account id fallback when email lookup is unavailable.
+    }
   };
 
   const refreshRemote = async (accountValue: string) => {
@@ -394,7 +419,12 @@ export function SyncSection(props: { compact: boolean }) {
         autoSync.set(await isAutomaticSyncEnabledForAccount(Storage, stored));
         if (!alive) return;
         if (stored !== null && stored.length > 0) {
+          const storedEmail = await Storage.getItem(SYNC_ACCOUNT_EMAIL_STORAGE_KEY);
+          if (!alive) return;
+          const email = storedEmail !== null && storedEmail.length > 0 ? storedEmail : null;
           account.set(stored);
+          accountEmail.set(email);
+          if (email === null) void resolveAccountEmail(stored);
           try {
             const loaded = await loadSyncLedger(stored);
             if (!alive) return;
@@ -661,7 +691,13 @@ export function SyncSection(props: { compact: boolean }) {
         resetUiSignal();
       }
       await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, connected.account);
+      if (connected.email !== null) {
+        await Storage.setItem(SYNC_ACCOUNT_EMAIL_STORAGE_KEY, connected.email).catch(() => {});
+      } else {
+        await Storage.removeItem(SYNC_ACCOUNT_EMAIL_STORAGE_KEY).catch(() => {});
+      }
       account.set(connected.account);
+      accountEmail.set(connected.email);
       autoSync.set(await isAutomaticSyncEnabledForAccount(Storage, connected.account));
       remote.set(null);
       const loaded = await loadSyncLedger(connected.account);
@@ -920,9 +956,11 @@ export function SyncSection(props: { compact: boolean }) {
     } finally {
       await clearAutomaticSyncPreference(Storage);
       await Storage.removeItem(SYNC_ACCOUNT_STORAGE_KEY).catch(() => {});
+      await Storage.removeItem(SYNC_ACCOUNT_EMAIL_STORAGE_KEY).catch(() => {});
       autoSync.set(false);
       disconnectOpen.set(false);
       account.set(null);
+      accountEmail.set(null);
       ledger.set(null);
       ledgerError.set("");
       remote.set(null);
@@ -1108,6 +1146,7 @@ export function SyncSection(props: { compact: boolean }) {
         <SyncProviderBanner
           loading={loading()}
           account={account()}
+          email={accountEmail()}
           writer={ledger()?.writer ?? null}
           busy={busy()}
           onDisconnect={openDisconnect}
