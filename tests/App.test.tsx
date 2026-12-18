@@ -36,14 +36,7 @@ import {
   type SyncProvider,
   type SyncWriteResult,
 } from "../src/features/sync/provider";
-import {
-  closeSession,
-  createSyncSession,
-  removeRecovery,
-  sealFile,
-  sealRecovery,
-  sealSync,
-} from "../src/platform/configuration-crypto";
+import { removeRecovery, sealRecovery } from "../src/platform/configuration-crypto";
 
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 const transparencySwitch = "role:switch[Transparent title bar]";
@@ -738,7 +731,7 @@ test("startup recovery: cancels a stale sync proposal without contacting Google 
   const account = `app-sync-stale-${crypto.randomUUID()}`;
   const writer = crypto.randomUUID();
   const remoteWriter = crypto.randomUUID();
-  const session = await createSyncSession("sync-stale-test-password");
+
   const initialStorage: Record<string, string> = {
     [LANGUAGE_STORAGE_KEY]: "en",
     [SYNC_ACCOUNT_STORAGE_KEY]: account,
@@ -761,10 +754,7 @@ test("startup recovery: cancels a stale sync proposal without contacting Google 
       includeCredentials: false,
       payload: { configuration: remoteConfig },
     };
-    const sealedRemote = await sealSync(
-      session.handle,
-      account,
-      "remote-file-1",
+    const sealedRemote = new TextDecoder().decode(
       new TextEncoder().encode(encodeSyncHead(remoteHead)),
     );
     const files = new Map<string, { version: string; bytes: Uint8Array }>([
@@ -796,7 +786,7 @@ test("startup recovery: cancels a stale sync proposal without contacting Google 
     const baselineLedger: SyncLedgerState = {
       ...emptySyncLedger(account),
       writer,
-      datasetSalt: session.salt,
+
       includeCredentials: false,
       acceptedClock: { [writer]: 1 },
       acceptedDigest: baseDigest,
@@ -815,7 +805,7 @@ test("startup recovery: cancels a stale sync proposal without contacting Google 
     const context: SyncEngineContext = {
       account,
       writer,
-      sessionHandle: session.handle,
+
       provider,
       registry,
       reader: memoryReader,
@@ -889,7 +879,6 @@ test("startup recovery: cancels a stale sync proposal without contacting Google 
     expect(networkCalls).toEqual([]);
     expect((await loadSyncLedger(account))?.acceptedClock).toEqual({ [writer]: 1 });
   } finally {
-    await closeSession(session.handle);
     await clearSyncLedger(account);
     await cleanupRecoveryJournal();
   }
@@ -1127,21 +1116,15 @@ test("final validation: tray minimize never applies prepared import, undo works 
   if (!baseCfg.ok) return;
   const nextCfg = JSON.parse(JSON.stringify(baseCfg.value)) as typeof baseCfg.value;
   nextCfg.general.language = "en";
-  const encryptedBytes = new TextEncoder().encode(
-    await sealFile(
-      "file",
-      "final-val-pw",
-      new TextEncoder().encode(
-        encodePayload(nextCfg, [{ kind: "provider", id: "ch-final", key: secretNew }]),
-      ),
-    ),
+  const backupBytes = new TextEncoder().encode(
+    encodePayload(nextCfg, [{ kind: "provider", id: "ch-final", key: secretNew }]),
   );
   const modules = {
     "langnext-native": {
       "ConfigurationFilesNative.pickConfigurationFile": () => ({
         status: "read",
-        name: "final-val.langnext",
-        bytes: encryptedBytes,
+        name: "final-val.json",
+        bytes: backupBytes,
       }),
     },
   };
@@ -1183,9 +1166,6 @@ test("final validation: tray minimize never applies prepared import, undo works 
     await app1.press("id:settings-backup-include-credentials");
     await app1.press("id:settings-backup-import");
     await app1.press("id:settings-backup-import-choose");
-    await app1.waitFor("id:settings-backup-import-password");
-    await app1.type("id:settings-backup-import-password", "final-val-pw");
-    await app1.press("id:settings-backup-import-preview");
     await app1.waitFor("id:settings-backup-import-credential-consent");
     expect(app1.texts().join(" ")).not.toContain(secretOld);
     expect(app1.texts().join(" ")).not.toContain(secretNew);

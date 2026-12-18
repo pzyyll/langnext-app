@@ -28,15 +28,6 @@ import {
   saveSyncLedger,
 } from "../../../src/features/sync/ledger";
 import { GOOGLE_DRIVE_SCOPE } from "../../../src/integrations/sync/google-drive/auth";
-import {
-  closeSession,
-  createSyncSession,
-  openSync,
-  removeSyncKey,
-  sealSync,
-  unlockSyncSession,
-} from "../../../src/platform/configuration-crypto";
-
 initializeIntegrations();
 
 const testOAuthClient = () => ({ clientId: "test-client-id", clientSecret: "test-client-secret" });
@@ -66,14 +57,14 @@ test("settings sync section: opens from the rail and shows scope plus the unconf
   expect(text).toContain("Google Drive is not configured");
 });
 
-test("settings sync section: a stored locked account shows masked identity, device alias and unlock controls", async () => {
+test("settings sync section: a stored account shows masked identity, device alias and ready controls without a password", async () => {
   const account = `sync-ui-test-${crypto.randomUUID()}`;
   const writer = crypto.randomUUID();
   await clearSyncLedger(account);
   await saveSyncLedger(account, {
     ...emptySyncLedger(account),
     writer,
-    datasetSalt: "ui-test-dataset-salt",
+
     includeCredentials: false,
   });
   try {
@@ -91,9 +82,11 @@ test("settings sync section: a stored locked account shows masked identity, devi
     const text = app.texts().join(" ");
     expect(text).toContain(`••••${account.slice(-4)}`);
     expect(text).toContain(`Device ${writer.slice(0, 8)}`);
-    expect(app.shows("id:settings-sync-password")).toBe(true);
-    expect(app.shows("id:settings-sync-remember")).toBe(true);
-    expect(app.shows("id:settings-sync-submit-setup")).toBe(true);
+    await app.waitFor("id:settings-sync-now");
+    expect(app.shows("id:settings-sync-now")).toBe(true);
+    expect(app.shows("id:settings-sync-password")).toBe(false);
+    expect(app.shows("id:settings-sync-remember")).toBe(false);
+    expect(app.shows("id:settings-sync-submit-setup")).toBe(false);
     expect(app.shows("id:settings-sync-include-credentials")).toBe(false);
 
     await app.press("id:settings-sync-disconnect");
@@ -105,7 +98,7 @@ test("settings sync section: a stored locked account shows masked identity, devi
   }
 });
 
-test("settings sync section: declining a key-enabled dataset policy after unlock reads no local keys and saves no ledger or remembered unlock", async () => {
+test("settings sync section: a key-enabled remote dataset needs explicit policy consent and credential approval", async () => {
   const account = `sync-policy-decline-${crypto.randomUUID()}`;
   const writerA = crypto.randomUUID();
   const registry = getIntegrationRegistry();
@@ -113,7 +106,6 @@ test("settings sync section: declining a key-enabled dataset policy after unlock
   expect(defaults.ok).toBe(true);
   if (!defaults.ok) return;
 
-  const sessionA = await createSyncSession("sync-pass-b");
   const headA: SyncHead = {
     version: 1,
     writer: writerA,
@@ -121,13 +113,7 @@ test("settings sync section: declining a key-enabled dataset policy after unlock
     includeCredentials: true,
     payload: { configuration: defaults.value, credentials: [] },
   };
-  const sealedA = await sealSync(
-    sessionA.handle,
-    account,
-    "drive-head-a",
-    new TextEncoder().encode(encodeSyncHead(headA)),
-  );
-  await closeSession(sessionA.handle);
+  const sealedA = new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(headA)));
 
   const disk: Record<string, string> = {
     "settings.language": "en",
@@ -264,42 +250,16 @@ test("settings sync section: declining a key-enabled dataset policy after unlock
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
-    await app.waitFor("id:settings-sync-password");
-    await app.press("id:settings-sync-remember");
-    await app.type("id:settings-sync-password", "sync-pass-b");
-    await app.press("id:settings-sync-submit-setup");
-
     await app.waitFor("id:settings-sync-policy-review");
     expect(app.texts().join(" ")).toContain("Includes credentials");
     expect(secretReads).toEqual([]);
-
-    await app.press("id:settings-sync-policy-decline");
-    await app.waitFor("id:settings-sync-password");
-    expect(secretReads).toEqual([]);
-    expect(uploads).toEqual([]);
-    expect(await loadSyncLedger(account)).toBeNull();
-    expect(await unlockSyncSession({ salt: sessionA.salt, account }).catch(() => null)).toBeNull();
-
-    // Now unlock again, require consent switch before Accept, then accept -> persists policy/remembered unlock,
-    // starts comparison, and requires explicit credential approval before publishing any key.
-    await app.type("id:settings-sync-password", "sync-pass-b");
-    await app.press("id:settings-sync-submit-setup");
-    await app.waitFor("id:settings-sync-policy-review");
-
-    let disabledBeforeConsent = false;
-    try {
-      await app.press("id:settings-sync-policy-accept");
-    } catch {
-      disabledBeforeConsent = true;
-    }
-    expect(disabledBeforeConsent).toBe(true);
+    expect(app.enabled("id:settings-sync-policy-accept")).toBe(false);
     expect(await loadSyncLedger(account)).toBeNull();
 
     await app.press("id:settings-sync-policy-consent");
     await app.press("id:settings-sync-policy-accept");
     await app.waitFor("id:settings-sync-publish-local-first");
     const saved = await loadSyncLedger(account);
-    expect(saved?.policyAccepted).toBe(true);
     expect(saved?.includeCredentials).toBe(true);
     expect(saved?.acceptedDigest).toBeNull();
     expect(uploads).toEqual([]);
@@ -307,24 +267,20 @@ test("settings sync section: declining a key-enabled dataset policy after unlock
     await app.press("id:settings-sync-publish-local-first");
     await app.waitFor("id:settings-sync-credential-review");
     expect(uploads).toEqual([]);
-    const remembered = await unlockSyncSession({ salt: sessionA.salt, account });
-    await closeSession(remembered.handle);
+    expect(secretReads).not.toEqual([]);
   } finally {
     await clearSyncLedger(account);
-    await removeSyncKey(account, sessionA.salt);
   }
 });
 
-test("settings sync section: existing unconfirmed profile requires policy consent, pauses on mismatch, and keys-off removal warns without reading secrets", async () => {
+test("settings sync section: joining a keys-off dataset requires policy consent and warns about removals without reading secrets", async () => {
   const account = `sync-unconfirmed-off-${crypto.randomUUID()}`;
   const writerA = crypto.randomUUID();
-  const writerB = crypto.randomUUID();
   const registry = getIntegrationRegistry();
   const defaults = await readConfiguration({ getItem: async () => null }, registry);
   expect(defaults.ok).toBe(true);
   if (!defaults.ok) return;
 
-  const sessionA = await createSyncSession("sync-pass-off");
   const baseB: Record<string, string> = {
     "settings.language": "en",
     [SYNC_ACCOUNT_STORAGE_KEY]: account,
@@ -353,12 +309,9 @@ test("settings sync section: existing unconfirmed profile requires policy consen
   // Remote head removes ch-b and excludes credentials.
   const remoteNoProvider = JSON.parse(JSON.stringify(defaults.value)) as typeof defaults.value;
   remoteNoProvider.models.providers = [];
-  let remotePolicyFlag = true;
+  const remotePolicyFlag = false;
   const makeRemoteBytes = async () =>
-    await sealSync(
-      sessionA.handle,
-      account,
-      "drive-head-off",
+    new TextDecoder().decode(
       new TextEncoder().encode(
         encodeSyncHead({
           version: 1,
@@ -372,16 +325,7 @@ test("settings sync section: existing unconfirmed profile requires policy consen
       ),
     );
 
-  // Pre-seed an existing unconfirmed ledger with includeCredentials: false (acceptedDigest: null, policyAccepted: false).
   await clearSyncLedger(account);
-  await saveSyncLedger(account, {
-    ...emptySyncLedger(account),
-    writer: writerB,
-    datasetSalt: sessionA.salt,
-    includeCredentials: false,
-    policyAccepted: false,
-  });
-
   const secretReads: string[] = [];
   let sealedBody = await makeRemoteBytes();
   try {
@@ -445,45 +389,28 @@ test("settings sync section: existing unconfirmed profile requires policy consen
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
-    await app.waitFor("id:settings-sync-password");
-
-    // 1. Mismatch between unconfirmed profile (false) and remote head (true) pauses with policyChanged, no secret reads.
-    await app.type("id:settings-sync-password", "sync-pass-off");
-    await app.press("id:settings-sync-submit-setup");
-    await app.waitFor("id:settings-sync-error");
-    expect(app.texts().join(" ")).toContain("credential policy does not match");
-    expect(secretReads).toEqual([]);
-    expect((await loadSyncLedger(account))?.policyAccepted).toBe(false);
-
-    // 2. Matching disabled policy (false) still requires explicit acceptance (not silently enrolled),
-    //    then runs comparison with zero secret reads and gates ch-b removal behind Task 3 consent.
-    remotePolicyFlag = false;
-    sealedBody = await makeRemoteBytes();
-    await app.press("id:settings-sync-submit-setup");
     await app.waitFor("id:settings-sync-policy-review");
     expect(app.texts().join(" ")).toContain("Does not include credentials");
     expect(secretReads).toEqual([]);
+    expect(await loadSyncLedger(account)).toBeNull();
 
     await app.press("id:settings-sync-policy-consent");
     await app.press("id:settings-sync-policy-accept");
     await app.waitFor("id:settings-sync-use-drive-head-off");
+    const joined = await loadSyncLedger(account);
+    expect(joined?.includeCredentials).toBe(false);
+    expect(joined?.acceptedDigest).toBeNull();
     expect(secretReads).toEqual([]);
     expect(app.texts().join(" ")).toContain("1 removals");
     expect(app.texts().join(" ")).toContain("B OpenAI");
     expect(app.texts().join(" ")).not.toContain("sk-b-secret");
 
-    let disabledBeforeConsent = false;
-    try {
-      await app.press("id:settings-sync-use-drive-head-off");
-    } catch {
-      disabledBeforeConsent = true;
-    }
-    expect(disabledBeforeConsent).toBe(true);
+    expect(app.enabled("id:settings-sync-use-drive-head-off")).toBe(false);
+    await app.press("id:settings-sync-accept-review");
+    expect(app.enabled("id:settings-sync-use-drive-head-off")).toBe(true);
     expect(secretReads).toEqual([]);
   } finally {
-    await closeSession(sessionA.handle).catch(() => {});
     await clearSyncLedger(account);
-    await removeSyncKey(account, sessionA.salt);
   }
 });
 
@@ -522,7 +449,6 @@ test("settings sync section: create first copy with keys enabled requires owner 
   let reserveCalls = 0;
   let uploadCalls = 0;
   let createdBody = "";
-  let createdSalt = "";
   const createdFileId = "reserved-first-1";
   const remoteFiles = new Map<string, { version: string; bytes: string }>();
 
@@ -608,12 +534,9 @@ test("settings sync section: create first copy with keys enabled requires owner 
     await app.waitFor("id:settings-sync-include-credentials");
 
     await app.press("id:settings-sync-include-credentials");
-    await app.type("id:settings-sync-password", "sync-pass-a");
     await app.press("id:settings-sync-submit-setup");
     await app.waitFor("id:settings-sync-create-first");
 
-    const ledgerAfterCreate = await loadSyncLedger(account);
-    createdSalt = ledgerAfterCreate?.datasetSalt ?? "";
     expect(reserveCalls).toBe(0);
     expect(uploadCalls).toBe(0);
 
@@ -659,28 +582,12 @@ test("settings sync section: create first copy with keys enabled requires owner 
     await app.press("id:settings-sync-approve-credentials");
     await app.waitUntil(() => uploadCalls === 2);
 
-    const inspectSession = await unlockSyncSession({
-      salt: createdSalt,
-      password: "sync-pass-a",
-      account,
-    });
-    try {
-      const plainHead = await openSync(
-        inspectSession.handle,
-        account,
-        createdFileId,
-        remoteFiles.get(createdFileId)!.bytes,
-      );
-      const decodedHead = await decodeSyncHead(new TextDecoder().decode(plainHead), registry);
-      expect(decodedHead.payload.credentials).toEqual([
-        { kind: "provider", id: "ch-a", key: "sk-a-rotated-secret" },
-      ]);
-    } finally {
-      await closeSession(inspectSession.handle);
-    }
+    const decodedHead = await decodeSyncHead(remoteFiles.get(createdFileId)!.bytes, registry);
+    expect(decodedHead.payload.credentials).toEqual([
+      { kind: "provider", id: "ch-a", key: "sk-a-rotated-secret" },
+    ]);
   } finally {
     await clearSyncLedger(account);
-    if (createdSalt) await removeSyncKey(account, createdSalt);
   }
 });
 
@@ -721,17 +628,10 @@ test("settings sync section: remote conflict winner across restart requires sepa
   expect(cfgBase.ok).toBe(true);
   if (!cfgBase.ok) return;
 
-  const sessionA = await createSyncSession("sync-pass-conflict", {
-    account,
-    remember: true,
-  });
   const remoteCfg = JSON.parse(JSON.stringify(cfgBase.value)) as typeof cfgBase.value;
   remoteCfg.general.language = "zh-CN";
   const remoteCreds = [{ kind: "provider" as const, id: "ch-a", key: "sk-remote-after-restart" }];
-  const sealedRemote = await sealSync(
-    sessionA.handle,
-    account,
-    "remote-winner-file",
+  const sealedRemote = new TextDecoder().decode(
     new TextEncoder().encode(
       encodeSyncHead({
         version: 1,
@@ -742,10 +642,7 @@ test("settings sync section: remote conflict winner across restart requires sepa
       }),
     ),
   );
-  const sealedOwn = await sealSync(
-    sessionA.handle,
-    account,
-    "own-b-file",
+  const sealedOwn = new TextDecoder().decode(
     new TextEncoder().encode(
       encodeSyncHead({
         version: 1,
@@ -794,9 +691,9 @@ test("settings sync section: remote conflict winner across restart requires sepa
     account,
     writer: writerB,
     ownedFileId: "own-b-file",
-    datasetSalt: sessionA.salt,
+
     includeCredentials: true,
-    policyAccepted: true,
+
     acceptedClock: { [writerB]: 1 },
     acceptedDigest: baseDigest,
     knownHeads: [
@@ -888,9 +785,8 @@ test("settings sync section: remote conflict winner across restart requires sepa
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
-    await app.waitFor("id:settings-sync-password");
-    await app.type("id:settings-sync-password", "sync-pass-conflict");
-    await app.press("id:settings-sync-submit-setup");
+    await app.waitFor("id:settings-sync-now");
+    await app.press("id:settings-sync-now");
 
     // Restarted remote conflict with credential changes keeps resolution pending and shows publish approval!
     await app.waitFor("id:settings-sync-credential-review");
@@ -917,9 +813,7 @@ test("settings sync section: remote conflict winner across restart requires sepa
     expect(finalLedger?.pendingTransfer).toBeNull();
     expect(finalLedger?.acceptedClock).toEqual({ [writerB]: 2, [writerA]: 1 });
   } finally {
-    await closeSession(sessionA.handle).catch(() => {});
     await clearSyncLedger(account);
-    await removeSyncKey(account, sessionA.salt);
   }
 });
 
@@ -944,7 +838,6 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
   expect(cfgBase.ok).toBe(true);
   if (!cfgBase.ok) return;
 
-  const session = await createSyncSession("sync-pass-t6", { account, remember: true });
   const seal = async (
     fileId: string,
     writer: string,
@@ -960,12 +853,7 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
       includeCredentials: false,
       payload: { configuration: cfg },
     };
-    const sealed = await sealSync(
-      session.handle,
-      account,
-      fileId,
-      new TextEncoder().encode(encodeSyncHead(head)),
-    );
+    const sealed = new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head)));
     return { summary: summarizeSyncHead(fileId, head), bytes: sealed };
   };
 
@@ -983,9 +871,8 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
   await saveSyncLedger(account, {
     ...emptySyncLedger(account),
     writer: localWriter,
-    datasetSalt: session.salt,
+
     includeCredentials: false,
-    policyAccepted: true,
   });
 
   const files = new Map<string, { version: string; bytes: string }>([
@@ -1072,9 +959,8 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
-    await app.waitFor("id:settings-sync-password");
-    await app.type("id:settings-sync-password", "sync-pass-t6");
-    await app.press("id:settings-sync-submit-setup");
+    await app.waitFor("id:settings-sync-now");
+    await app.press("id:settings-sync-now");
 
     // Dominated file is filtered out of UI choices; only frontier forks are shown.
     await app.waitFor("id:settings-sync-use-fork-match");
@@ -1093,9 +979,7 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
       [localWriter]: 1,
     });
     const decoded = await decodeSyncHead(
-      new TextDecoder().decode(
-        await openSync(session.handle, account, "joined-file", files.get("joined-file")!.bytes),
-      ),
+      new TextDecoder().decode(new TextEncoder().encode(files.get("joined-file")!.bytes)),
       registry,
     );
     expect(decoded.clock).toEqual(joined?.acceptedClock);
@@ -1125,9 +1009,7 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
     expect((await loadSyncLedger(account))?.pendingTransfer).toBeNull();
     expect(disk["settings.language"]).toBe("en");
   } finally {
-    await closeSession(session.handle).catch(() => {});
     await clearSyncLedger(account);
-    await removeSyncKey(account, session.salt);
   }
 });
 
@@ -1151,10 +1033,7 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
   expect(cfgBase.ok).toBe(true);
   if (!cfgBase.ok) return;
 
-  const sessionA = await createSyncSession("sync-pass-t8-a", { account: accountA, remember: true });
-  const sessionB = await createSyncSession("sync-pass-t8-b", { account: accountB, remember: true });
-
-  const makeHead = async (account: string, handle: string, fileId: string, writer: string) => {
+  const makeHead = async (fileId: string, writer: string) => {
     const head: SyncHead = {
       version: 1,
       writer,
@@ -1162,17 +1041,12 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
       includeCredentials: false,
       payload: { configuration: cfgBase.value },
     };
-    const sealed = await sealSync(
-      handle,
-      account,
-      fileId,
-      new TextEncoder().encode(encodeSyncHead(head)),
-    );
+    const sealed = new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head)));
     return { summary: summarizeSyncHead(fileId, head), bytes: sealed };
   };
 
-  const headA = await makeHead(accountA, sessionA.handle, "file-a", writerA);
-  const headB = await makeHead(accountB, sessionB.handle, "file-b", writerB);
+  const headA = await makeHead("file-a", writerA);
+  const headB = await makeHead("file-b", writerB);
 
   await clearSyncLedger(accountA);
   await clearSyncLedger(accountB);
@@ -1180,9 +1054,9 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
     ...emptySyncLedger(accountA),
     writer: writerA,
     ownedFileId: "file-a",
-    datasetSalt: sessionA.salt,
+
     includeCredentials: false,
-    policyAccepted: true,
+
     acceptedClock: { [writerA]: 1 },
     acceptedDigest: headA.summary.payloadDigest,
     knownHeads: [{ ...headA.summary, version: "1" }],
@@ -1192,9 +1066,9 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
     ...emptySyncLedger(accountB),
     writer: writerB,
     ownedFileId: "file-b",
-    datasetSalt: sessionB.salt,
+
     includeCredentials: false,
-    policyAccepted: true,
+
     acceptedClock: { [writerB]: 1 },
     acceptedDigest: headB.summary.payloadDigest,
     knownHeads: [{ ...headB.summary, version: "1" }],
@@ -1266,9 +1140,6 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
     await app1.press("id:nav-settings");
     await app1.waitFor("id:settings-page");
     await app1.press("id:settings-nav-backup");
-    await app1.waitFor("id:settings-sync-password");
-    await app1.type("id:settings-sync-password", "sync-pass-t8-a");
-    await app1.press("id:settings-sync-submit-setup");
     await app1.waitUntil(
       () => app1.shows("id:settings-sync-auto") && app1.enabled("id:settings-sync-auto"),
     );
@@ -1355,13 +1226,10 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
     await app2.press("id:nav-settings");
     await app2.waitFor("id:settings-page");
     await app2.press("id:settings-nav-backup");
-    await app2.waitFor("id:settings-sync-password");
-    expect(accountBListCalls).toBe(0);
-    await app2.type("id:settings-sync-password", "sync-pass-t8-b");
-    await app2.press("id:settings-sync-submit-setup");
     await app2.waitUntil(
       () => app2.shows("id:settings-sync-auto") && app2.enabled("id:settings-sync-auto"),
     );
+    expect(accountBListCalls).toBe(0);
     expect(disk[SYNC_AUTO_ACCOUNT_STORAGE_KEY]).toBe(accountA);
     // Turning the switch on once (proving it started off for accountB) binds it to accountB.
     await app2.press("id:settings-sync-auto");
@@ -1370,12 +1238,8 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
         disk[SYNC_AUTO_STORAGE_KEY] === "true" && disk[SYNC_AUTO_ACCOUNT_STORAGE_KEY] === accountB,
     );
   } finally {
-    await closeSession(sessionA.handle).catch(() => {});
-    await closeSession(sessionB.handle).catch(() => {});
     await clearSyncLedger(accountA);
     await clearSyncLedger(accountB);
-    await removeSyncKey(accountA, sessionA.salt);
-    await removeSyncKey(accountB, sessionB.salt);
   }
 });
 
@@ -1389,10 +1253,6 @@ test("settings sync section: renders create and ready states cleanly across ligh
   expect(defaults.ok).toBe(true);
   if (!defaults.ok) return;
 
-  const sessionReady = await createSyncSession("sync-pass-visual", {
-    account: readyAccount,
-    remember: false,
-  });
   const headReady: SyncHead = {
     version: 1,
     writer: writerReady,
@@ -1408,9 +1268,9 @@ test("settings sync section: renders create and ready states cleanly across ligh
     ...emptySyncLedger(readyAccount),
     writer: writerReady,
     ownedFileId: "visual-head-1",
-    datasetSalt: sessionReady.salt,
+
     includeCredentials: false,
-    policyAccepted: true,
+
     acceptedClock: { [writerReady]: 1 },
     acceptedDigest: headReadySummary.payloadDigest,
     knownHeads: [{ ...headReadySummary, version: "1" }],
@@ -1460,22 +1320,14 @@ test("settings sync section: renders create and ready states cleanly across ligh
       await createApp.press("id:settings-nav-backup");
       await createApp.waitFor("id:settings-sync-include-credentials");
       expect(createApp.shows("id:settings-sync-status-badge")).toBe(true);
-      expect(createApp.shows("id:toggle-credential-visibility-button")).toBe(true);
       expect(createApp.texts()).toContain("未创建同步数据集");
-      expect(createApp.texts()).toContain("端到端加密说明");
+      expect(createApp.texts()).toContain("创建同步数据集");
       expect(createApp.texts()).toContain("创建后不可更改");
 
       cardBgByTheme[theme] = createApp.viewStyle("id:settings-sync-card")?.backgroundColor;
       noteColorByTheme[theme] = createApp.spanStyle(
-        "id:settings-sync-card >> text:端到端加密说明",
+        "id:settings-sync-card >> text:此账号尚无同步数据。创建同步数据集即可上传此设备的配置。",
       ).color;
-
-      // Eye toggle is available before typing so users can verify password input upfront.
-      await createApp.press("id:toggle-credential-visibility-button");
-      await createApp.type("id:settings-sync-password", "test-pass");
-      expect(createApp.value("id:settings-sync-password")).toBe("test-pass");
-      await createApp.clear("id:settings-sync-password");
-      await createApp.press("id:toggle-credential-visibility-button");
       await createApp.scroll("id:settings-detail", 320);
 
       const createCardBox = createApp.layout("id:settings-sync-card");
@@ -1484,8 +1336,6 @@ test("settings sync section: renders create and ready states cleanly across ligh
         "id:settings-sync-status-badge",
         "id:settings-sync-disconnect",
         "id:settings-sync-setup-note",
-        "id:settings-sync-password",
-        "id:settings-sync-remember",
         "id:settings-sync-include-credentials",
         "id:settings-sync-submit-setup",
       ]) {
@@ -1549,8 +1399,6 @@ test("settings sync section: renders create and ready states cleanly across ligh
     const compactCardBox = compactApp.layout("id:settings-sync-card");
     expect(compactCardBox).not.toBeNull();
     for (const selector of [
-      "id:settings-sync-password",
-      "id:settings-sync-remember",
       "id:settings-sync-include-credentials",
       "id:settings-sync-submit-setup",
     ]) {
@@ -1568,10 +1416,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
 
     // Ready state after unlock in light and dark mode
     for (const theme of ["light", "dark"] as const) {
-      const sealedReady = await sealSync(
-        sessionReady.handle,
-        readyAccount,
-        "visual-head-1",
+      const sealedReady = new TextDecoder().decode(
         new TextEncoder().encode(encodeSyncHead(headReady)),
       );
       const readyApp = await open(APP_ENTRY, {
@@ -1632,9 +1477,6 @@ test("settings sync section: renders create and ready states cleanly across ligh
       await readyApp.press("id:nav-settings");
       await readyApp.waitFor("id:settings-page");
       await readyApp.press("id:settings-nav-backup");
-      await readyApp.waitFor("id:settings-sync-password");
-      await readyApp.type("id:settings-sync-password", "sync-pass-visual");
-      await readyApp.press("id:settings-sync-submit-setup");
       await readyApp.waitUntil(
         () => readyApp.shows("id:settings-sync-now") && readyApp.enabled("id:settings-sync-now"),
       );
@@ -1660,9 +1502,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
       }
     }
   } finally {
-    await closeSession(sessionReady.handle).catch(() => {});
     await clearSyncLedger(createAccount);
     await clearSyncLedger(readyAccount);
-    await removeSyncKey(readyAccount, sessionReady.salt);
   }
 });

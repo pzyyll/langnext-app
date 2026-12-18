@@ -151,7 +151,7 @@ test("history transfer: exports both full actions in source order without config
   }
 });
 
-test("history transfer: inspect rejects wrong password and swapped configuration envelope without fallback", async () => {
+test("history transfer: inspect rejects wrong password and the configuration picker refuses a history envelope", async () => {
   const actions = validActions();
   const saved: Saved[] = [];
   await withReadMany(
@@ -177,10 +177,9 @@ test("history transfer: inspect rejects wrong password and swapped configuration
   await expect(
     inspectFile({
       registry: {} as never,
-      password: PASSWORD,
       ports: pickingPorts("config.langnext", file.bytes),
     }),
-  ).rejects.toMatchObject({ code: "wrong_purpose" });
+  ).rejects.toMatchObject({ code: "unsupported" });
 
   await expect(
     inspectQuickHistoryFile({

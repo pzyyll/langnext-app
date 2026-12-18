@@ -8,13 +8,7 @@ import {
 } from "langnext-native";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
-import {
-  closeSession,
-  createSyncSession,
-  openSync,
-  removeRecovery,
-  sealSync,
-} from "../../../src/platform/configuration-crypto";
+import { removeRecovery } from "../../../src/platform/configuration-crypto";
 import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
 import { IMAGE_HISTORY_STORAGE_KEY } from "../../../src/features/image-translation/history";
 import { PROVIDERS_STORAGE_KEY } from "../../../src/features/models/persistence";
@@ -148,12 +142,11 @@ function reader(initial: Record<string, string> = {}) {
 }
 
 async function context(provider: MemorySyncProvider, initial: Record<string, string> = {}) {
-  const session = await createSyncSession("sync-password");
   let now = 1700000000000;
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader: reader(initial),
@@ -161,7 +154,6 @@ async function context(provider: MemorySyncProvider, initial: Record<string, str
   };
   return {
     ctx,
-    session,
     setNow: (value: number) => {
       now = value;
     },
@@ -173,7 +165,6 @@ function newLedger(): SyncLedgerState {
     ...emptySyncLedger(ACCOUNT),
     writer: WRITER,
     includeCredentials: false,
-    datasetSalt: "unused-in-this-fixture",
   };
 }
 
@@ -188,7 +179,7 @@ async function cleanup() {
 test("sync engine: remote acceptance then restart recovers a verified receipt without another increment", async () => {
   await cleanup();
   const provider = new MemorySyncProvider();
-  const { ctx, session } = await context(provider);
+  const { ctx } = await context(provider);
   try {
     const prepared = await prepareSyncUpload(ctx, newLedger(), { [WRITER]: 1 });
     expect(prepared.intent.operation).toBe("create");
@@ -222,7 +213,6 @@ test("sync engine: remote acceptance then restart recovers a verified receipt wi
       ledger: recovered.ledger,
     });
   } finally {
-    await closeSession(session.handle);
     await cleanup();
   }
 });
@@ -230,19 +220,19 @@ test("sync engine: remote acceptance then restart recovers a verified receipt wi
 test("sync engine: resolveSyncConflict joins the reviewed concurrent clocks and publishes one dominating head", async () => {
   await cleanup();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const local = reader();
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader: local,
     now: () => 1700000000000,
   };
   try {
-    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const initial: SyncLedgerState = newLedger();
     const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
     await sendPreparedSyncUpload(provider, first.ledger);
     const confirmed = await recoverSyncUpload(ctx, first.ledger);
@@ -273,12 +263,7 @@ test("sync engine: resolveSyncConflict joins the reviewed concurrent clocks and 
       ["file-b", headB],
       ["file-c", headC],
     ] as const) {
-      const sealed = await sealSync(
-        session.handle,
-        ACCOUNT,
-        fileId,
-        new TextEncoder().encode(encodeSyncHead(head)),
-      );
+      const sealed = new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head)));
       provider.files.set(fileId, { version: "1", bytes: new TextEncoder().encode(sealed) });
     }
     const review = await syncNow(ctx, confirmed.ledger);
@@ -296,7 +281,6 @@ test("sync engine: resolveSyncConflict joins the reviewed concurrent clocks and 
     expect(resolved.ledger.acceptedDigest).toBe(localDigest);
     expect(provider.files.get(FILE_ID)?.version).toBe("2");
   } finally {
-    await closeSession(session.handle);
     await cleanup();
   }
 });
@@ -306,19 +290,19 @@ test("sync engine: selecting a divergent remote conflict resolution publishes on
   await cleanupJournal();
   await Storage.clear();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const storageReader = { getItem: async (key: string) => Storage.getItem(key) };
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader: storageReader,
     now: () => 1700000000000,
   };
   try {
-    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const initial: SyncLedgerState = newLedger();
     const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
     await sendPreparedSyncUpload(provider, first.ledger);
     const initialConfirmed = await recoverSyncUpload(ctx, first.ledger);
@@ -340,12 +324,7 @@ test("sync engine: selecting a divergent remote conflict resolution publishes on
       includeCredentials: false,
       payload: { configuration: remoteConfig },
     };
-    const sealed = await sealSync(
-      session.handle,
-      ACCOUNT,
-      "file-b",
-      new TextEncoder().encode(encodeSyncHead(remoteHead)),
-    );
+    const sealed = new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(remoteHead)));
     provider.files.set("file-b", { version: "1", bytes: new TextEncoder().encode(sealed) });
     const review = await syncNow(ctx, baseline);
     expect(review.status).toBe("review_required");
@@ -380,7 +359,7 @@ test("sync engine: selecting a divergent remote conflict resolution publishes on
   } finally {
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle);
+
     await cleanup();
   }
 });
@@ -388,12 +367,12 @@ test("sync engine: selecting a divergent remote conflict resolution publishes on
 test("sync engine: missing writer, ledger account mismatch and provider account switch pause before any upload", async () => {
   await cleanup();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const local = reader();
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader: local,
@@ -402,19 +381,19 @@ test("sync engine: missing writer, ledger account mismatch and provider account 
   try {
     const missingWriter = await syncNow(ctx, {
       ...newLedger(),
-      datasetSalt: session.salt,
+
       writer: null,
     });
     expect(missingWriter).toMatchObject({ status: "paused", reason: "writer_missing" });
     const wrongLedger = await syncNow(ctx, {
       ...newLedger(),
-      datasetSalt: session.salt,
+
       account: "another-account",
     });
     expect(wrongLedger).toMatchObject({ status: "paused", reason: "account_mismatch" });
     const original = provider.account;
     (provider as unknown as { account: string }).account = "another-account";
-    const wrongProvider = await syncNow(ctx, { ...newLedger(), datasetSalt: session.salt });
+    const wrongProvider = await syncNow(ctx, newLedger());
     expect(wrongProvider).toMatchObject({ status: "paused", reason: "account_mismatch" });
     (provider as unknown as { account: string }).account = original;
     expect(provider.writes).toBe(0);
@@ -422,10 +401,9 @@ test("sync engine: missing writer, ledger account mismatch and provider account 
     provider.listFiles = async () => {
       throw new SyncProviderError("unauthorized");
     };
-    const listingFailure = await syncNow(ctx, { ...newLedger(), datasetSalt: session.salt });
+    const listingFailure = await syncNow(ctx, newLedger());
     expect(listingFailure).toMatchObject({ status: "paused", reason: "listing_failed" });
   } finally {
-    await closeSession(session.handle);
     await cleanup();
   }
 });
@@ -433,19 +411,19 @@ test("sync engine: missing writer, ledger account mismatch and provider account 
 test("sync engine: quota and expired-auth failures leave a recoverable intent and block a second mutation", async () => {
   await cleanup();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const local = reader();
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader: local,
     now: () => 1700000000000,
   };
   try {
-    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const initial: SyncLedgerState = newLedger();
     const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
     await sendPreparedSyncUpload(provider, first.ledger);
     const firstConfirmed = await recoverSyncUpload(ctx, first.ledger);
@@ -490,7 +468,6 @@ test("sync engine: quota and expired-auth failures leave a recoverable intent an
     expect(afterAuth.ledger.acceptedClock).toEqual({ [WRITER]: 3 });
     expect(provider.files.get(FILE_ID)?.version).toBe("3");
   } finally {
-    await closeSession(session.handle);
     await cleanup();
   }
 });
@@ -500,7 +477,7 @@ test("sync engine: history markers stay out of captured heads and history access
   await cleanupJournal();
   await Storage.clear();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const quickMarker = `HISTORY_MARKER_QUICK_${crypto.randomUUID()}`;
   const documentMarker = `HISTORY_MARKER_DOC_${crypto.randomUUID()}`;
   const imageMarker = `HISTORY_MARKER_IMAGE_${crypto.randomUUID()}`;
@@ -535,14 +512,14 @@ test("sync engine: history markers stay out of captured heads and history access
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader,
     now: () => 1700000000000,
   };
   try {
-    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const initial: SyncLedgerState = newLedger();
     const prepared = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
     await sendPreparedSyncUpload(provider, prepared.ledger);
     const confirmed = await recoverSyncUpload(ctx, prepared.ledger);
@@ -565,12 +542,7 @@ test("sync engine: history markers stay out of captured heads and history access
 
     const stored = provider.files.get(FILE_ID);
     if (stored === undefined) throw new Error("stored head missing");
-    const plain = await openSync(
-      session.handle,
-      ACCOUNT,
-      FILE_ID,
-      new TextDecoder().decode(stored.bytes),
-    );
+    const plain = new TextEncoder().encode(new TextDecoder().decode(stored.bytes));
     const decoded = await decodeSyncHead(new TextDecoder().decode(plain), registry);
     const authenticatedPayload = JSON.stringify(decoded.payload);
     expect(authenticatedPayload).not.toContain(quickMarker);
@@ -580,7 +552,7 @@ test("sync engine: history markers stay out of captured heads and history access
     await DocumentHistoryNative.clear();
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle);
+
     await cleanup();
   }
 });
@@ -588,19 +560,19 @@ test("sync engine: history markers stay out of captured heads and history access
 test("sync engine: syncNow publishes a local change once and then reports up_to_date", async () => {
   await cleanup();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const local = reader();
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader: local,
     now: () => 1700000000000,
   };
   try {
-    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const initial: SyncLedgerState = newLedger();
     const prepared = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
     await sendPreparedSyncUpload(provider, prepared.ledger);
     const confirmed = await recoverSyncUpload(ctx, prepared.ledger);
@@ -620,7 +592,6 @@ test("sync engine: syncNow publishes a local change once and then reports up_to_
     expect(provider.writes).toBe(2);
     expect((await syncNow(ctx, result.ledger)).status).toBe("up_to_date");
   } finally {
-    await closeSession(session.handle);
     await cleanup();
   }
 });
@@ -642,19 +613,19 @@ test("sync engine: reviewed remote head stages via stage C and confirms by fresh
   await cleanupJournal();
   await Storage.clear();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const storageReader = { getItem: async (key: string) => Storage.getItem(key) };
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader: storageReader,
     now: () => 1700000000000,
   };
   try {
-    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const initial: SyncLedgerState = newLedger();
     const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
     await sendPreparedSyncUpload(provider, first.ledger);
     const confirmed = await recoverSyncUpload(ctx, first.ledger);
@@ -672,12 +643,7 @@ test("sync engine: reviewed remote head stages via stage C and confirms by fresh
       includeCredentials: false,
       payload: { configuration: next },
     };
-    const sealed = await sealSync(
-      session.handle,
-      ACCOUNT,
-      "file-2",
-      new TextEncoder().encode(encodeSyncHead(remoteHead)),
-    );
+    const sealed = new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(remoteHead)));
     provider.files.set("file-2", { version: "1", bytes: new TextEncoder().encode(sealed) });
 
     const observed = await observeSyncHeads(ctx, baseline);
@@ -733,7 +699,7 @@ test("sync engine: reviewed remote head stages via stage C and confirms by fresh
   } finally {
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle);
+
     await cleanup();
   }
 });
@@ -742,11 +708,11 @@ test("sync engine: unchanged predecessor permits retry; a newer successor pauses
   await cleanup();
   const provider = new MemorySyncProvider();
   const local = reader();
-  const session = await createSyncSession("sync-password");
+
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader: local,
@@ -785,7 +751,6 @@ test("sync engine: unchanged predecessor permits retry; a newer successor pauses
     expect(provider.files.get(FILE_ID)?.version).toBe("3");
     expect((await loadSyncLedger(ACCOUNT))?.acceptedClock).toEqual({ [WRITER]: 2 });
   } finally {
-    await closeSession(session.handle);
     await cleanup();
   }
 });
@@ -795,12 +760,12 @@ test("sync engine: committed sync receipts survive interruptions on both sides o
   await cleanupJournal();
   await Storage.clear();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const storageReader = { getItem: async (key: string) => Storage.getItem(key) };
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader: storageReader,
@@ -809,7 +774,7 @@ test("sync engine: committed sync receipts survive interruptions on both sides o
   try {
     await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, ACCOUNT);
     await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "false");
-    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const initial: SyncLedgerState = newLedger();
     const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
     await sendPreparedSyncUpload(provider, first.ledger);
     const confirmedFirst = await recoverSyncUpload(ctx, first.ledger);
@@ -830,12 +795,7 @@ test("sync engine: committed sync receipts survive interruptions on both sides o
       includeCredentials: false,
       payload: { configuration: nextCfg1 },
     };
-    const sealed1 = await sealSync(
-      session.handle,
-      ACCOUNT,
-      "file-2",
-      new TextEncoder().encode(encodeSyncHead(head1)),
-    );
+    const sealed1 = new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head1)));
     provider.files.set("file-2", { version: "1", bytes: new TextEncoder().encode(sealed1) });
 
     const obs1 = await observeSyncHeads(ctx, baseline);
@@ -902,12 +862,7 @@ test("sync engine: committed sync receipts survive interruptions on both sides o
       includeCredentials: false,
       payload: { configuration: nextCfg2 },
     };
-    const sealed2 = await sealSync(
-      session.handle,
-      ACCOUNT,
-      "file-2",
-      new TextEncoder().encode(encodeSyncHead(head2)),
-    );
+    const sealed2 = new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head2)));
     provider.files.set("file-2", { version: "2", bytes: new TextEncoder().encode(sealed2) });
 
     const obs2 = await observeSyncHeads(ctx, baseline);
@@ -996,7 +951,7 @@ test("sync engine: committed sync receipts survive interruptions on both sides o
   } finally {
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle);
+
     await cleanup();
   }
 });
@@ -1006,12 +961,12 @@ test("sync engine: unreadable ledger preserves receipt, conflict retains resolut
   await cleanupJournal();
   await Storage.clear();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const storageReader = { getItem: async (key: string) => Storage.getItem(key) };
   const ctx: SyncEngineContext = {
     account: ACCOUNT,
     writer: WRITER,
-    sessionHandle: session.handle,
+
     provider,
     registry,
     reader: storageReader,
@@ -1020,7 +975,7 @@ test("sync engine: unreadable ledger preserves receipt, conflict retains resolut
   try {
     await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, ACCOUNT);
     await Storage.setItem(SYNC_AUTO_STORAGE_KEY, "false");
-    const initial: SyncLedgerState = { ...newLedger(), datasetSalt: session.salt };
+    const initial: SyncLedgerState = newLedger();
     const first = await prepareSyncUpload(ctx, initial, { [WRITER]: 1 });
     await sendPreparedSyncUpload(provider, first.ledger);
     const confirmedFirst = await recoverSyncUpload(ctx, first.ledger);
@@ -1044,10 +999,7 @@ test("sync engine: unreadable ledger preserves receipt, conflict retains resolut
       includeCredentials: false,
       payload: { configuration: remoteConfig },
     };
-    const sealedRemote = await sealSync(
-      session.handle,
-      ACCOUNT,
-      "file-b",
+    const sealedRemote = new TextDecoder().decode(
       new TextEncoder().encode(encodeSyncHead(remoteHead)),
     );
     provider.files.set("file-b", { version: "1", bytes: new TextEncoder().encode(sealedRemote) });
@@ -1127,7 +1079,7 @@ test("sync engine: unreadable ledger preserves receipt, conflict retains resolut
   } finally {
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle);
+
     await cleanup();
   }
 });
@@ -1137,7 +1089,7 @@ test("sync engine: keys-off flows forbid owner key reads, reuse captures when ke
   await cleanupJournal();
   await Storage.clear();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   let trapSecrets = true;
   const accessedSecrets: string[] = [];
   const isSecretKey = (key: string) =>
@@ -1233,7 +1185,7 @@ test("sync engine: keys-off flows forbid owner key reads, reuse captures when ke
     const ctx: SyncEngineContext = {
       account: ACCOUNT,
       writer: WRITER,
-      sessionHandle: session.handle,
+
       provider,
       registry,
       reader: trappedReader,
@@ -1249,12 +1201,7 @@ test("sync engine: keys-off flows forbid owner key reads, reuse captures when ke
     remoteKeepCfg.general.language = "zh-CN";
     const sealHead = async (fileId: string, head: SyncHead) =>
       new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          ACCOUNT,
-          fileId,
-          new TextEncoder().encode(encodeSyncHead(head)),
-        ),
+        new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head))),
       );
     provider.files.set("remote-1", {
       version: "1",
@@ -1268,9 +1215,8 @@ test("sync engine: keys-off flows forbid owner key reads, reuse captures when ke
     });
     let offLedger: SyncLedgerState = {
       ...newLedger(),
-      datasetSalt: session.salt,
+
       includeCredentials: false,
-      policyAccepted: true,
     };
     const firstUse = await syncNow(ctx, offLedger);
     expect(firstUse.status).toBe("first_use_existing");
@@ -1341,10 +1287,10 @@ test("sync engine: keys-off flows forbid owner key reads, reuse captures when ke
     provider.files.set(FILE_ID, { version: "1", bytes: await sealHead(FILE_ID, initialMine) });
     offLedger = {
       ...newLedger(),
-      datasetSalt: session.salt,
+
       ownedFileId: FILE_ID,
       includeCredentials: false,
-      policyAccepted: true,
+
       acceptedClock: { [WRITER]: 1 },
       acceptedDigest: syncPayloadDigest({ configuration: baseCfgOff }),
       knownHeads: [
@@ -1384,10 +1330,7 @@ test("sync engine: keys-off flows forbid owner key reads, reuse captures when ke
     expect(publishedThenReview.status).toBe("review_required");
     expect(accessedSecrets).toEqual([]);
     // Verify published Drive head contains zero credentials.
-    const uploadedPlain = await openSync(
-      session.handle,
-      ACCOUNT,
-      FILE_ID,
+    const uploadedPlain = new TextEncoder().encode(
       new TextDecoder().decode(provider.files.get(FILE_ID)!.bytes),
     );
     const decodedMine = await decodeSyncHead(new TextDecoder().decode(uploadedPlain), registry);
@@ -1497,9 +1440,9 @@ test("sync engine: keys-off flows forbid owner key reads, reuse captures when ke
     };
     const keysOnLedger: SyncLedgerState = {
       ...newLedger(),
-      datasetSalt: session.salt,
+
       includeCredentials: true,
-      policyAccepted: true,
+
       acceptedClock: { [WRITER]: 1 },
       acceptedDigest: syncPayloadDigest({ configuration: editedCfg.value, credentials: [] }),
     };
@@ -1574,7 +1517,7 @@ test("sync engine: keys-off flows forbid owner key reads, reuse captures when ke
     Storage.getItem = originalGet;
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle);
+
     await cleanup();
   }
 });
@@ -1584,7 +1527,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
   await cleanupJournal();
   await Storage.clear();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const originalGet = Storage.getItem;
   try {
     await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
@@ -1618,7 +1561,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     const ctx: SyncEngineContext = {
       account: ACCOUNT,
       writer: WRITER,
-      sessionHandle: session.handle,
+
       provider,
       registry,
       reader: { getItem: (k: string) => Storage.getItem(k) },
@@ -1627,20 +1570,14 @@ test("sync engine: unified publish authorization checks action, versions, exact 
 
     const decryptHead = async (fileId: string) => {
       const file = provider.files.get(fileId)!;
-      const plain = await openSync(
-        session.handle,
-        ACCOUNT,
-        fileId,
-        new TextDecoder().decode(file.bytes),
-      );
+      const plain = new TextEncoder().encode(new TextDecoder().decode(file.bytes));
       return decodeSyncHead(new TextDecoder().decode(plain), registry);
     };
 
     const keysOnStart: SyncLedgerState = {
       ...newLedger(),
-      datasetSalt: session.salt,
+
       includeCredentials: true,
-      policyAccepted: true,
     };
 
     // 1. syncNow decides first_use_empty without credential review first; createFirstSyncCopy requires create_first review.
@@ -1655,7 +1592,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     // Wrong action (sync_local instead of create_first) or local edit is rejected without reserving or writing.
     const approvalCreate: SyncCredentialApproval = {
       account: ACCOUNT,
-      datasetSalt: session.salt,
+
       includeCredentials: true,
       writer: WRITER,
       action: "create_first",
@@ -1677,10 +1614,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     const remoteCfg = JSON.parse(JSON.stringify(baseCfg.value)) as typeof baseCfg.value;
     remoteCfg.general.language = "zh-CN";
     const sealedRemote1 = new TextEncoder().encode(
-      await sealSync(
-        session.handle,
-        ACCOUNT,
-        "remote-existing",
+      new TextDecoder().decode(
         new TextEncoder().encode(
           encodeSyncHead({
             version: 1,
@@ -1714,7 +1648,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
       joinedInstead.heads,
       {
         account: ACCOUNT,
-        datasetSalt: session.salt,
+
         includeCredentials: true,
         writer: WRITER,
         action: "first_use_local",
@@ -1771,7 +1705,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     });
     const staleVersionResult = await syncNow(ctx, retriedCreate.ledger, {
       account: ACCOUNT,
-      datasetSalt: session.salt,
+
       includeCredentials: true,
       writer: WRITER,
       action: keyEditReview.action,
@@ -1788,7 +1722,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     await Storage.setItem(LANGUAGE_STORAGE_KEY, "zh-CN");
     const staleLocalResult = await syncNow(ctx, retriedCreate.ledger, {
       account: ACCOUNT,
-      datasetSalt: session.salt,
+
       includeCredentials: true,
       writer: WRITER,
       action: staleVersionResult.action,
@@ -1802,7 +1736,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
 
     const publishedKey = await syncNow(ctx, retriedCreate.ledger, {
       account: ACCOUNT,
-      datasetSalt: session.salt,
+
       includeCredentials: true,
       writer: WRITER,
       action: staleLocalResult.action,
@@ -1835,10 +1769,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     provider.files.set("remote-conflict", {
       version: "1",
       bytes: new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          ACCOUNT,
-          "remote-conflict",
+        new TextDecoder().decode(
           new TextEncoder().encode(
             encodeSyncHead({
               version: 1,
@@ -1869,7 +1800,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     expect(
       await syncNow(ctx, localWinnerPrompt.ledger, {
         account: ACCOUNT,
-        datasetSalt: session.salt,
+
         includeCredentials: true,
         writer: WRITER,
         action: "conflict_local",
@@ -1906,7 +1837,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     // Approving conflict_remote publishes joined head and clears pendingTransfer.
     const resolvedRemote = await syncNow(ctx, resumePrompt.ledger, {
       account: ACCOUNT,
-      datasetSalt: session.salt,
+
       includeCredentials: true,
       writer: WRITER,
       action: "conflict_remote",
@@ -1929,10 +1860,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     provider.files.set("remote-conflict", {
       version: "2",
       bytes: new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          ACCOUNT,
-          "remote-conflict",
+        new TextDecoder().decode(
           new TextEncoder().encode(
             encodeSyncHead({
               version: 1,
@@ -1948,10 +1876,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     provider.files.set("remote-other", {
       version: "1",
       bytes: new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          ACCOUNT,
-          "remote-other",
+        new TextDecoder().decode(
           new TextEncoder().encode(
             encodeSyncHead({
               version: 1,
@@ -1988,7 +1913,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
       "remote-conflict",
       {
         account: ACCOUNT,
-        datasetSalt: session.salt,
+
         includeCredentials: true,
         writer: WRITER,
         action: "conflict_remote",
@@ -2006,7 +1931,7 @@ test("sync engine: unified publish authorization checks action, versions, exact 
     Storage.getItem = originalGet;
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle);
+
     await cleanup();
   }
 });
@@ -2016,7 +1941,7 @@ test("sync engine: bystander device with no local edits resolves concurrent remo
   await cleanupJournal();
   await Storage.clear();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   try {
     await Storage.setItem(LANGUAGE_STORAGE_KEY, "system");
     await Storage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify([]));
@@ -2028,7 +1953,7 @@ test("sync engine: bystander device with no local edits resolves concurrent remo
     const baseCtx: SyncEngineContext = {
       account: ACCOUNT,
       writer: WRITER,
-      sessionHandle: session.handle,
+
       provider,
       registry,
       reader: { getItem: (k: string) => Storage.getItem(k) },
@@ -2059,12 +1984,7 @@ test("sync engine: bystander device with no local edits resolves concurrent remo
         payload: { configuration: cfg },
       };
       const bytes = new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          ACCOUNT,
-          fileId,
-          new TextEncoder().encode(encodeSyncHead(head)),
-        ),
+        new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head))),
       );
       provider.files.set(fileId, { version, bytes });
       return { ...summarizeSyncHead(fileId, head), version };
@@ -2073,9 +1993,9 @@ test("sync engine: bystander device with no local edits resolves concurrent remo
     const headA1 = await sealFile("file-a", "1", writerA, { [writerA]: 1 }, "system");
     const ledgerC: SyncLedgerState = {
       ...newLedger(),
-      datasetSalt: session.salt,
+
       includeCredentials: false,
-      policyAccepted: true,
+
       acceptedDigest: headA1.payloadDigest,
       acceptedClock: { [writerA]: 1 },
       knownHeads: [headA1],
@@ -2132,8 +2052,7 @@ test("sync engine: bystander device with no local edits resolves concurrent remo
       ...emptySyncLedger(ACCOUNT),
       writer: writerA,
       includeCredentials: false,
-      policyAccepted: true,
-      datasetSalt: session.salt,
+
       acceptedDigest: headA2.payloadDigest,
       acceptedClock: { [writerA]: 2 },
       knownHeads: [headA2],
@@ -2169,8 +2088,7 @@ test("sync engine: bystander device with no local edits resolves concurrent remo
       ...emptySyncLedger(ACCOUNT),
       writer: writerB,
       includeCredentials: false,
-      policyAccepted: true,
-      datasetSalt: session.salt,
+
       acceptedDigest: headB1.payloadDigest,
       acceptedClock: { [writerA]: 1, [writerB]: 1 },
       knownHeads: [headB1],
@@ -2191,7 +2109,7 @@ test("sync engine: bystander device with no local edits resolves concurrent remo
   } finally {
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle);
+
     await cleanup();
   }
 });
@@ -2201,7 +2119,7 @@ test("sync engine: ready resolution clears on remote/local drift without looping
   await cleanupJournal();
   await Storage.clear();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   try {
     await Storage.setItem(LANGUAGE_STORAGE_KEY, "system");
     await Storage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify([]));
@@ -2213,7 +2131,7 @@ test("sync engine: ready resolution clears on remote/local drift without looping
     const ctx: SyncEngineContext = {
       account: ACCOUNT,
       writer: WRITER,
-      sessionHandle: session.handle,
+
       provider,
       registry,
       reader: { getItem: (k: string) => Storage.getItem(k) },
@@ -2244,12 +2162,7 @@ test("sync engine: ready resolution clears on remote/local drift without looping
         payload: { configuration: cfg },
       };
       const bytes = new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          ACCOUNT,
-          fileId,
-          new TextEncoder().encode(encodeSyncHead(head)),
-        ),
+        new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head))),
       );
       provider.files.set(fileId, { version, bytes });
       return { ...summarizeSyncHead(fileId, head), version };
@@ -2263,9 +2176,8 @@ test("sync engine: ready resolution clears on remote/local drift without looping
 
     const initialLedger: SyncLedgerState = {
       ...newLedger(),
-      datasetSalt: session.salt,
+
       includeCredentials: false,
-      policyAccepted: true,
     };
     const firstJoin = await syncNow(ctx, initialLedger);
     expect(firstJoin.status).toBe("first_use_existing");
@@ -2436,7 +2348,7 @@ test("sync engine: ready resolution clears on remote/local drift without looping
   } finally {
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle);
+
     await cleanup();
   }
 });
@@ -2446,7 +2358,7 @@ test("sync engine: serializes all mutating engine operations per account while i
   await cleanupJournal();
   await Storage.clear();
   const provider = new MemorySyncProvider();
-  const session = await createSyncSession("sync-password");
+
   const accountB = `${ACCOUNT}-iso`;
   try {
     await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
@@ -2459,7 +2371,7 @@ test("sync engine: serializes all mutating engine operations per account while i
     const baseCtx: SyncEngineContext = {
       account: ACCOUNT,
       writer: WRITER,
-      sessionHandle: session.handle,
+
       provider,
       registry,
       reader: { getItem: (k: string) => Storage.getItem(k) },
@@ -2489,23 +2401,13 @@ test("sync engine: serializes all mutating engine operations per account while i
     provider.files.set(FILE_ID, {
       version: "1",
       bytes: new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          ACCOUNT,
-          FILE_ID,
-          new TextEncoder().encode(encodeSyncHead(baselineHead)),
-        ),
+        new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(baselineHead))),
       ),
     });
     provider.files.set("remote-next", {
       version: "1",
       bytes: new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          ACCOUNT,
-          "remote-next",
-          new TextEncoder().encode(encodeSyncHead(remoteHead)),
-        ),
+        new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(remoteHead))),
       ),
     });
 
@@ -2514,9 +2416,9 @@ test("sync engine: serializes all mutating engine operations per account while i
     const ledgerA: SyncLedgerState = {
       ...newLedger(),
       ownedFileId: FILE_ID,
-      datasetSalt: session.salt,
+
       includeCredentials: false,
-      policyAccepted: true,
+
       acceptedClock: { [WRITER]: 1 },
       acceptedDigest: baselineSummary.payloadDigest,
       knownHeads: [
@@ -2585,9 +2487,8 @@ test("sync engine: serializes all mutating engine operations per account while i
       const bOutcome = await syncNow(ctxB, {
         ...emptySyncLedger(accountB),
         writer: WRITER,
-        datasetSalt: session.salt,
+
         includeCredentials: false,
-        policyAccepted: true,
       });
       expect(bOutcome.status).toBe("first_use_empty");
       events.push("accountB:done");
@@ -2617,7 +2518,7 @@ test("sync engine: serializes all mutating engine operations per account while i
     await clearSyncLedger(accountB).catch(() => {});
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle);
+
     await cleanup();
   }
 });

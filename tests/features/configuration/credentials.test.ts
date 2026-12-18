@@ -233,11 +233,7 @@ test("configuration credentials: collects opt-in provider, preset and Baidu pair
       ]),
     );
 
-    const decoded = await decodePayload(
-      encodePayload(snapshot, collected.value),
-      "encrypted",
-      registry,
-    );
+    const decoded = await decodePayload(encodePayload(snapshot, collected.value), registry);
     expect(decoded.ok).toBe(true);
     if (!decoded.ok) return;
     expect(decoded.value.credentials).toEqual(collected.value);

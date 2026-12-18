@@ -4,7 +4,6 @@ import { OAuthCallbackNative } from "langnext-native";
 import { Badge, type BadgeTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
-import { CredentialInput } from "../../components/ui/credential-input";
 import { AppDialog } from "../../components/ui/dialog";
 import { Icon, type IconName, type IconTone } from "../../components/ui/icon";
 import { InlineNotice } from "../../components/ui/inline-notice";
@@ -17,14 +16,6 @@ import {
 } from "../../framework/configuration-access";
 import { getIntegrationRegistry } from "../../framework/integrations";
 import {
-  closeSession,
-  createSyncSession,
-  openSync,
-  removeSyncKey,
-  unlockSyncSession,
-  type SyncSession,
-} from "../../platform/configuration-crypto";
-import {
   connectDrive,
   defaultDriveAuthDeps,
   disconnectDrive,
@@ -32,7 +23,7 @@ import {
   refreshDrive,
 } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
-import { decodeSyncHead, type SyncHeadSummary } from "../sync/head";
+import type { SyncHeadSummary } from "../sync/head";
 import {
   cancelSyncReplacement,
   confirmSyncReplacement,
@@ -310,12 +301,8 @@ function resolveStatusBadge(
       return { tone: "brand", label: t("settings.sync.status.checking") };
     case "create":
       return { tone: "neutral", label: t("settings.sync.status.noDataset") };
-    case "unlock":
-      return { tone: "warning", label: t("settings.sync.status.locked") };
     case "policy":
       return { tone: "warning", label: t("settings.sync.status.policyReview") };
-    case "mixed":
-      return { tone: "destructive", label: t("settings.sync.status.mixed") };
     case "invalid":
       return { tone: "destructive", label: t("settings.sync.status.invalid") };
     case "ready": {
@@ -352,38 +339,21 @@ type SyncStage =
   | "ledger_error"
   | "checking"
   | "create"
-  | "unlock"
   | "policy"
-  | "mixed"
   | "invalid"
   | "ready";
-
-interface ProvisionalSyncPolicy {
-  session: SyncSession;
-  salt: string;
-  includeCredentials: boolean;
-  firstFileId: string | null;
-  firstHeadText: string | null;
-  rememberRequested: boolean;
-  password: string;
-  existingLedger: SyncLedgerState | null;
-}
 
 export function SyncSection(props: { compact: boolean }) {
   const loading = signal(true);
   const account = signal<string | null>(null);
   const ledger = signal<SyncLedgerState | null>(null);
   const ledgerError = signal("");
-  const session = signal<SyncSession | null>(null);
-  const provisionalPolicy = signal<ProvisionalSyncPolicy | null>(null);
   const policyConsent = signal(false);
   const remote = signal<RemoteSyncDatasetInspection | null>(null);
   const result = signal<SyncNowResult | null>(null);
   const busy = signal(false);
   const error = signal("");
   const notice = signal("");
-  const password = signal("");
-  const remember = signal(false);
   const includeCredentials = signal(false);
   const disconnectOpen = signal(false);
   const revoke = signal(false);
@@ -403,8 +373,12 @@ export function SyncSection(props: { compact: boolean }) {
     try {
       const inspected = await inspectRemoteSyncDataset(
         driveProvider(accountValue, uiController.signal),
+        getIntegrationRegistry(),
       );
-      if (alive) remote.set(inspected);
+      if (alive) {
+        remote.set(inspected);
+        policyConsent.set(false);
+      }
     } catch (caught) {
       if (alive) remote.set({ status: "invalid", reason: errorCode(caught) });
     }
@@ -438,10 +412,6 @@ export function SyncSection(props: { compact: boolean }) {
     return () => {
       alive = false;
       uiController.abort();
-      const provisional = provisionalPolicy();
-      if (provisional !== null) {
-        void closeSession(provisional.session.handle).catch(() => {});
-      }
     };
   });
 
@@ -449,27 +419,22 @@ export function SyncSection(props: { compact: boolean }) {
     if (loading()) return "loading";
     if (account() === null) return "disconnected";
     if (ledgerError() !== "") return "ledger_error";
-    if (provisionalPolicy() !== null) return "policy";
-    if (ledger() !== null && session() !== null) return "ready";
-    if (ledger() !== null) return "unlock";
+    if (ledger() !== null) return "ready";
     const observation = remote();
     if (observation === null) return "checking";
     if (observation.status === "empty") return "create";
-    if (observation.status === "existing") return "unlock";
-    if (observation.status === "mixed_salts") return "mixed";
+    if (observation.status === "existing") return "policy";
     return "invalid";
   };
 
   const contextFor = (
     accountValue: string,
     ledgerValue: SyncLedgerState,
-    sessionValue: SyncSession,
   ): SyncEngineContext | null => {
     if (ledgerValue.writer === null) return null;
     return {
       account: accountValue,
       writer: ledgerValue.writer,
-      sessionHandle: sessionValue.handle,
       provider: driveProvider(accountValue, uiController.signal),
       registry: getIntegrationRegistry(),
       reader: { getItem: (key: string) => Storage.getItem(key) },
@@ -496,22 +461,18 @@ export function SyncSection(props: { compact: boolean }) {
         acknowledgeConfigurationReview(owner);
       }
       resumeAutomaticSync();
-      if (autoSync()) {
-        const activeSession = session();
-        if (activeSession !== null) void startAutomaticSync(activeSession);
-      }
+      if (autoSync()) void startAutomaticSync();
     }
   };
 
   const confirmPendingBeforeSync = async (
     accountValue: string,
     ledgerValue: SyncLedgerState,
-    sessionValue: SyncSession,
   ): Promise<SyncLedgerState | null> => {
     if (ledgerValue.pendingTransferId === null && ledgerValue.acknowledgedReceiptId == null) {
       return ledgerValue;
     }
-    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    const context = contextFor(accountValue, ledgerValue);
     if (context === null) return null;
     try {
       const confirmed = await confirmSyncReplacement(context, ledgerValue);
@@ -530,13 +491,11 @@ export function SyncSection(props: { compact: boolean }) {
   const approveCredentialPublish = async () => {
     const current = result();
     const ledgerValue = ledger();
-    const sessionValue = session();
     const accountValue = account();
     if (
       current === null ||
       current.status !== "credential_review_required" ||
       ledgerValue === null ||
-      sessionValue === null ||
       accountValue === null ||
       busy() ||
       !acceptReview()
@@ -546,14 +505,13 @@ export function SyncSection(props: { compact: boolean }) {
       }
       return;
     }
-    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    const context = contextFor(accountValue, ledgerValue);
     if (context === null) return;
     busy.set(true);
     error.set("");
     try {
       const approval: SyncCredentialApproval = {
         account: accountValue,
-        datasetSalt: ledgerValue.datasetSalt,
         includeCredentials: ledgerValue.includeCredentials,
         writer: context.writer,
         action: current.action,
@@ -603,20 +561,19 @@ export function SyncSection(props: { compact: boolean }) {
   const performSync = async () => {
     const accountValue = account();
     const ledgerValue = ledger();
-    const sessionValue = session();
-    if (accountValue === null || ledgerValue === null || sessionValue === null) return;
+    if (accountValue === null || ledgerValue === null) return;
     busy.set(true);
     error.set("");
     notice.set("");
     try {
       const freshLedger = (await loadSyncLedger(accountValue)) ?? ledgerValue;
       ledger.set(freshLedger);
-      const context = contextFor(accountValue, freshLedger, sessionValue);
+      const context = contextFor(accountValue, freshLedger);
       if (context === null) {
         error.set("writer_missing");
         return;
       }
-      const readyLedger = await confirmPendingBeforeSync(accountValue, freshLedger, sessionValue);
+      const readyLedger = await confirmPendingBeforeSync(accountValue, freshLedger);
       if (readyLedger === null) return;
       acceptOutcome(await syncNow(context, readyLedger));
     } catch (caught) {
@@ -653,13 +610,9 @@ export function SyncSection(props: { compact: boolean }) {
     if (busy()) return;
     const accountValue = account();
     const ledgerValue = ledger();
-    const sessionValue = session();
     if (
       checked &&
-      (accountValue === null ||
-        ledgerValue === null ||
-        sessionValue === null ||
-        ledgerValue.acceptedDigest === null)
+      (accountValue === null || ledgerValue === null || ledgerValue.acceptedDigest === null)
     ) {
       error.set("auto_sync_unavailable");
       return;
@@ -669,7 +622,7 @@ export function SyncSection(props: { compact: boolean }) {
     try {
       if (checked) {
         await saveAutomaticSyncPreference(Storage, accountValue!, true);
-        const started = await startAutomaticSync(sessionValue!);
+        const started = await startAutomaticSync();
         if (!started) {
           autoSync.set(false);
           await saveAutomaticSyncPreference(Storage, accountValue, false).catch(() => {});
@@ -720,194 +673,25 @@ export function SyncSection(props: { compact: boolean }) {
     }
   };
 
-  const unlockDataset = async () => {
-    const accountValue = account();
-    const current = ledger();
-    const observation = remote();
-    if (accountValue === null || busy()) return;
-    if (password().length === 0) {
-      error.set("password_required");
-      return;
-    }
-    const salt =
-      current?.datasetSalt ?? (observation?.status === "existing" ? observation.salt : null);
-    if (salt === null) {
-      error.set("missing_dataset");
-      return;
-    }
-    busy.set(true);
-    error.set("");
-    notice.set("");
-    try {
-      const typedPassword = password();
-      const needsPolicyAcceptance =
-        current === null || (current.acceptedDigest === null && current.policyAccepted !== true);
-      if (needsPolicyAcceptance) {
-        const provisionalSession = await unlockSyncSession({
-          salt,
-          password: typedPassword,
-          account: accountValue,
-        });
-        let keepSession = false;
-        try {
-          const provider = driveProvider(accountValue);
-          const entries = await provider.listFiles();
-          if (current === null && entries.length === 0) {
-            error.set("missing_dataset");
-            return;
-          }
-          let remotePolicy: boolean | null = null;
-          let firstFileId: string | null = null;
-          let firstHeadText: string | null = null;
-          for (const entry of entries) {
-            const headText =
-              observation?.status === "existing" &&
-              entry.id === observation.firstFileId &&
-              entry.version === observation.firstVersion
-                ? observation.firstHeadText
-                : new TextDecoder().decode(
-                    (await provider.readFile(entry.id, entry.version)).bytes,
-                  );
-            const plain = await openSync(
-              provisionalSession.handle,
-              accountValue,
-              entry.id,
-              headText,
-            );
-            const decoded = await decodeSyncHead(
-              new TextDecoder().decode(plain),
-              getIntegrationRegistry(),
-            );
-            if (remotePolicy === null) {
-              remotePolicy = decoded.includeCredentials;
-              firstFileId = entry.id;
-              firstHeadText = headText;
-            } else if (remotePolicy !== decoded.includeCredentials) {
-              error.set("policy_changed");
-              return;
-            }
-          }
-          if (
-            current !== null &&
-            remotePolicy !== null &&
-            remotePolicy !== current.includeCredentials
-          ) {
-            error.set("policy_changed");
-            return;
-          }
-          const acceptedPolicy = remotePolicy ?? current!.includeCredentials;
-          policyConsent.set(false);
-          provisionalPolicy.set({
-            session: provisionalSession,
-            salt: provisionalSession.salt,
-            includeCredentials: acceptedPolicy,
-            firstFileId,
-            firstHeadText,
-            rememberRequested: remember(),
-            password: typedPassword,
-            existingLedger: current,
-          });
-          password.set("");
-          keepSession = true;
-          return;
-        } finally {
-          if (!keepSession) {
-            await closeSession(provisionalSession.handle).catch(() => {});
-          }
-        }
-      }
-
-      const options: Parameters<typeof unlockSyncSession>[0] = {
-        salt,
-        password: typedPassword,
-        account: accountValue,
-      };
-      if (remember()) {
-        options.remember = true;
-        if (observation?.status === "existing") {
-          options.fileId = observation.firstFileId;
-          options.head = observation.firstHeadText;
-        }
-      }
-      const unlocked = await unlockSyncSession(options);
-      let nextLedger = current;
-      if (nextLedger.writer === null) {
-        nextLedger = { ...nextLedger, writer: crypto.randomUUID() };
-      }
-      await saveSyncLedger(accountValue, nextLedger);
-      password.set("");
-      session.set(unlocked);
-      ledger.set(nextLedger);
-      const context = contextFor(accountValue, nextLedger, unlocked);
-      if (context !== null) {
-        const readyLedger = await confirmPendingBeforeSync(accountValue, nextLedger, unlocked);
-        if (readyLedger !== null) acceptOutcome(await syncNow(context, readyLedger));
-      }
-    } catch (caught) {
-      error.set(errorCode(caught));
-    } finally {
-      busy.set(false);
-    }
-  };
-
-  const declinePolicy = async () => {
-    const currentPolicy = provisionalPolicy();
-    if (currentPolicy === null || busy()) return;
-    busy.set(true);
-    try {
-      await closeSession(currentPolicy.session.handle).catch(() => {});
-    } finally {
-      provisionalPolicy.set(null);
-      policyConsent.set(false);
-      password.set("");
-      busy.set(false);
-    }
-  };
-
   const acceptPolicy = async () => {
     const accountValue = account();
-    const currentPolicy = provisionalPolicy();
-    if (accountValue === null || currentPolicy === null || !policyConsent() || busy()) return;
+    const observation = remote();
+    if (accountValue === null || observation?.status !== "existing" || !policyConsent() || busy())
+      return;
     busy.set(true);
     error.set("");
     notice.set("");
     try {
-      let activeSession = currentPolicy.session;
-      if (
-        currentPolicy.rememberRequested &&
-        currentPolicy.firstFileId !== null &&
-        currentPolicy.firstHeadText !== null
-      ) {
-        const rememberedSession = await unlockSyncSession({
-          salt: currentPolicy.salt,
-          password: currentPolicy.password,
-          account: accountValue,
-          fileId: currentPolicy.firstFileId,
-          head: currentPolicy.firstHeadText,
-          remember: true,
-        });
-        await closeSession(activeSession.handle).catch(() => {});
-        activeSession = rememberedSession;
-      }
-      const base = currentPolicy.existingLedger ?? emptySyncLedger(accountValue);
       const nextLedger: SyncLedgerState = {
-        ...base,
-        writer: base.writer ?? crypto.randomUUID(),
-        datasetSalt: currentPolicy.salt,
-        includeCredentials: currentPolicy.includeCredentials,
-        policyAccepted: true,
+        ...emptySyncLedger(accountValue),
+        writer: crypto.randomUUID(),
+        includeCredentials: observation.includeCredentials,
       };
       await saveSyncLedger(accountValue, nextLedger);
-      provisionalPolicy.set(null);
       policyConsent.set(false);
-      password.set("");
-      session.set(activeSession);
       ledger.set(nextLedger);
-      const context = contextFor(accountValue, nextLedger, activeSession);
-      if (context !== null) {
-        const readyLedger = await confirmPendingBeforeSync(accountValue, nextLedger, activeSession);
-        if (readyLedger !== null) acceptOutcome(await syncNow(context, readyLedger));
-      }
+      const context = contextFor(accountValue, nextLedger);
+      if (context !== null) acceptOutcome(await syncNow(context, nextLedger));
     } catch (caught) {
       error.set(errorCode(caught));
     } finally {
@@ -918,30 +702,18 @@ export function SyncSection(props: { compact: boolean }) {
   const createDataset = async () => {
     const accountValue = account();
     if (accountValue === null || busy()) return;
-    if (password().length === 0) {
-      error.set("password_required");
-      return;
-    }
     busy.set(true);
     error.set("");
     notice.set("");
     try {
-      const created = await createSyncSession(password(), {
-        account: accountValue,
-        remember: remember(),
-      });
       const nextLedger: SyncLedgerState = {
         ...emptySyncLedger(accountValue),
         writer: crypto.randomUUID(),
-        datasetSalt: created.salt,
         includeCredentials: includeCredentials(),
-        policyAccepted: true,
       };
       await saveSyncLedger(accountValue, nextLedger);
-      password.set("");
-      session.set(created);
       ledger.set(nextLedger);
-      const context = contextFor(accountValue, nextLedger, created);
+      const context = contextFor(accountValue, nextLedger);
       if (context !== null) acceptOutcome(await syncNow(context, nextLedger));
     } catch (caught) {
       error.set(errorCode(caught));
@@ -953,9 +725,8 @@ export function SyncSection(props: { compact: boolean }) {
   const createFirstCopy = async () => {
     const accountValue = account();
     const ledgerValue = ledger();
-    const sessionValue = session();
-    if (accountValue === null || ledgerValue === null || sessionValue === null || busy()) return;
-    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    if (accountValue === null || ledgerValue === null || busy()) return;
+    const context = contextFor(accountValue, ledgerValue);
     if (context === null) return;
     busy.set(true);
     error.set("");
@@ -972,12 +743,10 @@ export function SyncSection(props: { compact: boolean }) {
   const chooseReviewed = async (chosenFileId: string) => {
     const accountValue = account();
     const ledgerValue = ledger();
-    const sessionValue = session();
     const current = result();
     if (
       accountValue === null ||
       ledgerValue === null ||
-      sessionValue === null ||
       current === null ||
       (current.status !== "review_required" && current.status !== "first_use_existing") ||
       busy()
@@ -987,7 +756,7 @@ export function SyncSection(props: { compact: boolean }) {
       error.set("consent_required");
       return;
     }
-    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    const context = contextFor(accountValue, ledgerValue);
     if (context === null) return;
     busy.set(true);
     error.set("");
@@ -1050,12 +819,10 @@ export function SyncSection(props: { compact: boolean }) {
   const chooseLocalConflict = async () => {
     const accountValue = account();
     const ledgerValue = ledger();
-    const sessionValue = session();
     const current = result();
     if (
       accountValue === null ||
       ledgerValue === null ||
-      sessionValue === null ||
       current === null ||
       current.status !== "review_required" ||
       current.decision.kind !== "conflict" ||
@@ -1066,7 +833,7 @@ export function SyncSection(props: { compact: boolean }) {
       error.set("consent_required");
       return;
     }
-    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    const context = contextFor(accountValue, ledgerValue);
     if (context === null) return;
     busy.set(true);
     error.set("");
@@ -1085,12 +852,10 @@ export function SyncSection(props: { compact: boolean }) {
   const publishLocal = async () => {
     const accountValue = account();
     const ledgerValue = ledger();
-    const sessionValue = session();
     const current = result();
     if (
       accountValue === null ||
       ledgerValue === null ||
-      sessionValue === null ||
       current === null ||
       current.status !== "first_use_existing" ||
       busy()
@@ -1100,7 +865,7 @@ export function SyncSection(props: { compact: boolean }) {
       error.set("consent_required");
       return;
     }
-    const context = contextFor(accountValue, ledgerValue, sessionValue);
+    const context = contextFor(accountValue, ledgerValue);
     if (context === null) return;
     busy.set(true);
     error.set("");
@@ -1147,25 +912,11 @@ export function SyncSection(props: { compact: boolean }) {
     } catch {
       // Proceed with disconnect cleanup when ledger cannot be read cleanly.
     }
-    const provisional = provisionalPolicy();
-    if (provisional !== null) {
-      await closeSession(provisional.session.handle).catch(() => {});
-      provisionalPolicy.set(null);
-      policyConsent.set(false);
-    }
-    const salt = currentLedger?.datasetSalt ?? null;
     try {
       await disconnectDrive(accountValue, { revoke: revoke() });
     } catch (caught) {
       error.set(errorCode(caught));
     } finally {
-      if (salt !== null) {
-        try {
-          await removeSyncKey(accountValue, salt);
-        } catch {
-          // The local grant is already removed; an orphaned remember slot grants no access.
-        }
-      }
       await clearAutomaticSyncPreference(Storage);
       await Storage.removeItem(SYNC_ACCOUNT_STORAGE_KEY).catch(() => {});
       autoSync.set(false);
@@ -1173,9 +924,10 @@ export function SyncSection(props: { compact: boolean }) {
       account.set(null);
       ledger.set(null);
       ledgerError.set("");
-      session.set(null);
       remote.set(null);
       result.set(null);
+      policyConsent.set(false);
+      includeCredentials.set(false);
       busy.set(false);
     }
   };
@@ -1183,8 +935,6 @@ export function SyncSection(props: { compact: boolean }) {
   const errorText = () => {
     const code = error();
     if (code === "") return "";
-    if (code === "password_required") return t("settings.sync.errors.passwordRequired");
-    if (code === "authentication_failed") return t("settings.sync.errors.authenticationFailed");
     if (code === "reconnect_required" || code === "invalid_grant") {
       return t("settings.sync.errors.reconnectRequired");
     }
@@ -1194,7 +944,6 @@ export function SyncSection(props: { compact: boolean }) {
     if (code === "pending_transfer") return t("settings.sync.errors.pendingTransfer");
     if (code === "auto_sync_unavailable") return t("settings.sync.errors.autoSyncUnavailable");
     if (code === "auto_sync_failed") return t("settings.sync.errors.autoSyncFailed");
-    if (code === "mixed_salts") return t("settings.sync.errors.mixedSalts");
     if (code === "policy_changed") return t("settings.sync.errors.policyChanged");
     return t("settings.sync.errors.failed");
   };
@@ -1330,13 +1079,11 @@ export function SyncSection(props: { compact: boolean }) {
   };
 
   const statusBadge = () => resolveStatusBadge(stage(), busy(), ledger(), result());
-  const isCreateStage = () => stage() === "create";
-  const setupSubmitLabel = () => {
-    if (isCreateStage()) {
-      return busy() ? t("settings.sync.creating") : t("settings.sync.create");
-    }
-    return busy() ? t("settings.sync.unlocking") : t("settings.sync.unlock");
+  const remoteIncludeCredentials = () => {
+    const observation = remote();
+    return observation?.status === "existing" ? observation.includeCredentials : false;
   };
+  const setupSubmitLabel = () => (busy() ? t("settings.sync.creating") : t("settings.sync.create"));
 
   return (
     <>
@@ -1400,16 +1147,6 @@ export function SyncSection(props: { compact: boolean }) {
           />
         </If>
 
-        <If when={stage() === "mixed"}>
-          <SyncCallout
-            tone="destructive"
-            icon="alert-circle"
-            role="alert"
-            bodyTestID="settings-sync-mixed"
-            body={t("settings.sync.mixedSalts")}
-          />
-        </If>
-
         <If when={stage() === "invalid"}>
           <SyncCallout
             tone="destructive"
@@ -1452,82 +1189,44 @@ export function SyncSection(props: { compact: boolean }) {
           />
         </If>
 
-        <If when={stage() === "create" || stage() === "unlock"}>
+        <If when={stage() === "create"}>
           <View class="gap-4">
             <SyncCallout
               tone="brand"
-              icon="mdi:shield-lock-outline"
-              title={t("settings.sync.e2eTitle")}
+              icon="mdi:shield-check-outline"
+              title={t("settings.sync.createTitle")}
+              titleTestID="settings-sync-setup-title"
               bodyTestID="settings-sync-setup-note"
-              body={isCreateStage() ? t("settings.sync.empty") : t("settings.sync.existing")}
+              body={t("settings.sync.empty")}
             />
 
-            <View class="gap-1.5">
-              <Text class="text-sm font-medium text-foreground">{t("settings.sync.password")}</Text>
-              <CredentialInput
-                testID="settings-sync-password"
-                leadingIcon="mdi:key-outline"
-                alwaysShowToggle={true}
-                value={password()}
-                placeholder={
-                  isCreateStage()
-                    ? t("settings.sync.passwordPlaceholderCreate")
-                    : t("settings.sync.passwordPlaceholderUnlock")
-                }
-                accessibilityLabel={t("settings.sync.password")}
-                onChange={(value: string) => {
-                  password.set(value);
-                  if (error() !== "") error.set("");
-                }}
-                onSubmit={() => void (isCreateStage() ? createDataset() : unlockDataset())}
-              />
-              <Text class="text-xs text-muted-foreground">
-                {isCreateStage()
-                  ? t("settings.sync.passwordNoteCreate")
-                  : t("settings.sync.passwordNoteUnlock")}
-              </Text>
-            </View>
-
             <View class="rounded-xl border border-border bg-card">
-              <View class="p-1">
+              <View class="gap-1.5 p-1">
                 <Switch
-                  testID="settings-sync-remember"
-                  label={t("settings.sync.remember")}
-                  description={t("settings.sync.rememberNote")}
-                  checked={remember()}
-                  onChange={(checked: boolean) => remember.set(checked)}
-                  class="rounded-lg px-3 py-2.5"
-                />
-              </View>
-              <If when={isCreateStage()}>
-                <View class="h-px bg-border" />
-                <View class="gap-1.5 p-1">
-                  <Switch
-                    testID="settings-sync-include-credentials"
-                    label={t("settings.sync.includeCredentials")}
-                    description={t("settings.sync.includeCredentialsDescription")}
-                    badge={
-                      <Badge
-                        pill
-                        tone="warning"
-                        icon="mdi:lock-outline"
-                        label={t("settings.sync.includeCredentialsFixedBadge")}
-                      />
-                    }
-                    checked={includeCredentials()}
-                    onChange={(checked: boolean) => includeCredentials.set(checked)}
-                    class="rounded-lg px-3 py-2.5"
-                  />
-                  <View class="px-3 pb-2.5">
-                    <SyncCallout
+                  testID="settings-sync-include-credentials"
+                  label={t("settings.sync.includeCredentials")}
+                  description={t("settings.sync.includeCredentialsDescription")}
+                  badge={
+                    <Badge
+                      pill
                       tone="warning"
                       icon="mdi:lock-outline"
-                      compact
-                      body={t("settings.sync.includeCredentialsNote")}
+                      label={t("settings.sync.includeCredentialsFixedBadge")}
                     />
-                  </View>
+                  }
+                  checked={includeCredentials()}
+                  onChange={(checked: boolean) => includeCredentials.set(checked)}
+                  class="rounded-lg px-3 py-2.5"
+                />
+                <View class="px-3 pb-2.5">
+                  <SyncCallout
+                    tone="warning"
+                    icon="mdi:lock-outline"
+                    compact
+                    body={t("settings.sync.includeCredentialsNote")}
+                  />
                 </View>
-              </If>
+              </View>
             </View>
 
             <SyncStatusMessages
@@ -1538,17 +1237,17 @@ export function SyncSection(props: { compact: boolean }) {
             />
 
             <SyncFooterBar
-              caption={t("settings.sync.footerEncryptionNote")}
+              caption={t("settings.sync.footerSyncNote")}
               actions={
                 <Button
                   testID="settings-sync-submit-setup"
                   variant="primary"
                   disabled={busy()}
                   accessibilityLabel={setupSubmitLabel()}
-                  onPress={() => void (isCreateStage() ? createDataset() : unlockDataset())}
+                  onPress={() => void createDataset()}
                 >
                   <Icon
-                    name={isCreateStage() ? "mdi:shield-check-outline" : "mdi:lock-open-outline"}
+                    name="mdi:shield-check-outline"
                     tone="primary-foreground"
                     class="size-4 shrink-0"
                   />
@@ -1577,9 +1276,9 @@ export function SyncSection(props: { compact: boolean }) {
                 testID="settings-sync-policy-status"
                 pill
                 dot
-                tone={provisionalPolicy()?.includeCredentials ? "warning" : "neutral"}
+                tone={remoteIncludeCredentials() ? "warning" : "neutral"}
                 label={
-                  provisionalPolicy()?.includeCredentials
+                  remoteIncludeCredentials()
                     ? t("settings.sync.credentialsIncluded")
                     : t("settings.sync.credentialsExcluded")
                 }
@@ -1587,12 +1286,10 @@ export function SyncSection(props: { compact: boolean }) {
             </View>
 
             <SyncCallout
-              tone={provisionalPolicy()?.includeCredentials ? "warning" : "brand"}
-              icon={
-                provisionalPolicy()?.includeCredentials ? "mdi:key-outline" : "mdi:lock-outline"
-              }
+              tone={remoteIncludeCredentials() ? "warning" : "brand"}
+              icon={remoteIncludeCredentials() ? "mdi:key-outline" : "mdi:lock-outline"}
               body={
-                provisionalPolicy()?.includeCredentials
+                remoteIncludeCredentials()
                   ? t("settings.sync.policyReviewIncluded")
                   : t("settings.sync.policyReviewExcluded")
               }
@@ -1617,22 +1314,13 @@ export function SyncSection(props: { compact: boolean }) {
 
             <SyncFooterBar
               actions={
-                <>
-                  <Button
-                    testID="settings-sync-policy-decline"
-                    variant="ghost"
-                    label={t("settings.sync.declinePolicy")}
-                    disabled={busy()}
-                    onPress={() => void declinePolicy()}
-                  />
-                  <Button
-                    testID="settings-sync-policy-accept"
-                    variant="primary"
-                    label={t("settings.sync.acceptPolicy")}
-                    disabled={busy() || !policyConsent()}
-                    onPress={() => void acceptPolicy()}
-                  />
-                </>
+                <Button
+                  testID="settings-sync-policy-accept"
+                  variant="primary"
+                  label={t("settings.sync.acceptPolicy")}
+                  disabled={busy() || !policyConsent()}
+                  onPress={() => void acceptPolicy()}
+                />
               }
             />
           </View>
@@ -1949,7 +1637,7 @@ export function SyncSection(props: { compact: boolean }) {
             />
 
             <SyncFooterBar
-              caption={t("settings.sync.footerEncryptionNote")}
+              caption={t("settings.sync.footerSyncNote")}
               actions={
                 <Button
                   testID="settings-sync-now"
@@ -1974,14 +1662,7 @@ export function SyncSection(props: { compact: boolean }) {
           </View>
         </If>
 
-        <If
-          when={
-            stage() !== "create" &&
-            stage() !== "unlock" &&
-            stage() !== "policy" &&
-            stage() !== "ready"
-          }
-        >
+        <If when={stage() !== "create" && stage() !== "policy" && stage() !== "ready"}>
           <SyncStatusMessages
             notice={noticeText()}
             error={errorText()}

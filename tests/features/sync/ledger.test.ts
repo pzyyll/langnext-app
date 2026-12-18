@@ -28,7 +28,6 @@ function state(account: string): SyncLedgerState {
     ...emptySyncLedger(account),
     writer: WRITER,
     ownedFileId: "owned-file-1",
-    datasetSalt: "dataset-salt-1",
     includeCredentials: true,
     acceptedClock: { [WRITER]: 4 },
     acceptedDigest: "digest-1",
@@ -180,25 +179,17 @@ test("sync ledger: validates acknowledgedReceiptId invariants and round-trips sa
   }
 });
 
-test("sync ledger: validates policyAccepted and credentialSummary invariants and round-trips safely", async () => {
+test("sync ledger: validates credentialSummary invariants and round-trips safely", async () => {
   await cleanup();
   try {
     const withPolicyAndSummary: SyncLedgerState = {
       ...state(ACCOUNT),
-      policyAccepted: true,
       credentialSummary: [
         { owner: "provider:ch-a", destination: "dest-hash-1", digest: "val-hash-1" },
       ],
     };
     await saveSyncLedger(ACCOUNT, withPolicyAndSummary);
     expect(await loadSyncLedger(ACCOUNT)).toEqual(withPolicyAndSummary);
-
-    await expect(
-      saveSyncLedger(ACCOUNT, {
-        ...withPolicyAndSummary,
-        policyAccepted: "yes" as unknown as boolean,
-      }),
-    ).rejects.toMatchObject({ code: "ledger_invalid" });
 
     await expect(
       saveSyncLedger(ACCOUNT, {

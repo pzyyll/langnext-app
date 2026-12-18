@@ -1,10 +1,9 @@
-import { effect, signal, Storage, Text, View, type InputRef } from "nsh";
+import { effect, signal, Storage, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { HistoryMergePreview, HistoryMergeResult, HistorySnapshot } from "langnext-native";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
 import { Checkbox } from "../../components/ui/checkbox";
-import { CredentialInput } from "../../components/ui/credential-input";
 import { AppDialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
 import { Switch } from "../../components/ui/switch";
@@ -73,7 +72,6 @@ function totalChanges(preview: ReplacementPreview): number {
 /** Backup data and cloud sync, grouped under one settings destination. */
 export function BackupSection(props: { compact: boolean }) {
   const dialog = signal<BackupDialog>(null);
-  const password = signal("");
   const busy = signal(false);
   const error = signal("");
   const notice = signal("");
@@ -89,7 +87,6 @@ export function BackupSection(props: { compact: boolean }) {
   const undoPreview = signal<UndoConfigurationPreview | null>(null);
   const undoAvailable = signal(false);
   const lastHistoryResult = signal<HistoryMergeResult | null>(null);
-  let passwordInput: InputRef | undefined;
   let alive = true;
 
   const refreshRecoveryState = async () => {
@@ -127,7 +124,6 @@ export function BackupSection(props: { compact: boolean }) {
 
   const resetDialog = () => {
     dialog.set(null);
-    password.set("");
     pending.set(null);
     pickedFile.set(null);
     credentialConsent.set(false);
@@ -154,11 +150,6 @@ export function BackupSection(props: { compact: boolean }) {
 
   const doExport = async () => {
     if (busy()) return;
-    if (password().length === 0) {
-      error.set("password_required");
-      passwordInput?.focus();
-      return;
-    }
     busy.set(true);
     error.set("");
     try {
@@ -167,7 +158,6 @@ export function BackupSection(props: { compact: boolean }) {
         registry: registry(),
         includeCredentials: includeCredentials(),
         includeHistory: includeHistory(),
-        password: password(),
         suggestedName: "langnext-backup",
       });
       resetDialog();
@@ -183,18 +173,12 @@ export function BackupSection(props: { compact: boolean }) {
     if (busy()) return;
     const source = sourceOverride ?? pickedFile();
     if (source === null) return;
-    if (source.encrypted && password().length === 0) {
-      error.set("password_required");
-      passwordInput?.focus();
-      return;
-    }
     busy.set(true);
     error.set("");
     try {
       const inspected = await inspectPickedConfigurationFile({
         source,
         registry: registry(),
-        password: source.encrypted ? password() : undefined,
       });
       const current = await readConfiguration(reader, registry());
       if (!current.ok) {
@@ -250,7 +234,6 @@ export function BackupSection(props: { compact: boolean }) {
     if (busy()) return;
     error.set("");
     actionError.set("");
-    password.set("");
     busy.set(true);
     let source: PickedConfigurationFile | null = null;
     try {
@@ -268,11 +251,7 @@ export function BackupSection(props: { compact: boolean }) {
     acceptConflicts.set(false);
     acceptDisplacement.set(false);
     notice.set("");
-    if (source.encrypted) {
-      setTimeout(() => passwordInput?.focus(), 0);
-    } else {
-      await prepareImport(source);
-    }
+    await prepareImport(source);
   };
 
   const hasCredentialChanges = (current: PendingImport | null = pending()) => {
@@ -433,11 +412,8 @@ export function BackupSection(props: { compact: boolean }) {
 
   const errorText = (code: string) => {
     if (code === "") return "";
-    if (code === "password_required") return t("settings.backup.error.passwordRequired");
-    if (code === "authentication_failed" || code === "invalid_password") {
-      return t("settings.backup.error.passwordIncorrect");
-    }
     if (code === "malformed") return t("settings.backup.error.malformed");
+    if (code === "unsupported") return t("settings.backup.error.unsupported");
     if (code === "stale_preview") return t("settings.backup.error.stalePreview");
     if (code === "conflict_consent_required") return t("settings.backup.error.conflictConsent");
     if (code === "displacement_consent_required")
@@ -674,29 +650,6 @@ export function BackupSection(props: { compact: boolean }) {
             </View>
           </If>
 
-          <View class="gap-1.5">
-            <Text class="text-sm font-medium text-foreground">
-              {t("settings.backup.exportPassword")}
-            </Text>
-            <CredentialInput
-              testID="settings-backup-export-password"
-              ref={(node) => {
-                passwordInput = node;
-              }}
-              value={password()}
-              placeholder={t("settings.backup.passwordPlaceholder")}
-              accessibilityLabel={t("settings.backup.exportPassword")}
-              onChange={(value) => {
-                password.set(value);
-                if (error().length > 0) error.set("");
-              }}
-              onSubmit={() => void doExport()}
-            />
-            <Text class="text-xs text-muted-foreground">
-              {t("settings.backup.exportPasswordHint")}
-            </Text>
-          </View>
-
           <If when={error().length > 0}>
             <Text
               testID="settings-backup-export-error"
@@ -770,9 +723,7 @@ export function BackupSection(props: { compact: boolean }) {
                   {selectedFile()!.name}
                 </Text>
                 <Text class="text-xs text-muted-foreground">
-                  {selectedFile()!.encrypted
-                    ? t("settings.backup.encryptedBackup")
-                    : t("settings.backup.plainBackup")}
+                  {t("settings.backup.plainBackup")}
                 </Text>
               </View>
               <Button
@@ -788,30 +739,6 @@ export function BackupSection(props: { compact: boolean }) {
 
           <If when={selectedFile() !== null && pendingImport() === null}>
             <View class="gap-4">
-              <If when={selectedFile()!.encrypted}>
-                <View class="gap-1.5">
-                  <Text class="text-sm font-medium text-foreground">
-                    {t("settings.backup.importPassword")}
-                  </Text>
-                  <CredentialInput
-                    testID="settings-backup-import-password"
-                    ref={(node) => {
-                      passwordInput = node;
-                    }}
-                    value={password()}
-                    placeholder={t("settings.backup.passwordPlaceholder")}
-                    accessibilityLabel={t("settings.backup.importPassword")}
-                    onChange={(value) => {
-                      password.set(value);
-                      if (error().length > 0) error.set("");
-                    }}
-                    onSubmit={() => void prepareImport()}
-                  />
-                  <Text class="text-xs text-muted-foreground">
-                    {t("settings.backup.importPasswordHint")}
-                  </Text>
-                </View>
-              </If>
               <View class="flex-row gap-2">
                 <Button
                   testID="settings-backup-import-preview"

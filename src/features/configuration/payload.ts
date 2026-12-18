@@ -50,15 +50,12 @@ import { parsePortableCredentials, type PortableCredential } from "./credentials
 import { QUICK_HISTORY_MAX_BYTES } from "../quick-translate/history";
 import { validateQuickHistorySnapshots } from "../quick-translate/history-transfer";
 
-/** Which container holds the configuration object. The container is chosen by the command. */
-export type ConfigurationPayloadMode = "plain" | "encrypted";
-
-/** The authenticated or plaintext value inside one configuration document. */
+/** The validated value inside one plain configuration or backup document. */
 export interface ConfigurationPayload {
   configuration: ConfigurationV1;
-  /** Present only in an explicitly encrypted document. Validated by the credential seam. */
+  /** Present when the backup included credentials. Validated by the credential seam. */
   credentials?: PortableCredential[];
-  /** Complete retained Quick Translate history, present only in an encrypted backup. */
+  /** Complete retained Quick Translate history, present when the backup included history. */
   history?: HistorySnapshot[];
 }
 
@@ -370,10 +367,9 @@ export function encodePayload(
   return `${JSON.stringify(payload, null, 2)}\n`;
 }
 
-/** Decodes strict JSON text for the container selected by the caller. */
+/** Decodes strict JSON text for a backup or the matching sync head payload. */
 export async function decodePayload(
   text: string,
-  mode: ConfigurationPayloadMode,
   registry: IntegrationRegistry,
   options: { allowHistory?: boolean } = {},
 ): Promise<ConfigurationPayloadResult> {
@@ -397,13 +393,9 @@ export async function decodePayload(
       typeof parsed.version === "number" ? "unsupported_version" : "malformed",
     );
   }
-  const encrypted = mode === "encrypted";
   const hasCredentials = Object.prototype.hasOwnProperty.call(parsed, "credentials");
   const hasHistory = Object.prototype.hasOwnProperty.call(parsed, "history");
-  if (!encrypted && hasCredentials) {
-    return configurationFailure("snapshot", "malformed");
-  }
-  if (hasHistory && (!encrypted || options.allowHistory !== true)) {
+  if (hasHistory && options.allowHistory !== true) {
     return configurationFailure("snapshot", "malformed");
   }
   const allowedKeys = ["configuration", "format", "version"];

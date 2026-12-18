@@ -3,12 +3,7 @@ import { Storage } from "nsh";
 import { ConfigurationJournalNative, SyncLedgerNative } from "langnext-native";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
-import {
-  closeSession,
-  createSyncSession,
-  removeRecovery,
-  sealSync,
-} from "../../../src/platform/configuration-crypto";
+import { removeRecovery } from "../../../src/platform/configuration-crypto";
 import {
   readConfiguration,
   type ConfigurationV1,
@@ -251,7 +246,7 @@ test("replacement application: an unacknowledged committed sync receipt blocks l
   const account = `repl-sync-receipt-${crypto.randomUUID()}`;
   const writer = crypto.randomUUID();
   const remoteWriter = crypto.randomUUID();
-  const session = await createSyncSession("sync-receipt-test-password");
+
   await clearSyncLedger(account);
   await Storage.clear();
   try {
@@ -270,10 +265,7 @@ test("replacement application: an unacknowledged committed sync receipt blocks l
       includeCredentials: false,
       payload: { configuration: remoteConfig },
     };
-    const sealedRemote = await sealSync(
-      session.handle,
-      account,
-      "remote-file-1",
+    const sealedRemote = new TextDecoder().decode(
       new TextEncoder().encode(encodeSyncHead(remoteHead)),
     );
     const files = new Map<string, { version: string; bytes: Uint8Array }>([
@@ -305,7 +297,7 @@ test("replacement application: an unacknowledged committed sync receipt blocks l
     const baselineLedger: SyncLedgerState = {
       ...emptySyncLedger(account),
       writer,
-      datasetSalt: session.salt,
+
       includeCredentials: false,
       acceptedClock: { [writer]: 1 },
       acceptedDigest: baseDigest,
@@ -314,7 +306,7 @@ test("replacement application: an unacknowledged committed sync receipt blocks l
     const ctx: SyncEngineContext = {
       account,
       writer,
-      sessionHandle: session.handle,
+
       provider,
       registry,
       reader,
@@ -377,7 +369,6 @@ test("replacement application: an unacknowledged committed sync receipt blocks l
     expect(saved?.acceptedClock).toEqual({ [writer]: 1 });
     expect(saved?.acceptedDigest).toBe(baseDigest);
   } finally {
-    await closeSession(session.handle);
     await clearSyncLedger(account);
     await cleanupJournal();
     await Storage.clear();

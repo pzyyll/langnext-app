@@ -1,7 +1,7 @@
 import { Storage } from "nsh";
 import { expect, open, test } from "nsh/test";
 import { ConfigurationJournalNative, type HistorySnapshot } from "langnext-native";
-import { removeRecovery, sealFile } from "../../../src/platform/configuration-crypto";
+import { removeRecovery } from "../../../src/platform/configuration-crypto";
 import { asConfigurationBytes } from "../../../src/platform/configuration-files";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
@@ -21,7 +21,6 @@ import { OCR_CHANNELS_STORAGE_KEY, ocrChannels } from "../../../src/features/ocr
 
 const APP_ENTRY = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
-const PASSWORD = "ui-test-password";
 const encoder = new TextEncoder();
 
 initializeIntegrations();
@@ -45,11 +44,11 @@ async function defaultConfiguration() {
   return defaults.value;
 }
 
-async function encryptedBytes(payload: string, password = PASSWORD): Promise<Uint8Array> {
-  return encoder.encode(await sealFile("file", password, encoder.encode(payload)));
+function backupBytes(payload: string): Uint8Array {
+  return encoder.encode(payload);
 }
 
-test("settings backup: consolidates navigation, shows cloud sync, and exports a scoped encrypted backup", async () => {
+test("settings backup: consolidates navigation, shows cloud sync, and exports a scoped JSON backup", async () => {
   await cleanupJournal();
   const saved: { kind: string; name: string; bytes: Uint8Array }[] = [];
   const history: HistorySnapshot = {
@@ -105,22 +104,18 @@ test("settings backup: consolidates navigation, shows cloud sync, and exports a 
     await app.press("id:settings-backup-include-credentials");
     await app.press("id:settings-backup-include-history");
     await app.press("id:settings-backup-export");
-    await app.waitFor("id:settings-backup-export-password");
+    await app.waitFor("id:settings-backup-export-dialog");
     const summary = app.texts().join(" ");
     expect(summary).toContain("API keys and credentials");
     expect(summary).toContain("Quick Translate history (all)");
     expect(app.shows("id:settings-backup-export-credentials-warning")).toBe(true);
 
     await app.press("id:settings-backup-export-confirm");
-    await app.waitFor("id:settings-backup-export-error");
-    expect(app.texts().join(" ")).toContain("Enter a password first.");
-    await app.type("id:settings-backup-export-password", PASSWORD);
-    await app.press("id:settings-backup-export-confirm");
     await app.waitFor("id:settings-backup-notice");
     expect(app.texts().join(" ")).toContain("Configuration backup exported.");
     expect(saved).toHaveLength(1);
-    expect(saved[0]!.kind).toBe("langnext");
-    expect(saved[0]!.name).toBe("langnext-backup.langnext");
+    expect(saved[0]!.kind).toBe("json");
+    expect(saved[0]!.name).toBe("langnext-backup.json");
     expect(asConfigurationBytes(saved[0]!.bytes)?.byteLength).toBeGreaterThan(100);
   } finally {
     await cleanupJournal();
@@ -187,12 +182,12 @@ test("settings backup: credential changes require separate consent and never dis
     enabled: true,
   });
   const credentials = [{ kind: "provider" as const, id: "ch-local", key: "sk-ui-secret" }];
-  const bytes = await encryptedBytes(encodePayload(next, credentials));
+  const bytes = backupBytes(encodePayload(next, credentials));
   const modules = {
     "langnext-native": {
       "ConfigurationFilesNative.pickConfigurationFile": () => ({
         status: "read",
-        name: "config.langnext",
+        name: "config.json",
         bytes,
       }),
     },
@@ -210,9 +205,7 @@ test("settings backup: credential changes require separate consent and never dis
     await app.press("id:settings-backup-include-credentials");
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
-    await app.waitFor("id:settings-backup-import-password");
-    await app.type("id:settings-backup-import-password", PASSWORD);
-    await app.press("id:settings-backup-import-preview");
+
     await app.waitFor("id:settings-backup-import-preview-counts");
     expect(app.shows("id:settings-backup-import-credential-counts")).toBe(true);
     expect(app.texts().join(" ")).not.toContain("sk-ui-secret");
@@ -240,12 +233,12 @@ test("settings backup: a setting edited after staging makes restart show review 
     ReturnType<typeof defaultConfiguration>
   >;
   next.general.language = "zh-CN";
-  const bytes = await encryptedBytes(encodePayload(next));
+  const bytes = backupBytes(encodePayload(next));
   const modules = {
     "langnext-native": {
       "ConfigurationFilesNative.pickConfigurationFile": () => ({
         status: "read",
-        name: "config.langnext",
+        name: "config.json",
         bytes,
       }),
     },
@@ -262,9 +255,7 @@ test("settings backup: a setting edited after staging makes restart show review 
     await app.waitFor("id:settings-backup-import");
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
-    await app.waitFor("id:settings-backup-import-password");
-    await app.type("id:settings-backup-import-password", PASSWORD);
-    await app.press("id:settings-backup-import-preview");
+
     await app.waitFor("id:settings-backup-import-preview-counts");
     await app.press("id:settings-backup-import-confirm");
     await app.waitFor("id:settings-backup-pending");
@@ -317,12 +308,12 @@ test("settings backup: staged import applies once on relaunch", async () => {
     ReturnType<typeof defaultConfiguration>
   >;
   next.general.language = "zh-CN";
-  const bytes = await encryptedBytes(encodePayload(next));
+  const bytes = backupBytes(encodePayload(next));
   const modules = {
     "langnext-native": {
       "ConfigurationFilesNative.pickConfigurationFile": () => ({
         status: "read",
-        name: "config.langnext",
+        name: "config.json",
         bytes,
       }),
     },
@@ -339,9 +330,7 @@ test("settings backup: staged import applies once on relaunch", async () => {
     await app.waitFor("id:settings-backup-import");
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
-    await app.waitFor("id:settings-backup-import-password");
-    await app.type("id:settings-backup-import-password", PASSWORD);
-    await app.press("id:settings-backup-import-preview");
+
     await app.waitFor("id:settings-backup-import-preview-counts");
     await app.press("id:settings-backup-import-confirm");
     await app.waitFor("id:settings-backup-pending");
@@ -365,12 +354,12 @@ test("settings backup: pending prepared import can be cancelled before restart",
     ReturnType<typeof defaultConfiguration>
   >;
   next.general.language = "zh-CN";
-  const bytes = await encryptedBytes(encodePayload(next));
+  const bytes = backupBytes(encodePayload(next));
   const modules = {
     "langnext-native": {
       "ConfigurationFilesNative.pickConfigurationFile": () => ({
         status: "read",
-        name: "config.langnext",
+        name: "config.json",
         bytes,
       }),
     },
@@ -387,9 +376,7 @@ test("settings backup: pending prepared import can be cancelled before restart",
     await app.waitFor("id:settings-backup-import");
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
-    await app.waitFor("id:settings-backup-import-password");
-    await app.type("id:settings-backup-import-password", PASSWORD);
-    await app.press("id:settings-backup-import-preview");
+
     await app.waitFor("id:settings-backup-import-preview-counts");
     await app.press("id:settings-backup-import-confirm");
     await app.waitFor("id:settings-backup-pending");
@@ -406,7 +393,7 @@ test("settings backup: pending prepared import can be cancelled before restart",
 test("settings backup: cancel leaves the journal untouched and a second attempt confirms a staged replacement", async () => {
   await cleanupJournal();
   const defaults = await defaultConfiguration();
-  const bytes = await encryptedBytes(encodePayload(defaults));
+  const bytes = backupBytes(encodePayload(defaults));
   let picks = 0;
   const app = await open(APP_ENTRY, {
     ...viewport,
@@ -415,7 +402,7 @@ test("settings backup: cancel leaves the journal untouched and a second attempt 
       "langnext-native": {
         "ConfigurationFilesNative.pickConfigurationFile": () => {
           picks += 1;
-          return { status: "read", name: "config.langnext", bytes };
+          return { status: "read", name: "config.json", bytes };
         },
       },
     },
@@ -428,9 +415,7 @@ test("settings backup: cancel leaves the journal untouched and a second attempt 
 
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
-    await app.waitFor("id:settings-backup-import-password");
-    await app.type("id:settings-backup-import-password", PASSWORD);
-    await app.press("id:settings-backup-import-preview");
+
     await app.waitFor("id:settings-backup-import-preview-counts");
     expect(picks).toBe(1);
     expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
@@ -440,9 +425,7 @@ test("settings backup: cancel leaves the journal untouched and a second attempt 
 
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
-    await app.waitFor("id:settings-backup-import-password");
-    await app.type("id:settings-backup-import-password", PASSWORD);
-    await app.press("id:settings-backup-import-preview");
+
     await app.waitFor("id:settings-backup-import-preview-counts");
     expect(picks).toBe(2);
     expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
@@ -628,7 +611,7 @@ test("settings backup: credential previews match no-op, [] clear, explicit repla
   expect(current.ok).toBe(true);
   if (!current.ok) return;
 
-  const noOpEncryptedBytes = await encryptedBytes(
+  const noOpEncryptedBytes = backupBytes(
     encodePayload(current.value, [
       { kind: "provider", id: "ch-keep", key: "sk-keep-secret" },
       { kind: "provider", id: "ch-rotate", key: "sk-rotate-old" },
@@ -641,14 +624,14 @@ test("settings backup: credential previews match no-op, [] clear, explicit repla
       },
     ]),
   );
-  const emptyListBytes = await encryptedBytes(encodePayload(current.value, []));
+  const emptyListBytes = backupBytes(encodePayload(current.value, []));
 
   const nextReplaced = JSON.parse(JSON.stringify(current.value)) as typeof current.value;
   nextReplaced.presets.items[0]!.engine = {
     kind: "deeplx",
     endpointUrl: "https://dlx2.example.test/translate",
   };
-  const replacementEncryptedBytes = await encryptedBytes(
+  const replacementEncryptedBytes = backupBytes(
     encodePayload(nextReplaced, [
       { kind: "provider", id: "ch-keep", key: "sk-keep-secret" },
       { kind: "preset", id: "p-dlx", engine: "deeplx", value: "dlx-new-token" },
@@ -661,7 +644,7 @@ test("settings backup: credential previews match no-op, [] clear, explicit repla
     ]),
   );
 
-  let pickedName = "noop.langnext";
+  let pickedName = "noop.json";
   let pickedBytes = noOpEncryptedBytes;
   const modules = {
     "langnext-native": {
@@ -682,9 +665,7 @@ test("settings backup: credential previews match no-op, [] clear, explicit repla
 
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
-    await app.waitFor("id:settings-backup-import-password");
-    await app.type("id:settings-backup-import-password", PASSWORD);
-    await app.press("id:settings-backup-import-preview");
+
     await app.waitFor("id:settings-backup-import-preview-counts");
     expect(app.shows("id:settings-backup-import-credential-counts")).toBe(false);
     expect(app.shows("id:settings-backup-import-credential-consent")).toBe(false);
@@ -693,13 +674,11 @@ test("settings backup: credential previews match no-op, [] clear, explicit repla
     await app.press("id:settings-backup-cancel-pending");
     await app.waitUntil(() => !app.shows("id:settings-backup-pending"));
 
-    pickedName = "clear.langnext";
+    pickedName = "clear.json";
     pickedBytes = emptyListBytes;
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
-    await app.waitFor("id:settings-backup-import-password");
-    await app.type("id:settings-backup-import-password", PASSWORD);
-    await app.press("id:settings-backup-import-preview");
+
     await app.waitFor("id:settings-backup-import-preview-counts");
     expect(app.shows("id:settings-backup-import-credential-counts")).toBe(true);
     expect(app.texts().join(" ")).toContain("4 removals, 0 missing");
@@ -707,13 +686,11 @@ test("settings backup: credential previews match no-op, [] clear, explicit repla
     await app.press("role:button[Cancel]");
     await app.waitUntil(() => !app.shows("id:settings-backup-import-preview-counts"));
 
-    pickedName = "replace.langnext";
+    pickedName = "replace.json";
     pickedBytes = replacementEncryptedBytes;
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
-    await app.waitFor("id:settings-backup-import-password");
-    await app.type("id:settings-backup-import-password", PASSWORD);
-    await app.press("id:settings-backup-import-preview");
+
     await app.waitFor("id:settings-backup-import-preview-counts");
     expect(app.texts().join(" ")).toContain("1 replacements, 1 removals, 0 missing");
     expect(app.texts().join(" ")).toContain("DeepLX Preset");
@@ -774,14 +751,14 @@ test("settings backup: imports all packaged history together with a staged confi
       },
     ],
   };
-  const bytes = await encryptedBytes(encodePayload(next, undefined, [action]));
+  const bytes = backupBytes(encodePayload(next, undefined, [action]));
   let applied: HistorySnapshot[] = [];
   let appliedDigest = "";
   const modules = {
     "langnext-native": {
       "ConfigurationFilesNative.pickConfigurationFile": () => ({
         status: "read",
-        name: "langnext-backup.langnext",
+        name: "langnext-backup.json",
         bytes,
       }),
       "TranslationHistoryNative.previewHistoryMerge": (actions: HistorySnapshot[]) => ({
@@ -824,9 +801,7 @@ test("settings backup: imports all packaged history together with a staged confi
     await app.press("id:settings-backup-include-history");
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
-    await app.waitFor("id:settings-backup-import-password");
-    await app.type("id:settings-backup-import-password", PASSWORD);
-    await app.press("id:settings-backup-import-preview");
+
     await app.waitFor("id:settings-backup-import-preview-counts");
     expect(app.texts().join(" ")).toContain("Quick Translate history (all)");
     expect(app.shows("id:settings-backup-import-history-counts")).toBe(true);

@@ -54,13 +54,7 @@ import {
   type SyncWriteResult,
 } from "../../../src/features/sync/provider";
 import { GOOGLE_DRIVE_SCOPE } from "../../../src/integrations/sync/google-drive/auth";
-import {
-  closeSession,
-  createSyncSession,
-  removeRecovery,
-  removeSyncKey,
-  sealSync,
-} from "../../../src/platform/configuration-crypto";
+import { removeRecovery } from "../../../src/platform/configuration-crypto";
 
 initializeIntegrations();
 
@@ -96,7 +90,6 @@ test("automatic sync: unexplained startup diff against accepted baseline pauses 
   expect(cfgBase.ok).toBe(true);
   if (!cfgBase.ok) return;
 
-  const session = await createSyncSession("auto-pass-1", { account, remember: true });
   const head: SyncHead = {
     version: 1,
     writer,
@@ -105,12 +98,7 @@ test("automatic sync: unexplained startup diff against accepted baseline pauses 
     payload: { configuration: cfgBase.value },
   };
   const headSummary = summarizeSyncHead("owned-file-1", head);
-  const sealed = await sealSync(
-    session.handle,
-    account,
-    "owned-file-1",
-    new TextEncoder().encode(encodeSyncHead(head)),
-  );
+  const sealed = new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head)));
   const files = new Map<string, { version: string; bytes: string }>([
     ["owned-file-1", { version: "1", bytes: sealed }],
   ]);
@@ -129,9 +117,9 @@ test("automatic sync: unexplained startup diff against accepted baseline pauses 
     ...emptySyncLedger(account),
     writer,
     ownedFileId: "owned-file-1",
-    datasetSalt: session.salt,
+
     includeCredentials: false,
-    policyAccepted: true,
+
     acceptedClock: { [writer]: 1 },
     acceptedDigest: headSummary.payloadDigest,
     knownHeads: [{ ...headSummary, version: "1" }],
@@ -214,9 +202,8 @@ test("automatic sync: unexplained startup diff against accepted baseline pauses 
     expect((await loadSyncLedger(account))?.acceptedClock).toEqual({ [writer]: 1 });
   } finally {
     await cleanupJournal();
-    await closeSession(session.handle).catch(() => {});
+
     await clearSyncLedger(account);
-    await removeSyncKey(account, session.salt);
   }
 });
 
@@ -280,7 +267,7 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
   await Storage.clear();
   const account = `auto-guard-${crypto.randomUUID()}`;
   const writer = crypto.randomUUID();
-  const session = await createSyncSession("auto-guard-pass");
+
   const provider = new MemoryAutoProvider(account);
   const registry = getIntegrationRegistry();
   const reader = { getItem: (key: string) => Storage.getItem(key) };
@@ -311,12 +298,7 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
     provider.files.set("owned-auto-1", {
       version: "1",
       bytes: new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          account,
-          "owned-auto-1",
-          new TextEncoder().encode(encodeSyncHead(head1)),
-        ),
+        new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head1))),
       ),
     });
 
@@ -325,9 +307,9 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
       ...emptySyncLedger(account),
       writer,
       ownedFileId: "owned-auto-1",
-      datasetSalt: session.salt,
+
       includeCredentials: false,
-      policyAccepted: true,
+
       acceptedClock: { [writer]: 1 },
       acceptedDigest: head1Summary.payloadDigest,
       knownHeads: [{ ...head1Summary, version: "1" }],
@@ -335,7 +317,7 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
     });
 
     let fakeNow = 100_000;
-    const started = await startAutomaticSync(session, {
+    const started = await startAutomaticSync({
       debounceMs: 10,
       foregroundMinMs: 10,
       providerFactory: () => provider,
@@ -362,7 +344,7 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
       {
         account,
         writer,
-        sessionHandle: session.handle,
+
         provider,
         registry,
         reader,
@@ -399,7 +381,7 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
       {
         account,
         writer,
-        sessionHandle: session.handle,
+
         provider,
         registry,
         reader,
@@ -408,7 +390,7 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
       (await loadSyncLedger(account))!,
     );
     expect(manualAfterFail.status).toBe("published");
-    await startAutomaticSync(session, {
+    await startAutomaticSync({
       debounceMs: 10,
       foregroundMinMs: 10,
       providerFactory: () => provider,
@@ -448,7 +430,7 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
       {
         account,
         writer,
-        sessionHandle: session.handle,
+
         provider,
         registry,
         reader,
@@ -460,7 +442,7 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
     const writesAfterImportManual = provider.writes;
     expect(writesAfterImportManual).toBe(writesClean + 1);
 
-    await startAutomaticSync(session, {
+    await startAutomaticSync({
       debounceMs: 10,
       foregroundMinMs: 10,
       providerFactory: () => provider,
@@ -488,7 +470,7 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
     acknowledgeConfigurationReview("models");
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle).catch(() => {});
+
     await clearSyncLedger(account);
   }
 });
@@ -499,7 +481,7 @@ test("automatic sync: key-only edits make zero requests when keys are off and pa
   await Storage.clear();
   const account = `auto-keys-${crypto.randomUUID()}`;
   const writer = crypto.randomUUID();
-  const session = await createSyncSession("auto-keys-pass");
+
   const provider = new MemoryAutoProvider(account);
   const registry = getIntegrationRegistry();
   const reader = { getItem: (key: string) => Storage.getItem(key) };
@@ -592,12 +574,7 @@ test("automatic sync: key-only edits make zero requests when keys are off and pa
     provider.files.set("owned-off", {
       version: "1",
       bytes: new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          account,
-          "owned-off",
-          new TextEncoder().encode(encodeSyncHead(offHead)),
-        ),
+        new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(offHead))),
       ),
     });
     await Storage.setItem(SYNC_ACCOUNT_STORAGE_KEY, account);
@@ -608,16 +585,16 @@ test("automatic sync: key-only edits make zero requests when keys are off and pa
       ...emptySyncLedger(account),
       writer,
       ownedFileId: "owned-off",
-      datasetSalt: session.salt,
+
       includeCredentials: false,
-      policyAccepted: true,
+
       acceptedClock: { [writer]: 1 },
       acceptedDigest: offSummary.payloadDigest,
       knownHeads: [{ ...offSummary, version: "1" }],
       lastConfirmedAt: 1700000000000,
     });
 
-    await startAutomaticSync(session, {
+    await startAutomaticSync({
       debounceMs: 10,
       providerFactory: () => provider,
       refresh: async () => {},
@@ -655,12 +632,7 @@ test("automatic sync: key-only edits make zero requests when keys are off and pa
     provider.files.set("owned-on", {
       version: "1",
       bytes: new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          account,
-          "owned-on",
-          new TextEncoder().encode(encodeSyncHead(onHead)),
-        ),
+        new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(onHead))),
       ),
     });
     await clearSyncLedger(account);
@@ -668,9 +640,9 @@ test("automatic sync: key-only edits make zero requests when keys are off and pa
       ...emptySyncLedger(account),
       writer,
       ownedFileId: "owned-on",
-      datasetSalt: session.salt,
+
       includeCredentials: true,
-      policyAccepted: true,
+
       acceptedClock: { [writer]: 1 },
       acceptedDigest: onSummary.payloadDigest,
       knownHeads: [{ ...onSummary, version: "1" }],
@@ -678,7 +650,7 @@ test("automatic sync: key-only edits make zero requests when keys are off and pa
       credentialSummary: await buildCredentialSummary(baseCfg.value, onCreds),
     });
 
-    await startAutomaticSync(session, {
+    await startAutomaticSync({
       debounceMs: 10,
       foregroundMinMs: 10,
       providerFactory: () => provider,
@@ -711,7 +683,7 @@ test("automatic sync: key-only edits make zero requests when keys are off and pa
     stopAutomaticSync();
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle).catch(() => {});
+
     await clearSyncLedger(account);
   }
 });
@@ -723,7 +695,7 @@ test("automatic sync: account-scoped gating, in-flight cancellation preserving u
   const account = `auto-life-${crypto.randomUUID()}`;
   const otherAccount = `auto-other-${crypto.randomUUID()}`;
   const writer = crypto.randomUUID();
-  const session = await createSyncSession("auto-life-pass");
+
   const provider = new MemoryAutoProvider(account);
   const registry = getIntegrationRegistry();
   const reader = { getItem: (key: string) => Storage.getItem(key) };
@@ -754,12 +726,7 @@ test("automatic sync: account-scoped gating, in-flight cancellation preserving u
     provider.files.set("owned-life", {
       version: "1",
       bytes: new TextEncoder().encode(
-        await sealSync(
-          session.handle,
-          account,
-          "owned-life",
-          new TextEncoder().encode(encodeSyncHead(head1)),
-        ),
+        new TextDecoder().decode(new TextEncoder().encode(encodeSyncHead(head1))),
       ),
     });
 
@@ -768,9 +735,9 @@ test("automatic sync: account-scoped gating, in-flight cancellation preserving u
       ...emptySyncLedger(account),
       writer,
       ownedFileId: "owned-life",
-      datasetSalt: session.salt,
+
       includeCredentials: false,
-      policyAccepted: true,
+
       acceptedClock: { [writer]: 1 },
       acceptedDigest: head1Summary.payloadDigest,
       knownHeads: [{ ...head1Summary, version: "1" }],
@@ -779,7 +746,7 @@ test("automatic sync: account-scoped gating, in-flight cancellation preserving u
 
     // 1. Account mismatch in auto-sync binding refuses to start.
     expect(
-      await startAutomaticSync(session, {
+      await startAutomaticSync({
         debounceMs: 10,
         providerFactory: () => provider,
         refresh: async () => {},
@@ -795,7 +762,7 @@ test("automatic sync: account-scoped gating, in-flight cancellation preserving u
     const refreshGate = new Promise<void>((resolve) => {
       releaseRefresh = resolve;
     });
-    const pendingStart = startAutomaticSync(session, {
+    const pendingStart = startAutomaticSync({
       debounceMs: 10,
       providerFactory: () => provider,
       refresh: async (_acc, signal) => {
@@ -833,7 +800,7 @@ test("automatic sync: account-scoped gating, in-flight cancellation preserving u
       },
     };
     expect(
-      await startAutomaticSync(session, {
+      await startAutomaticSync({
         debounceMs: 10,
         providerFactory: (_acc, signal) => {
           activeSignal = signal;
@@ -864,7 +831,7 @@ test("automatic sync: account-scoped gating, in-flight cancellation preserving u
       {
         account,
         writer,
-        sessionHandle: session.handle,
+
         provider,
         registry,
         reader,
@@ -878,7 +845,7 @@ test("automatic sync: account-scoped gating, in-flight cancellation preserving u
     const failedWrite = beginConfigurationWrite("models");
     failedWrite.fail();
     expect(
-      await startAutomaticSync(session, {
+      await startAutomaticSync({
         debounceMs: 10,
         providerFactory: () => provider,
         refresh: async () => {},
@@ -901,7 +868,7 @@ test("automatic sync: account-scoped gating, in-flight cancellation preserving u
     acknowledgeConfigurationReview("models");
     await cleanupJournal();
     await Storage.clear();
-    await closeSession(session.handle).catch(() => {});
+
     await clearSyncLedger(account);
   }
 });

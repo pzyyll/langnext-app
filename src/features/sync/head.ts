@@ -130,7 +130,7 @@ export async function decodeSyncHead(
   } catch {
     throw new SyncHeadError("invalid_payload");
   }
-  const decoded = await decodePayload(textPayload, "encrypted", registry);
+  const decoded = await decodePayload(textPayload, registry);
   if (!decoded.ok) throw new SyncHeadError("invalid_payload");
   return {
     version: SYNC_HEAD_VERSION,

@@ -126,19 +126,12 @@ settings:
     summaryConfig: Configuration
     summaryCredentials: API keys and credentials
     summaryHistory: Quick Translate history (all)
-    exportCredentialsWarning: This backup will include API keys and credentials. Keep the file and its password safe.
-    exportPassword: Set password
-    importPassword: Backup password
-    passwordPlaceholder: Enter backup password
-    exportPasswordHint: The backup file is encrypted with this password.
-    importPasswordHint: Used to decrypt an encrypted backup.
-    importPasswordRequired: Enter the backup password.
+    exportCredentialsWarning: This backup will include API keys and credentials in plain text. Keep the file safe.
     export: Export configuration
     confirm: Import
     chooseFile: Choose backup file
     changeFile: Change
-    fileHint: Supports .langnext and .json
-    encryptedBackup: Encrypted backup
+    fileHint: Supports .json
     plainBackup: JSON backup
     previewFile: Preview import
     historyMissing: This backup contains no Quick Translate history.
@@ -163,8 +156,7 @@ settings:
       undoUnavailable: There is no committed configuration change to undo.
       historyFailed: Configuration changes are ready for the next launch, but Quick Translate history could not be imported. Import the backup again to merge history.
     error:
-      passwordRequired: Enter a password first.
-      passwordIncorrect: The password is incorrect or the backup file is damaged.
+      unsupported: This file is not a JSON configuration backup.
       stalePreview: An affected setting changed after the review. Review the configuration again before continuing.
       conflictConsent: Acknowledge the same-ID conflicts before merging.
       displacementConsent: Acknowledge the displaced actions before merging.
@@ -173,11 +165,12 @@ settings:
       failed: Could not complete the backup operation. Check the file and available storage, then try again.
   sync:
     cardTitle: Cloud sync
+    createTitle: Create sync dataset
     provider: Google Drive
     scopeNote: Only configuration is synced. Quick Translate history stays local.
     connected: Connected
     disconnected: Not connected
-    disconnectedNote: Configuration is encrypted locally before uploading to Google Drive.
+    disconnectedNote: Configuration is saved to Google Drive and protected by your Google account.
     unconfigured: Google Drive is not configured for this build. Local backups still work.
     loading: Loading sync status…
     connect: Connect Google Drive
@@ -186,38 +179,24 @@ settings:
     device: "Device %{id}"
     disconnect: Disconnect
     disconnectTitle: Disconnect Google Drive?
-    disconnectNote: Local configuration and Drive files stay in place. You can reconnect later with the same sync password.
+    disconnectNote: Local configuration and Drive files stay in place. You can reconnect at any time.
     revoke: Also revoke this app's Google access (other devices may need to reconnect)
     confirmDisconnect: Disconnect
     cancel: Cancel
-    e2eTitle: End-to-end encryption
-    password: Sync password
-    passwordPlaceholder: Sync password
-    passwordPlaceholderCreate: Enter password to encrypt sync data
-    passwordPlaceholderUnlock: Enter sync password to unlock
-    passwordNote: The sync password is never stored. It encrypts uploads and unlocks existing sync data.
-    passwordNoteCreate: Keep this password safe. Forgotten passwords cannot be recovered or used to decrypt cloud data.
-    passwordNoteUnlock: Your sync password is never stored and only unlocks this dataset locally.
-    remember: Remember unlock on this device
-    rememberNote: Stored only in this device's keychain so future launches stay unlocked.
     includeCredentials: Include credentials in this sync dataset
     includeCredentialsFixedBadge: Fixed after creation
-    includeCredentialsDescription: Encrypt and sync API keys and credentials to the cloud.
+    includeCredentialsDescription: Sync API keys and credentials as part of the dataset.
     includeCredentialsNote: This choice is fixed when the dataset is created. Other devices must accept it.
-    footerEncryptionNote: All configuration is encrypted locally before uploading to Google Drive
+    footerSyncNote: Configuration is stored in Google Drive's app data.
     create: Create sync dataset
     creating: Creating…
-    unlock: Unlock sync
-    unlocking: Unlocking…
     status:
       loading: Loading
       disconnected: Not connected
       ledgerError: Ledger error
       checking: Checking
       noDataset: No sync dataset
-      locked: Locked
       policyReview: Policy review
-      mixed: Multiple datasets
       invalid: Inspection failed
       syncing: Syncing
       pendingRestart: Restart pending
@@ -226,28 +205,26 @@ settings:
       noRemoteCopy: Not uploaded yet
       active: Active
     policyReviewTitle: Accept dataset credential policy
-    policyReviewIncluded: This sync dataset includes encrypted credentials for configured AI providers, translation presets, and channels. Accepting this policy only compares your settings; separate approval is required before uploading or changing keys.
+    policyReviewIncluded: This sync dataset includes credentials for configured AI providers, translation presets, and channels. Accepting this policy only compares your settings; separate approval is required before uploading or changing keys.
     policyReviewExcluded: This sync dataset excludes credentials. Accepting this policy only compares your portable settings without reading or uploading local keys.
     policyReviewConsent: I accept this dataset's credential policy for this device
     acceptPolicy: Accept and continue
-    declinePolicy: Decline
     checking: Checking Google Drive…
-    existing: Encrypted sync data exists for this account. Enter your sync password to compare it. Your password is never stored.
-    empty: No sync data exists for this account yet. Set a sync password to create it; your password is never stored and only encrypts uploads and unlocks existing sync data.
-    mixedSalts: More than one sync dataset exists. Sync is paused; recover them separately.
+    existing: Sync data exists for this Google account. Review its credential policy to compare it.
+    empty: No sync data exists for this account yet. Create a sync dataset to upload this device's configuration.
     invalidRemote: Sync data could not be inspected. Check the connection and try again.
     retry: Check again
     ledgerError: The local sync ledger could not be opened. It is not treated as empty.
     syncNow: Sync now
     autoSync: Check for changes while running
-    autoSyncNote: Runs a debounced comparison after configuration commits, on foreground after a minute, and every 15 minutes while this account stays unlocked.
+    autoSyncNote: Runs a debounced comparison after configuration commits, after one minute in the foreground, and every 15 minutes while this account stays connected.
     syncing: Syncing…
     lastConfirmed: "Last confirmed %{time}"
     neverConfirmed: Not confirmed on this device yet.
     upToDate: Already up to date.
     published: Published this device's configuration.
     uploadUncertain: The upload result is uncertain. Sync will verify the stored file by reading it back.
-    firstUseEmpty: Approve the first encrypted upload to create the dataset.
+    firstUseEmpty: Approve the first upload to create the sync dataset.
     firstUseExisting: Existing sync data is ready for review.
     publishLocalFirst: Publish this device's configuration after review
     reviewTitle: Review remote versions
@@ -262,7 +239,7 @@ settings:
     credentialsExcluded: Does not include credentials
     digest: "Digest %{digest}"
     syncPaused: "Sync paused: %{reason}"
-    createFirstCopy: Create first encrypted copy
+    createFirstCopy: Create first sync copy
     sections:
       general: General
       models: Models
@@ -287,16 +264,13 @@ settings:
       pendingCancelled: The pending configuration change was cancelled.
       unchanged: The reviewed version matches local configuration.
     errors:
-      passwordRequired: Enter the sync password first.
-      authenticationFailed: The password did not unlock this sync data.
       reconnectRequired: Google Drive needs to be reconnected.
       captureFailed: The current configuration could not be read. Nothing was uploaded.
       staleReview: The reviewed versions changed. Compare them again.
       consentRequired: Confirm the consequences of this version before using it.
       pendingTransfer: Finish or cancel the pending configuration transfer before disconnecting.
-      autoSyncUnavailable: Keep the account unlocked and send a configuration once before enabling automatic sync.
+      autoSyncUnavailable: Send your configuration once before enabling automatic sync.
       autoSyncFailed: The automatic sync preference could not be saved. Check available storage and try again.
-      mixedSalts: Data from multiple sync datasets was found.
       policyChanged: The dataset credential policy does not match this device's accepted policy.
       failed: Could not complete sync. Check the connection and try again.
   capabilities:

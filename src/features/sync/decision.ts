@@ -12,7 +12,6 @@ export interface SyncBaseline {
 export type SyncPauseReason =
   | "incomplete_listing"
   | "known_head_missing"
-  | "mixed_salts"
   | "policy_changed"
   | "duplicate_writer"
   | "invalid_head"
@@ -39,7 +38,6 @@ export interface SyncDecisionInput {
   heads: readonly SyncHeadSummary[];
   completeListing: boolean;
   knownHeadMissing?: boolean;
-  mixedSalts?: boolean;
   policyChanged?: boolean;
 }
 
@@ -124,7 +122,6 @@ function attemptNextClock(writer: string, accepted: readonly SyncClock[]): SyncD
 export function decideSync(input: SyncDecisionInput): SyncDecision {
   if (!input.completeListing) return paused("incomplete_listing");
   if (input.knownHeadMissing === true) return paused("known_head_missing");
-  if (input.mixedSalts === true) return paused("mixed_salts");
   if (input.policyChanged === true) return paused("policy_changed");
   if (input.baseline !== null && input.includeCredentials !== input.baseline.includeCredentials) {
     return paused("policy_changed");

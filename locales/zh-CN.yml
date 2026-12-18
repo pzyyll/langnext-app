@@ -126,19 +126,12 @@ settings:
     summaryConfig: 配置
     summaryCredentials: API 密钥 / 凭据
     summaryHistory: 快捷翻译历史（全部）
-    exportCredentialsWarning: 将包含 API 密钥与凭据。请妥善保管备份文件和密码。
-    exportPassword: 设置密码
-    importPassword: 备份密码
-    passwordPlaceholder: 输入备份密码
-    exportPasswordHint: 备份文件会使用此密码加密。
-    importPasswordHint: 用于解密加密备份。
-    importPasswordRequired: 请输入备份密码。
+    exportCredentialsWarning: 此备份将以明文包含 API 密钥与凭据。请妥善保管备份文件。
     export: 导出配置
     confirm: 确认导入
     chooseFile: 选择备份文件
     changeFile: 更换
-    fileHint: 支持 .langnext 和 .json
-    encryptedBackup: 加密备份
+    fileHint: 支持 .json
     plainBackup: JSON 备份
     previewFile: 预览导入内容
     historyMissing: 备份中未包含快捷翻译历史。
@@ -163,8 +156,7 @@ settings:
       undoUnavailable: 没有可撤销的已提交配置更改。
       historyFailed: 配置更改已准备在下次启动时生效，但快捷翻译历史未能导入。请重新导入以合并历史。
     error:
-      passwordRequired: 请先输入密码。
-      passwordIncorrect: 密码不正确或备份文件已损坏。
+      unsupported: 此文件不是 JSON 配置备份。
       stalePreview: 审查后有受影响的设置发生变化。请重新检查配置后再继续。
       conflictConsent: 合并前请确认同 ID 冲突的处理方式。
       displacementConsent: 合并前请确认被移除的记录。
@@ -173,11 +165,12 @@ settings:
       failed: 无法完成备份操作。请检查文件和可用存储后重试。
   sync:
     cardTitle: 云同步
+    createTitle: 创建同步数据集
     provider: Google 云端硬盘
     scopeNote: 仅同步配置，不包含快捷翻译历史
     connected: 已连接
     disconnected: 未连接
-    disconnectedNote: 配置将在本地完成端到端加密后再上传至 Google 云端硬盘。
+    disconnectedNote: 配置将保存到 Google 云端硬盘，并由你的 Google 账号保护。
     unconfigured: 此版本未配置 Google 云端硬盘。本地备份仍可使用。
     loading: 正在加载同步状态…
     connect: 连接 Google 云端硬盘
@@ -186,38 +179,24 @@ settings:
     device: "设备 %{id}"
     disconnect: 断开连接
     disconnectTitle: 要断开 Google 云端硬盘连接吗？
-    disconnectNote: 本地配置和云端硬盘文件会保留。之后可以使用相同的同步密码重新连接。
+    disconnectNote: 本地配置和云端硬盘文件会保留，之后可随时重新连接。
     revoke: 同时撤销此应用的 Google 访问权限（其他设备可能需要重新连接）
     confirmDisconnect: 断开连接
     cancel: 取消
-    e2eTitle: 端到端加密说明
-    password: 同步密码
-    passwordPlaceholder: 同步密码
-    passwordPlaceholderCreate: 输入用于加密同步数据的密码
-    passwordPlaceholderUnlock: 输入用于解锁同步数据的密码
-    passwordNote: 同步密码不会被保存。它用于加密上传内容并解锁已有同步数据。
-    passwordNoteCreate: 请妥善保管此密码，遗忘后无法找回或解密云端数据。
-    passwordNoteUnlock: 同步密码不会被保存，仅用于在本地解锁当前同步数据集。
-    remember: 在此设备上记住解锁
-    rememberNote: 仅保存在当前设备密钥链中，下次启动无需重复输入同步密码。
     includeCredentials: 在此同步数据集中包含凭据
     includeCredentialsFixedBadge: 创建后不可更改
-    includeCredentialsDescription: 将 API 密钥与登录凭据一并加密同步至云端。
+    includeCredentialsDescription: 将 API 密钥与凭据包含在同步数据集中。
     includeCredentialsNote: 此选择在创建同步数据集时固定下来，其他设备必须接受。
-    footerEncryptionNote: 所有配置将在本地完成加密后再上传至 Google 云端硬盘
+    footerSyncNote: 配置将保存到 Google 云端硬盘的应用数据空间。
     create: 创建同步数据集
     creating: 正在创建…
-    unlock: 解锁同步
-    unlocking: 正在解锁…
     status:
       loading: 加载中
       disconnected: 未连接
       ledgerError: 账本异常
       checking: 检查中
       noDataset: 未创建同步数据集
-      locked: 需要解锁
       policyReview: 待确认策略
-      mixed: 多数据集冲突
       invalid: 检查失败
       syncing: 同步中
       pendingRestart: 等待重启生效
@@ -226,28 +205,26 @@ settings:
       noRemoteCopy: 尚未上传配置
       active: 已启用
     policyReviewTitle: 接受数据集凭据策略
-    policyReviewIncluded: 此同步数据集包含已配置 AI 服务商、翻译预设和渠道的加密凭据。接受此策略仅会比较当前配置；在上传或更改密钥前仍需单独批准。
+    policyReviewIncluded: 此同步数据集包含已配置 AI 服务商、翻译预设和渠道的凭据。接受此策略仅会比较当前配置；在上传或更改密钥前仍需单独批准。
     policyReviewExcluded: 此同步数据集不包含凭据。接受此策略仅会比较可移植设置，不会读取或上传本机密钥。
     policyReviewConsent: 我接受此设备采用该数据集的凭据策略
     acceptPolicy: 接受并继续
-    declinePolicy: 拒绝
     checking: 正在检查 Google 云端硬盘…
-    existing: 此账号已有加密同步数据。请输入同步密码以进行比较；同步密码不会被保存。
-    empty: 此账号尚无同步数据。设置同步密码即可创建；同步密码不会被保存，仅用于加密上传内容并解锁已有同步数据。
-    mixedSalts: 存在多个同步数据集。同步已暂停，请分别恢复它们。
+    existing: 此 Google 账号已有同步数据。确认其凭据策略后即可进行比较。
+    empty: 此账号尚无同步数据。创建同步数据集即可上传此设备的配置。
     invalidRemote: 无法检查同步数据。请检查连接并重试。
     retry: 重新检查
     ledgerError: 无法打开本地同步账本。它不会被当作空账本处理。
     syncNow: 立即同步
     autoSync: 运行期间检查更改
-    autoSyncNote: 配置提交后等待 5 秒比较；回到前台满一分钟后以及每 15 分钟检查一次，前提是此账号保持解锁。
+    autoSyncNote: 配置提交后等待 5 秒比较；回到前台满一分钟后以及每 15 分钟检查一次。
     syncing: 正在同步…
     lastConfirmed: "上次确认：%{time}"
     neverConfirmed: 此设备尚未确认过同步。
     upToDate: 已是最新状态。
     published: 已发布此设备的配置。
     uploadUncertain: 上传结果不确定。同步会通过读回已存文件来验证。
-    firstUseEmpty: 批准首次加密上传以创建数据集。
+    firstUseEmpty: 批准首次上传以创建同步数据集。
     firstUseExisting: 已有同步数据可供审查。
     publishLocalFirst: 审查后发布此设备的配置
     reviewTitle: 审查远端版本
@@ -262,7 +239,7 @@ settings:
     credentialsExcluded: 不包含凭据
     digest: "摘要 %{digest}"
     syncPaused: "同步已暂停：%{reason}"
-    createFirstCopy: 创建首份加密副本
+    createFirstCopy: 创建首份同步副本
     sections:
       general: 通用
       models: 模型
@@ -287,16 +264,13 @@ settings:
       pendingCancelled: 已取消待应用的配置更改。
       unchanged: 所选版本与本地配置相同。
     errors:
-      passwordRequired: 请先输入同步密码。
-      authenticationFailed: 密码未能解锁此同步数据。
       reconnectRequired: 需要重新连接 Google 云端硬盘。
       captureFailed: 无法读取当前配置。未上传任何内容。
       staleReview: 审查的版本已变化。请重新比较。
       consentRequired: 使用此版本前，请先确认其影响。
       pendingTransfer: 断开连接前，请先完成或取消待处理的配置传输。
-      autoSyncUnavailable: 请保持账户解锁并先发送一次配置，再启用自动同步。
+      autoSyncUnavailable: 请先同步一次配置，再启用自动同步。
       autoSyncFailed: 无法保存自动同步偏好设置。请检查可用存储后重试。
-      mixedSalts: 发现多个同步数据集的数据。
       policyChanged: 数据集的凭据策略与本机已接受的策略不一致。
       failed: 无法完成同步。请检查连接并重试。
   capabilities:
