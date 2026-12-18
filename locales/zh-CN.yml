@@ -218,8 +218,7 @@ settings:
     retry: 重新检查
     ledgerError: 无法打开本地同步账本。它不会被当作空账本处理。
     syncNow: 立即同步
-    autoSync: 运行期间检查更改
-    autoSyncNote: 配置提交后等待 5 秒比较；回到前台满一分钟后以及每 15 分钟检查一次。
+    autoSync: 自动同步
     syncing: 正在同步…
     lastConfirmed: "上次同步：%{time}"
     neverConfirmed: 上次同步：从未

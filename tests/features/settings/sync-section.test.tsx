@@ -1597,6 +1597,8 @@ test("settings sync section: renders create and ready states cleanly across ligh
         () => readyApp.shows("id:settings-sync-now") && readyApp.enabled("id:settings-sync-now"),
       );
       expect(readyApp.texts()).toContain("已启用");
+      expect(readyApp.texts()).toContain("自动同步");
+      expect(readyApp.texts().some((text) => text.includes("配置提交后等待"))).toBe(false);
       expect(readyApp.texts().some((text) => text.startsWith("上次同步："))).toBe(true);
       const readyCardBox = readyApp.layout("id:settings-sync-card");
       expect(readyCardBox).not.toBeNull();

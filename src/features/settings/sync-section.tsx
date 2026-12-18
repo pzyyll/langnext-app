@@ -1383,7 +1383,6 @@ export function SyncSection(props: { compact: boolean }) {
                 <Switch
                   testID="settings-sync-auto"
                   label={t("settings.sync.autoSync")}
-                  description={t("settings.sync.autoSyncNote")}
                   checked={autoSync()}
                   disabled={busy()}
                   onChange={(checked: boolean) => void changeAutoSync(checked)}
