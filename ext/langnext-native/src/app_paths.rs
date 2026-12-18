@@ -85,7 +85,7 @@ fn is_openable_document_extension(path: &std::path::Path) -> bool {
     };
     matches!(
         ext.to_ascii_lowercase().as_str(),
-        "pdf" | "docx" | "pptx" | "txt" | "md"
+        "pdf" | "docx" | "xlsx" | "pptx" | "txt" | "md"
     )
 }
 
@@ -308,6 +308,12 @@ mod tests {
 
         assert!(is_openable_document_extension(Path::new("report.pdf")));
         assert!(is_openable_document_extension(Path::new("guide.DOCX")));
+        assert!(is_openable_document_extension(Path::new(
+            "Budget_2026.xlsx"
+        )));
+        assert!(is_openable_document_extension(Path::new(
+            "BUDGET_2026.XLSX"
+        )));
         assert!(is_openable_document_extension(Path::new("deck.pptx")));
         assert!(is_openable_document_extension(Path::new("notes.txt")));
         assert!(is_openable_document_extension(Path::new("Home.zh.md")));

@@ -254,27 +254,35 @@ pub fn write_new_document(path: &Path, bytes: &[u8]) -> DocumentWriteStatus {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
+fn save_dialog_filter(suggested_name: &str) -> (&'static str, &'static [&'static str]) {
+    let lower = suggested_name.to_ascii_lowercase();
+    if lower.ends_with(".docx") {
+        ("DOCX", &["docx"])
+    } else if lower.ends_with(".xlsx") {
+        ("XLSX", &["xlsx"])
+    } else if lower.ends_with(".pptx") {
+        ("PPTX", &["pptx"])
+    } else if lower.ends_with(".txt") {
+        ("TXT", &["txt"])
+    } else if lower.ends_with(".md") {
+        ("Markdown", &["md"])
+    } else if lower.ends_with(".png") {
+        ("PNG", &["png"])
+    } else if lower.ends_with(".webp") {
+        ("WebP", &["webp"])
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        ("JPEG", &["jpg", "jpeg"])
+    } else {
+        ("PDF", &["pdf"])
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
 async fn choose_save_path_dialog(suggested_name: &str) -> Option<PathBuf> {
     let dialog = rfd::AsyncFileDialog::new().set_file_name(suggested_name);
-    let lower = suggested_name.to_ascii_lowercase();
-    let dialog = if lower.ends_with(".docx") {
-        dialog.add_filter("DOCX", &["docx"])
-    } else if lower.ends_with(".pptx") {
-        dialog.add_filter("PPTX", &["pptx"])
-    } else if lower.ends_with(".txt") {
-        dialog.add_filter("TXT", &["txt"])
-    } else if lower.ends_with(".md") {
-        dialog.add_filter("Markdown", &["md"])
-    } else if lower.ends_with(".png") {
-        dialog.add_filter("PNG", &["png"])
-    } else if lower.ends_with(".webp") {
-        dialog.add_filter("WebP", &["webp"])
-    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        dialog.add_filter("JPEG", &["jpg", "jpeg"])
-    } else {
-        dialog.add_filter("PDF", &["pdf"])
-    };
+    let (name, extensions) = save_dialog_filter(suggested_name);
     dialog
+        .add_filter(name, extensions)
         .save_file()
         .await
         .map(|handle| handle.path().to_path_buf())
@@ -283,4 +291,27 @@ async fn choose_save_path_dialog(suggested_name: &str) -> Option<PathBuf> {
 #[cfg(not(any(windows, target_os = "macos")))]
 async fn choose_save_path_dialog(_suggested_name: &str) -> Option<PathBuf> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn save_dialog_filter_offers_xlsx_workbooks() {
+        assert_eq!(
+            save_dialog_filter("Budget_2026.zh.xlsx"),
+            ("XLSX", &["xlsx"][..])
+        );
+        assert_eq!(
+            save_dialog_filter("BUDGET.zh.XLSX"),
+            ("XLSX", &["xlsx"][..])
+        );
+        assert_eq!(
+            save_dialog_filter("letter.zh.docx"),
+            ("DOCX", &["docx"][..])
+        );
+        assert_eq!(save_dialog_filter("report.zh.pdf"), ("PDF", &["pdf"][..]));
+    }
 }

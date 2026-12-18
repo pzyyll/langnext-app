@@ -26,7 +26,8 @@ set -euo pipefail
 if [ "$#" -eq 0 ]; then
   mise run test-native
   node --test .mise/scripts/*.test.mjs
-  nsh test .
+  # Bounded file parallelism keeps tests that share the app data directory isolated.
+  nsh test . --jobs "${LANGNEXT_TEST_JOBS:-2}"
   exit 0
 fi
 
