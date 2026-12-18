@@ -1422,6 +1422,7 @@ documentTranslation:
   preset: Preset
   route: Route
   routeLocal: Local parsing
+  routeAi: AI parsing
   routeDeepL: Document API
   scopeDocx: Only body text and table cells are translated. Headers, footers, comments, notes, fields, revisions, and drawing text stay unchanged.
   localFileFilter: TXT, Markdown, DOCX
@@ -1433,6 +1434,7 @@ documentTranslation:
   replaceFile: Replace file
   removeFile: Remove
   start: Translate
+  cancel: Cancel
   saveAs: Save as
   retry: Retry
   translateAnother: Translate another
@@ -1445,7 +1447,26 @@ documentTranslation:
   characterLimit: 50,000 characters
   empty: Drop or choose a document
   emptySub: PDF · DOCX · PPTX · TXT
+  emptySubAi: PDF · DOCX · XLSX · PPTX · MD · TXT
   emptySubLocal: TXT · Markdown · DOCX
+  aiStages:
+    inspect: Inspecting
+    translate: Translating
+    compose: Composing
+    verify: Verifying
+  aiUnits:
+    section: section
+    sheet: sheet
+    slide: slide
+    page: page
+  aiProgress: "%{stage} · %{completed}/%{total}"
+  aiProgressWithUnit: "%{stage} · %{unit} %{completed}/%{total}"
+  pdfium:
+    missing: PDF AI parsing needs a rendering component (%{mb} MB).
+    downloading: "Downloading PDF rendering component… %{percent}% · %{done} / %{total} MB"
+    error: The PDF rendering component could not be downloaded.
+    download: Download
+    retry: Retry
   dropHint: Drop document here
   footerReadyHint: Minimum charge 50,000 characters
   billedCharacters: "%{count} characters billed"
@@ -1499,11 +1520,15 @@ documentTranslation:
     translating: Translating text
     uploading: Uploading
     processing: Translating
+    aiParsing: AI parsing
     ready: Ready
     saving: Saving
     saved: Saved
     failed: Could not translate
   failures:
+    vision: The selected preset model does not support images. Choose a vision model.
+    model: The selected preset model is unavailable or its protocol is not supported. Check Models or choose another preset.
+    missing-pdfium: Install the PDF rendering component before translating this PDF.
     no-preset: No enabled preset supports this route and file format
     missing-key: The DeepL key could not be read
     storage: The DeepL key could not be read

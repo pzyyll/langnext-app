@@ -83,6 +83,7 @@ struct OfficeInspection {
     images: Vec<AiImageInfo>,
     media_count: u32,
     line_count: u32,
+    language_sample: String,
     summary: String,
 }
 
@@ -119,7 +120,7 @@ impl OfficeDocument {
             status: AiInspectStatus::Ok,
             format: Some(self.format),
             line_count: info.line_count,
-            language_sample: String::new(),
+            language_sample: info.language_sample,
             summary: info.summary,
             outline: Vec::new(),
             protected_spans: Vec::new(),
@@ -940,8 +941,25 @@ fn parse_docx_model(entries: &[Entry]) -> Result<DocxModel, String> {
     })
 }
 
+fn sample_from_texts<'a>(texts: impl Iterator<Item = &'a str>) -> String {
+    let mut sample = String::new();
+    for text in texts {
+        if !sample.is_empty() {
+            sample.push(' ');
+        }
+        for ch in text.chars() {
+            if sample.chars().count() >= 1_000 {
+                return sample;
+            }
+            sample.push(ch);
+        }
+    }
+    sample
+}
+
 fn docx_inspection(model: &DocxModel) -> OfficeInspection {
     OfficeInspection {
+        language_sample: sample_from_texts(model.nodes.iter().map(|node| node.info.text.as_str())),
         parts: model.parts.clone(),
         images: model.images.clone(),
         media_count: model.media_count,
@@ -1229,6 +1247,7 @@ fn paragraph_geometry(paragraph: Node<'_, '_>) -> Option<(f64, f64)> {
 
 fn pptx_inspection(model: &PptxModel) -> OfficeInspection {
     OfficeInspection {
+        language_sample: sample_from_texts(model.nodes.iter().map(|node| node.info.text.as_str())),
         parts: model.parts.clone(),
         slides: model.slides.clone(),
         images: model.images.clone(),
@@ -1566,6 +1585,7 @@ fn xlsx_inspection(model: &XlsxModel) -> OfficeInspection {
         })
         .collect();
     OfficeInspection {
+        language_sample: sample_from_texts(model.nodes.iter().map(|node| node.info.text.as_str())),
         parts,
         sheets,
         images: model.images.clone(),

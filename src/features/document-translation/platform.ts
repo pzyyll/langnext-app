@@ -1,4 +1,4 @@
-import { DocumentFilesNative, LocalDocumentNative } from "langnext-native";
+import { AiDocumentNative, DocumentFilesNative, LocalDocumentNative } from "langnext-native";
 import { getIntegrationRegistry } from "../../framework/integrations";
 import { createPlatformDocumentFiles } from "../../platform/document-files";
 import { detectLanguage } from "../language-detection/detect";
@@ -31,6 +31,7 @@ export function createPlatformDocumentSession(onChange?: () => void) {
         providerSessionId: request.providerSessionId,
         presetFingerprint: request.presetFingerprint,
         signal: request.signal,
+        onProgress: request.onProgress,
         model: {
           providerTypeId: request.connection.providerTypeId,
           api: request.connection.api,
@@ -54,6 +55,24 @@ export function createPlatformDocumentSession(onChange?: () => void) {
     },
     detectTextLanguage: async (sample, detectors, signal) => {
       if (detectors.length === 0) return { ok: false, code: "unconfigured" };
+      return detectLanguage(sample, detectors, { signal });
+    },
+    detectAiSourceLanguage: async (file, detectors, signal) => {
+      if (detectors.length === 0) return { ok: false, code: "unconfigured" };
+      const opened = await AiDocumentNative.openSource(file.name, file.bytes);
+      if (opened.status !== "ready" || opened.docHandle == null) {
+        return { ok: false, code: "unreadable-sample" };
+      }
+      let sample = "";
+      try {
+        const inspected = await AiDocumentNative.inspect(opened.docHandle, {});
+        sample = inspected.languageSample ?? "";
+      } finally {
+        AiDocumentNative.releaseSource(opened.docHandle);
+      }
+      if (sample.trim().length === 0) {
+        return { ok: false, code: "unreadable-sample" };
+      }
       return detectLanguage(sample, detectors, { signal });
     },
     createLocalJob: (onProgress) =>

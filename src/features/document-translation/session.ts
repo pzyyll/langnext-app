@@ -18,7 +18,12 @@ import type { AiClientInput } from "../../modules/ai/runtime/client";
 import type { ModelFacts } from "../../modules/ai/contracts/model";
 import { resolveEffectiveCapabilities } from "../models/model-helpers";
 import { modelsStore, resolveSavedModelRequest } from "../models/store";
-import type { AiDocumentJobFailureCode, AiDocumentJobResult } from "./agent/ai-job";
+import type {
+  AiDocumentJobFailureCode,
+  AiDocumentJobResult,
+  AiDocumentProgress,
+} from "./agent/ai-job";
+import { PdfiumRuntimeNative } from "langnext-native";
 import { presetFingerprint as documentPresetFingerprint } from "./agent/recovery";
 import type { DocumentSaveResult } from "../../platform/document-files";
 import type { LanguageDetectionFailureCode } from "../language-detection/detect";
@@ -77,7 +82,8 @@ export type DocumentSessionFailure =
   | "limit"
   | "render"
   | "vision"
-  | "model";
+  | "model"
+  | "missing-pdfium";
 
 export type DocumentResolutionFailure = LanguageResolutionFailureCode | "unreadable-sample";
 
@@ -109,6 +115,7 @@ export interface DocumentSessionView {
   billedCharacters: number | null;
   savedPath: string | null;
   localProgress: { completedParts: number; totalParts: number } | null;
+  aiProgress: AiDocumentProgress | null;
   retry: "status" | "download" | "translate" | null;
   retryMayCharge: boolean;
 }
@@ -143,6 +150,7 @@ export interface AiDocumentJobRequest {
   presetFingerprint: string;
   providerSessionId: string;
   signal: AbortSignal;
+  onProgress?: (progress: AiDocumentProgress) => void;
 }
 
 /** One AI document job invocation owned by the session. */
@@ -156,6 +164,14 @@ export interface DocumentSessionPorts {
   readCredential(presetId: string): Promise<string | null>;
   channel(): DocumentChannel | null;
   createAiJob?: (request: AiDocumentJobRequest) => AiDocumentJobControl;
+  /** Local PDFium readiness check used before opening an AI PDF job. */
+  pdfiumReady?: () => boolean | Promise<boolean>;
+  /** Run source language detection on the AI inspected sample when available. */
+  detectAiSourceLanguage?: (
+    file: DocumentSessionFile,
+    detectors: readonly EnabledDetectionChannel[],
+    signal: AbortSignal,
+  ) => Promise<DocumentSourceDetectionResult>;
   sleep(ms: number): Promise<void>;
   save(input: {
     name: string;
@@ -226,6 +242,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   let aiJob: AiDocumentJobControl | null = null;
   let aiBytes: Uint8Array | null = null;
   let localProgress: DocumentSessionView["localProgress"] = null;
+  let aiProgress: AiDocumentProgress | null = null;
   let detectAbort: AbortController | null = null;
   let detectedCache: { fileVersion: number; detectors: string; language: LanguageId } | null = null;
   let billedCharacters: number | null = null;
@@ -343,6 +360,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     localBytes = null;
     aiBytes = null;
     localProgress = null;
+    aiProgress = null;
     retryMayCharge = false;
   }
 
@@ -362,6 +380,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       shownSupportsNative !== nextSupportsNative ||
       shownSupportsAi !== nextSupportsAi ||
       localProgress !== null ||
+      aiProgress !== null ||
       retryMayCharge ||
       localBytes !== null ||
       aiBytes !== null ||
@@ -378,6 +397,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     resolutionFailure = null;
     retry = null;
     localProgress = null;
+    aiProgress = null;
     retryMayCharge = false;
     localBytes = null;
     aiBytes = null;
@@ -564,7 +584,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       if (cached !== null) {
         concreteSource = cached;
       } else {
-        if (!ports.detectSourceLanguage || detection.detectors.length === 0) {
+        const detectSource = ports.detectAiSourceLanguage ?? ports.detectSourceLanguage;
+        if (!detectSource || detection.detectors.length === 0) {
           fail(current, "resolution", null, "unconfigured");
           return null;
         }
@@ -574,11 +595,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         detectAbort = controller;
         let detected: DocumentSourceDetectionResult;
         try {
-          detected = await ports.detectSourceLanguage(
-            startedFile,
-            detection.detectors,
-            controller.signal,
-          );
+          detected = await detectSource(startedFile, detection.detectors, controller.signal);
         } catch {
           detected = { ok: false, code: "failed" };
         } finally {
@@ -669,6 +686,21 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     phase = "preparing";
     touch();
 
+    if (startedFile.name.toLowerCase().endsWith(".pdf")) {
+      const checkReady = ports.pdfiumReady ?? (() => PdfiumRuntimeNative.modelReady());
+      let ready = false;
+      try {
+        ready = await checkReady();
+      } catch {
+        ready = false;
+      }
+      if (!live(current)) return;
+      if (!ready) {
+        fail(current, "missing-pdfium");
+        return;
+      }
+    }
+
     const primaryModelId = preset.engine.modelIds[0];
     if (!primaryModelId) {
       fail(current, "model");
@@ -736,6 +768,11 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         }),
         providerSessionId: crypto.randomUUID(),
         signal: controller.signal,
+        onProgress: (progress) => {
+          if (!live(current)) return;
+          aiProgress = progress;
+          touch();
+        },
       });
     } catch {
       fail(current, "translation");
@@ -760,6 +797,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       retry = null;
       retryMayCharge = false;
       aiBytes = null;
+      aiProgress = null;
       touch();
       return;
     }
@@ -769,6 +807,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       resolutionFailure = null;
       retry = null;
       retryMayCharge = false;
+      aiProgress = null;
       log.warn("AI document translation needs attention.");
       touch();
       return;
@@ -789,6 +828,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     retryMayCharge = false;
     billedCharacters = null;
     savedPath = null;
+    aiProgress = null;
     touch();
   }
 
@@ -1140,6 +1180,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         billedCharacters,
         savedPath,
         localProgress,
+        aiProgress,
         retry,
         retryMayCharge,
       };
@@ -1507,6 +1548,10 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         return;
       }
       await poll(current, job);
+    },
+    /** Stops the active AI job; its late bytes and progress are discarded. */
+    cancelAi() {
+      aiJob?.cancel();
     },
     async save() {
       const bytes = route === "local" ? localBytes : route === "ai" ? aiBytes : downloaded;

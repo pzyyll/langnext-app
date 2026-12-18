@@ -1,4 +1,4 @@
-import { platform, Scroll, signal, Text, View } from "nsh";
+import { cleanup, effect, platform, Scroll, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import {
   contentBodyClass,
@@ -35,6 +35,7 @@ import {
   type DocumentTranslationRoute,
 } from "../../platform/document-files";
 import { fileUriToPath } from "../../platform/file-uri";
+import { createPdfiumRuntime } from "../../platform/pdfium-native";
 import { canOpenFolder, openDocumentFile, openFolder } from "../../platform/folders";
 import { DEEPL_NO_CHARACTER_LIMIT } from "../../modules/deepl/client";
 import { documentTranslationAvailable } from "../../integrations/document-translation";
@@ -82,6 +83,7 @@ function phaseLabel(
     case "uploading":
       return t("documentTranslation.phases.uploading");
     case "processing":
+      if (route === "ai") return t("documentTranslation.phases.aiParsing");
       return route === "local"
         ? t("documentTranslation.phases.translating")
         : t("documentTranslation.phases.processing");
@@ -143,6 +145,12 @@ function failureLabel(view: DocumentSessionView): string | null {
       return t("documentTranslation.failures.limit");
     case "render":
       return t("documentTranslation.failures.render");
+    case "vision":
+      return t("documentTranslation.failures.vision");
+    case "model":
+      return t("documentTranslation.failures.model");
+    case "missing-pdfium":
+      return t("documentTranslation.failures.missing-pdfium");
     default:
       return null;
   }
@@ -220,6 +228,38 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     phase() === "processing" ||
     phase() === "saving";
   const hasFile = () => props.view.fileName !== null && phase() !== "empty";
+  const pdfium = createPdfiumRuntime();
+  const isPdfFile = () => (props.view.fileName ?? "").toLowerCase().endsWith(".pdf");
+  const pdfiumPromptVisible = () =>
+    route() === "ai" &&
+    (props.view.fileName === null || isPdfFile()) &&
+    (pdfium.status() === "missing" ||
+      pdfium.status() === "downloading" ||
+      pdfium.status() === "error");
+  const pdfiumMessage = () => {
+    const mb = (pdfium.totalBytes() / 1_000_000).toFixed(1);
+    const percent = Math.round(pdfium.progress());
+    const done = (pdfium.downloadedBytes() / 1_000_000).toFixed(1);
+    const total = (pdfium.totalBytes() / 1_000_000).toFixed(1);
+    if (pdfium.status() === "downloading") {
+      return t("documentTranslation.pdfium.downloading", { percent, done, total });
+    }
+    if (pdfium.status() === "error") {
+      return pdfium.errorMessage() ?? t("documentTranslation.pdfium.error");
+    }
+    return t("documentTranslation.pdfium.missing", { mb });
+  };
+
+  cleanup(() => {
+    pdfium.cancel();
+  });
+  effect(() => {
+    const activeRoute = route();
+    const name = props.view.fileName;
+    if (activeRoute === "ai" && (name === null || name.toLowerCase().endsWith(".pdf"))) {
+      void pdfium.checkInstalled();
+    }
+  });
 
   /** Records what the toolbar now shows; a route change may also move the preset. */
   const rememberChoices = () => {
@@ -260,6 +300,13 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
         value: "deepl",
         title: t("documentTranslation.routeDeepL"),
         disabled: route() !== "deepl" && name !== null && !supportsDocumentFormat(name, "deepl"),
+      });
+    }
+    if (props.view.supportsAiRoute) {
+      items.push({
+        value: "ai",
+        title: t("documentTranslation.routeAi"),
+        disabled: route() !== "ai" && name !== null && !supportsDocumentFormat(name, "ai"),
       });
     }
     return items;
@@ -389,18 +436,22 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
 
   const sourceLanguageItems = () => [
     { value: AUTO_LANGUAGE, title: autoSourceTitle() },
-    ...(route() === "local" ? LANGUAGE_IDS : DEEPL_SOURCE_LANGUAGE_IDS).map((id) => ({
-      value: id,
-      title: getLanguageLabel(id),
-    })),
+    ...(route() === "local" || route() === "ai" ? LANGUAGE_IDS : DEEPL_SOURCE_LANGUAGE_IDS).map(
+      (id) => ({
+        value: id,
+        title: getLanguageLabel(id),
+      }),
+    ),
   ];
 
   const targetLanguageItems = () => [
     { value: AUTO_LANGUAGE, title: getTargetLanguageLabel(AUTO_LANGUAGE) },
-    ...(route() === "local" ? LANGUAGE_IDS : DEEPL_TARGET_LANGUAGE_IDS).map((id) => ({
-      value: id,
-      title: getLanguageLabel(id),
-    })),
+    ...(route() === "local" || route() === "ai" ? LANGUAGE_IDS : DEEPL_TARGET_LANGUAGE_IDS).map(
+      (id) => ({
+        value: id,
+        title: getLanguageLabel(id),
+      }),
+    ),
   ];
 
   const canSwap = () => {
@@ -411,7 +462,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
         : props.view.detectedSourceLanguage;
     const nextSource = props.view.targetLanguage;
     if (effective === null || effective === nextSource) return false;
-    if (route() === "local") return true;
+    if (route() === "local" || route() === "ai") return true;
     if (nextSource !== AUTO_LANGUAGE && toDeepLSourceLanguage(nextSource) === null) return false;
     return toDeepLTargetLanguage(effective) !== null;
   };
@@ -426,11 +477,13 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     if (current !== "selected" && !(current === "failed" && props.view.retry === null)) {
       return false;
     }
+    const pdfiumBlocked = () => route() === "ai" && isPdfFile() && pdfium.status() !== "ready";
     return (
       activePresetId() !== null &&
       props.view.fileName !== null &&
       supportsDocumentFormat(props.view.fileName, route()) &&
-      !sameLanguageConflict()
+      !sameLanguageConflict() &&
+      !pdfiumBlocked()
     );
   };
 
@@ -626,9 +679,11 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     leading={
                       <Icon
                         name={
-                          route() === "local"
-                            ? "mdi:file-document-outline"
-                            : "mdi:file-upload-outline"
+                          route() === "ai"
+                            ? "mdi:flash-outline"
+                            : route() === "local"
+                              ? "mdi:file-document-outline"
+                              : "mdi:file-upload-outline"
                         }
                         tone="muted-foreground"
                         class="size-4 shrink-0"
@@ -639,7 +694,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     disabled={locked()}
                     labelTooltip
                     onChange={(value) => {
-                      if (value === "local" || value === "deepl") {
+                      if (value === "local" || value === "deepl" || value === "ai") {
                         props.session.setRoute(value);
                         rememberChoices();
                       }
@@ -700,7 +755,9 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       if (
                         value === AUTO_LANGUAGE ||
                         (value !== null &&
-                          (route() === "local" ? isLanguageId(value) : SOURCE_IDS.has(value)))
+                          (route() === "local" || route() === "ai"
+                            ? isLanguageId(value)
+                            : SOURCE_IDS.has(value)))
                       ) {
                         props.session.setSource(value as SourceLanguageId);
                         rememberChoices();
@@ -740,7 +797,9 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       if (
                         value === AUTO_LANGUAGE ||
                         (value !== null &&
-                          (route() === "local" ? isLanguageId(value) : TARGET_IDS.has(value)))
+                          (route() === "local" || route() === "ai"
+                            ? isLanguageId(value)
+                            : TARGET_IDS.has(value)))
                       ) {
                         props.session.setTarget(value as TargetLanguageId);
                         rememberChoices();
@@ -794,9 +853,11 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                             </Text>
                             <Text class="text-center text-xs text-muted-foreground">
                               {t(
-                                route() === "local"
-                                  ? "documentTranslation.emptySubLocal"
-                                  : "documentTranslation.emptySub",
+                                route() === "ai"
+                                  ? "documentTranslation.emptySubAi"
+                                  : route() === "local"
+                                    ? "documentTranslation.emptySubLocal"
+                                    : "documentTranslation.emptySub",
                               )}
                             </Text>
                           </View>
@@ -871,13 +932,59 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                         <If when={locked()}>
                           <View class="w-full max-w-sm items-center gap-2">
                             <Progress
-                              testID="document-progress"
-                              indeterminate
+                              testID={
+                                route() === "ai" && props.view.aiProgress !== null
+                                  ? "document-ai-progress"
+                                  : "document-progress"
+                              }
+                              value={
+                                route() === "ai" && props.view.aiProgress !== null
+                                  ? (props.view.aiProgress.completed /
+                                      Math.max(1, props.view.aiProgress.total)) *
+                                    100
+                                  : undefined
+                              }
+                              indeterminate={!(route() === "ai" && props.view.aiProgress !== null)}
                               accessibilityLabel={phaseLabel(phase(), route())}
                             />
                             <Text class="text-xs text-muted-foreground">
                               {phaseLabel(phase(), route())}
                             </Text>
+                            <If when={props.view.aiProgress !== null}>
+                              <Text
+                                testID="document-ai-progress-label"
+                                class="text-xs tabular-nums text-muted-foreground"
+                              >
+                                {(() => {
+                                  const progress = props.view.aiProgress;
+                                  if (!progress) return "";
+                                  const stage = t(
+                                    `documentTranslation.aiStages.${progress.stage}` as Parameters<
+                                      typeof t
+                                    >[0],
+                                  );
+                                  const unit = progress.unit
+                                    ? t(
+                                        `documentTranslation.aiUnits.${progress.unit}` as Parameters<
+                                          typeof t
+                                        >[0],
+                                      )
+                                    : null;
+                                  return unit
+                                    ? t("documentTranslation.aiProgressWithUnit", {
+                                        stage,
+                                        unit,
+                                        completed: progress.completed,
+                                        total: progress.total,
+                                      })
+                                    : t("documentTranslation.aiProgress", {
+                                        stage,
+                                        completed: progress.completed,
+                                        total: progress.total,
+                                      });
+                                })()}
+                              </Text>
+                            </If>
                             <If when={props.view.localProgress !== null}>
                               <Text
                                 testID="document-local-progress"
@@ -1012,6 +1119,54 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       message={t("documentTranslation.failures.unsupported-format")}
                     />
                   </If>
+
+                  <If when={pdfiumPromptVisible()}>
+                    <View
+                      testID="document-pdfium-notice"
+                      class="flex-row flex-wrap items-center gap-3 rounded-xl border border-border bg-muted px-3 py-2"
+                    >
+                      <Icon name="file-pdf" tone="muted-foreground" class="size-4 shrink-0" />
+                      <View class="min-w-0 flex-1 gap-1.5">
+                        <Text testID="document-pdfium-message" class="text-xs text-foreground">
+                          {pdfiumMessage()}
+                        </Text>
+                        <If when={pdfium.status() === "downloading"}>
+                          <Progress
+                            testID="document-pdfium-progress"
+                            value={pdfium.progress()}
+                            accessibilityLabel={pdfiumMessage()}
+                          />
+                        </If>
+                      </View>
+                      <If when={pdfium.status() === "missing"}>
+                        <Button
+                          testID="document-pdfium-download"
+                          variant="primary"
+                          size="sm"
+                          label={t("documentTranslation.pdfium.download")}
+                          onPress={() => void pdfium.download()}
+                        />
+                      </If>
+                      <If when={pdfium.status() === "downloading"}>
+                        <Button
+                          testID="document-pdfium-cancel"
+                          variant="outline"
+                          size="sm"
+                          label={t("documentTranslation.cancel")}
+                          onPress={() => pdfium.cancel()}
+                        />
+                      </If>
+                      <If when={pdfium.status() === "error"}>
+                        <Button
+                          testID="document-pdfium-retry"
+                          variant="primary"
+                          size="sm"
+                          label={t("documentTranslation.pdfium.retry")}
+                          onPress={() => void pdfium.download()}
+                        />
+                      </If>
+                    </View>
+                  </If>
                 </View>
 
                 <View class="flex-row flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3.5">
@@ -1116,13 +1271,24 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       </If>
                     }
                   >
-                    <Button
-                      testID="document-busy"
-                      variant="primary"
-                      size="md"
-                      disabled
-                      label={phaseLabel(phase(), route()) ?? t("documentTranslation.start")}
-                    />
+                    <View class="flex-row items-center gap-2">
+                      <If when={route() === "ai"}>
+                        <Button
+                          testID="document-cancel-ai"
+                          variant="outline"
+                          size="md"
+                          label={t("documentTranslation.cancel")}
+                          onPress={() => props.session.cancelAi()}
+                        />
+                      </If>
+                      <Button
+                        testID="document-busy"
+                        variant="primary"
+                        size="md"
+                        disabled
+                        label={phaseLabel(phase(), route()) ?? t("documentTranslation.start")}
+                      />
+                    </View>
                   </If>
                 </View>
               </Card>

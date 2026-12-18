@@ -1325,3 +1325,258 @@ test("document session: AI retains ready bytes after a cancelled or colliding sa
     failure: null,
   });
 });
+
+test("document session: restores an AI route and drops it when the preset is disabled", async () => {
+  await seedAiModel({ image: true });
+  const h = aiHarness({ presets: [aiPreset(), webPreset("web")] });
+  const session = createDocumentSession(h.ports);
+  session.restorePreferences({
+    presetId: "ai-preset",
+    route: "ai",
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+  });
+  expect(session.view()).toMatchObject({
+    phase: "empty",
+    presetId: "ai-preset",
+    route: "ai",
+    supportsAiRoute: true,
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+  });
+  expect(h.calls.jobRequests).toHaveLength(0);
+
+  h.presets[0] = { ...aiPreset(), enabled: false };
+  session.refresh();
+  expect(session.view().route).not.toBe("ai");
+  expect(session.view().supportsAiRoute).toBe(false);
+  expect(session.view().presetId).toBe("web");
+  expect(h.calls.jobRequests).toHaveLength(0);
+
+  // A disabled AI preset is never restored even when mentioned in saved choices.
+  const disabled = createDocumentSession(h.ports);
+  disabled.restorePreferences({
+    presetId: "ai-preset",
+    route: "ai",
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+  });
+  expect(disabled.view().presetId).toBe("web");
+  expect(disabled.view().route).not.toBe("ai");
+});
+
+test("document session: AI PDF start is blocked before any model request when PDFium is missing", async () => {
+  await seedAiModel({ image: true });
+  const h = aiHarness();
+  h.ports.pdfiumReady = async () => false;
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(file("Q3_Report.pdf"));
+  await session.start();
+  expect(session.view()).toMatchObject({ phase: "failed", failure: "missing-pdfium", route: "ai" });
+  expect(h.calls.jobRequests).toHaveLength(0);
+  expect(h.calls.reads).toEqual([]);
+});
+
+test("document session: non-PDF AI formats do not need PDFium even after a blocked PDF", async () => {
+  await seedAiModel({ image: true });
+  const h = aiHarness();
+  h.ports.pdfiumReady = () => false;
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(file("Q3_Report.pdf"));
+  await session.start();
+  expect(session.view().failure).toBe("missing-pdfium");
+
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("Budget_2026.xlsx"));
+  await session.start();
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    route: "ai",
+    fileName: "Budget_2026.xlsx",
+    failure: null,
+  });
+  expect(h.calls.jobRequests).toHaveLength(1);
+});
+
+test("document session: AI auto target uses the inspected sample and saves under the concrete language", async () => {
+  await seedAiModel({ image: true });
+  const h = aiHarness();
+  const detected: string[] = [];
+  h.ports.detectAiSourceLanguage = async (selected) => {
+    detected.push(selected.name);
+    return { ok: true, language: "en" };
+  };
+  h.ports.detectionSnapshot = () => ({
+    detectors: [
+      {
+        id: "google" as const,
+        binding: { enabled: true, configured: true, credentialRef: null, config: {} },
+      },
+    ],
+    nativeLanguage: "zh",
+    preferredTranslationLanguage: "en",
+  });
+  const suggestedNames: string[] = [];
+  const saved: DocumentSessionSavedInfo[] = [];
+  h.ports.save = async (input) => {
+    suggestedNames.push(`${input.name}:${input.targetLanguage}`);
+    return { ok: true, path: "C:\\Out\\report.zh.xlsx" };
+  };
+  h.ports.onSaved = (entry) => saved.push(entry);
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.select(textFile("report.xlsx"));
+  await session.start();
+
+  expect(detected).toEqual(["report.xlsx"]);
+  expect(h.calls.jobRequests).toHaveLength(1);
+  expect(h.calls.jobRequests[0]).toMatchObject({
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+  });
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    detectedSourceLanguage: "en",
+    resolvedTargetLanguage: "zh",
+  });
+  await session.save();
+  expect(suggestedNames).toHaveLength(1);
+  expect(suggestedNames[0]).toBe("report.xlsx:zh");
+  expect(saved).toEqual([
+    {
+      fileName: "report.xlsx",
+      savedPath: "C:\\Out\\report.zh.xlsx",
+      sourceLanguage: "en",
+      targetLanguage: "zh",
+      billedCharacters: null,
+      fileBytes: TXT.byteLength,
+    },
+  ]);
+
+  // An unresolved automatic language fails before a job is created.
+  const unresolved = aiHarness();
+  unresolved.ports.detectionSnapshot = () => ({
+    detectors: [],
+    nativeLanguage: null,
+    preferredTranslationLanguage: "en",
+  });
+  const blocked = createDocumentSession(unresolved.ports);
+  blocked.setPreset("ai-preset");
+  blocked.setRoute("ai");
+  blocked.setSource("en");
+  blocked.setTarget(AUTO_LANGUAGE);
+  blocked.select(textFile("report.txt"));
+  await blocked.start();
+  expect(blocked.view()).toMatchObject({
+    phase: "failed",
+    failure: "resolution",
+    resolutionFailure: "missing_native_language",
+  });
+  expect(unresolved.calls.jobRequests).toHaveLength(0);
+});
+
+test("document session: cancelling or replacing an AI job discards stale progress and output", async () => {
+  await seedAiModel({ image: true });
+  const h = aiHarness();
+  let cancels = 0;
+  const starts: Array<
+    ReturnType<
+      typeof deferred<
+        import("../../../src/features/document-translation/agent/ai-job").AiDocumentJobResult
+      >
+    >
+  > = [];
+  const progressCallbacks: Array<
+    (
+      progress: import("../../../src/features/document-translation/agent/ai-job").AiDocumentProgress,
+    ) => void
+  > = [];
+  h.ports.createAiJob = (request) => {
+    const pending =
+      deferred<
+        import("../../../src/features/document-translation/agent/ai-job").AiDocumentJobResult
+      >();
+    starts.push(pending);
+    const onProgress = request.onProgress;
+    progressCallbacks.push((progress) => onProgress?.(progress));
+    return {
+      start: () => pending.promise,
+      cancel: () => {
+        cancels += 1;
+      },
+    };
+  };
+  const saved: DocumentSessionSavedInfo[] = [];
+  h.ports.onSaved = (entry) => saved.push(entry);
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("Budget_2026.xlsx"));
+  const first = session.start();
+  for (let step = 0; step < 50 && starts.length === 0; step += 1) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+  expect(starts).toHaveLength(1);
+  progressCallbacks[0]!({ stage: "translate", unit: "sheet", completed: 1, total: 2 });
+  expect(session.view().aiProgress).toEqual({
+    stage: "translate",
+    unit: "sheet",
+    completed: 1,
+    total: 2,
+  });
+  expect(session.view().phase).toBe("processing");
+
+  session.select(textFile("next.txt"));
+  expect(cancels).toBe(1);
+  expect(session.view()).toMatchObject({
+    phase: "selected",
+    fileName: "next.txt",
+    aiProgress: null,
+  });
+  starts[0]!.resolve({
+    ok: true,
+    bytes: new TextEncoder().encode("旧译文"),
+    format: "xlsx",
+    byteLength: 9,
+    targetLanguage: "zh",
+    sourceLanguage: "en",
+  });
+  await first;
+  expect(session.view()).toMatchObject({
+    phase: "selected",
+    fileName: "next.txt",
+    aiProgress: null,
+  });
+  expect(saved).toHaveLength(0);
+
+  const second = session.start();
+  for (let step = 0; step < 50 && starts.length < 2; step += 1) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+  expect(starts).toHaveLength(2);
+  progressCallbacks[1]!({ stage: "compose", unit: "section", completed: 1, total: 1 });
+  expect(session.view().aiProgress?.stage).toBe("compose");
+  session.cancelAi();
+  expect(cancels).toBe(2);
+  starts[1]!.resolve({ ok: false, cancelled: true, code: "model" });
+  await second;
+  expect(session.view()).toMatchObject({
+    phase: "selected",
+    fileName: "next.txt",
+    failure: null,
+    aiProgress: null,
+  });
+  expect(saved).toHaveLength(0);
+});

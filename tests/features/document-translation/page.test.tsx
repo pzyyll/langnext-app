@@ -7,6 +7,13 @@ import {
   PRESETS_STORAGE_KEY,
 } from "../../../src/features/presets/store";
 import { DOCUMENT_PREFERENCES_STORAGE_KEY } from "../../../src/features/document-translation/preferences";
+import {
+  credentialStorageKey,
+  MODELS_STORAGE_KEY,
+  PROVIDERS_STORAGE_KEY,
+} from "../../../src/features/models/store";
+import { makeChannel, makeModel } from "../models/__tests__/fixtures";
+import { decodeBase64, Q3_REPORT_PDF_BASE64 } from "./agent/__tests__/office-fixtures";
 
 const APP = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
@@ -995,4 +1002,408 @@ test("document page: preset list stays complete and route options follow documen
   expect(app.texts()).toContain("Local parsing");
   expect(app.enabled("id:document-start")).toBe(false);
   expect(documentUploads(app)).toBe(1);
+});
+
+const AI_PAGE_BASE_URL = "https://ai-page-model.example.test/v1";
+
+function aiPagePreset() {
+  return {
+    ...AI_PRESET,
+    id: "ai-page",
+    engine: { ...AI_PRESET.engine, modelIds: ["m-ai"] },
+  };
+}
+
+function aiPageStorage(
+  options: {
+    image?: boolean;
+    documentPreferences?: Record<string, unknown>;
+    providerPresetId?: string;
+    defaultApi?: string;
+    baseUrl?: string;
+    modelKey?: string;
+  } = {},
+) {
+  const channel = makeChannel({
+    id: "ch-ai",
+    presetId: options.providerPresetId ?? "openai",
+    defaultApi: (options.defaultApi ?? "openai-completions") as never,
+    baseUrl: options.baseUrl ?? AI_PAGE_BASE_URL,
+  });
+  const model = makeModel({
+    id: "m-ai",
+    providerId: channel.id,
+    modelKey: options.modelKey ?? "vision-model",
+    enabled: true,
+    capabilities: {
+      text: true,
+      image: options.image ?? true,
+      pdf: false,
+      video: false,
+    },
+  });
+  return {
+    "settings.language": "en",
+    [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [aiPagePreset()] }),
+    [PROVIDERS_STORAGE_KEY]: JSON.stringify([channel]),
+    [MODELS_STORAGE_KEY]: JSON.stringify([model]),
+    [credentialStorageKey(channel.id)]: "sk-page-ai-private",
+    ...(options.documentPreferences
+      ? { [DOCUMENT_PREFERENCES_STORAGE_KEY]: JSON.stringify(options.documentPreferences) }
+      : {}),
+  };
+}
+
+function pdfiumRuntimeModules(options?: {
+  getInstalled?: () => boolean;
+  setInstalled?: (value: boolean) => void;
+}) {
+  const installed = options?.getInstalled ?? (() => true);
+  return {
+    "PdfiumRuntimeNative.runtimeSupported": () => true,
+    "PdfiumRuntimeNative.modelAssets": () => [
+      {
+        id: 0,
+        bytes: 4,
+        sha256: "a".repeat(64),
+        url: "https://pdfium-page.example.test/pdfium.tgz",
+      },
+    ],
+    "PdfiumRuntimeNative.modelReady": () => installed(),
+    "PdfiumRuntimeNative.appendModelChunk": () => {},
+    "PdfiumRuntimeNative.finishModelAsset": () => {},
+    "PdfiumRuntimeNative.publishModelDownload": () => {
+      options?.setInstalled?.(true);
+    },
+    "PdfiumRuntimeNative.cleanModelDownload": () => {},
+  };
+}
+
+function toolSse(payloads: readonly string[]) {
+  return {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+    body: payloads.map((payload) => `data: ${payload}\n\n`).join(""),
+  };
+}
+
+function pageToolRound(name: string, args: unknown) {
+  return toolSse([
+    JSON.stringify({
+      choices: [
+        {
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                id: "call-page",
+                type: "function",
+                function: { name, arguments: JSON.stringify(args) },
+              },
+            ],
+          },
+        },
+      ],
+    }),
+    JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }),
+    "[DONE]",
+  ]);
+}
+
+function pageAnswerRound() {
+  return toolSse([
+    JSON.stringify({ choices: [{ delta: { content: "done" } }] }),
+    JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }),
+    "[DONE]",
+  ]);
+}
+
+test("document page: chooses the AI route, shows six formats and allows all languages", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: aiPageStorage(),
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  await app.press("id:document-route");
+  await app.waitFor("role:option[AI parsing]");
+  await app.press("role:option[AI parsing]");
+  await app.waitUntil(() => app.texts().includes("PDF · DOCX · XLSX · PPTX · MD · TXT"));
+  expect(app.texts()).toContain("AI parsing");
+  expect(documentUploads(app)).toBe(0);
+
+  await app.press("id:document-source");
+  await app.waitFor("role:option[Bengali]");
+  expect(app.accessibility("role:option[Bengali]")).not.toBeNull();
+  await app.keyboard.press("escape");
+  await app.press("id:document-target");
+  await app.waitFor("role:option[Bengali]");
+  expect(app.accessibility("role:option[Bengali]")).not.toBeNull();
+  await app.keyboard.press("escape");
+});
+
+test("document page: explains vision and protocol failures before translating", async () => {
+  const visionApp = await open(APP, {
+    ...viewport,
+    storage: aiPageStorage({ image: false }),
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await visionApp.press("id:nav-document-translation");
+  await visionApp.waitFor("id:document-workspace");
+  await visionApp.press("id:document-route");
+  await visionApp.waitFor("role:option[AI parsing]");
+  await visionApp.press("role:option[AI parsing]");
+  visionApp.onPick(() => [
+    { name: "notes.txt", type: "text/plain", data: new TextEncoder().encode("Sun") },
+  ]);
+  await visionApp.press("id:document-open");
+  await visionApp.waitFor("text:notes.txt");
+  await visionApp.press("id:document-start");
+  await visionApp.waitFor("id:document-failure");
+  expect(visionApp.texts()).toContain(
+    "The selected preset model does not support images. Choose a vision model.",
+  );
+
+  const protocolApp = await open(APP, {
+    ...viewport,
+    storage: aiPageStorage({
+      providerPresetId: "gemini",
+      defaultApi: "gemini-interactions",
+      baseUrl: "https://generativelanguage.googleapis.com",
+      modelKey: "gemini-2.5-pro",
+    }),
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await protocolApp.press("id:nav-document-translation");
+  await protocolApp.waitFor("id:document-workspace");
+  await protocolApp.press("id:document-route");
+  await protocolApp.waitFor("role:option[AI parsing]");
+  await protocolApp.press("role:option[AI parsing]");
+  protocolApp.onPick(() => [
+    { name: "notes.txt", type: "text/plain", data: new TextEncoder().encode("Sun") },
+  ]);
+  await protocolApp.press("id:document-open");
+  await protocolApp.waitFor("text:notes.txt");
+  await protocolApp.press("id:document-start");
+  await protocolApp.waitFor("id:document-failure");
+  expect(protocolApp.texts()).toContain(
+    "The selected preset model is unavailable or its protocol is not supported. Check Models or choose another preset.",
+  );
+});
+
+test("document page: restored AI route offers the PDFium download without fetching automatically", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: aiPageStorage({
+      documentPreferences: {
+        version: 1,
+        presetId: "ai-page",
+        route: "ai",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+      },
+    }),
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules({ getInstalled: () => false }),
+        ...testHistory().modules,
+      },
+    },
+    network: {
+      "GET https://pdfium-page.example.test/pdfium.tgz": () => {
+        throw new Error("download must wait for the user");
+      },
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-pdfium-download");
+  expect(app.texts().some((text) => text.includes("needs a rendering component"))).toBe(true);
+  expect(app.requests().filter((item) => item.url.includes("pdfium"))).toHaveLength(0);
+});
+
+test("document page: PDFium download unblocks Start for a selected PDF", async () => {
+  let installed = false;
+  const app = await open(APP, {
+    ...viewport,
+    storage: aiPageStorage({
+      documentPreferences: {
+        version: 1,
+        presetId: "ai-page",
+        route: "ai",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+      },
+    }),
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules({
+          getInstalled: () => installed,
+          setInstalled: (value) => {
+            installed = value;
+          },
+        }),
+        ...testHistory().modules,
+      },
+    },
+    network: {
+      "GET https://pdfium-page.example.test/pdfium.tgz": () => ({
+        status: 200,
+        body: "abcd",
+        delay: 120,
+      }),
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-pdfium-download");
+  app.onPick(() => [
+    {
+      name: "Q3_Report.pdf",
+      type: "application/pdf",
+      data: decodeBase64(Q3_REPORT_PDF_BASE64),
+    },
+  ]);
+  await app.press("id:document-open");
+  await app.waitFor("text:Q3_Report.pdf");
+  expect(app.enabled("id:document-start")).toBe(false);
+
+  await app.press("id:document-pdfium-download");
+  await app.waitFor("id:document-pdfium-progress");
+  await app.waitUntil(() => app.enabled("id:document-start"));
+  expect(app.shows("id:document-pdfium-notice")).toBe(false);
+});
+
+test("document page: cancels a PDFium transfer, retries an error, and survives switching to a workbook", async () => {
+  let installed = false;
+  let attempts = 0;
+  const app = await open(APP, {
+    ...viewport,
+    storage: aiPageStorage({
+      documentPreferences: {
+        version: 1,
+        presetId: "ai-page",
+        route: "ai",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+      },
+    }),
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules({
+          getInstalled: () => installed,
+          setInstalled: (value) => {
+            installed = value;
+          },
+        }),
+        ...testHistory().modules,
+      },
+    },
+    network: {
+      "GET https://pdfium-page.example.test/pdfium.tgz": () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return { status: 200, body: "ab", parts: [{ body: "cd", delay: 5_000 }] };
+        }
+        if (attempts === 2) return { status: 500, body: "" };
+        return { status: 200, body: "abcd" };
+      },
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-pdfium-download");
+  await app.press("id:document-pdfium-download");
+  await app.waitFor("id:document-pdfium-cancel");
+  await app.press("id:document-pdfium-cancel");
+  await app.waitFor("id:document-pdfium-download");
+
+  await app.press("id:document-pdfium-download");
+  await app.waitFor("id:document-pdfium-retry");
+  await app.press("id:document-pdfium-retry");
+  await app.waitUntil(() => !app.shows("id:document-pdfium-notice"));
+  expect(installed).toBe(true);
+
+  // A non-PDF file on the AI route never shows or needs the PDFium prompt.
+  installed = false;
+  await app.press("id:document-route");
+  await app.waitFor("role:option[AI parsing]");
+  await app.keyboard.press("escape");
+  app.onPick(() => [
+    {
+      name: "Budget_2026.xlsx",
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      data: Uint8Array.from([0x50, 0x4b, 0x03, 0x04]),
+    },
+  ]);
+  await app.press("id:document-open");
+  await app.waitFor("text:Budget_2026.xlsx");
+  expect(app.shows("id:document-pdfium-notice")).toBe(false);
+  expect(app.enabled("id:document-start")).toBe(true);
+});
+
+test("document page: renders AI progress and cancels a running job without offering Save", async () => {
+  let modelCalls = 0;
+  const app = await open(APP, {
+    ...viewport,
+    storage: aiPageStorage({
+      documentPreferences: {
+        version: 1,
+        presetId: "ai-page",
+        route: "ai",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+      },
+    }),
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+    network: {
+      [`POST ${AI_PAGE_BASE_URL}/chat/completions`]: () => {
+        modelCalls += 1;
+        if (modelCalls === 1) {
+          return pageToolRound("report_progress", {
+            stage: "translate",
+            unit: "sheet",
+            completed: 1,
+            total: 2,
+          });
+        }
+        return { ...pageAnswerRound(), delay: 1_000 };
+      },
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  app.onPick(() => [
+    { name: "Sun.txt", type: "text/plain", data: new TextEncoder().encode("Sun\nMoon\n") },
+  ]);
+  await app.press("id:document-open");
+  await app.waitFor("text:Sun.txt");
+  await app.press("id:document-start");
+  await app.waitFor("text:Translating · sheet 1/2");
+  expect(app.shows("id:document-ai-progress")).toBe(true);
+  expect(app.shows("id:document-cancel-ai")).toBe(true);
+  expect(app.shows("id:document-save")).toBe(false);
+  await app.press("id:document-cancel-ai");
+  await app.waitUntil(() => !app.shows("id:document-cancel-ai"));
+  expect(app.shows("text:Translating · sheet 1/2")).toBe(false);
+  expect(app.shows("id:document-save")).toBe(false);
+  expect(app.enabled("id:document-start")).toBe(true);
 });

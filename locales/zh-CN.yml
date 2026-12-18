@@ -1422,6 +1422,7 @@ documentTranslation:
   preset: 翻译预设
   route: 翻译方式
   routeLocal: 本地解析
+  routeAi: AI 解析
   routeDeepL: 文档翻译 API
   scopeDocx: 仅翻译正文和表格单元格。页眉、页脚、批注、脚注、域、修订和绘图文本保持不变。
   localFileFilter: TXT、Markdown 和 DOCX
@@ -1433,6 +1434,7 @@ documentTranslation:
   replaceFile: 更换文件
   removeFile: 移除
   start: 开始翻译
+  cancel: 取消
   saveAs: 另存为
   retry: 重试
   translateAnother: 翻译另一个
@@ -1445,7 +1447,26 @@ documentTranslation:
   characterLimit: 50,000 个字符
   empty: 拖入或选择文档
   emptySub: PDF · DOCX · PPTX · TXT
+  emptySubAi: PDF · DOCX · XLSX · PPTX · MD · TXT
   emptySubLocal: TXT · Markdown · DOCX
+  aiStages:
+    inspect: 正在分析
+    translate: 正在翻译
+    compose: 正在排版
+    verify: 正在校验
+  aiUnits:
+    section: 节
+    sheet: 工作表
+    slide: 幻灯片
+    page: 页
+  aiProgress: "%{stage} · %{completed}/%{total}"
+  aiProgressWithUnit: "%{stage} · %{unit} %{completed}/%{total}"
+  pdfium:
+    missing: PDF 的 AI 解析需要渲染组件（%{mb} MB）。
+    downloading: "正在下载 PDF 渲染组件… %{percent}% · %{done} / %{total} MB"
+    error: 无法下载 PDF 渲染组件。
+    download: 下载
+    retry: 重试
   dropHint: 松开以导入文档
   footerReadyHint: 最低计费 50,000 字符
   billedCharacters: "本次计费 %{count} 字符"
@@ -1499,11 +1520,15 @@ documentTranslation:
     translating: 正在翻译文本
     uploading: 正在上传
     processing: 正在翻译
+    aiParsing: AI 解析中
     ready: 已完成
     saving: 正在保存
     saved: 已保存
     failed: 未能翻译
   failures:
+    vision: 当前预设模型不支持图像，请选择支持视觉的模型。
+    model: 当前预设模型不可用或其协议不受支持。请检查“模型”或更换预设。
+    missing-pdfium: 请先安装 PDF 渲染组件，再翻译此 PDF。
     no-preset: 没有已启用的预设支持此翻译方式和文件格式
     missing-key: 读不到 DeepL 密钥
     storage: 读不到 DeepL 密钥

@@ -59,11 +59,27 @@ impl PdfDocument {
                 .map(|images| images.len())
                 .unwrap_or(0);
         }
+        let nodes = pdf_nodes(&self.bytes).unwrap_or_default();
+        let mut language_sample = String::new();
+        for node in &nodes {
+            if language_sample.chars().count() >= 1_000 {
+                break;
+            }
+            if !language_sample.is_empty() {
+                language_sample.push(' ');
+            }
+            for ch in node.text.chars() {
+                if language_sample.chars().count() >= 1_000 {
+                    break;
+                }
+                language_sample.push(ch);
+            }
+        }
         AiInspectResult {
             status: AiInspectStatus::Ok,
             format: Some(AiDocumentFormat::Pdf),
             line_count: pages.len() as u32,
-            language_sample: String::new(),
+            language_sample,
             summary: format!(
                 "PDF document with {} pages and {} images.",
                 pages.len(),
