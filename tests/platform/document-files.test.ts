@@ -276,3 +276,74 @@ test("document files: save writes the same bytes or leaves everything untouched"
     }),
   ).toEqual({ ok: true, path: "C:\\Out\\notes.zh.pdf" });
 });
+
+test("document files: the AI picker offers six formats and accepts an XLSX workbook", async () => {
+  let options:
+    | {
+        maxSize?: number | null;
+        filters?: Array<{ name?: string; extensions: string[] }> | null;
+      }
+    | undefined;
+  const picker = ports({
+    pickFiles: async (requested) => {
+      options = requested;
+      return [picked("Budget_2026.xlsx", DOCX)];
+    },
+  });
+  const result = await createDocumentFiles(picker).open("ai");
+  expect(options).toMatchObject({
+    multiple: false,
+    maxSize: DOCUMENT_INPUT_LIMIT_BYTES,
+    filters: [{ extensions: ["pdf", "docx", "xlsx", "pptx", "md", "txt"] }],
+  });
+  expect(options?.filters?.[0]?.name).toContain("XLSX");
+  expect(result).toEqual({
+    ok: true,
+    name: "Budget_2026.xlsx",
+    mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    bytes: DOCX,
+  });
+});
+
+test("document files: XLSX acceptance is case-insensitive and stays on the AI route", async () => {
+  expect(supportsDocumentFormat("Budget_2026.xlsx", "ai")).toBe(true);
+  expect(supportsDocumentFormat("Budget_2026.XLSX", "ai")).toBe(true);
+  expect(supportsDocumentFormat("Budget_2026.xlsx", "local")).toBe(false);
+  expect(supportsDocumentFormat("Budget_2026.xlsx", "deepl")).toBe(false);
+  expect(documentFormatTag("Budget_2026.XLSX")).toBe("XLSX");
+  expect(documentMediaType("Budget_2026.XLSX")).toBe(
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+
+  const dropped = await createDocumentFiles({
+    ...ports(),
+    readDocument: async () => ({
+      status: "read",
+      name: "Budget_2026.XLSX",
+      bytes: DOCX,
+    }),
+  }).acceptDrop(
+    {
+      uris: ["file:///C:/Docs/Budget_2026.XLSX"],
+      links: [],
+      files: [],
+    },
+    "ai",
+  );
+  expect(dropped).toEqual({
+    ok: true,
+    name: "Budget_2026.XLSX",
+    mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    bytes: DOCX,
+  });
+
+  const wrongRoute = await createDocumentFiles({
+    ...ports(),
+    readDocument: async () => ({
+      status: "read",
+      name: "Budget_2026.XLSX",
+      bytes: DOCX,
+    }),
+  }).acceptDrop({ uris: ["file:///C:/Docs/Budget_2026.XLSX"], links: [], files: [] }, "local");
+  expect(wrongRoute).toEqual({ ok: false, reason: "unsupported" });
+});

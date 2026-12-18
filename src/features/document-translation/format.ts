@@ -2,13 +2,14 @@ import { locale } from "nsh";
 import { t } from "nsh/i18n";
 import type { IconName } from "../../components/ui/icon";
 
-export type DocumentFormatTag = "PDF" | "DOCX" | "PPTX" | "TXT" | "MD";
+export type DocumentFormatTag = "PDF" | "DOCX" | "XLSX" | "PPTX" | "TXT" | "MD";
 
 /** Returns the uppercase format badge tag for a supported document filename. */
 export function documentFormatTag(name: string): DocumentFormatTag | null {
   const lower = name.toLowerCase();
   if (lower.endsWith(".pdf")) return "PDF";
   if (lower.endsWith(".docx")) return "DOCX";
+  if (lower.endsWith(".xlsx")) return "XLSX";
   if (lower.endsWith(".pptx")) return "PPTX";
   if (lower.endsWith(".txt")) return "TXT";
   if (lower.endsWith(".md")) return "MD";

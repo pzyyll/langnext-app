@@ -2,6 +2,7 @@ import { DocumentFilesNative } from "langnext-native";
 import { Picker, type PickFilesOptions, type PickedFile } from "nsh";
 import { t } from "nsh/i18n";
 import {
+  AI_DOCUMENT_EXTENSIONS,
   DEEPL_DOCUMENT_EXTENSIONS,
   LOCAL_DOCUMENT_EXTENSIONS,
   supportsDocumentFormat,
@@ -15,6 +16,7 @@ export const DOCUMENT_INPUT_LIMIT_BYTES = 10_000_000;
 const PDF = "application/pdf";
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const TXT = "text/plain";
 const MD = "text/markdown";
 
@@ -81,6 +83,7 @@ export function documentMediaType(name: string): string | null {
   if (lower.endsWith(".pdf")) return PDF;
   if (lower.endsWith(".docx")) return DOCX;
   if (lower.endsWith(".pptx")) return PPTX;
+  if (lower.endsWith(".xlsx")) return XLSX;
   if (lower.endsWith(".txt")) return TXT;
   if (lower.endsWith(".md")) return MD;
   return null;
@@ -159,19 +162,22 @@ function fromRead(
 export function createDocumentFiles(ports: DocumentFilePorts) {
   return {
     open: async (route: DocumentTranslationRoute = "deepl"): Promise<DocumentFileChoice> => {
-      const extensions = route === "local" ? LOCAL_DOCUMENT_EXTENSIONS : DEEPL_DOCUMENT_EXTENSIONS;
+      const extensions =
+        route === "local"
+          ? LOCAL_DOCUMENT_EXTENSIONS
+          : route === "ai"
+            ? AI_DOCUMENT_EXTENSIONS
+            : DEEPL_DOCUMENT_EXTENSIONS;
+      const filterName =
+        route === "local"
+          ? t("documentTranslation.localFileFilter")
+          : route === "ai"
+            ? t("documentTranslation.aiFileFilter")
+            : t("deepl.documentFileFilter");
       const picked = await ports.pickFiles({
         multiple: false,
         maxSize: DOCUMENT_INPUT_LIMIT_BYTES,
-        filters: [
-          {
-            name:
-              route === "local"
-                ? t("documentTranslation.localFileFilter")
-                : t("deepl.documentFileFilter"),
-            extensions: [...extensions],
-          },
-        ],
+        filters: [{ name: filterName, extensions: [...extensions] }],
       });
       if (picked.length === 0) return { ok: false, reason: "cancelled" };
       if (picked.length > 1) return { ok: false, reason: "multiple" };

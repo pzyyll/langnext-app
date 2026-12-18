@@ -48,7 +48,7 @@ export function defaultDocumentTranslationPreferences(): DocumentTranslationPref
 }
 
 function isRoute(value: unknown): value is DocumentTranslationRoute {
-  return value === "local" || value === "deepl";
+  return value === "local" || value === "deepl" || value === "ai";
 }
 
 /** Anything unreadable falls back to the defaults, never to a half-applied record. */

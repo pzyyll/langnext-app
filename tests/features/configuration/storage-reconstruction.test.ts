@@ -7,6 +7,8 @@ import {
   type ConfigurationV1,
 } from "../../../src/features/configuration/snapshot";
 import { buildConfigurationWriteEntries } from "../../../src/features/configuration/storage-reconstruction";
+import { decodePayload, encodePayload } from "../../../src/features/configuration/payload";
+import { DOCUMENT_PREFERENCES_STORAGE_KEY } from "../../../src/features/document-translation/preferences";
 
 initializeIntegrations();
 const registry = getIntegrationRegistry();
@@ -112,6 +114,62 @@ test("storage reconstruction: local card collapse, double copy, OCR choice and u
     expect(await Storage.getItem("unrelated.test.key")).toBe("kept");
     const after = await readConfiguration(reader, registry);
     expect(after.ok).toBe(true);
+  } finally {
+    await Storage.clear();
+  }
+});
+
+test("storage reconstruction: AI document route round-trips and unknown routes stay rejected", async () => {
+  try {
+    const previous = await defaults();
+    const next = JSON.parse(JSON.stringify(previous)) as ConfigurationV1;
+    next.translation.document.route = "ai";
+    const entries = await buildConfigurationWriteEntries(
+      previous,
+      next,
+      reader,
+      registry,
+      "2026-06-01T00:00:00.000Z",
+    );
+    for (const entry of entries) {
+      if (entry.next !== null) await Storage.setItem(entry.key, entry.next);
+    }
+    const after = await readConfiguration(reader, registry);
+    expect(after.ok).toBe(true);
+    if (!after.ok) return;
+    expect(after.value.translation.document.route).toBe("ai");
+
+    const decoded = await decodePayload(encodePayload(after.value), registry);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.value.configuration.translation.document.route).toBe("ai");
+
+    const applied = await buildConfigurationWriteEntries(
+      after.value,
+      decoded.value.configuration,
+      reader,
+      registry,
+      "2026-06-01T00:00:00.000Z",
+    );
+    for (const entry of applied) {
+      if (entry.next !== null) await Storage.setItem(entry.key, entry.next);
+    }
+    const final = await readConfiguration(reader, registry);
+    expect(final.ok).toBe(true);
+    if (final.ok) expect(final.value.translation.document.route).toBe("ai");
+
+    await Storage.setItem(
+      DOCUMENT_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        presetId: null,
+        route: "cloud",
+        sourceLanguage: "auto",
+        targetLanguage: "auto",
+      }),
+    );
+    const rejected = await readConfiguration(reader, registry);
+    expect(rejected.ok).toBe(false);
   } finally {
     await Storage.clear();
   }

@@ -1425,6 +1425,7 @@ documentTranslation:
   routeDeepL: 文档翻译 API
   scopeDocx: 仅翻译正文和表格单元格。页眉、页脚、批注、脚注、域、修订和绘图文本保持不变。
   localFileFilter: TXT、Markdown 和 DOCX
+  aiFileFilter: PDF、DOCX、XLSX、PPTX、MD 和 TXT
   source: 源语言
   target: 目标语言
   swapLanguages: 交换语言

@@ -102,3 +102,20 @@ fn save_writes_exact_bytes_and_leaves_existing_files_unchanged() {
     assert_eq!(fs::read(&source).unwrap(), b"original");
     assert_eq!(fs::read(&existing).unwrap(), b"keep");
 }
+
+#[test]
+fn reads_an_xlsx_workbook_from_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let workbook = dir.path().join("Budget_2026.xlsx");
+    fs::write(&workbook, b"PK\x03\x04workbook").unwrap();
+    let read = read_document_file(&workbook, 100);
+    assert_eq!(read.status, DocumentReadStatus::Read);
+    assert_eq!(read.bytes.as_deref(), Some(&b"PK\x03\x04workbook"[..]));
+    assert_eq!(read.name.as_deref(), Some("Budget_2026.xlsx"));
+
+    let upper = dir.path().join("BUDGET_2026.XLSX");
+    fs::write(&upper, b"PK\x03\x04upper").unwrap();
+    let read_upper = read_document_file(&upper, 100);
+    assert_eq!(read_upper.status, DocumentReadStatus::Read);
+    assert_eq!(read_upper.name.as_deref(), Some("BUDGET_2026.XLSX"));
+}

@@ -94,6 +94,7 @@ fn document_extension(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.ends_with(".pdf")
         || lower.ends_with(".docx")
+        || lower.ends_with(".xlsx")
         || lower.ends_with(".pptx")
         || lower.ends_with(".txt")
         || lower.ends_with(".md")
