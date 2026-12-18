@@ -199,7 +199,6 @@ settings:
       ledgerError: 账本异常
       checking: 检查中
       noDataset: 未同步
-      policyReview: 待确认策略
       invalid: 检查失败
       syncing: 同步中
       pendingRestart: 等待重启生效
@@ -207,11 +206,6 @@ settings:
       paused: 已暂停
       noRemoteCopy: 尚未上传配置
       active: 已启用
-    policyReviewTitle: 接受数据集凭据策略
-    policyReviewIncluded: 此同步数据集包含已配置 AI 服务商、翻译预设和渠道的凭据。接受此策略仅会比较当前配置；在上传或更改密钥前仍需单独批准。
-    policyReviewExcluded: 此同步数据集不包含凭据。接受此策略仅会比较可移植设置，不会读取或上传本机密钥。
-    policyReviewConsent: 我接受此设备采用该数据集的凭据策略
-    acceptPolicy: 接受并继续
     checking: 正在检查 Google 云端硬盘…
     existing: 此 Google 账号已有同步数据。确认其凭据策略后即可进行比较。
     invalidRemote: 无法检查同步数据。请检查连接并重试。
@@ -225,7 +219,6 @@ settings:
     upToDate: 已是最新状态。
     published: 已发布此设备的配置。
     uploadUncertain: 上传结果不确定。同步会通过读回已存文件来验证。
-    firstUseEmpty: 批准首次上传以创建同步数据集。
     firstUseExisting: 已有同步数据可供审查。
     publishLocalFirst: 审查后发布此设备的配置
     reviewTitle: 审查远端版本
@@ -240,7 +233,6 @@ settings:
     credentialsExcluded: 不包含凭据
     digest: "摘要 %{digest}"
     syncPaused: "同步已暂停：%{reason}"
-    createFirstCopy: 创建首份同步副本
     sections:
       general: 通用
       models: 模型

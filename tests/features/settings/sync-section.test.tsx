@@ -180,7 +180,7 @@ test("settings sync section: a stored account without a cached email resolves it
   }
 });
 
-test("settings sync section: a key-enabled remote dataset needs explicit policy consent and credential approval", async () => {
+test("settings sync section: auto-joins a keys-on remote dataset and publishes local after one review consent", async () => {
   const account = `sync-policy-decline-${crypto.randomUUID()}`;
   const writerA = crypto.randomUUID();
   const registry = getIntegrationRegistry();
@@ -290,6 +290,10 @@ test("settings sync section: a key-enabled remote dataset needs explicit policy 
           status: 200,
           body: { access_token: "at-b", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
         },
+        "https://www.googleapis.com/drive/v3/files/generateIds*": {
+          status: 200,
+          body: { ids: ["publish-local-first"] },
+        },
         "https://www.googleapis.com/drive/v3/files*": (request) => {
           if (request.url.includes("alt=media")) {
             return { status: 200, body: sealedA };
@@ -332,30 +336,25 @@ test("settings sync section: a key-enabled remote dataset needs explicit policy 
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
-    await app.waitFor("id:settings-sync-policy-review");
-    expect(app.texts().join(" ")).toContain("Includes credentials");
-    expect(secretReads).toEqual([]);
-    expect(app.enabled("id:settings-sync-policy-accept")).toBe(false);
-    expect(await loadSyncLedger(account)).toBeNull();
-
-    await app.press("id:settings-sync-policy-consent");
-    await app.press("id:settings-sync-policy-accept");
     await app.waitFor("id:settings-sync-publish-local-first");
+    expect(app.texts().join(" ")).toContain("Includes credentials");
+    expect(app.shows("id:settings-sync-policy-review")).toBe(false);
     const saved = await loadSyncLedger(account);
     expect(saved?.includeCredentials).toBe(true);
     expect(saved?.acceptedDigest).toBeNull();
     expect(uploads).toEqual([]);
+    expect(secretReads).not.toEqual([]);
+
     await app.press("id:settings-sync-accept-review");
     await app.press("id:settings-sync-publish-local-first");
-    await app.waitFor("id:settings-sync-credential-review");
-    expect(uploads).toEqual([]);
-    expect(secretReads).not.toEqual([]);
+    await app.waitUntil(() => uploads.length > 0);
+    expect(app.shows("id:settings-sync-credential-review")).toBe(false);
   } finally {
     await clearSyncLedger(account);
   }
 });
 
-test("settings sync section: joining a keys-off dataset requires policy consent and warns about removals without reading secrets", async () => {
+test("settings sync section: joining a keys-off dataset auto-accepts policy and warns about removals without reading secrets", async () => {
   const account = `sync-unconfirmed-off-${crypto.randomUUID()}`;
   const writerA = crypto.randomUUID();
   const registry = getIntegrationRegistry();
@@ -471,14 +470,9 @@ test("settings sync section: joining a keys-off dataset requires policy consent 
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
-    await app.waitFor("id:settings-sync-policy-review");
-    expect(app.texts().join(" ")).toContain("Does not include credentials");
-    expect(secretReads).toEqual([]);
-    expect(await loadSyncLedger(account)).toBeNull();
-
-    await app.press("id:settings-sync-policy-consent");
-    await app.press("id:settings-sync-policy-accept");
     await app.waitFor("id:settings-sync-use-drive-head-off");
+    expect(app.texts().join(" ")).toContain("Does not include credentials");
+    expect(app.shows("id:settings-sync-policy-review")).toBe(false);
     const joined = await loadSyncLedger(account);
     expect(joined?.includeCredentials).toBe(false);
     expect(joined?.acceptedDigest).toBeNull();
@@ -496,7 +490,7 @@ test("settings sync section: joining a keys-off dataset requires policy consent 
   }
 });
 
-test("settings sync section: create first copy with keys enabled requires owner key review before reserving ID or writing", async () => {
+test("settings sync section: create first copy with keys enabled publishes without extra approvals while key edits still require review", async () => {
   const account = `sync-create-first-${crypto.randomUUID()}`;
   const registry = getIntegrationRegistry();
   const defaults = await readConfiguration({ getItem: async () => null }, registry);
@@ -641,24 +635,14 @@ test("settings sync section: create first copy with keys enabled requires owner 
     await app.waitFor(credentials);
 
     await app.press("id:settings-sync-submit-setup");
-    await app.waitFor("id:settings-sync-create-first");
-
-    expect(reserveCalls).toBe(0);
-    expect(uploadCalls).toBe(0);
-
-    // Pressing Create first copy with keys enabled must show owner-level key review BEFORE reserving or writing.
-    await app.press("id:settings-sync-create-first");
-    await app.waitFor("id:settings-sync-credential-review");
-    expect(reserveCalls).toBe(0);
-    expect(uploadCalls).toBe(0);
-    expect(app.texts().join(" ")).toContain("1 added");
-    expect(app.texts().join(" ")).toContain("provider:ch-a");
-    expect(app.texts().join(" ")).not.toContain("sk-a-create-secret");
-
-    await app.press("id:settings-sync-accept-credential-review");
-    await app.press("id:settings-sync-approve-credentials");
-    await app.waitUntil(() => uploadCalls === 1);
+    await app.waitUntil(
+      () =>
+        uploadCalls === 1 &&
+        app.texts().join(" ").includes("Published this device's configuration."),
+    );
     expect(reserveCalls).toBe(1);
+    expect(app.shows("id:settings-sync-create-first")).toBe(false);
+    expect(app.shows("id:settings-sync-credential-review")).toBe(false);
 
     // Key-only change triggers credential review; version-only remote bump invalidates approval without writing;
     // cancelling writes nothing; fresh approval publishes exact rotated key!

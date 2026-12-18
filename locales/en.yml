@@ -199,7 +199,6 @@ settings:
       ledgerError: Ledger error
       checking: Checking
       noDataset: Not synced
-      policyReview: Policy review
       invalid: Inspection failed
       syncing: Syncing
       pendingRestart: Restart pending
@@ -207,11 +206,6 @@ settings:
       paused: Paused
       noRemoteCopy: Not uploaded yet
       active: Active
-    policyReviewTitle: Accept dataset credential policy
-    policyReviewIncluded: This sync dataset includes credentials for configured AI providers, translation presets, and channels. Accepting this policy only compares your settings; separate approval is required before uploading or changing keys.
-    policyReviewExcluded: This sync dataset excludes credentials. Accepting this policy only compares your portable settings without reading or uploading local keys.
-    policyReviewConsent: I accept this dataset's credential policy for this device
-    acceptPolicy: Accept and continue
     checking: Checking Google Drive…
     existing: Sync data exists for this Google account. Review its credential policy to compare it.
     invalidRemote: Sync data could not be inspected. Check the connection and try again.
@@ -225,7 +219,6 @@ settings:
     upToDate: Already up to date.
     published: Published this device's configuration.
     uploadUncertain: The upload result is uncertain. Sync will verify the stored file by reading it back.
-    firstUseEmpty: Approve the first upload to create the sync dataset.
     firstUseExisting: Existing sync data is ready for review.
     publishLocalFirst: Publish this device's configuration after review
     reviewTitle: Review remote versions
@@ -240,7 +233,6 @@ settings:
     credentialsExcluded: Does not include credentials
     digest: "Digest %{digest}"
     syncPaused: "Sync paused: %{reason}"
-    createFirstCopy: Create first sync copy
     sections:
       general: General
       models: Models
