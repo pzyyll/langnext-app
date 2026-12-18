@@ -2,6 +2,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import {
   AiDocumentNative,
   ImageTranslationNative,
+  PaddleOcrNative,
   type AiDocumentFormat,
   type ComposeRegion,
 } from "langnext-native";
@@ -1232,6 +1233,242 @@ function createPdfOverlayTool(state: AiDocumentToolState) {
   });
 }
 
+function createCompileTypstTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "pdf_compile_typst",
+    description:
+      "Compile a task-relative Typst entry file with task workspace sources and images into a PDF draft, or return source diagnostics with line and column.",
+    parameters: {
+      type: "object",
+      properties: {
+        entryPath: { type: "string" },
+      },
+      required: ["entryPath"],
+      additionalProperties: false,
+    },
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      const raw = args as { entryPath?: unknown };
+      if (typeof raw.entryPath !== "string" || raw.entryPath.length === 0) {
+        return errorResult("entryPath is required.");
+      }
+      const listed = await state.workspace.list();
+      const files: Array<{ path: string; bytes: Uint8Array }> = [];
+      for (const file of listed) {
+        const content = await state.workspace.read(file.path);
+        if (content === null) continue;
+        files.push({ path: file.path, bytes: new TextEncoder().encode(content) });
+      }
+      const result = await AiDocumentNative.compileTypst(raw.entryPath, files);
+      const diagnostics = result.diagnostics ?? [];
+      const warnings = result.warnings ?? [];
+      if (!result.ok || !result.bytes) {
+        return jsonResult({
+          ok: false,
+          diagnostics,
+          warnings,
+          error: result.error ?? "The Typst source could not be compiled.",
+        });
+      }
+      if (!state.createDraft) return errorResult("The Typst draft could not be stored.");
+      const draftId = await state.createDraft({
+        bytes: result.bytes,
+        kind: "pdf_typst",
+        extension: "pdf",
+        mimeType: "application/pdf",
+        metaJson: JSON.stringify({
+          format: "pdf",
+          entryPath: raw.entryPath,
+          warnings,
+          pageCount: result.pageCount,
+        }),
+      });
+      return jsonResult({
+        ok: true,
+        draftId,
+        pageCount: result.pageCount,
+        diagnostics,
+        warnings,
+      });
+    },
+  });
+}
+
+function createAssemblePdfTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "pdf_assemble",
+    description:
+      "Assemble ordered input, overlay or Typst PDF pages into one PDF draft with an optional outline.",
+    parameters: {
+      type: "object",
+      properties: {
+        pages: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              source: { type: "string", enum: ["input", "draft"] },
+              page: { type: "integer", minimum: 1 },
+              draftId: { type: "string" },
+            },
+            required: ["source"],
+            additionalProperties: false,
+          },
+        },
+        outline: {
+          type: "array",
+          items: { type: "string" },
+        },
+      },
+      required: ["pages"],
+      additionalProperties: false,
+    },
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      const raw = args as { pages?: unknown; outline?: unknown };
+      if (!Array.isArray(raw.pages) || raw.pages.length === 0) {
+        return errorResult("pages must be a non-empty array.");
+      }
+      const entries: Array<{ bytes: Uint8Array; page: number | null }> = [];
+      for (const item of raw.pages) {
+        const page = item as Record<string, unknown>;
+        if (page.source !== "input" && page.source !== "draft") {
+          return errorResult("Each page source must be input or draft.");
+        }
+        if (
+          page.page !== undefined &&
+          (typeof page.page !== "number" || !Number.isInteger(page.page) || page.page < 1)
+        ) {
+          return errorResult("Each page number must be a positive integer.");
+        }
+        let bytes: Uint8Array;
+        if (page.source === "draft") {
+          if (typeof page.draftId !== "string" || !state.readDraft) {
+            return errorResult("The draft is not available.");
+          }
+          const draft = await state.readDraft(page.draftId);
+          if (!draft) return errorResult("The draft is not available.");
+          bytes = draft.bytes;
+        } else {
+          bytes = state.sourceBytes;
+        }
+        entries.push({
+          bytes,
+          page: typeof page.page === "number" ? page.page : null,
+        });
+      }
+      let outline: string[] | null = null;
+      if (raw.outline !== undefined) {
+        if (!Array.isArray(raw.outline) || raw.outline.some((title) => typeof title !== "string")) {
+          return errorResult("outline must be an array of strings.");
+        }
+        outline = raw.outline as string[];
+      }
+      const result = await AiDocumentNative.assemblePdf(entries, outline);
+      if (!result.ok || !result.bytes) {
+        return errorResult(result.error ?? "The PDF pages could not be assembled.");
+      }
+      if (!state.createDraft) return errorResult("The assembled PDF draft could not be stored.");
+      const warnings = result.warnings ?? [];
+      const draftId = await state.createDraft({
+        bytes: result.bytes,
+        kind: "pdf_assembled",
+        extension: "pdf",
+        mimeType: "application/pdf",
+        metaJson: JSON.stringify({
+          format: "pdf",
+          pageCount: result.pageCount,
+          warnings,
+        }),
+      });
+      return jsonResult({
+        ok: true,
+        draftId,
+        pageCount: result.pageCount,
+        warnings,
+      });
+    },
+  });
+}
+
+function createOcrRegionTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "ocr_region",
+    description:
+      "Locate scanned text in a PDF page crop or stored task image with the already available local OCR model. Never downloads a model.",
+    parameters: {
+      type: "object",
+      properties: {
+        assetId: { type: "string" },
+        page: { type: "integer", minimum: 1 },
+        cropBbox: {
+          type: "object",
+          properties: {
+            x: { type: "number" },
+            y: { type: "number" },
+            width: { type: "number" },
+            height: { type: "number" },
+          },
+          required: ["x", "y", "width", "height"],
+          additionalProperties: false,
+        },
+        dpi: { type: "integer", minimum: 1 },
+      },
+      additionalProperties: false,
+    },
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      const raw = args as {
+        assetId?: unknown;
+        page?: unknown;
+        cropBbox?: unknown;
+        dpi?: unknown;
+      };
+      let png: Uint8Array | null = null;
+      if (typeof raw.assetId === "string" && state.readAsset) {
+        const asset = await state.readAsset(raw.assetId);
+        if (!asset) return errorResult("The image asset is not available.");
+        png = asset.bytes;
+      } else {
+        if (typeof raw.page !== "number" || !Number.isInteger(raw.page) || raw.page < 1) {
+          return errorResult("ocr_region needs an assetId or a positive PDF page number.");
+        }
+        const crop = parsePdfRect(raw.cropBbox);
+        if (crop === "invalid") return errorResult("cropBbox must contain x, y, width and height.");
+        const dpi = typeof raw.dpi === "number" && raw.dpi > 0 ? raw.dpi : 144;
+        const rendered = await AiDocumentNative.renderSourcePage(
+          state.handle,
+          raw.page,
+          crop ?? null,
+          dpi,
+        );
+        if (!rendered.ok || !rendered.png) {
+          return errorResult(rendered.error ?? "The PDF region could not be rendered.");
+        }
+        png = rendered.png;
+      }
+      if (!(await PaddleOcrNative.modelReady())) {
+        return errorResult("OCR is not available.");
+      }
+      const recognized = await PaddleOcrNative.recognize(png);
+      if (recognized.status !== "recognized" && recognized.status !== "noText") {
+        return errorResult(`OCR is not available (${recognized.status}).`);
+      }
+      const lines = (recognized.lines ?? []).map((line, index) => ({
+        id: `ocr:${index + 1}`,
+        text: line.text,
+        bbox: [line.left, line.top, line.width, line.height],
+      }));
+      return jsonResult({
+        ok: true,
+        status: recognized.status,
+        text: recognized.text ?? "",
+        lines,
+      });
+    },
+  });
+}
+
 /** Creates the complete tool set for one job. No host or generic coding tools are included. */
 export function createAiDocumentTools(state: AiDocumentToolState) {
   const base = [
@@ -1248,6 +1485,9 @@ export function createAiDocumentTools(state: AiDocumentToolState) {
       ...base,
       createPdfRenderTool(state),
       createPdfOverlayTool(state),
+      createCompileTypstTool(state),
+      createAssemblePdfTool(state),
+      createOcrRegionTool(state),
       createExtractImageTool(state),
     ];
   }

@@ -1351,3 +1351,259 @@ fn add_image_xobject(
         .map_err(|_| "An image placement could not be compressed.".to_owned())?;
     Ok(document.add_object(stream))
 }
+
+// ---------------------------------------------------------------------------
+// PDF assembly
+
+fn resolve_page_media_box(source: &Document, mut page: Dictionary) -> Dictionary {
+    if page.get(b"MediaBox").is_ok() {
+        return page;
+    }
+    let mut current = page.get(b"Parent").ok().cloned();
+    let mut depth = 0;
+    while let Some(Object::Reference(parent)) = current {
+        if depth > 32 {
+            break;
+        }
+        depth += 1;
+        let Ok(dict) = source
+            .get_object(parent)
+            .and_then(|object| object.as_dict().cloned())
+        else {
+            break;
+        };
+        if let Ok(media_box) = dict.get(b"MediaBox") {
+            page.set("MediaBox", media_box.clone());
+            return page;
+        }
+        current = dict.get(b"Parent").ok().cloned();
+    }
+    page
+}
+
+fn copy_pdf_object(
+    source: &Document,
+    object: &Object,
+    destination: &mut Document,
+    cache: &mut HashMap<ObjectId, ObjectId>,
+    depth: usize,
+) -> Result<Object, String> {
+    if depth > 64 {
+        return Err("The PDF object tree is too deep to assemble.".to_owned());
+    }
+    match object {
+        Object::Reference(id) => {
+            if let Some(new_id) = cache.get(id) {
+                return Ok(Object::Reference(*new_id));
+            }
+            let Some(target) = source.objects.get(id) else {
+                return Err("A PDF page references a missing object.".to_owned());
+            };
+            let new_id = destination.add_object(Object::Null);
+            cache.insert(*id, new_id);
+            let copied = copy_pdf_object(source, target, destination, cache, depth + 1)?;
+            destination.objects.insert(new_id, copied);
+            Ok(Object::Reference(new_id))
+        }
+        Object::Array(values) => {
+            let mut copied = Vec::with_capacity(values.len());
+            for value in values {
+                copied.push(copy_pdf_object(
+                    source,
+                    value,
+                    destination,
+                    cache,
+                    depth + 1,
+                )?);
+            }
+            Ok(Object::Array(copied))
+        }
+        Object::Dictionary(dict) => {
+            let mut copied = Dictionary::new();
+            for (key, value) in dict.iter() {
+                if key.as_slice() == b"Parent" || key.as_slice() == b"P" {
+                    continue;
+                }
+                copied.set(
+                    key.clone(),
+                    copy_pdf_object(source, value, destination, cache, depth + 1)?,
+                );
+            }
+            Ok(Object::Dictionary(copied))
+        }
+        Object::Stream(stream) => {
+            let mut dict = Dictionary::new();
+            for (key, value) in stream.dict.iter() {
+                if key.as_slice() == b"Length"
+                    || key.as_slice() == b"Parent"
+                    || key.as_slice() == b"P"
+                {
+                    continue;
+                }
+                dict.set(
+                    key.clone(),
+                    copy_pdf_object(source, value, destination, cache, depth + 1)?,
+                );
+            }
+            Ok(Object::Stream(Stream::new(dict, stream.content.clone())))
+        }
+        other => Ok(other.clone()),
+    }
+}
+
+pub(crate) fn assemble_pdf(
+    entries: &[super::AiPdfAssembleEntry],
+    outline: Option<&[String]>,
+) -> super::AiPdfAssembleResult {
+    fn fail(message: &str) -> super::AiPdfAssembleResult {
+        super::AiPdfAssembleResult {
+            ok: false,
+            bytes: None,
+            page_count: 0,
+            warnings: Vec::new(),
+            error: Some(message.to_owned()),
+        }
+    }
+    if entries.is_empty() {
+        return fail("PDF assembly needs at least one page.");
+    }
+    let mut destination = Document::with_version("1.5");
+    let catalog_id = destination.add_object(Object::Dictionary(Dictionary::new()));
+    let pages_id = destination.add_object(Object::Dictionary(Dictionary::new()));
+    let mut page_ids: Vec<ObjectId> = Vec::new();
+    let mut warnings = Vec::new();
+    for entry in entries {
+        if let Err(error) = validate_pdf(&entry.bytes) {
+            return fail(&error);
+        }
+        let Ok(source) = Document::load_mem(&entry.bytes) else {
+            return fail("A PDF source cannot be parsed.");
+        };
+        let source_pages = source.get_pages();
+        let selected: Vec<(u32, ObjectId)> = match entry.page {
+            Some(number) => match source_pages.get(&number) {
+                Some(id) => vec![(number, *id)],
+                None => return fail("A requested PDF page is out of range."),
+            },
+            None => source_pages.into_iter().collect(),
+        };
+        for (_, page_id) in selected {
+            let Some(page_object) = source.objects.get(&page_id) else {
+                return fail("A PDF page object is missing.");
+            };
+            let Ok(page_dict) = page_object.as_dict() else {
+                return fail("A PDF page object is invalid.");
+            };
+            let page_dict = resolve_page_media_box(&source, page_dict.clone());
+            let mut cache = HashMap::new();
+            let mut copied_dict = Dictionary::new();
+            for (key, value) in page_dict.iter() {
+                if key.as_slice() == b"Parent" || key.as_slice() == b"P" {
+                    continue;
+                }
+                match copy_pdf_object(&source, value, &mut destination, &mut cache, 0) {
+                    Ok(copied) => copied_dict.set(key.clone(), copied),
+                    Err(error) => return fail(&error),
+                }
+            }
+            let new_page_id = destination.add_object(Object::Dictionary(copied_dict));
+            page_ids.push(new_page_id);
+        }
+    }
+    if page_ids.is_empty() {
+        return fail("PDF assembly produced no pages.");
+    }
+    let kids = Object::Array(page_ids.iter().map(|id| Object::Reference(*id)).collect());
+    let pages = match destination.objects.get_mut(&pages_id) {
+        Some(Object::Dictionary(dict)) => dict,
+        _ => return fail("PDF assembly could not create the page tree."),
+    };
+    pages.set("Type", Object::Name(b"Pages".to_vec()));
+    pages.set("Count", Object::Integer(page_ids.len() as i64));
+    pages.set("Kids", kids);
+    for page_id in &page_ids {
+        if let Some(Object::Dictionary(page)) = destination.objects.get_mut(page_id) {
+            page.set("Parent", Object::Reference(pages_id));
+        }
+    }
+    let mut catalog = Dictionary::new();
+    catalog.set("Type", Object::Name(b"Catalog".to_vec()));
+    catalog.set("Pages", Object::Reference(pages_id));
+    if let Some(titles) = outline
+        && !titles.is_empty()
+    {
+        let count = titles.len().min(page_ids.len());
+        let root_id = destination.add_object(Object::Null);
+        let item_ids: Vec<ObjectId> = (0..count)
+            .map(|_| destination.add_object(Object::Null))
+            .collect();
+        for (index, item_id) in item_ids.iter().copied().enumerate() {
+            let mut item = Dictionary::new();
+            item.set(
+                "Title",
+                Object::String(titles[index].as_bytes().to_vec(), StringFormat::Literal),
+            );
+            item.set("Parent", Object::Reference(root_id));
+            item.set(
+                "Dest",
+                Object::Array(vec![
+                    Object::Reference(page_ids[index]),
+                    Object::Name(b"Fit".to_vec()),
+                ]),
+            );
+            if index > 0 {
+                item.set("Prev", Object::Reference(item_ids[index - 1]));
+            }
+            if index + 1 < count {
+                item.set("Next", Object::Reference(item_ids[index + 1]));
+            }
+            destination
+                .objects
+                .insert(item_id, Object::Dictionary(item));
+        }
+        let mut root = Dictionary::new();
+        root.set("Type", Object::Name(b"Outlines".to_vec()));
+        root.set("First", Object::Reference(item_ids[0]));
+        root.set("Last", Object::Reference(item_ids[count - 1]));
+        root.set("Count", Object::Integer(count as i64));
+        destination
+            .objects
+            .insert(root_id, Object::Dictionary(root));
+        catalog.set("Outlines", Object::Reference(root_id));
+        if count < titles.len() {
+            warnings.push("Some outline entries had no matching page.".to_owned());
+        }
+    }
+    destination
+        .objects
+        .insert(catalog_id, Object::Dictionary(catalog));
+    destination
+        .trailer
+        .set("Root", Object::Reference(catalog_id));
+    let mut bytes = Vec::new();
+    if destination.save_to(&mut bytes).is_err() {
+        return super::AiPdfAssembleResult {
+            ok: false,
+            bytes: None,
+            page_count: 0,
+            warnings,
+            error: Some("The assembled PDF could not be saved.".to_owned()),
+        };
+    }
+    if let Err(error) = validate_pdf(&bytes) {
+        return super::AiPdfAssembleResult {
+            ok: false,
+            bytes: None,
+            page_count: 0,
+            warnings,
+            error: Some(error),
+        };
+    }
+    super::AiPdfAssembleResult {
+        ok: true,
+        bytes: Some(bytes),
+        page_count: page_ids.len() as u32,
+        warnings,
+        error: None,
+    }
+}

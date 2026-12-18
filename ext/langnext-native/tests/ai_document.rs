@@ -1,7 +1,7 @@
 use langnext_native::ai_document::{
     AiDocumentFormat, AiDocumentNative, AiExtractRequest, AiExtractStatus, AiInspectRequest,
-    AiLineRange, AiOoxmlEditRequest, AiPdfOverlayRequest, AiPdfPlacement, AiPdfRect,
-    AiPdfRedaction, AiSourceOpenStatus, AiTextEdit, AiTextMeasureItem,
+    AiLineRange, AiOoxmlEditRequest, AiPdfAssembleEntry, AiPdfOverlayRequest, AiPdfPlacement,
+    AiPdfRect, AiPdfRedaction, AiSourceOpenStatus, AiTextEdit, AiTextMeasureItem, AiTypstFile,
 };
 
 #[test]
@@ -859,4 +859,164 @@ fn pdfium_real_render_crops_only_the_requested_region() {
         &library_dir,
     );
     assert!(!bad_crop.ok);
+}
+
+fn typst_files() -> Vec<AiTypstFile> {
+    vec![
+        AiTypstFile {
+            path: "main.typ".to_owned(),
+            bytes: "#set page(width: 420pt, height: 280pt)\n#set text(font: \"Microsoft YaHei\", size: 16pt)\n= 季度报告\n\nTranslated summary.\n\n#image(\"assets/asset.png\", width: 3cm)\n".as_bytes().to_vec(),
+        },
+        AiTypstFile {
+            path: "assets/asset.png".to_owned(),
+            bytes: BLUE_PNG.to_vec(),
+        },
+    ]
+}
+
+#[test]
+fn typst_world_compiles_task_sources_and_assets_in_memory() {
+    let result = AiDocumentNative::compile_typst("main.typ".to_owned(), typst_files());
+    assert!(result.ok, "{:?}", result.error);
+    assert!(result.page_count >= 1);
+    assert!(result.diagnostics.iter().all(|d| d.severity != "error"));
+    let bytes = result.bytes.unwrap();
+    let validated = AiDocumentNative::validate_output(AiDocumentFormat::Pdf, bytes.clone());
+    assert!(validated.ok, "{:?}", validated.error);
+    let reopened = AiDocumentNative::open_source("out.pdf".to_owned(), bytes);
+    assert_eq!(reopened.status, AiSourceOpenStatus::Ready);
+    AiDocumentNative::release_source(reopened.doc_handle.unwrap());
+}
+
+#[test]
+fn typst_world_denies_host_reads_and_reports_source_locations() {
+    let denied = AiDocumentNative::compile_typst(
+        "main.typ".to_owned(),
+        vec![AiTypstFile {
+            path: "main.typ".to_owned(),
+            bytes: b"#read(\"/etc/passwd\")\n#read(\"../outside.typ\")\n".to_vec(),
+        }],
+    );
+    assert!(!denied.ok);
+    assert!(denied.bytes.is_none());
+    assert!(!denied.diagnostics.is_empty());
+    for diagnostic in &denied.diagnostics {
+        assert!(!diagnostic.message.contains("/etc/passwd"));
+        assert!(!diagnostic.message.contains("outside.typ"));
+        assert!(!format!("{diagnostic:?}").contains("C:\\"));
+    }
+
+    let syntax = AiDocumentNative::compile_typst(
+        "main.typ".to_owned(),
+        vec![AiTypstFile {
+            path: "main.typ".to_owned(),
+            bytes: b"#let a = 1\n#let b = 2\n#let c = )\n".to_vec(),
+        }],
+    );
+    assert!(!syntax.ok);
+    assert!(syntax.bytes.is_none());
+    let located = syntax
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.severity == "error")
+        .expect("an error diagnostic");
+    assert_eq!(located.path.as_deref(), Some("main.typ"));
+    assert_eq!(located.line, 3);
+    assert!(located.column >= 1);
+    assert!(!located.message.is_empty());
+
+    let traversal = AiDocumentNative::compile_typst(
+        "main.typ".to_owned(),
+        vec![AiTypstFile {
+            path: "../main.typ".to_owned(),
+            bytes: b"= Bad".to_vec(),
+        }],
+    );
+    assert!(!traversal.ok);
+    assert!(traversal.bytes.is_none());
+}
+
+#[test]
+fn pdf_assembles_original_overlay_and_typst_pages_in_order() {
+    let overlay = AiDocumentNative::pdf_overlay_page(Q3_PDF.to_vec(), overlay_request("replace"));
+    assert!(overlay.ok);
+    let overlay_bytes = overlay.bytes.unwrap();
+    let typst = AiDocumentNative::compile_typst("main.typ".to_owned(), typst_files());
+    assert!(typst.ok, "{:?}", typst.error);
+    let typst_bytes = typst.bytes.unwrap();
+
+    let assembled = AiDocumentNative::assemble_pdf(
+        vec![
+            AiPdfAssembleEntry {
+                bytes: Q3_PDF.to_vec(),
+                page: Some(2),
+            },
+            AiPdfAssembleEntry {
+                bytes: overlay_bytes,
+                page: Some(1),
+            },
+            AiPdfAssembleEntry {
+                bytes: typst_bytes,
+                page: Some(1),
+            },
+        ],
+        Some(vec![
+            "Original Appendix".to_owned(),
+            "Overlay".to_owned(),
+            "Typst".to_owned(),
+        ]),
+    );
+    assert!(assembled.ok, "{:?}", assembled.error);
+    assert_eq!(assembled.page_count, 3);
+    let bytes = assembled.bytes.unwrap();
+    assert!(AiDocumentNative::validate_output(AiDocumentFormat::Pdf, bytes.clone()).ok);
+    let document = lopdf::Document::load_mem(&bytes).unwrap();
+    let pages = document.get_pages();
+    assert_eq!(pages.len(), 3);
+    let first = pages.get(&1).unwrap();
+    let second = pages.get(&2).unwrap();
+    let third = pages.get(&3).unwrap();
+    let first_content = document.get_page_content(*first);
+    let second_content = document.get_page_content(*second);
+    assert!(String::from_utf8_lossy(&first_content).contains("Appendix"));
+    assert!(
+        document
+            .get_page_fonts(*second)
+            .unwrap()
+            .contains_key(b"LnxF0".as_slice())
+    );
+    assert!(
+        !document
+            .get_page_fonts(*first)
+            .unwrap()
+            .contains_key(b"LnxF0".as_slice())
+    );
+    let third_fonts = document.get_page_fonts(*third).unwrap();
+    assert!(!third_fonts.is_empty());
+    let decoded_second = lopdf::content::Content::decode(&second_content).unwrap();
+    assert!(
+        decoded_second
+            .operations
+            .iter()
+            .any(|op| op.operator == "f")
+    );
+    let outline = document.catalog().unwrap().get(b"Outlines");
+    assert!(outline.is_ok());
+    let outline_ref = match outline.unwrap() {
+        lopdf::Object::Reference(id) => *id,
+        _ => panic!("outlines reference"),
+    };
+    let outline_root = document.get_object(outline_ref).unwrap().as_dict().unwrap();
+    assert_eq!(outline_root.get(b"Count").unwrap().as_i64().unwrap(), 3);
+
+    assert!(
+        !AiDocumentNative::assemble_pdf(
+            vec![AiPdfAssembleEntry {
+                bytes: Q3_PDF.to_vec(),
+                page: Some(9),
+            }],
+            None,
+        )
+        .ok
+    );
 }

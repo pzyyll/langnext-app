@@ -1196,7 +1196,7 @@ test("ai document job: previews PDFs with scoped tools and finalizes the correct
       expect(tools).toContain("pdf_overlay_page");
       expect(tools).toContain("doc_extract_image");
       expect(tools).not.toContain("doc_apply_edits");
-      expect(tools.some((name) => name.includes("typst"))).toBe(false);
+      expect(tools).toContain("pdf_compile_typst");
       const inspect = lastToolJson(requests[1]);
       expect((inspect.pages as Array<{ index: number }>).map((page) => page.index)).toEqual([1, 2]);
       return toolRound([{ id: "call-pdf-page", name: "doc_extract", args: { part: "page:1" } }]);
@@ -1292,4 +1292,210 @@ test("ai document job: previews PDFs with scoped tools and finalizes the correct
   } finally {
     AiDocumentNative.releaseSource(handle);
   }
+});
+
+test("ai document job: reports Typst diagnostics, edits the source and finalizes a compiled PDF draft", async () => {
+  const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
+  let compileError: unknown = null;
+  let compiledDraft = "";
+  const boundary = scriptedFetchSteps([
+    (requests) => {
+      const tools =
+        (
+          JSON.parse(requests[0]!.body!) as {
+            tools?: Array<{ function: { name: string } }>;
+          }
+        ).tools?.map((tool) => tool.function.name) ?? [];
+      expect(tools).toContain("pdf_compile_typst");
+      expect(tools).toContain("pdf_assemble");
+      expect(tools).toContain("ocr_region");
+      return toolRound([
+        {
+          id: "call-write-typst",
+          name: "workspace_file",
+          args: {
+            path: "main.typ",
+            content:
+              '#set page(width: 360pt, height: 240pt)\n#set text(font: "Microsoft YaHei", size: 16pt)\n= 季度报告\n#let broken = )\n',
+          },
+        },
+      ]);
+    },
+    () =>
+      toolRound([
+        { id: "call-compile-bad", name: "pdf_compile_typst", args: { entryPath: "main.typ" } },
+      ]),
+    (requests) => {
+      compileError = lastToolJson(requests.at(-1));
+      expect(compileError).toMatchObject({ ok: false });
+      const diagnostics =
+        (compileError as { diagnostics?: Array<{ path?: string; line: number }> }).diagnostics ??
+        [];
+      expect(diagnostics.length).toBeGreaterThan(0);
+      expect(diagnostics[0]?.path).toBe("main.typ");
+      expect(diagnostics[0]?.line).toBeGreaterThanOrEqual(3);
+      return toolRound([
+        {
+          id: "call-fix-typst",
+          name: "workspace_file",
+          args: {
+            path: "main.typ",
+            oldText: "#let broken = )",
+            newText: "Translated summary.",
+          },
+        },
+      ]);
+    },
+    () =>
+      toolRound([
+        { id: "call-compile-good", name: "pdf_compile_typst", args: { entryPath: "main.typ" } },
+      ]),
+    (requests) => {
+      const compiled = lastToolJson(requests.at(-1));
+      expect(compiled.ok).toBe(true);
+      expect(Number(compiled.pageCount)).toBeGreaterThanOrEqual(1);
+      compiledDraft = String(compiled.draftId);
+      return toolRound([
+        {
+          id: "call-finalize-typst",
+          name: "doc_finalize",
+          args: { source: { kind: "draft", draftId: compiledDraft } },
+        },
+      ]);
+    },
+    answerRound("done"),
+  ]);
+  const result = await officeJob(boundary.fetchImpl, "Q3_Report.pdf", pdf).start();
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(compiledDraft.length).toBeGreaterThan(0);
+  expect(result.format).toBe("pdf");
+  expect((await AiDocumentNative.validateOutput("pdf", result.bytes)).ok).toBe(true);
+  const reopened = await AiDocumentNative.openSource("Q3_Report.pdf", result.bytes);
+  const handle = reopened.docHandle!;
+  try {
+    const inspect = await AiDocumentNative.inspect(handle, {});
+    expect(inspect.pages.length).toBeGreaterThanOrEqual(1);
+  } finally {
+    AiDocumentNative.releaseSource(handle);
+  }
+});
+
+test("ai document job: assembles original, overlay and Typst drafts into one PDF", async () => {
+  const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
+  let overlayDraft = "";
+  let typstDraft = "";
+  const boundary = scriptedFetchSteps([
+    () =>
+      toolRound([
+        {
+          id: "call-write-main",
+          name: "workspace_file",
+          args: {
+            path: "main.typ",
+            content:
+              '#set page(width: 320pt, height: 200pt)\n#set text(font: "Microsoft YaHei", size: 14pt)\nTranslated page.\n',
+          },
+        },
+      ]),
+    () =>
+      toolRound([
+        { id: "call-compile-typst", name: "pdf_compile_typst", args: { entryPath: "main.typ" } },
+      ]),
+    (requests) => {
+      const compiled = lastToolJson(requests.at(-1));
+      expect(compiled.ok).toBe(true);
+      typstDraft = String(compiled.draftId);
+      return toolRound([
+        {
+          id: "call-overlay-index",
+          name: "pdf_overlay_page",
+          args: {
+            page: 1,
+            mode: "replace",
+            redactions: [{ x: 60, y: 680, width: 160, height: 40, color: "#ffffff" }],
+            placements: [
+              {
+                text: "季度报告",
+                x: 60,
+                y: 690,
+                width: 160,
+                height: 32,
+                fontSize: 20,
+                minSize: 8,
+              },
+            ],
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      const overlay = lastToolJson(requests.at(-1));
+      expect(overlay.ok).toBe(true);
+      overlayDraft = String(overlay.draftId);
+      return toolRound([
+        {
+          id: "call-assemble",
+          name: "pdf_assemble",
+          args: {
+            pages: [
+              { source: "input", page: 2 },
+              { source: "draft", draftId: overlayDraft },
+              { source: "draft", draftId: typstDraft },
+            ],
+            outline: ["Original Appendix", "Overlay", "Typst"],
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      const assembled = lastToolJson(requests.at(-1));
+      expect(assembled.ok).toBe(true);
+      expect(assembled.pageCount).toBe(3);
+      return toolRound([
+        {
+          id: "call-finalize-assembled",
+          name: "doc_finalize",
+          args: { source: { kind: "draft", draftId: String(assembled.draftId) } },
+        },
+      ]);
+    },
+    answerRound("done"),
+  ]);
+  const result = await officeJob(boundary.fetchImpl, "Q3_Report.pdf", pdf).start();
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.format).toBe("pdf");
+  expect((await AiDocumentNative.validateOutput("pdf", result.bytes)).ok).toBe(true);
+  const reopened = await AiDocumentNative.openSource("Q3_Report.pdf", result.bytes);
+  const handle = reopened.docHandle!;
+  try {
+    const inspect = await AiDocumentNative.inspect(handle, {});
+    expect(inspect.pages).toHaveLength(3);
+  } finally {
+    AiDocumentNative.releaseSource(handle);
+  }
+});
+
+test("ai document job: optional OCR reports unavailability without downloading a model", async () => {
+  const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
+  let ocrResult: unknown = null;
+  const boundary = scriptedFetchSteps([
+    () =>
+      toolRound([
+        {
+          id: "call-ocr",
+          name: "ocr_region",
+          args: { assetId: "missing-asset" },
+        },
+      ]),
+    (requests) => {
+      ocrResult = toolContentsFor(requests.at(-1)).at(-1);
+      return answerRound("done");
+    },
+  ]);
+  const result = await officeJob(boundary.fetchImpl, "scan.pdf", pdf).start();
+  expect(result.ok).toBe(false);
+  expect(String(ocrResult)).toContain("asset is not available");
+  expect(boundary.requests).toHaveLength(2);
 });

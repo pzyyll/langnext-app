@@ -13,6 +13,7 @@ mod fonts;
 mod ooxml_patch;
 pub mod overlay;
 mod source;
+mod typst_world;
 
 use source::SourceDocument;
 
@@ -335,6 +336,48 @@ pub struct AiPdfOverlayResult {
     pub error: Option<String>,
 }
 
+/// One virtual file supplied to the in-memory Typst compiler.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiTypstFile {
+    pub path: String,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiTypstDiagnostic {
+    pub path: Option<String>,
+    pub line: u32,
+    pub column: u32,
+    pub message: String,
+    pub severity: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiTypstCompileResult {
+    pub ok: bool,
+    pub bytes: Option<Vec<u8>>,
+    pub page_count: u32,
+    pub diagnostics: Vec<AiTypstDiagnostic>,
+    pub warnings: Vec<String>,
+    pub error: Option<String>,
+}
+
+/// One ordered page source for PDF assembly.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiPdfAssembleEntry {
+    pub bytes: Vec<u8>,
+    pub page: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiPdfAssembleResult {
+    pub ok: bool,
+    pub bytes: Option<Vec<u8>>,
+    pub page_count: u32,
+    pub warnings: Vec<String>,
+    pub error: Option<String>,
+}
+
 /// One text measurement request for fitting Office labels.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct AiTextMeasureItem {
@@ -540,5 +583,18 @@ impl AiDocumentNative {
     /// Applies covers, translated text placements and images to one PDF page draft.
     pub fn pdf_overlay_page(base: Vec<u8>, request: AiPdfOverlayRequest) -> AiPdfOverlayResult {
         overlay::overlay_pdf(&base, &request)
+    }
+
+    /// Compiles task-relative Typst sources and asset bytes into a PDF entirely in memory.
+    pub fn compile_typst(entry_path: String, files: Vec<AiTypstFile>) -> AiTypstCompileResult {
+        typst_world::compile_typst(&entry_path, &files)
+    }
+
+    /// Assembles ordered source pages and drafts into one PDF with optional outline entries.
+    pub fn assemble_pdf(
+        entries: Vec<AiPdfAssembleEntry>,
+        outline: Option<Vec<String>>,
+    ) -> AiPdfAssembleResult {
+        overlay::assemble_pdf(&entries, outline.as_deref())
     }
 }

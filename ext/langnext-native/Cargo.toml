@@ -54,6 +54,9 @@ lopdf = "0.47.0"
 subsetter = "0.2.6"
 skrifa = "0.42.1"
 fontdb = "0.23.0"
+typst = "0.15.1"
+typst-pdf = "0.15.1"
+typst-layout = "0.15.1"
 
 [target.'cfg(windows)'.dependencies]
 file-id = "0.2"

@@ -243,3 +243,39 @@ pub(crate) fn load_font_for_text(text: &str, preferred: Option<&str>) -> Option<
     }
     None
 }
+
+/// Copies a bounded set of installed system font faces for Typst's FontBook.
+pub(crate) fn typst_system_fonts() -> Vec<(Vec<u8>, u32)> {
+    let fonts = font_system();
+    let fonts = fonts
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let db = fonts.db();
+    let mut ordered: Vec<fontdb::ID> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for name in PREFERRED_FAMILIES {
+        for face in db.faces() {
+            if face
+                .families
+                .iter()
+                .any(|(family, _)| family.eq_ignore_ascii_case(name))
+                && seen.insert(face.id)
+            {
+                ordered.push(face.id);
+            }
+        }
+    }
+    for face in db.faces() {
+        if ordered.len() >= 64 {
+            break;
+        }
+        if seen.insert(face.id) {
+            ordered.push(face.id);
+        }
+    }
+    ordered
+        .into_iter()
+        .take(64)
+        .filter_map(|id| db.with_face_data(id, |data, index| (data.to_vec(), index)))
+        .collect()
+}
