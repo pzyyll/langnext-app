@@ -1,4 +1,4 @@
-import { cleanup, effect, openUrl, signal, Text, View } from "nsh";
+import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import googleCloudIcon from "../../../../assets/icons/google-cloud.svg";
 import { Button } from "../../../components/ui/button";
@@ -522,9 +522,12 @@ export function GoogleOverrideDialog(props: GoogleOverrideDialogProps) {
     if (wasOpen) return;
     wasOpen = true;
     const initial = props.initialLanguage();
-    language.set(initial);
-    search.set("");
-    selected.set(props.preferences().voiceOverrides[initial] ?? null);
+    const selectedVoice = props.preferences().voiceOverrides[initial] ?? null;
+    untracked(() => {
+      language.set(initial);
+      search.set("");
+      selected.set(selectedVoice);
+    });
   });
 
   const chooseLanguage = (next: LanguageId) => {
@@ -817,7 +820,10 @@ function GoogleCloudTtsSettings(props: ChannelSettingsProps<GoogleCloudTtsConfig
     credentialRef: props.binding.credentialRef,
   });
 
-  effect(() => props.host.onDialogOpenChange(overridesOpen()));
+  effect(() => {
+    const open = overridesOpen();
+    untracked(() => props.host.onDialogOpenChange(open));
+  });
   cleanup(() => props.host.onDialogOpenChange(false));
 
   const editOverrides = (language: LanguageId) => {

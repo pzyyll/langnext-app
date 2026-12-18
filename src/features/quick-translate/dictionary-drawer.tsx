@@ -4,6 +4,7 @@ import {
   Scroll,
   signal,
   Text,
+  untracked,
   View,
   WebView,
   type Accessor,
@@ -416,17 +417,19 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
         : `${current.status}\u0000${current.query.term}\u0000${reference?.dictionary ?? ""}\u0000${reference?.term ?? ""}`;
     if (key === summaryKey) return;
     summaryKey = key;
-    autoEntryRevision++;
-    fullEntryReadOnly.set(false);
-    fullEntryContentHeight.set(null);
-    htmlList.set(false);
-    dictionaryTab.set(0);
-    linkSteps.set([]);
-    linkView.set(null);
-    anchorRequest.set(null);
-    pendingScroll = null;
-    if (fullEntry() !== null) fullEntry.set(null);
-    fullEntryFallback.set(null);
+    untracked(() => {
+      autoEntryRevision++;
+      fullEntryReadOnly.set(false);
+      fullEntryContentHeight.set(null);
+      htmlList.set(false);
+      dictionaryTab.set(0);
+      linkSteps.set([]);
+      linkView.set(null);
+      anchorRequest.set(null);
+      pendingScroll = null;
+      if (fullEntry() !== null) fullEntry.set(null);
+      fullEntryFallback.set(null);
+    });
     if (!reference || !props.preferHtmlEntry || platform.os !== "windows") return;
     const revision = autoEntryRevision;
     void WebView.available().then((available) => {
@@ -446,17 +449,19 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
 
   effect(() => {
     if (props.state.open) return;
-    summaryKey = "";
-    autoEntryRevision++;
-    fullEntryReadOnly.set(false);
-    htmlList.set(false);
-    dictionaryTab.set(0);
-    linkSteps.set([]);
-    linkView.set(null);
-    anchorRequest.set(null);
-    pendingScroll = null;
-    if (fullEntry() !== null) fullEntry.set(null);
-    fullEntryFallback.set(null);
+    untracked(() => {
+      summaryKey = "";
+      autoEntryRevision++;
+      fullEntryReadOnly.set(false);
+      htmlList.set(false);
+      dictionaryTab.set(0);
+      linkSteps.set([]);
+      linkView.set(null);
+      anchorRequest.set(null);
+      pendingScroll = null;
+      if (fullEntry() !== null) fullEntry.set(null);
+      fullEntryFallback.set(null);
+    });
   });
 
   effect(() => {
@@ -464,16 +469,16 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     if (compareCount > 1) return;
     const entries = effectiveEntries();
     if (entries.length !== 1 || (entries[0]?.fullEntry?.title ?? "") === "") {
-      sourceRowHeight.set(0);
+      untracked(() => sourceRowHeight.set(0));
     }
     if (entries.length <= 1) {
-      tabRowHeight.set(0);
+      untracked(() => tabRowHeight.set(0));
     }
   });
 
   effect(() => {
     if (!hasTopNotice()) {
-      noticeRowHeight.set(0);
+      untracked(() => noticeRowHeight.set(0));
     }
   });
 
@@ -481,13 +486,15 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     const current = active();
     if (!props.state.open || current === null) {
       hasResolvedOpenEntry = false;
-      topSectionHeight.set(INITIAL_DRAWER_TOP_HEIGHT);
-      sourceRowHeight.set(0);
-      tabRowHeight.set(0);
-      noticeRowHeight.set(0);
-      bodyContentHeight.set(INITIAL_DRAWER_BODY_HEIGHT);
-      fullEntryContentHeight.set(null);
-      props.onLayoutHeight?.(MIN_DICTIONARY_ASIDE_HEIGHT);
+      untracked(() => {
+        topSectionHeight.set(INITIAL_DRAWER_TOP_HEIGHT);
+        sourceRowHeight.set(0);
+        tabRowHeight.set(0);
+        noticeRowHeight.set(0);
+        bodyContentHeight.set(INITIAL_DRAWER_BODY_HEIGHT);
+        fullEntryContentHeight.set(null);
+        props.onLayoutHeight?.(MIN_DICTIONARY_ASIDE_HEIGHT);
+      });
       return;
     }
     const full = interactiveFullEntry();
@@ -503,7 +510,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       fullEntryBodyHeight: fullEntryContentHeight(),
       controlsHeight: topSectionHeight() + sourceRowHeight() + tabRowHeight() + noticeRowHeight(),
     });
-    props.onLayoutHeight?.(natural);
+    untracked(() => props.onLayoutHeight?.(natural));
   });
 
   return (

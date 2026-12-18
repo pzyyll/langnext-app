@@ -217,7 +217,7 @@ export function AppShell(props: AppShellProps) {
 
   // Disabling the opt-in hides a hint the stopped listener left behind.
   effect(() => {
-    if (!selectionHintActive()) selectionHint.set(null);
+    if (!selectionHintActive()) untracked(() => selectionHint.set(null));
   });
 
   // A listener that cannot start says so once, after the first frame can show the toast.
@@ -234,7 +234,7 @@ export function AppShell(props: AppShellProps) {
   effect(() => {
     if (selectionHint() === null) return;
     if (quickTranslate.isOpen() || quickTranslate.ocrState().phase !== "idle") {
-      selectionHint.set(null);
+      untracked(() => selectionHint.set(null));
     }
   });
 
@@ -304,7 +304,7 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
   publishDocument = (view) => documentView.set(view);
   effect(() => {
     presetsStore.records();
-    documents.session.refresh();
+    untracked(() => documents.session.refresh());
   });
 
   let publishImage: (view: ImageSessionView) => void = () => {};

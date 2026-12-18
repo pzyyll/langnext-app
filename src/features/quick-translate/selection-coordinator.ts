@@ -95,7 +95,8 @@ export function createDictionarySelectionCoordinator(options: {
   };
 
   effect(() => {
-    options.session.notifyOverlayOpenChange("dictionary-pill", pillVisible());
+    const pillVisibleValue = pillVisible();
+    untracked(() => options.session.notifyOverlayOpenChange("dictionary-pill", pillVisibleValue));
   });
 
   cleanup(() => {

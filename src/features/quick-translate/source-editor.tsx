@@ -11,7 +11,16 @@ import {
   keymap,
   selectAll,
 } from "nsh/base";
-import { View, cleanup, effect, fontScale, keymap as appKeymap, signal, type Bounds } from "nsh";
+import {
+  View,
+  cleanup,
+  effect,
+  fontScale,
+  keymap as appKeymap,
+  signal,
+  untracked,
+  type Bounds,
+} from "nsh";
 import { Menu } from "nsh/desktop";
 import type { QuickTranslateSelectionMenu, QuickTranslateTextSelection } from "./selection-types";
 import {
@@ -383,9 +392,12 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
       maxAllowedStep = LARGEST_FONT_STEP;
       lastSteppedText = "";
       lastSteppedWidth = width;
-      if (stepIndex() !== LARGEST_FONT_STEP) {
-        stepIndex.set(LARGEST_FONT_STEP);
-        props.onFontStepChange?.(LARGEST_FONT_STEP);
+      const currentStep = untracked(stepIndex);
+      if (currentStep !== LARGEST_FONT_STEP) {
+        untracked(() => {
+          stepIndex.set(LARGEST_FONT_STEP);
+          props.onFontStepChange?.(LARGEST_FONT_STEP);
+        });
       }
       return;
     }
@@ -416,9 +428,11 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
       nextStep -= 1;
       maxAllowedStep = Math.min(maxAllowedStep, nextStep);
     }
-    if (nextStep !== stepIndex()) {
-      stepIndex.set(nextStep);
-      props.onFontStepChange?.(nextStep);
+    if (nextStep !== untracked(stepIndex)) {
+      untracked(() => {
+        stepIndex.set(nextStep);
+        props.onFontStepChange?.(nextStep);
+      });
     }
   });
 

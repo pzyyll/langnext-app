@@ -1,4 +1,12 @@
-import { cleanup, createAnimatedValue, effect, fontScale, reduceMotion, View } from "nsh";
+import {
+  cleanup,
+  createAnimatedValue,
+  effect,
+  fontScale,
+  reduceMotion,
+  untracked,
+  View,
+} from "nsh";
 import { motion } from "../motion";
 
 const DOT_COUNT = 3;
@@ -16,8 +24,10 @@ export function TranslatingDots(props: { testID?: string }) {
   effect(() => {
     const timing = motion.translatingDots;
     if (reduceMotion()) {
-      groupLift.set(0);
-      for (const lift of lifts) lift.set(0);
+      untracked(() => {
+        groupLift.set(0);
+        for (const lift of lifts) lift.set(0);
+      });
       return;
     }
 

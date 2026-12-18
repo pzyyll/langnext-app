@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, Text } from "nsh";
+import { cleanup, effect, signal, Text, untracked } from "nsh";
 import { t } from "nsh/i18n";
 import type {
   CapabilityChannelDefinition,
@@ -48,13 +48,16 @@ export function TtsSamplePreview<C>(props: TtsSamplePreviewProps<C>) {
     stop = null;
   });
 
-  effect(() => props.host.onPreviewBusyChange?.(phase() !== "idle"));
+  effect(() => {
+    const busy = phase() !== "idle";
+    untracked(() => props.host.onPreviewBusyChange?.(busy));
+  });
   cleanup(() => props.host.onPreviewBusyChange?.(false));
 
   effect(() => {
     const audio = props.host.audio;
     if (audio === undefined) {
-      ready.set(false);
+      untracked(() => ready.set(false));
       return;
     }
     void audio.canPlay().then((can) => {
@@ -82,13 +85,15 @@ export function TtsSamplePreview<C>(props: TtsSamplePreviewProps<C>) {
   // The host owns the action row, so the preview registers a control instead of rendering a
   // second row of its own beside Save.
   effect(() => {
-    props.host.onActionControlChange?.({
-      testID: "settings-tts-preview",
-      label: previewLabel,
-      disabled: previewDisabled,
-      tooltip: previewTooltip,
-      press: () => void play(),
-    });
+    untracked(() =>
+      props.host.onActionControlChange?.({
+        testID: "settings-tts-preview",
+        label: previewLabel,
+        disabled: previewDisabled,
+        tooltip: previewTooltip,
+        press: () => void play(),
+      }),
+    );
   });
   cleanup(() => props.host.onActionControlChange?.(null));
 

@@ -1,4 +1,14 @@
-import { cleanup, effect, platform, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import {
+  cleanup,
+  effect,
+  platform,
+  Scroll,
+  signal,
+  untracked,
+  Text,
+  View,
+  type ViewRef,
+} from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import type { NavigationLeaveGuard } from "../../components/layout/navigation-leave-guard";
 import {
@@ -280,9 +290,11 @@ export function IntegrationsPage(props: {
     const nonce = resetSubDetailNonce();
     if (nonce === lastResetNonce) return;
     lastResetNonce = nonce;
-    selectedChannel.set(null);
-    sectionDialogOpen.set(false);
-    activeSectionReset?.();
+    untracked(() => {
+      selectedChannel.set(null);
+      sectionDialogOpen.set(false);
+      activeSectionReset?.();
+    });
   });
 
   const setSectionDirty = (dirty: boolean) => sectionDirty.set(dirty);

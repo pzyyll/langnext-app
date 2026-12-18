@@ -1,4 +1,12 @@
-import { cleanup, createAnimatedValue, effect, reduceMotion, signal, type JSX } from "nsh";
+import {
+  cleanup,
+  createAnimatedValue,
+  effect,
+  reduceMotion,
+  signal,
+  untracked,
+  type JSX,
+} from "nsh";
 import { Progress as BaseProgress } from "nsh/base";
 import { motion } from "../motion";
 
@@ -18,7 +26,7 @@ export function Progress(props: {
     const reduced = reduceMotion();
     const width = trackWidth();
     if (!active || reduced || width <= 0) {
-      translateX.set(0);
+      untracked(() => translateX.set(0));
       return;
     }
     const barWidth = width * motion.progressIndeterminate.indicatorWidthRatio;

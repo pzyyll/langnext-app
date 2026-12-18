@@ -60,14 +60,16 @@ export function QuickTranslateLanguageBar(props: QuickTranslateLanguageBarProps)
 
   effect(() => {
     if (props.windowVisible?.() !== false) return;
-    if (untracked(sourceOpen)) {
-      sourceOpen.set(false);
-      props.onSourceOpenChange?.(false);
-    }
-    if (untracked(targetOpen)) {
-      targetOpen.set(false);
-      props.onTargetOpenChange?.(false);
-    }
+    untracked(() => {
+      if (sourceOpen()) {
+        sourceOpen.set(false);
+        props.onSourceOpenChange?.(false);
+      }
+      if (targetOpen()) {
+        targetOpen.set(false);
+        props.onTargetOpenChange?.(false);
+      }
+    });
   });
 
   // While detection runs the trigger reports progress; the list keeps naming the choice.

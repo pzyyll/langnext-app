@@ -1150,10 +1150,12 @@ export function createQuickTranslateSession(
     // The popup owns its language pair: presets never supply or change it.
     if (!hasRestoredLanguages) {
       hasRestoredLanguages = true;
-      batch(() => {
-        sourceLanguage.set(saved.sourceLanguage ?? AUTO_LANGUAGE);
-        targetLanguage.set(saved.targetLanguage ?? AUTO_LANGUAGE);
-      });
+      untracked(() =>
+        batch(() => {
+          sourceLanguage.set(saved.sourceLanguage ?? AUTO_LANGUAGE);
+          targetLanguage.set(saved.targetLanguage ?? AUTO_LANGUAGE);
+        }),
+      );
     }
     if (!needsCardRestore) return;
 
@@ -1184,23 +1186,25 @@ export function createQuickTranslateSession(
 
     needsCardRestore = restored.length === 0;
     hasRestoredCards ||= restored.length > 0;
-    cards.set(
-      restored.map((entry) => {
-        if (cardRuntimes.has(entry.id)) {
-          return currentCards.find((card) => card.id === entry.id)!;
-        }
-        const match = /^card-(\d+)$/.exec(entry.id);
-        if (match) nextCardOrdinal = Math.max(nextCardOrdinal, Number(match[1]) + 1);
-        cardRuntimes.set(entry.id, createCardRuntime());
-        return {
-          ...entry,
-          result: { status: "idle" },
-          copied: false,
-          copyError: null,
-          anki: idleAnki,
-          backTranslation: { status: "closed" },
-        };
-      }),
+    untracked(() =>
+      cards.set(
+        restored.map((entry) => {
+          if (cardRuntimes.has(entry.id)) {
+            return currentCards.find((card) => card.id === entry.id)!;
+          }
+          const match = /^card-(\d+)$/.exec(entry.id);
+          if (match) nextCardOrdinal = Math.max(nextCardOrdinal, Number(match[1]) + 1);
+          cardRuntimes.set(entry.id, createCardRuntime());
+          return {
+            ...entry,
+            result: { status: "idle" },
+            copied: false,
+            copyError: null,
+            anki: idleAnki,
+            backTranslation: { status: "closed" },
+          };
+        }),
+      ),
     );
   });
 
@@ -1212,7 +1216,7 @@ export function createQuickTranslateSession(
 
   effect(() => {
     if (options.windowOpen?.() !== false) return;
-    prefsStore.clearSaveError();
+    untracked(() => prefsStore.clearSaveError());
   });
 
   cleanup(() => {
@@ -1446,16 +1450,20 @@ export function createQuickTranslateSession(
     const delivery = options.sourceDelivery?.();
     if (delivery && delivery.seq > lastHandledDeliverySeq) {
       lastHandledDeliverySeq = delivery.seq;
-      sourceCollapsed.set(delivery.kind === "clipboard" || delivery.kind === "selection");
       // Delivered text is a translation request, whatever Auto-translate says.
-      translateDelivery();
+      untracked(() => {
+        sourceCollapsed.set(delivery.kind === "clipboard" || delivery.kind === "selection");
+        translateDelivery();
+      });
     }
   });
 
   effect(() => {
     const text = options.sourceText();
-    if (text.length === 0) sourceCollapsed.set(false);
-    languageDetection.syncText(text);
+    untracked(() => {
+      if (text.length === 0) sourceCollapsed.set(false);
+      languageDetection.syncText(text);
+    });
   });
 
   const handleSourceChange = (nextText: string) => {

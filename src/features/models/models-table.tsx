@@ -1,4 +1,4 @@
-import { effect, signal, Text, View, windowSize } from "nsh";
+import { effect, signal, Text, untracked, View, windowSize } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Badge } from "../../components/ui/badge";
@@ -100,10 +100,12 @@ export function ModelsTable(props: ModelsTableProps) {
     const channelId = props.channel.id;
     if (channelId !== lastChannelId) {
       lastChannelId = channelId;
-      searchQuery.set("");
-      selectionMode.set(false);
-      selectedIds.set([]);
-      bulkDeleteOpen.set(false);
+      untracked(() => {
+        searchQuery.set("");
+        selectionMode.set(false);
+        selectedIds.set([]);
+        bulkDeleteOpen.set(false);
+      });
     }
   });
 

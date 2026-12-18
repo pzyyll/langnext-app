@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, type Accessor, type Signal } from "nsh";
+import { cleanup, effect, signal, untracked, type Accessor, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import type { IconName } from "../../components/ui/icon";
 import { AUTO_LANGUAGE, type LanguageId, type SourceLanguageId } from "../../framework/languages";
@@ -97,7 +97,7 @@ export function createQuickSpeechCoordinator(options: {
   effect(() => {
     const drawer = session.dictionaryDrawer();
     if (!drawer.open || drawer.active?.status !== "entry") {
-      drawerDictionarySpeechError.set(null);
+      untracked(() => drawerDictionarySpeechError.set(null));
     }
   });
 

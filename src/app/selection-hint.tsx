@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, View, type Accessor, type Point } from "nsh";
+import { cleanup, effect, signal, untracked, View, type Accessor, type Point } from "nsh";
 import { displays, Window, type DisplayId, type WindowRef } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Button } from "../components/ui/button";
@@ -53,7 +53,7 @@ export function SelectionHintWindow(props: SelectionHintWindowProps) {
   // come to rest on it again before it holds the hint open.
   effect(() => {
     const candidate = props.hint();
-    hovering.set(false);
+    untracked(() => hovering.set(false));
     if (candidate === null) return;
     const win = attached();
     if (win?.state()?.visible === true) win.setBounds({ origin: candidate.origin });

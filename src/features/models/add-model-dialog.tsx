@@ -1,4 +1,4 @@
-import { effect, signal, Text } from "nsh";
+import { effect, signal, Text, untracked } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import { AppDialog } from "../../components/ui/dialog";
@@ -51,12 +51,14 @@ export function AddModelDialog(props: AddModelDialogProps) {
 
   effect(() => {
     if (props.open) {
-      modelKey.set("");
-      displayName.set("");
-      apiType.set(initialApiChoice());
-      enabled.set(true);
-      submitting.set(false);
-      submitError.set(null);
+      untracked(() => {
+        modelKey.set("");
+        displayName.set("");
+        apiType.set(initialApiChoice());
+        enabled.set(true);
+        submitting.set(false);
+        submitError.set(null);
+      });
     }
   });
 

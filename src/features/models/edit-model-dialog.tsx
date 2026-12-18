@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -151,32 +151,34 @@ export function EditModelDialog(props: EditModelDialogProps) {
   effect(() => {
     const model = props.model;
     if (props.open && model) {
-      const caps = resolveEffectiveCapabilities(model);
-      displayNameOverride.set(model.displayNameOverride ?? "");
-      apiOverride.set(model.apiOverride ?? MODEL_DEFAULT_API_VALUE);
-      capText.set(caps.text);
-      capImage.set(caps.image);
-      capPdf.set(caps.pdf);
-      capVideo.set(caps.video);
-      contextLimit.set(model.contextLimit != null ? String(model.contextLimit) : "");
-      maxTokens.set(model.maxTokens != null ? String(model.maxTokens) : "");
-      const customMap = model.customThinkingLevelMap ?? null;
-      const customized = Boolean(model.thinkingLevelsCustomized);
-      const override = model.apiOverride ?? MODEL_DEFAULT_API_VALUE;
-      refreshThinkingRules(model, override);
-      thinkingCustomized.set(customized);
-      thinkingInitialized.set(customMap !== null || customized);
-      thinkingRows.set(
-        customMap !== null
-          ? restoreThinkingLevelRows(customMap)
-          : customized
-            ? createBuiltInThinkingLevelRows(model, builtInThinkingLevels(model, override))
-            : [],
-      );
-      thinkingRowErrors.set({});
-      thinkingSummaryError.set(null);
-      submitting.set(false);
-      submitError.set(null);
+      untracked(() => {
+        const caps = resolveEffectiveCapabilities(model);
+        displayNameOverride.set(model.displayNameOverride ?? "");
+        apiOverride.set(model.apiOverride ?? MODEL_DEFAULT_API_VALUE);
+        capText.set(caps.text);
+        capImage.set(caps.image);
+        capPdf.set(caps.pdf);
+        capVideo.set(caps.video);
+        contextLimit.set(model.contextLimit != null ? String(model.contextLimit) : "");
+        maxTokens.set(model.maxTokens != null ? String(model.maxTokens) : "");
+        const customMap = model.customThinkingLevelMap ?? null;
+        const customized = Boolean(model.thinkingLevelsCustomized);
+        const override = model.apiOverride ?? MODEL_DEFAULT_API_VALUE;
+        refreshThinkingRules(model, override);
+        thinkingCustomized.set(customized);
+        thinkingInitialized.set(customMap !== null || customized);
+        thinkingRows.set(
+          customMap !== null
+            ? restoreThinkingLevelRows(customMap)
+            : customized
+              ? createBuiltInThinkingLevelRows(model, builtInThinkingLevels(model, override))
+              : [],
+        );
+        thinkingRowErrors.set({});
+        thinkingSummaryError.set(null);
+        submitting.set(false);
+        submitError.set(null);
+      });
     }
   });
 

@@ -418,43 +418,45 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
 
   effect(() => {
     const key = previewKey();
-    const current = untracked(config);
-    const revision = ++previewRevision;
-    const prepared = preparedPreview;
-    preparedPreview = undefined;
-    if (prepared?.key === key) {
-      publishPreview(key, prepared.result);
-      checkingPreview.set(false);
-      return;
-    }
-    if (sourceCount(current) === 0) {
-      previewSnapshots.delete(view.runtime);
-      preview.set({ status: "idle" });
-      checkingPreview.set(false);
-      props.host.onPreviewBusyChange?.(false);
-      return;
-    }
-    const cached = previewSnapshots.get(view.runtime);
-    const cold = cached?.key !== key;
-    checkingPreview.set(true);
-    if (cold) {
-      preview.set({ status: "loading" });
-      props.host.onPreviewBusyChange?.(true);
-    } else {
-      preview.set(cached.result);
-    }
-    void scanConfiguredSources(view.runtime, current)
-      .then((result) => {
-        if (revision === previewRevision) publishPreview(key, result);
-      })
-      .catch(() => {
-        if (revision === previewRevision && cold) preview.set({ status: "failed" });
-      })
-      .finally(() => {
-        if (revision !== previewRevision) return;
+    untracked(() => {
+      const current = config();
+      const revision = ++previewRevision;
+      const prepared = preparedPreview;
+      preparedPreview = undefined;
+      if (prepared?.key === key) {
+        publishPreview(key, prepared.result);
         checkingPreview.set(false);
-        if (cold) props.host.onPreviewBusyChange?.(false);
-      });
+        return;
+      }
+      if (sourceCount(current) === 0) {
+        previewSnapshots.delete(view.runtime);
+        preview.set({ status: "idle" });
+        checkingPreview.set(false);
+        props.host.onPreviewBusyChange?.(false);
+        return;
+      }
+      const cached = previewSnapshots.get(view.runtime);
+      const cold = cached?.key !== key;
+      checkingPreview.set(true);
+      if (cold) {
+        preview.set({ status: "loading" });
+        props.host.onPreviewBusyChange?.(true);
+      } else {
+        preview.set(cached.result);
+      }
+      void scanConfiguredSources(view.runtime, current)
+        .then((result) => {
+          if (revision === previewRevision) publishPreview(key, result);
+        })
+        .catch(() => {
+          if (revision === previewRevision && cold) preview.set({ status: "failed" });
+        })
+        .finally(() => {
+          if (revision !== previewRevision) return;
+          checkingPreview.set(false);
+          if (cold) props.host.onPreviewBusyChange?.(false);
+        });
+    });
   });
 
   effect(() => {
@@ -467,7 +469,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
       indexTimer = undefined;
     }
     if (key === null || sourceCount(saved.config) === 0) {
-      indexState.set(null);
+      untracked(() => indexState.set(null));
       return;
     }
     if (checking) return;

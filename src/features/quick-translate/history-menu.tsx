@@ -1,5 +1,5 @@
 import type { HistorySnapshot, HistorySummary } from "langnext-native";
-import { cleanup, effect, signal, Text, type ViewRef } from "nsh";
+import { cleanup, effect, signal, Text, untracked, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
@@ -44,7 +44,7 @@ export function QuickTranslateHistoryMenu(props: {
   };
 
   effect(() => {
-    if (!props.available) changeOpen(false);
+    if (!props.available) untracked(() => changeOpen(false));
   });
   cleanup(() => {
     generation += 1;

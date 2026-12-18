@@ -217,19 +217,21 @@ export function ModelChainFields(props: ModelChainFieldsProps) {
 
     lastCommittedIds = [...ids];
     const validKeySet = new Set(nextKeys);
-    batch(() => {
-      rowKeys.set(nextKeys);
-      expandedKeys.update((prev) => {
-        const next = new Set<string>();
-        for (const key of prev) {
-          if (validKeySet.has(key)) next.add(key);
-        }
-        for (const key of autoExpand) {
-          next.add(key);
-        }
-        return next;
-      });
-    });
+    untracked(() =>
+      batch(() => {
+        rowKeys.set(nextKeys);
+        expandedKeys.update((prev) => {
+          const next = new Set<string>();
+          for (const key of prev) {
+            if (validKeySet.has(key)) next.add(key);
+          }
+          for (const key of autoExpand) {
+            next.add(key);
+          }
+          return next;
+        });
+      }),
+    );
   });
 
   // Expand and focus the offending row when save validation targets a model slot.
@@ -240,11 +242,13 @@ export function ModelChainFields(props: ModelChainFieldsProps) {
     if (targetIndex < 0 || targetIndex >= keys.length) return;
     const targetKey = keys[targetIndex]!;
     if (!untracked(expandedKeys).has(targetKey)) {
-      pendingFocusKey.set(targetKey);
-      expandedKeys.update((prev) => {
-        const next = new Set(prev);
-        next.add(targetKey);
-        return next;
+      untracked(() => {
+        pendingFocusKey.set(targetKey);
+        expandedKeys.update((prev) => {
+          const next = new Set(prev);
+          next.add(targetKey);
+          return next;
+        });
       });
     }
   });
@@ -419,14 +423,14 @@ export function ModelChainFields(props: ModelChainFieldsProps) {
               const open = isExpanded();
               if (!node || !open || pos < 0) return;
               if (pendingFocusKey() === key) {
-                pendingFocusKey.set(null);
+                untracked(() => pendingFocusKey.set(null));
                 queueMicrotask(() => node.focus());
               }
               if (pos === 0) {
-                props.onPrimaryRef?.(node);
+                untracked(() => props.onPrimaryRef?.(node));
               } else {
                 const fallbackIndex = pos - 1;
-                props.onFallbackRef?.(fallbackIndex, node);
+                untracked(() => props.onFallbackRef?.(fallbackIndex, node));
                 cleanup(() => props.onFallbackRef?.(fallbackIndex, null));
               }
             });

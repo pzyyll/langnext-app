@@ -184,8 +184,10 @@ export function QuickTranslateAddPresetMenu(props: QuickTranslateAddPresetMenuPr
   effect(() => {
     if (props.windowVisible?.() !== false) return;
     if (untracked(addMenuOpen)) {
-      addMenuOpen.set(false);
-      props.session.notifyOverlayOpenChange("add-preset", false);
+      untracked(() => {
+        addMenuOpen.set(false);
+        props.session.notifyOverlayOpenChange("add-preset", false);
+      });
     }
   });
 
@@ -542,12 +544,16 @@ function PresetCardRow(props: PresetCardRowProps) {
     if (props.windowVisible?.() !== false) return;
     const cardId = untracked(() => props.card().id);
     if (untracked(presetMenuOpen)) {
-      presetMenuOpen.set(false);
-      props.onOverlayOpenChange(`card-preset-${cardId}`, false);
+      untracked(() => {
+        presetMenuOpen.set(false);
+        props.onOverlayOpenChange(`card-preset-${cardId}`, false);
+      });
     }
     if (untracked(templateMenuOpen)) {
-      templateMenuOpen.set(false);
-      props.onOverlayOpenChange(`card-template-${cardId}`, false);
+      untracked(() => {
+        templateMenuOpen.set(false);
+        props.onOverlayOpenChange(`card-template-${cardId}`, false);
+      });
     }
   });
   const presetById = (presetId: string) =>
@@ -1187,7 +1193,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   effect(() => {
     const open = sentencePopover() !== null;
     popoverTrace.record(open ? "notify-open" : "notify-closed");
-    props.session.notifyOverlayOpenChange("sentence-popover", open);
+    untracked(() => props.session.notifyOverlayOpenChange("sentence-popover", open));
     popoverTrace.record("notify-return");
   });
 
@@ -1452,14 +1458,16 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     const alignmentChanged = semanticState !== lastSemanticState;
     lastSemanticState = semanticState;
     if (alignmentChanged || !alignmentEnabled()) {
-      if (focusedPreview() !== null) focusedPreview.set(null);
-      clearActiveMatch();
-      closeSentencePopover("alignment-changed");
+      untracked(() => {
+        if (focusedPreview() !== null) focusedPreview.set(null);
+        clearActiveMatch();
+        closeSentencePopover("alignment-changed");
+      });
     }
 
     const focused = focusedPreview();
     if (focused && !isPreviewCurrent(focused.entry, cards)) {
-      focusedPreview.set(null);
+      untracked(() => focusedPreview.set(null));
     }
 
     const currentPopover = sentencePopover();
@@ -1467,7 +1475,9 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
       currentPopover &&
       (sourceCollapsedChanged || scrolled || !isPreviewCurrent(currentPopover.entry, cards))
     ) {
-      closeSentencePopover(scrolled ? "scroll" : !visible ? "window-hidden" : "invalidated");
+      untracked(() =>
+        closeSentencePopover(scrolled ? "scroll" : !visible ? "window-hidden" : "invalidated"),
+      );
     }
 
     const current = activeMatch();
@@ -1475,7 +1485,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
       current &&
       (sourceCollapsedChanged || scrolled || !isPreviewCurrent(current.entry, cards))
     ) {
-      clearActiveMatch();
+      untracked(() => clearActiveMatch());
     }
   });
 
@@ -1771,7 +1781,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     const seq = current?.seq ?? 0;
     if (seq === lastDeliverySeq) return;
     lastDeliverySeq = seq;
-    if (current?.kind === "ocr") focusSourceAfterExpand.set(true);
+    if (current?.kind === "ocr") untracked(() => focusSourceAfterExpand.set(true));
   });
 
   // Any edit that empties the field (Select All and Delete included) must drop the previous
@@ -1814,9 +1824,12 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     if (has) {
       pendingEmptyRebuild = false;
     } else if (hadSourceText) {
-      sourceFontStep.set(LARGEST_FONT_STEP);
-      if (isComposing()) pendingEmptyRebuild = true;
-      else rebuildEmptyField();
+      const composing = isComposing();
+      untracked(() => {
+        sourceFontStep.set(LARGEST_FONT_STEP);
+        if (composing) pendingEmptyRebuild = true;
+        else rebuildEmptyField();
+      });
     }
     hadSourceText = has;
   });
@@ -1836,7 +1849,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   effect(() => {
     const input = sourceInputRef();
     if (!focusSourceAfterExpand() || isSourceCollapsed() || input === null) return;
-    focusSourceAfterExpand.set(false);
+    untracked(() => focusSourceAfterExpand.set(false));
     input.focus();
     const end = sourceText().length;
     input.setSelection(end, end);
@@ -1862,18 +1875,18 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   let lastSelectionScrollRevision = props.scrollRevision?.() ?? 0;
 
   effect(() => {
-    if (sentencePopover() !== null) selection.suppressPill();
+    if (sentencePopover() !== null) untracked(() => selection.suppressPill());
   });
 
   effect(() => {
     const rev = props.scrollRevision?.() ?? 0;
     if (rev === lastSelectionScrollRevision) return;
     lastSelectionScrollRevision = rev;
-    selection.suppressPill();
+    untracked(() => selection.suppressPill());
   });
 
   effect(() => {
-    if (props.windowVisible && !props.windowVisible()) selection.clear();
+    if (props.windowVisible && !props.windowVisible()) untracked(() => selection.clear());
   });
 
   // Option+D types a dead key on macOS, so the lookup takes Command there.
@@ -1894,7 +1907,8 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   });
 
   effect(() => {
-    props.onSourceCompositionChange?.(isComposing());
+    const composing = isComposing();
+    untracked(() => props.onSourceCompositionChange?.(composing));
   });
 
   effect(() => {

@@ -6,6 +6,7 @@ import {
   setAccessibilityFocus,
   signal,
   Text,
+  untracked,
   View,
   type JSX,
   type ViewRef,
@@ -642,7 +643,7 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
   effect(() => {
     const ref = binding()?.credentialRef ?? null;
     if (ref === null) {
-      credentialState.set("unknown");
+      untracked(() => credentialState.set("unknown"));
       return;
     }
     void props.host.readCredential(ref).then((record) => {
@@ -904,7 +905,7 @@ export function CapabilitySection(props: CapabilitySectionProps) {
       const ref = props.collection.binding(id)?.credentialRef ?? null;
       if (ref === null) {
         if (credentialStates()[id] !== "unknown") {
-          credentialStates.set({ ...credentialStates(), [id]: "unknown" });
+          untracked(() => credentialStates.set({ ...credentialStates(), [id]: "unknown" }));
         }
         continue;
       }

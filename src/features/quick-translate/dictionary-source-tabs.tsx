@@ -111,8 +111,10 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
   effect(() => {
     if (props.windowVisible?.() !== false) return;
     if (untracked(switcherOpen)) {
-      switcherOpen.set(false);
-      props.onMenuOpenChange?.(false);
+      untracked(() => {
+        switcherOpen.set(false);
+        props.onMenuOpenChange?.(false);
+      });
     }
   });
 
@@ -136,7 +138,7 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
     }
     if (previousTitlesKey !== null && previousTitlesKey !== key) {
       previousMaxScroll = 0;
-      scrollX.set(0);
+      untracked(() => scrollX.set(0));
       scrollRef?.scrollTo({ x: 0, animated: false });
     }
     previousTitlesKey = key;
@@ -153,13 +155,13 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
       contentWidth: content,
     });
     if (clamped !== null) {
-      scrollX.set(clamped);
+      untracked(() => scrollX.set(clamped));
       scrollRef?.scrollTo({ x: clamped, animated: false });
     } else if (
       maxScroll <= SCROLL_OVERFLOW_EPSILON &&
       previousMaxScroll > SCROLL_OVERFLOW_EPSILON
     ) {
-      scrollX.set(0);
+      untracked(() => scrollX.set(0));
       scrollRef?.scrollTo({ x: 0, animated: false });
     }
     previousMaxScroll = maxScroll;
@@ -180,7 +182,7 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
       fadeWidth: RIGHT_FADE_WIDTH,
     });
     if (target === null) return;
-    scrollX.set(target);
+    untracked(() => scrollX.set(target));
     scrollRef.scrollTo({ x: target, animated: !reduceMotion() });
   });
 

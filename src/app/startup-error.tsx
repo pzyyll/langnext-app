@@ -1,4 +1,4 @@
-import { effect, platform, signal, Text, View } from "nsh";
+import { effect, platform, signal, Text, untracked, View } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Button } from "../components/ui/button";
@@ -45,9 +45,11 @@ export function StartupError(props: {
           : `${failure.kind}:${failure.message}`;
     if (key !== lastFailureKey) {
       lastFailureKey = key;
-      cancelling.set(false);
-      cancelled.set(false);
-      cancelError.set(false);
+      untracked(() => {
+        cancelling.set(false);
+        cancelled.set(false);
+        cancelError.set(false);
+      });
     }
   });
 

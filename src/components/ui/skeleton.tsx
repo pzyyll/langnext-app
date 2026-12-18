@@ -1,4 +1,4 @@
-import { cleanup, createAnimatedValue, effect, reduceMotion, View } from "nsh";
+import { cleanup, createAnimatedValue, effect, reduceMotion, untracked, View } from "nsh";
 import { motion } from "../motion";
 
 export interface SkeletonProps {
@@ -14,7 +14,7 @@ export function Skeleton(props: SkeletonProps) {
 
   effect(() => {
     if (reduceMotion() || props.active === false) {
-      opacity.set(motion.skeletonPulse.reducedOpacity);
+      untracked(() => opacity.set(motion.skeletonPulse.reducedOpacity));
       return;
     }
     void opacity.keyframes(

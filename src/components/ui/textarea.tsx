@@ -3,6 +3,7 @@ import {
   fontScale,
   signal,
   Text,
+  untracked,
   View,
   type InputRef,
   type JSX,
@@ -191,13 +192,14 @@ export function Textarea(props: TextareaProps) {
       sampleKey = "";
       sampleHeights = FONT_SIZE_STEPS.map(() => 0);
       sampleCount = 0;
-      fontStep.set(LARGEST_FONT_STEP);
+      untracked(() => fontStep.set(LARGEST_FONT_STEP));
     }
   });
 
   effect(() => {
     if (!stepped()) return;
-    props.onFontStep?.(fontStep());
+    const step = fontStep();
+    untracked(() => props.onFontStep?.(step));
   });
 
   function resetSample(key: string) {

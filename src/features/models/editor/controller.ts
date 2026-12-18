@@ -1,5 +1,13 @@
 import type { Api } from "@earendil-works/pi-ai";
-import { cleanup, effect, type InputRef, setAccessibilityFocus, signal, windowSize } from "nsh";
+import {
+  cleanup,
+  effect,
+  type InputRef,
+  setAccessibilityFocus,
+  signal,
+  untracked,
+  windowSize,
+} from "nsh";
 import { t } from "nsh/i18n";
 import type { DetailBreadcrumbRoot } from "../../../components/ui/breadcrumb";
 import { toast } from "../../../components/ui/toast";
@@ -331,12 +339,14 @@ export function createChannelEditorController(props: ChannelEditorProps) {
         syncedMode = "draft";
         syncedId = d.id;
         syncedRevision = -1;
-        invalidateInFlight();
-        connectionMessage.set(null);
-        nameError.set(null);
-        saveError.set(null);
-        conflictDetected.set(false);
-        focusDraftNameInput();
+        untracked(() => {
+          invalidateInFlight();
+          connectionMessage.set(null);
+          nameError.set(null);
+          saveError.set(null);
+          conflictDetected.set(false);
+          focusDraftNameInput();
+        });
       }
       return;
     }
@@ -346,17 +356,19 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       syncedMode = "saved";
       syncedId = ch.id;
       syncedRevision = ch.revision;
-      invalidateInFlight();
-      connectionMessage.set(null);
-      loadFromChannel(ch);
+      untracked(() => {
+        invalidateInFlight();
+        connectionMessage.set(null);
+        loadFromChannel(ch);
+      });
       return;
     }
     if (ch.revision !== syncedRevision) {
       if (isSavedDirty()) {
-        conflictDetected.set(true);
+        untracked(() => conflictDetected.set(true));
       } else {
         syncedRevision = ch.revision;
-        loadFromChannel(ch);
+        untracked(() => loadFromChannel(ch));
       }
     }
   });
