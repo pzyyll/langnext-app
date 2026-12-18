@@ -3,6 +3,23 @@ import { AiDocumentNative, type AiDocumentFormat } from "langnext-native";
 import { isLanguageId, type LanguageId } from "../../../framework/languages";
 import { isTaskRelativePath, type AiWorkspace } from "./ai-store";
 
+/** Valid progress stages reported by the model. */
+export type AiProgressStage = "inspect" | "translate" | "compose" | "verify";
+
+/** Valid progress units reported by the model. */
+export type AiProgressUnit = "section" | "sheet" | "slide" | "page";
+
+/** One validated progress update from `report_progress`. */
+export interface AiDocumentProgress {
+  stage: AiProgressStage;
+  unit: AiProgressUnit | null;
+  completed: number;
+  total: number;
+}
+
+const PROGRESS_STAGES: readonly AiProgressStage[] = ["inspect", "translate", "compose", "verify"];
+const PROGRESS_UNITS: readonly AiProgressUnit[] = ["section", "sheet", "slide", "page"];
+
 /** The validated output published by one successful `doc_finalize`. */
 export interface AiFinalizedOutput {
   readonly bytes: Uint8Array;
@@ -22,6 +39,7 @@ export interface AiDocumentToolState {
   readonly targetLanguage: LanguageId;
   readonly workspace: AiWorkspace;
   readonly isCancelled: () => boolean;
+  readonly onProgress?: (progress: AiDocumentProgress) => void;
   finalized: AiFinalizedOutput | null;
   invalidFinalize: boolean;
 }
@@ -60,6 +78,30 @@ function parseLineRange(raw: unknown): LineRangeArg | null | "invalid" {
     return "invalid";
   }
   return { start: value.start, end: value.end };
+}
+
+function createInspectTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "doc_inspect",
+    description:
+      "Inspect the source document: format, line count, bounded language sample, summary, outline and protected spans.",
+    parameters: {
+      type: "object",
+      properties: {
+        includeOutline: { type: "boolean" },
+      },
+      additionalProperties: false,
+    },
+    execute: async (args, _api, _context) => {
+      if (state.isCancelled()) return cancelledResult();
+      const includeOutline = (args as { includeOutline?: unknown }).includeOutline === true;
+      const result = await AiDocumentNative.inspect(state.handle, { includeOutline });
+      if (result.status !== "ok") {
+        return errorResult(`The source could not be inspected (${result.status}).`);
+      }
+      return jsonResult(result);
+    },
+  });
 }
 
 function createExtractTool(state: AiDocumentToolState) {
@@ -104,28 +146,173 @@ function createWorkspaceFileTool(state: AiDocumentToolState) {
   return defineTool({
     name: "workspace_file",
     description:
-      "Write a complete UTF-8 text file at a task-relative virtual path in the task workspace.",
+      "Read, write or exact-edit a UTF-8 text file at a task-relative virtual path in the task workspace. Pass content to write; pass oldText and newText to replace one exact occurrence; omit both to read.",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "Task-relative virtual path, such as out.txt" },
-        content: { type: "string", description: "Complete UTF-8 file content" },
+        content: { type: "string", description: "Complete UTF-8 file content to write" },
+        oldText: { type: "string", description: "Exact existing text to replace" },
+        newText: { type: "string", description: "Replacement text for oldText" },
       },
-      required: ["path", "content"],
+      required: ["path"],
       additionalProperties: false,
     },
     execute: async (args, _api, _context) => {
       if (state.isCancelled()) return cancelledResult();
-      const raw = args as { path?: unknown; content?: unknown };
+      const raw = args as {
+        path?: unknown;
+        content?: unknown;
+        oldText?: unknown;
+        newText?: unknown;
+      };
       const path = typeof raw.path === "string" ? raw.path : "";
       if (!isTaskRelativePath(path)) {
         return errorResult("Path must be a task-relative virtual path.");
       }
-      if (typeof raw.content !== "string") {
-        return errorResult("content must be a string.");
+      if (typeof raw.content === "string") {
+        const bytes = await state.workspace.write(path, raw.content);
+        return jsonResult({ ok: true, path, byteLength: bytes });
       }
-      const bytes = await state.workspace.write(path, raw.content);
-      return jsonResult({ ok: true, path, byteLength: bytes });
+      if (typeof raw.oldText === "string" && typeof raw.newText === "string") {
+        if (raw.oldText.length === 0) {
+          return errorResult("oldText must not be empty.");
+        }
+        const result = await state.workspace.edit(path, raw.oldText, raw.newText);
+        if (!result.ok) {
+          if (result.reason === "missing") {
+            return errorResult("The workspace file does not exist.");
+          }
+          if (result.reason === "not-found") {
+            return errorResult("oldText was not found in the workspace file.");
+          }
+          return errorResult("oldText matches more than once; provide a unique exact edit.");
+        }
+        return jsonResult({ ok: true, path, lineRange: result.lineRange });
+      }
+      if (raw.content !== undefined || raw.oldText !== undefined || raw.newText !== undefined) {
+        return errorResult(
+          "Provide content to write, oldText and newText to edit, or neither to read.",
+        );
+      }
+      const content = await state.workspace.read(path);
+      if (content === null) {
+        return errorResult("The workspace file does not exist.");
+      }
+      return jsonResult({
+        ok: true,
+        path,
+        content,
+        byteLength: new TextEncoder().encode(content).byteLength,
+      });
+    },
+  });
+}
+
+function createWorkspaceListTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "workspace_list",
+    description:
+      "List task workspace files with their task-relative virtual paths and byte lengths.",
+    parameters: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    execute: async (_args, _api, _context) => {
+      if (state.isCancelled()) return cancelledResult();
+      const files = await state.workspace.list();
+      return jsonResult({ ok: true, files });
+    },
+  });
+}
+
+function createWorkspaceDeleteTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "workspace_delete",
+    description: "Delete one file at a task-relative virtual path from the task workspace.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Task-relative virtual path" },
+      },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    execute: async (args, _api, _context) => {
+      if (state.isCancelled()) return cancelledResult();
+      const raw = args as { path?: unknown };
+      const path = typeof raw.path === "string" ? raw.path : "";
+      if (!isTaskRelativePath(path)) {
+        return errorResult("Path must be a task-relative virtual path.");
+      }
+      const deleted = await state.workspace.delete(path);
+      if (!deleted) {
+        return errorResult("The workspace file does not exist.");
+      }
+      return jsonResult({ ok: true, path });
+    },
+  });
+}
+
+function createProgressTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "report_progress",
+    description:
+      "Report real job progress. Stages: inspect, translate, compose, verify. Units: section, sheet, slide, page.",
+    parameters: {
+      type: "object",
+      properties: {
+        stage: { type: "string", enum: [...PROGRESS_STAGES] },
+        unit: { type: "string", enum: [...PROGRESS_UNITS] },
+        completed: { type: "integer", minimum: 0 },
+        total: { type: "integer", minimum: 1 },
+      },
+      required: ["stage", "completed", "total"],
+      additionalProperties: false,
+    },
+    execute: async (args, _api, _context) => {
+      if (state.isCancelled()) return cancelledResult();
+      const raw = args as {
+        stage?: unknown;
+        unit?: unknown;
+        completed?: unknown;
+        total?: unknown;
+      };
+      if (
+        typeof raw.stage !== "string" ||
+        !PROGRESS_STAGES.includes(raw.stage as AiProgressStage)
+      ) {
+        return errorResult("stage must be inspect, translate, compose or verify.");
+      }
+      let unit: AiProgressUnit | null = null;
+      if (raw.unit !== undefined && raw.unit !== null) {
+        if (typeof raw.unit !== "string" || !PROGRESS_UNITS.includes(raw.unit as AiProgressUnit)) {
+          return errorResult("unit must be section, sheet, slide or page.");
+        }
+        unit = raw.unit as AiProgressUnit;
+      }
+      const completed = raw.completed;
+      const total = raw.total;
+      if (
+        typeof completed !== "number" ||
+        typeof total !== "number" ||
+        !Number.isInteger(completed) ||
+        !Number.isInteger(total) ||
+        total < 1 ||
+        completed < 0 ||
+        completed > total
+      ) {
+        return errorResult("Progress counts must satisfy 0 <= completed <= total and total >= 1.");
+      }
+      const progress: AiDocumentProgress = {
+        stage: raw.stage as AiProgressStage,
+        unit,
+        completed,
+        total,
+      };
+      state.onProgress?.(progress);
+      return jsonResult({ ok: true, progress });
     },
   });
 }
@@ -173,31 +360,40 @@ function createFinalizeTool(state: AiDocumentToolState) {
         return errorResult("The workspace file does not exist.");
       }
       const bytes = new TextEncoder().encode(content);
-      const validation = await AiDocumentNative.validateOutput(state.format, bytes);
-      if (!validation.ok) {
+      const exported = await AiDocumentNative.exportOutput(state.handle, state.format, bytes);
+      if (!exported.ok || !exported.bytes) {
         state.invalidFinalize = true;
-        return errorResult(validation.error ?? "The output file is invalid.");
+        return errorResult(exported.error ?? "The output file is invalid.");
       }
+      const finalBytes = exported.bytes;
       const detectedSourceLanguage =
         typeof raw.detectedSourceLanguage === "string" && isLanguageId(raw.detectedSourceLanguage)
           ? raw.detectedSourceLanguage
           : undefined;
       const summary = typeof raw.summary === "string" ? raw.summary : undefined;
       state.finalized = {
-        bytes,
+        bytes: finalBytes,
         format: state.format,
-        byteLength: bytes.byteLength,
+        byteLength: finalBytes.byteLength,
         targetLanguage: state.targetLanguage,
         sourceLanguage: state.sourceLanguage,
         ...(detectedSourceLanguage ? { detectedSourceLanguage } : {}),
         ...(summary ? { summary } : {}),
       };
-      return jsonResult({ ok: true, format: state.format, byteLength: bytes.byteLength });
+      return jsonResult({ ok: true, format: state.format, byteLength: finalBytes.byteLength });
     },
   });
 }
 
 /** Creates the complete tool set for one job. No host or generic coding tools are included. */
 export function createAiDocumentTools(state: AiDocumentToolState) {
-  return [createExtractTool(state), createWorkspaceFileTool(state), createFinalizeTool(state)];
+  return [
+    createInspectTool(state),
+    createExtractTool(state),
+    createWorkspaceFileTool(state),
+    createWorkspaceListTool(state),
+    createWorkspaceDeleteTool(state),
+    createProgressTool(state),
+    createFinalizeTool(state),
+  ];
 }

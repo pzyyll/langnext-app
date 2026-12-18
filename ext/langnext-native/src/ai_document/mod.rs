@@ -91,6 +91,55 @@ pub struct AiValidateResult {
     pub error: Option<String>,
 }
 
+/// Request for source inspection.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiInspectRequest {
+    pub include_outline: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum AiInspectStatus {
+    Ok,
+    Stale,
+}
+
+/// One heading in a Markdown outline.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiOutlineItem {
+    pub level: u32,
+    pub text: String,
+    pub line: u32,
+}
+
+/// One source span that must survive translation unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiProtectedSpan {
+    pub kind: String,
+    pub text: String,
+    pub line: u32,
+}
+
+/// Bounded source inspection result.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiInspectResult {
+    pub status: AiInspectStatus,
+    pub format: Option<AiDocumentFormat>,
+    pub line_count: u32,
+    pub language_sample: String,
+    pub summary: String,
+    pub outline: Vec<AiOutlineItem>,
+    pub protected_spans: Vec<AiProtectedSpan>,
+}
+
+/// Exported output bytes in the input encoding, or a validation error.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiExportResult {
+    pub ok: bool,
+    pub bytes: Option<Vec<u8>>,
+    pub byte_length: Option<u64>,
+    pub error: Option<String>,
+}
+
 /// Native AI document source inspection, extraction, editing and output validation.
 #[module]
 pub struct AiDocumentNative;
@@ -141,6 +190,41 @@ impl AiDocumentNative {
             };
         };
         document.extract(&request)
+    }
+
+    /// Inspects one source: line count, a bounded language sample, summary and outline.
+    pub fn inspect(handle: u64, request: AiInspectRequest) -> AiInspectResult {
+        let documents = sources()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match documents.get(&handle) {
+            Some(document) => document.inspect(&request),
+            None => AiInspectResult {
+                status: AiInspectStatus::Stale,
+                format: None,
+                line_count: 0,
+                language_sample: String::new(),
+                summary: String::new(),
+                outline: Vec::new(),
+                protected_spans: Vec::new(),
+            },
+        }
+    }
+
+    /// Validates candidate workspace text and exports it in the source encoding and newline style.
+    pub fn export_output(handle: u64, format: AiDocumentFormat, bytes: Vec<u8>) -> AiExportResult {
+        let documents = sources()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(document) = documents.get(&handle) else {
+            return AiExportResult {
+                ok: false,
+                bytes: None,
+                byte_length: None,
+                error: Some("The source is no longer available.".to_owned()),
+            };
+        };
+        document.export_output(format, &bytes)
     }
 
     /// Releases a source handle. Unknown handles are ignored.

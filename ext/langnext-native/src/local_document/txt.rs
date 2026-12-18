@@ -11,14 +11,14 @@ const TAB: u8 = 9;
 const SPACE: u8 = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Encoding {
+pub(crate) enum Encoding {
     Utf8,
     Utf16Le,
     Utf16Be,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Newline {
+pub(crate) enum Newline {
     Lf,
     CrLf,
     Cr,
@@ -99,7 +99,7 @@ impl TxtDocument {
     }
 }
 
-fn decode(bytes: &[u8]) -> Result<(String, Encoding, bool), PrepareError> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<(String, Encoding, bool), PrepareError> {
     if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         let source = String::from_utf8(rest.to_vec())
             .map_err(|_| PrepareError::new(LocalDocumentPrepareStatus::Invalid))?;
@@ -135,7 +135,7 @@ fn decode_utf16(bytes: &[u8], little_endian: bool) -> Result<String, PrepareErro
     String::from_utf16(&units).map_err(|_| PrepareError::new(LocalDocumentPrepareStatus::Invalid))
 }
 
-fn encode(source: &str, encoding: Encoding, utf8_bom: bool) -> Vec<u8> {
+pub(crate) fn encode(source: &str, encoding: Encoding, utf8_bom: bool) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(source.len() + 3);
     match encoding {
         Encoding::Utf8 => {
@@ -160,7 +160,7 @@ fn encode(source: &str, encoding: Encoding, utf8_bom: bool) -> Vec<u8> {
     bytes
 }
 
-fn detect_newline(source: &str) -> Newline {
+pub(crate) fn detect_newline(source: &str) -> Newline {
     let bytes = source.as_bytes();
     for (index, byte) in bytes.iter().enumerate() {
         if *byte == CR {
@@ -252,7 +252,7 @@ fn join_soft_lines(raw: &str) -> String {
     output
 }
 
-fn normalize_newlines(text: &str, newline: Newline) -> String {
+pub(crate) fn normalize_newlines(text: &str, newline: Newline) -> String {
     let mut output = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(ch) = chars.next() {

@@ -5,10 +5,31 @@ import type { LanguageId } from "../../../framework/languages";
 import { createAgentModel, type CreateAgentModelOptions } from "../../../modules/agent/model";
 import { openAgentSession, type AgentSession } from "../../../modules/agent/session";
 import { MemoryAiWorkspace } from "./ai-store";
-import { createAiDocumentTools, type AiDocumentToolState } from "./ai-tools";
+import {
+  createAiDocumentTools,
+  type AiDocumentProgress,
+  type AiDocumentToolState,
+} from "./ai-tools";
 
-/** Upper bound on tool rounds for one job run. */
-const AI_DOCUMENT_MAX_TURNS = 16;
+export type { AiDocumentProgress, AiProgressStage, AiProgressUnit } from "./ai-tools";
+
+/** Lines one inspected work unit covers when deriving the turn budget. */
+const WORK_UNIT_LINES = 40;
+/** Tool rounds reserved per work unit for extracting, writing and checking it. */
+const TURNS_PER_WORK_UNIT = 4;
+/** Tool rounds reserved for a final review and correction pass. */
+const REVIEW_ALLOWANCE_TURNS = 8;
+/** Hard upper bound on model rounds for one job, independent of input size. */
+export const AI_DOCUMENT_HARD_MAX_TURNS = 64;
+
+/** Derives a finite turn budget from the inspected line count plus a review allowance. */
+export function deriveAiDocumentMaxTurns(lineCount: number): number {
+  const workUnits = Math.max(1, Math.ceil(Math.max(1, lineCount) / WORK_UNIT_LINES));
+  return Math.min(
+    AI_DOCUMENT_HARD_MAX_TURNS,
+    workUnits * TURNS_PER_WORK_UNIT + REVIEW_ALLOWANCE_TURNS,
+  );
+}
 
 const INSTRUCTIONS = [
   "You translate documents by calling the provided tools.",
@@ -55,6 +76,7 @@ export interface AiDocumentJobPorts {
   /** Opaque per-task provider session id. */
   providerSessionId?: string;
   signal?: AbortSignal;
+  onProgress?: (progress: AiDocumentProgress) => void;
 }
 
 export interface AiDocumentAgentJob {
@@ -99,6 +121,8 @@ async function runJob(
   }
   const handle = opened.docHandle;
   const format = opened.format;
+  const inspection = await AiDocumentNative.inspect(handle, { includeOutline: false });
+  const maxTurns = deriveAiDocumentMaxTurns(inspection.status === "ok" ? inspection.lineCount : 1);
 
   const state: AiDocumentToolState = {
     handle,
@@ -107,6 +131,7 @@ async function runJob(
     targetLanguage: ports.targetLanguage,
     workspace: new MemoryAiWorkspace(),
     isCancelled: () => signal.aborted,
+    ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
     finalized: null,
     invalidFinalize: false,
   };
@@ -132,7 +157,7 @@ async function runJob(
         model: { provider: agentModel.providerId, modelId: agentModel.model.id },
         tools,
         instructions: INSTRUCTIONS,
-        maxTurns: AI_DOCUMENT_MAX_TURNS,
+        maxTurns,
       },
     });
     const submission = await root.submit(

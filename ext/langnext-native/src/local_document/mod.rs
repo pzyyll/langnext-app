@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 
 mod docx;
 mod markdown;
-mod txt;
+pub(crate) mod txt;
 
 pub use docx::{LOCAL_DOCUMENT_MAX_DOCX_ENTRIES, LOCAL_DOCUMENT_MAX_DOCX_UNCOMPRESSED_BYTES};
 
