@@ -47,6 +47,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["sync"] }
 keyring = "4"
 keyring-core = "1.1"
+calamine = "0.40.0"
 
 [target.'cfg(windows)'.dependencies]
 file-id = "0.2"

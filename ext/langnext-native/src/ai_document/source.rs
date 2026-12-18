@@ -4,10 +4,11 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
+use super::ooxml_patch::OfficeDocument;
 use super::{
     AiDocumentFormat, AiExportResult, AiExtractRequest, AiExtractResult, AiExtractSlice,
-    AiExtractStatus, AiInspectRequest, AiInspectResult, AiInspectStatus, AiLineRange,
-    AiOutlineItem, AiProtectedSpan, AiSourceOpenStatus, AiValidateResult,
+    AiExtractStatus, AiImageExtractResult, AiInspectRequest, AiInspectResult, AiInspectStatus,
+    AiLineRange, AiOutlineItem, AiProtectedSpan, AiSourceOpenStatus, AiValidateResult,
 };
 use crate::local_document::txt::{
     Encoding, Newline, decode, detect_newline, encode, normalize_newlines,
@@ -34,6 +35,7 @@ pub(crate) struct SourceDocument {
 #[derive(Debug)]
 enum SourceBody {
     Text(TextSource),
+    Office(OfficeDocument),
 }
 
 #[derive(Debug)]
@@ -56,12 +58,14 @@ impl SourceDocument {
     pub(crate) fn extract(&self, request: &AiExtractRequest) -> AiExtractResult {
         match &self.body {
             SourceBody::Text(source) => source.extract(request),
+            SourceBody::Office(office) => office.extract(request),
         }
     }
 
     pub(crate) fn inspect(&self, request: &AiInspectRequest) -> AiInspectResult {
         match &self.body {
             SourceBody::Text(source) => source.inspect(self.format, request),
+            SourceBody::Office(office) => office.inspect(),
         }
     }
 
@@ -75,6 +79,21 @@ impl SourceDocument {
         }
         match &self.body {
             SourceBody::Text(source) => source.export_output(format, workspace_bytes),
+            SourceBody::Office(office) => office.export_output(format, workspace_bytes),
+        }
+    }
+
+    pub(crate) fn extract_image(&self, image_id: &str) -> AiImageExtractResult {
+        match &self.body {
+            SourceBody::Text(_) => AiImageExtractResult {
+                ok: false,
+                mime_type: None,
+                width: 0,
+                height: 0,
+                bytes: None,
+                error: Some("The source has no embedded image with that ID.".to_owned()),
+            },
+            SourceBody::Office(office) => office.extract_image(image_id),
         }
     }
 }
@@ -133,6 +152,14 @@ impl TextSource {
             line_end: end,
             has_more,
             next_line: if has_more { Some(end + 1) } else { None },
+            part: None,
+            kind: None,
+            cell: None,
+            has_formula: None,
+            shared_string_index: None,
+            font_size: None,
+            width: None,
+            height: None,
         }];
         AiExtractResult {
             status: AiExtractStatus::Ok,
@@ -174,6 +201,11 @@ impl TextSource {
             summary,
             outline,
             protected_spans: analysis.protected_spans,
+            parts: Vec::new(),
+            sheets: Vec::new(),
+            slides: Vec::new(),
+            images: Vec::new(),
+            media_count: 0,
         }
     }
 
@@ -216,6 +248,16 @@ fn export_error(message: &str) -> AiExportResult {
 pub(crate) fn validate_output(format: AiDocumentFormat, bytes: &[u8]) -> AiValidateResult {
     match format {
         AiDocumentFormat::Txt | AiDocumentFormat::Markdown => validate_text(bytes),
+        AiDocumentFormat::Docx | AiDocumentFormat::Xlsx | AiDocumentFormat::Pptx => {
+            match super::ooxml_patch::validate_office_package(format, bytes) {
+                Ok(()) => AiValidateResult {
+                    ok: true,
+                    byte_length: Some(bytes.len() as u64),
+                    error: None,
+                },
+                Err(message) => invalid_output(&message),
+            }
+        }
         _ => invalid_output("This output format is not supported yet."),
     }
 }
@@ -259,9 +301,25 @@ pub(crate) fn open(name: &str, bytes: &[u8]) -> Result<SourceDocument, AiSourceO
         AiDocumentFormat::Txt
     } else if lower.ends_with(".md") {
         AiDocumentFormat::Markdown
+    } else if lower.ends_with(".docx") {
+        AiDocumentFormat::Docx
+    } else if lower.ends_with(".xlsx") {
+        AiDocumentFormat::Xlsx
+    } else if lower.ends_with(".pptx") {
+        AiDocumentFormat::Pptx
     } else {
         return Err(AiSourceOpenStatus::Unsupported);
     };
+    if matches!(
+        format,
+        AiDocumentFormat::Docx | AiDocumentFormat::Xlsx | AiDocumentFormat::Pptx
+    ) {
+        let office = OfficeDocument::open(format, bytes)?;
+        return Ok(SourceDocument {
+            format,
+            body: SourceBody::Office(office),
+        });
+    }
     let (text, encoding, utf8_bom) = decode(bytes).map_err(|_| AiSourceOpenStatus::Invalid)?;
     if text.trim().is_empty() {
         return Err(AiSourceOpenStatus::Empty);

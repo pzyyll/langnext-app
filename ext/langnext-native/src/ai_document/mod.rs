@@ -9,6 +9,8 @@ use std::sync::{Mutex, OnceLock};
 
 use nsh_core::prelude::*;
 
+mod fonts;
+mod ooxml_patch;
 mod source;
 
 use source::SourceDocument;
@@ -55,6 +57,9 @@ pub struct AiLineRange {
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct AiExtractRequest {
     pub line_range: Option<AiLineRange>,
+    pub part: Option<String>,
+    pub block_range: Option<AiLineRange>,
+    pub sheet_range: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
@@ -66,7 +71,7 @@ pub enum AiExtractStatus {
 }
 
 /// One contiguous extract slice with a stable node ID and continuation.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct AiExtractSlice {
     pub node_id: String,
     pub text: String,
@@ -74,10 +79,18 @@ pub struct AiExtractSlice {
     pub line_end: u32,
     pub has_more: bool,
     pub next_line: Option<u32>,
+    pub part: Option<String>,
+    pub kind: Option<String>,
+    pub cell: Option<String>,
+    pub has_formula: Option<bool>,
+    pub shared_string_index: Option<u32>,
+    pub font_size: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
 }
 
 /// Extraction result, or a typed failure with no text.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct AiExtractResult {
     pub status: AiExtractStatus,
     pub slices: Vec<AiExtractSlice>,
@@ -129,6 +142,139 @@ pub struct AiInspectResult {
     pub summary: String,
     pub outline: Vec<AiOutlineItem>,
     pub protected_spans: Vec<AiProtectedSpan>,
+    pub parts: Vec<AiDocumentPart>,
+    pub sheets: Vec<AiSheetInfo>,
+    pub slides: Vec<AiSlideInfo>,
+    pub images: Vec<AiImageInfo>,
+    pub media_count: u32,
+}
+
+/// One Office package part and its extracted structure counts.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiDocumentPart {
+    pub name: String,
+    pub kind: String,
+    pub node_count: u32,
+    pub paragraph_count: u32,
+    pub table_count: u32,
+}
+
+/// One workbook sheet summary.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiSheetInfo {
+    pub id: String,
+    pub name: String,
+    pub part: String,
+    pub dimension: String,
+    pub merged_cells: Vec<String>,
+    pub column_widths: Vec<String>,
+    pub node_count: u32,
+}
+
+/// One presentation slide summary.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiSlideInfo {
+    pub id: String,
+    pub part: String,
+    pub notes_part: Option<String>,
+    pub node_count: u32,
+    pub shape_count: u32,
+}
+
+/// One embedded image in the source package.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiImageInfo {
+    pub image_id: String,
+    pub part: String,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// One translated text edit for an Office node.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiTextEdit {
+    pub node_id: String,
+    pub translated_text: String,
+    pub font_scale: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiSheetRename {
+    pub sheet_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiColWidth {
+    pub sheet_id: String,
+    pub column: String,
+    pub width: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiImageReplacement {
+    pub image_id: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Batch edits applied to one immutable Office draft.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiOoxmlEditRequest {
+    pub text_edits: Option<Vec<AiTextEdit>>,
+    pub sheet_renames: Option<Vec<AiSheetRename>>,
+    pub col_widths: Option<Vec<AiColWidth>>,
+    pub image_replacements: Option<Vec<AiImageReplacement>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiOoxmlEditResult {
+    pub ok: bool,
+    pub bytes: Option<Vec<u8>>,
+    pub applied_count: u32,
+    pub skipped_formula_count: u32,
+    pub warnings: Vec<String>,
+    pub error: Option<String>,
+}
+
+/// One embedded image extracted from a source document.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiImageExtractResult {
+    pub ok: bool,
+    pub mime_type: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: Option<Vec<u8>>,
+    pub error: Option<String>,
+}
+
+/// One text measurement request for fitting Office labels.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiTextMeasureItem {
+    pub id: String,
+    pub text: String,
+    pub font_family: Option<String>,
+    pub font_size: f64,
+    pub width: f64,
+    pub height: Option<f64>,
+    pub line_height: Option<f64>,
+    pub min_size: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiTextMeasureResult {
+    pub id: String,
+    pub fit: bool,
+    pub width: f64,
+    pub height: f64,
+    pub line_count: u32,
+    pub suggested_size: f64,
+    pub overflow_ratio: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiTextMeasureBatchResult {
+    pub items: Vec<AiTextMeasureResult>,
 }
 
 /// Exported output bytes in the input encoding, or a validation error.
@@ -207,6 +353,11 @@ impl AiDocumentNative {
                 summary: String::new(),
                 outline: Vec::new(),
                 protected_spans: Vec::new(),
+                parts: Vec::new(),
+                sheets: Vec::new(),
+                slides: Vec::new(),
+                images: Vec::new(),
+                media_count: 0,
             },
         }
     }
@@ -238,5 +389,37 @@ impl AiDocumentNative {
     /// Validates one candidate output against the requested format.
     pub fn validate_output(format: AiDocumentFormat, bytes: Vec<u8>) -> AiValidateResult {
         source::validate_output(format, &bytes)
+    }
+
+    /// Applies text, layout and image edits to one immutable Office base package.
+    pub fn apply_ooxml_edits(
+        format: AiDocumentFormat,
+        base: Vec<u8>,
+        request: AiOoxmlEditRequest,
+    ) -> AiOoxmlEditResult {
+        ooxml_patch::apply_ooxml_edits(format, &base, &request)
+    }
+
+    /// Extracts one embedded source image by its scoped image ID.
+    pub fn extract_image(handle: u64, image_id: String) -> AiImageExtractResult {
+        let documents = sources()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match documents.get(&handle) {
+            Some(document) => document.extract_image(&image_id),
+            None => AiImageExtractResult {
+                ok: false,
+                mime_type: None,
+                width: 0,
+                height: 0,
+                bytes: None,
+                error: Some("The source is no longer available.".to_owned()),
+            },
+        }
+    }
+
+    /// Measures text labels against font styles and boxes, suggesting a fitting size.
+    pub fn measure_text_batch(items: Vec<AiTextMeasureItem>) -> AiTextMeasureBatchResult {
+        fonts::measure_text_batch(&items)
     }
 }

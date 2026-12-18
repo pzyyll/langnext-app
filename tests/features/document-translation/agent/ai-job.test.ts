@@ -1,9 +1,27 @@
 import { expect, test } from "nsh/test";
+import { stat as fsStat, unlink as fsUnlink } from "fs/promises";
+import { AiDocumentNative } from "langnext-native";
 import { initializeAiModules } from "../../../../src/app/ai-setup";
 import type { LanguageId } from "../../../../src/framework/languages";
 import type { HttpResponseLike } from "../../../../src/services/http";
-import { createAiDocumentAgentJob } from "../../../../src/features/document-translation/agent/ai-job";
-import { answerRound, scriptedFetch, toolContentsFor, toolRound } from "./__tests__/ai-job-harness";
+import {
+  createAiDocumentAgentJob,
+  type AiDocumentJobPorts,
+} from "../../../../src/features/document-translation/agent/ai-job";
+import {
+  answerRound,
+  lastToolJson,
+  scriptedFetch,
+  scriptedFetchSteps,
+  toolContentsFor,
+  toolRound,
+} from "./__tests__/ai-job-harness";
+import {
+  BRIEF_PPTX_BASE64,
+  BUDGET_XLSX_BASE64,
+  decodeBase64,
+  LETTER_DOCX_BASE64,
+} from "./__tests__/office-fixtures";
 
 initializeAiModules();
 
@@ -694,4 +712,469 @@ test("ai document job: forwards valid progress reports and rejects invalid count
   const rejected = toolContentsFor(boundary.requests[2]).at(-1);
   expect(rejected).toBeDefined();
   expect(rejected).toContain("Progress counts");
+});
+
+async function fsExists(path: string): Promise<boolean> {
+  try {
+    await fsStat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function removeFile(path: string): Promise<void> {
+  await fsUnlink(path).catch(() => undefined);
+}
+
+async function officeFixture(name: string): Promise<Uint8Array> {
+  if (name === "letter.docx") return decodeBase64(LETTER_DOCX_BASE64);
+  if (name === "Budget_2026.xlsx") return decodeBase64(BUDGET_XLSX_BASE64);
+  if (name === "brief.pptx") return decodeBase64(BRIEF_PPTX_BASE64);
+  throw new Error(`unknown fixture ${name}`);
+}
+
+function officeJob(
+  fetchImpl: AiDocumentJobPorts["model"]["fetchImpl"],
+  name: string,
+  bytes: Uint8Array,
+  extra: Partial<AiDocumentJobPorts> = {},
+) {
+  return createAiDocumentAgentJob({
+    name,
+    bytes,
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-job-private",
+      modelId: "agent-model",
+      fetchImpl,
+    },
+    ...extra,
+  });
+}
+
+test("ai document job: delivers a DOCX in two batches and reopens both edits", async () => {
+  const letter = await officeFixture("letter.docx");
+  let headerDraftId = "";
+  const boundary = scriptedFetchSteps([
+    () =>
+      toolRound([{ id: "call-header", name: "doc_extract", args: { part: "word/header1.xml" } }]),
+    () =>
+      toolRound([
+        {
+          id: "call-edit-header",
+          name: "doc_apply_edits",
+          args: {
+            textEdits: [
+              {
+                nodeId: "docx:word/header1.xml:1:1",
+                translatedText: "季度报告页眉",
+              },
+            ],
+          },
+        },
+      ]),
+    (requests) => {
+      const edited = lastToolJson(requests.at(-1));
+      expect(edited.ok).toBe(true);
+      expect(edited.appliedCount).toBe(1);
+      headerDraftId = String(edited.draftId);
+      return toolRound([
+        {
+          id: "call-body",
+          name: "doc_extract",
+          args: { part: "word/document.xml" },
+        },
+      ]);
+    },
+    () => {
+      return toolRound([
+        {
+          id: "call-edit-table",
+          name: "doc_apply_edits",
+          args: {
+            baseDraftId: headerDraftId,
+            textEdits: [
+              {
+                nodeId: "docx:word/document.xml:3:1",
+                translatedText: "支持计划",
+              },
+            ],
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      const draft = lastToolJson(requests.at(-1));
+      expect(draft.ok).toBe(true);
+      expect(draft.appliedCount).toBe(1);
+      return toolRound([
+        {
+          id: "call-finalize-office",
+          name: "doc_finalize",
+          args: { source: { kind: "draft", draftId: String(draft.draftId) } },
+        },
+      ]);
+    },
+    answerRound("done"),
+  ]);
+  const result = await officeJob(boundary.fetchImpl, "letter.docx", letter).start();
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.format).toBe("docx");
+  expect(result.bytes.byteLength).toBeGreaterThan(100);
+
+  const validated = await AiDocumentNative.validateOutput("docx", result.bytes);
+  expect(validated.ok).toBe(true);
+  const reopened = await AiDocumentNative.openSource("letter.docx", result.bytes);
+  expect(reopened.status).toBe("ready");
+  const handle = reopened.docHandle!;
+  try {
+    const header = await AiDocumentNative.extract(handle, {
+      part: "word/header1.xml",
+      blockRange: { start: 1, end: 1 },
+    });
+    expect(header.slices[0]?.text).toBe("季度报告页眉");
+    const body = await AiDocumentNative.extract(handle, { part: "word/document.xml" });
+    const texts = body.slices.map((slice) => slice.text);
+    expect(texts).toContain("支持计划");
+    expect(texts).toContain("Research & Development");
+  } finally {
+    AiDocumentNative.releaseSource(handle);
+  }
+  expect(boundary.requests).toHaveLength(6);
+});
+
+test("ai document job: updates workbook layout with renames and column widths", async () => {
+  const workbook = await officeFixture("Budget_2026.xlsx");
+  const boundary = scriptedFetchSteps([
+    () => toolRound([{ id: "call-inspect-sheet", name: "doc_inspect", args: {} }]),
+    () =>
+      toolRound([
+        {
+          id: "call-sheet-cells",
+          name: "doc_extract",
+          args: { sheetRange: "Plan!A1:C2" },
+        },
+      ]),
+    (requests) => {
+      const inspect = lastToolJson(requests[1]) as {
+        sheets?: Array<{ name: string }>;
+      };
+      expect(inspect.sheets?.map((sheet) => sheet.name)).toEqual(["Plan", "Archive", "Notes"]);
+      const cells = lastToolJson(requests.at(-1)) as {
+        slices?: Array<{ cell?: string; text: string; hasFormula?: boolean }>;
+      };
+      expect(cells.slices?.find((slice) => slice.cell === "C2")?.hasFormula).toBe(true);
+      return toolRound([
+        {
+          id: "call-layout",
+          name: "doc_apply_edits",
+          args: {
+            textEdits: [
+              { nodeId: "xlsx:1:A1", translatedText: "成本" },
+              { nodeId: "xlsx:1:C2", translatedText: "99" },
+            ],
+            sheetRenames: [{ sheetId: "3", name: "说明" }],
+            colWidths: [{ sheetId: "3", column: "B", width: 24 }],
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      const draft = lastToolJson(requests.at(-1));
+      expect(draft.appliedCount).toBe(3);
+      expect(draft.skippedFormulaCount).toBe(1);
+      return toolRound([
+        {
+          id: "call-finalize-sheet",
+          name: "doc_finalize",
+          args: { source: { kind: "draft", draftId: String(draft.draftId) } },
+        },
+      ]);
+    },
+    answerRound("done"),
+  ]);
+  const result = await officeJob(boundary.fetchImpl, "Budget_2026.xlsx", workbook).start();
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const reopened = await AiDocumentNative.openSource("Budget_2026.xlsx", result.bytes);
+  expect(reopened.status).toBe("ready");
+  const handle = reopened.docHandle!;
+  try {
+    const inspect = await AiDocumentNative.inspect(handle, {});
+    const notes = inspect.sheets.find((sheet) => sheet.id === "3");
+    expect(notes?.name).toBe("说明");
+    expect(notes?.columnWidths).toContain("B=24.00");
+    const plan = await AiDocumentNative.extract(handle, { sheetRange: "Plan!A1:A1" });
+    expect(plan.slices[0]?.text).toBe("成本");
+    const archive = await AiDocumentNative.extract(handle, { sheetRange: "Archive!A1:A1" });
+    expect(archive.slices[0]?.text).toBe("Cost");
+    const formula = await AiDocumentNative.extract(handle, { sheetRange: "Plan!C2:C2" });
+    expect(formula.slices[0]).toMatchObject({ text: "30", hasFormula: true });
+  } finally {
+    AiDocumentNative.releaseSource(handle);
+  }
+});
+
+test("ai document job: measures a PPTX title and applies the computed font scale", async () => {
+  const deck = await officeFixture("brief.pptx");
+  let measuredScale = 0;
+  const boundary = scriptedFetchSteps([
+    () => toolRound([{ id: "call-deck", name: "doc_extract", args: {} }]),
+    (requests) => {
+      const deckNodes = lastToolJson(requests.at(-1)) as {
+        slices?: Array<{
+          nodeId: string;
+          text: string;
+          fontSize?: number;
+          width?: number;
+          height?: number;
+        }>;
+      };
+      const title = deckNodes.slices?.find((slice) => slice.text === "Quarterly Brief");
+      expect(title?.fontSize).toBe(32);
+      expect(title?.width).toBe(360);
+      expect(title?.height).toBe(72);
+      return toolRound([
+        {
+          id: "call-measure",
+          name: "measure_text",
+          args: {
+            items: [
+              {
+                id: "title",
+                text: "季度财务报告与全年展望",
+                fontSize: 32,
+                width: 180,
+                height: 72,
+                minSize: 12,
+              },
+            ],
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      const measured = lastToolJson(requests.at(-1)) as {
+        items?: Array<{ fit: boolean; suggestedSize: number; overflowRatio: number }>;
+      };
+      const item = measured.items?.[0];
+      expect(item?.fit).toBe(false);
+      expect(item?.overflowRatio).toBeGreaterThan(1);
+      measuredScale = (item?.suggestedSize ?? 16) / 32;
+      expect(item?.suggestedSize).toBeLessThan(32);
+      return toolRound([
+        {
+          id: "call-fit-title",
+          name: "doc_apply_edits",
+          args: {
+            textEdits: [
+              {
+                nodeId: "pptx:ppt/slides/slide1.xml:1:1",
+                translatedText: "季度简报",
+                fontScale: measuredScale,
+              },
+            ],
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      const draft = lastToolJson(requests.at(-1));
+      expect(draft.ok).toBe(true);
+      expect(draft.appliedCount).toBe(1);
+      return toolRound([
+        {
+          id: "call-finalize-deck",
+          name: "doc_finalize",
+          args: { source: { kind: "draft", draftId: String(draft.draftId) } },
+        },
+      ]);
+    },
+    answerRound("done"),
+  ]);
+  const result = await officeJob(boundary.fetchImpl, "brief.pptx", deck).start();
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.format).toBe("pptx");
+  expect(measuredScale).toBeLessThan(1);
+  const reopened = await AiDocumentNative.openSource("brief.pptx", result.bytes);
+  const handle = reopened.docHandle!;
+  try {
+    const extracted = await AiDocumentNative.extract(handle, {});
+    const title = extracted.slices.find((slice) => slice.text === "季度简报");
+    expect(title?.fontSize).toBeLessThan(32);
+    expect(title?.fontSize).toBeGreaterThan(0);
+  } finally {
+    AiDocumentNative.releaseSource(handle);
+  }
+});
+
+test("ai document job: replaces one embedded screenshot with a composed asset", async () => {
+  const letter = await officeFixture("letter.docx");
+  const original = await AiDocumentNative.openSource("letter.docx", letter);
+  const originalHandle = original.docHandle!;
+  const before = await AiDocumentNative.extractImage(originalHandle, "word/media/image1.png");
+  AiDocumentNative.releaseSource(originalHandle);
+  expect(before.ok).toBe(true);
+  expect(before.width).toBe(240);
+
+  const boundary = scriptedFetchSteps([
+    () => toolRound([{ id: "call-inspect-doc", name: "doc_inspect", args: {} }]),
+    () =>
+      toolRound([
+        {
+          id: "call-extract-image",
+          name: "doc_extract_image",
+          args: { source: "input", imageId: "word/media/image1.png" },
+        },
+      ]),
+    (requests) => {
+      const extract = lastToolJson(requests.at(-1));
+      expect(extract.ok).toBe(true);
+      expect(extract.width).toBe(240);
+      return toolRound([
+        {
+          id: "call-compose-image",
+          name: "doc_compose_image",
+          args: {
+            assetId: String(extract.assetId),
+            regions: [{ id: "r1", text: "译", left: 10, top: 10, width: 100, height: 40 }],
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      const composed = lastToolJson(requests.at(-1));
+      expect(composed.ok).toBe(true);
+      expect(composed.width).toBe(240);
+      return toolRound([
+        {
+          id: "call-replace-image",
+          name: "doc_apply_edits",
+          args: {
+            imageReplacements: [
+              { imageId: "word/media/image1.png", assetId: String(composed.assetId) },
+            ],
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      const draft = lastToolJson(requests.at(-1));
+      expect(draft.ok).toBe(true);
+      expect(draft.appliedCount).toBe(1);
+      return toolRound([
+        {
+          id: "call-finalize-image",
+          name: "doc_finalize",
+          args: { source: { kind: "draft", draftId: String(draft.draftId) } },
+        },
+      ]);
+    },
+    answerRound("done"),
+  ]);
+  const result = await officeJob(boundary.fetchImpl, "letter.docx", letter).start();
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const reopened = await AiDocumentNative.openSource("letter.docx", result.bytes);
+  const handle = reopened.docHandle!;
+  try {
+    const after = await AiDocumentNative.extractImage(handle, "word/media/image1.png");
+    expect(after.ok).toBe(true);
+    expect(after.bytes).not.toEqual(before.bytes);
+    expect(after.width).toBe(240);
+    expect(after.mimeType).toBe("image/png");
+  } finally {
+    AiDocumentNative.releaseSource(handle);
+  }
+});
+
+test("ai document job: rejects a foreign draft and exposes no PDF tools on Office input", async () => {
+  const letter = await officeFixture("letter.docx");
+  const databasePath = `${process.dataDir ?? "target/agent-test-data"}/ai-office-${crypto.randomUUID()}.sqlite3`;
+  try {
+    const firstBoundary = scriptedFetchSteps([
+      () => toolRound([{ id: "call-inspect-doc", name: "doc_inspect", args: {} }]),
+      () =>
+        toolRound([
+          {
+            id: "call-edit-own",
+            name: "doc_apply_edits",
+            args: {
+              textEdits: [{ nodeId: "docx:word/document.xml:1:1", translatedText: "研发 & 支持" }],
+            },
+          },
+        ]),
+      (requests) => {
+        const draft = lastToolJson(requests.at(-1));
+        return toolRound([
+          {
+            id: "call-finalize-own",
+            name: "doc_finalize",
+            args: { source: { kind: "draft", draftId: String(draft.draftId) } },
+          },
+        ]);
+      },
+      answerRound("done"),
+    ]);
+    const first = await officeJob(firstBoundary.fetchImpl, "letter.docx", letter, {
+      databasePath,
+    }).start();
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const ownDraftId = String(lastToolJson(firstBoundary.requests[2]).draftId);
+
+    const foreignBoundary = scriptedFetchSteps([
+      (requests) => {
+        const firstBody = JSON.parse(requests[0]!.body!) as {
+          tools?: Array<{ function: { name: string } }>;
+        };
+        const names = firstBody.tools?.map((tool) => tool.function.name) ?? [];
+        expect(names).toContain("doc_apply_edits");
+        expect(names).toContain("measure_text");
+        expect(names).toContain("doc_extract_image");
+        expect(names).toContain("doc_compose_image");
+        expect(names.some((name) => name.toLowerCase().includes("pdf"))).toBe(false);
+        return toolRound([
+          {
+            id: "call-foreign-draft",
+            name: "doc_apply_edits",
+            args: { baseDraftId: ownDraftId, textEdits: [] },
+          },
+        ]);
+      },
+      () =>
+        toolRound([
+          {
+            id: "call-foreign-finalize",
+            name: "doc_finalize",
+            args: { source: { kind: "draft", draftId: ownDraftId } },
+          },
+        ]),
+      answerRound("done"),
+    ]);
+    const foreign = await officeJob(foreignBoundary.fetchImpl, "letter.docx", letter, {
+      databasePath,
+      targetLanguage: "ja" as LanguageId,
+    }).start();
+    expect(foreign.ok).toBe(false);
+    if (foreign.ok) return;
+    expect("bytes" in foreign).toBe(false);
+    expect(toolContentsFor(foreignBoundary.requests[1]).at(-1)).toContain("draft is not available");
+    expect(toolContentsFor(foreignBoundary.requests[2]).at(-1)).toContain(
+      "source is not available",
+    );
+    expect(toolContentsFor(foreignBoundary.requests[1]).at(-1)).not.toContain("Research");
+  } finally {
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const path = `${databasePath}${suffix}`;
+      if (await fsExists(path)) await removeFile(path);
+    }
+  }
 });

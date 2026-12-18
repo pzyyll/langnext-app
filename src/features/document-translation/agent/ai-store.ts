@@ -392,6 +392,80 @@ export async function publishAiTaskOutput(
   });
 }
 
+export interface AiStoredAsset {
+  assetId: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  bytes: Uint8Array;
+  createdAt: number;
+}
+
+export async function insertAiDraft(
+  database: SqliteDatabase,
+  taskId: string,
+  draft: AiStoredDraft,
+): Promise<void> {
+  await database.run(
+    "INSERT INTO agent_ai_drafts (task_id, draft_id, kind, extension, mime_type, meta_json, bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(task_id, draft_id) DO UPDATE SET kind = excluded.kind, extension = excluded.extension, mime_type = excluded.mime_type, meta_json = excluded.meta_json, bytes = excluded.bytes, created_at = excluded.created_at",
+    taskId,
+    draft.draftId,
+    draft.kind,
+    draft.extension,
+    draft.mimeType,
+    draft.metaJson,
+    draft.bytes,
+    draft.createdAt,
+  );
+}
+
+export async function insertAiAsset(
+  database: SqliteDatabase,
+  taskId: string,
+  asset: AiStoredAsset,
+): Promise<void> {
+  await database.run(
+    "INSERT INTO agent_ai_assets (task_id, asset_id, mime_type, width, height, bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(task_id, asset_id) DO UPDATE SET mime_type = excluded.mime_type, width = excluded.width, height = excluded.height, bytes = excluded.bytes, created_at = excluded.created_at",
+    taskId,
+    asset.assetId,
+    asset.mimeType,
+    asset.width,
+    asset.height,
+    asset.bytes,
+    asset.createdAt,
+  );
+}
+
+interface AssetRow {
+  asset_id: string;
+  mime_type: string;
+  width: number;
+  height: number;
+  bytes: Uint8Array;
+  created_at: number;
+}
+
+export async function readAiAsset(
+  database: SqliteDatabase,
+  taskId: string,
+  assetId: string,
+): Promise<AiStoredAsset | undefined> {
+  const row = await database.get<AssetRow>(
+    "SELECT asset_id, mime_type, width, height, bytes, created_at FROM agent_ai_assets WHERE task_id = ?1 AND asset_id = ?2",
+    taskId,
+    assetId,
+  );
+  if (!row) return undefined;
+  return {
+    assetId: row.asset_id,
+    mimeType: row.mime_type,
+    width: Number(row.width),
+    height: Number(row.height),
+    bytes: row.bytes,
+    createdAt: Number(row.created_at),
+  };
+}
+
 interface DraftRow {
   draft_id: string;
   kind: string;

@@ -1,5 +1,10 @@
 import { defineTool } from "@earendil-works/pi-durable";
-import { AiDocumentNative, type AiDocumentFormat } from "langnext-native";
+import {
+  AiDocumentNative,
+  ImageTranslationNative,
+  type AiDocumentFormat,
+  type ComposeRegion,
+} from "langnext-native";
 import { isLanguageId, type LanguageId } from "../../../framework/languages";
 import { isTaskRelativePath, type AiWorkspace } from "./ai-store";
 
@@ -39,11 +44,43 @@ export interface AiDocumentToolState {
   readonly targetLanguage: LanguageId;
   readonly workspace: AiWorkspace;
   readonly isCancelled: () => boolean;
+  readonly sourceBytes: Uint8Array;
   readonly onProgress?: (progress: AiDocumentProgress) => void;
   onRequestCommitted?: () => Promise<void>;
   onFinalized?: (output: AiFinalizedOutput) => Promise<void>;
+  createDraft?: (draft: {
+    bytes: Uint8Array;
+    kind: "ooxml_patch";
+    extension: string;
+    mimeType: string;
+    metaJson: string;
+  }) => Promise<string>;
+  readDraft?: (draftId: string) => Promise<{ bytes: Uint8Array } | null>;
+  createAsset?: (asset: {
+    mimeType: string;
+    width: number;
+    height: number;
+    bytes: Uint8Array;
+  }) => Promise<string>;
+  readAsset?: (
+    assetId: string,
+  ) => Promise<{ mimeType: string; width: number; height: number; bytes: Uint8Array } | null>;
   finalized: AiFinalizedOutput | null;
   invalidFinalize: boolean;
+}
+
+function isOfficeFormat(format: AiDocumentFormat): boolean {
+  return format === "docx" || format === "xlsx" || format === "pptx";
+}
+
+function officeMime(format: AiDocumentFormat): string {
+  if (format === "xlsx") {
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  }
+  if (format === "pptx") {
+    return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  }
+  return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 }
 
 function textContent(text: string): { type: "text"; text: string } {
@@ -135,19 +172,44 @@ function createExtractTool(state: AiDocumentToolState) {
           required: ["start", "end"],
           additionalProperties: false,
         },
+        part: { type: "string" },
+        blockRange: {
+          type: "object",
+          properties: {
+            start: { type: "integer", minimum: 1 },
+            end: { type: "integer", minimum: 1 },
+          },
+          required: ["start", "end"],
+          additionalProperties: false,
+        },
+        sheetRange: { type: "string" },
       },
       additionalProperties: false,
     },
     execute: async (args, _api, context) => {
       if (!(await prepareToolCall(state, context))) return cancelledResult();
-      const lineRange = parseLineRange((args as { lineRange?: unknown }).lineRange);
-      if (lineRange === "invalid") {
-        return errorResult("lineRange must contain integer start and end values.");
+      const raw = args as {
+        lineRange?: unknown;
+        part?: unknown;
+        blockRange?: unknown;
+        sheetRange?: unknown;
+      };
+      const lineRange = parseLineRange(raw.lineRange);
+      const blockRange = parseLineRange(raw.blockRange);
+      if (lineRange === "invalid" || blockRange === "invalid") {
+        return errorResult("Ranges must contain integer start and end values.");
       }
-      const result = await AiDocumentNative.extract(
-        state.handle,
-        lineRange === null ? {} : { lineRange },
-      );
+      const part = typeof raw.part === "string" && raw.part.length > 0 ? raw.part : undefined;
+      const sheetRange =
+        typeof raw.sheetRange === "string" && raw.sheetRange.length > 0
+          ? raw.sheetRange
+          : undefined;
+      const result = await AiDocumentNative.extract(state.handle, {
+        ...(lineRange === null ? {} : { lineRange }),
+        ...(part ? { part } : {}),
+        ...(blockRange === null ? {} : { blockRange }),
+        ...(sheetRange ? { sheetRange } : {}),
+      });
       if (result.status !== "ok" || result.slices.length === 0) {
         return errorResult(`The source could not be read (${result.status}).`);
       }
@@ -362,18 +424,30 @@ function createFinalizeTool(state: AiDocumentToolState) {
         detectedSourceLanguage?: unknown;
         summary?: unknown;
       };
-      if (raw.source?.kind !== "workspace_file") {
+      let bytes: Uint8Array;
+      if (raw.source?.kind === "workspace_file") {
+        const path = typeof raw.source.path === "string" ? raw.source.path : "";
+        if (!isTaskRelativePath(path)) {
+          return errorResult("Path must be a task-relative virtual path.");
+        }
+        const content = await state.workspace.read(path);
+        if (content === null) {
+          return errorResult("The workspace file does not exist.");
+        }
+        bytes = new TextEncoder().encode(content);
+      } else if (raw.source?.kind === "draft") {
+        const draftId = typeof raw.source.draftId === "string" ? raw.source.draftId : "";
+        if (draftId.length === 0 || !state.readDraft) {
+          return errorResult("The requested source is not available.");
+        }
+        const draft = await state.readDraft(draftId);
+        if (!draft) {
+          return errorResult("The requested source is not available.");
+        }
+        bytes = draft.bytes;
+      } else {
         return errorResult("The requested source is not available.");
       }
-      const path = typeof raw.source.path === "string" ? raw.source.path : "";
-      if (!isTaskRelativePath(path)) {
-        return errorResult("Path must be a task-relative virtual path.");
-      }
-      const content = await state.workspace.read(path);
-      if (content === null) {
-        return errorResult("The workspace file does not exist.");
-      }
-      const bytes = new TextEncoder().encode(content);
       const exported = await AiDocumentNative.exportOutput(state.handle, state.format, bytes);
       if (isStopped(state, context)) return cancelledResult();
       if (!exported.ok || !exported.bytes) {
@@ -410,9 +484,384 @@ function createFinalizeTool(state: AiDocumentToolState) {
   });
 }
 
+function createApplyEditsTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "doc_apply_edits",
+    description:
+      "Apply translated text edits, sheet renames, column widths or image replacements to an immutable Office draft and return the new draft ID.",
+    parameters: {
+      type: "object",
+      properties: {
+        baseDraftId: { type: "string" },
+        textEdits: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              nodeId: { type: "string" },
+              translatedText: { type: "string" },
+              fontScale: { type: "number" },
+            },
+            required: ["nodeId", "translatedText"],
+            additionalProperties: false,
+          },
+        },
+        sheetRenames: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { sheetId: { type: "string" }, name: { type: "string" } },
+            required: ["sheetId", "name"],
+            additionalProperties: false,
+          },
+        },
+        colWidths: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              sheetId: { type: "string" },
+              column: { type: "string" },
+              width: { type: "number" },
+            },
+            required: ["sheetId", "column", "width"],
+            additionalProperties: false,
+          },
+        },
+        imageReplacements: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { imageId: { type: "string" }, assetId: { type: "string" } },
+            required: ["imageId", "assetId"],
+            additionalProperties: false,
+          },
+        },
+      },
+      additionalProperties: false,
+    },
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      const raw = args as {
+        baseDraftId?: unknown;
+        textEdits?: unknown;
+        sheetRenames?: unknown;
+        colWidths?: unknown;
+        imageReplacements?: unknown;
+      };
+      let baseBytes = state.sourceBytes;
+      if (raw.baseDraftId !== undefined) {
+        if (typeof raw.baseDraftId !== "string" || !state.readDraft) {
+          return errorResult("The draft is not available.");
+        }
+        const base = await state.readDraft(raw.baseDraftId);
+        if (!base) return errorResult("The draft is not available.");
+        baseBytes = base.bytes;
+      }
+      const textEdits: Array<{
+        nodeId: string;
+        translatedText: string;
+        fontScale?: number | null;
+      }> = [];
+      if (raw.textEdits !== undefined) {
+        if (!Array.isArray(raw.textEdits)) return errorResult("textEdits must be an array.");
+        for (const item of raw.textEdits) {
+          const edit = item as Record<string, unknown>;
+          if (typeof edit.nodeId !== "string" || typeof edit.translatedText !== "string") {
+            return errorResult("Each text edit needs nodeId and translatedText.");
+          }
+          textEdits.push({
+            nodeId: edit.nodeId,
+            translatedText: edit.translatedText,
+            ...(typeof edit.fontScale === "number" ? { fontScale: edit.fontScale } : {}),
+          });
+        }
+      }
+      const sheetRenames: Array<{ sheetId: string; name: string }> = [];
+      if (raw.sheetRenames !== undefined) {
+        if (!Array.isArray(raw.sheetRenames)) return errorResult("sheetRenames must be an array.");
+        for (const item of raw.sheetRenames) {
+          const rename = item as Record<string, unknown>;
+          if (typeof rename.sheetId !== "string" || typeof rename.name !== "string") {
+            return errorResult("Each sheet rename needs sheetId and name.");
+          }
+          sheetRenames.push({ sheetId: rename.sheetId, name: rename.name });
+        }
+      }
+      const colWidths: Array<{ sheetId: string; column: string; width: number }> = [];
+      if (raw.colWidths !== undefined) {
+        if (!Array.isArray(raw.colWidths)) return errorResult("colWidths must be an array.");
+        for (const item of raw.colWidths) {
+          const width = item as Record<string, unknown>;
+          if (
+            typeof width.sheetId !== "string" ||
+            typeof width.column !== "string" ||
+            typeof width.width !== "number"
+          ) {
+            return errorResult("Each column width needs sheetId, column and width.");
+          }
+          colWidths.push({
+            sheetId: width.sheetId,
+            column: width.column,
+            width: width.width,
+          });
+        }
+      }
+      const imageReplacements: Array<{ imageId: string; bytes: Uint8Array }> = [];
+      if (raw.imageReplacements !== undefined) {
+        if (!Array.isArray(raw.imageReplacements)) {
+          return errorResult("imageReplacements must be an array.");
+        }
+        for (const item of raw.imageReplacements) {
+          const replacement = item as Record<string, unknown>;
+          if (
+            typeof replacement.imageId !== "string" ||
+            typeof replacement.assetId !== "string" ||
+            !state.readAsset
+          ) {
+            return errorResult("Each image replacement needs imageId and assetId.");
+          }
+          const asset = await state.readAsset(replacement.assetId);
+          if (!asset) return errorResult("A replacement asset is not available.");
+          imageReplacements.push({ imageId: replacement.imageId, bytes: asset.bytes });
+        }
+      }
+      const result = await AiDocumentNative.applyOoxmlEdits(state.format, baseBytes, {
+        ...(textEdits.length > 0 ? { textEdits } : { textEdits: [] }),
+        ...(sheetRenames.length > 0 ? { sheetRenames } : {}),
+        ...(colWidths.length > 0 ? { colWidths } : {}),
+        ...(imageReplacements.length > 0 ? { imageReplacements } : {}),
+      });
+      if (!result.ok || !result.bytes) {
+        return errorResult(result.error ?? "The edits could not be applied.");
+      }
+      if (!state.createDraft) return errorResult("The edited draft could not be stored.");
+      const extension = state.format === "markdown" ? "md" : state.format;
+      const draftId = await state.createDraft({
+        bytes: result.bytes,
+        kind: "ooxml_patch",
+        extension,
+        mimeType: officeMime(state.format),
+        metaJson: JSON.stringify({
+          format: state.format,
+          warnings: result.warnings,
+        }),
+      });
+      return jsonResult({
+        ok: true,
+        draftId,
+        appliedCount: result.appliedCount,
+        skippedFormulaCount: result.skippedFormulaCount,
+        warnings: result.warnings,
+      });
+    },
+  });
+}
+
+function createMeasureTextTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "measure_text",
+    description:
+      "Measure translated labels against width, optional height, line height and minimum type size.",
+    parameters: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              text: { type: "string" },
+              fontFamily: { type: "string" },
+              fontSize: { type: "number" },
+              width: { type: "number" },
+              height: { type: "number" },
+              lineHeight: { type: "number" },
+              minSize: { type: "number" },
+            },
+            required: ["id", "text", "fontSize", "width"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["items"],
+      additionalProperties: false,
+    },
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      const raw = args as { items?: unknown };
+      if (!Array.isArray(raw.items)) return errorResult("items must be an array.");
+      const items: Array<{
+        id: string;
+        text: string;
+        fontFamily?: string | null;
+        fontSize: number;
+        width: number;
+        height?: number | null;
+        lineHeight?: number | null;
+        minSize?: number | null;
+      }> = [];
+      for (const entry of raw.items) {
+        const item = entry as Record<string, unknown>;
+        if (
+          typeof item.id !== "string" ||
+          typeof item.text !== "string" ||
+          typeof item.fontSize !== "number" ||
+          typeof item.width !== "number"
+        ) {
+          return errorResult("Each measure item needs id, text, fontSize and width.");
+        }
+        items.push({
+          id: item.id,
+          text: item.text,
+          fontSize: item.fontSize,
+          width: item.width,
+          ...(typeof item.fontFamily === "string" ? { fontFamily: item.fontFamily } : {}),
+          ...(typeof item.height === "number" ? { height: item.height } : {}),
+          ...(typeof item.lineHeight === "number" ? { lineHeight: item.lineHeight } : {}),
+          ...(typeof item.minSize === "number" ? { minSize: item.minSize } : {}),
+        });
+      }
+      const result = await AiDocumentNative.measureTextBatch(items);
+      return jsonResult(result);
+    },
+  });
+}
+
+function createExtractImageTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "doc_extract_image",
+    description:
+      "Extract an embedded source image by imageId into a task-scoped asset and return its dimensions and MIME type.",
+    parameters: {
+      type: "object",
+      properties: {
+        source: { type: "string", enum: ["input"] },
+        imageId: { type: "string" },
+      },
+      required: ["imageId"],
+      additionalProperties: false,
+    },
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      const raw = args as { source?: unknown; imageId?: unknown };
+      if (raw.source !== undefined && raw.source !== "input") {
+        return errorResult("Only the input document can supply an image.");
+      }
+      if (typeof raw.imageId !== "string" || raw.imageId.length === 0) {
+        return errorResult("imageId is required.");
+      }
+      const result = await AiDocumentNative.extractImage(state.handle, raw.imageId);
+      if (!result.ok || !result.bytes) {
+        return errorResult(result.error ?? "The image could not be extracted.");
+      }
+      if (!state.createAsset) return errorResult("The image asset could not be stored.");
+      const assetId = await state.createAsset({
+        mimeType: result.mimeType ?? "application/octet-stream",
+        width: result.width,
+        height: result.height,
+        bytes: result.bytes,
+      });
+      return jsonResult({
+        ok: true,
+        imageId: raw.imageId,
+        assetId,
+        mimeType: result.mimeType ?? "application/octet-stream",
+        width: result.width,
+        height: result.height,
+      });
+    },
+  });
+}
+
+function createComposeImageTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "doc_compose_image",
+    description:
+      "Compose translated text regions over a stored image asset with the image translation composer and store the result as another task asset.",
+    parameters: {
+      type: "object",
+      properties: {
+        assetId: { type: "string" },
+        regions: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              text: { type: "string" },
+              left: { type: "integer", minimum: 0 },
+              top: { type: "integer", minimum: 0 },
+              width: { type: "integer", minimum: 1 },
+              height: { type: "integer", minimum: 1 },
+            },
+            required: ["id", "text", "left", "top", "width", "height"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["assetId", "regions"],
+      additionalProperties: false,
+    },
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      const raw = args as { assetId?: unknown; regions?: unknown };
+      if (typeof raw.assetId !== "string" || !Array.isArray(raw.regions) || !state.readAsset) {
+        return errorResult("assetId and regions are required.");
+      }
+      const asset = await state.readAsset(raw.assetId);
+      if (!asset) return errorResult("The asset is not available.");
+      const regions: ComposeRegion[] = [];
+      for (const entry of raw.regions) {
+        const region = entry as Record<string, unknown>;
+        if (
+          typeof region.id !== "string" ||
+          typeof region.text !== "string" ||
+          typeof region.left !== "number" ||
+          typeof region.top !== "number" ||
+          typeof region.width !== "number" ||
+          typeof region.height !== "number"
+        ) {
+          return errorResult("Each region needs id, text and integer bounds.");
+        }
+        regions.push({
+          id: region.id,
+          text: region.text,
+          left: region.left,
+          top: region.top,
+          width: region.width,
+          height: region.height,
+        });
+      }
+      const composed = await ImageTranslationNative.compose({
+        bytes: asset.bytes,
+        regions,
+      });
+      if (composed.status !== "ok" || !composed.bytes) {
+        return errorResult(`The image could not be composed (${composed.status}).`);
+      }
+      if (!state.createAsset) return errorResult("The image asset could not be stored.");
+      const assetId = await state.createAsset({
+        mimeType: asset.mimeType,
+        width: composed.width,
+        height: composed.height,
+        bytes: composed.bytes,
+      });
+      return jsonResult({
+        ok: true,
+        assetId,
+        mimeType: asset.mimeType,
+        width: composed.width,
+        height: composed.height,
+      });
+    },
+  });
+}
+
 /** Creates the complete tool set for one job. No host or generic coding tools are included. */
 export function createAiDocumentTools(state: AiDocumentToolState) {
-  return [
+  const base = [
     createInspectTool(state),
     createExtractTool(state),
     createWorkspaceFileTool(state),
@@ -420,5 +869,13 @@ export function createAiDocumentTools(state: AiDocumentToolState) {
     createWorkspaceDeleteTool(state),
     createProgressTool(state),
     createFinalizeTool(state),
+  ];
+  if (!isOfficeFormat(state.format)) return base;
+  return [
+    ...base,
+    createApplyEditsTool(state),
+    createMeasureTextTool(state),
+    createExtractImageTool(state),
+    createComposeImageTool(state),
   ];
 }

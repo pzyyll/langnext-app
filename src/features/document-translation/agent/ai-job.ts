@@ -17,16 +17,20 @@ import {
   aiTaskIdentityMatches,
   createAiTask,
   ensureAiDocumentTables,
+  insertAiAsset,
+  insertAiDraft,
   markAiTaskFinished,
   markAiTaskRequestIntent,
   markAiTaskResponseCommitted,
   markAiTaskRunning,
   MemoryAiWorkspace,
   publishAiTaskOutput,
+  readAiAsset,
   readAiDraft,
   readAiTask,
   setAiTaskConversation,
   SqliteAiWorkspace,
+  type AiStoredDraft,
   type AiTaskIdentity,
   type AiWorkspace,
 } from "./ai-store";
@@ -153,12 +157,33 @@ function promptFor(ports: AiDocumentJobPorts, format: string, mode: RunMode): st
 }
 
 function draftMetadata(format: AiDocumentFormat): {
-  kind: "text_file";
+  kind: "text_file" | "ooxml_patch";
   extension: string;
   mimeType: string;
 } {
   if (format === "markdown") {
     return { kind: "text_file", extension: "md", mimeType: "text/markdown" };
+  }
+  if (format === "docx") {
+    return {
+      kind: "ooxml_patch",
+      extension: "docx",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    };
+  }
+  if (format === "xlsx") {
+    return {
+      kind: "ooxml_patch",
+      extension: "xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    };
+  }
+  if (format === "pptx") {
+    return {
+      kind: "ooxml_patch",
+      extension: "pptx",
+      mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    };
   }
   return { kind: "text_file", extension: "txt", mimeType: "text/plain" };
 }
@@ -262,14 +287,75 @@ async function runJob(
       return failure("unknown-task");
     }
 
+    const memoryDrafts = new Map<string, { bytes: Uint8Array }>();
+    const memoryAssets = new Map<
+      string,
+      { mimeType: string; width: number; height: number; bytes: Uint8Array }
+    >();
     const state: AiDocumentToolState = {
       handle,
       format,
       sourceLanguage: ports.sourceLanguage,
       targetLanguage: ports.targetLanguage,
       workspace,
+      sourceBytes: new Uint8Array(ports.bytes),
       isCancelled: () => signal.aborted,
       ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
+      createDraft: async (draft) => {
+        const draftId = crypto.randomUUID();
+        if (database && taskId) {
+          const stored: AiStoredDraft = {
+            draftId,
+            kind: draft.kind,
+            extension: draft.extension,
+            mimeType: draft.mimeType,
+            metaJson: draft.metaJson,
+            bytes: draft.bytes,
+            createdAt: Date.now(),
+          };
+          await insertAiDraft(database, taskId, stored);
+        } else {
+          memoryDrafts.set(draftId, { bytes: draft.bytes });
+        }
+        return draftId;
+      },
+      readDraft: async (draftId) => {
+        if (database && taskId) {
+          const draft = await readAiDraft(database, taskId, draftId);
+          return draft ? { bytes: draft.bytes } : null;
+        }
+        return memoryDrafts.get(draftId) ?? null;
+      },
+      createAsset: async (asset) => {
+        const assetId = crypto.randomUUID();
+        if (database && taskId) {
+          await insertAiAsset(database, taskId, {
+            assetId,
+            mimeType: asset.mimeType,
+            width: asset.width,
+            height: asset.height,
+            bytes: asset.bytes,
+            createdAt: Date.now(),
+          });
+        } else {
+          memoryAssets.set(assetId, asset);
+        }
+        return assetId;
+      },
+      readAsset: async (assetId) => {
+        if (database && taskId) {
+          const asset = await readAiAsset(database, taskId, assetId);
+          return asset
+            ? {
+                mimeType: asset.mimeType,
+                width: asset.width,
+                height: asset.height,
+                bytes: asset.bytes,
+              }
+            : null;
+        }
+        return memoryAssets.get(assetId) ?? null;
+      },
       finalized: null,
       invalidFinalize: false,
     };
