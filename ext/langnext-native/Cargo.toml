@@ -48,6 +48,7 @@ tokio = { version = "1", features = ["sync"] }
 keyring = "4"
 keyring-core = "1.1"
 calamine = "0.40.0"
+tar = "0.4.47"
 
 [target.'cfg(windows)'.dependencies]
 file-id = "0.2"

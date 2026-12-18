@@ -20,6 +20,7 @@ pub mod model_files;
 pub mod oauth_callback;
 pub mod onnx_runtime;
 pub mod paddle_ocr;
+pub mod pdfium_runtime;
 pub mod quick_translate;
 pub mod screen_capture;
 pub mod secure_store;
@@ -51,6 +52,7 @@ fn native(registry: &mut Registry) {
     registry.module::<oauth_callback::OAuthCallbackNative>();
     registry.register::<dictionary::DictionaryResourceView>();
     registry.module::<paddle_ocr::PaddleOcrNative>();
+    registry.module::<pdfium_runtime::PdfiumRuntimeNative>();
     registry.module::<quick_translate::QuickTranslateNative>();
     registry.module::<screen_capture::ScreenCaptureNative>();
     registry.module::<secure_store::SecureStoreNative>();
