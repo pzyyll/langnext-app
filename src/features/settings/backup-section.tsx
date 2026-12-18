@@ -478,7 +478,7 @@ export function BackupSection(props: { compact: boolean }) {
             />
           </SettingsOptionGroup>
 
-          <View class="flex-row flex-wrap items-center gap-2">
+          <View class="flex-row flex-wrap items-center justify-end gap-2">
             <Button
               testID="settings-backup-export"
               variant="primary"
@@ -563,7 +563,7 @@ export function BackupSection(props: { compact: boolean }) {
               <Text testID="settings-backup-undo-preview" class="text-sm text-foreground">
                 {t("settings.backup.undoPreview", { count: undoPreview()!.changes })}
               </Text>
-              <View class="flex-row flex-wrap gap-2">
+              <View class="flex-row flex-wrap justify-end gap-2">
                 <Button
                   testID="settings-backup-undo-confirm"
                   variant="primary"
