@@ -21,6 +21,7 @@ import {
   BUDGET_XLSX_BASE64,
   decodeBase64,
   LETTER_DOCX_BASE64,
+  Q3_REPORT_PDF_BASE64,
 } from "./__tests__/office-fixtures";
 
 initializeAiModules();
@@ -1176,5 +1177,119 @@ test("ai document job: rejects a foreign draft and exposes no PDF tools on Offic
       const path = `${databasePath}${suffix}`;
       if (await fsExists(path)) await removeFile(path);
     }
+  }
+});
+
+test("ai document job: previews PDFs with scoped tools and finalizes the corrected overlay draft", async () => {
+  const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
+  let firstDraft = "";
+  const boundary = scriptedFetchSteps([
+    () => toolRound([{ id: "call-pdf-inspect", name: "doc_inspect", args: {} }]),
+    (requests) => {
+      const tools =
+        (
+          JSON.parse(requests[0]!.body!) as {
+            tools?: Array<{ function: { name: string } }>;
+          }
+        ).tools?.map((tool) => tool.function.name) ?? [];
+      expect(tools).toContain("pdf_render");
+      expect(tools).toContain("pdf_overlay_page");
+      expect(tools).toContain("doc_extract_image");
+      expect(tools).not.toContain("doc_apply_edits");
+      expect(tools.some((name) => name.includes("typst"))).toBe(false);
+      const inspect = lastToolJson(requests[1]);
+      expect((inspect.pages as Array<{ index: number }>).map((page) => page.index)).toEqual([1, 2]);
+      return toolRound([{ id: "call-pdf-page", name: "doc_extract", args: { part: "page:1" } }]);
+    },
+    (requests) => {
+      const page = lastToolJson(requests[2]) as {
+        slices?: Array<{ text: string; bbox?: number[] }>;
+      };
+      expect(page.slices?.[0]).toMatchObject({ text: "Q3 Report" });
+      expect(page.slices?.[0]?.bbox?.length).toBe(4);
+      return toolRound([
+        {
+          id: "call-first-overlay",
+          name: "pdf_overlay_page",
+          args: {
+            page: 1,
+            mode: "replace",
+            redactions: [{ x: 60, y: 680, width: 220, height: 44, color: "#ffffff" }],
+            placements: [
+              {
+                text: "季度报告",
+                x: 80,
+                y: 600,
+                width: 200,
+                height: 36,
+                fontSize: 24,
+                color: "#000000",
+                minSize: 8,
+              },
+            ],
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      const first = lastToolJson(requests[3]);
+      expect(first.ok).toBe(true);
+      expect(first.appliedRedactions).toBe(1);
+      expect(first.placedTexts).toBe(1);
+      firstDraft = String(first.draftId);
+      expect(firstDraft.length).toBeGreaterThan(0);
+      return toolRound([
+        {
+          id: "call-corrected-overlay",
+          name: "pdf_overlay_page",
+          args: {
+            page: 1,
+            mode: "replace",
+            redactions: [{ x: 60, y: 680, width: 220, height: 44, color: "#ffffff" }],
+            placements: [
+              {
+                text: "季度报告",
+                x: 60,
+                y: 690,
+                width: 200,
+                height: 36,
+                fontSize: 24,
+                color: "#000000",
+                minSize: 8,
+              },
+            ],
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      const corrected = lastToolJson(requests[4]);
+      expect(corrected.ok).toBe(true);
+      expect(String(corrected.draftId)).not.toBe(firstDraft);
+      return toolRound([
+        {
+          id: "call-pdf-finalize",
+          name: "doc_finalize",
+          args: { source: { kind: "draft", draftId: String(corrected.draftId) } },
+        },
+      ]);
+    },
+    answerRound("done"),
+  ]);
+  const result = await officeJob(boundary.fetchImpl, "Q3_Report.pdf", pdf).start();
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.format).toBe("pdf");
+  const validated = await AiDocumentNative.validateOutput("pdf", result.bytes);
+  expect(validated.ok).toBe(true);
+  const reopened = await AiDocumentNative.openSource("Q3_Report.pdf", result.bytes);
+  expect(reopened.status).toBe("ready");
+  const handle = reopened.docHandle!;
+  try {
+    const inspect = await AiDocumentNative.inspect(handle, {});
+    expect(inspect.pages).toHaveLength(1);
+    expect(inspect.pages[0]).toMatchObject({ width: 612, height: 792 });
+  } finally {
+    AiDocumentNative.releaseSource(handle);
   }
 });

@@ -224,6 +224,10 @@ fn runtime_root() -> Option<PathBuf> {
     data_dir().map(|directory| directory.join("runtime").join("pdfium"))
 }
 
+pub(crate) fn installed_root() -> Option<PathBuf> {
+    runtime_root()
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|byte| format!("{byte:02x}")).collect()

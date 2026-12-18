@@ -11,6 +11,7 @@ use nsh_core::prelude::*;
 
 mod fonts;
 mod ooxml_patch;
+pub mod overlay;
 mod source;
 
 use source::SourceDocument;
@@ -87,6 +88,10 @@ pub struct AiExtractSlice {
     pub font_size: Option<f64>,
     pub width: Option<f64>,
     pub height: Option<f64>,
+    pub page: Option<u32>,
+    pub bbox: Option<Vec<f64>>,
+    pub color: Option<String>,
+    pub image_id: Option<String>,
 }
 
 /// Extraction result, or a typed failure with no text.
@@ -133,7 +138,7 @@ pub struct AiProtectedSpan {
 }
 
 /// Bounded source inspection result.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct AiInspectResult {
     pub status: AiInspectStatus,
     pub format: Option<AiDocumentFormat>,
@@ -145,8 +150,17 @@ pub struct AiInspectResult {
     pub parts: Vec<AiDocumentPart>,
     pub sheets: Vec<AiSheetInfo>,
     pub slides: Vec<AiSlideInfo>,
+    pub pages: Vec<AiPageInfo>,
     pub images: Vec<AiImageInfo>,
     pub media_count: u32,
+}
+
+/// One PDF page summary.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiPageInfo {
+    pub index: u32,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// One Office package part and its extracted structure counts.
@@ -245,6 +259,79 @@ pub struct AiImageExtractResult {
     pub width: u32,
     pub height: u32,
     pub bytes: Option<Vec<u8>>,
+    pub error: Option<String>,
+}
+
+/// One PDF crop rectangle in points from the page's bottom-left corner.
+#[derive(Debug, Clone, Copy, PartialEq, JsObject)]
+pub struct AiPdfRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// One rendered PDF page or crop as PNG bytes.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiPdfRenderResult {
+    pub ok: bool,
+    pub width: u32,
+    pub height: u32,
+    pub png: Option<Vec<u8>>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiPdfRedaction {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiPdfPlacement {
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub font_size: f64,
+    pub color: Option<String>,
+    pub min_size: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiPdfImagePlacement {
+    pub bytes: Vec<u8>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiPdfOverlayRequest {
+    pub page: u32,
+    pub mode: String,
+    pub redactions: Option<Vec<AiPdfRedaction>>,
+    pub placements: Option<Vec<AiPdfPlacement>>,
+    pub images: Option<Vec<AiPdfImagePlacement>>,
+    pub cover_color: Option<String>,
+    pub font_family: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AiPdfOverlayResult {
+    pub ok: bool,
+    pub bytes: Option<Vec<u8>>,
+    pub page_width: f64,
+    pub page_height: f64,
+    pub applied_redactions: u32,
+    pub placed_texts: u32,
+    pub placed_images: u32,
+    pub warnings: Vec<String>,
     pub error: Option<String>,
 }
 
@@ -356,6 +443,7 @@ impl AiDocumentNative {
                 parts: Vec::new(),
                 sheets: Vec::new(),
                 slides: Vec::new(),
+                pages: Vec::new(),
                 images: Vec::new(),
                 media_count: 0,
             },
@@ -421,5 +509,36 @@ impl AiDocumentNative {
     /// Measures text labels against font styles and boxes, suggesting a fitting size.
     pub fn measure_text_batch(items: Vec<AiTextMeasureItem>) -> AiTextMeasureBatchResult {
         fonts::measure_text_batch(&items)
+    }
+
+    /// Renders one page or crop of the source PDF with the installed PDFium runtime.
+    pub fn render_source_page(
+        handle: u64,
+        page: u32,
+        crop: Option<AiPdfRect>,
+        dpi: u32,
+    ) -> AiPdfRenderResult {
+        let documents = sources()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match documents.get(&handle) {
+            Some(document) => document.render_page(page, crop, dpi),
+            None => overlay::render_error("The source is no longer available."),
+        }
+    }
+
+    /// Renders one page or crop of PDF bytes with the installed PDFium runtime.
+    pub fn render_pdf_bytes(
+        bytes: Vec<u8>,
+        page: u32,
+        crop: Option<AiPdfRect>,
+        dpi: u32,
+    ) -> AiPdfRenderResult {
+        overlay::render_pdf_bytes(&bytes, page, crop, dpi)
+    }
+
+    /// Applies covers, translated text placements and images to one PDF page draft.
+    pub fn pdf_overlay_page(base: Vec<u8>, request: AiPdfOverlayRequest) -> AiPdfOverlayResult {
+        overlay::overlay_pdf(&base, &request)
     }
 }

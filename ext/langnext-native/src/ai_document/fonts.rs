@@ -3,6 +3,7 @@
 use std::sync::{Mutex, OnceLock};
 
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping};
+use skrifa::prelude::{FontRef, MetadataProvider};
 
 use super::{AiTextMeasureBatchResult, AiTextMeasureItem, AiTextMeasureResult};
 
@@ -169,4 +170,76 @@ pub(crate) fn measure_text_batch(items: &[AiTextMeasureItem]) -> AiTextMeasureBa
         }
     }
     AiTextMeasureBatchResult { items: results }
+}
+
+/// One loaded system font face used for PDF text placement.
+pub(crate) struct LoadedFont {
+    pub bytes: Vec<u8>,
+    pub index: u32,
+}
+
+const PREFERRED_FAMILIES: [&str; 10] = [
+    "Microsoft YaHei UI",
+    "Microsoft YaHei",
+    "PingFang SC",
+    "Noto Sans CJK SC",
+    "Source Han Sans SC",
+    "SimSun",
+    "Arial Unicode MS",
+    "Segoe UI",
+    "Noto Sans",
+    "DejaVu Sans",
+];
+
+/// Loads an installed font face that covers every non-whitespace glyph in `text`.
+pub(crate) fn load_font_for_text(text: &str, preferred: Option<&str>) -> Option<LoadedFont> {
+    let fonts = font_system();
+    let fonts = fonts
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let db = fonts.db();
+    let mut ordered: Vec<fontdb::ID> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let wanted = preferred.map(str::trim).filter(|value| !value.is_empty());
+    let names: Vec<&str> = wanted
+        .into_iter()
+        .chain(PREFERRED_FAMILIES.iter().copied())
+        .collect();
+    for name in names {
+        for face in db.faces() {
+            if face
+                .families
+                .iter()
+                .any(|(family, _)| family.eq_ignore_ascii_case(name))
+                && seen.insert(face.id)
+            {
+                ordered.push(face.id);
+            }
+        }
+    }
+    // Any remaining installed face can still serve as a last-resort fallback.
+    for face in db.faces() {
+        if seen.insert(face.id) {
+            ordered.push(face.id);
+        }
+    }
+    let needed: Vec<char> = text.chars().filter(|ch| !ch.is_whitespace()).collect();
+    for id in ordered {
+        let Some((bytes, index)) = db.with_face_data(id, |data, index| (data.to_vec(), index))
+        else {
+            continue;
+        };
+        let Ok(font) = FontRef::from_index(&bytes, index) else {
+            continue;
+        };
+        let charmap = font.charmap();
+        if needed.iter().all(|ch| {
+            charmap
+                .map(*ch as u32)
+                .is_some_and(|glyph| glyph.to_u32() != 0)
+        }) {
+            return Some(LoadedFont { bytes, index });
+        }
+    }
+    None
 }

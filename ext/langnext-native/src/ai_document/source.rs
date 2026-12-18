@@ -5,10 +5,12 @@ use std::ops::Range;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use super::ooxml_patch::OfficeDocument;
+use super::overlay::PdfDocument;
 use super::{
     AiDocumentFormat, AiExportResult, AiExtractRequest, AiExtractResult, AiExtractSlice,
     AiExtractStatus, AiImageExtractResult, AiInspectRequest, AiInspectResult, AiInspectStatus,
-    AiLineRange, AiOutlineItem, AiProtectedSpan, AiSourceOpenStatus, AiValidateResult,
+    AiLineRange, AiOutlineItem, AiPdfRect, AiPdfRenderResult, AiProtectedSpan, AiSourceOpenStatus,
+    AiValidateResult,
 };
 use crate::local_document::txt::{
     Encoding, Newline, decode, detect_newline, encode, normalize_newlines,
@@ -36,6 +38,7 @@ pub(crate) struct SourceDocument {
 enum SourceBody {
     Text(TextSource),
     Office(OfficeDocument),
+    Pdf(PdfDocument),
 }
 
 #[derive(Debug)]
@@ -59,6 +62,7 @@ impl SourceDocument {
         match &self.body {
             SourceBody::Text(source) => source.extract(request),
             SourceBody::Office(office) => office.extract(request),
+            SourceBody::Pdf(pdf) => pdf.extract(request),
         }
     }
 
@@ -66,6 +70,7 @@ impl SourceDocument {
         match &self.body {
             SourceBody::Text(source) => source.inspect(self.format, request),
             SourceBody::Office(office) => office.inspect(),
+            SourceBody::Pdf(pdf) => pdf.inspect(),
         }
     }
 
@@ -80,6 +85,7 @@ impl SourceDocument {
         match &self.body {
             SourceBody::Text(source) => source.export_output(format, workspace_bytes),
             SourceBody::Office(office) => office.export_output(format, workspace_bytes),
+            SourceBody::Pdf(pdf) => pdf.export_output(format, workspace_bytes),
         }
     }
 
@@ -94,6 +100,32 @@ impl SourceDocument {
                 error: Some("The source has no embedded image with that ID.".to_owned()),
             },
             SourceBody::Office(office) => office.extract_image(image_id),
+            SourceBody::Pdf(_) => AiImageExtractResult {
+                ok: false,
+                mime_type: None,
+                width: 0,
+                height: 0,
+                bytes: None,
+                error: Some("The source has no embedded image with that ID.".to_owned()),
+            },
+        }
+    }
+
+    pub(crate) fn render_page(
+        &self,
+        page: u32,
+        crop: Option<AiPdfRect>,
+        dpi: u32,
+    ) -> AiPdfRenderResult {
+        match &self.body {
+            SourceBody::Pdf(pdf) => pdf.render_page(page, crop, dpi),
+            _ => AiPdfRenderResult {
+                ok: false,
+                width: 0,
+                height: 0,
+                png: None,
+                error: Some("Only PDF sources can be rendered.".to_owned()),
+            },
         }
     }
 }
@@ -160,6 +192,10 @@ impl TextSource {
             font_size: None,
             width: None,
             height: None,
+            page: None,
+            bbox: None,
+            color: None,
+            image_id: None,
         }];
         AiExtractResult {
             status: AiExtractStatus::Ok,
@@ -204,6 +240,7 @@ impl TextSource {
             parts: Vec::new(),
             sheets: Vec::new(),
             slides: Vec::new(),
+            pages: Vec::new(),
             images: Vec::new(),
             media_count: 0,
         }
@@ -258,7 +295,14 @@ pub(crate) fn validate_output(format: AiDocumentFormat, bytes: &[u8]) -> AiValid
                 Err(message) => invalid_output(&message),
             }
         }
-        _ => invalid_output("This output format is not supported yet."),
+        AiDocumentFormat::Pdf => match super::overlay::validate_pdf(bytes) {
+            Ok(()) => AiValidateResult {
+                ok: true,
+                byte_length: Some(bytes.len() as u64),
+                error: None,
+            },
+            Err(message) => invalid_output(&message),
+        },
     }
 }
 
@@ -307,9 +351,18 @@ pub(crate) fn open(name: &str, bytes: &[u8]) -> Result<SourceDocument, AiSourceO
         AiDocumentFormat::Xlsx
     } else if lower.ends_with(".pptx") {
         AiDocumentFormat::Pptx
+    } else if lower.ends_with(".pdf") {
+        AiDocumentFormat::Pdf
     } else {
         return Err(AiSourceOpenStatus::Unsupported);
     };
+    if format == AiDocumentFormat::Pdf {
+        let pdf = PdfDocument::open(bytes)?;
+        return Ok(SourceDocument {
+            format,
+            body: SourceBody::Pdf(pdf),
+        });
+    }
     if matches!(
         format,
         AiDocumentFormat::Docx | AiDocumentFormat::Xlsx | AiDocumentFormat::Pptx

@@ -1,6 +1,7 @@
 use langnext_native::ai_document::{
     AiDocumentFormat, AiDocumentNative, AiExtractRequest, AiExtractStatus, AiInspectRequest,
-    AiLineRange, AiOoxmlEditRequest, AiSourceOpenStatus, AiTextEdit, AiTextMeasureItem,
+    AiLineRange, AiOoxmlEditRequest, AiPdfOverlayRequest, AiPdfPlacement, AiPdfRect,
+    AiPdfRedaction, AiSourceOpenStatus, AiTextEdit, AiTextMeasureItem,
 };
 
 #[test]
@@ -582,4 +583,280 @@ fn office_rejects_foreign_formats_and_keeps_replacements_scoped() {
     assert_eq!(image.mime_type.as_deref(), Some("image/png"));
     assert_eq!(image.bytes.as_deref(), Some(BLUE_PNG));
     AiDocumentNative::release_source(handle);
+}
+
+const Q3_PDF: &[u8] = include_bytes!("fixtures/ai-document/Q3_Report.pdf");
+
+#[test]
+fn pdf_inspects_pages_and_extracts_text_and_image_nodes() {
+    let opened = AiDocumentNative::open_source("Q3_Report.pdf".to_owned(), Q3_PDF.to_vec());
+    assert_eq!(opened.status, AiSourceOpenStatus::Ready);
+    assert_eq!(opened.format, Some(AiDocumentFormat::Pdf));
+    let handle = opened.doc_handle.unwrap();
+    let inspect = AiDocumentNative::inspect(
+        handle,
+        AiInspectRequest {
+            include_outline: None,
+        },
+    );
+    assert_eq!(inspect.pages.len(), 2);
+    assert_eq!(inspect.pages[0].index, 1);
+    assert_eq!(inspect.pages[0].width, 612.0);
+    assert_eq!(inspect.pages[0].height, 792.0);
+    assert!(inspect.media_count >= 1);
+    let extracted = AiDocumentNative::extract(handle, request(None, None, None));
+    let first = extracted
+        .slices
+        .iter()
+        .find(|slice| slice.text == "Q3 Report")
+        .unwrap();
+    assert_eq!(first.page, Some(1));
+    assert_eq!(first.font_size, Some(24.0));
+    let bbox = first.bbox.as_ref().unwrap();
+    assert_eq!(bbox.len(), 4);
+    assert!(bbox[0] > 60.0 && bbox[1] > 680.0);
+    let second_page = AiDocumentNative::extract(handle, request(Some("page:2"), None, None));
+    assert!(
+        second_page
+            .slices
+            .iter()
+            .any(|slice| slice.text == "Appendix")
+    );
+    let image = second_page
+        .slices
+        .iter()
+        .find(|slice| slice.kind.as_deref() == Some("pdf-image"))
+        .unwrap();
+    assert_eq!(image.page, Some(2));
+    assert_eq!(image.image_id.as_deref(), Some("page2:Im1"));
+    let image_box = image.bbox.as_ref().unwrap();
+    assert_eq!(image_box[2], 80.0);
+    assert_eq!(image_box[3], 40.0);
+    AiDocumentNative::release_source(handle);
+}
+
+fn overlay_request(mode: &str) -> AiPdfOverlayRequest {
+    AiPdfOverlayRequest {
+        page: 1,
+        mode: mode.to_owned(),
+        redactions: Some(vec![AiPdfRedaction {
+            x: 60.0,
+            y: 680.0,
+            width: 220.0,
+            height: 44.0,
+            color: Some("#ffffff".to_owned()),
+        }]),
+        placements: Some(vec![AiPdfPlacement {
+            text: "季度报告".to_owned(),
+            x: 60.0,
+            y: 690.0,
+            width: 200.0,
+            height: 36.0,
+            font_size: 24.0,
+            color: Some("#000000".to_owned()),
+            min_size: Some(8.0),
+        }]),
+        images: None,
+        cover_color: None,
+        font_family: None,
+    }
+}
+
+#[test]
+fn pdf_overlay_replaces_a_region_and_keeps_bilingual_source_visible() {
+    let replaced = AiDocumentNative::pdf_overlay_page(Q3_PDF.to_vec(), overlay_request("replace"));
+    assert!(replaced.ok, "{:?}", replaced.error);
+    assert_eq!(replaced.applied_redactions, 1);
+    assert_eq!(replaced.placed_texts, 1);
+    assert_eq!(replaced.page_width, 612.0);
+    assert_eq!(replaced.page_height, 792.0);
+    let bytes = replaced.bytes.unwrap();
+    let validated = AiDocumentNative::validate_output(AiDocumentFormat::Pdf, bytes.clone());
+    assert!(validated.ok, "{:?}", validated.error);
+    let reopened = AiDocumentNative::open_source("Q3_Report.pdf".to_owned(), bytes.clone());
+    assert_eq!(reopened.status, AiSourceOpenStatus::Ready);
+    let handle = reopened.doc_handle.unwrap();
+    let inspect = AiDocumentNative::inspect(
+        handle,
+        AiInspectRequest {
+            include_outline: None,
+        },
+    );
+    assert_eq!(inspect.pages.len(), 1);
+    assert_eq!(inspect.pages[0].width, 612.0);
+    assert_eq!(inspect.pages[0].height, 792.0);
+    AiDocumentNative::release_source(handle);
+
+    let document = lopdf::Document::load_mem(&bytes).unwrap();
+    let page_id = *document.get_pages().get(&1).unwrap();
+    let fonts = document.get_page_fonts(page_id).unwrap();
+    assert!(fonts.contains_key(b"LnxF0".as_slice()));
+    let font_dict = fonts.get(b"LnxF0".as_slice()).unwrap();
+    assert_eq!(
+        font_dict.get(b"Subtype").unwrap().as_name().unwrap(),
+        b"Type0"
+    );
+    assert!(font_dict.get(b"ToUnicode").is_ok());
+    let content = document.get_page_content(page_id);
+    let decoded = lopdf::content::Content::decode(&content).unwrap();
+    let replaced_hex = decoded
+        .operations
+        .iter()
+        .filter(|op| op.operator == "Tj")
+        .count();
+    assert_eq!(replaced_hex, 2);
+    let cover_ops = decoded
+        .operations
+        .iter()
+        .filter(|op| op.operator == "f")
+        .count();
+    assert_eq!(cover_ops, 2);
+
+    let bilingual =
+        AiDocumentNative::pdf_overlay_page(Q3_PDF.to_vec(), overlay_request("bilingual"));
+    assert!(bilingual.ok, "{:?}", bilingual.error);
+    assert_eq!(bilingual.applied_redactions, 0);
+    assert_eq!(bilingual.placed_texts, 1);
+    let bilingual_bytes = bilingual.bytes.unwrap();
+    let bilingual_doc = lopdf::Document::load_mem(&bilingual_bytes).unwrap();
+    let bilingual_page = *bilingual_doc.get_pages().get(&1).unwrap();
+    let bilingual_content = bilingual_doc.get_page_content(bilingual_page);
+    let bilingual_ops = lopdf::content::Content::decode(&bilingual_content).unwrap();
+    assert_eq!(
+        bilingual_ops
+            .operations
+            .iter()
+            .filter(|op| op.operator == "f")
+            .count(),
+        1
+    );
+    // Original source text remains in the untouched base content.
+    assert!(bilingual_ops.operations.iter().any(|op| op.operator == "Tj"
+        && op.operands.iter().any(
+            |operand| matches!(operand, lopdf::Object::String(bytes, _) if bytes == b"Q3 Report")
+        )));
+}
+
+#[test]
+fn pdf_overlay_rejects_broken_input_and_missing_font_references() {
+    let truncated = Q3_PDF[..Q3_PDF.len() / 2].to_vec();
+    assert!(!AiDocumentNative::validate_output(AiDocumentFormat::Pdf, truncated.clone()).ok);
+    let missing_font = {
+        let mut document = lopdf::Document::load_mem(Q3_PDF).unwrap();
+        let page_id = *document.get_pages().get(&1).unwrap();
+        let page = document
+            .get_object_mut(page_id)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap();
+        let mut resources = lopdf::Dictionary::new();
+        let mut fonts = lopdf::Dictionary::new();
+        fonts.set("F1", lopdf::Object::Reference((9999, 0)));
+        resources.set("Font", lopdf::Object::Dictionary(fonts));
+        page.set("Resources", resources);
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).unwrap();
+        bytes
+    };
+    let result = AiDocumentNative::validate_output(AiDocumentFormat::Pdf, missing_font.clone());
+    assert!(!result.ok);
+    assert!(result.error.unwrap().contains("font"));
+
+    let overlay = AiDocumentNative::pdf_overlay_page(truncated.clone(), overlay_request("replace"));
+    assert!(!overlay.ok);
+    assert!(overlay.bytes.is_none());
+    assert!(!AiDocumentNative::pdf_overlay_page(missing_font, overlay_request("replace")).ok);
+}
+
+#[test]
+fn pdf_render_rejects_invalid_requests_without_a_bitmap() {
+    // Without an installed runtime on the test host these calls fail closed.
+    let opened = AiDocumentNative::open_source("Q3_Report.pdf".to_owned(), Q3_PDF.to_vec());
+    let handle = opened.doc_handle.unwrap();
+    let render = AiDocumentNative::render_source_page(handle, 0, None, 144);
+    assert!(!render.ok);
+    assert!(render.png.is_none());
+    let crop = AiDocumentNative::render_source_page(
+        handle,
+        1,
+        Some(AiPdfRect {
+            x: -1.0,
+            y: 0.0,
+            width: 10.0,
+            height: 10.0,
+        }),
+        144,
+    );
+    assert!(!crop.ok);
+    assert!(crop.png.is_none());
+    AiDocumentNative::release_source(handle);
+}
+
+#[test]
+#[ignore = "requires a verified PDFium library directory via LANGNEXT_PDFIUM_TEST_LIBRARY_DIR"]
+fn pdfium_real_render_crops_only_the_requested_region() {
+    let library_dir =
+        std::path::PathBuf::from(std::env::var("LANGNEXT_PDFIUM_TEST_LIBRARY_DIR").expect(
+            "set LANGNEXT_PDFIUM_TEST_LIBRARY_DIR to an installed PDFium revision directory",
+        ));
+    let full = langnext_native::ai_document::overlay::render_pdf_bytes_with_library(
+        Q3_PDF,
+        2,
+        None,
+        72,
+        &library_dir,
+    );
+    assert!(full.ok, "{:?}", full.error);
+    assert_eq!(full.width, 612);
+    assert_eq!(full.height, 792);
+    assert!(
+        full.png
+            .as_ref()
+            .is_some_and(|png| png.starts_with(b"\x89PNG"))
+    );
+
+    let crop = langnext_native::ai_document::overlay::render_pdf_bytes_with_library(
+        Q3_PDF,
+        1,
+        Some(AiPdfRect {
+            x: 390.0,
+            y: 490.0,
+            width: 120.0,
+            height: 70.0,
+        }),
+        72,
+        &library_dir,
+    );
+    assert!(crop.ok, "{:?}", crop.error);
+    assert_eq!(crop.width, 120);
+    assert_eq!(crop.height, 70);
+    let image = image::load_from_memory(crop.png.as_ref().unwrap()).unwrap();
+    assert_eq!((image.width(), image.height()), (120, 70));
+    let center = image.to_rgba8().get_pixel(60, 35).0;
+    assert!(
+        center[2] > 200 && center[0] < 80 && center[1] < 80,
+        "{center:?}"
+    );
+
+    let out_of_range = langnext_native::ai_document::overlay::render_pdf_bytes_with_library(
+        Q3_PDF,
+        3,
+        None,
+        72,
+        &library_dir,
+    );
+    assert!(!out_of_range.ok);
+    let bad_crop = langnext_native::ai_document::overlay::render_pdf_bytes_with_library(
+        Q3_PDF,
+        1,
+        Some(AiPdfRect {
+            x: 600.0,
+            y: 780.0,
+            width: 40.0,
+            height: 40.0,
+        }),
+        72,
+        &library_dir,
+    );
+    assert!(!bad_crop.ok);
 }

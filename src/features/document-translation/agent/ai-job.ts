@@ -157,7 +157,7 @@ function promptFor(ports: AiDocumentJobPorts, format: string, mode: RunMode): st
 }
 
 function draftMetadata(format: AiDocumentFormat): {
-  kind: "text_file" | "ooxml_patch";
+  kind: "text_file" | "ooxml_patch" | "pdf_overlay";
   extension: string;
   mimeType: string;
 } {
@@ -184,6 +184,9 @@ function draftMetadata(format: AiDocumentFormat): {
       extension: "pptx",
       mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     };
+  }
+  if (format === "pdf") {
+    return { kind: "pdf_overlay", extension: "pdf", mimeType: "application/pdf" };
   }
   return { kind: "text_file", extension: "txt", mimeType: "text/plain" };
 }

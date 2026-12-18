@@ -79,6 +79,7 @@ struct OfficeInspection {
     parts: Vec<AiDocumentPart>,
     sheets: Vec<AiSheetInfo>,
     slides: Vec<AiSlideInfo>,
+    pages: Vec<super::AiPageInfo>,
     images: Vec<AiImageInfo>,
     media_count: u32,
     line_count: u32,
@@ -125,6 +126,7 @@ impl OfficeDocument {
             parts: info.parts,
             sheets: info.sheets,
             slides: info.slides,
+            pages: info.pages,
             images: info.images,
             media_count: info.media_count,
         }
@@ -1611,6 +1613,10 @@ fn slice_from_info(info: &OfficeNodeInfo, block_index: u32, has_more: bool) -> A
         font_size: info.font_size,
         width: info.width,
         height: info.height,
+        page: None,
+        bbox: None,
+        color: None,
+        image_id: None,
     }
 }
 

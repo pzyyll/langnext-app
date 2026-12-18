@@ -6,7 +6,7 @@ import {
   type ComposeRegion,
 } from "langnext-native";
 import { isLanguageId, type LanguageId } from "../../../framework/languages";
-import { isTaskRelativePath, type AiWorkspace } from "./ai-store";
+import { isTaskRelativePath, type AiDraftKind, type AiWorkspace } from "./ai-store";
 
 /** Valid progress stages reported by the model. */
 export type AiProgressStage = "inspect" | "translate" | "compose" | "verify";
@@ -50,7 +50,7 @@ export interface AiDocumentToolState {
   onFinalized?: (output: AiFinalizedOutput) => Promise<void>;
   createDraft?: (draft: {
     bytes: Uint8Array;
-    kind: "ooxml_patch";
+    kind: AiDraftKind;
     extension: string;
     mimeType: string;
     metaJson: string;
@@ -737,15 +737,67 @@ function createExtractImageTool(state: AiDocumentToolState) {
     parameters: {
       type: "object",
       properties: {
-        source: { type: "string", enum: ["input"] },
+        source: { type: "string", enum: ["input", "pdf_crop"] },
         imageId: { type: "string" },
+        page: { type: "integer", minimum: 1 },
+        cropBbox: {
+          type: "object",
+          properties: {
+            x: { type: "number" },
+            y: { type: "number" },
+            width: { type: "number" },
+            height: { type: "number" },
+          },
+          required: ["x", "y", "width", "height"],
+          additionalProperties: false,
+        },
+        dpi: { type: "integer", minimum: 1 },
       },
-      required: ["imageId"],
+      required: [],
       additionalProperties: false,
     },
     execute: async (args, _api, context) => {
       if (!(await prepareToolCall(state, context))) return cancelledResult();
-      const raw = args as { source?: unknown; imageId?: unknown };
+      const raw = args as {
+        source?: unknown;
+        imageId?: unknown;
+        page?: unknown;
+        cropBbox?: unknown;
+        dpi?: unknown;
+      };
+      if (state.format === "pdf") {
+        if (typeof raw.page !== "number" || !Number.isInteger(raw.page) || raw.page < 1) {
+          return errorResult("pdf_crop needs a one-based page number.");
+        }
+        const crop = parsePdfRect(raw.cropBbox);
+        if (crop === "invalid") return errorResult("cropBbox must contain x, y, width and height.");
+        const dpi = typeof raw.dpi === "number" && raw.dpi > 0 ? raw.dpi : 144;
+        const rendered = await AiDocumentNative.renderSourcePage(
+          state.handle,
+          raw.page,
+          crop ?? null,
+          dpi,
+        );
+        if (!rendered.ok || !rendered.png) {
+          return errorResult(rendered.error ?? "The PDF region could not be rendered.");
+        }
+        if (!state.createAsset) return errorResult("The image asset could not be stored.");
+        const assetId = await state.createAsset({
+          mimeType: "image/png",
+          width: rendered.width,
+          height: rendered.height,
+          bytes: rendered.png,
+        });
+        return jsonResult({
+          ok: true,
+          source: "pdf_crop",
+          assetId,
+          page: raw.page,
+          width: rendered.width,
+          height: rendered.height,
+          mimeType: "image/png",
+        });
+      }
       if (raw.source !== undefined && raw.source !== "input") {
         return errorResult("Only the input document can supply an image.");
       }
@@ -859,6 +911,327 @@ function createComposeImageTool(state: AiDocumentToolState) {
   });
 }
 
+function parsePdfRect(raw: unknown):
+  | {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    }
+  | null
+  | "invalid" {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object") return "invalid";
+  const value = raw as Record<string, unknown>;
+  if (
+    typeof value.x !== "number" ||
+    typeof value.y !== "number" ||
+    typeof value.width !== "number" ||
+    typeof value.height !== "number" ||
+    !Number.isFinite(value.x) ||
+    !Number.isFinite(value.y) ||
+    !Number.isFinite(value.width) ||
+    !Number.isFinite(value.height)
+  ) {
+    return "invalid";
+  }
+  return { x: value.x, y: value.y, width: value.width, height: value.height };
+}
+
+function createPdfRenderTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "pdf_render",
+    description:
+      "Render one PDF page or crop from the input source or a draft and return it as PNG image content with dimensions.",
+    parameters: {
+      type: "object",
+      properties: {
+        source: { type: "string", enum: ["input", "draft"] },
+        draftId: { type: "string" },
+        page: { type: "integer", minimum: 1 },
+        cropBbox: {
+          type: "object",
+          properties: {
+            x: { type: "number" },
+            y: { type: "number" },
+            width: { type: "number" },
+            height: { type: "number" },
+          },
+          required: ["x", "y", "width", "height"],
+          additionalProperties: false,
+        },
+        dpi: { type: "integer", minimum: 1 },
+      },
+      required: ["page"],
+      additionalProperties: false,
+    },
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      const raw = args as {
+        source?: unknown;
+        draftId?: unknown;
+        page?: unknown;
+        cropBbox?: unknown;
+        dpi?: unknown;
+      };
+      if (typeof raw.page !== "number" || !Number.isInteger(raw.page) || raw.page < 1) {
+        return errorResult("page must be a positive integer.");
+      }
+      const crop = parsePdfRect(raw.cropBbox);
+      if (crop === "invalid") return errorResult("cropBbox must contain x, y, width and height.");
+      const dpi = typeof raw.dpi === "number" && raw.dpi > 0 ? raw.dpi : 144;
+      const source = raw.source === "draft" ? "draft" : "input";
+      let rendered;
+      if (source === "draft") {
+        if (typeof raw.draftId !== "string" || !state.readDraft) {
+          return errorResult("The draft is not available.");
+        }
+        const draft = await state.readDraft(raw.draftId);
+        if (!draft) return errorResult("The draft is not available.");
+        rendered = await AiDocumentNative.renderPdfBytes(draft.bytes, raw.page, crop ?? null, dpi);
+      } else {
+        rendered = await AiDocumentNative.renderSourcePage(
+          state.handle,
+          raw.page,
+          crop ?? null,
+          dpi,
+        );
+      }
+      if (!rendered.ok || !rendered.png) {
+        return errorResult(rendered.error ?? "The PDF region could not be rendered.");
+      }
+      const data = Buffer.from(rendered.png).toString("base64");
+      return {
+        output: [
+          textContent(
+            JSON.stringify({
+              ok: true,
+              source,
+              page: raw.page,
+              width: rendered.width,
+              height: rendered.height,
+              mimeType: "image/png",
+            }),
+          ),
+          { type: "image" as const, data, mimeType: "image/png" },
+        ],
+      };
+    },
+  });
+}
+
+function createPdfOverlayTool(state: AiDocumentToolState) {
+  return defineTool({
+    name: "pdf_overlay_page",
+    description:
+      "Apply redaction covers, translated text placements and image placements to one PDF page and return an immutable one-page draft ID.",
+    parameters: {
+      type: "object",
+      properties: {
+        baseDraftId: { type: "string" },
+        page: { type: "integer", minimum: 1 },
+        mode: { type: "string", enum: ["replace", "bilingual"] },
+        coverColor: { type: "string" },
+        fontFamily: { type: "string" },
+        redactions: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              x: { type: "number" },
+              y: { type: "number" },
+              width: { type: "number" },
+              height: { type: "number" },
+              color: { type: "string" },
+            },
+            required: ["x", "y", "width", "height"],
+            additionalProperties: false,
+          },
+        },
+        placements: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              text: { type: "string" },
+              x: { type: "number" },
+              y: { type: "number" },
+              width: { type: "number" },
+              height: { type: "number" },
+              fontSize: { type: "number" },
+              color: { type: "string" },
+              minSize: { type: "number" },
+            },
+            required: ["text", "x", "y", "width", "height", "fontSize"],
+            additionalProperties: false,
+          },
+        },
+        images: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              assetId: { type: "string" },
+              x: { type: "number" },
+              y: { type: "number" },
+              width: { type: "number" },
+              height: { type: "number" },
+            },
+            required: ["assetId", "x", "y", "width", "height"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["page"],
+      additionalProperties: false,
+    },
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      const raw = args as Record<string, unknown>;
+      if (typeof raw.page !== "number" || !Number.isInteger(raw.page) || raw.page < 1) {
+        return errorResult("page must be a positive integer.");
+      }
+      const mode = raw.mode === "bilingual" ? "bilingual" : "replace";
+      let baseBytes = state.sourceBytes;
+      if (raw.baseDraftId !== undefined) {
+        if (typeof raw.baseDraftId !== "string" || !state.readDraft) {
+          return errorResult("The draft is not available.");
+        }
+        const base = await state.readDraft(raw.baseDraftId);
+        if (!base) return errorResult("The draft is not available.");
+        baseBytes = base.bytes;
+      }
+      const redactions: Array<{
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        color?: string | null;
+      }> = [];
+      if (raw.redactions !== undefined) {
+        if (!Array.isArray(raw.redactions)) return errorResult("redactions must be an array.");
+        for (const entry of raw.redactions) {
+          const rect = entry as Record<string, unknown>;
+          if (
+            typeof rect.x !== "number" ||
+            typeof rect.y !== "number" ||
+            typeof rect.width !== "number" ||
+            typeof rect.height !== "number"
+          ) {
+            return errorResult("Each redaction needs x, y, width and height.");
+          }
+          redactions.push({
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            ...(typeof rect.color === "string" ? { color: rect.color } : {}),
+          });
+        }
+      }
+      const placements: Array<{
+        text: string;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        fontSize: number;
+        color?: string | null;
+        minSize?: number | null;
+      }> = [];
+      if (raw.placements !== undefined) {
+        if (!Array.isArray(raw.placements)) return errorResult("placements must be an array.");
+        for (const entry of raw.placements) {
+          const placement = entry as Record<string, unknown>;
+          if (
+            typeof placement.text !== "string" ||
+            typeof placement.x !== "number" ||
+            typeof placement.y !== "number" ||
+            typeof placement.width !== "number" ||
+            typeof placement.height !== "number" ||
+            typeof placement.fontSize !== "number"
+          ) {
+            return errorResult("Each placement needs text, x, y, width, height and fontSize.");
+          }
+          placements.push({
+            text: placement.text,
+            x: placement.x,
+            y: placement.y,
+            width: placement.width,
+            height: placement.height,
+            fontSize: placement.fontSize,
+            ...(typeof placement.color === "string" ? { color: placement.color } : {}),
+            ...(typeof placement.minSize === "number" ? { minSize: placement.minSize } : {}),
+          });
+        }
+      }
+      const images: Array<{
+        bytes: Uint8Array;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+      }> = [];
+      if (raw.images !== undefined) {
+        if (!Array.isArray(raw.images)) return errorResult("images must be an array.");
+        for (const entry of raw.images) {
+          const image = entry as Record<string, unknown>;
+          if (
+            typeof image.assetId !== "string" ||
+            typeof image.x !== "number" ||
+            typeof image.y !== "number" ||
+            typeof image.width !== "number" ||
+            typeof image.height !== "number" ||
+            !state.readAsset
+          ) {
+            return errorResult("Each image needs assetId, x, y, width and height.");
+          }
+          const asset = await state.readAsset(image.assetId);
+          if (!asset) return errorResult("An image asset is not available.");
+          images.push({
+            bytes: asset.bytes,
+            x: image.x,
+            y: image.y,
+            width: image.width,
+            height: image.height,
+          });
+        }
+      }
+      const result = await AiDocumentNative.pdfOverlayPage(baseBytes, {
+        page: raw.page,
+        mode,
+        ...(redactions.length > 0 ? { redactions } : {}),
+        ...(placements.length > 0 ? { placements } : {}),
+        ...(images.length > 0 ? { images } : {}),
+        ...(typeof raw.coverColor === "string" ? { coverColor: raw.coverColor } : {}),
+        ...(typeof raw.fontFamily === "string" ? { fontFamily: raw.fontFamily } : {}),
+      });
+      if (!result.ok || !result.bytes) {
+        return errorResult(result.error ?? "The PDF page could not be overlaid.");
+      }
+      if (!state.createDraft) return errorResult("The PDF draft could not be stored.");
+      const draftId = await state.createDraft({
+        bytes: result.bytes,
+        kind: "pdf_overlay",
+        extension: "pdf",
+        mimeType: "application/pdf",
+        metaJson: JSON.stringify({ format: "pdf", warnings: result.warnings, page: raw.page }),
+      });
+      return jsonResult({
+        ok: true,
+        draftId,
+        page: raw.page,
+        pageWidth: result.pageWidth,
+        pageHeight: result.pageHeight,
+        appliedRedactions: result.appliedRedactions,
+        placedTexts: result.placedTexts,
+        placedImages: result.placedImages,
+        warnings: result.warnings,
+      });
+    },
+  });
+}
+
 /** Creates the complete tool set for one job. No host or generic coding tools are included. */
 export function createAiDocumentTools(state: AiDocumentToolState) {
   const base = [
@@ -870,6 +1243,14 @@ export function createAiDocumentTools(state: AiDocumentToolState) {
     createProgressTool(state),
     createFinalizeTool(state),
   ];
+  if (state.format === "pdf") {
+    return [
+      ...base,
+      createPdfRenderTool(state),
+      createPdfOverlayTool(state),
+      createExtractImageTool(state),
+    ];
+  }
   if (!isOfficeFormat(state.format)) return base;
   return [
     ...base,
