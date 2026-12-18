@@ -1,0 +1,436 @@
+import { expect, test } from "nsh/test";
+import fs from "fs/promises";
+import { initializeAiModules } from "../../../../src/app/ai-setup";
+import type { HttpResponseLike } from "../../../../src/services/http";
+import type { LanguageId } from "../../../../src/framework/languages";
+import {
+  createAiDocumentAgentJob,
+  type AiDocumentAgentJob,
+  type AiDocumentJobPorts,
+} from "../../../../src/features/document-translation/agent/ai-job";
+import {
+  answerRound,
+  scriptedFetch,
+  sseResponse,
+  toolContentsFor,
+  toolRound,
+} from "./__tests__/ai-job-harness";
+
+initializeAiModules();
+
+const MODEL_BASE_URL = "https://ai-recovery-model.example.test/v1";
+const SOURCE = new TextEncoder().encode("Sun\nMoon\n");
+
+function jobPorts(
+  fetchImpl: AiDocumentJobPorts["model"]["fetchImpl"],
+  extra: Partial<AiDocumentJobPorts> = {},
+): AiDocumentJobPorts {
+  return {
+    name: "sun.txt",
+    bytes: SOURCE,
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-recovery-private",
+      modelId: "agent-model",
+      fetchImpl,
+    },
+    ...extra,
+  };
+}
+
+test("ai document job: refuses host-like paths and installs no generic coding tools", async () => {
+  const attempts = [
+    "../outside.txt",
+    "C:\\Users\\secret.txt",
+    "/etc/passwd",
+    "~/.ssh/id_rsa",
+    "file:///etc/hosts",
+  ];
+  const boundary = scriptedFetch([
+    ...attempts.map((path, index) =>
+      toolRound([
+        {
+          id: `call-write-${index}`,
+          name: "workspace_file",
+          args: { path, content: "x" },
+        },
+      ]),
+    ),
+    answerRound("done"),
+  ]);
+  const job = createAiDocumentAgentJob(jobPorts(boundary.fetchImpl));
+  const result = await job.start();
+  expect(result.ok).toBe(false);
+
+  const toolNames = (
+    JSON.parse(boundary.requests[0]!.body!) as {
+      tools?: Array<{ function: { name: string } }>;
+    }
+  ).tools?.map((tool) => tool.function.name);
+  expect(toolNames?.sort()).toEqual([
+    "doc_extract",
+    "doc_finalize",
+    "doc_inspect",
+    "report_progress",
+    "workspace_delete",
+    "workspace_file",
+    "workspace_list",
+  ]);
+  for (const forbidden of ["read", "write", "edit", "bash", "powershell"]) {
+    expect(toolNames).not.toContain(forbidden);
+  }
+
+  for (let index = 0; index < attempts.length; index += 1) {
+    const toolResult = toolContentsFor(boundary.requests[index + 1]).at(-1) ?? "";
+    expect(toolResult).toContain("task-relative virtual path");
+    expect(toolResult).not.toContain("outside");
+    expect(toolResult).not.toContain("secret");
+    expect(toolResult).not.toContain("passwd");
+    expect(toolResult).not.toContain(".ssh");
+    expect(toolResult).not.toContain("file:");
+  }
+});
+
+test("ai document job: cancelling during a tool rejects a late finalize in the same round", async () => {
+  let job: AiDocumentAgentJob | null = null;
+  const boundary = scriptedFetch([
+    toolRound([
+      {
+        id: "call-write",
+        name: "workspace_file",
+        args: { path: "out.txt", content: "太阳" },
+      },
+    ]),
+    toolRound([
+      {
+        id: "call-progress",
+        name: "report_progress",
+        args: { stage: "translate", unit: "section", completed: 1, total: 1 },
+      },
+      {
+        id: "call-finalize",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  job = createAiDocumentAgentJob(
+    jobPorts(boundary.fetchImpl, {
+      onProgress: () => {
+        job?.cancel();
+      },
+    }),
+  );
+  const result = await job.start();
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.cancelled).toBe(true);
+  expect(boundary.requests).toHaveLength(2);
+});
+
+async function tempDatabasePath(): Promise<string> {
+  const directory = `${process.dataDir ?? "target/agent-test-data"}/ai-recovery`;
+  return `${directory}/recovery-${crypto.randomUUID()}.sqlite3`;
+}
+
+async function removeDatabase(path: string): Promise<void> {
+  try {
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const file = `${path}${suffix}`;
+      if (await fs.exists(file)) await fs.unlink(file);
+    }
+  } catch {
+    // Keep files under target when the workspace denies deletes.
+  }
+}
+
+test("ai document job: resumes a committed draft and glossary with the same conversation", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    let firstJob: AiDocumentAgentJob | null = null;
+    const firstBoundary = scriptedFetch([
+      toolRound([
+        { id: "w1", name: "workspace_file", args: { path: "out.txt", content: "第一段" } },
+      ]),
+      toolRound([
+        {
+          id: "w2",
+          name: "workspace_file",
+          args: { path: "glossary.json", content: '{"Alpha":"第一段"}' },
+        },
+      ]),
+      toolRound([
+        {
+          id: "p1",
+          name: "report_progress",
+          args: { stage: "translate", unit: "section", completed: 1, total: 2 },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    firstJob = createAiDocumentAgentJob(
+      jobPorts(firstBoundary.fetchImpl, {
+        databasePath,
+        onProgress: () => firstJob?.cancel(),
+      }),
+    );
+    const first = await firstJob.start();
+    expect(first.ok).toBe(false);
+    if (!first.ok) expect(first.cancelled).toBe(true);
+
+    const resumedBoundary = scriptedFetch([
+      toolRound([{ id: "r1", name: "workspace_file", args: { path: "out.txt" } }]),
+      toolRound([{ id: "l1", name: "workspace_list", args: {} }]),
+      toolRound([
+        {
+          id: "w3",
+          name: "workspace_file",
+          args: { path: "out.txt", content: "第一段\n第二段\n" },
+        },
+      ]),
+      toolRound([
+        {
+          id: "f1",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const resumedJob = createAiDocumentAgentJob(
+      jobPorts(resumedBoundary.fetchImpl, { databasePath }),
+    );
+    const resumed = await resumedJob.resume();
+    expect(resumed.ok).toBe(true);
+    if (!resumed.ok) return;
+    expect(new TextDecoder().decode(resumed.bytes)).toBe("第一段\n第二段\n");
+    expect(resumedBoundary.requests[0]!.body).toContain("glossary.json");
+    expect(resumedBoundary.requests[1]!.body).toContain("第一段");
+    const listed = JSON.parse(toolContentsFor(resumedBoundary.requests[2]).at(-1)!) as {
+      files: Array<{ path: string }>;
+    };
+    expect(listed.files.map((file) => file.path)).toEqual(["glossary.json", "out.txt"]);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: keeps tasks with different targets or models separate", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const firstBoundary = scriptedFetch([
+      toolRound([
+        {
+          id: "g1",
+          name: "workspace_file",
+          args: { path: "glossary.json", content: '{"Alpha":"第一段"}' },
+        },
+      ]),
+      toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
+      toolRound([
+        {
+          id: "f1",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const first = await createAiDocumentAgentJob(
+      jobPorts(firstBoundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(first.ok).toBe(true);
+
+    const rejectedBoundary = scriptedFetch([answerRound("done")]);
+    const rejected = await createAiDocumentAgentJob(
+      jobPorts(rejectedBoundary.fetchImpl, {
+        databasePath,
+        targetLanguage: "ja" as LanguageId,
+      }),
+    ).resume();
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.code).toBe("unknown-task");
+    expect(rejectedBoundary.requests).toHaveLength(0);
+
+    const otherModelBoundary = scriptedFetch([answerRound("done")]);
+    const otherModel = await createAiDocumentAgentJob(
+      jobPorts(otherModelBoundary.fetchImpl, {
+        databasePath,
+        model: {
+          providerTypeId: "openai",
+          api: "openai-completions",
+          baseUrl: MODEL_BASE_URL,
+          credential: "sk-ai-recovery-private",
+          modelId: "other-model",
+          fetchImpl: otherModelBoundary.fetchImpl,
+        },
+      }),
+    ).resume();
+    expect(otherModel.ok).toBe(false);
+    if (!otherModel.ok) expect(otherModel.code).toBe("unknown-task");
+    expect(otherModelBoundary.requests).toHaveLength(0);
+
+    const freshBoundary = scriptedFetch([
+      toolRound([{ id: "l1", name: "workspace_list", args: {} }]),
+      toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太陽" } }]),
+      toolRound([
+        {
+          id: "f1",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const fresh = await createAiDocumentAgentJob(
+      jobPorts(freshBoundary.fetchImpl, {
+        databasePath,
+        targetLanguage: "ja" as LanguageId,
+      }),
+    ).start();
+    expect(fresh.ok).toBe(true);
+    const listed = JSON.parse(toolContentsFor(freshBoundary.requests[1]).at(-1)!) as {
+      files: unknown[];
+    };
+    expect(listed.files).toEqual([]);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: requires confirmation before retrying an interrupted request", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    let releaseFetch: ((response: HttpResponseLike) => void) | null = null;
+    const pending = new Promise<HttpResponseLike>((resolve) => {
+      releaseFetch = resolve;
+    });
+    let requestSeen: (() => void) | null = null;
+    const seen = new Promise<void>((resolve) => {
+      requestSeen = resolve;
+    });
+    const firstRequests: string[] = [];
+    const firstJob = createAiDocumentAgentJob(
+      jobPorts(
+        async (_url, init) => {
+          firstRequests.push(String(init.body ?? ""));
+          requestSeen?.();
+          return pending;
+        },
+        { databasePath },
+      ),
+    );
+    const startPromise = firstJob.start();
+    await seen;
+    expect(firstRequests).toHaveLength(1);
+    firstJob.cancel();
+    releaseFetch!(answerRound("done"));
+    const first = await startPromise;
+    expect(first.ok).toBe(false);
+    if (!first.ok) expect(first.cancelled).toBe(true);
+
+    const reopenBoundary = scriptedFetch([answerRound("done")]);
+    const reopenJob = createAiDocumentAgentJob(
+      jobPorts(reopenBoundary.fetchImpl, { databasePath }),
+    );
+    const blocked = await reopenJob.resume();
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.code).toBe("needs-confirmation");
+      expect(blocked.cancelled).toBe(false);
+    }
+    expect(reopenBoundary.requests).toHaveLength(0);
+
+    const confirmBoundary = scriptedFetch([
+      toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
+      toolRound([
+        {
+          id: "f1",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const confirmJob = createAiDocumentAgentJob(
+      jobPorts(confirmBoundary.fetchImpl, { databasePath }),
+    );
+    const confirmed = await confirmJob.resume({ confirmUnknown: true });
+    expect(confirmed.ok).toBe(true);
+    if (!confirmed.ok) return;
+    expect(new TextDecoder().decode(confirmed.bytes)).toBe("太阳");
+    expect(confirmBoundary.requests.length).toBeGreaterThan(0);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: reopens a completed result without contacting the provider", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const firstBoundary = scriptedFetch([
+      toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
+      toolRound([
+        {
+          id: "f1",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const first = await createAiDocumentAgentJob(
+      jobPorts(firstBoundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    let reopenedCalls = 0;
+    const reopened = await createAiDocumentAgentJob(
+      jobPorts(
+        async () => {
+          reopenedCalls += 1;
+          return answerRound("done");
+        },
+        { databasePath },
+      ),
+    ).resume();
+    expect(reopened).toEqual({
+      ok: true,
+      bytes: first.bytes,
+      format: "txt",
+      byteLength: first.byteLength,
+      targetLanguage: "zh",
+      sourceLanguage: "en",
+      providerSessionId: first.providerSessionId,
+    });
+    expect(reopenedCalls).toBe(0);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: a truncated provider reply never publishes a translation", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const truncated = sseResponse([
+      JSON.stringify({ choices: [{ delta: { content: "太阳" }, finish_reason: "length" }] }),
+      "[DONE]",
+    ]);
+    const boundary = scriptedFetch([truncated]);
+    const result = await createAiDocumentAgentJob(
+      jobPorts(boundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe("empty-response");
+    expect("bytes" in result).toBe(false);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});

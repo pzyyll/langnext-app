@@ -40,6 +40,8 @@ export interface AiDocumentToolState {
   readonly workspace: AiWorkspace;
   readonly isCancelled: () => boolean;
   readonly onProgress?: (progress: AiDocumentProgress) => void;
+  onRequestCommitted?: () => Promise<void>;
+  onFinalized?: (output: AiFinalizedOutput) => Promise<void>;
   finalized: AiFinalizedOutput | null;
   invalidFinalize: boolean;
 }
@@ -58,6 +60,18 @@ function jsonResult(value: unknown) {
 
 function cancelledResult() {
   return errorResult("The job was cancelled.");
+}
+
+function isStopped(state: AiDocumentToolState, context: { readonly abortSignal?: AbortSignal }) {
+  return state.isCancelled() || context.abortSignal?.aborted === true;
+}
+
+async function prepareToolCall(
+  state: AiDocumentToolState,
+  context: { readonly abortSignal?: AbortSignal },
+): Promise<boolean> {
+  await state.onRequestCommitted?.();
+  return !isStopped(state, context);
 }
 
 interface LineRangeArg {
@@ -92,8 +106,8 @@ function createInspectTool(state: AiDocumentToolState) {
       },
       additionalProperties: false,
     },
-    execute: async (args, _api, _context) => {
-      if (state.isCancelled()) return cancelledResult();
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
       const includeOutline = (args as { includeOutline?: unknown }).includeOutline === true;
       const result = await AiDocumentNative.inspect(state.handle, { includeOutline });
       if (result.status !== "ok") {
@@ -124,8 +138,8 @@ function createExtractTool(state: AiDocumentToolState) {
       },
       additionalProperties: false,
     },
-    execute: async (args, _api, _context) => {
-      if (state.isCancelled()) return cancelledResult();
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
       const lineRange = parseLineRange((args as { lineRange?: unknown }).lineRange);
       if (lineRange === "invalid") {
         return errorResult("lineRange must contain integer start and end values.");
@@ -158,8 +172,8 @@ function createWorkspaceFileTool(state: AiDocumentToolState) {
       required: ["path"],
       additionalProperties: false,
     },
-    execute: async (args, _api, _context) => {
-      if (state.isCancelled()) return cancelledResult();
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
       const raw = args as {
         path?: unknown;
         content?: unknown;
@@ -219,8 +233,8 @@ function createWorkspaceListTool(state: AiDocumentToolState) {
       properties: {},
       additionalProperties: false,
     },
-    execute: async (_args, _api, _context) => {
-      if (state.isCancelled()) return cancelledResult();
+    execute: async (_args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
       const files = await state.workspace.list();
       return jsonResult({ ok: true, files });
     },
@@ -239,8 +253,8 @@ function createWorkspaceDeleteTool(state: AiDocumentToolState) {
       required: ["path"],
       additionalProperties: false,
     },
-    execute: async (args, _api, _context) => {
-      if (state.isCancelled()) return cancelledResult();
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
       const raw = args as { path?: unknown };
       const path = typeof raw.path === "string" ? raw.path : "";
       if (!isTaskRelativePath(path)) {
@@ -271,8 +285,8 @@ function createProgressTool(state: AiDocumentToolState) {
       required: ["stage", "completed", "total"],
       additionalProperties: false,
     },
-    execute: async (args, _api, _context) => {
-      if (state.isCancelled()) return cancelledResult();
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
       const raw = args as {
         stage?: unknown;
         unit?: unknown;
@@ -341,8 +355,8 @@ function createFinalizeTool(state: AiDocumentToolState) {
       required: ["source"],
       additionalProperties: false,
     },
-    execute: async (args, _api, _context) => {
-      if (state.isCancelled()) return cancelledResult();
+    execute: async (args, _api, context) => {
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
       const raw = args as {
         source?: { kind?: unknown; path?: unknown; draftId?: unknown };
         detectedSourceLanguage?: unknown;
@@ -361,6 +375,7 @@ function createFinalizeTool(state: AiDocumentToolState) {
       }
       const bytes = new TextEncoder().encode(content);
       const exported = await AiDocumentNative.exportOutput(state.handle, state.format, bytes);
+      if (isStopped(state, context)) return cancelledResult();
       if (!exported.ok || !exported.bytes) {
         state.invalidFinalize = true;
         return errorResult(exported.error ?? "The output file is invalid.");
@@ -371,7 +386,7 @@ function createFinalizeTool(state: AiDocumentToolState) {
           ? raw.detectedSourceLanguage
           : undefined;
       const summary = typeof raw.summary === "string" ? raw.summary : undefined;
-      state.finalized = {
+      const output: AiFinalizedOutput = {
         bytes: finalBytes,
         format: state.format,
         byteLength: finalBytes.byteLength,
@@ -380,6 +395,16 @@ function createFinalizeTool(state: AiDocumentToolState) {
         ...(detectedSourceLanguage ? { detectedSourceLanguage } : {}),
         ...(summary ? { summary } : {}),
       };
+      if (state.onFinalized) {
+        try {
+          await state.onFinalized(output);
+        } catch {
+          state.invalidFinalize = true;
+          return errorResult("The finalized output could not be saved.");
+        }
+      }
+      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      state.finalized = output;
       return jsonResult({ ok: true, format: state.format, byteLength: finalBytes.byteLength });
     },
   });

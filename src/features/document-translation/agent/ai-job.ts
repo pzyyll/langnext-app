@@ -1,15 +1,41 @@
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
-import { createRegistry, defineExtension } from "@earendil-works/pi-durable";
-import { AiDocumentNative } from "langnext-native";
+import type { SqliteDatabase } from "@earendil-works/chord/sqlite";
+import {
+  createRegistry,
+  defineExtension,
+  type Conversation,
+  type ConversationId,
+} from "@earendil-works/pi-durable";
+import { AiDocumentNative, type AiDocumentFormat } from "langnext-native";
 import type { LanguageId } from "../../../framework/languages";
 import { createAgentModel, type CreateAgentModelOptions } from "../../../modules/agent/model";
 import { openAgentSession, type AgentSession } from "../../../modules/agent/session";
-import { MemoryAiWorkspace } from "./ai-store";
+import { openAgentStorage, type AgentSqliteStorage } from "../../../modules/agent/sqlite";
+import {
+  aiSourceFingerprint,
+  aiTaskId,
+  aiTaskIdentityMatches,
+  createAiTask,
+  ensureAiDocumentTables,
+  markAiTaskFinished,
+  markAiTaskRequestIntent,
+  markAiTaskResponseCommitted,
+  markAiTaskRunning,
+  MemoryAiWorkspace,
+  publishAiTaskOutput,
+  readAiDraft,
+  readAiTask,
+  setAiTaskConversation,
+  SqliteAiWorkspace,
+  type AiTaskIdentity,
+  type AiWorkspace,
+} from "./ai-store";
 import {
   createAiDocumentTools,
   type AiDocumentProgress,
   type AiDocumentToolState,
 } from "./ai-tools";
+import { modelFingerprint } from "./recovery";
 
 export type { AiDocumentProgress, AiProgressStage, AiProgressUnit } from "./ai-tools";
 
@@ -46,6 +72,8 @@ export type AiDocumentJobFailureCode =
   | "invalid-output"
   | "turn-limit"
   | "needs-confirmation"
+  | "unknown-task"
+  | "configuration"
   | "storage";
 
 export type AiDocumentJobResult =
@@ -58,6 +86,7 @@ export type AiDocumentJobResult =
       sourceLanguage: LanguageId;
       detectedSourceLanguage?: LanguageId;
       summary?: string;
+      providerSessionId?: string;
     }
   | {
       ok: false;
@@ -75,15 +104,24 @@ export interface AiDocumentJobPorts {
   databasePath?: string;
   /** Opaque per-task provider session id. */
   providerSessionId?: string;
+  /** Non-secret fingerprint of the preset that selected the model. */
+  presetFingerprint?: string;
   signal?: AbortSignal;
   onProgress?: (progress: AiDocumentProgress) => void;
 }
 
+export interface AiDocumentJobResumeOptions {
+  /** Allows one retry after a request whose result was never committed. */
+  confirmUnknown?: boolean;
+}
+
 export interface AiDocumentAgentJob {
   start(): Promise<AiDocumentJobResult>;
-  resume(): Promise<AiDocumentJobResult>;
+  resume(options?: AiDocumentJobResumeOptions): Promise<AiDocumentJobResult>;
   cancel(): void;
 }
+
+type RunMode = "start" | "resume";
 
 function failure(code: AiDocumentJobFailureCode, cancelled = false): AiDocumentJobResult {
   return { ok: false, cancelled, code };
@@ -98,20 +136,38 @@ function displayName(name: string): string {
   return name.split(/[\\/]/).pop() || "document";
 }
 
-function promptFor(ports: AiDocumentJobPorts, format: string): string {
+function promptFor(ports: AiDocumentJobPorts, format: string, mode: RunMode): string {
   return [
-    "Translate one document through the provided tools and save it in the same format.",
+    mode === "resume"
+      ? "Resume translating one document through the provided tools and save it in the same format."
+      : "Translate one document through the provided tools and save it in the same format.",
     `Source file: ${displayName(ports.name)}`,
     `Format: ${format}`,
     `Source language: ${ports.sourceLanguage}. Target language: ${ports.targetLanguage}.`,
     'Read the source with doc_extract. Write the complete translated document with workspace_file at a task-relative path. Then call doc_finalize with source { kind: "workspace_file", path }.',
     "Only a successful doc_finalize publishes the result.",
+    ...(mode === "resume"
+      ? ["Reuse the persisted workspace and conversation; do not repeat finished work."]
+      : []),
   ].join("\n");
+}
+
+function draftMetadata(format: AiDocumentFormat): {
+  kind: "text_file";
+  extension: string;
+  mimeType: string;
+} {
+  if (format === "markdown") {
+    return { kind: "text_file", extension: "md", mimeType: "text/markdown" };
+  }
+  return { kind: "text_file", extension: "txt", mimeType: "text/plain" };
 }
 
 async function runJob(
   ports: AiDocumentJobPorts,
   signal: AbortSignal,
+  mode: RunMode,
+  confirmUnknown: boolean,
 ): Promise<AiDocumentJobResult> {
   if (signal.aborted) return failure("model", true);
 
@@ -124,55 +180,210 @@ async function runJob(
   const inspection = await AiDocumentNative.inspect(handle, { includeOutline: false });
   const maxTurns = deriveAiDocumentMaxTurns(inspection.status === "ok" ? inspection.lineCount : 1);
 
-  const state: AiDocumentToolState = {
-    handle,
-    format,
-    sourceLanguage: ports.sourceLanguage,
-    targetLanguage: ports.targetLanguage,
-    workspace: new MemoryAiWorkspace(),
-    isCancelled: () => signal.aborted,
-    ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
-    finalized: null,
-    invalidFinalize: false,
+  let storage: AgentSqliteStorage | null = null;
+  let database: SqliteDatabase | null = null;
+  let taskId: string | null = null;
+  let workspace: AiWorkspace = new MemoryAiWorkspace();
+  let providerSessionId = ports.providerSessionId ?? crypto.randomUUID();
+  let conversationId: number | null = null;
+  let pendingIntent: Promise<void> = Promise.resolve();
+  let session: AgentSession | null = null;
+  let activeConversation: Conversation | null = null;
+  let taskActive = false;
+  let failureStatus: "cancelled" | "failed" | "completed" = "failed";
+  let finishedCleanly = false;
+
+  const markIntent = () => {
+    if (!database || !taskId) return;
+    const db = database;
+    const id = taskId;
+    pendingIntent = pendingIntent
+      .then(() => markAiTaskRequestIntent(db, id))
+      .catch(() => undefined);
   };
 
   const context = withAbortSignal(signal, BACKGROUND_CONTEXT);
-  let session: AgentSession | null = null;
   try {
+    if (ports.databasePath) {
+      storage = await openAgentStorage(ports.databasePath);
+      database = storage.database;
+      await ensureAiDocumentTables(database);
+      const identity: AiTaskIdentity = {
+        sourceFingerprint: aiSourceFingerprint(ports.bytes),
+        sourceName: displayName(ports.name),
+        sourceFormat: format,
+        sourceLanguage: ports.sourceLanguage,
+        targetLanguage: ports.targetLanguage,
+        presetFingerprint: ports.presetFingerprint ?? "",
+        modelFingerprint: modelFingerprint(ports.model),
+      };
+      taskId = aiTaskId(identity);
+      const existing = await readAiTask(database, taskId);
+      if (existing) {
+        if (!aiTaskIdentityMatches(existing, identity)) return failure("configuration");
+        if (existing.status === "completed" && existing.finalOutputRef) {
+          const draft = await readAiDraft(database, taskId, existing.finalOutputRef);
+          if (!draft) return failure("storage");
+          let summary: string | undefined;
+          try {
+            const meta = JSON.parse(draft.metaJson) as { summary?: unknown };
+            if (typeof meta.summary === "string" && meta.summary.length > 0) summary = meta.summary;
+          } catch {
+            summary = undefined;
+          }
+          return {
+            ok: true,
+            bytes: new Uint8Array(draft.bytes),
+            format: existing.sourceFormat,
+            byteLength: draft.bytes.byteLength,
+            targetLanguage: existing.targetLanguage as LanguageId,
+            sourceLanguage: existing.sourceLanguage as LanguageId,
+            ...(existing.detectedSourceLanguage
+              ? { detectedSourceLanguage: existing.detectedSourceLanguage as LanguageId }
+              : {}),
+            ...(summary ? { summary } : {}),
+            providerSessionId: existing.providerSessionId,
+          };
+        }
+        if (existing.pendingRequest && !confirmUnknown) {
+          return failure("needs-confirmation");
+        }
+        providerSessionId = existing.providerSessionId;
+        conversationId = existing.conversationId;
+        await markAiTaskRunning(database, taskId, confirmUnknown);
+        taskActive = true;
+      } else {
+        if (mode === "resume") return failure("unknown-task");
+        await createAiTask(database, taskId, identity, providerSessionId);
+        taskActive = true;
+      }
+      workspace = new SqliteAiWorkspace(database, taskId);
+    } else if (mode === "resume") {
+      return failure("unknown-task");
+    }
+
+    const state: AiDocumentToolState = {
+      handle,
+      format,
+      sourceLanguage: ports.sourceLanguage,
+      targetLanguage: ports.targetLanguage,
+      workspace,
+      isCancelled: () => signal.aborted,
+      ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
+      finalized: null,
+      invalidFinalize: false,
+    };
+    if (database && taskId) {
+      const db = database;
+      const id = taskId;
+      state.onRequestCommitted = async () => {
+        await pendingIntent;
+        try {
+          await markAiTaskResponseCommitted(db, id);
+        } catch {
+          // A closed storage reports the failure when the run settles.
+        }
+      };
+      state.onFinalized = async (output) => {
+        const base = draftMetadata(format);
+        await publishAiTaskOutput(
+          db,
+          id,
+          {
+            draftId: crypto.randomUUID(),
+            kind: base.kind,
+            extension: base.extension,
+            mimeType: base.mimeType,
+            metaJson: JSON.stringify({
+              format: output.format,
+              summary: output.summary ?? null,
+              detectedSourceLanguage: output.detectedSourceLanguage ?? null,
+            }),
+            bytes: output.bytes,
+            createdAt: Date.now(),
+          },
+          output.detectedSourceLanguage ?? null,
+        );
+      };
+    }
+
     const tools = createAiDocumentTools(state);
     const registry = createRegistry();
     registry.install(defineExtension({ name: "ai-document-job", tools }));
+    const originalOnSend = ports.model.onSend;
     const agentModel = createAgentModel({
       ...ports.model,
-      ...(ports.providerSessionId ? { sessionId: ports.providerSessionId } : {}),
+      ...(providerSessionId ? { sessionId: providerSessionId } : {}),
+      onSend: () => {
+        originalOnSend?.();
+        markIntent();
+      },
     });
     session = await openAgentSession({
       registry,
       models: agentModel.models,
       signal,
+      ...(storage ? { storage: storage.storage } : {}),
     });
     session.resume();
-    const root = await session.root({
-      agent: {
-        model: { provider: agentModel.providerId, modelId: agentModel.model.id },
-        tools,
-        instructions: INSTRUCTIONS,
-        maxTurns,
-      },
-    });
-    const submission = await root.submit(
-      { type: "input", content: promptFor(ports, format) },
+    const agentChange = {
+      model: { provider: agentModel.providerId, modelId: agentModel.model.id },
+      tools,
+      instructions: INSTRUCTIONS,
+      maxTurns,
+    };
+    let conversation: Conversation;
+    if (storage && conversationId) {
+      const reopened = await session.harness.conversation(
+        conversationId as unknown as ConversationId,
+        context,
+      );
+      if (reopened) {
+        conversation = reopened;
+        activeConversation = reopened;
+      } else {
+        conversation = await session.harness.createConversation(
+          { ownership: { kind: "ownerless" }, agent: agentChange },
+          context,
+        );
+        await setAiTaskConversation(storage.database, taskId!, conversation.id);
+        activeConversation = conversation;
+      }
+    } else {
+      conversation = await session.harness.createConversation(
+        { ownership: { kind: "ownerless" }, agent: agentChange },
+        context,
+      );
+      activeConversation = conversation;
+      if (database && taskId) {
+        await setAiTaskConversation(database, taskId, conversation.id);
+      }
+    }
+
+    const submission = await conversation.submit(
+      { type: "input", content: promptFor(ports, format, mode) },
       context,
     );
     const settled = await submission.wait(context);
-    if (signal.aborted) return failure("model", true);
+    await pendingIntent;
+    if (signal.aborted) {
+      failureStatus = "cancelled";
+      return failure("model", true);
+    }
     if (settled.status !== "done") {
-      return failure(settled.reason === "turn_limit" ? "turn-limit" : "model");
+      const turnLimit = settled.reason === "turn_limit";
+      failureStatus = "failed";
+      finishedCleanly = turnLimit;
+      return failure(turnLimit ? "turn-limit" : "model");
     }
     const finalized = state.finalized;
     if (!finalized) {
+      failureStatus = "failed";
+      finishedCleanly = true;
       return failure(state.invalidFinalize ? "invalid-output" : "empty-response");
     }
+    failureStatus = "completed";
+    finishedCleanly = true;
     return {
       ok: true,
       bytes: finalized.bytes,
@@ -184,16 +395,48 @@ async function runJob(
         ? { detectedSourceLanguage: finalized.detectedSourceLanguage }
         : {}),
       ...(finalized.summary ? { summary: finalized.summary } : {}),
+      providerSessionId,
     };
   } catch {
+    failureStatus = signal.aborted ? "cancelled" : "failed";
     return failure("model", signal.aborted);
   } finally {
+    await pendingIntent;
+    if (database && taskId && taskActive) {
+      try {
+        if (failureStatus === "completed") {
+          await markAiTaskFinished(database, taskId, "completed");
+        } else if (finishedCleanly) {
+          await markAiTaskFinished(database, taskId, failureStatus);
+          // A settled clean failure has no request in flight.
+          await database.run(
+            "UPDATE agent_ai_document_tasks SET pending_request = 0, updated_at = ?2 WHERE task_id = ?1",
+            taskId,
+            Date.now(),
+          );
+        } else {
+          await markAiTaskFinished(database, taskId, failureStatus);
+        }
+      } catch {
+        // The database may already be closed by a failed session startup.
+      }
+    }
     if (session) {
+      if (activeConversation) {
+        try {
+          await activeConversation.abort(BACKGROUND_CONTEXT);
+        } catch {
+          // The conversation may already be idle or closed.
+        }
+      }
       try {
         await session.close();
       } catch {
         // Closing is best effort; the native handle below is still released.
       }
+    }
+    if (storage) {
+      await storage.close().catch(() => undefined);
     }
     AiDocumentNative.releaseSource(handle);
   }
@@ -210,14 +453,14 @@ export function createAiDocumentAgentJob(ports: AiDocumentJobPorts): AiDocumentA
   return {
     start: async () => {
       try {
-        return await runJob(ports, controller.signal);
+        return await runJob(ports, controller.signal, "start", false);
       } finally {
         release();
       }
     },
-    resume: async () => {
+    resume: async (options) => {
       try {
-        return await runJob(ports, controller.signal);
+        return await runJob(ports, controller.signal, "resume", options?.confirmUnknown === true);
       } finally {
         release();
       }

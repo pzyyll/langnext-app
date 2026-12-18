@@ -29,6 +29,7 @@ export function createPlatformDocumentSession(onChange?: () => void) {
         sourceLanguage: request.sourceLanguage,
         targetLanguage: request.targetLanguage,
         providerSessionId: request.providerSessionId,
+        presetFingerprint: request.presetFingerprint,
         signal: request.signal,
         model: {
           providerTypeId: request.connection.providerTypeId,

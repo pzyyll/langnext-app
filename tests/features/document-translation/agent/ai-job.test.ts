@@ -1,84 +1,13 @@
 import { expect, test } from "nsh/test";
 import { initializeAiModules } from "../../../../src/app/ai-setup";
 import type { LanguageId } from "../../../../src/framework/languages";
-import type { HttpRequestInit, HttpResponseLike } from "../../../../src/services/http";
+import type { HttpResponseLike } from "../../../../src/services/http";
 import { createAiDocumentAgentJob } from "../../../../src/features/document-translation/agent/ai-job";
+import { answerRound, scriptedFetch, toolContentsFor, toolRound } from "./__tests__/ai-job-harness";
 
 initializeAiModules();
 
 const MODEL_BASE_URL = "https://ai-job-model.example.test/v1";
-
-interface CapturedRequest {
-  url: string;
-  body: string | undefined;
-}
-
-interface ScriptedToolCall {
-  id: string;
-  name: string;
-  args: unknown;
-}
-
-function sseResponse(payloads: readonly string[]): HttpResponseLike {
-  const encoder = new TextEncoder();
-  return {
-    ok: true,
-    status: 200,
-    headers: { get: () => "text/event-stream" },
-    json: async () => ({}),
-    text: async () => payloads.join("\n"),
-    body: new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (const payload of payloads) controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
-        controller.close();
-      },
-    }),
-  };
-}
-
-function toolRound(calls: readonly ScriptedToolCall[]): HttpResponseLike {
-  return sseResponse([
-    JSON.stringify({
-      choices: [
-        {
-          delta: {
-            tool_calls: calls.map((call, index) => ({
-              index,
-              id: call.id,
-              type: "function",
-              function: { name: call.name, arguments: JSON.stringify(call.args) },
-            })),
-          },
-        },
-      ],
-    }),
-    JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }),
-    "[DONE]",
-  ]);
-}
-
-function answerRound(text = "done"): HttpResponseLike {
-  return sseResponse([
-    JSON.stringify({ choices: [{ delta: { content: text } }] }),
-    JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }),
-    "[DONE]",
-  ]);
-}
-
-function scriptedFetch(responses: readonly HttpResponseLike[]): {
-  requests: CapturedRequest[];
-  fetchImpl: (url: string, init: HttpRequestInit) => Promise<HttpResponseLike>;
-} {
-  const requests: CapturedRequest[] = [];
-  return {
-    requests,
-    fetchImpl: async (url, init) => {
-      requests.push({ url, body: typeof init.body === "string" ? init.body : undefined });
-      const index = Math.min(requests.length - 1, responses.length - 1);
-      return responses[index]!;
-    },
-  };
-}
 
 test("ai document job: translates one line into same-format TXT bytes", async () => {
   const boundary = scriptedFetch([
@@ -250,15 +179,6 @@ test("ai document job: the agent receives the validation error and corrects the 
   expect(finalOutputs.some((content) => content.includes('"ok":true'))).toBe(true);
 });
 
-function toolContents(request: CapturedRequest | undefined): string[] {
-  const body = JSON.parse(request?.body ?? "{}") as {
-    messages?: Array<{ role?: string; content?: unknown }>;
-  };
-  return (body.messages ?? [])
-    .filter((message) => message.role === "tool")
-    .map((message) => String(message.content));
-}
-
 function createJobFor(name: string, bytes: Uint8Array, responses: readonly HttpResponseLike[]) {
   const boundary = scriptedFetch(responses);
   const job = createAiDocumentAgentJob({
@@ -320,7 +240,9 @@ test("ai document job: doc_inspect returns outline, line count, bounded sample a
   if (!result.ok) return;
   expect(result.format).toBe("markdown");
 
-  const inspectContent = toolContents(requests[1]).find((content) => content.includes('"summary"'));
+  const inspectContent = toolContentsFor(requests[1]).find((content) =>
+    content.includes('"summary"'),
+  );
   expect(inspectContent).toBeDefined();
   const inspect = JSON.parse(inspectContent!) as {
     status: string;
@@ -341,7 +263,9 @@ test("ai document job: doc_inspect returns outline, line count, bounded sample a
   expect(inspect.languageSample).toContain("Getting Started");
   expect(inspect.summary).toContain(`${lines.length} lines`);
 
-  const extractContent = toolContents(requests[2]).find((content) => content.includes('"nodeId"'));
+  const extractContent = toolContentsFor(requests[2]).find((content) =>
+    content.includes('"nodeId"'),
+  );
   expect(extractContent).toBeDefined();
   const extracted = JSON.parse(extractContent!) as {
     status: string;
@@ -447,7 +371,7 @@ test("ai document job: revises a Markdown draft with exact edits and protects it
   expect(expected).toContain("{{product}}");
   expect(requests).toHaveLength(7);
 
-  const inspectContent = toolContents(requests[1]).find((content) =>
+  const inspectContent = toolContentsFor(requests[1]).find((content) =>
     content.includes('"protectedSpans"'),
   );
   expect(inspectContent).toBeDefined();
@@ -469,13 +393,13 @@ test("ai document job: revises a Markdown draft with exact edits and protects it
   );
   expect(inspect.protectedSpans.map((span) => span.text)).toContain("{{user_name}}");
 
-  const rejected = toolContents(requests[3]).find((content) =>
+  const rejected = toolContentsFor(requests[3]).find((content) =>
     content.includes("link destination"),
   );
   expect(rejected).toBeDefined();
-  const readBack = toolContents(requests[4]).find((content) => content.includes("# 初稿"));
+  const readBack = toolContentsFor(requests[4]).find((content) => content.includes("# 初稿"));
   expect(readBack).toBeDefined();
-  const edited = toolContents(requests[5]).find((content) => content.includes("lineRange"));
+  const edited = toolContentsFor(requests[5]).find((content) => content.includes("lineRange"));
   expect(edited).toBeDefined();
 });
 
@@ -512,7 +436,7 @@ test("ai document job: lists and deletes a glossary beside the draft without los
   expect(new TextDecoder().decode(result.bytes)).toBe(draft);
   expect(requests).toHaveLength(7);
 
-  const firstList = toolContents(requests[3]).at(-1);
+  const firstList = toolContentsFor(requests[3]).at(-1);
   expect(firstList).toBeDefined();
   const listed = JSON.parse(firstList!) as {
     files: Array<{ path: string; byteLength: number }>;
@@ -520,16 +444,16 @@ test("ai document job: lists and deletes a glossary beside the draft without los
   expect(listed.files.map((file) => file.path)).toEqual(["glossary.json", "out.md"]);
   expect(listed.files.every((file) => file.byteLength > 0)).toBe(true);
 
-  const deleted = toolContents(requests[4]).at(-1);
+  const deleted = toolContentsFor(requests[4]).at(-1);
   expect(deleted).toBeDefined();
   expect(JSON.parse(deleted!)).toMatchObject({ ok: true, path: "glossary.json" });
 
-  const secondList = toolContents(requests[5]).at(-1);
+  const secondList = toolContentsFor(requests[5]).at(-1);
   expect(secondList).toBeDefined();
   expect(JSON.parse(secondList!)).toMatchObject({
     files: [{ path: "out.md" }],
   });
-  const finalized = toolContents(requests[6]).at(-1);
+  const finalized = toolContentsFor(requests[6]).at(-1);
   expect(finalized).toBeDefined();
   expect(JSON.parse(finalized!)).toMatchObject({ ok: true, format: "markdown" });
 });
@@ -575,7 +499,7 @@ test("ai document job: preserves UTF-16LE BOM and CRLF on text export", async ()
   if (!result.ok) return;
   const expected = utf16leWithBom("太阳\r\n月亮\r\n");
   expect(Array.from(result.bytes)).toEqual(Array.from(expected));
-  const extractContent = toolContents(requests[1]).at(-1);
+  const extractContent = toolContentsFor(requests[1]).at(-1);
   expect(extractContent).toContain("Sun");
   expect(extractContent).toContain("Moon");
 });
@@ -651,10 +575,10 @@ test("ai document job: finishes two ranges and a review across successive tool r
   if (!result.ok) return;
   expect(new TextDecoder().decode(result.bytes)).toBe("第一行\n第二行修订");
   expect(requests).toHaveLength(8);
-  const secondExtract = toolContents(requests[3]).at(-1);
+  const secondExtract = toolContentsFor(requests[3]).at(-1);
   expect(secondExtract).toContain("Beta");
   expect(secondExtract).not.toContain("Alpha");
-  const reviewed = toolContents(requests[5]).at(-1);
+  const reviewed = toolContentsFor(requests[5]).at(-1);
   expect(reviewed).toContain("第一行\\n第二行");
 });
 
@@ -700,7 +624,7 @@ test("ai document job: caps requested extraction ranges and slice sizes", async 
   ]);
   const result = await job.start();
   expect(result.ok).toBe(false);
-  const bounded = JSON.parse(toolContents(requests[1]).at(-1)!) as {
+  const bounded = JSON.parse(toolContentsFor(requests[1]).at(-1)!) as {
     status: string;
     slices: Array<{ lineEnd: number; hasMore: boolean; text: string }>;
   };
@@ -710,7 +634,7 @@ test("ai document job: caps requested extraction ranges and slice sizes", async 
   expect(new TextEncoder().encode(bounded.slices[0]!.text).byteLength).toBeLessThanOrEqual(
     64 * 1024,
   );
-  const invalid = toolContents(requests[2]).at(-1);
+  const invalid = toolContentsFor(requests[2]).at(-1);
   expect(invalid).toContain("lineRange.start");
 });
 
@@ -767,7 +691,7 @@ test("ai document job: forwards valid progress reports and rejects invalid count
   const result = await job.start();
   expect(result.ok).toBe(true);
   expect(updates).toEqual([{ stage: "translate", unit: "section", completed: 1, total: 2 }]);
-  const rejected = toolContents(boundary.requests[2]).at(-1);
+  const rejected = toolContentsFor(boundary.requests[2]).at(-1);
   expect(rejected).toBeDefined();
   expect(rejected).toContain("Progress counts");
 });

@@ -19,6 +19,7 @@ import type { ModelFacts } from "../../modules/ai/contracts/model";
 import { resolveEffectiveCapabilities } from "../models/model-helpers";
 import { modelsStore, resolveSavedModelRequest } from "../models/store";
 import type { AiDocumentJobFailureCode, AiDocumentJobResult } from "./agent/ai-job";
+import { presetFingerprint as documentPresetFingerprint } from "./agent/recovery";
 import type { DocumentSaveResult } from "../../platform/document-files";
 import type { LanguageDetectionFailureCode } from "../language-detection/detect";
 import type {
@@ -139,6 +140,7 @@ export interface AiDocumentJobRequest {
   modelKey: string;
   maxTokens?: number | null;
   facts?: ModelFacts;
+  presetFingerprint: string;
   providerSessionId: string;
   signal: AbortSignal;
 }
@@ -729,6 +731,9 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         modelKey: resolvedModel.modelKey,
         ...(resolvedModel.maxTokens !== undefined ? { maxTokens: resolvedModel.maxTokens } : {}),
         ...(resolvedModel.facts ? { facts: resolvedModel.facts } : {}),
+        presetFingerprint: documentPresetFingerprint(preset, {
+          [primaryModelId]: resolvedModel.connection.api,
+        }),
         providerSessionId: crypto.randomUUID(),
         signal: controller.signal,
       });
