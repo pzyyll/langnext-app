@@ -15,7 +15,6 @@ import {
   inspectPickedConfigurationFile,
   pickConfigurationFile,
 } from "../../../src/features/configuration/files";
-import { openFile } from "../../../src/platform/configuration-crypto";
 import type { ConfigurationFilePorts } from "../../../src/platform/configuration-files";
 import { LANGUAGE_DETECTION_PREFERENCES_STORAGE_KEY } from "../../../src/features/language-detection/preferences";
 import {
@@ -223,7 +222,7 @@ function filePorts(file: { name: string; bytes: Uint8Array } | null): Configurat
   };
 }
 
-test("configuration files: encrypted backup preserves Google Cloud TTS without credentials", async () => {
+test("configuration files: backup preserves Google Cloud TTS without credentials", async () => {
   const preferences = {
     voiceTier: "standard",
     voiceGender: "female",
@@ -243,15 +242,14 @@ test("configuration files: encrypted backup preserves Google Cloud TTS without c
     }),
   };
   const saved: SavedFile[] = [];
-  const password = "backup password";
   await exportConfiguration({
     reader: { getItem: async (key) => storage[key] ?? null },
     registry,
     includeCredentials: false,
-    password,
     ports: savePorts("saved", saved),
   });
-  const { payload } = await inspectFile({ registry, password, ports: filePorts(saved[0]!) });
+  expect(saved[0]!.kind).toBe("json");
+  const { payload } = await inspectFile({ registry, ports: filePorts(saved[0]!) });
   expect(payload.credentials).toBeUndefined();
   expect(payload.configuration.channels.tts).toEqual([
     { id: "google-cloud", enabled: true, config: { preferences } },
@@ -300,152 +298,13 @@ test("configuration files: exports plain JSON by default and respects cancel and
     expect(text.endsWith("\n")).toBe(true);
     const parsed = JSON.parse(text) as Record<string, unknown>;
     expect(Object.keys(parsed).sort()).toEqual(["configuration", "format", "version"]);
-    expect((await decodePayload(text, "plain", registry)).ok).toBe(true);
+    expect((await decodePayload(text, registry)).ok).toBe(true);
   } finally {
     await Storage.clear();
   }
 });
 
-test("configuration files: credentials force encryption, and a password alone encrypts without secrets", async () => {
-  try {
-    const { reader } = await seed();
-    const missing = await exportConfiguration({
-      reader,
-      registry,
-      includeCredentials: true,
-      ports: savePorts("saved", []),
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(missing).toMatchObject({ code: "password_required" });
-
-    const saved: SavedFile[] = [];
-    const withKeys = await exportConfiguration({
-      reader,
-      registry,
-      includeCredentials: true,
-      password: "payload password 世界",
-      ports: savePorts("saved", saved),
-    });
-    expect(withKeys).toEqual({ format: "langnext" });
-    const file = saved[saved.length - 1]!;
-    expect(file.kind).toBe("langnext");
-    expect(file.name).toBe("langnext-configuration.langnext");
-    const sealedText = decoder.decode(file.bytes);
-    expect(sealedText).not.toContain("sk-provider-secret");
-    expect(sealedText).not.toContain("baidu-secret");
-    expect(sealedText).not.toContain("translate — 翻译");
-    const plain = await openFile("file", "payload password 世界", sealedText);
-    const decoded = await decodePayload(decoder.decode(plain), "encrypted", registry);
-    expect(decoded.ok).toBe(true);
-    if (!decoded.ok) return;
-    expect(decoded.value.credentials).toHaveLength(3);
-
-    const sealedOnly: SavedFile[] = [];
-    const withoutKeys = await exportConfiguration({
-      reader,
-      registry,
-      includeCredentials: false,
-      password: "another password",
-      ports: savePorts("saved", sealedOnly),
-    });
-    expect(withoutKeys).toEqual({ format: "langnext" });
-    const text = decoder.decode(sealedOnly[sealedOnly.length - 1]!.bytes);
-    const plaintext = await openFile("file", "another password", text);
-    const parsed = JSON.parse(decoder.decode(plaintext)) as Record<string, unknown>;
-    expect(parsed.credentials).toBeUndefined();
-  } finally {
-    await Storage.clear();
-  }
-});
-
-test("configuration files: inspect uses the extension, never writes and rejects bad passwords or tampering", async () => {
-  try {
-    const { reader } = await seed();
-    const saved: SavedFile[] = [];
-    await exportConfiguration({
-      reader,
-      registry,
-      includeCredentials: true,
-      password: "inspect password",
-      ports: savePorts("saved", saved),
-    });
-    const sealed = saved[saved.length - 1]!;
-    const jsonSaved: SavedFile[] = [];
-    await exportConfiguration({
-      reader,
-      registry,
-      includeCredentials: false,
-      ports: savePorts("saved", jsonSaved),
-    });
-    const plain = jsonSaved[jsonSaved.length - 1]!;
-
-    const originalSet = Storage.setItem;
-    Storage.setItem = async () => {
-      throw new Error("inspect must not write");
-    };
-    try {
-      const inspectedPlain = await inspectFile({
-        registry,
-        ports: filePorts({ name: plain.name, bytes: plain.bytes }),
-      });
-      expect(inspectedPlain.format).toBe("json");
-      expect(inspectedPlain.payload.credentials).toBeUndefined();
-      const inspectedSealed = await inspectFile({
-        registry,
-        password: "inspect password",
-        ports: filePorts({ name: sealed.name, bytes: sealed.bytes }),
-      });
-      expect(inspectedSealed.format).toBe("langnext");
-      expect(inspectedSealed.payload.credentials).toHaveLength(3);
-    } finally {
-      Storage.setItem = originalSet;
-    }
-
-    const wrong = await inspectFile({
-      registry,
-      password: "wrong password",
-      ports: filePorts({ name: sealed.name, bytes: sealed.bytes }),
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(wrong).toMatchObject({ code: "authentication_failed" });
-
-    const parsed = JSON.parse(decoder.decode(sealed.bytes)) as { body: string };
-    const tampered = JSON.parse(decoder.decode(sealed.bytes)) as Record<string, unknown>;
-    tampered.body = (parsed.body[0] === "A" ? "B" : "A") + parsed.body.slice(1);
-    await expect(
-      inspectFile({
-        registry,
-        password: "inspect password",
-        ports: filePorts({ name: sealed.name, bytes: encoder.encode(JSON.stringify(tampered)) }),
-      }),
-    ).rejects.toMatchObject({ code: "authentication_failed" });
-
-    await expect(
-      inspectFile({ registry, ports: filePorts({ name: plain.name, bytes: sealed.bytes }) }),
-    ).rejects.toMatchObject({ code: "unsupported_kind" });
-    await expect(
-      inspectFile({
-        registry,
-        password: "inspect password",
-        ports: filePorts({ name: sealed.name, bytes: plain.bytes }),
-      }),
-    ).rejects.toMatchObject({ code: "invalid_envelope" });
-    await expect(
-      inspectFile({ registry, ports: filePorts({ name: "notes.txt", bytes: plain.bytes }) }),
-    ).rejects.toMatchObject({ code: "unsupported" });
-    await expect(inspectFile({ registry, ports: filePorts(null) })).rejects.toMatchObject({
-      code: "cancelled",
-    });
-  } finally {
-    await Storage.clear();
-  }
-});
-
-test("configuration files: packages complete history into an encrypted backup and supports two-step inspection", async () => {
+test("configuration files: credentials and history export as plain JSON without a password", async () => {
   try {
     const { reader } = await seed();
     const actions: HistorySnapshot[] = [
@@ -468,64 +327,99 @@ test("configuration files: packages complete history into an encrypted backup an
       historyReads += 1;
       return actions;
     };
-    const missing = await exportConfiguration({
-      reader,
-      registry,
-      includeCredentials: false,
-      includeHistory: true,
-      readHistory,
-      ports: savePorts("saved", []),
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(missing).toMatchObject({ code: "password_required" });
-    expect(historyReads).toBe(0);
-
     const saved: SavedFile[] = [];
     const exported = await exportConfiguration({
       reader,
       registry,
-      includeCredentials: false,
+      includeCredentials: true,
       includeHistory: true,
-      password: "backup password",
       suggestedName: "langnext-backup",
       readHistory,
       ports: savePorts("saved", saved),
     });
-    expect(exported).toEqual({ format: "langnext" });
+    expect(exported).toEqual({ format: "json" });
     expect(historyReads).toBe(1);
     const file = saved[saved.length - 1]!;
-    expect(file.kind).toBe("langnext");
-    expect(file.name).toBe("langnext-backup.langnext");
-    const sealedText = decoder.decode(file.bytes);
-    expect(sealedText).not.toContain("private source text");
-    expect(sealedText).not.toContain("完整译文");
+    expect(file.kind).toBe("json");
+    expect(file.name).toBe("langnext-backup.json");
+    const text = decoder.decode(file.bytes);
+    expect(text).toContain("sk-provider-secret");
+    expect(text).toContain("baidu-secret");
+    expect(text).toContain("private source text");
+    expect(text).toContain("完整译文");
 
-    const plaintext = decoder.decode(await openFile("file", "backup password", sealedText));
-    const decoded = await decodePayload(plaintext, "encrypted", registry, { allowHistory: true });
+    const decoded = await decodePayload(text, registry, { allowHistory: true });
     expect(decoded.ok).toBe(true);
     if (!decoded.ok) return;
+    expect(decoded.value.credentials).toHaveLength(3);
     expect(decoded.value.history).toEqual(actions);
-    expect(decoded.value.credentials).toBeUndefined();
-    expect((await decodePayload(plaintext, "encrypted", registry)).ok).toBe(false);
+    expect((await decodePayload(text, registry)).ok).toBe(false);
 
     const source = await pickConfigurationFile(filePorts({ name: file.name, bytes: file.bytes }));
-    expect(source.encrypted).toBe(true);
-    await expect(
-      inspectPickedConfigurationFile({ source, registry, password: "wrong password" }),
-    ).rejects.toMatchObject({ code: "authentication_failed" });
-    await expect(inspectPickedConfigurationFile({ source, registry })).rejects.toMatchObject({
-      code: "password_required",
-    });
-    const inspected = await inspectPickedConfigurationFile({
-      source,
-      registry,
-      password: "backup password",
-    });
-    expect(inspected.format).toBe("langnext");
+    expect(source.name).toBe("langnext-backup.json");
+    const inspected = await inspectPickedConfigurationFile({ source, registry });
+    expect(inspected.format).toBe("json");
     expect(inspected.payload.history).toEqual(actions);
-    expect(inspected.payload.credentials).toBeUndefined();
+    expect(inspected.payload.credentials).toHaveLength(3);
+  } finally {
+    await Storage.clear();
+  }
+});
+
+test("configuration files: inspection never writes and rejects old, wrong and malformed files", async () => {
+  try {
+    const { reader } = await seed();
+    const saved: SavedFile[] = [];
+    await exportConfiguration({
+      reader,
+      registry,
+      includeCredentials: true,
+      ports: savePorts("saved", saved),
+    });
+    const plain = saved[saved.length - 1]!;
+    expect(plain.kind).toBe("json");
+
+    const originalSet = Storage.setItem;
+    Storage.setItem = async () => {
+      throw new Error("inspect must not write");
+    };
+    try {
+      const inspected = await inspectFile({
+        registry,
+        ports: filePorts({ name: plain.name, bytes: plain.bytes }),
+      });
+      expect(inspected.format).toBe("json");
+      expect(inspected.payload.credentials).toHaveLength(3);
+    } finally {
+      Storage.setItem = originalSet;
+    }
+
+    await expect(
+      inspectFile({ registry, ports: filePorts({ name: "notes.txt", bytes: plain.bytes }) }),
+    ).rejects.toMatchObject({ code: "unsupported" });
+    await expect(
+      pickConfigurationFile(filePorts({ name: "old.langnext", bytes: plain.bytes })),
+    ).rejects.toMatchObject({ code: "unsupported" });
+    await expect(
+      inspectFile({
+        registry,
+        ports: filePorts({ name: "bad.json", bytes: encoder.encode("{not json") }),
+      }),
+    ).rejects.toMatchObject({ code: "malformed" });
+    await expect(
+      inspectFile({
+        registry,
+        ports: filePorts({
+          name: "history.json",
+          bytes: encoder.encode(
+            JSON.stringify({ format: "langnext.quickHistory", version: 1, actions: [] }),
+          ),
+        }),
+      }),
+    ).rejects.toMatchObject({ code: "unsupported_kind" });
+    await expect(inspectFile({ registry, ports: filePorts(null) })).rejects.toMatchObject({
+      code: "cancelled",
+    });
   } finally {
     await Storage.clear();
   }

@@ -1,7 +1,6 @@
 //! Native dialogs and bounded no-overwrite file access for configuration transfer.
 //!
-//! Paths never leave the picker operation, and no plaintext is written to a temporary file
-//! for encrypted export: the caller supplies the final bytes (plain JSON or sealed text).
+//! Paths never leave the picker operation: the caller supplies the final JSON backup bytes.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -48,7 +47,6 @@ pub struct ConfigurationFileSaveResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SaveKind {
     Json,
-    Langnext,
     History,
 }
 
@@ -56,7 +54,6 @@ impl SaveKind {
     fn parse(value: &str) -> Option<Self> {
         match value {
             "json" => Some(Self::Json),
-            "langnext" => Some(Self::Langnext),
             "history" => Some(Self::History),
             _ => None,
         }
@@ -65,7 +62,6 @@ impl SaveKind {
     fn extension(self) -> &'static str {
         match self {
             Self::Json => ".json",
-            Self::Langnext => ".langnext",
             Self::History => ".langnext-history",
         }
     }
@@ -73,7 +69,7 @@ impl SaveKind {
     fn limit(self) -> usize {
         match self {
             Self::Json => FILE_PLAINTEXT_LIMIT,
-            Self::Langnext | Self::History => FILE_ENCODED_LIMIT,
+            Self::History => FILE_ENCODED_LIMIT,
         }
     }
 }
@@ -84,7 +80,7 @@ pub struct ConfigurationFilesNative;
 
 #[module]
 impl ConfigurationFilesNative {
-    /// Picks one configuration file (`.json` or `.langnext`) and returns bounded bytes only.
+    /// Picks one configuration file (`.json`) and returns bounded bytes only.
     pub async fn pick_configuration_file(kind: String) -> ConfigurationFileReadResult {
         if kind != "configuration" && kind != "history" {
             return failed_read();
@@ -95,8 +91,7 @@ impl ConfigurationFilesNative {
                 rfd::AsyncFileDialog::new()
                     .add_filter("Quick Translate history", &["langnext-history"])
             } else {
-                rfd::AsyncFileDialog::new()
-                    .add_filter("Langnext configuration", &["json", "langnext"])
+                rfd::AsyncFileDialog::new().add_filter("Langnext configuration", &["json"])
             };
             dialog
                 .pick_file()
@@ -130,9 +125,6 @@ impl ConfigurationFilesNative {
         let chosen = {
             let dialog = match save_kind {
                 SaveKind::Json => rfd::AsyncFileDialog::new().add_filter("JSON", &["json"]),
-                SaveKind::Langnext => {
-                    rfd::AsyncFileDialog::new().add_filter("Langnext configuration", &["langnext"])
-                }
                 SaveKind::History => rfd::AsyncFileDialog::new()
                     .add_filter("Quick Translate history", &["langnext-history"]),
             };
@@ -201,7 +193,7 @@ fn allowed_pick_name(name: &str, kind: &str) -> bool {
     if kind == "history" {
         lower.ends_with(".langnext-history")
     } else {
-        lower.ends_with(".json") || lower.ends_with(".langnext")
+        lower.ends_with(".json")
     }
 }
 
@@ -216,10 +208,10 @@ fn read_selected_configuration(path: &Path, kind: &str) -> ConfigurationFileRead
     if !allowed_pick_name(&name, kind) {
         return named_read(ConfigurationFileReadStatus::Unsupported, name);
     }
-    let limit = if name.to_ascii_lowercase().ends_with(".json") {
-        FILE_PLAINTEXT_LIMIT
-    } else {
+    let limit = if kind == "history" {
         FILE_ENCODED_LIMIT
+    } else {
+        FILE_PLAINTEXT_LIMIT
     };
     read_configuration_file(path, &name, limit)
 }
@@ -396,16 +388,16 @@ mod tests {
             ),
             ConfigurationFileSaveStatus::Saved
         );
-        let sealed_over = dir.path().join("over.langnext");
+        let history_over = dir.path().join("over.langnext-history");
         assert_eq!(
             write_new_configuration_file(
-                &sealed_over,
+                &history_over,
                 &vec![b'a'; FILE_ENCODED_LIMIT + 1],
                 FILE_ENCODED_LIMIT,
             ),
             ConfigurationFileSaveStatus::TooLarge
         );
-        assert!(!sealed_over.exists());
+        assert!(!history_over.exists());
     }
 
     #[test]
@@ -451,12 +443,12 @@ mod tests {
     #[test]
     fn save_adds_the_required_extension_when_missing() {
         assert_eq!(
-            with_required_extension(PathBuf::from("draft"), ".langnext"),
-            PathBuf::from("draft.langnext")
+            with_required_extension(PathBuf::from("draft"), ".json"),
+            PathBuf::from("draft.json")
         );
         assert_eq!(
-            with_required_extension(PathBuf::from("draft.LANGNEXT"), ".langnext"),
-            PathBuf::from("draft.LANGNEXT")
+            with_required_extension(PathBuf::from("draft.JSON"), ".json"),
+            PathBuf::from("draft.JSON")
         );
     }
 }

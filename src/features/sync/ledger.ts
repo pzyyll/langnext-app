@@ -14,13 +14,13 @@ export interface SyncKnownHead extends SyncHeadSummary {
   version: string;
 }
 
-/** One upload intent, persisted with the exact ciphertext before any remote write. */
+/** One upload intent, persisted with the exact head text before any remote write. */
 export interface SyncUploadIntent {
   id: string;
   operation: "create" | "update";
   fileId: string;
   expectedVersion: string | null;
-  /** Exact sealed sync-envelope text sent to Drive. */
+  /** Exact validated sync-head JSON text sent to Drive. */
   bytes: string;
   clock: Record<string, number>;
   digest: string;
@@ -32,10 +32,7 @@ export interface SyncLedgerState {
   account: string;
   writer: string | null;
   ownedFileId: string | null;
-  datasetSalt: string | null;
   includeCredentials: boolean;
-  /** True after the user explicitly accepted this device's dataset credential policy. */
-  policyAccepted?: boolean;
   acceptedClock: Record<string, number>;
   acceptedDigest: string | null;
   knownHeads: SyncKnownHead[];
@@ -225,7 +222,6 @@ function validateLedger(value: unknown, account: string): SyncLedgerState {
     "account",
     "writer",
     "ownedFileId",
-    "datasetSalt",
     "includeCredentials",
     "acceptedClock",
     "acceptedDigest",
@@ -236,7 +232,6 @@ function validateLedger(value: unknown, account: string): SyncLedgerState {
     "lastConfirmedAt",
   ];
   const optionalKeys: string[] = [];
-  if (Object.hasOwn(value, "policyAccepted")) optionalKeys.push("policyAccepted");
   if (Object.hasOwn(value, "acknowledgedReceiptId")) optionalKeys.push("acknowledgedReceiptId");
   if (Object.hasOwn(value, "credentialSummary")) optionalKeys.push("credentialSummary");
   if (
@@ -245,9 +240,6 @@ function validateLedger(value: unknown, account: string): SyncLedgerState {
       value.credentialSummary !== null &&
       !isCredentialSummary(value.credentialSummary))
   ) {
-    throw new SyncLedgerError("ledger_invalid");
-  }
-  if (Object.hasOwn(value, "policyAccepted") && typeof value.policyAccepted !== "boolean") {
     throw new SyncLedgerError("ledger_invalid");
   }
   if (
@@ -266,12 +258,6 @@ function validateLedger(value: unknown, account: string): SyncLedgerState {
   if (
     value.ownedFileId !== null &&
     (typeof value.ownedFileId !== "string" || value.ownedFileId.length === 0)
-  ) {
-    throw new SyncLedgerError("ledger_invalid");
-  }
-  if (
-    value.datasetSalt !== null &&
-    (typeof value.datasetSalt !== "string" || value.datasetSalt.length === 0)
   ) {
     throw new SyncLedgerError("ledger_invalid");
   }
@@ -326,9 +312,7 @@ export function emptySyncLedger(account: string): SyncLedgerState {
     account,
     writer: null,
     ownedFileId: null,
-    datasetSalt: null,
     includeCredentials: false,
-    policyAccepted: false,
     acceptedClock: {},
     acceptedDigest: null,
     knownHeads: [],

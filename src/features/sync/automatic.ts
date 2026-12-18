@@ -9,11 +9,6 @@ import { getIntegrationRegistry } from "../../framework/integrations";
 import { readConfigurationForExport } from "../configuration/credentials";
 import type { ConfigurationReader } from "../configuration/result";
 import { syncPayloadDigest } from "./head";
-import {
-  closeSession,
-  unlockSyncSession,
-  type SyncSession,
-} from "../../platform/configuration-crypto";
 import { defaultDriveAuthDeps, refreshDrive } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
 import type { SyncProvider } from "./provider";
@@ -131,12 +126,9 @@ export async function cancelPendingSyncReplacementForStartup(
 
 /**
  * Starts one app-bound scheduler only for an opted-in, active account with a local ledger,
- * remembered sync key, confirmed policy and no pending staged transfer. Startup recovery runs first.
+ * writer and no pending staged transfer. Startup recovery runs first.
  */
-export async function startAutomaticSync(
-  borrowedSession?: SyncSession,
-  options: AutomaticSyncOptions = {},
-): Promise<boolean> {
+export async function startAutomaticSync(options: AutomaticSyncOptions = {}): Promise<boolean> {
   const reader: ConfigurationReader = options.reader ?? {
     getItem: (key: string) => Storage.getItem(key),
   };
@@ -166,32 +158,11 @@ export async function startAutomaticSync(
     if (activeController === controller) activeController = null;
     return false;
   }
-  if (ledger === null || ledger.writer === null || ledger.datasetSalt === null) {
-    if (activeController === controller) activeController = null;
-    return false;
-  }
-  if (ledger.acceptedDigest === null && ledger.policyAccepted !== true) {
+  if (ledger === null || ledger.writer === null) {
     if (activeController === controller) activeController = null;
     return false;
   }
   if (ledger.pendingTransferId !== null || ledger.acknowledgedReceiptId != null) {
-    if (activeController === controller) activeController = null;
-    return false;
-  }
-  const ownsSession = borrowedSession === undefined;
-  let session: SyncSession;
-  if (borrowedSession !== undefined) {
-    session = borrowedSession;
-  } else {
-    try {
-      session = await unlockSyncSession({ salt: ledger.datasetSalt, account });
-    } catch {
-      if (activeController === controller) activeController = null;
-      return false;
-    }
-  }
-  if (cancelled()) {
-    if (ownsSession) void closeSession(session.handle).catch(() => {});
     if (activeController === controller) activeController = null;
     return false;
   }
@@ -202,12 +173,10 @@ export async function startAutomaticSync(
   try {
     await refresh(account, controller.signal);
   } catch {
-    if (ownsSession) await closeSession(session.handle).catch(() => {});
     if (activeController === controller) activeController = null;
     return false;
   }
   if (cancelled()) {
-    if (ownsSession) void closeSession(session.handle).catch(() => {});
     if (activeController === controller) activeController = null;
     return false;
   }
@@ -219,7 +188,6 @@ export async function startAutomaticSync(
     ledger.includeCredentials,
   ).catch(() => ({ ok: false as const }));
   if (cancelled()) {
-    if (ownsSession) void closeSession(session.handle).catch(() => {});
     if (activeController === controller) activeController = null;
     return false;
   }
@@ -264,18 +232,11 @@ export async function startAutomaticSync(
         try {
           const result = await runLockedAccountSync(account, async (latestLedger) => {
             if (stopped || cancelled()) return { ok: false, reason: "stopped" };
-            if (
-              latestLedger === null ||
-              latestLedger.writer === null ||
-              latestLedger.datasetSalt === null
-            ) {
+            if (latestLedger === null || latestLedger.writer === null) {
               return { ok: false, reason: "writer_missing" };
             }
             if (!(await isAutomaticSyncEnabledForAccount(reader, account))) {
               return { ok: false, reason: "disabled", ledger: latestLedger };
-            }
-            if (latestLedger.acceptedDigest === null && latestLedger.policyAccepted !== true) {
-              return { ok: false, reason: "policy_unconfirmed", ledger: latestLedger };
             }
             if (
               latestLedger.pendingTransferId !== null ||
@@ -333,7 +294,6 @@ export async function startAutomaticSync(
             const context: SyncEngineContext = {
               account,
               writer: latestLedger.writer,
-              sessionHandle: session.handle,
               provider,
               registry,
               reader,
@@ -380,7 +340,6 @@ export async function startAutomaticSync(
     stopped = true;
     controller.abort();
     stopExternalListener();
-    if (ownsSession) void closeSession(session.handle).catch(() => {});
   };
   try {
     stopQuitListener = Application.on("quit", () => {

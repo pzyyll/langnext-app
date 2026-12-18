@@ -1,5 +1,4 @@
 import type { IntegrationRegistry } from "../../framework/integrations/registry";
-import { openSync, sealSync } from "../../platform/configuration-crypto";
 import type { ConfigurationReader } from "../configuration/result";
 import type { ConfigurationV1 } from "../configuration/snapshot";
 import {
@@ -48,7 +47,6 @@ import {
 export interface SyncEngineContext {
   account: string;
   writer: string;
-  sessionHandle: string;
   provider: SyncProvider;
   registry: IntegrationRegistry;
   reader: ConfigurationReader;
@@ -156,23 +154,12 @@ async function prepareSyncUploadInner(
     payload,
   };
   const text = encodeSyncHead(head);
-  let sealed: string;
-  try {
-    sealed = await sealSync(
-      context.sessionHandle,
-      context.account,
-      fileId,
-      new TextEncoder().encode(text),
-    );
-  } catch {
-    throw new SyncEngineError("seal_failed");
-  }
   const intent: SyncUploadIntent = {
     id: crypto.randomUUID(),
     operation,
     fileId,
     expectedVersion,
-    bytes: sealed,
+    bytes: text,
     clock: { ...nextClock },
     digest,
     includeCredentials: ledger.includeCredentials,
@@ -248,15 +235,9 @@ async function recoverSyncUploadInner(
   if (remoteText === intent.bytes) {
     let head: SyncHead;
     try {
-      const plain = await openSync(
-        context.sessionHandle,
-        context.account,
-        intent.fileId,
-        remoteText,
-      );
-      head = await decodeSyncHead(new TextDecoder().decode(plain), context.registry);
+      head = await decodeSyncHead(remoteText, context.registry);
     } catch {
-      return { status: "paused", reason: "authentication_failed", ledger };
+      return { status: "paused", reason: "invalid_head", ledger };
     }
     if (
       head.writer !== context.writer ||
@@ -291,8 +272,7 @@ async function recoverSyncUploadInner(
   // Read-back differs. Only a verified unchanged predecessor permits retrying the same bytes;
   // any other successor must be reviewed instead of overwritten.
   try {
-    const plain = await openSync(context.sessionHandle, context.account, intent.fileId, remoteText);
-    const head = await decodeSyncHead(new TextDecoder().decode(plain), context.registry);
+    const head = await decodeSyncHead(remoteText, context.registry);
     const digest = syncPayloadDigest(head.payload);
     if (
       intent.expectedVersion !== null &&
@@ -312,7 +292,6 @@ export type SyncObservation =
       ok: true;
       heads: SyncHeadSummary[];
       missingKnownHead: boolean;
-      mixedSalts: boolean;
       policyChanged: boolean;
       versions: Record<string, string>;
       payloads: Record<string, SyncHead["payload"]>;
@@ -320,9 +299,9 @@ export type SyncObservation =
   | { ok: false; reason: string };
 
 /**
- * Lists all marked files, authenticates each bounded head with the unlocked session and
- * returns only validated clock/digest summaries. A missing previously known file is a flag,
- * never an empty Drive; salts and policy are checked against the ledger.
+ * Lists all marked files, validates each bounded JSON head and returns only validated
+ * clock/digest summaries. A missing previously known file is a flag, never an empty Drive;
+ * policy is checked against the ledger.
  */
 export async function observeSyncHeads(
   context: SyncEngineContext,
@@ -340,7 +319,6 @@ export async function observeSyncHeads(
   const heads: SyncHeadSummary[] = [];
   const versions: Record<string, string> = {};
   const payloads: Record<string, SyncHead["payload"]> = {};
-  let mixedSalts = false;
   let policyChanged = false;
   for (const entry of files) {
     if (seen.has(entry.id)) return { ok: false, reason: "invalid_listing" };
@@ -353,26 +331,11 @@ export async function observeSyncHeads(
     }
     if (contents.version !== entry.version) return { ok: false, reason: "version_changed" };
     const text = new TextDecoder().decode(contents.bytes);
-    let outer: unknown;
-    try {
-      outer = JSON.parse(text);
-    } catch {
-      return { ok: false, reason: "invalid_head" };
-    }
-    if (typeof outer !== "object" || outer === null || Array.isArray(outer)) {
-      return { ok: false, reason: "invalid_head" };
-    }
-    const salt = (outer as Record<string, unknown>).salt;
-    if (ledger.datasetSalt !== null && salt !== ledger.datasetSalt) {
-      mixedSalts = true;
-      continue;
-    }
     let head: SyncHead;
     try {
-      const plain = await openSync(context.sessionHandle, context.account, entry.id, text);
-      head = await decodeSyncHead(new TextDecoder().decode(plain), context.registry);
+      head = await decodeSyncHead(text, context.registry);
     } catch {
-      return { ok: false, reason: "authentication_failed" };
+      return { ok: false, reason: "invalid_head" };
     }
     if (head.includeCredentials !== ledger.includeCredentials) policyChanged = true;
     heads.push(summarizeSyncHead(entry.id, head));
@@ -383,7 +346,6 @@ export async function observeSyncHeads(
     ok: true,
     heads,
     missingKnownHead: ledger.knownHeads.some((known) => !seen.has(known.fileId)),
-    mixedSalts,
     policyChanged,
     versions,
     payloads,
@@ -485,13 +447,12 @@ export type RemoteSyncDatasetInspection =
   | { status: "empty" }
   | {
       status: "existing";
-      salt: string;
+      includeCredentials: boolean;
       firstFileId: string;
       firstVersion: string;
       firstHeadText: string;
       fileCount: number;
     }
-  | { status: "mixed_salts" }
   | { status: "invalid"; reason: string };
 
 export type SyncPublishAction =
@@ -503,7 +464,6 @@ export type SyncPublishAction =
 
 export interface SyncCredentialApproval {
   account: string;
-  datasetSalt: string | null;
   includeCredentials: boolean;
   writer: string;
   action: SyncPublishAction;
@@ -542,7 +502,7 @@ function approvalMatchesPlan(
 ): boolean {
   if (approval === undefined) return false;
   if (approval.account !== context.account) return false;
-  if (approval.datasetSalt !== ledger.datasetSalt) return false;
+
   if (approval.includeCredentials !== ledger.includeCredentials) return false;
   if (approval.writer !== context.writer) return false;
   if (approval.action !== action) return false;
@@ -713,9 +673,9 @@ async function authorizeAndPublish(input: AuthorizeAndPublishInput): Promise<Syn
     includeCredentials: nextLedger.includeCredentials,
     writer: context.writer,
     heads: afterObserved.heads,
-    completeListing: !afterObserved.mixedSalts,
+    completeListing: true,
     knownHeadMissing: afterObserved.missingKnownHead,
-    mixedSalts: afterObserved.mixedSalts,
+
     policyChanged: afterObserved.policyChanged,
   });
   if (after.kind === "stage_remote" || after.kind === "conflict") {
@@ -783,7 +743,7 @@ async function createFirstSyncCopyInner(
   if (!captured.ok) return syncPaused("capture_failed", ledger);
   const observed = await observeSyncHeads(context, ledger);
   if (!observed.ok) return syncPaused(observed.reason, ledger);
-  if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
+
   if (observed.policyChanged) return syncPaused("policy_changed", ledger);
   if (observed.heads.length > 0) {
     return syncNowInner(context, ledger);
@@ -855,7 +815,7 @@ async function resolveSyncConflictInner(
   }
   const observed = await observeSyncHeads(context, ledger);
   if (!observed.ok) return syncPaused(observed.reason, ledger);
-  if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
+
   if (observed.policyChanged) return syncPaused("policy_changed", ledger);
   if (!sameReviewSet(observed.heads, reviewed)) return syncPaused("stale_review", ledger);
   const freshDecision = evaluateDecisionForObserved(context, ledger, localDigest, observed);
@@ -935,7 +895,7 @@ async function resolveConflictWithLocalInner(
   if (freshDigest !== localDigest) return syncPaused("stale_review", ledger);
   const observed = await observeSyncHeads(context, ledger);
   if (!observed.ok) return syncPaused(observed.reason, ledger);
-  if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
+
   if (observed.policyChanged) return syncPaused("policy_changed", ledger);
   if (!sameReviewSet(observed.heads, reviewed)) return syncPaused("stale_review", ledger);
   const freshDecision = evaluateDecisionForObserved(context, ledger, freshDigest, observed);
@@ -1010,7 +970,7 @@ async function publishLocalFirstUseInner(
   const localDigest = syncPayloadDigest(local.value);
   const observed = await observeSyncHeads(context, ledger);
   if (!observed.ok) return syncPaused(observed.reason, ledger);
-  if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
+
   if (observed.policyChanged) return syncPaused("policy_changed", ledger);
   if (!sameReviewSet(observed.heads, reviewed)) return syncPaused("stale_review", ledger);
   const freshDecision = evaluateDecisionForObserved(context, ledger, localDigest, observed);
@@ -1037,12 +997,10 @@ async function publishLocalFirstUseInner(
   });
 }
 
-/**
- * Reads only the outer envelope salt and one head for password unlock. No key is derived per
- * untrusted head and no timestamp chooses a dataset: differing salts pause for recovery.
- */
+/** Validates every existing head and reports the dataset's credential policy from it. */
 export async function inspectRemoteSyncDataset(
   provider: SyncProvider,
+  registry: IntegrationRegistry,
 ): Promise<RemoteSyncDatasetInspection> {
   let files;
   try {
@@ -1051,10 +1009,10 @@ export async function inspectRemoteSyncDataset(
     return { status: "invalid", reason: "listing_failed" };
   }
   if (files.length === 0) return { status: "empty" };
-  let chosenSalt: string | null = null;
   let firstFileId = "";
   let firstVersion = "";
   let firstHeadText = "";
+  let includeCredentials: boolean | null = null;
   for (const entry of files) {
     let contents;
     try {
@@ -1062,33 +1020,29 @@ export async function inspectRemoteSyncDataset(
     } catch {
       return { status: "invalid", reason: "head_unreadable" };
     }
+    if (contents.version !== entry.version) {
+      return { status: "invalid", reason: "version_changed" };
+    }
     const text = new TextDecoder().decode(contents.bytes);
-    let outer: unknown;
+    let head: SyncHead;
     try {
-      outer = JSON.parse(text);
+      head = await decodeSyncHead(text, registry);
     } catch {
       return { status: "invalid", reason: "invalid_head" };
     }
-    const salt =
-      typeof outer === "object" && outer !== null && !Array.isArray(outer)
-        ? (outer as Record<string, unknown>).salt
-        : null;
-    if (typeof salt !== "string" || salt.length === 0) {
-      return { status: "invalid", reason: "invalid_head" };
-    }
-    if (chosenSalt === null) {
-      chosenSalt = salt;
+    if (includeCredentials === null) {
+      includeCredentials = head.includeCredentials;
       firstFileId = entry.id;
       firstVersion = contents.version;
       firstHeadText = text;
-    } else if (chosenSalt !== salt) {
-      return { status: "mixed_salts" };
+    } else if (includeCredentials !== head.includeCredentials) {
+      return { status: "invalid", reason: "policy_changed" };
     }
   }
-  if (chosenSalt === null) return { status: "invalid", reason: "invalid_head" };
+  if (includeCredentials === null) return { status: "invalid", reason: "invalid_head" };
   return {
     status: "existing",
-    salt: chosenSalt,
+    includeCredentials,
     firstFileId,
     firstVersion,
     firstHeadText,
@@ -1160,7 +1114,7 @@ async function finalizeSyncResolution(
 
   const observed = await observeSyncHeads(context, ledger);
   if (!observed.ok) return syncPaused(observed.reason, ledger);
-  if (observed.mixedSalts) return syncPaused("mixed_salts", ledger);
+
   if (observed.policyChanged) return syncPaused("policy_changed", ledger);
   if (localDigest !== chosen.payloadDigest || !sameReviewSet(observed.heads, pending.reviewed)) {
     const cleared: SyncLedgerState = {
@@ -1247,9 +1201,9 @@ async function syncNowInner(
     includeCredentials: ledger.includeCredentials,
     writer: context.writer,
     heads: observed.heads,
-    completeListing: !observed.mixedSalts,
+    completeListing: true,
     knownHeadMissing: observed.missingKnownHead,
-    mixedSalts: observed.mixedSalts,
+
     policyChanged: observed.policyChanged,
   });
   if (decision.kind === "paused") return syncPaused(decision.reason, ledger);
@@ -1449,9 +1403,9 @@ function evaluateDecisionForObserved(
     includeCredentials: ledger.includeCredentials,
     writer: context.writer,
     heads: observed.heads,
-    completeListing: !observed.mixedSalts,
+    completeListing: true,
     knownHeadMissing: observed.missingKnownHead,
-    mixedSalts: observed.mixedSalts,
+
     policyChanged: observed.policyChanged,
   });
 }
@@ -1532,7 +1486,7 @@ async function stageSyncReplacementInner(
   }
   const observed = await observeSyncHeads(context, ledger);
   if (!observed.ok) return { status: "paused", reason: observed.reason, ledger };
-  if (observed.mixedSalts) return { status: "paused", reason: "mixed_salts", ledger };
+
   if (observed.policyChanged) return { status: "paused", reason: "policy_changed", ledger };
   if (!sameReviewSet(observed.heads, reviewed)) {
     return { status: "paused", reason: "stale_review", ledger };
@@ -1546,13 +1500,7 @@ async function stageSyncReplacementInner(
   let chosenHead;
   try {
     const contents = await context.provider.readFile(chosenFileId, chosenVersion);
-    const plain = await openSync(
-      context.sessionHandle,
-      context.account,
-      chosenFileId,
-      new TextDecoder().decode(contents.bytes),
-    );
-    chosenHead = await decodeSyncHead(new TextDecoder().decode(plain), context.registry);
+    chosenHead = await decodeSyncHead(new TextDecoder().decode(contents.bytes), context.registry);
   } catch {
     return { status: "paused", reason: "stale_review", ledger };
   }

@@ -203,7 +203,7 @@ test("configuration payload: round-trips the snapshot and strict optional fields
   const text = encodePayload(value);
   expect(text.endsWith("\n")).toBe(true);
   expect(text.startsWith('{\n  "format": "langnext.config"')).toBe(true);
-  const decoded = await decodePayload(text, "plain", registry);
+  const decoded = await decodePayload(text, registry);
   expect(decoded.ok).toBe(true);
   if (!decoded.ok) return;
   expect(JSON.stringify(decoded.value.configuration)).toBe(JSON.stringify(value));
@@ -230,15 +230,15 @@ test("configuration payload: round-trips the snapshot and strict optional fields
       "m-main": "low",
       "m-fallback": "minimal",
     };
-  const accepted = await decodePayload(encodePayload(custom), "plain", registry);
+  const accepted = await decodePayload(encodePayload(custom), registry);
   expect(accepted.ok).toBe(true);
   if (accepted.ok) expect(accepted.value.configuration).toEqual(custom);
 });
 
 test("configuration payload: rejects invalid references, fields and unknown shapes", async () => {
   const value = await fixture();
-  const decode = (candidate: unknown, mode: "plain" | "encrypted" = "plain") =>
-    decodePayload(encodePayload(candidate as ConfigurationV1), mode, registry);
+  const decode = (candidate: unknown) =>
+    decodePayload(encodePayload(candidate as ConfigurationV1), registry);
 
   const unknownTemplate = clone(value);
   const preset = unknownTemplate.presets.items[0]!;
@@ -314,42 +314,57 @@ test("configuration payload: rejects invalid references, fields and unknown shap
     version: 1,
     configuration: unknownTop,
   });
-  expect(await decodePayload(unknownText, "plain", registry)).toMatchObject({
+  expect(await decodePayload(unknownText, registry)).toMatchObject({
     ok: false,
     issue: { code: "malformed" },
   });
 });
 
-test("configuration payload: enforces format, version, duplicate names, numeric bounds and plaintext credential exclusion", async () => {
+test("configuration payload: enforces format, version, duplicate names, numeric bounds and optional credentials", async () => {
   const value = await fixture();
   const text = encodePayload(value);
   const parsed = JSON.parse(text) as Record<string, unknown>;
 
   const future = JSON.stringify({ ...parsed, version: 2 });
-  expect(await decodePayload(future, "plain", registry)).toMatchObject({
+  expect(await decodePayload(future, registry)).toMatchObject({
     ok: false,
     issue: { code: "unsupported_version" },
   });
   const wrongFormat = JSON.stringify({ ...parsed, format: "langnext.quickHistory" });
-  expect(await decodePayload(wrongFormat, "plain", registry)).toMatchObject({ ok: false });
-  const plainCredentials = JSON.stringify({ ...parsed, credentials: [] });
-  expect(await decodePayload(plainCredentials, "plain", registry)).toMatchObject({
-    ok: false,
-    issue: { code: "malformed" },
+  expect(await decodePayload(wrongFormat, registry)).toMatchObject({ ok: false });
+  const withCredentials = JSON.stringify({ ...parsed, credentials: [] });
+  expect((await decodePayload(withCredentials, registry)).ok).toBe(true);
+  const withHistory = JSON.stringify({
+    ...parsed,
+    history: [
+      {
+        id: crypto.randomUUID(),
+        sourceText: "source",
+        results: [
+          {
+            position: 0,
+            presetName: "Preset",
+            sourceLanguage: "en",
+            targetLanguage: "zh",
+            text: "译文",
+          },
+        ],
+      },
+    ],
   });
-  const encryptedCredentials = JSON.stringify({ ...parsed, credentials: [] });
-  expect((await decodePayload(encryptedCredentials, "encrypted", registry)).ok).toBe(true);
+  expect((await decodePayload(withHistory, registry)).ok).toBe(false);
+  expect((await decodePayload(withHistory, registry, { allowHistory: true })).ok).toBe(true);
 
   const duplicate = text.replace('"version": 1,', '"version": 1,\n  "version": 1,');
   expect(duplicate).not.toBe(text);
-  expect(await decodePayload(duplicate, "plain", registry)).toMatchObject({
+  expect(await decodePayload(duplicate, registry)).toMatchObject({
     ok: false,
     issue: { code: "malformed" },
   });
   const unsafe = text
     .replace('"version": 1', '"version": 1.1')
     .replace('"contextLimit": null', '"contextLimit": 9007199254740993');
-  expect(await decodePayload(unsafe, "plain", registry)).toMatchObject({
+  expect(await decodePayload(unsafe, registry)).toMatchObject({
     ok: false,
     issue: { code: "malformed" },
   });
@@ -357,7 +372,7 @@ test("configuration payload: enforces format, version, duplicate names, numeric 
     '"format": "langnext.config"',
     '"__proto__": {}, "format": "langnext.config"',
   );
-  expect(await decodePayload(polluted, "plain", registry)).toMatchObject({
+  expect(await decodePayload(polluted, registry)).toMatchObject({
     ok: false,
     issue: { code: "malformed" },
   });

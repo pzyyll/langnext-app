@@ -92,13 +92,33 @@ The label carries the state; the dots are decorative and hidden from assistive t
 
 ### Settings → Backup → Cloud sync
 
-| Change                                                                     | Motion                                                                                                                            | Reduced motion                                                        |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Primary, outline, or destructive button pressed                            | Scale to 0.95 with hover/active color transition (`motion.pressScale`, 150ms ease-out).                                           | No scale (`scale-100`), color changes instantaneously (`duration-0`). |
-| Switch toggled (remember unlock, include credentials, auto-sync, consents) | Track color fades (`motion.navigationFeedback`, 150ms ease-out) while thumb slides across (`motion.switchThumb`, 150ms ease-out). | Track and thumb snap immediately (`duration-0`).                      |
-| Checking Google Drive dataset                                              | Indeterminate progress bar sweeps smoothly across track (`motion.progressIndeterminate`, 1400ms ease-in-out).                     | Indicator rests statically at the start of the track (`opacity-70`).  |
-| Inline notices and errors appear                                           | Container fades in while rising 4px (`motion.popupEnter`, 150ms ease-out).                                                        | Appears in place without opacity or vertical motion.                  |
-| Disconnect confirmation dialog opens or closes                             | Modal and scrim fade (`motion.dialogAnimation`).                                                                                  | Opens and closes instantaneously.                                     |
+| Change                                                    | Motion                                                                                                                            | Reduced motion                                                        |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Primary, outline, or destructive button pressed           | Scale to 0.95 with hover/active color transition (`motion.pressScale`, 150ms ease-out).                                           | No scale (`scale-100`), color changes instantaneously (`duration-0`). |
+| Switch toggled (include credentials, auto-sync, consents) | Track color fades (`motion.navigationFeedback`, 150ms ease-out) while thumb slides across (`motion.switchThumb`, 150ms ease-out). | Track and thumb snap immediately (`duration-0`).                      |
+| Checking Google Drive dataset                             | Indeterminate progress bar sweeps smoothly across track (`motion.progressIndeterminate`, 1400ms ease-in-out).                     | Indicator rests statically at the start of the track (`opacity-70`).  |
+| Inline notices and errors appear                          | Container fades in while rising 4px (`motion.popupEnter`, 150ms ease-out).                                                        | Appears in place without opacity or vertical motion.                  |
+| Disconnect confirmation dialog opens or closes            | Modal and scrim fade (`motion.dialogAnimation`).                                                                                  | Opens and closes instantaneously.                                     |
+
+### Settings → Backup — passwordless local backup and sync
+
+| Change                                                                                          | Motion                                                                                                                                                                                  | Reduced motion |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| Password field and unlock state removed; create or join panel changes to Ready or policy review | Same in-place content swap as section switching; the page content fade (`200ms ease-out`) runs only when the settings destination changes, so panel states swap without a new entrance. | Instant.       |
+| Export dialog summary or import preview grows when a scope option is checked                    | No entrance motion; the existing preview and warning blocks appear in place, keeping the dialog's confirm button stable.                                                                | Same.          |
+| Local export or import error appears                                                            | Existing inline text; no motion.                                                                                                                                                        | Same.          |
+| Dialog open/close and buttons keep the existing dialog animation and press scale                | Unchanged from the shared `ui` components.                                                                                                                                              | Unchanged.     |
+
+The removed password inputs, unlock submit and “remember unlock” switch add no state changes to inventory. Cloud sync's checking progress, inline notices, consent switches and dialog lines stay as listed above.
+
+### Settings → Backup — collapsible option groups
+
+| Change                                             | Motion                                                                                                                                                                               | Reduced motion                                                        |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Option group header hovered or pressed             | Header color wash and button press follow `motion.navigationFeedback` / `motion.pressScale` (150ms ease-out); geometry does not change.                                              | No scale; color changes instantaneously (`duration-0`).               |
+| Option group expanded or collapsed                 | `Collapsible` reveal springs the content height open and closed (native critically damped 180ms response); the chevron rotates 90° through `motion.disclosureIcon` (150ms ease-out). | Content opens and closes at once; the chevron snaps without rotation. |
+| Switch toggled inside a group                      | Track color fades through `motion.navigationFeedback` (150ms ease-out) and the thumb slides through `motion.switchThumb` (150ms ease-out).                                           | Track and thumb snap immediately (`duration-0`).                      |
+| Group summary label changes after a switch toggles | Text updates in place; no entrance motion; header height and alignment stay stable.                                                                                                  | Same.                                                                 |
 
 ### Update dialog — release link
 

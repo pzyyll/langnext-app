@@ -8,6 +8,7 @@ import {
   GOOGLE_DRIVE_SCOPE,
   GOOGLE_OAUTH_AUTHORIZE_URL,
   GOOGLE_OAUTH_TOKEN_URL,
+  lookupDriveAccountEmail,
   peekDriveSession,
   refreshDrive,
   type DriveAuthDeps,
@@ -84,14 +85,16 @@ test("google auth: connects with PKCE, verifies permission id and persists the r
         });
       }
       if (url === GOOGLE_DRIVE_ABOUT_URL) {
-        return response(200, { user: { permissionId: "permission-123" } });
+        return response(200, {
+          user: { permissionId: "permission-123", emailAddress: "user@example.com" },
+        });
       }
       throw new Error("unexpected");
     },
   });
   try {
     const result = await connectDrive(deps);
-    expect(result).toEqual({ account: "permission-123" });
+    expect(result).toEqual({ account: "permission-123", email: "user@example.com" });
     const url = new URL(opened);
     expect(url.origin).toBe("https://accounts.google.com");
     expect(url.pathname).toBe("/o/oauth2/v2/auth");
@@ -120,6 +123,7 @@ test("google auth: connects with PKCE, verifies permission id and persists the r
     expect(drivePkceChallenge(verifier)).toBe(url.searchParams.get("code_challenge"));
     expect(token.init.headers.authorization).toBeUndefined();
     expect(calls[1]!.url).toBe(GOOGLE_DRIVE_ABOUT_URL);
+    expect(calls[1]!.url).toContain("emailAddress");
     expect(calls[1]!.init.headers.authorization).toBe("Bearer access-1");
     expect(saved).toEqual([["permission-123", "refresh-1"]]);
   } finally {
@@ -238,6 +242,46 @@ test("google auth: simultaneous expired requests share one refresh and invalid_g
   }
 });
 
+test("google auth: looks up the display email for an existing connection without changing the account key", async () => {
+  const identityServer = (account: string, email: string | null) =>
+    baseDeps({
+      secureGet: () => "refresh-1",
+      fetchImpl: async (url) => {
+        if (url === GOOGLE_OAUTH_TOKEN_URL) {
+          return response(200, {
+            access_token: "access-lookup",
+            expires_in: 3600,
+            scope: GOOGLE_DRIVE_SCOPE,
+          });
+        }
+        if (url === GOOGLE_DRIVE_ABOUT_URL) {
+          return response(200, {
+            user: {
+              permissionId: account,
+              ...(email === null ? {} : { emailAddress: email }),
+            },
+          });
+        }
+        throw new Error("unexpected");
+      },
+    });
+
+  const found = identityServer("permission-email", "person@example.com");
+  const missing = identityServer("permission-no-email", null);
+  const mismatch = identityServer("permission-other", "other@example.com");
+  try {
+    expect(await lookupDriveAccountEmail("permission-email", found)).toBe("person@example.com");
+    expect(await lookupDriveAccountEmail("permission-no-email", missing)).toBeNull();
+    await expect(lookupDriveAccountEmail("permission-mismatch", mismatch)).rejects.toMatchObject({
+      code: "account_mismatch",
+    });
+  } finally {
+    await disconnectDrive("permission-email", { deps: found });
+    await disconnectDrive("permission-no-email", { deps: missing });
+    await disconnectDrive("permission-mismatch", { deps: mismatch });
+  }
+});
+
 test("google auth: account mismatch is rejected before touching the previous account token", async () => {
   let aboutAccount = "permission-first";
   const saved = new Map<string, string>();
@@ -251,7 +295,9 @@ test("google auth: account mismatch is rejected before touching the previous acc
     },
     fetchImpl: async (url) => {
       if (url === GOOGLE_DRIVE_ABOUT_URL)
-        return response(200, { user: { permissionId: aboutAccount } });
+        return response(200, {
+          user: { permissionId: aboutAccount, emailAddress: `${aboutAccount}@example.com` },
+        });
       return response(200, {
         access_token: "a",
         expires_in: 3600,
@@ -261,7 +307,10 @@ test("google auth: account mismatch is rejected before touching the previous acc
     },
   });
   try {
-    expect(await connectDrive(deps)).toEqual({ account: "permission-first" });
+    expect(await connectDrive(deps)).toEqual({
+      account: "permission-first",
+      email: "permission-first@example.com",
+    });
     aboutAccount = "permission-second";
     await expect(connectDrive(deps)).rejects.toMatchObject({ code: "account_mismatch" });
     expect([...saved.entries()]).toEqual([["permission-first", "r"]]);
