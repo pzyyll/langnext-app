@@ -2,7 +2,7 @@
 
 use super::{
     AiDocumentFormat, AiExtractRequest, AiExtractResult, AiExtractSlice, AiExtractStatus,
-    AiLineRange, AiSourceOpenStatus,
+    AiLineRange, AiSourceOpenStatus, AiValidateResult,
 };
 
 /// Largest number of lines one text extraction slice returns.
@@ -80,6 +80,40 @@ impl TextSource {
             status: AiExtractStatus::Ok,
             slices,
         }
+    }
+}
+
+/// Validates one candidate output file against the format it will be saved as.
+pub(crate) fn validate_output(format: AiDocumentFormat, bytes: &[u8]) -> AiValidateResult {
+    match format {
+        AiDocumentFormat::Txt => validate_txt(bytes),
+        _ => invalid_output("This output format is not supported yet."),
+    }
+}
+
+fn invalid_output(error: &str) -> AiValidateResult {
+    AiValidateResult {
+        ok: false,
+        byte_length: None,
+        error: Some(error.to_owned()),
+    }
+}
+
+fn validate_txt(bytes: &[u8]) -> AiValidateResult {
+    if bytes.is_empty() {
+        return invalid_output("The output file is empty.");
+    }
+    let text = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let Ok(value) = std::str::from_utf8(text) else {
+        return invalid_output("The output is not valid UTF-8 text.");
+    };
+    if value.trim().is_empty() {
+        return invalid_output("The output is empty.");
+    }
+    AiValidateResult {
+        ok: true,
+        byte_length: Some(bytes.len() as u64),
+        error: None,
     }
 }
 

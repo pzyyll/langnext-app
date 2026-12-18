@@ -83,6 +83,14 @@ pub struct AiExtractResult {
     pub slices: Vec<AiExtractSlice>,
 }
 
+/// Validation result for one candidate output file.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct AiValidateResult {
+    pub ok: bool,
+    pub byte_length: Option<u64>,
+    pub error: Option<String>,
+}
+
 /// Native AI document source inspection, extraction, editing and output validation.
 #[module]
 pub struct AiDocumentNative;
@@ -141,5 +149,10 @@ impl AiDocumentNative {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&handle);
+    }
+
+    /// Validates one candidate output against the requested format.
+    pub fn validate_output(format: AiDocumentFormat, bytes: Vec<u8>) -> AiValidateResult {
+        source::validate_output(format, &bytes)
     }
 }
