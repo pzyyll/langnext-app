@@ -3,7 +3,6 @@ import { t } from "nsh/i18n";
 import type { HistoryMergePreview, HistoryMergeResult, HistorySnapshot } from "langnext-native";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
-import { Checkbox } from "../../components/ui/checkbox";
 import { AppDialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
 import { Switch } from "../../components/ui/switch";
@@ -36,6 +35,7 @@ import {
   selectBackupIncludeCredentials,
   selectBackupIncludeHistory,
 } from "./backup-preferences";
+import { SettingsOptionGroup, SETTINGS_OPTION_ROW_CLASS } from "./option-group";
 import { SyncSection } from "./sync-section";
 
 const reader = { getItem: (key: string) => Storage.getItem(key) };
@@ -443,33 +443,40 @@ export function BackupSection(props: { compact: boolean }) {
   const selectedFile = () => pickedFile();
   const history = () => historyPreview();
 
+  const backupOptionSummary = () => {
+    const enabled = Number(includeCredentials()) + Number(includeHistory());
+    if (enabled === 0) return t("settings.optionGroup.allOff");
+    if (enabled === 2) return t("settings.optionGroup.allOn");
+    return t("settings.optionGroup.someOn", { on: enabled, total: 2 });
+  };
+
   return (
     <>
       <View class={props.compact ? "gap-4" : "gap-5"}>
         <Card testID="settings-backup-data-card" class={props.compact ? "gap-4 p-4" : "gap-5 p-6"}>
           <SectionHeading title={t("settings.backup.dataTitle")} />
 
-          <View class="overflow-hidden rounded-xl border border-border bg-surface-subtle">
-            <Checkbox
+          <SettingsOptionGroup
+            toggleTestID="settings-backup-options-toggle"
+            summaryTestID="settings-backup-options-summary"
+            summary={backupOptionSummary()}
+          >
+            <Switch
               testID="settings-backup-include-credentials"
-              size="md"
               label={t("settings.backup.includeCredentials")}
-              labelClass="font-medium text-card-foreground"
               checked={includeCredentials()}
               onChange={(checked) => void selectBackupIncludeCredentials(checked)}
-              class="w-full min-h-12 flex-row-reverse items-center justify-between gap-3 rounded-none px-4 py-2.5 hover:bg-accent active:bg-border"
+              class={SETTINGS_OPTION_ROW_CLASS}
             />
             <View class="h-px bg-border" />
-            <Checkbox
+            <Switch
               testID="settings-backup-include-history"
-              size="md"
               label={t("settings.backup.includeHistory")}
-              labelClass="font-medium text-card-foreground"
               checked={includeHistory()}
               onChange={(checked) => void selectBackupIncludeHistory(checked)}
-              class="w-full min-h-12 flex-row-reverse items-center justify-between gap-3 rounded-none px-4 py-2.5 hover:bg-accent active:bg-border"
+              class={SETTINGS_OPTION_ROW_CLASS}
             />
-          </View>
+          </SettingsOptionGroup>
 
           <View class="flex-row flex-wrap items-center gap-2">
             <Button

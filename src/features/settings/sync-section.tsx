@@ -57,6 +57,7 @@ import {
   SYNC_AUTO_ACCOUNT_STORAGE_KEY,
   SYNC_AUTO_STORAGE_KEY,
 } from "../sync/preferences";
+import { SettingsOptionGroup, SETTINGS_OPTION_ROW_CLASS } from "./option-group";
 
 export { SYNC_ACCOUNT_STORAGE_KEY, SYNC_AUTO_ACCOUNT_STORAGE_KEY, SYNC_AUTO_STORAGE_KEY };
 
@@ -354,7 +355,7 @@ export function SyncSection(props: { compact: boolean }) {
   const busy = signal(false);
   const error = signal("");
   const notice = signal("");
-  const includeCredentials = signal(false);
+  const includeCredentials = signal(true);
   const disconnectOpen = signal(false);
   const revoke = signal(false);
   const acceptReview = signal(false);
@@ -927,7 +928,7 @@ export function SyncSection(props: { compact: boolean }) {
       remote.set(null);
       result.set(null);
       policyConsent.set(false);
-      includeCredentials.set(false);
+      includeCredentials.set(true);
       busy.set(false);
     }
   };
@@ -1200,34 +1201,37 @@ export function SyncSection(props: { compact: boolean }) {
               body={t("settings.sync.empty")}
             />
 
-            <View class="rounded-xl border border-border bg-card">
-              <View class="gap-1.5 p-1">
-                <Switch
-                  testID="settings-sync-include-credentials"
-                  label={t("settings.sync.includeCredentials")}
-                  description={t("settings.sync.includeCredentialsDescription")}
-                  badge={
-                    <Badge
-                      pill
-                      tone="warning"
-                      icon="mdi:lock-outline"
-                      label={t("settings.sync.includeCredentialsFixedBadge")}
-                    />
-                  }
-                  checked={includeCredentials()}
-                  onChange={(checked: boolean) => includeCredentials.set(checked)}
-                  class="rounded-lg px-3 py-2.5"
-                />
-                <View class="px-3 pb-2.5">
-                  <SyncCallout
+            <SettingsOptionGroup
+              toggleTestID="settings-sync-options-toggle"
+              summaryTestID="settings-sync-options-summary"
+              summary={
+                includeCredentials()
+                  ? t("settings.optionGroup.singleOn")
+                  : t("settings.optionGroup.singleOff")
+              }
+            >
+              <Switch
+                testID="settings-sync-include-credentials"
+                label={t("settings.sync.includeCredentials")}
+                badge={
+                  <Badge
+                    pill
                     tone="warning"
                     icon="mdi:lock-outline"
-                    compact
-                    body={t("settings.sync.includeCredentialsNote")}
+                    label={t("settings.sync.includeCredentialsFixedBadge")}
                   />
-                </View>
-              </View>
-            </View>
+                }
+                checked={includeCredentials()}
+                onChange={(checked: boolean) => includeCredentials.set(checked)}
+                class={SETTINGS_OPTION_ROW_CLASS}
+              />
+              <Text
+                testID="settings-sync-include-credentials-hint"
+                class="px-3.5 pb-3 text-xs text-muted-foreground"
+              >
+                {t("settings.sync.includeCredentialsHint")}
+              </Text>
+            </SettingsOptionGroup>
 
             <SyncStatusMessages
               notice={noticeText()}

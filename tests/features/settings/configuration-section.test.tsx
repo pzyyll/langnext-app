@@ -96,13 +96,21 @@ test("settings backup: consolidates navigation, shows cloud sync, and exports a 
     await app.waitFor("id:settings-sync-card");
     expect(app.shows("id:settings-backup-export")).toBe(true);
     expect(app.shows("id:settings-backup-import")).toBe(true);
-    expect(app.shows("id:settings-backup-include-credentials")).toBe(true);
-    expect(app.shows("id:settings-backup-include-history")).toBe(true);
+    expect(app.accessibility("id:settings-backup-options-toggle")?.expanded).toBe(false);
+    expect(app.shows("id:settings-backup-include-credentials")).toBe(false);
+    expect(app.shows("id:settings-backup-include-history")).toBe(false);
     expect(app.texts()).toContain("Backup data");
     expect(app.texts()).toContain("Cloud sync");
+    expect(app.texts()).toContain("Includes");
+    expect(app.texts()).toContain("All on");
 
-    await app.press("id:settings-backup-include-credentials");
-    await app.press("id:settings-backup-include-history");
+    await app.press("id:settings-backup-options-toggle");
+    await app.waitFor("id:settings-backup-include-credentials");
+    await app.waitFor("id:settings-backup-include-history");
+    expect(app.accessibility("id:settings-backup-options-toggle")?.expanded).toBe(true);
+    expect(app.accessibility("id:settings-backup-include-credentials")?.checked).toBe("true");
+    expect(app.accessibility("id:settings-backup-include-history")?.checked).toBe("true");
+
     await app.press("id:settings-backup-export");
     await app.waitFor("id:settings-backup-export-dialog");
     const summary = app.texts().join(" ");
@@ -122,7 +130,7 @@ test("settings backup: consolidates navigation, shows cloud sync, and exports a 
   }
 });
 
-test("settings backup: remembers scope selections across page switches and relaunch", async () => {
+test("settings backup: options start collapsed and on, summarize changes, and persist scope selections across page switches and relaunch", async () => {
   const app = await open(APP_ENTRY, {
     ...viewport,
     storage: { "settings.language": "en" },
@@ -133,17 +141,39 @@ test("settings backup: remembers scope selections across page switches and relau
     await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-backup-data-card");
 
+    const toggle = "id:settings-backup-options-toggle";
     const credentials = "id:settings-backup-include-credentials";
     const history = "id:settings-backup-include-history";
-    expect(app.accessibility(credentials)?.checked).toBe("false");
-    expect(app.accessibility(history)?.checked).toBe("false");
-    await app.press(credentials);
-    await app.press(history);
+    const texts = () => app.texts().join(" ");
+    expect(app.accessibility(toggle)?.expanded).toBe(false);
+    expect(app.shows(credentials)).toBe(false);
+    expect(app.shows(history)).toBe(false);
+    expect(texts()).toContain("All on");
+
+    await app.press(toggle);
+    await app.waitFor(credentials);
+    await app.waitFor(history);
+    expect(app.accessibility(toggle)?.expanded).toBe(true);
     expect(app.accessibility(credentials)?.checked).toBe("true");
     expect(app.accessibility(history)?.checked).toBe("true");
+
+    await app.press(credentials);
+    expect(app.accessibility(credentials)?.checked).toBe("false");
+    expect(texts()).toContain("1 of 2 on");
+    await app.press(history);
+    expect(app.accessibility(history)?.checked).toBe("false");
+    expect(texts()).toContain("All off");
     await app.waitUntil(
       () =>
-        app.storage()["settings.backup.includeCredentials"] === "true" &&
+        app.storage()["settings.backup.includeCredentials"] === "false" &&
+        app.storage()["settings.backup.includeHistory"] === "false",
+    );
+
+    await app.press(history);
+    expect(texts()).toContain("1 of 2 on");
+    await app.waitUntil(
+      () =>
+        app.storage()["settings.backup.includeCredentials"] === "false" &&
         app.storage()["settings.backup.includeHistory"] === "true",
     );
 
@@ -151,7 +181,12 @@ test("settings backup: remembers scope selections across page switches and relau
     await app.waitFor("id:settings-general-card");
     await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-backup-data-card");
-    expect(app.accessibility(credentials)?.checked).toBe("true");
+    expect(app.accessibility(toggle)?.expanded).toBe(false);
+    expect(app.shows(credentials)).toBe(false);
+    expect(texts()).toContain("1 of 2 on");
+    await app.press(toggle);
+    await app.waitFor(credentials);
+    expect(app.accessibility(credentials)?.checked).toBe("false");
     expect(app.accessibility(history)?.checked).toBe("true");
 
     const reopened = await open(APP_ENTRY, {
@@ -162,7 +197,11 @@ test("settings backup: remembers scope selections across page switches and relau
     await reopened.waitFor("id:settings-page");
     await reopened.press("id:settings-nav-backup");
     await reopened.waitFor("id:settings-backup-data-card");
-    expect(reopened.accessibility(credentials)?.checked).toBe("true");
+    expect(reopened.accessibility(toggle)?.expanded).toBe(false);
+    expect(reopened.texts().join(" ")).toContain("1 of 2 on");
+    await reopened.press(toggle);
+    await reopened.waitFor(credentials);
+    expect(reopened.accessibility(credentials)?.checked).toBe("false");
     expect(reopened.accessibility(history)?.checked).toBe("true");
   } finally {
     await cleanupJournal();
@@ -202,7 +241,6 @@ test("settings backup: credential changes require separate consent and never dis
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-backup-import");
-    await app.press("id:settings-backup-include-credentials");
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
 
@@ -661,7 +699,6 @@ test("settings backup: credential previews match no-op, [] clear, explicit repla
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-backup-import");
-    await app.press("id:settings-backup-include-credentials");
 
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
@@ -798,7 +835,6 @@ test("settings backup: imports all packaged history together with a staged confi
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-backup-import");
-    await app.press("id:settings-backup-include-history");
     await app.press("id:settings-backup-import");
     await app.press("id:settings-backup-import-choose");
 

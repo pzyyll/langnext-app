@@ -531,9 +531,33 @@ test("settings sync section: create first copy with keys enabled requires owner 
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
-    await app.waitFor("id:settings-sync-include-credentials");
+    const toggle = "id:settings-sync-options-toggle";
+    const credentials = "id:settings-sync-include-credentials";
+    await app.waitFor(toggle);
+    expect(app.accessibility(toggle)?.expanded).toBe(false);
+    expect(app.shows(credentials)).toBe(false);
+    expect(app.texts()).toContain("On");
 
-    await app.press("id:settings-sync-include-credentials");
+    await app.press(toggle);
+    await app.waitFor(credentials);
+    expect(app.accessibility(toggle)?.expanded).toBe(true);
+    expect(app.accessibility(credentials)?.checked).toBe("true");
+    expect(app.texts()).toContain("Fixed after creation");
+    expect(app.texts()).toContain("Other devices must accept this setting.");
+
+    await app.press(credentials);
+    expect(app.accessibility(credentials)?.checked).toBe("false");
+    expect(app.texts()).toContain("Off");
+    await app.press(credentials);
+    expect(app.accessibility(credentials)?.checked).toBe("true");
+    expect(app.texts()).toContain("On");
+
+    await app.press(toggle);
+    await app.waitUntil(() => !app.shows(credentials));
+    expect(app.accessibility(toggle)?.expanded).toBe(false);
+    await app.press(toggle);
+    await app.waitFor(credentials);
+
     await app.press("id:settings-sync-submit-setup");
     await app.waitFor("id:settings-sync-create-first");
 
@@ -1318,16 +1342,26 @@ test("settings sync section: renders create and ready states cleanly across ligh
       await createApp.press("id:nav-settings");
       await createApp.waitFor("id:settings-page");
       await createApp.press("id:settings-nav-backup");
-      await createApp.waitFor("id:settings-sync-include-credentials");
+      const createToggle = "id:settings-sync-options-toggle";
+      const createSwitch = "id:settings-sync-include-credentials";
+      await createApp.waitFor(createToggle);
+      expect(createApp.accessibility(createToggle)?.expanded).toBe(false);
+      expect(createApp.shows(createSwitch)).toBe(false);
       expect(createApp.shows("id:settings-sync-status-badge")).toBe(true);
       expect(createApp.texts()).toContain("未创建同步数据集");
       expect(createApp.texts()).toContain("创建同步数据集");
-      expect(createApp.texts()).toContain("创建后不可更改");
+      expect(createApp.texts()).toContain("包含内容");
+      expect(createApp.texts()).toContain("已开启");
+      expect(createApp.texts()).not.toContain("创建后不可更改");
 
       cardBgByTheme[theme] = createApp.viewStyle("id:settings-sync-card")?.backgroundColor;
       noteColorByTheme[theme] = createApp.spanStyle(
         "id:settings-sync-card >> text:此账号尚无同步数据。创建同步数据集即可上传此设备的配置。",
       ).color;
+      await createApp.press(createToggle);
+      await createApp.waitFor(createSwitch);
+      expect(createApp.texts()).toContain("创建后不可更改");
+      expect(createApp.texts()).toContain("其他设备需接受此设置。");
       await createApp.scroll("id:settings-detail", 320);
 
       const createCardBox = createApp.layout("id:settings-sync-card");
@@ -1392,9 +1426,12 @@ test("settings sync section: renders create and ready states cleanly across ligh
     await compactApp.press("id:nav-settings");
     await compactApp.waitFor("id:settings-page");
     await compactApp.press("id:settings-nav-backup");
+    await compactApp.waitFor("id:settings-sync-options-toggle");
+    expect(compactApp.accessibility("id:settings-sync-options-toggle")?.expanded).toBe(false);
+    expect(compactApp.shows("id:settings-sync-include-credentials")).toBe(false);
+    await compactApp.press("id:settings-sync-options-toggle");
     await compactApp.waitFor("id:settings-sync-include-credentials");
     expect(compactApp.shows("id:settings-sync-submit-setup")).toBe(true);
-    await compactApp.scroll("id:settings-detail", 260);
     await compactApp.scroll("id:settings-detail", 260);
     const compactCardBox = compactApp.layout("id:settings-sync-card");
     expect(compactCardBox).not.toBeNull();
@@ -1481,7 +1518,6 @@ test("settings sync section: renders create and ready states cleanly across ligh
         () => readyApp.shows("id:settings-sync-now") && readyApp.enabled("id:settings-sync-now"),
       );
       expect(readyApp.texts()).toContain("已启用");
-      await readyApp.scroll("id:settings-detail", 300);
       const readyCardBox = readyApp.layout("id:settings-sync-card");
       expect(readyCardBox).not.toBeNull();
       for (const selector of [

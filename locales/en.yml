@@ -105,10 +105,17 @@ settings:
     tts: Text-to-Speech
     wordbook: Wordbook
     backup: Backup
+  optionGroup:
+    title: Includes
+    allOn: All on
+    allOff: All off
+    someOn: "%{on} of %{total} on"
+    singleOn: "On"
+    singleOff: "Off"
   backup:
     dataTitle: Backup data
-    includeCredentials: Include API keys and credentials
-    includeHistory: Include Quick Translate history
+    includeCredentials: API keys and credentials
+    includeHistory: Quick Translate history
     exportConfiguration: Export configuration
     importConfiguration: Import configuration
     pendingLocal: Configuration changes take effect on the next launch.
@@ -183,10 +190,9 @@ settings:
     revoke: Also revoke this app's Google access (other devices may need to reconnect)
     confirmDisconnect: Disconnect
     cancel: Cancel
-    includeCredentials: Include credentials in this sync dataset
+    includeCredentials: Include credentials
     includeCredentialsFixedBadge: Fixed after creation
-    includeCredentialsDescription: Sync API keys and credentials as part of the dataset.
-    includeCredentialsNote: This choice is fixed when the dataset is created. Other devices must accept it.
+    includeCredentialsHint: Other devices must accept this setting.
     footerSyncNote: Configuration is stored in Google Drive's app data.
     create: Create sync dataset
     creating: Creating…

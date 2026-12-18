@@ -1163,7 +1163,6 @@ test("final validation: tray minimize never applies prepared import, undo works 
     await app1.waitFor("id:settings-page");
     await app1.press("id:settings-nav-backup");
     await app1.waitFor("id:settings-backup-import");
-    await app1.press("id:settings-backup-include-credentials");
     await app1.press("id:settings-backup-import");
     await app1.press("id:settings-backup-import-choose");
     await app1.waitFor("id:settings-backup-import-credential-consent");

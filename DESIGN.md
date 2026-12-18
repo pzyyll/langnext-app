@@ -111,6 +111,15 @@ The label carries the state; the dots are decorative and hidden from assistive t
 
 The removed password inputs, unlock submit and “remember unlock” switch add no state changes to inventory. Cloud sync's checking progress, inline notices, consent switches and dialog lines stay as listed above.
 
+### Settings → Backup — collapsible option groups
+
+| Change                                             | Motion                                                                                                                                                                               | Reduced motion                                                        |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Option group header hovered or pressed             | Header color wash and button press follow `motion.navigationFeedback` / `motion.pressScale` (150ms ease-out); geometry does not change.                                              | No scale; color changes instantaneously (`duration-0`).               |
+| Option group expanded or collapsed                 | `Collapsible` reveal springs the content height open and closed (native critically damped 180ms response); the chevron rotates 90° through `motion.disclosureIcon` (150ms ease-out). | Content opens and closes at once; the chevron snaps without rotation. |
+| Switch toggled inside a group                      | Track color fades through `motion.navigationFeedback` (150ms ease-out) and the thumb slides through `motion.switchThumb` (150ms ease-out).                                           | Track and thumb snap immediately (`duration-0`).                      |
+| Group summary label changes after a switch toggles | Text updates in place; no entrance motion; header height and alignment stay stable.                                                                                                  | Same.                                                                 |
+
 ### Update dialog — release link
 
 | Change                                                | Motion                                                                                                                                                       | Reduced motion                                     |

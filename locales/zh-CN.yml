@@ -105,10 +105,17 @@ settings:
     tts: 语音合成
     wordbook: 生词本
     backup: 备份
+  optionGroup:
+    title: 包含内容
+    allOn: 全部开启
+    allOff: 全部关闭
+    someOn: "%{on} / %{total} 开启"
+    singleOn: 已开启
+    singleOff: 已关闭
   backup:
     dataTitle: 备份数据
-    includeCredentials: 包含 API 密钥 / 凭据
-    includeHistory: 包含快捷翻译历史
+    includeCredentials: API 密钥与凭据
+    includeHistory: 快捷翻译历史
     exportConfiguration: 导出配置
     importConfiguration: 导入配置
     pendingLocal: 配置更改将在下次启动时生效。
@@ -183,10 +190,9 @@ settings:
     revoke: 同时撤销此应用的 Google 访问权限（其他设备可能需要重新连接）
     confirmDisconnect: 断开连接
     cancel: 取消
-    includeCredentials: 在此同步数据集中包含凭据
+    includeCredentials: 包含凭据
     includeCredentialsFixedBadge: 创建后不可更改
-    includeCredentialsDescription: 将 API 密钥与凭据包含在同步数据集中。
-    includeCredentialsNote: 此选择在创建同步数据集时固定下来，其他设备必须接受。
+    includeCredentialsHint: 其他设备需接受此设置。
     footerSyncNote: 配置将保存到 Google 云端硬盘的应用数据空间。
     create: 创建同步数据集
     creating: 正在创建…

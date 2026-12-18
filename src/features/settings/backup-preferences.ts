@@ -6,8 +6,8 @@ export const BACKUP_INCLUDE_CREDENTIALS_STORAGE_KEY = "settings.backup.includeCr
 export const BACKUP_INCLUDE_HISTORY_STORAGE_KEY = "settings.backup.includeHistory";
 
 const log = createLogger("settings/backup-preferences");
-const credentialsIncluded = signal(false);
-const historyIncluded = signal(false);
+const credentialsIncluded = signal(true);
+const historyIncluded = signal(true);
 
 export const backupIncludesCredentials = () => credentialsIncluded();
 export const backupIncludesHistory = () => historyIncluded();
@@ -18,8 +18,8 @@ export async function loadBackupPreferences(): Promise<void> {
       Storage.getItem(BACKUP_INCLUDE_CREDENTIALS_STORAGE_KEY),
       Storage.getItem(BACKUP_INCLUDE_HISTORY_STORAGE_KEY),
     ]);
-    credentialsIncluded.set(credentials === "true");
-    historyIncluded.set(history === "true");
+    credentialsIncluded.set(credentials !== "false");
+    historyIncluded.set(history !== "false");
   } catch (error) {
     log.warn("Could not load backup preferences.", error);
   }
