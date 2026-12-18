@@ -7,6 +7,7 @@ import { deepLUsageStore } from "../presets/deepl-usage";
 import { presetsStore } from "../presets/store";
 import { documentHistoryStore } from "./history";
 import { createLocalTextJob } from "./local-text-job";
+import { createAiDocumentAgentJob } from "./agent/ai-job";
 import { createDocumentSession, type DocumentSessionPorts } from "./session";
 
 type DocumentChannel = NonNullable<ReturnType<DocumentSessionPorts["channel"]>>;
@@ -21,6 +22,26 @@ export function createPlatformDocumentSession(onChange?: () => void) {
       const found = getIntegrationRegistry().findCapability("document-translation", "deepl");
       return found ? (found as unknown as DocumentChannel) : null;
     },
+    createAiJob: (request) =>
+      createAiDocumentAgentJob({
+        name: request.name,
+        bytes: request.bytes,
+        sourceLanguage: request.sourceLanguage,
+        targetLanguage: request.targetLanguage,
+        providerSessionId: request.providerSessionId,
+        signal: request.signal,
+        model: {
+          providerTypeId: request.connection.providerTypeId,
+          api: request.connection.api,
+          baseUrl: request.connection.baseUrl,
+          credential: request.connection.credential,
+          modelId: request.modelKey,
+          ...(request.maxTokens != null ? { maxTokens: request.maxTokens } : {}),
+          ...((request.facts ?? request.connection.modelFacts)
+            ? { modelFacts: request.facts ?? request.connection.modelFacts }
+            : {}),
+        },
+      }),
     detectionSnapshot: () => languageDetectionPreferences.snapshot(),
     detectSourceLanguage: async (file, detectors, signal) => {
       if (detectors.length === 0) return { ok: false, code: "unconfigured" };

@@ -1,4 +1,16 @@
 import { expect, test } from "nsh/test";
+import { Storage } from "nsh";
+import { initializeAiModules } from "../../../src/app/ai-setup";
+import type { Api } from "@earendil-works/pi-ai";
+import {
+  credentialStorageKey,
+  loadModelsState,
+  MODELS_STORAGE_KEY,
+  PROVIDERS_STORAGE_KEY,
+} from "../../../src/features/models/store";
+import { makeChannel, makeModel } from "../models/__tests__/fixtures";
+import type { AiDocumentJobResult } from "../../../src/features/document-translation/agent/ai-job";
+import { createDocumentFiles } from "../../../src/platform/document-files";
 import { AUTO_LANGUAGE } from "../../../src/framework/languages";
 import type { HostServices } from "../../../src/framework/integrations";
 import type {
@@ -14,7 +26,10 @@ import {
   type DocumentSessionSavedInfo,
   type DocumentSessionFile,
   type DocumentSessionPorts,
+  type AiDocumentJobRequest,
 } from "../../../src/features/document-translation/session";
+
+initializeAiModules();
 import {
   createLocalTextJob,
   type LocalDocumentNativePort,
@@ -62,6 +77,105 @@ function textFile(name: string, bytes = TXT): DocumentSessionFile {
       ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
       : "text/plain";
   return { name, bytes, mediaType, sourcePath: `C:\\Docs\\${name}` };
+}
+
+function aiPreset(id = "ai-preset", modelIds: string[] = ["m-primary"]): TranslationPreset {
+  return {
+    id,
+    name: id,
+    enabled: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    engine: {
+      kind: "ai",
+      modelIds,
+      templates: [{ id: "t", name: "Default", systemTemplate: "S", userTemplate: "U" }],
+      defaultTemplateId: "t",
+    },
+  };
+}
+
+async function seedAiModel(options?: {
+  image?: boolean;
+  presetId?: string;
+  defaultApi?: Api;
+  modelKey?: string;
+}) {
+  await Storage.clear();
+  const channel = makeChannel({
+    id: "ch-ai",
+    presetId: options?.presetId ?? "openai",
+    defaultApi: options?.defaultApi ?? "openai-completions",
+    baseUrl: "https://ai-session-model.example.test/v1",
+  });
+  const model = makeModel({
+    id: "m-primary",
+    providerId: channel.id,
+    modelKey: options?.modelKey ?? "vision-model",
+    enabled: true,
+    capabilities: {
+      text: true,
+      image: options?.image ?? true,
+      pdf: false,
+      video: false,
+    },
+  });
+  await Storage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify([channel]));
+  await Storage.setItem(MODELS_STORAGE_KEY, JSON.stringify([model]));
+  await Storage.setItem(credentialStorageKey(channel.id), "sk-model-secret");
+  await loadModelsState();
+}
+
+function aiHarness(options?: { presets?: TranslationPreset[]; jobResult?: AiDocumentJobResult }) {
+  const presets = options?.presets ?? [aiPreset()];
+  const jobResult: AiDocumentJobResult = options?.jobResult ?? {
+    ok: true,
+    bytes: new TextEncoder().encode("太阳"),
+    format: "txt",
+    byteLength: 6,
+    targetLanguage: "zh",
+    sourceLanguage: "en",
+  };
+  const calls = {
+    reads: [] as string[],
+    jobRequests: [] as AiDocumentJobRequest[],
+    saves: [] as Array<{
+      name: string;
+      bytes: number[];
+      targetLanguage: string;
+      sourcePath: string | null;
+    }>,
+    cancels: 0,
+  };
+  const ports: DocumentSessionPorts = {
+    presets: () => presets,
+    readCredential: async (presetId) => {
+      calls.reads.push(presetId);
+      return "deepl-secret";
+    },
+    channel: () => null,
+    sleep: async () => {},
+    save: async (input) => {
+      calls.saves.push({
+        name: input.name,
+        bytes: Array.from(input.bytes),
+        targetLanguage: input.targetLanguage,
+        sourcePath: input.sourcePath,
+      });
+      return { ok: true, path: "C:\\Out\\sun.zh.txt" };
+    },
+    createAiJob: (request) => {
+      calls.jobRequests.push(request);
+      return {
+        start: async () => jobResult,
+        cancel: () => {
+          calls.cancels += 1;
+        },
+      };
+    },
+    log: { warn() {} },
+  };
+  return { ports, calls, presets };
 }
 
 function deferred<T>() {
@@ -987,5 +1101,227 @@ test("document session: preset-first routing derives native route support from t
     presetId: "account",
     route: "local",
     supportsNativeRoute: false,
+  });
+});
+
+test("document session: AI is an independent route and selecting a file does not start it", () => {
+  const h = aiHarness();
+  const session = createDocumentSession(h.ports);
+  expect(session.view()).toMatchObject({
+    presetId: "ai-preset",
+    route: "local",
+    supportsNativeRoute: false,
+    supportsAiRoute: true,
+  });
+
+  session.setRoute("ai");
+  expect(session.view().route).toBe("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("sun.txt", new TextEncoder().encode("Sun\nMoon\n")));
+  expect(session.view()).toMatchObject({
+    phase: "selected",
+    route: "ai",
+    supportsAiRoute: true,
+    fileName: "sun.txt",
+  });
+  expect(h.calls.jobRequests).toHaveLength(0);
+  expect(h.calls.reads).toEqual([]);
+});
+
+test("document session: AI start blocks a text-only primary model without a job or DeepL key", async () => {
+  await seedAiModel({ image: false });
+  const h = aiHarness();
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("sun.txt", new TextEncoder().encode("Sun\nMoon\n")));
+  await session.start();
+  expect(session.view()).toMatchObject({ phase: "failed", failure: "vision", route: "ai" });
+  expect(h.calls.jobRequests).toHaveLength(0);
+  expect(h.calls.reads).toEqual([]);
+});
+
+test("document session: AI start rejects the Gemini Interactions protocol before creating a job", async () => {
+  await seedAiModel({
+    image: true,
+    presetId: "gemini",
+    defaultApi: "gemini-interactions",
+    modelKey: "gemini-2.5-pro",
+  });
+  const h = aiHarness();
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("sun.txt", new TextEncoder().encode("Sun\nMoon\n")));
+  await session.start();
+  expect(session.view()).toMatchObject({ phase: "failed", failure: "model", route: "ai" });
+  expect(h.calls.jobRequests).toHaveLength(0);
+  expect(h.calls.reads).toEqual([]);
+});
+
+test("document session: AI start passes the resolved vision model and reaches ready", async () => {
+  await seedAiModel({ image: true });
+  const h = aiHarness();
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  const source = new TextEncoder().encode("Sun\nMoon\n");
+  session.select(textFile("sun.txt", source));
+  await session.start();
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    route: "ai",
+    resolvedTargetLanguage: "zh",
+    failure: null,
+    fileName: "sun.txt",
+  });
+  expect(h.calls.jobRequests).toHaveLength(1);
+  const request = h.calls.jobRequests[0]!;
+  expect(request.name).toBe("sun.txt");
+  expect(Array.from(request.bytes)).toEqual(Array.from(source));
+  expect(request.sourceLanguage).toBe("en");
+  expect(request.targetLanguage).toBe("zh");
+  expect(request.modelKey).toBe("vision-model");
+  expect(request.connection).toMatchObject({
+    providerTypeId: "openai",
+    api: "openai-completions",
+    credential: "sk-model-secret",
+    baseUrl: "https://ai-session-model.example.test/v1",
+  });
+  expect(request.facts?.capabilities.image).toBe(true);
+  expect(request.providerSessionId.length).toBeGreaterThan(0);
+  expect(request.signal.aborted).toBe(false);
+  expect(h.calls.reads).toEqual([]);
+  expect(h.calls.saves).toHaveLength(0);
+});
+
+test("document session: AI save uses the target suffix, writes once, and records history after success", async () => {
+  await seedAiModel({ image: true });
+  const h = aiHarness();
+  const saved: DocumentSessionSavedInfo[] = [];
+  const suggestedNames: string[] = [];
+  const writes: Array<{ path: string; bytes: number[] }> = [];
+  const files = createDocumentFiles({
+    pickFiles: async () => [],
+    readDocument: async () => ({ status: "failed" }),
+    chooseSavePath: async (suggestedName) => {
+      suggestedNames.push(suggestedName);
+      return `C:\\Out\\${suggestedName}`;
+    },
+    writeNewFile: async (path, bytes) => {
+      writes.push({ path, bytes: Array.from(bytes) });
+      return "saved";
+    },
+  });
+  h.ports.save = (input) => files.save(input);
+  h.ports.onSaved = (entry) => saved.push(entry);
+
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("sun.txt", new TextEncoder().encode("Sun\nMoon\n")));
+  await session.start();
+  expect(session.view().phase).toBe("ready");
+
+  await session.save();
+  expect(suggestedNames).toEqual(["sun.zh.txt"]);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]!.path).toBe("C:\\Out\\sun.zh.txt");
+  expect(new TextDecoder().decode(new Uint8Array(writes[0]!.bytes))).toBe("太阳");
+  expect(session.view()).toMatchObject({
+    phase: "saved",
+    savedPath: "C:\\Out\\sun.zh.txt",
+    failure: null,
+  });
+  expect(saved).toEqual([
+    {
+      fileName: "sun.txt",
+      savedPath: "C:\\Out\\sun.zh.txt",
+      sourceLanguage: "en",
+      targetLanguage: "zh",
+      billedCharacters: null,
+      fileBytes: 9,
+    },
+  ]);
+
+  await session.save();
+  expect(suggestedNames).toHaveLength(1);
+  expect(writes).toHaveLength(1);
+  expect(saved).toHaveLength(1);
+});
+
+test("document session: AI retains ready bytes after a cancelled or colliding save", async () => {
+  await seedAiModel({ image: true });
+  const h = aiHarness();
+  const saved: DocumentSessionSavedInfo[] = [];
+  const suggestedNames: string[] = [];
+  const writes: Array<{ path: string; bytes: number[] }> = [];
+  const choices: Array<string | null> = [null, "C:\\Docs\\sun.txt", "C:\\Out\\sun.zh.txt"];
+  const files = createDocumentFiles({
+    pickFiles: async () => [],
+    readDocument: async () => ({ status: "failed" }),
+    chooseSavePath: async (suggestedName) => {
+      suggestedNames.push(suggestedName);
+      return choices.shift() ?? null;
+    },
+    writeNewFile: async (path, bytes) => {
+      writes.push({ path, bytes: Array.from(bytes) });
+      return "saved";
+    },
+  });
+  h.ports.save = (input) => files.save(input);
+  h.ports.onSaved = (entry) => saved.push(entry);
+
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("sun.txt", new TextEncoder().encode("Sun\nMoon\n")));
+  await session.start();
+
+  await session.save();
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    failure: null,
+    savedPath: null,
+    resolvedTargetLanguage: "zh",
+  });
+  expect(saved).toHaveLength(0);
+  expect(writes).toHaveLength(0);
+
+  await session.save();
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    failure: "save",
+    savedPath: null,
+  });
+  expect(saved).toHaveLength(0);
+  expect(writes).toHaveLength(0);
+
+  await session.save();
+  expect(suggestedNames).toEqual(["sun.zh.txt", "sun.zh.txt", "sun.zh.txt"]);
+  expect(writes).toEqual([
+    { path: "C:\\Out\\sun.zh.txt", bytes: Array.from(new TextEncoder().encode("太阳")) },
+  ]);
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({
+    fileName: "sun.txt",
+    savedPath: "C:\\Out\\sun.zh.txt",
+    targetLanguage: "zh",
+  });
+  expect(session.view()).toMatchObject({
+    phase: "saved",
+    savedPath: "C:\\Out\\sun.zh.txt",
+    failure: null,
   });
 });
