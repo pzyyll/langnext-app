@@ -78,13 +78,13 @@ const INTEGRATION_GROUPS: readonly IntegrationGroup[] = [
         labelKey: "settings.sections.languageDetection",
         icon: "mdi:translate",
       },
+      { id: "ocr", labelKey: "settings.sections.ocr", icon: "mdi:ocr" },
+      { id: "tts", labelKey: "settings.sections.tts", icon: "mdi:tts" },
       {
         id: "dictionary",
         labelKey: "settings.sections.dictionary",
         icon: "mdi:book-open-variant-outline",
       },
-      { id: "ocr", labelKey: "settings.sections.ocr", icon: "mdi:ocr" },
-      { id: "tts", labelKey: "settings.sections.tts", icon: "mdi:tts" },
     ],
   },
 ];
