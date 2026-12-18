@@ -1192,15 +1192,6 @@ export function SyncSection(props: { compact: boolean }) {
 
         <If when={stage() === "create"}>
           <View class="gap-4">
-            <SyncCallout
-              tone="brand"
-              icon="mdi:shield-check-outline"
-              title={t("settings.sync.createTitle")}
-              titleTestID="settings-sync-setup-title"
-              bodyTestID="settings-sync-setup-note"
-              body={t("settings.sync.empty")}
-            />
-
             <SettingsOptionGroup
               toggleTestID="settings-sync-options-toggle"
               summaryTestID="settings-sync-options-summary"
@@ -1241,7 +1232,6 @@ export function SyncSection(props: { compact: boolean }) {
             />
 
             <SyncFooterBar
-              caption={t("settings.sync.footerSyncNote")}
               actions={
                 <Button
                   testID="settings-sync-submit-setup"
@@ -1641,7 +1631,6 @@ export function SyncSection(props: { compact: boolean }) {
             />
 
             <SyncFooterBar
-              caption={t("settings.sync.footerSyncNote")}
               actions={
                 <Button
                   testID="settings-sync-now"

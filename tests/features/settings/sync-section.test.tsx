@@ -1306,11 +1306,6 @@ test("settings sync section: renders create and ready states cleanly across ligh
       light: undefined,
       dark: undefined,
     };
-    const noteColorByTheme: Record<"light" | "dark", string> = {
-      light: "",
-      dark: "",
-    };
-
     for (const theme of ["light", "dark"] as const) {
       const createApp = await open(APP_ENTRY, {
         ...viewport,
@@ -1350,18 +1345,14 @@ test("settings sync section: renders create and ready states cleanly across ligh
       expect(createApp.shows("id:settings-sync-status-badge")).toBe(true);
       expect(createApp.texts()).toContain("未创建");
       expect(createApp.texts()).not.toContain("未创建同步数据集");
-      expect(createApp.texts()).toContain("尚无同步数据");
-      expect(createApp.texts()).toContain("创建后可上传此设备的配置。");
-      expect(createApp.texts()).toContain("保存在此账号的应用数据空间。");
+      expect(createApp.texts()).not.toContain("尚无同步数据");
+      expect(createApp.texts()).not.toContain("保存在此账号的应用数据空间。");
       expect(createApp.texts()).toContain("创建同步数据集");
       expect(createApp.texts()).toContain("包含内容");
       expect(createApp.texts()).toContain("已开启");
       expect(createApp.texts()).not.toContain("创建后不可更改");
 
       cardBgByTheme[theme] = createApp.viewStyle("id:settings-sync-card")?.backgroundColor;
-      noteColorByTheme[theme] = createApp.spanStyle(
-        "id:settings-sync-card >> text:创建后可上传此设备的配置。",
-      ).color;
       await createApp.press(createToggle);
       await createApp.waitFor(createSwitch);
       expect(createApp.texts()).toContain("创建后不可更改");
@@ -1373,7 +1364,6 @@ test("settings sync section: renders create and ready states cleanly across ligh
       for (const selector of [
         "id:settings-sync-status-badge",
         "id:settings-sync-disconnect",
-        "id:settings-sync-setup-note",
         "id:settings-sync-include-credentials",
         "id:settings-sync-submit-setup",
       ]) {
@@ -1394,7 +1384,6 @@ test("settings sync section: renders create and ready states cleanly across ligh
     expect(cardBgByTheme.light).toBeTruthy();
     expect(cardBgByTheme.dark).toBeTruthy();
     expect(cardBgByTheme.light).not.toBe(cardBgByTheme.dark);
-    expect(noteColorByTheme.light).not.toBe(noteColorByTheme.dark);
 
     // Compact minimum viewport with reduced motion in dark mode
     const compactApp = await open(APP_ENTRY, {

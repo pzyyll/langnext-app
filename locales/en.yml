@@ -172,7 +172,6 @@ settings:
       failed: Could not complete the backup operation. Check the file and available storage, then try again.
   sync:
     cardTitle: Cloud sync
-    createTitle: No sync data yet
     provider: Google Drive
     scopeNote: Only configuration is synced. Quick Translate history stays local.
     connected: Connected
@@ -193,7 +192,6 @@ settings:
     includeCredentials: Include credentials
     includeCredentialsFixedBadge: Fixed after creation
     includeCredentialsHint: Other devices must accept this setting.
-    footerSyncNote: Stored in this account's app data.
     create: Create sync dataset
     creating: Creating…
     status:
@@ -217,7 +215,6 @@ settings:
     acceptPolicy: Accept and continue
     checking: Checking Google Drive…
     existing: Sync data exists for this Google account. Review its credential policy to compare it.
-    empty: Once created, you can upload this device's configuration.
     invalidRemote: Sync data could not be inspected. Check the connection and try again.
     retry: Check again
     ledgerError: The local sync ledger could not be opened. It is not treated as empty.
