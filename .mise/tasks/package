@@ -24,17 +24,32 @@ current_target() {
 }
 
 args=("$@")
-has_target=false
+target=""
+has_sign=false
+expect_target=false
 for arg in "$@"; do
+  if [ "$expect_target" = true ]; then
+    target="$arg"
+    expect_target=false
+    continue
+  fi
   case "$arg" in
-    --target | --target=*) has_target=true ;;
+    --target) expect_target=true ;;
+    --target=*) target="${arg#--target=}" ;;
+    --sign | --sign=*) has_sign=true ;;
   esac
 done
 
-if [ "$has_target" = false ]; then
+if [ -z "$target" ]; then
   target="$(current_target)"
   echo "package: target $target"
   args+=(--target "$target")
+fi
+
+# NSH 0.10 signs macOS packages only with --sign. Keep the ad hoc signature
+# unless the caller names an identity.
+if [ "$target" = macos ] && [ "$has_sign" = false ]; then
+  args+=(--sign -)
 fi
 
 nsh package . "${args[@]}"
