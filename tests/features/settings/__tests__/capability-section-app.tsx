@@ -94,6 +94,10 @@ const CHANNELS = [
   testChannel("alpha", "settings.ocr.ai", true),
   testChannel("beta", "settings.ocr.baidu", true),
   testChannel("free", "settings.ocr.google-cloud", false),
+  {
+    ...testChannel("info", "settings.languageDetection.google", false),
+    detailsKey: "settings.languageDetection.googleDisclosure" as const,
+  },
 ];
 
 const registry = createIntegrationRegistry();

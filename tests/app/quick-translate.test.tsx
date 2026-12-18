@@ -4727,6 +4727,8 @@ test("capability desktop: Automatic language detection uses the saved detector a
   await app.press("id:settings-detection-add");
   await app.waitFor("id:settings-detection-option-google");
   await app.press("id:settings-detection-option-google");
+  await app.waitFor("id:settings-detection-detail-card");
+  await app.press("id:settings-detection-breadcrumb-root");
   await app.waitFor("id:settings-detection-row-google");
   await app.press("id:settings-detection-native-language");
   await app.waitFor(`role:option[${t("presets.languages.zh")}]`);

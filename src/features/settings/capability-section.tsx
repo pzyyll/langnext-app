@@ -47,6 +47,13 @@ import { CapabilitySectionAddDialog } from "./capability-section-add-dialog";
 type ErasedChannelDefinition = CapabilityChannelDefinition<unknown, unknown, unknown>;
 type CredentialState = "unknown" | "readable" | "missing";
 
+/** Configuration forms and read-only explanations both open from a channel row. */
+function hasDetailView(definition: ErasedChannelDefinition | undefined): boolean {
+  return (
+    definition !== undefined && (definition.configurable || definition.detailsKey !== undefined)
+  );
+}
+
 type SettingsCapabilityId = Exclude<CapabilityId, "document-translation">;
 
 const EMPTY_ICONS: Record<SettingsCapabilityId, IconName> = {
@@ -395,9 +402,14 @@ function CapabilityList(props: CapabilityListProps) {
               });
               const configured = () => props.collection.binding(id())?.configured === true;
               const configurable = () => props.definitions.get(id())?.configurable === true;
+              const opensDetails = () => hasDetailView(props.definitions.get(id()));
               const enabled = () => props.collection.isEnabled(id());
               const role = () => channelRole(id());
               const summary = () => channelSummary(id());
+              const openLabel = () =>
+                configurable()
+                  ? t("settings.capabilities.configureLabel", { name: nameOf() })
+                  : t("settings.capabilities.detailsLabel", { name: nameOf() });
               const rowLabel = () =>
                 t("settings.capabilities.itemLabel", {
                   name: nameOf(),
@@ -433,7 +445,7 @@ function CapabilityList(props: CapabilityListProps) {
                     }`}
                   >
                     <If
-                      when={configurable()}
+                      when={opensDetails()}
                       else={
                         <View class="min-w-0 flex-1 flex-row items-center gap-2.5 rounded-xl py-2.5 pl-3 pr-2">
                           <If when={props.definitions.get(id())}>
@@ -525,15 +537,13 @@ function CapabilityList(props: CapabilityListProps) {
                       <Icon name="delete" tone="muted-foreground" class="size-3.5" />
                     </Button>
 
-                    <If when={configurable()}>
+                    <If when={opensDetails()}>
                       <Button
                         testID={`${props.testIdPrefix}-open-${id()}`}
                         variant="ghost"
                         size="icon-sm"
-                        tooltip={t("settings.capabilities.configureLabel", { name: nameOf() })}
-                        accessibilityLabel={t("settings.capabilities.configureLabel", {
-                          name: nameOf(),
-                        })}
+                        tooltip={openLabel()}
+                        accessibilityLabel={openLabel()}
                         onPress={() => {
                           props.onClearError();
                           props.onOpenChannel(id());
@@ -615,6 +625,34 @@ interface CapabilityDetailProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Host-owned controls the pane renders after its action row. */
   footer?: () => JSX.Element;
+}
+
+/** Read-only explanation for a channel that needs no credentials or settings. */
+function CapabilityInfoDetail(props: {
+  definition: ErasedChannelDefinition;
+  testIdPrefix: string;
+  compact: boolean;
+}) {
+  const entrance = createMotion({ enter: motion.pageEnter });
+  return (
+    <View style={entrance.style} class="gap-4">
+      <Card
+        testID={`${props.testIdPrefix}-detail-card`}
+        class={props.compact ? "gap-4 p-4" : "gap-5 p-6"}
+      >
+        <View class="min-w-0 flex-row items-center gap-3">
+          <ChannelAvatar definition={props.definition} />
+          <SectionHeading title={t(props.definition.labelKey)} />
+        </View>
+        <Text
+          testID={`${props.testIdPrefix}-detail-disclosure`}
+          class="text-sm text-muted-foreground"
+        >
+          {t(props.definition.detailsKey!)}
+        </Text>
+      </Card>
+    </View>
+  );
 }
 
 export function CapabilityDetail(props: CapabilityDetailProps) {
@@ -967,7 +1005,7 @@ export function CapabilitySection(props: CapabilitySectionProps) {
   };
 
   const openAfterAdd = (id: string) => {
-    if (definitions().get(id)?.configurable === true) {
+    if (hasDetailView(definitions().get(id))) {
       props.onSelect(id);
       return;
     }
@@ -1015,11 +1053,11 @@ export function CapabilitySection(props: CapabilitySectionProps) {
     return definitions().get(id) ?? null;
   };
 
-  /** Only a configurable channel with a saved binding gets a detail pane. */
+  /** A configurable channel or one with an explanation gets a detail pane once saved. */
   const selectedDetail = () => {
     const definition = selectedDefinition();
     const id = selected();
-    if (definition === null || !definition.configurable || id === null) return null;
+    if (definition === null || !hasDetailView(definition) || id === null) return null;
     return props.collection.binding(id) === null ? null : definition;
   };
 
@@ -1086,15 +1124,26 @@ export function CapabilitySection(props: CapabilitySectionProps) {
       <If when={selectedDetail()}>
         {(definition) =>
           selected() !== null && props.collection.binding(selected()!) !== null ? (
-            <CapabilityDetail
-              channelId={selected()!}
-              definition={definition()}
-              host={props.collection}
-              testIdPrefix={props.testIdPrefix}
-              compact={props.compact}
-              hostServices={props.hostServices ?? {}}
-              onDialogOpenChange={(open) => detailDialogOpen.set(open)}
-            />
+            <If
+              when={definition().configurable}
+              else={
+                <CapabilityInfoDetail
+                  definition={definition()}
+                  testIdPrefix={props.testIdPrefix}
+                  compact={props.compact}
+                />
+              }
+            >
+              <CapabilityDetail
+                channelId={selected()!}
+                definition={definition()}
+                host={props.collection}
+                testIdPrefix={props.testIdPrefix}
+                compact={props.compact}
+                hostServices={props.hostServices ?? {}}
+                onDialogOpenChange={(open) => detailDialogOpen.set(open)}
+              />
+            </If>
           ) : null
         }
       </If>

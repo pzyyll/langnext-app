@@ -258,6 +258,8 @@ export interface CapabilityChannelDefinition<
 > extends IntegrationMeta {
   capability: CapabilityId;
   configurable: boolean;
+  /** Present on a configuration-free channel to open a read-only detail page with this copy. */
+  detailsKey?: TranslationKey;
   /** Credential-free settings can commit each config patch without a Save action. */
   settingsSave?: "automatic";
   config: ConfigSchema<C>;

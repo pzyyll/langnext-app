@@ -242,6 +242,32 @@ test("capability section: a non-configurable channel stays static in the list", 
   expect(app.shows("id:settings-test-detail-card")).toBe(false);
 });
 
+test("capability section: a non-configurable channel with details opens a read-only explanation", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [STORAGE_KEY]: record(["info"], { info: { configured: true, enabled: true } }),
+    },
+  });
+  await app.waitFor("id:settings-test-row-info");
+  expect(app.shows("id:settings-test-channel-info")).toBe(true);
+  expect(app.shows("id:settings-test-open-info")).toBe(true);
+
+  await app.press("id:settings-test-channel-info");
+  await app.waitFor("id:settings-test-detail-card");
+  expect(app.shows("id:settings-test-detail-disclosure")).toBe(true);
+  expect(app.texts()).toContain(
+    "Uses Google Web's free translation endpoint. No setup is required; the undocumented endpoint is not guaranteed to be stable.",
+  );
+  expect(app.shows("id:settings-test-save")).toBe(false);
+  expect(app.shows("id:settings-test-mode")).toBe(false);
+
+  await app.press("id:settings-test-back");
+  await app.waitFor("id:settings-test-row-info");
+  expect(app.shows("id:settings-test-detail-card")).toBe(false);
+});
+
 test("capability section: adding from the empty state opens the new channel", async () => {
   const app = await open(APP_ENTRY, {
     ...viewport,

@@ -27,6 +27,7 @@ export const googleDetectionDefinition: CapabilityChannelDefinition<
   icon: googleMark,
   iconTone: "brand",
   configurable: false,
+  detailsKey: "settings.languageDetection.googleDisclosure",
   config: googleDetectionConfig,
   credential: null,
   describe: () => t("settings.languageDetection.googleSummary"),

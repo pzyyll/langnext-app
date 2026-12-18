@@ -274,6 +274,7 @@ settings:
     saved: 渠道已保存
     configureBeforeEnable: 请先配置此渠道再启用。
     configureLabel: 配置 %{name}
+    detailsLabel: 查看 %{name} 详情
     enableLabel: 启用 %{name}
     removeLabel: 移除 %{name}
     removeTitle: 移除渠道
@@ -605,6 +606,7 @@ settings:
     ai: 多模态模型
     google: Google
     googleSummary: 免费的 Google 翻译接口
+    googleDisclosure: 使用 Google 网页版的免费翻译接口，无需配置；该接口未公开，不保证稳定性。
     "google-cloud": Google Cloud
     googleCloudSummary: 已保存 API Key
     googleCloudKeyUnreadable: 无法读取已保存的 API Key，请重新填写。

@@ -1145,7 +1145,7 @@ test("language detection: starts with the header add button, adds channels via p
   );
   expect(app.enabled("id:settings-detection-toggle-ai")).toBe(true);
 
-  // Adding the free Google channel appends and enables it without opening a detail page.
+  // Adding the free Google channel appends, enables, and opens its explanation.
   await app.press("id:settings-detection-add");
   await app.waitFor("id:settings-detection-add-dialog");
   expect(app.shows("id:settings-detection-option-ai")).toBe(false);
@@ -1153,24 +1153,38 @@ test("language detection: starts with the header add button, adds channels via p
   expect(app.shows("id:settings-detection-option-google-cloud")).toBe(true);
   await app.press("id:settings-detection-option-google");
   await app.waitUntil(() => !app.shows("id:settings-detection-add-dialog"));
-  await app.waitFor("id:settings-detection-row-google");
-  expect(app.shows("id:settings-detection-detail-card")).toBe(false);
+  await app.waitFor("id:settings-detection-detail-card");
+  expect(app.shows("id:settings-detection-breadcrumb")).toBe(true);
+  expect(app.shows("id:settings-detection-detail-title")).toBe(true);
+  expect(app.shows("id:settings-detection-detail-disclosure")).toBe(true);
+  expect(app.texts()).toContain(t("settings.languageDetection.googleDisclosure"));
+  expect(app.shows("id:settings-detection-save")).toBe(false);
+  expect(app.shows("id:settings-detection-add")).toBe(false);
+  expect(app.shows("id:settings-detection-priority-info")).toBe(false);
   expect(app.shows("id:settings-detection-channel-google")).toBe(false);
   expect(app.shows("id:settings-detection-open-google")).toBe(false);
-  expect(app.texts()).toContain("Free Google Translate endpoint");
+
+  await app.press("id:settings-detection-breadcrumb-root");
+  await app.waitFor("id:settings-detection-card");
+  expect(app.shows("id:settings-detection-detail-card")).toBe(false);
+  expect(app.shows("id:settings-detection-channel-google")).toBe(true);
+  expect(app.shows("id:settings-detection-open-google")).toBe(true);
   expect(app.shows("id:settings-detection-role-google")).toBe(true);
   expect(app.texts()).toContain("Backup");
   expect(app.texts()).toContain("Free Google Translate endpoint");
   expect(app.shows("id:settings-detection-grip-ai")).toBe(true);
   expect(app.shows("id:settings-detection-grip-google")).toBe(true);
-  // Focus lands on the static row's Remove control after the add.
+
+  // Returning from the detail focuses the Google row, so Enter reopens its explanation.
   await app.keyboard.press("enter");
-  await app.waitFor("id:settings-detection-remove-confirm");
-  expect(app.shows("id:settings-detection-row-google")).toBe(true);
-  await app.press("id:settings-detection-remove-cancel");
-  await app.waitUntil(() => !app.shows("id:settings-detection-remove-confirm"));
+  await app.waitFor("id:settings-detection-detail-card");
+  await app.press("id:settings-detection-breadcrumb-root");
+  await app.waitFor("id:settings-detection-card");
   expect(app.shows("id:settings-detection-detail-card")).toBe(false);
-  expect(app.shows("id:settings-detection-row-google")).toBe(true);
+  await app.press("id:settings-detection-open-google");
+  await app.waitFor("id:settings-detection-detail-card");
+  await app.press("id:settings-detection-breadcrumb-root");
+  await app.waitFor("id:settings-detection-card");
 
   await app.press("id:integrations-nav-models");
   await app.waitFor("id:models-section");
@@ -1228,20 +1242,26 @@ test("language detection: adds detectors directly from the empty state", async (
   expect(emptyApp.shows("id:settings-detection-model-select-0")).toBe(true);
   expect(JSON.parse(emptyApp.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).order).toEqual(["ai"]);
 
-  // The free Google endpoint enables itself and stays on the list.
+  // The free Google endpoint enables itself and opens its explanation.
   const googleApp = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
   await googleApp.press("id:nav-integrations");
   await googleApp.press("id:integrations-nav-language-detection");
   await googleApp.waitFor("id:settings-detection-empty");
   await googleApp.press("id:settings-detection-empty-channel-google");
-  await googleApp.waitFor("id:settings-detection-card");
-  expect(googleApp.shows("id:settings-detection-empty")).toBe(false);
-  expect(googleApp.shows("id:settings-detection-breadcrumb")).toBe(false);
-  expect(googleApp.texts()).toContain("Free Google Translate endpoint");
-  expect(googleApp.enabled("id:settings-detection-toggle-google")).toBe(true);
+  await googleApp.waitFor("id:settings-detection-detail-card");
+  expect(googleApp.shows("id:settings-detection-detail-disclosure")).toBe(true);
+  expect(googleApp.texts()).toContain(
+    "Uses Google Web's free translation endpoint. No setup is required; the undocumented endpoint is not guaranteed to be stable.",
+  );
+  expect(googleApp.shows("id:settings-detection-save")).toBe(false);
   expect(JSON.parse(googleApp.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).order).toEqual([
     "google",
   ]);
+  await googleApp.press("id:settings-detection-breadcrumb-root");
+  await googleApp.waitFor("id:settings-detection-card");
+  expect(googleApp.shows("id:settings-detection-empty")).toBe(false);
+  expect(googleApp.texts()).toContain("Free Google Translate endpoint");
+  expect(googleApp.enabled("id:settings-detection-toggle-google")).toBe(true);
 
   // Google Cloud opens its API key page.
   const cloudApp = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
@@ -1266,6 +1286,12 @@ test("language detection: localizes the empty state and the first-channel action
   expect(app.shows("role:button[添加 Google Cloud]")).toBe(true);
 
   await app.press("id:settings-detection-empty-channel-google");
+  await app.waitFor("id:settings-detection-detail-card");
+  expect(app.texts()).toContain(
+    "使用 Google 网页版的免费翻译接口，无需配置；该接口未公开，不保证稳定性。",
+  );
+  expect(app.shows("id:settings-detection-save")).toBe(false);
+  await app.press("id:settings-detection-breadcrumb-root");
   await app.waitFor("id:settings-detection-card");
   expect(app.texts()).toContain("免费的 Google 翻译接口");
   expect(app.enabled("id:settings-detection-toggle-google")).toBe(true);
@@ -1354,6 +1380,8 @@ test("language detection: adds Google Cloud, hides add button when full, and rem
   await reopened.waitFor("id:settings-detection-add-dialog");
   await reopened.press("id:settings-detection-option-google");
   await reopened.waitUntil(() => !reopened.shows("id:settings-detection-add-dialog"));
+  await reopened.waitFor("id:settings-detection-detail-card");
+  await reopened.press("id:settings-detection-breadcrumb-root");
   await reopened.waitFor("id:settings-detection-row-google");
   expect(reopened.shows("id:settings-detection-add")).toBe(true);
   expect(reopened.shows("id:settings-detection-card >> id:settings-detection-add")).toBe(false);
@@ -1712,6 +1740,11 @@ test("language detection: localizes detector labels and preference help in both 
   expect(app.texts()).toContain("Google Cloud");
   await app.press("id:settings-detection-option-google");
   await app.waitUntil(() => !app.shows("id:settings-detection-add-dialog"));
+  await app.waitFor("id:settings-detection-detail-card");
+  expect(app.texts()).toContain(
+    "Uses Google Web's free translation endpoint. No setup is required; the undocumented endpoint is not guaranteed to be stable.",
+  );
+  await app.press("id:settings-detection-breadcrumb-root");
   await app.waitFor("id:settings-detection-row-google");
   expect(app.texts()).toContain("Free Google Translate endpoint");
 
@@ -1731,6 +1764,13 @@ test("language detection: localizes detector labels and preference help in both 
   expect(app.texts()).toContain("语言检测");
   expect(app.texts()).toContain("添加渠道");
   expect(app.texts()).toContain("免费的 Google 翻译接口");
+  await app.press("id:settings-detection-channel-google");
+  await app.waitFor("id:settings-detection-detail-card");
+  expect(app.texts()).toContain(
+    "使用 Google 网页版的免费翻译接口，无需配置；该接口未公开，不保证稳定性。",
+  );
+  await app.press("id:settings-detection-breadcrumb-root");
+  await app.waitFor("id:settings-detection-card");
   await app.press("id:settings-detection-add");
   await app.waitFor("id:settings-detection-add-dialog");
   expect(app.texts()).toContain("多模态模型");
@@ -4223,7 +4263,7 @@ test("capability desktop: adds, saves, enables, reorders, and removes OCR channe
   );
 });
 
-test("capability desktop: free Google stays static and an unreadable key shows one alert", async () => {
+test("capability desktop: free Google opens its explanatory detail and an unreadable key shows one alert", async () => {
   const vision = await open(APP_ENTRY, {
     ...viewport,
     storage: makeSeedStorage({
@@ -4257,14 +4297,21 @@ test("capability desktop: free Google stays static and an unreadable key shows o
   await detection.press("id:settings-detection-add");
   await detection.waitFor("id:settings-detection-option-google");
   await detection.press("id:settings-detection-option-google");
+  await detection.waitFor("id:settings-detection-detail-card");
+  expect(detection.texts()).toContain(
+    "Uses Google Web's free translation endpoint. No setup is required; the undocumented endpoint is not guaranteed to be stable.",
+  );
+  expect(detection.shows("id:settings-detection-save")).toBe(false);
+  expect(detection.shows("id:settings-detection-add")).toBe(false);
+  await detection.press("id:settings-detection-breadcrumb-root");
   await detection.waitFor("id:settings-detection-row-google");
-  expect(detection.shows("id:settings-detection-channel-google")).toBe(false);
+  expect(detection.shows("id:settings-detection-channel-google")).toBe(true);
+  expect(detection.shows("id:settings-detection-open-google")).toBe(true);
   expect(detection.texts()).toContain("Free Google Translate endpoint");
   await detection.keyboard.press("enter");
-  await detection.waitFor("id:settings-detection-remove-confirm");
-  await detection.press("id:settings-detection-remove-cancel");
-  await detection.waitUntil(() => !detection.shows("id:settings-detection-remove-confirm"));
-  expect(detection.shows("id:settings-detection-row-google")).toBe(true);
+  await detection.waitFor("id:settings-detection-detail-card");
+  await detection.press("id:settings-detection-breadcrumb-root");
+  await detection.waitFor("id:settings-detection-row-google");
 });
 
 const ANKI_URL = "http://127.0.0.1:8765/api/v1";
