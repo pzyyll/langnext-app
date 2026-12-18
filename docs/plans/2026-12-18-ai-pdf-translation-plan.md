@@ -1,273 +1,278 @@
-# AI 文档解析（“AI 解析”）实施计划
+# Implementation Plan
 
-**目标：** 在文档翻译页面新增 `"ai"`（“AI 解析”）路由，支持常见多格式文档（`PDF`、`DOCX`、`XLSX`、`PPTX`、`MD`、`TXT`）输入，完全交由多模态 Agent 自主完成结构解析、翻译与高保真生成，并严格保持**输入是什么文档格式，输出就是什么文档格式**（`PDF → PDF`、`DOCX → DOCX`、`XLSX → XLSX`、`PPTX → PPTX`、`MD → MD`、`TXT → TXT`），最后由 `DocumentSession` 接管保存与历史记录。
+**Goal:** Add “AI 解析” (`ai`) to Document Translation. Let a vision agent translate PDF, DOCX, XLSX, PPTX, Markdown and TXT. Save a valid document in the **input format** and record it only after a successful save.
 
-**基线：** `c8016e97`；相关基础：[agent/run.ts](../../src/features/document-translation/agent/run.ts)、[agent/recovery.ts](../../src/features/document-translation/agent/recovery.ts)、[local_document/docx.rs](../../ext/langnext-native/src/local_document/docx.rs)、[session.ts](../../src/features/document-translation/session.ts)、[model-download.ts](../../src/services/model-download.ts)、[model_files.rs](../../ext/langnext-native/src/model_files.rs)。
+**Inputs:** The AI document plan at `71dcbf17` (original baseline `c8016e97`), [repository checks](../../AGENTS.md), [document session](../../src/features/document-translation/session.ts), [agent prototype](../../src/features/document-translation/agent/run.ts) and [recovery tests](../../tests/features/document-translation/agent/recovery.test.ts).
 
----
+**Assumptions:**
 
-## 一、目标与范围
+- An enabled AI preset makes the route available. Check its primary model at Start, not when the user opens the page. Never substitute a text-only model, another preset, Local or DeepL.
+- The workspace holds Unicode text. Validate the nonempty UTF-8 representation there. Preserve the input encoding and BOM on export, including BOM-marked UTF-16 input. This distinguishes workspace validation from file encoding.
+- Demo data can change. Keep the prototype's segment authorization and recovery tests valid. Its one-segment limit, two-turn limit and instruction not to translate do **not** apply to the new job.
 
-### 核心定位
+**Architecture:** `DocumentSession` owns the selection, progress, cancellation, save and history. A task-scoped `pi-durable` session gives the selected model a read-only source, a private SQLite workspace and only the tools valid for that format. The model chooses the work and the order; native code validates the final bytes before the session can enter `ready`.
 
-- **输入输出格式一致**：支持 `.pdf`、`.docx`、`.xlsx`、`.pptx`、`.md`、`.txt` 输入；沿用 `src/platform/document-files.ts` 现有的 `suggestedDocumentName` 规则，默认产出同扩展名译文（`<stem>.<targetLang>.<originalExt>`，例如 `Budget_2026.xlsx` → `Budget_2026.zh.xlsx`、`Q3_Report.pdf` → `Q3_Report.zh.pdf`）。
-- **与 `"local"`（本地解析）的本质区别**：
-  - `"local"` 是固定段切分流水线，仅支持 `TXT / Markdown / DOCX`，且 DOCX 明确跳过页眉、页脚、批注、脚注、域、修订和绘图文本；
-  - `"ai"` 由多模态 Agent 自主阅读上下文、表格结构、工作表、页眉页脚、公式/代码保护边界与内嵌图片，并自主组合工具完成原格式高保真输出。
-- **自主决策**：代码层不写死“文档类型 → 固定流水线”的硬规则；仅向 Agent 提供正交的感知、素材提取、排版测算、原位补丁、PDF 双路线生成与自检工具：
-  - **`.pdf` → `.pdf`**：Agent 自主决定走**路线 A（原位覆盖 / Reflow）**、**路线 B（Typst 重构重排）**，还是按页混排与双语对照，并用 `pdf_render(source: "draft")` 视觉自检；
-  - **`.docx` / `.xlsx` / `.pptx` → 原格式**：Agent 分片提取正文/表格/工作表/幻灯片/备注/图表标题与内嵌媒体，通过无损 OOXML 原位补丁回写译文（可选缩放 PPT 文本框字号、调整 Excel 列宽、替换内嵌截图译文图），保留全部原样式、公式、边框、母版与动画；
-  - **`.md` / `.txt` → 原格式**：Agent 在虚拟工作区中分段翻译并校对，自主保留代码块、链接、Frontmatter 键名、变量占位符与缩进结构，校验后输出原格式文本。
-- **兼容性策略**：处于 Demo 阶段，允许按新需求演进 [run.ts](../../src/features/document-translation/agent/run.ts) 与 agent SQLite 表结构，保留与原有 `"local"` 和 `"deepl"` 路由的独立性。
+**Tech Stack:** NSH, TypeScript/TSX, Rust, `pi-ai`, `pi-durable`, SQLite and mise. Add native dependencies only when the corresponding test requires them.
 
 ---
 
-## 二、核心架构决策
+## File map
 
-### 1. 仅支持多模态视觉模型（不做纯文本兜底）
+Paths below are relative to the repository root. In the tasks, `D/` means `src/features/document-translation/`, `A/` means `src/features/document-translation/agent/` and `N/` means `ext/langnext-native/src/`. Braces list separate files.
 
-- AI 解析强依赖视觉感知与图文理解，启动前校验当前选中 AI 预设的可用模型：
-  - `resolveEffectiveCapabilities(model).image === true`（定义见 `src/modules/ai/contracts/model.ts` 与 `src/features/models/model-helpers.ts`）；
-  - 协议不得为 `GEMINI_INTERACTIONS_API`（见 `src/modules/agent/model.ts` 对 `createAgentModel` 的约束）。
-- 不满足视觉能力时，在发起任务前给出明确的模型能力提示，不向工具层降级纯文本拟合描述。
-
-### 2. PDFium 按需下载时机（方案 A）与运行时隔离（0 MB 安装包增量）
-
-- **按需下载时机（采用方案 A）**：
-  - 切换到 `"ai"` 路由或进入页面默认处于 `"ai"` 时，仅在本地检测 PDFium 是否就绪（不自动静默联网）；
-  - 若本地缺失，在工作区卡片内展示轻量提示条（交互对齐 `src/integrations/ocr/channels/paddle.tsx`）并由用户显式点击「下载」；
-  - **精确门禁策略**：仅当待翻译文件为 **`.pdf`** 时强依赖 PDFium（PDF 缺失时禁用「开始翻译」）；翻译 `.docx` / `.xlsx` / `.pptx` / `.md` / `.txt` 时**不强制下载 PDFium**，可直接开始翻译。
-- **复用现有按需下载框架**：
-  - TS 侧复用 `createModelDownload`（`src/services/model-download.ts`），支持分片下载、进度通知、取消、重试与脱敏日志；
-  - Rust 侧复用 `model_files.rs`（`ext/langnext-native/src/model_files.rs`）的 `ModelAssetSpec`、`.part` 暂存与 SHA-256 校验逻辑。
-- **平台资产与版本目录**：
-  - 从固定版本（pinned build）的 `bblanchon/pdfium-binaries` 按 `cfg(target_os / target_arch)` 下载 `.tgz`（`win-x64`、`win-arm64`、`mac-arm64`、`mac-x64`）到 `${dataDir}/runtime/pdfium/<revision>/`；
-  - 校验 `.tgz` SHA-256 后，在 `publish_model_download` 阶段用 `flate2` + `tar` 解压动态库并做第二次 SHA-256 校验；
-  - 使用 `<revision>` 版本子目录防止 Windows 加载 `pdfium.dll` 后文件锁导致升级失败，旧版本目录在下次启动加载前清理。
-- **单线程串行 Worker**：PDFium C API 非线程安全，Rust 侧通过单个专用 worker 线程持有 `Pdfium` 实例并串行调度异步任务。
-- **macOS 签名与未来分发约束**：
-  - 当前 `package-macos.yml` 为 ad-hoc 签名：上线及升级 PDFium 版本时必须校验 `mac-arm64` 的 `libpdfium.dylib` 已含有效 ad-hoc 签名；
-  - 若未来开启 Developer ID 签名与 Apple 公证（Hardened Runtime），需在 entitlements 中配置 `com.apple.security.cs.disable-library-validation = true` 或由自有 CI 重签镜像后托管；
-  - 若未来上架 Mac App Store（MAS），MAS 禁止运行时下载动态库，该构建分支需改为随 `Frameworks/` 打包或回退 `PDFKit`。
-
-### 3. 各格式生成引擎与包体预算（安装包总增量 ~3.5 – 6 MB）
-
-- **PDF → PDF（双路线生成 + 统一合流）**：
-  - **PDFium** 专职读、几何提取与渲染（含 `source: "input"` 与 `source: "draft"` 视觉自检），不使用 PDFium 文本写入接口；
-  - **路线 A（原位覆盖）**：`lopdf` + `subsetter` + 复用已有 `cosmic-text` / `fontdb` 完成区域擦除、排版测算、CJK 子集字体（Type0 / CIDFont）嵌入与内容流叠写；
-  - **路线 B（沙箱 Typst 编译）**：静态链接 `typst` + `typst-pdf` crate，**显式禁用 `typst-assets` 默认字体包**，直读系统字体（必要时最多评估单个 ~0.8 MB 数学字体）；
-  - **统一合流（`pdf_assemble`）**：支持混合拼装 `input` 原页与来自 `pdf_overlay_page` / `pdf_compile_typst` 的 `draft` 页。
-- **Office（DOCX / XLSX / PPTX）→ 原格式（OOXML 无损原位补丁）**：
-  - 沿用并扩展 [local_document/docx.rs](../../ext/langnext-native/src/local_document/docx.rs) 已验证的 **`zip` + `roxmltree` 字节区间补丁（in-place patch）** 模式：不反序列化重建整个文档对象树，而是在原 XML 字节流上精准替换被翻译节点的文本区间与安全属性（保留 XML 编码、原样式、公式、单元格数据类型、边框、母版、图表关联与动画）；
-  - 读取 `.xlsx` 时使用纯 Rust `calamine`（~0.2 MB）或 `zip` + `roxmltree` 联合定位共享字符串表（`sharedStrings.xml`）、内联字符串、工作表名、批注与图表标题，**默认跳过并保护所有公式节点（`<f>`）**；
-  - 结合 `doc_extract_image` 与现有 `ImageTranslationNative`（可选），支持把文档内嵌的截图/图表替换为翻译后的新图片字节。
-- **MD / TXT → 原格式**：
-  - Agent 通过 `workspace_file` 读写译文稿并做局部 patch，完成后按原编码（UTF-8 / BOM）直接输出 `.md` / `.txt`。
-- **包体增量**：OOXML 无损回写几乎完全复用已有 `zip` / `roxmltree` / `pulldown-cmark`（新增仅 `calamine` ~0.2 MB），PDFium 0 MB 进包，安装包压缩后总增量控制在 **~3.5 – 6 MB**。
-
-### 4. 沙箱安全边界与持久恢复
-
-- **严禁暴露通用宿主机工具**：绝不安装 `pi-durable` 自带的 `CodingTools`（`read`、`write`、`edit`、`bash`、`powershell`）。
-- **内部句柄隔离**：所有工具仅接受任务作用域内的 `docHandle`、稳定节点 ID（`nodeId`）、分片坐标、内部 `assetId` / `draftId` 与虚拟工作区路径；宿主机路径不进入工具参数与模型上下文。
-- **长任务与恢复**：解除 `src/features/document-translation/agent/run.ts` 原型中的 `translatedCount >= 1` 与 `maxTurns: 2` 限制，按文档规模动态计算轮次上限，并将状态与草稿持久化到独立 `AgentSqliteDatabase`（沿用 `src/modules/agent/sqlite.ts` 与 `recovery.ts` 模式），支持取消与断点恢复。
-
----
-
-## 三、Native Rust 模块与依赖设计（`ext/langnext-native`）
-
-### 1. Cargo 依赖变更
-
-- **新增依赖**：
-  - `pdfium-render`（动态加载特性）
-  - `lopdf`（PDF 对象树与内容流读写、页面拆分与合并）
-  - `subsetter`（TTF/OTF/TTC 字体子集化）
-  - `tar`（配合已有 `flate2` 解压 `.tgz`）
-  - `calamine`（`.xlsx` 工作簿/单元格/公式/合并区域解析）
-  - `typst`、`typst-pdf`（禁用默认内置字体特性）
-- **复用现有依赖**：`zip`、`roxmltree`、`pulldown-cmark`、`cosmic-text`、`fontdb`、`ttf-parser`、`flate2`、`image`、`sha2`、`rusqlite`、`tokio`、`log`、`nsh-core`。
-
-### 2. 文件边界与模块划分
-
-- **文件读取边界扩展**：
-  - `ext/langnext-native/src/document_files.rs`（`document_extension`、`choose_save_path_dialog`）与 `ext/langnext-native/src/app_paths.rs` 补充 `.xlsx` 支持；
-  - `src/platform/document-files.ts` 新增 `.xlsx` MIME（`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`）；继续沿用现有 `suggestedDocumentName(name, targetLanguage)` 输出同扩展名译文。
-- **在 `ext/langnext-native/src/lib.rs` 注册两个 Native 模块**：
-
-| 模块文件 | 暴露 NSH 模块 | 职责与核心方法 |
+| Area | Create or modify | Responsibility |
 | --- | --- | --- |
-| `pdfium_runtime.rs` | `PdfiumRuntimeNative` | 声明各平台 `ModelAssetSpec`（pinned build）；提供 `runtime_supported`、`model_assets`、`model_ready`、`append_model_chunk`、`finish_model_asset`、`publish_model_download`（解压 `.tgz` + 二次 SHA-256 校验 + 清理旧版）、`clean_model_download`、`load_status`；维护单线程 PDFium worker。 |
-| `ai_document/mod.rs` | `AiDocumentNative` | `open_source(name, bytes)` -> `docHandle`、`release_source(handle)`、`inspect(handle, opts)`、`extract(handle, req)`、`extract_image(handle, req)`、`render_source_page(handle, page, dpi, crop)`、`render_pdf_bytes(bytes, page, dpi, crop)`、`measure_text_batch(requests)`、`apply_ooxml_edits(handle, edits)`、`overlay_page(handle, page, spec)`、`compile_typst(entry_path, virtual_fs, assets)`、`assemble_pdf(handle, pages, outline, meta)`、`validate_output(format, bytes)`。 |
-| `ai_document/source.rs` | 内部模块 | 统一多格式只读句柄并生成稳定 `nodeId`：`Pdf`（PDFium）、`Docx`（正文/表格/页眉页脚/批注/脚注/文本框/媒体）、`Xlsx`（`calamine` + OOXML XML 节点映射，标识公式与共享字符串引用计数）、`Pptx`（幻灯片/表格/备注/图表文本/媒体）、`Markdown`/`Txt`（UTF-8/UTF-16 行切片与 `pulldown-cmark` 大纲）。 |
-| `ai_document/ooxml_patch.rs` | 内部模块 | 面向 DOCX / XLSX / PPTX 的无损原位补丁引擎：按 `nodeId` 替换 XML 文本区间（处理 Excel `sharedStrings.xml` 按引用拆分成独立共享项或内联串以避免一改影响未选区域）、更新工作表名/图表标题、调整 Excel 列宽与 PPT 字号缩放、按 `media/*` 替换图片，并校验 ZIP 与全部改动 XML 可重新解析。 |
-| `ai_document/fonts.rs` | 内部模块 | 基于 `fontdb` 按风格与目标语言解析系统字体与 CJK fallback 链；供 `typst`、`cosmic-text` 与 `subsetter` 复用。 |
-| `ai_document/overlay.rs` | 内部模块 | 仅用于 PDF 源的路线 A：`cosmic-text` 换行测算与自适应缩字号、`lopdf` 擦除（支持边缘自动取色）与 `subsetter` CIDFont 子集写入。 |
-| `ai_document/typst_world.rs` | 内部模块 | 仅用于 PDF 源的路线 B：纯内存沙箱 `typst::World`，仅读取虚拟工作区源码与 `assets/<assetId>`，返回精准行列诊断报错。 |
+| Agent | Create `A/{ai-job,ai-tools,ai-store}.ts`. Adapt `A/{run,recovery}.ts` where shared behavior is needed. | Run the vision model, scope tools, store checkpoints and resume. Reuse `src/modules/agent/{model,session,sqlite}.ts`. |
+| Session | Modify `D/{route,session,platform,preferences,format}.ts` and `D/page.tsx`. | Select the route, resolve the model and languages, show progress, save and call `documentHistoryStore.record` in `D/history.ts`. |
+| Files and settings | Modify `src/platform/document-files.ts`, `N/{document_files,app_paths}.rs`, `locales/{en,zh-CN}.yml`. | Select, drop, label, save and reopen files. Verify `src/features/configuration/{translation,payload,storage-reconstruction}.ts` through their existing preference codec; change only a failing owner. |
+| Native bridge | Modify `N/lib.rs`. Create `N/ai_document/{mod,source}.rs`. | Register `AiDocumentNative`; own handles, inspection, extraction and output validation. Use generated NSH bindings, not hand-written declarations. |
+| Office and PDF | Create `N/ai_document/{ooxml_patch,fonts,overlay,typst_world}.rs`. | Patch Office parts, select fonts, overlay PDF regions and compile in memory. Keep page assembly behind `AiDocumentNative`. |
+| Runtime | Create `N/pdfium_runtime.rs` and `src/platform/pdfium-native.ts`. Modify `N/lib.rs`. | Register `PdfiumRuntimeNative`. Reuse `N/model_files.rs` and `src/services/model-download.ts` for explicit downloads. |
+| Dependencies | Modify `ext/langnext-native/Cargo.toml` and regenerate `ext/langnext-native/Cargo.lock` as needed. | Verify stable crate versions, feature flags and the PDFium ABI before each addition. Do not upgrade unrelated crates. |
 
----
+**Tests to create:** `ext/langnext-native/tests/{ai_document,pdfium_runtime}.rs`, `tests/features/document-translation/agent/{ai-job,ai-recovery}.test.ts` and `tests/platform/pdfium-native.test.ts`. Put small, known-good inputs under `ext/langnext-native/tests/fixtures/ai-document/`. Add each fixture with its first test, not as a separate infrastructure phase.
 
-## 四、Agent Tools 清单与契约设计
+**Tests to extend:** `ext/langnext-native/tests/document_files.rs`, `tests/platform/document-files.test.ts`, `tests/features/document-translation/{session.test.ts,page.test.tsx}` and `tests/features/configuration/storage-reconstruction.test.ts`. Keep the existing Local, DeepL, privacy, history, preference and agent suites as regression checks.
 
-所有工具通过 `defineTool()` 注册到任务级 `Registry`，均支持 `context.abortSignal` 取消。
+## Seams
 
-### 1. 感知与提取层
+Confirm these boundaries with the implementer and user before writing tests. The new names below are proposed interfaces, not APIs already in the tree.
 
-| Tool | 入参（核心字段） | 出参（模型可见内容 + 结构化详情） | 适用格式 |
-| --- | --- | --- | --- |
-| **`doc_inspect`** | `includeOutline?: boolean` | `{ format, languageSample, outline?, summary }`（PDF 页数/尺寸/密度；DOCX 节/段落/页眉页脚/表格/图片数；XLSX 工作表列表/行列数/合并格/图片数；PPTX 幻灯片数；MD/TXT 行数与标题大纲）。 | 全部 |
-| **`doc_extract`** | 按格式分片查询（`page`、`sheet + rowRange + colRange`、`part + blockRange`、`lineRange`） | 返回带稳定 **`nodeId`** 的结构化切片与 `hasMore` 游标：PDF 含 `bbox`/字号/颜色与 `imageId`；DOCX 含所在部件（正文/页眉/页脚/批注）与段落/表格；XLSX 含单元格坐标、值、是否含公式 (`hasFormula`)、合并信息；PPTX 含文本框尺寸/字号与备注；MD/TXT 含行号片段。 | 全部 |
-| **`doc_extract_image`** | `target: { kind: "pdf_crop", page, cropBbox, dpi? } \| { kind: "source_image", imageId }` | `{ assetId, width, height, mimeType }`，并可选附带缩略图给多模态模型查看图片内容（判断是否含需要翻译的文字）。 | PDF / DOCX / XLSX / PPTX |
-| **`pdf_render`** | `source: "input" \| "draft"`、`draftId?: string`、`page: number`、`dpi?: number`、`cropBbox?: BBox` | `ImageContent`（PNG/JPEG base64）+ 宽高元数据。 | **仅 PDF**（源 PDF 感知 + 译文 PDF 视觉自检） |
-| **`ocr_region`** *(可选辅助)* | `target: { kind: "pdf_page", page, cropBbox?, dpi? } \| { kind: "asset", assetId }` | `[{ id, text, bbox }]`。复用 `PaddleOcrNative` / OCR 渠道，用于扫描 PDF 擦除定位或识别 Office 内嵌图片文字。 | PDF / 内嵌图片 |
+| Boundary | What the test observes | What it does not prove |
+| --- | --- | --- |
+| **Native document** — `AiDocumentNative` | Fragments, identifiers, diagnostics and independently reopened output bytes | Which tools a model will select |
+| **Agent job** — new `createAiDocumentAgentJob(ports)` with `start`, `cancel` and `resume` | Tools and results visible to the model, progress, final bytes, errors and recovery after reopen | Live model quality or UI state |
+| **Session** — `createDocumentSession` | `setRoute`, `select`, `start`, `view`, `save`, cancellation and saved history | Native dialogs or on-screen labels |
+| **File I/O** — `createDocumentFiles` or `DocumentFilesNative` | Picker filters, accepted drops, read results and proposed save names | Document fidelity |
+| **Configuration** — `readConfiguration` through payload and storage reconstruction | The route after export, import and reload | Whether the selected model is usable |
+| **Runtime** — `PdfiumRuntimeNative` or new `createPdfiumRuntime()` | Verified availability, loading, transfer progress, cancellation and retry | Signed package behavior on a different host |
+| **Page** — `DocumentTranslationPage` in the app | Controls, messages and state after a user action | Whether a saved file is structurally valid |
 
-### 2. 排版测算与虚拟工作区
+## How to run each task
 
-| Tool | 入参（核心字段） | 出参 | 说明 |
-| --- | --- | --- | --- |
-| **`measure_text`** | `items: [{ id, text, maxWidth, maxHeight?, fontStyle, fontSize, lineHeight?, minFontSize? }]` | `[{ id, fits, usedWidth, usedHeight, lineCount, suggestedFontSize, overflowRatio }]` | 批量 `cosmic-text` 测算，用于 PDF 路线 A 字号适配、PPTX 文本框溢出缩字号估算及 Excel 列宽调整评估。 |
-| **`workspace_file`** | `op: "list" \| "read" \| "write" \| "edit" \| "delete"`、`path?: string`、`content?: string`、`edits?: [{ oldText, newText }]` | 目录清单 / 文件片段 / 修改确认与行号 | 操作 SQLite 虚拟工作区：存放术语表 `glossary.json`、PDF 路线 B 的 `.typ` 源码，以及 **MD / TXT 的译文成品与局部修校稿**。 |
+1. Work in ID order. Each checkbox is **one test at one boundary**, not a list of tests to write in advance. Each test group supplies its boundary, files and exact command for both runs. Red describes an expected failure, not an observed test result.
+2. **Red:** Add only that test. Run the command under the heading. Confirm that the named test ran and failed for the stated reason. For a new API, add only enough of its signature to reach the assertion. A build error, missing fixture, zero matches or an unavailable runtime is not a red test.
+3. **Green:** Make the smallest change that produces the stated result. Run **the identical command**. Require the new test and earlier cases in that target to pass. If the behavior already works, record the passing coverage; do not break it to manufacture a failure.
+4. Record the failing observation and passing result before ticking the box. Review duplication and naming only after green. Re-run the affected checks after a review change. Commit only the completed change locally.
 
-### 3. 原格式写入与生成层
+Use real native modules and real storage. For short agent runs use `openAgentSession` with its default `MemoryStorage`; for recovery use `openAgentStorage` with a temporary database. Use the tool-call stream format in [run.test.ts](../../tests/features/document-translation/agent/run.test.ts). Inject responses only at the external HTTP boundary via `fetchImpl`. Check the source fragment in the provider request independently of the scripted translation. Do not replace the job, parser, tools or database. Inspect public results, not SQL rows, private functions or internal call order. Use fixed expected text, original ZIP parts or known page marks, not output generated by the code under test.
 
-| Tool | 适用输入格式 | 入参（核心字段） | 出参 | 说明 |
-| --- | --- | --- | --- | --- |
-| **`doc_apply_edits`** | `docx` / `xlsx` / `pptx` | `baseDraftId?: string`（支持增量连续批次编辑）、`textEdits: [{ nodeId, translatedText, fontScale?: number }]`、`sheetRenames?: [{ sheetId, name }]`、`colWidths?: [{ sheetId, col, width }]`、`imageReplacements?: [{ imageId, assetId }]` | `{ draftId, appliedCount, skippedFormulaCount, warnings: [...] }` | **Office 无损回写**：按 `nodeId` 批量原地更新译文与排版微调，产出同格式 `draftId`（`.docx` / `.xlsx` / `.pptx`），自动保护公式并返回 XML/截断警告。 |
-| **`pdf_overlay_page`** | `pdf` | `page`、`redactions`、`placements`、`images?`、`mode?: "replace" \| "bilingual"` | `{ draftId, pageCount: 1, warnings: [...] }` | **PDF 路线 A**：原位擦除与叠写，产出单页或双语页 PDF 草稿。 |
-| **`pdf_compile_typst`** | `pdf` | `entryPath?: string` | `{ draftId, pageCount, warnings }` 或行列报错 | **PDF 路线 B**：编译虚拟工作区 Typst 源码为 PDF 草稿。 |
-| **`pdf_assemble`** | `pdf` | `pages: [{ source: "input" \| "draft", draftId?, page }]`、`outline?` | `{ draftId, pageCount, warnings: [...] }` | **PDF 合流**：按页拼装 `input` 原页与 `draft` 页，去重嵌入子集字体。 |
+## Tasks
 
-### 4. 交付与协作层
+### 1. Read one TXT fragment
 
-| Tool | 入参（核心字段） | 出参 | 说明 |
-| --- | --- | --- | --- |
-| **`doc_finalize`** | `source: { kind: "draft", draftId: string } \| { kind: "workspace_file", path: string }`、`detectedSourceLanguage?: string`、`summary?: string` | `{ ok: true, format, byteLength }` 或校验失败错误 | 按输入格式执行严格校验（PDF 对象树/字体、OOXML ZIP+XML 合法性、MD/TXT 非空 UTF-8），确认输出与输入格式一致后提交给 `DocumentSession`。 |
-| **`report_progress`** | `stage: "inspect" \| "translate" \| "compose" \| "verify"`、`unit: "page" | "sheet" | "slide" | "section"`、`completed: number`、`total: number` | `{ ok: true }` | 同步真实进度给前端 UI。 |
-| **`delegate_subtask`** *(二期长文档增强)* | `scope`、`instructions`、`glossaryRef?` | 子任务结果摘要与产出的 `draftId` / 工作区路径 | 基于 `pi-durable` 子 `Conversation` 并发/分批处理超大工作簿或长文档。 |
+**Native document** · `N/lib.rs`, `N/ai_document/{mod,source}.rs` · Red and green: `mise run test-native -- --test ai_document`
 
----
+- [ ] **T01 — Read the requested line.** **Red:** Open `sun.txt` with the bytes for `Sun\nMoon\n`. Request line 1. The first slice includes `Moon` or lacks `hasMore: true` and a stable `nodeId`. **Green:** Register `open_source(name, bytes)` and `extract(handle, { lineRange })` for UTF-8 TXT. Return a read-only `docHandle`, line numbers and a continuation. Keep the ID stable when reading the same range again.
+- [ ] **T02 — Close the source.** **Red:** Reading with the old handle after `release_source` still returns text. **Green:** Invalidate that handle and reject later use without exposing a host path.
 
-## 五、SQLite 持久化表结构（`AgentSqliteDatabase`）
+### 2. Produce the first same-format translation
 
-沿用 `src/modules/agent/sqlite.ts` 与 `src/features/document-translation/agent/recovery.ts` 的隔离原则：使用独立 Agent 数据库（与翻译历史数据库分离），由 `SqliteStorage` 管理 `pi-durable` 会话并在同库新增任务状态表：
+**Agent job** · `A/{ai-job,ai-tools,ai-store,run}.ts`, `N/ai_document/mod.rs` · Red and green: `mise run test -- tests/features/document-translation/agent/ai-job.test.ts`
 
-1. **`agent_ai_document_tasks`**
-   - `task_id TEXT PRIMARY KEY`（由源文件 SHA-256 + 源格式 + 语言/预设/模型配置指纹生成）
-   - `source_fingerprint TEXT NOT NULL`、`source_name TEXT NOT NULL`、`source_format TEXT NOT NULL`
-   - `source_language TEXT NOT NULL`、`target_language TEXT NOT NULL`
-   - `preset_fingerprint TEXT NOT NULL`、`model_fingerprint TEXT NOT NULL`、`provider_session_id TEXT NOT NULL`
-   - `status TEXT NOT NULL`（`running` | `completed` | `cancelled` | `failed`）
-   - `final_output_ref TEXT`、`detected_source_language TEXT`
-   - `created_at INTEGER NOT NULL`、`updated_at INTEGER NOT NULL`
-2. **`agent_ai_workspace_files`**
-   - `task_id TEXT NOT NULL`、`path TEXT NOT NULL`、`content TEXT NOT NULL`、`updated_at INTEGER NOT NULL`
-   - `PRIMARY KEY (task_id, path)`
-3. **`agent_ai_assets`**
-   - `task_id TEXT NOT NULL`、`asset_id TEXT NOT NULL`、`mime_type TEXT NOT NULL`、`width INTEGER NOT NULL`、`height INTEGER NOT NULL`、`bytes BLOB NOT NULL`、`created_at INTEGER NOT NULL`
-   - `PRIMARY KEY (task_id, asset_id)`
-4. **`agent_ai_drafts`**
-   - `task_id TEXT NOT NULL`、`draft_id TEXT NOT NULL`、`kind TEXT NOT NULL`（`ooxml_patch` | `pdf_overlay` | `pdf_typst` | `pdf_assembled` | `text_file`）、`extension TEXT NOT NULL`、`mime_type TEXT NOT NULL`、`meta_json TEXT NOT NULL`、`bytes BLOB NOT NULL`、`created_at INTEGER NOT NULL`
-   - `PRIMARY KEY (task_id, draft_id)`
+- [ ] **T03 — Translate one line.** **Red:** Start `sun.txt` with `Sun` and explicit `en → zh`. The provider fixture requests `doc_extract`, writes `太阳` to `out.txt` with `workspace_file`, then calls `doc_finalize`. The prototype cannot return those UTF-8 bytes as TXT. **Green:** Bind the handle to the job, use `createAgentModel` and `openAgentSession`, and register only these operations with `defineTool` in a task `Registry` for the `Harness`. Permit enough turns for this exchange. Validate the workspace file and return the bytes, format and resolved target. Close the session and release the source on every exit.
+- [ ] **T04 — Require an actual result.** **Red:** A provider reply of `done` without a successful finalization appears to complete the job. **Green:** Return `empty-response` with no bytes. Only a successful `doc_finalize` may publish an output reference.
+- [ ] **T05 — Refuse an invalid final file.** **Red:** Finalizing a whitespace-only `out.txt` yields a deliverable. **Green:** Reject empty text in `validate_output`. Send the validation error to the agent, keep the previous draft and allow correction within the turn budget.
 
----
+### 3. Start and save the TXT job from the session
 
-## 六、前端路由、下载引导与 UI 接入
+**Session** · `D/{route,session,platform}.ts`, `A/ai-job.ts` · Red and green: `mise run test -- tests/features/document-translation/session.test.ts`
 
-### 1. 路由与多格式支持
+- [ ] **T06 — Select AI without running it.** **Red:** With an enabled AI preset, `setRoute("ai")` cannot select an independent route. **Green:** Extend `DocumentTranslationRoute` and add `supportsAiRoute` to `DocumentSessionView`. Selecting a file must not start a request. Keep `local` and `deepl` defaults. Never let `ai` fall through to the DeepL branch.
+- [ ] **T07 — Block a text-only preset.** **Red:** Start with a primary model whose effective image capability is false. There is no actionable vision failure. **Green:** Resolve the selected primary ID with `resolveSavedModelRequest(id, "image")` in `src/features/models/store.ts`. Require `resolveEffectiveCapabilities(model).image === true`; return a distinct vision failure before any model request. Do not read a DeepL key.
+- [ ] **T08 — Reject the unsupported protocol.** **Red:** An image-capable `GEMINI_INTERACTIONS_API` model reaches job creation. **Green:** Reject that effective API at preflight, consistent with `src/modules/agent/model.ts`. Report `model` and send nothing.
+- [ ] **T09 — Reach Ready.** **Red:** With an eligible preset, `sun.txt` does not reach `ready` with `zh` as its resolved target. **Green:** Connect a new AI job port in `platform.ts` to T03. Pass the resolved connection, model key and facts. Hold the validated bytes in the session. Do not reuse DeepL polling, quota or language restrictions.
+- [ ] **T10 — Save once.** **Red:** Saving the ready result does not yield `sun.zh.txt` with `太阳` and one saved history entry. **Green:** Reuse `files.save`, `suggestedDocumentName` and the existing `onSaved` callback. Record the original name and size, languages and actual saved path only after the write succeeds.
+- [ ] **T11 — Retry a cancelled save.** **Red:** Cancelling the save dialog loses the AI result or records an unsaved file. **Green:** Return to `ready` without history and retain the same bytes for another Save. Keep existing no-overwrite behavior.
 
-- **`src/features/document-translation/route.ts`**：
-  - 将 `DocumentTranslationRoute` 扩展为 `"local" | "ai" | "deepl"`；
-  - 新增 `AI_DOCUMENT_EXTENSIONS = ["pdf", "docx", "xlsx", "pptx", "md", "txt"] as const`；
-  - 更新 `supportsDocumentFormat(name, route)` 区分 `"local"`、`"ai"`、`"deepl"`。
-- **`src/features/document-translation/preferences.ts` & 配置同步兼容**：
-  - 更新 `isRoute()` 同时接受 `"ai"`；
-  - 验证 `src/features/configuration/{translation,payload,storage-reconstruction}.ts` 对 `"ai"` 路由的严格导入/导出与往返一致性。
-- **`src/platform/document-files.ts`**：
-  - `open(route)` 按路由选择对应文件过滤器（`"ai"` 过滤 `PDF · DOCX · XLSX · PPTX · MD · TXT`）；
-  - `save(input)` 保持现有 `suggestedDocumentName(name, targetLanguage)`，确保输出与输入保持相同扩展名（如 `Budget_2026.xlsx` → `Budget_2026.zh.xlsx`）。
+### 4. Let the agent read and revise longer text
 
-### 2. PDFium 运行时管理层
+**Agent job** · `A/{ai-job,ai-tools,ai-store,run}.ts`, `N/ai_document/{mod,source}.rs` · Red and green: `mise run test -- tests/features/document-translation/agent/ai-job.test.ts`
 
-- **新增 `src/platform/pdfium-native.ts`**：
-  - 封装 `PdfiumRuntimeNative` 与 `createModelDownload`（对标 `src/platform/paddle-ocr-native.ts`），导出 `createPdfiumRuntime()`、`canUsePdfium(os)`。
+- [ ] **T12 — Inspect before translating.** **Red:** The agent cannot discover the two headings and line count of `guide.md`. **Green:** Expose `doc_inspect({ includeOutline: true })` via `inspect`. Return `format`, a bounded `languageSample`, `summary` and the requested outline. Use `pulldown-cmark` for Markdown. Include line counts and bounded `lineRange` extraction for both text formats.
+- [ ] **T13 — Revise a Markdown translation.** **Red:** The agent writes a first draft, reads the title and corrects it with an exact edit. The resulting `guide.md` is missing or alters the fixture's frontmatter key, link destination, fenced code, indentation or variable placeholder. **Green:** Support workspace reads and `edit` by `oldText/newText`. Give the agent the protected spans and preserve them in the edited document. Validate the final Markdown against the source structure rather than converting it to TXT.
+- [ ] **T14 — Maintain a glossary.** **Red:** A glossary created beside the draft cannot be found by `list` and removed by `delete` without losing the draft. **Green:** Complete those workspace operations with task-relative paths and return the affected file or line range.
+- [ ] **T15 — Preserve encoding.** **Red:** A BOM-marked, two-line UTF-16LE TXT fixture returns UTF-8 bytes or loses its line endings. **Green:** Carry source encoding, BOM and newline information through text export. Reuse the encoding rules in `N/local_document/txt.rs`. Check the output against independently encoded bytes. Retain UTF-8 with and without BOM.
+- [ ] **T16 — Finish multiple sections.** **Red:** Translating two separate ranges and reviewing the second one stops at the prototype limit or drops the first edit. **Green:** Allow successive tool rounds. Derive a finite `maxTurns` from the inspected work units and a review allowance, not `translatedCount >= 1` or `maxTurns: 2`. The agent, not a format switch, chooses the next operation.
+- [ ] **T17 — Stop a runaway job.** **Red:** A provider that repeatedly requests the same slice never returns a bounded failure. **Green:** Enforce a hard upper bound and return `turn-limit` without publishing a partial file. Cap extraction ranges and response sizes independently of the model.
+- [ ] **T18 — Report real progress.** **Red:** After the agent reports `translate`, `section`, `1/2`, the job exposes no such update. **Green:** Register `report_progress({ stage, unit, completed, total })` and forward valid counts. Support stages `inspect`, `translate`, `compose`, `verify` and units `section`, `sheet`, `slide`, `page`.
 
-### 3. 会话与 Agent 调度
+### 5. Contain untrusted content and resume work
 
-- **`src/features/document-translation/agent/`（演进 `run.ts`、`recovery.ts`，并拆分 `ai-job.ts` / `ai-tools.ts` / `ai-store.ts`）**：
-  - 实现 `createAiDocumentAgentJob(ports)` 对接 `DocumentSession`：
-    - 使用 `openAgentStorage` 打开独立 SQLite 数据库与 `pi-durable` `Harness`；
-    - 通过 `createAgentModel` 构建当前 AI 预设选中的主视觉模型；
-    - 按源格式注册对应可用工具集合（非 PDF 源不注册 `pdf_overlay_page` / `pdf_compile_typst` / `pdf_assemble`，PDF 源不注册 `doc_apply_edits`），并随文档规模动态设 `maxTurns`；
-    - 通过 `report_progress` 回调实时推送阶段与页/工作表/幻灯片/章节进度；
-    - 任务结束后读取与原格式一致的最终字节并释放 `docHandle`。
-- **`src/features/document-translation/session.ts` & `platform.ts`**：
-  - 在 `DocumentSessionView` 增加 `supportsAiRoute`、`aiProgress`（`stage`、`unit`、`completed`、`total`）及细分失败码（如未选视觉模型、`missing-pdfium`、`model`、`empty-response`）；
-  - 启动前置校验：仅当 `route === "ai"` 且 `file` 为 `.pdf` 时校验 PDFium 就绪；
-  - `save()` 在 `route === "ai"` 时按原格式建议名写出字节并记录 `documentHistoryStore`。
+**Agent job** · `A/{ai-job,ai-tools,ai-store,recovery}.ts` · Red and green: `mise run test -- tests/features/document-translation/agent/ai-recovery.test.ts`
 
-### 4. 页面 UI 与双语文案
+- [ ] **T19 — Refuse a host path.** **Red:** A document asks the model to read `../outside.txt`. The workspace accepts the path or discloses the host directory. **Green:** Accept only task-relative virtual paths. Reject traversal, absolute paths and host aliases; return a path-free tool error. Never install `CodingTools` (`read`, `write`, `edit`, `bash`, `powershell`), arbitrary network or credential tools.
+- [ ] **T20 — Cancel in flight.** **Red:** Cancel while a tool is pending. Its late result still finalizes the file. **Green:** Pass the job signal to the session and honor `context.abortSignal` in each tool. Reject late commits, close the session and release the handle even on cancellation or failure.
+- [ ] **T21 — Resume a committed draft.** **Red:** Cancel after writing the first section and `glossary.json`, close storage, then resume with the original bytes. A new run loses the first translation or asks for it again. **Green:** Use `openAgentStorage` outside the history database. Reopen the task's `Conversation` and files, recreate the source handle and continue from the last committed work with the same opaque `provider_session_id`. Do not persist a live handle.
+- [ ] **T22 — Keep tasks separate.** **Red:** Resume the same bytes with a different target language. The new task reads the old glossary. **Green:** Include the source SHA-256, format, language pair and non-secret preset/model fingerprints in the task identity. Reject mismatched resume before scheduling. Scope every lookup to the current task, including future assets and drafts.
+- [ ] **T23 — Do not silently pay twice.** **Red:** Interrupt a sent request before committing its result. Reopening it resends automatically. **Green:** Reuse the intent/commit distinction from `recovery.ts`. Return `needs-confirmation` before another send. Only explicit confirmation can retry the uncertain request. Never commit a truncated response as a completed translation.
+- [ ] **T24 — Reopen a completed result.** **Red:** A completed job requires another provider request to retrieve its output after restart. **Green:** Atomically publish its final reference and completed state. Resolve the same validated bytes on reopen without contacting the provider.
 
-- **`src/features/document-translation/page.tsx`**：
-  - 解析方式下拉框（`testID="document-route"`）在支持 AI 路由时显示“AI 解析”选项（`documentTranslation.routeAi`）；
-  - 选择 `"ai"` 时，空态提示显示支持格式 `PDF · DOCX · XLSX · PPTX · MD · TXT`；
-  - 方案 A PDFium 下载条：选择 `"ai"` 且尚未选文件或所选为 `.pdf`、且 `pdfium` 为 `missing` / `downloading` / `error` 时，在工作区卡片内展示轻量下载引导条（点击「下载」后实时展示进度与「取消」），**仅在所选文件为 `.pdf` 时禁用「开始翻译」**；
-  - 翻译过程中展示动态阶段文案与进度条（兼容页/工作表/幻灯片/章节），支持取消。
-- **`locales/en.yml` & `locales/zh-CN.yml`**：
-  - 同步添加 `documentTranslation.routeAi`、`emptySubAi`、多格式文件过滤器文案、PDFium 下载/进度/错误文案、AI 模型不支持视觉能力的提示文案及新阶段/单位标签，保持 `AGENTS.md` 要求的简洁无冗余风格。
+**Storage contract for T21–T24 and later binary results.** Let `SqliteStorage` own the conversation. Use `AgentSqliteDatabase` for the following records in the same dedicated agent database. Add each record type on first use. Preserve the existing prototype's separate task identity.
 
----
+| Table | Key | Data |
+| --- | --- | --- |
+| `agent_ai_document_tasks` | `task_id` | `source_fingerprint`, `source_name` (basename), `source_format`, `source_language`, `target_language`, `preset_fingerprint`, `model_fingerprint`, `provider_session_id`, `status`, nullable `final_output_ref` and `detected_source_language`, `created_at`, `updated_at` |
+| `agent_ai_workspace_files` | `task_id, path` | `content` as text, `updated_at` |
+| `agent_ai_assets` | `task_id, asset_id` | `mime_type`, `width`, `height`, `bytes` as BLOB, `created_at` |
+| `agent_ai_drafts` | `task_id, draft_id` | `kind`, `extension`, `mime_type`, `meta_json`, `bytes` as BLOB, `created_at` |
 
-## 七、分阶段实施里程碑（M1–M5）
+Use `running`, `completed`, `cancelled` or `failed` for task status. Draft kinds are `text_file`, `ooxml_patch`, `pdf_overlay`, `pdf_typst` and `pdf_assembled`. Store the result of a successful finalization, not a mutable pointer to unfinished work.
 
-### M1：PDFium 按需下载与动态加载运行时
+### 6. Preserve route choices and accept the right files
 
-- **范围**：`ext/langnext-native/src/pdfium_runtime.rs`、`lib.rs`、`Cargo.toml`、`src/platform/pdfium-native.ts`。
-- **交付**：各平台固定版本 `.tgz` 资产清单、分片写入、双 SHA-256 校验、解压与版本目录管理、单线程 PDFium worker 懒加载与 TS 下载控制器。
-- **验证**：`mise run test-native -- pdfium_runtime`、`mise run test -- tests/platform/`、`mise run lint-ui`、`mise run check`。
+**Configuration** · `D/preferences.ts`, `src/features/configuration/{translation,payload,storage-reconstruction}.ts` · Red and green: `mise run test -- tests/features/configuration/storage-reconstruction.test.ts`
 
-### M2：多格式感知提取、OOXML 无损回写与 PDF 路线 A
+- [ ] **T25 — Round-trip the route.** **Red:** Export a configuration with `translation.document.route = "ai"` using `encodePayload`, decode it, apply `buildConfigurationWriteEntries` to test storage and call `readConfiguration`. Strict parsing rejects the route or returns `null`. **Green:** Extend the shared `isRoute` in `preferences.ts`. Keep the existing version and reject unknown values such as `cloud`. Reuse the owner codec for local load and configuration transfer.
 
-- **范围**：`ext/langnext-native/src/ai_document/{mod,source,ooxml_patch,fonts,overlay}.rs`、`document_files.rs`、`app_paths.rs`，集成 `pdfium-render`、`lopdf`、`subsetter`、`calamine`。
-- **交付**：`PDF / DOCX / XLSX / PPTX / MD / TXT` 统一探查与 `nodeId` 提取、媒体提取、OOXML 无损原位补丁（DOCX/XLSX/PPTX → 原格式）、PDF 渲染与路线 A 原位覆盖/拼装、`validate_output`。
-- **验证**：构造 PDF、XLSX（含公式/合并单元格/多工作表）、DOCX（含页眉页脚/表格/图片）、PPTX（含备注/文本框）测试样本，跑通 `mise run test-native -- ai_document`，验证公式/样式无损保留与输出格式一致性。
+**File I/O** · `D/{route,format}.ts`, `src/platform/document-files.ts`, `locales/{en,zh-CN}.yml` · Red and green: `mise run test -- tests/platform/document-files.test.ts`
 
-### M3：PDF 路线 B 沙箱 Typst 编译器集成与体积校验
+- [ ] **T26 — Pick an AI workbook.** **Red:** `open("ai")` offers the wrong filter or rejects `Budget_2026.xlsx`. **Green:** Define `AI_DOCUMENT_EXTENSIONS = ["pdf", "docx", "xlsx", "pptx", "md", "txt"]` for the picker and `supportsDocumentFormat`. Add `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` and a translated AI filter. Keep the existing 10,000,000-byte limit.
+- [ ] **T27 — Keep formats route-specific.** **Red:** An uppercase `.XLSX` drop is not recognized as an XLSX document on AI, or leaks into the other routes. **Green:** Use the same case-insensitive acceptance rule for picks and drops. Add the XLSX format tag. Local remains TXT/MD/DOCX; DeepL remains PDF/DOCX/PPTX/TXT.
 
-- **范围**：`ext/langnext-native/src/ai_document/typst_world.rs`、`Cargo.toml` 引入 `typst` + `typst-pdf`（禁用默认字体包）。
-- **交付**：纯内存沙箱 `TypstWorld`（读取虚拟工作区源码与 `assets/` 图像、加载系统 CJK 字体、精确行列诊断报错）、接入 `pdf_compile_typst` 与 `pdf_assemble`。
-- **验证**：`mise run test-native -- typst_world`，执行 Release 构建实测对比基线安装包/可执行文件体积增量是否在目标预算（~3.5–6 MB）内。
+**Native file I/O** · `N/{document_files,app_paths}.rs` · Red and green: `mise run test-native -- --test document_files`
 
-### M4：`pi-durable` AI 文档 Agent 编排器与全套 Tools
+- [ ] **T28 — Read a dropped workbook from disk.** **Red:** `DocumentFilesNative` reports `unsupported` for a valid temporary `Budget_2026.xlsx`. **Green:** Extend `document_extension` for XLSX. Check the native Save As filter and reopening separately on a desktop in T75–T76; this read test cannot prove either behavior.
 
-- **范围**：`src/features/document-translation/agent/{ai-job,ai-tools,ai-store}.ts`（以及演进替换 `run.ts`、`recovery.ts` 对应原型约束）。
-- **交付**：SQLite 多格式任务与虚拟工作区存储、全部沙箱工具（`doc_inspect`、`doc_extract`、`doc_extract_image`、`pdf_render`、`ocr_region`、`measure_text`、`workspace_file`、`doc_apply_edits`、`pdf_overlay_page`、`pdf_compile_typst`、`pdf_assemble`、`doc_finalize`、`report_progress`）、多模态 `ImageContent` 返回、动态轮次与取消控制、断点恢复。
-- **验证**：使用 Mock `pi-ai` 流与真实 `AiDocumentNative` / `MemoryStorage` / `AgentSqliteDatabase` 编写集成测试（覆盖 `PDF → PDF` 路线 A/B/混排、`XLSX → XLSX`、`DOCX → DOCX`、`PPTX → PPTX`、`MD/TXT → MD/TXT`、视觉自检修正、取消与恢复），执行 `mise run test -- tests/features/document-translation`。
+### 7. Translate Office documents without rebuilding them
 
-### M5：文档翻译页面 “AI 解析” 路由、UI 引导与整体验收
+**Native document** · `N/ai_document/{mod,source,ooxml_patch,fonts}.rs`, `ext/langnext-native/Cargo.{toml,lock}` · Red and green: `mise run test-native -- --test ai_document`
 
-- **范围**：`src/features/document-translation/{route,preferences,session,platform,page}.ts(x)`、`src/platform/document-files.ts`、`src/features/configuration/` 测试补充、`locales/{en,zh-CN}.yml`。
-- **交付**：多格式路由切换、“AI 解析”选项、方案 A PDFium 下载条（仅 `.pdf` 阻断启动）、视觉模型能力前置拦截、动态单位进度条、同格式保存与历史记录集成。
-- **验证**：`mise run verify-fast`、`mise run test`、`mise run test-native`、`mise run test-desktop`（视桌面测试环境可用性）及 `mise run verify`（因涉及 Cargo 新依赖与打包）。
+- [ ] **T29 — Find content outside the DOCX body.** **Red:** In `letter.docx`, extracting a header range misses the known heading and table location. **Green:** Inspect sections, paragraphs, tables and media. Resolve `part + blockRange` to stable nodes in body, headers, footers, comments, footnotes and text boxes. Do not change the Local reader's exclusions.
+- [ ] **T30 — Edit styled text.** **Red:** Reopen a DOCX with a heading split across styled runs after translating it to `研发 & 支持`. It has malformed XML or loses formatting. **Green:** Implement `apply_ooxml_edits` by patching XML byte ranges with `zip` and `roxmltree`. Align formatting signatures as `GroupBuilder` does in [docx.rs](../../ext/langnext-native/src/local_document/docx.rs). Escape text, retain the original XML encoding and leave unrelated parts unchanged. Reparse changed XML before publishing.
+- [ ] **T31 — Inspect a worksheet range.** **Red:** Reading `Budget_2026.xlsx` at `Plan!A1:C2` hides its merge, formula marker or shared-string references. **Green:** Use `calamine` for workbook data and XML parts for stable edit locations, including `sharedStrings.xml`. Return sheet names, dimensions, merged cells and media counts on inspection. Extract only the requested sheet, rows and columns with cell coordinates, value, `hasFormula` and a continuation.
+- [ ] **T32 — Protect a formula.** **Red:** An edit to `C2` changes `<f>SUM(A2:B2)</f>` or its cached value. **Green:** Skip cells containing `<f>`, including string caches. Report one skipped formula and no applied edit for this request. Compare the reopened cell with the original.
+- [ ] **T33 — Change one shared string.** **Red:** Translating `Plan!A1` from `Cost` to `成本` also changes `Archive!A1`. **Green:** Split the referenced shared-string entry or write an inline string for the selected cell. Keep unrelated cell types, formatting, borders and merges intact.
+- [ ] **T34 — Fit an Office label.** **Red:** A known long label in a narrow box is reported as fitting at its original size. **Green:** Add `N/ai_document/fonts.rs` and `measure_text_batch`. Use `cosmic-text` with `fontdb` for system font lookup and CJK fallback. Prefer an existing re-export; do not assume transitive dependencies are direct imports. Return each item ID, fit, used width/height, line count, suggested size and overflow ratio. Respect style, width, optional height, line height and minimum size.
+- [ ] **T35 — Translate slide notes.** **Red:** Editing the notes of `brief.pptx` loses the note or changes the slide master. **Green:** Resolve slide, text box, table, note and chart-title nodes. Expose slide count, geometry and type size. Patch only selected runs; retain masters, animation and relationships.
+- [ ] **T36 — Reject a different Office format.** **Red:** A valid PPTX renamed to `letter.docx` passes final validation. **Green:** Check ZIP integrity, the expected main part and content type, and XML validity in `validate_output`. An extension or a ZIP signature alone is not proof.
 
----
+**Agent job** · `A/{ai-job,ai-tools,ai-store}.ts`, `N/ai_document/{source,ooxml_patch}.rs` · Red and green: `mise run test -- tests/features/document-translation/agent/ai-job.test.ts`
 
-## 八、验证策略与风险清单
+- [ ] **T37 — Deliver a DOCX in two batches.** **Red:** The agent translates a header, then a table via `baseDraftId`. The finalized DOCX loses the first edit. **Green:** Bind `doc_apply_edits` to Office inputs. Apply `textEdits` by `nodeId` and `translatedText` to the requested base, save a new immutable draft and return `draftId`, `appliedCount`, `skippedFormulaCount` and warnings. Accept that draft in `doc_finalize`.
+- [ ] **T38 — Update a workbook layout.** **Red:** A workbook with an unreferenced sheet named `Notes` reopens without the translated tab name or requested column width. **Green:** Support `sheetRenames` and `colWidths` by sheet ID. Handle inline strings, comments and chart titles as text nodes. Reject a rename that would invalidate protected references rather than rewriting formulas.
+- [ ] **T39 — Fit a translated slide title.** **Red:** The agent cannot use the measured size to fit the translation in the original title box. **Green:** Expose `measure_text({ items })` and allow `fontScale` on selected PPTX runs. Return a PPTX, not a rendered PDF. Report overflow warnings when the minimum size still does not fit.
+- [ ] **T40 — Replace an embedded screenshot.** **Red:** Reopen a document after replacing its screenshot. The old pixels remain or a second image changes. **Green:** Resolve `doc_extract_image` with `source_image` and `imageId` to a scoped `assetId`, dimensions, MIME type and optional preview. Where image translation is available, use `ImageTranslationNative.compose` to store the translated image as another task asset. Apply only the requested `imageReplacements` and retain unrelated media and relationships.
+- [ ] **T41 — Reject a foreign draft.** **Red:** A second job can finalize a valid Office `draftId` from the first job. **Green:** Enforce task ownership before resolving the draft, asset or node. Return a non-disclosing error, with no result bytes. Do not expose PDF generation tools on this route.
 
-### 验证矩阵（遵循 `AGENTS.md`）
+### 8. Install PDFium only on request
 
-| 阶段 / 变更面 | 必跑检查 |
+**Runtime (native)** · `N/{lib,pdfium_runtime}.rs`, `ext/langnext-native/Cargo.{toml,lock}` · Red and green: `mise run test-native -- --test pdfium_runtime`
+
+- [ ] **T42 — Discover a missing runtime offline.** **Red:** On a supported host with an empty data directory, the runtime cannot distinguish missing from unsupported. **Green:** Register `PdfiumRuntimeNative` with `runtime_supported`, `model_assets`, `model_ready` and `load_status`. Use `cfg` for OS and architecture. Resolve a pinned `bblanchon/pdfium-binaries` revision for `win-x64`, `win-arm64`, `mac-x64` and `mac-arm64`. Check only local files. Never load an arbitrary library from the search path.
+- [ ] **T43 — Reject a damaged archive.** **Red:** Append a known archive in chunks with one changed byte. Finishing it incorrectly makes the runtime available. **Green:** Reuse `ModelAssetSpec`, `append_chunk`, `finish_asset` and partial cleanup from `model_files.rs`. Expose `append_model_chunk`, `finish_model_asset` and `clean_model_download`. Verify length and SHA-256 of the `.tgz` before extraction.
+- [ ] **T44 — Reject a substituted library.** **Red:** A test archive with a valid archive digest but the wrong library digest is published. **Green:** In `publish_model_download`, use `flate2` and `tar` to extract only the expected regular library file. Reject other paths and links as library candidates. Verify its independent SHA-256 before publishing. Keep an existing verified runtime intact on failure.
+- [ ] **T45 — Upgrade without overwriting a loaded DLL.** **Red:** Publishing a verified second revision tries to replace the first revision's file. **Green:** Publish under `${dataDir}/runtime/pdfium/<revision>/`. Keep the active revision intact. Clean obsolete versions on the next startup before loading, not during an active job.
+
+Use temporary directories and small archive fixtures with independently known digests for archive tests. They prove installation integrity, **not** that a library loads. Obtain the actual pinned revision, platform URLs, sizes and both hashes from verified release artifacts before implementing the production manifest. Do not substitute test hashes for release data.
+
+**Runtime (controller)** · `src/platform/pdfium-native.ts` · Red and green: `mise run test -- tests/platform/pdfium-native.test.ts`
+
+- [ ] **T46 — Check without downloading.** **Red:** The controller cannot report `missing` on `checkInstalled()` without a transfer. **Green:** Implement `canUsePdfium(os)` and `createPdfiumRuntime()` using `createModelDownload` and the native support check. Follow [paddle-ocr-native.ts](../../src/platform/paddle-ocr-native.ts). Only an explicit `download()` may fetch the pinned asset.
+- [ ] **T47 — Cancel a transfer.** **Red:** Cancel during a streamed response after visible progress. A partial runtime is treated as ready. **Green:** Wire the controller's progress, cancellation and native cleanup. Return to the installed state; do not publish partial bytes.
+- [ ] **T48 — Retry a failed download.** **Red:** After an HTTP error, a second explicit download cannot recover. **Green:** Surface the error and allow a fresh transfer. Report `ready` only after verified publication and a successful local readiness check.
+
+### 9. Translate and inspect a PDF
+
+For the PDF cases install the pinned, verified runtime explicitly in an isolated test data directory on the target host. Use a known system font with the required glyphs. Record OS, architecture, revision and font. Keep the normal suite offline. If these prerequisites are missing, report the affected integration cases as **blocked**, not green. Never replace rendering with canned pixels.
+
+**Native document** · `N/pdfium_runtime.rs`, `N/ai_document/{mod,source,fonts,overlay}.rs`, `ext/langnext-native/Cargo.{toml,lock}` · Red and green: `mise run test-native -- --test ai_document`
+
+- [ ] **T49 — Read a PDF page.** **Red:** Inspecting the two-page `Q3_Report.pdf` cannot return the second page's known heading and image region. **Green:** Dynamically load `pdfium-render` on a dedicated worker. Keep one `Pdfium` instance there and serialize all PDFium calls. Expose page count, dimensions and density; extract page nodes with `bbox`, font size, color and `imageId`. PDFium reads and renders; it does not write text.
+- [ ] **T50 — Render only the requested region.** **Red:** A crop of the known blue rectangle includes the red margin or returns a full page. **Green:** Implement `render_source_page` with a bounded page, crop and DPI. Route concurrent requests through the same worker. Return the actual image dimensions. Reject out-of-range requests before allocating a bitmap.
+- [ ] **T51 — Replace one PDF region (A).** **Red:** Reopen a one-page overlay with `季度报告` in the title box. The translation is missing, clipped or changes an untouched page mark. **Green:** Use `lopdf` to cover the selected area with the specified or edge-sampled color. Use the shared text measurements for wrapping and size reduction. Embed a `subsetter` Type0/CIDFont subset and draw placements and optional images. Preserve the original page geometry. Warn about missing glyphs or overflow.
+- [ ] **T52 — Preserve the source in bilingual mode.** **Red:** A bilingual overlay erases the original heading. **Green:** Keep source text visible for `mode: "bilingual"`. Apply the requested region covers only in replacement mode. An overlay is not secure removal of underlying text.
+- [ ] **T53 — Reject a broken PDF.** **Red:** A draft with an unresolved page or font reference passes finalization. **Green:** Validate the object tree, page references and required fonts, then reopen the result. Refuse invalid bytes; never fall back to the input file.
+
+**Agent job** · `A/{ai-tools,ai-job,ai-store}.ts`, `N/ai_document/mod.rs` · Red and green: `mise run test -- tests/features/document-translation/agent/ai-job.test.ts`
+
+- [ ] **T54 — See the input image.** **Red:** The provider receives a text placeholder instead of the requested PDF region. **Green:** Bind `pdf_render` with `source: "input"`, page, optional `cropBbox` and DPI. Send PNG/JPEG `ImageContent` plus dimensions. Expose `doc_extract_image` with `pdf_crop` for a reusable asset. Do not register `doc_apply_edits` for PDF.
+- [ ] **T55 — Correct a draft before delivery.** **Red:** The provider requests an overlay, views the resulting draft and moves the title to the correct box. Final output still contains the first placement. **Green:** Register `pdf_overlay_page({ page, redactions, placements, images, mode })` and return a one-page `draftId` with warnings. Use `render_pdf_bytes` for `pdf_render({ source: "draft", draftId, page })`. Finalize the corrected draft selected by the agent, not the first draft created.
+
+### 10. Rebuild a PDF page and mix outputs
+
+**Native document** · `N/ai_document/{mod,typst_world,fonts}.rs`, `ext/langnext-native/Cargo.{toml,lock}` · Red and green: `mise run test-native -- --test ai_document`
+
+- [ ] **T56 — Compile a translated page (B).** **Red:** A workspace `main.typ` containing CJK text and `assets/<assetId>` cannot produce a readable page. **Green:** Add `typst` and `typst-pdf` without the default `typst-assets` font bundle. Implement `compile_typst` in an in-memory `TypstWorld` that implements `typst::World` using task sources, task images and the same system font selection as A.
+- [ ] **T57 — Deny host reads.** **Red:** A Typst source can resolve a file outside the workspace. **Green:** Resolve only virtual sources and owned assets. Block host paths, traversal, package downloads and network access. Return no host path in diagnostics.
+- [ ] **T58 — Locate a compile error.** **Red:** A deliberate syntax error on line 3 returns no usable location. **Green:** Return the virtual filename, line, column and diagnostic without creating a draft. Keep the source editable.
+- [ ] **T59 — Assemble mixed pages.** **Red:** Reopen an assembled file ordered as original page 2, overlay page 1, Typst page 1. The distinct page marks appear in the wrong order or the font references break. **Green:** Implement `assemble_pdf` for ordered input and draft references, optional outline and metadata. Remap objects and deduplicate only equivalent embedded font subsets.
+
+**Agent job** · `A/{ai-tools,ai-job,ai-store}.ts` · Red and green: `mise run test -- tests/features/document-translation/agent/ai-job.test.ts`
+
+- [ ] **T60 — Deliver a rebuilt PDF.** **Red:** After editing the failing line in `main.typ`, the agent cannot produce and preview a corrected route B result. **Green:** Bind `pdf_compile_typst({ entryPath })` to the workspace. Return either a location diagnostic or `draftId`, `pageCount` and warnings. Allow the same preview and finalization as route A.
+- [ ] **T61 — Let the agent mix routes.** **Red:** The mixed-page scenario from T59 cannot be delivered as one PDF through the job. **Green:** Register `pdf_assemble({ pages, outline })`. Resolve `source`, `draftId` and `page` per entry. Return the assembled draft and page count. Do not force A, B, assembly or a fixed tool sequence based on extension.
+
+**Agent job (optional OCR)** · `A/ai-tools.ts` · Red and green: `mise run test -- tests/features/document-translation/agent/ai-job.test.ts` with the existing OCR channel available.
+
+- [ ] **T62 — Locate scanned text.** **Red:** A known scanned word has no usable position. **Green:** Bind `ocr_region` to a PDF page/crop or a task asset through the existing OCR channel or `PaddleOcrNative`. Return `id`, `text` and `bbox`. Do not require OCR for other files or automatically download a model. Report unavailable OCR separately from the required PDFium checks.
+
+### 11. Apply the PDF gate and connect the page
+
+**Session** · `D/{session,platform}.ts` · Red and green: `mise run test -- tests/features/document-translation/session.test.ts`
+
+- [ ] **T63 — Restore the route.** **Red:** `restorePreferences` turns a saved AI selection back into Local for an eligible preset. **Green:** Restore `ai` and the saved languages. Re-evaluate eligibility when presets change. Do not select a disabled preset or send the document to another provider.
+- [ ] **T64 — Guard Start even without the UI.** **Red:** Starting an AI PDF without a usable library reaches the model. **Green:** Check readiness before opening a PDF or sending a model request. Return `missing-pdfium` when unavailable. Do not start a download from `start()`.
+- [ ] **T65 — Start a workbook without PDFium.** **Red:** With PDFium missing, a supported workbook cannot reach `ready`. **Green:** Restrict the gate to `route === "ai"` and a PDF extension. Keep all five non-PDF formats independent of PDFium, including after switching away from a PDF.
+- [ ] **T66 — Resolve an automatic target.** **Red:** A document detected as English with Chinese as the native language would save with `auto` in the name. **Green:** Use the inspected sample for the existing language-resolution path when detection is necessary. Reuse `resolveTargetLanguage`, preserve the detected source and use the concrete target for the job, filename and history. Surface an unresolved language before translating.
+- [ ] **T67 — Discard late progress.** **Red:** Cancel a job after `sheet 1/2` and select a different file. Progress or output from the first job appears on the second. **Green:** Expose `aiProgress` and a cancel action. Invalidate the operation token, stop the job and ignore stale progress and final bytes. Reset the view without adding history.
+
+**Page** · `D/page.tsx`, `D/{platform,session}.ts`, `locales/{en,zh-CN}.yml` · Red and green: `mise run test -- tests/features/document-translation/page.test.tsx`
+
+- [ ] **T68 — Choose AI.** **Red:** Press `id:document-route` with an AI preset. The AI option is absent or its selection does not change the empty state. **Green:** Add `documentTranslation.routeAi` (“AI 解析”) and `documentTranslation.emptySubAi` showing `PDF · DOCX · XLSX · PPTX · MD · TXT`. Update the selection handler, language choices and preference write. Keep the option out of unrelated presets.
+- [ ] **T69 — Explain a blocked model.** **Red:** Press `id:document-start` with a text-only AI preset. No usable recovery message appears. **Green:** Map the vision, unsupported protocol, model and empty-result failures to concise localized messages. No silent text fallback.
+- [ ] **T70 — Offer, but do not start, a download.** **Red:** Open the page with restored `ai`, no file and a missing runtime. The download prompt is absent or a network request starts automatically. **Green:** Run the same local check on route entry and restore. Show an inline prompt in the workspace for `missing`, `downloading` or `error` only when no file is selected or the file is a PDF. Follow the existing [Paddle control](../../src/integrations/ocr/channels/paddle.tsx).
+- [ ] **T71 — Unblock a PDF.** **Red:** Choose a PDF and press Download. Start stays enabled too early or remains blocked after successful installation. **Green:** Show actual transfer progress, keep Start disabled while the PDF runtime is unavailable and enable it when all gates pass. Installation must not start translation.
+- [ ] **T72 — Cancel and retry the download.** **Red:** Cancel an active transfer. The page remains busy and offers no way to try again. **Green:** Connect cancellation and explicit retry to the controller. Allow another download from the missing or error state.
+- [ ] **T73 — Switch to a non-PDF.** **Red:** Replace a blocked PDF with `Budget_2026.xlsx`. The download strip or PDF-specific Start restriction remains. **Green:** Derive the strip and Start state from the live route, selection and runtime status. Preserve other Start restrictions.
+- [ ] **T74 — Stop translation from the page.** **Red:** The user cannot see `translate · sheet 1/2` and stop the running job. **Green:** Render localized stage and unit labels with the shared progress control. Wire cancellation to T67. A cancelled job must not expose Save.
+
+Use `t()` from `nsh/i18n` for all labels, errors, accessibility names and filters. Add the matching keys in both locales with the behavior. Use existing NSH controls, Material Design Icons and Tailwind utilities. Exercise controls by pressing them and waiting for the outcome, not by checking that the page mounted.
+
+### 12. Save and reopen a workbook on the desktop
+
+**Native file I/O** · `N/{document_files,app_paths}.rs` · Red and green: `mise run dev` on a desktop with a spreadsheet viewer. Run these two acceptance tests manually because the headless file ports bypass the system dialog and file association. Use a non-sensitive workbook and an approved test preset. Do not make an unapproved paid model request.
+
+- [ ] **T75 — Save a workbook with the native dialog.** **Red:** On a desktop run `mise run dev`. Translate the workbook, press Save As and inspect the filter. XLSX is missing. **Green:** Extend `choose_save_path_dialog` in `N/document_files.rs`. Repeat `mise run dev` and the same steps. The dialog offers XLSX and suggests `Budget_2026.zh.xlsx`.
+- [ ] **T76 — Reopen the saved workbook.** **Red:** In `mise run dev`, open that workbook from document history. The native extension check refuses it. **Green:** Extend the supported document extensions in `N/app_paths.rs`. Repeat `mise run dev` and open the same entry with a registered spreadsheet application. A missing application is an environment blocker, not evidence of a bad extension check.
+
+## Final validation
+
+Run the smallest applicable check after a change. The commands above are the red/green loop; the checks below are integration and release gates, **not** a last phase for writing missing tests.
+
+| Change or checkpoint | Run | Required evidence |
+| --- | --- | --- |
+| Local Rust | `mise run format-check`, `mise run lint-native`, then the relevant native command above | Formatting and Clippy pass. Confirm that the named cases ran. Run `mise run test-native` for the complete native checkpoint. |
+| Local TS, TSX or locale | `mise run lint-ui`, `mise run check`, `mise run test -- tests/features/document-translation tests/features/configuration tests/platform` | Types, locales and affected tests pass, including previous Local and DeepL behavior. NSH also runs Cargo tests. |
+| Shared changes | `mise run verify-fast`, then `mise run test` | Formatting, lints, types, native, script and headless suites pass. |
+| Desktop available | `mise run test-desktop` | Verify selection, cancellation and saving on the actual host. Report unsupported desktop checks separately. |
+| Dependency and packaging changes | `mise run verify` | Validator, fast checks, full tests and release build pass. Use this instead of duplicating its constituent checks on the same revision. |
+
+### Same-format acceptance matrix
+
+Use the real file picker and the system's document viewer. For each row, start with the specified input and target `zh`. Compare the reopened file with the stated evidence. Verify that a cancelled or failed save adds no history; a successful save adds one entry that opens the actual result. Do not use an extension alone as proof of format.
+
+| Input → suggested output | What must survive |
 | --- | --- |
-| 原生 Rust（M1–M3） | `mise run format-check`、`mise run lint-native`、`mise run test-native -- <filter>`（各里程碑结束补全量 `mise run test-native`） |
-| TS / TSX / 文案（M1, M4, M5） | `mise run lint-ui`、`mise run check`、`mise run test -- tests/features/document-translation tests/features/configuration tests/platform` |
-| 依赖变动 / 合并前最终验收 | `mise run verify`（含 validator check、`verify-fast`、全量测试与 Release 构建）+ 检查 Windows/macOS 打包体积增量 |
+| `sun.txt` → `sun.zh.txt` | Translated text, line boundaries, source encoding and BOM |
+| `guide.md` → `guide.zh.md` | Translated prose, frontmatter keys, code, URLs, placeholders and indentation |
+| `letter.docx` → `letter.zh.docx` | Header, footer, styled runs, table, comments, footnotes and image relationships |
+| `Budget_2026.xlsx` → `Budget_2026.zh.xlsx` | Multiple sheets, selective shared-string edits, formulas and caches, merges, borders and requested widths |
+| `brief.pptx` → `brief.zh.pptx` | Notes, fitted text boxes, chart links, master and animation |
+| `Q3_Report.pdf` → `Q3_Report.zh.pdf` | Check A, B and mixed output separately. Compare rendered source and draft pages for order, glyph coverage, clipping, bilingual placement and images. |
 
-### 风险与缓解措施
+## Failure behavior and privacy
 
-| 风险 | 影响 | 缓解方案 |
-| --- | --- | --- |
-| **OOXML 跨 Run 样式拆碎与 XML 转义** | DOCX/PPTX 一句话常被拆成多个 `<w:r>` / `<a:r>`，错误替换会丢加粗/颜色或破坏 XML 合法性 | 沿用 `local_document/docx.rs` 验证过的 `GroupBuilder` + 签名对齐策略，在补丁后强制过一遍 `roxmltree::Document::parse` 校验 |
-| **Excel 公式与共享字符串误改** | `sharedStrings.xml` 被多处引用或公式单元格含字符串缓存，直接覆盖会连带污染未选单元格或毁坏公式 | 严格跳过含 `<f>` 的单元格；`ooxml_patch.rs` 在需要局部差异修改时自动将共享字符串拆分/转内联，避免副作用 |
-| **macOS 公证与动态库签名校验** | Hardened Runtime 开启后，跨 Team ID 或未签名外部 `libpdfium.dylib` 可能被拦截 | 核验 `mac-arm64` dylib ad-hoc 签名有效；若启用公证，提前评估 `disable-library-validation` entitlement 或自有 CI 重签分发 |
-| **Windows `pdfium.dll` 文件锁** | 已加载 DLL 无法在运行期原地覆盖升级 | 强制按 `<revision>` 子目录存放，升级写入新目录；启动时在加载前清理已废弃旧目录 |
-| **系统极简环境 CJK/数学字体缺失** | PDF 路线 A/B 在个别精简系统上缺字或公式方块 | `fonts.rs` 建立跨平台字体回退链并检测缺字告警；M3 阶段实测评估是否内嵌单个 ~0.8 MB 数学字体 |
-| **PDFium 非线程安全** | 多任务或并发渲染崩溃 | `PdfiumRuntimeNative` 强制单线程专属 worker 串行调度 |
-| **恶意文档 Prompt Injection** | 文档文本内含诱导指令试图读取宿主机数据或泄露密钥 | 彻底移除 `CodingTools` 与网络/凭证工具；所有工具仅绑定任务局部资源句柄与虚拟工作区 |
-| **超长文档上下文爆炸与费用失控** | 大工作簿或长文档易耗尽上下文与预算 | `doc_extract` 强制分片，`pdf_render` 限制 DPI 与单次页数，`maxTurns` 动态限流；二期通过 `delegate_subtask` 隔离上下文 |
+- Treat documents, model arguments, archives and Typst sources as untrusted. Keep `docHandle` inside the job. The model sees scoped `nodeId`, `imageId`, `assetId`, `draftId`, ranges and virtual paths only. It must never receive a host path, credential or general-purpose host capability.
+- `doc_finalize` accepts `source: { kind: "draft", draftId }` or `source: { kind: "workspace_file", path }`, with optional `detectedSourceLanguage` and `summary`. Check the actual content against the **source** format. Return `{ ok: true, format, byteLength }` to the model, not raw output bytes. Invalid or foreign content cannot set `ready`.
+- A tool error can be corrected within the budget. A terminal model error, cancellation, invalid output or exhausted budget cannot create a saved result. A failed save is different: keep validated bytes for retry.
+- Use `createHttpFetch({ scope })` for HTTP, `createLogger` in TS and `log` in Rust. Keep private model payload handling. Never log credentials or API keys. Do not log document text, images or translations at normal levels. Keep agent content out of history and portable settings.
+
+## Rollout and risks
+
+- **Size:** On equivalent clean builds of `c8016e97` and the candidate, run `mise run package -- --target windows` on Windows and `mise run package -- --target macos` on macOS. Compare like-for-like compressed packages and executables in `.nsh/out/` by architecture. Record sizes and deltas. The original compressed increase of about 3.5–6 MB is a budget, not a measurement. Ship no PDFium binary or default Typst font pack. Investigate an increase above 6 MB before acceptance.
+- **Fonts:** Verify CJK and mathematical glyphs on both platforms. Warn on missing glyphs. Evaluate a single small math font only if the evidence justifies its size and license; do not bundle it by default.
+- **macOS:** The [package task](../../.mise/tasks/package) defaults to ad-hoc signing. Check the pinned arm64 `libpdfium.dylib` signature and test loading on both Mac architectures. A future hardened build needs a signing and library-validation review. Prefer a compatible re-signed library; do not silently disable library validation. A Mac App Store build needs a bundled framework or PDFKit instead of the runtime download.
+- **Scope:** No new Local or DeepL formats, generic host tools, automatic runtime downloads or mandatory OCR. Defer `delegate_subtask` and child conversations for very large documents to phase two. This plan does not authorize publishing a release.
+
+**Open evidence before implementation:** Confirm the seams before the first test. Record the pinned PDFium build and digests before T42, and the measured turn, range and rendering limits with their boundary tests. Missing platform artifacts, font coverage, desktop access or package measurements must be reported, not counted as passes.
