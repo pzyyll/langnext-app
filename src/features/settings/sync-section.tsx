@@ -1098,6 +1098,11 @@ export function SyncSection(props: { compact: boolean }) {
             tone={statusBadge().tone}
             label={statusBadge().label}
           />
+          <If when={stage() === "create"}>
+            <Text testID="settings-sync-last-sync" class="text-xs text-muted-foreground">
+              {lastConfirmed()}
+            </Text>
+          </If>
         </View>
 
         <SyncProviderBanner

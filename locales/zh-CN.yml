@@ -198,7 +198,7 @@ settings:
       disconnected: 未连接
       ledgerError: 账本异常
       checking: 检查中
-      noDataset: 未创建
+      noDataset: 未同步
       policyReview: 待确认策略
       invalid: 检查失败
       syncing: 同步中
@@ -221,8 +221,8 @@ settings:
     autoSync: 运行期间检查更改
     autoSyncNote: 配置提交后等待 5 秒比较；回到前台满一分钟后以及每 15 分钟检查一次。
     syncing: 正在同步…
-    lastConfirmed: "上次确认：%{time}"
-    neverConfirmed: 此设备尚未确认过同步。
+    lastConfirmed: "上次同步：%{time}"
+    neverConfirmed: 上次同步：从未
     upToDate: 已是最新状态。
     published: 已发布此设备的配置。
     uploadUncertain: 上传结果不确定。同步会通过读回已存文件来验证。

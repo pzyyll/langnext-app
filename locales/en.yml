@@ -198,7 +198,7 @@ settings:
       disconnected: Not connected
       ledgerError: Ledger error
       checking: Checking
-      noDataset: Not created
+      noDataset: Not synced
       policyReview: Policy review
       invalid: Inspection failed
       syncing: Syncing
@@ -221,8 +221,8 @@ settings:
     autoSync: Check for changes while running
     autoSyncNote: Runs a debounced comparison after configuration commits, after one minute in the foreground, and every 15 minutes while this account stays connected.
     syncing: Syncing…
-    lastConfirmed: "Last confirmed %{time}"
-    neverConfirmed: Not confirmed on this device yet.
+    lastConfirmed: "Last synced: %{time}"
+    neverConfirmed: "Last synced: Never"
     upToDate: Already up to date.
     published: Published this device's configuration.
     uploadUncertain: The upload result is uncertain. Sync will verify the stored file by reading it back.
