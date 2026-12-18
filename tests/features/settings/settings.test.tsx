@@ -1251,7 +1251,7 @@ test("language detection: adds detectors directly from the empty state", async (
   await googleApp.waitFor("id:settings-detection-detail-card");
   expect(googleApp.shows("id:settings-detection-detail-disclosure")).toBe(true);
   expect(googleApp.texts()).toContain(
-    "Uses Google Web's free translation endpoint. No setup is required; the undocumented endpoint is not guaranteed to be stable.",
+    "Google Web's free translation endpoint. Stability is not guaranteed.",
   );
   expect(googleApp.shows("id:settings-detection-save")).toBe(false);
   expect(JSON.parse(googleApp.storage()[LANGUAGE_DETECTION_STORAGE_KEY]!).order).toEqual([
@@ -1287,9 +1287,7 @@ test("language detection: localizes the empty state and the first-channel action
 
   await app.press("id:settings-detection-empty-channel-google");
   await app.waitFor("id:settings-detection-detail-card");
-  expect(app.texts()).toContain(
-    "使用 Google 网页版的免费翻译接口，无需配置；该接口未公开，不保证稳定性。",
-  );
+  expect(app.texts()).toContain("Google Web 免费翻译入口，不保证稳定性。");
   expect(app.shows("id:settings-detection-save")).toBe(false);
   await app.press("id:settings-detection-breadcrumb-root");
   await app.waitFor("id:settings-detection-card");
@@ -1742,7 +1740,7 @@ test("language detection: localizes detector labels and preference help in both 
   await app.waitUntil(() => !app.shows("id:settings-detection-add-dialog"));
   await app.waitFor("id:settings-detection-detail-card");
   expect(app.texts()).toContain(
-    "Uses Google Web's free translation endpoint. No setup is required; the undocumented endpoint is not guaranteed to be stable.",
+    "Google Web's free translation endpoint. Stability is not guaranteed.",
   );
   await app.press("id:settings-detection-breadcrumb-root");
   await app.waitFor("id:settings-detection-row-google");
@@ -1766,9 +1764,7 @@ test("language detection: localizes detector labels and preference help in both 
   expect(app.texts()).toContain("免费的 Google 翻译接口");
   await app.press("id:settings-detection-channel-google");
   await app.waitFor("id:settings-detection-detail-card");
-  expect(app.texts()).toContain(
-    "使用 Google 网页版的免费翻译接口，无需配置；该接口未公开，不保证稳定性。",
-  );
+  expect(app.texts()).toContain("Google Web 免费翻译入口，不保证稳定性。");
   await app.press("id:settings-detection-breadcrumb-root");
   await app.waitFor("id:settings-detection-card");
   await app.press("id:settings-detection-add");
@@ -4299,7 +4295,7 @@ test("capability desktop: free Google opens its explanatory detail and an unread
   await detection.press("id:settings-detection-option-google");
   await detection.waitFor("id:settings-detection-detail-card");
   expect(detection.texts()).toContain(
-    "Uses Google Web's free translation endpoint. No setup is required; the undocumented endpoint is not guaranteed to be stable.",
+    "Google Web's free translation endpoint. Stability is not guaranteed.",
   );
   expect(detection.shows("id:settings-detection-save")).toBe(false);
   expect(detection.shows("id:settings-detection-add")).toBe(false);

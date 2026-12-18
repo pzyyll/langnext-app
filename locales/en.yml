@@ -606,7 +606,7 @@ settings:
     ai: LLM
     google: Google
     googleSummary: Free Google Translate endpoint
-    googleDisclosure: Uses Google Web's free translation endpoint. No setup is required; the undocumented endpoint is not guaranteed to be stable.
+    googleDisclosure: Google Web's free translation endpoint. Stability is not guaranteed.
     "google-cloud": Google Cloud
     googleCloudSummary: API key saved
     googleCloudKeyUnreadable: The saved API key could not be read. Enter it again.

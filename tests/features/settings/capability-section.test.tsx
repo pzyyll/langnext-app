@@ -258,7 +258,7 @@ test("capability section: a non-configurable channel with details opens a read-o
   await app.waitFor("id:settings-test-detail-card");
   expect(app.shows("id:settings-test-detail-disclosure")).toBe(true);
   expect(app.texts()).toContain(
-    "Uses Google Web's free translation endpoint. No setup is required; the undocumented endpoint is not guaranteed to be stable.",
+    "Google Web's free translation endpoint. Stability is not guaranteed.",
   );
   expect(app.shows("id:settings-test-save")).toBe(false);
   expect(app.shows("id:settings-test-mode")).toBe(false);
