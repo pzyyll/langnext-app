@@ -1428,7 +1428,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
       expect(createApp.shows("id:settings-sync-status-badge")).toBe(true);
       expect(createApp.texts()).toContain("未同步");
       expect(createApp.texts()).not.toContain("未创建");
-      expect(createApp.texts()).toContain("上次同步：从未");
+      expect(createApp.texts()).not.toContain("上次同步：从未");
       expect(createApp.texts()).not.toContain("尚无同步数据");
       expect(createApp.texts()).not.toContain("保存在此账号的应用数据空间。");
       expect(createApp.texts()).toContain("创建同步数据集");
