@@ -1089,20 +1089,15 @@ export function SyncSection(props: { compact: boolean }) {
   return (
     <>
       <Card testID="settings-sync-card" class={props.compact ? "gap-4 p-4" : "gap-5 p-6"}>
-        <View class="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-          <View class="min-w-0 flex-row flex-wrap items-center gap-2.5">
-            <SectionHeading title={t("settings.sync.cardTitle")} />
-            <Badge
-              testID="settings-sync-status-badge"
-              pill
-              dot
-              tone={statusBadge().tone}
-              label={statusBadge().label}
-            />
-          </View>
-          <Text testID="settings-sync-scope" class="text-xs text-muted-foreground">
-            {t("settings.sync.scopeNote")}
-          </Text>
+        <View class="min-w-0 flex-row flex-wrap items-center gap-2.5">
+          <SectionHeading title={t("settings.sync.cardTitle")} />
+          <Badge
+            testID="settings-sync-status-badge"
+            pill
+            dot
+            tone={statusBadge().tone}
+            label={statusBadge().label}
+          />
         </View>
 
         <SyncProviderBanner

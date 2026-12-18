@@ -173,7 +173,6 @@ settings:
   sync:
     cardTitle: 云同步
     provider: Google 云端硬盘
-    scopeNote: 仅同步配置，不包含快捷翻译历史
     connected: 已连接
     disconnected: 未连接
     disconnectedNote: 配置将保存到 Google 云端硬盘，并由你的 Google 账号保护。

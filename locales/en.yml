@@ -173,7 +173,6 @@ settings:
   sync:
     cardTitle: Cloud sync
     provider: Google Drive
-    scopeNote: Only configuration is synced. Quick Translate history stays local.
     connected: Connected
     disconnected: Not connected
     disconnectedNote: Configuration is saved to Google Drive and protected by your Google account.

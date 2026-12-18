@@ -34,7 +34,7 @@ const testOAuthClient = () => ({ clientId: "test-client-id", clientSecret: "test
 const APP_ENTRY = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 
-test("settings sync section: opens from the rail and shows scope plus the unconfigured Connect state", async () => {
+test("settings sync section: opens from the rail and shows the unconfigured Connect state", async () => {
   const app = await open(APP_ENTRY, {
     ...viewport,
     storage: { "settings.language": "en" },
@@ -51,9 +51,10 @@ test("settings sync section: opens from the rail and shows scope plus the unconf
   await app.waitFor("id:settings-sync-card");
   expect(app.shows("id:settings-sync-connect")).toBe(true);
   expect(app.shows("id:settings-sync-unconfigured")).toBe(true);
+  expect(app.shows("id:settings-sync-scope")).toBe(false);
   const text = app.texts().join(" ");
-  expect(text).toContain("Only configuration is synced.");
-  expect(text).toContain("Quick Translate history stays local");
+  expect(text).not.toContain("Only configuration is synced.");
+  expect(text).not.toContain("Quick Translate history stays local");
   expect(text).toContain("Google Drive is not configured");
 });
 
