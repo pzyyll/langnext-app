@@ -172,7 +172,7 @@ settings:
       failed: 无法完成备份操作。请检查文件和可用存储后重试。
   sync:
     cardTitle: 云同步
-    createTitle: 创建同步数据集
+    createTitle: 尚无同步数据
     provider: Google 云端硬盘
     scopeNote: 仅同步配置，不包含快捷翻译历史
     connected: 已连接
@@ -193,7 +193,7 @@ settings:
     includeCredentials: 包含凭据
     includeCredentialsFixedBadge: 创建后不可更改
     includeCredentialsHint: 其他设备需接受此设置。
-    footerSyncNote: 配置将保存到 Google 云端硬盘的应用数据空间。
+    footerSyncNote: 保存在此账号的应用数据空间。
     create: 创建同步数据集
     creating: 正在创建…
     status:
@@ -201,7 +201,7 @@ settings:
       disconnected: 未连接
       ledgerError: 账本异常
       checking: 检查中
-      noDataset: 未创建同步数据集
+      noDataset: 未创建
       policyReview: 待确认策略
       invalid: 检查失败
       syncing: 同步中
@@ -217,7 +217,7 @@ settings:
     acceptPolicy: 接受并继续
     checking: 正在检查 Google 云端硬盘…
     existing: 此 Google 账号已有同步数据。确认其凭据策略后即可进行比较。
-    empty: 此账号尚无同步数据。创建同步数据集即可上传此设备的配置。
+    empty: 创建后可上传此设备的配置。
     invalidRemote: 无法检查同步数据。请检查连接并重试。
     retry: 重新检查
     ledgerError: 无法打开本地同步账本。它不会被当作空账本处理。

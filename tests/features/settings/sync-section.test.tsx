@@ -1348,7 +1348,11 @@ test("settings sync section: renders create and ready states cleanly across ligh
       expect(createApp.accessibility(createToggle)?.expanded).toBe(false);
       expect(createApp.shows(createSwitch)).toBe(false);
       expect(createApp.shows("id:settings-sync-status-badge")).toBe(true);
-      expect(createApp.texts()).toContain("未创建同步数据集");
+      expect(createApp.texts()).toContain("未创建");
+      expect(createApp.texts()).not.toContain("未创建同步数据集");
+      expect(createApp.texts()).toContain("尚无同步数据");
+      expect(createApp.texts()).toContain("创建后可上传此设备的配置。");
+      expect(createApp.texts()).toContain("保存在此账号的应用数据空间。");
       expect(createApp.texts()).toContain("创建同步数据集");
       expect(createApp.texts()).toContain("包含内容");
       expect(createApp.texts()).toContain("已开启");
@@ -1356,7 +1360,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
 
       cardBgByTheme[theme] = createApp.viewStyle("id:settings-sync-card")?.backgroundColor;
       noteColorByTheme[theme] = createApp.spanStyle(
-        "id:settings-sync-card >> text:此账号尚无同步数据。创建同步数据集即可上传此设备的配置。",
+        "id:settings-sync-card >> text:创建后可上传此设备的配置。",
       ).color;
       await createApp.press(createToggle);
       await createApp.waitFor(createSwitch);
