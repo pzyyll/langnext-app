@@ -248,7 +248,16 @@ fn number(object: &Object) -> Option<f64> {
     }
 }
 
-fn page_size(document: &Document, page_id: ObjectId) -> Option<(f64, f64)> {
+#[derive(Debug, Clone, Copy)]
+struct PageGeometry {
+    origin_x: f64,
+    origin_y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Public page coordinates are points from the page's bottom-left corner.
+fn page_geometry(document: &Document, page_id: ObjectId) -> Option<PageGeometry> {
     let dict = document.get_object(page_id).ok()?.as_dict().ok()?;
     let media = dict.get(b"MediaBox").ok()?;
     let media = match media {
@@ -263,7 +272,23 @@ fn page_size(document: &Document, page_id: ObjectId) -> Option<(f64, f64)> {
     let y0 = number(&media[1])?;
     let x1 = number(&media[2])?;
     let y1 = number(&media[3])?;
-    Some(((x1 - x0).abs(), (y1 - y0).abs()))
+    let left = x0.min(x1);
+    let bottom = y0.min(y1);
+    let width = (x1 - x0).abs();
+    let height = (y1 - y0).abs();
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    Some(PageGeometry {
+        origin_x: left,
+        origin_y: bottom,
+        width,
+        height,
+    })
+}
+
+fn page_size(document: &Document, page_id: ObjectId) -> Option<(f64, f64)> {
+    page_geometry(document, page_id).map(|geometry| (geometry.width, geometry.height))
 }
 
 pub(crate) fn validate_pdf(bytes: &[u8]) -> Result<(), String> {
@@ -322,6 +347,7 @@ pub(crate) fn validate_pdf(bytes: &[u8]) -> Result<(), String> {
 }
 
 fn pdfium_text_nodes(pdfium: &Pdfium, bytes: Vec<u8>) -> Result<Vec<PdfNode>, String> {
+    let layout = Document::load_mem(&bytes).map_err(|_| "The PDF cannot be parsed.".to_owned())?;
     let document = pdfium
         .load_pdf_from_byte_vec(bytes, None)
         .map_err(|_| "The PDF could not be opened by PDFium.".to_owned())?;
@@ -329,6 +355,12 @@ fn pdfium_text_nodes(pdfium: &Pdfium, bytes: Vec<u8>) -> Result<Vec<PdfNode>, St
     let mut nodes = Vec::new();
     for page_index in 0..page_count {
         let page_number = (page_index + 1) as u32;
+        let page_id = *layout
+            .get_pages()
+            .get(&page_number)
+            .ok_or_else(|| "The requested page is out of range.".to_owned())?;
+        let geometry = page_geometry(&layout, page_id)
+            .ok_or_else(|| "The PDF page has no valid media box.".to_owned())?;
         let pdf_page = document
             .pages()
             .get(page_index)
@@ -349,10 +381,10 @@ fn pdfium_text_nodes(pdfium: &Pdfium, bytes: Vec<u8>) -> Result<Vec<PdfNode>, St
                         color.blue()
                     )
                 });
-                let left = f64::from(tight.left().value);
-                let bottom = f64::from(tight.bottom().value);
-                let right = f64::from(tight.right().value);
-                let top = f64::from(tight.top().value);
+                let left = f64::from(tight.left().value) - geometry.origin_x;
+                let bottom = f64::from(tight.bottom().value) - geometry.origin_y;
+                let right = f64::from(tight.right().value) - geometry.origin_x;
+                let top = f64::from(tight.top().value) - geometry.origin_y;
                 Some(PdfGlyphMetric {
                     center_x: (left + right) / 2.0,
                     center_y: (bottom + top) / 2.0,
@@ -370,10 +402,10 @@ fn pdfium_text_nodes(pdfium: &Pdfium, bytes: Vec<u8>) -> Result<Vec<PdfNode>, St
                 continue;
             }
             let bounds = segment.bounds();
-            let segment_left = f64::from(bounds.left().value);
-            let segment_bottom = f64::from(bounds.bottom().value);
-            let segment_right = f64::from(bounds.right().value);
-            let segment_top = f64::from(bounds.top().value);
+            let segment_left = f64::from(bounds.left().value) - geometry.origin_x;
+            let segment_bottom = f64::from(bounds.bottom().value) - geometry.origin_y;
+            let segment_right = f64::from(bounds.right().value) - geometry.origin_x;
+            let segment_top = f64::from(bounds.top().value) - geometry.origin_y;
             let mut union: Option<[f64; 4]> = None;
             let mut font_size = None;
             let mut color = None;
@@ -430,6 +462,9 @@ fn pdf_image_nodes(bytes: &[u8]) -> Result<Vec<PdfNode>, String> {
     let document = Document::load_mem(bytes).map_err(|_| "The PDF cannot be parsed.".to_owned())?;
     let mut nodes = Vec::new();
     for (page_number, page_id) in document.get_pages() {
+        let (origin_x, origin_y) = page_geometry(&document, page_id)
+            .map(|geometry| (geometry.origin_x, geometry.origin_y))
+            .unwrap_or((0.0, 0.0));
         let content_bytes = document
             .get_page_content_with_limit(page_id, MAX_PDF_CONTENT_BYTES)
             .map_err(|_| "The PDF page content cannot be read.".to_owned())?;
@@ -483,7 +518,12 @@ fn pdf_image_nodes(bytes: &[u8]) -> Result<Vec<PdfNode>, String> {
                         page: page_number,
                         kind: "pdf-image".to_owned(),
                         text: String::new(),
-                        bbox: vec![ctm[4], ctm[5], ctm[0].abs(), ctm[3].abs()],
+                        bbox: vec![
+                            ctm[4] - origin_x,
+                            ctm[5] - origin_y,
+                            ctm[0].abs(),
+                            ctm[3].abs(),
+                        ],
                         font_size: None,
                         color: None,
                         image_id: Some(format!("page{}:{}", page_number, name)),
@@ -836,9 +876,11 @@ pub(crate) fn overlay_pdf(base: &[u8], request: &AiPdfOverlayRequest) -> AiPdfOv
     let Some(page_id) = pages.get(&request.page).copied() else {
         return overlay_error("The requested page is out of range.", 0.0, 0.0);
     };
-    let Some((page_width, page_height)) = page_size(&document, page_id) else {
+    let Some(geometry) = page_geometry(&document, page_id) else {
         return overlay_error("The PDF page has no valid media box.", 0.0, 0.0);
     };
+    let (page_width, page_height) = (geometry.width, geometry.height);
+    let (origin_x, origin_y) = (geometry.origin_x, geometry.origin_y);
     let mode = if request.mode.trim().is_empty() {
         "replace"
     } else {
@@ -888,8 +930,8 @@ pub(crate) fn overlay_pdf(base: &[u8], request: &AiPdfOverlayRequest) -> AiPdfOv
             operations.push(Operation::new(
                 "re",
                 vec![
-                    Object::Real(redaction.x as f32),
-                    Object::Real(redaction.y as f32),
+                    Object::Real((redaction.x + origin_x) as f32),
+                    Object::Real((redaction.y + origin_y) as f32),
                     Object::Real(redaction.width as f32),
                     Object::Real(redaction.height as f32),
                 ],
@@ -1049,8 +1091,8 @@ pub(crate) fn overlay_pdf(base: &[u8], request: &AiPdfOverlayRequest) -> AiPdfOv
                                     Object::Real(0.0),
                                     Object::Real(0.0),
                                     Object::Real(1.0),
-                                    Object::Real(placement.x as f32),
-                                    Object::Real(baseline as f32),
+                                    Object::Real((placement.x + origin_x) as f32),
+                                    Object::Real((baseline + origin_y) as f32),
                                 ],
                             ));
                             operations.push(Operation::new(
@@ -1093,8 +1135,8 @@ pub(crate) fn overlay_pdf(base: &[u8], request: &AiPdfOverlayRequest) -> AiPdfOv
                         Object::Real(0.0),
                         Object::Real(0.0),
                         Object::Real(placement.height as f32),
-                        Object::Real(placement.x as f32),
-                        Object::Real(placement.y as f32),
+                        Object::Real((placement.x + origin_x) as f32),
+                        Object::Real((placement.y + origin_y) as f32),
                     ],
                 ));
                 operations.push(Operation::new("Do", vec![Object::Name(name.into_bytes())]));

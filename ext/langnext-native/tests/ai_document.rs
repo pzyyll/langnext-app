@@ -1,3 +1,4 @@
+use langnext_native::ai_document::overlay::render_pdf_bytes_with_library;
 use langnext_native::ai_document::{
     AiDocumentFormat, AiDocumentNative, AiExtractRequest, AiExtractStatus, AiInspectRequest,
     AiLineRange, AiOoxmlEditRequest, AiPdfAssembleEntry, AiPdfOverlayRequest, AiPdfPlacement,
@@ -858,6 +859,191 @@ fn pdf_inspects_pages_and_extracts_text_and_image_nodes() {
     AiDocumentNative::release_source(handle);
 }
 
+fn color_pixel_bounds(
+    image: &image::RgbImage,
+    predicate: impl Fn(&image::Rgb<u8>) -> bool,
+) -> (usize, Option<(u32, u32, u32, u32)>) {
+    let mut count = 0_usize;
+    let mut bounds: Option<(u32, u32, u32, u32)> = None;
+    for (x, y, pixel) in image.enumerate_pixels() {
+        if !predicate(pixel) {
+            continue;
+        }
+        count += 1;
+        bounds = Some(match bounds {
+            Some((left, top, right, bottom)) => {
+                (left.min(x), top.min(y), right.max(x), bottom.max(y))
+            }
+            None => (x, y, x, y),
+        });
+    }
+    (count, bounds)
+}
+
+fn rectangles_overlap(first: (f64, f64, f64, f64), second: (f64, f64, f64, f64)) -> bool {
+    first.0 < second.2 && second.0 < first.2 && first.1 < second.3 && second.1 < first.3
+}
+
+#[test]
+#[ignore = "requires a verified PDFium library directory via LANGNEXT_PDFIUM_TEST_LIBRARY_DIR"]
+fn pdf_glyph_boxes_use_public_page_coordinates_for_crops_and_overlays() {
+    let library_dir = configure_pdfium_test_runtime();
+    let opened =
+        AiDocumentNative::open_source("mapped-text.pdf".to_owned(), MAPPED_TEXT_PDF.to_vec());
+    assert_eq!(opened.status, AiSourceOpenStatus::Ready);
+    let handle = opened.doc_handle.expect("docHandle");
+    let extracted = AiDocumentNative::extract(handle, request(Some("page:1"), None, None));
+    assert_eq!(extracted.status, AiExtractStatus::Ok);
+    let text = extracted
+        .slices
+        .iter()
+        .find(|slice| slice.text == "季度报告 Wide")
+        .expect("mapped page 1 text");
+    let bbox = text.bbox.as_ref().expect("PDF text geometry");
+    assert_eq!(bbox.len(), 4);
+    let (x, y, width, height) = (bbox[0], bbox[1], bbox[2], bbox[3]);
+    assert!(
+        x >= 0.0 && y >= 0.0 && x + width <= 400.01 && y + height <= 300.01,
+        "bbox must be in public page coordinates: {bbox:?}"
+    );
+
+    // Independent vector marks from the fixture, in public page coordinates.
+    // Page MediaBox is [-40 -25 360 275], so raw mark coordinates shift by (+40, +25).
+    let red_mark = (352.0, 212.0, 355.0, 250.0);
+    let blue_mark = (100.0, 208.0, 350.0, 211.0);
+    let glyph_box = (x, y, x + width, y + height);
+    assert!(
+        !rectangles_overlap(glyph_box, red_mark),
+        "glyph bbox {glyph_box:?} covers the red reference mark"
+    );
+    assert!(
+        !rectangles_overlap(glyph_box, blue_mark),
+        "glyph bbox {glyph_box:?} covers the blue reference mark"
+    );
+
+    let full = render_pdf_bytes_with_library(MAPPED_TEXT_PDF, 1, None, 144, &library_dir);
+    assert!(full.ok, "{:?}", full.error);
+    let full_image = image::load_from_memory(full.png.as_ref().unwrap())
+        .unwrap()
+        .to_rgb8();
+    assert_eq!((full_image.width(), full_image.height()), (800, 600));
+    let is_dark = |pixel: &image::Rgb<u8>| pixel[0] < 140 && pixel[1] < 140 && pixel[2] < 140;
+    let is_red = |pixel: &image::Rgb<u8>| pixel[0] > 180 && pixel[1] < 140 && pixel[2] < 140;
+    let is_blue = |pixel: &image::Rgb<u8>| pixel[2] > 180 && pixel[0] < 140 && pixel[1] < 140;
+    let (dark_count, dark_bounds) = color_pixel_bounds(&full_image, is_dark);
+    let (red_count, _) = color_pixel_bounds(&full_image, is_red);
+    let (blue_count, _) = color_pixel_bounds(&full_image, is_blue);
+    assert!(
+        dark_count > 1_000,
+        "rendered glyph ink missing: {dark_count}"
+    );
+    assert!(
+        red_count > 100,
+        "rendered red reference mark missing: {red_count}"
+    );
+    assert!(
+        blue_count > 300,
+        "rendered blue reference mark missing: {blue_count}"
+    );
+    let (min_x, min_y, max_x, max_y) = dark_bounds.expect("rendered glyph bounds");
+    let scale = 2.0_f64;
+    let ink_left = f64::from(min_x) / scale;
+    let ink_right = f64::from(max_x + 1) / scale;
+    let ink_bottom = 300.0 - f64::from(max_y + 1) / scale;
+    let ink_top = 300.0 - f64::from(min_y) / scale;
+    let tolerance = 0.8;
+    assert!(
+        x <= ink_left + tolerance
+            && x + width >= ink_right - tolerance
+            && y <= ink_bottom + tolerance
+            && y + height >= ink_top - tolerance,
+        "bbox {bbox:?} misses rendered glyphs ({ink_left:.2},{ink_bottom:.2})-({ink_right:.2},{ink_top:.2})"
+    );
+    assert!(
+        x >= ink_left - tolerance
+            && x + width <= ink_right + tolerance
+            && y >= ink_bottom - tolerance
+            && y + height <= ink_top + tolerance,
+        "bbox {bbox:?} is wider than the rendered glyphs ({ink_left:.2},{ink_bottom:.2})-({ink_right:.2},{ink_top:.2})"
+    );
+
+    let crop = render_pdf_bytes_with_library(
+        MAPPED_TEXT_PDF,
+        1,
+        Some(AiPdfRect {
+            x,
+            y,
+            width,
+            height,
+        }),
+        144,
+        &library_dir,
+    );
+    assert!(crop.ok, "crop at returned bbox failed: {:?}", crop.error);
+    let crop_image = image::load_from_memory(crop.png.as_ref().unwrap())
+        .unwrap()
+        .to_rgb8();
+    assert_eq!(crop_image.width(), (width * scale).round() as u32);
+    assert_eq!(crop_image.height(), (height * scale).round() as u32);
+    let (crop_dark, _) = color_pixel_bounds(&crop_image, is_dark);
+    let (crop_red, _) = color_pixel_bounds(&crop_image, is_red);
+    let (crop_blue, _) = color_pixel_bounds(&crop_image, is_blue);
+    assert!(
+        crop_dark * 10 >= dark_count * 9,
+        "crop at returned bbox lost glyph ink: {crop_dark}/{dark_count}"
+    );
+    assert_eq!(
+        crop_red, 0,
+        "crop at returned bbox includes red reference mark"
+    );
+    assert_eq!(
+        crop_blue, 0,
+        "crop at returned bbox includes blue reference mark"
+    );
+
+    let overlay = AiDocumentNative::pdf_overlay_page(
+        MAPPED_TEXT_PDF.to_vec(),
+        AiPdfOverlayRequest {
+            page: 1,
+            mode: "replace".to_owned(),
+            redactions: Some(vec![AiPdfRedaction {
+                x,
+                y,
+                width,
+                height,
+                color: Some("#ffffff".to_owned()),
+            }]),
+            placements: None,
+            images: None,
+            cover_color: None,
+            font_family: None,
+        },
+    );
+    assert!(overlay.ok, "{:?}", overlay.error);
+    assert_eq!(overlay.applied_redactions, 1);
+    let overlaid =
+        render_pdf_bytes_with_library(overlay.bytes.as_ref().unwrap(), 1, None, 144, &library_dir);
+    assert!(overlaid.ok, "{:?}", overlaid.error);
+    let overlay_image = image::load_from_memory(overlaid.png.as_ref().unwrap())
+        .unwrap()
+        .to_rgb8();
+    let (overlay_dark, _) = color_pixel_bounds(&overlay_image, is_dark);
+    let (overlay_red, _) = color_pixel_bounds(&overlay_image, is_red);
+    let (overlay_blue, _) = color_pixel_bounds(&overlay_image, is_blue);
+    assert!(
+        overlay_dark <= dark_count / 50,
+        "redaction at returned bbox left glyph ink: {overlay_dark}/{dark_count}"
+    );
+    assert!(
+        overlay_red * 10 >= red_count * 9,
+        "redaction at returned bbox erased the red reference mark: {overlay_red}/{red_count}"
+    );
+    assert!(
+        overlay_blue * 10 >= blue_count * 9,
+        "redaction at returned bbox erased the blue reference mark: {overlay_blue}/{blue_count}"
+    );
+    AiDocumentNative::release_source(handle);
+}
 fn overlay_request(mode: &str) -> AiPdfOverlayRequest {
     AiPdfOverlayRequest {
         page: 1,
