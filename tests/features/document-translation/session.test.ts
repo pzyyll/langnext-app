@@ -248,11 +248,14 @@ interface ControlledAiJob {
   readonly pending: ReturnType<typeof deferred<AiDocumentJobResult>>;
   readonly resumeAvailable: boolean;
   cancels: number;
-  readonly resumeCalls: Array<{ confirmUnknown?: boolean } | undefined>;
+  readonly resumeCalls: Array<{ confirmUnknown?: boolean; manualRepair?: boolean } | undefined>;
   resumePending: ReturnType<typeof deferred<AiDocumentJobResult>> | null;
   start: () => Promise<AiDocumentJobResult>;
   cancel: () => void;
-  resume?: (options?: { confirmUnknown?: boolean }) => Promise<AiDocumentJobResult>;
+  resume?: (options?: {
+    confirmUnknown?: boolean;
+    manualRepair?: boolean;
+  }) => Promise<AiDocumentJobResult>;
 }
 
 function controlledAiHarness(options: { resume?: boolean } = {}) {
@@ -1934,7 +1937,7 @@ test("document session: retries a chosen repair step once without confirmUnknown
 
   const retrying = session.checkAgain();
   expect(jobs[0]!.resumeCalls).toHaveLength(1);
-  expect(jobs[0]!.resumeCalls[0]).toBeUndefined();
+  expect(jobs[0]!.resumeCalls[0]).toEqual({ manualRepair: true });
   expect(session.view()).toMatchObject({
     phase: "processing",
     retry: null,
@@ -1990,7 +1993,7 @@ test("document session: an uncertain resumed request requires explicit confirmat
   expect(jobs[0]!.resumeAvailable).toBe(true);
 
   const retrying = session.checkAgain();
-  expect(jobs[0]!.resumeCalls[0]).toBeUndefined();
+  expect(jobs[0]!.resumeCalls[0]).toEqual({ manualRepair: true });
   jobs[0]!.resumePending!.resolve({
     ok: false,
     cancelled: false,
@@ -2260,6 +2263,145 @@ test("document session: records and surfaces the AI failure code, reason, and de
     },
   });
   expect(warnings).toContain("AI document translation failed: model");
+});
+
+test("document session: restores native issue evidence from checkpoints without counting restoration as a retry", async () => {
+  await seedAiModel({ image: true });
+  const validate = controlledAiHarness();
+  const validateRun = await startControlledAi(validate.session, validate.jobs, textFile("sun.txt"));
+  const validateJob = validate.jobs[0]!;
+  emitTimeline(validateJob, [timelineStep("work", "in_progress")], {
+    currentId: "work",
+    operation: {
+      status: "rejected",
+      operation: "validate-output",
+      stepId: "work",
+      reason: "native",
+      retries: 2,
+      outputRef: "out.txt",
+    },
+  });
+  expect(repairOf(validate.session.view())).toEqual({
+    operation: "validate-output",
+    stepId: "work",
+    status: "issue",
+    retries: 2,
+    corrected: false,
+    manual: false,
+  });
+  emitEvent(validateJob, {
+    type: "workspace-write",
+    stepId: "work",
+    target: "other",
+    correction: true,
+  });
+  expect(repairOf(validate.session.view())).toMatchObject({
+    status: "issue",
+    retries: 2,
+    corrected: false,
+  });
+  emitEvent(validateJob, {
+    type: "workspace-write",
+    stepId: "work",
+    target: "candidate-output",
+    correction: true,
+  });
+  expect(repairOf(validate.session.view())).toMatchObject({
+    status: "correcting",
+    retries: 2,
+    corrected: true,
+  });
+  emitEvent(validateJob, {
+    type: "operation-start",
+    operation: "validate-output",
+    stepId: "work",
+  });
+  expect(repairOf(validate.session.view())).toMatchObject({
+    status: "retrying",
+    retries: 3,
+  });
+  emitEvent(validateJob, {
+    type: "operation-succeeded",
+    operation: "validate-output",
+    stepId: "work",
+  });
+  expect(repairOf(validate.session.view())).toMatchObject({
+    status: "recovered",
+    retries: 3,
+    manual: false,
+  });
+  validateJob.pending.resolve({ ok: false, cancelled: true, code: "model" });
+  await validateRun;
+
+  const storage = controlledAiHarness();
+  const storageRun = await startControlledAi(storage.session, storage.jobs, textFile("sun.txt"));
+  emitTimeline(storage.jobs[0]!, [timelineStep("work", "in_progress")], {
+    currentId: "work",
+    operation: {
+      status: "rejected",
+      operation: "validate-output",
+      stepId: "work",
+      reason: "storage",
+      retries: 1,
+    },
+  });
+  expect(repairOf(storage.session.view())).toBeNull();
+  storage.jobs[0]!.pending.resolve({ ok: false, cancelled: true, code: "model" });
+  await storageRun;
+
+  const compile = controlledAiHarness();
+  const compileRun = await startControlledAi(compile.session, compile.jobs, textFile("sun.txt"));
+  const compileJob = compile.jobs[0]!;
+  emitTimeline(compileJob, [timelineStep("work", "in_progress")], {
+    currentId: "work",
+    operation: {
+      status: "rejected",
+      operation: "compile",
+      stepId: "work",
+      reason: "native",
+      retries: 1,
+    },
+  });
+  expect(repairOf(compile.session.view())).toMatchObject({
+    operation: "compile",
+    status: "issue",
+    retries: 1,
+    corrected: false,
+  });
+  emitEvent(compileJob, {
+    type: "workspace-write",
+    stepId: "work",
+    target: "typst-source",
+    correction: true,
+  });
+  expect(repairOf(compile.session.view())).toMatchObject({
+    operation: "compile",
+    status: "correcting",
+    retries: 1,
+  });
+  emitEvent(compileJob, {
+    type: "operation-start",
+    operation: "compile",
+    stepId: "work",
+  });
+  expect(repairOf(compile.session.view())).toMatchObject({
+    operation: "compile",
+    status: "retrying",
+    retries: 2,
+  });
+  emitEvent(compileJob, {
+    type: "operation-succeeded",
+    operation: "compile",
+    stepId: "work",
+  });
+  expect(repairOf(compile.session.view())).toMatchObject({
+    operation: "compile",
+    status: "recovered",
+    retries: 2,
+    manual: false,
+  });
+  compileJob.pending.resolve({ ok: false, cancelled: true, code: "model" });
+  await compileRun;
 });
 
 test("document session: failure logs contain a known code but no provider details or document text", async () => {

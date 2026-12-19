@@ -174,8 +174,9 @@ async function rejectDocumentOperation(
   operation: AiDocumentOperation,
   stepId: string,
   reason: "native" | "storage",
+  options: { readonly outputRef?: string } = {},
 ): Promise<void> {
-  const next = rejectTimelineOperation(state.timeline, operation, stepId, reason);
+  const next = rejectTimelineOperation(state.timeline, operation, stepId, reason, options);
   if (next !== null && next !== state.timeline) {
     if (!(await commitTimelineState(state, next))) return;
   }
@@ -574,7 +575,9 @@ function createFinalizeTool(state: AiDocumentToolState) {
       }
       if (!exported.ok || !exported.bytes) {
         if (workspacePath !== null) state.rejectedOutputPath = workspacePath;
-        await rejectDocumentOperation(state, "validate-output", operationStepId, "native");
+        await rejectDocumentOperation(state, "validate-output", operationStepId, "native", {
+          ...(workspacePath !== null ? { outputRef: workspacePath } : {}),
+        });
         state.invalidFinalize = true;
         return errorResult(exported.error ?? "The output file is invalid.");
       }

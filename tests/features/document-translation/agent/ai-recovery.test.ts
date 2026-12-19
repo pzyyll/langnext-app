@@ -6,6 +6,7 @@ import type { LanguageId } from "../../../../src/framework/languages";
 import {
   createAiDocumentAgentJob,
   type AiDocumentAgentJob,
+  type AiDocumentExecutionEvent,
   type AiDocumentJobPorts,
   type AiTimelineSnapshot,
 } from "../../../../src/features/document-translation/agent/ai-job";
@@ -919,6 +920,200 @@ test("ai document job: confirmation precedes orphan reconciliation and a failed 
     } finally {
       await stillRunning.setup.close();
     }
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: restores Typst rejection context and counts the next matching retry after reopen", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
+    const ports = (
+      fetchImpl: AiDocumentJobPorts["model"]["fetchImpl"],
+      extra: Partial<AiDocumentJobPorts> = {},
+    ) => jobPorts(fetchImpl, { databasePath, name: "Q3_Report.pdf", bytes: pdf, ...extra });
+    const initialBoundary = scriptedFetch([
+      timelineCreateRound([{ id: "work", title: "Translate and lay out the PDF" }]),
+      timelineActivateRound("work"),
+      toolRound([
+        {
+          id: "write-bad",
+          name: "workspace_file",
+          args: {
+            path: "main.typ",
+            content:
+              '#set page(width: 360pt, height: 240pt)\n#set text(font: "Microsoft YaHei", size: 16pt)\n= 季度报告\n#let broken = )\n',
+          },
+        },
+      ]),
+      toolRound([
+        { id: "compile-bad", name: "pdf_compile_typst", args: { entryPath: "main.typ" } },
+      ]),
+      answerRound("done"),
+    ]);
+    const initial = await createAiDocumentAgentJob(ports(initialBoundary.fetchImpl)).start();
+    expect(initial.ok).toBe(false);
+    if (!initial.ok) expect(initial.code).toBe("empty-response");
+
+    const reopenedBoundary = scriptedFetch([
+      toolRound([
+        {
+          id: "fix-typst",
+          name: "workspace_file",
+          args: { path: "main.typ", oldText: "#let broken = )", newText: "Translated summary." },
+        },
+      ]),
+      toolRound([
+        { id: "compile-good", name: "pdf_compile_typst", args: { entryPath: "main.typ" } },
+      ]),
+      answerRound("done"),
+    ]);
+    const snapshots: AiTimelineSnapshot[] = [];
+    const events: AiDocumentExecutionEvent[] = [];
+    const reopened = await createAiDocumentAgentJob(
+      ports(reopenedBoundary.fetchImpl, {
+        onTimeline: (snapshot) => snapshots.push(snapshot),
+        onDocumentEvent: (event) => events.push(event),
+      }),
+    ).start();
+    expect(reopened.ok).toBe(false);
+    if (!reopened.ok) expect(reopened.code).toBe("empty-response");
+    expect(snapshots[0]!.operation).toMatchObject({
+      status: "rejected",
+      operation: "compile",
+      reason: "native",
+    });
+    expect(events[0]).toMatchObject({
+      type: "workspace-write",
+      target: "typst-source",
+      correction: true,
+    });
+    expect(events.slice(1)).toMatchObject([
+      { type: "operation-start", operation: "compile" },
+      { type: "operation-succeeded", operation: "compile" },
+    ]);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: restores a text output reference and persists retry counts across validation attempts", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const open = (
+      fetchImpl: AiDocumentJobPorts["model"]["fetchImpl"],
+      extra: Partial<AiDocumentJobPorts> = {},
+    ) => jobPorts(fetchImpl, { databasePath, ...extra });
+    const firstBoundary = scriptedFetch([
+      timelineCreateRound([{ id: "work", title: "Translate and validate text" }]),
+      timelineActivateRound("work"),
+      toolRound([
+        { id: "write-blank", name: "workspace_file", args: { path: "out.txt", content: "   " } },
+      ]),
+      toolRound([
+        {
+          id: "finalize-blank",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const first = await createAiDocumentAgentJob(open(firstBoundary.fetchImpl)).start();
+    expect(first.ok).toBe(false);
+    if (!first.ok) expect(first.code).toBe("invalid-output");
+
+    const reopenedBoundary = scriptedFetch([
+      toolRound([
+        {
+          id: "write-still-blank",
+          name: "workspace_file",
+          args: { path: "out.txt", content: "   " },
+        },
+      ]),
+      toolRound([
+        {
+          id: "finalize-still-blank",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const events: AiDocumentExecutionEvent[] = [];
+    const snapshots: AiTimelineSnapshot[] = [];
+    const second = await createAiDocumentAgentJob(
+      open(reopenedBoundary.fetchImpl, {
+        onDocumentEvent: (event) => events.push(event),
+        onTimeline: (snapshot) => snapshots.push(snapshot),
+      }),
+    ).start();
+    expect(second.ok).toBe(false);
+    if (second.ok) return;
+    expect(snapshots[0]!.operation).toMatchObject({
+      status: "rejected",
+      operation: "validate-output",
+      reason: "native",
+      outputRef: "out.txt",
+    });
+    expect(
+      snapshots[0]!.operation.status === "rejected" ? snapshots[0]!.operation.retries : null,
+    ).toBeUndefined();
+    expect(events[0]).toMatchObject({
+      type: "workspace-write",
+      target: "candidate-output",
+      correction: true,
+    });
+    expect(events[1]).toMatchObject({
+      type: "operation-start",
+      operation: "validate-output",
+    });
+    expect(events[2]).toMatchObject({
+      type: "operation-rejected",
+      operation: "validate-output",
+      reason: "native",
+    });
+    const fixture = await timelineTask(databasePath);
+    try {
+      expect(fixture.state.snapshot.operation).toMatchObject({
+        status: "rejected",
+        operation: "validate-output",
+        reason: "native",
+        retries: 1,
+        outputRef: "out.txt",
+      });
+    } finally {
+      await fixture.setup.close();
+    }
+
+    const finalBoundary = scriptedFetch([
+      toolRound([
+        { id: "write-good", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
+      ]),
+      toolRound([
+        {
+          id: "finalize-good",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const finalEvents: AiDocumentExecutionEvent[] = [];
+    const finalJob = await createAiDocumentAgentJob(
+      open(finalBoundary.fetchImpl, {
+        onDocumentEvent: (event) => finalEvents.push(event),
+      }),
+    ).start();
+    expect(finalJob.ok).toBe(true);
+    if (!finalJob.ok) return;
+    expect(new TextDecoder().decode(finalJob.bytes)).toBe("太阳");
+    expect(finalEvents.slice(0, 3)).toMatchObject([
+      { type: "workspace-write", target: "candidate-output", correction: true },
+      { type: "operation-start", operation: "validate-output" },
+      { type: "operation-succeeded", operation: "validate-output" },
+    ]);
   } finally {
     await removeDatabase(databasePath);
   }

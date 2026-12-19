@@ -48,6 +48,7 @@ import {
   clearTimelineOperation,
   completeTimelineFinal,
   currentTimelineLocale,
+  resetTimelineRepairAttempt,
   timelineLanguageInstruction,
   type AiTimelineSnapshot,
   type AiTimelineState,
@@ -153,6 +154,8 @@ export interface AiDocumentJobPorts {
 export interface AiDocumentJobResumeOptions {
   /** Allows one retry after a request whose result was never committed. */
   confirmUnknown?: boolean;
+  /** A user-requested repair attempt starts its own retry count. */
+  manualRepair?: boolean;
 }
 
 export interface AiDocumentAgentJob {
@@ -426,6 +429,7 @@ async function runJob(
   signal: AbortSignal,
   mode: RunMode,
   confirmUnknown: boolean,
+  manualRepair: boolean,
   abortJob: () => void,
 ): Promise<AiDocumentJobResult> {
   if (signal.aborted) return failure("model", true);
@@ -561,6 +565,17 @@ async function runJob(
             restoredTimeline = reconciled;
           }
         }
+        if (manualRepair && restoredTimeline?.snapshot.operation.status === "rejected") {
+          const reset = resetTimelineRepairAttempt(restoredTimeline);
+          if (reset && reset !== restoredTimeline) {
+            try {
+              await saveAiTimelineState(database, taskId, reset);
+            } catch {
+              return failure("storage");
+            }
+            restoredTimeline = reset;
+          }
+        }
         providerSessionId = existing.providerSessionId;
         conversationId = existing.conversationId;
         await markAiTaskRunning(database, taskId, confirmUnknown);
@@ -582,6 +597,7 @@ async function runJob(
     >();
     const activeDatabase = database;
     const activeTaskId = taskId;
+    const restoredOperation = restoredTimeline?.snapshot.operation;
     const state: AiDocumentToolState = {
       handle,
       format,
@@ -591,6 +607,16 @@ async function runJob(
       sourceBytes: new Uint8Array(ports.bytes),
       isCancelled: () => signal.aborted,
       timeline: restoredTimeline,
+      typstRejected:
+        restoredOperation?.status === "rejected" &&
+        restoredOperation.operation === "compile" &&
+        restoredOperation.reason === "native",
+      rejectedOutputPath:
+        restoredOperation?.status === "rejected" &&
+        restoredOperation.operation === "validate-output" &&
+        restoredOperation.reason === "native"
+          ? (restoredOperation.outputRef ?? null)
+          : null,
       roundHasPlan: false,
       ...(ports.onTimeline ? { onTimeline: ports.onTimeline } : {}),
       ...(ports.onDocumentEvent ? { onDocumentEvent: ports.onDocumentEvent } : {}),
@@ -990,7 +1016,9 @@ export function createAiDocumentAgentJob(ports: AiDocumentJobPorts): AiDocumentA
   return {
     start: async () => {
       try {
-        return await runJob(ports, controller.signal, "start", false, () => controller.abort());
+        return await runJob(ports, controller.signal, "start", false, false, () =>
+          controller.abort(),
+        );
       } finally {
         release();
       }
@@ -1002,6 +1030,7 @@ export function createAiDocumentAgentJob(ports: AiDocumentJobPorts): AiDocumentA
           controller.signal,
           "resume",
           options?.confirmUnknown === true,
+          options?.manualRepair === true,
           () => controller.abort(),
         );
       } finally {

@@ -183,7 +183,10 @@ export interface AiDocumentJobRequest {
 export interface AiDocumentJobControl {
   start(): Promise<AiDocumentJobResult>;
   /** Resume a task whose previous invocation ended before a result. */
-  resume?(options?: { confirmUnknown?: boolean }): Promise<AiDocumentJobResult>;
+  resume?(options?: {
+    confirmUnknown?: boolean;
+    manualRepair?: boolean;
+  }): Promise<AiDocumentJobResult>;
   cancel(): void;
 }
 
@@ -1777,7 +1780,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         touch();
         let result: AiDocumentJobResult;
         try {
-          result = await resume.call(pending.control);
+          result = await resume.call(pending.control, { manualRepair: true });
         } catch {
           result = { ok: false, cancelled: false, code: "model" };
         }

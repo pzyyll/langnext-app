@@ -83,10 +83,34 @@ export function adoptAiTimelineSnapshot(
   current: AiDocumentTimelineSnapshot | null,
   incoming: AiTimelineSnapshot,
 ): AiDocumentTimelineSnapshot {
-  const repair =
+  const currentRepair =
     current?.repair && incoming.steps.some((step) => step.id === current.repair!.stepId)
       ? current.repair
       : null;
+  const checkpointOperation = incoming.operation;
+  const checkpointRepair =
+    checkpointOperation.status === "rejected" &&
+    checkpointOperation.reason === "native" &&
+    checkpointOperation.stepId === incoming.currentId &&
+    incoming.steps.some((step) => step.id === checkpointOperation.stepId)
+      ? {
+          operation: checkpointOperation.operation,
+          stepId: checkpointOperation.stepId,
+          status: "issue" as const,
+          retries: checkpointOperation.retries ?? 0,
+          corrected: false,
+          manual: false,
+        }
+      : null;
+  const preserveCurrent =
+    currentRepair !== null &&
+    !(
+      checkpointRepair !== null &&
+      (currentRepair.status === "recovered" ||
+        currentRepair.stepId !== checkpointRepair.stepId ||
+        currentRepair.operation !== checkpointRepair.operation)
+    );
+  const repair = preserveCurrent ? currentRepair : checkpointRepair;
   return {
     uiLocale: incoming.uiLocale,
     steps: incoming.steps,

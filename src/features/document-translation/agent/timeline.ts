@@ -39,12 +39,16 @@ export type AiTimelineOperationState =
       readonly status: "running";
       readonly operation: AiTimelineOperation;
       readonly stepId: string;
+      readonly retries?: number;
+      readonly outputRef?: string;
     }
   | {
       readonly status: "rejected";
       readonly operation: AiTimelineOperation;
       readonly stepId: string;
       readonly reason: "native" | "storage";
+      readonly retries?: number;
+      readonly outputRef?: string;
     };
 
 export interface AiTimelineSnapshot {
@@ -89,6 +93,26 @@ export type TimelineApplyResult =
 const STEP_ID_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
 const CONTROL_CHARACTERS = /[\p{Cc}\p{Cf}]/u;
 const MAX_ACCEPTED_CALLS = 128;
+
+function validOutputRef(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 256) return false;
+  if (
+    value.includes("\0") ||
+    value.includes("\\") ||
+    value.includes("%") ||
+    value.includes(":") ||
+    value.startsWith("/") ||
+    value.startsWith("~")
+  ) {
+    return false;
+  }
+  return value
+    .split("/")
+    .every(
+      (segment) =>
+        segment.length > 0 && segment !== "." && segment !== ".." && !segment.startsWith("~"),
+    );
+}
 
 /** Current interface language for Timeline text, read through the same i18n catalog as the page. */
 export function currentTimelineLocale(): AiTimelineLocaleInfo {
@@ -684,11 +708,22 @@ export function beginTimelineOperation(
 ): AiTimelineState | null {
   if (!state || state.snapshot.currentId !== stepId) return null;
   if (state.snapshot.operation.status === "running") return null;
+  const previous = state.snapshot.operation;
+  const retrying =
+    previous.status === "rejected" && previous.operation === operation && previous.stepId === stepId
+      ? previous
+      : null;
   const snapshot = buildSnapshot(
     state.snapshot.uiLocale,
     state.snapshot.steps,
     state.snapshot.currentId,
-    { status: "running", operation, stepId },
+    {
+      status: "running",
+      operation,
+      stepId,
+      ...(retrying ? { retries: (retrying.retries ?? 0) + 1 } : {}),
+      ...(retrying?.outputRef ? { outputRef: retrying.outputRef } : {}),
+    },
     state.snapshot.revision + 1,
   );
   return freezeState({ version: 1, snapshot, acceptedCalls: state.acceptedCalls });
@@ -699,6 +734,7 @@ export function rejectTimelineOperation(
   operation: AiTimelineOperation,
   stepId: string,
   reason: "native" | "storage",
+  options: { readonly outputRef?: string } = {},
 ): AiTimelineState | null {
   if (!state) return null;
   const current = state.snapshot.operation;
@@ -713,7 +749,18 @@ export function rejectTimelineOperation(
     state.snapshot.uiLocale,
     state.snapshot.steps,
     state.snapshot.currentId,
-    { status: "rejected", operation, stepId, reason },
+    {
+      status: "rejected",
+      operation,
+      stepId,
+      reason,
+      ...(current.retries !== undefined ? { retries: current.retries } : {}),
+      ...(current.outputRef
+        ? { outputRef: current.outputRef }
+        : reason === "native" && operation === "validate-output" && options.outputRef
+          ? { outputRef: options.outputRef }
+          : {}),
+    },
     state.snapshot.revision + 1,
   );
   return freezeState({ version: 1, snapshot, acceptedCalls: state.acceptedCalls });
@@ -751,6 +798,23 @@ export function clearTimelineOperation(state: AiTimelineState | null): AiTimelin
     state.snapshot.steps,
     state.snapshot.currentId,
     { status: "idle" },
+    state.snapshot.revision + 1,
+  );
+  return freezeState({ version: 1, snapshot, acceptedCalls: state.acceptedCalls });
+}
+
+/** Starts a manual repair attempt at zero retries without losing correction context. */
+export function resetTimelineRepairAttempt(state: AiTimelineState | null): AiTimelineState | null {
+  if (!state || state.snapshot.operation.status === "idle") return state;
+  const operation = state.snapshot.operation;
+  const snapshot = buildSnapshot(
+    state.snapshot.uiLocale,
+    state.snapshot.steps,
+    state.snapshot.currentId,
+    {
+      ...operation,
+      retries: 0,
+    },
     state.snapshot.revision + 1,
   );
   return freezeState({ version: 1, snapshot, acceptedCalls: state.acceptedCalls });
@@ -864,12 +928,44 @@ export function parseTimelineState(value: unknown): AiTimelineState | null {
     const op = validOperation(raw.operation.operation);
     if (op === null || !validStepId(raw.operation.stepId)) return null;
     if (raw.operation.stepId !== expectedActive) return null;
+    const optionalKeys = [
+      ...(raw.operation.retries !== undefined ? ["retries"] : []),
+      ...(raw.operation.outputRef !== undefined ? ["outputRef"] : []),
+    ];
+    let retries: number | undefined;
+    if (raw.operation.retries !== undefined) {
+      if (
+        typeof raw.operation.retries !== "number" ||
+        !Number.isInteger(raw.operation.retries) ||
+        raw.operation.retries < 0 ||
+        raw.operation.retries > 1000
+      ) {
+        return null;
+      }
+      retries = raw.operation.retries;
+    }
+    let outputRef: string | undefined;
+    if (raw.operation.outputRef !== undefined) {
+      if (op !== "validate-output" || !validOutputRef(raw.operation.outputRef)) return null;
+      outputRef = raw.operation.outputRef;
+    }
+    const metadata = {
+      ...(retries !== undefined ? { retries } : {}),
+      ...(outputRef !== undefined ? { outputRef } : {}),
+    };
     if (raw.operation.status === "running") {
-      if (!hasOnlyKeys(raw.operation, ["status", "operation", "stepId"])) return null;
-      operation = { status: "running", operation: op, stepId: raw.operation.stepId };
+      if (!hasOnlyKeys(raw.operation, ["status", "operation", "stepId", ...optionalKeys])) {
+        return null;
+      }
+      operation = {
+        status: "running",
+        operation: op,
+        stepId: raw.operation.stepId,
+        ...metadata,
+      };
     } else {
       if (
-        !hasOnlyKeys(raw.operation, ["status", "operation", "stepId", "reason"]) ||
+        !hasOnlyKeys(raw.operation, ["status", "operation", "stepId", "reason", ...optionalKeys]) ||
         (raw.operation.reason !== "native" && raw.operation.reason !== "storage")
       ) {
         return null;
@@ -879,6 +975,7 @@ export function parseTimelineState(value: unknown): AiTimelineState | null {
         operation: op,
         stepId: raw.operation.stepId,
         reason: raw.operation.reason,
+        ...metadata,
       };
     }
   } else {
