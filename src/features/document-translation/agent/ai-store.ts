@@ -87,24 +87,6 @@ export class MemoryAiWorkspace implements AiWorkspace {
   }
 }
 
-/**
- * Accepts only task-relative virtual paths. Absolute paths, traversal, drive
- * prefixes and backslashes are refused so a host path cannot enter the workspace.
- */
-export function isTaskRelativePath(path: string): boolean {
-  if (path.length === 0 || path.includes("\0") || path.includes("\\")) return false;
-  if (path.startsWith("/") || path.startsWith("~") || path.includes(":")) return false;
-  const segments = path.split("/");
-  return segments.every(
-    (segment) =>
-      segment.length > 0 &&
-      segment !== "." &&
-      segment !== ".." &&
-      !segment.startsWith("~") &&
-      !segment.includes("%"),
-  );
-}
-
 function now(): number {
   return Date.now();
 }

@@ -17,6 +17,8 @@ import {
 } from "../../../../src/features/document-translation/agent/ai-store";
 import {
   beginTimelineOperation,
+  parseTimelineState,
+  rejectTimelineOperation,
   type AiTimelineOperation,
   type AiTimelineState,
 } from "../../../../src/features/document-translation/agent/timeline";
@@ -999,6 +1001,7 @@ test("ai document job: restores Typst rejection context and counts the next matc
 });
 
 test("ai document job: restores a text output reference and persists retry counts across validation attempts", async () => {
+  const longPath = "a".repeat(253) + ".txt";
   const databasePath = await tempDatabasePath();
   try {
     const open = (
@@ -1009,13 +1012,13 @@ test("ai document job: restores a text output reference and persists retry count
       timelineCreateRound([{ id: "work", title: "Translate and validate text" }]),
       timelineActivateRound("work"),
       toolRound([
-        { id: "write-blank", name: "workspace_file", args: { path: "out.txt", content: "   " } },
+        { id: "write-blank", name: "workspace_file", args: { path: longPath, content: "   " } },
       ]),
       toolRound([
         {
           id: "finalize-blank",
           name: "doc_finalize",
-          args: { source: { kind: "workspace_file", path: "out.txt" } },
+          args: { source: { kind: "workspace_file", path: longPath } },
         },
       ]),
       answerRound("done"),
@@ -1029,14 +1032,14 @@ test("ai document job: restores a text output reference and persists retry count
         {
           id: "write-still-blank",
           name: "workspace_file",
-          args: { path: "out.txt", content: "   " },
+          args: { path: longPath, content: "   " },
         },
       ]),
       toolRound([
         {
           id: "finalize-still-blank",
           name: "doc_finalize",
-          args: { source: { kind: "workspace_file", path: "out.txt" } },
+          args: { source: { kind: "workspace_file", path: longPath } },
         },
       ]),
       answerRound("done"),
@@ -1055,7 +1058,7 @@ test("ai document job: restores a text output reference and persists retry count
       status: "rejected",
       operation: "validate-output",
       reason: "native",
-      outputRef: "out.txt",
+      outputRef: longPath,
     });
     expect(
       snapshots[0]!.operation.status === "rejected" ? snapshots[0]!.operation.retries : null,
@@ -1081,7 +1084,7 @@ test("ai document job: restores a text output reference and persists retry count
         operation: "validate-output",
         reason: "native",
         retries: 1,
-        outputRef: "out.txt",
+        outputRef: longPath,
       });
     } finally {
       await fixture.setup.close();
@@ -1089,13 +1092,13 @@ test("ai document job: restores a text output reference and persists retry count
 
     const finalBoundary = scriptedFetch([
       toolRound([
-        { id: "write-good", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
+        { id: "write-good", name: "workspace_file", args: { path: longPath, content: "太阳" } },
       ]),
       toolRound([
         {
           id: "finalize-good",
           name: "doc_finalize",
-          args: { source: { kind: "workspace_file", path: "out.txt" } },
+          args: { source: { kind: "workspace_file", path: longPath } },
         },
       ]),
       answerRound("done"),
@@ -1114,6 +1117,286 @@ test("ai document job: restores a text output reference and persists retry count
       { type: "operation-start", operation: "validate-output" },
       { type: "operation-succeeded", operation: "validate-output" },
     ]);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: restores only the most recently rejected output before and after reopen", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const initialBoundary = scriptedFetch([
+      timelineCreateRound([{ id: "work", title: "Translate and validate text" }]),
+      timelineActivateRound("work"),
+      toolRound([
+        {
+          id: "write-first-blank",
+          name: "workspace_file",
+          args: { path: "first.txt", content: "   " },
+        },
+      ]),
+      toolRound([
+        {
+          id: "finalize-first-blank",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "first.txt" } },
+        },
+      ]),
+      toolRound([
+        {
+          id: "write-second-blank",
+          name: "workspace_file",
+          args: { path: "second.txt", content: "   " },
+        },
+      ]),
+      toolRound([
+        {
+          id: "finalize-second-blank",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "second.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const first = await createAiDocumentAgentJob(
+      jobPorts(initialBoundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(first.ok).toBe(false);
+    const fixture = await timelineTask(databasePath);
+    try {
+      expect(fixture.state.snapshot.operation).toMatchObject({
+        status: "rejected",
+        operation: "validate-output",
+        reason: "native",
+        outputRef: "second.txt",
+        retries: 1,
+      });
+    } finally {
+      await fixture.setup.close();
+    }
+
+    const reopenedBoundary = scriptedFetch([
+      toolRound([
+        {
+          id: "write-first-good",
+          name: "workspace_file",
+          args: { path: "first.txt", content: "第一" },
+        },
+      ]),
+      toolRound([
+        {
+          id: "write-glossary",
+          name: "workspace_file",
+          args: { path: "glossary.json", content: "{}" },
+        },
+      ]),
+      toolRound([
+        {
+          id: "write-second-good",
+          name: "workspace_file",
+          args: { path: "second.txt", content: "第二" },
+        },
+      ]),
+      toolRound([
+        {
+          id: "finalize-second-good",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "second.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const events: AiDocumentExecutionEvent[] = [];
+    const reopened = await createAiDocumentAgentJob(
+      jobPorts(reopenedBoundary.fetchImpl, {
+        databasePath,
+        onDocumentEvent: (event) => events.push(event),
+      }),
+    ).start();
+    expect(reopened.ok).toBe(true);
+    if (!reopened.ok) return;
+    expect(new TextDecoder().decode(reopened.bytes)).toBe("第二");
+    const writes = events.filter(
+      (event): event is Extract<AiDocumentExecutionEvent, { type: "workspace-write" }> =>
+        event.type === "workspace-write",
+    );
+    expect(writes.map((event) => [event.target, event.correction])).toEqual([
+      ["candidate-output", false],
+      ["other", false],
+      ["candidate-output", true],
+    ]);
+    expect(reopenedBoundary.requests).toHaveLength(5);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: releases an interrupted retry with its prior rejection and count, and preserves legacy counts", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const initialBoundary = scriptedFetch([
+      timelineCreateRound([{ id: "work", title: "Translate and validate text" }]),
+      timelineActivateRound("work"),
+      toolRound([
+        { id: "write-blank", name: "workspace_file", args: { path: "out.txt", content: "   " } },
+      ]),
+      toolRound([
+        {
+          id: "finalize-blank",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const first = await createAiDocumentAgentJob(
+      jobPorts(initialBoundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(first.ok).toBe(false);
+    const fixture = await timelineTask(databasePath);
+    let running: AiTimelineState;
+    let legacy: AiTimelineState;
+    try {
+      let state = fixture.state;
+      for (let attempt = 0; attempt < 1; attempt += 1) {
+        const started = beginTimelineOperation(state, "validate-output", "work");
+        if (!started) throw new Error("retry fixture missing");
+        state = rejectTimelineOperation(started, "validate-output", "work", "native", {
+          outputRef: "out.txt",
+        })!;
+      }
+      running = beginTimelineOperation(state, "validate-output", "work")!;
+      expect(running.snapshot.operation).toMatchObject({
+        status: "running",
+        retries: 2,
+        priorReason: "native",
+        outputRef: "out.txt",
+      });
+      await saveAiTimelineState(fixture.setup.database, fixture.taskId, running);
+      const raw = JSON.parse(JSON.stringify(running));
+      delete raw.snapshot.operation.priorReason;
+      legacy = parseTimelineState(raw)!;
+      expect(legacy.snapshot.operation).toMatchObject({
+        status: "running",
+        retries: 2,
+        outputRef: "out.txt",
+      });
+      await saveAiTimelineState(fixture.setup.database, fixture.taskId, legacy);
+    } finally {
+      await fixture.setup.close();
+    }
+
+    const legacyBoundary = scriptedFetch([
+      toolRound([
+        { id: "write-legacy", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
+      ]),
+      toolRound([
+        {
+          id: "finalize-legacy",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const legacyEvents: AiDocumentExecutionEvent[] = [];
+    const legacySnapshots: AiTimelineSnapshot[] = [];
+    const legacyJob = await createAiDocumentAgentJob(
+      jobPorts(legacyBoundary.fetchImpl, {
+        databasePath,
+        onDocumentEvent: (event) => legacyEvents.push(event),
+        onTimeline: (snapshot) => legacySnapshots.push(snapshot),
+      }),
+    ).resume();
+    expect(legacyJob.ok).toBe(true);
+    if (!legacyJob.ok) return;
+    expect(legacySnapshots[0]!.operation).toMatchObject({
+      status: "idle",
+      carry: { operation: "validate-output", stepId: "work", retries: 2, outputRef: "out.txt" },
+    });
+    expect(legacyEvents[0]).toMatchObject({ type: "workspace-write", correction: false });
+    const legacyStart = legacyEvents.find((event) => event.type === "operation-start");
+    expect(legacyStart).toMatchObject({ operation: "validate-output", retries: 3 });
+    expect(legacyEvents.some((event) => event.type === "operation-succeeded")).toBe(true);
+
+    const restoredFixture = await timelineTask(databasePath);
+    try {
+      await restoredFixture.setup.database.run(
+        "UPDATE agent_ai_document_tasks SET status = 'failed', final_output_ref = NULL WHERE task_id = ?1",
+        restoredFixture.taskId,
+      );
+      await saveAiTimelineState(restoredFixture.setup.database, restoredFixture.taskId, running);
+    } finally {
+      await restoredFixture.setup.close();
+    }
+    const editBoundary = scriptedFetch([
+      toolRound([
+        { id: "write-fix", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
+      ]),
+      answerRound("done"),
+    ]);
+    const editEvents: AiDocumentExecutionEvent[] = [];
+    const editSnapshots: AiTimelineSnapshot[] = [];
+    const editJob = await createAiDocumentAgentJob(
+      jobPorts(editBoundary.fetchImpl, {
+        databasePath,
+        onDocumentEvent: (event) => editEvents.push(event),
+        onTimeline: (snapshot) => editSnapshots.push(snapshot),
+      }),
+    ).resume();
+    expect(editJob.ok).toBe(false);
+    expect(editSnapshots[0]!.operation).toMatchObject({
+      status: "rejected",
+      reason: "native",
+      retries: 2,
+      outputRef: "out.txt",
+    });
+    expect(editEvents[0]).toMatchObject({
+      type: "workspace-write",
+      target: "candidate-output",
+      correction: true,
+    });
+    const afterEdit = await timelineTask(databasePath);
+    try {
+      expect(afterEdit.state.snapshot.operation).toMatchObject({
+        status: "rejected",
+        reason: "native",
+        retries: 2,
+        outputRef: "out.txt",
+      });
+    } finally {
+      await afterEdit.setup.close();
+    }
+
+    const finishBoundary = scriptedFetch([
+      toolRound([
+        {
+          id: "finalize-fix",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const finishEvents: AiDocumentExecutionEvent[] = [];
+    const finishSnapshots: AiTimelineSnapshot[] = [];
+    const finishJob = await createAiDocumentAgentJob(
+      jobPorts(finishBoundary.fetchImpl, {
+        databasePath,
+        onDocumentEvent: (event) => finishEvents.push(event),
+        onTimeline: (snapshot) => finishSnapshots.push(snapshot),
+      }),
+    ).resume();
+    expect(finishJob.ok).toBe(true);
+    expect(finishSnapshots[0]!.operation).toMatchObject({
+      status: "rejected",
+      reason: "native",
+      retries: 2,
+      outputRef: "out.txt",
+    });
+    const finishStart = finishEvents.find((event) => event.type === "operation-start");
+    expect(finishStart).toMatchObject({ operation: "validate-output", retries: 3 });
+    expect(finishSnapshots.at(-1)!.operation).toEqual({ status: "idle" });
   } finally {
     await removeDatabase(databasePath);
   }

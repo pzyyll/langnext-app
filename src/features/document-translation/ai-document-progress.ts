@@ -34,11 +34,21 @@ export interface AiDocumentTimelineSnapshot {
   readonly nextAction: AiTimelineNextAction;
   readonly outcome: AiDocumentOutcome;
   readonly repair: AiDocumentRepair | null;
+  readonly retryBaseline: {
+    readonly operation: AiTimelineOperation;
+    readonly stepId: string;
+    readonly retries: number;
+  } | null;
   readonly hostState: AiDocumentHostState;
 }
 
 export type AiDocumentExecutionEvent =
-  | { type: "operation-start"; operation: AiTimelineOperation; stepId: string }
+  | {
+      type: "operation-start";
+      operation: AiTimelineOperation;
+      stepId: string;
+      retries?: number;
+    }
   | {
       type: "operation-rejected";
       operation: AiTimelineOperation;
@@ -74,6 +84,7 @@ export function startAwaitingAiTimeline(
     nextAction: "none",
     outcome: "running",
     repair: null,
+    retryBaseline: null,
     hostState,
   };
 }
@@ -111,6 +122,14 @@ export function adoptAiTimelineSnapshot(
         currentRepair.operation !== checkpointRepair.operation)
     );
   const repair = preserveCurrent ? currentRepair : checkpointRepair;
+  const retryBaseline =
+    incoming.operation.status === "running" && incoming.operation.retries !== undefined
+      ? {
+          operation: incoming.operation.operation,
+          stepId: incoming.operation.stepId,
+          retries: incoming.operation.retries,
+        }
+      : (current?.retryBaseline ?? null);
   return {
     uiLocale: incoming.uiLocale,
     steps: incoming.steps,
@@ -118,6 +137,7 @@ export function adoptAiTimelineSnapshot(
     nextAction: incoming.nextAction,
     outcome: current?.outcome === "running" || current === null ? "running" : current.outcome,
     repair,
+    retryBaseline,
     hostState: null,
   };
 }
@@ -155,6 +175,16 @@ export function applyAiTimelineExecutionEvent(
           status: "retrying",
           retries: repair.retries + 1,
           manual: false,
+        },
+      };
+    }
+    if (event.retries !== undefined) {
+      return {
+        ...snapshot,
+        retryBaseline: {
+          operation: event.operation,
+          stepId: event.stepId,
+          retries: event.retries,
         },
       };
     }
@@ -197,13 +227,21 @@ export function applyAiTimelineExecutionEvent(
         },
       };
     }
+    const baseline = snapshot.retryBaseline;
+    const retries =
+      baseline !== null &&
+      baseline.operation === event.operation &&
+      baseline.stepId === event.stepId
+        ? baseline.retries
+        : 0;
     return {
       ...snapshot,
+      retryBaseline: null,
       repair: {
         operation: event.operation,
         stepId: event.stepId,
         status: "issue",
-        retries: 0,
+        retries,
         corrected: false,
         manual: false,
       },
@@ -211,7 +249,9 @@ export function applyAiTimelineExecutionEvent(
   }
 
   if (event.type === "operation-succeeded") {
-    if (repair === null) return snapshot;
+    if (repair === null) {
+      return snapshot.retryBaseline === null ? snapshot : { ...snapshot, retryBaseline: null };
+    }
     if (repair.status === "recovered") return snapshot;
     if (sameRepair) {
       return {
@@ -290,6 +330,7 @@ export function settleAiTimelineSnapshot(
     nextAction,
     outcome,
     repair,
+    retryBaseline: null,
     hostState: null,
   };
 }

@@ -8,7 +8,8 @@ import {
 } from "langnext-native";
 import { isLanguageId, type LanguageId } from "../../../framework/languages";
 import { documentExtension } from "../route";
-import { isTaskRelativePath, type AiDraftKind, type AiWorkspace } from "./ai-store";
+import { type AiDraftKind, type AiWorkspace } from "./ai-store";
+import { isTaskRelativePath } from "./workspace-path";
 import {
   beginTimelineOperation,
   clearTimelineOperation,
@@ -28,7 +29,12 @@ export type AiDocumentOperation = AiTimelineOperation;
 
 /** Content-free execution facts emitted where document work actually happens. */
 export type AiDocumentExecutionEvent =
-  | { type: "operation-start"; operation: AiDocumentOperation; stepId: string }
+  | {
+      type: "operation-start";
+      operation: AiDocumentOperation;
+      stepId: string;
+      retries?: number;
+    }
   | {
       type: "operation-rejected";
       operation: AiDocumentOperation;
@@ -165,7 +171,15 @@ async function startDocumentOperation(
   const next = beginTimelineOperation(state.timeline, operation, stepId);
   if (next === null) return null;
   if (!(await commitTimelineState(state, next))) return null;
-  state.onDocumentEvent?.({ type: "operation-start", operation, stepId });
+  const running = next.snapshot.operation;
+  state.onDocumentEvent?.({
+    type: "operation-start",
+    operation,
+    stepId,
+    ...(running.status === "running" && running.retries !== undefined
+      ? { retries: running.retries }
+      : {}),
+  });
   return stepId;
 }
 

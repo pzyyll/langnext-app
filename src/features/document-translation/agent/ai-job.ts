@@ -45,9 +45,9 @@ import {
 } from "./ai-tools";
 import { modelFingerprint } from "./recovery";
 import {
-  clearTimelineOperation,
   completeTimelineFinal,
   currentTimelineLocale,
+  recoverInterruptedTimelineOperation,
   resetTimelineRepairAttempt,
   timelineLanguageInstruction,
   type AiTimelineSnapshot,
@@ -555,7 +555,7 @@ async function runJob(
           return failure("needs-confirmation");
         }
         if (restoredTimeline?.snapshot.operation.status === "running") {
-          const reconciled = clearTimelineOperation(restoredTimeline);
+          const reconciled = recoverInterruptedTimelineOperation(restoredTimeline);
           if (reconciled) {
             try {
               await saveAiTimelineState(database, taskId, reconciled);

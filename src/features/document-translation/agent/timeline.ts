@@ -1,6 +1,7 @@
 import { defineTool } from "@earendil-works/pi-durable";
 import { createHash } from "crypto";
 import { t } from "nsh/i18n";
+import { isTaskRelativePath } from "./workspace-path";
 
 export const AI_TIMELINE_STATUSES = ["pending", "in_progress", "completed"] as const;
 export type AiTimelineStatus = (typeof AI_TIMELINE_STATUSES)[number];
@@ -34,13 +35,22 @@ export interface AiTimelineStep {
 }
 
 export type AiTimelineOperationState =
-  | { readonly status: "idle" }
+  | {
+      readonly status: "idle";
+      readonly carry?: {
+        readonly operation: AiTimelineOperation;
+        readonly stepId: string;
+        readonly retries: number;
+        readonly outputRef?: string;
+      };
+    }
   | {
       readonly status: "running";
       readonly operation: AiTimelineOperation;
       readonly stepId: string;
       readonly retries?: number;
       readonly outputRef?: string;
+      readonly priorReason?: "native" | "storage";
     }
   | {
       readonly status: "rejected";
@@ -93,26 +103,6 @@ export type TimelineApplyResult =
 const STEP_ID_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
 const CONTROL_CHARACTERS = /[\p{Cc}\p{Cf}]/u;
 const MAX_ACCEPTED_CALLS = 128;
-
-function validOutputRef(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 256) return false;
-  if (
-    value.includes("\0") ||
-    value.includes("\\") ||
-    value.includes("%") ||
-    value.includes(":") ||
-    value.startsWith("/") ||
-    value.startsWith("~")
-  ) {
-    return false;
-  }
-  return value
-    .split("/")
-    .every(
-      (segment) =>
-        segment.length > 0 && segment !== "." && segment !== ".." && !segment.startsWith("~"),
-    );
-}
 
 /** Current interface language for Timeline text, read through the same i18n catalog as the page. */
 export function currentTimelineLocale(): AiTimelineLocaleInfo {
@@ -682,7 +672,7 @@ export function applyTimelineAction(
     snapshot.uiLocale,
     nextSteps,
     currentId,
-    { status: "idle" },
+    snapshot.operation.status === "idle" ? snapshot.operation : { status: "idle" },
     snapshot.revision + 1,
   );
   let next: AiTimelineState = freezeState({
@@ -713,6 +703,13 @@ export function beginTimelineOperation(
     previous.status === "rejected" && previous.operation === operation && previous.stepId === stepId
       ? previous
       : null;
+  const carried =
+    previous.status === "idle" &&
+    previous.carry !== undefined &&
+    previous.carry.operation === operation &&
+    previous.carry.stepId === stepId
+      ? previous.carry
+      : null;
   const snapshot = buildSnapshot(
     state.snapshot.uiLocale,
     state.snapshot.steps,
@@ -721,8 +718,18 @@ export function beginTimelineOperation(
       status: "running",
       operation,
       stepId,
-      ...(retrying ? { retries: (retrying.retries ?? 0) + 1 } : {}),
-      ...(retrying?.outputRef ? { outputRef: retrying.outputRef } : {}),
+      ...(retrying
+        ? {
+            retries: (retrying.retries ?? 0) + 1,
+            ...(retrying.reason ? { priorReason: retrying.reason } : {}),
+            ...(retrying.outputRef ? { outputRef: retrying.outputRef } : {}),
+          }
+        : carried
+          ? {
+              retries: carried.retries + 1,
+              ...(carried.outputRef ? { outputRef: carried.outputRef } : {}),
+            }
+          : {}),
     },
     state.snapshot.revision + 1,
   );
@@ -755,11 +762,9 @@ export function rejectTimelineOperation(
       stepId,
       reason,
       ...(current.retries !== undefined ? { retries: current.retries } : {}),
-      ...(current.outputRef
-        ? { outputRef: current.outputRef }
-        : reason === "native" && operation === "validate-output" && options.outputRef
-          ? { outputRef: options.outputRef }
-          : {}),
+      ...(reason === "native" && operation === "validate-output" && options.outputRef !== undefined
+        ? { outputRef: options.outputRef }
+        : {}),
     },
     state.snapshot.revision + 1,
   );
@@ -798,6 +803,47 @@ export function clearTimelineOperation(state: AiTimelineState | null): AiTimelin
     state.snapshot.steps,
     state.snapshot.currentId,
     { status: "idle" },
+    state.snapshot.revision + 1,
+  );
+  return freezeState({ version: 1, snapshot, acceptedCalls: state.acceptedCalls });
+}
+
+/** Releases an interrupted local execution without claiming it failed or succeeded. */
+export function recoverInterruptedTimelineOperation(
+  state: AiTimelineState | null,
+): AiTimelineState | null {
+  if (!state || state.snapshot.operation.status !== "running") return state;
+  const running = state.snapshot.operation;
+  const retries = running.retries;
+  const outputRef = running.outputRef;
+  let operation: AiTimelineOperationState;
+  if (running.priorReason) {
+    operation = {
+      status: "rejected",
+      operation: running.operation,
+      stepId: running.stepId,
+      reason: running.priorReason,
+      ...(retries !== undefined ? { retries } : {}),
+      ...(outputRef !== undefined ? { outputRef } : {}),
+    };
+  } else if (retries !== undefined) {
+    operation = {
+      status: "idle",
+      carry: {
+        operation: running.operation,
+        stepId: running.stepId,
+        retries,
+        ...(outputRef !== undefined ? { outputRef } : {}),
+      },
+    };
+  } else {
+    operation = { status: "idle" };
+  }
+  const snapshot = buildSnapshot(
+    state.snapshot.uiLocale,
+    state.snapshot.steps,
+    state.snapshot.currentId,
+    operation,
     state.snapshot.revision + 1,
   );
   return freezeState({ version: 1, snapshot, acceptedCalls: state.acceptedCalls });
@@ -920,10 +966,45 @@ export function parseTimelineState(value: unknown): AiTimelineState | null {
     return null;
   }
   if (!isPlainObject(raw.operation)) return null;
+  const validRetries = (value: unknown): value is number =>
+    typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1000;
+  const validRefFor = (op: AiTimelineOperation, value: unknown): value is string =>
+    op === "validate-output" && typeof value === "string" && isTaskRelativePath(value);
   let operation: AiTimelineOperationState;
   if (raw.operation.status === "idle") {
-    if (!hasOnlyKeys(raw.operation, ["status"])) return null;
-    operation = { status: "idle" };
+    if (raw.operation.carry === undefined) {
+      if (!hasOnlyKeys(raw.operation, ["status"])) return null;
+      operation = { status: "idle" };
+    } else {
+      if (!hasOnlyKeys(raw.operation, ["status", "carry"]) || !isPlainObject(raw.operation.carry)) {
+        return null;
+      }
+      const carry = raw.operation.carry;
+      const op = validOperation(carry.operation);
+      if (
+        op === null ||
+        !validStepId(carry.stepId) ||
+        !validRetries(carry.retries) ||
+        !hasOnlyKeys(carry, [
+          "operation",
+          "stepId",
+          "retries",
+          ...(carry.outputRef !== undefined ? ["outputRef"] : []),
+        ])
+      ) {
+        return null;
+      }
+      if (carry.outputRef !== undefined && !validRefFor(op, carry.outputRef)) return null;
+      operation = {
+        status: "idle",
+        carry: {
+          operation: op,
+          stepId: carry.stepId,
+          retries: carry.retries,
+          ...(carry.outputRef !== undefined ? { outputRef: carry.outputRef } : {}),
+        },
+      };
+    }
   } else if (raw.operation.status === "running" || raw.operation.status === "rejected") {
     const op = validOperation(raw.operation.operation);
     if (op === null || !validStepId(raw.operation.stepId)) return null;
@@ -931,22 +1012,16 @@ export function parseTimelineState(value: unknown): AiTimelineState | null {
     const optionalKeys = [
       ...(raw.operation.retries !== undefined ? ["retries"] : []),
       ...(raw.operation.outputRef !== undefined ? ["outputRef"] : []),
+      ...(raw.operation.priorReason !== undefined ? ["priorReason"] : []),
     ];
     let retries: number | undefined;
     if (raw.operation.retries !== undefined) {
-      if (
-        typeof raw.operation.retries !== "number" ||
-        !Number.isInteger(raw.operation.retries) ||
-        raw.operation.retries < 0 ||
-        raw.operation.retries > 1000
-      ) {
-        return null;
-      }
+      if (!validRetries(raw.operation.retries)) return null;
       retries = raw.operation.retries;
     }
     let outputRef: string | undefined;
     if (raw.operation.outputRef !== undefined) {
-      if (op !== "validate-output" || !validOutputRef(raw.operation.outputRef)) return null;
+      if (!validRefFor(op, raw.operation.outputRef)) return null;
       outputRef = raw.operation.outputRef;
     }
     const metadata = {
@@ -957,14 +1032,25 @@ export function parseTimelineState(value: unknown): AiTimelineState | null {
       if (!hasOnlyKeys(raw.operation, ["status", "operation", "stepId", ...optionalKeys])) {
         return null;
       }
+      if (
+        raw.operation.priorReason !== undefined &&
+        raw.operation.priorReason !== "native" &&
+        raw.operation.priorReason !== "storage"
+      ) {
+        return null;
+      }
       operation = {
         status: "running",
         operation: op,
         stepId: raw.operation.stepId,
         ...metadata,
+        ...(raw.operation.priorReason !== undefined
+          ? { priorReason: raw.operation.priorReason }
+          : {}),
       };
     } else {
       if (
+        raw.operation.priorReason !== undefined ||
         !hasOnlyKeys(raw.operation, ["status", "operation", "stepId", "reason", ...optionalKeys]) ||
         (raw.operation.reason !== "native" && raw.operation.reason !== "storage")
       ) {
