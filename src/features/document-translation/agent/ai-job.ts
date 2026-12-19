@@ -233,7 +233,11 @@ async function runJob(
   const context = withAbortSignal(signal, BACKGROUND_CONTEXT);
   try {
     if (ports.databasePath) {
-      storage = await openAgentStorage(ports.databasePath);
+      try {
+        storage = await openAgentStorage(ports.databasePath);
+      } catch {
+        return failure("storage");
+      }
       database = storage.database;
       await ensureAiDocumentTables(database);
       const identity: AiTaskIdentity = {

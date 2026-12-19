@@ -1,6 +1,9 @@
 import { AiDocumentNative, DocumentFilesNative, LocalDocumentNative } from "langnext-native";
+import { join } from "path";
 import { getIntegrationRegistry } from "../../framework/integrations";
 import { createPlatformDocumentFiles } from "../../platform/document-files";
+import { appDataDirectory } from "../../services/app-data";
+import type { FetchLike } from "../../services/http";
 import { detectLanguage } from "../language-detection/detect";
 import { languageDetectionPreferences } from "../language-detection/preferences";
 import { deepLUsageStore } from "../presets/deepl-usage";
@@ -12,9 +15,27 @@ import { createDocumentSession, type DocumentSessionPorts } from "./session";
 
 type DocumentChannel = NonNullable<ReturnType<DocumentSessionPorts["channel"]>>;
 
+/** Test seams for isolated app data and provider transport; production uses the defaults. */
+export interface PlatformDocumentSessionOptions {
+  dataDirectory?: string | null;
+  fetchImpl?: FetchLike;
+  save?: DocumentSessionPorts["save"];
+}
+
+/** Dedicated durable AI document store, kept outside the document history database. */
+export function documentAgentDatabasePath(root: string): string {
+  return join(root, "document-translation", "agent.sqlite3");
+}
+
 /** The app session: one preset's key, Quick Translate language resolution, and local save. */
-export function createPlatformDocumentSession(onChange?: () => void) {
+export function createPlatformDocumentSession(
+  onChange?: () => void,
+  options: PlatformDocumentSessionOptions = {},
+) {
   const files = createPlatformDocumentFiles();
+  const root = options.dataDirectory !== undefined ? options.dataDirectory : appDataDirectory();
+  const databasePath = root === null ? null : documentAgentDatabasePath(root);
+  const save = options.save ?? ((input) => files.save(input));
   const session = createDocumentSession({
     presets: () => presetsStore.records(),
     readCredential: (presetId) => presetsStore.readDeepLCredential(presetId),
@@ -22,12 +43,17 @@ export function createPlatformDocumentSession(onChange?: () => void) {
       const found = getIntegrationRegistry().findCapability("document-translation", "deepl");
       return found ? (found as unknown as DocumentChannel) : null;
     },
-    createAiJob: (request) =>
-      createAiDocumentAgentJob({
+    createAiJob: (request) => {
+      if (databasePath === null) {
+        const unavailable = async () => ({ ok: false as const, cancelled: false as const, code: "storage" as const });
+        return { start: unavailable, cancel() {} };
+      }
+      return createAiDocumentAgentJob({
         name: request.name,
         bytes: request.bytes,
         sourceLanguage: request.sourceLanguage,
         targetLanguage: request.targetLanguage,
+        databasePath,
         providerSessionId: request.providerSessionId,
         presetFingerprint: request.presetFingerprint,
         signal: request.signal,
@@ -42,8 +68,10 @@ export function createPlatformDocumentSession(onChange?: () => void) {
           ...((request.facts ?? request.connection.modelFacts)
             ? { modelFacts: request.facts ?? request.connection.modelFacts }
             : {}),
+          ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
         },
-      }),
+      });
+    },
     detectionSnapshot: () => languageDetectionPreferences.snapshot(),
     detectSourceLanguage: async (file, detectors, signal) => {
       if (detectors.length === 0) return { ok: false, code: "unconfigured" };
@@ -142,7 +170,7 @@ export function createPlatformDocumentSession(onChange?: () => void) {
       new Promise((resolve) => {
         setTimeout(resolve, ms);
       }),
-    save: (input) => files.save(input),
+    save,
     onTranslated: (presetId) => {
       if (deepLUsageStore.state(presetId) !== null) {
         void deepLUsageStore.load(presetId, { refresh: true });
