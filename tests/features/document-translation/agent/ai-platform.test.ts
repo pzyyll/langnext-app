@@ -173,3 +173,54 @@ test("ai platform: resumes a committed section after reopening the production se
       join(directory, "document-translation", "agent.sqlite3"),
     );
 });
++test("ai platform: reopens completed bytes without sending and saves only on request", async () => {
+  const directory = await tempDirectory();
+  await seedPlatform();
+  const source = "Sun\nMoon\n";
+  const firstBoundary = scriptedFetch([
+    toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳\n月亮\n" } }]),
+    toolRound([
+      {
+        id: "f1",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  const first = platformSession(directory, firstBoundary.fetchImpl);
+  configure(first.session);
+  first.session.select(textFile("sun.txt", source));
+  await first.session.start();
+  expect(first.session.view().phase).toBe("ready");
+
+  const saved: Array<{ name: string; bytes: Uint8Array }> = [];
+  const unexpected = scriptedFetch([answerRound("should not be sent")]);
+  const reopened = platformSession(directory, unexpected.fetchImpl, {
+    save: async (input) => {
+      saved.push({ name: input.name, bytes: new Uint8Array(input.bytes) });
+      return { ok: true, path: "C:\\Out\\sun.zh.txt" };
+    },
+  });
+  configure(reopened.session);
+  reopened.session.select(textFile("sun.txt", source));
+  expect(saved).toHaveLength(0);
+  await reopened.session.start();
+  expect(unexpected.requests).toHaveLength(0);
+  expect(saved).toHaveLength(0);
+  expect(reopened.session.view()).toMatchObject({
+    phase: "ready",
+    route: "ai",
+    fileName: "sun.txt",
+    savedPath: null,
+    failure: null,
+  });
+  await reopened.session.save();
+  expect(saved).toHaveLength(1);
+  expect(saved[0]!.name).toBe("sun.txt");
+  expect(new TextDecoder().decode(saved[0]!.bytes)).toBe("太阳\n月亮\n");
+  expect(reopened.session.view()).toMatchObject({
+    phase: "saved",
+    savedPath: "C:\\Out\\sun.zh.txt",
+  });
+});
