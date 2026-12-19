@@ -21,6 +21,7 @@ import { modelsStore, resolveSavedModelRequest } from "../models/store";
 import type {
   AiDocumentActivity,
   AiDocumentExecutionEvent,
+  AiDocumentFailureCategory,
   AiDocumentJobFailureCode,
   AiDocumentJobResult,
   AiTimelineSnapshot,
@@ -106,6 +107,8 @@ export interface AiDocumentFailureDiagnostic {
   code: AiDocumentJobFailureCode;
   reason: string | null;
   detail: string | null;
+  failureCategory?: AiDocumentFailureCategory;
+  httpStatus?: number;
 }
 
 export type DocumentSourceDetectionResult =
@@ -801,6 +804,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         code: result.code,
         reason: result.reason ?? null,
         detail: result.detail ?? null,
+        ...(result.failureCategory ? { failureCategory: result.failureCategory } : {}),
+        ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
       };
       resolutionFailure = null;
       retryMayCharge = false;
@@ -816,7 +821,10 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         if (aiTimeline) aiTimeline = settleAiTimelineSnapshot(aiTimeline, "failed");
       }
       aiManualRetry = false;
-      log.warn(`AI document translation failed: ${result.code}`);
+      const failureContext = result.failureCategory
+        ? ` · ${result.failureCategory}${result.httpStatus !== undefined ? ` (HTTP ${result.httpStatus})` : ""}`
+        : "";
+      log.warn(`AI document translation failed: ${result.code}${failureContext}`);
       touch();
       return;
     }

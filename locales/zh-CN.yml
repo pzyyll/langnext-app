@@ -1597,6 +1597,21 @@ documentTranslation:
     saved: 已保存
     failed: 未能翻译
   failures:
+    modelDetails:
+      timeout: "模型服务商响应超时。请检查网络、代理或服务商状态后重试。"
+      network: "无法连接模型服务商。请检查网络、代理、接口地址与 TLS 设置后重试。"
+      authentication: "服务商认证失败（HTTP %{status}）。请在“模型”中检查 API 密钥和账户权限。"
+      rateLimit: "服务商限流或额度受限（HTTP %{status}）。请稍后重试，或检查服务商余额与限额。"
+      contextLimit: "文档请求超出了模型的上下文窗口。请缩短文档，或选择上下文窗口更大的模型。"
+      modelUnavailable: "配置的模型不存在或当前服务商无法提供。请在“模型”中检查模型 ID、接口地址、协议和模型访问权限。"
+      providerServer: "服务商返回服务器错误（HTTP %{status}）。请稍后重试，或检查服务商运行状态。"
+      invalidResponse: "服务商返回了无法解析或不完整的响应。请确认所选协议与服务商接口匹配后重试；若反复出现，请更换模型。"
+      protocolUnsupported: "该服务商或协议不支持 AI 文档翻译所需的工具调用。请选择兼容 OpenAI 或支持工具调用的模型与接口。"
+      requestRejected: "服务商拒绝了请求（HTTP %{status}）。请检查模型 ID、请求协议、工具调用支持和账户权限。"
+      interrupted: "翻译运行在完成前被中断。请在服务商可用时重试。"
+      agentError: "翻译代理意外停止。请重试；若反复出现，请更换模型或预设。"
+      providerError: "模型服务商在生成过程中失败。请稍后重试；若反复出现，请检查服务商状态并更换模型。"
+      unknownStatus: 未知
     failureCode: 失败码：%{code}
     vision: 当前预设模型不支持图像，请选择支持视觉的模型。
     model: 当前预设模型不可用或其协议不受支持。请检查“模型”或更换预设。

@@ -7,6 +7,7 @@ import type { LanguageId } from "../../../../src/framework/languages";
 import type { HttpResponseLike } from "../../../../src/services/http";
 import {
   AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS,
+  classifyAiDocumentFailure,
   createAiDocumentAgentJob,
   type AiDocumentActivity,
   type AiDocumentExecutionEvent,
@@ -2372,6 +2373,61 @@ test("ai document job: exposes the UTF-8 byte continuation offset for capped lin
   expect(restSlice.hasMore).toBe(false);
   expect(restSlice.nextLine ?? null).toBeNull();
   expect(restSlice.nextLineOffset ?? null).toBeNull();
+});
+
+test("ai document job: classifies provider failures into safe actionable categories", () => {
+  expect(
+    classifyAiDocumentFailure(
+      "model_error",
+      "Authentication failed (HTTP 401). Check the API key for this channel.",
+    ),
+  ).toEqual({ failureCategory: "authentication", httpStatus: 401 });
+  expect(classifyAiDocumentFailure("model_error", "服务商限流（HTTP 429）。请稍后重试。")).toEqual({
+    failureCategory: "rateLimit",
+    httpStatus: 429,
+  });
+  expect(
+    classifyAiDocumentFailure("model_error", "Request timed out while contacting provider."),
+  ).toEqual({ failureCategory: "timeout" });
+  expect(classifyAiDocumentFailure("model_error", "Network request failed.")).toEqual({
+    failureCategory: "network",
+  });
+  expect(
+    classifyAiDocumentFailure("model_error", "Provider returned an unreadable JSON payload."),
+  ).toEqual({ failureCategory: "invalidResponse" });
+  expect(
+    classifyAiDocumentFailure(
+      "model_error",
+      "Provider stopped the stream before the text was complete.",
+    ),
+  ).toEqual({ failureCategory: "invalidResponse" });
+  expect(
+    classifyAiDocumentFailure("model_error", "Request rejected by provider (HTTP 404)."),
+  ).toEqual({ failureCategory: "modelUnavailable", httpStatus: 404 });
+  expect(
+    classifyAiDocumentFailure("model_error", "Request rejected by provider (HTTP 400)."),
+  ).toEqual({ failureCategory: "requestRejected", httpStatus: 400 });
+  expect(
+    classifyAiDocumentFailure("model_error", "Provider returned server error (HTTP 503)."),
+  ).toEqual({ failureCategory: "providerServer", httpStatus: 503 });
+  expect(
+    classifyAiDocumentFailure("model_error", "The maximum context length was exceeded."),
+  ).toEqual({ failureCategory: "contextLimit" });
+  expect(
+    classifyAiDocumentFailure("model_error", "The selected protocol is not supported for tools."),
+  ).toEqual({ failureCategory: "protocolUnsupported" });
+  expect(classifyAiDocumentFailure("no_model", "opencode-go/hy4-flash")).toEqual({
+    failureCategory: "modelUnavailable",
+  });
+  expect(classifyAiDocumentFailure("turn_limit", "8 turns")).toEqual({
+    failureCategory: "interrupted",
+  });
+  expect(classifyAiDocumentFailure("faulted", "storage rejected commit")).toEqual({
+    failureCategory: "agentError",
+  });
+  expect(classifyAiDocumentFailure("model_error", "provider stopped unexpectedly")).toEqual({
+    failureCategory: "providerError",
+  });
 });
 
 test("ai document job: uses a longer stream timeout and retries a localized timeout", async () => {

@@ -57,6 +57,7 @@ import {
 import { documentHistoryStore } from "./history";
 import { DocumentHistorySection } from "./history-section";
 import { documentPreferences } from "./preferences";
+import type { AiDocumentFailureCategory } from "./agent/ai-job";
 import type { createDocumentSession, DocumentSessionFile, DocumentSessionView } from "./session";
 import { DeepLSetupDialog } from "./setup-dialog";
 import { AiDocumentProgressCard } from "./ai-document-progress-card";
@@ -103,6 +104,22 @@ function phaseLabel(
       return null;
   }
 }
+
+const MODEL_FAILURE_MESSAGES: Record<AiDocumentFailureCategory, Parameters<typeof t>[0]> = {
+  timeout: "documentTranslation.failures.modelDetails.timeout",
+  network: "documentTranslation.failures.modelDetails.network",
+  authentication: "documentTranslation.failures.modelDetails.authentication",
+  rateLimit: "documentTranslation.failures.modelDetails.rateLimit",
+  contextLimit: "documentTranslation.failures.modelDetails.contextLimit",
+  modelUnavailable: "documentTranslation.failures.modelDetails.modelUnavailable",
+  providerServer: "documentTranslation.failures.modelDetails.providerServer",
+  invalidResponse: "documentTranslation.failures.modelDetails.invalidResponse",
+  protocolUnsupported: "documentTranslation.failures.modelDetails.protocolUnsupported",
+  requestRejected: "documentTranslation.failures.modelDetails.requestRejected",
+  interrupted: "documentTranslation.failures.modelDetails.interrupted",
+  agentError: "documentTranslation.failures.modelDetails.agentError",
+  providerError: "documentTranslation.failures.modelDetails.providerError",
+};
 
 function failureLabel(view: DocumentSessionView): string | null {
   if (view.failure === "resolution") {
@@ -151,8 +168,18 @@ function failureLabel(view: DocumentSessionView): string | null {
       return t("documentTranslation.failures.render");
     case "vision":
       return t("documentTranslation.failures.vision");
-    case "model":
+    case "model": {
+      const category = view.failureDiagnostic?.failureCategory;
+      if (category) {
+        return t(MODEL_FAILURE_MESSAGES[category], {
+          status:
+            view.failureDiagnostic?.httpStatus !== undefined
+              ? String(view.failureDiagnostic.httpStatus)
+              : t("documentTranslation.failures.modelDetails.unknownStatus"),
+        });
+      }
       return t("documentTranslation.failures.model");
+    }
     case "missing-pdfium":
       return t("documentTranslation.failures.missing-pdfium");
     case "timeline-required":

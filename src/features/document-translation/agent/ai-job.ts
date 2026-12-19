@@ -102,6 +102,22 @@ export type AiDocumentJobFailureCode =
   | "configuration"
   | "storage";
 
+/** Safe, coarse provider/runtime reason used for localized guidance and privacy-safe logs. */
+export type AiDocumentFailureCategory =
+  | "timeout"
+  | "network"
+  | "authentication"
+  | "rateLimit"
+  | "contextLimit"
+  | "modelUnavailable"
+  | "providerServer"
+  | "invalidResponse"
+  | "protocolUnsupported"
+  | "requestRejected"
+  | "interrupted"
+  | "agentError"
+  | "providerError";
+
 export type AiDocumentJobResult =
   | {
       ok: true;
@@ -120,8 +136,12 @@ export type AiDocumentJobResult =
       code: AiDocumentJobFailureCode;
       /** The durable run failure reason when the platform recorded one (for example `model_error`). */
       reason?: string;
-      /** The provider or runtime message; safe for display and operational logs, never request content. */
+      /** The provider or runtime message retained in memory; raw values are never shown in UI or logs. */
       detail?: string;
+      /** Coarse, privacy-safe classification for detailed localized failure guidance. */
+      failureCategory?: AiDocumentFailureCategory;
+      /** HTTP status extracted from a provider error, when present. */
+      httpStatus?: number;
     };
 
 /** One concise, user-visible step emitted from the durable Agent transcript. */
@@ -166,6 +186,96 @@ export interface AiDocumentAgentJob {
 
 type RunMode = "start" | "resume";
 
+export function classifyAiDocumentFailure(
+  reason: string | undefined,
+  detail: string | undefined,
+): { failureCategory: AiDocumentFailureCategory; httpStatus?: number } {
+  const raw = reason?.toLowerCase() ?? "";
+  const text = detail?.toLowerCase() ?? "";
+  const statusMatch = text.match(/\b([45]\d\d)\b/);
+  const status = statusMatch ? Number(statusMatch[1]) : undefined;
+  const has = (pattern: RegExp) => pattern.test(text) || pattern.test(raw);
+  let failureCategory: AiDocumentFailureCategory;
+  if (raw === "no_model" || status === 404) {
+    failureCategory = "modelUnavailable";
+  } else if (
+    raw === "turn_limit" ||
+    raw === "interrupted" ||
+    raw === "restart_limit" ||
+    raw === "orphaned" ||
+    raw === "aborted"
+  ) {
+    failureCategory = "interrupted";
+  } else if (raw === "faulted" || raw === "nothing_to_answer") {
+    failureCategory = "agentError";
+  } else if (
+    status === 401 ||
+    status === 403 ||
+    has(
+      /authentication|unauthori[sz]ed|invalid.{0,12}(api.?key|credential)|incorrect.{0,8}key|forbidden|认证失败|身份验证|密钥无效|权限不足/,
+    )
+  ) {
+    failureCategory = "authentication";
+  } else if (
+    status === 429 ||
+    has(/rate.?limit|too many requests|quota.{0,12}(exceed|limit)|限流|速率限制|请求过于频繁/)
+  ) {
+    failureCategory = "rateLimit";
+  } else if (
+    status === 408 ||
+    status === 504 ||
+    has(/timed?.?out|time.?out|deadline exceeded|超时/)
+  ) {
+    failureCategory = "timeout";
+  } else if (
+    has(
+      /context.{0,20}(length|window|limit)|too many tokens|maximum.{0,12}token|token.{0,12}limit|上下文.{0,8}(长度|窗口|超限)|令牌.{0,10}上限/,
+    )
+  ) {
+    failureCategory = "contextLimit";
+  } else if (
+    has(
+      /unsupported.{0,20}(protocol|api)|protocol.{0,15}not supported|protocol is not supported|incompatible.{0,12}protocol|协议.{0,8}(不受支持|不支持|不兼容)/,
+    )
+  ) {
+    failureCategory = "protocolUnsupported";
+  } else if (
+    (status !== undefined && status >= 500) ||
+    has(
+      /server error|service unavailable|bad gateway|gateway timeout|internal server error|服务商返回服务器错误|服务不可用|网关错误/,
+    )
+  ) {
+    failureCategory = "providerServer";
+  } else if (
+    has(
+      /network|fetch failed|failed to fetch|econn|connection.{0,10}(refused|reset|error)|enotfound|socket|tls|ssl|dns|网络|连接失败/,
+    )
+  ) {
+    failureCategory = "network";
+  } else if (
+    has(
+      /unreadable|invalid.{0,15}(json|response)|unexpected.{0,20}(shape|response)|no generated text|missing.{0,12}(text|content)|stopped before|stream.{0,30}(interrupt|stop|end|cut)|stream.{0,60}before.{0,30}complete|output truncated|无法解析|响应结构|缺少生成文本|流式.{0,12}(中断|停止|结束)/,
+    )
+  ) {
+    failureCategory = "invalidResponse";
+  } else if (
+    status === 400 ||
+    status === 422 ||
+    has(/rejected the request|request rejected|bad request|invalid_request|拒绝(了)?请求|请求格式/)
+  ) {
+    failureCategory = "requestRejected";
+  } else if (
+    has(
+      /model.{0,20}(not found|does not exist|not available|not supported|unavailable)|unknown model|no such model|模型.{0,8}(不存在|不可用|不支持)/,
+    )
+  ) {
+    failureCategory = "modelUnavailable";
+  } else {
+    failureCategory = raw === "model_error" ? "providerError" : "agentError";
+  }
+  return { failureCategory, ...(status !== undefined ? { httpStatus: status } : {}) };
+}
+
 function failure(
   code: AiDocumentJobFailureCode,
   cancelled = false,
@@ -173,12 +283,15 @@ function failure(
 ): AiDocumentJobResult {
   const reason = meta?.reason?.trim();
   const detail = meta?.detail?.replace(/\s+/g, " ").trim().slice(0, 1000);
+  const classified =
+    code === "model" && !cancelled ? classifyAiDocumentFailure(reason, detail) : undefined;
   return {
     ok: false,
     cancelled,
     code,
     ...(reason ? { reason } : {}),
     ...(detail ? { detail } : {}),
+    ...(classified ? classified : {}),
   };
 }
 

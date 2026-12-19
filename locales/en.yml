@@ -1597,6 +1597,21 @@ documentTranslation:
     saved: Saved
     failed: Could not translate
   failures:
+    modelDetails:
+      timeout: "The model provider timed out. Check your network, proxy, or provider availability, then retry."
+      network: "Could not reach the model provider. Check your network, proxy, base URL, and TLS settings, then retry."
+      authentication: "The provider rejected authentication (HTTP %{status}). Check the API key and account permissions in Models."
+      rateLimit: "The provider rate-limited or quota-limited this request (HTTP %{status}). Wait and retry, or check the provider balance and limits."
+      contextLimit: "The document request exceeded the model's context window. Try a shorter document or a model with a larger context window."
+      modelUnavailable: "The configured model was not found or is not available from this provider. In Models, check the model ID, endpoint, protocol, and model access."
+      providerServer: "The provider returned a server error (HTTP %{status}). Retry later or check the provider's service status."
+      invalidResponse: "The provider returned an unreadable or incomplete response. Check that the selected protocol matches the provider endpoint, then retry; choose another model if it repeats."
+      protocolUnsupported: "This provider or protocol does not support the tools required by AI document translation. Choose an OpenAI-compatible or tool-capable model and endpoint."
+      requestRejected: "The provider rejected the request (HTTP %{status}). Check the model ID, request protocol, tool support, and account permissions."
+      interrupted: "The translation run was interrupted before completion. Retry when the provider is reachable."
+      agentError: "The translation agent stopped unexpectedly. Retry; if it repeats, choose another model or preset."
+      providerError: "The model provider failed during generation. Retry later; if it repeats, check the provider status and choose another model."
+      unknownStatus: unknown
     failureCode: "Failure code: %{code}"
     vision: The selected preset model does not support images. Choose a vision model.
     model: The selected preset model is unavailable or its protocol is not supported. Check Models or choose another preset.

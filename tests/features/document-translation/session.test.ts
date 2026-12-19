@@ -2483,14 +2483,21 @@ test("document session: failure logs contain a known code but no provider detail
       code: "model",
       reason: "resume reason RESUME-REASON-MARKER-aa72",
       detail: "resume body DETAIL-MARKER-91ab sk-live-CREDENTIAL-46de DOCUMENT-EXCERPT-18bc",
+      failureCategory: "authentication",
+      httpStatus: 401,
     });
     await retry;
     expect(session.view().failureDiagnostic).toMatchObject({
       code: "model",
       reason: "resume reason RESUME-REASON-MARKER-aa72",
+      failureCategory: "authentication",
+      httpStatus: 401,
     });
 
     expect(logs.text).toContain("AI document translation failed: model");
+    expect(logs.text).toContain(
+      "AI document translation failed: model · authentication (HTTP 401)",
+    );
     expect(logs.text).toContain("AI document translation failed: invalid-output");
     for (const marker of markers) expect(logs.text).not.toContain(marker);
     expect(logs.text).not.toContain("sk-live-");

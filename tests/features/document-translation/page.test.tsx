@@ -2212,6 +2212,42 @@ test("document page: offers operation-specific Retry actions and marks manual re
   expect(pdf.texts()).toContain("The PDF layout could not be generated.");
   expect(pdf.texts()).not.toContain("Automatic correction failed");
 });
+test("document page: shows actionable categorized model failure without exposing raw provider detail", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: {
+      params: {
+        fileName: "Invoice.pdf",
+        mediaType: "application/pdf",
+        fail: {
+          code: "model",
+          reason: "provider reason marker",
+          detail: "raw provider body confidential",
+          failureCategory: "authentication",
+          httpStatus: 401,
+        },
+      },
+    },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-failure");
+  expect(app.texts()).toContain(
+    "The provider rejected authentication (HTTP 401). Check the API key and account permissions in Models.",
+  );
+  expect(app.texts()).not.toContain("raw provider body confidential");
+  expect(app.texts()).not.toContain("provider reason marker");
+  expect(app.shows("id:document-timeline-details")).toBe(false);
+  expect(app.enabled("id:document-start")).toBe(true);
+});
+
 test("document page: Timeline layout 1040 uses one aligned desktop card hierarchy", async () => {
   const app = await open("./__tests__/ai-stage-app.tsx", {
     width: 1040,

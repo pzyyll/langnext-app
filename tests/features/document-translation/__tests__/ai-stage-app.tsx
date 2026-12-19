@@ -5,6 +5,7 @@ import { createDocumentSession } from "../../../../src/features/document-transla
 import type {
   AiDocumentActivity,
   AiDocumentExecutionEvent,
+  AiDocumentFailureCategory,
   AiDocumentJobFailureCode,
   AiDocumentJobResult,
   AiTimelineSnapshot,
@@ -19,7 +20,13 @@ initializeAiModules();
 interface StageParams {
   fileName: string;
   mediaType: string;
-  fail?: { code: AiDocumentJobFailureCode; reason?: string; detail?: string };
+  fail?: {
+    code: AiDocumentJobFailureCode;
+    reason?: string;
+    detail?: string;
+    failureCategory?: AiDocumentFailureCategory;
+    httpStatus?: number;
+  };
   activities?: AiDocumentActivity[];
   resume?: boolean;
 }
@@ -77,6 +84,10 @@ function StageApp() {
             code: params.fail.code,
             ...(params.fail.reason ? { reason: params.fail.reason } : {}),
             ...(params.fail.detail ? { detail: params.fail.detail } : {}),
+            ...(params.fail.failureCategory
+              ? { failureCategory: params.fail.failureCategory }
+              : {}),
+            ...(params.fail.httpStatus !== undefined ? { httpStatus: params.fail.httpStatus } : {}),
           }
         : null;
       return {
