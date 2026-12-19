@@ -1462,6 +1462,15 @@ documentTranslation:
     slide: 幻灯片
     page: 页
   aiTimeline:
+    badge:
+      stopped: 已停止
+      needsConfirmation: 需要确认
+      complete: 已完成
+      processing: 处理中
+    process:
+      title: 翻译步骤
+    actions:
+      restart: 重新开始
     counts: "%{unit} %{completed}/%{total}"
     completed: "已完成 %{completed} / %{total}"
     host:

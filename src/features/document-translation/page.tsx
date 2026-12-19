@@ -6,7 +6,7 @@ import {
   isCompactPageLayout,
 } from "../../components/layout/page-surface";
 import { motion } from "../../components/motion";
-import { Badge } from "../../components/ui/badge";
+import { Badge, type BadgeTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { Icon } from "../../components/ui/icon";
@@ -51,6 +51,7 @@ import type { TranslationPreset } from "../presets/types";
 import {
   documentFileIconName,
   documentFormatTag,
+  breakableDisplayText,
   formatCharacterCount,
   formatFileSize,
 } from "./format";
@@ -446,6 +447,64 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     if (active) toast.info(t("documentTranslation.cancelled"));
   };
 
+  const aiTimelineMode = () => route() === "ai" && props.view.aiTimeline !== null;
+
+  const metadataSourceLabel = () => {
+    if (props.view.sourceLanguage !== AUTO_LANGUAGE) {
+      return getLanguageLabel(props.view.sourceLanguage);
+    }
+    return getLanguageLabel(props.view.detectedSourceLanguage ?? AUTO_LANGUAGE);
+  };
+
+  const metadataTargetLabel = () => {
+    if (props.view.targetLanguage !== AUTO_LANGUAGE) {
+      return getLanguageLabel(props.view.targetLanguage);
+    }
+    return props.view.resolvedTargetLanguage !== null
+      ? getLanguageLabel(props.view.resolvedTargetLanguage)
+      : getTargetLanguageLabel(AUTO_LANGUAGE);
+  };
+
+  const metadataLanguageDirection = () => `${metadataSourceLabel()} → ${metadataTargetLabel()}`;
+
+  const statusBadgeLabel = () => {
+    const timeline = props.view.aiTimeline;
+    if (route() === "ai" && timeline) {
+      switch (timeline.outcome) {
+        case "stopped":
+          return t("documentTranslation.aiTimeline.badge.stopped");
+        case "needs-confirmation":
+          return t("documentTranslation.aiTimeline.badge.needsConfirmation");
+        case "failed":
+          return t("documentTranslation.phases.failed");
+        case "succeeded":
+          return phaseLabel(phase(), route()) ?? t("documentTranslation.aiTimeline.badge.complete");
+        default:
+          return (
+            phaseLabel(phase(), route()) ?? t("documentTranslation.aiTimeline.badge.processing")
+          );
+      }
+    }
+    return phaseLabel(phase(), route()) ?? "";
+  };
+
+  const statusBadgeTone = (): BadgeTone => {
+    const timeline = props.view.aiTimeline;
+    if (route() === "ai" && timeline) {
+      if (timeline.outcome === "stopped") return "neutral";
+      if (timeline.outcome === "needs-confirmation") return "warning";
+      if (timeline.outcome === "failed") return "destructive";
+      if (timeline.outcome === "succeeded") return phaseBadgeTone(phase());
+      return "primary";
+    }
+    return phaseBadgeTone(phase());
+  };
+
+  const startActionLabel = () =>
+    route() === "ai" && props.view.aiTimeline?.outcome === "stopped"
+      ? t("documentTranslation.aiTimeline.actions.restart")
+      : t("documentTranslation.start");
+
   const autoSourceTitle = () => {
     const detected = props.view.detectedSourceLanguage;
     if (detected !== null) {
@@ -628,7 +687,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
         </View>
       </View>
 
-      <Scroll class="min-h-0 flex-1">
+      <Scroll testID="document-scroll" class="min-h-0 flex-1">
         <View class={contentBodyClass(compact(), "gap-5", "max-w-5xl")}>
           <If
             when={phase() !== "no-preset" && enabledPresets().length > 0}
@@ -895,11 +954,15 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       dragging.set(false);
                       void handleFileDrop(event);
                     }}
-                    class={`min-h-60 items-center justify-center gap-4 rounded-xl border border-dashed px-6 py-8 ${motion.navigationFeedback} ${
-                      dragging() && !locked()
-                        ? "border-brand bg-brand-soft"
-                        : "border-border bg-surface-subtle"
-                    }`}
+                    class={
+                      aiTimelineMode()
+                        ? "w-full min-w-0 gap-4 rounded-xl bg-card"
+                        : `min-h-60 items-center justify-center gap-4 rounded-xl border border-dashed px-6 py-8 ${motion.navigationFeedback} ${
+                            dragging() && !locked()
+                              ? "border-brand bg-brand-soft"
+                              : "border-border bg-surface-subtle"
+                          }`
+                    }
                   >
                     <If
                       when={hasFile()}
@@ -940,170 +1003,264 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                         </>
                       }
                     >
-                      <View class="w-full max-w-lg items-center gap-4">
-                        <View class="size-12 items-center justify-center rounded-xl bg-brand-soft">
-                          <Icon
-                            name={documentFileIconName(props.view.fileName ?? "")}
-                            tone="brand"
-                            class="size-6"
-                          />
-                        </View>
+                      <If
+                        when={aiTimelineMode()}
+                        else={
+                          <View class="w-full max-w-lg items-center gap-4">
+                            <View class="size-12 items-center justify-center rounded-xl bg-brand-soft">
+                              <Icon
+                                name={documentFileIconName(props.view.fileName ?? "")}
+                                tone="brand"
+                                class="size-6"
+                              />
+                            </View>
 
-                        <View class="items-center gap-1.5">
-                          <Text
-                            testID="document-file-name"
-                            class="text-center text-base font-semibold text-foreground"
-                          >
-                            {props.view.fileName ?? ""}
-                          </Text>
-                          <View class="flex-row flex-wrap items-center justify-center gap-2">
-                            <If when={documentFormatTag(props.view.fileName ?? "") !== null}>
-                              <Badge
-                                label={documentFormatTag(props.view.fileName ?? "") ?? ""}
-                                tone="neutral"
-                                pill
+                            <View class="items-center gap-1.5">
+                              <Text
+                                testID="document-file-name"
+                                class="text-center text-base font-semibold text-foreground"
+                              >
+                                {props.view.fileName ?? ""}
+                              </Text>
+                              <View class="flex-row flex-wrap items-center justify-center gap-2">
+                                <If when={documentFormatTag(props.view.fileName ?? "") !== null}>
+                                  <Badge
+                                    label={documentFormatTag(props.view.fileName ?? "") ?? ""}
+                                    tone="neutral"
+                                    pill
+                                  />
+                                </If>
+                                <If when={props.view.fileBytes !== null}>
+                                  <Text class="text-xs tabular-nums text-muted-foreground">
+                                    {formatFileSize(props.view.fileBytes ?? 0)}
+                                  </Text>
+                                </If>
+                                <If
+                                  when={
+                                    props.view.resolvedTargetLanguage !== null &&
+                                    props.view.targetLanguage === AUTO_LANGUAGE
+                                  }
+                                >
+                                  <Badge
+                                    testID="document-resolved-target"
+                                    label={getLanguageLabel(props.view.resolvedTargetLanguage!)}
+                                    tone="neutral"
+                                    pill
+                                  />
+                                </If>
+                                <If when={phaseLabel(phase(), route()) !== null}>
+                                  <Badge
+                                    label={phaseLabel(phase(), route()) ?? ""}
+                                    tone={phaseBadgeTone(phase())}
+                                    pill
+                                  />
+                                </If>
+                              </View>
+                            </View>
+
+                            <If when={route() === "ai" && props.view.aiTimeline !== null}>
+                              <AiDocumentProgressCard
+                                snapshot={props.view.aiTimeline!}
+                                activities={props.view.aiActivities}
+                                activitiesOmitted={props.view.aiActivitiesOmitted}
+                                failureCode={props.view.failureDiagnostic?.code ?? null}
+                                compact={compact}
                               />
                             </If>
-                            <If when={props.view.fileBytes !== null}>
-                              <Text class="text-xs tabular-nums text-muted-foreground">
-                                {formatFileSize(props.view.fileBytes ?? 0)}
-                              </Text>
-                            </If>
+
                             <If
                               when={
-                                props.view.resolvedTargetLanguage !== null &&
-                                props.view.targetLanguage === AUTO_LANGUAGE
+                                locked() && !(route() === "ai" && props.view.aiTimeline !== null)
                               }
                             >
-                              <Badge
-                                testID="document-resolved-target"
-                                label={getLanguageLabel(props.view.resolvedTargetLanguage!)}
-                                tone="neutral"
-                                pill
-                              />
+                              <View class="w-full max-w-sm items-center gap-2">
+                                <Progress
+                                  testID="document-progress"
+                                  indeterminate
+                                  accessibilityLabel={phaseLabel(phase(), route())}
+                                />
+                                <Text class="text-xs text-muted-foreground">
+                                  {phaseLabel(phase(), route())}
+                                </Text>
+                                <If when={props.view.localProgress !== null}>
+                                  <Text
+                                    testID="document-local-progress"
+                                    class="text-xs tabular-nums text-muted-foreground"
+                                  >
+                                    {t("documentTranslation.progress", {
+                                      completed: props.view.localProgress?.completedParts ?? 0,
+                                      total: props.view.localProgress?.totalParts ?? 0,
+                                    })}
+                                  </Text>
+                                </If>
+                              </View>
                             </If>
-                            <If when={phaseLabel(phase(), route()) !== null}>
-                              <Badge
-                                label={phaseLabel(phase(), route()) ?? ""}
-                                tone={phaseBadgeTone(phase())}
-                                pill
-                              />
+
+                            <If when={props.view.billedCharacters !== null}>
+                              <Text class="text-xs tabular-nums text-muted-foreground">
+                                {t("documentTranslation.billedCharacters", {
+                                  count: formatCharacterCount(props.view.billedCharacters ?? 0),
+                                })}
+                              </Text>
+                            </If>
+
+                            <If when={phase() === "saved" && props.view.savedPath !== null}>
+                              <Text class="max-w-full text-center text-xs text-muted-foreground">
+                                {props.view.savedPath}
+                              </Text>
+                            </If>
+
+                            <If when={!locked()}>
+                              <View class="flex-row flex-wrap items-center justify-center gap-2">
+                                <If when={phase() === "selected" || phase() === "failed"}>
+                                  <Button
+                                    testID="document-open"
+                                    variant="outline"
+                                    size="sm"
+                                    label={t("documentTranslation.replaceFile")}
+                                    onPress={() => void handleChooseFile()}
+                                  />
+                                  <Button
+                                    testID="document-discard"
+                                    variant="ghost"
+                                    size="sm"
+                                    label={t("documentTranslation.removeFile")}
+                                    onPress={() => {
+                                      fileError.set(null);
+                                      props.session.discard();
+                                    }}
+                                  />
+                                </If>
+                                <If
+                                  when={
+                                    phase() === "saved" &&
+                                    props.view.savedPath !== null &&
+                                    canOpenFolder(platform.os)
+                                  }
+                                >
+                                  <Button
+                                    testID="document-open-folder"
+                                    variant="outline"
+                                    size="sm"
+                                    accessibilityLabel={t("documentTranslation.showInFolder")}
+                                    onPress={() => {
+                                      const savedPath = props.view.savedPath;
+                                      if (savedPath) void openContainingFolder(savedPath);
+                                    }}
+                                  >
+                                    <Icon
+                                      name="mdi:folder-outline"
+                                      tone="foreground"
+                                      class="size-4 shrink-0"
+                                    />
+                                    <Text class="text-sm font-medium text-foreground">
+                                      {t("documentTranslation.showInFolder")}
+                                    </Text>
+                                  </Button>
+                                </If>
+                                <If when={phase() === "ready" || phase() === "saved"}>
+                                  <Button
+                                    testID="document-another"
+                                    variant="ghost"
+                                    size="sm"
+                                    label={t("documentTranslation.translateAnother")}
+                                    onPress={() => {
+                                      fileError.set(null);
+                                      props.session.discard();
+                                    }}
+                                  />
+                                </If>
+                              </View>
                             </If>
                           </View>
-                        </View>
+                        }
+                      >
+                        <View class="w-full min-w-0 gap-4">
+                          <View
+                            testID="document-file-header"
+                            class={
+                              compact()
+                                ? "w-full min-w-0 flex-row items-start justify-between gap-3"
+                                : "w-full min-w-0 flex-row items-center justify-between gap-3"
+                            }
+                          >
+                            <View
+                              testID="document-file-identity"
+                              class="min-w-0 flex-1 flex-row items-start gap-3"
+                            >
+                              <View
+                                testID="document-file-icon"
+                                class={
+                                  compact()
+                                    ? "size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft"
+                                    : "size-12 shrink-0 items-center justify-center rounded-xl bg-brand-soft"
+                                }
+                              >
+                                <Icon
+                                  name={documentFileIconName(props.view.fileName ?? "")}
+                                  tone="brand"
+                                  class={compact() ? "size-5" : "size-6"}
+                                />
+                              </View>
+                              <View class="min-w-0 flex-1 gap-1">
+                                <Text
+                                  testID="document-file-name"
+                                  class="w-full min-w-0 text-base font-semibold text-foreground"
+                                >
+                                  {breakableDisplayText(props.view.fileName ?? "", compact())}
+                                </Text>
+                                <View
+                                  testID="document-file-meta"
+                                  class="w-full min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-1"
+                                >
+                                  <If when={documentFormatTag(props.view.fileName ?? "") !== null}>
+                                    <Badge
+                                      testID="document-format-badge"
+                                      label={documentFormatTag(props.view.fileName ?? "") ?? ""}
+                                      tone="neutral"
+                                      pill
+                                    />
+                                  </If>
+                                  <If when={props.view.fileBytes !== null}>
+                                    <Text class="text-xs tabular-nums text-muted-foreground">
+                                      {formatFileSize(props.view.fileBytes ?? 0)}
+                                    </Text>
+                                  </If>
+                                  <Text
+                                    testID="document-file-languages"
+                                    class="min-w-0 text-xs text-muted-foreground"
+                                  >
+                                    {breakableDisplayText(metadataLanguageDirection(), compact())}
+                                  </Text>
+                                </View>
+                              </View>
+                            </View>
+                            <Badge
+                              testID="document-status-badge"
+                              label={statusBadgeLabel()}
+                              tone={statusBadgeTone()}
+                              pill
+                            />
+                          </View>
 
-                        <If when={route() === "ai" && props.view.aiTimeline !== null}>
+                          <If when={phase() === "saved" && props.view.savedPath !== null}>
+                            <Text
+                              testID="document-saved-path"
+                              class="w-full min-w-0 text-xs text-muted-foreground"
+                            >
+                              {props.view.savedPath}
+                            </Text>
+                          </If>
+
                           <AiDocumentProgressCard
                             snapshot={props.view.aiTimeline!}
                             activities={props.view.aiActivities}
                             activitiesOmitted={props.view.aiActivitiesOmitted}
                             failureCode={props.view.failureDiagnostic?.code ?? null}
+                            compact={compact}
                           />
-                        </If>
-
-                        <If
-                          when={locked() && !(route() === "ai" && props.view.aiTimeline !== null)}
-                        >
-                          <View class="w-full max-w-sm items-center gap-2">
-                            <Progress
-                              testID="document-progress"
-                              indeterminate
-                              accessibilityLabel={phaseLabel(phase(), route())}
-                            />
-                            <Text class="text-xs text-muted-foreground">
-                              {phaseLabel(phase(), route())}
-                            </Text>
-                            <If when={props.view.localProgress !== null}>
-                              <Text
-                                testID="document-local-progress"
-                                class="text-xs tabular-nums text-muted-foreground"
-                              >
-                                {t("documentTranslation.progress", {
-                                  completed: props.view.localProgress?.completedParts ?? 0,
-                                  total: props.view.localProgress?.totalParts ?? 0,
-                                })}
-                              </Text>
-                            </If>
-                          </View>
-                        </If>
-
-                        <If when={props.view.billedCharacters !== null}>
-                          <Text class="text-xs tabular-nums text-muted-foreground">
-                            {t("documentTranslation.billedCharacters", {
-                              count: formatCharacterCount(props.view.billedCharacters ?? 0),
-                            })}
-                          </Text>
-                        </If>
-
-                        <If when={phase() === "saved" && props.view.savedPath !== null}>
-                          <Text class="max-w-full text-center text-xs text-muted-foreground">
-                            {props.view.savedPath}
-                          </Text>
-                        </If>
-
-                        <If when={!locked()}>
-                          <View class="flex-row flex-wrap items-center justify-center gap-2">
-                            <If when={phase() === "selected" || phase() === "failed"}>
-                              <Button
-                                testID="document-open"
-                                variant="outline"
-                                size="sm"
-                                label={t("documentTranslation.replaceFile")}
-                                onPress={() => void handleChooseFile()}
-                              />
-                              <Button
-                                testID="document-discard"
-                                variant="ghost"
-                                size="sm"
-                                label={t("documentTranslation.removeFile")}
-                                onPress={() => {
-                                  fileError.set(null);
-                                  props.session.discard();
-                                }}
-                              />
-                            </If>
-                            <If
-                              when={
-                                phase() === "saved" &&
-                                props.view.savedPath !== null &&
-                                canOpenFolder(platform.os)
-                              }
-                            >
-                              <Button
-                                testID="document-open-folder"
-                                variant="outline"
-                                size="sm"
-                                accessibilityLabel={t("documentTranslation.showInFolder")}
-                                onPress={() => {
-                                  const savedPath = props.view.savedPath;
-                                  if (savedPath) void openContainingFolder(savedPath);
-                                }}
-                              >
-                                <Icon
-                                  name="mdi:folder-outline"
-                                  tone="foreground"
-                                  class="size-4 shrink-0"
-                                />
-                                <Text class="text-sm font-medium text-foreground">
-                                  {t("documentTranslation.showInFolder")}
-                                </Text>
-                              </Button>
-                            </If>
-                            <If when={phase() === "ready" || phase() === "saved"}>
-                              <Button
-                                testID="document-another"
-                                variant="ghost"
-                                size="sm"
-                                label={t("documentTranslation.translateAnother")}
-                                onPress={() => {
-                                  fileError.set(null);
-                                  props.session.discard();
-                                }}
-                              />
-                            </If>
-                          </View>
-                        </If>
-                      </View>
+                        </View>
+                      </If>
                     </If>
                   </View>
 
@@ -1242,7 +1399,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                     variant="primary"
                                     size="md"
                                     disabled={!canStart()}
-                                    accessibilityLabel={t("documentTranslation.start")}
+                                    accessibilityLabel={startActionLabel()}
                                     onPress={() => void props.session.start()}
                                   >
                                     <Icon
@@ -1251,7 +1408,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                       class="size-4 shrink-0"
                                     />
                                     <Text class="text-sm font-medium text-primary-foreground">
-                                      {t("documentTranslation.start")}
+                                      {startActionLabel()}
                                     </Text>
                                   </Button>
                                 }

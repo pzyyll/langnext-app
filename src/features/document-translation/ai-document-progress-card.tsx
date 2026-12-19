@@ -5,13 +5,17 @@ import { Icon, type IconName, type IconTone } from "../../components/ui/icon";
 import type { AiDocumentActivity } from "./agent/ai-job";
 import type { AiTimelineOperation, AiTimelineStep, AiTimelineUnit } from "./agent/timeline";
 import type { AiDocumentRepair, AiDocumentTimelineSnapshot } from "./ai-document-progress";
+import { breakableDisplayText } from "./format";
 
 interface AiDocumentProgressCardProps {
   snapshot: AiDocumentTimelineSnapshot;
   activities: readonly AiDocumentActivity[];
   activitiesOmitted: number;
   failureCode: string | null;
+  compact: () => boolean;
 }
+
+const STRIPE_BANDS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 
 type RowState =
   | "complete"
@@ -59,6 +63,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
   const toggleShowAll = () => {
     userShowAll.set(effectiveShowAll() ? "key" : "all");
   };
+  const toggleVisible = () => steps().length > 3 && !(planReady() && userShowAll() === "unset");
 
   const visibleSteps = (): readonly AiTimelineStep[] => {
     const list = steps();
@@ -91,14 +96,6 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
   const heading = () => {
     if (steps().length === 0) return hostStateHeading();
     if (allComplete()) return t("documentTranslation.aiTimeline.heading.complete");
-    const active = currentIndex();
-    if (active >= 0) {
-      return t("documentTranslation.aiTimeline.heading.stepWithTitle", {
-        current: active + 1,
-        total: steps().length,
-        title: steps()[active]!.title,
-      });
-    }
     if (props.snapshot.outcome === "failed") {
       return t("documentTranslation.aiTimeline.heading.failed");
     }
@@ -107,6 +104,14 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
     }
     if (props.snapshot.outcome === "needs-confirmation") {
       return t("documentTranslation.aiTimeline.heading.paused");
+    }
+    const active = currentIndex();
+    if (active >= 0) {
+      return t("documentTranslation.aiTimeline.heading.stepWithTitle", {
+        current: active + 1,
+        total: steps().length,
+        title: steps()[active]!.title,
+      });
     }
     return completedCount() === 0
       ? t("documentTranslation.aiTimeline.heading.planReady")
@@ -221,6 +226,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
       case "retrying":
         return "mdi:refresh";
       case "issue":
+        return "alert-circle";
       case "paused":
         return "mdi:pause";
       case "failed":
@@ -228,7 +234,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
       case "stopped":
         return "mdi:stop-circle-outline";
       case "pending":
-        return "mdi:pause";
+        return "mdi:dots-horizontal";
       case "not-run":
         return "mdi:dots-horizontal";
     }
@@ -352,58 +358,187 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
       activity.failed
         ? "documentTranslation.aiTimeline.details.toolResultFailed"
         : "documentTranslation.aiTimeline.details.toolResult",
-      { tool: activity.tool, detail },
+      { tool: activity.tool, detail: breakableDisplayText(detail, props.compact()) },
     );
   };
 
   const waitingSpin = () => steps().length === 0 && props.snapshot.outcome === "running";
+  const activitySegments = (activity: AiDocumentActivity) =>
+    activityLine(activity)
+      .split("\n")
+      .map((text, index) => ({ id: `${activity.id}-${index}`, text }));
 
   return (
-    <View
-      testID="document-ai-timeline"
-      class="w-full max-w-2xl gap-3 rounded-xl border border-border bg-muted px-4 py-3.5"
-    >
-      <If
-        when={steps().length === 0}
-        else={
-          <View class="w-full min-w-0 gap-3">
-            <View class="flex-row flex-wrap items-start justify-between gap-2">
-              <View class="min-w-0 flex-1 gap-1">
-                <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1">
-                  <Text
-                    testID="document-timeline-heading"
-                    class="min-w-0 text-sm font-semibold text-foreground"
-                  >
-                    {heading()}
-                  </Text>
-                  <If when={steps().length > 3}>
-                    <Button
-                      testID="document-timeline-all-toggle"
-                      variant="ghost"
-                      size="xs"
-                      expanded={effectiveShowAll()}
-                      accessibilityLabel={
-                        effectiveShowAll()
-                          ? t("documentTranslation.aiTimeline.disclosures.showKey")
-                          : t("documentTranslation.aiTimeline.disclosures.showAll")
-                      }
-                      onPress={toggleShowAll}
-                    >
-                      <Text class="text-xs font-medium text-brand">
-                        {effectiveShowAll()
-                          ? t("documentTranslation.aiTimeline.disclosures.showKey")
-                          : t("documentTranslation.aiTimeline.disclosures.showAll")}
-                      </Text>
-                    </Button>
-                  </If>
-                </View>
+    <View testID="document-ai-timeline" class="w-full min-w-0 gap-3">
+      <If when={steps().length > 0}>
+        <View testID="document-timeline-summary" class="w-full min-w-0 gap-1.5">
+          <If
+            when={props.compact()}
+            else={
+              <View class="w-full min-w-0 flex-row items-start justify-between gap-3">
+                <Text
+                  testID="document-timeline-heading"
+                  class="min-w-0 flex-1 text-sm font-semibold text-foreground"
+                >
+                  {breakableDisplayText(heading(), props.compact())}
+                </Text>
                 <Text
                   testID="document-timeline-completed"
-                  class="text-xs tabular-nums text-muted-foreground"
+                  class="shrink-0 text-xs tabular-nums text-muted-foreground"
                 >
                   {completedLabel()}
                 </Text>
               </View>
+            }
+          >
+            <Text
+              testID="document-timeline-heading"
+              class="w-full min-w-0 whitespace-normal text-sm font-semibold text-foreground"
+            >
+              {breakableDisplayText(heading(), props.compact())}
+            </Text>
+            <Text
+              testID="document-timeline-completed"
+              class="w-full min-w-0 text-xs tabular-nums text-muted-foreground"
+            >
+              {completedLabel()}
+            </Text>
+          </If>
+        </View>
+        <View testID="document-timeline-segments" class="w-full min-w-0 flex-row gap-1.5">
+          <Each of={steps()} key={(step) => step.id}>
+            {(step) => (
+              <View
+                testID={`document-timeline-segment-${step().id}`}
+                accessibilityLabel={t("documentTranslation.aiTimeline.segments.label", {
+                  current: steps().findIndex((item) => item.id === step().id) + 1,
+                  total: steps().length,
+                  status: rowLabel(step()),
+                })}
+                class={`h-2 min-w-0 flex-1 overflow-hidden rounded-full ${segmentClass(step())}`}
+              >
+                <If
+                  when={
+                    step().id === props.snapshot.currentId && props.snapshot.outcome === "running"
+                  }
+                >
+                  <View class="h-full w-full flex-row">
+                    <Each of={STRIPE_BANDS} key={(band) => String(band)}>
+                      {(band) => (
+                        <View
+                          class={
+                            props.snapshot.repair?.stepId === step().id &&
+                            props.snapshot.repair.status === "issue"
+                              ? band() % 2 === 0
+                                ? "h-full flex-1 bg-warning/80"
+                                : "h-full flex-1 bg-warning/35"
+                              : band() % 2 === 0
+                                ? "h-full flex-1 bg-primary/80"
+                                : "h-full flex-1 bg-primary/35"
+                          }
+                        />
+                      )}
+                    </Each>
+                  </View>
+                </If>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+
+      <View
+        testID="document-timeline-process"
+        class="w-full min-w-0 gap-3 rounded-xl border border-border bg-muted p-4"
+      >
+        <If
+          when={props.compact()}
+          else={
+            <View class="w-full min-w-0 flex-row items-center justify-between gap-3">
+              <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-3 gap-y-1">
+                <Text
+                  testID="document-timeline-process-title"
+                  class="min-w-0 text-sm font-semibold text-foreground"
+                >
+                  {t("documentTranslation.aiTimeline.process.title")}
+                </Text>
+                <If when={toggleVisible()}>
+                  <Button
+                    testID="document-timeline-all-toggle"
+                    class="shrink-0"
+                    variant="ghost"
+                    size="xs"
+                    expanded={effectiveShowAll()}
+                    accessibilityLabel={
+                      effectiveShowAll()
+                        ? t("documentTranslation.aiTimeline.disclosures.showKey")
+                        : t("documentTranslation.aiTimeline.disclosures.showAll")
+                    }
+                    onPress={toggleShowAll}
+                  >
+                    <Text class="text-xs font-medium text-brand">
+                      {effectiveShowAll()
+                        ? t("documentTranslation.aiTimeline.disclosures.showKey")
+                        : t("documentTranslation.aiTimeline.disclosures.showAll")}
+                    </Text>
+                  </Button>
+                </If>
+              </View>
+              <Button
+                testID="document-timeline-details-toggle"
+                class="shrink-0"
+                variant="ghost"
+                size="xs"
+                expanded={showDetails()}
+                accessibilityLabel={
+                  showDetails()
+                    ? t("documentTranslation.aiTimeline.disclosures.hideDetails")
+                    : t("documentTranslation.aiTimeline.disclosures.showDetails")
+                }
+                onPress={() => showDetails.set(!showDetails())}
+              >
+                <Text class="text-xs font-medium text-muted-foreground">
+                  {showDetails()
+                    ? t("documentTranslation.aiTimeline.disclosures.hideDetails")
+                    : t("documentTranslation.aiTimeline.disclosures.showDetails")}
+                </Text>
+                <Icon
+                  name={showDetails() ? "mdi:chevron-up" : "mdi:chevron-down"}
+                  tone="muted-foreground"
+                  class="size-3.5 shrink-0"
+                />
+              </Button>
+            </View>
+          }
+        >
+          <View class="w-full min-w-0 gap-2">
+            <Text
+              testID="document-timeline-process-title"
+              class="w-full min-w-0 text-sm font-semibold text-foreground"
+            >
+              {t("documentTranslation.aiTimeline.process.title")}
+            </Text>
+            <View class="w-full min-w-0 flex-row flex-wrap items-center gap-x-3 gap-y-1">
+              <If when={toggleVisible()}>
+                <Button
+                  testID="document-timeline-all-toggle"
+                  variant="ghost"
+                  size="xs"
+                  expanded={effectiveShowAll()}
+                  accessibilityLabel={
+                    effectiveShowAll()
+                      ? t("documentTranslation.aiTimeline.disclosures.showKey")
+                      : t("documentTranslation.aiTimeline.disclosures.showAll")
+                  }
+                  onPress={toggleShowAll}
+                >
+                  <Text class="text-xs font-medium text-brand">
+                    {effectiveShowAll()
+                      ? t("documentTranslation.aiTimeline.disclosures.showKey")
+                      : t("documentTranslation.aiTimeline.disclosures.showAll")}
+                  </Text>
+                </Button>
+              </If>
               <Button
                 testID="document-timeline-details-toggle"
                 variant="ghost"
@@ -428,32 +563,41 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                 />
               </Button>
             </View>
+          </View>
+        </If>
 
-            <View testID="document-timeline-segments" class="w-full flex-row gap-1.5">
-              <Each of={steps()} key={(step) => step.id}>
-                {(step, index) => (
-                  <View
-                    testID={`document-timeline-segment-${step().id}`}
-                    accessibilityLabel={t("documentTranslation.aiTimeline.segments.label", {
-                      current: index() + 1,
-                      total: steps().length,
-                      status: rowLabel(step()),
-                    })}
-                    class={`h-2 flex-1 rounded-full ${segmentClass(step())}`}
-                  />
-                )}
-              </Each>
-            </View>
+        <If when={steps().length === 0}>
+          <View class="w-full min-w-0 flex-row items-center gap-2.5 py-0.5">
+            <Icon
+              name={props.snapshot.outcome === "running" ? "mdi:refresh" : "mdi:dots-horizontal"}
+              tone={props.snapshot.outcome === "running" ? "brand" : "muted-foreground"}
+              class={
+                waitingSpin()
+                  ? "size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                  : "size-4 shrink-0"
+              }
+            />
+            <Text
+              testID="document-timeline-waiting"
+              class="min-w-0 flex-1 text-sm font-medium text-foreground"
+            >
+              {breakableDisplayText(heading(), props.compact())}
+            </Text>
+          </View>
+        </If>
 
-            <View testID="document-timeline-steps" class="w-full min-w-0 gap-3">
-              <Each of={visibleSteps()} key={(step) => step.id}>
-                {(step) => (
-                  <View
-                    testID={`document-timeline-step-${step().id}`}
-                    class="w-full min-w-0 gap-1.5"
-                  >
-                    <View class="w-full min-w-0 flex-row items-start gap-2.5">
-                      <View class="mt-0.5 size-5 shrink-0 items-center justify-center">
+        <If when={steps().length > 0}>
+          <View testID="document-timeline-steps" class="w-full min-w-0 gap-3.5">
+            <Each of={visibleSteps()} key={(step) => step.id}>
+              {(step) => (
+                <View
+                  testID={`document-timeline-step-${step().id}`}
+                  class="w-full min-w-0 flex-row items-start gap-2.5"
+                >
+                  <View class="mt-0.5 size-5 shrink-0 items-center justify-center">
+                    <If
+                      when={rowState(step()) === "pending" || rowState(step()) === "not-run"}
+                      else={
                         <Icon
                           name={rowIcon(step())}
                           tone={rowTone(step())}
@@ -463,97 +607,108 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                               : "size-4 shrink-0"
                           }
                         />
-                      </View>
-                      <View class="min-w-0 flex-1 gap-0.5">
-                        <Text class="min-w-0 text-sm font-medium text-foreground">
-                          {step().title}
-                        </Text>
-                        <If when={activeDetail(step()) !== null}>
+                      }
+                    >
+                      <View class="size-4 shrink-0 rounded-full border-2 border-muted-foreground/55" />
+                    </If>
+                  </View>
+                  <View class="min-w-0 flex-1 gap-1">
+                    <If
+                      when={props.compact()}
+                      else={
+                        <View class="w-full min-w-0 flex-row items-start justify-between gap-3">
                           <Text
-                            testID={`document-timeline-step-detail-${step().id}`}
-                            class="min-w-0 text-xs text-muted-foreground"
+                            testID={`document-timeline-step-title-${step().id}`}
+                            class="min-w-0 flex-1 text-sm font-medium text-foreground"
                           >
-                            {activeDetail(step()) ?? ""}
+                            {breakableDisplayText(step().title, props.compact())}
                           </Text>
-                        </If>
-                      </View>
+                          <Text
+                            testID={`document-timeline-step-status-${step().id}`}
+                            class={`shrink-0 text-xs font-medium ${rowToneClass(step())}`}
+                          >
+                            {rowLabel(step())}
+                          </Text>
+                        </View>
+                      }
+                    >
+                      <Text
+                        testID={`document-timeline-step-title-${step().id}`}
+                        class="w-full min-w-0 text-sm font-medium text-foreground"
+                      >
+                        {breakableDisplayText(step().title, props.compact())}
+                      </Text>
                       <Text
                         testID={`document-timeline-step-status-${step().id}`}
-                        class={`shrink-0 text-xs font-medium ${rowToneClass(step())}`}
+                        class={`w-full min-w-0 text-xs font-medium ${rowToneClass(step())}`}
                       >
                         {rowLabel(step())}
                       </Text>
-                    </View>
+                    </If>
+                    <If when={activeDetail(step()) !== null}>
+                      <Text
+                        testID={`document-timeline-step-detail-${step().id}`}
+                        class="w-full min-w-0 text-xs text-muted-foreground"
+                      >
+                        {breakableDisplayText(activeDetail(step()) ?? "", props.compact())}
+                      </Text>
+                    </If>
                     <If when={repairNote(step()) !== null}>
                       <View
                         testID={`document-timeline-step-note-${step().id}`}
-                        class={`ml-7 rounded-lg px-2.5 py-2 ${repairNoteClass(step())}`}
+                        class={`w-full min-w-0 rounded-lg px-2.5 py-2 ${repairNoteClass(step())}`}
                       >
-                        <Text class="min-w-0 text-xs text-foreground">
-                          {repairNote(step()) ?? ""}
+                        <Text class="w-full min-w-0 text-xs text-foreground">
+                          {breakableDisplayText(repairNote(step()) ?? "", props.compact())}
                         </Text>
                       </View>
                     </If>
                   </View>
-                )}
-              </Each>
-            </View>
+                </View>
+              )}
+            </Each>
+          </View>
+        </If>
 
-            <If when={showDetails()}>
-              <View
-                testID="document-timeline-details"
-                selectable
-                class="w-full min-w-0 gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5"
+        <If when={showDetails()}>
+          <View
+            testID="document-timeline-details"
+            selectable
+            class="w-full min-w-0 gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5"
+          >
+            <If when={props.failureCode !== null}>
+              <Text class="w-full min-w-0 font-mono text-xs text-foreground">
+                {t("documentTranslation.failures.failureCode", {
+                  code: props.failureCode ?? "",
+                })}
+              </Text>
+            </If>
+            <If when={props.activitiesOmitted > 0}>
+              <Text
+                testID="document-timeline-omitted"
+                class="w-full min-w-0 text-xs text-muted-foreground"
               >
-                <If when={props.failureCode !== null}>
-                  <Text class="min-w-0 font-mono text-xs text-foreground">
-                    {t("documentTranslation.failures.failureCode", {
-                      code: props.failureCode ?? "",
+                {props.activitiesOmitted === 1
+                  ? t("documentTranslation.aiTimeline.details.omittedOne")
+                  : t("documentTranslation.aiTimeline.details.omittedMany", {
+                      count: props.activitiesOmitted,
                     })}
-                  </Text>
-                </If>
-                <If when={props.activitiesOmitted > 0}>
-                  <Text
-                    testID="document-timeline-omitted"
-                    class="min-w-0 text-xs text-muted-foreground"
-                  >
-                    {props.activitiesOmitted === 1
-                      ? t("documentTranslation.aiTimeline.details.omittedOne")
-                      : t("documentTranslation.aiTimeline.details.omittedMany", {
-                          count: props.activitiesOmitted,
-                        })}
-                  </Text>
-                </If>
-                <Each of={props.activities} key={(activity) => activity.id}>
-                  {(activity) => (
-                    <Text class="min-w-0 font-mono text-xs text-foreground">
-                      {activityLine(activity())}
+              </Text>
+            </If>
+            <Each of={props.activities} key={(activity) => activity.id}>
+              {(activity) => (
+                <Each of={activitySegments(activity())} key={(segment) => segment.id}>
+                  {(segment) => (
+                    <Text class="w-full min-w-0 font-mono text-xs text-foreground">
+                      {segment().text}
                     </Text>
                   )}
                 </Each>
-              </View>
-            </If>
+              )}
+            </Each>
           </View>
-        }
-      >
-        <View class="w-full min-w-0 flex-row items-center gap-2.5 py-0.5">
-          <Icon
-            name={props.snapshot.outcome === "running" ? "mdi:refresh" : "mdi:dots-horizontal"}
-            tone={props.snapshot.outcome === "running" ? "brand" : "muted-foreground"}
-            class={
-              waitingSpin()
-                ? "size-4 shrink-0 animate-spin motion-reduce:animate-none"
-                : "size-4 shrink-0"
-            }
-          />
-          <Text
-            testID="document-timeline-waiting"
-            class="min-w-0 text-sm font-medium text-foreground"
-          >
-            {heading()}
-          </Text>
-        </View>
-      </If>
+        </If>
+      </View>
     </View>
   );
 }

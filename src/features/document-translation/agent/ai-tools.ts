@@ -575,9 +575,13 @@ function createFinalizeTool(state: AiDocumentToolState) {
       }
       if (!exported.ok || !exported.bytes) {
         if (workspacePath !== null) state.rejectedOutputPath = workspacePath;
-        await rejectDocumentOperation(state, "validate-output", operationStepId, "native", {
-          ...(workspacePath !== null ? { outputRef: workspacePath } : {}),
-        });
+        await rejectDocumentOperation(
+          state,
+          "validate-output",
+          operationStepId,
+          "native",
+          workspacePath !== null ? { outputRef: workspacePath } : {},
+        );
         state.invalidFinalize = true;
         return errorResult(exported.error ?? "The output file is invalid.");
       }

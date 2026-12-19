@@ -1157,6 +1157,25 @@ function pageTimeline(
   };
 }
 
+function rectanglesOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+) {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+function expectInside(
+  child: { x: number; y: number; width: number; height: number },
+  parent: { x: number; y: number; width: number; height: number },
+) {
+  expect(child.width).toBeGreaterThan(0);
+  expect(child.height).toBeGreaterThan(0);
+  expect(child.x).toBeGreaterThanOrEqual(parent.x - 1);
+  expect(child.y).toBeGreaterThanOrEqual(parent.y - 1);
+  expect(child.x + child.width).toBeLessThanOrEqual(parent.x + parent.width + 1);
+  expect(child.y + child.height).toBeLessThanOrEqual(parent.y + parent.height + 1);
+}
+
 test("document page: chooses the AI route, shows six formats and allows all languages", async () => {
   const app = await open(APP, {
     ...viewport,
@@ -1684,8 +1703,8 @@ test("document page: shows Timeline reading and planning states, dynamic steps, 
   for (const title of pendingPlan.map((step) => step.title)) {
     expect(app.texts()).toContain(title);
   }
-  expect(app.shows("id:document-timeline-all-toggle")).toBe(true);
-  expect(app.texts()).toContain("Show key steps");
+  expect(app.shows("id:document-timeline-all-toggle")).toBe(false);
+  expect(app.texts()).not.toContain("Show key steps");
   expect(app.shows("id:document-timeline-details")).toBe(false);
 
   await app.host.send(
@@ -2193,6 +2212,285 @@ test("document page: offers operation-specific Retry actions and marks manual re
   expect(pdf.texts()).toContain("The PDF layout could not be generated.");
   expect(pdf.texts()).not.toContain("Automatic correction failed");
 });
+test("document page: Timeline layout 1040 uses one aligned desktop card hierarchy", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    width: 1040,
+    height: 960,
+    platform: "windows",
+    storage: aiPageStorage({ image: true }),
+    host: {
+      params: {
+        fileName: "Annual-Budget-2026.xlsx",
+        mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-ai-timeline");
+  const pendingPlan = [
+    { id: "terms", title: "Align budget terms" },
+    { id: "headers", title: "Translate category headers" },
+    { id: "notes", title: "Translate department notes" },
+    { id: "sheets", title: "Adjust sheet names and widths" },
+    { id: "review", title: "Check formulas and references" },
+    { id: "output", title: "Validate the budget workbook" },
+  ];
+  await app.host.send(
+    "timeline",
+    pageTimeline(
+      [
+        ...pendingPlan.slice(0, 4).map((step) => ({ ...step, status: "completed" as const })),
+        {
+          ...pendingPlan[4]!,
+          status: "in_progress",
+          note: "Checking expense references",
+          progress: { unit: "sheet", completed: 5, total: 6 },
+        },
+        pendingPlan[5]!,
+      ],
+      "review",
+    ),
+  );
+  await app.waitFor("text:Step 5 of 6 · Check formulas and references");
+  const header = app.layout("id:document-file-header")!;
+  const icon = app.layout("id:document-file-icon")!;
+  const name = app.layout("id:document-file-name")!;
+  const meta = app.layout("id:document-file-meta")!;
+  const badge = app.layout("id:document-status-badge")!;
+  const summary = app.layout("id:document-timeline-summary")!;
+  const heading = app.layout("id:document-timeline-heading")!;
+  const count = app.layout("id:document-timeline-completed")!;
+  const segments = app.layout("id:document-timeline-segments")!;
+  const processPanel = app.layout("id:document-timeline-process")!;
+  const processTitle = app.layout("id:document-timeline-process-title")!;
+  const details = app.layout("id:document-timeline-details-toggle")!;
+  const title = app.layout("id:document-timeline-step-title-review")!;
+  const status = app.layout("id:document-timeline-step-status-review")!;
+  expect(name.x).toBeGreaterThanOrEqual(icon.x + icon.width);
+  expect(meta.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
+  expectInside(badge, header);
+  expect(header.x + header.width - (badge.x + badge.width)).toBeLessThanOrEqual(2);
+  expect(Math.abs(header.width - processPanel.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(header.x - processPanel.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(segments.width - processPanel.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(segments.x - processPanel.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(summary.width - processPanel.width)).toBeLessThanOrEqual(1);
+  expect(heading.x).toBeLessThan(count.x);
+  expectInside(heading, summary);
+  expectInside(count, summary);
+  expectInside(processTitle, processPanel);
+  expectInside(details, processPanel);
+  expect(rectanglesOverlap(processTitle, details)).toBe(false);
+  expect(rectanglesOverlap(heading, details)).toBe(false);
+  expect(Math.abs(title.y - status.y)).toBeLessThan(20);
+  expect(status.x).toBeGreaterThanOrEqual(title.x + title.width - 1);
+  const cancel = app.layout("id:document-cancel-ai")!;
+  expect(cancel.y).toBeGreaterThanOrEqual(processPanel.y + processPanel.height);
+});
+
+test("document page: Timeline layout 375 wraps the summary, disclosures, statuses, and footer without overlap", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    width: 375,
+    height: 960,
+    platform: "windows",
+    storage: aiPageStorage({ image: true }),
+    host: {
+      params: {
+        fileName: "Annual-Budget-2026.xlsx",
+        mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-ai-timeline");
+  const pendingPlan = [
+    { id: "terms", title: "Align budget terms" },
+    { id: "headers", title: "Translate category headers" },
+    { id: "notes", title: "Translate department notes" },
+    { id: "sheets", title: "Adjust sheet names and widths" },
+    { id: "review", title: "Check formulas and references" },
+    { id: "output", title: "Validate the budget workbook" },
+  ];
+  await app.host.send(
+    "timeline",
+    pageTimeline(
+      [
+        ...pendingPlan.slice(0, 4).map((step) => ({ ...step, status: "completed" as const })),
+        {
+          ...pendingPlan[4]!,
+          status: "in_progress",
+          note: "Checking expense references",
+          progress: { unit: "sheet", completed: 5, total: 6 },
+        },
+        pendingPlan[5]!,
+      ],
+      "review",
+    ),
+  );
+  await app.waitFor("text:Step 5 of 6 · Check formulas and references");
+  const card = app.layout("id:document-card")!;
+  const header = app.layout("id:document-file-header")!;
+  const icon = app.layout("id:document-file-icon")!;
+  const name = app.layout("id:document-file-name")!;
+  const badge = app.layout("id:document-status-badge")!;
+  const summary = app.layout("id:document-timeline-summary")!;
+  const heading = app.layout("id:document-timeline-heading")!;
+  const count = app.layout("id:document-timeline-completed")!;
+  const processPanel = app.layout("id:document-timeline-process")!;
+  const processTitle = app.layout("id:document-timeline-process-title")!;
+  const details = app.layout("id:document-timeline-details-toggle")!;
+  const allToggle = app.layout("id:document-timeline-all-toggle")!;
+  const title = app.layout("id:document-timeline-step-title-review")!;
+  const status = app.layout("id:document-timeline-step-status-review")!;
+  const detail = app.layout("id:document-timeline-step-detail-review")!;
+  expect(card.x).toBeGreaterThanOrEqual(0);
+  expect(card.x + card.width).toBeLessThanOrEqual(376);
+  expectInside(header, card);
+  expect(name.x).toBeGreaterThanOrEqual(icon.x + icon.width);
+  expectInside(badge, header);
+  expectInside(summary, card);
+  expectInside(heading, summary);
+  expectInside(count, summary);
+  expectInside(processPanel, card);
+  expectInside(processTitle, processPanel);
+  expectInside(details, processPanel);
+  expectInside(allToggle, processPanel);
+  expectInside(title, processPanel);
+  expectInside(status, processPanel);
+  expectInside(detail, processPanel);
+  expect(rectanglesOverlap(heading, details)).toBe(false);
+  expect(rectanglesOverlap(heading, allToggle)).toBe(false);
+  expect(rectanglesOverlap(processTitle, details)).toBe(false);
+  expect(rectanglesOverlap(allToggle, details)).toBe(false);
+  expect(rectanglesOverlap(title, status)).toBe(false);
+  expect(rectanglesOverlap(status, detail)).toBe(false);
+  expect(status.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+  expect(status.x).toBeLessThanOrEqual(title.x + 1);
+  expect(detail.y).toBeGreaterThanOrEqual(status.y + status.height - 1);
+  expect(detail.x).toBeLessThanOrEqual(title.x + 1);
+  expect(app.shows("id:document-timeline-step-review")).toBe(true);
+  await app.press("id:document-timeline-details-toggle");
+  await app.waitFor("id:document-timeline-details");
+  expect(app.shows("id:document-timeline-step-review")).toBe(true);
+  expect(app.shows("id:document-cancel-ai")).toBe(true);
+  await app.press("id:document-timeline-all-toggle");
+  await app.waitFor("text:Align budget terms");
+  expect(app.shows("id:document-timeline-step-review")).toBe(true);
+  expect(app.shows("id:document-timeline-details")).toBe(true);
+  const cancel = app.layout("id:document-cancel-ai")!;
+  expect(cancel.width).toBeGreaterThan(0);
+  expect(cancel.height).toBeGreaterThan(0);
+  expect(cancel.x).toBeGreaterThanOrEqual(card.x);
+  expect(cancel.x + cancel.width).toBeLessThanOrEqual(card.x + card.width + 1);
+  expect(cancel.y).toBeGreaterThanOrEqual(0);
+  expect(cancel.y + cancel.height).toBeLessThanOrEqual(961);
+});
+
+test("document page: Timeline layout variants wrap long localized content under reduced motion", async () => {
+  const longTitle = "Translate and validate the final regional budget workbook section for release"
+    .slice(0, 80)
+    .padEnd(80, "x");
+  const longNote =
+    "Checking expense references, formulas, and balances for every department before publishing the translated workbook."
+      .slice(0, 120)
+      .padEnd(120, "y");
+  const longDetail = JSON.stringify({ ok: true, note: "x".repeat(180) });
+  for (const [width, theme] of [
+    [375, "dark"],
+    [1040, "light"],
+  ] as const) {
+    const app = await open("./__tests__/ai-stage-app.tsx", {
+      width,
+      height: 960,
+      platform: "windows",
+      locale: "zh-CN",
+      colorScheme: theme,
+      reducedMotion: true,
+      storage: {
+        ...aiPageStorage({ image: true }),
+        "settings.language": "zh-CN",
+      },
+      host: {
+        params: {
+          fileName: "Annual-Budget-2026.xlsx",
+          mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          activities: [
+            { id: "call", kind: "tool-call", tool: "doc_extract" },
+            {
+              id: "result",
+              kind: "tool-result",
+              tool: "doc_extract",
+              failed: false,
+              detail: longDetail,
+            },
+          ],
+        },
+      },
+    });
+    await app.waitFor("id:document-start");
+    await app.press("id:document-start");
+    await app.waitFor("id:document-ai-timeline");
+    const steps = Array.from({ length: 24 }, (_, index) => ({
+      id: `step${index + 1}`,
+      title: index === 23 ? longTitle : `翻译步骤 ${index + 1}`,
+      status: index < 23 ? ("completed" as const) : ("in_progress" as const),
+      ...(index === 23
+        ? { note: longNote, progress: { unit: "sheet" as const, completed: 24, total: 24 } }
+        : {}),
+    }));
+    await app.host.send("timeline", pageTimeline(steps, "step24"));
+    await app.waitFor(`text:${longTitle}`);
+    const card = app.layout("id:document-card")!;
+    const heading = app.layout("id:document-timeline-heading")!;
+    const summary = app.layout("id:document-timeline-summary")!;
+    const processPanel = app.layout("id:document-timeline-process")!;
+    const title = app.layout("id:document-timeline-step-title-step24")!;
+    const status = app.layout("id:document-timeline-step-status-step24")!;
+    const detail = app.layout("id:document-timeline-step-detail-step24")!;
+    expect(card.x).toBeGreaterThanOrEqual(0);
+    expect(card.x + card.width).toBeLessThanOrEqual(width + 1);
+    expectInside(heading, summary);
+    expectInside(processPanel, card);
+    expectInside(title, processPanel);
+    expectInside(status, processPanel);
+    expectInside(detail, processPanel);
+    expect(heading.height).toBeGreaterThanOrEqual(20);
+    expect(title.height).toBeGreaterThanOrEqual(20);
+    expect(detail.height).toBeGreaterThanOrEqual(16);
+    if (width === 375) {
+      expect(heading.height).toBeGreaterThan(20);
+      expect(title.height).toBeGreaterThan(20);
+      expect(detail.height).toBeGreaterThan(20);
+    }
+    expect(rectanglesOverlap(title, status)).toBe(false);
+    if (width === 375) {
+      expect(status.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+    }
+    await app.press("id:document-timeline-details-toggle");
+    await app.waitFor("id:document-timeline-details");
+    expect(app.shows("id:document-timeline-step-step24")).toBe(true);
+    await app.waitUntil(() => {
+      const panel = app.layout("id:document-timeline-details");
+      const currentProcess = app.layout("id:document-timeline-process");
+      return (
+        panel !== null &&
+        currentProcess !== null &&
+        panel.y + panel.height <= currentProcess.y + currentProcess.height + 1
+      );
+    });
+    const detailPanel = app.layout("id:document-timeline-details")!;
+    expectInside(detailPanel, app.layout("id:document-timeline-process")!);
+    expect(app.shows("id:document-cancel-ai")).toBe(true);
+    if (process.env.LANGNEXT_VISUAL_DIR) {
+      await app.screenshot(
+        `${process.env.LANGNEXT_VISUAL_DIR}/timeline-layout-after-${width}-zh-${theme}.png`,
+      );
+    }
+  }
+});
+
 test("document page: a new run resets both disclosures and hides the toggle for three or fewer steps", async () => {
   const app = await open("./__tests__/ai-stage-app.tsx", {
     ...viewport,
@@ -2223,9 +2521,23 @@ test("document page: a new run resets both disclosures and hides the toggle for 
   await app.host.send("timeline", pageTimeline(fourSteps));
   await app.waitFor("text:Plan ready");
   expect(app.texts()).toContain("Fourth step");
-  expect(app.texts()).toContain("Show key steps");
+  expect(app.shows("id:document-timeline-all-toggle")).toBe(false);
+  const running = pageTimeline(
+    [
+      { ...fourSteps[0]!, status: "completed" },
+      { ...fourSteps[1]!, status: "in_progress" },
+      fourSteps[2]!,
+      fourSteps[3]!,
+    ],
+    "two",
+  );
+  await app.host.send("timeline", running);
+  await app.waitFor("text:Step 2 of 4 · Second step");
+  expect(app.texts()).not.toContain("Fourth step");
+  expect(app.texts()).toContain("Show all steps");
+  expect(app.shows("id:document-timeline-all-toggle")).toBe(true);
   await app.press("id:document-timeline-all-toggle");
-  await app.waitUntil(() => !app.shows("text:Fourth step"));
+  await app.waitFor("text:Fourth step");
   await app.press("id:document-timeline-details-toggle");
   await app.waitFor("id:document-timeline-details");
   expect(app.texts()).toContain("Calling doc_extract");
@@ -2238,8 +2550,12 @@ test("document page: a new run resets both disclosures and hides the toggle for 
   await app.host.send("timeline", pageTimeline(fourSteps));
   await app.waitFor("text:Plan ready");
   expect(app.texts()).toContain("Fourth step");
-  expect(app.texts()).toContain("Show key steps");
+  expect(app.shows("id:document-timeline-all-toggle")).toBe(false);
   expect(app.shows("id:document-timeline-details")).toBe(false);
+  await app.host.send("timeline", running);
+  await app.waitFor("text:Step 2 of 4 · Second step");
+  expect(app.texts()).not.toContain("Fourth step");
+  expect(app.texts()).toContain("Show all steps");
   expect(app.shows("id:document-timeline-all-toggle")).toBe(true);
 });
 

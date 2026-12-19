@@ -1462,6 +1462,15 @@ documentTranslation:
     slide: slide
     page: page
   aiTimeline:
+    badge:
+      stopped: Stopped
+      needsConfirmation: Needs confirmation
+      complete: Complete
+      processing: Processing
+    process:
+      title: Translation steps
+    actions:
+      restart: Restart
     counts: "%{unit} %{completed}/%{total}"
     completed: "%{completed} of %{total} complete"
     host:
