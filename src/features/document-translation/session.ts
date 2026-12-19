@@ -811,15 +811,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         if (aiTimeline) aiTimeline = settleAiTimelineSnapshot(aiTimeline, "failed");
       }
       aiManualRetry = false;
-      log.warn(
-        `AI document translation failed: ${[
-          failureDiagnostic.code,
-          failureDiagnostic.reason,
-          failureDiagnostic.detail,
-        ]
-          .filter((value): value is string => value !== null && value.length > 0)
-          .join(" · ")}`,
-      );
+      log.warn(`AI document translation failed: ${result.code}`);
       touch();
       return;
     }

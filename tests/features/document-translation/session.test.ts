@@ -19,6 +19,7 @@ import type {
   AiTimelineStep,
 } from "../../../src/features/document-translation/agent/ai-job";
 import { createDocumentFiles } from "../../../src/platform/document-files";
+import { captureLogs } from "./__tests__/capture-logs";
 import { AUTO_LANGUAGE } from "../../../src/framework/languages";
 import type { HostServices } from "../../../src/framework/integrations";
 import type {
@@ -287,6 +288,7 @@ function controlledAiHarness(options: { resume?: boolean } = {}) {
       ...(job.resume ? { resume: job.resume } : {}),
     };
   };
+  delete h.ports.log;
   const session = createDocumentSession(h.ports);
   session.setPreset("ai-preset");
   session.setRoute("ai");
@@ -2257,7 +2259,102 @@ test("document session: records and surfaces the AI failure code, reason, and de
       detail: "联系服务商时请求超时。 [timeout]",
     },
   });
-  expect(warnings).toContain(
-    "AI document translation failed: model · model_error · 联系服务商时请求超时。 [timeout]",
-  );
+  expect(warnings).toContain("AI document translation failed: model");
+});
+
+test("document session: failure logs contain a known code but no provider details or document text", async () => {
+  await seedAiModel({ image: true });
+  const markers = [
+    "REASON-MARKER-7f31",
+    "DETAIL-MARKER-91ab",
+    "sk-live-CREDENTIAL-46de",
+    "DOCUMENT-EXCERPT-18bc",
+    "RESUME-REASON-MARKER-aa72",
+  ];
+  const logs = captureLogs();
+  try {
+    const ordinary = aiHarness({
+      jobResult: {
+        ok: false,
+        cancelled: false,
+        code: "model",
+        reason: "provider reason REASON-MARKER-7f31",
+        detail: "provider body DETAIL-MARKER-91ab sk-live-CREDENTIAL-46de DOCUMENT-EXCERPT-18bc",
+      },
+    });
+    delete ordinary.ports.log;
+    const ordinarySession = createDocumentSession(ordinary.ports);
+    ordinarySession.setPreset("ai-preset");
+    ordinarySession.setRoute("ai");
+    ordinarySession.setSource("en");
+    ordinarySession.setTarget("zh");
+    ordinarySession.select(textFile("sun.txt"));
+    await ordinarySession.start();
+    expect(ordinarySession.view().failureDiagnostic).toEqual({
+      code: "model",
+      reason: "provider reason REASON-MARKER-7f31",
+      detail: "provider body DETAIL-MARKER-91ab sk-live-CREDENTIAL-46de DOCUMENT-EXCERPT-18bc",
+    });
+
+    const { h: invalidHarness, jobs: invalidJobs, session: invalidSession } = controlledAiHarness();
+    delete invalidHarness.ports.log;
+    const invalidRun = await startControlledAi(invalidSession, invalidJobs, textFile("sun.txt"));
+    invalidJobs[0]!.pending.resolve({
+      ok: false,
+      cancelled: false,
+      code: "invalid-output",
+      reason: "invalid reason REASON-MARKER-7f31",
+      detail: "invalid body DETAIL-MARKER-91ab DOCUMENT-EXCERPT-18bc",
+    });
+    await invalidRun;
+    expect(invalidSession.view().failureDiagnostic).toMatchObject({
+      code: "invalid-output",
+      reason: "invalid reason REASON-MARKER-7f31",
+    });
+
+    const { h, jobs, session } = controlledAiHarness({ resume: true });
+    delete h.ports.log;
+    const run = await startControlledAi(session, jobs, textFile("sun.txt"));
+    const job = jobs[0]!;
+    emitTimeline(job, [timelineStep("work")]);
+    emitTimeline(job, [timelineStep("work", "in_progress")], { currentId: "work" });
+    emitEvent(job, { type: "operation-start", operation: "validate-output", stepId: "work" });
+    emitEvent(job, {
+      type: "operation-rejected",
+      operation: "validate-output",
+      stepId: "work",
+      reason: "native",
+    });
+    job.pending.resolve({
+      ok: false,
+      cancelled: false,
+      code: "invalid-output",
+      reason: "initial reason REASON-MARKER-7f31",
+      detail: "initial body DETAIL-MARKER-91ab",
+    });
+    await run;
+    expect(session.view().retry).toBe("ai-step");
+    const retry = session.checkAgain();
+    jobs[0]!.resumePending!.resolve({
+      ok: false,
+      cancelled: false,
+      code: "model",
+      reason: "resume reason RESUME-REASON-MARKER-aa72",
+      detail: "resume body DETAIL-MARKER-91ab sk-live-CREDENTIAL-46de DOCUMENT-EXCERPT-18bc",
+    });
+    await retry;
+    expect(session.view().failureDiagnostic).toMatchObject({
+      code: "model",
+      reason: "resume reason RESUME-REASON-MARKER-aa72",
+    });
+
+    expect(logs.text).toContain("AI document translation failed: model");
+    expect(logs.text).toContain("AI document translation failed: invalid-output");
+    for (const marker of markers) expect(logs.text).not.toContain(marker);
+    expect(logs.text).not.toContain("sk-live-");
+    expect(logs.text).not.toContain("provider body");
+    expect(logs.text).not.toContain("resume body");
+  } finally {
+    logs.restore();
+  }
 });

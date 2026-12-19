@@ -2,7 +2,6 @@ import { expect, test } from "nsh/test";
 import { initializeAiModules } from "../../../src/app/ai-setup";
 import { getLanguageLabel } from "../../../src/framework/languages";
 import type { FetchLike, HttpResponseLike } from "../../../src/services/http";
-import { logLevel, setLogLevel } from "../../../src/services/log";
 import type { LanguageDetectionSnapshot } from "../../../src/features/language-detection/preferences";
 import type { TranslationPreset } from "../../../src/features/presets/types";
 import type { TranslateWithPresetOptions } from "../../../src/modules/translation/types";
@@ -11,6 +10,7 @@ import {
   createLocalTextJob,
   type LocalTextJobProgress,
 } from "../../../src/features/document-translation/local-text-job";
+import { captureLogs } from "./__tests__/capture-logs";
 
 initializeAiModules();
 
@@ -19,41 +19,6 @@ const TRANSLATION = "TRANSLATION-private-document";
 const REMOTE_ERROR = "REMOTE-ERROR-private-document";
 const CREDENTIAL = "CREDENTIAL-private-document";
 const SENSITIVE_URL = "https://private.example.test/SENSITIVE-URL/translate";
-
-type Level = "debug" | "info" | "warn" | "error";
-
-function captureLogs(): { text: string; restore: () => void } {
-  const previousLevel = logLevel();
-  setLogLevel("info");
-  const calls: unknown[][] = [];
-  const methods = console as unknown as Record<Level, (...data: unknown[]) => void>;
-  const originals = new Map<Level, (...data: unknown[]) => void>();
-  for (const level of ["debug", "info", "warn", "error"] as const) {
-    originals.set(level, methods[level]);
-    methods[level] = (...data: unknown[]) => calls.push(data);
-  }
-  return {
-    get text() {
-      return calls
-        .map((call) =>
-          call
-            .map((value) =>
-              value instanceof Error
-                ? `${value.name}: ${value.message}`
-                : typeof value === "string"
-                  ? value
-                  : JSON.stringify(value),
-            )
-            .join(" "),
-        )
-        .join("\n");
-    },
-    restore: () => {
-      for (const [level, original] of originals) methods[level] = original;
-      setLogLevel(previousLevel);
-    },
-  };
-}
 
 function jsonResponse(value: unknown, status = 200): HttpResponseLike {
   return {
