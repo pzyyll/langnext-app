@@ -664,21 +664,35 @@ test("ai document job: finishes two ranges and a review across successive tool r
   expect(reviewed).toContain("第一行\\n第二行");
 });
 
-test("ai document job: stops a provider that repeatedly requests the same slice with turn-limit", async () => {
-  const repeated = Array.from({ length: 100 }, () =>
+test("ai document job: completes more than twelve tool rounds without a turn limit", async () => {
+  const repeated = Array.from({ length: 13 }, (_, index) =>
     toolRound([
-      { id: "call-loop", name: "doc_extract", args: { lineRange: { start: 1, end: 1 } } },
+      {
+        id: `call-loop-${index}`,
+        name: "doc_extract",
+        args: { lineRange: { start: 1, end: 1 } },
+      },
     ]),
   );
-  const { job, requests } = createJobFor("loop.txt", new TextEncoder().encode("Sun\n"), repeated);
+  const { job, requests } = createJobFor("loop.txt", new TextEncoder().encode("Sun\n"), [
+    ...repeated,
+    toolRound([
+      { id: "call-write", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
+    ]),
+    toolRound([
+      {
+        id: "call-finalize",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
   const result = await job.start();
-  expect(result.ok).toBe(false);
-  if (result.ok) return;
-  expect(result.cancelled).toBe(false);
-  expect(result.code).toBe("turn-limit");
-  expect("bytes" in result).toBe(false);
-  expect(requests.length).toBeGreaterThan(2);
-  expect(requests.length).toBeLessThanOrEqual(64);
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(new TextDecoder().decode(result.bytes)).toBe("太阳");
+  expect(requests).toHaveLength(16);
 });
 
 test("ai document job: caps requested extraction ranges and slice sizes", async () => {
