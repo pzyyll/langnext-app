@@ -9,7 +9,21 @@ import {
   type AiDocumentJobPorts,
   type AiTimelineSnapshot,
 } from "../../../../src/features/document-translation/agent/ai-job";
-import { ensureAiDocumentTables } from "../../../../src/features/document-translation/agent/ai-store";
+import {
+  ensureAiDocumentTables,
+  readAiTimelineState,
+  saveAiTimelineState,
+} from "../../../../src/features/document-translation/agent/ai-store";
+import {
+  beginTimelineOperation,
+  type AiTimelineOperation,
+  type AiTimelineState,
+} from "../../../../src/features/document-translation/agent/timeline";
+import {
+  decodeBase64,
+  LETTER_DOCX_BASE64,
+  Q3_REPORT_PDF_BASE64,
+} from "./__tests__/office-fixtures";
 import { openAgentStorage } from "../../../../src/modules/agent/sqlite";
 import {
   answerRound,
@@ -706,5 +720,276 @@ test("ai document job: a failed Timeline checkpoint does not open the gate", asy
     }
   } finally {
     await removeDatabase(databasePath);
+  }
+});
+
+async function timelineTask(databasePath: string) {
+  const setup = await openAgentStorage(databasePath);
+  try {
+    await ensureAiDocumentTables(setup.database);
+    const row = await setup.database.get<{ task_id: string }>(
+      "SELECT task_id FROM agent_ai_timelines LIMIT 1",
+    );
+    if (!row) throw new Error("Timeline task fixture missing");
+    const checkpoint = await readAiTimelineState(setup.database, row.task_id);
+    if (checkpoint.status !== "ok") throw new Error("Timeline checkpoint fixture missing");
+    return { setup, taskId: row.task_id, state: checkpoint.state };
+  } catch (error) {
+    await setup.close();
+    throw error;
+  }
+}
+
+async function interruptTimelineTask(
+  databasePath: string,
+  operation: AiTimelineOperation,
+  stepId: string,
+  options: { pendingRequest?: boolean } = {},
+): Promise<AiTimelineState> {
+  const fixture = await timelineTask(databasePath);
+  try {
+    const running = beginTimelineOperation(fixture.state, operation, stepId);
+    if (!running) throw new Error("Timeline operation fixture was not activated");
+    await saveAiTimelineState(fixture.setup.database, fixture.taskId, running);
+    if (options.pendingRequest) {
+      await fixture.setup.database.run(
+        "UPDATE agent_ai_document_tasks SET pending_request = 1 WHERE task_id = ?1",
+        fixture.taskId,
+      );
+    }
+    return running;
+  } finally {
+    await fixture.setup.close();
+  }
+}
+
+test("ai document job: reconciles an orphaned final validation after confirmation and preserves progress", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const initialBoundary = scriptedFetch([
+      timelineCreateRound([
+        { id: "draft", title: "Draft the translated text" },
+        { id: "output", title: "Write and validate output" },
+      ]),
+      timelineActivateRound("draft", {
+        note: "Working on draft",
+        progress: { unit: "section", completed: 1, total: 2 },
+      }),
+      timelineCompleteRound("draft"),
+      timelineActivateRound("output", {
+        note: "Checking output",
+        progress: { unit: "section", completed: 2, total: 2 },
+      }),
+      toolRound([
+        { id: "write-output", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
+      ]),
+      answerRound("done"),
+    ]);
+    const initial = await createAiDocumentAgentJob(
+      jobPorts(initialBoundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(initial.ok).toBe(false);
+    if (!initial.ok) expect(initial.code).toBe("empty-response");
+    const interrupted = await interruptTimelineTask(databasePath, "validate-output", "output");
+    expect(interrupted.snapshot.operation).toMatchObject({ status: "running" });
+    expect(beginTimelineOperation(interrupted, "validate-output", "output")).toBeNull();
+
+    const firstReopen = scriptedFetch([
+      timelineUpdateRound("output", { note: "Recovered after restart" }),
+      answerRound("done"),
+    ]);
+    const snapshots: AiTimelineSnapshot[] = [];
+    const restarted = await createAiDocumentAgentJob(
+      jobPorts(firstReopen.fetchImpl, {
+        databasePath,
+        onTimeline: (snapshot) => snapshots.push(snapshot),
+      }),
+    ).resume();
+    expect(restarted.ok).toBe(false);
+    if (!restarted.ok) expect(restarted.code).toBe("empty-response");
+    expect(snapshots[0]).toMatchObject({
+      currentId: "output",
+      operation: { status: "idle" },
+      uiLocale: "en",
+    });
+    expect(snapshots[0]!.revision).toBeGreaterThan(interrupted.snapshot.revision);
+    expect(snapshots[0]!.steps.map((step) => [step.id, step.status])).toEqual([
+      ["draft", "completed"],
+      ["output", "in_progress"],
+    ]);
+    expect(snapshots[0]!.steps[1]).toMatchObject({
+      note: "Checking output",
+      progress: { unit: "section", completed: 2, total: 2 },
+    });
+    expect(snapshots[1]!.steps[1]!.note).toBe("Recovered after restart");
+    expect(firstReopen.requests[0]!.body).toContain("Write and validate output");
+    expect(firstReopen.requests[0]!.body).toContain("Continue the existing Timeline at step");
+    const recovered = snapshots.at(-1)!;
+
+    const secondReopen = scriptedFetch([
+      toolRound([
+        {
+          id: "finalize",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const secondSnapshots: AiTimelineSnapshot[] = [];
+    const finalized = await createAiDocumentAgentJob(
+      jobPorts(secondReopen.fetchImpl, {
+        databasePath,
+        onTimeline: (snapshot) => secondSnapshots.push(snapshot),
+      }),
+    ).resume();
+    expect(finalized.ok).toBe(true);
+    if (!finalized.ok) return;
+    expect(new TextDecoder().decode(finalized.bytes)).toBe("太阳");
+    expect(secondSnapshots[0]!.operation).toEqual({ status: "idle" });
+    expect(secondSnapshots[0]!.revision).toBe(recovered.revision);
+    expect(secondSnapshots[0]!.steps).toEqual(recovered.steps);
+    expect(secondReopen.requests[0]!.body).not.toContain("Create the translation plan");
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: confirmation precedes orphan reconciliation and a failed recovery write blocks dispatch", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const setupBoundary = scriptedFetch([
+      timelineCreateRound([{ id: "work", title: "Translate and validate" }]),
+      timelineActivateRound("work", {
+        note: "Validating output",
+        progress: { unit: "section", completed: 1, total: 1 },
+      }),
+      answerRound("done"),
+    ]);
+    const setup = await createAiDocumentAgentJob(
+      jobPorts(setupBoundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(setup.ok).toBe(false);
+    const interrupted = await interruptTimelineTask(databasePath, "validate-output", "work", {
+      pendingRequest: true,
+    });
+
+    const declinedBoundary = scriptedFetch([answerRound("must not run")]);
+    const declinedSnapshots: AiTimelineSnapshot[] = [];
+    const declined = await createAiDocumentAgentJob(
+      jobPorts(declinedBoundary.fetchImpl, {
+        databasePath,
+        onTimeline: (snapshot) => declinedSnapshots.push(snapshot),
+      }),
+    ).resume();
+    expect(declined).toEqual({ ok: false, cancelled: false, code: "needs-confirmation" });
+    expect(declinedBoundary.requests).toHaveLength(0);
+    expect(declinedSnapshots[0]).toEqual(interrupted.snapshot);
+    const unchanged = await timelineTask(databasePath);
+    try {
+      expect(unchanged.state.snapshot).toEqual(interrupted.snapshot);
+      expect(unchanged.state.snapshot.operation).toMatchObject({ status: "running" });
+    } finally {
+      await unchanged.setup.close();
+    }
+
+    const failing = await openAgentStorage(databasePath);
+    try {
+      await ensureAiDocumentTables(failing.database);
+      await failing.database.exec(
+        "CREATE TRIGGER reject_ai_timeline_update BEFORE UPDATE ON agent_ai_timelines BEGIN SELECT RAISE(FAIL, 'timeline update blocked'); END;",
+      );
+    } finally {
+      await failing.close();
+    }
+    const confirmBoundary = scriptedFetch([answerRound("must not run")]);
+    const confirmSnapshots: AiTimelineSnapshot[] = [];
+    const blocked = await createAiDocumentAgentJob(
+      jobPorts(confirmBoundary.fetchImpl, {
+        databasePath,
+        onTimeline: (snapshot) => confirmSnapshots.push(snapshot),
+      }),
+    ).resume({ confirmUnknown: true });
+    expect(blocked).toEqual({ ok: false, cancelled: false, code: "storage" });
+    expect(confirmBoundary.requests).toHaveLength(0);
+    expect(confirmSnapshots).toHaveLength(0);
+    const stillRunning = await timelineTask(databasePath);
+    try {
+      expect(stillRunning.state.snapshot.operation).toMatchObject({ status: "running" });
+    } finally {
+      await stillRunning.setup.close();
+    }
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: restores interrupted nonfinal Office and PDF operations through Start and Resume", async () => {
+  for (const input of [
+    {
+      name: "letter.docx",
+      bytes: decodeBase64(LETTER_DOCX_BASE64),
+      operation: "apply-edits" as const,
+      resume: false,
+    },
+    {
+      name: "Q3_Report.pdf",
+      bytes: decodeBase64(Q3_REPORT_PDF_BASE64),
+      operation: "compile" as const,
+      resume: true,
+    },
+  ]) {
+    const databasePath = await tempDatabasePath();
+    try {
+      const initialBoundary = scriptedFetch([
+        timelineCreateRound([
+          { id: "work", title: "Translate and format the document" },
+          { id: "output", title: "Publish the translated file" },
+        ]),
+        timelineActivateRound("work", { note: "Producing translated output" }),
+        answerRound("done"),
+      ]);
+      const first = await createAiDocumentAgentJob(
+        jobPorts(initialBoundary.fetchImpl, {
+          databasePath,
+          name: input.name,
+          bytes: input.bytes,
+        }),
+      ).start();
+      expect(first.ok).toBe(false);
+      await interruptTimelineTask(databasePath, input.operation, "work");
+      const reopenedBoundary = scriptedFetch([
+        timelineCompleteRound("work"),
+        timelineActivateRound("output"),
+        answerRound("done"),
+      ]);
+      const snapshots: AiTimelineSnapshot[] = [];
+      const job = createAiDocumentAgentJob(
+        jobPorts(reopenedBoundary.fetchImpl, {
+          databasePath,
+          name: input.name,
+          bytes: input.bytes,
+          onTimeline: (snapshot) => snapshots.push(snapshot),
+        }),
+      );
+      const reopened = input.resume ? await job.resume() : await job.start();
+      expect(reopened.ok).toBe(false);
+      if (!reopened.ok) expect(reopened.code).toBe("empty-response");
+      expect(snapshots[0]!.operation).toEqual({ status: "idle" });
+      expect(snapshots[0]!.currentId).toBe("work");
+      expect(snapshots.at(-1)!.steps.map((step) => step.status)).toEqual([
+        "completed",
+        "in_progress",
+      ]);
+      expect(reopenedBoundary.requests).toHaveLength(3);
+      expect(reopenedBoundary.requests[0]!.body).toContain(
+        "Continue the existing Timeline at step",
+      );
+      for (const request of reopenedBoundary.requests) {
+        expect(request.body).not.toContain("Create the translation plan");
+      }
+    } finally {
+      await removeDatabase(databasePath);
+    }
   }
 });

@@ -45,6 +45,7 @@ import {
 } from "./ai-tools";
 import { modelFingerprint } from "./recovery";
 import {
+  clearTimelineOperation,
   completeTimelineFinal,
   currentTimelineLocale,
   timelineLanguageInstruction,
@@ -548,6 +549,17 @@ async function runJob(
             timelinePublished = true;
           }
           return failure("needs-confirmation");
+        }
+        if (restoredTimeline?.snapshot.operation.status === "running") {
+          const reconciled = clearTimelineOperation(restoredTimeline);
+          if (reconciled) {
+            try {
+              await saveAiTimelineState(database, taskId, reconciled);
+            } catch {
+              return failure("storage");
+            }
+            restoredTimeline = reconciled;
+          }
         }
         providerSessionId = existing.providerSessionId;
         conversationId = existing.conversationId;
