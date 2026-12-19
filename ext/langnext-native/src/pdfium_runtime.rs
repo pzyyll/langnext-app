@@ -242,7 +242,7 @@ fn runtime_root() -> Option<PathBuf> {
             return Some(root.join("runtime").join("pdfium"));
         }
     }
-    data_dir().map(|directory| directory.join("runtime").join("pdfium"))
+    nsh_core::data_dir().map(|directory| directory.join("runtime").join("pdfium"))
 }
 
 /// Debug-build test seam that points native PDFium lookup at an isolated data directory.

@@ -321,25 +321,112 @@ pub(crate) fn validate_pdf(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn decode_text_string(bytes: &[u8]) -> String {
-    if bytes.starts_with(&[0xFE, 0xFF]) {
-        let units: Vec<u16> = bytes[2..]
-            .as_chunks::<2>()
-            .0
+fn pdfium_text_nodes(pdfium: &Pdfium, bytes: Vec<u8>) -> Result<Vec<PdfNode>, String> {
+    let document = pdfium
+        .load_pdf_from_byte_vec(bytes, None)
+        .map_err(|_| "The PDF could not be opened by PDFium.".to_owned())?;
+    let page_count = document.pages().len();
+    let mut nodes = Vec::new();
+    for page_index in 0..page_count {
+        let page_number = (page_index + 1) as u32;
+        let pdf_page = document
+            .pages()
+            .get(page_index)
+            .map_err(|_| "The requested page is out of range.".to_owned())?;
+        let text = pdf_page
+            .text()
+            .map_err(|_| "The PDF text could not be read by PDFium.".to_owned())?;
+        let metrics: Vec<PdfGlyphMetric> = text
+            .chars()
             .iter()
-            .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+            .filter_map(|character| {
+                let tight = character.tight_bounds().ok()?;
+                let color = character.fill_color().ok().map(|color| {
+                    format!(
+                        "#{:02x}{:02x}{:02x}",
+                        color.red(),
+                        color.green(),
+                        color.blue()
+                    )
+                });
+                let left = f64::from(tight.left().value);
+                let bottom = f64::from(tight.bottom().value);
+                let right = f64::from(tight.right().value);
+                let top = f64::from(tight.top().value);
+                Some(PdfGlyphMetric {
+                    center_x: (left + right) / 2.0,
+                    center_y: (bottom + top) / 2.0,
+                    tight: [left, bottom, right, top],
+                    font_size: Some(f64::from(character.scaled_font_size().value)),
+                    color,
+                })
+            })
             .collect();
-        return String::from_utf16_lossy(&units);
+        let segments = text.segments();
+        let mut text_index = 0_u32;
+        for segment in segments.iter() {
+            let content = segment.text();
+            if content.trim().is_empty() {
+                continue;
+            }
+            let bounds = segment.bounds();
+            let segment_left = f64::from(bounds.left().value);
+            let segment_bottom = f64::from(bounds.bottom().value);
+            let segment_right = f64::from(bounds.right().value);
+            let segment_top = f64::from(bounds.top().value);
+            let mut union: Option<[f64; 4]> = None;
+            let mut font_size = None;
+            let mut color = None;
+            for metric in &metrics {
+                let center_x = metric.center_x;
+                let center_y = metric.center_y;
+                if center_x + 0.5 >= segment_left
+                    && center_x - 0.5 <= segment_right
+                    && center_y + 0.5 >= segment_bottom
+                    && center_y - 0.5 <= segment_top
+                {
+                    union = Some(match union {
+                        Some([left, bottom, right, top]) => [
+                            left.min(metric.tight[0]),
+                            bottom.min(metric.tight[1]),
+                            right.max(metric.tight[2]),
+                            top.max(metric.tight[3]),
+                        ],
+                        None => metric.tight,
+                    });
+                    if font_size.is_none() {
+                        font_size = metric.font_size;
+                        color = metric.color.clone();
+                    }
+                }
+            }
+            let [left, bottom, right, top] =
+                union.unwrap_or([segment_left, segment_bottom, segment_right, segment_top]);
+            text_index += 1;
+            nodes.push(PdfNode {
+                node_id: format!("pdf:page{}:text{}", page_number, text_index),
+                page: page_number,
+                kind: "pdf-text".to_owned(),
+                text: content,
+                bbox: vec![left, bottom, right - left, top - bottom],
+                font_size,
+                color,
+                image_id: None,
+            });
+        }
     }
-    String::from_utf8_lossy(bytes).into_owned()
+    Ok(nodes)
 }
 
-fn rgb_hex(r: f64, g: f64, b: f64) -> String {
-    let channel = |value: f64| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-    format!("#{:02x}{:02x}{:02x}", channel(r), channel(g), channel(b))
+struct PdfGlyphMetric {
+    center_x: f64,
+    center_y: f64,
+    tight: [f64; 4],
+    font_size: Option<f64>,
+    color: Option<String>,
 }
 
-fn pdf_nodes(bytes: &[u8]) -> Result<Vec<PdfNode>, String> {
+fn pdf_image_nodes(bytes: &[u8]) -> Result<Vec<PdfNode>, String> {
     let document = Document::load_mem(bytes).map_err(|_| "The PDF cannot be parsed.".to_owned())?;
     let mut nodes = Vec::new();
     for (page_number, page_id) in document.get_pages() {
@@ -349,110 +436,11 @@ fn pdf_nodes(bytes: &[u8]) -> Result<Vec<PdfNode>, String> {
         let Ok(content) = Content::decode(&content_bytes) else {
             continue;
         };
-        let mut font_size = 12.0_f64;
-        let mut color = "#000000".to_owned();
-        let mut x = 0.0_f64;
-        let mut y = 0.0_f64;
         let mut ctm = [1.0_f64, 0.0, 0.0, 1.0, 0.0, 0.0];
         let mut ctm_stack: Vec<[f64; 6]> = Vec::new();
-        let mut text_index = 0_u32;
         let mut image_index = 0_u32;
         for operation in content.operations {
             match operation.operator.as_str() {
-                "BT" => {
-                    x = 0.0;
-                    y = 0.0;
-                }
-                "Tf" => {
-                    if let Some(size) = operation.operands.get(1).and_then(number) {
-                        font_size = size.max(1.0);
-                    }
-                }
-                "Td" | "TD" => {
-                    if let (Some(tx), Some(ty)) = (
-                        operation.operands.first().and_then(number),
-                        operation.operands.get(1).and_then(number),
-                    ) {
-                        x += tx;
-                        y += ty;
-                    }
-                }
-                "Tm" => {
-                    if operation.operands.len() >= 6
-                        && let (Some(e), Some(f)) = (
-                            number(&operation.operands[4]),
-                            number(&operation.operands[5]),
-                        )
-                    {
-                        x = e;
-                        y = f;
-                    }
-                }
-                "Tj" | "'" | "\"" => {
-                    let text = operation
-                        .operands
-                        .iter()
-                        .rev()
-                        .find_map(|operand| match operand {
-                            Object::String(bytes, _) => Some(decode_text_string(bytes)),
-                            _ => None,
-                        })
-                        .unwrap_or_default();
-                    if !text.trim().is_empty() {
-                        text_index += 1;
-                        let width = font_size * 0.55 * text.chars().count() as f64;
-                        nodes.push(PdfNode {
-                            node_id: format!("pdf:page{}:text{}", page_number, text_index),
-                            page: page_number,
-                            kind: "pdf-text".to_owned(),
-                            text,
-                            bbox: vec![x, y - font_size * 0.2, width, font_size * 1.2],
-                            font_size: Some(font_size),
-                            color: Some(color.clone()),
-                            image_id: None,
-                        });
-                    }
-                }
-                "TJ" => {
-                    let mut text = String::new();
-                    if let Some(Object::Array(items)) = operation.operands.first() {
-                        for item in items {
-                            if let Object::String(bytes, _) = item {
-                                text.push_str(&decode_text_string(bytes));
-                            }
-                        }
-                    }
-                    if !text.trim().is_empty() {
-                        text_index += 1;
-                        let width = font_size * 0.55 * text.chars().count() as f64;
-                        nodes.push(PdfNode {
-                            node_id: format!("pdf:page{}:text{}", page_number, text_index),
-                            page: page_number,
-                            kind: "pdf-text".to_owned(),
-                            text,
-                            bbox: vec![x, y - font_size * 0.2, width, font_size * 1.2],
-                            font_size: Some(font_size),
-                            color: Some(color.clone()),
-                            image_id: None,
-                        });
-                    }
-                }
-                "rg" => {
-                    if operation.operands.len() >= 3
-                        && let (Some(r), Some(g), Some(b)) = (
-                            number(&operation.operands[0]),
-                            number(&operation.operands[1]),
-                            number(&operation.operands[2]),
-                        )
-                    {
-                        color = rgb_hex(r, g, b);
-                    }
-                }
-                "g" => {
-                    if let Some(gray) = operation.operands.first().and_then(number) {
-                        color = rgb_hex(gray, gray, gray);
-                    }
-                }
                 "q" => ctm_stack.push(ctm),
                 "Q" => {
                     if let Some(previous) = ctm_stack.pop() {
@@ -508,6 +496,26 @@ fn pdf_nodes(bytes: &[u8]) -> Result<Vec<PdfNode>, String> {
     Ok(nodes)
 }
 
+fn pdf_nodes(bytes: &[u8]) -> Result<Vec<PdfNode>, String> {
+    let library_dir = installed_pdfium_library_dir()?;
+    let mut nodes = extract_pdf_nodes_with_library(bytes, &library_dir)?;
+    nodes.extend(pdf_image_nodes(bytes)?);
+    Ok(nodes)
+}
+
+fn installed_pdfium_library_dir() -> Result<PathBuf, String> {
+    let Some(root) = pdfium_runtime::installed_root() else {
+        return Err("The PDF rendering runtime is not installed.".to_owned());
+    };
+    let Some(spec) = pdfium_runtime::pinned_release() else {
+        return Err("PDF rendering is not supported on this platform.".to_owned());
+    };
+    if !pdfium_runtime::installer::ready(&root, &spec) {
+        return Err("The PDF rendering runtime is not installed.".to_owned());
+    }
+    Ok(pdfium_runtime::installer::revision_dir(&root, &spec))
+}
+
 // ---------------------------------------------------------------------------
 // PDFium worker
 
@@ -519,9 +527,17 @@ struct RenderJob {
     reply: Sender<AiPdfRenderResult>,
 }
 
+enum PdfiumJob {
+    Render(RenderJob),
+    Extract {
+        bytes: Vec<u8>,
+        reply: Sender<Result<Vec<PdfNode>, String>>,
+    },
+}
+
 struct PdfiumWorker {
     library_dir: PathBuf,
-    sender: Sender<RenderJob>,
+    sender: Sender<PdfiumJob>,
 }
 
 static WORKER: OnceLock<Mutex<Option<PdfiumWorker>>> = OnceLock::new();
@@ -530,7 +546,7 @@ fn worker_slot() -> &'static Mutex<Option<PdfiumWorker>> {
     WORKER.get_or_init(|| Mutex::new(None))
 }
 
-fn worker(library_dir: &std::path::Path) -> Result<Sender<RenderJob>, String> {
+fn worker(library_dir: &std::path::Path) -> Result<Sender<PdfiumJob>, String> {
     let mut guard = worker_slot()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -544,13 +560,22 @@ fn worker(library_dir: &std::path::Path) -> Result<Sender<RenderJob>, String> {
     let bindings = Pdfium::bind_to_library(&library_file)
         .map_err(|error| format!("PDFium could not be loaded: {error}"))?;
     let pdfium = Pdfium::new(bindings);
-    let (sender, receiver) = mpsc::channel::<RenderJob>();
+    let (sender, receiver) = mpsc::channel::<PdfiumJob>();
     std::thread::Builder::new()
         .name("pdfium-render".to_owned())
         .spawn(move || {
             for job in receiver {
-                let result = run_render_job(&pdfium, job.bytes, job.page, job.crop, job.dpi);
-                let _ = job.reply.send(result);
+                match job {
+                    PdfiumJob::Render(job) => {
+                        let result =
+                            run_render_job(&pdfium, job.bytes, job.page, job.crop, job.dpi);
+                        let _ = job.reply.send(result);
+                    }
+                    PdfiumJob::Extract { bytes, reply } => {
+                        let result = run_extract_job(&pdfium, bytes);
+                        let _ = reply.send(result);
+                    }
+                }
             }
         })
         .map_err(|error| format!("The PDFium worker could not start: {error}"))?;
@@ -670,6 +695,12 @@ fn run_render_job(
     }
 }
 
+fn run_extract_job(pdfium: &Pdfium, bytes: Vec<u8>) -> Result<Vec<PdfNode>, String> {
+    let mut nodes = pdfium_text_nodes(pdfium, bytes.clone())?;
+    nodes.extend(pdf_image_nodes(&bytes)?);
+    Ok(nodes)
+}
+
 pub(crate) fn render_pdf_bytes(
     bytes: &[u8],
     page: u32,
@@ -721,13 +752,13 @@ pub fn render_pdf_bytes_with_library(
     };
     let (reply, receiver) = mpsc::channel();
     if sender
-        .send(RenderJob {
+        .send(PdfiumJob::Render(RenderJob {
             bytes: bytes.to_vec(),
             page,
             crop,
             dpi,
             reply,
-        })
+        }))
         .is_err()
     {
         return render_error("The PDFium worker is unavailable.");
@@ -735,6 +766,27 @@ pub fn render_pdf_bytes_with_library(
     match receiver.recv() {
         Ok(result) => result,
         Err(_) => render_error("The PDFium worker did not respond."),
+    }
+}
+
+fn extract_pdf_nodes_with_library(
+    bytes: &[u8],
+    library_dir: &std::path::Path,
+) -> Result<Vec<PdfNode>, String> {
+    let sender = worker(library_dir)?;
+    let (reply, receiver) = mpsc::channel();
+    if sender
+        .send(PdfiumJob::Extract {
+            bytes: bytes.to_vec(),
+            reply,
+        })
+        .is_err()
+    {
+        return Err("The PDFium worker is unavailable.".to_owned());
+    }
+    match receiver.recv() {
+        Ok(result) => result,
+        Err(_) => Err("The PDFium worker did not respond.".to_owned()),
     }
 }
 

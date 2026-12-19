@@ -712,9 +712,106 @@ fn office_rejects_foreign_formats_and_keeps_replacements_scoped() {
 }
 
 const Q3_PDF: &[u8] = include_bytes!("fixtures/ai-document/Q3_Report.pdf");
+const MAPPED_TEXT_PDF: &[u8] = include_bytes!("fixtures/ai-document/mapped-text.pdf");
+
+fn configure_pdfium_test_runtime() -> std::path::PathBuf {
+    let library_dir = std::path::PathBuf::from(
+        std::env::var("LANGNEXT_PDFIUM_TEST_LIBRARY_DIR")
+            .expect("set LANGNEXT_PDFIUM_TEST_LIBRARY_DIR to the verified revision directory"),
+    );
+    assert!(
+        library_dir.is_absolute(),
+        "LANGNEXT_PDFIUM_TEST_LIBRARY_DIR must be absolute: {}",
+        library_dir.display()
+    );
+    let data_root = library_dir
+        .parent()
+        .and_then(|path| path.parent())
+        .and_then(|path| path.parent())
+        .expect("library directory must be <data-root>/runtime/pdfium/<revision>");
+    langnext_native::pdfium_runtime::set_test_data_root(data_root.to_string_lossy().into_owned());
+    library_dir
+}
 
 #[test]
+#[ignore = "requires a verified PDFium library directory via LANGNEXT_PDFIUM_TEST_LIBRARY_DIR"]
+fn pdf_extracts_mapped_unicode_text_from_two_pages_through_pdfium() {
+    let library_dir = configure_pdfium_test_runtime();
+    assert!(
+        library_dir.join("pdfium.dll").is_file(),
+        "verified PDFium library is missing"
+    );
+    let opened =
+        AiDocumentNative::open_source("mapped-text.pdf".to_owned(), MAPPED_TEXT_PDF.to_vec());
+    assert_eq!(opened.status, AiSourceOpenStatus::Ready);
+    let handle = opened.doc_handle.expect("docHandle");
+    let inspect = AiDocumentNative::inspect(
+        handle,
+        AiInspectRequest {
+            include_outline: None,
+        },
+    );
+    assert_eq!(
+        inspect.status,
+        langnext_native::ai_document::AiInspectStatus::Ok
+    );
+    assert_eq!(inspect.pages.len(), 2);
+    assert_eq!(inspect.pages[0].index, 1);
+    assert_eq!(inspect.pages[1].index, 2);
+    assert_eq!(inspect.pages[0].width, 400.0);
+    assert_eq!(inspect.pages[0].height, 300.0);
+    assert!(
+        inspect.language_sample.contains("季度报告 Wide"),
+        "inspection must use ToUnicode-mapped text, got {:?}",
+        inspect.language_sample
+    );
+    assert!(
+        inspect.language_sample.contains("附录数据 2026"),
+        "inspection must include mapped text from page 2, got {:?}",
+        inspect.language_sample
+    );
+
+    let page1 = AiDocumentNative::extract(handle, request(Some("page:1"), None, None));
+    assert_eq!(page1.status, AiExtractStatus::Ok);
+    let first = page1
+        .slices
+        .iter()
+        .find(|slice| slice.text == "季度报告 Wide")
+        .unwrap_or_else(|| panic!("mapped page 1 text missing: {page1:?}"));
+    assert_eq!(first.page, Some(1));
+    assert_eq!(first.kind.as_deref(), Some("pdf-text"));
+    assert!(first.font_size.is_some_and(|size| size > 0.0));
+
+    let page2 = AiDocumentNative::extract(handle, request(Some("page:2"), None, None));
+    assert_eq!(page2.status, AiExtractStatus::Ok);
+    let second = page2
+        .slices
+        .iter()
+        .find(|slice| slice.text == "附录数据 2026")
+        .unwrap_or_else(|| panic!("mapped page 2 text missing: {page2:?}"));
+    assert_eq!(second.page, Some(2));
+
+    let bounded = AiDocumentNative::extract(handle, request(None, Some((1, 1)), None));
+    assert_eq!(bounded.status, AiExtractStatus::Ok);
+    assert_eq!(bounded.slices.len(), 1);
+    assert_eq!(bounded.slices[0].text, "季度报告 Wide");
+    assert_eq!(bounded.slices[0].page, Some(1));
+    assert!(bounded.slices[0].has_more);
+    assert_eq!(bounded.slices[0].next_line, Some(2));
+    let next = AiDocumentNative::extract(handle, request(None, Some((2, 2)), None));
+    assert_eq!(next.status, AiExtractStatus::Ok);
+    assert_eq!(next.slices.len(), 1);
+    assert_eq!(next.slices[0].text, "附录数据 2026");
+    assert_eq!(next.slices[0].page, Some(2));
+    assert!(!next.slices[0].has_more);
+    assert_eq!(next.slices[0].next_line, None);
+    AiDocumentNative::release_source(handle);
+}
+
+#[test]
+#[ignore = "requires a verified PDFium library directory via LANGNEXT_PDFIUM_TEST_LIBRARY_DIR"]
 fn pdf_inspects_pages_and_extracts_text_and_image_nodes() {
+    let _library_dir = configure_pdfium_test_runtime();
     let opened = AiDocumentNative::open_source("Q3_Report.pdf".to_owned(), Q3_PDF.to_vec());
     assert_eq!(opened.status, AiSourceOpenStatus::Ready);
     assert_eq!(opened.format, Some(AiDocumentFormat::Pdf));
