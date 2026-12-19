@@ -132,3 +132,48 @@ Test-isolation and verification follow-ups: `82c3a19f` keeps platform test histo
 - `mise run test-desktop` remains **not counted as passed**. A targeted Windows desktop attempt, `nsh test tests/features/document-translation/page.test.tsx --target windows` (the same UI suite selected by `test-desktop`), exited 1: **8 passed, 20 failed before the test body** because NSH reports `open(..., { modules })` is unsupported on `--target windows`; this is a harness limitation, not a product assertion failure.
 - Desktop follow-up (2026-12-19, after the resume request): actual Windows 11 `mise run dev -- --window-size 1040x720`, inspected through the displayed window at default and minimum size. Light and dark empty/blocked states showed the toolbar aligned, the PDFium missing strip and disabled Start; the dark appearance and the Chinese copy were legible. At minimum size the footer remained reachable by scrolling without clipping overlap. In the real native 打开 dialog the AI filter listed `PDF、DOCX、XLSX、PPTX、MD 和 TXT (*.pdf;*.docx;*.xlsx;*.pptx;*.md;*.txt)` and accepted `Budget_2026.xlsx`: the XLSX card showed 3.3 KB, the PDFium strip disappeared and Start enabled. Switching the same file to 本地解析 retained the file, showed `本地解析仅支持 TXT、Markdown 和 DOCX 文档。` and disabled Start; switching back to AI cleared the warning and re-enabled Start. After discarding the fixture, returning to 浅色 and emptying the selection, `storage.json` was byte-identical to the pre-check backup; the dev processes were stopped. Screenshots were captured locally in `docs/reports/evidence/` (ignored by the reports `.gitignore`; not committed because they show existing host history).
 - Remaining **blocked / not counted as passes**: the downloading, processing, cancelled, ready and saved visual states require a live-model run; the approved six-format vision-model matrix, real Save As/system viewer reopen (`T75–T76`), full `mise run test-desktop` (blocked by the harness limitation above), and macOS/other platform artifacts. No approved live vision preset request was made (no paid requests), and no macOS host was available. No visual or live-model claim is made for the unlisted states.
+
+## Follow-up: localized timeout retry and failure diagnostics (2026-12-19)
+
+Trigger: after the R01–R20 pass, a live AI translation of `Invoice-I1NY2DHC-0011.pdf` failed on the local Windows dev run. The durable store showed conversation `59` / final generation `108` failed with `reason: model_error`, `detail: 联系服务商时请求超时。`, `stopReason: error`, `durationMs: 20051`; the terminal only showed the generic session warning. The last committed tool result was a `pdf_compile_typst` diagnostics result, and no `doc_finalize` succeeded.
+
+Diagnosis:
+- `pi-fetch` starts a 15,000 ms idle timer after response headers. The provider returned HTTP 200, then sent no further stream data for 15 s; the timer raised `timeout` after a 20,051 ms total request. This is a provider-stream stall, not a parser, PDFium or validate failure.
+- `session.ts` logged only a fixed sentence and discarded the result code and durable detail; the page only showed the generic translation failure.
+- pi-durable already enables model retries, but its retry classifier matches English provider-error text. `protectedStream` replaced the error message with the localized Chinese timeout text, so the timeout was not classified as retryable. Other retryable kinds (network, rate limit, server) had the same localization gap.
+
+Fix (commit `395d5fe5`, with the existing timeout expectation updated in `14f9e7d8`):
+- `AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS = 120_000` is passed only to the agent model created by the document job; the general `pi-fetch` 15,000 ms default and other AI callers are unchanged. `streamIdleTimeoutMs` is an explicit test/tuning override.
+- `providerErrorMessageForRetry` keeps a machine-readable suffix for transient kinds (`[timeout]`, `[network_error]`, `[rate_limit]`, `[server_error]`); auth, invalid-request, invalid-response and cancelled errors are not marked. This lets the existing pi-durable retry policy classify localized errors and retry them automatically (default enabled, 3 retries, exponential backoff from 2 s).
+- Failed AI results now carry optional `reason` and `detail` from the settled submission (or invalid-finalize/exception context). The session exposes them as `failureDiagnostic` and logs `AI document translation failed: <code> · <reason> · <detail>` (for example `model · model_error · 联系服务商时请求超时。 [timeout]`). The page renders a separate `document-failure-detail` line with `Failure code: %{code}` / `失败码：%{code}` followed by the reason and detail.
+
+Focused evidence:
+- `mise run test -- tests/features/document-translation/agent/ai-job.test.ts --filter "uses a longer stream timeout"`: red before the marker (57 ms, `ok=false`, one request); green after the marker + timeout option (2.1 s, automatic retry after the 2 s backoff, 4 requests, finalized bytes decoded as `太阳`). Full `ai-job.test.ts`: 28 passed.
+- `session.test.ts`: new test asserts the failure diagnostic object and the exact `AI document translation failed: model · model_error · 联系服务商时请求超时。 [timeout]` warning; full file 31 passed.
+- `page.test.tsx`: new test renders the model failure message plus `Failure code: model · model_error · 联系服务商时请求超时。 [timeout]`; full file 29 passed.
+- `tests/modules/ai/runtime/pi-model.test.ts`: 21 passed; `pi-fetch.test.ts`: 8 passed. `mise run verify-fast`: exit 0 (format-check, lint-ui, lint-native, check). The full-suite timeout expectation in `tests/modules/agent/model.test.ts` now includes the stable `[timeout]` marker.
+
+### User follow-up: remove the document turn limit
+
+After the retry fix, the live run proceeded past the timeout and reported `AI document translation failed: turn-limit · turn_limit · 12 turns`. This limit came from the document job’s line-based budget (`workUnits * 4 + 8`, capped at 64): a short PDF inspection yields 1 work unit and therefore 12 tool rounds. The user explicitly asked for no such limit.
+
+- Removed the line-count turn budget derivation and every `maxTurns` value passed when creating a document conversation. The document job no longer imposes an arbitrary tool-round ceiling. The unnecessary preflight native `inspect` call used only for that budget is gone; inspection remains available as the `doc_inspect` tool.
+- Reopened legacy tasks now check `conversation.agent(context).maxTurns`; when a previously persisted budget exists (the failed `Invoice-I1NY2DHC-0011.pdf` conversation has 12 stored), the job calls `conversation.configure({ maxTurns: null }, context)` before submitting the retry. New conversations omit the field entirely.
+- Regression test `ai document job: completes more than twelve tool rounds without a turn limit` replaces the former turn-limit test: 13 `doc_extract` rounds followed by write, finalize and answer all succeed (16 requests; output `太阳`). Focused command `mise run test -- tests/features/document-translation/agent/ai-job.test.ts --filter "completes more than twelve"` passed; full `ai-job.test.ts` 28 passed. `mise run verify-fast` exit 0. Commit `91b2911d`.
+
+### User follow-up: live scrollable Agent activity
+
+The user asked to scroll the Agent’s running output in the progress card. The previous card only showed `AI 解析中`, the last reported progress label and an indeterminate bar; no tool or agent activity was visible.
+
+- The durable commit observer now emits `AiDocumentActivity` for every committed assistant/tool entry: tool calls (`tool-call`), tool results with short detail and error flag (`tool-result`), assistant text (`message`), and provider error messages. Hidden `thinking` content is intentionally not exposed. Observation now also runs for in-memory jobs; storage-backed recovery remains unchanged.
+- `session` stores up to 50 recent activities (`onActivity` → `view().aiActivities`), publishes each on change, keeps them visible after a failure for diagnosis, and clears them on a new attempt, success, cancellation, idle reset or ordinary failure. `platform.ts` forwards the callback to the production job.
+- The page renders a `document-ai-activity` card with a bounded-height `document-ai-activity-scroll` Scroll (`max-h-36`), localized `aiActivity` labels in EN/ZH, a waiting line before the first event, and an effect that scrolls to the end after each update. The old last-reported progress label remains.
+- Tests: `ai document job: emits live activity from committed assistant and tool entries` (29 `ai-job` tests passed); `document page: streams Agent tool activity in a scrollable log` (30 page tests passed); session 31 passed. `mise run verify-fast` exit 0. Commit `53980722`.
+
+### Final follow-up validation
+
+- After removing the turn limit (`91b2911d`) and adding live Agent activity (`53980722`), `mise run verify-fast` exited 0 and `CARGO_BUILD_JOBS=1 mise run test` exited 0. Full headless suite: **1968 tests, 1950 passed, 0 failed, 18 skipped (19 m 59 s)**; native and script suites passed in the same run.
+- One earlier full run failed the old `agent model: a request timeout ends the stream with an error` expectation because of the deliberate `[timeout]` marker; the expectation was updated in `14f9e7d8` and the focused test passed. A later native-only rerun hit a transient `oauth_callback::tests::accepts_one_valid_code_and_never_echoes_it` timeout; the test passed alone (0.01 s) and the final full rerun above passed.
+- The existing desktop/live-model blockers in the earlier sections are unchanged; these follow-ups add no desktop or live-model acceptance claim.
+
+
