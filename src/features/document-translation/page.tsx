@@ -1210,22 +1210,53 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                   </Button>
                                 }
                               >
-                                <Button
-                                  testID="document-retry"
-                                  variant="primary"
-                                  size="md"
-                                  accessibilityLabel={t("documentTranslation.checkAgain")}
-                                  onPress={() => void props.session.checkAgain()}
+                                <If
+                                  when={props.view.retry === "confirm"}
+                                  else={
+                                    <Button
+                                      testID="document-retry"
+                                      variant="primary"
+                                      size="md"
+                                      accessibilityLabel={t("documentTranslation.checkAgain")}
+                                      onPress={() => void props.session.checkAgain()}
+                                    >
+                                      <Icon
+                                        name="mdi:refresh"
+                                        tone="primary-foreground"
+                                        class="size-4 shrink-0"
+                                      />
+                                      <Text class="text-sm font-medium text-primary-foreground">
+                                        {t("documentTranslation.checkAgain")}
+                                      </Text>
+                                    </Button>
+                                  }
                                 >
-                                  <Icon
-                                    name="mdi:refresh"
-                                    tone="primary-foreground"
-                                    class="size-4 shrink-0"
-                                  />
-                                  <Text class="text-sm font-medium text-primary-foreground">
-                                    {t("documentTranslation.checkAgain")}
-                                  </Text>
-                                </Button>
+                                  <View class="flex-row items-center gap-2">
+                                    <Button
+                                      testID="document-cancel-ai"
+                                      variant="outline"
+                                      size="md"
+                                      label={t("documentTranslation.cancel")}
+                                      onPress={() => props.session.cancelAi()}
+                                    />
+                                    <Button
+                                      testID="document-retry"
+                                      variant="primary"
+                                      size="md"
+                                      accessibilityLabel={t("documentTranslation.retry")}
+                                      onPress={() => void props.session.checkAgain()}
+                                    >
+                                      <Icon
+                                        name="mdi:refresh"
+                                        tone="primary-foreground"
+                                        class="size-4 shrink-0"
+                                      />
+                                      <Text class="text-sm font-medium text-primary-foreground">
+                                        {t("documentTranslation.retry")}
+                                      </Text>
+                                    </Button>
+                                  </View>
+                                </If>
                               </If>
                             }
                           >

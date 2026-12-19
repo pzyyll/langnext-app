@@ -1407,3 +1407,53 @@ test("document page: renders AI progress and cancels a running job without offer
   expect(app.shows("id:document-save")).toBe(false);
   expect(app.enabled("id:document-start")).toBe(true);
 });
+
+test("document page: explains an uncertain AI send and only confirms an explicit retry for the same task", async () => {
+  const app = await open("./__tests__/ai-confirmation-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage(),
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitUntil(() => app.shows("id:document-start") || app.shows("id:document-retry"));
+  expect(app.texts()).toContain(
+    "The request may have reached the provider. Retrying can incur another charge.",
+  );
+  expect(app.shows("id:document-retry")).toBe(true);
+  expect(app.shows("id:document-cancel-ai")).toBe(true);
+  expect(app.texts()).toContain("resumes:0:");
+
+  await app.press("id:document-cancel-ai");
+  await app.waitFor("id:document-start");
+  expect(app.shows("id:document-retry")).toBe(false);
+  expect(app.texts()).toContain("resumes:0:");
+
+  await app.press("id:document-start");
+  await app.waitUntil(() => app.shows("id:document-retry"));
+  expect(app.texts()).toContain("resumes:0:");
+
+  await app.press("id:document-target");
+  await app.waitFor("role:option[German]");
+  await app.press("role:option[German]");
+  await app.waitUntil(() => app.shows("id:document-start"));
+  expect(app.shows("id:document-retry")).toBe(false);
+  expect(app.texts()).toContain("resumes:0:");
+
+  await app.press("id:document-target");
+  await app.waitFor("role:option[Chinese]");
+  await app.press("role:option[Chinese]");
+  await app.waitUntil(() => app.shows("id:document-start"));
+  await app.press("id:document-start");
+  await app.waitUntil(() => app.shows("id:document-retry"));
+  expect(app.texts()).toContain("resumes:0:");
+
+  await app.press("id:document-retry");
+  await app.waitFor("id:document-save");
+  expect(app.texts()).toContain("resumes:1:confirm");
+});
