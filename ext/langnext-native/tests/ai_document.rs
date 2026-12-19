@@ -196,7 +196,7 @@ fn office_docx_edits_split_runs_and_preserves_xml_and_other_parts() {
     AiDocumentNative::release_source(reopened_handle);
     AiDocumentNative::release_source(handle);
 
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.as_slice())).unwrap();
     let document_xml = {
         use std::io::Read;
         let mut file = archive.by_name("word/document.xml").unwrap();
@@ -207,6 +207,23 @@ fn office_docx_edits_split_runs_and_preserves_xml_and_other_parts() {
     assert!(document_xml.contains("<w:b/>"));
     assert!(document_xml.contains("研发 &amp; 支持"));
     roxmltree::Document::parse(&document_xml).unwrap();
+
+    let mut original_archive = zip::ZipArchive::new(std::io::Cursor::new(LETTER_DOCX)).unwrap();
+    assert_eq!(original_archive.len(), archive.len());
+    for index in 0..original_archive.len() {
+        use std::io::Read;
+        let mut original_file = original_archive.by_index(index).unwrap();
+        let name = original_file.name().unwrap().into_owned();
+        if name == "word/document.xml" {
+            continue;
+        }
+        let mut expected = Vec::new();
+        original_file.read_to_end(&mut expected).unwrap();
+        let mut updated_file = archive.by_name(&name).unwrap();
+        let mut actual = Vec::new();
+        updated_file.read_to_end(&mut actual).unwrap();
+        assert_eq!(actual, expected, "unrelated DOCX part changed: {name}");
+    }
 }
 
 #[test]

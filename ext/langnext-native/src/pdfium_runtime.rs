@@ -3,6 +3,8 @@
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
+#[cfg(debug_assertions)]
+use std::sync::{Mutex, OnceLock};
 
 use flate2::read::GzDecoder;
 use nsh_core::prelude::*;
@@ -218,10 +220,38 @@ impl PdfiumRuntimeNative {
             installer::cleanup_obsolete(&root, PDFIUM_REVISION);
         }
     }
+
+    /// Debug-build test seam: selects an isolated data directory root for runtime tests.
+    #[cfg(debug_assertions)]
+    pub fn set_test_data_root(root: String) {
+        set_test_data_root(root);
+    }
 }
 
+#[cfg(debug_assertions)]
+static TEST_DATA_ROOT: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+
 fn runtime_root() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    {
+        let guard = TEST_DATA_ROOT
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(root) = guard.as_ref() {
+            return Some(root.join("runtime").join("pdfium"));
+        }
+    }
     data_dir().map(|directory| directory.join("runtime").join("pdfium"))
+}
+
+/// Debug-build test seam that points native PDFium lookup at an isolated data directory.
+#[cfg(debug_assertions)]
+pub fn set_test_data_root(root: String) {
+    let guard = TEST_DATA_ROOT.get_or_init(|| Mutex::new(None));
+    *guard
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(PathBuf::from(root));
 }
 
 pub(crate) fn installed_root() -> Option<PathBuf> {
