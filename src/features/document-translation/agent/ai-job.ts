@@ -143,6 +143,23 @@ function displayName(name: string): string {
 }
 
 function promptFor(ports: AiDocumentJobPorts, format: string, mode: RunMode): string {
+  const delivery =
+    format === "pdf"
+      ? [
+          "Use doc_inspect and doc_extract to inspect the source.",
+          "Choose a PDF workflow: translate original pages with pdf_overlay_page; write .typ source and assets with workspace_file and compile them with pdf_compile_typst; or combine source and draft pages with pdf_assemble. Preview results with pdf_render.",
+          "Use baseDraftId on PDF edit tools to continue an earlier draft. A .typ file is intermediate source, not the final result.",
+          'Publish a validated PDF draft with doc_finalize using source { kind: "draft", draftId }.',
+        ]
+      : format === "docx" || format === "xlsx" || format === "pptx"
+        ? [
+            "Read the source with doc_inspect and doc_extract.",
+            "Translate the original document with doc_apply_edits. Each call returns an immutable draft; pass a previous draftId as baseDraftId to build on earlier edits. Workspace files can hold glossaries.",
+            'Publish the final edited draft with doc_finalize using source { kind: "draft", draftId }.',
+          ]
+        : [
+            'Read the source with doc_extract. Write the complete translated document with workspace_file at a task-relative path. Then call doc_finalize with source { kind: "workspace_file", path }.',
+          ];
   return [
     mode === "resume"
       ? "Resume translating one document through the provided tools and save it in the same format."
@@ -150,7 +167,7 @@ function promptFor(ports: AiDocumentJobPorts, format: string, mode: RunMode): st
     `Source file: ${displayName(ports.name)}`,
     `Format: ${format}`,
     `Source language: ${ports.sourceLanguage}. Target language: ${ports.targetLanguage}.`,
-    'Read the source with doc_extract. Write the complete translated document with workspace_file at a task-relative path. Then call doc_finalize with source { kind: "workspace_file", path }.',
+    ...delivery,
     "Only a successful doc_finalize publishes the result.",
     ...(mode === "resume"
       ? ["Reuse the persisted workspace and conversation; do not repeat finished work."]

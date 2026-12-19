@@ -1674,3 +1674,130 @@ pdfiumJobTest(
     ]);
   },
 );
+
+function parsedRequest(body: string | undefined) {
+  return JSON.parse(body ?? "{}") as {
+    messages?: Array<{ role?: string; content?: unknown }>;
+    tools?: Array<{
+      function: {
+        name: string;
+        description?: string;
+        parameters?: {
+          properties?: Record<
+            string,
+            {
+              description?: string;
+              enum?: unknown[];
+              properties?: Record<string, { description?: string; enum?: unknown[] }>;
+              required?: string[];
+            }
+          >;
+        };
+      };
+    }>;
+  };
+}
+
+test("ai document job: tells Office models to publish an immutable draft", async () => {
+  const letter = await officeFixture("letter.docx");
+  const boundary = scriptedFetch([answerRound("done")]);
+  await officeJob(boundary.fetchImpl, "letter.docx", letter).start();
+  const body = parsedRequest(boundary.requests[0]?.body);
+  const prompt = String(body.messages?.find((message) => message.role === "user")?.content ?? "");
+  expect(prompt).toContain("doc_apply_edits");
+  expect(prompt).toContain("baseDraftId");
+  expect(prompt).toContain("doc_finalize");
+  expect(prompt).toContain('kind: "draft"');
+  expect(prompt).not.toContain("Write the complete translated document with workspace_file");
+  const finalize = body.tools?.find((tool) => tool.function.name === "doc_finalize")?.function;
+  const source = finalize?.parameters?.properties?.source;
+  expect(source?.properties?.kind?.enum).toEqual(["draft"]);
+  expect(source?.required).toContain("draftId");
+  expect(source?.properties?.path).toBeUndefined();
+  expect(finalize?.description?.toLowerCase()).toContain("draft");
+  const edits = body.tools?.find((tool) => tool.function.name === "doc_apply_edits")?.function;
+  expect(edits?.description).toContain("baseDraftId");
+  expect(edits?.parameters?.properties?.baseDraftId?.description).toContain("draft");
+});
+
+pdfiumJobTest(
+  "ai document job: tells PDF models about overlay, Typst, assembly, preview and draft finalization",
+  async () => {
+    PdfiumRuntimeNative.setTestDataRoot(PDFIUM_TEST_DATA_ROOT);
+    const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
+    const boundary = scriptedFetch([answerRound("done")]);
+    await officeJob(boundary.fetchImpl, "Q3_Report.pdf", pdf).start();
+    const body = parsedRequest(boundary.requests[0]?.body);
+    const prompt = String(body.messages?.find((message) => message.role === "user")?.content ?? "");
+    expect(prompt).toContain("pdf_overlay_page");
+    expect(prompt).toContain("pdf_compile_typst");
+    expect(prompt).toContain("pdf_assemble");
+    expect(prompt).toContain("pdf_render");
+    expect(prompt).toContain('kind: "draft"');
+    expect(prompt).toContain(".typ");
+    expect(prompt.toLowerCase()).toContain("intermediate");
+    expect(prompt).not.toContain("Write the complete translated document with workspace_file");
+    const finalize = body.tools?.find((tool) => tool.function.name === "doc_finalize")?.function;
+    const source = finalize?.parameters?.properties?.source;
+    expect(source?.properties?.kind?.enum).toEqual(["draft"]);
+    expect(source?.required).toContain("draftId");
+    expect(source?.properties?.path).toBeUndefined();
+    const compile = body.tools?.find((tool) => tool.function.name === "pdf_compile_typst")?.function;
+    expect(compile?.description?.toLowerCase()).toContain("draft");
+    expect(compile?.description?.toLowerCase()).toContain("typst");
+    const overlay = body.tools?.find((tool) => tool.function.name === "pdf_overlay_page")?.function;
+    expect(overlay?.description).toContain("baseDraftId");
+  },
+);
+
+test("ai document job: restricts doc_finalize to the source kind each format can validate", async () => {
+  const letter = await officeFixture("letter.docx");
+  const boundary = scriptedFetchSteps([
+    () => toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "Translated" } }]),
+    () =>
+      toolRound([
+        {
+          id: "bad-finalize",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+    () => answerRound("done"),
+  ]);
+  const result = await officeJob(boundary.fetchImpl, "letter.docx", letter).start();
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect("bytes" in result).toBe(false);
+  expect(boundary.requests).toHaveLength(3);
+  const workspaceResult = toolContentsFor(boundary.requests[1]).at(-1) ?? "";
+  expect(workspaceResult).toContain("byteLength");
+  const binaryError = (toolContentsFor(boundary.requests[2]).at(-1) ?? "").toLowerCase();
+  expect(binaryError).toContain("draft");
+  expect(binaryError).not.toContain("zip");
+
+  const binaryFinalize = parsedRequest(boundary.requests[0]?.body)
+    .tools?.find((tool) => tool.function.name === "doc_finalize")?.function;
+  expect(binaryFinalize?.parameters?.properties?.source?.properties?.kind?.enum).toEqual([
+    "draft",
+  ]);
+
+  const { job, requests } = jobWith([
+    toolRound([
+      {
+        id: "bad-text-finalize",
+        name: "doc_finalize",
+        args: { source: { kind: "draft", draftId: "missing" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  await job.start();
+  const textFinalize = parsedRequest(requests[0]?.body).tools?.find(
+    (tool) => tool.function.name === "doc_finalize",
+  )?.function;
+  expect(textFinalize?.parameters?.properties?.source?.properties?.kind?.enum).toEqual([
+    "workspace_file",
+  ]);
+  expect(textFinalize?.parameters?.properties?.source?.properties?.draftId).toBeUndefined();
+  expect((toolContentsFor(requests[1]).at(-1) ?? "").toLowerCase()).toContain("workspace_file");
+});

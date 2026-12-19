@@ -73,6 +73,17 @@ function isOfficeFormat(format: AiDocumentFormat): boolean {
   return format === "docx" || format === "xlsx" || format === "pptx";
 }
 
+function requiresDraftFinalize(format: AiDocumentFormat): boolean {
+  return format === "pdf" || isOfficeFormat(format);
+}
+
+function finalizeCorrection(format: AiDocumentFormat): string {
+  if (requiresDraftFinalize(format)) {
+    return `doc_finalize for ${format.toUpperCase()} accepts only a draft. Use the format's edit, overlay, Typst or assembly tool and pass source { kind: "draft", draftId }.`;
+  }
+  return `doc_finalize for ${format === "markdown" ? "Markdown" : "TXT"} accepts only a workspace file. Write the complete translated text and pass source { kind: "workspace_file", path }.`;
+}
+
 function officeMime(format: AiDocumentFormat): string {
   if (format === "xlsx") {
     return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -393,23 +404,44 @@ function createProgressTool(state: AiDocumentToolState) {
 }
 
 function createFinalizeTool(state: AiDocumentToolState) {
+  const draftOnly = requiresDraftFinalize(state.format);
+  const correction = finalizeCorrection(state.format);
   return defineTool({
     name: "doc_finalize",
-    description:
-      "Validate a workspace file as the final translated document and publish it. Only a successful call publishes a result.",
+    description: draftOnly
+      ? `Validate and publish the final translated ${state.format.toUpperCase()} document from a draft. Pass source { kind: "draft", draftId } returned by the format's editing, overlay, Typst or assembly tool. Only a successful call publishes a result.`
+      : `Validate and publish the final translated ${state.format === "markdown" ? "Markdown" : "TXT"} document from a workspace file. Pass source { kind: "workspace_file", path }. Only a successful call publishes a result.`,
     parameters: {
       type: "object",
       properties: {
-        source: {
-          type: "object",
-          properties: {
-            kind: { type: "string", enum: ["workspace_file", "draft"] },
-            path: { type: "string" },
-            draftId: { type: "string" },
-          },
-          required: ["kind"],
-          additionalProperties: false,
-        },
+        source: draftOnly
+          ? {
+              type: "object",
+              description:
+                "Final translated draft from doc_apply_edits or the PDF overlay, Typst or assembly tool.",
+              properties: {
+                kind: { type: "string", enum: ["draft"] },
+                draftId: {
+                  type: "string",
+                  description: "Draft ID returned by the format tool.",
+                },
+              },
+              required: ["kind", "draftId"],
+              additionalProperties: false,
+            }
+          : {
+              type: "object",
+              description: "Completed translated text file in the task workspace.",
+              properties: {
+                kind: { type: "string", enum: ["workspace_file"] },
+                path: {
+                  type: "string",
+                  description: "Task-relative path of the completed translated text file.",
+                },
+              },
+              required: ["kind", "path"],
+              additionalProperties: false,
+            },
         detectedSourceLanguage: { type: "string" },
         summary: { type: "string" },
       },
@@ -424,6 +456,9 @@ function createFinalizeTool(state: AiDocumentToolState) {
         summary?: unknown;
       };
       let bytes: Uint8Array;
+      if ((draftOnly && raw.source?.kind !== "draft") || (!draftOnly && raw.source?.kind !== "workspace_file")) {
+        return errorResult(correction);
+      }
       if (raw.source?.kind === "workspace_file") {
         const path = typeof raw.source.path === "string" ? raw.source.path : "";
         if (!isTaskRelativePath(path)) {
@@ -487,11 +522,14 @@ function createApplyEditsTool(state: AiDocumentToolState) {
   return defineTool({
     name: "doc_apply_edits",
     description:
-      "Apply translated text edits, sheet renames, column widths or image replacements to an immutable Office draft and return the new draft ID.",
+      "Apply translated text edits, sheet renames, column widths or image replacements to an immutable Office draft and return a new draft ID. Omit baseDraftId to start from the input; pass a previous draftId as baseDraftId to build on earlier edits. Only the latest returned draftId can be finalized.",
     parameters: {
       type: "object",
       properties: {
-        baseDraftId: { type: "string" },
+        baseDraftId: {
+          type: "string",
+          description: "Earlier immutable draft ID to build on; omit to start from the input document.",
+        },
         textEdits: {
           type: "array",
           items: {
@@ -1023,11 +1061,14 @@ function createPdfOverlayTool(state: AiDocumentToolState) {
   return defineTool({
     name: "pdf_overlay_page",
     description:
-      "Apply redaction covers, translated text placements and image placements to one PDF page and return an immutable one-page draft ID.",
+      "Apply redaction covers, translated text placements and image placements to one PDF page and return an immutable one-page draft ID. Pass baseDraftId to build on an existing PDF draft; omit it to start from the input.",
     parameters: {
       type: "object",
       properties: {
-        baseDraftId: { type: "string" },
+        baseDraftId: {
+          type: "string",
+          description: "Earlier immutable PDF draft ID to build on; omit to start from the input.",
+        },
         page: { type: "integer", minimum: 1 },
         mode: { type: "string", enum: ["replace", "bilingual"] },
         coverColor: { type: "string" },
@@ -1235,7 +1276,7 @@ function createCompileTypstTool(state: AiDocumentToolState) {
   return defineTool({
     name: "pdf_compile_typst",
     description:
-      "Compile a task-relative Typst entry file with task workspace sources and images into a PDF draft, or return source diagnostics with line and column.",
+      "Compile a task-relative Typst entry file (.typ) with task workspace sources and images into an intermediate PDF draft, or return source diagnostics with line and column. A .typ file is not a final document; pass the returned draftId to doc_finalize.",
     parameters: {
       type: "object",
       properties: {
@@ -1296,7 +1337,7 @@ function createAssemblePdfTool(state: AiDocumentToolState) {
   return defineTool({
     name: "pdf_assemble",
     description:
-      "Assemble ordered input, overlay or Typst PDF pages into one PDF draft with an optional outline.",
+      "Assemble ordered input, overlay or Typst PDF pages into one final PDF draft with an optional outline. Pass the returned draftId to doc_finalize.",
     parameters: {
       type: "object",
       properties: {
