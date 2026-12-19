@@ -2619,6 +2619,44 @@ test("document page: a planning failure offers Start again without fabricated pr
   expect(app.enabled("id:document-start")).toBe(true);
 });
 
+test("document page: completed AI Timeline can discard its result and translate another document", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: { params: { fileName: "notes.txt", mediaType: "text/plain" } },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.host.send(
+    "timeline",
+    pageTimeline([{ id: "work", title: "Translate text", status: "in_progress" }], "work"),
+  );
+  await app.waitFor("text:Step 1 of 1 · Translate text");
+  await app.host.send("result", {
+    ok: true,
+    bytes: [1, 2, 3],
+    format: "txt",
+    byteLength: 3,
+    targetLanguage: "zh",
+    sourceLanguage: "en",
+  });
+  await app.waitFor("id:document-save");
+  expect(app.shows("id:document-another")).toBe(true);
+  expect(app.texts()).toContain("Translate another");
+  await app.press("id:document-another");
+  await app.waitFor("id:document-open");
+  expect(app.shows("id:document-ai-timeline")).toBe(false);
+  expect(app.shows("id:document-save")).toBe(false);
+  expect(app.enabled("id:document-start")).toBe(false);
+  expect(app.texts()).not.toContain("notes.txt");
+});
+
 test("document page: completed cached output shows completion without fabricating a historical plan", async () => {
   const app = await open("./__tests__/ai-preview-app.tsx", {
     ...viewport,

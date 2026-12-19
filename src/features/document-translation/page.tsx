@@ -1464,45 +1464,73 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                               </If>
                             }
                           >
-                            <Button
-                              testID="document-open-result"
-                              variant="primary"
-                              size="md"
-                              disabled={props.view.savedPath === null}
-                              accessibilityLabel={t("documentTranslation.openResult")}
-                              onPress={() => {
-                                if (props.view.savedPath)
-                                  void openTranslatedPath(props.view.savedPath);
-                              }}
-                            >
-                              <Icon
-                                name="mdi:open-in-new"
-                                tone="primary-foreground"
-                                class="size-4 shrink-0"
-                              />
-                              <Text class="text-sm font-medium text-primary-foreground">
-                                {t("documentTranslation.openResult")}
-                              </Text>
-                            </Button>
+                            <View class="flex-row flex-wrap items-center justify-end gap-2">
+                              <If when={aiTimelineMode()}>
+                                <Button
+                                  testID="document-another"
+                                  variant="outline"
+                                  size="md"
+                                  label={t("documentTranslation.translateAnother")}
+                                  onPress={() => {
+                                    fileError.set(null);
+                                    props.session.discard();
+                                  }}
+                                />
+                              </If>
+                              <Button
+                                testID="document-open-result"
+                                variant="primary"
+                                size="md"
+                                disabled={props.view.savedPath === null}
+                                accessibilityLabel={t("documentTranslation.openResult")}
+                                onPress={() => {
+                                  if (props.view.savedPath)
+                                    void openTranslatedPath(props.view.savedPath);
+                                }}
+                              >
+                                <Icon
+                                  name="mdi:open-in-new"
+                                  tone="primary-foreground"
+                                  class="size-4 shrink-0"
+                                />
+                                <Text class="text-sm font-medium text-primary-foreground">
+                                  {t("documentTranslation.openResult")}
+                                </Text>
+                              </Button>
+                            </View>
                           </If>
                         }
                       >
-                        <Button
-                          testID="document-save"
-                          variant="primary"
-                          size="md"
-                          accessibilityLabel={t("documentTranslation.saveAs")}
-                          onPress={() => void props.session.save()}
-                        >
-                          <Icon
-                            name="mdi:download-outline"
-                            tone="primary-foreground"
-                            class="size-4 shrink-0"
-                          />
-                          <Text class="text-sm font-medium text-primary-foreground">
-                            {t("documentTranslation.saveAs")}
-                          </Text>
-                        </Button>
+                        <View class="flex-row flex-wrap items-center justify-end gap-2">
+                          <If when={aiTimelineMode()}>
+                            <Button
+                              testID="document-another"
+                              variant="outline"
+                              size="md"
+                              label={t("documentTranslation.translateAnother")}
+                              onPress={() => {
+                                fileError.set(null);
+                                props.session.discard();
+                              }}
+                            />
+                          </If>
+                          <Button
+                            testID="document-save"
+                            variant="primary"
+                            size="md"
+                            accessibilityLabel={t("documentTranslation.saveAs")}
+                            onPress={() => void props.session.save()}
+                          >
+                            <Icon
+                              name="mdi:download-outline"
+                              tone="primary-foreground"
+                              class="size-4 shrink-0"
+                            />
+                            <Text class="text-sm font-medium text-primary-foreground">
+                              {t("documentTranslation.saveAs")}
+                            </Text>
+                          </Button>
+                        </View>
                       </If>
                     }
                   >
@@ -1535,7 +1563,12 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                 onOpenFile={(entry) => void openTranslatedPath(entry.savedPath)}
                 onOpenFolder={(entry) => void openContainingFolder(entry.savedPath)}
                 onRemove={(id) => void documentHistoryStore.remove(id)}
-                onClear={() => void documentHistoryStore.clear()}
+                onClear={() =>
+                  void (async () => {
+                    await documentHistoryStore.clear();
+                    await props.session.clearAiCache();
+                  })()
+                }
               />
             </View>
           </If>

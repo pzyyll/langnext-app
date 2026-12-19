@@ -247,6 +247,61 @@ test("ai platform: reopens completed bytes without sending and saves only on req
   });
 });
 
+test("ai platform: clearing translation history invalidates completed AI cache before a new Start", async () => {
+  const directory = await tempDirectory();
+  await seedPlatform();
+  const source = "Sun\nMoon\n";
+  const firstBoundary = scriptedPlannedFetch([
+    toolRound([
+      { id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳\n月亮\n" } },
+    ]),
+    toolRound([
+      {
+        id: "f1",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  const first = platformSession(directory, firstBoundary.fetchImpl);
+  configure(first.session);
+  first.session.select(textFile("sun.txt", source));
+  await first.session.start();
+  expect(first.session.view().phase).toBe("ready");
+
+  const secondBoundary = scriptedPlannedFetch([
+    toolRound([
+      { id: "w2", name: "workspace_file", args: { path: "out.txt", content: "月亮\n太阳\n" } },
+    ]),
+    toolRound([
+      {
+        id: "f2",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  const saved: Uint8Array[] = [];
+  const second = platformSession(directory, secondBoundary.fetchImpl, {
+    save: async (input) => {
+      saved.push(input.bytes);
+      return { ok: true, path: "C:\\Out\\sun.zh.txt" };
+    },
+    onSaved: () => {},
+  });
+  configure(second.session);
+  second.session.select(textFile("sun.txt", source));
+  await second.session.clearAiCache();
+  await second.session.start();
+  expect(secondBoundary.requests.length).toBeGreaterThan(0);
+  expect(second.session.view().phase).toBe("ready");
+  await second.session.save();
+  expect(saved).toHaveLength(1);
+  expect(new TextDecoder().decode(saved[0])).toBe("月亮\n太阳\n");
+});
+
 test("ai platform: isolates a changed target from the prior conversation and workspace", async () => {
   const directory = await tempDirectory();
   await seedPlatform();

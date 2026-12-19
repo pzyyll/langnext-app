@@ -3,6 +3,7 @@ import { join } from "path";
 import { getIntegrationRegistry } from "../../framework/integrations";
 import { createPlatformDocumentFiles } from "../../platform/document-files";
 import { appDataDirectory } from "../../services/app-data";
+import { openAgentStorage } from "../../modules/agent/sqlite";
 import type { FetchLike } from "../../services/http";
 import { detectLanguage } from "../language-detection/detect";
 import { languageDetectionPreferences } from "../language-detection/preferences";
@@ -11,6 +12,7 @@ import { presetsStore } from "../presets/store";
 import { documentHistoryStore } from "./history";
 import { createLocalTextJob } from "./local-text-job";
 import { createAiDocumentAgentJob } from "./agent/ai-job";
+import { clearCompletedAiDocumentTasks } from "./agent/ai-store";
 import { createDocumentSession, type DocumentSessionPorts } from "./session";
 
 type DocumentChannel = NonNullable<ReturnType<DocumentSessionPorts["channel"]>>;
@@ -38,6 +40,15 @@ export function createPlatformDocumentSession(
   const databasePath = root === null ? null : documentAgentDatabasePath(root);
   const save = options.save ?? ((input) => files.save(input));
   const session = createDocumentSession({
+    clearAiCache: async () => {
+      if (databasePath === null) return;
+      const storage = await openAgentStorage(databasePath);
+      try {
+        await clearCompletedAiDocumentTasks(storage.database);
+      } finally {
+        await storage.close().catch(() => undefined);
+      }
+    },
     presets: () => presetsStore.records(),
     readCredential: (presetId) => presetsStore.readDeepLCredential(presetId),
     channel: () => {

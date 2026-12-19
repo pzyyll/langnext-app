@@ -206,6 +206,8 @@ export interface DocumentSessionPorts {
   readCredential(presetId: string): Promise<string | null>;
   channel(): DocumentChannel | null;
   createAiJob?: (request: AiDocumentJobRequest) => AiDocumentJobControl;
+  /** Drops cached completed AI results when translation history is cleared. */
+  clearAiCache?: () => Promise<void>;
   /** Local PDFium readiness check used before opening an AI PDF job. */
   pdfiumReady?: () => boolean | Promise<boolean>;
   /** Run source language detection on the AI inspected sample when available. */
@@ -1697,6 +1699,13 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         resetOperation();
       }
       showIdle();
+    },
+    async clearAiCache() {
+      try {
+        await ports.clearAiCache?.();
+      } catch {
+        log.warn("Could not clear cached AI document translations.");
+      }
     },
     select(next: DocumentSessionFile) {
       resetOperation();

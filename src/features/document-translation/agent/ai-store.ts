@@ -194,6 +194,18 @@ export async function ensureAiDocumentTables(database: SqliteDatabase): Promise<
   );
 }
 
+/** Drops durable completed AI results so cleared history cannot be served from cache. */
+export async function clearCompletedAiDocumentTasks(database: SqliteDatabase): Promise<void> {
+  await ensureAiDocumentTables(database);
+  await database.exec(
+    "DELETE FROM agent_ai_document_tasks WHERE status = 'completed';" +
+      "DELETE FROM agent_ai_timelines WHERE task_id NOT IN (SELECT task_id FROM agent_ai_document_tasks);" +
+      "DELETE FROM agent_ai_drafts WHERE task_id NOT IN (SELECT task_id FROM agent_ai_document_tasks);" +
+      "DELETE FROM agent_ai_workspace_files WHERE task_id NOT IN (SELECT task_id FROM agent_ai_document_tasks);" +
+      "DELETE FROM agent_ai_assets WHERE task_id NOT IN (SELECT task_id FROM agent_ai_document_tasks);",
+  );
+}
+
 export type AiStoredTimelineResult =
   | { status: "ok"; state: AiTimelineState }
   | { status: "missing" }
