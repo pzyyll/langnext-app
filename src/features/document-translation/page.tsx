@@ -51,7 +51,6 @@ import type { TranslationPreset } from "../presets/types";
 import {
   documentFileIconName,
   documentFormatTag,
-  breakableDisplayText,
   formatCharacterCount,
   formatFileSize,
 } from "./format";
@@ -1207,7 +1206,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                   testID="document-file-name"
                                   class="w-full min-w-0 text-base font-semibold text-foreground"
                                 >
-                                  {breakableDisplayText(props.view.fileName ?? "", compact())}
+                                  {props.view.fileName ?? ""}
                                 </Text>
                                 <View
                                   testID="document-file-meta"
@@ -1230,7 +1229,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                     testID="document-file-languages"
                                     class="min-w-0 text-xs text-muted-foreground"
                                   >
-                                    {breakableDisplayText(metadataLanguageDirection(), compact())}
+                                    {metadataLanguageDirection()}
                                   </Text>
                                 </View>
                               </View>

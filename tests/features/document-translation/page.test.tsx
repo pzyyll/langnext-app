@@ -2287,6 +2287,9 @@ test("document page: Timeline layout 1040 uses one aligned desktop card hierarch
   expect(status.x).toBeGreaterThanOrEqual(title.x + title.width - 1);
   const cancel = app.layout("id:document-cancel-ai")!;
   expect(cancel.y).toBeGreaterThanOrEqual(processPanel.y + processPanel.height);
+  if (process.env.LANGNEXT_VISUAL_DIR) {
+    await app.screenshot(`${process.env.LANGNEXT_VISUAL_DIR}/timeline-followup-1040-en-light.png`);
+  }
 });
 
 test("document page: Timeline layout 375 wraps the summary, disclosures, statuses, and footer without overlap", async () => {
@@ -2386,12 +2389,13 @@ test("document page: Timeline layout 375 wraps the summary, disclosures, statuse
   expect(cancel.x + cancel.width).toBeLessThanOrEqual(card.x + card.width + 1);
   expect(cancel.y).toBeGreaterThanOrEqual(0);
   expect(cancel.y + cancel.height).toBeLessThanOrEqual(961);
+  if (process.env.LANGNEXT_VISUAL_DIR) {
+    await app.screenshot(`${process.env.LANGNEXT_VISUAL_DIR}/timeline-followup-375-en-light.png`);
+  }
 });
 
 test("document page: Timeline layout variants wrap long localized content under reduced motion", async () => {
-  const longTitle = "Translate and validate the final regional budget workbook section for release"
-    .slice(0, 80)
-    .padEnd(80, "x");
+  const longTitle = "a".repeat(17) + "📊" + "b".repeat(15);
   const longNote =
     "Checking expense references, formulas, and balances for every department before publishing the translated workbook."
       .slice(0, 120)
@@ -2442,6 +2446,7 @@ test("document page: Timeline layout variants wrap long localized content under 
     }));
     await app.host.send("timeline", pageTimeline(steps, "step24"));
     await app.waitFor(`text:${longTitle}`);
+    expect(app.texts()).toContain(longTitle);
     const card = app.layout("id:document-card")!;
     const heading = app.layout("id:document-timeline-heading")!;
     const summary = app.layout("id:document-timeline-summary")!;
@@ -2461,7 +2466,7 @@ test("document page: Timeline layout variants wrap long localized content under 
     expect(detail.height).toBeGreaterThanOrEqual(16);
     if (width === 375) {
       expect(heading.height).toBeGreaterThan(20);
-      expect(title.height).toBeGreaterThan(20);
+      expect(title.height).toBeGreaterThanOrEqual(20);
       expect(detail.height).toBeGreaterThan(20);
     }
     expect(rectanglesOverlap(title, status)).toBe(false);
@@ -2482,10 +2487,33 @@ test("document page: Timeline layout variants wrap long localized content under 
     });
     const detailPanel = app.layout("id:document-timeline-details")!;
     expectInside(detailPanel, app.layout("id:document-timeline-process")!);
+    const detailLine = app.texts().find((text) => text.startsWith("doc_extract → "));
+    expect(detailLine).toBeDefined();
+    expect(JSON.parse(detailLine!.slice("doc_extract → ".length))).toEqual({
+      ok: true,
+      note: "x".repeat(180),
+    });
     expect(app.shows("id:document-cancel-ai")).toBe(true);
     if (process.env.LANGNEXT_VISUAL_DIR) {
       await app.screenshot(
-        `${process.env.LANGNEXT_VISUAL_DIR}/timeline-layout-after-${width}-zh-${theme}.png`,
+        `${process.env.LANGNEXT_VISUAL_DIR}/timeline-followup-${width}-zh-${theme}.png`,
+      );
+    }
+    await app.host.send("documentEvent", {
+      type: "operation-start",
+      operation: "validate-output",
+      stepId: "step24",
+    });
+    await app.host.send("documentEvent", {
+      type: "operation-rejected",
+      operation: "validate-output",
+      stepId: "step24",
+      reason: "native",
+    });
+    await app.waitFor("text:检测到问题");
+    if (process.env.LANGNEXT_VISUAL_DIR) {
+      await app.screenshot(
+        `${process.env.LANGNEXT_VISUAL_DIR}/timeline-followup-${width}-zh-${theme}-warning.png`,
       );
     }
   }

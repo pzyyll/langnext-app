@@ -61,13 +61,3 @@ export function formatRelativeTime(iso: string, now: Date = new Date()): string 
     new Date(then),
   );
 }
-
-/** Adds soft break opportunities to long unbroken display tokens without changing ordinary labels. */
-export function breakableDisplayText(value: string, compact = false): string {
-  const threshold = compact ? 25 : 160;
-  const size = compact ? 18 : 80;
-  if (value.length < threshold) return value;
-  return value.replace(new RegExp(`\\S{${threshold},}`, "g"), (token) =>
-    token.replace(new RegExp(`(.{${size}})`, "g"), "$1\n"),
-  );
-}

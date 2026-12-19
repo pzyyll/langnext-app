@@ -5,7 +5,6 @@ import { Icon, type IconName, type IconTone } from "../../components/ui/icon";
 import type { AiDocumentActivity } from "./agent/ai-job";
 import type { AiTimelineOperation, AiTimelineStep, AiTimelineUnit } from "./agent/timeline";
 import type { AiDocumentRepair, AiDocumentTimelineSnapshot } from "./ai-document-progress";
-import { breakableDisplayText } from "./format";
 
 interface AiDocumentProgressCardProps {
   snapshot: AiDocumentTimelineSnapshot;
@@ -16,6 +15,7 @@ interface AiDocumentProgressCardProps {
 }
 
 const STRIPE_BANDS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+const STRIPE_BANDS_COMPACT = [0, 1, 2, 3] as const;
 
 type RowState =
   | "complete"
@@ -128,10 +128,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
     const active = step.id === props.snapshot.currentId;
     if (step.status === "completed") return "bg-foreground/70";
     if (active && props.snapshot.outcome === "running" && step.id === props.snapshot.currentId) {
-      if (props.snapshot.repair?.stepId === step.id && props.snapshot.repair.status === "issue") {
-        return "bg-warning/70";
-      }
-      return "bg-primary";
+      return "bg-muted-foreground/20";
     }
     if (active && props.snapshot.outcome === "failed") return "bg-destructive";
     return "bg-muted-foreground/25";
@@ -358,15 +355,24 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
       activity.failed
         ? "documentTranslation.aiTimeline.details.toolResultFailed"
         : "documentTranslation.aiTimeline.details.toolResult",
-      { tool: activity.tool, detail: breakableDisplayText(detail, props.compact()) },
+      { tool: activity.tool, detail: detail },
     );
   };
 
   const waitingSpin = () => steps().length === 0 && props.snapshot.outcome === "running";
-  const activitySegments = (activity: AiDocumentActivity) =>
-    activityLine(activity)
-      .split("\n")
-      .map((text, index) => ({ id: `${activity.id}-${index}`, text }));
+  const activityLong = (activity: AiDocumentActivity) =>
+    Array.from(activityLine(activity)).length > 160;
+  const activitySpans = (activity: AiDocumentActivity) => {
+    const points = Array.from(activityLine(activity));
+    const spans: Array<{ id: string; text: string }> = [];
+    for (let index = 0; index < points.length; index += 24) {
+      spans.push({
+        id: `${activity.id}-${index}`,
+        text: points.slice(index, index + 24).join(""),
+      });
+    }
+    return spans;
+  };
 
   return (
     <View testID="document-ai-timeline" class="w-full min-w-0 gap-3">
@@ -380,7 +386,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                   testID="document-timeline-heading"
                   class="min-w-0 flex-1 text-sm font-semibold text-foreground"
                 >
-                  {breakableDisplayText(heading(), props.compact())}
+                  {heading()}
                 </Text>
                 <Text
                   testID="document-timeline-completed"
@@ -395,7 +401,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
               testID="document-timeline-heading"
               class="w-full min-w-0 whitespace-normal text-sm font-semibold text-foreground"
             >
-              {breakableDisplayText(heading(), props.compact())}
+              {heading()}
             </Text>
             <Text
               testID="document-timeline-completed"
@@ -423,7 +429,10 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                   }
                 >
                   <View class="h-full w-full flex-row">
-                    <Each of={STRIPE_BANDS} key={(band) => String(band)}>
+                    <Each
+                      of={steps().length > 12 ? STRIPE_BANDS_COMPACT : STRIPE_BANDS}
+                      key={(band) => String(band)}
+                    >
                       {(band) => (
                         <View
                           class={
@@ -581,7 +590,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
               testID="document-timeline-waiting"
               class="min-w-0 flex-1 text-sm font-medium text-foreground"
             >
-              {breakableDisplayText(heading(), props.compact())}
+              {heading()}
             </Text>
           </View>
         </If>
@@ -621,7 +630,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                             testID={`document-timeline-step-title-${step().id}`}
                             class="min-w-0 flex-1 text-sm font-medium text-foreground"
                           >
-                            {breakableDisplayText(step().title, props.compact())}
+                            {step().title}
                           </Text>
                           <Text
                             testID={`document-timeline-step-status-${step().id}`}
@@ -636,7 +645,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                         testID={`document-timeline-step-title-${step().id}`}
                         class="w-full min-w-0 text-sm font-medium text-foreground"
                       >
-                        {breakableDisplayText(step().title, props.compact())}
+                        {step().title}
                       </Text>
                       <Text
                         testID={`document-timeline-step-status-${step().id}`}
@@ -650,7 +659,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                         testID={`document-timeline-step-detail-${step().id}`}
                         class="w-full min-w-0 text-xs text-muted-foreground"
                       >
-                        {breakableDisplayText(activeDetail(step()) ?? "", props.compact())}
+                        {activeDetail(step()) ?? ""}
                       </Text>
                     </If>
                     <If when={repairNote(step()) !== null}>
@@ -659,7 +668,7 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                         class={`w-full min-w-0 rounded-lg px-2.5 py-2 ${repairNoteClass(step())}`}
                       >
                         <Text class="w-full min-w-0 text-xs text-foreground">
-                          {breakableDisplayText(repairNote(step()) ?? "", props.compact())}
+                          {repairNote(step()) ?? ""}
                         </Text>
                       </View>
                     </If>
@@ -697,13 +706,20 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
             </If>
             <Each of={props.activities} key={(activity) => activity.id}>
               {(activity) => (
-                <Each of={activitySegments(activity())} key={(segment) => segment.id}>
-                  {(segment) => (
+                <If
+                  when={activityLong(activity())}
+                  else={
                     <Text class="w-full min-w-0 font-mono text-xs text-foreground">
-                      {segment().text}
+                      {activityLine(activity())}
                     </Text>
-                  )}
-                </Each>
+                  }
+                >
+                  <Text class="w-full min-w-0 font-mono text-xs text-foreground">
+                    <Each of={activitySpans(activity())} key={(span) => span.id}>
+                      {(span) => <Text>{span().text}</Text>}
+                    </Each>
+                  </Text>
+                </If>
               )}
             </Each>
           </View>
