@@ -1670,7 +1670,22 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         }
         return;
       }
+      if (route !== "ai" || (!running && !aiJob)) return;
+      token += 1;
+      abortDetection();
+      running = false;
       aiJob?.cancel();
+      aiJob = null;
+      aiProgress = null;
+      aiBytes = null;
+      failure = null;
+      resolutionFailure = null;
+      retry = null;
+      retryMayCharge = false;
+      savedPath = null;
+      billedCharacters = null;
+      phase = file ? "selected" : "empty";
+      touch();
     },
     async save() {
       const bytes = route === "local" ? localBytes : route === "ai" ? aiBytes : downloaded;

@@ -1580,3 +1580,54 @@ test("document session: cancelling or replacing an AI job discards stale progres
   });
   expect(saved).toHaveLength(0);
 });
+
+test("document session: cancelling during AI detection invalidates late model dispatch", async () => {
+  await seedAiModel({ image: true });
+  const h = aiHarness();
+  const detection = deferred<{ ok: true; language: "en" }>();
+  let detectedSignal: AbortSignal | null = null;
+  h.ports.detectAiSourceLanguage = async (_file, _detectors, signal) => {
+    detectedSignal = signal ?? null;
+    return detection.promise;
+  };
+  h.ports.detectionSnapshot = () => ({
+    detectors: [
+      {
+        id: "google" as const,
+        binding: { enabled: true, configured: true, credentialRef: null, config: {} },
+      },
+    ],
+    nativeLanguage: "zh",
+    preferredTranslationLanguage: "en",
+  });
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource(AUTO_LANGUAGE);
+  session.setTarget("zh");
+  session.select(textFile("notes.txt"));
+  const start = session.start();
+  for (let step = 0; step < 50 && detectedSignal === null; step += 1) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+  expect(session.view()).toMatchObject({ phase: "detecting", fileName: "notes.txt" });
+  session.cancelAi();
+  expect(detectedSignal?.aborted).toBe(true);
+  expect(session.view()).toMatchObject({
+    phase: "selected",
+    route: "ai",
+    fileName: "notes.txt",
+    failure: null,
+    resolutionFailure: null,
+    aiProgress: null,
+  });
+  detection.resolve({ ok: true, language: "en" });
+  await start;
+  expect(h.calls.jobRequests).toHaveLength(0);
+  expect(session.view()).toMatchObject({
+    phase: "selected",
+    fileName: "notes.txt",
+    failure: null,
+    aiProgress: null,
+  });
+});
