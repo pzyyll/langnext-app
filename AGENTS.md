@@ -8,6 +8,8 @@ Implement the requested behavior in full. During the demo stage, assume that cha
 
 Save new documents in `docs/` and implementation plans in `docs/plans/` unless the user specifies another path. Reserve `DESIGN.md` for Stitch (`stitch upload design DESIGN.md`).
 
+Save design prototypes in `drafts/prototypes/`, not in `docs/`. Do not stage or commit them.
+
 ## UI
 
 - Use [Material Design Icons](https://icon-sets.iconify.design/mdi/).
