@@ -31,6 +31,7 @@ import {
 } from "../../modules/deepl/languages";
 import type { createDocumentFiles, DocumentFileFailure } from "../../platform/document-files";
 import {
+  suggestedDocumentName,
   supportsDocumentFormat,
   type DocumentTranslationRoute,
 } from "../../platform/document-files";
@@ -41,6 +42,8 @@ import { DEEPL_NO_CHARACTER_LIMIT } from "../../modules/deepl/client";
 import { documentTranslationAvailable } from "../../integrations/document-translation";
 import { languageResolutionErrorMessage } from "../language-detection/messages";
 import { deepLUsageStore } from "../presets/deepl-usage";
+import { resolveEffectiveCapabilities } from "../models/model-helpers";
+import { modelsStore } from "../models/store";
 import { presetChannelMark } from "../presets/model-choices";
 import { PresetMark } from "../presets/preset-mark";
 import { presetsStore } from "../presets/store";
@@ -286,13 +289,23 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
   const activePreset = () => enabledPresets().find((item) => item.id === activePresetId()) ?? null;
   const supportsNativeRoute = () => props.view.supportsNativeRoute;
 
+  const aiVisionConflict = () => {
+    if (route() !== "ai") return false;
+    const preset = activePreset();
+    if (!preset || preset.engine.kind !== "ai") return false;
+    const modelId = preset.engine.modelIds[0];
+    if (!modelId) return true;
+    const model = modelsStore.models().find((entry) => entry.id === modelId);
+    return !model || !resolveEffectiveCapabilities(model).image;
+  };
+
   const routeItems = () => {
     const name = props.view.fileName;
     const items = [
       {
         value: "local",
         title: t("documentTranslation.routeLocal"),
-        disabled: route() !== "local" && name !== null && !supportsDocumentFormat(name, "local"),
+        disabled: false,
       },
     ];
     if (supportsNativeRoute()) {
@@ -306,7 +319,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
       items.push({
         value: "ai",
         title: t("documentTranslation.routeAi"),
-        disabled: route() !== "ai" && name !== null && !supportsDocumentFormat(name, "ai"),
+        disabled: false,
       });
     }
     return items;
@@ -336,6 +349,13 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     phase() !== "saved" &&
     props.view.fileName !== null &&
     !supportsDocumentFormat(props.view.fileName, route());
+
+  const formatMismatchMessage = () =>
+    route() === "ai"
+      ? t("documentTranslation.failures.aiFormats")
+      : route() === "local"
+        ? t("documentTranslation.failures.localFormats")
+        : t("documentTranslation.failures.unsupported-format");
 
   const quotaState = () => {
     const id = activePresetId();
@@ -414,6 +434,16 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     void deepLUsageStore.load(id);
   };
 
+  const canCancelAi = () =>
+    route() === "ai" &&
+    (phase() === "preparing" || phase() === "detecting" || phase() === "processing");
+
+  const cancelAi = () => {
+    const active = canCancelAi();
+    props.session.cancelAi();
+    if (active) toast.info(t("documentTranslation.cancelled"));
+  };
+
   const autoSourceTitle = () => {
     const detected = props.view.detectedSourceLanguage;
     if (detected !== null) {
@@ -482,6 +512,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
       activePresetId() !== null &&
       props.view.fileName !== null &&
       supportsDocumentFormat(props.view.fileName, route()) &&
+      !aiVisionConflict() &&
       !sameLanguageConflict() &&
       !pdfiumBlocked()
     );
@@ -489,7 +520,37 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
 
   const footerHint = () => {
     if (canStart() && route() === "deepl") return t("documentTranslation.footerReadyHint");
+    if (phase() === "ready") {
+      const name = suggestedOutputName();
+      return name ? t("documentTranslation.willSaveAs", { name }) : null;
+    }
+    if (phase() === "saved" && props.view.savedPath) {
+      return t("documentTranslation.savedTo", { path: props.view.savedPath });
+    }
     return null;
+  };
+
+  const suggestedOutputName = () => {
+    const target = props.view.resolvedTargetLanguage;
+    if (!props.view.fileName || !target) return null;
+    return suggestedDocumentName(props.view.fileName, target);
+  };
+
+  const aiProgressProfile = () => {
+    const lower = (props.view.fileName ?? "").toLowerCase();
+    if (lower.endsWith(".pdf")) return "pdf";
+    if (lower.endsWith(".xlsx")) return "xlsx";
+    return "other";
+  };
+
+  const aiProgressHasCounts = () => {
+    const progress = props.view.aiProgress;
+    return (
+      route() === "ai" &&
+      progress !== null &&
+      progress.unit !== null &&
+      progress.total > 0
+    );
   };
 
   const acceptChosenFile = (next: DocumentSessionFile) => {
@@ -938,13 +999,13 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                   : "document-progress"
                               }
                               value={
-                                route() === "ai" && props.view.aiProgress !== null
-                                  ? (props.view.aiProgress.completed /
-                                      Math.max(1, props.view.aiProgress.total)) *
+                                aiProgressHasCounts()
+                                  ? (props.view.aiProgress!.completed /
+                                      Math.max(1, props.view.aiProgress!.total)) *
                                     100
                                   : undefined
                               }
-                              indeterminate={!(route() === "ai" && props.view.aiProgress !== null)}
+                              indeterminate={!aiProgressHasCounts()}
                               accessibilityLabel={phaseLabel(phase(), route())}
                             />
                             <Text class="text-xs text-muted-foreground">
@@ -959,29 +1020,22 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                   const progress = props.view.aiProgress;
                                   if (!progress) return "";
                                   const stage = t(
-                                    `documentTranslation.aiStages.${progress.stage}` as Parameters<
+                                    `documentTranslation.aiStages.${aiProgressProfile()}.${progress.stage}` as Parameters<
                                       typeof t
                                     >[0],
                                   );
-                                  const unit = progress.unit
-                                    ? t(
-                                        `documentTranslation.aiUnits.${progress.unit}` as Parameters<
-                                          typeof t
-                                        >[0],
-                                      )
-                                    : null;
-                                  return unit
-                                    ? t("documentTranslation.aiProgressWithUnit", {
-                                        stage,
-                                        unit,
-                                        completed: progress.completed,
-                                        total: progress.total,
-                                      })
-                                    : t("documentTranslation.aiProgress", {
-                                        stage,
-                                        completed: progress.completed,
-                                        total: progress.total,
-                                      });
+                                  if (!progress.unit) return stage;
+                                  const unit = t(
+                                    `documentTranslation.aiUnits.${progress.unit}` as Parameters<
+                                      typeof t
+                                    >[0],
+                                  );
+                                  return t("documentTranslation.aiProgressWithUnit", {
+                                    stage,
+                                    unit,
+                                    completed: progress.completed,
+                                    total: progress.total,
+                                  });
                                 })()}
                               </Text>
                             </If>
@@ -1104,6 +1158,25 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     />
                   </If>
 
+                  <If when={aiVisionConflict()}>
+                    <View
+                      testID="document-vision-warning"
+                      class="flex-row flex-wrap items-center gap-3 rounded-xl border border-border bg-muted px-3 py-2"
+                    >
+                      <Icon name="alert-circle" tone="warning" class="size-4 shrink-0" />
+                      <Text role="alert" class="min-w-0 flex-1 text-xs text-foreground">
+                        {t("documentTranslation.failures.vision")}
+                      </Text>
+                      <Button
+                        testID="document-open-presets"
+                        variant="outline"
+                        size="sm"
+                        label={t("documentTranslation.goToPresets")}
+                        onPress={() => props.onOpenPresets()}
+                      />
+                    </View>
+                  </If>
+
                   <If when={sameLanguageConflict() && props.view.failure === null}>
                     <InlineNotice
                       testID="document-language-warning"
@@ -1116,7 +1189,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     <InlineNotice
                       testID="document-format-warning"
                       tone="warning"
-                      message={t("documentTranslation.failures.unsupported-format")}
+                      message={formatMismatchMessage()}
                     />
                   </If>
 
@@ -1303,13 +1376,13 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     }
                   >
                     <View class="flex-row items-center gap-2">
-                      <If when={route() === "ai"}>
+                      <If when={canCancelAi()}>
                         <Button
                           testID="document-cancel-ai"
                           variant="outline"
                           size="md"
                           label={t("documentTranslation.cancel")}
-                          onPress={() => props.session.cancelAi()}
+                          onPress={cancelAi}
                         />
                       </If>
                       <Button

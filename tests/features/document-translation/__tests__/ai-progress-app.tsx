@@ -1,6 +1,7 @@
 import { host, mount, signal, View } from "nsh";
 import { initializeAiModules } from "../../../../src/app/ai-setup";
 import { DocumentTranslationPage } from "../../../../src/features/document-translation/page";
+import { ToastViewport } from "../../../../src/components/ui/toast";
 import { createPlatformDocumentSession } from "../../../../src/features/document-translation/platform";
 import { loadModelsState } from "../../../../src/features/models/store";
 import { presetsStore } from "../../../../src/features/presets/store";
@@ -44,6 +45,7 @@ function AiProgressApp() {
           onOpenPresets={() => {}}
         />
       </If>
+      <ToastViewport />
     </View>
   );
 }

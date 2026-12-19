@@ -1436,12 +1436,16 @@ documentTranslation:
   start: 开始翻译
   cancel: 取消
   saveAs: 另存为
+  willSaveAs: "将保存为 %{name}"
+  savedTo: "已保存到 %{path}"
+  cancelled: 已取消翻译
   retry: 重试
   translateAnother: 翻译另一个
   checkAgain: 重新查询
   openResult: 打开译文
   showInFolder: 打开所在文件夹
   openPresets: 管理翻译预设
+  goToPresets: 前往预设
   setupDeepL: 前往设置 DeepL
   enableDocumentTranslation: 开启文档翻译
   characterLimit: 50,000 个字符
@@ -1450,10 +1454,21 @@ documentTranslation:
   emptySubAi: PDF · DOCX · XLSX · PPTX · MD · TXT
   emptySubLocal: TXT · Markdown · DOCX
   aiStages:
-    inspect: 正在分析
-    translate: 正在翻译
-    compose: 正在排版
-    verify: 正在校验
+    pdf:
+      inspect: 正在分析 PDF 版面
+      translate: 正在翻译与排版
+      compose: 正在校对 PDF 版面
+      verify: 正在校验 PDF
+    xlsx:
+      inspect: 正在解析工作表
+      translate: 正在翻译单元格与表头
+      compose: 正在回写工作簿并校对公式
+      verify: 正在校验 XLSX
+    other:
+      inspect: 正在分析文档结构
+      translate: 正在翻译内容
+      compose: 正在回写原格式并校对
+      verify: 正在校验文档
   aiUnits:
     section: 节
     sheet: 工作表
@@ -1537,6 +1552,8 @@ documentTranslation:
     same-language: 请选择不同的目标语言
     prepare: 无法读取这个文档，请选择其他文件。
     unsupported-format: 此翻译方式不支持该文件格式
+    aiFormats: AI 解析支持 PDF、DOCX、XLSX、PPTX、MD 和 TXT 文档。
+    localFormats: 本地解析仅支持 TXT、Markdown 和 DOCX 文档。
     translation: 所选预设未能翻译这个文档。可从失败的部分重试。
     empty-response: 所选预设返回了空译文。请更换预设后重新开始。
     segment-too-large: 有一段文本超出了所选预设的请求上限。请更换预设。

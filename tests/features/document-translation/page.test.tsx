@@ -1148,10 +1148,41 @@ test("document page: chooses the AI route, shows six formats and allows all lang
   await app.keyboard.press("escape");
 });
 
-test("document page: explains vision and protocol failures before translating", async () => {
+test("document page: warns about a text-only AI preset before Start and opens presets", async () => {
+  const visionStorage = aiPageStorage({
+    image: false,
+    documentPreferences: {
+      version: 1,
+      presetId: "ai-page",
+      route: "ai",
+      sourceLanguage: "en",
+      targetLanguage: "zh",
+    },
+  });
+  const visionModels = JSON.parse(visionStorage[MODELS_STORAGE_KEY]!) as unknown[];
+  visionModels.push(
+    makeModel({
+      id: "m-vision",
+      providerId: "ch-ai",
+      modelKey: "vision-model-2",
+      enabled: true,
+      capabilities: { text: true, image: true, pdf: false, video: false },
+    }),
+  );
+  const visionPresets = JSON.parse(visionStorage[PRESETS_STORAGE_KEY]!) as {
+    items: Array<{ id: string; name: string; engine: { modelIds: string[] } }>;
+  };
+  visionPresets.items.push({
+    ...visionPresets.items[0]!,
+    id: "ai-vision",
+    name: "AI Vision",
+    engine: { ...visionPresets.items[0]!.engine, modelIds: ["m-vision"] },
+  });
+  visionStorage[MODELS_STORAGE_KEY] = JSON.stringify(visionModels);
+  visionStorage[PRESETS_STORAGE_KEY] = JSON.stringify(visionPresets);
   const visionApp = await open(APP, {
     ...viewport,
-    storage: aiPageStorage({ image: false }),
+    storage: visionStorage,
     modules: {
       "langnext-native": {
         ...pdfiumRuntimeModules(),
@@ -1161,19 +1192,29 @@ test("document page: explains vision and protocol failures before translating", 
   });
   await visionApp.press("id:nav-document-translation");
   await visionApp.waitFor("id:document-workspace");
-  await visionApp.press("id:document-route");
-  await visionApp.waitFor("role:option[AI parsing]");
-  await visionApp.press("role:option[AI parsing]");
+  expect(visionApp.shows("id:document-vision-warning")).toBe(true);
+  expect(visionApp.texts()).toContain(
+    "The selected preset model does not support images. Choose a vision model.",
+  );
+  expect(visionApp.shows("id:document-failure")).toBe(false);
   visionApp.onPick(() => [
     { name: "notes.txt", type: "text/plain", data: new TextEncoder().encode("Sun") },
   ]);
   await visionApp.press("id:document-open");
   await visionApp.waitFor("text:notes.txt");
-  await visionApp.press("id:document-start");
-  await visionApp.waitFor("id:document-failure");
-  expect(visionApp.texts()).toContain(
-    "The selected preset model does not support images. Choose a vision model.",
-  );
+  expect(visionApp.shows("id:document-vision-warning")).toBe(true);
+  expect(visionApp.enabled("id:document-start")).toBe(false);
+
+  await visionApp.press("id:document-open-presets");
+  await visionApp.waitFor("id:integrations-page");
+
+  await visionApp.press("id:nav-document-translation");
+  await visionApp.waitFor("text:notes.txt");
+  await visionApp.press("id:document-preset");
+  await visionApp.waitFor("role:option[AI Vision]");
+  await visionApp.press("role:option[AI Vision]");
+  await visionApp.waitUntil(() => !visionApp.shows("id:document-vision-warning"));
+  expect(visionApp.enabled("id:document-start")).toBe(true);
 
   const protocolApp = await open(APP, {
     ...viewport,
@@ -1205,6 +1246,61 @@ test("document page: explains vision and protocol failures before translating", 
   expect(protocolApp.texts()).toContain(
     "The selected preset model is unavailable or its protocol is not supported. Check Models or choose another preset.",
   );
+});
+
+
+test("document page: allows switching a workbook to Local, names supported formats, and blocks Start", async () => {
+  const app = await open(APP, {
+    ...viewport,
+    storage: aiPageStorage({
+      image: true,
+      documentPreferences: {
+        version: 1,
+        presetId: "ai-page",
+        route: "ai",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+      },
+    }),
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  app.onPick(() => [
+    {
+      name: "Budget_2026.xlsx",
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      data: Uint8Array.from([1, 2, 3]),
+    },
+  ]);
+  await app.press("id:document-open");
+  await app.waitFor("text:Budget_2026.xlsx");
+  expect(app.enabled("id:document-start")).toBe(true);
+  const requestsBefore = app.requests().length;
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  expect(app.accessibility("role:option[Local parsing]")?.disabled).toBe(false);
+  await app.press("role:option[Local parsing]");
+  await app.waitFor("id:document-format-warning");
+  expect(app.texts()).toContain(
+    "Local parsing supports TXT, Markdown and DOCX documents.",
+  );
+  expect(app.texts()).toContain("Budget_2026.xlsx");
+  expect(app.enabled("id:document-start")).toBe(false);
+  expect(app.requests().length).toBe(requestsBefore);
+
+  await app.press("id:document-route");
+  await app.waitFor("role:option[AI parsing]");
+  await app.press("role:option[AI parsing]");
+  await app.waitUntil(() => !app.shows("id:document-format-warning"));
+  expect(app.texts()).toContain("Budget_2026.xlsx");
+  expect(app.enabled("id:document-start")).toBe(true);
+  expect(app.requests().length).toBe(requestsBefore);
 });
 
 test("document page: restored AI route offers the PDFium download without fetching automatically", async () => {
@@ -1397,13 +1493,15 @@ test("document page: renders AI progress and cancels a running job without offer
   await app.waitFor("id:document-workspace");
   await app.waitFor("text:Sun.txt");
   await app.press("id:document-start");
-  await app.waitFor("text:Translating · sheet 1/2");
+  await app.waitFor("text:Translating content · sheet 1/2");
   expect(app.shows("id:document-ai-progress")).toBe(true);
   expect(app.shows("id:document-cancel-ai")).toBe(true);
   expect(app.shows("id:document-save")).toBe(false);
   await app.press("id:document-cancel-ai");
   await app.waitUntil(() => !app.shows("id:document-cancel-ai"));
-  expect(app.shows("text:Translating · sheet 1/2")).toBe(false);
+  expect(app.shows("text:Translating content · sheet 1/2")).toBe(false);
+  expect(app.texts()).toContain("Translation cancelled");
+  expect(app.texts()).toContain("Sun.txt");
   expect(app.shows("id:document-save")).toBe(false);
   expect(app.enabled("id:document-start")).toBe(true);
 });
@@ -1456,4 +1554,131 @@ test("document page: explains an uncertain AI send and only confirms an explicit
   await app.press("id:document-retry");
   await app.waitFor("id:document-save");
   expect(app.texts()).toContain("resumes:1:confirm");
+});
+
+test("document page: previews the resolved output name and keeps it across a cancelled save", async () => {
+  const app = await open("./__tests__/ai-preview-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: { params: { cancelFirstSave: true } },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-save");
+  expect(app.texts()).toContain("Will save as Budget_2026.zh.xlsx");
+  expect(app.shows("id:document-footer-hint")).toBe(true);
+
+  await app.press("id:document-save");
+  await app.waitUntil(() => app.enabled("id:document-save"));
+  expect(app.texts()).toContain("Will save as Budget_2026.zh.xlsx");
+  expect(app.texts()).not.toContain("Saved to C:\\Out\\Budget_2026.zh.xlsx");
+
+  await app.press("id:document-save");
+  await app.waitFor("text:Saved");
+  expect(app.texts()).toContain("Saved to C:\\Out\\Budget_2026.zh.xlsx");
+  expect(app.texts()).not.toContain("Will save as Budget_2026.zh.xlsx");
+});
+
+test("document page: localizes PDF and workbook progress from actual reported events", async () => {
+  const pdfApp = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({
+      documentPreferences: {
+        version: 1,
+        presetId: "ai-page",
+        route: "ai",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+      },
+    }),
+    host: { params: { fileName: "Q3_Report.pdf", mediaType: "application/pdf" } },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await pdfApp.waitFor("id:document-start");
+  await pdfApp.press("id:document-start");
+  await pdfApp.waitFor("id:document-progress");
+  expect(pdfApp.shows("id:document-ai-progress")).toBe(false);
+  await pdfApp.host.send("progress", {
+    stage: "compose",
+    unit: "page",
+    completed: 6,
+    total: 8,
+  });
+  await pdfApp.waitFor("text:Reviewing PDF layout · page 6/8");
+  expect(pdfApp.shows("id:document-ai-progress")).toBe(true);
+  await pdfApp.host.send("progress", {
+    stage: "verify",
+    unit: null,
+    completed: 1,
+    total: 1,
+  });
+  await pdfApp.waitFor("text:Validating PDF");
+  expect(pdfApp.texts()).not.toContain("Validating PDF · 1/1");
+
+  const xlsxApp = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({
+      documentPreferences: {
+        version: 1,
+        presetId: "ai-page",
+        route: "ai",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+      },
+    }),
+    host: {
+      params: {
+        fileName: "Budget_2026.xlsx",
+        mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      },
+    },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await xlsxApp.waitFor("id:document-start");
+  await xlsxApp.press("id:document-start");
+  await xlsxApp.host.send("progress", {
+    stage: "compose",
+    unit: "sheet",
+    completed: 4,
+    total: 4,
+  });
+  await xlsxApp.waitFor("text:Writing workbook and checking formulas · sheet 4/4");
+  expect(xlsxApp.texts()).not.toContain("Reviewing PDF layout · page 6/8");
+});
+
+test("document page: hides AI Cancel while Save As is open", async () => {
+  const app = await open("./__tests__/ai-preview-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: { params: { holdSave: true } },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-save");
+  await app.press("id:document-save");
+  await app.waitFor("text:Saving");
+  expect(app.shows("id:document-cancel-ai")).toBe(false);
+  expect(app.shows("id:document-save")).toBe(false);
 });

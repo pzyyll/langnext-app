@@ -1436,12 +1436,16 @@ documentTranslation:
   start: Translate
   cancel: Cancel
   saveAs: Save as
+  willSaveAs: "Will save as %{name}"
+  savedTo: "Saved to %{path}"
+  cancelled: Translation cancelled
   retry: Retry
   translateAnother: Translate another
   checkAgain: Check again
   openResult: Open file
   showInFolder: Show in folder
   openPresets: Manage presets
+  goToPresets: Go to presets
   setupDeepL: Set up DeepL
   enableDocumentTranslation: Turn on document translation
   characterLimit: 50,000 characters
@@ -1450,10 +1454,21 @@ documentTranslation:
   emptySubAi: PDF · DOCX · XLSX · PPTX · MD · TXT
   emptySubLocal: TXT · Markdown · DOCX
   aiStages:
-    inspect: Inspecting
-    translate: Translating
-    compose: Composing
-    verify: Verifying
+    pdf:
+      inspect: Analyzing PDF layout
+      translate: Translating and arranging
+      compose: Reviewing PDF layout
+      verify: Validating PDF
+    xlsx:
+      inspect: Inspecting worksheets
+      translate: Translating cells and headers
+      compose: Writing workbook and checking formulas
+      verify: Validating XLSX
+    other:
+      inspect: Inspecting document structure
+      translate: Translating content
+      compose: Writing original format and proofreading
+      verify: Validating document
   aiUnits:
     section: section
     sheet: sheet
@@ -1537,6 +1552,8 @@ documentTranslation:
     same-language: Choose a different target
     prepare: This document could not be read. Choose another file.
     unsupported-format: This route does not support this file format
+    aiFormats: AI parsing supports PDF, DOCX, XLSX, PPTX, MD and TXT documents.
+    localFormats: Local parsing supports TXT, Markdown and DOCX documents.
     translation: The selected preset could not translate this document. Retry from the failed part.
     empty-response: The selected preset returned an empty translation. Start again with another preset.
     segment-too-large: One text span exceeds the selected preset's request limit. Choose another preset.
