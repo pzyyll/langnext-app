@@ -16,7 +16,7 @@ function StageApp() {
   let publish: () => void = () => {};
   let progressSink: ((progress: AiDocumentProgress) => void) | null = null;
   host.on("progress", (payload) => {
-    progressSink?.(payload as AiDocumentProgress);
+    progressSink?.(payload as unknown as AiDocumentProgress);
   });
   const session = createDocumentSession({
     presets: () => presetsStore.records(),

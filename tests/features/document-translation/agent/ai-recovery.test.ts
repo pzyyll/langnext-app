@@ -221,7 +221,7 @@ test("ai document job: resumes a committed draft and glossary with the same conv
     await removeDatabase(databasePath);
   }
 });
-+test("ai document job: waits for durable send intent before dispatching a provider request", async () => {
+test("ai document job: waits for durable send intent before dispatching a provider request", async () => {
   const databasePath = await tempDatabasePath();
   const setup = await openAgentStorage(databasePath);
   try {
@@ -504,7 +504,7 @@ test("ai document job: clears pending only after a durable response is committed
     ]);
     let firstJob: AiDocumentAgentJob | null = null;
     let sends = 0;
-    const first = await createAiDocumentAgentJob(
+    firstJob = createAiDocumentAgentJob(
       jobPorts(firstBoundary.fetchImpl, {
         databasePath,
         model: {
@@ -523,7 +523,8 @@ test("ai document job: clears pending only after a durable response is committed
           },
         },
       }),
-    ).start();
+    );
+    const first = await firstJob.start();
     expect(first.ok).toBe(false);
     expect(sends).toBe(2);
     expect(firstBoundary.requests).toHaveLength(1);

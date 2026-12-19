@@ -15,7 +15,9 @@ test("Pi fetch: standard requests preserve headers, text and streamed response b
   let sends = 0;
   const send = createPiFetch({
     baseUrl,
-    onSend: () => sends++,
+    onSend: () => {
+      sends += 1;
+    },
     fetchImpl: async (target, init) => {
       expect(target).toBe(url);
       calls.push(init);
@@ -85,7 +87,9 @@ test("Pi fetch: real Chat uses one private HTTP call per response and keeps erro
   const send = createPiFetch({
     baseUrl,
     privatePayloads: true,
-    onSend: () => sends++,
+    onSend: () => {
+      sends += 1;
+    },
     onError: (error) => errors.push(error),
     fetchImpl: async (_target, init) => {
       calls.push(init);
@@ -134,7 +138,9 @@ test("Pi fetch: cross-origin and cancelled requests never send credentials", asy
   const calls: string[] = [];
   const send = createPiFetch({
     baseUrl,
-    onSend: () => sends++,
+    onSend: () => {
+      sends += 1;
+    },
     fetchImpl: async (target) => {
       calls.push(target);
       return new Response("unexpected");
