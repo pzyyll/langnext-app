@@ -56,22 +56,22 @@ The [platform factory](../../src/features/document-translation/platform.ts#L25) 
 
 Red and green: `mise run test -- tests/features/document-translation/agent/ai-platform.test.ts`
 
-- [ ] **R01 — Resume a committed section.** **Red:** Start a two-section TXT through `createPlatformDocumentSession`, commit section one and a glossary, then cancel between requests. Recreate the platform session and select the same input. The first translation disappears or runs twice. **Green:** Resolve a stable path under the app data directory, separate from history. Scope the durable conversation to the matched task. Reuse `openAgentStorage`, the saved provider session ID and committed workspace. Make Start use the existing job's resume behavior for unfinished tasks. Fail visibly if durable storage cannot open; do not silently switch to memory.
-- [ ] **R02 — Reopen completed bytes.** **Red:** After restart, Start for a completed task sends a new provider request. **Green:** Return the validated final bytes for the matching identity. Enter `ready` without writing history or a file until Save succeeds.
-- [ ] **R03 — Isolate another translation.** **Red:** Change only the target language and reopen the same bytes. The prior conversation, glossary or result leaks into the new task. **Green:** Use the existing source, format, language, preset and model fingerprints. Never share another task's conversation or accept an explicit mismatched resume. Keep credentials out of identity data.
+- [x] **R01 — Resume a committed section.** **Red:** Start a two-section TXT through `createPlatformDocumentSession`, commit section one and a glossary, then cancel between requests. Recreate the platform session and select the same input. The first translation disappears or runs twice. **Green:** Resolve a stable path under the app data directory, separate from history. Scope the durable conversation to the matched task. Reuse `openAgentStorage`, the saved provider session ID and committed workspace. Make Start use the existing job's resume behavior for unfinished tasks. Fail visibly if durable storage cannot open; do not silently switch to memory.
+- [x] **R02 — Reopen completed bytes.** **Red:** After restart, Start for a completed task sends a new provider request. **Green:** Return the validated final bytes for the matching identity. Enter `ready` without writing history or a file until Save succeeds.
+- [x] **R03 — Isolate another translation.** **Red:** Change only the target language and reopen the same bytes. The prior conversation, glossary or result leaks into the new task. **Green:** Use the existing source, format, language, preset and model fingerprints. Never share another task's conversation or accept an explicit mismatched resume. Keep credentials out of identity data.
 
 **Agent job** · `A/{ai-job,ai-store,ai-tools}.ts` and the send boundary listed above.
 
 Red and green: `mise run test -- tests/features/document-translation/agent/ai-recovery.test.ts`
 
-- [ ] **R04 — Save intent before sending.** **Red:** Make the isolated database unavailable for the intent write. The provider can still receive the request. **Green:** Wait for a successful intent write before dispatch. The current synchronous `onSend` notification queues a write and swallows its error; it is not a durability barrier. Fail closed with `storage` and zero sends. Keep unrelated model requests unchanged.
-- [ ] **R05 — Preserve an uncertain result.** **Red:** Interrupt after dispatch but before a durable result. Reopen the job. It resends without consent or treats a partial result as complete. **Green:** Retain the pending marker until a recoverable response or result exists. Do not clear it solely on entry to a tool. Return `needs-confirmation` without sending. Explicit confirmation authorizes only that retry, not later interrupted requests.
+- [x] **R04 — Save intent before sending.** **Red:** Make the isolated database unavailable for the intent write. The provider can still receive the request. **Green:** Wait for a successful intent write before dispatch. The current synchronous `onSend` notification queues a write and swallows its error; it is not a durability barrier. Fail closed with `storage` and zero sends. Keep unrelated model requests unchanged.
+- [x] **R05 — Preserve an uncertain result.** **Red:** Interrupt after dispatch but before a durable result. Reopen the job. It resends without consent or treats a partial result as complete. **Green:** Retain the pending marker until a recoverable response or result exists. Do not clear it solely on entry to a tool. Return `needs-confirmation` without sending. Explicit confirmation authorizes only that retry, not later interrupted requests.
 
 **Page** · `D/{session,platform}.ts`, `D/page.tsx`, both locales.
 
 Red and green: `mise run test -- tests/features/document-translation/page.test.tsx`
 
-- [ ] **R06 — Decide whether to retry.** **Red:** Reopen an uncertain task through the page. The user sees only a generic translation failure. **Green:** Preserve `needs-confirmation` in the session. Explain possible repeat charges and offer Cancel and explicit Retry. Cancel sends nothing. Confirm only for the still-selected task and pass `confirmUnknown: true` to its resume operation. Never present a normal Start click as consent.
+- [x] **R06 — Decide whether to retry.** **Red:** Reopen an uncertain task through the page. The user sees only a generic translation failure. **Green:** Preserve `needs-confirmation` in the session. Explain possible repeat charges and offer Cancel and explicit Retry. Cancel sends nothing. Confirm only for the still-selected task and pass `confirmUnknown: true` to its resume operation. Never present a normal Start click as consent.
 
 ### P0. Correct the model-facing delivery instructions — T03–T05, T37–T41, T54–T61
 
@@ -81,9 +81,9 @@ Red and green: `mise run test -- tests/features/document-translation/page.test.t
 
 Red and green: `mise run test -- tests/features/document-translation/agent/ai-job.test.ts`
 
-- [ ] **R07 — Office delivery.** **Red:** For `letter.docx`, the model is told to deliver a text file. **Green:** Describe `doc_apply_edits`, incremental `baseDraftId` and `doc_finalize` with `{ kind: "draft", draftId }` for DOCX, XLSX and PPTX. Align tool descriptions with that contract. Reopen the returned package and verify the translated heading.
-- [ ] **R08 — PDF delivery.** **Red:** A PDF request still requires a workspace file or prescribes one fixed generator. **Green:** Describe the overlay, Typst and assembly choices, preview via `pdf_render`, and finalization of a PDF draft. A `.typ` file is an intermediate source, not the result. Keep the same rules on resume.
-- [ ] **R09 — Reject the wrong source kind.** **Red:** A binary job accepts a workspace file as its final source or returns only a low-level parser error. **Green:** Restrict the exposed schema and execution guard to the appropriate final source. Return a corrective tool error before publication. Keep workspace files available for glossaries and Typst. TXT and Markdown still finalize a validated workspace file with original encoding and BOM.
+- [x] **R07 — Office delivery.** **Red:** For `letter.docx`, the model is told to deliver a text file. **Green:** Describe `doc_apply_edits`, incremental `baseDraftId` and `doc_finalize` with `{ kind: "draft", draftId }` for DOCX, XLSX and PPTX. Align tool descriptions with that contract. Reopen the returned package and verify the translated heading.
+- [x] **R08 — PDF delivery.** **Red:** A PDF request still requires a workspace file or prescribes one fixed generator. **Green:** Describe the overlay, Typst and assembly choices, preview via `pdf_render`, and finalization of a PDF draft. A `.typ` file is an intermediate source, not the result. Keep the same rules on resume.
+- [x] **R09 — Reject the wrong source kind.** **Red:** A binary job accepts a workspace file as its final source or returns only a low-level parser error. **Green:** Restrict the exposed schema and execution guard to the appropriate final source. Return a corrective tool error before publication. Keep workspace files available for glossaries and Typst. TXT and Markdown still finalize a validated workspace file with original encoding and BOM.
 
 ### P1. Prevent source loss — T12–T17, T49–T55
 
@@ -91,13 +91,13 @@ Red and green: `mise run test -- tests/features/document-translation/agent/ai-jo
 
 Red and green: `mise run test-native -- --test ai_document`
 
-- [ ] **R10 — Read the remainder of a long line.** **Red:** Put a multibyte character across the 64 KiB boundary, a unique suffix on that line and another line after it. Following the returned continuation skips the suffix. **Green:** Add a zero-based UTF-8 byte offset within the current decoded line to the request and continuation. Keep `nextLine` on that line until it is exhausted. Reject invalid character boundaries. Preserve the byte cap and distinguish fragments in stable IDs. Reconstruct the original text exactly once without gaps or duplicates.
+- [x] **R10 — Read the remainder of a long line.** **Red:** Put a multibyte character across the 64 KiB boundary, a unique suffix on that line and another line after it. Following the returned continuation skips the suffix. **Green:** Add a zero-based UTF-8 byte offset within the current decoded line to the request and continuation. Keep `nextLine` on that line until it is exhausted. Reject invalid character boundaries. Preserve the byte cap and distinguish fragments in stable IDs. Reconstruct the original text exactly once without gaps or duplicates.
 
 **Agent job** · `A/ai-tools.ts`.
 
 Red and green: `mise run test -- tests/features/document-translation/agent/ai-job.test.ts`
 
-- [ ] **R11 — Expose the continuation.** **Red:** The provider receives a truncated slice but cannot request its remainder through `doc_extract`. **Green:** Carry the native cursor through the tool schema, validation, result and next request. Verify that the unique suffix reaches the provider, including when the oversized line is the last line.
+- [x] **R11 — Expose the continuation.** **Red:** The provider receives a truncated slice but cannot request its remainder through `doc_extract`. **Green:** Carry the native cursor through the tool schema, validation, result and next request. Verify that the unique suffix reaches the provider, including when the oversized line is the last line.
 
 **Native document** · `N/ai_document/overlay.rs`, `mapped-text.pdf`.
 
@@ -105,8 +105,8 @@ Red and green: `mise run test-native -- --test ai_document -- --include-ignored`
 
 Before R12, stage the pinned, verified library as described in the [acceptance record](../reports/2026-12-19-ai-pdf-translation-acceptance.md). Set `LANGNEXT_PDFIUM_TEST_LIBRARY_DIR` to its absolute directory. Do not fetch it from tests. Missing prerequisites block this group.
 
-- [ ] **R12 — Decode mapped text.** **Red:** A two-page fixture with a subset font and a known `ToUnicode` mapping returns incorrect CJK text in the sample or extracted page. **Green:** Use PDFium text extraction on the existing serial worker for inspection and extraction. Do not decode arbitrary PDF string operands as UTF-8. Preserve page identity, bounded results and the existing image references.
-- [ ] **R13 — Locate real glyphs.** **Red:** In the same fixture, proportional text under a transform has a box that covers an adjacent reference mark or misses glyphs. **Green:** Derive geometry from mapped glyph bounds, convert once to the public page coordinate system and use it consistently for crops and overlays. Compare with independently marked regions and a rendered crop, not the old character-count estimate.
+- [x] **R12 — Decode mapped text.** **Red:** A two-page fixture with a subset font and a known `ToUnicode` mapping returns incorrect CJK text in the sample or extracted page. **Green:** Use PDFium text extraction on the existing serial worker for inspection and extraction. Do not decode arbitrary PDF string operands as UTF-8. Preserve page identity, bounded results and the existing image references.
+- [x] **R13 — Locate real glyphs.** **Red:** In the same fixture, proportional text under a transform has a box that covers an adjacent reference mark or misses glyphs. **Green:** Derive geometry from mapped glyph bounds, convert once to the public page coordinate system and use it consistently for crops and overlays. Compare with independently marked regions and a rendered crop, not the old character-count estimate.
 
 ### P1. Match the prototype's decisions and feedback — T63–T74
 
@@ -114,17 +114,17 @@ Before R12, stage the pinned, verified library as described in the [acceptance r
 
 Red and green: `mise run test -- tests/features/document-translation/session.test.ts`
 
-- [ ] **R14 — Cancel before model dispatch.** **Red:** Hold language detection open, cancel, then release the detector. A late completion can start the model. **Green:** Invalidate the operation token immediately, abort detection, cancel an active job and clear progress. Return to `selected` with the same file. Ignore late readiness, model resolution, progress and output. Retain the existing Start guards even when called without a page.
+- [x] **R14 — Cancel before model dispatch.** **Red:** Hold language detection open, cancel, then release the detector. A late completion can start the model. **Green:** Invalidate the operation token immediately, abort detection, cancel an active job and clear progress. Return to `selected` with the same file. Ignore late readiness, model resolution, progress and output. Retain the existing Start guards even when called without a page.
 
 **Page** · `D/page.tsx`, `D/session.ts`, `locales/en.yml`, `locales/zh-CN.yml`.
 
 Red and green: `mise run test -- tests/features/document-translation/page.test.tsx`
 
-- [ ] **R15 — Warn before Start.** **Red:** Select a text-only AI preset. The warning only appears after pressing Start. **Green:** Replace the conflicting click-first assertion at `page.test.tsx:1151`. Show the inline warning immediately, including in the empty state. Disable Start and wire “前往预设” to the existing presets action. Read effective capability without fetching credentials. Switching to a compatible model removes only this restriction. See prototype lines 1497–1506 and 1689–1695.
-- [ ] **R16 — Explain a route mismatch.** **Red:** Select an XLSX under AI and switch to Local. The option is disabled rather than showing the conflict. **Green:** Allow the AI/Local switch when idle, retain the file, name the supported formats and block Start. Switching back clears the warning. Never submit the file implicitly. Preserve DeepL eligibility. See lines 1794–1810 and 2136–2144.
-- [ ] **R17 — Preview the filename.** **Red:** The ready footer does not show `Budget_2026.zh.xlsx` after automatic target resolution. **Green:** Reuse `suggestedDocumentName` with the resolved target. Show the suggestion alongside Save As, retain it after a cancelled save and replace it with the actual saved path after success. See lines 1825–1834.
-- [ ] **R18 — Show format-specific progress.** **Red:** PDF layout review and workbook formula checking show the same generic status. **Green:** Localize the reported stage and unit for PDF, XLSX and other documents. Display only work supported by the actual event; do not infer a completed review or invent percentages. Use indeterminate progress until counts are available. See lines 1626–1645 and 1772–1780.
-- [ ] **R19 — Offer cancellation only when it works.** **Red:** The translation Cancel action is visible while Save As is open, or cancelling during preparation still allows a request. **Green:** Expose Cancel only for cancellable AI phases. Connect it to R14. Restore the selected state and show cancellation feedback without offering Save. Keep download cancellation separate. See lines 2218–2224.
+- [x] **R15 — Warn before Start.** **Red:** Select a text-only AI preset. The warning only appears after pressing Start. **Green:** Replace the conflicting click-first assertion at `page.test.tsx:1151`. Show the inline warning immediately, including in the empty state. Disable Start and wire “前往预设” to the existing presets action. Read effective capability without fetching credentials. Switching to a compatible model removes only this restriction. See prototype lines 1497–1506 and 1689–1695.
+- [x] **R16 — Explain a route mismatch.** **Red:** Select an XLSX under AI and switch to Local. The option is disabled rather than showing the conflict. **Green:** Allow the AI/Local switch when idle, retain the file, name the supported formats and block Start. Switching back clears the warning. Never submit the file implicitly. Preserve DeepL eligibility. See lines 1794–1810 and 2136–2144.
+- [x] **R17 — Preview the filename.** **Red:** The ready footer does not show `Budget_2026.zh.xlsx` after automatic target resolution. **Green:** Reuse `suggestedDocumentName` with the resolved target. Show the suggestion alongside Save As, retain it after a cancelled save and replace it with the actual saved path after success. See lines 1825–1834.
+- [x] **R18 — Show format-specific progress.** **Red:** PDF layout review and workbook formula checking show the same generic status. **Green:** Localize the reported stage and unit for PDF, XLSX and other documents. Display only work supported by the actual event; do not infer a completed review or invent percentages. Use indeterminate progress until counts are available. See lines 1626–1645 and 1772–1780.
+- [x] **R19 — Offer cancellation only when it works.** **Red:** The translation Cancel action is visible while Save As is open, or cancelling during preparation still allows a request. **Green:** Expose Cancel only for cancellable AI phases. Connect it to R14. Restore the selected state and show cancellation feedback without offering Save. Keep download cancellation separate. See lines 2218–2224.
 
 Use `t()` for every visible string and accessibility label. Keep the original PDFium missing, downloading, error and ready states. Verify that switching to a workbook removes the PDF-specific restriction even if the runtime is missing.
 
@@ -134,7 +134,7 @@ Use `t()` for every visible string and accessibility label. Keep the original PD
 
 Red and green: `mise run test-native -- --test pdfium_runtime`
 
-- [ ] **R20 — Exercise startup, not the cleanup helper.** **Red:** Seed an isolated runtime root with an obsolete revision, the verified current revision and staging. Enter the real native initialization path. The obsolete directory survives. **Green:** Call the existing cleanup operation once before the first load. Keep the verified revision and staging intact. Never replace a loaded DLL, delete unrelated application files or initiate a network request. Test the entry used by production, not a direct call to `installer::cleanup_obsolete`.
+- [x] **R20 — Exercise startup, not the cleanup helper.** **Red:** Seed an isolated runtime root with an obsolete revision, the verified current revision and staging. Enter the real native initialization path. The obsolete directory survives. **Green:** Call the existing cleanup operation once before the first load. Keep the verified revision and staging intact. Never replace a loaded DLL, delete unrelated application files or initiate a network request. Test the entry used by production, not a direct call to `installer::cleanup_obsolete`.
 
 ## Final validation
 
