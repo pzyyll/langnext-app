@@ -47,7 +47,6 @@ export interface AiDocumentToolState {
   readonly isCancelled: () => boolean;
   readonly sourceBytes: Uint8Array;
   readonly onProgress?: (progress: AiDocumentProgress) => void;
-  onRequestCommitted?: () => Promise<void>;
   onFinalized?: (output: AiFinalizedOutput) => Promise<void>;
   createDraft?: (draft: {
     bytes: Uint8Array;
@@ -108,7 +107,6 @@ async function prepareToolCall(
   state: AiDocumentToolState,
   context: { readonly abortSignal?: AbortSignal },
 ): Promise<boolean> {
-  await state.onRequestCommitted?.();
   return !isStopped(state, context);
 }
 

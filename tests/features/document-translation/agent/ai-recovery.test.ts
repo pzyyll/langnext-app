@@ -372,6 +372,42 @@ test("ai document job: requires confirmation before retrying an interrupted requ
     }
     expect(reopenBoundary.requests).toHaveLength(0);
 
+    let releaseConfirmed: ((response: HttpResponseLike) => void) | null = null;
+    const confirmedPending = new Promise<HttpResponseLike>((resolve) => {
+      releaseConfirmed = resolve;
+    });
+    let confirmedSeen: (() => void) | null = null;
+    const seenConfirmed = new Promise<void>((resolve) => {
+      confirmedSeen = resolve;
+    });
+    let confirmedRequests = 0;
+    const confirmedJob = createAiDocumentAgentJob(
+      jobPorts(
+        async () => {
+          confirmedRequests += 1;
+          confirmedSeen?.();
+          return confirmedPending;
+        },
+        { databasePath },
+      ),
+    );
+    const confirmedRun = confirmedJob.resume({ confirmUnknown: true });
+    await seenConfirmed;
+    confirmedJob.cancel();
+    releaseConfirmed!(answerRound("done"));
+    const interruptedAgain = await confirmedRun;
+    expect(interruptedAgain.ok).toBe(false);
+    if (!interruptedAgain.ok) expect(interruptedAgain.cancelled).toBe(true);
+    expect(confirmedRequests).toBe(1);
+
+    const afterSecond = scriptedFetch([answerRound("done")]);
+    const confirmedAgain = await createAiDocumentAgentJob(
+      jobPorts(afterSecond.fetchImpl, { databasePath }),
+    ).resume();
+    expect(confirmedAgain.ok).toBe(false);
+    if (!confirmedAgain.ok) expect(confirmedAgain.code).toBe("needs-confirmation");
+    expect(afterSecond.requests).toHaveLength(0);
+
     const confirmBoundary = scriptedFetch([
       toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
       toolRound([
@@ -456,6 +492,62 @@ test("ai document job: a truncated provider reply never publishes a translation"
     if (result.ok) return;
     expect(result.code).toBe("empty-response");
     expect("bytes" in result).toBe(false);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: clears pending only after a durable response is committed", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const firstBoundary = scriptedFetch([
+      toolRound([{ id: "unknown-1", name: "not_a_document_tool", args: {} }]),
+      answerRound("must not be requested"),
+    ]);
+    let firstJob: AiDocumentAgentJob | null = null;
+    let sends = 0;
+    const first = await createAiDocumentAgentJob(
+      jobPorts(firstBoundary.fetchImpl, {
+        databasePath,
+        model: {
+          providerTypeId: "openai",
+          api: "openai-completions",
+          baseUrl: MODEL_BASE_URL,
+          credential: "sk-ai-recovery-private",
+          modelId: "agent-model",
+          fetchImpl: firstBoundary.fetchImpl,
+          onSend: () => {
+            sends += 1;
+            if (sends >= 2) {
+              firstJob?.cancel();
+              throw new Error("stop before the second request");
+            }
+          },
+        },
+      }),
+    ).start();
+    expect(first.ok).toBe(false);
+    expect(sends).toBe(2);
+    expect(firstBoundary.requests).toHaveLength(1);
+
+    const reopenedBoundary = scriptedFetch([
+      toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
+      toolRound([
+        {
+          id: "f1",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const reopened = await createAiDocumentAgentJob(
+      jobPorts(reopenedBoundary.fetchImpl, { databasePath }),
+    ).resume();
+    expect(reopened.ok).toBe(true);
+    if (!reopened.ok) return;
+    expect(new TextDecoder().decode(reopened.bytes)).toBe("太阳");
+    expect(reopenedBoundary.requests).toHaveLength(3);
   } finally {
     await removeDatabase(databasePath);
   }

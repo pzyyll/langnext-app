@@ -1,8 +1,10 @@
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { SqliteDatabase } from "@earendil-works/chord/sqlite";
 import {
+  AssistantEntry,
   createRegistry,
   defineExtension,
+  ToolResultEntry,
   type Conversation,
   type ConversationId,
 } from "@earendil-works/pi-durable";
@@ -219,8 +221,26 @@ async function runJob(
   let activeConversation: Conversation | null = null;
   let taskActive = false;
   let failureStatus: "cancelled" | "failed" | "completed" = "failed";
-  let finishedCleanly = false;
   let storageFailure = false;
+  let durabilityError: unknown = null;
+  let durability: Promise<void> = Promise.resolve();
+  let commitObservation: { detach(): void } | null = null;
+
+  const queueResponseCommitted = () => {
+    const db = database;
+    const id = taskId;
+    if (!db || !id) return;
+    durability = durability.then(async () => {
+      if (durabilityError) return;
+      try {
+        await markAiTaskResponseCommitted(db, id);
+      } catch (error) {
+        durabilityError = error;
+        storageFailure = true;
+        abortJob();
+      }
+    });
+  };
 
   const context = withAbortSignal(signal, BACKGROUND_CONTEXT);
   try {
@@ -361,13 +381,6 @@ async function runJob(
     if (database && taskId) {
       const db = database;
       const id = taskId;
-      state.onRequestCommitted = async () => {
-        try {
-          await markAiTaskResponseCommitted(db, id);
-        } catch {
-          // A closed storage reports the failure when the run settles.
-        }
-      };
       state.onFinalized = async (output) => {
         const base = draftMetadata(format);
         await publishAiTaskOutput(
@@ -400,6 +413,12 @@ async function runJob(
       ...(providerSessionId ? { sessionId: providerSessionId } : {}),
       onSend: async () => {
         await originalOnSend?.();
+        await durability;
+        if (durabilityError) {
+          storageFailure = true;
+          abortJob();
+          throw durabilityError;
+        }
         if (!database || !taskId) return;
         try {
           await markAiTaskRequestIntent(database, taskId);
@@ -451,11 +470,40 @@ async function runJob(
       }
     }
 
+    if (database && taskId && session) {
+      commitObservation = session.harness.observeCommits({
+        advance(publication) {
+          let recoverable = false;
+          for (const change of publication.changes) {
+            if (change.type !== "entry" || change.value.conversationId !== conversation.id) continue;
+            if (change.value.kind === ToolResultEntry.kind) {
+              recoverable = true;
+              break;
+            }
+            if (change.value.kind === AssistantEntry.kind) {
+              const message = change.value.model?.[0] as { stopReason?: unknown } | undefined;
+              if (
+                message?.stopReason === "stop" ||
+                message?.stopReason === "length" ||
+                message?.stopReason === "toolUse"
+              ) {
+                recoverable = true;
+                break;
+              }
+            }
+          }
+          if (recoverable) queueResponseCommitted();
+        },
+        end() {},
+      });
+    }
+
     const submission = await conversation.submit(
       { type: "input", content: promptFor(ports, format, mode) },
       context,
     );
     const settled = await submission.wait(context);
+    await durability;
     if (storageFailure) {
       failureStatus = "failed";
       return failure("storage");
@@ -467,17 +515,14 @@ async function runJob(
     if (settled.status !== "done") {
       const turnLimit = settled.reason === "turn_limit";
       failureStatus = "failed";
-      finishedCleanly = turnLimit;
       return failure(turnLimit ? "turn-limit" : "model");
     }
     const finalized = state.finalized;
     if (!finalized) {
       failureStatus = "failed";
-      finishedCleanly = true;
       return failure(state.invalidFinalize ? "invalid-output" : "empty-response");
     }
     failureStatus = "completed";
-    finishedCleanly = true;
     return {
       ok: true,
       bytes: finalized.bytes,
@@ -492,6 +537,7 @@ async function runJob(
       providerSessionId,
     };
   } catch {
+    await durability;
     if (storageFailure) {
       failureStatus = "failed";
       return failure("storage");
@@ -499,18 +545,13 @@ async function runJob(
     failureStatus = signal.aborted ? "cancelled" : "failed";
     return failure("model", signal.aborted);
   } finally {
+    await durability;
+    commitObservation?.detach();
+    commitObservation = null;
     if (database && taskId && taskActive) {
       try {
         if (failureStatus === "completed") {
           await markAiTaskFinished(database, taskId, "completed");
-        } else if (finishedCleanly) {
-          await markAiTaskFinished(database, taskId, failureStatus);
-          // A settled clean failure has no request in flight.
-          await database.run(
-            "UPDATE agent_ai_document_tasks SET pending_request = 0, updated_at = ?2 WHERE task_id = ?1",
-            taskId,
-            Date.now(),
-          );
         } else {
           await markAiTaskFinished(database, taskId, failureStatus);
         }
