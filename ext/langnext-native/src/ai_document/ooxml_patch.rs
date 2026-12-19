@@ -1625,6 +1625,7 @@ fn slice_from_info(info: &OfficeNodeInfo, block_index: u32, has_more: bool) -> A
         line_end: block_index,
         has_more,
         next_line: has_more.then_some(block_index + 1),
+        next_line_offset: None,
         part: Some(info.part.clone()),
         kind: Some(info.kind.clone()),
         cell: info.cell.clone(),

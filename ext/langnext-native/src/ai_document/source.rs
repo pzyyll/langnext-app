@@ -151,39 +151,75 @@ impl TextSource {
                 slices: Vec::new(),
             };
         }
+        let first = &self.lines[(requested.start - 1) as usize];
+        let line_length = first.end - first.start;
+        let line_offset = request.line_offset.unwrap_or(0) as usize;
+        if line_offset > line_length
+            || (line_offset == line_length && line_length > 0)
+            || !self.text.is_char_boundary(first.start + line_offset)
+        {
+            return AiExtractResult {
+                status: AiExtractStatus::InvalidRange,
+                slices: Vec::new(),
+            };
+        }
+        let slice_start = first.start + line_offset;
         let mut end = requested_end.min(requested.start.saturating_add(MAX_EXTRACT_LINES - 1));
-        while end > requested.start && self.slice_byte_len(requested.start, end) > MAX_EXTRACT_BYTES
+        while end > requested.start
+            && self.slice_byte_len(requested.start, end, line_offset) > MAX_EXTRACT_BYTES
         {
             end -= 1;
         }
-        let first = &self.lines[(requested.start - 1) as usize];
         let last = &self.lines[(end - 1) as usize];
-        let full_end = last.end;
-        let truncated = first.start..full_end;
-        let full_len = truncated.end - truncated.start;
-        let text = if full_len > MAX_EXTRACT_BYTES {
-            let mut cut = first.start + MAX_EXTRACT_BYTES;
-            while cut > first.start && !self.text.is_char_boundary(cut) {
+        let full_len = last.end - slice_start;
+        let (text, has_more, next_line, next_line_offset) = if full_len > MAX_EXTRACT_BYTES {
+            debug_assert_eq!(end, requested.start);
+            let mut cut = slice_start + MAX_EXTRACT_BYTES;
+            while cut > slice_start && !self.text.is_char_boundary(cut) {
                 cut -= 1;
             }
-            self.text[first.start..cut].to_owned()
+            (
+                self.text[slice_start..cut].to_owned(),
+                true,
+                Some(requested.start),
+                Some((cut - first.start) as u32),
+            )
+        } else if end < line_count {
+            (
+                self.text[slice_start..last.end].to_owned(),
+                true,
+                Some(end + 1),
+                Some(0),
+            )
         } else {
-            self.text[first.start..last.end].to_owned()
+            (
+                self.text[slice_start..last.end].to_owned(),
+                false,
+                None,
+                None,
+            )
         };
-        let truncated_in_line = full_len > MAX_EXTRACT_BYTES;
-        let has_more = end < line_count || truncated_in_line;
         let node_prefix = if self.format == AiDocumentFormat::Markdown {
             "md"
         } else {
             "txt"
         };
+        let node_id = if line_offset == 0 {
+            format!("{}:line:{}-{}", node_prefix, requested.start, end)
+        } else {
+            format!(
+                "{}:line:{}-{}@{}",
+                node_prefix, requested.start, end, line_offset
+            )
+        };
         let slices = vec![AiExtractSlice {
-            node_id: format!("{}:line:{}-{}", node_prefix, requested.start, end),
+            node_id,
             text,
             line_start: requested.start,
             line_end: end,
             has_more,
-            next_line: if has_more { Some(end + 1) } else { None },
+            next_line,
+            next_line_offset,
             part: None,
             kind: None,
             cell: None,
@@ -203,10 +239,10 @@ impl TextSource {
         }
     }
 
-    fn slice_byte_len(&self, start: u32, end: u32) -> usize {
+    fn slice_byte_len(&self, start: u32, end: u32, line_offset: usize) -> usize {
         let first = &self.lines[(start - 1) as usize];
         let last = &self.lines[(end - 1) as usize];
-        last.end - first.start
+        last.end - (first.start + line_offset)
     }
 
     fn inspect(&self, format: AiDocumentFormat, request: &AiInspectRequest) -> AiInspectResult {

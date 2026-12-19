@@ -13,6 +13,7 @@ fn txt_extract_returns_a_bounded_line_slice_with_a_stable_node_id() {
 
     let request = AiExtractRequest {
         line_range: Some(AiLineRange { start: 1, end: 1 }),
+        line_offset: None,
         part: None,
         block_range: None,
         sheet_range: None,
@@ -45,6 +46,7 @@ fn released_source_handle_is_rejected_without_text() {
         handle,
         AiExtractRequest {
             line_range: Some(AiLineRange { start: 1, end: 1 }),
+            line_offset: None,
             part: None,
             block_range: None,
             sheet_range: None,
@@ -53,6 +55,112 @@ fn released_source_handle_is_rejected_without_text() {
     assert_eq!(result.status, AiExtractStatus::Stale);
     assert!(result.slices.is_empty());
 
+    AiDocumentNative::release_source(handle);
+}
+
+#[test]
+fn txt_extract_continues_long_lines_with_byte_offsets() {
+    let prefix = "a".repeat(65535);
+    let suffix = "界UNIQUE-SUFFIX-7f3c";
+    let second_line = "SECOND-LINE-9b2d";
+    let input = format!("{prefix}{suffix}\n{second_line}");
+    let opened = AiDocumentNative::open_source("long.txt".to_owned(), input.as_bytes().to_vec());
+    assert_eq!(opened.status, AiSourceOpenStatus::Ready);
+    let handle = opened.doc_handle.expect("docHandle");
+    let extract = |line_range: Option<AiLineRange>, line_offset: Option<u32>| {
+        AiDocumentNative::extract(
+            handle,
+            AiExtractRequest {
+                line_range,
+                line_offset,
+                part: None,
+                block_range: None,
+                sheet_range: None,
+            },
+        )
+    };
+
+    // The 3-byte character starts at byte 65535 and crosses the 64 KiB cap.
+    let first = extract(None, None);
+    assert_eq!(first.status, AiExtractStatus::Ok);
+    assert_eq!(first.slices.len(), 1);
+    let first_slice = &first.slices[0];
+    assert_eq!(first_slice.text.len(), 65535);
+    assert_eq!(first_slice.text, prefix);
+    assert!(first_slice.text.len() <= 64 * 1024);
+    assert_eq!(first_slice.line_start, 1);
+    assert_eq!(first_slice.line_end, 1);
+    assert!(first_slice.has_more);
+    assert_eq!(first_slice.next_line, Some(1));
+    assert_eq!(first_slice.next_line_offset, Some(65535));
+    let first_id = first_slice.node_id.clone();
+    assert_eq!(extract(None, None).slices[0].node_id, first_id);
+
+    // Continue at the returned zero-based UTF-8 byte offset on the same line.
+    let second = extract(Some(AiLineRange { start: 1, end: 1 }), Some(65535));
+    assert_eq!(second.status, AiExtractStatus::Ok);
+    let second_slice = &second.slices[0];
+    assert_eq!(second_slice.text, suffix);
+    assert_eq!(second_slice.line_start, 1);
+    assert_eq!(second_slice.line_end, 1);
+    assert!(second_slice.text.len() <= 64 * 1024);
+    assert!(second_slice.has_more);
+    assert_eq!(second_slice.next_line, Some(2));
+    assert_eq!(second_slice.next_line_offset, Some(0));
+    assert_ne!(second_slice.node_id, first_id);
+    let second_id = second_slice.node_id.clone();
+    assert_eq!(
+        extract(Some(AiLineRange { start: 1, end: 1 }), Some(65535)).slices[0].node_id,
+        second_id
+    );
+
+    let third = extract(Some(AiLineRange { start: 2, end: 2 }), None);
+    assert_eq!(third.status, AiExtractStatus::Ok);
+    let third_slice = &third.slices[0];
+    assert_eq!(third_slice.text, second_line);
+    assert_eq!(third_slice.line_start, 2);
+    assert_eq!(third_slice.line_end, 2);
+    assert!(!third_slice.has_more);
+    assert_eq!(third_slice.next_line, None);
+    assert_eq!(third_slice.next_line_offset, None);
+    assert_ne!(third_slice.node_id, first_id);
+    assert_ne!(third_slice.node_id, second_id);
+
+    // Follow the continuations once each: the original text has no gap or duplicate.
+    let reconstructed = format!(
+        "{}{}\n{}",
+        first_slice.text, second_slice.text, third_slice.text
+    );
+    assert_eq!(reconstructed, input);
+    assert_eq!(reconstructed.matches(suffix).count(), 1);
+    assert_eq!(reconstructed.matches(second_line).count(), 1);
+    AiDocumentNative::release_source(handle);
+}
+
+#[test]
+fn txt_extract_rejects_line_offsets_inside_multibyte_characters() {
+    let input = format!(
+        "{}界UNIQUE-SUFFIX-7f3c\nSECOND-LINE-9b2d",
+        "a".repeat(65535)
+    );
+    let opened = AiDocumentNative::open_source("long.txt".to_owned(), input.as_bytes().to_vec());
+    let handle = opened.doc_handle.expect("docHandle");
+    let request = |line_offset: u32| AiExtractRequest {
+        line_range: Some(AiLineRange { start: 1, end: 1 }),
+        line_offset: Some(line_offset),
+        part: None,
+        block_range: None,
+        sheet_range: None,
+    };
+    for invalid in [65536, 65537, 65556, 65557] {
+        let result = AiDocumentNative::extract(handle, request(invalid));
+        assert_eq!(
+            result.status,
+            AiExtractStatus::InvalidRange,
+            "offset {invalid}"
+        );
+        assert!(result.slices.is_empty(), "offset {invalid}");
+    }
     AiDocumentNative::release_source(handle);
 }
 
@@ -73,6 +181,7 @@ fn node_id(slices: &[langnext_native::ai_document::AiExtractSlice], text: &str) 
 fn request(part: Option<&str>, block: Option<(u32, u32)>, sheet: Option<&str>) -> AiExtractRequest {
     AiExtractRequest {
         line_range: None,
+        line_offset: None,
         part: part.map(str::to_owned),
         block_range: block.map(|(start, end)| AiLineRange { start, end }),
         sheet_range: sheet.map(str::to_owned),

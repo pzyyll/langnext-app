@@ -145,6 +145,7 @@ impl PdfDocument {
                 line_end: node.page,
                 has_more: end < total,
                 next_line: (end < total).then_some(end as u32 + 1),
+                next_line_offset: None,
                 part: Some(format!("page:{}", node.page)),
                 kind: Some(node.kind.clone()),
                 cell: None,

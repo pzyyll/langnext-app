@@ -59,6 +59,8 @@ pub struct AiLineRange {
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct AiExtractRequest {
     pub line_range: Option<AiLineRange>,
+    /// Zero-based UTF-8 byte offset within the first requested line.
+    pub line_offset: Option<u32>,
     pub part: Option<String>,
     pub block_range: Option<AiLineRange>,
     pub sheet_range: Option<String>,
@@ -81,6 +83,8 @@ pub struct AiExtractSlice {
     pub line_end: u32,
     pub has_more: bool,
     pub next_line: Option<u32>,
+    /// Zero-based UTF-8 byte offset within next_line when it is returned.
+    pub next_line_offset: Option<u32>,
     pub part: Option<String>,
     pub kind: Option<String>,
     pub cell: Option<String>,
