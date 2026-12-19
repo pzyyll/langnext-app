@@ -11,6 +11,26 @@ Date: 2026-12-19. Scope: plan `docs/plans/2026-12-18-ai-pdf-translation-plan.md`
 - Known system CJK font: Microsoft YaHei (`C:\Windows\Fonts\msyh.ttc`) is installed. The Typst and overlay tests use this system font.
 - Release builds do not include the debug test-root hook in `pdfium_runtime.rs`. Normal runtime lookup stays under the application data directory.
 
+Reproducible staging step for this prerequisite (run explicitly outside the normal offline suite from the repository root on Windows x64; adjust the archive path if it is already in the verified cache):
+
+```powershell
+$archive = Join-Path $env:TEMP "pdfium-win-x64.tgz"
+Invoke-WebRequest -Uri "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8206/pdfium-win-x64.tgz" -OutFile $archive
+if ((Get-Item $archive).Length -ne 4136978) { throw "archive size mismatch" }
+$archiveHash = (Get-FileHash $archive -Algorithm SHA256).Hash
+if ($archiveHash.ToLower() -ne "6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489") { throw "archive digest mismatch" }
+tar -xzf $archive -C $env:TEMP bin/pdfium.dll
+$destination = "target/agent-test-data/pdfium-job-data/runtime/pdfium/chromium-8206"
+New-Item -ItemType Directory -Force $destination | Out-Null
+$library = Join-Path $destination "pdfium.dll"
+Copy-Item (Join-Path $env:TEMP "bin/pdfium.dll") $library -Force
+if ((Get-Item $library).Length -ne 8073216) { throw "library size mismatch" }
+$libraryHash = (Get-FileHash $library -Algorithm SHA256).Hash
+if ($libraryHash.ToLower() -ne "6cf559f7cfc9b780802a2416494b3b3043f67be8e09b08037a3b35e6a7002f8b") { throw "library digest mismatch" }
+```
+
+If this prerequisite is absent (including a clean checkout or a non-Windows host), the two PDF job tests are registered with `test.skip` and report skipped/blocked; the rest of the suite stays offline and does not fail. When the prerequisite is present on this host, both tests run against the real library and are not skipped.
+
 The PDF job tests use the real `AiDocumentNative`, real `PdfiumRuntimeNative` verification, the real PDFium worker and real SQLite storage. They inject only provider HTTP responses through `fetchImpl`.
 
 ## T54 and T55 PDF image boundary evidence
@@ -56,6 +76,11 @@ The plan matrix requires the real file picker and system document viewer with an
 | T56–T62 | Green | native Typst compile/host-denial/assembly tests; job Typst diagnostic/finalize, mixed assembly and OCR-unavailable tests |
 | T63–T74 | Green | `session.test.ts` AI route/gate/auto-target/stale-progress tests; `page.test.tsx` AI route/vision error/PDFium download cancel/retry/progress/cancel tests |
 | T75–T76 | Automated Green; desktop manual **blocked** | Native `document_files` XLSX save filter and `app_paths` openable extension tests pass; `mise run dev` desktop Save As dialog and registered spreadsheet viewer reopen were not executed because no interactive desktop session is available |
+
+## Test harness note (intentional out-of-plan change)
+
+`.mise/tasks/test` intentionally invokes the full headless suite with bounded file parallelism:
+`nsh test . --jobs "${LANGNEXT_TEST_JOBS:-2}"`. This is an out-of-plan test-harness stabilization change, not a plan feature task. It is kept because unlimited parallel test-file execution makes existing UI/configuration startup tests collide or time out on shared headless data (`review_required` journal state and blank startup frames); `mise run verify` and `mise run test` therefore run with this bound. `LANGNEXT_TEST_JOBS` overrides the bound when needed. Targeted commands such as `mise run test -- tests/features/document-translation/agent/ai-job.test.ts` still run one file directly. This change was not reverted.
 
 ## Final validation and remaining blockers
 

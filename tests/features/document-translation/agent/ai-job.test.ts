@@ -38,11 +38,24 @@ const VISION_MODEL_FACTS: NonNullable<AiDocumentJobPorts["model"]["modelFacts"]>
 };
 
 /**
- * The verified PDFium runtime is staged offline under the isolated data root
- * (target/agent-test-data/pdfium-job-data/runtime/pdfium/chromium-8206/pdfium.dll),
- * matching the pinned release digest used by `PdfiumRuntimeNative`.
+ * The verified PDFium runtime must be staged explicitly before these tests:
+ * target/agent-test-data/pdfium-job-data/runtime/pdfium/chromium-8206/pdfium.dll
+ * (pinned chromium/8206 release, SHA-256 6cf559f7...; see the acceptance report).
+ * Without that prerequisite the two PDF job tests report skipped/blocked instead of failing,
+ * and the normal suite stays offline.
  */
 const PDFIUM_TEST_DATA_ROOT = "target/agent-test-data/pdfium-job-data";
+
+function pdfiumJobRuntimeReady(): boolean {
+  try {
+    PdfiumRuntimeNative.setTestDataRoot(PDFIUM_TEST_DATA_ROOT);
+    return PdfiumRuntimeNative.modelReady();
+  } catch {
+    return false;
+  }
+}
+
+const pdfiumJobTest = pdfiumJobRuntimeReady() ? test : test.skip;
 
 function toolImagePngs(body: string): Uint8Array[] {
   const parsed = JSON.parse(body) as {
@@ -1230,143 +1243,148 @@ test("ai document job: rejects a foreign draft and exposes no PDF tools on Offic
   }
 });
 
-test("ai document job: previews PDFs with scoped tools and finalizes the corrected overlay draft", async () => {
-  PdfiumRuntimeNative.setTestDataRoot(PDFIUM_TEST_DATA_ROOT);
-  expect(PdfiumRuntimeNative.modelReady()).toBe(true);
-  const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
-  let firstDraft = "";
-  let correctedDraftId = "";
-  const boundary = scriptedFetchSteps([
-    () => toolRound([{ id: "call-pdf-inspect", name: "doc_inspect", args: {} }]),
-    (requests) => {
-      const tools =
-        (
-          JSON.parse(requests[0]!.body!) as {
-            tools?: Array<{ function: { name: string } }>;
-          }
-        ).tools?.map((tool) => tool.function.name) ?? [];
-      expect(tools).toContain("pdf_render");
-      expect(tools).toContain("pdf_overlay_page");
-      expect(tools).toContain("doc_extract_image");
-      expect(tools).not.toContain("doc_apply_edits");
-      expect(tools).toContain("pdf_compile_typst");
-      const inspect = lastToolJson(requests[1]);
-      expect((inspect.pages as Array<{ index: number }>).map((page) => page.index)).toEqual([1, 2]);
-      return toolRound([{ id: "call-pdf-page", name: "doc_extract", args: { part: "page:1" } }]);
-    },
-    (requests) => {
-      const page = lastToolJson(requests[2]) as {
-        slices?: Array<{ text: string; bbox?: number[] }>;
-      };
-      expect(page.slices?.[0]).toMatchObject({ text: "Q3 Report" });
-      expect(page.slices?.[0]?.bbox?.length).toBe(4);
-      return toolRound([
-        {
-          id: "call-first-overlay",
-          name: "pdf_overlay_page",
-          args: {
-            page: 1,
-            mode: "replace",
-            redactions: [{ x: 60, y: 680, width: 220, height: 44, color: "#ffffff" }],
-            placements: [
-              {
-                text: "季度报告",
-                x: 80,
-                y: 600,
-                width: 200,
-                height: 36,
-                fontSize: 24,
-                color: "#000000",
-                minSize: 8,
-              },
-            ],
+pdfiumJobTest(
+  "ai document job: previews PDFs with scoped tools and finalizes the corrected overlay draft",
+  async () => {
+    PdfiumRuntimeNative.setTestDataRoot(PDFIUM_TEST_DATA_ROOT);
+    expect(PdfiumRuntimeNative.modelReady()).toBe(true);
+    const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
+    let firstDraft = "";
+    let correctedDraftId = "";
+    const boundary = scriptedFetchSteps([
+      () => toolRound([{ id: "call-pdf-inspect", name: "doc_inspect", args: {} }]),
+      (requests) => {
+        const tools =
+          (
+            JSON.parse(requests[0]!.body!) as {
+              tools?: Array<{ function: { name: string } }>;
+            }
+          ).tools?.map((tool) => tool.function.name) ?? [];
+        expect(tools).toContain("pdf_render");
+        expect(tools).toContain("pdf_overlay_page");
+        expect(tools).toContain("doc_extract_image");
+        expect(tools).not.toContain("doc_apply_edits");
+        expect(tools).toContain("pdf_compile_typst");
+        const inspect = lastToolJson(requests[1]);
+        expect((inspect.pages as Array<{ index: number }>).map((page) => page.index)).toEqual([
+          1, 2,
+        ]);
+        return toolRound([{ id: "call-pdf-page", name: "doc_extract", args: { part: "page:1" } }]);
+      },
+      (requests) => {
+        const page = lastToolJson(requests[2]) as {
+          slices?: Array<{ text: string; bbox?: number[] }>;
+        };
+        expect(page.slices?.[0]).toMatchObject({ text: "Q3 Report" });
+        expect(page.slices?.[0]?.bbox?.length).toBe(4);
+        return toolRound([
+          {
+            id: "call-first-overlay",
+            name: "pdf_overlay_page",
+            args: {
+              page: 1,
+              mode: "replace",
+              redactions: [{ x: 60, y: 680, width: 220, height: 44, color: "#ffffff" }],
+              placements: [
+                {
+                  text: "季度报告",
+                  x: 80,
+                  y: 600,
+                  width: 200,
+                  height: 36,
+                  fontSize: 24,
+                  color: "#000000",
+                  minSize: 8,
+                },
+              ],
+            },
           },
-        },
-      ]);
-    },
-    (requests) => {
-      const first = lastToolJson(requests[3]);
-      expect(first.ok).toBe(true);
-      expect(first.appliedRedactions).toBe(1);
-      expect(first.placedTexts).toBe(1);
-      firstDraft = String(first.draftId);
-      expect(firstDraft.length).toBeGreaterThan(0);
-      return toolRound([
-        {
-          id: "call-corrected-overlay",
-          name: "pdf_overlay_page",
-          args: {
-            page: 1,
-            mode: "replace",
-            redactions: [{ x: 60, y: 680, width: 220, height: 44, color: "#ffffff" }],
-            placements: [
-              {
-                text: "季度报告",
-                x: 60,
-                y: 690,
-                width: 200,
-                height: 36,
-                fontSize: 24,
-                color: "#000000",
-                minSize: 8,
-              },
-            ],
+        ]);
+      },
+      (requests) => {
+        const first = lastToolJson(requests[3]);
+        expect(first.ok).toBe(true);
+        expect(first.appliedRedactions).toBe(1);
+        expect(first.placedTexts).toBe(1);
+        firstDraft = String(first.draftId);
+        expect(firstDraft.length).toBeGreaterThan(0);
+        return toolRound([
+          {
+            id: "call-corrected-overlay",
+            name: "pdf_overlay_page",
+            args: {
+              page: 1,
+              mode: "replace",
+              redactions: [{ x: 60, y: 680, width: 220, height: 44, color: "#ffffff" }],
+              placements: [
+                {
+                  text: "季度报告",
+                  x: 60,
+                  y: 690,
+                  width: 200,
+                  height: 36,
+                  fontSize: 24,
+                  color: "#000000",
+                  minSize: 8,
+                },
+              ],
+            },
           },
-        },
-      ]);
-    },
-    (requests) => {
-      const corrected = lastToolJson(requests[4]);
-      expect(corrected.ok).toBe(true);
-      correctedDraftId = String(corrected.draftId);
-      expect(correctedDraftId).not.toBe(firstDraft);
-      return toolRound([
-        {
-          id: "call-render-draft",
-          name: "pdf_render",
-          args: { source: "draft", draftId: correctedDraftId, page: 1, dpi: 72 },
-        },
-      ]);
-    },
-    (requests) => {
-      const draftPngs = toolImagePngs(requests.at(-1)?.body ?? "");
-      expect(draftPngs).toHaveLength(1);
-      expect(pngDimensions(draftPngs[0]!)).toEqual({ width: 612, height: 792 });
-      return toolRound([
-        {
-          id: "call-pdf-finalize",
-          name: "doc_finalize",
-          args: { source: { kind: "draft", draftId: correctedDraftId } },
-        },
-      ]);
-    },
-    answerRound("done"),
-  ]);
-  const result = await officeJob(
-    boundary.fetchImpl,
-    "Q3_Report.pdf",
-    pdf,
-    {},
-    {
-      modelFacts: VISION_MODEL_FACTS,
-    },
-  ).start();
-  expect(result.ok).toBe(true);
-  if (!result.ok) return;
-  expect(result.format).toBe("pdf");
-  const validated = await AiDocumentNative.validateOutput("pdf", result.bytes);
-  expect(validated.ok).toBe(true);
-  const reopened = await AiDocumentNative.openSource("Q3_Report.pdf", result.bytes);
-  expect(reopened.status).toBe("ready");
-  const handle = reopened.docHandle!;
-  try {
-    const inspect = await AiDocumentNative.inspect(handle, {});
-    expect(inspect.pages).toHaveLength(1);
-    expect(inspect.pages[0]).toMatchObject({ width: 612, height: 792 });
-  } finally {
-    AiDocumentNative.releaseSource(handle);
-  }
-});
+        ]);
+      },
+      (requests) => {
+        const corrected = lastToolJson(requests[4]);
+        expect(corrected.ok).toBe(true);
+        correctedDraftId = String(corrected.draftId);
+        expect(correctedDraftId).not.toBe(firstDraft);
+        return toolRound([
+          {
+            id: "call-render-draft",
+            name: "pdf_render",
+            args: { source: "draft", draftId: correctedDraftId, page: 1, dpi: 72 },
+          },
+        ]);
+      },
+      (requests) => {
+        const draftPngs = toolImagePngs(requests.at(-1)?.body ?? "");
+        expect(draftPngs).toHaveLength(1);
+        expect(pngDimensions(draftPngs[0]!)).toEqual({ width: 612, height: 792 });
+        return toolRound([
+          {
+            id: "call-pdf-finalize",
+            name: "doc_finalize",
+            args: { source: { kind: "draft", draftId: correctedDraftId } },
+          },
+        ]);
+      },
+      answerRound("done"),
+    ]);
+    const result = await officeJob(
+      boundary.fetchImpl,
+      "Q3_Report.pdf",
+      pdf,
+      {},
+      {
+        modelFacts: VISION_MODEL_FACTS,
+      },
+    ).start();
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.format).toBe("pdf");
+    const validated = await AiDocumentNative.validateOutput("pdf", result.bytes);
+    expect(validated.ok).toBe(true);
+    const reopened = await AiDocumentNative.openSource("Q3_Report.pdf", result.bytes);
+    expect(reopened.status).toBe("ready");
+    const handle = reopened.docHandle!;
+    try {
+      const inspect = await AiDocumentNative.inspect(handle, {});
+      expect(inspect.pages).toHaveLength(1);
+      expect(inspect.pages[0]).toMatchObject({ width: 612, height: 792 });
+    } finally {
+      AiDocumentNative.releaseSource(handle);
+    }
+  },
+);
 
 test("ai document job: reports Typst diagnostics, edits the source and finalizes a compiled PDF draft", async () => {
   const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
@@ -1574,82 +1592,85 @@ test("ai document job: optional OCR reports unavailability without downloading a
   expect(boundary.requests).toHaveLength(2);
 });
 
-test("ai document job: pdf_render returns image content to the provider and pdf_crop stores an asset", async () => {
-  PdfiumRuntimeNative.setTestDataRoot(PDFIUM_TEST_DATA_ROOT);
-  expect(PdfiumRuntimeNative.modelReady()).toBe(true);
-  const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
-  let renderInputBody = "";
-  let cropResult: unknown = null;
-  let pageTwoBody = "";
-  const boundary = scriptedFetchSteps([
-    () =>
-      toolRound([
-        {
-          id: "call-render-input",
-          name: "pdf_render",
-          args: {
-            source: "input",
-            page: 1,
-            cropBbox: { x: 390, y: 490, width: 120, height: 70 },
-            dpi: 72,
+pdfiumJobTest(
+  "ai document job: pdf_render returns image content to the provider and pdf_crop stores an asset",
+  async () => {
+    PdfiumRuntimeNative.setTestDataRoot(PDFIUM_TEST_DATA_ROOT);
+    expect(PdfiumRuntimeNative.modelReady()).toBe(true);
+    const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
+    let renderInputBody = "";
+    let cropResult: unknown = null;
+    let pageTwoBody = "";
+    const boundary = scriptedFetchSteps([
+      () =>
+        toolRound([
+          {
+            id: "call-render-input",
+            name: "pdf_render",
+            args: {
+              source: "input",
+              page: 1,
+              cropBbox: { x: 390, y: 490, width: 120, height: 70 },
+              dpi: 72,
+            },
           },
-        },
-      ]),
-    (requests) => {
-      renderInputBody = requests.at(-1)?.body ?? "";
-      return toolRound([
-        {
-          id: "call-pdf-crop",
-          name: "doc_extract_image",
-          args: {
-            source: "pdf_crop",
-            page: 1,
-            cropBbox: { x: 390, y: 490, width: 120, height: 70 },
-            dpi: 72,
+        ]),
+      (requests) => {
+        renderInputBody = requests.at(-1)?.body ?? "";
+        return toolRound([
+          {
+            id: "call-pdf-crop",
+            name: "doc_extract_image",
+            args: {
+              source: "pdf_crop",
+              page: 1,
+              cropBbox: { x: 390, y: 490, width: 120, height: 70 },
+              dpi: 72,
+            },
           },
-        },
-      ]);
-    },
-    (requests) => {
-      cropResult = toolContentsFor(requests.at(-1)).at(-1);
-      return toolRound([
-        {
-          id: "call-render-page-two",
-          name: "pdf_render",
-          args: { source: "input", page: 2, dpi: 72 },
-        },
-      ]);
-    },
-    (requests) => {
-      pageTwoBody = requests.at(-1)?.body ?? "";
-      return answerRound("done");
-    },
-  ]);
-  const result = await officeJob(
-    boundary.fetchImpl,
-    "Q3_Report.pdf",
-    pdf,
-    {},
-    {
-      modelFacts: VISION_MODEL_FACTS,
-    },
-  ).start();
-  expect(result.ok).toBe(false);
-  if (result.ok) return;
-  expect(result.code).toBe("empty-response");
+        ]);
+      },
+      (requests) => {
+        cropResult = toolContentsFor(requests.at(-1)).at(-1);
+        return toolRound([
+          {
+            id: "call-render-page-two",
+            name: "pdf_render",
+            args: { source: "input", page: 2, dpi: 72 },
+          },
+        ]);
+      },
+      (requests) => {
+        pageTwoBody = requests.at(-1)?.body ?? "";
+        return answerRound("done");
+      },
+    ]);
+    const result = await officeJob(
+      boundary.fetchImpl,
+      "Q3_Report.pdf",
+      pdf,
+      {},
+      {
+        modelFacts: VISION_MODEL_FACTS,
+      },
+    ).start();
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe("empty-response");
 
-  expect(renderInputBody).toContain("image_url");
-  const inputPngs = toolImagePngs(renderInputBody);
-  expect(inputPngs).toHaveLength(1);
-  expect(pngDimensions(inputPngs[0]!)).toEqual({ width: 120, height: 70 });
+    expect(renderInputBody).toContain("image_url");
+    const inputPngs = toolImagePngs(renderInputBody);
+    expect(inputPngs).toHaveLength(1);
+    expect(pngDimensions(inputPngs[0]!)).toEqual({ width: 120, height: 70 });
 
-  expect(String(cropResult)).toContain("assetId");
-  expect(String(cropResult)).toContain('"width":120');
-  expect(String(cropResult)).toContain('"height":70');
+    expect(String(cropResult)).toContain("assetId");
+    expect(String(cropResult)).toContain('"width":120');
+    expect(String(cropResult)).toContain('"height":70');
 
-  const pageTwoPngs = toolImagePngs(pageTwoBody);
-  expect(pageTwoPngs.map(pngDimensions)).toEqual([
-    { width: 120, height: 70 },
-    { width: 612, height: 792 },
-  ]);
-});
+    const pageTwoPngs = toolImagePngs(pageTwoBody);
+    expect(pageTwoPngs.map(pngDimensions)).toEqual([
+      { width: 120, height: 70 },
+      { width: 612, height: 792 },
+    ]);
+  },
+);
