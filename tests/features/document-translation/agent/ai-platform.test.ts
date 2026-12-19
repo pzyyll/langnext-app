@@ -18,7 +18,13 @@ import {
   type PlatformDocumentSessionOptions,
 } from "../../../../src/features/document-translation/platform";
 import type { DocumentSessionFile } from "../../../../src/features/document-translation/session";
-import { scriptedFetch, scriptedFetchSteps, toolRound, answerRound } from "./__tests__/ai-job-harness";
+import {
+  answerRound,
+  scriptedFetch,
+  scriptedFetchSteps,
+  toolContentsFor,
+  toolRound,
+} from "./__tests__/ai-job-harness";
 
 initializeAiModules();
 
@@ -173,7 +179,7 @@ test("ai platform: resumes a committed section after reopening the production se
       join(directory, "document-translation", "agent.sqlite3"),
     );
 });
-+test("ai platform: reopens completed bytes without sending and saves only on request", async () => {
+test("ai platform: reopens completed bytes without sending and saves only on request", async () => {
   const directory = await tempDirectory();
   await seedPlatform();
   const source = "Sun\nMoon\n";
@@ -223,4 +229,73 @@ test("ai platform: resumes a committed section after reopening the production se
     phase: "saved",
     savedPath: "C:\\Out\\sun.zh.txt",
   });
+});
+
+test("ai platform: isolates a changed target from the prior conversation and workspace", async () => {
+  const directory = await tempDirectory();
+  await seedPlatform();
+  const source = "Sun\nMoon\n";
+  const firstBoundary = scriptedFetch([
+    toolRound([
+      { id: "g1", name: "workspace_file", args: { path: "glossary.json", content: '{"Sun":"太阳"}' } },
+    ]),
+    toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
+    toolRound([
+      {
+        id: "f1",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  const first = platformSession(directory, firstBoundary.fetchImpl);
+  configure(first.session);
+  first.session.select(textFile("sun.txt", source));
+  await first.session.start();
+  expect(first.session.view().phase).toBe("ready");
+
+  const separatedBoundary = scriptedFetch([
+    toolRound([{ id: "l1", name: "workspace_list", args: {} }]),
+    toolRound([{ id: "w2", name: "workspace_file", args: { path: "out.txt", content: "太陽" } }]),
+    toolRound([
+      {
+        id: "f2",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  const saved: Uint8Array[] = [];
+  const changed = platformSession(directory, separatedBoundary.fetchImpl, {
+    save: async (input) => {
+      saved.push(new Uint8Array(input.bytes));
+      return { ok: true, path: "C:\\Out\\sun.ja.txt" };
+    },
+  });
+  configure(changed.session);
+  changed.session.setTarget("ja");
+  changed.session.select(textFile("sun.txt", source));
+  expect(changed.session.view()).toMatchObject({ targetLanguage: "ja", route: "ai" });
+  await changed.session.start();
+  expect(changed.session.view()).toMatchObject({ phase: "ready", failure: null });
+  expect(separatedBoundary.requests[0]?.body).not.toContain("glossary.json");
+  expect(separatedBoundary.requests[0]?.body).not.toContain("太阳");
+  const listed = JSON.parse(toolContentsFor(separatedBoundary.requests[1]).at(-1) ?? "{}") as {
+    files?: unknown[];
+  };
+  expect(listed.files).toEqual([]);
+  await changed.session.save();
+  expect(new TextDecoder().decode(saved[0])).toBe("太陽");
+
+  await Storage.setItem(credentialStorageKey("ai-platform-channel"), "sk-replaced-private");
+  await loadModelsState();
+  const credentialBoundary = scriptedFetch([answerRound("must not be sent")]);
+  const sameTask = platformSession(directory, credentialBoundary.fetchImpl);
+  configure(sameTask.session);
+  sameTask.session.select(textFile("sun.txt", source));
+  await sameTask.session.start();
+  expect(credentialBoundary.requests).toHaveLength(0);
+  expect(sameTask.session.view()).toMatchObject({ phase: "ready", failure: null });
 });
