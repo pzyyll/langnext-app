@@ -1248,7 +1248,6 @@ test("document page: warns about a text-only AI preset before Start and opens pr
   );
 });
 
-
 test("document page: allows switching a workbook to Local, names supported formats, and blocks Start", async () => {
   const app = await open(APP, {
     ...viewport,
@@ -1287,9 +1286,7 @@ test("document page: allows switching a workbook to Local, names supported forma
   expect(app.accessibility("role:option[Local parsing]")?.disabled).toBe(false);
   await app.press("role:option[Local parsing]");
   await app.waitFor("id:document-format-warning");
-  expect(app.texts()).toContain(
-    "Local parsing supports TXT, Markdown and DOCX documents.",
-  );
+  expect(app.texts()).toContain("Local parsing supports TXT, Markdown and DOCX documents.");
   expect(app.texts()).toContain("Budget_2026.xlsx");
   expect(app.enabled("id:document-start")).toBe(false);
   expect(app.requests().length).toBe(requestsBefore);

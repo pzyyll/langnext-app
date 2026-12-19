@@ -492,7 +492,8 @@ async function runJob(
         advance(publication) {
           let recoverable = false;
           for (const change of publication.changes) {
-            if (change.type !== "entry" || change.value.conversationId !== conversation.id) continue;
+            if (change.type !== "entry" || change.value.conversationId !== conversation.id)
+              continue;
             if (change.value.kind === ToolResultEntry.kind) {
               recoverable = true;
               break;
@@ -615,8 +616,12 @@ export function createAiDocumentAgentJob(ports: AiDocumentJobPorts): AiDocumentA
     },
     resume: async (options) => {
       try {
-        return await runJob(ports, controller.signal, "resume", options?.confirmUnknown === true, () =>
-          controller.abort(),
+        return await runJob(
+          ports,
+          controller.signal,
+          "resume",
+          options?.confirmUnknown === true,
+          () => controller.abort(),
         );
       } finally {
         release();

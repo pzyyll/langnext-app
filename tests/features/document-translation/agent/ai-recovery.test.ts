@@ -221,8 +221,7 @@ test("ai document job: resumes a committed draft and glossary with the same conv
     await removeDatabase(databasePath);
   }
 });
-+
-test("ai document job: waits for durable send intent before dispatching a provider request", async () => {
++test("ai document job: waits for durable send intent before dispatching a provider request", async () => {
   const databasePath = await tempDatabasePath();
   const setup = await openAgentStorage(databasePath);
   try {
@@ -244,7 +243,6 @@ test("ai document job: waits for durable send intent before dispatching a provid
     await removeDatabase(databasePath);
   }
 });
-
 
 test("ai document job: keeps tasks with different targets or models separate", async () => {
   const databasePath = await tempDatabasePath();

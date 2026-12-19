@@ -1742,7 +1742,9 @@ pdfiumJobTest(
     expect(source?.properties?.kind?.enum).toEqual(["draft"]);
     expect(source?.required).toContain("draftId");
     expect(source?.properties?.path).toBeUndefined();
-    const compile = body.tools?.find((tool) => tool.function.name === "pdf_compile_typst")?.function;
+    const compile = body.tools?.find(
+      (tool) => tool.function.name === "pdf_compile_typst",
+    )?.function;
     expect(compile?.description?.toLowerCase()).toContain("draft");
     expect(compile?.description?.toLowerCase()).toContain("typst");
     const overlay = body.tools?.find((tool) => tool.function.name === "pdf_overlay_page")?.function;
@@ -1753,7 +1755,10 @@ pdfiumJobTest(
 test("ai document job: restricts doc_finalize to the source kind each format can validate", async () => {
   const letter = await officeFixture("letter.docx");
   const boundary = scriptedFetchSteps([
-    () => toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "Translated" } }]),
+    () =>
+      toolRound([
+        { id: "w1", name: "workspace_file", args: { path: "out.txt", content: "Translated" } },
+      ]),
     () =>
       toolRound([
         {
@@ -1775,11 +1780,10 @@ test("ai document job: restricts doc_finalize to the source kind each format can
   expect(binaryError).toContain("draft");
   expect(binaryError).not.toContain("zip");
 
-  const binaryFinalize = parsedRequest(boundary.requests[0]?.body)
-    .tools?.find((tool) => tool.function.name === "doc_finalize")?.function;
-  expect(binaryFinalize?.parameters?.properties?.source?.properties?.kind?.enum).toEqual([
-    "draft",
-  ]);
+  const binaryFinalize = parsedRequest(boundary.requests[0]?.body).tools?.find(
+    (tool) => tool.function.name === "doc_finalize",
+  )?.function;
+  expect(binaryFinalize?.parameters?.properties?.source?.properties?.kind?.enum).toEqual(["draft"]);
 
   const { job, requests } = jobWith([
     toolRound([
@@ -1804,8 +1808,14 @@ test("ai document job: restricts doc_finalize to the source kind each format can
 
 test("ai document job: exposes the UTF-8 byte continuation offset for capped lines", async () => {
   const source = `${"a".repeat(65_535)}界之后\n下一行\n`;
-  let firstSlice: { text?: string; hasMore?: boolean; nextLine?: number; nextLineOffset?: number } = {};
-  let restSlice: { text?: string; hasMore?: boolean; nextLine?: number | null; nextLineOffset?: number | null } = {};
+  let firstSlice: { text?: string; hasMore?: boolean; nextLine?: number; nextLineOffset?: number } =
+    {};
+  let restSlice: {
+    text?: string;
+    hasMore?: boolean;
+    nextLine?: number | null;
+    nextLineOffset?: number | null;
+  } = {};
   let firstContents = "";
   let restContents = "";
   let schemaLineOffset: { type?: string; minimum?: number } | undefined;
@@ -1851,7 +1861,12 @@ test("ai document job: exposes the UTF-8 byte continuation offset for capped lin
       restContents = toolContentsFor(requests[2]).at(-1) ?? "";
       try {
         const parsed = JSON.parse(restContents) as {
-          slices?: Array<{ text: string; hasMore: boolean; nextLine?: number | null; nextLineOffset?: number | null }>;
+          slices?: Array<{
+            text: string;
+            hasMore: boolean;
+            nextLine?: number | null;
+            nextLineOffset?: number | null;
+          }>;
         };
         restSlice = parsed.slices?.[0] ?? {};
       } catch {

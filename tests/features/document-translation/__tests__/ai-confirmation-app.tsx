@@ -1,7 +1,10 @@
 import { mount, signal, Text, View } from "nsh";
 import { initializeAiModules } from "../../../../src/app/ai-setup";
 import { DocumentTranslationPage } from "../../../../src/features/document-translation/page";
-import { createDocumentSession, type AiDocumentJobControl } from "../../../../src/features/document-translation/session";
+import {
+  createDocumentSession,
+  type AiDocumentJobControl,
+} from "../../../../src/features/document-translation/session";
 import { loadModelsState } from "../../../../src/features/models/store";
 import { presetsStore } from "../../../../src/features/presets/store";
 import { loadLanguage } from "../../../../src/features/settings/language";

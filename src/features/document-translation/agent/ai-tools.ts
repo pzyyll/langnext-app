@@ -476,7 +476,10 @@ function createFinalizeTool(state: AiDocumentToolState) {
         summary?: unknown;
       };
       let bytes: Uint8Array;
-      if ((draftOnly && raw.source?.kind !== "draft") || (!draftOnly && raw.source?.kind !== "workspace_file")) {
+      if (
+        (draftOnly && raw.source?.kind !== "draft") ||
+        (!draftOnly && raw.source?.kind !== "workspace_file")
+      ) {
         return errorResult(correction);
       }
       if (raw.source?.kind === "workspace_file") {
@@ -548,7 +551,8 @@ function createApplyEditsTool(state: AiDocumentToolState) {
       properties: {
         baseDraftId: {
           type: "string",
-          description: "Earlier immutable draft ID to build on; omit to start from the input document.",
+          description:
+            "Earlier immutable draft ID to build on; omit to start from the input document.",
         },
         textEdits: {
           type: "array",

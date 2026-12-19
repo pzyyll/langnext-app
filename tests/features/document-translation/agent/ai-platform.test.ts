@@ -107,88 +107,83 @@ function textFile(name: string, text: string): DocumentSessionFile {
 test("ai platform: resumes a committed section after reopening the production session", async () => {
   const directory = await tempDirectory();
   await seedPlatform();
-    const source = "First section.\nSecond section.\n";
-    const firstBoundary = scriptedFetchSteps([
-      toolRound([
-        { id: "w1", name: "workspace_file", args: { path: "out.txt", content: "第一段" } },
-      ]),
-      toolRound([
-        {
-          id: "g1",
-          name: "workspace_file",
-          args: { path: "glossary.json", content: '{"First":"第一段"}' },
-        },
-      ]),
-      toolRound([
-        {
-          id: "p1",
-          name: "report_progress",
-          args: { stage: "translate", unit: "section", completed: 1, total: 2 },
-        },
-      ]),
-      answerRound("unused"),
-    ]);
-    let firstSession: ReturnType<typeof platformSession>["session"] | null = null;
-    let cancelled = false;
-    const first = platformSession(
-      directory,
-      firstBoundary.fetchImpl,
-      {},
-      () => {
-        const session = firstSession;
-        if (!session || cancelled) return;
-        if (session.view().aiProgress?.stage !== "translate") return;
-        cancelled = true;
-        session.cancelAi();
+  const source = "First section.\nSecond section.\n";
+  const firstBoundary = scriptedFetchSteps([
+    toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "第一段" } }]),
+    toolRound([
+      {
+        id: "g1",
+        name: "workspace_file",
+        args: { path: "glossary.json", content: '{"First":"第一段"}' },
       },
-    );
-    firstSession = first.session;
-    configure(first.session);
-    first.session.select(textFile("sections.txt", source));
-    await first.session.start();
-    expect(cancelled).toBe(true);
-    expect(first.session.view()).toMatchObject({ phase: "selected", route: "ai" });
+    ]),
+    toolRound([
+      {
+        id: "p1",
+        name: "report_progress",
+        args: { stage: "translate", unit: "section", completed: 1, total: 2 },
+      },
+    ]),
+    answerRound("unused"),
+  ]);
+  let firstSession: ReturnType<typeof platformSession>["session"] | null = null;
+  let cancelled = false;
+  const first = platformSession(directory, firstBoundary.fetchImpl, {}, () => {
+    const session = firstSession;
+    if (!session || cancelled) return;
+    if (session.view().aiProgress?.stage !== "translate") return;
+    cancelled = true;
+    session.cancelAi();
+  });
+  firstSession = first.session;
+  configure(first.session);
+  first.session.select(textFile("sections.txt", source));
+  await first.session.start();
+  expect(cancelled).toBe(true);
+  expect(first.session.view()).toMatchObject({ phase: "selected", route: "ai" });
 
-    const resumedBoundary = scriptedFetch([
-      toolRound([{ id: "r1", name: "workspace_file", args: { path: "out.txt" } }]),
-      toolRound([
-        {
-          id: "w2",
-          name: "workspace_file",
-          args: { path: "out.txt", content: "第一段\n第二段\n" },
-        },
-      ]),
-      toolRound([
-        {
-          id: "f1",
-          name: "doc_finalize",
-          args: { source: { kind: "workspace_file", path: "out.txt" } },
-        },
-      ]),
-      answerRound("done"),
-    ]);
-    const reopened = platformSession(directory, resumedBoundary.fetchImpl);
-    configure(reopened.session);
-    reopened.session.select(textFile("sections.txt", source));
-    await reopened.session.start();
-    expect(reopened.session.view()).toMatchObject({
-      phase: "ready",
-      route: "ai",
-      fileName: "sections.txt",
-      failure: null,
-    });
-    expect(resumedBoundary.requests[0]?.body).toContain("glossary.json");
-    expect(resumedBoundary.requests[1]?.body).toContain("第一段");
-    expect(documentAgentDatabasePath(directory)).toBe(
-      join(directory, "document-translation", "agent.sqlite3"),
-    );
+  const resumedBoundary = scriptedFetch([
+    toolRound([{ id: "r1", name: "workspace_file", args: { path: "out.txt" } }]),
+    toolRound([
+      {
+        id: "w2",
+        name: "workspace_file",
+        args: { path: "out.txt", content: "第一段\n第二段\n" },
+      },
+    ]),
+    toolRound([
+      {
+        id: "f1",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  const reopened = platformSession(directory, resumedBoundary.fetchImpl);
+  configure(reopened.session);
+  reopened.session.select(textFile("sections.txt", source));
+  await reopened.session.start();
+  expect(reopened.session.view()).toMatchObject({
+    phase: "ready",
+    route: "ai",
+    fileName: "sections.txt",
+    failure: null,
+  });
+  expect(resumedBoundary.requests[0]?.body).toContain("glossary.json");
+  expect(resumedBoundary.requests[1]?.body).toContain("第一段");
+  expect(documentAgentDatabasePath(directory)).toBe(
+    join(directory, "document-translation", "agent.sqlite3"),
+  );
 });
 test("ai platform: reopens completed bytes without sending and saves only on request", async () => {
   const directory = await tempDirectory();
   await seedPlatform();
   const source = "Sun\nMoon\n";
   const firstBoundary = scriptedFetch([
-    toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳\n月亮\n" } }]),
+    toolRound([
+      { id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳\n月亮\n" } },
+    ]),
     toolRound([
       {
         id: "f1",
@@ -247,7 +242,11 @@ test("ai platform: isolates a changed target from the prior conversation and wor
   const source = "Sun\nMoon\n";
   const firstBoundary = scriptedFetch([
     toolRound([
-      { id: "g1", name: "workspace_file", args: { path: "glossary.json", content: '{"Sun":"太阳"}' } },
+      {
+        id: "g1",
+        name: "workspace_file",
+        args: { path: "glossary.json", content: '{"Sun":"太阳"}' },
+      },
     ]),
     toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
     toolRound([

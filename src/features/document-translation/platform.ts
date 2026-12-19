@@ -46,7 +46,11 @@ export function createPlatformDocumentSession(
     },
     createAiJob: (request) => {
       if (databasePath === null) {
-        const unavailable = async () => ({ ok: false as const, cancelled: false as const, code: "storage" as const });
+        const unavailable = async () => ({
+          ok: false as const,
+          cancelled: false as const,
+          code: "storage" as const,
+        });
         return { start: unavailable, cancel() {} };
       }
       return createAiDocumentAgentJob({

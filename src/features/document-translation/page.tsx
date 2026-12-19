@@ -545,12 +545,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
 
   const aiProgressHasCounts = () => {
     const progress = props.view.aiProgress;
-    return (
-      route() === "ai" &&
-      progress !== null &&
-      progress.unit !== null &&
-      progress.total > 0
-    );
+    return route() === "ai" && progress !== null && progress.unit !== null && progress.total > 0;
   };
 
   const acceptChosenFile = (next: DocumentSessionFile) => {
