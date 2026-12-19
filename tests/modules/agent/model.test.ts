@@ -392,7 +392,7 @@ test("agent model: a request timeout ends the stream with an error", async () =>
     agent.models.streamSimple(agent.model, { messages: [userMessage(SOURCE)] }),
   );
   expect(message.stopReason).toBe("error");
-  expect(message.errorMessage).toBe(t("protocol.error.timeout"));
+  expect(message.errorMessage).toBe(`${t("protocol.error.timeout")} [timeout]`);
 });
 
 test("agent model: a remote error is reported without its body", async () => {
