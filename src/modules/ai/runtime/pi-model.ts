@@ -78,7 +78,7 @@ export interface PiModelOptions extends AiClientInput, AiClientCallOptions {
   /** `per-call` generates an ephemeral session ID when a session-aware factory needs one; `preserve-caller` keeps Pi's own session ID unless an explicit task ID is supplied. */
   sessionMode?: "per-call" | "preserve-caller";
   fetchImpl?: FetchLike;
-  onSend?: () => void;
+  onSend?: () => void | Promise<void>;
   onError?: (error: ProviderProtocolError) => void;
   wrapFetch?: (fetch: typeof globalThis.fetch) => typeof globalThis.fetch;
 }

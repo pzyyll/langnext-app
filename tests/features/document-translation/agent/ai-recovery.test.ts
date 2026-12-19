@@ -8,6 +8,8 @@ import {
   type AiDocumentAgentJob,
   type AiDocumentJobPorts,
 } from "../../../../src/features/document-translation/agent/ai-job";
+import { ensureAiDocumentTables } from "../../../../src/features/document-translation/agent/ai-store";
+import { openAgentStorage } from "../../../../src/modules/agent/sqlite";
 import {
   answerRound,
   scriptedFetch,
@@ -219,6 +221,30 @@ test("ai document job: resumes a committed draft and glossary with the same conv
     await removeDatabase(databasePath);
   }
 });
++
+test("ai document job: waits for durable send intent before dispatching a provider request", async () => {
+  const databasePath = await tempDatabasePath();
+  const setup = await openAgentStorage(databasePath);
+  try {
+    await ensureAiDocumentTables(setup.database);
+    await setup.database.exec(
+      "CREATE TRIGGER reject_ai_intent BEFORE UPDATE OF pending_request ON agent_ai_document_tasks WHEN NEW.pending_request = 1 BEGIN SELECT RAISE(FAIL, 'intent blocked'); END;",
+    );
+  } finally {
+    await setup.close();
+  }
+  try {
+    const boundary = scriptedFetch([answerRound("must not be sent")]);
+    const result = await createAiDocumentAgentJob(
+      jobPorts(boundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(boundary.requests).toHaveLength(0);
+    expect(result).toEqual({ ok: false, cancelled: false, code: "storage" });
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
 
 test("ai document job: keeps tasks with different targets or models separate", async () => {
   const databasePath = await tempDatabasePath();

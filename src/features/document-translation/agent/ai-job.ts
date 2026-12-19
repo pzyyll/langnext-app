@@ -196,6 +196,7 @@ async function runJob(
   signal: AbortSignal,
   mode: RunMode,
   confirmUnknown: boolean,
+  abortJob: () => void,
 ): Promise<AiDocumentJobResult> {
   if (signal.aborted) return failure("model", true);
 
@@ -214,21 +215,12 @@ async function runJob(
   let workspace: AiWorkspace = new MemoryAiWorkspace();
   let providerSessionId = ports.providerSessionId ?? crypto.randomUUID();
   let conversationId: number | null = null;
-  let pendingIntent: Promise<void> = Promise.resolve();
   let session: AgentSession | null = null;
   let activeConversation: Conversation | null = null;
   let taskActive = false;
   let failureStatus: "cancelled" | "failed" | "completed" = "failed";
   let finishedCleanly = false;
-
-  const markIntent = () => {
-    if (!database || !taskId) return;
-    const db = database;
-    const id = taskId;
-    pendingIntent = pendingIntent
-      .then(() => markAiTaskRequestIntent(db, id))
-      .catch(() => undefined);
-  };
+  let storageFailure = false;
 
   const context = withAbortSignal(signal, BACKGROUND_CONTEXT);
   try {
@@ -370,7 +362,6 @@ async function runJob(
       const db = database;
       const id = taskId;
       state.onRequestCommitted = async () => {
-        await pendingIntent;
         try {
           await markAiTaskResponseCommitted(db, id);
         } catch {
@@ -407,9 +398,16 @@ async function runJob(
     const agentModel = createAgentModel({
       ...ports.model,
       ...(providerSessionId ? { sessionId: providerSessionId } : {}),
-      onSend: () => {
-        originalOnSend?.();
-        markIntent();
+      onSend: async () => {
+        await originalOnSend?.();
+        if (!database || !taskId) return;
+        try {
+          await markAiTaskRequestIntent(database, taskId);
+        } catch (error) {
+          storageFailure = true;
+          abortJob();
+          throw error;
+        }
       },
     });
     session = await openAgentSession({
@@ -458,7 +456,10 @@ async function runJob(
       context,
     );
     const settled = await submission.wait(context);
-    await pendingIntent;
+    if (storageFailure) {
+      failureStatus = "failed";
+      return failure("storage");
+    }
     if (signal.aborted) {
       failureStatus = "cancelled";
       return failure("model", true);
@@ -491,10 +492,13 @@ async function runJob(
       providerSessionId,
     };
   } catch {
+    if (storageFailure) {
+      failureStatus = "failed";
+      return failure("storage");
+    }
     failureStatus = signal.aborted ? "cancelled" : "failed";
     return failure("model", signal.aborted);
   } finally {
-    await pendingIntent;
     if (database && taskId && taskActive) {
       try {
         if (failureStatus === "completed") {
@@ -546,14 +550,16 @@ export function createAiDocumentAgentJob(ports: AiDocumentJobPorts): AiDocumentA
   return {
     start: async () => {
       try {
-        return await runJob(ports, controller.signal, "start", false);
+        return await runJob(ports, controller.signal, "start", false, () => controller.abort());
       } finally {
         release();
       }
     },
     resume: async (options) => {
       try {
-        return await runJob(ports, controller.signal, "resume", options?.confirmUnknown === true);
+        return await runJob(ports, controller.signal, "resume", options?.confirmUnknown === true, () =>
+          controller.abort(),
+        );
       } finally {
         release();
       }

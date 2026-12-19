@@ -18,7 +18,7 @@ export interface PiChatGenerationOptions {
   fetchImpl?: FetchLike;
   privateFetchImpl?: FetchLike;
   privatePayloads?: boolean;
-  onSend?: () => void;
+  onSend?: () => void | Promise<void>;
 }
 
 interface PiChatCallOptions extends AiClientCallOptions {

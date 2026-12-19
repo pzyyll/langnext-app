@@ -23,7 +23,7 @@ export interface CreateAgentModelOptions {
   sessionId?: string | null;
   timeoutMs?: number;
   fetchImpl?: FetchLike;
-  onSend?: () => void;
+  onSend?: () => void | Promise<void>;
   onError?: (error: ProviderProtocolError) => void;
 }
 

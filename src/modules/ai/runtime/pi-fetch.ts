@@ -17,7 +17,7 @@ export interface PiFetchOptions {
   wrapFetch?: (fetch: typeof globalThis.fetch) => typeof globalThis.fetch;
   /** Pi translates fetch rejections into provider events. Keep the original category for callers. */
   onError?: (error: ProviderProtocolError) => void;
-  onSend?: () => void;
+  onSend?: () => void | Promise<void>;
 }
 
 function unreadable(): ProviderProtocolError {
@@ -100,7 +100,7 @@ export function createPiFetch(options: PiFetchOptions): typeof fetch {
       const body = request.body ? await Promise.race([request.text(), stopped]) : undefined;
       if (failure) throw failure;
       const headers = Object.fromEntries(request.headers);
-      options.onSend?.();
+      await options.onSend?.();
       const response = await Promise.race([
         send(request.url, {
           method: request.method,
