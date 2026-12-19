@@ -1357,7 +1357,7 @@ test("document page: cancels a PDFium transfer, retries an error, and survives s
 
 test("document page: renders AI progress and cancels a running job without offering Save", async () => {
   let modelCalls = 0;
-  const app = await open(APP, {
+  const app = await open("./__tests__/ai-progress-app.tsx", {
     ...viewport,
     storage: aiPageStorage({
       documentPreferences: {
@@ -1368,6 +1368,11 @@ test("document page: renders AI progress and cancels a running job without offer
         targetLanguage: "zh",
       },
     }),
+    host: {
+      params: {
+        dataDirectory: `${process.dataDir ?? "target/agent-test-data"}/ai-page-progress-${crypto.randomUUID()}`,
+      },
+    },
     modules: {
       "langnext-native": {
         ...pdfiumRuntimeModules(),
@@ -1389,12 +1394,7 @@ test("document page: renders AI progress and cancels a running job without offer
       },
     },
   });
-  await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
-  app.onPick(() => [
-    { name: "Sun.txt", type: "text/plain", data: new TextEncoder().encode("Sun\nMoon\n") },
-  ]);
-  await app.press("id:document-open");
   await app.waitFor("text:Sun.txt");
   await app.press("id:document-start");
   await app.waitFor("text:Translating · sheet 1/2");

@@ -20,6 +20,7 @@ export interface PlatformDocumentSessionOptions {
   dataDirectory?: string | null;
   fetchImpl?: FetchLike;
   save?: DocumentSessionPorts["save"];
+  onSaved?: DocumentSessionPorts["onSaved"];
 }
 
 /** Dedicated durable AI document store, kept outside the document history database. */
@@ -176,9 +177,11 @@ export function createPlatformDocumentSession(
         void deepLUsageStore.load(presetId, { refresh: true });
       }
     },
-    onSaved: (entry) => {
-      void documentHistoryStore.record(entry);
-    },
+    onSaved:
+      options.onSaved ??
+      ((entry) => {
+        void documentHistoryStore.record(entry);
+      }),
     onChange,
   });
   return { session, files };

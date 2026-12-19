@@ -17,7 +17,10 @@ import {
   documentAgentDatabasePath,
   type PlatformDocumentSessionOptions,
 } from "../../../../src/features/document-translation/platform";
-import type { DocumentSessionFile } from "../../../../src/features/document-translation/session";
+import type {
+  DocumentSessionFile,
+  DocumentSessionSavedInfo,
+} from "../../../../src/features/document-translation/session";
 import {
   answerRound,
   scriptedFetch,
@@ -78,6 +81,7 @@ function platformSession(
   return createPlatformDocumentSession(onChange, {
     dataDirectory: directory,
     fetchImpl,
+    onSaved: () => {},
     ...extra,
   });
 }
@@ -201,11 +205,15 @@ test("ai platform: reopens completed bytes without sending and saves only on req
   expect(first.session.view().phase).toBe("ready");
 
   const saved: Array<{ name: string; bytes: Uint8Array }> = [];
+  const history: DocumentSessionSavedInfo[] = [];
   const unexpected = scriptedFetch([answerRound("should not be sent")]);
   const reopened = platformSession(directory, unexpected.fetchImpl, {
     save: async (input) => {
       saved.push({ name: input.name, bytes: new Uint8Array(input.bytes) });
       return { ok: true, path: "C:\\Out\\sun.zh.txt" };
+    },
+    onSaved: (entry) => {
+      history.push(entry);
     },
   });
   configure(reopened.session);
@@ -214,6 +222,7 @@ test("ai platform: reopens completed bytes without sending and saves only on req
   await reopened.session.start();
   expect(unexpected.requests).toHaveLength(0);
   expect(saved).toHaveLength(0);
+  expect(history).toHaveLength(0);
   expect(reopened.session.view()).toMatchObject({
     phase: "ready",
     route: "ai",
@@ -225,6 +234,7 @@ test("ai platform: reopens completed bytes without sending and saves only on req
   expect(saved).toHaveLength(1);
   expect(saved[0]!.name).toBe("sun.txt");
   expect(new TextDecoder().decode(saved[0]!.bytes)).toBe("太阳\n月亮\n");
+  expect(history).toHaveLength(1);
   expect(reopened.session.view()).toMatchObject({
     phase: "saved",
     savedPath: "C:\\Out\\sun.zh.txt",
