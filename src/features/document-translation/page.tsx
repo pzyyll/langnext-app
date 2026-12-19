@@ -1,4 +1,4 @@
-import { cleanup, effect, platform, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { cleanup, effect, platform, Scroll, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import {
   contentBodyClass,
@@ -57,9 +57,9 @@ import {
 import { documentHistoryStore } from "./history";
 import { DocumentHistorySection } from "./history-section";
 import { documentPreferences } from "./preferences";
-import type { AiDocumentActivity } from "./agent/ai-job";
 import type { createDocumentSession, DocumentSessionFile, DocumentSessionView } from "./session";
 import { DeepLSetupDialog } from "./setup-dialog";
+import { AiDocumentProgressCard } from "./ai-document-progress-card";
 
 type DocumentSession = ReturnType<typeof createDocumentSession>;
 type DocumentFiles = Pick<ReturnType<typeof createDocumentFiles>, "open" | "acceptDrop">;
@@ -87,7 +87,7 @@ function phaseLabel(
     case "uploading":
       return t("documentTranslation.phases.uploading");
     case "processing":
-      if (route === "ai") return t("documentTranslation.phases.aiParsing");
+      if (route === "ai") return t("documentTranslation.phases.aiProcessing");
       return route === "local"
         ? t("documentTranslation.phases.translating")
         : t("documentTranslation.phases.processing");
@@ -155,35 +155,11 @@ function failureLabel(view: DocumentSessionView): string | null {
       return t("documentTranslation.failures.model");
     case "missing-pdfium":
       return t("documentTranslation.failures.missing-pdfium");
+    case "timeline-required":
+      return t("documentTranslation.failures.timeline-required");
     default:
       return null;
   }
-}
-
-function failureDiagnosticLabel(view: DocumentSessionView): string | null {
-  const diagnostic = view.failureDiagnostic;
-  if (diagnostic === null) return null;
-  return [
-    t("documentTranslation.failures.failureCode", { code: diagnostic.code }),
-    diagnostic.reason,
-    diagnostic.detail,
-  ]
-    .filter((part): part is string => part !== null && part.length > 0)
-    .join(" · ");
-}
-
-function aiActivityLabel(activity: AiDocumentActivity): string {
-  if (activity.kind === "message") return activity.text;
-  if (activity.kind === "tool-call") {
-    return t("documentTranslation.aiActivity.toolCall", { tool: activity.tool });
-  }
-  const detail = activity.detail ? ` · ${activity.detail}` : "";
-  return t(
-    activity.failed
-      ? "documentTranslation.aiActivity.toolResultError"
-      : "documentTranslation.aiActivity.toolResult",
-    { tool: activity.tool, detail },
-  );
 }
 
 function fileFailureLabel(failure: DocumentFileFailure): string | null {
@@ -244,7 +220,6 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
   const setupOpen = signal(false);
   const fileError = signal<string | null>(null);
   let choosing = false;
-  let activityScroll: ScrollRef | null = null;
 
   const compact = isCompactPageLayout;
 
@@ -291,11 +266,6 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
       void pdfium.checkInstalled();
     }
   });
-  effect(() => {
-    if (props.view.aiActivities.length === 0) return;
-    requestAnimationFrame(() => activityScroll?.scrollToEnd({ animated: false }));
-  });
-
   /** Records what the toolbar now shows; a route change may also move the preset. */
   const rememberChoices = () => {
     const saved = props.session.view();
@@ -568,16 +538,21 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     return suggestedDocumentName(props.view.fileName, target);
   };
 
-  const aiProgressProfile = () => {
-    const lower = (props.view.fileName ?? "").toLowerCase();
-    if (lower.endsWith(".pdf")) return "pdf";
-    if (lower.endsWith(".xlsx")) return "xlsx";
-    return "other";
-  };
-
-  const aiProgressHasCounts = () => {
-    const progress = props.view.aiProgress;
-    return route() === "ai" && progress !== null && progress.unit !== null && progress.total > 0;
+  const retryActionLabel = () => {
+    if (route() !== "ai" || props.view.retry !== "ai-step") {
+      return t("documentTranslation.retry");
+    }
+    const operation = props.view.aiTimeline?.repair?.operation;
+    if (operation === "validate-output") {
+      return t("documentTranslation.aiTimeline.retry.validation");
+    }
+    if (operation === "apply-edits") {
+      return t("documentTranslation.aiTimeline.retry.edits");
+    }
+    if (operation === "compile" || operation === "overlay" || operation === "assemble") {
+      return t("documentTranslation.aiTimeline.retry.layout");
+    }
+    return t("documentTranslation.retry");
   };
 
   const acceptChosenFile = (next: DocumentSessionFile) => {
@@ -1017,55 +992,27 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                           </View>
                         </View>
 
-                        <If when={locked()}>
+                        <If when={route() === "ai" && props.view.aiTimeline !== null}>
+                          <AiDocumentProgressCard
+                            snapshot={props.view.aiTimeline!}
+                            activities={props.view.aiActivities}
+                            activitiesOmitted={props.view.aiActivitiesOmitted}
+                            failureCode={props.view.failureDiagnostic?.code ?? null}
+                          />
+                        </If>
+
+                        <If
+                          when={locked() && !(route() === "ai" && props.view.aiTimeline !== null)}
+                        >
                           <View class="w-full max-w-sm items-center gap-2">
                             <Progress
-                              testID={
-                                route() === "ai" && props.view.aiProgress !== null
-                                  ? "document-ai-progress"
-                                  : "document-progress"
-                              }
-                              value={
-                                aiProgressHasCounts()
-                                  ? (props.view.aiProgress!.completed /
-                                      Math.max(1, props.view.aiProgress!.total)) *
-                                    100
-                                  : undefined
-                              }
-                              indeterminate={!aiProgressHasCounts()}
+                              testID="document-progress"
+                              indeterminate
                               accessibilityLabel={phaseLabel(phase(), route())}
                             />
                             <Text class="text-xs text-muted-foreground">
                               {phaseLabel(phase(), route())}
                             </Text>
-                            <If when={props.view.aiProgress !== null}>
-                              <Text
-                                testID="document-ai-progress-label"
-                                class="text-xs tabular-nums text-muted-foreground"
-                              >
-                                {(() => {
-                                  const progress = props.view.aiProgress;
-                                  if (!progress) return "";
-                                  const stage = t(
-                                    `documentTranslation.aiStages.${aiProgressProfile()}.${progress.stage}` as Parameters<
-                                      typeof t
-                                    >[0],
-                                  );
-                                  if (!progress.unit) return stage;
-                                  const unit = t(
-                                    `documentTranslation.aiUnits.${progress.unit}` as Parameters<
-                                      typeof t
-                                    >[0],
-                                  );
-                                  return t("documentTranslation.aiProgressWithUnit", {
-                                    stage,
-                                    unit,
-                                    completed: progress.completed,
-                                    total: progress.total,
-                                  });
-                                })()}
-                              </Text>
-                            </If>
                             <If when={props.view.localProgress !== null}>
                               <Text
                                 testID="document-local-progress"
@@ -1077,46 +1024,6 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                 })}
                               </Text>
                             </If>
-                          </View>
-                        </If>
-
-                        <If
-                          when={
-                            route() === "ai" &&
-                            (locked() ||
-                              (phase() === "failed" && props.view.aiActivities.length > 0))
-                          }
-                        >
-                          <View
-                            testID="document-ai-activity"
-                            accessibilityLabel={t("documentTranslation.aiActivity.label")}
-                            class="w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-muted"
-                          >
-                            <Scroll
-                              testID="document-ai-activity-scroll"
-                              ref={(node) => {
-                                activityScroll = node;
-                              }}
-                              class="max-h-36"
-                            >
-                              <View class="gap-1 px-3 py-2">
-                                <If when={props.view.aiActivities.length === 0}>
-                                  <Text
-                                    testID="document-ai-activity-empty"
-                                    class="text-xs text-muted-foreground"
-                                  >
-                                    {t("documentTranslation.aiActivity.waiting")}
-                                  </Text>
-                                </If>
-                                <Each of={props.view.aiActivities} key={(activity) => activity.id}>
-                                  {(activity) => (
-                                    <Text class="text-xs leading-4 text-foreground">
-                                      {aiActivityLabel(activity())}
-                                    </Text>
-                                  )}
-                                </Each>
-                              </View>
-                            </Scroll>
                           </View>
                         </If>
 
@@ -1216,15 +1123,6 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       message={failureLabel(props.view) ?? ""}
                     />
                   </If>
-                  <If when={failureDiagnosticLabel(props.view) !== null}>
-                    <Text
-                      testID="document-failure-detail"
-                      class="px-1 text-xs text-muted-foreground"
-                    >
-                      {failureDiagnosticLabel(props.view)}
-                    </Text>
-                  </If>
-
                   <If when={props.view.retryMayCharge}>
                     <InlineNotice
                       testID="document-retry-charge"
@@ -1359,7 +1257,9 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                 }
                               >
                                 <If
-                                  when={props.view.retry === "confirm"}
+                                  when={
+                                    props.view.retry === "confirm" || props.view.retry === "ai-step"
+                                  }
                                   else={
                                     <Button
                                       testID="document-retry"
@@ -1391,7 +1291,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                       testID="document-retry"
                                       variant="primary"
                                       size="md"
-                                      accessibilityLabel={t("documentTranslation.retry")}
+                                      accessibilityLabel={retryActionLabel()}
                                       onPress={() => void props.session.checkAgain()}
                                     >
                                       <Icon
@@ -1400,7 +1300,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                         class="size-4 shrink-0"
                                       />
                                       <Text class="text-sm font-medium text-primary-foreground">
-                                        {t("documentTranslation.retry")}
+                                        {retryActionLabel()}
                                       </Text>
                                     </Button>
                                   </View>
@@ -1460,13 +1360,15 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                           onPress={cancelAi}
                         />
                       </If>
-                      <Button
-                        testID="document-busy"
-                        variant="primary"
-                        size="md"
-                        disabled
-                        label={phaseLabel(phase(), route()) ?? t("documentTranslation.start")}
-                      />
+                      <If when={route() !== "ai"}>
+                        <Button
+                          testID="document-busy"
+                          variant="primary"
+                          size="md"
+                          disabled
+                          label={phaseLabel(phase(), route()) ?? t("documentTranslation.start")}
+                        />
+                      </If>
                     </View>
                   </If>
                 </View>

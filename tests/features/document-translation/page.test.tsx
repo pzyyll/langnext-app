@@ -1118,6 +1118,45 @@ function pageAnswerRound() {
   ]);
 }
 
+function pageTimeline(
+  entries: Array<{
+    id: string;
+    title: string;
+    status?: "pending" | "in_progress" | "completed";
+    note?: string | null;
+    progress?: {
+      unit: "section" | "sheet" | "slide" | "page";
+      completed: number;
+      total: number;
+    } | null;
+  }>,
+  currentId: string | null = null,
+) {
+  const steps = entries.map((entry) => ({
+    id: entry.id,
+    title: entry.title,
+    status: entry.status ?? "pending",
+    note: entry.note ?? null,
+    progress: entry.progress ?? null,
+  }));
+  const active = steps.findIndex((step) => step.status === "in_progress");
+  return {
+    uiLocale: "en",
+    steps,
+    currentId,
+    nextAction:
+      active >= 0
+        ? active === steps.length - 1
+          ? "finalize"
+          : "update"
+        : steps.some((step) => step.status === "pending")
+          ? "start"
+          : "none",
+    operation: { status: "idle" },
+    revision: 1,
+  };
+}
+
 test("document page: chooses the AI route, shows six formats and allows all languages", async () => {
   const app = await open(APP, {
     ...viewport,
@@ -1476,11 +1515,20 @@ test("document page: renders AI progress and cancels a running job without offer
       [`POST ${AI_PAGE_BASE_URL}/chat/completions`]: () => {
         modelCalls += 1;
         if (modelCalls === 1) {
-          return pageToolRound("report_progress", {
-            stage: "translate",
-            unit: "sheet",
-            completed: 1,
-            total: 2,
+          return pageToolRound("timeline", {
+            action: "create",
+            uiLocale: "en",
+            steps: [{ id: "work", title: "Translate spreadsheet content" }],
+          });
+        }
+        if (modelCalls === 2) {
+          return pageToolRound("timeline", {
+            action: "update",
+            uiLocale: "en",
+            stepId: "work",
+            status: "in_progress",
+            note: "Translating sheet rows",
+            progress: { unit: "sheet", completed: 1, total: 2 },
           });
         }
         return { ...pageAnswerRound(), delay: 1_000 };
@@ -1490,13 +1538,15 @@ test("document page: renders AI progress and cancels a running job without offer
   await app.waitFor("id:document-workspace");
   await app.waitFor("text:Sun.txt");
   await app.press("id:document-start");
-  await app.waitFor("text:Translating content · sheet 1/2");
-  expect(app.shows("id:document-ai-progress")).toBe(true);
+  await app.waitFor("text:Translating sheet rows · sheet 1/2");
+  expect(app.shows("id:document-ai-timeline")).toBe(true);
+  expect(app.shows("id:document-ai-progress")).toBe(false);
   expect(app.shows("id:document-cancel-ai")).toBe(true);
   expect(app.shows("id:document-save")).toBe(false);
   await app.press("id:document-cancel-ai");
   await app.waitUntil(() => !app.shows("id:document-cancel-ai"));
-  expect(app.shows("text:Translating content · sheet 1/2")).toBe(false);
+  expect(app.texts()).not.toContain("Translating sheet rows · sheet 1/2");
+  expect(app.texts()).toContain("Stopped");
   expect(app.texts()).toContain("Translation cancelled");
   expect(app.texts()).toContain("Sun.txt");
   expect(app.shows("id:document-save")).toBe(false);
@@ -1582,8 +1632,8 @@ test("document page: previews the resolved output name and keeps it across a can
   expect(app.texts()).not.toContain("Will save as Budget_2026.zh.xlsx");
 });
 
-test("document page: localizes PDF and workbook progress from actual reported events", async () => {
-  const pdfApp = await open("./__tests__/ai-stage-app.tsx", {
+test("document page: shows Timeline reading and planning states, dynamic steps, windows, and independent disclosures", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
     ...viewport,
     storage: aiPageStorage({
       documentPreferences: {
@@ -1602,38 +1652,121 @@ test("document page: localizes PDF and workbook progress from actual reported ev
       },
     },
   });
-  await pdfApp.waitFor("id:document-start");
-  await pdfApp.press("id:document-start");
-  await pdfApp.waitFor("id:document-progress");
-  expect(pdfApp.shows("id:document-ai-progress")).toBe(false);
-  await pdfApp.host.send("progress", {
-    stage: "compose",
-    unit: "page",
-    completed: 6,
-    total: 8,
-  });
-  await pdfApp.waitFor("text:Reviewing PDF layout · page 6/8");
-  expect(pdfApp.shows("id:document-ai-progress")).toBe(true);
-  await pdfApp.host.send("progress", {
-    stage: "verify",
-    unit: null,
-    completed: 1,
-    total: 1,
-  });
-  await pdfApp.waitFor("text:Validating PDF");
-  expect(pdfApp.texts()).not.toContain("Validating PDF · 1/1");
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-ai-timeline");
+  expect(app.texts()).toContain("Reading document");
+  expect(app.shows("id:document-timeline-completed")).toBe(false);
+  expect(app.shows("id:document-timeline-steps")).toBe(false);
+  expect(app.shows("id:document-ai-progress")).toBe(false);
 
-  const xlsxApp = await open("./__tests__/ai-stage-app.tsx", {
+  await app.host.send("activity", {
+    id: "read-result",
+    kind: "tool-result",
+    tool: "doc_extract",
+    failed: false,
+    detail: '{"ok":true}',
+  });
+  await app.waitFor("text:Planning translation");
+  expect(app.shows("id:document-timeline-completed")).toBe(false);
+
+  const pendingPlan = [
+    { id: "terms", title: "Align budget terms" },
+    { id: "headers", title: "Translate category headers" },
+    { id: "notes", title: "Translate department notes" },
+    { id: "sheets", title: "Adjust sheet names and widths" },
+    { id: "review", title: "Check formulas and references" },
+    { id: "output", title: "Validate the budget workbook" },
+  ];
+  await app.host.send("timeline", pageTimeline(pendingPlan));
+  await app.waitFor("text:Plan ready");
+  expect(app.texts()).toContain("0 of 6 complete");
+  for (const title of pendingPlan.map((step) => step.title)) {
+    expect(app.texts()).toContain(title);
+  }
+  expect(app.shows("id:document-timeline-all-toggle")).toBe(true);
+  expect(app.texts()).toContain("Show key steps");
+  expect(app.shows("id:document-timeline-details")).toBe(false);
+
+  await app.host.send(
+    "timeline",
+    pageTimeline(
+      [
+        { ...pendingPlan[0]!, status: "completed" },
+        { ...pendingPlan[1]!, status: "completed" },
+        { ...pendingPlan[2]!, status: "completed" },
+        { ...pendingPlan[3]!, status: "completed" },
+        {
+          ...pendingPlan[4]!,
+          status: "in_progress",
+          note: "Checking expense references",
+          progress: { unit: "sheet", completed: 5, total: 6 },
+        },
+        pendingPlan[5]!,
+      ],
+      "review",
+    ),
+  );
+  await app.waitFor("text:Step 5 of 6 · Check formulas and references");
+  expect(app.texts()).toContain("4 of 6 complete");
+  expect(app.texts()).toContain("Checking expense references · sheet 5/6");
+  expect(app.texts()).toContain("Completed");
+  expect(app.texts()).toContain("In progress");
+  expect(app.texts()).toContain("Pending");
+  expect(app.texts()).not.toContain("Align budget terms");
+  expect(app.texts()).not.toContain("Translate category headers");
+  expect(app.texts()).not.toContain("Translate department notes");
+  expect(app.texts()).toContain("Adjust sheet names and widths");
+  expect(app.texts()).toContain("Validate the budget workbook");
+  expect(app.texts()).toContain("Show all steps");
+  expect(app.shows("id:document-timeline-segment-terms")).toBe(true);
+  expect(app.shows("id:document-timeline-segment-output")).toBe(true);
+  expect(app.shows("id:document-cancel-ai")).toBe(true);
+  expect(app.shows("id:document-save")).toBe(false);
+
+  await app.host.send("activity", { id: "call-1", kind: "tool-call", tool: "doc_extract" });
+  await app.host.send("activity", {
+    id: "result-1",
+    kind: "tool-result",
+    tool: "doc_extract",
+    failed: false,
+    detail: '{"ok":true}',
+  });
+  expect(app.texts()).not.toContain("Calling doc_extract");
+
+  await app.press("id:document-timeline-all-toggle");
+  await app.waitFor("text:Translate department notes");
+  expect(app.texts()).toContain("Show key steps");
+  expect(app.shows("id:document-timeline-details")).toBe(false);
+
+  await app.press("id:document-timeline-details-toggle");
+  await app.waitFor("id:document-timeline-details");
+  expect(app.texts()).toContain("Hide details");
+  expect(app.texts()).toContain("Calling doc_extract");
+  expect(app.texts()).toContain('doc_extract → {"ok":true}');
+  expect(app.texts()).toContain("Translate department notes");
+
+  await app.press("id:document-timeline-details-toggle");
+  await app.waitUntil(() => !app.shows("id:document-timeline-details"));
+  expect(app.texts()).toContain("Translate department notes");
+
+  await app.press("id:document-timeline-all-toggle");
+  await app.waitUntil(() => !app.shows("text:Translate department notes"));
+  expect(app.shows("id:document-timeline-details")).toBe(false);
+
+  await app.press("id:document-timeline-details-toggle");
+  await app.waitFor("id:document-timeline-details");
+  expect(app.texts()).not.toContain("Translate department notes");
+});
+
+test("document page: localizes a short workbook Timeline with provided sheet counts", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
     ...viewport,
-    storage: aiPageStorage({
-      documentPreferences: {
-        version: 1,
-        presetId: "ai-page",
-        route: "ai",
-        sourceLanguage: "en",
-        targetLanguage: "zh",
-      },
-    }),
+    locale: "zh-CN",
+    storage: {
+      ...aiPageStorage({ image: true }),
+      "settings.language": "zh-CN",
+    },
     host: {
       params: {
         fileName: "Budget_2026.xlsx",
@@ -1647,23 +1780,76 @@ test("document page: localizes PDF and workbook progress from actual reported ev
       },
     },
   });
-  await xlsxApp.waitFor("id:document-start");
-  await xlsxApp.press("id:document-start");
-  await xlsxApp.host.send("progress", {
-    stage: "compose",
-    unit: "sheet",
-    completed: 4,
-    total: 4,
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("text:正在读取文档");
+  await app.host.send("activity", {
+    id: "read-result",
+    kind: "tool-result",
+    tool: "doc_extract",
+    failed: false,
+    detail: '{"ok":true}',
   });
-  await xlsxApp.waitFor("text:Writing workbook and checking formulas · sheet 4/4");
-  expect(xlsxApp.texts()).not.toContain("Reviewing PDF layout · page 6/8");
+  await app.waitFor("text:正在规划翻译");
+  await app.host.send(
+    "timeline",
+    pageTimeline(
+      [
+        { id: "cells", title: "翻译工作表内容", status: "completed" },
+        {
+          id: "check",
+          title: "校验并生成工作簿",
+          status: "in_progress",
+          note: "正在核对公式",
+          progress: { unit: "sheet", completed: 2, total: 4 },
+        },
+      ],
+      "check",
+    ),
+  );
+  await app.waitFor("text:第 2 / 2 步 · 校验并生成工作簿");
+  expect(app.texts()).toContain("已完成 1 / 2");
+  expect(app.texts()).toContain("正在核对公式 · 工作表 2/4");
+  expect(app.texts()).toContain("已完成");
+  expect(app.texts()).toContain("进行中");
+  expect(app.texts()).toContain("翻译工作表内容");
+  expect(app.shows("id:document-timeline-all-toggle")).toBe(false);
+  expect(app.texts()).toContain("查看详细日志");
+  expect(app.texts()).not.toContain("正在分析 PDF 版面");
+  expect(app.texts()).not.toContain("Reviewing PDF layout");
 });
 
-test("document page: hides AI Cancel while Save As is open", async () => {
-  const app = await open("./__tests__/ai-preview-app.tsx", {
+test("document page: keeps details collapsed, bounds activity, and shows only safe failure data", async () => {
+  const activities = [
+    ...Array.from({ length: 48 }, (_, index) => ({
+      id: `old-${index}`,
+      kind: "tool-result" as const,
+      tool: "doc_extract",
+      failed: false,
+      detail: '{"ok":true}',
+    })),
+    { id: "call-compile", kind: "tool-call" as const, tool: "pdf_compile_typst" },
+    {
+      id: "result-compile",
+      kind: "tool-result" as const,
+      tool: "pdf_compile_typst",
+      failed: true,
+      detail:
+        '{"ok":false,"pageCount":4,"diagnostic":{"severity":"error","line":12,"column":3},"omittedDiagnostics":1}',
+    },
+    { id: "attempt-2", kind: "attempt" as const, attempt: 2 },
+    { id: "call-finalize", kind: "tool-call" as const, tool: "doc_finalize" },
+  ];
+  const app = await open("./__tests__/ai-stage-app.tsx", {
     ...viewport,
     storage: aiPageStorage({ image: true }),
-    host: { params: { holdSave: true } },
+    host: {
+      params: {
+        fileName: "Q3_Report.pdf",
+        mediaType: "application/pdf",
+        activities,
+      },
+    },
     modules: {
       "langnext-native": {
         ...pdfiumRuntimeModules(),
@@ -1673,35 +1859,399 @@ test("document page: hides AI Cancel while Save As is open", async () => {
   });
   await app.waitFor("id:document-start");
   await app.press("id:document-start");
-  await app.waitFor("id:document-save");
-  await app.press("id:document-save");
-  await app.waitFor("text:Saving");
-  expect(app.shows("id:document-cancel-ai")).toBe(false);
-  expect(app.shows("id:document-save")).toBe(false);
-});
+  await app.host.send(
+    "timeline",
+    pageTimeline([{ id: "layout", title: "Validate PDF layout", status: "in_progress" }], "layout"),
+  );
+  await app.waitFor("text:Step 1 of 1 · Validate PDF layout");
+  expect(app.shows("id:document-timeline-details")).toBe(false);
+  expect(app.texts()).not.toContain("Calling pdf_compile_typst");
+  expect(app.texts()).not.toContain("earlier events omitted");
+  expect(app.texts()).not.toContain("Failure code");
 
-test("document page: shows the AI failure code, durable reason, and provider detail", async () => {
+  await app.host.send("documentEvent", {
+    type: "operation-start",
+    operation: "compile",
+    stepId: "layout",
+  });
+  await app.host.send("documentEvent", {
+    type: "operation-rejected",
+    operation: "compile",
+    stepId: "layout",
+    reason: "native",
+  });
+  await app.waitFor("text:Issue detected");
+  expect(app.texts()).toContain("The PDF layout could not be generated.");
+  await app.host.send("result", {
+    ok: false,
+    cancelled: false,
+    code: "model",
+    reason: "model_error",
+    detail: "raw provider body confidential",
+  });
+  await app.waitFor("id:document-failure");
+  expect(app.texts()).toContain(
+    "The selected preset model is unavailable or its protocol is not supported. Check Models or choose another preset.",
+  );
+  expect(app.texts()).toContain("Failed");
+  expect(app.texts()).not.toContain("raw provider body confidential");
+  expect(app.texts()).not.toContain("model_error");
+  expect(app.texts()).not.toContain("Automatic correction failed");
+  expect(app.shows("id:document-start")).toBe(true);
+  expect(app.shows("id:document-cancel-ai")).toBe(false);
+  expect(app.shows("id:document-failure-detail")).toBe(false);
+
+  await app.press("id:document-timeline-details-toggle");
+  await app.waitFor("id:document-timeline-details");
+  expect(app.texts()).toContain("Failure code: model");
+  expect(app.texts()).toContain("2 earlier events omitted");
+  expect(app.texts()).toContain("Calling pdf_compile_typst");
+  expect(app.texts()).toContain(
+    'pdf_compile_typst → {"ok":false,"pageCount":4,"diagnostic":{"severity":"error","line":12,"column":3},"omittedDiagnostics":1} · failed',
+  );
+  expect(app.texts()).toContain("Retry attempt 2");
+  expect(app.texts()).toContain("Calling doc_finalize");
+  expect(app.texts()).not.toContain("raw provider body confidential");
+});
+test("document page: explains retries and automatic recovery only after real layout failures", async () => {
   const app = await open("./__tests__/ai-stage-app.tsx", {
     ...viewport,
-    storage: aiPageStorage({
-      image: true,
-      documentPreferences: {
-        version: 1,
-        presetId: "ai-page",
-        route: "ai",
-        sourceLanguage: "en",
-        targetLanguage: "zh",
+    storage: aiPageStorage({ image: true }),
+    host: { params: { fileName: "Q3_Report.pdf", mediaType: "application/pdf" } },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
       },
-    }),
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.host.send(
+    "timeline",
+    pageTimeline(
+      [{ id: "work", title: "Translate and lay out PDF", status: "in_progress" }],
+      "work",
+    ),
+  );
+  await app.waitFor("text:Step 1 of 1 · Translate and lay out PDF");
+
+  const rejected = async () => {
+    await app.host.send("documentEvent", {
+      type: "operation-rejected",
+      operation: "compile",
+      stepId: "work",
+      reason: "native",
+    });
+  };
+  const startCompile = async () => {
+    await app.host.send("documentEvent", {
+      type: "operation-start",
+      operation: "compile",
+      stepId: "work",
+    });
+  };
+  const editSource = async () => {
+    await app.host.send("documentEvent", {
+      type: "workspace-write",
+      stepId: "work",
+      target: "typst-source",
+      correction: true,
+    });
+  };
+
+  await startCompile();
+  expect(app.texts()).not.toContain("Issue detected");
+  await rejected();
+  await app.waitFor("text:Issue detected");
+  expect(app.texts()).toContain("The PDF layout could not be generated.");
+  expect(app.texts()).not.toContain("Automatic correction failed");
+
+  await editSource();
+  await app.waitFor("text:Correcting automatically");
+  await startCompile();
+  await app.waitFor("text:Retrying · attempt 1");
+  await rejected();
+  await app.waitFor("text:Issue detected");
+  await editSource();
+  await startCompile();
+  await app.waitFor("text:Retrying · attempt 2");
+  await rejected();
+  await app.waitFor("text:Issue detected");
+  await editSource();
+  await startCompile();
+  await app.waitFor("text:Retrying · attempt 3");
+  await app.host.send("documentEvent", {
+    type: "operation-succeeded",
+    operation: "compile",
+    stepId: "work",
+  });
+  await app.waitFor("text:Corrected automatically · 3 retries");
+  expect(app.texts()).toContain(
+    "The PDF layout could not be generated. Corrected automatically after 3 retries.",
+  );
+  expect(app.texts()).not.toContain("Automatic correction failed");
+
+  await app.host.send("result", {
+    ok: true,
+    bytes: [1, 2, 3],
+    format: "pdf",
+    byteLength: 3,
+    targetLanguage: "zh",
+    sourceLanguage: "en",
+  });
+  await app.waitFor("id:document-save");
+  expect(app.texts()).toContain("Translation complete");
+  expect(app.texts()).toContain("1 of 1 complete");
+  expect(app.texts()).toContain("Corrected automatically · 3 retries");
+  expect(app.shows("id:document-cancel-ai")).toBe(false);
+});
+
+test("document page: offers operation-specific Retry actions and marks manual recovery", async () => {
+  const validation = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
     host: {
       params: {
         fileName: "notes.txt",
         mediaType: "text/plain",
-        fail: {
-          code: "model",
-          reason: "model_error",
-          detail: "联系服务商时请求超时。 [timeout]",
-        },
+        resume: true,
+      },
+    },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await validation.waitFor("id:document-start");
+  await validation.press("id:document-start");
+  await validation.host.send(
+    "timeline",
+    pageTimeline(
+      [{ id: "work", title: "Translate and validate text", status: "in_progress" }],
+      "work",
+    ),
+  );
+  await validation.host.send("documentEvent", {
+    type: "operation-start",
+    operation: "validate-output",
+    stepId: "work",
+  });
+  await validation.host.send("documentEvent", {
+    type: "operation-rejected",
+    operation: "validate-output",
+    stepId: "work",
+    reason: "native",
+  });
+  await validation.host.send("documentEvent", {
+    type: "workspace-write",
+    stepId: "work",
+    target: "candidate-output",
+    correction: true,
+  });
+  await validation.waitFor("text:Correcting automatically");
+  await validation.host.send("result", {
+    ok: false,
+    cancelled: false,
+    code: "invalid-output",
+  });
+  await validation.waitFor("id:document-retry");
+  expect(validation.texts()).toContain("Retry validation");
+  expect(validation.texts()).toContain("Failed");
+  expect(validation.texts()).not.toContain("Automatic correction failed");
+  expect(validation.shows("id:document-cancel-ai")).toBe(true);
+
+  await validation.press("id:document-retry");
+  await validation.waitFor("text:Correcting automatically");
+  await validation.host.send("documentEvent", {
+    type: "operation-start",
+    operation: "validate-output",
+    stepId: "work",
+  });
+  await validation.waitFor("text:Retrying · attempt 1");
+  await validation.host.send("documentEvent", {
+    type: "operation-succeeded",
+    operation: "validate-output",
+    stepId: "work",
+  });
+  await validation.waitFor("text:Retry succeeded");
+  expect(validation.texts()).not.toContain("Corrected automatically");
+  await validation.host.send("resumeResult", {
+    ok: true,
+    bytes: [1, 2, 3],
+    format: "txt",
+    byteLength: 3,
+    targetLanguage: "zh",
+    sourceLanguage: "en",
+  });
+  await validation.waitFor("id:document-save");
+  expect(validation.texts()).toContain("Translation complete");
+  expect(validation.texts()).toContain("1 of 1 complete");
+  expect(validation.texts()).toContain("Retry succeeded");
+
+  const office = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: {
+      params: {
+        fileName: "letter.docx",
+        mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        resume: true,
+      },
+    },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await office.waitFor("id:document-start");
+  await office.press("id:document-start");
+  await office.host.send(
+    "timeline",
+    pageTimeline(
+      [{ id: "work", title: "Translate and edit document", status: "in_progress" }],
+      "work",
+    ),
+  );
+  await office.host.send("documentEvent", {
+    type: "operation-start",
+    operation: "apply-edits",
+    stepId: "work",
+  });
+  await office.host.send("documentEvent", {
+    type: "operation-rejected",
+    operation: "apply-edits",
+    stepId: "work",
+    reason: "native",
+  });
+  await office.waitFor("text:Issue detected");
+  expect(office.texts()).toContain("The document edits could not be applied.");
+  await office.host.send("result", {
+    ok: false,
+    cancelled: false,
+    code: "empty-response",
+  });
+  await office.waitFor("id:document-retry");
+  expect(office.texts()).toContain("Retry edits");
+  expect(office.texts()).not.toContain("Retry validation");
+  await office.press("id:document-cancel-ai");
+  await office.waitFor("id:document-start");
+  expect(office.shows("id:document-retry")).toBe(false);
+  expect(office.texts()).toContain("Stopped");
+  expect(office.texts()).not.toContain("In progress");
+  expect(office.enabled("id:document-start")).toBe(true);
+
+  const pdf = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: {
+      params: {
+        fileName: "Q3_Report.pdf",
+        mediaType: "application/pdf",
+        resume: true,
+      },
+    },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await pdf.waitFor("id:document-start");
+  await pdf.press("id:document-start");
+  await pdf.host.send(
+    "timeline",
+    pageTimeline(
+      [{ id: "work", title: "Translate and lay out PDF", status: "in_progress" }],
+      "work",
+    ),
+  );
+  await pdf.host.send("documentEvent", {
+    type: "operation-start",
+    operation: "compile",
+    stepId: "work",
+  });
+  await pdf.host.send("documentEvent", {
+    type: "operation-rejected",
+    operation: "compile",
+    stepId: "work",
+    reason: "native",
+  });
+  await pdf.waitFor("text:Issue detected");
+  await pdf.host.send("result", {
+    ok: false,
+    cancelled: false,
+    code: "empty-response",
+  });
+  await pdf.waitFor("id:document-retry");
+  expect(pdf.texts()).toContain("Retry layout");
+  expect(pdf.texts()).toContain("The PDF layout could not be generated.");
+  expect(pdf.texts()).not.toContain("Automatic correction failed");
+});
+test("document page: a new run resets both disclosures and hides the toggle for three or fewer steps", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: {
+      params: {
+        fileName: "notes.txt",
+        mediaType: "text/plain",
+        activities: [{ id: "call-1", kind: "tool-call", tool: "doc_extract" }],
+      },
+    },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-ai-timeline");
+  const fourSteps = [
+    { id: "one", title: "First step" },
+    { id: "two", title: "Second step" },
+    { id: "three", title: "Third step" },
+    { id: "four", title: "Fourth step" },
+  ];
+  await app.host.send("timeline", pageTimeline(fourSteps));
+  await app.waitFor("text:Plan ready");
+  expect(app.texts()).toContain("Fourth step");
+  expect(app.texts()).toContain("Show key steps");
+  await app.press("id:document-timeline-all-toggle");
+  await app.waitUntil(() => !app.shows("text:Fourth step"));
+  await app.press("id:document-timeline-details-toggle");
+  await app.waitFor("id:document-timeline-details");
+  expect(app.texts()).toContain("Calling doc_extract");
+
+  await app.press("id:document-cancel-ai");
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("text:Reading document");
+  expect(app.shows("id:document-timeline-details")).toBe(false);
+  await app.host.send("timeline", pageTimeline(fourSteps));
+  await app.waitFor("text:Plan ready");
+  expect(app.texts()).toContain("Fourth step");
+  expect(app.texts()).toContain("Show key steps");
+  expect(app.shows("id:document-timeline-details")).toBe(false);
+  expect(app.shows("id:document-timeline-all-toggle")).toBe(true);
+});
+
+test("document page: a planning failure offers Start again without fabricated progress or technical detail", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: {
+      params: {
+        fileName: "notes.txt",
+        mediaType: "text/plain",
+        fail: { code: "timeline-required" },
       },
     },
     modules: {
@@ -1715,44 +2265,21 @@ test("document page: shows the AI failure code, durable reason, and provider det
   await app.press("id:document-start");
   await app.waitFor("id:document-failure");
   expect(app.texts()).toContain(
-    "The selected preset model is unavailable or its protocol is not supported. Check Models or choose another preset.",
+    "The translation plan was not created. Start again to plan this document.",
   );
-  expect(app.texts()).toContain(
-    "Failure code: model · model_error · 联系服务商时请求超时。 [timeout]",
-  );
-  expect(app.shows("id:document-failure-detail")).toBe(true);
+  expect(app.shows("id:document-ai-timeline")).toBe(false);
+  expect(app.shows("id:document-timeline-completed")).toBe(false);
+  expect(app.texts()).not.toContain("Failure code");
+  expect(app.texts()).not.toContain("Step 1");
+  expect(app.shows("id:document-save")).toBe(false);
+  expect(app.enabled("id:document-start")).toBe(true);
 });
 
-test("document page: streams Agent tool activity in a scrollable log", async () => {
-  const app = await open("./__tests__/ai-stage-app.tsx", {
+test("document page: completed cached output shows completion without fabricating a historical plan", async () => {
+  const app = await open("./__tests__/ai-preview-app.tsx", {
     ...viewport,
-    storage: aiPageStorage({
-      image: true,
-      documentPreferences: {
-        version: 1,
-        presetId: "ai-page",
-        route: "ai",
-        sourceLanguage: "en",
-        targetLanguage: "zh",
-      },
-    }),
-    host: {
-      params: {
-        fileName: "notes.txt",
-        mediaType: "text/plain",
-        activities: [
-          { id: "entry-1-call-0", kind: "tool-call", tool: "doc_extract" },
-          {
-            id: "entry-2-result",
-            kind: "tool-result",
-            tool: "doc_extract",
-            failed: false,
-            detail: '{"ok":true}',
-          },
-          { id: "entry-3-text-0", kind: "message", text: "Reviewing translation" },
-        ],
-      },
-    },
+    storage: aiPageStorage({ image: true }),
+    host: { params: {} },
     modules: {
       "langnext-native": {
         ...pdfiumRuntimeModules(),
@@ -1762,9 +2289,9 @@ test("document page: streams Agent tool activity in a scrollable log", async () 
   });
   await app.waitFor("id:document-start");
   await app.press("id:document-start");
-  await app.waitFor("id:document-ai-activity");
-  expect(app.texts()).toContain("Calling doc_extract");
-  expect(app.texts()).toContain('doc_extract completed · {"ok":true}');
-  expect(app.texts()).toContain("Reviewing translation");
-  expect(app.shows("id:document-ai-activity-scroll")).toBe(true);
+  await app.waitFor("id:document-save");
+  expect(app.texts()).toContain("Translation complete");
+  expect(app.shows("id:document-timeline-completed")).toBe(false);
+  expect(app.shows("id:document-timeline-steps")).toBe(false);
+  expect(app.texts()).not.toContain("Step 1 of 1");
 });

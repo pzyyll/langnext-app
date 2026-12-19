@@ -21,6 +21,108 @@ export interface ScriptedToolCall {
   args: unknown;
 }
 
+export interface TimelineTestStep {
+  readonly id: string;
+  readonly title: string;
+}
+
+export interface TimelineTestProgress {
+  readonly unit: "section" | "sheet" | "slide" | "page";
+  readonly completed: number;
+  readonly total: number;
+}
+
+export interface TimelineRoundOptions {
+  readonly uiLocale?: string;
+  readonly id?: string;
+}
+
+/** Explicit Timeline create call for scripted provider rounds. */
+export function timelineCreateRound(
+  steps: readonly TimelineTestStep[],
+  options: TimelineRoundOptions = {},
+): HttpResponseLike {
+  return toolRound([
+    {
+      id: options.id ?? "call-timeline-create",
+      name: "timeline",
+      args: {
+        action: "create",
+        uiLocale: options.uiLocale ?? "en",
+        steps,
+      },
+    },
+  ]);
+}
+
+/** Explicit Timeline activation for the next pending step. */
+export function timelineActivateRound(
+  stepId: string,
+  extra: {
+    readonly note?: string;
+    readonly progress?: TimelineTestProgress;
+  } & TimelineRoundOptions = {},
+): HttpResponseLike {
+  return toolRound([
+    {
+      id: extra.id ?? `call-timeline-start-${stepId}`,
+      name: "timeline",
+      args: {
+        action: "update",
+        uiLocale: extra.uiLocale ?? "en",
+        stepId,
+        status: "in_progress",
+        ...(extra.note !== undefined ? { note: extra.note } : {}),
+        ...(extra.progress !== undefined ? { progress: extra.progress } : {}),
+      },
+    },
+  ]);
+}
+
+/** Timeline update for notes, counts, or an explicit status change. */
+export function timelineUpdateRound(
+  stepId: string,
+  patch: {
+    readonly status?: "in_progress" | "completed";
+    readonly note?: string;
+    readonly progress?: TimelineTestProgress;
+  } & TimelineRoundOptions,
+): HttpResponseLike {
+  return toolRound([
+    {
+      id: patch.id ?? `call-timeline-update-${stepId}`,
+      name: "timeline",
+      args: {
+        action: "update",
+        uiLocale: patch.uiLocale ?? "en",
+        stepId,
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.note !== undefined ? { note: patch.note } : {}),
+        ...(patch.progress !== undefined ? { progress: patch.progress } : {}),
+      },
+    },
+  ]);
+}
+
+export function timelineCompleteRound(
+  stepId: string,
+  options: TimelineRoundOptions = {},
+): HttpResponseLike {
+  return timelineUpdateRound(stepId, { status: "completed", ...options });
+}
+
+/** One accepted single-step plan and its activation before work rounds. */
+export function singleStepTimelineRounds(
+  stepId = "work",
+  title = "Translate and validate the document",
+  options: TimelineRoundOptions = {},
+): HttpResponseLike[] {
+  return [
+    timelineCreateRound([{ id: stepId, title }], options),
+    timelineActivateRound(stepId, options),
+  ];
+}
+
 export function sseResponse(payloads: readonly string[]): HttpResponseLike {
   const encoder = new TextEncoder();
   return {
@@ -106,4 +208,34 @@ export function scriptedFetchSteps(
       return typeof step === "function" ? step(requests) : step;
     },
   };
+}
+
+/** Scripted provider requests with one explicit accepted single-step plan and activation. */
+export function scriptedPlannedFetch(
+  responses: readonly HttpResponseLike[],
+  options: { readonly stepId?: string; readonly title?: string; readonly uiLocale?: string } = {},
+): ReturnType<typeof scriptedFetch> {
+  return scriptedFetch([
+    ...singleStepTimelineRounds(
+      options.stepId ?? "work",
+      options.title ?? "Translate and validate the document",
+      options,
+    ),
+    ...responses,
+  ]);
+}
+
+/** Step-callback variant with one explicit accepted single-step plan and activation. */
+export function scriptedPlannedFetchSteps(
+  steps: Array<HttpResponseLike | ((requests: CapturedRequest[]) => HttpResponseLike)>,
+  options: { readonly stepId?: string; readonly title?: string; readonly uiLocale?: string } = {},
+): ReturnType<typeof scriptedFetchSteps> {
+  return scriptedFetchSteps([
+    ...singleStepTimelineRounds(
+      options.stepId ?? "work",
+      options.title ?? "Translate and validate the document",
+      options,
+    ),
+    ...steps,
+  ]);
 }

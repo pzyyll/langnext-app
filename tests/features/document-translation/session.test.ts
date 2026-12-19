@@ -9,7 +9,15 @@ import {
   PROVIDERS_STORAGE_KEY,
 } from "../../../src/features/models/store";
 import { makeChannel, makeModel } from "../models/__tests__/fixtures";
-import type { AiDocumentJobResult } from "../../../src/features/document-translation/agent/ai-job";
+import type {
+  AiDocumentExecutionEvent,
+  AiDocumentJobResult,
+  AiTimelineNextAction,
+  AiTimelineProgress,
+  AiTimelineSnapshot,
+  AiTimelineStatus,
+  AiTimelineStep,
+} from "../../../src/features/document-translation/agent/ai-job";
 import { createDocumentFiles } from "../../../src/platform/document-files";
 import { AUTO_LANGUAGE } from "../../../src/framework/languages";
 import type { HostServices } from "../../../src/framework/integrations";
@@ -26,6 +34,7 @@ import {
   type DocumentSessionSavedInfo,
   type DocumentSessionFile,
   type DocumentSessionPorts,
+  type DocumentSessionView,
   type AiDocumentJobRequest,
 } from "../../../src/features/document-translation/session";
 
@@ -184,6 +193,150 @@ function deferred<T>() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+function timelineStep(
+  id: string,
+  status: AiTimelineStatus = "pending",
+  extra: {
+    title?: string;
+    note?: string | null;
+    progress?: AiTimelineProgress | null;
+  } = {},
+): AiTimelineStep {
+  return {
+    id,
+    title: extra.title ?? `Step ${id}`,
+    status,
+    note: extra.note ?? null,
+    progress: extra.progress ?? null,
+  };
+}
+
+function timelineSnapshot(
+  steps: readonly AiTimelineStep[],
+  options: {
+    currentId?: string | null;
+    uiLocale?: string;
+    operation?: AiTimelineSnapshot["operation"];
+    nextAction?: AiTimelineNextAction;
+  } = {},
+): AiTimelineSnapshot {
+  const currentId = options.currentId ?? null;
+  const active = steps.findIndex((step) => step.status === "in_progress");
+  const computedNext: AiTimelineNextAction =
+    active >= 0
+      ? active === steps.length - 1
+        ? "finalize"
+        : "update"
+      : steps.some((step) => step.status === "pending")
+        ? "start"
+        : "none";
+  return {
+    uiLocale: options.uiLocale ?? "en",
+    steps,
+    currentId,
+    nextAction: options.nextAction ?? computedNext,
+    operation: options.operation ?? { status: "idle" },
+    revision: 1,
+  };
+}
+
+interface ControlledAiJob {
+  readonly request: AiDocumentJobRequest;
+  readonly pending: ReturnType<typeof deferred<AiDocumentJobResult>>;
+  readonly resumeAvailable: boolean;
+  cancels: number;
+  readonly resumeCalls: Array<{ confirmUnknown?: boolean } | undefined>;
+  resumePending: ReturnType<typeof deferred<AiDocumentJobResult>> | null;
+  start: () => Promise<AiDocumentJobResult>;
+  cancel: () => void;
+  resume?: (options?: { confirmUnknown?: boolean }) => Promise<AiDocumentJobResult>;
+}
+
+function controlledAiHarness(options: { resume?: boolean } = {}) {
+  const h = aiHarness();
+  const jobs: ControlledAiJob[] = [];
+  h.ports.createAiJob = (request) => {
+    const pending = deferred<AiDocumentJobResult>();
+    const resumeAvailable = options.resume === true;
+    const job: ControlledAiJob = {
+      request,
+      pending,
+      resumeAvailable,
+      cancels: 0,
+      resumeCalls: [],
+      resumePending: null,
+      start: () => pending.promise,
+      cancel: () => {
+        job.cancels += 1;
+      },
+    };
+    if (resumeAvailable) {
+      job.resume = (callOptions) => {
+        job.resumeCalls.push(callOptions);
+        const resumePending = deferred<AiDocumentJobResult>();
+        job.resumePending = resumePending;
+        return resumePending.promise;
+      };
+    }
+    jobs.push(job);
+    return {
+      start: job.start,
+      cancel: job.cancel,
+      ...(job.resume ? { resume: job.resume } : {}),
+    };
+  };
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  return { h, jobs, session };
+}
+
+async function startControlledAi(
+  session: ReturnType<typeof createDocumentSession>,
+  jobs: ControlledAiJob[],
+  file: DocumentSessionFile = textFile("Budget_2026.xlsx"),
+  expectedJobs = jobs.length + 1,
+) {
+  session.select(file);
+  const started = session.start();
+  for (let step = 0; step < 100 && jobs.length < expectedJobs; step += 1) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+  expect(jobs.length).toBe(expectedJobs);
+  return { run: started };
+}
+
+const okResult: AiDocumentJobResult = {
+  ok: true,
+  bytes: new TextEncoder().encode("太阳"),
+  format: "txt",
+  byteLength: 6,
+  targetLanguage: "zh",
+  sourceLanguage: "en",
+};
+
+function emitTimeline(
+  job: ControlledAiJob,
+  steps: readonly AiTimelineStep[],
+  options: {
+    currentId?: string | null;
+    uiLocale?: string;
+    operation?: AiTimelineSnapshot["operation"];
+  } = {},
+) {
+  job.request.onTimeline?.(timelineSnapshot(steps, options));
+}
+
+function emitEvent(job: ControlledAiJob, event: AiDocumentExecutionEvent) {
+  job.request.onDocumentEvent?.(event);
+}
+
+function repairOf(view: DocumentSessionView) {
+  return view.aiTimeline?.repair ?? null;
 }
 
 async function flush() {
@@ -1485,100 +1638,539 @@ test("document session: AI auto target uses the inspected sample and saves under
   expect(unresolved.calls.jobRequests).toHaveLength(0);
 });
 
-test("document session: cancelling or replacing an AI job discards stale progress and output", async () => {
+test("document session: exposes Timeline host states and adopts accepted plans without synthetic steps", async () => {
   await seedAiModel({ image: true });
-  const h = aiHarness();
-  let cancels = 0;
-  const starts: Array<
-    ReturnType<
-      typeof deferred<
-        import("../../../src/features/document-translation/agent/ai-job").AiDocumentJobResult
-      >
-    >
-  > = [];
-  const progressCallbacks: Array<
-    (
-      progress: import("../../../src/features/document-translation/agent/ai-job").AiDocumentProgress,
-    ) => void
-  > = [];
-  h.ports.createAiJob = (request) => {
-    const pending =
-      deferred<
-        import("../../../src/features/document-translation/agent/ai-job").AiDocumentJobResult
-      >();
-    starts.push(pending);
-    const onProgress = request.onProgress;
-    progressCallbacks.push((progress) => onProgress?.(progress));
-    return {
-      start: () => pending.promise,
-      cancel: () => {
-        cancels += 1;
-      },
-    };
-  };
-  const saved: DocumentSessionSavedInfo[] = [];
-  h.ports.onSaved = (entry) => saved.push(entry);
-  const session = createDocumentSession(h.ports);
-  session.setPreset("ai-preset");
-  session.setRoute("ai");
-  session.setSource("en");
-  session.setTarget("zh");
-  session.select(textFile("Budget_2026.xlsx"));
-  const first = session.start();
-  for (let step = 0; step < 50 && starts.length === 0; step += 1) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  }
-  expect(starts).toHaveLength(1);
-  progressCallbacks[0]!({ stage: "translate", unit: "sheet", completed: 1, total: 2 });
-  expect(session.view().aiProgress).toEqual({
-    stage: "translate",
-    unit: "sheet",
-    completed: 1,
-    total: 2,
+  const { jobs, session } = controlledAiHarness();
+  const { run } = await startControlledAi(session, jobs, textFile("Budget_2026.xlsx"));
+  expect(jobs).toHaveLength(1);
+  expect(session.view().aiTimeline).toMatchObject({
+    steps: [],
+    currentId: null,
+    outcome: "running",
+    hostState: "reading",
+    repair: null,
   });
+  expect(session.view().aiActivities).toEqual([]);
+  jobs[0]!.request.onActivity?.({
+    id: "read-1",
+    kind: "tool-result",
+    tool: "doc_extract",
+    failed: false,
+    detail: '{"ok":true}',
+  });
+  expect(session.view().aiTimeline?.hostState).toBe("planning");
+  expect(session.view().aiTimeline?.steps).toEqual([]);
+  const steps = [
+    timelineStep("terms", "pending", { title: "Align budget terms" }),
+    timelineStep("categories", "pending", { title: "Translate categories" }),
+    timelineStep("notes", "pending", { title: "Translate department notes" }),
+    timelineStep("sheets", "pending", { title: "Adjust sheet names" }),
+  ];
+  emitTimeline(jobs[0]!, steps);
+  expect(session.view().aiTimeline).toMatchObject({
+    currentId: null,
+    outcome: "running",
+    hostState: null,
+    repair: null,
+  });
+  expect(session.view().aiTimeline?.steps).toEqual(steps);
   expect(session.view().phase).toBe("processing");
 
-  session.select(textFile("next.txt"));
-  expect(cancels).toBe(1);
-  expect(session.view()).toMatchObject({
-    phase: "selected",
-    fileName: "next.txt",
-    aiProgress: null,
-  });
-  starts[0]!.resolve({
-    ok: true,
-    bytes: new TextEncoder().encode("旧译文"),
-    format: "xlsx",
-    byteLength: 9,
-    targetLanguage: "zh",
-    sourceLanguage: "en",
-  });
-  await first;
-  expect(session.view()).toMatchObject({
-    phase: "selected",
-    fileName: "next.txt",
-    aiProgress: null,
-  });
-  expect(saved).toHaveLength(0);
+  session.discard();
+  expect(session.view().aiTimeline).toBeNull();
+  jobs[0]!.pending.resolve({ ok: false, cancelled: true, code: "model" });
+  await run;
+  expect(session.view().aiTimeline).toBeNull();
+});
 
-  const second = session.start();
-  for (let step = 0; step < 50 && starts.length < 2; step += 1) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  }
-  expect(starts).toHaveLength(2);
-  progressCallbacks[1]!({ stage: "compose", unit: "section", completed: 1, total: 1 });
-  expect(session.view().aiProgress?.stage).toBe("compose");
-  session.cancelAi();
-  expect(cancels).toBe(2);
-  starts[1]!.resolve({ ok: false, cancelled: true, code: "model" });
+test("document session: tracks validation rejection, edit evidence, retries, and recovery", async () => {
+  await seedAiModel({ image: true });
+  const { jobs, session } = controlledAiHarness();
+  const { run } = await startControlledAi(session, jobs, textFile("sun.txt"));
+  const job = jobs[0]!;
+  emitTimeline(job, [timelineStep("work")]);
+  emitTimeline(job, [timelineStep("work", "in_progress")], { currentId: "work" });
+  expect(session.view().aiTimeline?.repair).toBeNull();
+
+  emitEvent(job, { type: "operation-start", operation: "validate-output", stepId: "work" });
+  expect(session.view().aiTimeline?.repair).toBeNull();
+  emitEvent(job, {
+    type: "workspace-write",
+    stepId: "work",
+    target: "candidate-output",
+    correction: false,
+  });
+  expect(session.view().aiTimeline?.repair).toBeNull();
+  emitEvent(job, {
+    type: "operation-rejected",
+    operation: "validate-output",
+    stepId: "work",
+    reason: "native",
+  });
+  expect(session.view().aiTimeline?.repair).toEqual({
+    operation: "validate-output",
+    stepId: "work",
+    status: "issue",
+    retries: 0,
+    corrected: false,
+    manual: false,
+  });
+  emitEvent(job, {
+    type: "workspace-write",
+    stepId: "work",
+    target: "candidate-output",
+    correction: true,
+  });
+  expect(session.view().aiTimeline?.repair).toMatchObject({
+    status: "correcting",
+    corrected: true,
+    retries: 0,
+  });
+  emitEvent(job, { type: "operation-start", operation: "validate-output", stepId: "work" });
+  expect(session.view().aiTimeline?.repair).toMatchObject({ status: "retrying", retries: 1 });
+  emitEvent(job, {
+    type: "operation-rejected",
+    operation: "validate-output",
+    stepId: "work",
+    reason: "native",
+  });
+  expect(session.view().aiTimeline?.repair).toMatchObject({
+    status: "issue",
+    retries: 1,
+    corrected: false,
+  });
+  emitEvent(job, {
+    type: "workspace-write",
+    stepId: "work",
+    target: "candidate-output",
+    correction: true,
+  });
+  emitEvent(job, { type: "operation-start", operation: "validate-output", stepId: "work" });
+  expect(session.view().aiTimeline?.repair).toMatchObject({ status: "retrying", retries: 2 });
+  emitEvent(job, { type: "operation-succeeded", operation: "validate-output", stepId: "work" });
+  expect(session.view().aiTimeline?.repair).toMatchObject({
+    status: "recovered",
+    retries: 2,
+    corrected: true,
+    manual: false,
+  });
+  job.pending.resolve(okResult);
+  await run;
+  expect(session.view().aiTimeline).toMatchObject({
+    outcome: "succeeded",
+    currentId: null,
+    nextAction: "none",
+    repair: { status: "recovered", retries: 2, manual: false },
+  });
+  expect(session.view().aiTimeline?.steps.map((step) => step.status)).toEqual(["completed"]);
+  const frozenActivities = JSON.stringify(session.view().aiActivities);
+  job.request.onActivity?.({
+    id: "late-activity",
+    kind: "tool-result",
+    tool: "doc_extract",
+    failed: false,
+    detail: "{}",
+  });
+  emitEvent(job, { type: "operation-start", operation: "validate-output", stepId: "work" });
+  expect(JSON.stringify(session.view().aiActivities)).toBe(frozenActivities);
+  expect(session.view().aiTimeline?.repair).toMatchObject({ status: "recovered", retries: 2 });
+});
+
+test("document session: isolates retry counts by operation and clears layout issues on alternative routes", async () => {
+  await seedAiModel({ image: true });
+  const { h, jobs, session } = controlledAiHarness();
+  h.ports.pdfiumReady = () => true;
+  const { run: first } = await startControlledAi(session, jobs, textFile("letter.docx"));
+  const office = jobs[0]!;
+  emitTimeline(office, [timelineStep("work")]);
+  emitTimeline(office, [timelineStep("work", "in_progress")], { currentId: "work" });
+  emitEvent(office, { type: "operation-start", operation: "apply-edits", stepId: "work" });
+  emitEvent(office, {
+    type: "operation-rejected",
+    operation: "apply-edits",
+    stepId: "work",
+    reason: "native",
+  });
+  expect(repairOf(session.view())).toMatchObject({
+    operation: "apply-edits",
+    status: "issue",
+    retries: 0,
+  });
+  emitEvent(office, { type: "operation-start", operation: "apply-edits", stepId: "work" });
+  expect(repairOf(session.view())).toMatchObject({ status: "retrying", retries: 1 });
+  emitEvent(office, { type: "operation-succeeded", operation: "apply-edits", stepId: "work" });
+  expect(repairOf(session.view())).toMatchObject({ status: "recovered", retries: 1 });
+  emitEvent(office, { type: "operation-start", operation: "apply-edits", stepId: "work" });
+  emitEvent(office, { type: "operation-succeeded", operation: "apply-edits", stepId: "work" });
+  expect(repairOf(session.view())).toMatchObject({ status: "recovered", retries: 1 });
+  office.pending.resolve(okResult);
+  await first;
+
+  const { run: second } = await startControlledAi(session, jobs, textFile("report.pdf"), 2);
+  const pdf = jobs[1]!;
+  emitTimeline(pdf, [timelineStep("work")]);
+  emitTimeline(pdf, [timelineStep("work", "in_progress")], { currentId: "work" });
+  emitEvent(pdf, { type: "operation-start", operation: "compile", stepId: "work" });
+  emitEvent(pdf, {
+    type: "operation-rejected",
+    operation: "compile",
+    stepId: "work",
+    reason: "native",
+  });
+  expect(repairOf(session.view())).toMatchObject({
+    operation: "compile",
+    status: "issue",
+    retries: 0,
+  });
+  emitEvent(pdf, { type: "operation-start", operation: "overlay", stepId: "work" });
+  expect(repairOf(session.view())).toMatchObject({ operation: "compile", retries: 0 });
+  emitEvent(pdf, {
+    type: "workspace-write",
+    stepId: "work",
+    target: "typst-source",
+    correction: true,
+  });
+  expect(repairOf(session.view())).toMatchObject({
+    operation: "compile",
+    status: "correcting",
+    retries: 0,
+  });
+  emitEvent(pdf, { type: "operation-succeeded", operation: "overlay", stepId: "work" });
+  expect(repairOf(session.view())).toBeNull();
+  emitEvent(pdf, { type: "operation-start", operation: "overlay", stepId: "work" });
+  emitEvent(pdf, {
+    type: "operation-rejected",
+    operation: "overlay",
+    stepId: "work",
+    reason: "native",
+  });
+  emitEvent(pdf, { type: "operation-start", operation: "compile", stepId: "work" });
+  emitEvent(pdf, {
+    type: "operation-rejected",
+    operation: "compile",
+    stepId: "work",
+    reason: "native",
+  });
+  expect(repairOf(session.view())).toMatchObject({
+    operation: "compile",
+    status: "issue",
+    retries: 0,
+  });
+  pdf.pending.resolve(okResult);
   await second;
+
+  const { run: third } = await startControlledAi(session, jobs, textFile("letter2.docx"), 3);
+  const replacement = jobs[2]!;
+  emitTimeline(replacement, [timelineStep("work")]);
+  emitTimeline(replacement, [timelineStep("work", "in_progress")], { currentId: "work" });
+  emitEvent(replacement, { type: "operation-start", operation: "validate-output", stepId: "work" });
+  emitEvent(replacement, {
+    type: "operation-rejected",
+    operation: "validate-output",
+    stepId: "work",
+    reason: "native",
+  });
+  emitEvent(replacement, { type: "operation-start", operation: "apply-edits", stepId: "work" });
+  emitEvent(replacement, { type: "operation-succeeded", operation: "apply-edits", stepId: "work" });
+  expect(repairOf(session.view())).toMatchObject({
+    operation: "validate-output",
+    status: "correcting",
+    corrected: true,
+    retries: 0,
+  });
+  emitEvent(replacement, {
+    type: "operation-start",
+    operation: "validate-output",
+    stepId: "work",
+  });
+  expect(repairOf(session.view())).toMatchObject({ status: "retrying", retries: 1 });
+  emitEvent(replacement, {
+    type: "operation-succeeded",
+    operation: "validate-output",
+    stepId: "work",
+  });
+  expect(repairOf(session.view())).toMatchObject({ status: "recovered", retries: 1 });
+  replacement.pending.resolve(okResult);
+  await third;
+});
+
+test("document session: retries a chosen repair step once without confirmUnknown and marks manual recovery", async () => {
+  await seedAiModel({ image: true });
+  const { jobs, session } = controlledAiHarness({ resume: true });
+  const { run } = await startControlledAi(session, jobs, textFile("sun.txt"));
+  const job = jobs[0]!;
+  emitTimeline(job, [timelineStep("work")]);
+  emitTimeline(job, [timelineStep("work", "in_progress")], { currentId: "work" });
+  emitEvent(job, { type: "operation-start", operation: "validate-output", stepId: "work" });
+  emitEvent(job, {
+    type: "operation-rejected",
+    operation: "validate-output",
+    stepId: "work",
+    reason: "native",
+  });
+  emitEvent(job, {
+    type: "workspace-write",
+    stepId: "work",
+    target: "candidate-output",
+    correction: true,
+  });
+  job.pending.resolve({ ok: false, cancelled: false, code: "invalid-output" });
+  await run;
+  expect(session.view()).toMatchObject({
+    phase: "failed",
+    failure: "translation",
+    retry: "ai-step",
+    retryMayCharge: false,
+    failureDiagnostic: { code: "invalid-output" },
+  });
+  expect(session.view().aiTimeline?.outcome).toBe("failed");
+  expect(repairOf(session.view())).toMatchObject({
+    status: "correcting",
+    retries: 0,
+    corrected: true,
+  });
+
+  const retrying = session.checkAgain();
+  expect(jobs[0]!.resumeCalls).toHaveLength(1);
+  expect(jobs[0]!.resumeCalls[0]).toBeUndefined();
+  expect(session.view()).toMatchObject({
+    phase: "processing",
+    retry: null,
+    failure: null,
+  });
+  expect(session.view().aiTimeline).toMatchObject({
+    outcome: "running",
+    currentId: "work",
+    hostState: null,
+    repair: { status: "correcting", retries: 0, manual: false },
+  });
+  await session.checkAgain();
+  expect(jobs[0]!.resumeCalls).toHaveLength(1);
+  emitEvent(job, { type: "operation-start", operation: "validate-output", stepId: "work" });
+  expect(repairOf(session.view())).toMatchObject({ status: "retrying", retries: 1 });
+  emitEvent(job, {
+    type: "operation-succeeded",
+    operation: "validate-output",
+    stepId: "work",
+  });
+  expect(repairOf(session.view())).toMatchObject({
+    status: "recovered",
+    retries: 1,
+    manual: true,
+  });
+  jobs[0]!.resumePending!.resolve(okResult);
+  await retrying;
+  expect(session.view()).toMatchObject({ phase: "ready", failure: null });
+  expect(session.view().aiTimeline).toMatchObject({
+    outcome: "succeeded",
+    repair: { status: "recovered", retries: 1, manual: true },
+  });
+  expect(session.view().aiTimeline?.steps.map((step) => step.status)).toEqual(["completed"]);
+});
+
+test("document session: an uncertain resumed request requires explicit confirmation and charge warning", async () => {
+  await seedAiModel({ image: true });
+  const { jobs, session } = controlledAiHarness({ resume: true });
+  const { run } = await startControlledAi(session, jobs, textFile("sun.txt"));
+  const job = jobs[0]!;
+  emitTimeline(job, [timelineStep("work")]);
+  emitTimeline(job, [timelineStep("work", "in_progress")], { currentId: "work" });
+  emitEvent(job, { type: "operation-start", operation: "compile", stepId: "work" });
+  emitEvent(job, {
+    type: "operation-rejected",
+    operation: "compile",
+    stepId: "work",
+    reason: "native",
+  });
+  job.pending.resolve({ ok: false, cancelled: false, code: "empty-response" });
+  await run;
+  expect(session.view().retry).toBe("ai-step");
+  expect(jobs[0]!.resumeAvailable).toBe(true);
+
+  const retrying = session.checkAgain();
+  expect(jobs[0]!.resumeCalls[0]).toBeUndefined();
+  jobs[0]!.resumePending!.resolve({
+    ok: false,
+    cancelled: false,
+    code: "needs-confirmation",
+  });
+  await retrying;
+  expect(session.view()).toMatchObject({
+    phase: "failed",
+    failure: "needs-confirmation",
+    retry: "confirm",
+    retryMayCharge: true,
+  });
+  expect(session.view().aiTimeline?.outcome).toBe("needs-confirmation");
+  expect(repairOf(session.view())).toMatchObject({
+    operation: "compile",
+    status: "issue",
+    retries: 0,
+  });
+
+  const confirming = session.checkAgain();
+  expect(jobs[0]!.resumeCalls).toHaveLength(2);
+  expect(jobs[0]!.resumeCalls[1]).toEqual({ confirmUnknown: true });
+  emitEvent(job, { type: "operation-start", operation: "compile", stepId: "work" });
+  emitEvent(job, { type: "operation-succeeded", operation: "compile", stepId: "work" });
+  jobs[0]!.resumePending!.resolve(okResult);
+  await confirming;
+  expect(session.view()).toMatchObject({ phase: "ready", failure: null });
+  expect(session.view().aiTimeline?.outcome).toBe("succeeded");
+});
+
+test("document session: cancelled repair freezes a stopped snapshot and late callbacks cannot replace it", async () => {
+  await seedAiModel({ image: true });
+  const { jobs, session } = controlledAiHarness();
+  const { run } = await startControlledAi(session, jobs, textFile("sun.txt"));
+  const job = jobs[0]!;
+  emitTimeline(job, [timelineStep("work")]);
+  emitTimeline(job, [timelineStep("work", "in_progress")], { currentId: "work" });
+  job.request.onActivity?.({
+    id: "activity-1",
+    kind: "tool-result",
+    tool: "doc_extract",
+    failed: false,
+    detail: '{"ok":true}',
+  });
+  emitEvent(job, { type: "operation-start", operation: "validate-output", stepId: "work" });
+  emitEvent(job, {
+    type: "operation-rejected",
+    operation: "validate-output",
+    stepId: "work",
+    reason: "native",
+  });
+  session.cancelAi();
+  expect(jobs[0]!.cancels).toBe(1);
   expect(session.view()).toMatchObject({
     phase: "selected",
-    fileName: "next.txt",
     failure: null,
-    aiProgress: null,
+    retry: null,
+    savedPath: null,
+    billedCharacters: null,
   });
-  expect(saved).toHaveLength(0);
+  expect(session.view().aiTimeline).toMatchObject({
+    outcome: "stopped",
+    currentId: "work",
+    steps: [{ id: "work", status: "in_progress" }],
+    repair: { operation: "validate-output", status: "issue", retries: 0 },
+  });
+  expect(session.view().aiActivities.map((activity) => activity.id)).toEqual(["activity-1"]);
+  const frozen = JSON.stringify(session.view().aiTimeline);
+  emitTimeline(job, [timelineStep("other", "completed")], { currentId: "other" });
+  emitEvent(job, { type: "operation-succeeded", operation: "validate-output", stepId: "work" });
+  job.request.onActivity?.({
+    id: "late",
+    kind: "tool-result",
+    tool: "doc_extract",
+    failed: false,
+    detail: "{}",
+  });
+  job.pending.resolve(okResult);
+  await run;
+  expect(session.view().phase).toBe("selected");
+  expect(JSON.stringify(session.view().aiTimeline)).toBe(frozen);
+  expect(session.view().aiActivities.map((activity) => activity.id)).toEqual(["activity-1"]);
+  expect(session.view().savedPath).toBeNull();
+});
+
+test("document session: succeeds through ready, saving, and saved while retaining the completed snapshot", async () => {
+  await seedAiModel({ image: true });
+  const { h, jobs, session } = controlledAiHarness();
+  const { run } = await startControlledAi(session, jobs, textFile("sun.txt"));
+  const job = jobs[0]!;
+  emitTimeline(job, [timelineStep("work")]);
+  emitTimeline(job, [timelineStep("work", "in_progress")], { currentId: "work" });
+  job.request.onActivity?.({
+    id: "activity-1",
+    kind: "tool-result",
+    tool: "doc_extract",
+    failed: false,
+    detail: '{"ok":true}',
+  });
+  emitTimeline(job, [timelineStep("work", "completed")], { currentId: null });
+  job.pending.resolve(okResult);
+  await run;
+  expect(session.view()).toMatchObject({ phase: "ready", failure: null });
+  expect(session.view().aiTimeline).toMatchObject({
+    outcome: "succeeded",
+    currentId: null,
+    nextAction: "none",
+    steps: [{ id: "work", status: "completed" }],
+  });
+  expect(session.view().aiActivities.map((activity) => activity.id)).toEqual(["activity-1"]);
+
+  const saving = deferred<{ ok: true; path: string }>();
+  h.ports.save = () => saving.promise;
+  const savePromise = session.save();
+  expect(session.view()).toMatchObject({ phase: "saving" });
+  expect(session.view().aiTimeline?.outcome).toBe("succeeded");
+  saving.resolve({ ok: true, path: "C:\\Out\\sun.zh.txt" });
+  await savePromise;
+  expect(session.view()).toMatchObject({ phase: "saved", savedPath: "C:\\Out\\sun.zh.txt" });
+  expect(session.view().aiTimeline?.outcome).toBe("succeeded");
+  expect(session.view().aiTimeline?.steps[0]?.status).toBe("completed");
+
+  h.ports.save = async () => ({ ok: false, reason: "cancelled" });
+  const { run: second } = await startControlledAi(session, jobs, textFile("sun.txt"), 2);
+  const secondJob = jobs[1]!;
+  emitTimeline(secondJob, [timelineStep("work")]);
+  emitTimeline(secondJob, [timelineStep("work", "in_progress")], { currentId: "work" });
+  secondJob.pending.resolve(okResult);
+  await second;
+  await session.save();
+  expect(session.view()).toMatchObject({ phase: "ready", failure: null });
+  expect(session.view().aiTimeline?.outcome).toBe("succeeded");
+});
+
+test("document session: bounds activities, counts omitted entries, and distinguishes manual resume attempts", async () => {
+  await seedAiModel({ image: true });
+  const { jobs, session } = controlledAiHarness({ resume: true });
+  const { run } = await startControlledAi(session, jobs, textFile("sun.txt"));
+  const job = jobs[0]!;
+  emitTimeline(job, [timelineStep("work")]);
+  emitTimeline(job, [timelineStep("work", "in_progress")], { currentId: "work" });
+  for (let index = 0; index < 60; index += 1) {
+    job.request.onActivity?.({
+      id: `activity-${index}`,
+      kind: "tool-result",
+      tool: "doc_extract",
+      failed: false,
+      detail: JSON.stringify({ ok: true }),
+    });
+  }
+  expect(session.view().aiActivities).toHaveLength(50);
+  expect(session.view().aiActivities[0]?.id).toBe("activity-10");
+  expect(session.view().aiActivities.at(-1)?.id).toBe("activity-59");
+  expect(session.view().aiActivitiesOmitted).toBe(10);
+  expect(session.view().aiTimeline?.steps[0]?.status).toBe("in_progress");
+
+  emitEvent(job, { type: "operation-start", operation: "validate-output", stepId: "work" });
+  emitEvent(job, {
+    type: "operation-rejected",
+    operation: "validate-output",
+    stepId: "work",
+    reason: "native",
+  });
+  job.pending.resolve({ ok: false, cancelled: false, code: "invalid-output" });
+  await run;
+  expect(session.view().aiActivities[0]?.id).toBe("activity-10");
+  const retrying = session.checkAgain();
+  expect(session.view().aiActivities).toHaveLength(50);
+  expect(session.view().aiActivities[0]?.id).toBe("activity-11");
+  expect(session.view().aiActivitiesOmitted).toBe(11);
+  expect(session.view().aiActivities.at(-1)).toMatchObject({
+    kind: "attempt",
+    attempt: 2,
+  });
+  expect(session.view().aiTimeline?.steps[0]?.status).toBe("in_progress");
+  jobs[0]!.resumePending!.resolve(okResult);
+  await retrying;
+
+  session.discard();
+  expect(session.view().aiTimeline).toBeNull();
+  expect(session.view().aiActivities).toEqual([]);
+  expect(session.view().aiActivitiesOmitted).toBe(0);
 });
 
 test("document session: cancelling during AI detection invalidates late model dispatch", async () => {
@@ -1619,7 +2211,7 @@ test("document session: cancelling during AI detection invalidates late model di
     fileName: "notes.txt",
     failure: null,
     resolutionFailure: null,
-    aiProgress: null,
+    aiTimeline: null,
   });
   detection.resolve({ ok: true, language: "en" });
   await start;
@@ -1628,7 +2220,7 @@ test("document session: cancelling during AI detection invalidates late model di
     phase: "selected",
     fileName: "notes.txt",
     failure: null,
-    aiProgress: null,
+    aiTimeline: null,
   });
 });
 

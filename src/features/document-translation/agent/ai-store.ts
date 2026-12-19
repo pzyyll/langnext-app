@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import type { SqliteDatabase } from "@earendil-works/chord/sqlite";
 import type { AiDocumentFormat } from "langnext-native";
+import { parseTimelineState, type AiTimelineState } from "./timeline";
 
 /** One task-relative workspace file with its UTF-8 byte length. */
 export interface AiWorkspaceFile {
@@ -205,7 +206,46 @@ export async function ensureAiDocumentTables(database: SqliteDatabase): Promise<
       "CREATE TABLE IF NOT EXISTS agent_ai_drafts (" +
       "task_id TEXT NOT NULL, draft_id TEXT NOT NULL, kind TEXT NOT NULL, extension TEXT NOT NULL, " +
       "mime_type TEXT NOT NULL, meta_json TEXT NOT NULL, bytes BLOB NOT NULL, " +
-      "created_at INTEGER NOT NULL, PRIMARY KEY (task_id, draft_id));",
+      "created_at INTEGER NOT NULL, PRIMARY KEY (task_id, draft_id));" +
+      "CREATE TABLE IF NOT EXISTS agent_ai_timelines (" +
+      "task_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at INTEGER NOT NULL);",
+  );
+}
+
+export type AiStoredTimelineResult =
+  | { status: "ok"; state: AiTimelineState }
+  | { status: "missing" }
+  | { status: "invalid" };
+
+/** Reads the task-scoped Timeline checkpoint; corrupted JSON is reported as invalid. */
+export async function readAiTimelineState(
+  database: SqliteDatabase,
+  taskId: string,
+): Promise<AiStoredTimelineResult> {
+  const row = await database.get<{ state_json: string }>(
+    "SELECT state_json FROM agent_ai_timelines WHERE task_id = ?1",
+    taskId,
+  );
+  if (!row) return { status: "missing" };
+  try {
+    const state = parseTimelineState(JSON.parse(row.state_json));
+    return state ? { status: "ok", state } : { status: "invalid" };
+  } catch {
+    return { status: "invalid" };
+  }
+}
+
+/** Persists one validated Timeline checkpoint for the existing task. */
+export async function saveAiTimelineState(
+  database: SqliteDatabase,
+  taskId: string,
+  state: AiTimelineState,
+): Promise<void> {
+  await database.run(
+    "INSERT INTO agent_ai_timelines (task_id, state_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(task_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at",
+    taskId,
+    JSON.stringify(state),
+    now(),
   );
 }
 

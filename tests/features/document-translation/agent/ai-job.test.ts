@@ -9,13 +9,20 @@ import {
   AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS,
   createAiDocumentAgentJob,
   type AiDocumentActivity,
+  type AiDocumentExecutionEvent,
   type AiDocumentJobPorts,
+  type AiTimelineSnapshot,
 } from "../../../../src/features/document-translation/agent/ai-job";
 import {
   answerRound,
   lastToolJson,
+  scriptedPlannedFetch,
+  scriptedPlannedFetchSteps,
   scriptedFetch,
-  scriptedFetchSteps,
+  timelineActivateRound,
+  timelineCompleteRound,
+  timelineCreateRound,
+  timelineUpdateRound,
   toolContentsFor,
   toolRound,
 } from "./__tests__/ai-job-harness";
@@ -93,7 +100,7 @@ function pngDimensions(png: Uint8Array): { width: number; height: number } {
 }
 
 test("ai document job: translates one line into same-format TXT bytes", async () => {
-  const boundary = scriptedFetch([
+  const boundary = scriptedPlannedFetch([
     toolRound([
       {
         id: "call-extract",
@@ -140,7 +147,7 @@ test("ai document job: translates one line into same-format TXT bytes", async ()
   expect(result.format).toBe("txt");
   expect(result.targetLanguage).toBe("zh");
 
-  expect(boundary.requests).toHaveLength(4);
+  expect(boundary.requests).toHaveLength(6);
   const first = JSON.parse(boundary.requests[0]!.body!) as {
     tools?: Array<{ function: { name: string } }>;
   };
@@ -148,18 +155,19 @@ test("ai document job: translates one line into same-format TXT bytes", async ()
     "doc_extract",
     "doc_finalize",
     "doc_inspect",
-    "report_progress",
+    "timeline",
     "workspace_delete",
     "workspace_file",
     "workspace_list",
   ]);
   expect(boundary.requests[0]!.body).not.toContain("Sun");
-  expect(boundary.requests[1]!.body).toContain("Sun");
-  expect(boundary.requests[1]!.body).not.toContain("Moon");
+  expect(boundary.requests[2]!.body).not.toContain("Sun");
+  expect(boundary.requests[3]!.body).toContain("Sun");
+  expect(boundary.requests[3]!.body).not.toContain("Moon");
 });
 
-function jobWith(responses: readonly HttpResponseLike[]) {
-  const boundary = scriptedFetch(responses);
+function jobWith(responses: readonly HttpResponseLike[], extra: Partial<AiDocumentJobPorts> = {}) {
+  const boundary = scriptedPlannedFetch(responses);
   const job = createAiDocumentAgentJob({
     name: "sun.txt",
     bytes: new TextEncoder().encode("Sun\nMoon\n"),
@@ -173,6 +181,7 @@ function jobWith(responses: readonly HttpResponseLike[]) {
       modelId: "agent-model",
       fetchImpl: boundary.fetchImpl,
     },
+    ...extra,
   });
   return { job, requests: boundary.requests };
 }
@@ -185,7 +194,7 @@ test("ai document job: a reply without doc_finalize returns empty-response and n
   expect(result.cancelled).toBe(false);
   expect(result.code).toBe("empty-response");
   expect("bytes" in result).toBe(false);
-  expect(requests).toHaveLength(1);
+  expect(requests).toHaveLength(3);
 });
 
 test("ai document job: whitespace-only final output is refused", async () => {
@@ -207,7 +216,7 @@ test("ai document job: whitespace-only final output is refused", async () => {
   if (result.ok) return;
   expect(result.code).toBe("invalid-output");
   expect("bytes" in result).toBe(false);
-  const toolMessageRequest = JSON.parse(requests[2]!.body!) as {
+  const toolMessageRequest = JSON.parse(requests[4]!.body!) as {
     messages: Array<{ role: string; content?: unknown }>;
   };
   expect(JSON.stringify(toolMessageRequest.messages)).toContain("empty");
@@ -245,15 +254,15 @@ test("ai document job: the agent receives the validation error and corrects the 
   expect(result.ok).toBe(true);
   if (!result.ok) return;
   expect(new TextDecoder().decode(result.bytes)).toBe("太阳");
-  expect(requests).toHaveLength(5);
-  const afterRejected = JSON.parse(requests[2]!.body!) as {
+  expect(requests).toHaveLength(7);
+  const afterRejected = JSON.parse(requests[4]!.body!) as {
     messages: Array<{ role: string; content?: unknown }>;
   };
   const rejectedOutputs = afterRejected.messages
     .filter((message) => message.role === "tool")
     .map((message) => String(message.content));
   expect(rejectedOutputs.some((content) => content.includes("empty"))).toBe(true);
-  const finalRequest = JSON.parse(requests[4]!.body!) as {
+  const finalRequest = JSON.parse(requests[6]!.body!) as {
     messages: Array<{ role: string; content?: unknown }>;
   };
   const finalOutputs = finalRequest.messages
@@ -262,8 +271,13 @@ test("ai document job: the agent receives the validation error and corrects the 
   expect(finalOutputs.some((content) => content.includes('"ok":true'))).toBe(true);
 });
 
-function createJobFor(name: string, bytes: Uint8Array, responses: readonly HttpResponseLike[]) {
-  const boundary = scriptedFetch(responses);
+function createJobFor(
+  name: string,
+  bytes: Uint8Array,
+  responses: readonly HttpResponseLike[],
+  extra: Partial<AiDocumentJobPorts> = {},
+) {
+  const boundary = scriptedPlannedFetch(responses);
   const job = createAiDocumentAgentJob({
     name,
     bytes,
@@ -277,6 +291,7 @@ function createJobFor(name: string, bytes: Uint8Array, responses: readonly HttpR
       modelId: "agent-model",
       fetchImpl: boundary.fetchImpl,
     },
+    ...extra,
   });
   return { job, requests: boundary.requests };
 }
@@ -323,7 +338,7 @@ test("ai document job: doc_inspect returns outline, line count, bounded sample a
   if (!result.ok) return;
   expect(result.format).toBe("markdown");
 
-  const inspectContent = toolContentsFor(requests[1]).find((content) =>
+  const inspectContent = toolContentsFor(requests[3]).find((content) =>
     content.includes('"summary"'),
   );
   expect(inspectContent).toBeDefined();
@@ -346,7 +361,7 @@ test("ai document job: doc_inspect returns outline, line count, bounded sample a
   expect(inspect.languageSample).toContain("Getting Started");
   expect(inspect.summary).toContain(`${lines.length} lines`);
 
-  const extractContent = toolContentsFor(requests[2]).find((content) =>
+  const extractContent = toolContentsFor(requests[4]).find((content) =>
     content.includes('"nodeId"'),
   );
   expect(extractContent).toBeDefined();
@@ -412,35 +427,41 @@ test("ai document job: revises a Markdown draft with exact edits and protects it
   );
   const expected = draft.replace(oldBlock, newBlock);
 
-  const { job, requests } = createJobFor("guide.md", new TextEncoder().encode(source), [
-    toolRound([{ id: "call-inspect", name: "doc_inspect", args: { includeOutline: true } }]),
-    toolRound([
-      { id: "call-write", name: "workspace_file", args: { path: "out.md", content: draft } },
-    ]),
-    toolRound([
-      {
-        id: "call-finalize-invalid",
-        name: "doc_finalize",
-        args: { source: { kind: "workspace_file", path: "out.md" } },
-      },
-    ]),
-    toolRound([{ id: "call-read", name: "workspace_file", args: { path: "out.md" } }]),
-    toolRound([
-      {
-        id: "call-edit",
-        name: "workspace_file",
-        args: { path: "out.md", oldText: oldBlock, newText: newBlock },
-      },
-    ]),
-    toolRound([
-      {
-        id: "call-finalize",
-        name: "doc_finalize",
-        args: { source: { kind: "workspace_file", path: "out.md" } },
-      },
-    ]),
-    answerRound("done"),
-  ]);
+  const docEvents: AiDocumentExecutionEvent[] = [];
+  const { job, requests } = createJobFor(
+    "guide.md",
+    new TextEncoder().encode(source),
+    [
+      toolRound([{ id: "call-inspect", name: "doc_inspect", args: { includeOutline: true } }]),
+      toolRound([
+        { id: "call-write", name: "workspace_file", args: { path: "out.md", content: draft } },
+      ]),
+      toolRound([
+        {
+          id: "call-finalize-invalid",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.md" } },
+        },
+      ]),
+      toolRound([{ id: "call-read", name: "workspace_file", args: { path: "out.md" } }]),
+      toolRound([
+        {
+          id: "call-edit",
+          name: "workspace_file",
+          args: { path: "out.md", oldText: oldBlock, newText: newBlock },
+        },
+      ]),
+      toolRound([
+        {
+          id: "call-finalize",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.md" } },
+        },
+      ]),
+      answerRound("done"),
+    ],
+    { onDocumentEvent: (event) => docEvents.push(event) },
+  );
 
   const result = await job.start();
   expect(result.ok).toBe(true);
@@ -452,9 +473,23 @@ test("ai document job: revises a Markdown draft with exact edits and protects it
   expect(expected).toContain("```js\nconst value = 1;\n```");
   expect(expected).toContain("{{user_name}}");
   expect(expected).toContain("{{product}}");
-  expect(requests).toHaveLength(7);
+  expect(requests).toHaveLength(9);
+  expect(
+    docEvents.map((event) =>
+      event.type === "workspace-write"
+        ? `${event.type}:${event.target}:${event.correction}`
+        : `${event.type}:${event.operation}`,
+    ),
+  ).toEqual([
+    "workspace-write:candidate-output:false",
+    "operation-start:validate-output",
+    "operation-rejected:validate-output",
+    "workspace-write:candidate-output:true",
+    "operation-start:validate-output",
+    "operation-succeeded:validate-output",
+  ]);
 
-  const inspectContent = toolContentsFor(requests[1]).find((content) =>
+  const inspectContent = toolContentsFor(requests[3]).find((content) =>
     content.includes('"protectedSpans"'),
   );
   expect(inspectContent).toBeDefined();
@@ -476,13 +511,13 @@ test("ai document job: revises a Markdown draft with exact edits and protects it
   );
   expect(inspect.protectedSpans.map((span) => span.text)).toContain("{{user_name}}");
 
-  const rejected = toolContentsFor(requests[3]).find((content) =>
+  const rejected = toolContentsFor(requests[5]).find((content) =>
     content.includes("link destination"),
   );
   expect(rejected).toBeDefined();
-  const readBack = toolContentsFor(requests[4]).find((content) => content.includes("# 初稿"));
+  const readBack = toolContentsFor(requests[6]).find((content) => content.includes("# 初稿"));
   expect(readBack).toBeDefined();
-  const edited = toolContentsFor(requests[5]).find((content) => content.includes("lineRange"));
+  const edited = toolContentsFor(requests[7]).find((content) => content.includes("lineRange"));
   expect(edited).toBeDefined();
 });
 
@@ -517,9 +552,9 @@ test("ai document job: lists and deletes a glossary beside the draft without los
   expect(result.ok).toBe(true);
   if (!result.ok) return;
   expect(new TextDecoder().decode(result.bytes)).toBe(draft);
-  expect(requests).toHaveLength(7);
+  expect(requests).toHaveLength(9);
 
-  const firstList = toolContentsFor(requests[3]).at(-1);
+  const firstList = toolContentsFor(requests[5]).at(-1);
   expect(firstList).toBeDefined();
   const listed = JSON.parse(firstList!) as {
     files: Array<{ path: string; byteLength: number }>;
@@ -527,16 +562,16 @@ test("ai document job: lists and deletes a glossary beside the draft without los
   expect(listed.files.map((file) => file.path)).toEqual(["glossary.json", "out.md"]);
   expect(listed.files.every((file) => file.byteLength > 0)).toBe(true);
 
-  const deleted = toolContentsFor(requests[4]).at(-1);
+  const deleted = toolContentsFor(requests[6]).at(-1);
   expect(deleted).toBeDefined();
   expect(JSON.parse(deleted!)).toMatchObject({ ok: true, path: "glossary.json" });
 
-  const secondList = toolContentsFor(requests[5]).at(-1);
+  const secondList = toolContentsFor(requests[7]).at(-1);
   expect(secondList).toBeDefined();
   expect(JSON.parse(secondList!)).toMatchObject({
     files: [{ path: "out.md" }],
   });
-  const finalized = toolContentsFor(requests[6]).at(-1);
+  const finalized = toolContentsFor(requests[8]).at(-1);
   expect(finalized).toBeDefined();
   expect(JSON.parse(finalized!)).toMatchObject({ ok: true, format: "markdown" });
 });
@@ -582,7 +617,7 @@ test("ai document job: preserves UTF-16LE BOM and CRLF on text export", async ()
   if (!result.ok) return;
   const expected = utf16leWithBom("太阳\r\n月亮\r\n");
   expect(Array.from(result.bytes)).toEqual(Array.from(expected));
-  const extractContent = toolContentsFor(requests[1]).at(-1);
+  const extractContent = toolContentsFor(requests[3]).at(-1);
   expect(extractContent).toContain("Sun");
   expect(extractContent).toContain("Moon");
 });
@@ -657,11 +692,11 @@ test("ai document job: finishes two ranges and a review across successive tool r
   expect(result.ok).toBe(true);
   if (!result.ok) return;
   expect(new TextDecoder().decode(result.bytes)).toBe("第一行\n第二行修订");
-  expect(requests).toHaveLength(8);
-  const secondExtract = toolContentsFor(requests[3]).at(-1);
+  expect(requests).toHaveLength(10);
+  const secondExtract = toolContentsFor(requests[5]).at(-1);
   expect(secondExtract).toContain("Beta");
   expect(secondExtract).not.toContain("Alpha");
-  const reviewed = toolContentsFor(requests[5]).at(-1);
+  const reviewed = toolContentsFor(requests[7]).at(-1);
   expect(reviewed).toContain("第一行\\n第二行");
 });
 
@@ -693,7 +728,7 @@ test("ai document job: completes more than twelve tool rounds without a turn lim
   expect(result.ok).toBe(true);
   if (!result.ok) return;
   expect(new TextDecoder().decode(result.bytes)).toBe("太阳");
-  expect(requests).toHaveLength(16);
+  expect(requests).toHaveLength(18);
 });
 
 test("ai document job: caps requested extraction ranges and slice sizes", async () => {
@@ -721,7 +756,7 @@ test("ai document job: caps requested extraction ranges and slice sizes", async 
   ]);
   const result = await job.start();
   expect(result.ok).toBe(false);
-  const bounded = JSON.parse(toolContentsFor(requests[1]).at(-1)!) as {
+  const bounded = JSON.parse(toolContentsFor(requests[3]).at(-1)!) as {
     status: string;
     slices: Array<{ lineEnd: number; hasMore: boolean; text: string }>;
   };
@@ -731,36 +766,115 @@ test("ai document job: caps requested extraction ranges and slice sizes", async 
   expect(new TextEncoder().encode(bounded.slices[0]!.text).byteLength).toBeLessThanOrEqual(
     64 * 1024,
   );
-  const invalid = toolContentsFor(requests[2]).at(-1);
+  const invalid = toolContentsFor(requests[4]).at(-1);
   expect(invalid).toContain("lineRange.start");
 });
 
-test("ai document job: forwards valid progress reports and rejects invalid counts", async () => {
-  const source = "Sun\n";
-  const updates: Array<{
-    stage: string;
-    unit: string | null;
-    completed: number;
-    total: number;
-  }> = [];
+test("ai document job: uses one Timeline tool and accepts different plans for the same format", async () => {
+  const firstSteps = [
+    { id: "labels", title: "Translate workbook labels" },
+    { id: "check", title: "Check formulas and produce the workbook" },
+  ];
+  const secondSteps = [
+    { id: "columns", title: "Translate contact headers" },
+    { id: "details", title: "Preserve names and addresses" },
+    { id: "output", title: "Check contacts and generate the workbook" },
+  ];
+  const firstBoundary = scriptedFetch([timelineCreateRound(firstSteps), answerRound("done")]);
+  const firstSnapshots: AiTimelineSnapshot[] = [];
+  const first = createAiDocumentAgentJob({
+    name: "Budget_2026.xlsx",
+    bytes: await officeFixture("Budget_2026.xlsx"),
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-job-private",
+      modelId: "agent-model",
+      fetchImpl: firstBoundary.fetchImpl,
+    },
+    onTimeline: (snapshot) => firstSnapshots.push(snapshot),
+  });
+  const firstResult = await first.start();
+  expect(firstResult.ok).toBe(false);
+  if (!firstResult.ok) expect(firstResult.code).toBe("empty-response");
+  const firstRequest = JSON.parse(firstBoundary.requests[0]!.body!) as {
+    tools?: Array<{ function: { name: string; description?: string } }>;
+    messages?: Array<{ role?: string; content?: unknown }>;
+  };
+  const toolNames = firstRequest.tools?.map((tool) => tool.function.name) ?? [];
+  expect(toolNames).toContain("timeline");
+  expect(toolNames).not.toContain("report_progress");
+  const timelineTool = firstRequest.tools?.find((tool) => tool.function.name === "timeline");
+  expect(timelineTool?.function.description).toContain("Current UI language: English (en)");
+  const prompt = String(
+    firstRequest.messages?.find((message) => message.role === "user")?.content ?? "",
+  );
+  expect(prompt).toContain('timeline action "create"');
+  expect(prompt).toContain("wait for acceptance");
+  expect(prompt).toContain("Request generic task titles without source quotations");
+  expect(prompt).toContain("Translate the document itself into zh");
+  expect(firstSnapshots).toHaveLength(1);
+  expect(firstSnapshots[0]!.steps.map((step) => [step.id, step.title, step.status])).toEqual([
+    ["labels", "Translate workbook labels", "pending"],
+    ["check", "Check formulas and produce the workbook", "pending"],
+  ]);
+  expect(firstSnapshots[0]!.currentId).toBeNull();
+  expect(Object.isFrozen(firstSnapshots[0]!)).toBe(true);
+  expect(Object.isFrozen(firstSnapshots[0]!.steps[0])).toBe(true);
+  expect(toolContentsFor(firstBoundary.requests[1]).at(-1)).toContain(
+    '"title":"Translate workbook labels"',
+  );
+
+  const secondBoundary = scriptedFetch([timelineCreateRound(secondSteps), answerRound("done")]);
+  const secondSnapshots: AiTimelineSnapshot[] = [];
+  await createAiDocumentAgentJob({
+    name: "Supplier_Contacts.xlsx",
+    bytes: await officeFixture("Budget_2026.xlsx"),
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-job-private",
+      modelId: "agent-model",
+      fetchImpl: secondBoundary.fetchImpl,
+    },
+    onTimeline: (snapshot) => secondSnapshots.push(snapshot),
+  }).start();
+  expect(secondSnapshots[0]!.steps.map((step) => step.title)).toEqual(
+    secondSteps.map((step) => step.title),
+  );
+  expect(secondSnapshots[0]!.steps.map((step) => step.title)).not.toEqual(
+    firstSnapshots[0]!.steps.map((step) => step.title),
+  );
+});
+
+test("ai document job: accepts activation, notes, counts, completion, and host final settlement", async () => {
   const boundary = scriptedFetch([
+    timelineCreateRound([
+      { id: "labels", title: "Align speaker labels" },
+      { id: "output", title: "Write and validate translated text" },
+    ]),
+    timelineActivateRound("labels", {
+      note: "Aligning speaker labels",
+      progress: { unit: "section", completed: 1, total: 2 },
+    }),
     toolRound([
       {
-        id: "call-progress",
-        name: "report_progress",
-        args: { stage: "translate", unit: "section", completed: 1, total: 2 },
+        id: "call-write",
+        name: "workspace_file",
+        args: { path: "out.txt", content: "太阳\n月亮\n" },
       },
     ]),
-    toolRound([
-      {
-        id: "call-progress-invalid",
-        name: "report_progress",
-        args: { stage: "translate", unit: "section", completed: 3, total: 2 },
-      },
-    ]),
-    toolRound([
-      { id: "call-write", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
-    ]),
+    timelineCompleteRound("labels"),
+    timelineActivateRound("output"),
+    timelineUpdateRound("output", {
+      progress: { unit: "section", completed: 2, total: 2 },
+    }),
     toolRound([
       {
         id: "call-finalize",
@@ -770,9 +884,11 @@ test("ai document job: forwards valid progress reports and rejects invalid count
     ]),
     answerRound("done"),
   ]);
+  const snapshots: AiTimelineSnapshot[] = [];
+  const events: AiDocumentExecutionEvent[] = [];
   const job = createAiDocumentAgentJob({
-    name: "doc.txt",
-    bytes: new TextEncoder().encode(source),
+    name: "life.txt",
+    bytes: new TextEncoder().encode("Sun\nMoon\n"),
     sourceLanguage: "en" as LanguageId,
     targetLanguage: "zh" as LanguageId,
     model: {
@@ -783,14 +899,158 @@ test("ai document job: forwards valid progress reports and rejects invalid count
       modelId: "agent-model",
       fetchImpl: boundary.fetchImpl,
     },
-    onProgress: (progress) => updates.push(progress),
+    onDocumentEvent: (event) => events.push(event),
+    onTimeline: (snapshot) => snapshots.push(snapshot),
   });
   const result = await job.start();
   expect(result.ok).toBe(true);
-  expect(updates).toEqual([{ stage: "translate", unit: "section", completed: 1, total: 2 }]);
-  const rejected = toolContentsFor(boundary.requests[2]).at(-1);
-  expect(rejected).toBeDefined();
-  expect(rejected).toContain("Progress counts");
+  if (!result.ok) return;
+  expect(new TextDecoder().decode(result.bytes)).toBe("太阳\n月亮\n");
+  expect(snapshots.map((snapshot) => snapshot.currentId)).toEqual([
+    null,
+    "labels",
+    null,
+    "output",
+    "output",
+    null,
+  ]);
+  expect(snapshots[0]!.nextAction).toBe("start");
+  expect(snapshots[1]!.steps[0]).toMatchObject({
+    status: "in_progress",
+    note: "Aligning speaker labels",
+    progress: { unit: "section", completed: 1, total: 2 },
+  });
+  expect(snapshots[1]!.nextAction).toBe("update");
+  expect(snapshots[2]!.steps[0]!.status).toBe("completed");
+  expect(snapshots[3]!.steps[1]).toMatchObject({
+    status: "in_progress",
+    note: null,
+    progress: null,
+  });
+  expect(snapshots[3]!.nextAction).toBe("finalize");
+  expect(snapshots[4]!.steps[1]!.progress).toEqual({
+    unit: "section",
+    completed: 2,
+    total: 2,
+  });
+  expect(snapshots[5]!.steps.map((step) => step.status)).toEqual(["completed", "completed"]);
+  expect(snapshots[5]!.nextAction).toBe("none");
+  expect(
+    events.map((event) =>
+      event.type === "workspace-write"
+        ? `${event.type}:${event.target}:${event.correction}`
+        : `${event.type}:${event.operation}`,
+    ),
+  ).toEqual([
+    "workspace-write:candidate-output:false",
+    "operation-start:validate-output",
+    "operation-succeeded:validate-output",
+  ]);
+  expect(events.map((event) => event.stepId)).toEqual(["labels", "output", "output"]);
+});
+
+test("ai document job: rejects invalid Timeline calls with corrections without changing state", async () => {
+  const boundary = scriptedFetch([
+    timelineCreateRound([]),
+    timelineCreateRound([
+      { id: "a", title: "One" },
+      { id: "a", title: "Two" },
+    ]),
+    toolRound([
+      {
+        id: "call-bad-title",
+        name: "timeline",
+        args: {
+          action: "create",
+          uiLocale: "en",
+          steps: [{ id: "a", title: "Bad\nTitle" }],
+        },
+      } as never,
+    ]),
+    timelineCreateRound([
+      { id: "a", title: "First" },
+      { id: "b", title: "Second" },
+    ]),
+    timelineUpdateRound("c", { status: "in_progress" }),
+    timelineUpdateRound("b", { status: "in_progress" }),
+    timelineCompleteRound("a"),
+    timelineActivateRound("a", {
+      note: "Working",
+      progress: { unit: "section", completed: 2, total: 4 },
+    }),
+    timelineUpdateRound("a", { progress: { unit: "section", completed: 1, total: 4 } }),
+    timelineUpdateRound("a", { progress: { unit: "page", completed: 2, total: 4 } }),
+    timelineUpdateRound("a", { progress: { unit: "section", completed: 2, total: 5 } }),
+    timelineUpdateRound("b", { status: "in_progress" }),
+    timelineCompleteRound("a"),
+    timelineActivateRound("b"),
+    timelineCompleteRound("b"),
+    timelineUpdateRound("a", { status: "completed", note: "Again" }),
+    toolRound([
+      {
+        id: "call-update-extra",
+        name: "timeline",
+        args: {
+          action: "update",
+          uiLocale: "en",
+          stepId: "b",
+          status: "in_progress",
+          extra: true,
+        },
+      } as never,
+    ]),
+    timelineUpdateRound("b", { note: "中文", uiLocale: "zh-CN" }),
+    timelineCreateRound([{ id: "c", title: "Replacement" }]),
+    timelineCreateRound(
+      [
+        { id: "a", title: "First" },
+        { id: "b", title: "Second" },
+      ],
+      { id: "call-replay-create" },
+    ),
+    answerRound("done"),
+  ]);
+  const snapshots: AiTimelineSnapshot[] = [];
+  const job = createAiDocumentAgentJob({
+    name: "validate.txt",
+    bytes: new TextEncoder().encode("Sun\n"),
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-job-private",
+      modelId: "agent-model",
+      fetchImpl: boundary.fetchImpl,
+    },
+    onTimeline: (snapshot) => snapshots.push(snapshot),
+  });
+  await job.start();
+
+  const toolText = (requestIndex: number) =>
+    toolContentsFor(boundary.requests[requestIndex]).at(-1) ?? "";
+  expect(toolText(1)).toContain("between 1 and 24");
+  expect(toolText(2)).toContain("unique");
+  expect(toolText(3)).toContain("plain, single-line");
+  expect(toolText(5)).toContain("Unknown Timeline step id");
+  expect(toolText(5)).toContain("Current step: none");
+  expect(toolText(6)).toContain("first pending");
+  expect(toolText(7)).toContain("Activate the next pending step");
+  expect(toolText(9)).toContain("cannot decrease");
+  expect(toolText(10)).toContain("change progress units");
+  expect(toolText(11)).toContain("change its progress total");
+  expect(toolText(12)).toContain("already active");
+  expect(toolText(15)).toContain("final Timeline step cannot be completed");
+  expect(toolText(16)).toContain("Completed Timeline steps are immutable");
+  expect(toolText(17)).toContain("unknown field");
+  expect(toolText(18)).toContain("English (en)");
+  expect(toolText(18)).toContain('uiLocale "en"');
+  expect(toolText(19)).toContain("cannot be replaced");
+  expect(toolText(20)).toContain('"action":"create"');
+  expect(snapshots).toHaveLength(4);
+  expect(snapshots.map((snapshot) => snapshot.currentId)).toEqual([null, "a", null, "b"]);
+  expect(snapshots[3]!.steps.map((step) => step.status)).toEqual(["completed", "in_progress"]);
 });
 
 async function fsExists(path: string): Promise<boolean> {
@@ -838,10 +1098,138 @@ function officeJob(
   });
 }
 
+test("ai document job: requires a prior planning round and active final row before output", async () => {
+  const boundary = scriptedFetch([
+    toolRound([
+      {
+        id: "plan",
+        name: "timeline",
+        args: {
+          action: "create",
+          uiLocale: "en",
+          steps: [
+            { id: "draft", title: "Draft the translation" },
+            { id: "output", title: "Write the final output" },
+          ],
+        },
+      },
+      {
+        id: "activate",
+        name: "timeline",
+        args: {
+          action: "update",
+          uiLocale: "en",
+          stepId: "draft",
+          status: "in_progress",
+        },
+      },
+      {
+        id: "write-bundled",
+        name: "workspace_file",
+        args: { path: "out.txt", content: "太阳" },
+      },
+    ]),
+    toolRound([{ id: "read-bundled", name: "workspace_file", args: { path: "out.txt" } }]),
+    toolRound([
+      {
+        id: "finalize-early",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  const result = await createAiDocumentAgentJob({
+    name: "gate.txt",
+    bytes: new TextEncoder().encode("Sun\n"),
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-job-private",
+      modelId: "agent-model",
+      fetchImpl: boundary.fetchImpl,
+    },
+  }).start();
+  expect(result.ok).toBe(false);
+  if (!result.ok) expect(result.code).toBe("empty-response");
+  const firstRound = toolContentsFor(boundary.requests[1]);
+  expect(firstRound.some((content) => content.includes('"title":"Draft the translation"'))).toBe(
+    true,
+  );
+  expect(
+    firstRound.some((content) =>
+      content.includes("wait for the next request before using this tool"),
+    ),
+  ).toBe(true);
+  expect(toolContentsFor(boundary.requests[2]).at(-1)).toContain("workspace file does not exist");
+  expect(toolContentsFor(boundary.requests[3]).at(-1)).toContain("active final Timeline step");
+
+  const unplanned = scriptedFetch([answerRound("done")]);
+  const missing = await createAiDocumentAgentJob({
+    name: "unplanned.txt",
+    bytes: new TextEncoder().encode("Sun\n"),
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-job-private",
+      modelId: "agent-model",
+      fetchImpl: unplanned.fetchImpl,
+    },
+  }).start();
+  expect(missing.ok).toBe(false);
+  if (!missing.ok) expect(missing.code).toBe("timeline-required");
+  expect(unplanned.requests).toHaveLength(1);
+});
+
+test("ai document job: allows source inspection before planning and publishes after activation", async () => {
+  const boundary = scriptedFetch([
+    toolRound([
+      { id: "inspect-before", name: "doc_inspect", args: {} },
+      { id: "extract-before", name: "doc_extract", args: { lineRange: { start: 1, end: 1 } } },
+    ]),
+    timelineCreateRound([{ id: "work", title: "Translate the document" }]),
+    timelineActivateRound("work"),
+    toolRound([
+      { id: "write", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
+    ]),
+    toolRound([
+      {
+        id: "finalize",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  const result = await createAiDocumentAgentJob({
+    name: "reads.txt",
+    bytes: new TextEncoder().encode("Sun\n"),
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-job-private",
+      modelId: "agent-model",
+      fetchImpl: boundary.fetchImpl,
+    },
+  }).start();
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(new TextDecoder().decode(result.bytes)).toBe("太阳");
+  expect(toolContentsFor(boundary.requests[1]).at(-1)).toContain('"slices"');
+});
 test("ai document job: delivers a DOCX in two batches and reopens both edits", async () => {
   const letter = await officeFixture("letter.docx");
   let headerDraftId = "";
-  const boundary = scriptedFetchSteps([
+  const boundary = scriptedPlannedFetchSteps([
     () =>
       toolRound([{ id: "call-header", name: "doc_extract", args: { part: "word/header1.xml" } }]),
     () =>
@@ -903,7 +1291,10 @@ test("ai document job: delivers a DOCX in two batches and reopens both edits", a
     },
     answerRound("done"),
   ]);
-  const result = await officeJob(boundary.fetchImpl, "letter.docx", letter).start();
+  const events: AiDocumentExecutionEvent[] = [];
+  const result = await officeJob(boundary.fetchImpl, "letter.docx", letter, {
+    onDocumentEvent: (event) => events.push(event),
+  }).start();
   expect(result.ok).toBe(true);
   if (!result.ok) return;
   expect(result.format).toBe("docx");
@@ -927,12 +1318,26 @@ test("ai document job: delivers a DOCX in two batches and reopens both edits", a
   } finally {
     AiDocumentNative.releaseSource(handle);
   }
-  expect(boundary.requests).toHaveLength(6);
+  expect(
+    events.map((event) =>
+      event.type === "workspace-write"
+        ? `${event.type}:${event.target}`
+        : `${event.type}:${event.operation}`,
+    ),
+  ).toEqual([
+    "operation-start:apply-edits",
+    "operation-succeeded:apply-edits",
+    "operation-start:apply-edits",
+    "operation-succeeded:apply-edits",
+    "operation-start:validate-output",
+    "operation-succeeded:validate-output",
+  ]);
+  expect(boundary.requests).toHaveLength(8);
 });
 
 test("ai document job: updates workbook layout with renames and column widths", async () => {
   const workbook = await officeFixture("Budget_2026.xlsx");
-  const boundary = scriptedFetchSteps([
+  const boundary = scriptedPlannedFetchSteps([
     () => toolRound([{ id: "call-inspect-sheet", name: "doc_inspect", args: {} }]),
     () =>
       toolRound([
@@ -943,7 +1348,7 @@ test("ai document job: updates workbook layout with renames and column widths", 
         },
       ]),
     (requests) => {
-      const inspect = lastToolJson(requests[1]) as {
+      const inspect = lastToolJson(requests[3]) as {
         sheets?: Array<{ name: string }>;
       };
       expect(inspect.sheets?.map((sheet) => sheet.name)).toEqual(["Plan", "Archive", "Notes"]);
@@ -1005,7 +1410,7 @@ test("ai document job: updates workbook layout with renames and column widths", 
 test("ai document job: measures a PPTX title and applies the computed font scale", async () => {
   const deck = await officeFixture("brief.pptx");
   let measuredScale = 0;
-  const boundary = scriptedFetchSteps([
+  const boundary = scriptedPlannedFetchSteps([
     () => toolRound([{ id: "call-deck", name: "doc_extract", args: {} }]),
     (requests) => {
       const deckNodes = lastToolJson(requests.at(-1)) as {
@@ -1105,7 +1510,7 @@ test("ai document job: replaces one embedded screenshot with a composed asset", 
   expect(before.ok).toBe(true);
   expect(before.width).toBe(240);
 
-  const boundary = scriptedFetchSteps([
+  const boundary = scriptedPlannedFetchSteps([
     () => toolRound([{ id: "call-inspect-doc", name: "doc_inspect", args: {} }]),
     () =>
       toolRound([
@@ -1180,7 +1585,7 @@ test("ai document job: rejects a foreign draft and exposes no PDF tools on Offic
   const letter = await officeFixture("letter.docx");
   const databasePath = `${process.dataDir ?? "target/agent-test-data"}/ai-office-${crypto.randomUUID()}.sqlite3`;
   try {
-    const firstBoundary = scriptedFetchSteps([
+    const firstBoundary = scriptedPlannedFetchSteps([
       () => toolRound([{ id: "call-inspect-doc", name: "doc_inspect", args: {} }]),
       () =>
         toolRound([
@@ -1209,9 +1614,9 @@ test("ai document job: rejects a foreign draft and exposes no PDF tools on Offic
     }).start();
     expect(first.ok).toBe(true);
     if (!first.ok) return;
-    const ownDraftId = String(lastToolJson(firstBoundary.requests[2]).draftId);
+    const ownDraftId = String(lastToolJson(firstBoundary.requests[4]).draftId);
 
-    const foreignBoundary = scriptedFetchSteps([
+    const foreignBoundary = scriptedPlannedFetchSteps([
       (requests) => {
         const firstBody = JSON.parse(requests[0]!.body!) as {
           tools?: Array<{ function: { name: string } }>;
@@ -1247,11 +1652,11 @@ test("ai document job: rejects a foreign draft and exposes no PDF tools on Offic
     expect(foreign.ok).toBe(false);
     if (foreign.ok) return;
     expect("bytes" in foreign).toBe(false);
-    expect(toolContentsFor(foreignBoundary.requests[1]).at(-1)).toContain("draft is not available");
-    expect(toolContentsFor(foreignBoundary.requests[2]).at(-1)).toContain(
+    expect(toolContentsFor(foreignBoundary.requests[3]).at(-1)).toContain("draft is not available");
+    expect(toolContentsFor(foreignBoundary.requests[4]).at(-1)).toContain(
       "source is not available",
     );
-    expect(toolContentsFor(foreignBoundary.requests[1]).at(-1)).not.toContain("Research");
+    expect(toolContentsFor(foreignBoundary.requests[3]).at(-1)).not.toContain("Research");
   } finally {
     for (const suffix of ["", "-wal", "-shm"]) {
       const path = `${databasePath}${suffix}`;
@@ -1268,7 +1673,7 @@ pdfiumJobTest(
     const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
     let firstDraft = "";
     let correctedDraftId = "";
-    const boundary = scriptedFetchSteps([
+    const boundary = scriptedPlannedFetchSteps([
       () => toolRound([{ id: "call-pdf-inspect", name: "doc_inspect", args: {} }]),
       (requests) => {
         const tools =
@@ -1282,14 +1687,14 @@ pdfiumJobTest(
         expect(tools).toContain("doc_extract_image");
         expect(tools).not.toContain("doc_apply_edits");
         expect(tools).toContain("pdf_compile_typst");
-        const inspect = lastToolJson(requests[1]);
+        const inspect = lastToolJson(requests[3]);
         expect((inspect.pages as Array<{ index: number }>).map((page) => page.index)).toEqual([
           1, 2,
         ]);
         return toolRound([{ id: "call-pdf-page", name: "doc_extract", args: { part: "page:1" } }]);
       },
       (requests) => {
-        const page = lastToolJson(requests[2]) as {
+        const page = lastToolJson(requests[4]) as {
           slices?: Array<{ text: string; bbox?: number[] }>;
         };
         expect(page.slices?.[0]).toMatchObject({ text: "Q3 Report" });
@@ -1319,7 +1724,7 @@ pdfiumJobTest(
         ]);
       },
       (requests) => {
-        const first = lastToolJson(requests[3]);
+        const first = lastToolJson(requests[5]);
         expect(first.ok).toBe(true);
         expect(first.appliedRedactions).toBe(1);
         expect(first.placedTexts).toBe(1);
@@ -1350,7 +1755,7 @@ pdfiumJobTest(
         ]);
       },
       (requests) => {
-        const corrected = lastToolJson(requests[4]);
+        const corrected = lastToolJson(requests[6]);
         expect(corrected.ok).toBe(true);
         correctedDraftId = String(corrected.draftId);
         expect(correctedDraftId).not.toBe(firstDraft);
@@ -1407,7 +1812,7 @@ test("ai document job: reports Typst diagnostics, edits the source and finalizes
   const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
   let compileError: unknown = null;
   let compiledDraft = "";
-  const boundary = scriptedFetchSteps([
+  const boundary = scriptedPlannedFetchSteps([
     (requests) => {
       const tools =
         (
@@ -1474,10 +1879,54 @@ test("ai document job: reports Typst diagnostics, edits the source and finalizes
     },
     answerRound("done"),
   ]);
-  const result = await officeJob(boundary.fetchImpl, "Q3_Report.pdf", pdf).start();
+  const events: AiDocumentExecutionEvent[] = [];
+  const activities: AiDocumentActivity[] = [];
+  const result = await officeJob(boundary.fetchImpl, "Q3_Report.pdf", pdf, {
+    onDocumentEvent: (event) => events.push(event),
+    onActivity: (activity) => activities.push(activity),
+  }).start();
   expect(result.ok).toBe(true);
   if (!result.ok) return;
   expect(compiledDraft.length).toBeGreaterThan(0);
+  expect(
+    events.map((event) =>
+      event.type === "workspace-write"
+        ? `${event.type}:${event.target}:${event.correction}`
+        : `${event.type}:${event.operation}`,
+    ),
+  ).toEqual([
+    "workspace-write:typst-source:false",
+    "operation-start:compile",
+    "operation-rejected:compile",
+    "workspace-write:typst-source:true",
+    "operation-start:compile",
+    "operation-succeeded:compile",
+    "operation-start:validate-output",
+    "operation-succeeded:validate-output",
+  ]);
+  const compileResults = activities.filter(
+    (activity): activity is Extract<AiDocumentActivity, { kind: "tool-result" }> =>
+      activity.kind === "tool-result" && activity.tool === "pdf_compile_typst",
+  );
+  expect(compileResults).toHaveLength(2);
+  expect(compileResults[0]).toMatchObject({ failed: true });
+  const firstDetail = JSON.parse(compileResults[0]!.detail ?? "{}");
+  expect(
+    Object.keys(firstDetail).every((key) =>
+      ["diagnostic", "ok", "omittedDiagnostics", "stepOrdinal"].includes(key),
+    ),
+  ).toBe(true);
+  expect(firstDetail).toMatchObject({ ok: false, stepOrdinal: 1 });
+  expect(Object.keys(firstDetail.diagnostic).sort()).toEqual(["column", "line", "severity"]);
+  expect(compileResults[0]!.detail).not.toContain("main.typ");
+  expect(compileResults[0]!.detail).not.toContain("broken");
+  expect(compileResults[1]).toMatchObject({ failed: false });
+  for (const activity of activities) {
+    if (activity.kind === "tool-result") {
+      expect(activity.detail).not.toContain("季度报告");
+      expect(activity.detail).not.toContain("Translated summary.");
+    }
+  }
   expect(result.format).toBe("pdf");
   expect((await AiDocumentNative.validateOutput("pdf", result.bytes)).ok).toBe(true);
   const reopened = await AiDocumentNative.openSource("Q3_Report.pdf", result.bytes);
@@ -1494,7 +1943,7 @@ test("ai document job: assembles original, overlay and Typst drafts into one PDF
   const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
   let overlayDraft = "";
   let typstDraft = "";
-  const boundary = scriptedFetchSteps([
+  const boundary = scriptedPlannedFetchSteps([
     () =>
       toolRound([
         {
@@ -1589,7 +2038,7 @@ test("ai document job: assembles original, overlay and Typst drafts into one PDF
 test("ai document job: optional OCR reports unavailability without downloading a model", async () => {
   const pdf = decodeBase64(Q3_REPORT_PDF_BASE64);
   let ocrResult: unknown = null;
-  const boundary = scriptedFetchSteps([
+  const boundary = scriptedPlannedFetchSteps([
     () =>
       toolRound([
         {
@@ -1606,7 +2055,7 @@ test("ai document job: optional OCR reports unavailability without downloading a
   const result = await officeJob(boundary.fetchImpl, "scan.pdf", pdf).start();
   expect(result.ok).toBe(false);
   expect(String(ocrResult)).toContain("asset is not available");
-  expect(boundary.requests).toHaveLength(2);
+  expect(boundary.requests).toHaveLength(4);
 });
 
 pdfiumJobTest(
@@ -1618,7 +2067,7 @@ pdfiumJobTest(
     let renderInputBody = "";
     let cropResult: unknown = null;
     let pageTwoBody = "";
-    const boundary = scriptedFetchSteps([
+    const boundary = scriptedPlannedFetchSteps([
       () =>
         toolRound([
           {
@@ -1771,7 +2220,7 @@ pdfiumJobTest(
 
 test("ai document job: restricts doc_finalize to the source kind each format can validate", async () => {
   const letter = await officeFixture("letter.docx");
-  const boundary = scriptedFetchSteps([
+  const boundary = scriptedPlannedFetchSteps([
     () =>
       toolRound([
         { id: "w1", name: "workspace_file", args: { path: "out.txt", content: "Translated" } },
@@ -1790,10 +2239,10 @@ test("ai document job: restricts doc_finalize to the source kind each format can
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect("bytes" in result).toBe(false);
-  expect(boundary.requests).toHaveLength(3);
-  const workspaceResult = toolContentsFor(boundary.requests[1]).at(-1) ?? "";
+  expect(boundary.requests).toHaveLength(5);
+  const workspaceResult = toolContentsFor(boundary.requests[3]).at(-1) ?? "";
   expect(workspaceResult).toContain("byteLength");
-  const binaryError = (toolContentsFor(boundary.requests[2]).at(-1) ?? "").toLowerCase();
+  const binaryError = (toolContentsFor(boundary.requests[4]).at(-1) ?? "").toLowerCase();
   expect(binaryError).toContain("draft");
   expect(binaryError).not.toContain("zip");
 
@@ -1820,7 +2269,7 @@ test("ai document job: restricts doc_finalize to the source kind each format can
     "workspace_file",
   ]);
   expect(textFinalize?.parameters?.properties?.source?.properties?.draftId).toBeUndefined();
-  expect((toolContentsFor(requests[1]).at(-1) ?? "").toLowerCase()).toContain("workspace_file");
+  expect((toolContentsFor(requests[3]).at(-1) ?? "").toLowerCase()).toContain("workspace_file");
 });
 
 test("ai document job: exposes the UTF-8 byte continuation offset for capped lines", async () => {
@@ -1836,7 +2285,7 @@ test("ai document job: exposes the UTF-8 byte continuation offset for capped lin
   let firstContents = "";
   let restContents = "";
   let schemaLineOffset: { type?: string; minimum?: number } | undefined;
-  const boundary = scriptedFetchSteps([
+  const boundary = scriptedPlannedFetchSteps([
     (requests) => {
       const body = parsedRequest(requests[0]?.body);
       const extract = body.tools?.find((tool) => tool.function.name === "doc_extract")?.function;
@@ -1849,7 +2298,7 @@ test("ai document job: exposes the UTF-8 byte continuation offset for capped lin
       ]);
     },
     (requests) => {
-      firstContents = toolContentsFor(requests[1]).at(-1) ?? "";
+      firstContents = toolContentsFor(requests[3]).at(-1) ?? "";
       try {
         const parsed = JSON.parse(firstContents) as {
           slices?: Array<{
@@ -1875,7 +2324,7 @@ test("ai document job: exposes the UTF-8 byte continuation offset for capped lin
       ]);
     },
     (requests) => {
-      restContents = toolContentsFor(requests[2]).at(-1) ?? "";
+      restContents = toolContentsFor(requests[4]).at(-1) ?? "";
       try {
         const parsed = JSON.parse(restContents) as {
           slices?: Array<{
@@ -1909,7 +2358,7 @@ test("ai document job: exposes the UTF-8 byte continuation offset for capped lin
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.code).toBe("empty-response");
-  expect(boundary.requests).toHaveLength(3);
+  expect(boundary.requests).toHaveLength(5);
   expect(schemaLineOffset?.type).toBe("integer");
   expect(schemaLineOffset?.minimum).toBe(0);
   expect(firstContents).toContain('"slices"');
@@ -1937,24 +2386,27 @@ test("ai document job: uses a longer stream timeout and retries a localized time
       text: async () => "",
       body: new ReadableStream<Uint8Array>({ start() {} }),
     };
-    const boundary = scriptedFetchSteps([
-      stalled,
-      toolRound([
-        {
-          id: "call-write",
-          name: "workspace_file",
-          args: { path: "out.txt", content: "太阳" },
-        },
-      ]),
-      toolRound([
-        {
-          id: "call-finalize",
-          name: "doc_finalize",
-          args: { source: { kind: "workspace_file", path: "out.txt" } },
-        },
-      ]),
-      answerRound("done"),
-    ]);
+    const boundary = scriptedPlannedFetchSteps(
+      [
+        stalled,
+        toolRound([
+          {
+            id: "call-write",
+            name: "workspace_file",
+            args: { path: "out.txt", content: "太阳" },
+          },
+        ]),
+        toolRound([
+          {
+            id: "call-finalize",
+            name: "doc_finalize",
+            args: { source: { kind: "workspace_file", path: "out.txt" } },
+          },
+        ]),
+        answerRound("done"),
+      ],
+      { uiLocale: "zh-CN", title: "翻译并校验文本" },
+    );
     const result = await createAiDocumentAgentJob({
       name: "sun.txt",
       bytes: new TextEncoder().encode("Sun"),
@@ -1973,14 +2425,14 @@ test("ai document job: uses a longer stream timeout and retries a localized time
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(new TextDecoder().decode(result.bytes)).toBe("太阳");
-    expect(boundary.requests).toHaveLength(4);
+    expect(boundary.requests).toHaveLength(6);
   } finally {
     setLocale("en");
   }
 }, 15_000);
 
 test("ai document job: emits live activity from committed assistant and tool entries", async () => {
-  const boundary = scriptedFetch([
+  const boundary = scriptedPlannedFetch([
     toolRound([
       {
         id: "call-extract",
@@ -2018,16 +2470,25 @@ test("ai document job: emits live activity from committed assistant and tool ent
   }).start();
   expect(result.ok).toBe(true);
   expect(activities.filter((a) => a.kind === "tool-call").map((a) => a.tool)).toEqual([
+    "timeline",
+    "timeline",
     "doc_extract",
     "workspace_file",
     "doc_finalize",
   ]);
   expect(activities.filter((a) => a.kind === "tool-result").map((a) => a.tool)).toEqual([
+    "timeline",
+    "timeline",
     "doc_extract",
     "workspace_file",
     "doc_finalize",
   ]);
-  expect(activities.some((a) => a.kind === "message" && a.text === "done")).toBe(true);
+  expect(
+    activities.every(
+      (a) => a.kind === "tool-call" || a.kind === "tool-result" || a.kind === "attempt",
+    ),
+  ).toBe(true);
+  expect(JSON.stringify(activities)).not.toContain("done");
   expect(activities.filter((a) => a.kind === "tool-result").every((a) => a.failed === false)).toBe(
     true,
   );

@@ -7,24 +7,41 @@ import {
   type ComposeRegion,
 } from "langnext-native";
 import { isLanguageId, type LanguageId } from "../../../framework/languages";
+import { documentExtension } from "../route";
 import { isTaskRelativePath, type AiDraftKind, type AiWorkspace } from "./ai-store";
+import {
+  beginTimelineOperation,
+  clearTimelineOperation,
+  createTimelineTool,
+  rejectTimelineOperation,
+  succeedTimelineOperation,
+  type AiTimelineOperation,
+  type AiTimelineSnapshot,
+  type AiTimelineState,
+  type AiTimelineUnit,
+} from "./timeline";
 
-/** Valid progress stages reported by the model. */
-export type AiProgressStage = "inspect" | "translate" | "compose" | "verify";
+export type AiTimelineUnitAlias = AiTimelineUnit;
 
-/** Valid progress units reported by the model. */
-export type AiProgressUnit = "section" | "sheet" | "slide" | "page";
+/** Real document operations observed by the host; bound to the active Timeline step at start. */
+export type AiDocumentOperation = AiTimelineOperation;
 
-/** One validated progress update from `report_progress`. */
-export interface AiDocumentProgress {
-  stage: AiProgressStage;
-  unit: AiProgressUnit | null;
-  completed: number;
-  total: number;
-}
-
-const PROGRESS_STAGES: readonly AiProgressStage[] = ["inspect", "translate", "compose", "verify"];
-const PROGRESS_UNITS: readonly AiProgressUnit[] = ["section", "sheet", "slide", "page"];
+/** Content-free execution facts emitted where document work actually happens. */
+export type AiDocumentExecutionEvent =
+  | { type: "operation-start"; operation: AiDocumentOperation; stepId: string }
+  | {
+      type: "operation-rejected";
+      operation: AiDocumentOperation;
+      stepId: string;
+      reason: "native" | "storage";
+    }
+  | { type: "operation-succeeded"; operation: AiDocumentOperation; stepId: string }
+  | {
+      type: "workspace-write";
+      stepId: string;
+      target: "candidate-output" | "typst-source" | "other";
+      correction: boolean;
+    };
 
 /** The validated output published by one successful `doc_finalize`. */
 export interface AiFinalizedOutput {
@@ -46,7 +63,16 @@ export interface AiDocumentToolState {
   readonly workspace: AiWorkspace;
   readonly isCancelled: () => boolean;
   readonly sourceBytes: Uint8Array;
-  readonly onProgress?: (progress: AiDocumentProgress) => void;
+  timeline: AiTimelineState | null;
+  /** True only when a committed plan existed when the current provider request was sent. */
+  roundHasPlan?: boolean;
+  readonly onTimeline?: (snapshot: AiTimelineSnapshot) => void;
+  readonly persistTimeline?: (state: AiTimelineState) => Promise<void>;
+  readonly onDocumentEvent?: (event: AiDocumentExecutionEvent) => void;
+  /** Last text output path rejected by validation; matched inside the job only. */
+  rejectedOutputPath?: string | null;
+  /** Whether a PDF Typst compilation was rejected and awaits source correction. */
+  typstRejected?: boolean;
   onFinalized?: (output: AiFinalizedOutput) => Promise<void>;
   createDraft?: (draft: {
     bytes: Uint8Array;
@@ -108,6 +134,95 @@ function jsonResult(value: unknown) {
 
 function cancelledResult() {
   return errorResult("The job was cancelled.");
+}
+
+async function commitTimelineState(
+  state: AiDocumentToolState,
+  next: AiTimelineState,
+): Promise<boolean> {
+  const previous = state.timeline;
+  state.timeline = next;
+  if (!state.persistTimeline) return true;
+  try {
+    await state.persistTimeline(next);
+    return true;
+  } catch {
+    state.timeline = previous;
+    return false;
+  }
+}
+
+function activeStepId(state: AiDocumentToolState): string | null {
+  return state.timeline?.snapshot.currentId ?? null;
+}
+
+async function startDocumentOperation(
+  state: AiDocumentToolState,
+  operation: AiDocumentOperation,
+): Promise<string | null> {
+  const stepId = activeStepId(state);
+  if (stepId === null) return null;
+  const next = beginTimelineOperation(state.timeline, operation, stepId);
+  if (next === null) return null;
+  if (!(await commitTimelineState(state, next))) return null;
+  state.onDocumentEvent?.({ type: "operation-start", operation, stepId });
+  return stepId;
+}
+
+async function rejectDocumentOperation(
+  state: AiDocumentToolState,
+  operation: AiDocumentOperation,
+  stepId: string,
+  reason: "native" | "storage",
+): Promise<void> {
+  const next = rejectTimelineOperation(state.timeline, operation, stepId, reason);
+  if (next !== null && next !== state.timeline) {
+    if (!(await commitTimelineState(state, next))) return;
+  }
+  state.onDocumentEvent?.({ type: "operation-rejected", operation, stepId, reason });
+}
+
+async function succeedDocumentOperation(
+  state: AiDocumentToolState,
+  operation: AiDocumentOperation,
+  stepId: string,
+): Promise<boolean> {
+  const next = succeedTimelineOperation(state.timeline, operation, stepId);
+  if (next === null) return false;
+  if (next !== state.timeline && !(await commitTimelineState(state, next))) return false;
+  state.onDocumentEvent?.({ type: "operation-succeeded", operation, stepId });
+  return true;
+}
+
+async function abandonDocumentOperation(state: AiDocumentToolState): Promise<void> {
+  const next = clearTimelineOperation(state.timeline);
+  if (next !== null && next !== state.timeline) await commitTimelineState(state, next);
+}
+
+function emitWorkspaceWrite(state: AiDocumentToolState, path: string) {
+  const stepId = activeStepId(state);
+  if (stepId === null) return;
+  const extension = documentExtension(path);
+  if (state.format === "pdf" && extension === "typ") {
+    state.onDocumentEvent?.({
+      type: "workspace-write",
+      stepId,
+      target: "typst-source",
+      correction: state.typstRejected === true,
+    });
+    return;
+  }
+  const expected = state.format === "markdown" ? "md" : state.format === "txt" ? "txt" : null;
+  if (expected !== null && extension === expected) {
+    state.onDocumentEvent?.({
+      type: "workspace-write",
+      stepId,
+      target: "candidate-output",
+      correction: state.rejectedOutputPath != null && state.rejectedOutputPath === path,
+    });
+    return;
+  }
+  state.onDocumentEvent?.({ type: "workspace-write", stepId, target: "other", correction: false });
 }
 
 function isStopped(state: AiDocumentToolState, context: { readonly abortSignal?: AbortSignal }) {
@@ -278,6 +393,7 @@ function createWorkspaceFileTool(state: AiDocumentToolState) {
       }
       if (typeof raw.content === "string") {
         const bytes = await state.workspace.write(path, raw.content);
+        emitWorkspaceWrite(state, path);
         return jsonResult({ ok: true, path, byteLength: bytes });
       }
       if (typeof raw.oldText === "string" && typeof raw.newText === "string") {
@@ -294,6 +410,7 @@ function createWorkspaceFileTool(state: AiDocumentToolState) {
           }
           return errorResult("oldText matches more than once; provide a unique exact edit.");
         }
+        emitWorkspaceWrite(state, path);
         return jsonResult({ ok: true, path, lineRange: result.lineRange });
       }
       if (raw.content !== undefined || raw.oldText !== undefined || raw.newText !== undefined) {
@@ -361,68 +478,6 @@ function createWorkspaceDeleteTool(state: AiDocumentToolState) {
   });
 }
 
-function createProgressTool(state: AiDocumentToolState) {
-  return defineTool({
-    name: "report_progress",
-    description:
-      "Report real job progress. Stages: inspect, translate, compose, verify. Units: section, sheet, slide, page.",
-    parameters: {
-      type: "object",
-      properties: {
-        stage: { type: "string", enum: [...PROGRESS_STAGES] },
-        unit: { type: "string", enum: [...PROGRESS_UNITS] },
-        completed: { type: "integer", minimum: 0 },
-        total: { type: "integer", minimum: 1 },
-      },
-      required: ["stage", "completed", "total"],
-      additionalProperties: false,
-    },
-    execute: async (args, _api, context) => {
-      if (!(await prepareToolCall(state, context))) return cancelledResult();
-      const raw = args as {
-        stage?: unknown;
-        unit?: unknown;
-        completed?: unknown;
-        total?: unknown;
-      };
-      if (
-        typeof raw.stage !== "string" ||
-        !PROGRESS_STAGES.includes(raw.stage as AiProgressStage)
-      ) {
-        return errorResult("stage must be inspect, translate, compose or verify.");
-      }
-      let unit: AiProgressUnit | null = null;
-      if (raw.unit !== undefined && raw.unit !== null) {
-        if (typeof raw.unit !== "string" || !PROGRESS_UNITS.includes(raw.unit as AiProgressUnit)) {
-          return errorResult("unit must be section, sheet, slide or page.");
-        }
-        unit = raw.unit as AiProgressUnit;
-      }
-      const completed = raw.completed;
-      const total = raw.total;
-      if (
-        typeof completed !== "number" ||
-        typeof total !== "number" ||
-        !Number.isInteger(completed) ||
-        !Number.isInteger(total) ||
-        total < 1 ||
-        completed < 0 ||
-        completed > total
-      ) {
-        return errorResult("Progress counts must satisfy 0 <= completed <= total and total >= 1.");
-      }
-      const progress: AiDocumentProgress = {
-        stage: raw.stage as AiProgressStage,
-        unit,
-        completed,
-        total,
-      };
-      state.onProgress?.(progress);
-      return jsonResult({ ok: true, progress });
-    },
-  });
-}
-
 function createFinalizeTool(state: AiDocumentToolState) {
   const draftOnly = requiresDraftFinalize(state.format);
   const correction = finalizeCorrection(state.format);
@@ -476,6 +531,7 @@ function createFinalizeTool(state: AiDocumentToolState) {
         summary?: unknown;
       };
       let bytes: Uint8Array;
+      let workspacePath: string | null = null;
       if (
         (draftOnly && raw.source?.kind !== "draft") ||
         (!draftOnly && raw.source?.kind !== "workspace_file")
@@ -491,6 +547,7 @@ function createFinalizeTool(state: AiDocumentToolState) {
         if (content === null) {
           return errorResult("The workspace file does not exist.");
         }
+        workspacePath = path;
         bytes = new TextEncoder().encode(content);
       } else if (raw.source?.kind === "draft") {
         const draftId = typeof raw.source.draftId === "string" ? raw.source.draftId : "";
@@ -505,12 +562,23 @@ function createFinalizeTool(state: AiDocumentToolState) {
       } else {
         return errorResult("The requested source is not available.");
       }
-      const exported = await AiDocumentNative.exportOutput(state.handle, state.format, bytes);
       if (isStopped(state, context)) return cancelledResult();
+      const operationStepId = await startDocumentOperation(state, "validate-output");
+      if (operationStepId === null) {
+        return errorResult("The Timeline is not ready to validate the output.");
+      }
+      const exported = await AiDocumentNative.exportOutput(state.handle, state.format, bytes);
+      if (isStopped(state, context)) {
+        await abandonDocumentOperation(state);
+        return cancelledResult();
+      }
       if (!exported.ok || !exported.bytes) {
+        if (workspacePath !== null) state.rejectedOutputPath = workspacePath;
+        await rejectDocumentOperation(state, "validate-output", operationStepId, "native");
         state.invalidFinalize = true;
         return errorResult(exported.error ?? "The output file is invalid.");
       }
+      if (workspacePath !== null) state.rejectedOutputPath = null;
       const finalBytes = exported.bytes;
       const detectedSourceLanguage =
         typeof raw.detectedSourceLanguage === "string" && isLanguageId(raw.detectedSourceLanguage)
@@ -530,11 +598,18 @@ function createFinalizeTool(state: AiDocumentToolState) {
         try {
           await state.onFinalized(output);
         } catch {
+          await rejectDocumentOperation(state, "validate-output", operationStepId, "storage");
           state.invalidFinalize = true;
           return errorResult("The finalized output could not be saved.");
         }
       }
-      if (!(await prepareToolCall(state, context))) return cancelledResult();
+      if (!(await prepareToolCall(state, context))) {
+        await abandonDocumentOperation(state);
+        return cancelledResult();
+      }
+      if (!(await succeedDocumentOperation(state, "validate-output", operationStepId))) {
+        return errorResult("The Timeline could not be saved.");
+      }
       state.finalized = output;
       return jsonResult({ ok: true, format: state.format, byteLength: finalBytes.byteLength });
     },
@@ -687,27 +762,49 @@ function createApplyEditsTool(state: AiDocumentToolState) {
           imageReplacements.push({ imageId: replacement.imageId, bytes: asset.bytes });
         }
       }
+      if (isStopped(state, context)) return cancelledResult();
+      const operationStepId = await startDocumentOperation(state, "apply-edits");
+      if (operationStepId === null) {
+        return errorResult("The Timeline is not ready to apply document edits.");
+      }
       const result = await AiDocumentNative.applyOoxmlEdits(state.format, baseBytes, {
         ...(textEdits.length > 0 ? { textEdits } : { textEdits: [] }),
         ...(sheetRenames.length > 0 ? { sheetRenames } : {}),
         ...(colWidths.length > 0 ? { colWidths } : {}),
         ...(imageReplacements.length > 0 ? { imageReplacements } : {}),
       });
+      if (isStopped(state, context)) {
+        await abandonDocumentOperation(state);
+        return cancelledResult();
+      }
       if (!result.ok || !result.bytes) {
+        await rejectDocumentOperation(state, "apply-edits", operationStepId, "native");
         return errorResult(result.error ?? "The edits could not be applied.");
       }
-      if (!state.createDraft) return errorResult("The edited draft could not be stored.");
+      if (!state.createDraft) {
+        await rejectDocumentOperation(state, "apply-edits", operationStepId, "storage");
+        return errorResult("The edited draft could not be stored.");
+      }
       const extension = state.format === "markdown" ? "md" : state.format;
-      const draftId = await state.createDraft({
-        bytes: result.bytes,
-        kind: "ooxml_patch",
-        extension,
-        mimeType: officeMime(state.format),
-        metaJson: JSON.stringify({
-          format: state.format,
-          warnings: result.warnings,
-        }),
-      });
+      let draftId: string;
+      try {
+        draftId = await state.createDraft({
+          bytes: result.bytes,
+          kind: "ooxml_patch",
+          extension,
+          mimeType: officeMime(state.format),
+          metaJson: JSON.stringify({
+            format: state.format,
+            warnings: result.warnings,
+          }),
+        });
+      } catch {
+        await rejectDocumentOperation(state, "apply-edits", operationStepId, "storage");
+        return errorResult("The edited draft could not be stored.");
+      }
+      if (!(await succeedDocumentOperation(state, "apply-edits", operationStepId))) {
+        return errorResult("The Timeline could not be saved.");
+      }
       return jsonResult({
         ok: true,
         draftId,
@@ -1261,6 +1358,11 @@ function createPdfOverlayTool(state: AiDocumentToolState) {
           });
         }
       }
+      if (isStopped(state, context)) return cancelledResult();
+      const operationStepId = await startDocumentOperation(state, "overlay");
+      if (operationStepId === null) {
+        return errorResult("The Timeline is not ready to apply PDF page layout.");
+      }
       const result = await AiDocumentNative.pdfOverlayPage(baseBytes, {
         page: raw.page,
         mode,
@@ -1270,17 +1372,35 @@ function createPdfOverlayTool(state: AiDocumentToolState) {
         ...(typeof raw.coverColor === "string" ? { coverColor: raw.coverColor } : {}),
         ...(typeof raw.fontFamily === "string" ? { fontFamily: raw.fontFamily } : {}),
       });
+      if (isStopped(state, context)) {
+        await abandonDocumentOperation(state);
+        return cancelledResult();
+      }
       if (!result.ok || !result.bytes) {
+        await rejectDocumentOperation(state, "overlay", operationStepId, "native");
         return errorResult(result.error ?? "The PDF page could not be overlaid.");
       }
-      if (!state.createDraft) return errorResult("The PDF draft could not be stored.");
-      const draftId = await state.createDraft({
-        bytes: result.bytes,
-        kind: "pdf_overlay",
-        extension: "pdf",
-        mimeType: "application/pdf",
-        metaJson: JSON.stringify({ format: "pdf", warnings: result.warnings, page: raw.page }),
-      });
+      if (!state.createDraft) {
+        await rejectDocumentOperation(state, "overlay", operationStepId, "storage");
+        return errorResult("The PDF draft could not be stored.");
+      }
+      let draftId: string;
+      try {
+        draftId = await state.createDraft({
+          bytes: result.bytes,
+          kind: "pdf_overlay",
+          extension: "pdf",
+          mimeType: "application/pdf",
+          metaJson: JSON.stringify({ format: "pdf", warnings: result.warnings, page: raw.page }),
+        });
+      } catch {
+        await rejectDocumentOperation(state, "overlay", operationStepId, "storage");
+        return errorResult("The PDF draft could not be stored.");
+      }
+      state.typstRejected = false;
+      if (!(await succeedDocumentOperation(state, "overlay", operationStepId))) {
+        return errorResult("The Timeline could not be saved.");
+      }
       return jsonResult({
         ok: true,
         draftId,
@@ -1322,10 +1442,21 @@ function createCompileTypstTool(state: AiDocumentToolState) {
         if (content === null) continue;
         files.push({ path: file.path, bytes: new TextEncoder().encode(content) });
       }
+      if (isStopped(state, context)) return cancelledResult();
+      const operationStepId = await startDocumentOperation(state, "compile");
+      if (operationStepId === null) {
+        return errorResult("The Timeline is not ready to compile the PDF layout.");
+      }
       const result = await AiDocumentNative.compileTypst(raw.entryPath, files);
       const diagnostics = result.diagnostics ?? [];
       const warnings = result.warnings ?? [];
+      if (isStopped(state, context)) {
+        await abandonDocumentOperation(state);
+        return cancelledResult();
+      }
       if (!result.ok || !result.bytes) {
+        state.typstRejected = true;
+        await rejectDocumentOperation(state, "compile", operationStepId, "native");
         return jsonResult({
           ok: false,
           diagnostics,
@@ -1333,19 +1464,32 @@ function createCompileTypstTool(state: AiDocumentToolState) {
           error: result.error ?? "The Typst source could not be compiled.",
         });
       }
-      if (!state.createDraft) return errorResult("The Typst draft could not be stored.");
-      const draftId = await state.createDraft({
-        bytes: result.bytes,
-        kind: "pdf_typst",
-        extension: "pdf",
-        mimeType: "application/pdf",
-        metaJson: JSON.stringify({
-          format: "pdf",
-          entryPath: raw.entryPath,
-          warnings,
-          pageCount: result.pageCount,
-        }),
-      });
+      if (!state.createDraft) {
+        await rejectDocumentOperation(state, "compile", operationStepId, "storage");
+        return errorResult("The Typst draft could not be stored.");
+      }
+      let draftId: string;
+      try {
+        draftId = await state.createDraft({
+          bytes: result.bytes,
+          kind: "pdf_typst",
+          extension: "pdf",
+          mimeType: "application/pdf",
+          metaJson: JSON.stringify({
+            format: "pdf",
+            entryPath: raw.entryPath,
+            warnings,
+            pageCount: result.pageCount,
+          }),
+        });
+      } catch {
+        await rejectDocumentOperation(state, "compile", operationStepId, "storage");
+        return errorResult("The Typst draft could not be stored.");
+      }
+      state.typstRejected = false;
+      if (!(await succeedDocumentOperation(state, "compile", operationStepId))) {
+        return errorResult("The Timeline could not be saved.");
+      }
       return jsonResult({
         ok: true,
         draftId,
@@ -1427,23 +1571,46 @@ function createAssemblePdfTool(state: AiDocumentToolState) {
         }
         outline = raw.outline as string[];
       }
+      if (isStopped(state, context)) return cancelledResult();
+      const operationStepId = await startDocumentOperation(state, "assemble");
+      if (operationStepId === null) {
+        return errorResult("The Timeline is not ready to assemble the PDF.");
+      }
       const result = await AiDocumentNative.assemblePdf(entries, outline);
+      if (isStopped(state, context)) {
+        await abandonDocumentOperation(state);
+        return cancelledResult();
+      }
       if (!result.ok || !result.bytes) {
+        await rejectDocumentOperation(state, "assemble", operationStepId, "native");
         return errorResult(result.error ?? "The PDF pages could not be assembled.");
       }
-      if (!state.createDraft) return errorResult("The assembled PDF draft could not be stored.");
+      if (!state.createDraft) {
+        await rejectDocumentOperation(state, "assemble", operationStepId, "storage");
+        return errorResult("The assembled PDF draft could not be stored.");
+      }
       const warnings = result.warnings ?? [];
-      const draftId = await state.createDraft({
-        bytes: result.bytes,
-        kind: "pdf_assembled",
-        extension: "pdf",
-        mimeType: "application/pdf",
-        metaJson: JSON.stringify({
-          format: "pdf",
-          pageCount: result.pageCount,
-          warnings,
-        }),
-      });
+      let draftId: string;
+      try {
+        draftId = await state.createDraft({
+          bytes: result.bytes,
+          kind: "pdf_assembled",
+          extension: "pdf",
+          mimeType: "application/pdf",
+          metaJson: JSON.stringify({
+            format: "pdf",
+            pageCount: result.pageCount,
+            warnings,
+          }),
+        });
+      } catch {
+        await rejectDocumentOperation(state, "assemble", operationStepId, "storage");
+        return errorResult("The assembled PDF draft could not be stored.");
+      }
+      state.typstRejected = false;
+      if (!(await succeedDocumentOperation(state, "assemble", operationStepId))) {
+        return errorResult("The Timeline could not be saved.");
+      }
       return jsonResult({
         ok: true,
         draftId,
@@ -1532,6 +1699,60 @@ function createOcrRegionTool(state: AiDocumentToolState) {
   });
 }
 
+function toolPermissionError(
+  state: AiDocumentToolState,
+  name: string,
+  args: unknown,
+): string | null {
+  if (name === "timeline" || name === "doc_inspect" || name === "doc_extract") return null;
+  const raw = args !== null && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  if (
+    name === "pdf_render" &&
+    state.format === "pdf" &&
+    (raw.source === undefined || raw.source === "input")
+  ) {
+    return null;
+  }
+  if (
+    name === "ocr_region" &&
+    state.format === "pdf" &&
+    (raw.assetId === undefined || raw.assetId === null)
+  ) {
+    return null;
+  }
+  if (state.roundHasPlan !== true) {
+    return "Read the source if needed and submit a Timeline plan; wait for the next request before using this tool.";
+  }
+  const snapshot = state.timeline?.snapshot ?? null;
+  if (snapshot === null) {
+    return 'Create a Timeline plan with action "create" before using this tool.';
+  }
+  if (snapshot.currentId === null) {
+    return "No Timeline step is active. Activate the next pending step with timeline update before using this tool.";
+  }
+  if (name === "doc_finalize") {
+    const activeIndex = snapshot.steps.findIndex((step) => step.id === snapshot.currentId);
+    if (activeIndex !== snapshot.steps.length - 1) {
+      return "doc_finalize is allowed only on the active final Timeline step after all earlier steps are complete.";
+    }
+  }
+  return null;
+}
+
+function guardTimelineGate<
+  T extends { readonly name: string; execute: (...args: never[]) => Promise<unknown> },
+>(state: AiDocumentToolState, tool: T): T {
+  const execute = tool.execute;
+  return {
+    ...tool,
+    execute: async (args: unknown, api: unknown, context: unknown) => {
+      const denied = toolPermissionError(state, tool.name, args);
+      if (denied !== null) return errorResult(denied);
+      return execute.call(tool, args as never, api as never, context as never);
+    },
+  } as unknown as T;
+}
+
 /** Creates the complete tool set for one job. No host or generic coding tools are included. */
 export function createAiDocumentTools(state: AiDocumentToolState) {
   const base = [
@@ -1540,26 +1761,28 @@ export function createAiDocumentTools(state: AiDocumentToolState) {
     createWorkspaceFileTool(state),
     createWorkspaceListTool(state),
     createWorkspaceDeleteTool(state),
-    createProgressTool(state),
+    createTimelineTool(state),
     createFinalizeTool(state),
   ];
-  if (state.format === "pdf") {
-    return [
-      ...base,
-      createPdfRenderTool(state),
-      createPdfOverlayTool(state),
-      createCompileTypstTool(state),
-      createAssemblePdfTool(state),
-      createOcrRegionTool(state),
-      createExtractImageTool(state),
-    ];
-  }
-  if (!isOfficeFormat(state.format)) return base;
-  return [
-    ...base,
-    createApplyEditsTool(state),
-    createMeasureTextTool(state),
-    createExtractImageTool(state),
-    createComposeImageTool(state),
-  ];
+  const tools =
+    state.format === "pdf"
+      ? [
+          ...base,
+          createPdfRenderTool(state),
+          createPdfOverlayTool(state),
+          createCompileTypstTool(state),
+          createAssemblePdfTool(state),
+          createOcrRegionTool(state),
+          createExtractImageTool(state),
+        ]
+      : !isOfficeFormat(state.format)
+        ? base
+        : [
+            ...base,
+            createApplyEditsTool(state),
+            createMeasureTextTool(state),
+            createExtractImageTool(state),
+            createComposeImageTool(state),
+          ];
+  return tools.map((tool) => guardTimelineGate(state, tool));
 }

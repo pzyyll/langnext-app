@@ -1,0 +1,559 @@
+import { signal, Text, View } from "nsh";
+import { t } from "nsh/i18n";
+import { Button } from "../../components/ui/button";
+import { Icon, type IconName, type IconTone } from "../../components/ui/icon";
+import type { AiDocumentActivity } from "./agent/ai-job";
+import type { AiTimelineOperation, AiTimelineStep, AiTimelineUnit } from "./agent/timeline";
+import type { AiDocumentRepair, AiDocumentTimelineSnapshot } from "./ai-document-progress";
+
+interface AiDocumentProgressCardProps {
+  snapshot: AiDocumentTimelineSnapshot;
+  activities: readonly AiDocumentActivity[];
+  activitiesOmitted: number;
+  failureCode: string | null;
+}
+
+type RowState =
+  | "complete"
+  | "active"
+  | "issue"
+  | "correcting"
+  | "retrying"
+  | "recovered"
+  | "failed"
+  | "stopped"
+  | "paused"
+  | "pending"
+  | "not-run";
+
+const ISSUE_KEYS: Record<AiTimelineOperation, Parameters<typeof t>[0]> = {
+  "validate-output": "documentTranslation.aiTimeline.repair.issue.validate-output",
+  "apply-edits": "documentTranslation.aiTimeline.repair.issue.apply-edits",
+  compile: "documentTranslation.aiTimeline.repair.issue.compile",
+  overlay: "documentTranslation.aiTimeline.repair.issue.overlay",
+  assemble: "documentTranslation.aiTimeline.repair.issue.assemble",
+};
+
+/** Shared process card for every AI document format using only accepted Timeline data. */
+export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
+  const showDetails = signal(false);
+  const userShowAll = signal<"unset" | "all" | "key">("unset");
+
+  const steps = () => props.snapshot.steps;
+  const currentIndex = () => steps().findIndex((step) => step.id === props.snapshot.currentId);
+  const completedCount = () => steps().filter((step) => step.status === "completed").length;
+  const planReady = () =>
+    steps().length > 0 &&
+    props.snapshot.outcome === "running" &&
+    props.snapshot.currentId === null &&
+    completedCount() === 0 &&
+    props.snapshot.repair === null;
+  const allComplete = () =>
+    steps().length > 0 &&
+    (props.snapshot.outcome === "succeeded" || completedCount() === steps().length);
+  const effectiveShowAll = () => {
+    if (userShowAll() === "all") return true;
+    if (userShowAll() === "key") return false;
+    return planReady();
+  };
+  const toggleShowAll = () => {
+    userShowAll.set(effectiveShowAll() ? "key" : "all");
+  };
+
+  const visibleSteps = (): readonly AiTimelineStep[] => {
+    const list = steps();
+    if (list.length <= 3 || effectiveShowAll()) return list;
+    const active = currentIndex();
+    const firstPending = list.findIndex((step) => step.status === "pending");
+    const focus = active >= 0 ? active : firstPending >= 0 ? firstPending : list.length - 1;
+    const start = Math.min(Math.max(0, focus - 1), Math.max(0, list.length - 3));
+    return list.slice(start, start + 3);
+  };
+
+  const hostStateHeading = () => {
+    if (props.snapshot.outcome === "succeeded") {
+      return t("documentTranslation.aiTimeline.heading.complete");
+    }
+    if (props.snapshot.outcome === "failed") {
+      return t("documentTranslation.aiTimeline.heading.failed");
+    }
+    if (props.snapshot.outcome === "stopped") {
+      return t("documentTranslation.aiTimeline.heading.stopped");
+    }
+    if (props.snapshot.outcome === "needs-confirmation") {
+      return t("documentTranslation.aiTimeline.heading.paused");
+    }
+    return props.snapshot.hostState === "planning"
+      ? t("documentTranslation.aiTimeline.host.planning")
+      : t("documentTranslation.aiTimeline.host.reading");
+  };
+
+  const heading = () => {
+    if (steps().length === 0) return hostStateHeading();
+    if (allComplete()) return t("documentTranslation.aiTimeline.heading.complete");
+    const active = currentIndex();
+    if (active >= 0) {
+      return t("documentTranslation.aiTimeline.heading.stepWithTitle", {
+        current: active + 1,
+        total: steps().length,
+        title: steps()[active]!.title,
+      });
+    }
+    if (props.snapshot.outcome === "failed") {
+      return t("documentTranslation.aiTimeline.heading.failed");
+    }
+    if (props.snapshot.outcome === "stopped") {
+      return t("documentTranslation.aiTimeline.heading.stopped");
+    }
+    if (props.snapshot.outcome === "needs-confirmation") {
+      return t("documentTranslation.aiTimeline.heading.paused");
+    }
+    return completedCount() === 0
+      ? t("documentTranslation.aiTimeline.heading.planReady")
+      : t("documentTranslation.aiTimeline.heading.waitingNext");
+  };
+
+  const completedLabel = () =>
+    t("documentTranslation.aiTimeline.completed", {
+      completed: completedCount(),
+      total: steps().length,
+    });
+
+  const segmentClass = (step: AiTimelineStep) => {
+    const active = step.id === props.snapshot.currentId;
+    if (step.status === "completed") return "bg-foreground/70";
+    if (active && props.snapshot.outcome === "running" && step.id === props.snapshot.currentId) {
+      if (props.snapshot.repair?.stepId === step.id && props.snapshot.repair.status === "issue") {
+        return "bg-warning/70";
+      }
+      return "bg-primary";
+    }
+    if (active && props.snapshot.outcome === "failed") return "bg-destructive";
+    return "bg-muted-foreground/25";
+  };
+
+  const rowState = (step: AiTimelineStep): RowState => {
+    const snapshot = props.snapshot;
+    const repair = snapshot.repair?.stepId === step.id ? snapshot.repair : null;
+    if (step.status === "completed" || snapshot.outcome === "succeeded") {
+      return repair?.status === "recovered" ? "recovered" : "complete";
+    }
+    if (snapshot.currentId === step.id) {
+      switch (snapshot.outcome) {
+        case "failed":
+          return "failed";
+        case "stopped":
+          return "stopped";
+        case "needs-confirmation":
+          return "paused";
+        default:
+          if (repair) {
+            switch (repair.status) {
+              case "issue":
+                return "issue";
+              case "correcting":
+                return "correcting";
+              case "retrying":
+                return "retrying";
+              case "recovered":
+                return "recovered";
+              case "failed":
+                return "failed";
+            }
+          }
+          return "active";
+      }
+    }
+    if (step.status === "in_progress") {
+      return snapshot.outcome === "failed"
+        ? "failed"
+        : snapshot.outcome === "stopped"
+          ? "stopped"
+          : "active";
+    }
+    if (snapshot.outcome === "failed" || snapshot.outcome === "stopped") return "not-run";
+    return "pending";
+  };
+
+  const rowLabel = (step: AiTimelineStep): string => {
+    const state = rowState(step);
+    const repair = props.snapshot.repair?.stepId === step.id ? props.snapshot.repair : null;
+    switch (state) {
+      case "complete":
+        return t("documentTranslation.aiTimeline.status.complete");
+      case "active":
+        return t("documentTranslation.aiTimeline.status.active");
+      case "issue":
+        return t("documentTranslation.aiTimeline.status.issue");
+      case "correcting":
+        return t("documentTranslation.aiTimeline.status.correcting");
+      case "retrying":
+        return t("documentTranslation.aiTimeline.status.retrying", {
+          count: repair?.retries ?? 0,
+        });
+      case "recovered":
+        if (repair?.manual) return t("documentTranslation.aiTimeline.status.recoveredManual");
+        return (repair?.retries ?? 0) === 1
+          ? t("documentTranslation.aiTimeline.status.recoveredAutoOne")
+          : t("documentTranslation.aiTimeline.status.recoveredAutoMany", {
+              count: repair?.retries ?? 0,
+            });
+      case "failed":
+        return t("documentTranslation.aiTimeline.status.failed");
+      case "stopped":
+        return t("documentTranslation.aiTimeline.status.stopped");
+      case "paused":
+        return t("documentTranslation.aiTimeline.status.paused");
+      case "pending":
+        return t("documentTranslation.aiTimeline.status.pending");
+      case "not-run":
+        return t("documentTranslation.aiTimeline.status.notRun");
+    }
+  };
+
+  const rowIcon = (step: AiTimelineStep): IconName => {
+    switch (rowState(step)) {
+      case "complete":
+      case "recovered":
+        return "mdi:check";
+      case "active":
+      case "correcting":
+      case "retrying":
+        return "mdi:refresh";
+      case "issue":
+      case "paused":
+        return "mdi:pause";
+      case "failed":
+        return "mdi:close";
+      case "stopped":
+        return "mdi:stop-circle-outline";
+      case "pending":
+        return "mdi:pause";
+      case "not-run":
+        return "mdi:dots-horizontal";
+    }
+  };
+
+  const rowTone = (step: AiTimelineStep): IconTone => {
+    switch (rowState(step)) {
+      case "complete":
+      case "recovered":
+        return "success";
+      case "active":
+      case "correcting":
+      case "retrying":
+        return "brand";
+      case "issue":
+      case "paused":
+        return "warning";
+      case "failed":
+        return "destructive";
+      default:
+        return "muted-foreground";
+    }
+  };
+
+  const rowToneClass = (step: AiTimelineStep) => {
+    switch (rowState(step)) {
+      case "complete":
+      case "recovered":
+        return "text-success";
+      case "active":
+      case "correcting":
+      case "retrying":
+        return "text-brand";
+      case "issue":
+      case "paused":
+        return "text-warning";
+      case "failed":
+        return "text-destructive";
+      default:
+        return "text-muted-foreground";
+    }
+  };
+
+  const rowSpin = (step: AiTimelineStep) => {
+    const state = rowState(step);
+    return state === "active" || state === "correcting" || state === "retrying";
+  };
+
+  const countsLabel = (unit: AiTimelineUnit, completed: number, total: number) =>
+    t("documentTranslation.aiTimeline.counts", {
+      unit: t(`documentTranslation.aiUnits.${unit}` as Parameters<typeof t>[0]),
+      completed,
+      total,
+    });
+
+  const activeDetail = (step: AiTimelineStep): string | null => {
+    if (step.id !== props.snapshot.currentId || props.snapshot.outcome !== "running") {
+      return null;
+    }
+    const parts: string[] = [];
+    if (step.note) parts.push(step.note);
+    const progress = step.progress;
+    if (progress) parts.push(countsLabel(progress.unit, progress.completed, progress.total));
+    return parts.length > 0 ? parts.join(" · ") : null;
+  };
+
+  const repairNote = (step: AiTimelineStep): string | null => {
+    const repair: AiDocumentRepair | null =
+      props.snapshot.repair?.stepId === step.id ? props.snapshot.repair : null;
+    if (!repair) return null;
+    const cause = t(ISSUE_KEYS[repair.operation]);
+    switch (repair.status) {
+      case "issue":
+        return cause;
+      case "correcting":
+        return cause + " " + t("documentTranslation.aiTimeline.repair.correcting");
+      case "retrying":
+        return cause + " " + t("documentTranslation.aiTimeline.repair.retrying");
+      case "recovered":
+        if (repair.manual) {
+          return cause + " " + t("documentTranslation.aiTimeline.repair.recoveredManual");
+        }
+        return (
+          cause +
+          " " +
+          (repair.retries === 1
+            ? t("documentTranslation.aiTimeline.repair.recoveredAutoOne")
+            : t("documentTranslation.aiTimeline.repair.recoveredAutoMany", {
+                count: repair.retries,
+              }))
+        );
+      case "failed":
+        return (
+          cause +
+          " " +
+          (repair.retries === 1
+            ? t("documentTranslation.aiTimeline.repair.failedOne")
+            : t("documentTranslation.aiTimeline.repair.failedMany", {
+                count: repair.retries,
+              }))
+        );
+    }
+  };
+
+  const repairNoteClass = (step: AiTimelineStep) => {
+    const status = props.snapshot.repair?.stepId === step.id ? props.snapshot.repair.status : null;
+    if (status === "recovered") return "border border-success/25 bg-success/10";
+    if (status === "failed") return "border border-destructive/25 bg-destructive/10";
+    return "border border-warning/25 bg-warning/10";
+  };
+
+  const activityLine = (activity: AiDocumentActivity): string => {
+    if (activity.kind === "attempt") {
+      return t("documentTranslation.aiTimeline.details.attempt", { count: activity.attempt });
+    }
+    if (activity.kind === "tool-call") {
+      return t("documentTranslation.aiTimeline.details.toolCall", { tool: activity.tool });
+    }
+    const detail = activity.detail ?? "{}";
+    return t(
+      activity.failed
+        ? "documentTranslation.aiTimeline.details.toolResultFailed"
+        : "documentTranslation.aiTimeline.details.toolResult",
+      { tool: activity.tool, detail },
+    );
+  };
+
+  const waitingSpin = () => steps().length === 0 && props.snapshot.outcome === "running";
+
+  return (
+    <View
+      testID="document-ai-timeline"
+      class="w-full max-w-2xl gap-3 rounded-xl border border-border bg-muted px-4 py-3.5"
+    >
+      <If
+        when={steps().length === 0}
+        else={
+          <View class="w-full min-w-0 gap-3">
+            <View class="flex-row flex-wrap items-start justify-between gap-2">
+              <View class="min-w-0 flex-1 gap-1">
+                <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1">
+                  <Text
+                    testID="document-timeline-heading"
+                    class="min-w-0 text-sm font-semibold text-foreground"
+                  >
+                    {heading()}
+                  </Text>
+                  <If when={steps().length > 3}>
+                    <Button
+                      testID="document-timeline-all-toggle"
+                      variant="ghost"
+                      size="xs"
+                      expanded={effectiveShowAll()}
+                      accessibilityLabel={
+                        effectiveShowAll()
+                          ? t("documentTranslation.aiTimeline.disclosures.showKey")
+                          : t("documentTranslation.aiTimeline.disclosures.showAll")
+                      }
+                      onPress={toggleShowAll}
+                    >
+                      <Text class="text-xs font-medium text-brand">
+                        {effectiveShowAll()
+                          ? t("documentTranslation.aiTimeline.disclosures.showKey")
+                          : t("documentTranslation.aiTimeline.disclosures.showAll")}
+                      </Text>
+                    </Button>
+                  </If>
+                </View>
+                <Text
+                  testID="document-timeline-completed"
+                  class="text-xs tabular-nums text-muted-foreground"
+                >
+                  {completedLabel()}
+                </Text>
+              </View>
+              <Button
+                testID="document-timeline-details-toggle"
+                variant="ghost"
+                size="xs"
+                expanded={showDetails()}
+                accessibilityLabel={
+                  showDetails()
+                    ? t("documentTranslation.aiTimeline.disclosures.hideDetails")
+                    : t("documentTranslation.aiTimeline.disclosures.showDetails")
+                }
+                onPress={() => showDetails.set(!showDetails())}
+              >
+                <Text class="text-xs font-medium text-muted-foreground">
+                  {showDetails()
+                    ? t("documentTranslation.aiTimeline.disclosures.hideDetails")
+                    : t("documentTranslation.aiTimeline.disclosures.showDetails")}
+                </Text>
+                <Icon
+                  name={showDetails() ? "mdi:chevron-up" : "mdi:chevron-down"}
+                  tone="muted-foreground"
+                  class="size-3.5 shrink-0"
+                />
+              </Button>
+            </View>
+
+            <View testID="document-timeline-segments" class="w-full flex-row gap-1.5">
+              <Each of={steps()} key={(step) => step.id}>
+                {(step, index) => (
+                  <View
+                    testID={`document-timeline-segment-${step().id}`}
+                    accessibilityLabel={t("documentTranslation.aiTimeline.segments.label", {
+                      current: index() + 1,
+                      total: steps().length,
+                      status: rowLabel(step()),
+                    })}
+                    class={`h-2 flex-1 rounded-full ${segmentClass(step())}`}
+                  />
+                )}
+              </Each>
+            </View>
+
+            <View testID="document-timeline-steps" class="w-full min-w-0 gap-3">
+              <Each of={visibleSteps()} key={(step) => step.id}>
+                {(step) => (
+                  <View
+                    testID={`document-timeline-step-${step().id}`}
+                    class="w-full min-w-0 gap-1.5"
+                  >
+                    <View class="w-full min-w-0 flex-row items-start gap-2.5">
+                      <View class="mt-0.5 size-5 shrink-0 items-center justify-center">
+                        <Icon
+                          name={rowIcon(step())}
+                          tone={rowTone(step())}
+                          class={
+                            rowSpin(step())
+                              ? "size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                              : "size-4 shrink-0"
+                          }
+                        />
+                      </View>
+                      <View class="min-w-0 flex-1 gap-0.5">
+                        <Text class="min-w-0 text-sm font-medium text-foreground">
+                          {step().title}
+                        </Text>
+                        <If when={activeDetail(step()) !== null}>
+                          <Text
+                            testID={`document-timeline-step-detail-${step().id}`}
+                            class="min-w-0 text-xs text-muted-foreground"
+                          >
+                            {activeDetail(step()) ?? ""}
+                          </Text>
+                        </If>
+                      </View>
+                      <Text
+                        testID={`document-timeline-step-status-${step().id}`}
+                        class={`shrink-0 text-xs font-medium ${rowToneClass(step())}`}
+                      >
+                        {rowLabel(step())}
+                      </Text>
+                    </View>
+                    <If when={repairNote(step()) !== null}>
+                      <View
+                        testID={`document-timeline-step-note-${step().id}`}
+                        class={`ml-7 rounded-lg px-2.5 py-2 ${repairNoteClass(step())}`}
+                      >
+                        <Text class="min-w-0 text-xs text-foreground">
+                          {repairNote(step()) ?? ""}
+                        </Text>
+                      </View>
+                    </If>
+                  </View>
+                )}
+              </Each>
+            </View>
+
+            <If when={showDetails()}>
+              <View
+                testID="document-timeline-details"
+                selectable
+                class="w-full min-w-0 gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5"
+              >
+                <If when={props.failureCode !== null}>
+                  <Text class="min-w-0 font-mono text-xs text-foreground">
+                    {t("documentTranslation.failures.failureCode", {
+                      code: props.failureCode ?? "",
+                    })}
+                  </Text>
+                </If>
+                <If when={props.activitiesOmitted > 0}>
+                  <Text
+                    testID="document-timeline-omitted"
+                    class="min-w-0 text-xs text-muted-foreground"
+                  >
+                    {props.activitiesOmitted === 1
+                      ? t("documentTranslation.aiTimeline.details.omittedOne")
+                      : t("documentTranslation.aiTimeline.details.omittedMany", {
+                          count: props.activitiesOmitted,
+                        })}
+                  </Text>
+                </If>
+                <Each of={props.activities} key={(activity) => activity.id}>
+                  {(activity) => (
+                    <Text class="min-w-0 font-mono text-xs text-foreground">
+                      {activityLine(activity())}
+                    </Text>
+                  )}
+                </Each>
+              </View>
+            </If>
+          </View>
+        }
+      >
+        <View class="w-full min-w-0 flex-row items-center gap-2.5 py-0.5">
+          <Icon
+            name={props.snapshot.outcome === "running" ? "mdi:refresh" : "mdi:dots-horizontal"}
+            tone={props.snapshot.outcome === "running" ? "brand" : "muted-foreground"}
+            class={
+              waitingSpin()
+                ? "size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                : "size-4 shrink-0"
+            }
+          />
+          <Text
+            testID="document-timeline-waiting"
+            class="min-w-0 text-sm font-medium text-foreground"
+          >
+            {heading()}
+          </Text>
+        </View>
+      </If>
+    </View>
+  );
+}

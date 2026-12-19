@@ -4,10 +4,11 @@ import { DocumentTranslationPage } from "../../../../src/features/document-trans
 import { createDocumentSession } from "../../../../src/features/document-translation/session";
 import type {
   AiDocumentActivity,
+  AiDocumentExecutionEvent,
   AiDocumentJobFailureCode,
   AiDocumentJobResult,
+  AiTimelineSnapshot,
 } from "../../../../src/features/document-translation/agent/ai-job";
-import type { AiDocumentProgress } from "../../../../src/features/document-translation/agent/ai-tools";
 import { loadModelsState } from "../../../../src/features/models/store";
 import { presetsStore } from "../../../../src/features/presets/store";
 import { loadLanguage } from "../../../../src/features/settings/language";
@@ -15,18 +16,45 @@ import { createPlatformDocumentFiles } from "../../../../src/platform/document-f
 
 initializeAiModules();
 
+interface StageParams {
+  fileName: string;
+  mediaType: string;
+  fail?: { code: AiDocumentJobFailureCode; reason?: string; detail?: string };
+  activities?: AiDocumentActivity[];
+  resume?: boolean;
+}
+
+function normalizeResult(payload: unknown): AiDocumentJobResult {
+  const result = payload as AiDocumentJobResult & { bytes?: Uint8Array | number[] };
+  if (result.ok && !(result.bytes instanceof Uint8Array) && Array.isArray(result.bytes)) {
+    return { ...result, bytes: Uint8Array.from(result.bytes) };
+  }
+  return result;
+}
+
 function StageApp() {
-  const params = host.params as {
-    fileName: string;
-    mediaType: string;
-    fail?: { code: AiDocumentJobFailureCode; reason?: string; detail?: string };
-    activities?: AiDocumentActivity[];
-  };
+  const params = host.params as unknown as StageParams;
   const ready = signal(false);
   let publish: () => void = () => {};
-  let progressSink: ((progress: AiDocumentProgress) => void) | null = null;
-  host.on("progress", (payload) => {
-    progressSink?.(payload as unknown as AiDocumentProgress);
+  let timelineSink: ((snapshot: AiTimelineSnapshot) => void) | null = null;
+  let eventSink: ((event: AiDocumentExecutionEvent) => void) | null = null;
+  let activitySink: ((activity: AiDocumentActivity) => void) | null = null;
+  let finish: ((result: AiDocumentJobResult) => void) | null = null;
+  let resumeFinish: ((result: AiDocumentJobResult) => void) | null = null;
+  host.on("timeline", (payload) => {
+    timelineSink?.(payload as unknown as AiTimelineSnapshot);
+  });
+  host.on("documentEvent", (payload) => {
+    eventSink?.(payload as unknown as AiDocumentExecutionEvent);
+  });
+  host.on("activity", (payload) => {
+    activitySink?.(payload as unknown as AiDocumentActivity);
+  });
+  host.on("result", (payload) => {
+    finish?.(normalizeResult(payload));
+  });
+  host.on("resumeResult", (payload) => {
+    resumeFinish?.(normalizeResult(payload));
   });
   const session = createDocumentSession({
     presets: () => presetsStore.records(),
@@ -35,10 +63,11 @@ function StageApp() {
     sleep: async () => {},
     save: async () => ({ ok: true, path: "C:\\Out\\result.txt" }),
     createAiJob: (request) => {
-      progressSink = request.onProgress ?? null;
+      timelineSink = request.onTimeline ?? null;
+      eventSink = request.onDocumentEvent ?? null;
+      activitySink = request.onActivity ?? null;
       for (const activity of params.activities ?? []) request.onActivity?.(activity);
-      let finish: ((value: { ok: false; cancelled: true; code: "model" }) => void) | null = null;
-      const pending = new Promise<{ ok: false; cancelled: true; code: "model" }>((resolve) => {
+      const pending = new Promise<AiDocumentJobResult>((resolve) => {
         finish = resolve;
       });
       const failed: AiDocumentJobResult | null = params.fail
@@ -53,6 +82,14 @@ function StageApp() {
       return {
         start: () => (failed ? Promise.resolve(failed) : pending),
         cancel: () => finish?.({ ok: false, cancelled: true, code: "model" }),
+        ...(params.resume
+          ? {
+              resume: () =>
+                new Promise<AiDocumentJobResult>((resolve) => {
+                  resumeFinish = resolve;
+                }),
+            }
+          : {}),
       };
     },
     onChange: () => publish(),

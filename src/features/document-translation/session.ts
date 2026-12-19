@@ -20,10 +20,21 @@ import { resolveEffectiveCapabilities } from "../models/model-helpers";
 import { modelsStore, resolveSavedModelRequest } from "../models/store";
 import type {
   AiDocumentActivity,
+  AiDocumentExecutionEvent,
   AiDocumentJobFailureCode,
   AiDocumentJobResult,
-  AiDocumentProgress,
+  AiTimelineSnapshot,
 } from "./agent/ai-job";
+import {
+  adoptAiTimelineSnapshot,
+  applyAiTimelineExecutionEvent,
+  resumeAiTimelineSnapshot,
+  setAiTimelineHostState,
+  settleAiTimelineSnapshot,
+  startAwaitingAiTimeline,
+  unresolvedAiTimelineRepair,
+  type AiDocumentTimelineSnapshot,
+} from "./ai-document-progress";
 import { PdfiumRuntimeNative } from "langnext-native";
 import { presetFingerprint as documentPresetFingerprint } from "./agent/recovery";
 import type { DocumentSaveResult } from "../../platform/document-files";
@@ -84,6 +95,7 @@ export type DocumentSessionFailure =
   | "render"
   | "vision"
   | "model"
+  | "timeline-required"
   | "missing-pdfium"
   | "needs-confirmation";
 
@@ -125,9 +137,10 @@ export interface DocumentSessionView {
   billedCharacters: number | null;
   savedPath: string | null;
   localProgress: { completedParts: number; totalParts: number } | null;
-  aiProgress: AiDocumentProgress | null;
+  aiTimeline: AiDocumentTimelineSnapshot | null;
   aiActivities: AiDocumentActivity[];
-  retry: "status" | "download" | "translate" | "confirm" | null;
+  aiActivitiesOmitted: number;
+  retry: "status" | "download" | "translate" | "confirm" | "ai-step" | null;
   retryMayCharge: boolean;
 }
 
@@ -161,7 +174,8 @@ export interface AiDocumentJobRequest {
   presetFingerprint: string;
   providerSessionId: string;
   signal: AbortSignal;
-  onProgress?: (progress: AiDocumentProgress) => void;
+  onTimeline?: (snapshot: AiTimelineSnapshot) => void;
+  onDocumentEvent?: (event: AiDocumentExecutionEvent) => void;
   onActivity?: (activity: AiDocumentActivity) => void;
 }
 
@@ -266,10 +280,14 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   let localBytes: Uint8Array | null = null;
   let aiJob: AiDocumentJobControl | null = null;
   let aiConfirmation: PendingAiConfirmation | null = null;
+  let aiStepRetry: PendingAiConfirmation | null = null;
   let aiBytes: Uint8Array | null = null;
   let localProgress: DocumentSessionView["localProgress"] = null;
-  let aiProgress: AiDocumentProgress | null = null;
+  let aiTimeline: AiDocumentTimelineSnapshot | null = null;
   let aiActivities: AiDocumentActivity[] = [];
+  let aiActivitiesOmitted = 0;
+  let aiAttempt = 0;
+  let aiManualRetry = false;
   let detectAbort: AbortController | null = null;
   let detectedCache: { fileVersion: number; detectors: string; language: LanguageId } | null = null;
   let billedCharacters: number | null = null;
@@ -374,6 +392,30 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     }
   }
 
+  function clearAiRunState() {
+    aiTimeline = null;
+    aiActivities = [];
+    aiActivitiesOmitted = 0;
+    aiAttempt = 0;
+    aiManualRetry = false;
+    aiStepRetry = null;
+    aiConfirmation = null;
+  }
+
+  function appendAiActivity(activity: AiDocumentActivity) {
+    if (aiActivities.length < 50) {
+      aiActivities = [...aiActivities, activity];
+      return;
+    }
+    aiActivities = [...aiActivities.slice(-49), activity];
+    aiActivitiesOmitted += 1;
+  }
+
+  function recordAiAttempt(): void {
+    aiAttempt += 1;
+    appendAiActivity({ id: `attempt-${aiAttempt}`, kind: "attempt", attempt: aiAttempt });
+  }
+
   /** Stops the current operation and makes every pending callback stale. */
   function resetOperation() {
     token += 1;
@@ -384,13 +426,11 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     localJob = null;
     aiJob?.cancel();
     aiJob = null;
-    aiConfirmation = null;
+    clearAiRunState();
     downloaded = null;
     localBytes = null;
     aiBytes = null;
     localProgress = null;
-    aiProgress = null;
-    aiActivities = [];
     retryMayCharge = false;
   }
 
@@ -411,8 +451,9 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       shownSupportsNative !== nextSupportsNative ||
       shownSupportsAi !== nextSupportsAi ||
       localProgress !== null ||
-      aiProgress !== null ||
+      aiTimeline !== null ||
       aiActivities.length > 0 ||
+      aiActivitiesOmitted > 0 ||
       retryMayCharge ||
       localBytes !== null ||
       aiBytes !== null ||
@@ -430,8 +471,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     resolutionFailure = null;
     retry = null;
     localProgress = null;
-    aiProgress = null;
-    aiActivities = [];
+    clearAiRunState();
     retryMayCharge = false;
     localBytes = null;
     aiBytes = null;
@@ -460,7 +500,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     phase = "failed";
     failure = reason;
     failureDiagnostic = null;
-    aiActivities = [];
+    clearAiRunState();
     resolutionFailure = nextResolution;
     retry = next;
     localProgress = null;
@@ -476,7 +516,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     phase = "failed";
     failure = reason;
     failureDiagnostic = null;
-    aiActivities = [];
+    clearAiRunState();
     resolutionFailure = nextResolution;
     retry = null;
     localProgress = null;
@@ -687,6 +727,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         return "needs-confirmation";
       case "source":
         return "prepare";
+      case "timeline-required":
+        return "timeline-required";
       default:
         return "translation";
     }
@@ -701,25 +743,28 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     aiJob = null;
     running = false;
     failureDiagnostic = null;
+    const preset = findPreset(presetId);
+    const pending = (): PendingAiConfirmation => ({
+      control,
+      token: current,
+      fileVersion,
+      presetId: presetId ?? "",
+      presetUpdatedAt: preset?.updatedAt ?? "",
+      route,
+      source,
+      target,
+    });
     if (!result.ok && !result.cancelled && result.code === "needs-confirmation") {
-      const preset = findPreset(presetId);
-      aiConfirmation = {
-        control,
-        token: current,
-        fileVersion,
-        presetId: presetId ?? "",
-        presetUpdatedAt: preset?.updatedAt ?? "",
-        route,
-        source,
-        target,
-      };
+      aiConfirmation = pending();
+      aiStepRetry = null;
       phase = "failed";
       failure = "needs-confirmation";
       resolutionFailure = null;
       retry = "confirm";
       retryMayCharge = true;
-      aiProgress = null;
-      aiActivities = [];
+      if (aiTimeline) {
+        aiTimeline = settleAiTimelineSnapshot(aiTimeline, "needs-confirmation");
+      }
       savedPath = null;
       billedCharacters = null;
       log.warn("AI document translation needs confirmation before retrying.");
@@ -727,6 +772,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       return;
     }
     aiConfirmation = null;
+    aiStepRetry = null;
     if (!result.ok && result.cancelled) {
       phase = file ? "selected" : "empty";
       failure = null;
@@ -734,12 +780,16 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       retry = null;
       retryMayCharge = false;
       aiBytes = null;
-      aiProgress = null;
-      aiActivities = [];
+      if (aiTimeline) aiTimeline = settleAiTimelineSnapshot(aiTimeline, "stopped");
+      aiManualRetry = false;
       touch();
       return;
     }
     if (!result.ok) {
+      const unresolved =
+        (result.code === "empty-response" || result.code === "invalid-output") &&
+        unresolvedAiTimelineRepair(aiTimeline) !== null &&
+        typeof control.resume === "function";
       phase = "failed";
       failure = mapAiFailure(result.code);
       failureDiagnostic = {
@@ -748,9 +798,19 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         detail: result.detail ?? null,
       };
       resolutionFailure = null;
-      retry = null;
       retryMayCharge = false;
-      aiProgress = null;
+      if (result.code === "timeline-required") {
+        aiTimeline = null;
+        retry = null;
+      } else if (unresolved) {
+        aiStepRetry = pending();
+        retry = "ai-step";
+        if (aiTimeline) aiTimeline = settleAiTimelineSnapshot(aiTimeline, "failed");
+      } else {
+        retry = null;
+        if (aiTimeline) aiTimeline = settleAiTimelineSnapshot(aiTimeline, "failed");
+      }
+      aiManualRetry = false;
       log.warn(
         `AI document translation failed: ${[
           failureDiagnostic.code,
@@ -779,8 +839,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     retryMayCharge = false;
     billedCharacters = null;
     savedPath = null;
-    aiProgress = null;
-    aiActivities = [];
+    if (aiTimeline) aiTimeline = settleAiTimelineSnapshot(aiTimeline, "succeeded");
+    aiManualRetry = false;
     touch();
   }
 
@@ -788,7 +848,6 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     const preset = findPreset(presetId);
     return (
       file !== null &&
-      confirmation.control === aiConfirmation?.control &&
       confirmation.token === token &&
       confirmation.fileVersion === fileVersion &&
       confirmation.presetId === (presetId ?? "") &&
@@ -813,8 +872,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       failIdle("translation");
       return;
     }
-    aiConfirmation = null;
-    aiActivities = [];
+    clearAiRunState();
     const startedFile = file;
     const current = token;
     running = true;
@@ -899,6 +957,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       return;
     }
     shownResolvedTarget = resolvedLanguages.target;
+    aiTimeline = startAwaitingAiTimeline("reading");
+    aiAttempt = 1;
 
     const controller = new AbortController();
     let control: AiDocumentJobControl;
@@ -917,14 +977,30 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         }),
         providerSessionId: crypto.randomUUID(),
         signal: controller.signal,
-        onProgress: (progress) => {
-          if (!live(current)) return;
-          aiProgress = progress;
+        onTimeline: (incoming) => {
+          if (!live(current) || !aiTimeline || aiTimeline.outcome !== "running") return;
+          aiTimeline = adoptAiTimelineSnapshot(aiTimeline, incoming);
+          touch();
+        },
+        onDocumentEvent: (event) => {
+          if (!live(current) || !aiTimeline || aiTimeline.outcome !== "running") return;
+          const next = applyAiTimelineExecutionEvent(aiTimeline, event, {
+            manualRetry: aiManualRetry,
+          });
+          if (next === aiTimeline) return;
+          aiTimeline = next;
           touch();
         },
         onActivity: (activity) => {
-          if (!live(current)) return;
-          aiActivities = [...aiActivities, activity].slice(-50);
+          if (!live(current) || !aiTimeline || aiTimeline.outcome !== "running") return;
+          appendAiActivity(activity);
+          if (
+            aiTimeline.steps.length === 0 &&
+            aiTimeline.hostState === "reading" &&
+            activity.kind === "tool-result"
+          ) {
+            aiTimeline = setAiTimelineHostState(aiTimeline, "planning");
+          }
           touch();
         },
       });
@@ -1143,7 +1219,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
 
   async function start() {
     if (running || job || localJob || aiJob) return;
-    if (aiConfirmation || retry === "confirm") return;
+    if (aiConfirmation || aiStepRetry || retry === "confirm" || retry === "ai-step") return;
     if (route === "local") {
       await startLocal();
       return;
@@ -1295,8 +1371,9 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         billedCharacters,
         savedPath,
         localProgress,
-        aiProgress,
+        aiTimeline,
         aiActivities,
+        aiActivitiesOmitted,
         retry,
         retryMayCharge,
       };
@@ -1313,7 +1390,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       targetLanguage: TargetLanguageId;
     }) {
       if (running || job || localJob || aiJob) return;
-      aiConfirmation = null;
+      clearAiRunState();
       const list = enabledPresets();
       if (list.length === 0) {
         presetId = null;
@@ -1394,7 +1471,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       touch();
     },
     setPreset(id: string) {
-      aiConfirmation = null;
+      if (id !== presetId) clearAiRunState();
+      else aiConfirmation = null;
       if ((route === "local" || route === "ai") && (running || localJob || aiJob)) {
         resetOperation();
         presetId = id;
@@ -1440,6 +1518,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
           localBytes = null;
           aiBytes = null;
           downloaded = null;
+          clearAiRunState();
           phase = idlePhase();
           failure = null;
           resolutionFailure = null;
@@ -1452,7 +1531,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       }
     },
     setSource(language: SourceLanguageId) {
-      aiConfirmation = null;
+      if (language !== source) clearAiRunState();
+      else aiConfirmation = null;
       if ((route === "local" && (running || localJob)) || (route === "ai" && (running || aiJob))) {
         resetOperation();
         phase = file ? "selected" : "empty";
@@ -1469,6 +1549,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         if ((route === "local" || route === "ai") && (phase === "ready" || phase === "saved")) {
           localBytes = null;
           aiBytes = null;
+          clearAiRunState();
           phase = file ? "selected" : "empty";
           failure = null;
           resolutionFailure = null;
@@ -1478,6 +1559,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
           billedCharacters = null;
         }
         if (phase === "failed" && !job && !aiJob) {
+          clearAiRunState();
           phase = file ? "selected" : "empty";
           failure = null;
           resolutionFailure = null;
@@ -1488,7 +1570,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       }
     },
     setTarget(language: TargetLanguageId) {
-      aiConfirmation = null;
+      if (language !== target) clearAiRunState();
+      else aiConfirmation = null;
       if ((route === "local" && (running || localJob)) || (route === "ai" && (running || aiJob))) {
         resetOperation();
         phase = file ? "selected" : "empty";
@@ -1506,6 +1589,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         if ((route === "local" || route === "ai") && (phase === "ready" || phase === "saved")) {
           localBytes = null;
           aiBytes = null;
+          clearAiRunState();
           phase = file ? "selected" : "empty";
           failure = null;
           resolutionFailure = null;
@@ -1515,6 +1599,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
           billedCharacters = null;
         }
         if (phase === "failed" && !job && !aiJob) {
+          clearAiRunState();
           phase = file ? "selected" : "empty";
           failure = null;
           resolutionFailure = null;
@@ -1537,7 +1622,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       } else if (nextSource !== AUTO_LANGUAGE && !isLanguageId(nextSource)) {
         return;
       }
-      aiConfirmation = null;
+      clearAiRunState();
       source = nextSource;
       target = effective;
       detectedCache = null;
@@ -1588,7 +1673,11 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         (phase === "ready" ||
           phase === "saved" ||
           (phase === "failed" &&
-            (job !== null || localJob !== null || aiJob !== null || aiConfirmation !== null)))
+            (job !== null ||
+              localJob !== null ||
+              aiJob !== null ||
+              aiConfirmation !== null ||
+              aiStepRetry !== null)))
       ) {
         const previousPreset = shownPreset;
         if (
@@ -1633,32 +1722,74 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       if (retry === "confirm") {
         if (running) return;
         const confirmation = aiConfirmation;
+        aiConfirmation = null;
         if (!confirmation || !confirmation.control.resume) {
-          aiConfirmation = null;
           failIdle("translation");
           return;
         }
         if (!confirmationStillCurrent(confirmation)) {
-          aiConfirmation = null;
           failIdle("changed");
           return;
         }
+        const resume = confirmation.control.resume;
+        aiStepRetry = null;
         const current = token;
         running = true;
         phase = "processing";
         failure = null;
         resolutionFailure = null;
+        failureDiagnostic = null;
         retry = null;
         retryMayCharge = false;
-        aiProgress = null;
+        aiManualRetry = false;
+        recordAiAttempt();
+        if (aiTimeline) aiTimeline = resumeAiTimelineSnapshot(aiTimeline, { manual: false });
+        aiJob = confirmation.control;
         touch();
         let result: AiDocumentJobResult;
         try {
-          result = await confirmation.control.resume({ confirmUnknown: true });
+          result = await resume.call(confirmation.control, { confirmUnknown: true });
         } catch {
           result = { ok: false, cancelled: false, code: "model" };
         }
         applyAiResult(current, confirmation.control, result);
+        return;
+      }
+      if (retry === "ai-step") {
+        if (running) return;
+        const pending = aiStepRetry;
+        aiStepRetry = null;
+        if (!pending || !pending.control.resume) {
+          retry = null;
+          touch();
+          return;
+        }
+        if (!confirmationStillCurrent(pending)) {
+          failIdle("changed");
+          return;
+        }
+        const resume = pending.control.resume;
+        aiConfirmation = null;
+        const current = token;
+        running = true;
+        phase = "processing";
+        failure = null;
+        resolutionFailure = null;
+        failureDiagnostic = null;
+        retry = null;
+        retryMayCharge = false;
+        aiManualRetry = true;
+        recordAiAttempt();
+        if (aiTimeline) aiTimeline = resumeAiTimelineSnapshot(aiTimeline, { manual: true });
+        aiJob = pending.control;
+        touch();
+        let result: AiDocumentJobResult;
+        try {
+          result = await resume.call(pending.control);
+        } catch {
+          result = { ok: false, cancelled: false, code: "model" };
+        }
+        applyAiResult(current, pending.control, result);
         return;
       }
       if (retry === "translate" && localJob) {
@@ -1705,16 +1836,22 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     },
     /** Stops the active AI job or declines an uncertain retry; late bytes are discarded. */
     cancelAi() {
-      if (aiConfirmation) {
+      const pending = aiConfirmation ?? aiStepRetry;
+      if (pending) {
+        pending.control.cancel();
         aiConfirmation = null;
-        if (phase === "failed" && failure === "needs-confirmation") {
+        aiStepRetry = null;
+        if (phase === "failed") {
           phase = file ? "selected" : "empty";
           failure = null;
+          failureDiagnostic = null;
           resolutionFailure = null;
           retry = null;
           retryMayCharge = false;
-          aiProgress = null;
-          aiActivities = [];
+          if (aiTimeline) {
+            aiTimeline = { ...aiTimeline, outcome: "stopped", hostState: null };
+          }
+          aiManualRetry = false;
           touch();
         }
         return;
@@ -1725,13 +1862,18 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       running = false;
       aiJob?.cancel();
       aiJob = null;
-      aiProgress = null;
-      aiActivities = [];
+      aiConfirmation = null;
+      aiStepRetry = null;
+      if (aiTimeline) {
+        aiTimeline = settleAiTimelineSnapshot(aiTimeline, "stopped");
+      }
       aiBytes = null;
       failure = null;
+      failureDiagnostic = null;
       resolutionFailure = null;
       retry = null;
       retryMayCharge = false;
+      aiManualRetry = false;
       savedPath = null;
       billedCharacters = null;
       phase = file ? "selected" : "empty";

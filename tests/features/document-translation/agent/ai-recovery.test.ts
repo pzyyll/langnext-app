@@ -7,13 +7,20 @@ import {
   createAiDocumentAgentJob,
   type AiDocumentAgentJob,
   type AiDocumentJobPorts,
+  type AiTimelineSnapshot,
 } from "../../../../src/features/document-translation/agent/ai-job";
 import { ensureAiDocumentTables } from "../../../../src/features/document-translation/agent/ai-store";
 import { openAgentStorage } from "../../../../src/modules/agent/sqlite";
 import {
   answerRound,
+  scriptedPlannedFetch,
   scriptedFetch,
   sseResponse,
+  singleStepTimelineRounds,
+  timelineActivateRound,
+  timelineCompleteRound,
+  timelineCreateRound,
+  timelineUpdateRound,
   toolContentsFor,
   toolRound,
 } from "./__tests__/ai-job-harness";
@@ -53,6 +60,7 @@ test("ai document job: refuses host-like paths and installs no generic coding to
     "file:///etc/hosts",
   ];
   const boundary = scriptedFetch([
+    ...singleStepTimelineRounds(),
     ...attempts.map((path, index) =>
       toolRound([
         {
@@ -77,7 +85,7 @@ test("ai document job: refuses host-like paths and installs no generic coding to
     "doc_extract",
     "doc_finalize",
     "doc_inspect",
-    "report_progress",
+    "timeline",
     "workspace_delete",
     "workspace_file",
     "workspace_list",
@@ -87,7 +95,7 @@ test("ai document job: refuses host-like paths and installs no generic coding to
   }
 
   for (let index = 0; index < attempts.length; index += 1) {
-    const toolResult = toolContentsFor(boundary.requests[index + 1]).at(-1) ?? "";
+    const toolResult = toolContentsFor(boundary.requests[index + 3]).at(-1) ?? "";
     expect(toolResult).toContain("task-relative virtual path");
     expect(toolResult).not.toContain("outside");
     expect(toolResult).not.toContain("secret");
@@ -100,18 +108,13 @@ test("ai document job: refuses host-like paths and installs no generic coding to
 test("ai document job: cancelling during a tool rejects a late finalize in the same round", async () => {
   let job: AiDocumentAgentJob | null = null;
   const boundary = scriptedFetch([
+    timelineCreateRound([{ id: "work", title: "Translate and validate the document" }]),
+    timelineActivateRound("work"),
     toolRound([
       {
         id: "call-write",
         name: "workspace_file",
         args: { path: "out.txt", content: "太阳" },
-      },
-    ]),
-    toolRound([
-      {
-        id: "call-progress",
-        name: "report_progress",
-        args: { stage: "translate", unit: "section", completed: 1, total: 1 },
       },
       {
         id: "call-finalize",
@@ -123,8 +126,8 @@ test("ai document job: cancelling during a tool rejects a late finalize in the s
   ]);
   job = createAiDocumentAgentJob(
     jobPorts(boundary.fetchImpl, {
-      onProgress: () => {
-        job?.cancel();
+      onDocumentEvent: (event) => {
+        if (event.type === "workspace-write") job?.cancel();
       },
     }),
   );
@@ -132,7 +135,7 @@ test("ai document job: cancelling during a tool rejects a late finalize in the s
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.cancelled).toBe(true);
-  expect(boundary.requests).toHaveLength(2);
+  expect(boundary.requests).toHaveLength(3);
 });
 
 async function tempDatabasePath(): Promise<string> {
@@ -156,6 +159,8 @@ test("ai document job: resumes a committed draft and glossary with the same conv
   try {
     let firstJob: AiDocumentAgentJob | null = null;
     const firstBoundary = scriptedFetch([
+      timelineCreateRound([{ id: "work", title: "Translate and validate the document" }]),
+      timelineActivateRound("work"),
       toolRound([
         { id: "w1", name: "workspace_file", args: { path: "out.txt", content: "第一段" } },
       ]),
@@ -166,19 +171,14 @@ test("ai document job: resumes a committed draft and glossary with the same conv
           args: { path: "glossary.json", content: '{"Alpha":"第一段"}' },
         },
       ]),
-      toolRound([
-        {
-          id: "p1",
-          name: "report_progress",
-          args: { stage: "translate", unit: "section", completed: 1, total: 2 },
-        },
-      ]),
       answerRound("done"),
     ]);
     firstJob = createAiDocumentAgentJob(
       jobPorts(firstBoundary.fetchImpl, {
         databasePath,
-        onProgress: () => firstJob?.cancel(),
+        onDocumentEvent: (event) => {
+          if (event.type === "workspace-write" && event.target === "other") firstJob?.cancel();
+        },
       }),
     );
     const first = await firstJob.start();
@@ -212,6 +212,8 @@ test("ai document job: resumes a committed draft and glossary with the same conv
     if (!resumed.ok) return;
     expect(new TextDecoder().decode(resumed.bytes)).toBe("第一段\n第二段\n");
     expect(resumedBoundary.requests[0]!.body).toContain("glossary.json");
+    expect(resumedBoundary.requests[0]!.body).toContain("Continue the existing Timeline at step");
+    expect(resumedBoundary.requests[0]!.body).toContain("work");
     expect(resumedBoundary.requests[1]!.body).toContain("第一段");
     const listed = JSON.parse(toolContentsFor(resumedBoundary.requests[2]).at(-1)!) as {
       files: Array<{ path: string }>;
@@ -248,6 +250,7 @@ test("ai document job: keeps tasks with different targets or models separate", a
   const databasePath = await tempDatabasePath();
   try {
     const firstBoundary = scriptedFetch([
+      ...singleStepTimelineRounds(),
       toolRound([
         {
           id: "g1",
@@ -300,6 +303,7 @@ test("ai document job: keeps tasks with different targets or models separate", a
     expect(otherModelBoundary.requests).toHaveLength(0);
 
     const freshBoundary = scriptedFetch([
+      ...singleStepTimelineRounds(),
       toolRound([{ id: "l1", name: "workspace_list", args: {} }]),
       toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太陽" } }]),
       toolRound([
@@ -318,7 +322,7 @@ test("ai document job: keeps tasks with different targets or models separate", a
       }),
     ).start();
     expect(fresh.ok).toBe(true);
-    const listed = JSON.parse(toolContentsFor(freshBoundary.requests[1]).at(-1)!) as {
+    const listed = JSON.parse(toolContentsFor(freshBoundary.requests[3]).at(-1)!) as {
       files: unknown[];
     };
     expect(listed.files).toEqual([]);
@@ -406,7 +410,7 @@ test("ai document job: requires confirmation before retrying an interrupted requ
     if (!confirmedAgain.ok) expect(confirmedAgain.code).toBe("needs-confirmation");
     expect(afterSecond.requests).toHaveLength(0);
 
-    const confirmBoundary = scriptedFetch([
+    const confirmBoundary = scriptedPlannedFetch([
       toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
       toolRound([
         {
@@ -433,7 +437,7 @@ test("ai document job: requires confirmation before retrying an interrupted requ
 test("ai document job: reopens a completed result without contacting the provider", async () => {
   const databasePath = await tempDatabasePath();
   try {
-    const firstBoundary = scriptedFetch([
+    const firstBoundary = scriptedPlannedFetch([
       toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
       toolRound([
         {
@@ -488,7 +492,7 @@ test("ai document job: a truncated provider reply never publishes a translation"
     ).start();
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.code).toBe("empty-response");
+    expect(result.code).toBe("timeline-required");
     expect("bytes" in result).toBe(false);
   } finally {
     await removeDatabase(databasePath);
@@ -529,7 +533,7 @@ test("ai document job: clears pending only after a durable response is committed
     expect(sends).toBe(2);
     expect(firstBoundary.requests).toHaveLength(1);
 
-    const reopenedBoundary = scriptedFetch([
+    const reopenedBoundary = scriptedPlannedFetch([
       toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
       toolRound([
         {
@@ -546,7 +550,160 @@ test("ai document job: clears pending only after a durable response is committed
     expect(reopened.ok).toBe(true);
     if (!reopened.ok) return;
     expect(new TextDecoder().decode(reopened.bytes)).toBe("太阳");
-    expect(reopenedBoundary.requests).toHaveLength(3);
+    expect(reopenedBoundary.requests).toHaveLength(5);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: restores Timeline steps, notes, counts, active row, and workspace via Start", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const firstBoundary = scriptedFetch([
+      timelineCreateRound([
+        { id: "draft", title: "Draft the translated text" },
+        { id: "output", title: "Write the final translated text" },
+      ]),
+      timelineActivateRound("draft", {
+        note: "Translating first section",
+        progress: { unit: "section", completed: 1, total: 2 },
+      }),
+      timelineUpdateRound("draft", {
+        note: "First section reviewed",
+        progress: { unit: "section", completed: 2, total: 2 },
+      }),
+      toolRound([
+        { id: "write-draft", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
+      ]),
+      answerRound("done"),
+    ]);
+    const firstSnapshots: AiTimelineSnapshot[] = [];
+    const first = await createAiDocumentAgentJob(
+      jobPorts(firstBoundary.fetchImpl, {
+        databasePath,
+        onTimeline: (snapshot) => firstSnapshots.push(snapshot),
+      }),
+    ).start();
+    expect(first.ok).toBe(false);
+    if (!first.ok) expect(first.code).toBe("empty-response");
+    expect(firstSnapshots.at(-1)).toMatchObject({
+      currentId: "draft",
+      nextAction: "update",
+      uiLocale: "en",
+    });
+    expect(firstSnapshots.at(-1)!.steps.map((step) => [step.id, step.title, step.status])).toEqual([
+      ["draft", "Draft the translated text", "in_progress"],
+      ["output", "Write the final translated text", "pending"],
+    ]);
+    expect(firstSnapshots.at(-1)!.steps[0]).toMatchObject({
+      note: "First section reviewed",
+      progress: { unit: "section", completed: 2, total: 2 },
+    });
+
+    const restoredBoundary = scriptedFetch([
+      timelineCompleteRound("draft"),
+      timelineActivateRound("output"),
+      toolRound([
+        {
+          id: "finalize",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const restoredSnapshots: AiTimelineSnapshot[] = [];
+    const restored = await createAiDocumentAgentJob(
+      jobPorts(restoredBoundary.fetchImpl, {
+        databasePath,
+        onTimeline: (snapshot) => restoredSnapshots.push(snapshot),
+      }),
+    ).start();
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(new TextDecoder().decode(restored.bytes)).toBe("太阳");
+    expect(restoredSnapshots[0]!.steps).toEqual(firstSnapshots.at(-1)!.steps);
+    expect(restoredSnapshots[0]!.currentId).toBe("draft");
+    expect(restoredSnapshots[0]!.nextAction).toBe("update");
+    expect(restoredSnapshots[0]!.revision).toBeGreaterThan(1);
+    expect(restoredSnapshots.at(-1)!.steps.map((step) => step.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    expect(restoredBoundary.requests[0]!.body).toContain("Continue the existing Timeline at step");
+    expect(restoredBoundary.requests[0]!.body).toContain("Do not recreate or replace the plan");
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: treats corrupted stored Timeline data as a storage failure", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const initialBoundary = scriptedFetch([
+      timelineCreateRound([{ id: "work", title: "Translate the document" }]),
+      timelineActivateRound("work"),
+      answerRound("done"),
+    ]);
+    const initial = await createAiDocumentAgentJob(
+      jobPorts(initialBoundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(initial.ok).toBe(false);
+    if (!initial.ok) expect(initial.code).toBe("empty-response");
+
+    const setup = await openAgentStorage(databasePath);
+    try {
+      await ensureAiDocumentTables(setup.database);
+      await setup.database.run("UPDATE agent_ai_timelines SET state_json = ?1", "{broken");
+    } finally {
+      await setup.close();
+    }
+
+    const reopenedBoundary = scriptedFetch([answerRound("must not be sent")]);
+    const reopened = await createAiDocumentAgentJob(
+      jobPorts(reopenedBoundary.fetchImpl, { databasePath }),
+    ).resume();
+    expect(reopened).toEqual({ ok: false, cancelled: false, code: "storage" });
+    expect(reopenedBoundary.requests).toHaveLength(0);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
+test("ai document job: a failed Timeline checkpoint does not open the gate", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const setup = await openAgentStorage(databasePath);
+    try {
+      await ensureAiDocumentTables(setup.database);
+      await setup.database.exec(
+        "CREATE TRIGGER reject_ai_timeline BEFORE INSERT ON agent_ai_timelines BEGIN SELECT RAISE(FAIL, 'timeline blocked'); END;",
+      );
+    } finally {
+      await setup.close();
+    }
+    const boundary = scriptedFetch([
+      timelineCreateRound([{ id: "work", title: "Translate the document" }]),
+      toolRound([
+        { id: "write", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
+      ]),
+      answerRound("done"),
+    ]);
+    const result = await createAiDocumentAgentJob(
+      jobPorts(boundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(result).toEqual({ ok: false, cancelled: false, code: "storage" });
+    expect(boundary.requests.length).toBeLessThanOrEqual(1);
+
+    const inspect = await openAgentStorage(databasePath);
+    try {
+      const row = await inspect.database.get<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM agent_ai_timelines",
+      );
+      expect(row?.count ?? 0).toBe(0);
+    } finally {
+      await inspect.close();
+    }
   } finally {
     await removeDatabase(databasePath);
   }

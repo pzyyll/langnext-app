@@ -1417,6 +1417,9 @@ deepl:
     unsupportedLanguage: DeepL does not support this language.
   documentFileFilter: PDF, DOCX, PPTX, TXT
 documentTranslation:
+  timeline:
+    uiLocale: en
+    uiLanguageName: English
   title: Document translation
   account: DeepL account
   preset: Preset
@@ -1453,35 +1456,72 @@ documentTranslation:
   emptySub: PDF · DOCX · PPTX · TXT
   emptySubAi: PDF · DOCX · XLSX · PPTX · MD · TXT
   emptySubLocal: TXT · Markdown · DOCX
-  aiStages:
-    pdf:
-      inspect: Analyzing PDF layout
-      translate: Translating and arranging
-      compose: Reviewing PDF layout
-      verify: Validating PDF
-    xlsx:
-      inspect: Inspecting worksheets
-      translate: Translating cells and headers
-      compose: Writing workbook and checking formulas
-      verify: Validating XLSX
-    other:
-      inspect: Inspecting document structure
-      translate: Translating content
-      compose: Writing original format and proofreading
-      verify: Validating document
   aiUnits:
     section: section
     sheet: sheet
     slide: slide
     page: page
-  aiProgress: "%{stage} · %{completed}/%{total}"
-  aiProgressWithUnit: "%{stage} · %{unit} %{completed}/%{total}"
-  aiActivity:
-    label: Agent activity
-    waiting: Waiting for the Agent to report progress…
-    toolCall: Calling %{tool}
-    toolResult: "%{tool} completed%{detail}"
-    toolResultError: "%{tool} returned an error%{detail}"
+  aiTimeline:
+    counts: "%{unit} %{completed}/%{total}"
+    completed: "%{completed} of %{total} complete"
+    host:
+      reading: Reading document
+      planning: Planning translation
+    heading:
+      step: "Step %{current} of %{total}"
+      stepWithTitle: "Step %{current} of %{total} · %{title}"
+      planReady: Plan ready
+      waitingNext: Waiting for the next step
+      complete: Translation complete
+      failed: Translation did not finish
+      stopped: Translation stopped
+      paused: Waiting for confirmation
+    segments:
+      label: "Step %{current} of %{total} · %{status}"
+    disclosures:
+      showAll: Show all steps
+      showKey: Show key steps
+      showDetails: Show details
+      hideDetails: Hide details
+    status:
+      pending: Pending
+      active: In progress
+      complete: Completed
+      issue: Issue detected
+      correcting: Correcting automatically
+      retrying: "Retrying · attempt %{count}"
+      recoveredManual: Retry succeeded
+      recoveredAutoOne: "Corrected automatically · 1 retry"
+      recoveredAutoMany: "Corrected automatically · %{count} retries"
+      failed: Failed
+      stopped: Stopped
+      notRun: Not run
+      paused: Paused
+    repair:
+      issue:
+        validate-output: The translated output did not pass validation.
+        apply-edits: The document edits could not be applied.
+        compile: The PDF layout could not be generated.
+        overlay: The PDF page layout could not be prepared.
+        assemble: The PDF pages could not be assembled.
+      correcting: Correcting the affected output.
+      retrying: Retrying this operation.
+      recoveredManual: Retry succeeded.
+      recoveredAutoOne: Corrected automatically after 1 retry.
+      recoveredAutoMany: Corrected automatically after %{count} retries.
+      failedOne: Automatic correction failed after 1 retry. Try again.
+      failedMany: Automatic correction failed after %{count} retries. Try again.
+    details:
+      omittedOne: 1 earlier event omitted
+      omittedMany: "%{count} earlier events omitted"
+      toolCall: "Calling %{tool}"
+      toolResult: "%{tool} → %{detail}"
+      toolResultFailed: "%{tool} → %{detail} · failed"
+      attempt: "Retry attempt %{count}"
+    retry:
+      validation: Retry validation
+      edits: Retry edits
+      layout: Retry layout
   pdfium:
     missing: PDF AI parsing needs a rendering component (%{mb} MB).
     downloading: "Downloading PDF rendering component… %{percent}% · %{done} / %{total} MB"
@@ -1541,6 +1581,7 @@ documentTranslation:
     translating: Translating text
     uploading: Uploading
     processing: Translating
+    aiProcessing: Processing
     aiParsing: AI parsing
     ready: Ready
     saving: Saving
@@ -1562,6 +1603,7 @@ documentTranslation:
     aiFormats: AI parsing supports PDF, DOCX, XLSX, PPTX, MD and TXT documents.
     localFormats: Local parsing supports TXT, Markdown and DOCX documents.
     translation: The selected preset could not translate this document. Retry from the failed part.
+    timeline-required: The translation plan was not created. Start again to plan this document.
     empty-response: The selected preset returned an empty translation. Start again with another preset.
     segment-too-large: One text span exceeds the selected preset's request limit. Choose another preset.
     limit: The selected preset rejected the document request. Choose another preset or shorten the document.

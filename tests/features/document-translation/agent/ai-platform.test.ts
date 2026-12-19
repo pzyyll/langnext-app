@@ -23,8 +23,11 @@ import type {
 } from "../../../../src/features/document-translation/session";
 import {
   answerRound,
+  scriptedPlannedFetch,
   scriptedFetch,
   scriptedFetchSteps,
+  timelineActivateRound,
+  timelineCreateRound,
   toolContentsFor,
   toolRound,
 } from "./__tests__/ai-job-harness";
@@ -109,6 +112,8 @@ test("ai platform: resumes a committed section after reopening the production se
   await seedPlatform();
   const source = "First section.\nSecond section.\n";
   const firstBoundary = scriptedFetchSteps([
+    timelineCreateRound([{ id: "work", title: "Translate and validate sections" }]),
+    timelineActivateRound("work"),
     toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "第一段" } }]),
     toolRound([
       {
@@ -120,8 +125,14 @@ test("ai platform: resumes a committed section after reopening the production se
     toolRound([
       {
         id: "p1",
-        name: "report_progress",
-        args: { stage: "translate", unit: "section", completed: 1, total: 2 },
+        name: "timeline",
+        args: {
+          action: "update",
+          uiLocale: "en",
+          stepId: "work",
+          note: "First section translated",
+          progress: { unit: "section", completed: 1, total: 2 },
+        },
       },
     ]),
     answerRound("unused"),
@@ -131,7 +142,7 @@ test("ai platform: resumes a committed section after reopening the production se
   const first = platformSession(directory, firstBoundary.fetchImpl, {}, () => {
     const session = firstSession;
     if (!session || cancelled) return;
-    if (session.view().aiProgress?.stage !== "translate") return;
+    if (session.view().aiTimeline?.steps[0]?.progress?.completed !== 1) return;
     cancelled = true;
     session.cancelAi();
   });
@@ -180,7 +191,7 @@ test("ai platform: reopens completed bytes without sending and saves only on req
   const directory = await tempDirectory();
   await seedPlatform();
   const source = "Sun\nMoon\n";
-  const firstBoundary = scriptedFetch([
+  const firstBoundary = scriptedPlannedFetch([
     toolRound([
       { id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳\n月亮\n" } },
     ]),
@@ -240,7 +251,7 @@ test("ai platform: isolates a changed target from the prior conversation and wor
   const directory = await tempDirectory();
   await seedPlatform();
   const source = "Sun\nMoon\n";
-  const firstBoundary = scriptedFetch([
+  const firstBoundary = scriptedPlannedFetch([
     toolRound([
       {
         id: "g1",
@@ -264,7 +275,7 @@ test("ai platform: isolates a changed target from the prior conversation and wor
   await first.session.start();
   expect(first.session.view().phase).toBe("ready");
 
-  const separatedBoundary = scriptedFetch([
+  const separatedBoundary = scriptedPlannedFetch([
     toolRound([{ id: "l1", name: "workspace_list", args: {} }]),
     toolRound([{ id: "w2", name: "workspace_file", args: { path: "out.txt", content: "太陽" } }]),
     toolRound([
@@ -291,7 +302,7 @@ test("ai platform: isolates a changed target from the prior conversation and wor
   expect(changed.session.view()).toMatchObject({ phase: "ready", failure: null });
   expect(separatedBoundary.requests[0]?.body).not.toContain("glossary.json");
   expect(separatedBoundary.requests[0]?.body).not.toContain("太阳");
-  const listed = JSON.parse(toolContentsFor(separatedBoundary.requests[1]).at(-1) ?? "{}") as {
+  const listed = JSON.parse(toolContentsFor(separatedBoundary.requests[3]).at(-1) ?? "{}") as {
     files?: unknown[];
   };
   expect(listed.files).toEqual([]);
