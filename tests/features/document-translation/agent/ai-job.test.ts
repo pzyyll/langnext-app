@@ -1801,3 +1801,94 @@ test("ai document job: restricts doc_finalize to the source kind each format can
   expect(textFinalize?.parameters?.properties?.source?.properties?.draftId).toBeUndefined();
   expect((toolContentsFor(requests[1]).at(-1) ?? "").toLowerCase()).toContain("workspace_file");
 });
+
+test("ai document job: exposes the UTF-8 byte continuation offset for capped lines", async () => {
+  const source = `${"a".repeat(65_535)}界之后\n下一行\n`;
+  let firstSlice: { text?: string; hasMore?: boolean; nextLine?: number; nextLineOffset?: number } = {};
+  let restSlice: { text?: string; hasMore?: boolean; nextLine?: number | null; nextLineOffset?: number | null } = {};
+  let firstContents = "";
+  let restContents = "";
+  let schemaLineOffset: { type?: string; minimum?: number } | undefined;
+  const boundary = scriptedFetchSteps([
+    (requests) => {
+      const body = parsedRequest(requests[0]?.body);
+      const extract = body.tools?.find((tool) => tool.function.name === "doc_extract")?.function;
+      const properties = extract?.parameters?.properties as
+        | Record<string, { type?: string; minimum?: number; description?: string }>
+        | undefined;
+      schemaLineOffset = properties?.lineOffset;
+      return toolRound([
+        { id: "extract-1", name: "doc_extract", args: { lineRange: { start: 1, end: 2 } } },
+      ]);
+    },
+    (requests) => {
+      firstContents = toolContentsFor(requests[1]).at(-1) ?? "";
+      try {
+        const parsed = JSON.parse(firstContents) as {
+          slices?: Array<{
+            text: string;
+            hasMore: boolean;
+            nextLine?: number;
+            nextLineOffset?: number;
+          }>;
+        };
+        firstSlice = parsed.slices?.[0] ?? {};
+      } catch {
+        firstSlice = {};
+      }
+      return toolRound([
+        {
+          id: "extract-2",
+          name: "doc_extract",
+          args: {
+            lineRange: { start: firstSlice.nextLine ?? 1, end: 2 },
+            lineOffset: firstSlice.nextLineOffset,
+          },
+        },
+      ]);
+    },
+    (requests) => {
+      restContents = toolContentsFor(requests[2]).at(-1) ?? "";
+      try {
+        const parsed = JSON.parse(restContents) as {
+          slices?: Array<{ text: string; hasMore: boolean; nextLine?: number | null; nextLineOffset?: number | null }>;
+        };
+        restSlice = parsed.slices?.[0] ?? {};
+      } catch {
+        restSlice = {};
+      }
+      return answerRound("done");
+    },
+  ]);
+  const result = await createAiDocumentAgentJob({
+    name: "long.txt",
+    bytes: new TextEncoder().encode(source),
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-job-private",
+      modelId: "agent-model",
+      fetchImpl: boundary.fetchImpl,
+    },
+  }).start();
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.code).toBe("empty-response");
+  expect(boundary.requests).toHaveLength(3);
+  expect(schemaLineOffset?.type).toBe("integer");
+  expect(schemaLineOffset?.minimum).toBe(0);
+  expect(firstContents).toContain('"slices"');
+  expect(restContents).toContain('"slices"');
+  expect(firstSlice.hasMore).toBe(true);
+  expect(firstSlice.nextLine).toBe(1);
+  expect(firstSlice.nextLineOffset).toBe(65_535);
+  expect(`${firstSlice.text ?? ""}${restSlice.text ?? ""}`).toBe(
+    `${"a".repeat(65_535)}界之后\n下一行`,
+  );
+  expect(restSlice.hasMore).toBe(false);
+  expect(restSlice.nextLine ?? null).toBeNull();
+  expect(restSlice.nextLineOffset ?? null).toBeNull();
+});

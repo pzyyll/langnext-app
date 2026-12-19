@@ -169,7 +169,8 @@ function createExtractTool(state: AiDocumentToolState) {
   return defineTool({
     name: "doc_extract",
     description:
-      "Read a bounded slice of the source document. Provide a one-based inclusive line range, or omit it for the start.",
+      "Read a bounded slice of the source document. Provide a one-based inclusive line range, or omit it for the start. When a slice has hasMore, continue from its nextLine with lineOffset set to nextLineOffset (a zero-based UTF-8 byte offset within that line).",
+    outputLimits: { maxBytes: 512 * 1024 },
     parameters: {
       type: "object",
       properties: {
@@ -181,6 +182,12 @@ function createExtractTool(state: AiDocumentToolState) {
           },
           required: ["start", "end"],
           additionalProperties: false,
+        },
+        lineOffset: {
+          type: "integer",
+          minimum: 0,
+          description:
+            "Zero-based UTF-8 byte offset within the first requested line; use nextLineOffset from a capped slice.",
         },
         part: { type: "string" },
         blockRange: {
@@ -200,6 +207,7 @@ function createExtractTool(state: AiDocumentToolState) {
       if (!(await prepareToolCall(state, context))) return cancelledResult();
       const raw = args as {
         lineRange?: unknown;
+        lineOffset?: unknown;
         part?: unknown;
         blockRange?: unknown;
         sheetRange?: unknown;
@@ -209,6 +217,17 @@ function createExtractTool(state: AiDocumentToolState) {
       if (lineRange === "invalid" || blockRange === "invalid") {
         return errorResult("Ranges must contain integer start and end values.");
       }
+      let lineOffset: number | undefined;
+      if (raw.lineOffset !== undefined && raw.lineOffset !== null) {
+        if (
+          typeof raw.lineOffset !== "number" ||
+          !Number.isInteger(raw.lineOffset) ||
+          raw.lineOffset < 0
+        ) {
+          return errorResult("lineOffset must be a non-negative integer UTF-8 byte offset.");
+        }
+        lineOffset = raw.lineOffset;
+      }
       const part = typeof raw.part === "string" && raw.part.length > 0 ? raw.part : undefined;
       const sheetRange =
         typeof raw.sheetRange === "string" && raw.sheetRange.length > 0
@@ -216,6 +235,7 @@ function createExtractTool(state: AiDocumentToolState) {
           : undefined;
       const result = await AiDocumentNative.extract(state.handle, {
         ...(lineRange === null ? {} : { lineRange }),
+        ...(lineOffset === undefined ? {} : { lineOffset }),
         ...(part ? { part } : {}),
         ...(blockRange === null ? {} : { blockRange }),
         ...(sheetRange ? { sheetRange } : {}),
