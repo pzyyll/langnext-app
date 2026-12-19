@@ -3,6 +3,7 @@ import { initializeAiModules } from "../../../../src/app/ai-setup";
 import { DocumentTranslationPage } from "../../../../src/features/document-translation/page";
 import { createDocumentSession } from "../../../../src/features/document-translation/session";
 import type {
+  AiDocumentActivity,
   AiDocumentJobFailureCode,
   AiDocumentJobResult,
 } from "../../../../src/features/document-translation/agent/ai-job";
@@ -19,6 +20,7 @@ function StageApp() {
     fileName: string;
     mediaType: string;
     fail?: { code: AiDocumentJobFailureCode; reason?: string; detail?: string };
+    activities?: AiDocumentActivity[];
   };
   const ready = signal(false);
   let publish: () => void = () => {};
@@ -34,6 +36,7 @@ function StageApp() {
     save: async () => ({ ok: true, path: "C:\\Out\\result.txt" }),
     createAiJob: (request) => {
       progressSink = request.onProgress ?? null;
+      for (const activity of params.activities ?? []) request.onActivity?.(activity);
       let finish: ((value: { ok: false; cancelled: true; code: "model" }) => void) | null = null;
       const pending = new Promise<{ ok: false; cancelled: true; code: "model" }>((resolve) => {
         finish = resolve;

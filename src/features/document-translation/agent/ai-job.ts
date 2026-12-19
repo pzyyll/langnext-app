@@ -89,6 +89,12 @@ export type AiDocumentJobResult =
       detail?: string;
     };
 
+/** One concise, user-visible step emitted from the durable Agent transcript. */
+export type AiDocumentActivity =
+  | { id: string; kind: "tool-call"; tool: string }
+  | { id: string; kind: "tool-result"; tool: string; failed: boolean; detail: string | null }
+  | { id: string; kind: "message"; text: string };
+
 export interface AiDocumentJobPorts {
   name: string;
   bytes: Uint8Array;
@@ -105,6 +111,8 @@ export interface AiDocumentJobPorts {
   /** Overrides the streamed model response idle timeout; defaults to AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS. */
   streamIdleTimeoutMs?: number;
   onProgress?: (progress: AiDocumentProgress) => void;
+  /** Live activity derived from committed assistant/tool entries; never includes hidden reasoning. */
+  onActivity?: (activity: AiDocumentActivity) => void;
 }
 
 export interface AiDocumentJobResumeOptions {
@@ -503,29 +511,85 @@ async function runJob(
       await conversation.configure({ maxTurns: null }, context);
     }
 
-    if (database && taskId && session) {
+    if (session) {
       commitObservation = session.harness.observeCommits({
         advance(publication) {
           let recoverable = false;
+          const activities: AiDocumentActivity[] = [];
           for (const change of publication.changes) {
             if (change.type !== "entry" || change.value.conversationId !== conversation.id)
               continue;
+            const entryId = String(change.value.id);
             if (change.value.kind === ToolResultEntry.kind) {
               recoverable = true;
-              break;
+              const message = change.value.model?.[0] as
+                | { toolName?: unknown; isError?: unknown; content?: unknown }
+                | undefined;
+              const tool = typeof message?.toolName === "string" ? message.toolName : "tool";
+              let detail: string | null = null;
+              if (Array.isArray(message?.content)) {
+                const text = message.content
+                  .map((part) =>
+                    part && typeof part === "object" && (part as { type?: unknown }).type === "text"
+                      ? String((part as { text?: unknown }).text ?? "")
+                      : "",
+                  )
+                  .join(" ")
+                  .replace(/\s+/g, " ")
+                  .trim();
+                if (text) detail = text.slice(0, 220);
+              }
+              activities.push({
+                id: `entry-${entryId}-result`,
+                kind: "tool-result",
+                tool,
+                failed: message?.isError === true,
+                detail,
+              });
             }
             if (change.value.kind === AssistantEntry.kind) {
-              const message = change.value.model?.[0] as { stopReason?: unknown } | undefined;
+              const message = change.value.model?.[0] as
+                | { stopReason?: unknown; content?: unknown; errorMessage?: unknown }
+                | undefined;
               if (
                 message?.stopReason === "stop" ||
                 message?.stopReason === "length" ||
                 message?.stopReason === "toolUse"
               ) {
                 recoverable = true;
-                break;
+              }
+              if (Array.isArray(message?.content)) {
+                for (const [index, part] of message.content.entries()) {
+                  if (!part || typeof part !== "object") continue;
+                  const item = part as { type?: unknown; name?: unknown; text?: unknown };
+                  if (item.type === "toolCall" && typeof item.name === "string") {
+                    activities.push({
+                      id: `entry-${entryId}-call-${index}`,
+                      kind: "tool-call",
+                      tool: item.name,
+                    });
+                  } else if (item.type === "text" && typeof item.text === "string") {
+                    const text = item.text.replace(/\s+/g, " ").trim().slice(0, 300);
+                    if (text) {
+                      activities.push({
+                        id: `entry-${entryId}-text-${index}`,
+                        kind: "message",
+                        text,
+                      });
+                    }
+                  }
+                }
+              }
+              if (typeof message?.errorMessage === "string" && message.errorMessage.trim()) {
+                activities.push({
+                  id: `entry-${entryId}-error`,
+                  kind: "message",
+                  text: message.errorMessage.replace(/\s+/g, " ").trim().slice(0, 300),
+                });
               }
             }
           }
+          for (const activity of activities) ports.onActivity?.(activity);
           if (recoverable) queueResponseCommitted();
         },
         end() {},

@@ -63,6 +63,7 @@ export function createPlatformDocumentSession(
         presetFingerprint: request.presetFingerprint,
         signal: request.signal,
         onProgress: request.onProgress,
+        onActivity: request.onActivity,
         model: {
           providerTypeId: request.connection.providerTypeId,
           api: request.connection.api,

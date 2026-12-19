@@ -19,6 +19,7 @@ import type { ModelFacts } from "../../modules/ai/contracts/model";
 import { resolveEffectiveCapabilities } from "../models/model-helpers";
 import { modelsStore, resolveSavedModelRequest } from "../models/store";
 import type {
+  AiDocumentActivity,
   AiDocumentJobFailureCode,
   AiDocumentJobResult,
   AiDocumentProgress,
@@ -125,6 +126,7 @@ export interface DocumentSessionView {
   savedPath: string | null;
   localProgress: { completedParts: number; totalParts: number } | null;
   aiProgress: AiDocumentProgress | null;
+  aiActivities: AiDocumentActivity[];
   retry: "status" | "download" | "translate" | "confirm" | null;
   retryMayCharge: boolean;
 }
@@ -160,6 +162,7 @@ export interface AiDocumentJobRequest {
   providerSessionId: string;
   signal: AbortSignal;
   onProgress?: (progress: AiDocumentProgress) => void;
+  onActivity?: (activity: AiDocumentActivity) => void;
 }
 
 /** One AI document job invocation owned by the session. */
@@ -266,6 +269,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   let aiBytes: Uint8Array | null = null;
   let localProgress: DocumentSessionView["localProgress"] = null;
   let aiProgress: AiDocumentProgress | null = null;
+  let aiActivities: AiDocumentActivity[] = [];
   let detectAbort: AbortController | null = null;
   let detectedCache: { fileVersion: number; detectors: string; language: LanguageId } | null = null;
   let billedCharacters: number | null = null;
@@ -386,6 +390,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     aiBytes = null;
     localProgress = null;
     aiProgress = null;
+    aiActivities = [];
     retryMayCharge = false;
   }
 
@@ -407,6 +412,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       shownSupportsAi !== nextSupportsAi ||
       localProgress !== null ||
       aiProgress !== null ||
+      aiActivities.length > 0 ||
       retryMayCharge ||
       localBytes !== null ||
       aiBytes !== null ||
@@ -425,6 +431,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     retry = null;
     localProgress = null;
     aiProgress = null;
+    aiActivities = [];
     retryMayCharge = false;
     localBytes = null;
     aiBytes = null;
@@ -453,6 +460,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     phase = "failed";
     failure = reason;
     failureDiagnostic = null;
+    aiActivities = [];
     resolutionFailure = nextResolution;
     retry = next;
     localProgress = null;
@@ -468,6 +476,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     phase = "failed";
     failure = reason;
     failureDiagnostic = null;
+    aiActivities = [];
     resolutionFailure = nextResolution;
     retry = null;
     localProgress = null;
@@ -710,6 +719,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       retry = "confirm";
       retryMayCharge = true;
       aiProgress = null;
+      aiActivities = [];
       savedPath = null;
       billedCharacters = null;
       log.warn("AI document translation needs confirmation before retrying.");
@@ -725,6 +735,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       retryMayCharge = false;
       aiBytes = null;
       aiProgress = null;
+      aiActivities = [];
       touch();
       return;
     }
@@ -769,6 +780,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     billedCharacters = null;
     savedPath = null;
     aiProgress = null;
+    aiActivities = [];
     touch();
   }
 
@@ -802,6 +814,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       return;
     }
     aiConfirmation = null;
+    aiActivities = [];
     const startedFile = file;
     const current = token;
     running = true;
@@ -907,6 +920,11 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         onProgress: (progress) => {
           if (!live(current)) return;
           aiProgress = progress;
+          touch();
+        },
+        onActivity: (activity) => {
+          if (!live(current)) return;
+          aiActivities = [...aiActivities, activity].slice(-50);
           touch();
         },
       });
@@ -1278,6 +1296,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         savedPath,
         localProgress,
         aiProgress,
+        aiActivities,
         retry,
         retryMayCharge,
       };
@@ -1695,6 +1714,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
           retry = null;
           retryMayCharge = false;
           aiProgress = null;
+          aiActivities = [];
           touch();
         }
         return;
@@ -1706,6 +1726,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       aiJob?.cancel();
       aiJob = null;
       aiProgress = null;
+      aiActivities = [];
       aiBytes = null;
       failure = null;
       resolutionFailure = null;

@@ -1722,3 +1722,49 @@ test("document page: shows the AI failure code, durable reason, and provider det
   );
   expect(app.shows("id:document-failure-detail")).toBe(true);
 });
+
+test("document page: streams Agent tool activity in a scrollable log", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({
+      image: true,
+      documentPreferences: {
+        version: 1,
+        presetId: "ai-page",
+        route: "ai",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+      },
+    }),
+    host: {
+      params: {
+        fileName: "notes.txt",
+        mediaType: "text/plain",
+        activities: [
+          { id: "entry-1-call-0", kind: "tool-call", tool: "doc_extract" },
+          {
+            id: "entry-2-result",
+            kind: "tool-result",
+            tool: "doc_extract",
+            failed: false,
+            detail: '{"ok":true}',
+          },
+          { id: "entry-3-text-0", kind: "message", text: "Reviewing translation" },
+        ],
+      },
+    },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-ai-activity");
+  expect(app.texts()).toContain("Calling doc_extract");
+  expect(app.texts()).toContain('doc_extract completed · {"ok":true}');
+  expect(app.texts()).toContain("Reviewing translation");
+  expect(app.shows("id:document-ai-activity-scroll")).toBe(true);
+});

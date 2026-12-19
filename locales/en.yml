@@ -1476,6 +1476,12 @@ documentTranslation:
     page: page
   aiProgress: "%{stage} · %{completed}/%{total}"
   aiProgressWithUnit: "%{stage} · %{unit} %{completed}/%{total}"
+  aiActivity:
+    label: Agent activity
+    waiting: Waiting for the Agent to report progress…
+    toolCall: Calling %{tool}
+    toolResult: "%{tool} completed%{detail}"
+    toolResultError: "%{tool} returned an error%{detail}"
   pdfium:
     missing: PDF AI parsing needs a rendering component (%{mb} MB).
     downloading: "Downloading PDF rendering component… %{percent}% · %{done} / %{total} MB"

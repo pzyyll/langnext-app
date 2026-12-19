@@ -1476,6 +1476,12 @@ documentTranslation:
     page: 页
   aiProgress: "%{stage} · %{completed}/%{total}"
   aiProgressWithUnit: "%{stage} · %{unit} %{completed}/%{total}"
+  aiActivity:
+    label: Agent 运行输出
+    waiting: 正在等待 Agent 输出…
+    toolCall: 正在调用 %{tool}
+    toolResult: "%{tool} 已完成%{detail}"
+    toolResultError: "%{tool} 返回错误%{detail}"
   pdfium:
     missing: PDF 的 AI 解析需要渲染组件（%{mb} MB）。
     downloading: "正在下载 PDF 渲染组件… %{percent}% · %{done} / %{total} MB"

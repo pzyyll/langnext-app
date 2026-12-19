@@ -8,6 +8,7 @@ import type { HttpResponseLike } from "../../../../src/services/http";
 import {
   AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS,
   createAiDocumentAgentJob,
+  type AiDocumentActivity,
   type AiDocumentJobPorts,
 } from "../../../../src/features/document-translation/agent/ai-job";
 import {
@@ -1977,3 +1978,58 @@ test("ai document job: uses a longer stream timeout and retries a localized time
     setLocale("en");
   }
 }, 15_000);
+
+test("ai document job: emits live activity from committed assistant and tool entries", async () => {
+  const boundary = scriptedFetch([
+    toolRound([
+      {
+        id: "call-extract",
+        name: "doc_extract",
+        args: { lineRange: { start: 1, end: 1 } },
+      },
+    ]),
+    toolRound([
+      { id: "call-write", name: "workspace_file", args: { path: "out.txt", content: "太阳" } },
+    ]),
+    toolRound([
+      {
+        id: "call-finalize",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  const activities: AiDocumentActivity[] = [];
+  const result = await createAiDocumentAgentJob({
+    name: "sun.txt",
+    bytes: new TextEncoder().encode("Sun"),
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    onActivity: (activity) => activities.push(activity),
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-job-private",
+      modelId: "agent-model",
+      fetchImpl: boundary.fetchImpl,
+    },
+  }).start();
+  expect(result.ok).toBe(true);
+  expect(activities.filter((a) => a.kind === "tool-call").map((a) => a.tool)).toEqual([
+    "doc_extract",
+    "workspace_file",
+    "doc_finalize",
+  ]);
+  expect(activities.filter((a) => a.kind === "tool-result").map((a) => a.tool)).toEqual([
+    "doc_extract",
+    "workspace_file",
+    "doc_finalize",
+  ]);
+  expect(activities.some((a) => a.kind === "message" && a.text === "done")).toBe(true);
+  expect(activities.filter((a) => a.kind === "tool-result").every((a) => a.failed === false)).toBe(
+    true,
+  );
+  expect(new Set(activities.map((a) => a.id)).size).toBe(activities.length);
+});

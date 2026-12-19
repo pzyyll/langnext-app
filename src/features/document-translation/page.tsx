@@ -1,4 +1,4 @@
-import { cleanup, effect, platform, Scroll, signal, Text, View } from "nsh";
+import { cleanup, effect, platform, Scroll, signal, Text, View, type ScrollRef } from "nsh";
 import { t } from "nsh/i18n";
 import {
   contentBodyClass,
@@ -57,6 +57,7 @@ import {
 import { documentHistoryStore } from "./history";
 import { DocumentHistorySection } from "./history-section";
 import { documentPreferences } from "./preferences";
+import type { AiDocumentActivity } from "./agent/ai-job";
 import type { createDocumentSession, DocumentSessionFile, DocumentSessionView } from "./session";
 import { DeepLSetupDialog } from "./setup-dialog";
 
@@ -171,6 +172,20 @@ function failureDiagnosticLabel(view: DocumentSessionView): string | null {
     .join(" · ");
 }
 
+function aiActivityLabel(activity: AiDocumentActivity): string {
+  if (activity.kind === "message") return activity.text;
+  if (activity.kind === "tool-call") {
+    return t("documentTranslation.aiActivity.toolCall", { tool: activity.tool });
+  }
+  const detail = activity.detail ? ` · ${activity.detail}` : "";
+  return t(
+    activity.failed
+      ? "documentTranslation.aiActivity.toolResultError"
+      : "documentTranslation.aiActivity.toolResult",
+    { tool: activity.tool, detail },
+  );
+}
+
 function fileFailureLabel(failure: DocumentFileFailure): string | null {
   switch (failure) {
     case "empty":
@@ -229,6 +244,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
   const setupOpen = signal(false);
   const fileError = signal<string | null>(null);
   let choosing = false;
+  let activityScroll: ScrollRef | null = null;
 
   const compact = isCompactPageLayout;
 
@@ -274,6 +290,10 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     if (activeRoute === "ai" && (name === null || name.toLowerCase().endsWith(".pdf"))) {
       void pdfium.checkInstalled();
     }
+  });
+  effect(() => {
+    if (props.view.aiActivities.length === 0) return;
+    requestAnimationFrame(() => activityScroll?.scrollToEnd({ animated: false }));
   });
 
   /** Records what the toolbar now shows; a route change may also move the preset. */
@@ -1057,6 +1077,46 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                 })}
                               </Text>
                             </If>
+                          </View>
+                        </If>
+
+                        <If
+                          when={
+                            route() === "ai" &&
+                            (locked() ||
+                              (phase() === "failed" && props.view.aiActivities.length > 0))
+                          }
+                        >
+                          <View
+                            testID="document-ai-activity"
+                            accessibilityLabel={t("documentTranslation.aiActivity.label")}
+                            class="w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-muted"
+                          >
+                            <Scroll
+                              testID="document-ai-activity-scroll"
+                              ref={(node) => {
+                                activityScroll = node;
+                              }}
+                              class="max-h-36"
+                            >
+                              <View class="gap-1 px-3 py-2">
+                                <If when={props.view.aiActivities.length === 0}>
+                                  <Text
+                                    testID="document-ai-activity-empty"
+                                    class="text-xs text-muted-foreground"
+                                  >
+                                    {t("documentTranslation.aiActivity.waiting")}
+                                  </Text>
+                                </If>
+                                <Each of={props.view.aiActivities} key={(activity) => activity.id}>
+                                  {(activity) => (
+                                    <Text class="text-xs leading-4 text-foreground">
+                                      {aiActivityLabel(activity())}
+                                    </Text>
+                                  )}
+                                </Each>
+                              </View>
+                            </Scroll>
                           </View>
                         </If>
 
