@@ -32,7 +32,7 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/e
 import { t } from "nsh/i18n";
 import type { FetchLike } from "../../../services/http";
 import { GEMINI_INTERACTIONS_API, geminiInteractionsApi } from "../apis/gemini-interactions/pi-api";
-import { ProviderProtocolError } from "../contracts/errors";
+import { ProviderProtocolError, type ProviderErrorKind } from "../contracts/errors";
 import type { ProviderTypeId } from "../contracts/channel";
 import type {
   OfficialThinkingCatalogEntry,
@@ -83,6 +83,22 @@ export interface PiModelOptions extends AiClientInput, AiClientCallOptions {
   wrapFetch?: (fetch: typeof globalThis.fetch) => typeof globalThis.fetch;
 }
 
+// The durable retry classifier matches English transport wording. Keep that signal even when the
+// visible message is localized, so transient failures get the same retries in every language.
+const RETRY_MARKERS: Partial<Record<ProviderErrorKind, string>> = {
+  timeout: "timeout",
+  network: "network_error",
+  rate_limited: "rate_limit",
+  server: "server_error",
+};
+
+export function providerErrorMessageForRetry(
+  error: Pick<ProviderProtocolError, "kind" | "message">,
+): string {
+  const marker = RETRY_MARKERS[error.kind];
+  return marker ? `${error.message} [${marker}]` : error.message;
+}
+
 // Capture the transport failure per stream. Pi may include provider diagnostics in error events.
 function protectedStream(
   options: PiFetchOptions,
@@ -112,7 +128,7 @@ function protectedStream(
               : new ProviderProtocolError("invalid_response", t("protocol.error.unexpectedShape"));
           options.onError?.(failure);
         }
-        event.error.errorMessage = failure.message;
+        event.error.errorMessage = providerErrorMessageForRetry(failure);
       }
       events.push(event);
     }

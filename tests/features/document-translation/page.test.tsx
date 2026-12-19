@@ -1679,3 +1679,46 @@ test("document page: hides AI Cancel while Save As is open", async () => {
   expect(app.shows("id:document-cancel-ai")).toBe(false);
   expect(app.shows("id:document-save")).toBe(false);
 });
+
+test("document page: shows the AI failure code, durable reason, and provider detail", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({
+      image: true,
+      documentPreferences: {
+        version: 1,
+        presetId: "ai-page",
+        route: "ai",
+        sourceLanguage: "en",
+        targetLanguage: "zh",
+      },
+    }),
+    host: {
+      params: {
+        fileName: "notes.txt",
+        mediaType: "text/plain",
+        fail: {
+          code: "model",
+          reason: "model_error",
+          detail: "联系服务商时请求超时。 [timeout]",
+        },
+      },
+    },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-failure");
+  expect(app.texts()).toContain(
+    "The selected preset model is unavailable or its protocol is not supported. Check Models or choose another preset.",
+  );
+  expect(app.texts()).toContain(
+    "Failure code: model · model_error · 联系服务商时请求超时。 [timeout]",
+  );
+  expect(app.shows("id:document-failure-detail")).toBe(true);
+});

@@ -2,6 +2,10 @@ import { host, mount, signal, View } from "nsh";
 import { initializeAiModules } from "../../../../src/app/ai-setup";
 import { DocumentTranslationPage } from "../../../../src/features/document-translation/page";
 import { createDocumentSession } from "../../../../src/features/document-translation/session";
+import type {
+  AiDocumentJobFailureCode,
+  AiDocumentJobResult,
+} from "../../../../src/features/document-translation/agent/ai-job";
 import type { AiDocumentProgress } from "../../../../src/features/document-translation/agent/ai-tools";
 import { loadModelsState } from "../../../../src/features/models/store";
 import { presetsStore } from "../../../../src/features/presets/store";
@@ -11,7 +15,11 @@ import { createPlatformDocumentFiles } from "../../../../src/platform/document-f
 initializeAiModules();
 
 function StageApp() {
-  const params = host.params as { fileName: string; mediaType: string };
+  const params = host.params as {
+    fileName: string;
+    mediaType: string;
+    fail?: { code: AiDocumentJobFailureCode; reason?: string; detail?: string };
+  };
   const ready = signal(false);
   let publish: () => void = () => {};
   let progressSink: ((progress: AiDocumentProgress) => void) | null = null;
@@ -30,8 +38,17 @@ function StageApp() {
       const pending = new Promise<{ ok: false; cancelled: true; code: "model" }>((resolve) => {
         finish = resolve;
       });
+      const failed: AiDocumentJobResult | null = params.fail
+        ? {
+            ok: false,
+            cancelled: false,
+            code: params.fail.code,
+            ...(params.fail.reason ? { reason: params.fail.reason } : {}),
+            ...(params.fail.detail ? { detail: params.fail.detail } : {}),
+          }
+        : null;
       return {
-        start: () => pending,
+        start: () => (failed ? Promise.resolve(failed) : pending),
         cancel: () => finish?.({ ok: false, cancelled: true, code: "model" }),
       };
     },

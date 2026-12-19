@@ -1541,6 +1541,7 @@ documentTranslation:
     saved: Saved
     failed: Could not translate
   failures:
+    failureCode: "Failure code: %{code}"
     vision: The selected preset model does not support images. Choose a vision model.
     model: The selected preset model is unavailable or its protocol is not supported. Check Models or choose another preset.
     missing-pdfium: Install the PDF rendering component before translating this PDF.

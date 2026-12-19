@@ -88,6 +88,13 @@ export type DocumentSessionFailure =
 
 export type DocumentResolutionFailure = LanguageResolutionFailureCode | "unreadable-sample";
 
+/** The AI job's failure code plus the durable run reason and provider detail. */
+export interface AiDocumentFailureDiagnostic {
+  code: AiDocumentJobFailureCode;
+  reason: string | null;
+  detail: string | null;
+}
+
 export type DocumentSourceDetectionResult =
   | { ok: true; language: LanguageId }
   | { ok: false; code: LanguageDetectionFailureCode | "unreadable-sample" };
@@ -105,6 +112,7 @@ export interface DocumentSessionView {
   supportsNativeRoute: boolean;
   supportsAiRoute: boolean;
   failure: DocumentSessionFailure | null;
+  failureDiagnostic: AiDocumentFailureDiagnostic | null;
   resolutionFailure: DocumentResolutionFailure | null;
   fileName: string | null;
   fileBytes: number | null;
@@ -263,6 +271,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   let billedCharacters: number | null = null;
   let savedPath: string | null = null;
   let failure: DocumentSessionFailure | null = null;
+  let failureDiagnostic: AiDocumentFailureDiagnostic | null = null;
   let resolutionFailure: DocumentResolutionFailure | null = null;
   let retry: DocumentSessionView["retry"] = null;
   let retryMayCharge = false;
@@ -411,6 +420,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       shownBytes !== nextBytes;
     phase = nextPhase;
     failure = null;
+    failureDiagnostic = null;
     resolutionFailure = null;
     retry = null;
     localProgress = null;
@@ -442,6 +452,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     running = false;
     phase = "failed";
     failure = reason;
+    failureDiagnostic = null;
     resolutionFailure = nextResolution;
     retry = next;
     localProgress = null;
@@ -456,6 +467,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   ) {
     phase = "failed";
     failure = reason;
+    failureDiagnostic = null;
     resolutionFailure = nextResolution;
     retry = null;
     localProgress = null;
@@ -679,6 +691,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     if (!live(current)) return;
     aiJob = null;
     running = false;
+    failureDiagnostic = null;
     if (!result.ok && !result.cancelled && result.code === "needs-confirmation") {
       const preset = findPreset(presetId);
       aiConfirmation = {
@@ -718,11 +731,24 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     if (!result.ok) {
       phase = "failed";
       failure = mapAiFailure(result.code);
+      failureDiagnostic = {
+        code: result.code,
+        reason: result.reason ?? null,
+        detail: result.detail ?? null,
+      };
       resolutionFailure = null;
       retry = null;
       retryMayCharge = false;
       aiProgress = null;
-      log.warn("AI document translation needs attention.");
+      log.warn(
+        `AI document translation failed: ${[
+          failureDiagnostic.code,
+          failureDiagnostic.reason,
+          failureDiagnostic.detail,
+        ]
+          .filter((value): value is string => value !== null && value.length > 0)
+          .join(" · ")}`,
+      );
       touch();
       return;
     }
@@ -955,6 +981,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     if (!live(current)) return;
     running = false;
     localProgress = null;
+    failureDiagnostic = null;
     if (result.ok) {
       localBytes = result.bytes;
       localJob = null;
@@ -1238,6 +1265,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         supportsNativeRoute: supportsNative(findPreset(shownPreset ?? presetId)),
         supportsAiRoute: supportsAi(findPreset(shownPreset ?? presetId)),
         failure,
+        failureDiagnostic: failure === null ? null : failureDiagnostic,
         resolutionFailure,
         fileName: shownFile,
         fileBytes: shownBytes,
@@ -1300,6 +1328,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       target = targetSupported ? saved.targetLanguage : AUTO_LANGUAGE;
       phase = idlePhase();
       failure = null;
+      failureDiagnostic = null;
       resolutionFailure = null;
       retry = null;
       retryMayCharge = false;

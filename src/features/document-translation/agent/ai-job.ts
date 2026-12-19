@@ -53,6 +53,8 @@ const TURNS_PER_WORK_UNIT = 4;
 const REVIEW_ALLOWANCE_TURNS = 8;
 /** Hard upper bound on model rounds for one job, independent of input size. */
 export const AI_DOCUMENT_HARD_MAX_TURNS = 64;
+/** Idle allowance for one streamed model response in a document job; other AI calls keep the shorter default. */
+export const AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS = 120_000;
 
 /** Derives a finite turn budget from the inspected line count plus a review allowance. */
 export function deriveAiDocumentMaxTurns(lineCount: number): number {
@@ -98,6 +100,10 @@ export type AiDocumentJobResult =
       ok: false;
       cancelled: boolean;
       code: AiDocumentJobFailureCode;
+      /** The durable run failure reason when the platform recorded one (for example `model_error`). */
+      reason?: string;
+      /** The provider or runtime message; safe for display and operational logs, never request content. */
+      detail?: string;
     };
 
 export interface AiDocumentJobPorts {
@@ -113,6 +119,8 @@ export interface AiDocumentJobPorts {
   /** Non-secret fingerprint of the preset that selected the model. */
   presetFingerprint?: string;
   signal?: AbortSignal;
+  /** Overrides the streamed model response idle timeout; defaults to AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS. */
+  streamIdleTimeoutMs?: number;
   onProgress?: (progress: AiDocumentProgress) => void;
 }
 
@@ -129,8 +137,30 @@ export interface AiDocumentAgentJob {
 
 type RunMode = "start" | "resume";
 
-function failure(code: AiDocumentJobFailureCode, cancelled = false): AiDocumentJobResult {
-  return { ok: false, cancelled, code };
+function failure(
+  code: AiDocumentJobFailureCode,
+  cancelled = false,
+  meta?: { reason?: string; detail?: string },
+): AiDocumentJobResult {
+  const reason = meta?.reason?.trim();
+  const detail = meta?.detail?.replace(/\s+/g, " ").trim().slice(0, 1000);
+  return {
+    ok: false,
+    cancelled,
+    code,
+    ...(reason ? { reason } : {}),
+    ...(detail ? { detail } : {}),
+  };
+}
+
+function failureDetail(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
 }
 
 function sourceFailure(status: string): AiDocumentJobResult {
@@ -427,6 +457,7 @@ async function runJob(
     const originalOnSend = ports.model.onSend;
     const agentModel = createAgentModel({
       ...ports.model,
+      timeoutMs: ports.streamIdleTimeoutMs ?? AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS,
       ...(providerSessionId ? { sessionId: providerSessionId } : {}),
       onSend: async () => {
         await originalOnSend?.();
@@ -533,12 +564,17 @@ async function runJob(
     if (settled.status !== "done") {
       const turnLimit = settled.reason === "turn_limit";
       failureStatus = "failed";
-      return failure(turnLimit ? "turn-limit" : "model");
+      const detail = failureDetail(settled.detail);
+      return failure(turnLimit ? "turn-limit" : "model", false, {
+        reason: settled.reason,
+        ...(detail ? { detail } : {}),
+      });
     }
     const finalized = state.finalized;
     if (!finalized) {
       failureStatus = "failed";
-      return failure(state.invalidFinalize ? "invalid-output" : "empty-response");
+      const code = state.invalidFinalize ? "invalid-output" : "empty-response";
+      return failure(code, false, { reason: code });
     }
     failureStatus = "completed";
     return {
@@ -554,14 +590,23 @@ async function runJob(
       ...(finalized.summary ? { summary: finalized.summary } : {}),
       providerSessionId,
     };
-  } catch {
+  } catch (error) {
     await durability;
     if (storageFailure) {
       failureStatus = "failed";
       return failure("storage");
     }
     failureStatus = signal.aborted ? "cancelled" : "failed";
-    return failure("model", signal.aborted);
+    return failure(
+      "model",
+      signal.aborted,
+      signal.aborted
+        ? undefined
+        : {
+            reason: "exception",
+            ...(error instanceof Error ? { detail: error.message } : {}),
+          },
+    );
   } finally {
     await durability;
     commitObservation?.detach();

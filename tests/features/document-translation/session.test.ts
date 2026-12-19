@@ -1631,3 +1631,41 @@ test("document session: cancelling during AI detection invalidates late model di
     aiProgress: null,
   });
 });
+
+test("document session: records and surfaces the AI failure code, reason, and detail", async () => {
+  await seedAiModel({ image: true });
+  const warnings: string[] = [];
+  const h = aiHarness({
+    jobResult: {
+      ok: false,
+      cancelled: false,
+      code: "model",
+      reason: "model_error",
+      detail: "联系服务商时请求超时。 [timeout]",
+    },
+  });
+  h.ports.log = {
+    warn: (...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "));
+    },
+  };
+  const session = createDocumentSession(h.ports);
+  session.setPreset("ai-preset");
+  session.setRoute("ai");
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("sun.txt"));
+  await session.start();
+  expect(session.view()).toMatchObject({
+    phase: "failed",
+    failure: "model",
+    failureDiagnostic: {
+      code: "model",
+      reason: "model_error",
+      detail: "联系服务商时请求超时。 [timeout]",
+    },
+  });
+  expect(warnings).toContain(
+    "AI document translation failed: model · model_error · 联系服务商时请求超时。 [timeout]",
+  );
+});

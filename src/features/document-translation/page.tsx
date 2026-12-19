@@ -159,6 +159,18 @@ function failureLabel(view: DocumentSessionView): string | null {
   }
 }
 
+function failureDiagnosticLabel(view: DocumentSessionView): string | null {
+  const diagnostic = view.failureDiagnostic;
+  if (diagnostic === null) return null;
+  return [
+    t("documentTranslation.failures.failureCode", { code: diagnostic.code }),
+    diagnostic.reason,
+    diagnostic.detail,
+  ]
+    .filter((part): part is string => part !== null && part.length > 0)
+    .join(" · ");
+}
+
 function fileFailureLabel(failure: DocumentFileFailure): string | null {
   switch (failure) {
     case "empty":
@@ -1143,6 +1155,14 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       tone="destructive"
                       message={failureLabel(props.view) ?? ""}
                     />
+                  </If>
+                  <If when={failureDiagnosticLabel(props.view) !== null}>
+                    <Text
+                      testID="document-failure-detail"
+                      class="px-1 text-xs text-muted-foreground"
+                    >
+                      {failureDiagnosticLabel(props.view)}
+                    </Text>
                   </If>
 
                   <If when={props.view.retryMayCharge}>

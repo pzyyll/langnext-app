@@ -1541,6 +1541,7 @@ documentTranslation:
     saved: 已保存
     failed: 未能翻译
   failures:
+    failureCode: 失败码：%{code}
     vision: 当前预设模型不支持图像，请选择支持视觉的模型。
     model: 当前预设模型不可用或其协议不受支持。请检查“模型”或更换预设。
     missing-pdfium: 请先安装 PDF 渲染组件，再翻译此 PDF。

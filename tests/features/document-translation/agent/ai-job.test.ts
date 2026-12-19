@@ -1,10 +1,12 @@
 import { expect, test } from "nsh/test";
+import { setLocale } from "nsh/i18n";
 import { stat as fsStat, unlink as fsUnlink } from "fs/promises";
 import { AiDocumentNative, PdfiumRuntimeNative } from "langnext-native";
 import { initializeAiModules } from "../../../../src/app/ai-setup";
 import type { LanguageId } from "../../../../src/framework/languages";
 import type { HttpResponseLike } from "../../../../src/services/http";
 import {
+  AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS,
   createAiDocumentAgentJob,
   type AiDocumentJobPorts,
 } from "../../../../src/features/document-translation/agent/ai-job";
@@ -1907,3 +1909,57 @@ test("ai document job: exposes the UTF-8 byte continuation offset for capped lin
   expect(restSlice.nextLine ?? null).toBeNull();
   expect(restSlice.nextLineOffset ?? null).toBeNull();
 });
+
+test("ai document job: uses a longer stream timeout and retries a localized timeout", async () => {
+  expect(AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS).toBe(120_000);
+  setLocale("zh-CN");
+  try {
+    const stalled: HttpResponseLike = {
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/event-stream" },
+      json: async () => ({}),
+      text: async () => "",
+      body: new ReadableStream<Uint8Array>({ start() {} }),
+    };
+    const boundary = scriptedFetchSteps([
+      stalled,
+      toolRound([
+        {
+          id: "call-write",
+          name: "workspace_file",
+          args: { path: "out.txt", content: "太阳" },
+        },
+      ]),
+      toolRound([
+        {
+          id: "call-finalize",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const result = await createAiDocumentAgentJob({
+      name: "sun.txt",
+      bytes: new TextEncoder().encode("Sun"),
+      sourceLanguage: "en" as LanguageId,
+      targetLanguage: "zh" as LanguageId,
+      streamIdleTimeoutMs: 25,
+      model: {
+        providerTypeId: "openai",
+        api: "openai-completions",
+        baseUrl: MODEL_BASE_URL,
+        credential: "sk-ai-job-private",
+        modelId: "agent-model",
+        fetchImpl: boundary.fetchImpl,
+      },
+    }).start();
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(new TextDecoder().decode(result.bytes)).toBe("太阳");
+    expect(boundary.requests).toHaveLength(4);
+  } finally {
+    setLocale("en");
+  }
+}, 15_000);
