@@ -37,6 +37,9 @@ fn native(registry: &mut Registry) {
     // Load ONNX Runtime once, before any model call: an Intel Mac reads the copy
     // beside the executable, and the log line tells which one answered.
     let _ = onnx_runtime::load();
+    // Clean obsolete PDFium revisions on startup, once the engine supplies the
+    // app data directory and before the first runtime load.
+    registry.setup(pdfium_runtime::PdfiumRuntimeNative::cleanup_obsolete_versions);
     registry.module::<agent_database::AgentDatabaseNative>();
     registry.module::<ai_document::AiDocumentNative>();
     registry.module::<app_paths::AppPathsNative>();

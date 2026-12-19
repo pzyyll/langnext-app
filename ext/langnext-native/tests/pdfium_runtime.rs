@@ -7,6 +7,7 @@ use langnext_native::model_files::ModelAssetSpec;
 use langnext_native::pdfium_runtime::{
     PdfiumReleaseSpec, PdfiumRuntimeNative, installer, pinned_release, runtime_supported,
 };
+use nsh_core::{ApproxTextEngine, Core, Points, Size};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -304,5 +305,89 @@ fn pdfium_installer_upgrades_by_revision_and_cleans_obsolete_on_startup() {
     assert_eq!(
         installer::status(root, &second_spec),
         installer::LocalStatus::Ready
+    );
+}
+
+#[test]
+fn pdfium_native_startup_cleans_obsolete_revision_and_keeps_verified_current_and_staging() {
+    let temp = TempDir::new().unwrap();
+    let data_root = temp.path();
+    let runtime_root = data_root.join("runtime").join("pdfium");
+    std::fs::create_dir_all(&runtime_root).unwrap();
+
+    let obsolete_library = b"obsolete-revision-library";
+    let obsolete_archive = gzip_tar(&[ArchiveEntry::File("bin/pdfium.dll", obsolete_library)]);
+    let obsolete_sha = sha256_hex(&obsolete_archive);
+    let obsolete_spec = test_spec(
+        "chromium-8100",
+        "bin/pdfium.dll",
+        "pdfium.dll",
+        obsolete_library,
+        &obsolete_archive,
+        &obsolete_sha,
+    );
+    installer::append_chunk(&runtime_root, &obsolete_spec, 0, 0, &obsolete_archive).unwrap();
+    installer::finish_asset(&runtime_root, &obsolete_spec, 0).unwrap();
+    installer::publish(&runtime_root, &obsolete_spec).unwrap();
+    let obsolete_dir = installer::revision_dir(&runtime_root, &obsolete_spec);
+    assert!(obsolete_dir.exists());
+
+    let current_library = b"verified-current-revision-library";
+    let current_archive = gzip_tar(&[ArchiveEntry::File("bin/pdfium.dll", current_library)]);
+    let current_sha = sha256_hex(&current_archive);
+    let current_spec = test_spec(
+        langnext_native::pdfium_runtime::PDFIUM_REVISION,
+        "bin/pdfium.dll",
+        "pdfium.dll",
+        current_library,
+        &current_archive,
+        &current_sha,
+    );
+    installer::append_chunk(&runtime_root, &current_spec, 0, 0, &current_archive).unwrap();
+    installer::finish_asset(&runtime_root, &current_spec, 0).unwrap();
+    installer::publish(&runtime_root, &current_spec).unwrap();
+    let current_path = installer::library_path(&runtime_root, &current_spec);
+    assert_eq!(
+        installer::status(&runtime_root, &current_spec),
+        installer::LocalStatus::Ready
+    );
+    assert_eq!(std::fs::read(&current_path).unwrap(), current_library);
+
+    let staging = installer::staging_dir(&runtime_root);
+    std::fs::create_dir_all(&staging).unwrap();
+    let staged = staging.join("chromium-8206.tgz.part");
+    std::fs::write(&staged, b"partial-download").unwrap();
+
+    let unrelated_file = data_root.join("settings.json");
+    std::fs::write(&unrelated_file, b"{\"theme\":\"dark\"}").unwrap();
+    let unrelated_runtime_file = data_root
+        .join("runtime")
+        .join("other-model")
+        .join("weights.bin");
+    std::fs::create_dir_all(unrelated_runtime_file.parent().unwrap()).unwrap();
+    std::fs::write(&unrelated_runtime_file, b"unrelated-model").unwrap();
+
+    PdfiumRuntimeNative::set_test_data_root(data_root.to_string_lossy().into_owned());
+    let mut core = Core::new(ApproxTextEngine, Size::new(Points(800.0), Points(600.0)));
+    core.set_components(langnext_native::registry());
+
+    assert!(
+        !obsolete_dir.exists(),
+        "native startup should remove obsolete PDFium revisions"
+    );
+    assert_eq!(std::fs::read(&current_path).unwrap(), current_library);
+    assert_eq!(
+        installer::status(&runtime_root, &current_spec),
+        installer::LocalStatus::Ready
+    );
+    assert!(staging.exists());
+    assert_eq!(std::fs::read(&staged).unwrap(), b"partial-download");
+    assert_eq!(
+        std::fs::read(&unrelated_file).unwrap(),
+        b"{\"theme\":\"dark\"}"
+    );
+    assert_eq!(
+        std::fs::read(&unrelated_runtime_file).unwrap(),
+        b"unrelated-model"
     );
 }
