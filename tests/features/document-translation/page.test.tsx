@@ -943,6 +943,8 @@ test("document page: preset list stays complete and route options follow documen
   await app.press("id:document-route");
   await app.waitFor("role:option[Document API]");
   expect(app.accessibility("role:option[Local parsing]")).not.toBeNull();
+  expect(app.shows("role:option[Local parsing] >> id:document-route-option-icon-local")).toBe(true);
+  expect(app.shows("role:option[Document API] >> id:document-route-option-icon-deepl")).toBe(true);
   await app.keyboard.press("escape");
 
   // Switching to Google Web moves to Local parsing with only 1 route option, while keeping all presets.
@@ -1191,6 +1193,7 @@ test("document page: chooses the AI route, shows six formats and allows all lang
   await app.waitFor("id:document-workspace");
   await app.press("id:document-route");
   await app.waitFor("role:option[AI parsing]");
+  expect(app.shows("role:option[AI parsing] >> id:document-route-option-icon-ai")).toBe(true);
   await app.press("role:option[AI parsing]");
   await app.waitUntil(() => app.texts().includes("PDF · DOCX · XLSX · PPTX · MD · TXT"));
   expect(app.texts()).toContain("AI parsing");

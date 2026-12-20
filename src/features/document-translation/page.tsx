@@ -9,7 +9,7 @@ import { motion } from "../../components/motion";
 import { Badge, type BadgeTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
-import { Icon } from "../../components/ui/icon";
+import { Icon, type IconName } from "../../components/ui/icon";
 import { InlineNotice } from "../../components/ui/inline-notice";
 import { Progress } from "../../components/ui/progress";
 import { Select } from "../../components/ui/select";
@@ -75,6 +75,12 @@ interface DocumentTranslationPageProps {
 const SOURCE_IDS = new Set<string>(DEEPL_SOURCE_LANGUAGE_IDS);
 const TARGET_IDS = new Set<string>(DEEPL_TARGET_LANGUAGE_IDS);
 const DOCUMENT_MINIMUM_CHARGE = 50_000;
+
+function documentRouteIconName(value: string): IconName {
+  if (value === "ai") return "mdi:creation";
+  if (value === "local") return "mdi:file-document-outline";
+  return "mdi:file-upload-outline";
+}
 
 function phaseLabel(
   phase: DocumentSessionView["phase"],
@@ -843,17 +849,23 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     placeholder={t("documentTranslation.route")}
                     leading={
                       <Icon
-                        name={
-                          route() === "ai"
-                            ? "mdi:creation"
-                            : route() === "local"
-                              ? "mdi:file-document-outline"
-                              : "mdi:file-upload-outline"
-                        }
+                        name={documentRouteIconName(route())}
                         tone="muted-foreground"
                         class="size-4 shrink-0"
                       />
                     }
+                    itemLeading={(value) => (
+                      <View
+                        testID={`document-route-option-icon-${value}`}
+                        class="shrink-0 flex-row items-center justify-center"
+                      >
+                        <Icon
+                          name={documentRouteIconName(value)}
+                          tone="muted-foreground"
+                          class="size-4 shrink-0"
+                        />
+                      </View>
+                    )}
                     items={routeItems()}
                     value={route()}
                     disabled={locked()}
