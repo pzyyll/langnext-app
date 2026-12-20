@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Langnext 隐私政策：说明桌面应用的数据处理方式，以及可选的 Google Drive 配置同步如何访问、使用、存储和删除 Google 用户数据。">
+  <title>隐私政策 — Langnext</title>
+  <link rel="canonical" href="https://langnext.aizerox.com/privacy.html">
+  <link rel="icon" href="./assets/logos/icon-rounded.svg" type="image/svg+xml">
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var saved = null;
+      try { saved = window.localStorage.getItem("langnext-home-theme"); } catch (error) {}
+      if (saved === "light" || saved === "dark") root.dataset.theme = saved;
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) root.dataset.theme = "dark";
+    })();
+  </script>
+  <link rel="stylesheet" href="./langnext-legal.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="legal-header">
+    <div class="container legal-header__inner">
+      <a class="legal-brand" href="./" aria-label="返回 Langnext 首页">
+        <img src="./assets/logos/icon-rounded.svg" alt="" width="34" height="34">
+        <span>Langnext</span>
+      </a>
+      <nav class="legal-nav" aria-label="主导航">
+        <a class="legal-nav__link" href="./">首页</a>
+        <a class="legal-nav__link legal-nav__link--detail" href="./privacy.html" aria-current="page">隐私政策</a>
+        <a class="legal-nav__link legal-nav__link--detail" href="./terms.html">服务条款</a>
+        <a class="legal-nav__link legal-nav__link--github" href="https://github.com/pzyyll/langnext-app" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换到深色主题">
+          <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.2A8.3 8.3 0 0 1 9.8 3.8 8.5 8.5 0 1 0 20.2 14.2Z"></path></svg>
+          <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <div class="legal-layout">
+      <article class="legal-doc">
+        <header class="legal-hero">
+          <p class="legal-kicker">法律与隐私</p>
+          <h1>隐私政策</h1>
+          <p class="legal-hero__summary">我们希望你清楚知道 Langnext 会处理哪些信息，以及这些信息去了哪里。应用默认在你的设备上工作；只有当你主动启用 Google Drive 配置同步时，Langnext 才会访问你在 Google Drive 中的专属应用数据。</p>
+          <div class="legal-meta">
+            <span>生效日期：2026 年 12 月 21 日</span>
+            <span>最近更新：2026 年 12 月 21 日</span>
+            <span>适用：Langnext 桌面应用与官方站点</span>
+          </div>
+        </header>
+
+        <div class="legal-callout">
+          <p class="legal-callout__title">Google Drive 同步要点</p>
+          <ul>
+            <li>仅申请 <code>https://www.googleapis.com/auth/drive.appdata</code> 权限，只能访问 Langnext 在 Google Drive 隐藏应用数据文件夹（<code>appDataFolder</code>）中创建的文件。</li>
+            <li>不会读取或修改你的其他 Google Drive 文件，也不会访问 Gmail、通讯录、照片等其他 Google 服务。</li>
+            <li>同步文件是未由 Langnext 额外端到端加密的 JSON 数据；如果你选择同步 API Key 等凭据，其中可能包含这些敏感信息。请保护好你的 Google 账号。</li>
+          </ul>
+        </div>
+
+        <section class="legal-section" id="scope">
+          <h2><span class="legal-section__num">01</span>适用范围与运营者</h2>
+          <p>本隐私政策适用于 Langnext 桌面应用（Windows、macOS）以及官方项目站点 <a href="https://langnext.aizerox.com/">https://langnext.aizerox.com/</a>（以下合称“本服务”）。Langnext 是由开源社区贡献者共同开发、由 Langnext 开源项目维护者（GitHub：<a href="https://github.com/pzyyll" target="_blank" rel="noopener noreferrer">@pzyyll</a>）维护和分发的开源项目，目前未设立公司实体。本政策中的“我们”指 Langnext 开源项目维护者，“你”指使用本服务的个人。</p>
+          <p>如对本政策或你的信息处理有任何疑问，请发送邮件至 <a href="mailto:admin@langnext.aizerox.com">admin@langnext.aizerox.com</a> 联系我们。</p>
+        </section>
+
+        <section class="legal-section" id="local">
+          <h2><span class="legal-section__num">02</span>本地数据与第三方请求</h2>
+          <p><strong>无需账号即可使用本地功能。</strong>Langnext 不运营用于接收或存储你的翻译内容、配置文件、凭据或 Google Drive 数据的自建后端服务器。你的应用设置、API Key 等凭据、翻译历史、本地词典、Anki 配置和同步账本等通常保存在你的设备本地。</p>
+          <p><strong>第三方服务请求。</strong>当你使用翻译、OCR、语音或文档翻译功能时，应用会按你的配置，将相应文本、截图或文档直接发送给你选择的服务商（例如你配置的 AI 模型提供商、DeepL、Google Cloud、Azure、百度 OCR 或自建端点）。这些请求不经过 Langnext 维护者的服务器；服务商如何处理这些数据，适用其各自的隐私政策与条款。离线 OCR、本地词典和本地索引等功能在本机运行。</p>
+          <p><strong>主动联系与社区互动。</strong>若你通过 GitHub Issues、电子邮件等方式主动联系我们，我们会看到你主动提供的信息。GitHub 上的公开互动同时受 GitHub 隐私政策约束。</p>
+        </section>
+
+        <section class="legal-section" id="google-drive">
+          <h2><span class="legal-section__num">03</span>Google Drive 配置同步</h2>
+          <p><strong>是否启用。</strong>Google Drive 配置同步是可选功能。只有你在应用中主动连接 Google 账号并创建或加入同步数据集后，应用才会访问你的 Google Drive 应用数据。应用不访问你的其他 Google 服务，包括 Gmail、通讯录和照片。</p>
+          <p><strong>权限范围。</strong>应用仅请求 <code>https://www.googleapis.com/auth/drive.appdata</code>。授权通过系统浏览器中的 Google OAuth 完成，并使用 PKCE 与本地回环地址接收授权结果。</p>
+          <p><strong>访问和存储的数据。</strong>应用只会在 Google Drive 的隐藏应用数据文件夹（<code>appDataFolder</code>）中读取、创建和更新由 Langnext 创建、带有 <code>langnextProtocol=config-v1</code> 标记的同步文件。同步文件是 JSON 格式，包含版本号、随机安装标识、用于比较先后与冲突的版本计数、凭据策略标记，以及可移植的 Langnext 配置（例如引擎与预设设置、自定义提示词和渠道配置等）。同步不包含 Quick Translate 历史、图片或文档历史、附件、本地词典、Anki 内容、日志、设备专属设置或本地同步账本。</p>
+          <p><strong>凭据。</strong>API Key 等凭据默认不同步。只有你在首次创建同步数据集时明确选择包含凭据，相关凭据才会写入同步文件；该选择会成为整个数据集共同遵守的策略。请仅在理解风险后启用。</p>
+          <div class="legal-warning"><strong>加密提示：</strong>Google Drive 中的同步文件是普通 JSON 数据，并非由 Langnext 额外进行端到端加密，其访问控制依赖你的 Google 账号与 Drive 授权。如果同步中包含 API Key 等凭据，请格外注意账号与设备安全；不适合在共享账号或你不信任的设备上开启同步。</div>
+          <p><strong>使用目的与限制。</strong>这些 Google 用户数据仅用于在你的设备之间比较、上传、下载并确认 Langnext 配置，以提供你主动启用的配置同步功能。我们不会将 Google 用户数据用于广告，不会出售或出租，不会用于训练 AI 模型，也不会让维护者人工读取，除非获得你的明确同意、为调查安全问题所必需或法律要求。</p>
+          <p><strong>存储位置。</strong>同步文件直接存储在你自己的 Google Drive 中，由 Google 的基础设施和你的 Google 账号权限保护；Langnext 维护者不会收到同步文件或 Google 用户数据的副本。Google 对其服务中数据的处理适用 Google 的隐私政策。</p>
+          <p><strong>保留与删除。</strong>同步文件会在你的 Google Drive 中保留，直到被后续同步更新覆盖，或由你在 Google 侧删除。在应用中断开 Google Drive 会移除本地授权和同步偏好，但不会自动删除 Google Drive 中已有的同步文件。你可以随时在 Google 账号的第三方应用连接页面撤销 Langnext 的访问权限，并在 Google Drive 或 Google 账号的数据管理页面删除 Langnext 的应用数据。撤销访问后，应用将无法继续读取或写入这些文件。</p>
+          <p><strong>Limited Use。</strong>Langnext 对 Google 用户数据的使用遵守 <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>，包括 Limited Use 要求。</p>
+        </section>
+
+        <section class="legal-section" id="sharing">
+          <h2><span class="legal-section__num">04</span>我们如何使用与共享信息</h2>
+          <p>除上述实现功能所必需的处理外，Langnext 维护者不会收集、出售、出租或交易你的个人信息，也不会将 Google 用户数据用于广告、信用评估或与配置同步无关的用途。</p>
+          <ul>
+            <li><strong>Google：</strong>用于 OAuth 授权，以及在你启用同步时读写你的 Drive 应用数据，受 Google 隐私政策与你的账号设置约束。</li>
+            <li><strong>你选择的其他服务商：</strong>仅当你使用对应功能时，由应用直接从你的设备向其发送你选择的内容，不经过 Langnext 维护者。</li>
+            <li><strong>GitHub：</strong>官方站点由 GitHub Pages 托管，GitHub 可能按其隐私声明记录访问日志；源代码、发布包与公开 Issue 同样位于 GitHub。</li>
+            <li><strong>法律要求：</strong>在适用法律要求，或为保护用户与公众的安全和权利所必需时，我们可能披露我们实际持有的信息；Langnext 维护者通常不持有你的 Google Drive 数据或应用内数据。</li>
+          </ul>
+          <p>官方站点不使用第一方广告或分析追踪脚本。你在站点上的浅色或深色主题偏好仅保存在浏览器的本地存储中。</p>
+        </section>
+
+        <section class="legal-section" id="security">
+          <h2><span class="legal-section__num">05</span>安全与保留</h2>
+          <p>我们采取合理措施保护信息安全，包括最小权限申请、使用系统浏览器完成 OAuth 授权、将 Google Drive 刷新令牌保存在操作系统提供的安全凭据存储中、仅短暂在内存中保存访问令牌，以及公开核心源代码供社区审查。</p>
+          <p>没有任何传输或存储方式能够保证绝对安全。请保护好你的 Google 账号、设备与 API Key，并定期检查已连接的设备和应用。同步文件未由 Langnext 额外端到端加密，详见第 03 节。</p>
+          <p>本地数据保留在你的设备上，直到你清除应用数据、删除相关文件或卸载应用。你主动发送的邮件会保存在邮件服务商处，直至处理完你的请求或按法律要求保留。你自行导出、备份或发送给第三方的数据，适用相应存储位置的政策。</p>
+        </section>
+
+        <section class="legal-section" id="choices">
+          <h2><span class="legal-section__num">06</span>你的选择与权利</h2>
+          <ul>
+            <li>不启用 Google Drive 同步；其余本地功能仍可使用。</li>
+            <li>在应用中断开 Google Drive，或通过 Google 账号页面撤销 Langnext 的访问授权。</li>
+            <li>删除 Google Drive 中 Langnext 的应用数据，以及设备上的本地应用数据。</li>
+            <li>如你通过邮件联系我们，可来信请求查阅、更正或删除你在邮件中提供的个人信息，或反对、限制相关处理。为保护你的安全，我们可能需要先验证请求的真实性。</li>
+          </ul>
+          <p>不同司法辖区的适用法律可能赋予你额外的信息权利，我们将按适用法律回应。若你认为 Google 对数据的处理有问题，也可以向 Google 或当地监管机构提出。</p>
+        </section>
+
+        <section class="legal-section" id="children">
+          <h2><span class="legal-section__num">07</span>儿童隐私</h2>
+          <p>本服务并非专门面向儿童设计。我们不会通过 Google Drive 同步或本服务故意收集儿童的个人信息。如果你是未成年人，请在监护人的指导下使用本服务及第三方服务。</p>
+        </section>
+
+        <section class="legal-section" id="changes">
+          <h2><span class="legal-section__num">08</span>政策更新</h2>
+          <p>本政策可能因功能或法律变化而更新。更新后的政策会发布在本页面并更新顶部日期；若变更涉及 Google 用户数据的使用方式，我们会按适用法律与 Google 政策要求提供更醒目的通知或在必要时征得同意。</p>
+        </section>
+
+        <section class="legal-section" id="contact">
+          <h2><span class="legal-section__num">09</span>联系我们</h2>
+          <p>如对本政策有任何疑问、意见或请求，请发送邮件至：</p>
+          <a class="legal-contact" href="mailto:admin@langnext.aizerox.com">admin@langnext.aizerox.com</a>
+          <p>你也可以通过 GitHub 仓库的 Issues 了解项目进展，但涉及个人隐私或账号数据的内容请使用邮件联系。</p>
+        </section>
+
+        <div class="legal-back">
+          <a href="./">返回首页</a>
+          <a href="./terms.html">阅读服务条款</a>
+        </div>
+      </article>
+
+      <aside class="legal-toc" aria-label="本页目录">
+        <p class="legal-toc__title">本页目录</p>
+        <nav aria-label="隐私政策章节">
+          <ul class="legal-toc__list">
+            <li><a href="#scope">01 · 适用范围与运营者</a></li>
+            <li><a href="#local">02 · 本地数据与第三方请求</a></li>
+            <li><a href="#google-drive">03 · Google Drive 配置同步</a></li>
+            <li><a href="#sharing">04 · 使用与共享</a></li>
+            <li><a href="#security">05 · 安全与保留</a></li>
+            <li><a href="#choices">06 · 你的选择与权利</a></li>
+            <li><a href="#children">07 · 儿童隐私</a></li>
+            <li><a href="#changes">08 · 政策更新</a></li>
+            <li><a href="#contact">09 · 联系我们</a></li>
+          </ul>
+        </nav>
+        <p class="legal-toc__note">隐私联系邮箱<br><a href="mailto:admin@langnext.aizerox.com">admin@langnext.aizerox.com</a></p>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="legal-footer">
+    <div class="container legal-footer__inner">
+      <nav class="legal-footer__links" aria-label="页脚导航">
+        <a href="./">首页</a>
+        <a href="./privacy.html" aria-current="page">隐私政策</a>
+        <a href="./terms.html">服务条款</a>
+        <a href="https://github.com/pzyyll/langnext-app" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/pzyyll/langnext-app/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0 许可证</a>
+      </nav>
+      <p>© 2026 Langnext 开源项目维护者</p>
+      <p class="legal-footer__note">Google Drive 是 Google LLC 的商标；Langnext 与 Google 不存在隶属、合作或背书关系。</p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var button = document.getElementById("theme-toggle");
+      if (!button) return;
+      function describe() {
+        var dark = root.dataset.theme === "dark";
+        button.setAttribute("aria-label", dark ? "切换到浅色主题" : "切换到深色主题");
+        button.setAttribute("title", dark ? "切换到浅色主题" : "切换到深色主题");
+      }
+      button.addEventListener("click", function () {
+        var next = root.dataset.theme === "dark" ? "light" : "dark";
+        root.dataset.theme = next;
+        try { window.localStorage.setItem("langnext-home-theme", next); } catch (error) {}
+        describe();
+      });
+      describe();
+    })();
+  </script>
+</body>
+</html>

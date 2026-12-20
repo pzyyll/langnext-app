@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Langnext 服务条款：适用于 Langnext 官方站点及可选的 Google Drive 配置同步功能，说明开源许可、用户责任、免责声明与责任限制。">
+  <title>服务条款 — Langnext</title>
+  <link rel="canonical" href="https://langnext.aizerox.com/terms.html">
+  <link rel="icon" href="./assets/logos/icon-rounded.svg" type="image/svg+xml">
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var saved = null;
+      try { saved = window.localStorage.getItem("langnext-home-theme"); } catch (error) {}
+      if (saved === "light" || saved === "dark") root.dataset.theme = saved;
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) root.dataset.theme = "dark";
+    })();
+  </script>
+  <link rel="stylesheet" href="./langnext-legal.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="legal-header">
+    <div class="container legal-header__inner">
+      <a class="legal-brand" href="./" aria-label="返回 Langnext 首页">
+        <img src="./assets/logos/icon-rounded.svg" alt="" width="34" height="34">
+        <span>Langnext</span>
+      </a>
+      <nav class="legal-nav" aria-label="主导航">
+        <a class="legal-nav__link" href="./">首页</a>
+        <a class="legal-nav__link legal-nav__link--detail" href="./privacy.html">隐私政策</a>
+        <a class="legal-nav__link legal-nav__link--detail" href="./terms.html" aria-current="page">服务条款</a>
+        <a class="legal-nav__link legal-nav__link--github" href="https://github.com/pzyyll/langnext-app" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换到深色主题">
+          <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.2A8.3 8.3 0 0 1 9.8 3.8 8.5 8.5 0 1 0 20.2 14.2Z"></path></svg>
+          <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <div class="legal-layout">
+      <article class="legal-doc">
+        <header class="legal-hero">
+          <p class="legal-kicker">使用条款</p>
+          <h1>服务条款</h1>
+          <p class="legal-hero__summary">欢迎使用 Langnext。本条款适用于 Langnext 官方项目站点以及应用中可选的 Google Drive 配置同步功能。请在使用这些在线功能前阅读；源代码本身始终按开源许可证授权。</p>
+          <div class="legal-meta">
+            <span>生效日期：2026 年 12 月 21 日</span>
+            <span>最近更新：2026 年 12 月 21 日</span>
+            <span>适用：官方站点与 Google Drive 同步</span>
+          </div>
+        </header>
+
+        <div class="legal-callout">
+          <p class="legal-callout__title">一句话摘要</p>
+          <ul>
+            <li>Langnext 是个人维护的开源桌面应用；源代码适用 Apache-2.0，不因本条款而改变。</li>
+            <li>Google Drive 同步是可选功能，数据存入你自己的 Google Drive 应用数据文件夹，并直接受你的 Google 账号权限控制。</li>
+            <li>同步文件是普通 JSON 数据，未由 Langnext 额外端到端加密；如选择同步凭据，请自行评估并保护账号安全。</li>
+          </ul>
+        </div>
+
+        <section class="legal-section" id="about">
+          <h2><span class="legal-section__num">01</span>开源许可与服务提供者</h2>
+          <p>Langnext 是由开源社区贡献者共同开发的桌面翻译与词典应用，由 Langnext 开源项目维护者（GitHub：<a href="https://github.com/pzyyll" target="_blank" rel="noopener noreferrer">@pzyyll</a>）维护和分发；目前未设立公司实体。本条款中的“我们”指 Langnext 开源项目维护者，“你”指使用本服务的个人。</p>
+          <p>Langnext 源代码依据 <a href="https://github.com/pzyyll/langnext-app/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache License 2.0</a> 授权，第三方组件和模型适用各自许可证。本条款仅适用于官方站点和可选的在线同步服务，不限制或替代你依据开源许可证享有的复制、修改、分发等权利。若本条款与开源许可证就源代码使用发生冲突，以开源许可证为准。</p>
+        </section>
+
+        <section class="legal-section" id="service">
+          <h2><span class="legal-section__num">02</span>服务说明</h2>
+          <p>Langnext 在本地提供翻译、划词、图片识别、本地词典、朗读和文档翻译等桌面功能。其中联网功能需要你自行配置并选择第三方服务商。Google Drive 配置同步是可选功能，用于在你主动授权后，通过你自己的 Google Drive 在多台设备之间同步 Langnext 的可移植配置。</p>
+          <p>配置同步不是通用云备份服务，也不用于保存你的文档、翻译历史、图片历史或其他任意文件。同步的具体范围、加密情况和凭据政策见本条款第 03 节与<a href="./privacy.html">隐私政策</a>。</p>
+          <p>本服务按开源项目现状提供，功能可能增加、修改或停止。翻译、语音与识别结果可能不准确，请在依赖重要结果前自行复核。我们不承诺服务不会中断、没有错误或适合特定用途。</p>
+        </section>
+
+        <section class="legal-section" id="google-drive">
+          <h2><span class="legal-section__num">03</span>Google Drive 同步</h2>
+          <ul>
+            <li><strong>授权与范围。</strong>启用同步需要你拥有有效的 Google 账号并完成 OAuth 授权。你授权应用仅通过 <code>https://www.googleapis.com/auth/drive.appdata</code> 访问其在 Google Drive 隐藏应用数据文件夹（<code>appDataFolder</code>）中创建的文件。应用不会访问你在 Google Drive 中的其他文件或你的其他 Google 服务。</li>
+            <li><strong>数据存储与安全责任。</strong>同步文件存储在你自己的 Google Drive 中，按 Google 的服务条款、隐私政策与账号安全设置处理，并占用你的 Drive 存储空间。同步文件是普通 JSON 数据，并非由 Langnext 额外进行端到端加密；API Key 等凭据默认不同步，如你在首次创建数据集时选择包含凭据，它们也会随该 JSON 文件存储。你应谨慎决定是否同步凭据，并负责保护 Google 账号、已授权设备与 API Key。</li>
+            <li><strong>删除与撤销。</strong>在应用中断开 Google Drive 会移除本地授权和同步偏好，但不会自动删除 Google Drive 中已有的同步文件。你需要自行在 Google 账号中撤销 Langnext 的访问权限，并在 Google 侧删除应用数据；撤销后应用无法继续同步。</li>
+            <li><strong>可用性与数据风险。</strong>同步依赖 Google Drive、网络与第三方授权状态，可能出现延迟、冲突、暂停或失败。请在重要变更前保留你自己的配置备份，不要将同步作为唯一的数据保存方式。</li>
+          </ul>
+        </section>
+
+        <section class="legal-section" id="third-party">
+          <h2><span class="legal-section__num">04</span>第三方服务与费用</h2>
+          <p>翻译、OCR、语音、文档解析和模型服务由你选择或配置的第三方提供，包括你自行申请的 API Key 与端点。这些服务适用其各自的服务条款、隐私政策和计费规则，我们不是这些服务的提供者或代理。你应确认自己有权向相关服务提交所处理的文本、截图、文档或其他内容，并自行承担相应的使用费用与账号责任。</p>
+          <p>Google Drive 是 Google LLC 的商标。Langnext 与 Google 不存在隶属、合作或背书关系，Google 对 Langnext 或本服务不承担任何责任。</p>
+        </section>
+
+        <section class="legal-section" id="responsibilities">
+          <h2><span class="legal-section__num">05</span>用户责任与可接受使用</h2>
+          <p>使用本服务时，你同意：</p>
+          <ul>
+            <li>遵守适用法律、法规以及 Google 对相关 API 和 Drive 的使用要求；</li>
+            <li>不利用本服务处理违法、侵权或恶意内容，不侵犯他人的知识产权、隐私或其他权利；</li>
+            <li>不干扰、破坏或试图未经授权访问本服务、他人的 Google 账号、Drive 数据或其他系统；</li>
+            <li>妥善保管 API Key、Google 账号、设备与同步数据，不将同步文件或凭据暴露给不信任的人或设备；</li>
+            <li>不将本服务用于违反第三方服务商条款、滥用配额或规避计费的用途。</li>
+          </ul>
+          <p>如果你违反本条款或适用法律，我们可暂停或停止向你提供维护者控制的在线能力，并在必要范围内保留或报告相关信息。</p>
+        </section>
+
+        <section class="legal-section" id="warranty">
+          <h2><span class="legal-section__num">06</span>免责声明</h2>
+          <p>在适用法律允许的最大范围内，本服务按“现状”和“现有”基础提供。维护者与贡献者不对本服务作出任何明示或默示保证，包括对适销性、特定用途适用性、准确性、不侵权、持续可用、无错误或数据不会被删除或损坏的保证。</p>
+          <p>翻译、OCR、语音、词典和文档处理结果可能不完整或不准确，仅供辅助参考。同步功能可能因网络、Google 服务变化、账号权限或设备状态而中断。你应自行评估使用风险并保留独立备份。部分司法辖区不允许排除某些保证，在此情况下上述排除仅在法律允许的范围内适用。</p>
+        </section>
+
+        <section class="legal-section" id="liability">
+          <h2><span class="legal-section__num">07</span>责任限制</h2>
+          <p>在适用法律允许的最大范围内，Langnext 开源项目维护者与贡献者不对因使用或无法使用本服务产生的间接、附带、特殊、惩罚性或后果性损失承担责任，包括数据丢失、配置损坏、利润或商誉损失、第三方服务中断、翻译或识别错误产生的损失、第三方收费，以及因你的 Google 账号、设备、API Key 或同步文件泄露或被未经授权访问而产生的损失，即使已被告知可能发生此类损失。</p>
+          <p>在法律允许的最大范围内，维护者对你因本服务承担的累计责任，不超过你在过去十二个月内因使用本服务实际向 Langnext 项目维护者支付的费用总额。本服务由开源项目免费提供时，该上限为零。适用法律不允许限制或排除的责任不受影响。</p>
+        </section>
+
+        <section class="legal-section" id="changes">
+          <h2><span class="legal-section__num">08</span>终止、变更与一般条款</h2>
+          <p>你可以随时停止使用本服务，包括断开 Google Drive、撤销 Google 授权、删除相关数据或卸载应用。开源许可证的终止条件仍以相应许可证为准。</p>
+          <p>我们可能不时更新本条款。更新后的条款将发布在本页面并更新顶部生效日期；若变更重大，我们会以合理方式在页面提示。变更生效后你继续使用相关在线功能，即视为接受更新后的条款。</p>
+          <p>本条款受适用法律管辖，不排除你所在地法律赋予消费者的强制性权利。若本条款任何条文被认定为无效或不可执行，其余条文仍继续有效；未能执行某一条文不构成放弃。若本条款与<a href="./privacy.html">隐私政策</a>在个人信息保护方面存在差异，以隐私政策中就信息处理的规定为准。</p>
+        </section>
+
+        <section class="legal-section" id="contact">
+          <h2><span class="legal-section__num">09</span>联系我们</h2>
+          <p>如你对本条款或本服务有任何疑问，请发送邮件至：</p>
+          <a class="legal-contact" href="mailto:admin@langnext.aizerox.com">admin@langnext.aizerox.com</a>
+          <p>关于项目源代码、发布或许可证的问题，也可以通过 <a href="https://github.com/pzyyll/langnext-app" target="_blank" rel="noopener noreferrer">GitHub 仓库</a> 了解。</p>
+        </section>
+
+        <div class="legal-back">
+          <a href="./">返回首页</a>
+          <a href="./privacy.html">阅读隐私政策</a>
+        </div>
+      </article>
+
+      <aside class="legal-toc" aria-label="本页目录">
+        <p class="legal-toc__title">本页目录</p>
+        <nav aria-label="服务条款章节">
+          <ul class="legal-toc__list">
+            <li><a href="#about">01 · 开源许可与服务提供者</a></li>
+            <li><a href="#service">02 · 服务说明</a></li>
+            <li><a href="#google-drive">03 · Google Drive 同步</a></li>
+            <li><a href="#third-party">04 · 第三方服务与费用</a></li>
+            <li><a href="#responsibilities">05 · 用户责任</a></li>
+            <li><a href="#warranty">06 · 免责声明</a></li>
+            <li><a href="#liability">07 · 责任限制</a></li>
+            <li><a href="#changes">08 · 终止、变更与一般条款</a></li>
+            <li><a href="#contact">09 · 联系我们</a></li>
+          </ul>
+        </nav>
+        <p class="legal-toc__note">条款联系邮箱<br><a href="mailto:admin@langnext.aizerox.com">admin@langnext.aizerox.com</a></p>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="legal-footer">
+    <div class="container legal-footer__inner">
+      <nav class="legal-footer__links" aria-label="页脚导航">
+        <a href="./">首页</a>
+        <a href="./privacy.html">隐私政策</a>
+        <a href="./terms.html" aria-current="page">服务条款</a>
+        <a href="https://github.com/pzyyll/langnext-app" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/pzyyll/langnext-app/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0 许可证</a>
+      </nav>
+      <p>© 2026 Langnext 开源项目维护者</p>
+      <p class="legal-footer__note">Google Drive 是 Google LLC 的商标；Langnext 与 Google 不存在隶属、合作或背书关系。</p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var button = document.getElementById("theme-toggle");
+      if (!button) return;
+      function describe() {
+        var dark = root.dataset.theme === "dark";
+        button.setAttribute("aria-label", dark ? "切换到浅色主题" : "切换到深色主题");
+        button.setAttribute("title", dark ? "切换到浅色主题" : "切换到深色主题");
+      }
+      button.addEventListener("click", function () {
+        var next = root.dataset.theme === "dark" ? "light" : "dark";
+        root.dataset.theme = next;
+        try { window.localStorage.setItem("langnext-home-theme", next); } catch (error) {}
+        describe();
+      });
+      describe();
+    })();
+  </script>
+</body>
+</html>
