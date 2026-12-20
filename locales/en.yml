@@ -1469,7 +1469,7 @@ documentTranslation:
       complete: Complete
       processing: Processing
     process:
-      title: Translation steps
+      title: Process
     actions:
       restart: Restart
     counts: "%{unit} %{completed}/%{total}"
@@ -1489,8 +1489,8 @@ documentTranslation:
     segments:
       label: "Step %{current} of %{total} · %{status}"
     disclosures:
-      showAll: Show all steps
-      showKey: Show key steps
+      showAll: Expand all
+      collapse: Collapse section
       showDetails: Show details
       hideDetails: Hide details
     status:

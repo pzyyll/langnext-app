@@ -1700,11 +1700,12 @@ test("document page: shows Timeline reading and planning states, dynamic steps, 
   await app.host.send("timeline", pageTimeline(pendingPlan));
   await app.waitFor("text:Plan ready");
   expect(app.texts()).toContain("0 of 6 complete");
+  expect(app.texts()).toContain("Process");
   for (const title of pendingPlan.map((step) => step.title)) {
     expect(app.texts()).toContain(title);
   }
   expect(app.shows("id:document-timeline-all-toggle")).toBe(false);
-  expect(app.texts()).not.toContain("Show key steps");
+  expect(app.texts()).not.toContain("Collapse section");
   expect(app.shows("id:document-timeline-details")).toBe(false);
 
   await app.host.send(
@@ -1737,7 +1738,7 @@ test("document page: shows Timeline reading and planning states, dynamic steps, 
   expect(app.texts()).not.toContain("Translate department notes");
   expect(app.texts()).toContain("Adjust sheet names and widths");
   expect(app.texts()).toContain("Validate the budget workbook");
-  expect(app.texts()).toContain("Show all steps");
+  expect(app.texts()).toContain("Expand all");
   expect(app.shows("id:document-timeline-segment-terms")).toBe(true);
   expect(app.shows("id:document-timeline-segment-output")).toBe(true);
   expect(app.shows("id:document-cancel-ai")).toBe(true);
@@ -1755,7 +1756,7 @@ test("document page: shows Timeline reading and planning states, dynamic steps, 
 
   await app.press("id:document-timeline-all-toggle");
   await app.waitFor("text:Translate department notes");
-  expect(app.texts()).toContain("Show key steps");
+  expect(app.texts()).toContain("Collapse section");
   expect(app.shows("id:document-timeline-details")).toBe(false);
 
   await app.press("id:document-timeline-details-toggle");
@@ -1834,10 +1835,66 @@ test("document page: localizes a short workbook Timeline with provided sheet cou
   expect(app.texts()).toContain("已完成");
   expect(app.texts()).toContain("进行中");
   expect(app.texts()).toContain("翻译工作表内容");
+  expect(app.texts()).toContain("处理过程");
   expect(app.shows("id:document-timeline-all-toggle")).toBe(false);
   expect(app.texts()).toContain("查看详细日志");
   expect(app.texts()).not.toContain("正在分析 PDF 版面");
   expect(app.texts()).not.toContain("Reviewing PDF layout");
+});
+
+test("document page: localizes the longer Timeline process and its expand and collapse labels", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    locale: "zh-CN",
+    storage: {
+      ...aiPageStorage({ image: true }),
+      "settings.language": "zh-CN",
+    },
+    host: {
+      params: {
+        fileName: "Q3_Report.pdf",
+        mediaType: "application/pdf",
+      },
+    },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-ai-timeline");
+  await app.host.send(
+    "timeline",
+    pageTimeline(
+      [
+        { id: "extract", title: "提取文档内容", status: "completed" },
+        { id: "layout", title: "分析文档版面", status: "completed" },
+        { id: "translate", title: "翻译文档内容", status: "in_progress" },
+        { id: "typeset", title: "排版中文页面", status: "pending" },
+        { id: "preview", title: "预览译文版式", status: "pending" },
+        { id: "publish", title: "发布译文文档", status: "pending" },
+      ],
+      "translate",
+    ),
+  );
+  await app.waitFor("text:第 3 / 6 步 · 翻译文档内容");
+  expect(app.texts()).toContain("处理过程");
+  expect(app.texts()).toContain("展开全部");
+  expect(app.texts()).not.toContain("收起部分");
+  expect(app.texts()).not.toContain("发布译文文档");
+
+  await app.press("id:document-timeline-all-toggle");
+  await app.waitFor("text:发布译文文档");
+  expect(app.texts()).toContain("收起部分");
+  expect(app.texts()).not.toContain("展开全部");
+
+  await app.press("id:document-timeline-all-toggle");
+  await app.waitFor("text:展开全部");
+  expect(app.texts()).not.toContain("发布译文文档");
+  expect(app.texts()).not.toContain("收起部分");
 });
 
 test("document page: keeps details collapsed, bounds activity, and shows only safe failure data", async () => {
@@ -2856,7 +2913,7 @@ test("document page: a new run resets both disclosures and hides the toggle for 
   await app.host.send("timeline", running);
   await app.waitFor("text:Step 2 of 4 · Second step");
   expect(app.texts()).not.toContain("Fourth step");
-  expect(app.texts()).toContain("Show all steps");
+  expect(app.texts()).toContain("Expand all");
   expect(app.shows("id:document-timeline-all-toggle")).toBe(true);
   await app.press("id:document-timeline-all-toggle");
   await app.waitFor("text:Fourth step");
@@ -2877,7 +2934,7 @@ test("document page: a new run resets both disclosures and hides the toggle for 
   await app.host.send("timeline", running);
   await app.waitFor("text:Step 2 of 4 · Second step");
   expect(app.texts()).not.toContain("Fourth step");
-  expect(app.texts()).toContain("Show all steps");
+  expect(app.texts()).toContain("Expand all");
   expect(app.shows("id:document-timeline-all-toggle")).toBe(true);
 });
 

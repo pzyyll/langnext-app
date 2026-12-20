@@ -748,14 +748,14 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                     expanded={effectiveShowAll()}
                     accessibilityLabel={
                       effectiveShowAll()
-                        ? t("documentTranslation.aiTimeline.disclosures.showKey")
+                        ? t("documentTranslation.aiTimeline.disclosures.collapse")
                         : t("documentTranslation.aiTimeline.disclosures.showAll")
                     }
                     onPress={toggleShowAll}
                   >
                     <Text class="text-xs font-medium text-brand">
                       {effectiveShowAll()
-                        ? t("documentTranslation.aiTimeline.disclosures.showKey")
+                        ? t("documentTranslation.aiTimeline.disclosures.collapse")
                         : t("documentTranslation.aiTimeline.disclosures.showAll")}
                     </Text>
                   </Button>
@@ -804,14 +804,14 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                   expanded={effectiveShowAll()}
                   accessibilityLabel={
                     effectiveShowAll()
-                      ? t("documentTranslation.aiTimeline.disclosures.showKey")
+                      ? t("documentTranslation.aiTimeline.disclosures.collapse")
                       : t("documentTranslation.aiTimeline.disclosures.showAll")
                   }
                   onPress={toggleShowAll}
                 >
                   <Text class="text-xs font-medium text-brand">
                     {effectiveShowAll()
-                      ? t("documentTranslation.aiTimeline.disclosures.showKey")
+                      ? t("documentTranslation.aiTimeline.disclosures.collapse")
                       : t("documentTranslation.aiTimeline.disclosures.showAll")}
                   </Text>
                 </Button>

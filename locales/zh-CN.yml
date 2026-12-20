@@ -1469,7 +1469,7 @@ documentTranslation:
       complete: 已完成
       processing: 处理中
     process:
-      title: 翻译步骤
+      title: 处理过程
     actions:
       restart: 重新开始
     counts: "%{unit} %{completed}/%{total}"
@@ -1489,8 +1489,8 @@ documentTranslation:
     segments:
       label: "第 %{current} / %{total} 步 · %{status}"
     disclosures:
-      showAll: 显示全部步骤
-      showKey: 只看关键步骤
+      showAll: 展开全部
+      collapse: 收起部分
       showDetails: 查看详细日志
       hideDetails: 收起详细日志
     status:
