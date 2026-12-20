@@ -206,6 +206,28 @@ interface PendingAiConfirmation {
   target: TargetLanguageId;
 }
 
+/** A finished route view kept in memory for switching translation engines with the same file. */
+interface StoredRouteResult {
+  fileVersion: number;
+  presetId: string | null;
+  source: SourceLanguageId;
+  target: TargetLanguageId;
+  phase: "ready" | "saved";
+  localBytes: Uint8Array | null;
+  aiBytes: Uint8Array | null;
+  downloaded: Uint8Array | null;
+  localProgress: DocumentSessionView["localProgress"];
+  aiTimeline: AiDocumentTimelineSnapshot | null;
+  aiActivities: AiDocumentActivity[];
+  aiActivitiesOmitted: number;
+  billedCharacters: number | null;
+  savedPath: string | null;
+  shownResolvedTarget: LanguageId | null;
+  shownFile: string | null;
+  shownBytes: number | null;
+  detectedCache: { fileVersion: number; detectors: string; language: LanguageId } | null;
+}
+
 export interface DocumentSessionPorts {
   presets(): readonly TranslationPreset[];
   readCredential(presetId: string): Promise<string | null>;
@@ -320,6 +342,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   let shownResolvedTarget: LanguageId | null = null;
   let shownFile: string | null = null;
   let shownBytes: number | null = null;
+  const routeResults = new Map<DocumentTranslationRoute, StoredRouteResult>();
 
   function enabledPresets(): TranslationPreset[] {
     return ports.presets().filter((preset) => preset.enabled);
@@ -412,6 +435,59 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     aiConfirmation = null;
   }
 
+  function rememberRouteResult(): void {
+    if (phase !== "ready" && phase !== "saved") return;
+    routeResults.set(route, {
+      fileVersion,
+      presetId,
+      source,
+      target,
+      phase,
+      localBytes,
+      aiBytes,
+      downloaded,
+      localProgress,
+      aiTimeline,
+      aiActivities: [...aiActivities],
+      aiActivitiesOmitted,
+      billedCharacters,
+      savedPath,
+      shownResolvedTarget,
+      shownFile,
+      shownBytes,
+      detectedCache: detectedCache === null ? null : { ...detectedCache },
+    });
+  }
+
+  function restoreRouteResult(next: DocumentTranslationRoute): boolean {
+    const saved = routeResults.get(next);
+    if (!saved) return false;
+    if (
+      saved.fileVersion !== fileVersion ||
+      saved.presetId !== presetId ||
+      saved.source !== source ||
+      saved.target !== target
+    ) {
+      routeResults.delete(next);
+      return false;
+    }
+    phase = saved.phase;
+    localBytes = saved.localBytes;
+    aiBytes = saved.aiBytes;
+    downloaded = saved.downloaded;
+    localProgress = saved.localProgress;
+    aiTimeline = saved.aiTimeline;
+    aiActivities = saved.aiActivities;
+    aiActivitiesOmitted = saved.aiActivitiesOmitted;
+    billedCharacters = saved.billedCharacters;
+    savedPath = saved.savedPath;
+    shownResolvedTarget = saved.shownResolvedTarget;
+    shownFile = saved.shownFile;
+    shownBytes = saved.shownBytes;
+    detectedCache = saved.detectedCache;
+    return true;
+  }
+
   function appendAiActivity(activity: AiDocumentActivity) {
     if (aiActivities.length < 50) {
       aiActivities = [...aiActivities, activity];
@@ -427,7 +503,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   }
 
   /** Stops the current operation and makes every pending callback stale. */
-  function resetOperation() {
+  function resetOperation(keepRouteResults = false) {
+    if (!keepRouteResults) routeResults.clear();
     token += 1;
     abortDetection();
     running = false;
@@ -1257,6 +1334,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
   async function start() {
     if (running || job || localJob || aiJob) return;
     if (aiConfirmation || aiStepRetry || retry === "confirm" || retry === "ai-step") return;
+    routeResults.delete(route);
     if (route === "local") {
       await startLocal();
       return;
@@ -1427,6 +1505,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       targetLanguage: TargetLanguageId;
     }) {
       if (running || job || localJob || aiJob) return;
+      routeResults.clear();
       clearAiRunState();
       const list = enabledPresets();
       if (list.length === 0) {
@@ -1486,7 +1565,8 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       if (next === "ai" && !supportsAi(current)) return;
       routeExplicit = true;
       if (route === next) return;
-      resetOperation();
+      rememberRouteResult();
+      resetOperation(true);
       route = next;
       sanitizeLanguagesForRoute(route);
       phase = idlePhase();
@@ -1505,9 +1585,11 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       shownResolvedTarget = target === AUTO_LANGUAGE ? null : target;
       shownFile = file?.name ?? null;
       shownBytes = file?.bytes.byteLength ?? null;
+      restoreRouteResult(next);
       touch();
     },
     setPreset(id: string) {
+      routeResults.clear();
       if (id !== presetId) clearAiRunState();
       else aiConfirmation = null;
       if ((route === "local" || route === "ai") && (running || localJob || aiJob)) {
@@ -1568,6 +1650,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       }
     },
     setSource(language: SourceLanguageId) {
+      routeResults.clear();
       if (language !== source) clearAiRunState();
       else aiConfirmation = null;
       if ((route === "local" && (running || localJob)) || (route === "ai" && (running || aiJob))) {
@@ -1607,6 +1690,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       }
     },
     setTarget(language: TargetLanguageId) {
+      routeResults.clear();
       if (language !== target) clearAiRunState();
       else aiConfirmation = null;
       if ((route === "local" && (running || localJob)) || (route === "ai" && (running || aiJob))) {
@@ -1659,6 +1743,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       } else if (nextSource !== AUTO_LANGUAGE && !isLanguageId(nextSource)) {
         return;
       }
+      routeResults.clear();
       clearAiRunState();
       source = nextSource;
       target = effective;
@@ -1741,6 +1826,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       showIdle();
     },
     async clearAiCache() {
+      routeResults.delete("ai");
       try {
         await ports.clearAiCache?.();
       } catch {

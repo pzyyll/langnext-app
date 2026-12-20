@@ -1484,6 +1484,98 @@ test("document session: AI retains ready bytes after a cancelled or colliding sa
   });
 });
 
+test("document session: restores a completed AI result after switching to local and back", async () => {
+  await seedAiModel({ image: true });
+  const { h, jobs, session } = controlledAiHarness();
+  const { run } = await startControlledAi(session, jobs, textFile("sun.txt"));
+  emitTimeline(
+    jobs[0]!,
+    [
+      {
+        id: "work",
+        title: "Translate the text",
+        status: "in_progress",
+        note: null,
+        progress: null,
+      },
+    ],
+    { currentId: "work" },
+  );
+  jobs[0]!.request.onActivity?.({ id: "activity-1", kind: "tool-call", tool: "doc_extract" });
+  jobs[0]!.pending.resolve(okResult);
+  await run;
+  const completed = session.view();
+  expect(completed).toMatchObject({
+    phase: "ready",
+    route: "ai",
+    fileName: "sun.txt",
+    resolvedTargetLanguage: "zh",
+  });
+  expect(completed.aiTimeline?.outcome).toBe("succeeded");
+
+  session.setRoute("local");
+  expect(session.view()).toMatchObject({ phase: "selected", route: "local", aiTimeline: null });
+  session.setRoute("ai");
+  expect(session.view()).toEqual(completed);
+  expect(jobs).toHaveLength(1);
+
+  await session.save();
+  expect(session.view()).toMatchObject({
+    phase: "saved",
+    route: "ai",
+    savedPath: "C:\\Out\\sun.zh.txt",
+  });
+  expect(h.calls.saves[0]?.bytes).toEqual(Array.from(new TextEncoder().encode("太阳")));
+  const saved = session.view();
+  session.setRoute("local");
+  session.setRoute("ai");
+  expect(session.view()).toEqual(saved);
+  expect(jobs).toHaveLength(1);
+});
+
+test("document session: restores a completed local result after switching to AI and back", async () => {
+  const h = localHarness({ presets: [aiPreset()] });
+  const session = createDocumentSession(h.ports);
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("notes.txt"));
+  await session.start();
+  const completed = session.view();
+  expect(completed).toMatchObject({ phase: "ready", route: "local", fileName: "notes.txt" });
+  expect(h.localCalls.translations).toHaveLength(1);
+
+  session.setRoute("ai");
+  expect(session.view()).toMatchObject({ phase: "selected", route: "ai", failure: null });
+  session.setRoute("local");
+  expect(session.view()).toEqual(completed);
+  expect(h.localCalls.translations).toHaveLength(1);
+
+  await session.save();
+  expect(h.localCalls.saves[0]?.bytes).toEqual(Array.from(LOCAL_TRANSLATED));
+});
+
+test("document session: route result snapshots are discarded when its inputs change", async () => {
+  await seedAiModel({ image: true });
+  const { jobs, session } = controlledAiHarness();
+  const { run } = await startControlledAi(session, jobs, textFile("sun.txt"));
+  jobs[0]!.pending.resolve(okResult);
+  await run;
+  expect(session.view()).toMatchObject({ phase: "ready", route: "ai" });
+
+  session.setRoute("local");
+  session.setTarget("fr");
+  session.setRoute("ai");
+  expect(session.view()).toMatchObject({
+    phase: "selected",
+    route: "ai",
+    fileName: "sun.txt",
+    failure: null,
+    savedPath: null,
+    aiTimeline: null,
+  });
+  expect(jobs).toHaveLength(1);
+});
+
 test("document session: restores an AI route and drops it when the preset is disabled", async () => {
   await seedAiModel({ image: true });
   const h = aiHarness({ presets: [aiPreset(), webPreset("web")] });

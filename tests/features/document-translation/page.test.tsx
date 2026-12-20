@@ -2913,6 +2913,49 @@ test("document page: a planning failure offers Start again without fabricated pr
   expect(app.enabled("id:document-start")).toBe(true);
 });
 
+test("document page: switching parser mode keeps the completed AI Timeline state", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: { params: { fileName: "notes.txt", mediaType: "text/plain" } },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.host.send(
+    "timeline",
+    pageTimeline([{ id: "work", title: "Translate text", status: "in_progress" }], "work"),
+  );
+  await app.waitFor("text:Step 1 of 1 · Translate text");
+  await app.host.send("result", {
+    ok: true,
+    bytes: [1, 2, 3],
+    format: "txt",
+    byteLength: 3,
+    targetLanguage: "zh",
+    sourceLanguage: "en",
+  });
+  await app.waitFor("id:document-save");
+  expect(app.texts()).toContain("Translation complete");
+  expect(app.shows("id:document-ai-timeline")).toBe(true);
+
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  await app.press("role:option[Local parsing]");
+  await app.waitFor("text:Local parsing");
+  expect(app.shows("id:document-save")).toBe(false);
+  expect(app.shows("id:document-ai-timeline")).toBe(false);
+  expect(app.shows("id:document-start")).toBe(true);
+
+  await app.press("id:document-route");
+  await app.waitFor("role:option[AI parsing]");
+  await app.press("role:option[AI parsing]");
+  await app.waitFor("id:document-save");
+  expect(app.texts()).toContain("Translation complete");
+  expect(app.shows("id:document-ai-timeline")).toBe(true);
+  expect(app.texts()).toContain("Translate text");
+  expect(app.texts()).toContain("1 of 1 complete");
+});
+
 test("document page: completed AI Timeline can discard its result and translate another document", async () => {
   const app = await open("./__tests__/ai-stage-app.tsx", {
     ...viewport,
