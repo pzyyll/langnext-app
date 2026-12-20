@@ -1201,7 +1201,6 @@ export function SyncSection(props: { compact: boolean }) {
 
         <If when={stage() === "disconnected"}>
           <SyncFooterBar
-            caption={t("settings.sync.disconnectedNote")}
             actions={
               <Button
                 testID="settings-sync-connect"

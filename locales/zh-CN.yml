@@ -175,7 +175,6 @@ settings:
     provider: Google 云端硬盘
     connected: 已连接
     disconnected: 未连接
-    disconnectedNote: 配置将保存到 Google 云端硬盘，并由你的 Google 账号保护。
     unconfigured: 此版本未配置 Google 云端硬盘。本地备份仍可使用。
     loading: 正在加载同步状态…
     connect: 连接 Google 云端硬盘

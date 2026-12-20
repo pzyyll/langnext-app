@@ -56,6 +56,7 @@ test("settings sync section: opens from the rail and shows the unconfigured Conn
   const text = app.texts().join(" ");
   expect(text).not.toContain("Only configuration is synced.");
   expect(text).not.toContain("Quick Translate history stays local");
+  expect(text).not.toContain("Configuration is saved to Google Drive");
   expect(text).toContain("Google Drive is not configured");
 });
 
