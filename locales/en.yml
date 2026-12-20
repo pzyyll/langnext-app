@@ -1523,10 +1523,33 @@ documentTranslation:
     details:
       omittedOne: 1 earlier event omitted
       omittedMany: "%{count} earlier events omitted"
-      toolCall: "Calling %{tool}"
-      toolResult: "%{tool} → %{detail}"
-      toolResultFailed: "%{tool} → %{detail} · failed"
       attempt: "Retry attempt %{count}"
+      activityCall: "Running %{action}…"
+      activityComplete: "Completed: %{action}"
+      activityFailed: "%{action} failed"
+      activityProgress: "Progress %{completed}/%{total}"
+      activityPageCount: "%{count} pages"
+      activityDiagnosticLocation: "line %{line}, column %{column}"
+      activityOmittedDiagnosticOne: "1 more diagnostic"
+      activityOmittedDiagnosticMany: "%{count} more diagnostics"
+      activityActions:
+        doc_inspect: document structure check
+        doc_extract: content extraction
+        doc_extract_image: image extraction
+        ocr_region: image text recognition
+        pdf_render: PDF preview rendering
+        pdf_overlay_page: translated page generation
+        pdf_compile_typst: translated layout compilation
+        pdf_assemble: translated page assembly
+        doc_apply_edits: document edit application
+        measure_text: text measurement
+        doc_compose_image: image composition
+        workspace_file: translation file write
+        workspace_list: task file listing
+        workspace_delete: temporary file removal
+        timeline: translation plan update
+        doc_finalize: translation validation and publishing
+        processDocument: document processing
     retry:
       validation: Retry validation
       edits: Retry edits

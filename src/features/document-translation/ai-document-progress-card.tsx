@@ -19,6 +19,83 @@ interface AiDocumentProgressCardProps {
   compact: () => boolean;
 }
 
+const ACTIVITY_ACTION_KEYS: Record<string, Parameters<typeof t>[0]> = {
+  doc_inspect: "documentTranslation.aiTimeline.details.activityActions.doc_inspect",
+  doc_extract: "documentTranslation.aiTimeline.details.activityActions.doc_extract",
+  doc_extract_image: "documentTranslation.aiTimeline.details.activityActions.doc_extract_image",
+  ocr_region: "documentTranslation.aiTimeline.details.activityActions.ocr_region",
+  pdf_render: "documentTranslation.aiTimeline.details.activityActions.pdf_render",
+  pdf_overlay_page: "documentTranslation.aiTimeline.details.activityActions.pdf_overlay_page",
+  pdf_compile_typst: "documentTranslation.aiTimeline.details.activityActions.pdf_compile_typst",
+  pdf_assemble: "documentTranslation.aiTimeline.details.activityActions.pdf_assemble",
+  doc_apply_edits: "documentTranslation.aiTimeline.details.activityActions.doc_apply_edits",
+  measure_text: "documentTranslation.aiTimeline.details.activityActions.measure_text",
+  doc_compose_image: "documentTranslation.aiTimeline.details.activityActions.doc_compose_image",
+  workspace_file: "documentTranslation.aiTimeline.details.activityActions.workspace_file",
+  workspace_list: "documentTranslation.aiTimeline.details.activityActions.workspace_list",
+  workspace_delete: "documentTranslation.aiTimeline.details.activityActions.workspace_delete",
+  timeline: "documentTranslation.aiTimeline.details.activityActions.timeline",
+  doc_finalize: "documentTranslation.aiTimeline.details.activityActions.doc_finalize",
+};
+
+interface ActivityDetailSummary {
+  pageCount?: number;
+  completed?: number;
+  total?: number;
+  line?: number;
+  column?: number;
+  omittedDiagnostics?: number;
+}
+
+function nonNegativeInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+/** Reads only the whitelisted fields already projected by ai-job; unknown payload details never render. */
+function activityDetailSummary(detail: string | null): ActivityDetailSummary {
+  if (!detail) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(detail);
+  } catch {
+    return {};
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  const record = parsed as Record<string, unknown>;
+  const summary: ActivityDetailSummary = {};
+  const pageCount = nonNegativeInteger(record.pageCount);
+  if (pageCount !== undefined) summary.pageCount = pageCount;
+  if (
+    record.counts !== null &&
+    typeof record.counts === "object" &&
+    !Array.isArray(record.counts)
+  ) {
+    const counts = record.counts as Record<string, unknown>;
+    const completed = nonNegativeInteger(counts.completed);
+    const total = nonNegativeInteger(counts.total);
+    if (completed !== undefined && total !== undefined && total > 0 && completed <= total) {
+      summary.completed = completed;
+      summary.total = total;
+    }
+  }
+  if (
+    record.diagnostic !== null &&
+    typeof record.diagnostic === "object" &&
+    !Array.isArray(record.diagnostic)
+  ) {
+    const diagnostic = record.diagnostic as Record<string, unknown>;
+    const line = nonNegativeInteger(diagnostic.line);
+    const column = nonNegativeInteger(diagnostic.column);
+    if (line !== undefined && column !== undefined) {
+      summary.line = line;
+      summary.column = column;
+    }
+  }
+  const omitted = nonNegativeInteger(record.omittedDiagnostics);
+  if (omitted !== undefined && omitted > 0) summary.omittedDiagnostics = omitted;
+  return summary;
+}
+
 export const FAILURE_STAGE_MESSAGES: Record<AiDocumentFailureStage, Parameters<typeof t>[0]> = {
   "prepare-job": "documentTranslation.failures.technical.stages.prepare-job",
   "load-checkpoint": "documentTranslation.failures.technical.stages.load-checkpoint",
@@ -459,20 +536,62 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
     return "border border-warning/25 bg-warning/10";
   };
 
+  const activityAction = (tool: string): string =>
+    t(
+      ACTIVITY_ACTION_KEYS[tool] ??
+        "documentTranslation.aiTimeline.details.activityActions.processDocument",
+    );
+
   const activityLine = (activity: AiDocumentActivity): string => {
     if (activity.kind === "attempt") {
       return t("documentTranslation.aiTimeline.details.attempt", { count: activity.attempt });
     }
+    const action = activityAction(activity.tool);
     if (activity.kind === "tool-call") {
-      return t("documentTranslation.aiTimeline.details.toolCall", { tool: activity.tool });
+      return t("documentTranslation.aiTimeline.details.activityCall", { action });
     }
-    const detail = activity.detail ?? "{}";
-    return t(
+    const result = t(
       activity.failed
-        ? "documentTranslation.aiTimeline.details.toolResultFailed"
-        : "documentTranslation.aiTimeline.details.toolResult",
-      { tool: activity.tool, detail: detail },
+        ? "documentTranslation.aiTimeline.details.activityFailed"
+        : "documentTranslation.aiTimeline.details.activityComplete",
+      { action },
     );
+    const summary = activityDetailSummary(activity.detail);
+    const notes: string[] = [];
+    if (summary.pageCount !== undefined) {
+      notes.push(
+        t("documentTranslation.aiTimeline.details.activityPageCount", {
+          count: summary.pageCount,
+        }),
+      );
+    }
+    if (summary.completed !== undefined && summary.total !== undefined) {
+      notes.push(
+        t("documentTranslation.aiTimeline.details.activityProgress", {
+          completed: summary.completed,
+          total: summary.total,
+        }),
+      );
+    }
+    if (summary.line !== undefined && summary.column !== undefined) {
+      notes.push(
+        t("documentTranslation.aiTimeline.details.activityDiagnosticLocation", {
+          line: summary.line,
+          column: summary.column,
+        }),
+      );
+    }
+    if (summary.omittedDiagnostics !== undefined) {
+      notes.push(
+        t(
+          summary.omittedDiagnostics === 1
+            ? "documentTranslation.aiTimeline.details.activityOmittedDiagnosticOne"
+            : "documentTranslation.aiTimeline.details.activityOmittedDiagnosticMany",
+          { count: summary.omittedDiagnostics },
+        ),
+      );
+    }
+    return notes.length > 0 ? `${result} · ${notes.join(" · ")}` : result;
   };
 
   const waitingSpin = () => steps().length === 0 && props.snapshot.outcome === "running";

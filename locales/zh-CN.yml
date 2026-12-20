@@ -1523,10 +1523,33 @@ documentTranslation:
     details:
       omittedOne: 已省略 1 条更早事件
       omittedMany: "已省略 %{count} 条更早事件"
-      toolCall: "正在调用 %{tool}"
-      toolResult: "%{tool} → %{detail}"
-      toolResultFailed: "%{tool} → %{detail} · 失败"
       attempt: "第 %{count} 次尝试"
+      activityCall: "正在%{action}…"
+      activityComplete: "已完成：%{action}"
+      activityFailed: "%{action}失败"
+      activityProgress: "进度 %{completed}/%{total}"
+      activityPageCount: "共 %{count} 页"
+      activityDiagnosticLocation: "第 %{line} 行第 %{column} 列"
+      activityOmittedDiagnosticOne: "另有 1 条诊断"
+      activityOmittedDiagnosticMany: "另有 %{count} 条诊断"
+      activityActions:
+        doc_inspect: 检查文档结构
+        doc_extract: 提取文档内容
+        doc_extract_image: 提取文档图片
+        ocr_region: 识别图片文字
+        pdf_render: 渲染 PDF 预览
+        pdf_overlay_page: 生成译文页面
+        pdf_compile_typst: 编译译文排版
+        pdf_assemble: 合并译文页面
+        doc_apply_edits: 应用译文修改
+        measure_text: 测量文字尺寸
+        doc_compose_image: 合成图片
+        workspace_file: 写入翻译文件
+        workspace_list: 查看任务文件
+        workspace_delete: 删除临时文件
+        timeline: 更新翻译计划
+        doc_finalize: 校验并发布译文
+        processDocument: 处理文档
     retry:
       validation: 重试校验
       edits: 重试写入

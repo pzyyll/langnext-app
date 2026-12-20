@@ -1751,7 +1751,7 @@ test("document page: shows Timeline reading and planning states, dynamic steps, 
     failed: false,
     detail: '{"ok":true}',
   });
-  expect(app.texts()).not.toContain("Calling doc_extract");
+  expect(app.texts()).not.toContain("Running content extraction…");
 
   await app.press("id:document-timeline-all-toggle");
   await app.waitFor("text:Translate department notes");
@@ -1761,8 +1761,10 @@ test("document page: shows Timeline reading and planning states, dynamic steps, 
   await app.press("id:document-timeline-details-toggle");
   await app.waitFor("id:document-timeline-details");
   expect(app.texts()).toContain("Hide details");
-  expect(app.texts()).toContain("Calling doc_extract");
-  expect(app.texts()).toContain('doc_extract → {"ok":true}');
+  expect(app.texts()).toContain("Running content extraction…");
+  expect(app.texts()).toContain("Completed: content extraction");
+  expect(app.texts()).not.toContain("doc_extract");
+  expect(app.texts()).not.toContain('{"ok":true}');
   expect(app.texts()).toContain("Translate department notes");
 
   await app.press("id:document-timeline-details-toggle");
@@ -1884,7 +1886,7 @@ test("document page: keeps details collapsed, bounds activity, and shows only sa
   );
   await app.waitFor("text:Step 1 of 1 · Validate PDF layout");
   expect(app.shows("id:document-timeline-details")).toBe(false);
-  expect(app.texts()).not.toContain("Calling pdf_compile_typst");
+  expect(app.texts()).not.toContain("Running translated layout compilation…");
   expect(app.texts()).not.toContain("earlier events omitted");
   expect(app.texts()).not.toContain("Failure code");
 
@@ -1924,12 +1926,16 @@ test("document page: keeps details collapsed, bounds activity, and shows only sa
   await app.waitFor("id:document-timeline-details");
   expect(app.texts()).toContain("Failure code: model");
   expect(app.texts()).toContain("2 earlier events omitted");
-  expect(app.texts()).toContain("Calling pdf_compile_typst");
+  expect(app.texts()).toContain("Running translated layout compilation…");
   expect(app.texts()).toContain(
-    'pdf_compile_typst → {"ok":false,"pageCount":4,"diagnostic":{"severity":"error","line":12,"column":3},"omittedDiagnostics":1} · failed',
+    "translated layout compilation failed · 4 pages · line 12, column 3 · 1 more diagnostic",
   );
   expect(app.texts()).toContain("Retry attempt 2");
-  expect(app.texts()).toContain("Calling doc_finalize");
+  expect(app.texts()).toContain("Running translation validation and publishing…");
+  expect(app.texts()).not.toContain("pdf_compile_typst");
+  expect(app.texts()).not.toContain("doc_finalize");
+  expect(app.texts()).not.toContain("pageCount");
+  expect(app.texts()).not.toContain("omittedDiagnostics");
   expect(app.texts()).not.toContain("raw provider body confidential");
 });
 test("document page: explains retries and automatic recovery only after real layout failures", async () => {
@@ -2314,6 +2320,108 @@ test("document page: shows actionable categorized model failure without exposing
   expect(app.texts()).not.toContain("raw provider body confidential");
 });
 
+test("document page: translates PDF activity identifiers into readable Chinese progress text", async () => {
+  const repeated = [
+    { id: "call-render-1", kind: "tool-call" as const, tool: "pdf_render" },
+    {
+      id: "result-render-1",
+      kind: "tool-result" as const,
+      tool: "pdf_render",
+      failed: false,
+      detail: '{"ok":true,"stepOrdinal":2}',
+    },
+    { id: "call-overlay-1", kind: "tool-call" as const, tool: "pdf_overlay_page" },
+    {
+      id: "result-overlay-1",
+      kind: "tool-result" as const,
+      tool: "pdf_overlay_page",
+      failed: false,
+      detail: '{"ok":true,"stepOrdinal":2}',
+    },
+    { id: "call-render-2", kind: "tool-call" as const, tool: "pdf_render" },
+    {
+      id: "result-render-2",
+      kind: "tool-result" as const,
+      tool: "pdf_render",
+      failed: false,
+      detail: '{"ok":true,"stepOrdinal":2,"counts":{"completed":0,"total":1}}',
+    },
+    { id: "call-overlay-2", kind: "tool-call" as const, tool: "pdf_overlay_page" },
+    {
+      id: "result-overlay-2",
+      kind: "tool-result" as const,
+      tool: "pdf_overlay_page",
+      failed: false,
+      detail: '{"ok":true,"stepOrdinal":2,"counts":{"completed":0,"total":1}}',
+    },
+    { id: "call-render-3", kind: "tool-call" as const, tool: "pdf_render" },
+    {
+      id: "result-render-3",
+      kind: "tool-result" as const,
+      tool: "pdf_render",
+      failed: false,
+      detail: '{"ok":true,"stepOrdinal":2,"counts":{"completed":0,"total":1}}',
+    },
+    { id: "call-ocr", kind: "tool-call" as const, tool: "ocr_region" },
+    {
+      id: "result-ocr",
+      kind: "tool-result" as const,
+      tool: "ocr_region",
+      failed: false,
+      detail: '{"ok":true,"stepOrdinal":2,"counts":{"completed":0,"total":1}}',
+    },
+    { id: "call-unknown", kind: "tool-call" as const, tool: "not_a_known_tool" },
+  ];
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    locale: "zh-CN",
+    storage: { ...aiPageStorage({ image: true }), "settings.language": "zh-CN" },
+    host: {
+      params: {
+        fileName: "Invoice.pdf",
+        mediaType: "application/pdf",
+        activities: repeated,
+      },
+    },
+    modules: {
+      "langnext-native": {
+        ...pdfiumRuntimeModules(),
+        ...testHistory().modules,
+      },
+    },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.host.send(
+    "timeline",
+    pageTimeline([{ id: "translate", title: "翻译文档", status: "in_progress" }], "translate"),
+  );
+  await app.waitFor("text:第 1 / 1 步 · 翻译文档");
+  expect(app.texts()).not.toContain("正在渲染 PDF 预览…");
+  await app.press("id:document-timeline-details-toggle");
+  await app.waitFor("id:document-timeline-details");
+  const texts = app.texts();
+  expect(texts.filter((text) => text === "正在渲染 PDF 预览…")).toHaveLength(3);
+  expect(texts.filter((text) => text === "正在生成译文页面…")).toHaveLength(2);
+  expect(texts.filter((text) => text === "已完成：渲染 PDF 预览 · 进度 0/1")).toHaveLength(2);
+  expect(texts.filter((text) => text === "已完成：生成译文页面 · 进度 0/1")).toHaveLength(1);
+  expect(texts).toContain("已完成：渲染 PDF 预览");
+  expect(texts).toContain("正在识别图片文字…");
+  expect(texts).toContain("已完成：识别图片文字 · 进度 0/1");
+  expect(texts).toContain("正在处理文档…");
+  for (const raw of [
+    "pdf_render",
+    "pdf_overlay_page",
+    "ocr_region",
+    "not_a_known_tool",
+    "stepOrdinal",
+    "counts",
+    '{"ok":true',
+  ]) {
+    expect(texts.join("\n")).not.toContain(raw);
+  }
+});
+
 test("document page: Timeline layout 1040 uses one aligned desktop card hierarchy", async () => {
   const app = await open("./__tests__/ai-stage-app.tsx", {
     width: 1040,
@@ -2589,12 +2697,11 @@ test("document page: Timeline layout variants wrap long localized content under 
     });
     const detailPanel = app.layout("id:document-timeline-details")!;
     expectInside(detailPanel, app.layout("id:document-timeline-process")!);
-    const detailLine = app.texts().find((text) => text.startsWith("doc_extract → "));
-    expect(detailLine).toBeDefined();
-    expect(JSON.parse(detailLine!.slice("doc_extract → ".length))).toEqual({
-      ok: true,
-      note: "x".repeat(180),
-    });
+    expect(app.texts()).toContain("正在提取文档内容…");
+    expect(app.texts()).toContain("已完成：提取文档内容");
+    expect(app.texts()).not.toContain("doc_extract");
+    expect(app.texts()).not.toContain("x".repeat(40));
+    expect(app.texts()).not.toContain("note");
     expect(app.shows("id:document-cancel-ai")).toBe(true);
     if (process.env.LANGNEXT_VISUAL_DIR) {
       await app.screenshot(
@@ -2670,7 +2777,7 @@ test("document page: a new run resets both disclosures and hides the toggle for 
   await app.waitFor("text:Fourth step");
   await app.press("id:document-timeline-details-toggle");
   await app.waitFor("id:document-timeline-details");
-  expect(app.texts()).toContain("Calling doc_extract");
+  expect(app.texts()).toContain("Running content extraction…");
 
   await app.press("id:document-cancel-ai");
   await app.waitFor("id:document-start");
