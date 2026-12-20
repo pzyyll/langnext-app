@@ -1443,6 +1443,7 @@ documentTranslation:
   savedTo: "Saved to %{path}"
   cancelled: Translation cancelled
   retry: Retry
+  retranslate: Retranslate
   translateAnother: Translate another
   checkAgain: Check again
   openResult: Open file

@@ -1443,6 +1443,7 @@ documentTranslation:
   savedTo: "已保存到 %{path}"
   cancelled: 已取消翻译
   retry: 重试
+  retranslate: 重新翻译
   translateAnother: 翻译另一个
   checkAgain: 重新查询
   openResult: 打开译文

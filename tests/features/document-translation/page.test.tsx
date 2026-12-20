@@ -2913,6 +2913,57 @@ test("document page: a planning failure offers Start again without fabricated pr
   expect(app.enabled("id:document-start")).toBe(true);
 });
 
+test("document page: completed AI Timeline offers Retranslate and starts a fresh job without old steps", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: { params: { fileName: "notes.txt", mediaType: "text/plain" } },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.host.send(
+    "timeline",
+    pageTimeline([{ id: "old", title: "Old translation", status: "in_progress" }], "old"),
+  );
+  await app.waitFor("text:Step 1 of 1 · Old translation");
+  await app.host.send("result", {
+    ok: true,
+    bytes: [1, 2, 3],
+    format: "txt",
+    byteLength: 3,
+    targetLanguage: "zh",
+    sourceLanguage: "en",
+  });
+  await app.waitFor("id:document-save");
+  expect(app.shows("id:document-retranslate")).toBe(true);
+  expect(app.texts()).toContain("Retranslate");
+  expect(app.shows("id:document-another")).toBe(true);
+
+  await app.press("id:document-retranslate");
+  await app.waitFor("id:document-cancel-ai");
+  expect(app.shows("id:document-save")).toBe(false);
+  expect(app.texts()).not.toContain("Old translation");
+  expect(app.texts()).not.toContain("Translation complete");
+
+  await app.host.send(
+    "timeline",
+    pageTimeline([{ id: "fresh", title: "Fresh translation", status: "in_progress" }], "fresh"),
+  );
+  await app.waitFor("text:Step 1 of 1 · Fresh translation");
+  await app.host.send("result", {
+    ok: true,
+    bytes: [4, 5, 6],
+    format: "txt",
+    byteLength: 3,
+    targetLanguage: "zh",
+    sourceLanguage: "en",
+  });
+  await app.waitFor("id:document-save");
+  expect(app.texts()).toContain("Translation complete");
+  expect(app.texts()).toContain("Fresh translation");
+  expect(app.texts()).not.toContain("Old translation");
+});
+
 test("document page: switching parser mode keeps the completed AI Timeline state", async () => {
   const app = await open("./__tests__/ai-stage-app.tsx", {
     ...viewport,

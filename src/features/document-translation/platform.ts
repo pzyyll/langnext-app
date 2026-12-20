@@ -70,6 +70,7 @@ export function createPlatformDocumentSession(
         sourceLanguage: request.sourceLanguage,
         targetLanguage: request.targetLanguage,
         databasePath,
+        ...(request.forceNew ? { forceNew: true } : {}),
         providerSessionId: request.providerSessionId,
         presetFingerprint: request.presetFingerprint,
         signal: request.signal,

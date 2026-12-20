@@ -178,6 +178,8 @@ export interface AiDocumentJobRequest {
   facts?: ModelFacts;
   presetFingerprint: string;
   providerSessionId: string;
+  /** Explicit retranslate: ignore a completed cached task and start with fresh state. */
+  forceNew?: boolean;
   signal: AbortSignal;
   onTimeline?: (snapshot: AiTimelineSnapshot) => void;
   onDocumentEvent?: (event: AiDocumentExecutionEvent) => void;
@@ -972,7 +974,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     );
   }
 
-  async function startAi() {
+  async function startAi(forceNew = false) {
     const preset = findPreset(presetId);
     if (!file || !preset || preset.engine.kind !== "ai") {
       failIdle("no-preset");
@@ -1090,6 +1092,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
           [primaryModelId]: resolvedModel.connection.api,
         }),
         providerSessionId: crypto.randomUUID(),
+        ...(forceNew ? { forceNew: true } : {}),
         signal: controller.signal,
         onTimeline: (incoming) => {
           if (!live(current) || !aiTimeline || aiTimeline.outcome !== "running") return;
@@ -1331,7 +1334,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     applyLocalResult(current, result, detection);
   }
 
-  async function start() {
+  async function start(forceNew = false) {
     if (running || job || localJob || aiJob) return;
     if (aiConfirmation || aiStepRetry || retry === "confirm" || retry === "ai-step") return;
     routeResults.delete(route);
@@ -1340,7 +1343,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       return;
     }
     if (route === "ai") {
-      await startAi();
+      await startAi(forceNew);
       return;
     }
     const channel = ports.channel();
@@ -1461,7 +1464,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       job = null;
       return;
     }
-    file = { ...startedFile, bytes: new Uint8Array() };
+    // Keep the selected source bytes so an explicit retranslate can upload the original again.
     const active = job;
     await poll(current, active);
   }
@@ -1847,7 +1850,11 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       detectedCache = null;
       showIdle();
     },
-    start,
+    start: () => start(),
+    async retranslate() {
+      if (phase !== "ready" && phase !== "saved") return;
+      await start(true);
+    },
     async checkAgain() {
       if (retry === "confirm") {
         if (running) return;

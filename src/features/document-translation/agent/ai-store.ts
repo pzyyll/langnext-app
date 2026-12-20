@@ -206,6 +206,20 @@ export async function clearCompletedAiDocumentTasks(database: SqliteDatabase): P
   );
 }
 
+/**
+ * Removes one task's cached output and working state so an explicit retranslate starts fresh.
+ * Its old durable conversation is no longer referenced by the task record.
+ */
+export async function resetAiDocumentTask(database: SqliteDatabase, taskId: string): Promise<void> {
+  await database.transaction(async (transaction) => {
+    await transaction.run("DELETE FROM agent_ai_timelines WHERE task_id = ?1", taskId);
+    await transaction.run("DELETE FROM agent_ai_drafts WHERE task_id = ?1", taskId);
+    await transaction.run("DELETE FROM agent_ai_workspace_files WHERE task_id = ?1", taskId);
+    await transaction.run("DELETE FROM agent_ai_assets WHERE task_id = ?1", taskId);
+    await transaction.run("DELETE FROM agent_ai_document_tasks WHERE task_id = ?1", taskId);
+  });
+}
+
 export type AiStoredTimelineResult =
   | { status: "ok"; state: AiTimelineState }
   | { status: "missing" }

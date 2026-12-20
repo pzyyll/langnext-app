@@ -496,6 +496,59 @@ test("ai document job: reopens a completed result without contacting the provide
   }
 });
 
+test("ai document job: forceNew discards a completed cache and requests a fresh translation", async () => {
+  const databasePath = await tempDatabasePath();
+  try {
+    const firstBoundary = scriptedPlannedFetch([
+      toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
+      toolRound([
+        {
+          id: "f1",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const first = await createAiDocumentAgentJob(
+      jobPorts(firstBoundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    const freshBoundary = scriptedPlannedFetch([
+      toolRound([{ id: "w2", name: "workspace_file", args: { path: "out.txt", content: "月亮" } }]),
+      toolRound([
+        {
+          id: "f2",
+          name: "doc_finalize",
+          args: { source: { kind: "workspace_file", path: "out.txt" } },
+        },
+      ]),
+      answerRound("done"),
+    ]);
+    const fresh = await createAiDocumentAgentJob(
+      jobPorts(freshBoundary.fetchImpl, { databasePath, forceNew: true }),
+    ).start();
+    expect(fresh.ok).toBe(true);
+    if (!fresh.ok) return;
+    expect(new TextDecoder().decode(fresh.bytes)).toBe("月亮");
+    expect(freshBoundary.requests.length).toBeGreaterThan(0);
+    expect(fresh.providerSessionId).not.toBe(first.providerSessionId);
+
+    const cachedBoundary = scriptedFetch([answerRound("must not be sent")]);
+    const cached = await createAiDocumentAgentJob(
+      jobPorts(cachedBoundary.fetchImpl, { databasePath }),
+    ).start();
+    expect(cached.ok).toBe(true);
+    if (!cached.ok) return;
+    expect(new TextDecoder().decode(cached.bytes)).toBe("月亮");
+    expect(cachedBoundary.requests).toHaveLength(0);
+  } finally {
+    await removeDatabase(databasePath);
+  }
+});
+
 test("ai document job: a truncated provider reply never publishes a translation", async () => {
   const databasePath = await tempDatabasePath();
   try {

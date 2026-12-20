@@ -31,6 +31,7 @@ import {
   readAiDraft,
   readAiTask,
   readAiTimelineState,
+  resetAiDocumentTask,
   saveAiTimelineState,
   setAiTaskConversation,
   SqliteAiWorkspace,
@@ -190,6 +191,8 @@ export interface AiDocumentJobPorts {
   model: CreateAgentModelOptions;
   /** Dedicated agent database path; omit for an ephemeral in-memory session. */
   databasePath?: string;
+  /** Explicit retranslate: discard this task's completed cache and working state first. */
+  forceNew?: boolean;
   /** Opaque per-task provider session id. */
   providerSessionId?: string;
   /** Non-secret fingerprint of the preset that selected the model. */
@@ -731,7 +734,15 @@ async function runJob(
         modelFingerprint: modelFingerprint(ports.model),
       };
       taskId = aiTaskId(identity);
-      const existing = await readAiTask(database, taskId);
+      let existing = await readAiTask(database, taskId);
+      if (existing && ports.forceNew && mode === "start") {
+        try {
+          await resetAiDocumentTask(database, taskId);
+        } catch {
+          return failure("storage");
+        }
+        existing = undefined;
+      }
       if (existing) {
         if (!aiTaskIdentityMatches(existing, identity)) return failure("configuration");
         if (existing.status === "completed" && existing.finalOutputRef) {

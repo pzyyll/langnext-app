@@ -1511,6 +1511,22 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                             }
                           >
                             <View class="flex-row flex-wrap items-center justify-end gap-2">
+                              <Button
+                                testID="document-retranslate"
+                                variant="ghost"
+                                size="md"
+                                accessibilityLabel={t("documentTranslation.retranslate")}
+                                onPress={() => void props.session.retranslate()}
+                              >
+                                <Icon
+                                  name="mdi:refresh"
+                                  tone="muted-foreground"
+                                  class="size-4 shrink-0"
+                                />
+                                <Text class="text-sm font-medium text-foreground">
+                                  {t("documentTranslation.retranslate")}
+                                </Text>
+                              </Button>
                               <If when={aiTimelineMode()}>
                                 <Button
                                   testID="document-another"
@@ -1548,6 +1564,22 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                         }
                       >
                         <View class="flex-row flex-wrap items-center justify-end gap-2">
+                          <Button
+                            testID="document-retranslate"
+                            variant="ghost"
+                            size="md"
+                            accessibilityLabel={t("documentTranslation.retranslate")}
+                            onPress={() => void props.session.retranslate()}
+                          >
+                            <Icon
+                              name="mdi:refresh"
+                              tone="muted-foreground"
+                              class="size-4 shrink-0"
+                            />
+                            <Text class="text-sm font-medium text-foreground">
+                              {t("documentTranslation.retranslate")}
+                            </Text>
+                          </Button>
                           <If when={aiTimelineMode()}>
                             <Button
                               testID="document-another"

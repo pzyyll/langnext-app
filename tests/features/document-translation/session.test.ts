@@ -1484,6 +1484,56 @@ test("document session: AI retains ready bytes after a cancelled or colliding sa
   });
 });
 
+test("document session: retranslate starts a fresh forced AI job from a restored completed result", async () => {
+  await seedAiModel({ image: true });
+  const { h, jobs, session } = controlledAiHarness();
+  const { run } = await startControlledAi(session, jobs, textFile("sun.txt"));
+  jobs[0]!.pending.resolve(okResult);
+  await run;
+  expect(session.view().phase).toBe("ready");
+
+  session.setRoute("local");
+  session.setRoute("ai");
+  expect(session.view().phase).toBe("ready");
+
+  const again = session.retranslate();
+  for (let step = 0; step < 100 && jobs.length < 2; step += 1) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+  expect(jobs).toHaveLength(2);
+  expect(jobs[0]!.request.forceNew).toBeUndefined();
+  expect(jobs[1]!.request.forceNew).toBe(true);
+  expect(session.view().phase).toBe("processing");
+  expect(session.view().aiTimeline?.steps).toEqual([]);
+
+  const freshBytes = new TextEncoder().encode("月亮");
+  jobs[1]!.pending.resolve({ ...okResult, bytes: freshBytes });
+  await again;
+  expect(session.view()).toMatchObject({
+    phase: "ready",
+    route: "ai",
+    failure: null,
+    savedPath: null,
+  });
+  await session.save();
+  expect(h.calls.saves.at(-1)?.bytes).toEqual(Array.from(freshBytes));
+});
+
+test("document session: retranslate runs a completed local translation again", async () => {
+  const h = localHarness({ presets: [aiPreset()] });
+  const session = createDocumentSession(h.ports);
+  session.setSource("en");
+  session.setTarget("zh");
+  session.select(textFile("notes.txt"));
+  await session.start();
+  expect(session.view().phase).toBe("ready");
+  expect(h.localCalls.translations).toHaveLength(1);
+
+  await session.retranslate();
+  expect(session.view()).toMatchObject({ phase: "ready", route: "local", failure: null });
+  expect(h.localCalls.translations).toHaveLength(2);
+});
+
 test("document session: restores a completed AI result after switching to local and back", async () => {
   await seedAiModel({ image: true });
   const { h, jobs, session } = controlledAiHarness();
