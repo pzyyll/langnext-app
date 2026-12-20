@@ -65,6 +65,10 @@ export const motion = {
     indicatorWidthRatio: 1 / 3,
   },
   progressValue: "transition-all duration-200 ease-out motion-reduce:duration-0",
+  timelineStripeSweep: {
+    duration: 900,
+    easing: "linear" as const,
+  },
   shimmerSweep: {
     speed: 0.55,
   },

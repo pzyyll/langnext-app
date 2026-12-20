@@ -143,3 +143,13 @@ The release link opens the GitHub Release page outside the app, so it adds no in
 | Inline status text appears in place (alignment errors, download pending, preference save error)                      | No entrance motion; the message sits beside its control and the card makes room without animating layout.                                                                                                    | Same.                                                  |
 
 The Translation page keeps only semantic controls from `ui`; every state change above is owned by those shared components and their existing `motion` tokens.
+
+### Document Translation — AI Timeline active segment
+
+The active segment follows the translation-progress prototype with 6px alternating blue stripes at 115° clipped to the rounded 8px track. Issue states use the same geometry with the warning stripe tokens. The rest of the page keeps its existing shared control and disclosure motion.
+
+| Change                                                    | Motion                                                                                                                                                                                                | Reduced motion                                                           |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| An active Timeline step is running                        | One oversize stripe layer translates horizontally by one stripe period (13.24px) over 900ms with linear timing, repeating natively on the UI thread via `AnimatedValue.keyframes`; no layout changes. | The stripe layer rests at offset 0 and keeps the static slanted pattern. |
+| Active step changes or the run completes, stops, or fails | The old stripe layer disappears; a new active step starts its sweep at offset 0. No cross-fade is added.                                                                                              | Static slanted pattern while active; otherwise absent.                   |
+| An issue state repairs the active step                    | The warning-tinted stripes use the same linear 900ms sweep and stop or switch back with the step state.                                                                                               | Warning-tinted static stripes; no sweep.                                 |

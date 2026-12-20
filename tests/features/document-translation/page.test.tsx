@@ -2422,6 +2422,91 @@ test("document page: translates PDF activity identifiers into readable Chinese p
   }
 });
 
+test("document page: active Timeline segment exposes slanted sweep and rests under reduced motion", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    width: 1040,
+    height: 960,
+    platform: "windows",
+    clock: {},
+    reducedMotion: false,
+    storage: aiPageStorage({ image: true }),
+    host: {
+      params: {
+        fileName: "notes.txt",
+        mediaType: "text/plain",
+      },
+    },
+  });
+  app.clock!.pause();
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.host.send(
+    "timeline",
+    pageTimeline(
+      [
+        { id: "done", title: "Extract source content", status: "completed" },
+        { id: "work", title: "Translate the document", status: "in_progress" },
+        { id: "next", title: "Review the result", status: "pending" },
+      ],
+      "work",
+    ),
+  );
+  await app.waitFor("text:Step 2 of 3 · Translate the document");
+  expect(app.shows("id:document-timeline-segment-sweep-work")).toBe(true);
+  expect(app.shows("id:document-timeline-segment-sweep-done")).toBe(false);
+  const segment = app.layout("id:document-timeline-segment-work")!;
+  const sweep = app.layout("id:document-timeline-segment-sweep-work")!;
+  expect(sweep.width).toBeGreaterThan(segment.width + 20);
+  expect(sweep.x).toBeLessThan(segment.x);
+  if (process.env.LANGNEXT_VISUAL_DIR) {
+    await app.screenshot(`${process.env.LANGNEXT_VISUAL_DIR}/timeline-stripe-motion-start.png`);
+  }
+  await app.clock!.runFor(450);
+  expect(app.layout("id:document-timeline-segment-sweep-work")!.width).toBe(sweep.width);
+  if (process.env.LANGNEXT_VISUAL_DIR) {
+    await app.screenshot(`${process.env.LANGNEXT_VISUAL_DIR}/timeline-stripe-motion-mid.png`);
+  }
+  await app.clock!.runFor(450);
+  expect(app.layout("id:document-timeline-segment-sweep-work")!.width).toBe(sweep.width);
+
+  const still = await open("./__tests__/ai-stage-app.tsx", {
+    width: 1040,
+    height: 960,
+    platform: "windows",
+    clock: {},
+    reducedMotion: true,
+    storage: aiPageStorage({ image: true }),
+    host: {
+      params: {
+        fileName: "notes.txt",
+        mediaType: "text/plain",
+      },
+    },
+  });
+  still.clock!.pause();
+  await still.waitFor("id:document-start");
+  await still.press("id:document-start");
+  await still.host.send(
+    "timeline",
+    pageTimeline(
+      [
+        { id: "done", title: "Extract source content", status: "completed" },
+        { id: "work", title: "Translate the document", status: "in_progress" },
+        { id: "next", title: "Review the result", status: "pending" },
+      ],
+      "work",
+    ),
+  );
+  await still.waitFor("text:Step 2 of 3 · Translate the document");
+  expect(still.shows("id:document-timeline-segment-sweep-work")).toBe(true);
+  const staticSweep = still.layout("id:document-timeline-segment-sweep-work")!;
+  await still.clock!.runFor(450);
+  expect(still.layout("id:document-timeline-segment-sweep-work")!.width).toBe(staticSweep.width);
+  if (process.env.LANGNEXT_VISUAL_DIR) {
+    await still.screenshot(`${process.env.LANGNEXT_VISUAL_DIR}/timeline-stripe-motion-reduced.png`);
+  }
+});
+
 test("document page: Timeline layout 1040 uses one aligned desktop card hierarchy", async () => {
   const app = await open("./__tests__/ai-stage-app.tsx", {
     width: 1040,

@@ -1,5 +1,17 @@
-import { signal, Text, View } from "nsh";
+import {
+  cleanup,
+  computed,
+  createAnimatedValue,
+  effect,
+  reduceMotion,
+  signal,
+  Text,
+  token,
+  untracked,
+  View,
+} from "nsh";
 import { t } from "nsh/i18n";
+import { motion } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Icon, type IconName, type IconTone } from "../../components/ui/icon";
 import type {
@@ -107,8 +119,11 @@ export const FAILURE_STAGE_MESSAGES: Record<AiDocumentFailureStage, Parameters<t
   cleanup: "documentTranslation.failures.technical.stages.cleanup",
 };
 
-const STRIPE_BANDS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
-const STRIPE_BANDS_COMPACT = [0, 1, 2, 3] as const;
+const TIMELINE_STRIPE_ANGLE = 115;
+const TIMELINE_STRIPE_WIDTH = 6;
+// One horizontal period of a diagonal repeating stripe: (2 × 6px) / sin(115°).
+const TIMELINE_STRIPE_TRAVEL =
+  (TIMELINE_STRIPE_WIDTH * 2) / Math.sin((TIMELINE_STRIPE_ANGLE * Math.PI) / 180);
 
 type RowState =
   | "complete"
@@ -235,6 +250,33 @@ function FailureTechnicalDetails(props: { technical: AiDocumentFailureTechnical 
 export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
   const showDetails = signal(false);
   const userShowAll = signal<"unset" | "all" | "key">("unset");
+  const stripeOffset = createAnimatedValue(0);
+  const activeStripeStep = computed(() =>
+    props.snapshot.outcome === "running" ? props.snapshot.currentId : null,
+  );
+
+  effect(() => {
+    const activeId = activeStripeStep();
+    const still = reduceMotion();
+    untracked(() => stripeOffset.set(0));
+    if (activeId === null || still) return;
+    void stripeOffset.keyframes([0, TIMELINE_STRIPE_TRAVEL], {
+      duration: motion.timelineStripeSweep.duration,
+      easing: motion.timelineStripeSweep.easing,
+      iterations: "infinite",
+    });
+    cleanup(() => {
+      void stripeOffset.stop();
+    });
+  });
+
+  const stripeBackground = (step: AiTimelineStep): string => {
+    const issue =
+      props.snapshot.repair?.stepId === step.id && props.snapshot.repair.status === "issue";
+    const strong = token(issue ? "timeline-stripe-warning" : "timeline-stripe");
+    const soft = token(issue ? "timeline-stripe-warning-soft" : "timeline-stripe-soft");
+    return `repeating-linear-gradient(${TIMELINE_STRIPE_ANGLE}deg, ${strong} 0 ${TIMELINE_STRIPE_WIDTH}px, ${soft} ${TIMELINE_STRIPE_WIDTH}px ${TIMELINE_STRIPE_WIDTH * 2}px)`;
+  };
 
   const steps = () => props.snapshot.steps;
   const currentIndex = () => steps().findIndex((step) => step.id === props.snapshot.currentId);
@@ -656,34 +698,25 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                   total: steps().length,
                   status: rowLabel(step()),
                 })}
-                class={`h-2 min-w-0 flex-1 overflow-hidden rounded-full ${segmentClass(step())}`}
+                class={`relative h-2 min-w-0 flex-1 overflow-hidden rounded-full ${segmentClass(step())}`}
               >
                 <If
                   when={
                     step().id === props.snapshot.currentId && props.snapshot.outcome === "running"
                   }
                 >
-                  <View class="h-full w-full flex-row">
-                    <Each
-                      of={steps().length > 12 ? STRIPE_BANDS_COMPACT : STRIPE_BANDS}
-                      key={(band) => String(band)}
-                    >
-                      {(band) => (
-                        <View
-                          class={
-                            props.snapshot.repair?.stepId === step().id &&
-                            props.snapshot.repair.status === "issue"
-                              ? band() % 2 === 0
-                                ? "h-full flex-1 bg-warning/80"
-                                : "h-full flex-1 bg-warning/35"
-                              : band() % 2 === 0
-                                ? "h-full flex-1 bg-primary/80"
-                                : "h-full flex-1 bg-primary/35"
-                          }
-                        />
-                      )}
-                    </Each>
-                  </View>
+                  <View
+                    testID={`document-timeline-segment-sweep-${step().id}`}
+                    accessibilityElementsHidden={true}
+                    class="absolute inset-y-0"
+                    // One stripe period of oversize lets the native transform loop without exposing a seam.
+                    style={{
+                      left: -TIMELINE_STRIPE_TRAVEL,
+                      right: -TIMELINE_STRIPE_TRAVEL,
+                      backgroundImage: stripeBackground(step()),
+                      transform: [{ translateX: stripeOffset }],
+                    }}
+                  />
                 </If>
               </View>
             )}
