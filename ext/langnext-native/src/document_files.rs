@@ -1,4 +1,4 @@
-//! Bounded local read and no-overwrite save for PDF, DOCX, PPTX, TXT, and Markdown documents.
+//! Bounded local read and save for PDF, DOCX, PPTX, TXT, and Markdown documents.
 //!
 //! Errors stay as status codes. Paths and document bytes never enter a log line.
 
@@ -43,7 +43,7 @@ pub struct DocumentWriteResult {
     pub status: DocumentWriteStatus,
 }
 
-/// Native local document reading, save dialog selection, and no-overwrite writing.
+/// Native local document reading, save dialog selection, and document writing.
 #[module]
 pub struct DocumentFilesNative;
 
@@ -61,10 +61,10 @@ impl DocumentFilesNative {
             .map(|path| path.to_string_lossy().into_owned())
     }
 
-    /// Writes a new file. An existing path is left unchanged.
+    /// Writes the path returned by the save dialog. The dialog has already confirmed replacing an existing file.
     pub fn write_document(path: String, bytes: Vec<u8>) -> DocumentWriteResult {
         DocumentWriteResult {
-            status: write_new_document(Path::new(&path), &bytes),
+            status: write_replacing_document(Path::new(&path), &bytes),
         }
     }
 
@@ -253,6 +253,45 @@ pub fn write_new_document(path: &Path, bytes: &[u8]) -> DocumentWriteStatus {
     }
 }
 
+/// Atomically writes bytes to a dialog-selected destination, replacing an existing regular file.
+/// A partial or failed write leaves the previous destination unchanged.
+pub fn write_replacing_document(path: &Path, bytes: &[u8]) -> DocumentWriteStatus {
+    if path.as_os_str().is_empty() || path.is_dir() {
+        log::warn!("Could not save the document.");
+        return DocumentWriteStatus::Failed;
+    }
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if !parent.is_dir() {
+        log::warn!("Could not save the document.");
+        return DocumentWriteStatus::Failed;
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let temp = TempFile(parent.join(format!(".{}.{nanos}.partial", std::process::id())));
+    let written = (|| {
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temp.0)?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    if written.is_err() {
+        log::warn!("Could not save the document.");
+        return DocumentWriteStatus::Failed;
+    }
+    if fs::rename(&temp.0, path).is_err() {
+        log::warn!("Could not save the document.");
+        return DocumentWriteStatus::Failed;
+    }
+    DocumentWriteStatus::Saved
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 fn save_dialog_filter(suggested_name: &str) -> (&'static str, &'static [&'static str]) {
     let lower = suggested_name.to_ascii_lowercase();
@@ -296,6 +335,47 @@ async fn choose_save_path_dialog(_suggested_name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn document_write_replaces_the_confirmed_existing_file_and_leaves_no_partial() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("invoice.zh.pdf");
+        fs::write(&path, b"previous").expect("previous destination");
+        let result = DocumentFilesNative::write_document(
+            path.to_string_lossy().into_owned(),
+            b"fresh translation".to_vec(),
+        );
+        assert_eq!(result.status, DocumentWriteStatus::Saved);
+        assert_eq!(
+            fs::read(&path).expect("replaced file"),
+            b"fresh translation"
+        );
+        assert_eq!(
+            fs::read_dir(directory.path())
+                .expect("clean directory")
+                .count(),
+            1
+        );
+        assert_eq!(
+            write_new_document(&path, b"must not replace"),
+            DocumentWriteStatus::Exists
+        );
+        assert_eq!(
+            fs::read(&path).expect("preserved file"),
+            b"fresh translation"
+        );
+
+        let fresh = directory.path().join("new.zh.pdf");
+        assert_eq!(
+            DocumentFilesNative::write_document(
+                fresh.to_string_lossy().into_owned(),
+                b"new translation".to_vec(),
+            )
+            .status,
+            DocumentWriteStatus::Saved
+        );
+        assert_eq!(fs::read(&fresh).expect("new file"), b"new translation");
+    }
 
     #[cfg(any(windows, target_os = "macos"))]
     #[test]

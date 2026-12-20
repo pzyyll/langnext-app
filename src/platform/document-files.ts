@@ -60,6 +60,7 @@ export interface DocumentFilePorts {
   pickFiles(options: PickFilesOptions): Promise<PickedFileEntry[]>;
   readDocument(path: string, limit: number): Promise<DocumentRead>;
   chooseSavePath(suggestedName: string): Promise<string | null>;
+  /** Writes the dialog-selected destination; its overwrite confirmation has already been resolved. */
   writeNewFile(path: string, bytes: Uint8Array): Promise<"saved" | "exists" | "failed">;
 }
 

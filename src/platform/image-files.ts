@@ -92,6 +92,7 @@ export interface ImageFilePorts {
   readResource(url: string, limit: number): Promise<Uint8Array | "tooLarge" | "failed">;
   analyze(bytes: Uint8Array, limit: number): Promise<ImageAnalysisRead>;
   chooseSavePath(suggestedName: string): Promise<string | null>;
+  /** Writes the dialog-selected destination; its overwrite confirmation has already been resolved. */
   writeNewFile(path: string, bytes: Uint8Array): Promise<"saved" | "exists" | "failed">;
 }
 
