@@ -60,6 +60,16 @@ function FailureTechnicalDetails(props: { technical: AiDocumentFailureTechnical 
     .split("\n")
     .filter((text) => text.length > 0)
     .map((text, index) => ({ id: String(index), text }));
+  const causeRows = (props.technical.causes ?? []).map((cause, index) => ({
+    id: String(index),
+    index: index + 1,
+    errorName: cause.errorName ?? "",
+    message: cause.message ?? "",
+    stackRows: (cause.stack ?? "")
+      .split("\n")
+      .filter((text) => text.length > 0)
+      .map((text, line) => ({ id: String(line), text })),
+  }));
   return (
     <View
       testID="document-failure-technical"
@@ -116,6 +126,31 @@ function FailureTechnicalDetails(props: { technical: AiDocumentFailureTechnical 
           )}
         </Each>
       </If>
+      <Each of={causeRows} key={(row) => row.id}>
+        {(row) => (
+          <View
+            testID="document-failure-cause"
+            class="w-full min-w-0 gap-1 border-t border-destructive/20 pt-1.5"
+          >
+            <Text class="w-full min-w-0 text-xs font-semibold text-foreground">
+              {t("documentTranslation.failures.technical.causedBy", {
+                index: row().index,
+                error: row().errorName,
+              })}
+            </Text>
+            <If when={row().message.length > 0}>
+              <Text class="w-full min-w-0 font-mono text-xs text-foreground">{row().message}</Text>
+            </If>
+            <Each of={row().stackRows} key={(line) => line.id}>
+              {(line) => (
+                <Text class="w-full min-w-0 font-mono text-xs text-muted-foreground">
+                  {line().text}
+                </Text>
+              )}
+            </Each>
+          </View>
+        )}
+      </Each>
     </View>
   );
 }

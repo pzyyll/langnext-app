@@ -2492,6 +2492,13 @@ test("document session: failure logs contain a known code but no provider detail
         message: "Cannot read properties of undefined (reading 'slot')",
         stack: "at advance (src/features/document-translation/agent/ai-job.ts:999:5)",
         lastActivity: "doc_inspect:completed",
+        causes: [
+          {
+            errorName: "Error",
+            message: "database is locked",
+            stack: "at commit (src/modules/agent/sqlite.ts:190:7)",
+          },
+        ],
       },
     });
     await retry;
@@ -2507,6 +2514,13 @@ test("document session: failure logs contain a known code but no provider detail
         message: "Cannot read properties of undefined (reading 'slot')",
         stack: "at advance (src/features/document-translation/agent/ai-job.ts:999:5)",
         lastActivity: "doc_inspect:completed",
+        causes: [
+          {
+            errorName: "Error",
+            message: "database is locked",
+            stack: "at commit (src/modules/agent/sqlite.ts:190:7)",
+          },
+        ],
       },
     });
 
@@ -2518,6 +2532,9 @@ test("document session: failure logs contain a known code but no provider detail
       "AI document translation failed: model · authentication (HTTP 401)",
     );
     expect(logs.text).toContain("AI document translation failed: invalid-output");
+    expect(logs.text).toContain(
+      "cause1=Error: database is locked · cause1Frames=at commit (src/modules/agent/sqlite.ts:190:7)",
+    );
     for (const marker of markers) expect(logs.text).not.toContain(marker);
     expect(logs.text).not.toContain("sk-live-");
     expect(logs.text).not.toContain("provider body");

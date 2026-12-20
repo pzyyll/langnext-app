@@ -1621,6 +1621,7 @@ documentTranslation:
       message: "Error message"
       lastActivity: "Last agent activity: %{activity}"
       stack: Stack trace
+      causedBy: "Caused by %{index}: %{error}"
       stages:
         prepare-job: Preparing the translation task
         load-checkpoint: Reading saved translation progress

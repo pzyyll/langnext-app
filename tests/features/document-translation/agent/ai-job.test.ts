@@ -2460,7 +2460,9 @@ test("ai document job: captures the failing stage and sanitized exception with a
         snapshot.steps.length > 0 &&
         snapshot.steps.every((step) => step.status === "completed")
       ) {
-        throw new Error("activity consumer failed Bearer sk-private-marker");
+        throw new Error("activity consumer failed Bearer sk-private-marker", {
+          cause: new Error("storage write failed for sk-cause-marker"),
+        });
       }
     },
   }).start();
@@ -2478,7 +2480,13 @@ test("ai document job: captures the failing stage and sanitized exception with a
     },
   });
   expect(result.failureTechnical?.stack).toContain("at ");
+  expect(result.failureTechnical?.causes).toHaveLength(1);
+  expect(result.failureTechnical?.causes?.[0]?.message).toBe(
+    "storage write failed for [redacted-key]",
+  );
+  expect(result.failureTechnical?.causes?.[0]?.stack).toContain("at ");
   expect(JSON.stringify(result.failureTechnical)).not.toContain("sk-private-marker");
+  expect(JSON.stringify(result.failureTechnical)).not.toContain("sk-cause-marker");
 });
 
 test("ai document job: uses a longer stream timeout and retries a localized timeout", async () => {

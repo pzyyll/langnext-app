@@ -128,6 +128,13 @@ export type AiDocumentFailureStage =
   | "collect-result"
   | "cleanup";
 
+/** One sanitized error in a thrown cause chain, innermost last. */
+export interface AiDocumentFailureCause {
+  errorName?: string;
+  message?: string;
+  stack?: string;
+}
+
 /** Sanitized technical diagnostics for the failing phase; never includes request/content payloads. */
 export interface AiDocumentFailureTechnical {
   stage: AiDocumentFailureStage;
@@ -137,6 +144,8 @@ export interface AiDocumentFailureTechnical {
   message?: string;
   stack?: string;
   lastActivity?: string;
+  /** Underlying storage/runtime errors hidden behind a wrapper such as SessionFailed. */
+  causes?: readonly AiDocumentFailureCause[];
 }
 
 export type AiDocumentJobResult =
@@ -322,6 +331,43 @@ function sanitizedTechnicalStack(value: unknown): string | undefined {
   return frames.length > 0 ? frames.join("\n") : undefined;
 }
 
+function errorProperty(error: unknown, key: "name" | "message" | "stack" | "cause"): unknown {
+  if (error === null || typeof error !== "object") return undefined;
+  try {
+    return (error as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+
+function technicalCauses(thrown: unknown): AiDocumentFailureCause[] {
+  const seen = new Set<unknown>();
+  if (thrown !== null && typeof thrown === "object") seen.add(thrown);
+  const causes: AiDocumentFailureCause[] = [];
+  let current = thrown;
+  for (let depth = 0; depth < 8; depth++) {
+    const next = errorProperty(current, "cause");
+    if (next === undefined || next === null || seen.has(next)) break;
+    if (typeof next === "object") seen.add(next);
+    const rawName = errorProperty(next, "name");
+    const rawMessage = errorProperty(next, "message");
+    const rawStack = errorProperty(next, "stack");
+    const errorName = sanitizedTechnicalText(rawName, 120);
+    const message = sanitizedTechnicalText(
+      typeof rawMessage === "string" && rawMessage.length > 0 ? rawMessage : String(next),
+    );
+    const stack = sanitizedTechnicalStack(rawStack);
+    causes.push({
+      ...(errorName ? { errorName } : {}),
+      ...(message ? { message } : {}),
+      ...(stack ? { stack } : {}),
+    });
+    if (next === null || typeof next !== "object") break;
+    current = next;
+  }
+  return causes;
+}
+
 function technicalFailure(
   stage: AiDocumentFailureStage,
   reason: string | undefined,
@@ -329,14 +375,12 @@ function technicalFailure(
   lastActivity: string | undefined,
   thrown?: unknown,
 ): AiDocumentFailureTechnical {
-  const errorName =
-    thrown instanceof Error && typeof thrown.name === "string"
-      ? sanitizedTechnicalText(thrown.name, 120)
-      : undefined;
+  const errorName = sanitizedTechnicalText(errorProperty(thrown, "name"), 120);
   const message =
     sanitizedTechnicalText(detail) ??
     (thrown === undefined ? undefined : sanitizedTechnicalText(String(thrown)));
-  const stack = thrown instanceof Error ? sanitizedTechnicalStack(thrown.stack) : undefined;
+  const stack = sanitizedTechnicalStack(errorProperty(thrown, "stack"));
+  const causes = thrown === undefined ? [] : technicalCauses(thrown);
   return {
     stage,
     ...(reason ? { reason } : {}),
@@ -344,6 +388,7 @@ function technicalFailure(
     ...(message ? { message } : {}),
     ...(stack ? { stack } : {}),
     ...(lastActivity ? { lastActivity } : {}),
+    ...(causes.length > 0 ? { causes } : {}),
   };
 }
 

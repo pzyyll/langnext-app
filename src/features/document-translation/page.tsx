@@ -171,14 +171,21 @@ function failureLabel(view: DocumentSessionView): string | null {
     case "model": {
       const category = view.failureDiagnostic?.failureCategory;
       const technical = view.failureDiagnostic?.technical;
-      if (category === "agentError" && technical?.message) {
-        const points = Array.from(technical.message);
-        const message =
-          points.length > 260 ? `${points.slice(0, 260).join("")}…` : technical.message;
-        return t("documentTranslation.failures.modelDetails.agentErrorDetails", {
-          stage: t(FAILURE_STAGE_MESSAGES[technical.stage]),
-          message,
-        });
+      if (category === "agentError" && technical) {
+        const causes = technical.causes ?? [];
+        const deepest = causes[causes.length - 1];
+        const raw =
+          deepest?.message && deepest.errorName
+            ? `${deepest.errorName}: ${deepest.message}`
+            : (deepest?.message ?? technical.message);
+        if (raw) {
+          const points = Array.from(raw);
+          const message = points.length > 260 ? `${points.slice(0, 260).join("")}…` : raw;
+          return t("documentTranslation.failures.modelDetails.agentErrorDetails", {
+            stage: t(FAILURE_STAGE_MESSAGES[technical.stage]),
+            message,
+          });
+        }
       }
       if (category) {
         return t(MODEL_FAILURE_MESSAGES[category], {

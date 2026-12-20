@@ -1621,6 +1621,7 @@ documentTranslation:
       message: 错误信息
       lastActivity: "最近一次代理活动：%{activity}"
       stack: 调用栈
+      causedBy: "底层原因 %{index}：%{error}"
       stages:
         prepare-job: 准备翻译任务
         load-checkpoint: 读取上次翻译进度

@@ -843,6 +843,18 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
           ...(technical.lastActivity ? [`lastActivity=${technical.lastActivity}`] : []),
           ...(frames ? [`frames=${frames}`] : []),
         ];
+        for (const [index, cause] of (technical.causes ?? []).entries()) {
+          const label = `cause${index + 1}`;
+          const causeFrames = cause.stack
+            ?.split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter((line) => line.length > 0)
+            .join(" ← ");
+          fields.push(
+            `${label}=${[cause.errorName, cause.message].filter(Boolean).join(": ")}`,
+            ...(causeFrames ? [`${label}Frames=${causeFrames}`] : []),
+          );
+        }
         log.warn(`AI document translation diagnostic: ${fields.join(" · ")}`);
       }
       touch();

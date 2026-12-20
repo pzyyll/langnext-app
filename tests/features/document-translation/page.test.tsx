@@ -2226,9 +2226,17 @@ test("document page: prominent agent failure names its stage and exact exception
           failureTechnical: {
             stage: "await-model",
             reason: "exception",
-            errorName: "TypeError",
-            message: "Cannot read properties of undefined (reading 'slot')",
+            errorName: "SessionFailed",
+            message: "Session failed after a storage error; close and reopen it",
             lastActivity: "doc_inspect:completed",
+            stack: "at SessionFailed (bundle.js:46126:3)",
+            causes: [
+              {
+                errorName: "Error",
+                message: "database is locked",
+                stack: "at commit (bundle.js:56000:13)",
+              },
+            ],
           },
         },
       },
@@ -2239,12 +2247,16 @@ test("document page: prominent agent failure names its stage and exact exception
   await app.press("id:document-start");
   await app.waitFor("id:document-failure");
   expect(app.texts()).toContain(
-    "The translation agent stopped during Waiting for the model response: Cannot read properties of undefined (reading 'slot'). Expand details for the error stack.",
+    "The translation agent stopped during Waiting for the model response: Error: database is locked. Expand details for the error stack.",
   );
   await app.press("id:document-timeline-details-toggle");
   await app.waitFor("id:document-failure-technical");
   expect(app.texts()).toContain("Failing stage: Waiting for the model response");
   expect(app.texts()).toContain("Last agent activity: doc_inspect:completed");
+  expect(app.texts()).toContain("Session failed after a storage error; close and reopen it");
+  expect(app.texts()).toContain("Caused by 1: Error");
+  expect(app.texts()).toContain("database is locked");
+  expect(app.texts()).toContain("at commit (bundle.js:56000:13)");
 });
 
 test("document page: shows actionable categorized model failure without exposing raw provider detail", async () => {
