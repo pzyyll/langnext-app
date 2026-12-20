@@ -51,20 +51,22 @@ export function Switch(props: SwitchProps) {
         <If
           when={props.description !== undefined || props.badge !== undefined}
           else={
-            <Text
-              testID={props.labelTestID}
-              accessibilityDescription={props.tooltip}
-              tooltip={
-                props.tooltip ? buildTooltip(props.tooltip, "top", { align: "start" }) : undefined
-              }
-              class={
-                mode() === "row"
-                  ? "text-sm font-medium text-card-foreground"
-                  : "text-sm text-foreground"
-              }
-            >
-              {props.label}
-            </Text>
+            <View class="min-w-0 flex-1">
+              <Text
+                testID={props.labelTestID}
+                accessibilityDescription={props.tooltip}
+                tooltip={
+                  props.tooltip ? buildTooltip(props.tooltip, "top", { align: "start" }) : undefined
+                }
+                class={
+                  mode() === "row"
+                    ? "text-sm font-medium text-card-foreground"
+                    : "text-sm text-foreground"
+                }
+              >
+                {props.label}
+              </Text>
+            </View>
           }
         >
           <View class="min-w-0 flex-1 gap-0.5">
