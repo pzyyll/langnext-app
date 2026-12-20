@@ -991,7 +991,7 @@ test("document page: preset list stays complete and route options follow documen
   await app.waitFor("text:Ready");
   expect(documentUploads(app)).toBe(1);
 
-  // Switching a selected PDF to a non-document preset falls back to Local parsing and warns on format mismatch.
+  // Selecting an AI model defaults to AI parsing even from the Document API route.
   await app.press("id:document-another");
   await app.waitFor("text:Drop or choose a document");
   app.onPick(() => [{ name: "notes.pdf", type: "application/pdf", data: PDF }]);
@@ -1000,6 +1000,13 @@ test("document page: preset list stays complete and route options follow documen
   await app.press("id:document-preset");
   await app.waitFor("role:option[AI Translation]");
   await app.press("role:option[AI Translation]");
+  await app.waitUntil(() => app.texts().includes("AI parsing"));
+  expect(app.texts()).not.toContain("Local parsing");
+
+  // The AI preset can still be combined explicitly with Local parsing, which rejects PDF.
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  await app.press("role:option[Local parsing]");
   await app.waitFor("id:document-format-warning");
   expect(app.texts()).toContain("Local parsing");
   expect(app.enabled("id:document-start")).toBe(false);
@@ -1177,6 +1184,38 @@ function expectInside(
   expect(child.x + child.width).toBeLessThanOrEqual(parent.x + parent.width + 1);
   expect(child.y + child.height).toBeLessThanOrEqual(parent.y + parent.height + 1);
 }
+
+test("document page: choosing an AI model preset defaults the route to AI parsing", async () => {
+  const storage = aiPageStorage({ image: true });
+  storage[PRESETS_STORAGE_KEY] = JSON.stringify({
+    version: 1,
+    items: [GOOGLE_WEB, aiPagePreset()],
+  });
+  const app = await open(APP, { ...viewport, storage });
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-workspace");
+  expect(app.texts()).toContain("Google Web");
+  expect(app.texts()).toContain("Local parsing");
+
+  await app.press("id:document-preset");
+  await app.waitFor("role:option[AI Translation]");
+  await app.press("role:option[AI Translation]");
+  await app.waitUntil(() => app.texts().includes("AI parsing"));
+  expect(app.texts()).toContain("AI Translation");
+  await app.waitUntil(() => {
+    const raw = app.storage()[DOCUMENT_PREFERENCES_STORAGE_KEY];
+    return raw !== undefined && JSON.parse(raw).route === "ai";
+  });
+
+  await app.press("id:document-route");
+  await app.waitFor("role:option[Local parsing]");
+  await app.press("role:option[Local parsing]");
+  await app.waitUntil(() => app.texts().includes("Local parsing"));
+  await app.waitUntil(() => {
+    const raw = app.storage()[DOCUMENT_PREFERENCES_STORAGE_KEY];
+    return raw !== undefined && JSON.parse(raw).route === "local";
+  });
+});
 
 test("document page: chooses the AI route, shows six formats and allows all languages", async () => {
   const app = await open(APP, {

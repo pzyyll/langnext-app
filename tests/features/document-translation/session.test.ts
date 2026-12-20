@@ -1262,16 +1262,18 @@ test("document session: preset-first routing derives native route support from t
   });
 });
 
-test("document session: AI is an independent route and selecting a file does not start it", () => {
+test("document session: AI is the independent default route and selecting a file does not start it", () => {
   const h = aiHarness();
   const session = createDocumentSession(h.ports);
   expect(session.view()).toMatchObject({
     presetId: "ai-preset",
-    route: "local",
+    route: "ai",
     supportsNativeRoute: false,
     supportsAiRoute: true,
   });
 
+  session.setRoute("local");
+  expect(session.view().route).toBe("local");
   session.setRoute("ai");
   expect(session.view().route).toBe("ai");
   session.setSource("en");
@@ -1285,6 +1287,47 @@ test("document session: AI is an independent route and selecting a file does not
   });
   expect(h.calls.jobRequests).toHaveLength(0);
   expect(h.calls.reads).toEqual([]);
+});
+
+test("document session: choosing an AI model preset defaults the route to AI parsing", () => {
+  const h = aiHarness({ presets: [webPreset("web"), aiPreset("ai-preset")] });
+  const session = createDocumentSession(h.ports);
+  expect(session.view()).toMatchObject({ presetId: "web", route: "local" });
+
+  session.setPreset("ai-preset");
+  expect(session.view()).toMatchObject({ presetId: "ai-preset", route: "ai", phase: "empty" });
+
+  session.setRoute("local");
+  expect(session.view().route).toBe("local");
+  session.setPreset("ai-preset");
+  expect(session.view().route).toBe("local");
+
+  session.setPreset("web");
+  expect(session.view().route).toBe("local");
+  session.setPreset("ai-preset");
+  expect(session.view().route).toBe("ai");
+});
+
+test("document session: AI defaults apply on restore unless the user saved local parsing", () => {
+  const h = aiHarness();
+  const defaulted = createDocumentSession(h.ports);
+  expect(defaulted.view().route).toBe("ai");
+  defaulted.restorePreferences({
+    presetId: "ai-preset",
+    route: null,
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+  });
+  expect(defaulted.view()).toMatchObject({ route: "ai", presetId: "ai-preset" });
+
+  const explicit = createDocumentSession(h.ports);
+  explicit.restorePreferences({
+    presetId: "ai-preset",
+    route: "local",
+    sourceLanguage: "en",
+    targetLanguage: "zh",
+  });
+  expect(explicit.view()).toMatchObject({ route: "local", presetId: "ai-preset" });
 });
 
 test("document session: AI start blocks a text-only primary model without a job or DeepL key", async () => {
@@ -1522,6 +1565,7 @@ test("document session: retranslate starts a fresh forced AI job from a restored
 test("document session: retranslate runs a completed local translation again", async () => {
   const h = localHarness({ presets: [aiPreset()] });
   const session = createDocumentSession(h.ports);
+  session.setRoute("local");
   session.setSource("en");
   session.setTarget("zh");
   session.select(textFile("notes.txt"));
@@ -1586,6 +1630,7 @@ test("document session: restores a completed AI result after switching to local 
 test("document session: restores a completed local result after switching to AI and back", async () => {
   const h = localHarness({ presets: [aiPreset()] });
   const session = createDocumentSession(h.ports);
+  session.setRoute("local");
   session.setSource("en");
   session.setTarget("zh");
   session.select(textFile("notes.txt"));

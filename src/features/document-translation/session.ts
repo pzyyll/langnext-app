@@ -384,6 +384,11 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     return detectedCache.language;
   }
 
+  function defaultRouteForPreset(preset: TranslationPreset | null): DocumentTranslationRoute {
+    if (supportsAi(preset)) return "ai";
+    return supportsNative(preset) ? "deepl" : "local";
+  }
+
   function syncSelection(options?: { allowNativeDefault?: boolean }) {
     const list = enabledPresets();
     if (list.length === 0) {
@@ -396,7 +401,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       current = list[0]!;
       presetId = current.id;
       if (options?.allowNativeDefault && !routeExplicit) {
-        route = supportsNative(current) ? "deepl" : "local";
+        route = defaultRouteForPreset(current);
       }
     }
     if (route === "deepl" && !supportsNative(current)) {
@@ -1528,7 +1533,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
           route = "local";
           routeExplicit = true;
         } else {
-          route = canNative ? "deepl" : "local";
+          route = defaultRouteForPreset(selected);
         }
       }
       const sourceSupported =
@@ -1593,12 +1598,14 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
     },
     setPreset(id: string) {
       routeResults.clear();
-      if (id !== presetId) clearAiRunState();
+      const presetChanged = id !== presetId;
+      if (presetChanged) clearAiRunState();
       else aiConfirmation = null;
       if ((route === "local" || route === "ai") && (running || localJob || aiJob)) {
         resetOperation();
         presetId = id;
-        syncSelection();
+        if (presetChanged && supportsAi(findPreset(presetId))) route = "ai";
+        else syncSelection();
         phase = idlePhase();
         failure = null;
         resolutionFailure = null;
@@ -1621,13 +1628,16 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
       presetId = id;
       if (!running) {
         const nextPreset = findPreset(presetId);
-        const routeChanged =
+        const previousRoute = route;
+        if (presetChanged && supportsAi(nextPreset)) route = "ai";
+        if (
           (route === "deepl" && !supportsNative(nextPreset)) ||
-          (route === "ai" && !supportsAi(nextPreset));
-        if (routeChanged) {
-          resetOperation();
+          (route === "ai" && !supportsAi(nextPreset))
+        ) {
           route = "local";
         }
+        const routeChanged = route !== previousRoute;
+        if (routeChanged) resetOperation();
         shownPreset = presetId;
         shownRoute = route;
         shownSupportsNative = supportsNative(nextPreset);
