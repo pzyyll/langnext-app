@@ -56,3 +56,21 @@ export function installStructuredClone(): boolean {
   target.structuredClone = <T>(value: T): T => cloneValue(value, new Map()) as T;
   return true;
 }
+
+interface ImmediateScope {
+  setImmediate?: (callback: (...args: unknown[]) => void, ...args: unknown[]) => unknown;
+}
+
+/**
+ * NSH QuickJS has neither setImmediate nor MessageChannel. pi-durable's writer uses a
+ * macrotask hop between publishing grouped commit parts, so install its preferred
+ * host primitive rather than letting the writer fall through to MessageChannel.
+ */
+export function installSetImmediate(): boolean {
+  const target = globalThis as unknown as ImmediateScope;
+  if (typeof target.setImmediate === "function") return false;
+  target.setImmediate = (callback, ...args) => {
+    return globalThis.setTimeout(() => callback(...args), 0);
+  };
+  return true;
+}

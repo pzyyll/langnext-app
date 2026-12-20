@@ -75,6 +75,37 @@ test("agent session: a sleeping task wakes through the host timer", async () => 
   }
 });
 
+test("agent session: installs a macrotask hop when the NSH host lacks setImmediate and MessageChannel", async () => {
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const savedImmediate = globals.setImmediate;
+  const savedChannel = globals.MessageChannel;
+  const hadImmediate = Object.prototype.hasOwnProperty.call(globals, "setImmediate");
+  const hadChannel = Object.prototype.hasOwnProperty.call(globals, "MessageChannel");
+  globals.setImmediate = undefined;
+  globals.MessageChannel = undefined;
+  let session: Awaited<ReturnType<typeof openAgentSession>> | null = null;
+  try {
+    session = await openAgentSession();
+    expect(typeof globals.setImmediate).toBe("function");
+    const ticked = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), 250);
+      (globals.setImmediate as (callback: () => void) => void)(() => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
+    expect(ticked).toBe(true);
+    const root = await session.root();
+    expect(root.id).toBe(1);
+  } finally {
+    await session?.close();
+    if (hadImmediate) globals.setImmediate = savedImmediate;
+    else Reflect.deleteProperty(globals, "setImmediate");
+    if (hadChannel) globals.MessageChannel = savedChannel;
+    else Reflect.deleteProperty(globals, "MessageChannel");
+  }
+});
+
 test("agent host: pi parses partial JSON and generates UUIDv7 on the NSH runtime", () => {
   expect(parseStreamingJson('{"segments": [1, 2')).toEqual({ segments: [1, 2] });
   const first = uuidv7();
