@@ -6,6 +6,7 @@ import type {
   AiDocumentActivity,
   AiDocumentExecutionEvent,
   AiDocumentFailureCategory,
+  AiDocumentFailureTechnical,
   AiDocumentJobFailureCode,
   AiDocumentJobResult,
   AiTimelineSnapshot,
@@ -26,6 +27,7 @@ interface StageParams {
     detail?: string;
     failureCategory?: AiDocumentFailureCategory;
     httpStatus?: number;
+    failureTechnical?: AiDocumentFailureTechnical;
   };
   activities?: AiDocumentActivity[];
   resume?: boolean;
@@ -88,6 +90,9 @@ function StageApp() {
               ? { failureCategory: params.fail.failureCategory }
               : {}),
             ...(params.fail.httpStatus !== undefined ? { httpStatus: params.fail.httpStatus } : {}),
+            ...(params.fail.failureTechnical
+              ? { failureTechnical: params.fail.failureTechnical }
+              : {}),
           }
         : null;
       return {

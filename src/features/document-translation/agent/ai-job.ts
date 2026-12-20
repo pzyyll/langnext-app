@@ -118,6 +118,27 @@ export type AiDocumentFailureCategory =
   | "agentError"
   | "providerError";
 
+export type AiDocumentFailureStage =
+  | "prepare-job"
+  | "load-checkpoint"
+  | "prepare-workspace"
+  | "open-session"
+  | "submit-input"
+  | "await-model"
+  | "collect-result"
+  | "cleanup";
+
+/** Sanitized technical diagnostics for the failing phase; never includes request/content payloads. */
+export interface AiDocumentFailureTechnical {
+  stage: AiDocumentFailureStage;
+  /** Control reason such as model_error, faulted or exception. */
+  reason?: string;
+  errorName?: string;
+  message?: string;
+  stack?: string;
+  lastActivity?: string;
+}
+
 export type AiDocumentJobResult =
   | {
       ok: true;
@@ -142,6 +163,8 @@ export type AiDocumentJobResult =
       failureCategory?: AiDocumentFailureCategory;
       /** HTTP status extracted from a provider error, when present. */
       httpStatus?: number;
+      /** Exact failing phase and sanitized thrown-error details for troubleshooting. */
+      failureTechnical?: AiDocumentFailureTechnical;
     };
 
 /** One concise, user-visible step emitted from the durable Agent transcript. */
@@ -276,10 +299,62 @@ export function classifyAiDocumentFailure(
   return { failureCategory, ...(status !== undefined ? { httpStatus: status } : {}) };
 }
 
+function sanitizedTechnicalText(value: unknown, maxLength = 1200): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value
+    .replace(/\b(Bearer|Basic)\s+[^\s"']+/gi, "$1 [redacted]")
+    .replace(/(?:\bsk|AIza)[A-Za-z0-9_-]{8,}/g, "[redacted-key]")
+    .replace(/((?:api[_-]?key|access[_-]?token|token|secret|password)=)[^&\s]+/gi, "$1[redacted]")
+    .replace(/https?:\/\/[^\s"'<>]+/gi, "[url]")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text ? text.slice(0, maxLength) : undefined;
+}
+
+function sanitizedTechnicalStack(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const frames = value
+    .split(/\r?\n/)
+    .filter((line) => /^\s+at\s/.test(line) || /^\s*@?[\w./-]+\.(?:[cm]?[jt]sx?):\d+/.test(line))
+    .slice(0, 18)
+    .map((line) => sanitizedTechnicalText(line, 500))
+    .filter((line): line is string => Boolean(line));
+  return frames.length > 0 ? frames.join("\n") : undefined;
+}
+
+function technicalFailure(
+  stage: AiDocumentFailureStage,
+  reason: string | undefined,
+  detail: string | undefined,
+  lastActivity: string | undefined,
+  thrown?: unknown,
+): AiDocumentFailureTechnical {
+  const errorName =
+    thrown instanceof Error && typeof thrown.name === "string"
+      ? sanitizedTechnicalText(thrown.name, 120)
+      : undefined;
+  const message =
+    sanitizedTechnicalText(detail) ??
+    (thrown === undefined ? undefined : sanitizedTechnicalText(String(thrown)));
+  const stack = thrown instanceof Error ? sanitizedTechnicalStack(thrown.stack) : undefined;
+  return {
+    stage,
+    ...(reason ? { reason } : {}),
+    ...(errorName ? { errorName } : {}),
+    ...(message ? { message } : {}),
+    ...(stack ? { stack } : {}),
+    ...(lastActivity ? { lastActivity } : {}),
+  };
+}
+
 function failure(
   code: AiDocumentJobFailureCode,
   cancelled = false,
-  meta?: { reason?: string; detail?: string },
+  meta?: {
+    reason?: string;
+    detail?: string;
+    failureTechnical?: AiDocumentFailureTechnical;
+  },
 ): AiDocumentJobResult {
   const reason = meta?.reason?.trim();
   const detail = meta?.detail?.replace(/\s+/g, " ").trim().slice(0, 1000);
@@ -292,6 +367,7 @@ function failure(
     ...(reason ? { reason } : {}),
     ...(detail ? { detail } : {}),
     ...(classified ? classified : {}),
+    ...(classified && meta?.failureTechnical ? { failureTechnical: meta.failureTechnical } : {}),
   };
 }
 
@@ -570,6 +646,8 @@ async function runJob(
   let durabilityError: unknown = null;
   let durability: Promise<void> = Promise.resolve();
   let commitObservation: { detach(): void } | null = null;
+  let failureStage: AiDocumentFailureStage = "prepare-job";
+  let lastActivity: string | undefined;
 
   const queueResponseCommitted = () => {
     const db = database;
@@ -589,6 +667,7 @@ async function runJob(
 
   const context = withAbortSignal(signal, BACKGROUND_CONTEXT);
   try {
+    failureStage = "load-checkpoint";
     if (ports.databasePath) {
       try {
         storage = await openAgentStorage(ports.databasePath);
@@ -703,6 +782,7 @@ async function runJob(
       return failure("unknown-task");
     }
 
+    failureStage = "prepare-workspace";
     const memoryDrafts = new Map<string, { bytes: Uint8Array }>();
     const memoryAssets = new Map<
       string,
@@ -853,6 +933,7 @@ async function runJob(
       timelinePublished = true;
     }
 
+    failureStage = "open-session";
     const tools = createAiDocumentTools(state);
     const registry = createRegistry();
     registry.install(defineExtension({ name: "ai-document-job", tools }));
@@ -996,17 +1077,27 @@ async function runJob(
               }
             }
           }
-          for (const activity of activities) ports.onActivity?.(activity);
+          for (const activity of activities) {
+            lastActivity =
+              activity.kind === "tool-result"
+                ? `${activity.tool}:${activity.failed ? "failed" : "completed"}`
+                : activity.kind === "tool-call"
+                  ? `${activity.tool}:called`
+                  : `attempt:${activity.attempt}`;
+            ports.onActivity?.(activity);
+          }
           if (recoverable) queueResponseCommitted();
         },
         end() {},
       });
     }
 
+    failureStage = "submit-input";
     const submission = await conversation.submit(
       { type: "input", content: promptFor(ports, format, mode, state.timeline) },
       context,
     );
+    failureStage = "await-model";
     const settled = await submission.wait(context);
     await durability;
     if (storageFailure) {
@@ -1024,8 +1115,10 @@ async function runJob(
       return failure(turnLimit ? "turn-limit" : "model", false, {
         reason: settled.reason,
         ...(detail ? { detail } : {}),
+        failureTechnical: technicalFailure(failureStage, settled.reason, detail, lastActivity),
       });
     }
+    failureStage = "collect-result";
     if (state.timeline === null) {
       failureStatus = "failed";
       return failure("timeline-required", false, { reason: "timeline-required" });
@@ -1080,6 +1173,13 @@ async function runJob(
         : {
             reason: "exception",
             ...(error instanceof Error ? { detail: error.message } : {}),
+            failureTechnical: technicalFailure(
+              failureStage,
+              "exception",
+              error instanceof Error ? error.message : String(error),
+              lastActivity,
+              error,
+            ),
           },
     );
   } finally {

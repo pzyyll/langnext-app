@@ -2430,6 +2430,57 @@ test("ai document job: classifies provider failures into safe actionable categor
   });
 });
 
+test("ai document job: captures the failing stage and sanitized exception with a stack", async () => {
+  const boundary = scriptedPlannedFetch([
+    toolRound([{ id: "w1", name: "workspace_file", args: { path: "out.txt", content: "太阳" } }]),
+    toolRound([
+      {
+        id: "f1",
+        name: "doc_finalize",
+        args: { source: { kind: "workspace_file", path: "out.txt" } },
+      },
+    ]),
+    answerRound("done"),
+  ]);
+  const result = await createAiDocumentAgentJob({
+    name: "sun.txt",
+    bytes: new TextEncoder().encode("Sun"),
+    sourceLanguage: "en" as LanguageId,
+    targetLanguage: "zh" as LanguageId,
+    model: {
+      providerTypeId: "openai",
+      api: "openai-completions",
+      baseUrl: MODEL_BASE_URL,
+      credential: "sk-ai-job-private",
+      modelId: "agent-model",
+      fetchImpl: boundary.fetchImpl,
+    },
+    onTimeline: (snapshot) => {
+      if (
+        snapshot.steps.length > 0 &&
+        snapshot.steps.every((step) => step.status === "completed")
+      ) {
+        throw new Error("activity consumer failed Bearer sk-private-marker");
+      }
+    },
+  }).start();
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result).toMatchObject({
+    code: "model",
+    cancelled: false,
+    failureCategory: "agentError",
+    failureTechnical: {
+      stage: "collect-result",
+      reason: "exception",
+      errorName: "Error",
+      message: "activity consumer failed Bearer [redacted]",
+    },
+  });
+  expect(result.failureTechnical?.stack).toContain("at ");
+  expect(JSON.stringify(result.failureTechnical)).not.toContain("sk-private-marker");
+});
+
 test("ai document job: uses a longer stream timeout and retries a localized timeout", async () => {
   expect(AI_DOCUMENT_STREAM_IDLE_TIMEOUT_MS).toBe(120_000);
   setLocale("zh-CN");

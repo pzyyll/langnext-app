@@ -22,6 +22,7 @@ import type {
   AiDocumentActivity,
   AiDocumentExecutionEvent,
   AiDocumentFailureCategory,
+  AiDocumentFailureTechnical,
   AiDocumentJobFailureCode,
   AiDocumentJobResult,
   AiTimelineSnapshot,
@@ -109,6 +110,7 @@ export interface AiDocumentFailureDiagnostic {
   detail: string | null;
   failureCategory?: AiDocumentFailureCategory;
   httpStatus?: number;
+  technical?: AiDocumentFailureTechnical;
 }
 
 export type DocumentSourceDetectionResult =
@@ -806,6 +808,7 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         detail: result.detail ?? null,
         ...(result.failureCategory ? { failureCategory: result.failureCategory } : {}),
         ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
+        ...(result.failureTechnical ? { technical: result.failureTechnical } : {}),
       };
       resolutionFailure = null;
       retryMayCharge = false;
@@ -825,6 +828,23 @@ export function createDocumentSession(ports: DocumentSessionPorts) {
         ? ` · ${result.failureCategory}${result.httpStatus !== undefined ? ` (HTTP ${result.httpStatus})` : ""}`
         : "";
       log.warn(`AI document translation failed: ${result.code}${failureContext}`);
+      if (result.failureTechnical) {
+        const technical = result.failureTechnical;
+        const frames = technical.stack
+          ?.split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0)
+          .join(" ← ");
+        const fields = [
+          `stage=${technical.stage}`,
+          ...(technical.reason ? [`reason=${technical.reason}`] : []),
+          ...(technical.errorName ? [`error=${technical.errorName}`] : []),
+          ...(technical.message ? [`message=${technical.message}`] : []),
+          ...(technical.lastActivity ? [`lastActivity=${technical.lastActivity}`] : []),
+          ...(frames ? [`frames=${frames}`] : []),
+        ];
+        log.warn(`AI document translation diagnostic: ${fields.join(" · ")}`);
+      }
       touch();
       return;
     }

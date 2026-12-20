@@ -60,7 +60,7 @@ import { documentPreferences } from "./preferences";
 import type { AiDocumentFailureCategory } from "./agent/ai-job";
 import type { createDocumentSession, DocumentSessionFile, DocumentSessionView } from "./session";
 import { DeepLSetupDialog } from "./setup-dialog";
-import { AiDocumentProgressCard } from "./ai-document-progress-card";
+import { AiDocumentProgressCard, FAILURE_STAGE_MESSAGES } from "./ai-document-progress-card";
 
 type DocumentSession = ReturnType<typeof createDocumentSession>;
 type DocumentFiles = Pick<ReturnType<typeof createDocumentFiles>, "open" | "acceptDrop">;
@@ -170,6 +170,16 @@ function failureLabel(view: DocumentSessionView): string | null {
       return t("documentTranslation.failures.vision");
     case "model": {
       const category = view.failureDiagnostic?.failureCategory;
+      const technical = view.failureDiagnostic?.technical;
+      if (category === "agentError" && technical?.message) {
+        const points = Array.from(technical.message);
+        const message =
+          points.length > 260 ? `${points.slice(0, 260).join("")}…` : technical.message;
+        return t("documentTranslation.failures.modelDetails.agentErrorDetails", {
+          stage: t(FAILURE_STAGE_MESSAGES[technical.stage]),
+          message,
+        });
+      }
       if (category) {
         return t(MODEL_FAILURE_MESSAGES[category], {
           status:
@@ -1090,6 +1100,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                                 activities={props.view.aiActivities}
                                 activitiesOmitted={props.view.aiActivitiesOmitted}
                                 failureCode={props.view.failureDiagnostic?.code ?? null}
+                                failureTechnical={props.view.failureDiagnostic?.technical ?? null}
                                 compact={compact}
                               />
                             </If>
@@ -1283,6 +1294,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                             activities={props.view.aiActivities}
                             activitiesOmitted={props.view.aiActivitiesOmitted}
                             failureCode={props.view.failureDiagnostic?.code ?? null}
+                            failureTechnical={props.view.failureDiagnostic?.technical ?? null}
                             compact={compact}
                           />
                         </View>

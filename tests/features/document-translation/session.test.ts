@@ -2485,6 +2485,14 @@ test("document session: failure logs contain a known code but no provider detail
       detail: "resume body DETAIL-MARKER-91ab sk-live-CREDENTIAL-46de DOCUMENT-EXCERPT-18bc",
       failureCategory: "authentication",
       httpStatus: 401,
+      failureTechnical: {
+        stage: "await-model",
+        reason: "exception",
+        errorName: "TypeError",
+        message: "Cannot read properties of undefined (reading 'slot')",
+        stack: "at advance (src/features/document-translation/agent/ai-job.ts:999:5)",
+        lastActivity: "doc_inspect:completed",
+      },
     });
     await retry;
     expect(session.view().failureDiagnostic).toMatchObject({
@@ -2492,9 +2500,20 @@ test("document session: failure logs contain a known code but no provider detail
       reason: "resume reason RESUME-REASON-MARKER-aa72",
       failureCategory: "authentication",
       httpStatus: 401,
+      technical: {
+        stage: "await-model",
+        reason: "exception",
+        errorName: "TypeError",
+        message: "Cannot read properties of undefined (reading 'slot')",
+        stack: "at advance (src/features/document-translation/agent/ai-job.ts:999:5)",
+        lastActivity: "doc_inspect:completed",
+      },
     });
 
     expect(logs.text).toContain("AI document translation failed: model");
+    expect(logs.text).toContain(
+      "AI document translation diagnostic: stage=await-model · reason=exception · error=TypeError · message=Cannot read properties of undefined (reading 'slot') · lastActivity=doc_inspect:completed · frames=at advance (src/features/document-translation/agent/ai-job.ts:999:5)",
+    );
     expect(logs.text).toContain(
       "AI document translation failed: model · authentication (HTTP 401)",
     );

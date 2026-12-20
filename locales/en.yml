@@ -1610,8 +1610,26 @@ documentTranslation:
       requestRejected: "The provider rejected the request (HTTP %{status}). Check the model ID, request protocol, tool support, and account permissions."
       interrupted: "The translation run was interrupted before completion. Retry when the provider is reachable."
       agentError: "The translation agent stopped unexpectedly. Retry; if it repeats, choose another model or preset."
+      agentErrorDetails: "The translation agent stopped during %{stage}: %{message}. Expand details for the error stack."
       providerError: "The model provider failed during generation. Retry later; if it repeats, check the provider status and choose another model."
       unknownStatus: unknown
+    technical:
+      title: Technical error details
+      stage: "Failing stage: %{stage}"
+      reason: "Reason: %{reason}"
+      error: "Error: %{error}"
+      message: "Error message"
+      lastActivity: "Last agent activity: %{activity}"
+      stack: Stack trace
+      stages:
+        prepare-job: Preparing the translation task
+        load-checkpoint: Reading saved translation progress
+        prepare-workspace: Preparing the translation workspace
+        open-session: Opening the translation agent session
+        submit-input: Submitting the translation request
+        await-model: Waiting for the model response
+        collect-result: Collecting the translated result
+        cleanup: Cleaning up the failed run
     failureCode: "Failure code: %{code}"
     vision: The selected preset model does not support images. Choose a vision model.
     model: The selected preset model is unavailable or its protocol is not supported. Check Models or choose another preset.

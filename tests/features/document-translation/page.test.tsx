@@ -2212,6 +2212,41 @@ test("document page: offers operation-specific Retry actions and marks manual re
   expect(pdf.texts()).toContain("The PDF layout could not be generated.");
   expect(pdf.texts()).not.toContain("Automatic correction failed");
 });
+test("document page: prominent agent failure names its stage and exact exception message", async () => {
+  const app = await open("./__tests__/ai-stage-app.tsx", {
+    ...viewport,
+    storage: aiPageStorage({ image: true }),
+    host: {
+      params: {
+        fileName: "notes.txt",
+        mediaType: "text/plain",
+        fail: {
+          code: "model",
+          failureCategory: "agentError",
+          failureTechnical: {
+            stage: "await-model",
+            reason: "exception",
+            errorName: "TypeError",
+            message: "Cannot read properties of undefined (reading 'slot')",
+            lastActivity: "doc_inspect:completed",
+          },
+        },
+      },
+    },
+    modules: { "langnext-native": testHistory().modules },
+  });
+  await app.waitFor("id:document-start");
+  await app.press("id:document-start");
+  await app.waitFor("id:document-failure");
+  expect(app.texts()).toContain(
+    "The translation agent stopped during Waiting for the model response: Cannot read properties of undefined (reading 'slot'). Expand details for the error stack.",
+  );
+  await app.press("id:document-timeline-details-toggle");
+  await app.waitFor("id:document-failure-technical");
+  expect(app.texts()).toContain("Failing stage: Waiting for the model response");
+  expect(app.texts()).toContain("Last agent activity: doc_inspect:completed");
+});
+
 test("document page: shows actionable categorized model failure without exposing raw provider detail", async () => {
   const app = await open("./__tests__/ai-stage-app.tsx", {
     ...viewport,
@@ -2226,6 +2261,14 @@ test("document page: shows actionable categorized model failure without exposing
           detail: "raw provider body confidential",
           failureCategory: "authentication",
           httpStatus: 401,
+          failureTechnical: {
+            stage: "await-model",
+            reason: "model_error",
+            errorName: "ProviderError",
+            message: "Authentication failed (HTTP 401).",
+            stack: "at runJob (src/features/document-translation/agent/ai-job.ts:123:9)",
+            lastActivity: "doc_inspect:completed",
+          },
         },
       },
     },
@@ -2246,6 +2289,17 @@ test("document page: shows actionable categorized model failure without exposing
   expect(app.texts()).not.toContain("provider reason marker");
   expect(app.shows("id:document-timeline-details")).toBe(false);
   expect(app.enabled("id:document-start")).toBe(true);
+  await app.press("id:document-timeline-details-toggle");
+  await app.waitFor("id:document-failure-technical");
+  expect(app.texts()).toContain("Failing stage: Waiting for the model response");
+  expect(app.texts()).toContain("Reason: model_error");
+  expect(app.texts()).toContain("Error: ProviderError");
+  expect(app.texts()).toContain("Last agent activity: doc_inspect:completed");
+  expect(app.texts()).toContain("Authentication failed (HTTP 401).");
+  expect(app.texts()).toContain(
+    "at runJob (src/features/document-translation/agent/ai-job.ts:123:9)",
+  );
+  expect(app.texts()).not.toContain("raw provider body confidential");
 });
 
 test("document page: Timeline layout 1040 uses one aligned desktop card hierarchy", async () => {

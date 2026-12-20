@@ -2,7 +2,11 @@ import { signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import { Icon, type IconName, type IconTone } from "../../components/ui/icon";
-import type { AiDocumentActivity } from "./agent/ai-job";
+import type {
+  AiDocumentActivity,
+  AiDocumentFailureStage,
+  AiDocumentFailureTechnical,
+} from "./agent/ai-job";
 import type { AiTimelineOperation, AiTimelineStep, AiTimelineUnit } from "./agent/timeline";
 import type { AiDocumentRepair, AiDocumentTimelineSnapshot } from "./ai-document-progress";
 
@@ -11,8 +15,20 @@ interface AiDocumentProgressCardProps {
   activities: readonly AiDocumentActivity[];
   activitiesOmitted: number;
   failureCode: string | null;
+  failureTechnical: AiDocumentFailureTechnical | null;
   compact: () => boolean;
 }
+
+export const FAILURE_STAGE_MESSAGES: Record<AiDocumentFailureStage, Parameters<typeof t>[0]> = {
+  "prepare-job": "documentTranslation.failures.technical.stages.prepare-job",
+  "load-checkpoint": "documentTranslation.failures.technical.stages.load-checkpoint",
+  "prepare-workspace": "documentTranslation.failures.technical.stages.prepare-workspace",
+  "open-session": "documentTranslation.failures.technical.stages.open-session",
+  "submit-input": "documentTranslation.failures.technical.stages.submit-input",
+  "await-model": "documentTranslation.failures.technical.stages.await-model",
+  "collect-result": "documentTranslation.failures.technical.stages.collect-result",
+  cleanup: "documentTranslation.failures.technical.stages.cleanup",
+};
 
 const STRIPE_BANDS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 const STRIPE_BANDS_COMPACT = [0, 1, 2, 3] as const;
@@ -39,6 +55,71 @@ const ISSUE_KEYS: Record<AiTimelineOperation, Parameters<typeof t>[0]> = {
 };
 
 /** Shared process card for every AI document format using only accepted Timeline data. */
+function FailureTechnicalDetails(props: { technical: AiDocumentFailureTechnical }) {
+  const stackRows = (props.technical.stack ?? "")
+    .split("\n")
+    .filter((text) => text.length > 0)
+    .map((text, index) => ({ id: String(index), text }));
+  return (
+    <View
+      testID="document-failure-technical"
+      selectable
+      class="w-full min-w-0 gap-1 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-2"
+    >
+      <Text class="w-full min-w-0 text-xs font-semibold text-foreground">
+        {t("documentTranslation.failures.technical.title")}
+      </Text>
+      <Text testID="document-failure-stage" class="w-full min-w-0 text-xs text-foreground">
+        {t("documentTranslation.failures.technical.stage", {
+          stage: t(FAILURE_STAGE_MESSAGES[props.technical.stage]),
+        })}
+      </Text>
+      <If when={Boolean(props.technical.reason)}>
+        <Text class="w-full min-w-0 font-mono text-xs text-muted-foreground">
+          {t("documentTranslation.failures.technical.reason", {
+            reason: props.technical.reason ?? "",
+          })}
+        </Text>
+      </If>
+      <If when={Boolean(props.technical.errorName)}>
+        <Text class="w-full min-w-0 font-mono text-xs text-muted-foreground">
+          {t("documentTranslation.failures.technical.error", {
+            error: props.technical.errorName ?? "",
+          })}
+        </Text>
+      </If>
+      <If when={Boolean(props.technical.lastActivity)}>
+        <Text class="w-full min-w-0 font-mono text-xs text-muted-foreground">
+          {t("documentTranslation.failures.technical.lastActivity", {
+            activity: props.technical.lastActivity ?? "",
+          })}
+        </Text>
+      </If>
+      <If when={Boolean(props.technical.message)}>
+        <Text class="w-full min-w-0 text-xs font-medium text-foreground">
+          {t("documentTranslation.failures.technical.message")}
+        </Text>
+        <Text
+          testID="document-failure-message"
+          class="w-full min-w-0 font-mono text-xs text-foreground"
+        >
+          {props.technical.message ?? ""}
+        </Text>
+      </If>
+      <If when={stackRows.length > 0}>
+        <Text class="w-full min-w-0 text-xs font-medium text-foreground">
+          {t("documentTranslation.failures.technical.stack")}
+        </Text>
+        <Each of={stackRows} key={(row) => row.id}>
+          {(row) => (
+            <Text class="w-full min-w-0 font-mono text-xs text-muted-foreground">{row().text}</Text>
+          )}
+        </Each>
+      </If>
+    </View>
+  );
+}
+
 export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
   const showDetails = signal(false);
   const userShowAll = signal<"unset" | "all" | "key">("unset");
@@ -691,6 +772,9 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
                   code: props.failureCode ?? "",
                 })}
               </Text>
+            </If>
+            <If when={props.failureTechnical !== null}>
+              <FailureTechnicalDetails technical={props.failureTechnical!} />
             </If>
             <If when={props.activitiesOmitted > 0}>
               <Text

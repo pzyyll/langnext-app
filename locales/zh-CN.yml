@@ -1610,8 +1610,26 @@ documentTranslation:
       requestRejected: "服务商拒绝了请求（HTTP %{status}）。请检查模型 ID、请求协议、工具调用支持和账户权限。"
       interrupted: "翻译运行在完成前被中断。请在服务商可用时重试。"
       agentError: "翻译代理意外停止。请重试；若反复出现，请更换模型或预设。"
+      agentErrorDetails: "翻译在“%{stage}”阶段意外停止：%{message}。请展开详细日志查看调用栈。"
       providerError: "模型服务商在生成过程中失败。请稍后重试；若反复出现，请检查服务商状态并更换模型。"
       unknownStatus: 未知
+    technical:
+      title: 技术错误详情
+      stage: "出错阶段：%{stage}"
+      reason: "原因代码：%{reason}"
+      error: "异常类型：%{error}"
+      message: 错误信息
+      lastActivity: "最近一次代理活动：%{activity}"
+      stack: 调用栈
+      stages:
+        prepare-job: 准备翻译任务
+        load-checkpoint: 读取上次翻译进度
+        prepare-workspace: 准备翻译工作区
+        open-session: 打开翻译代理会话
+        submit-input: 提交翻译请求
+        await-model: 等待模型响应
+        collect-result: 收集翻译结果
+        cleanup: 清理失败的运行
     failureCode: 失败码：%{code}
     vision: 当前预设模型不支持图像，请选择支持视觉的模型。
     model: 当前预设模型不可用或其协议不受支持。请检查“模型”或更换预设。
