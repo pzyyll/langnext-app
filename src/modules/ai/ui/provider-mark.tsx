@@ -14,7 +14,8 @@ export function ProviderMark(props: ProviderMarkProps) {
       src={props.presentation.icon}
       accessibilityLabel={props.accessibilityLabel}
       accessibilityElementsHidden={!props.accessibilityLabel}
-      class={props.class ?? "size-4"}
+      // Provider assets may be non-square; the default `cover` fit would crop them in a square slot.
+      class={`object-contain ${props.class ?? "size-4"}`}
       // A monochrome mark is a template: the runtime theme token tint keeps it legible in both themes.
       style={
         props.presentation.markStyle === "brand" ? undefined : { tintColor: token("foreground") }
