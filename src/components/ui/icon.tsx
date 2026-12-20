@@ -43,6 +43,7 @@ import mdiCloseIcon from "../../../assets/icons/mdi--close.svg";
 import mdiCompareIcon from "../../../assets/icons/mdi--compare.svg";
 import mdiContentCopyIcon from "../../../assets/icons/mdi--content-copy.svg";
 import mdiContentPasteIcon from "../../../assets/icons/mdi--content-paste.svg";
+import mdiCreationIcon from "../../../assets/icons/mdi--creation.svg";
 import mdiCubeOutlineIcon from "../../../assets/icons/mdi--cube-outline.svg";
 import mdiDeleteOutlineIcon from "../../../assets/icons/mdi--delete-outline.svg";
 import mdiDotsHorizontalIcon from "../../../assets/icons/mdi--dots-horizontal.svg";
@@ -149,6 +150,7 @@ const ICONS = {
   "mdi:compare": mdiCompareIcon,
   "mdi:content-copy": mdiContentCopyIcon,
   "mdi:content-paste": mdiContentPasteIcon,
+  "mdi:creation": mdiCreationIcon,
   "mdi:cube-outline": mdiCubeOutlineIcon,
   "mdi:delete-outline": mdiDeleteOutlineIcon,
   "mdi:dots-horizontal": mdiDotsHorizontalIcon,

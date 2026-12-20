@@ -845,7 +845,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       <Icon
                         name={
                           route() === "ai"
-                            ? "mdi:flash-outline"
+                            ? "mdi:creation"
                             : route() === "local"
                               ? "mdi:file-document-outline"
                               : "mdi:file-upload-outline"
