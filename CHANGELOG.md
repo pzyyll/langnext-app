@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0](https://github.com/pzyyll/langnext-app/compare/v0.4.0...v0.5.0) (2026-12-20)
+
+### Features
+
+* **Document translation:** Use AI to translate PDF, DOCX, XLSX, PPTX, Markdown and TXT files. Follow progress, cancel a task or recover interrupted work.
+* **Local backups:** Export settings, Quick Translate history or both to a JSON file. Preview changes before you replace settings or merge history. If you include API keys or other credentials, the file stores them in plain text.
+* **Google Drive:** Sync settings across devices, turn on automatic sync and review conflicts before you apply changes.
+
+### Improvements
+
+* **Settings:** Find translation options under Translation and view details about Google's free language detector.
+* **Updates:** Open the GitHub release page from the update dialog.
+
+### Bug Fixes
+
+* **Document translation:** You can now save over an existing file after you confirm the replacement.
+
 ## [0.4.0](https://github.com/pzyyll/langnext-app/compare/v0.3.1...v0.4.0) (2026-12-15)
 
 
