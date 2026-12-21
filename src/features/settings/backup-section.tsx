@@ -5,6 +5,7 @@ import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
 import { AppDialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
+import { InlineNotice } from "../../components/ui/inline-notice";
 import { Switch } from "../../components/ui/switch";
 import { getIntegrationRegistry } from "../../framework/integrations";
 import { collectCredentials, type PortableCredential } from "../configuration/credentials";
@@ -496,9 +497,12 @@ export function BackupSection(props: { compact: boolean }) {
           </View>
 
           <If when={noticeText().length > 0}>
-            <Text testID="settings-backup-notice" class="text-sm text-muted-foreground">
-              {noticeText()}
-            </Text>
+            <InlineNotice
+              testID="settings-backup-notice"
+              tone="neutral"
+              message={noticeText()}
+              onDismiss={() => notice.set("")}
+            />
           </If>
           <If when={errorText(actionError()).length > 0}>
             <Text testID="settings-backup-error" role="alert" class="text-sm text-destructive">
@@ -527,7 +531,21 @@ export function BackupSection(props: { compact: boolean }) {
                   </Text>
                 </If>
               </View>
-              <If when={pendingJournal() !== null}>
+              <If
+                when={pendingJournal() !== null}
+                else={
+                  <Button
+                    testID="settings-backup-history-dismiss"
+                    variant="ghost"
+                    size="icon-xs"
+                    tooltip={t("common.dismiss")}
+                    accessibilityLabel={t("common.dismiss")}
+                    onPress={() => lastHistoryResult.set(null)}
+                  >
+                    <Icon name="mdi:close" tone="muted-foreground" class="size-3.5" />
+                  </Button>
+                }
+              >
                 <Button
                   testID="settings-backup-cancel-pending"
                   variant="ghost"

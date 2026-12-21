@@ -443,6 +443,7 @@ export function SyncSection(props: { compact: boolean }) {
   const revoke = signal(false);
   const acceptReview = signal(false);
   const chosenSide = signal("");
+  const dismissedResult = signal<SyncNowResult | null>(null);
   const autoSync = signal(false);
   const configured = OAuthCallbackNative.oauthClient() !== null;
   let uiController = new AbortController();
@@ -1870,8 +1871,8 @@ export function SyncSection(props: { compact: boolean }) {
               </View>
             </If>
 
-            <If when={resultText().length > 0}>
-              <View class="flex-row items-center gap-2 rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5">
+            <If when={resultText().length > 0 && result() !== dismissedResult()}>
+              <View class="flex-row items-center gap-2 rounded-xl border border-border bg-surface-subtle py-1.5 pr-1.5 pl-3.5">
                 <Icon
                   name={
                     result()?.status === "up_to_date" || result()?.status === "published"
@@ -1892,6 +1893,18 @@ export function SyncSection(props: { compact: boolean }) {
                 <Text testID="settings-sync-result" class="min-w-0 flex-1 text-xs text-foreground">
                   {resultText()}
                 </Text>
+                <If when={result()?.status !== "busy"}>
+                  <Button
+                    testID="settings-sync-result-dismiss"
+                    variant="ghost"
+                    size="icon-xs"
+                    tooltip={t("common.dismiss")}
+                    accessibilityLabel={t("common.dismiss")}
+                    onPress={() => dismissedResult.set(result())}
+                  >
+                    <Icon name="mdi:close" tone="muted-foreground" class="size-3.5" />
+                  </Button>
+                </If>
               </View>
             </If>
 

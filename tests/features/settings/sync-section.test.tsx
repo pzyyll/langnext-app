@@ -647,6 +647,10 @@ test("settings sync section: create first copy with keys enabled publishes witho
     );
     expect(reserveCalls).toBe(1);
     expect(app.shows("id:settings-sync-create-first")).toBe(false);
+    await app.press("id:settings-sync-result-dismiss");
+    expect(app.texts().join(" ")).not.toContain(
+      "Replaced the cloud copy with this computer's configuration.",
+    );
     expect(app.shows("id:settings-sync-credential-review")).toBe(false);
 
     // Key-only change triggers credential review; version-only remote bump invalidates approval without writing;
