@@ -226,7 +226,13 @@ function ChannelsList(props: {
                                 <View
                                   testID={`channel-row-${id()}`}
                                   pan={reorder.canDrag() ? { y: reorder.offset(id()) } : undefined}
-                                  onPanStart={() => reorder.start(id())}
+                                  onPanStart={(event) => reorder.start(id(), event.origin.y)}
+                                  onTouchMove={(event) => reorder.track(id(), event.pageY)}
+                                  onMouseMove={(event) => {
+                                    if (event.pressedButton !== null) {
+                                      reorder.track(id(), event.pagePosition.y);
+                                    }
+                                  }}
                                   onPanEnd={(event) => void reorder.end(id(), event)}
                                   onLayout={({ bounds }) =>
                                     reorder.setSlot(id(), bounds.origin.y, bounds.size.height)

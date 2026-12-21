@@ -13,12 +13,26 @@ interface RowSlot {
   height: number;
 }
 
+interface RowFlight {
+  to: number;
+  done: Promise<unknown>;
+}
+
+/**
+ * Extra points past a slot boundary before the other rows move the other way.
+ * Stops the boundary from flickering under the pointer.
+ */
+const REORDER_SWITCH_SLACK = 4;
+
 /** Native pan tracking and keyboard moves for a keyed vertical list. */
 export function createVerticalReorder(options: VerticalReorderOptions) {
   const dragging = signal<string | null>(null);
   const moving = signal(false);
   const offsets = new Map<string, AnimatedValue>();
   const slots = new Map<string, RowSlot>();
+  const flights = new Map<string, RowFlight>();
+  let gestureOriginY = 0;
+  let previewIndex = -1;
   const enabled = () => !options.disabled() && !moving() && options.order().length > 1;
 
   const offset = (id: string): AnimatedValue => {
@@ -30,12 +44,21 @@ export function createVerticalReorder(options: VerticalReorderOptions) {
     return value;
   };
 
-  const animate = (id: string, to: number): Promise<unknown> => {
+  const animate = (id: string, to: number, force = false): Promise<unknown> => {
+    const current = flights.get(id);
+    if (!force && current?.to === to) return current.done;
+    // A row the gesture never moved is already at 0. Timing it again holds the list.
+    if (!force && to === 0 && current === undefined) return Promise.resolve();
+    const value = offset(id);
+    let done: Promise<unknown>;
     if (reduceMotion()) {
-      offset(id).set(to);
-      return Promise.resolve();
+      value.set(to);
+      done = Promise.resolve();
+    } else {
+      done = value.timing(to, motion.reorderSettle);
     }
-    return offset(id).timing(to, motion.reorderSettle);
+    flights.set(id, { to, done });
+    return done;
   };
 
   const moved = (order: readonly string[], index: number, target: number) => {
@@ -45,7 +68,7 @@ export function createVerticalReorder(options: VerticalReorderOptions) {
     return next;
   };
 
-  const nearestSlot = (id: string, delta: number, order: readonly string[]) => {
+  const closestSlot = (id: string, delta: number, order: readonly string[]) => {
     const slot = slots.get(id);
     if (!slot) return -1;
     const center = slot.top + slot.height / 2 + delta;
@@ -61,6 +84,20 @@ export function createVerticalReorder(options: VerticalReorderOptions) {
       }
     });
     return target;
+  };
+
+  const nearestSlot = (id: string, delta: number, order: readonly string[], current: number) => {
+    const absolute = closestSlot(id, delta, order);
+    if (absolute < 0 || current < 0 || absolute === current) return absolute;
+    const slot = slots.get(id);
+    const currentSlot = slots.get(order[current] ?? "");
+    const nextSlot = slots.get(order[absolute] ?? "");
+    if (!slot || !currentSlot || !nextSlot) return absolute;
+    const center = slot.top + slot.height / 2 + delta;
+    const currentDistance = Math.abs(currentSlot.top + currentSlot.height / 2 - center);
+    const nextDistance = Math.abs(nextSlot.top + nextSlot.height / 2 - center);
+    if (nextDistance + REORDER_SWITCH_SLACK > currentDistance) return current;
+    return absolute;
   };
 
   const targetTops = (
@@ -83,6 +120,33 @@ export function createVerticalReorder(options: VerticalReorderOptions) {
     return tops;
   };
 
+  // The dragged row follows the pointer. The others slide into the order its center has reached.
+  const previewToward = (id: string, delta: number) => {
+    if (dragging() !== id || moving()) return;
+    const order = options.order();
+    const from = order.indexOf(id);
+    if (from < 0) return;
+    const target = nearestSlot(id, delta, order, previewIndex);
+    if (target < 0 || target === previewIndex) return;
+    previewIndex = target;
+    const next = target === from ? order : moved(order, from, target);
+    const tops = targetTops(order, next);
+    for (const row of order) {
+      if (row === id) continue;
+      const fromSlot = slots.get(row);
+      const targetTop = tops?.get(row);
+      if (!fromSlot || targetTop === undefined) continue;
+      void animate(row, targetTop - fromSlot.top);
+    }
+  };
+
+  const clearOffsets = (rows: readonly string[]) => {
+    for (const row of rows) {
+      offsets.get(row)?.set(0);
+      flights.delete(row);
+    }
+  };
+
   return {
     dragging,
     moving,
@@ -92,44 +156,55 @@ export function createVerticalReorder(options: VerticalReorderOptions) {
     forget: (id: string) => {
       slots.delete(id);
       offsets.delete(id);
+      flights.delete(id);
     },
-    start: (id: string) => {
+    start: (id: string, originY: number) => {
       if (!enabled() || dragging() !== null) return;
       options.beforeMove?.();
+      gestureOriginY = originY;
+      previewIndex = options.order().indexOf(id);
       dragging.set(id);
     },
+    /** `pageY` is the pointer in the surface, as a touch or mouse event reports it. */
+    track: (id: string, pageY: number) => {
+      previewToward(id, pageY - gestureOriginY);
+    },
     end: async (id: string, event: PanEvent) => {
+      const held = previewIndex;
+      previewIndex = -1;
       if (dragging() !== id) {
-        if (offsets.has(id)) await animate(id, 0);
+        if (offsets.has(id)) await animate(id, 0, true);
         return;
       }
       moving.set(true);
       try {
         const order = options.order();
         const from = order.indexOf(id);
-        const target = nearestSlot(id, event.value?.y ?? event.translation.y, order);
+        const delta = event.value?.y ?? event.translation.y;
+        const target = nearestSlot(id, delta, order, held >= 0 ? held : from);
         if (event.cancelled || from < 0 || target < 0 || from === target) {
-          await animate(id, 0);
+          await Promise.all(order.map((row) => animate(row, 0, row === id)));
           return;
         }
         const next = moved(order, from, target);
         const tops = targetTops(order, next);
         await Promise.all(
-          next.map((row, index) => {
+          next.map((row) => {
             const fromSlot = slots.get(row);
-            const targetTop = tops?.get(row) ?? slots.get(order[index]!)?.top;
+            const targetTop = tops?.get(row);
             if (!fromSlot || targetTop === undefined || fromSlot.top === targetTop) return;
-            return animate(row, targetTop - fromSlot.top);
+            return animate(row, targetTop - fromSlot.top, row === id);
           }),
         );
         if (await options.commit(id, target, next)) {
-          for (const row of next) offsets.get(row)?.set(0);
+          clearOffsets(next);
         } else {
-          await Promise.all(next.map((row) => animate(row, 0)));
+          await Promise.all(next.map((row) => animate(row, 0, true)));
         }
       } finally {
         dragging.set(null);
         moving.set(false);
+        previewIndex = -1;
       }
     },
     moveBy: async (id: string, delta: number): Promise<boolean> => {

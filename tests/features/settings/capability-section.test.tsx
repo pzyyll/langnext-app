@@ -86,6 +86,22 @@ test("capability section: drag reorder persists the order", async () => {
   expect(storedRecord(app).order).toEqual(["beta", "alpha"]);
 });
 
+test("capability section: holding a drag past the next row saves the order only on release", async () => {
+  const app = await open(APP_ENTRY, { ...viewport, storage: seedTwoChannels() });
+  await app.waitFor("id:settings-test-row-beta");
+  const alpha = app.layout("id:settings-test-row-alpha")!;
+  const beta = app.layout("id:settings-test-row-beta")!;
+
+  // The rows move aside while the pointer is down. Layout ignores that
+  // translation, so the saved order is what this test can check.
+  await app.dragAndHold("id:settings-test-row-beta", { x: 0, y: alpha.y - beta.y });
+  expect(storedRecord(app).order).toEqual(["alpha", "beta"]);
+
+  await app.drop();
+  await app.waitUntil(() => storedRecord(app).order[0] === "beta");
+  expect(storedRecord(app).order).toEqual(["beta", "alpha"]);
+});
+
 test("capability section: keyboard reorder persists the order", async () => {
   // A Linux host delivers raw keys to the focused view, as a desktop does.
   const app = await open(APP_ENTRY, {

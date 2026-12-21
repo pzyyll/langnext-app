@@ -851,7 +851,12 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
                       <View
                         testID={`settings-dictionary-local-source-${item().index}`}
                         pan={reorder.canDrag() ? { y: reorder.offset(path) } : undefined}
-                        onPanStart={() => reorder.start(path)}
+                        onPanStart={(event) => reorder.start(path, event.origin.y)}
+                        onTouchMove={(event) => reorder.track(path, event.pageY)}
+                        onMouseMove={(event) => {
+                          if (event.pressedButton !== null)
+                            reorder.track(path, event.pagePosition.y);
+                        }}
                         onPanEnd={(event) => void reorder.end(path, event)}
                         onLayout={({ bounds }) =>
                           reorder.setSlot(path, bounds.origin.y, bounds.size.height)

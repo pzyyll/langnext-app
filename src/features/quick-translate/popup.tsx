@@ -25,6 +25,7 @@ import { SentenceAlignmentNative, type SentenceAlignmentPair } from "langnext-na
 import type { TextViewDocument } from "nsh/base";
 import { t } from "nsh/i18n";
 import { motion } from "../../components/motion";
+import { createVerticalReorder } from "../../components/vertical-reorder";
 import { Button, KeyboardButton } from "../../components/ui/button";
 import { LARGEST_FONT_STEP } from "../../components/ui/font-step";
 import { Icon } from "../../components/ui/icon";
@@ -312,16 +313,14 @@ function PresetLeadingMark(props: { preset: TranslationPreset | null; testID?: s
   );
 }
 
-/** Time a reordered card takes to settle into its new slot. */
-const CARD_REORDER_SETTLE_MS = 180;
-
 interface CardReorderControls {
   canReorder: Accessor<boolean>;
   /** Whether this card accepts a drag now: the list can reorder and nothing is settling. */
   canDrag: Accessor<boolean>;
   dragging: Accessor<boolean>;
   offset: AnimatedValue;
-  onStart: () => void;
+  onStart: (event: PanEvent) => void;
+  onTrack: (pageY: number) => void;
   onEnd: (event: PanEvent) => void;
   onMoveBy: (delta: number, refocus: boolean) => void;
   onGripRef: (node: ViewRef) => void;
@@ -608,7 +607,11 @@ function PresetCardRow(props: PresetCardRowProps) {
       <View
         testID={`quick-translate-card-header-${props.card().id}`}
         pan={props.reorder.canDrag() ? { y: props.reorder.offset } : undefined}
-        onPanStart={() => props.reorder.onStart()}
+        onPanStart={(event) => props.reorder.onStart(event)}
+        onTouchMove={(event) => props.reorder.onTrack(event.pageY)}
+        onMouseMove={(event) => {
+          if (event.pressedButton !== null) props.reorder.onTrack(event.pagePosition.y);
+        }}
         onPanEnd={(event) => props.reorder.onEnd(event)}
         onPress={() => props.onToggleCollapse(props.card().id)}
         class={`flex-row items-center justify-between gap-2 px-4 ${hasBody() ? "pt-3.5 pb-1.5" : "py-2.5"}`}
@@ -1950,102 +1953,22 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   const resultSpeechError = speech.resultError;
   const backTranslationSpeechError = speech.backTranslationError;
 
-  const draggingCardId = signal<string | null>(null);
-  const settlingCards = signal(false);
-  const cardOffsets = new Map<string, AnimatedValue>();
-  const cardSlots = new Map<string, { top: number; height: number }>();
   const cardGripNodes = new Map<string, ViewRef>();
   const cardOrder = () => props.session.cards().map((card) => card.id);
   const canReorderCards = () => props.session.cards().length > 1;
-
-  const cardOffset = (cardId: string): AnimatedValue => {
-    const existing = cardOffsets.get(cardId);
-    if (existing !== undefined) return existing;
-    const created = createAnimatedValue(0);
-    cardOffsets.set(cardId, created);
-    return created;
-  };
-
-  const animateCardOffset = (cardId: string, to: number): Promise<unknown> => {
-    if (reduceMotion()) {
-      cardOffset(cardId).set(to);
-      return Promise.resolve();
-    }
-    return cardOffset(cardId).timing(to, { duration: CARD_REORDER_SETTLE_MS, easing: "easeOut" });
-  };
-
-  const resetCardOffsets = () => {
-    for (const offset of cardOffsets.values()) offset.set(0);
-  };
-
-  const handleCardDragStart = (cardId: string) => {
-    if (!canReorderCards() || settlingCards() || draggingCardId() !== null) return;
-    draggingCardId.set(cardId);
-  };
-
-  const nearestCardSlot = (cardId: string, offsetY: number): number | null => {
-    const slot = cardSlots.get(cardId);
-    if (slot === undefined) return null;
-    const center = slot.top + slot.height / 2 + offsetY;
-    let target: number | null = null;
-    let nearest = Number.POSITIVE_INFINITY;
-    cardOrder().forEach((other, position) => {
-      const otherSlot = cardSlots.get(other);
-      if (otherSlot === undefined) return;
-      const distance = Math.abs(otherSlot.top + otherSlot.height / 2 - center);
-      if (distance < nearest) {
-        nearest = distance;
-        target = position;
-      }
-    });
-    return target;
-  };
-
-  const settleCardsIntoSlots = async (cardId: string, target: number) => {
-    const list = cardOrder();
-    const nextOrder = [...list];
-    nextOrder.splice(list.indexOf(cardId), 1);
-    nextOrder.splice(target, 0, cardId);
-    const moves: Promise<unknown>[] = [];
-    nextOrder.forEach((row, position) => {
-      const from = cardSlots.get(row);
-      const to = cardSlots.get(list[position]!);
-      if (from === undefined || to === undefined || from.top === to.top) return;
-      moves.push(animateCardOffset(row, to.top - from.top));
-    });
-    await Promise.all(moves);
-  };
-
-  const handleCardDragEnd = async (cardId: string, event: PanEvent) => {
-    if (draggingCardId() !== cardId) {
-      await animateCardOffset(cardId, 0);
-      return;
-    }
-    settlingCards.set(true);
-    try {
-      const index = cardOrder().indexOf(cardId);
-      const target = nearestCardSlot(cardId, event.value?.y ?? event.translation.y);
-      if (event.cancelled || index === -1 || target === null || target === index) {
-        await animateCardOffset(cardId, 0);
-        return;
-      }
-      await settleCardsIntoSlots(cardId, target);
+  const cardReorder = createVerticalReorder({
+    order: cardOrder,
+    disabled: () => false,
+    commit: async (cardId, target) => {
       props.session.handleMoveCard(cardId, target);
-      resetCardOffsets();
-    } finally {
-      draggingCardId.set(null);
-      settlingCards.set(false);
-    }
-  };
+      return true;
+    },
+  });
 
   const moveCardBy = (cardId: string, delta: number, refocus: boolean) => {
-    if (!canReorderCards() || settlingCards() || draggingCardId() !== null) return;
-    const list = cardOrder();
-    const index = list.indexOf(cardId);
-    const target = index + delta;
-    if (index === -1 || target < 0 || target >= list.length) return;
-    props.session.handleMoveCard(cardId, target);
-    if (refocus) queueMicrotask(() => cardGripNodes.get(cardId)?.focus());
+    void cardReorder.moveBy(cardId, delta).then((moved) => {
+      if (moved && refocus) queueMicrotask(() => cardGripNodes.get(cardId)?.focus());
+    });
   };
 
   const ocrMessage = () => (props.ocrState ? props.ocrState().message : null);
@@ -2490,29 +2413,31 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
           <Each of={props.session.cards()} key={(card) => card.id}>
             {(card) => {
               const cardId = () => card().id;
+              cleanup(() => {
+                cardReorder.forget(cardId());
+                cardGripNodes.delete(cardId());
+              });
               return (
                 <View
                   onLayout={({ bounds }) => {
-                    cardSlots.set(cardId(), {
-                      top: bounds.origin.y,
-                      height: bounds.size.height,
-                    });
+                    cardReorder.setSlot(cardId(), bounds.origin.y, bounds.size.height);
                   }}
-                  style={{ translate: [0, cardOffset(cardId())] }}
+                  style={{ translate: [0, cardReorder.offset(cardId())] }}
                   class="border-b border-border/70 bg-surface-subtle"
                   classList={{
-                    "z-10 cursor-grabbing bg-card! shadow-md": draggingCardId() === cardId(),
+                    "z-10 cursor-grabbing bg-card! shadow-md": cardReorder.dragging() === cardId(),
                   }}
                 >
                   <PresetCardRow
                     card={card}
                     reorder={{
                       canReorder: canReorderCards,
-                      canDrag: () => canReorderCards() && !settlingCards(),
-                      dragging: () => draggingCardId() === cardId(),
-                      offset: cardOffset(cardId()),
-                      onStart: () => handleCardDragStart(cardId()),
-                      onEnd: (event) => void handleCardDragEnd(cardId(), event),
+                      canDrag: cardReorder.canDrag,
+                      dragging: () => cardReorder.dragging() === cardId(),
+                      offset: cardReorder.offset(cardId()),
+                      onStart: (event) => cardReorder.start(cardId(), event.origin.y),
+                      onTrack: (pageY) => cardReorder.track(cardId(), pageY),
+                      onEnd: (event) => void cardReorder.end(cardId(), event),
                       onMoveBy: (delta, refocus) => moveCardBy(cardId(), delta, refocus),
                       onGripRef: (node) => cardGripNodes.set(cardId(), node),
                     }}

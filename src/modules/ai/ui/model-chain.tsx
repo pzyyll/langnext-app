@@ -496,7 +496,11 @@ export function ModelChainFields(props: ModelChainFieldsProps) {
                   <View
                     testID={`${props.testID}-model-header-${row()}`}
                     pan={reorder.canDrag() ? { y: reorder.offset(key) } : undefined}
-                    onPanStart={() => reorder.start(key)}
+                    onPanStart={(event) => reorder.start(key, event.origin.y)}
+                    onTouchMove={(event) => reorder.track(key, event.pageY)}
+                    onMouseMove={(event) => {
+                      if (event.pressedButton !== null) reorder.track(key, event.pagePosition.y);
+                    }}
                     onPanEnd={(event) => void reorder.end(key, event)}
                     class={`group flex-row items-center gap-1 pl-1.5 pr-2 ${
                       isExpanded() || hasNotice() ? "rounded-t-xl" : "rounded-xl"
