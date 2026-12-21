@@ -2,39 +2,40 @@
 
 **Goal:** Add a Dictionary API dictionary channel that looks up English words on Open Dictionary, uses v2 by default, and lets the user switch to v3 in settings.
 
-**Inputs:** Request to add a Dictionary API channel, default to Open Dictionary v2, switch to v3 with a dropdown, and show the entry in quick translate. Prototypes: `docs/drafts/prototypes/dictionary-api-settings.html` and `docs/drafts/prototypes/dictionary-api-entry.html`.
+**Inputs:** Request to add a Dictionary API channel, default to Open Dictionary v2, switch to v3 with a dropdown, and show the entry in quick translate. The v3 result must keep every field the v3 entry and translations routes return. Prototypes: `docs/drafts/prototypes/dictionary-api-settings.html` and `docs/drafts/prototypes/dictionary-api-entry.html`.
 
 **Assumptions:**
 
 - The channel id is `dictionary-api`. The host is fixed at `https://api.opendictionary.dev`. There is no API key and no custom URL field.
 - The saved config is `{ api: "v2" | "v3" }`. The default is `v2`. The control saves immediately (`settingsSave: "automatic"`).
 - Definitions stay in English. This channel does not translate glosses into `explanationLanguage`, and it does not send the context sentence.
-- v3 calls `GET /api/v3/entries/en/{word}` only. It does not call `/api/v3/translations`.
-- The quick-translate card keeps the current `DictionaryEntry` layout. v3 adds only etymology, accent labels on phonetics, inflected forms, and antonyms. Rhymes, homophones, Wikipedia links, sense tags, quotations, and audio-file playback stay out.
-- A successful entry always shows the attribution `Wiktionary · CC BY-SA 4.0`.
-- Several v3 etymology groups become one entry. The mapper keeps the first etymology and fills senses, forms, and relations up to the caps below.
+- v2 maps onto the existing `DictionaryEntry` card. That route's fields are word, phonetics (text, audio, source, license), meanings, definitions, examples, synonyms, antonyms, origin, license, and source URLs.
+- v3 keeps the full documents from `GET /api/v3/entries/en/{word}` and `GET /api/v3/translations/en/{word}`. The drawer renders that document. It does not merge etymologies, drop relation kinds, or cap lists.
+- An empty array or an omitted optional field is not shown. That is absence, not a limit.
 - A term that contains Han, Hiragana, Katakana, or Hangul, or a `sourceLanguage` other than `en`, `en-US`, or `en-GB`, fails as `unsupported` before any request. `auto` and a missing source language still request.
 - The request path uses a lower-case term and a straight apostrophe. `don’t` is requested as `don't`.
-- Caps: 4 phonetics, 6 senses, 6 forms, 8 synonyms, 8 antonyms, and 400 characters of etymology.
+- The Anki note stays a short projection: term, phonetics, senses, and the dictionary license line. It does not copy every derived word or translation.
 
-**Architecture:** The channel is another `dictionary` capability next to `ai` and `local`. Settings store only the API version. `execute` sends one GET through `createHttpFetch({ scope: "dictionary/dictionary-api" })`, maps the JSON into `DictionaryEntry`, and throws `DictionaryChannelError` on failure. Quick translate already renders that entry. The lookup cache key already includes the channel config, so v2 and v3 do not share a cached entry. `lookup.ts` does not change.
+**Architecture:** The channel is another `dictionary` capability next to `ai` and `local`. Settings store only the API version. v2 `execute` sends one GET and returns a `DictionaryEntry`. v3 `execute` sends the entry and translations requests, stores the parsed documents on `DictionaryEntry.apiDocument`, and also fills the summary fields the toolbar and Anki note already read. The drawer renders `DictionaryApiEntryView` when `apiDocument` is present, and the existing `DictionaryEntryView` otherwise. The lookup cache key already includes the channel config, so v2 and v3 do not share a cached entry. `lookup.ts` does not change.
 
-**Tech Stack:** Existing NSH channel collection, `Select`, `FormField`, `DictionaryEntryView`, `createHttpFetch`, `locales/en.yml`, `locales/zh-CN.yml`.
+**Tech Stack:** Existing NSH channel collection, `Select`, `FormField`, `DictionaryEntryView`, `List`, `createDictionaryAudio`, `createHttpFetch`, `locales/en.yml`, `locales/zh-CN.yml`.
 
 ---
 
 ## File Map
 
-- Create: `src/integrations/dictionary/channels/dictionary-api.tsx` — config, request, mapping, settings, and the channel definition.
+- Create: `src/integrations/dictionary/channels/dictionary-api.tsx` — config, requests, mapping, settings, and the channel definition.
+- Create: `src/integrations/dictionary/api-document.ts` — the v3 document types and parser.
+- Create: `src/features/quick-translate/dictionary-api-entry.tsx` — the full v3 entry view.
 - Create: `tests/integrations/dictionary/dictionary-api.test.ts` — config, request, and mapping tests.
 - Create: `tests/integrations/dictionary/__tests__/dictionary-api-settings-app.tsx` — settings harness.
 - Create: `tests/integrations/dictionary/dictionary-api-settings.test.tsx` — settings interaction test.
-- Create: `tests/features/quick-translate/__tests__/dictionary-entry-app.tsx` — entry harness.
-- Create: `tests/features/quick-translate/dictionary-entry.test.tsx` — entry rendering test.
+- Create: `tests/features/quick-translate/__tests__/dictionary-api-entry-app.tsx` — full-entry harness.
+- Create: `tests/features/quick-translate/dictionary-api-entry.test.tsx` — full-entry rendering test.
 - Modify: `src/integrations/dictionary/index.ts` — export and register the channel.
-- Modify: `src/integrations/dictionary/types.ts` — optional `etymology`, `antonyms`, and `attribution` on `DictionaryEntry`.
-- Modify: `src/features/quick-translate/dictionary-entry.tsx` — render those three fields when present.
-- Modify: `src/features/dictionary/anki-format.ts` — append `attribution` when present.
+- Modify: `src/integrations/dictionary/types.ts` — optional `apiDocument` on `DictionaryEntry`.
+- Modify: `src/features/quick-translate/dictionary-drawer.tsx` — render the full view when `apiDocument` is present.
+- Modify: `src/features/dictionary/anki-format.ts` — append the dictionary license line when present.
 - Modify: `locales/en.yml` — new keys.
 - Modify: `locales/zh-CN.yml` — the same keys.
 
@@ -43,8 +44,8 @@
 - **Seam:** `dictionaryApiChannel.config`, `describe`, and `failureKey` — the saved API version and the failure copy.
 - **Seam:** `dictionaryApiChannel.execute` — the HTTP lookup and the `DictionaryLookupResult` it returns.
 - **Seam:** `dictionaryApiChannel.Settings` — the API dropdown and the draft it writes.
-- **Seam:** `DictionaryEntryView` — etymology, antonyms, and attribution appear only when the entry has them.
-- **Seam:** `formatDictionaryAnkiNote` — an entry with `attribution` includes that line; an entry without it does not gain one.
+- **Seam:** `DictionaryApiEntryView` — every present v3 field is visible, and an empty section is absent.
+- **Seam:** `formatDictionaryAnkiNote` — the short note includes the license line and does not include the translations list.
 
 ## Tasks
 
@@ -108,7 +109,7 @@
   - The request is `GET https://api.opendictionary.dev/api/v2/entries/en/hello`.
   - The `User-Agent` header is `Langnext Dictionary API`.
   - The URL does not contain the context sentence when the input has one.
-  - A 200 body shaped like the Open Dictionary v2 `hello` example returns `kind: "entry"` with term `hello`, at least one phonetic, an interjection sense whose gloss is the greeting definition, synonym `hi`, and `attribution` `Wiktionary · CC BY-SA 4.0`.
+  - A 200 body shaped like the Open Dictionary v2 `hello` example returns `kind: "entry"` with term `hello`, at least one phonetic, an interjection sense whose gloss is the greeting definition, synonym `hi`, and license name `CC BY-SA 4.0`.
   - A 404 whose `text()` rejects still returns `{ kind: "not_found", term: "hello" }`.
   - Status 429 throws `DictionaryChannelError` `rate_limit`.
   - Status 500 throws `network`.
@@ -118,10 +119,11 @@
 - [ ] **Green:** Implement the v2 request and mapper.
   - Call `createHttpFetch({ scope: "dictionary/dictionary-api" })`. Do not call `fetch` directly.
   - Read the body only when `response.ok` is true.
-  - Use the first array object. Map `phonetics[].text` to `ipa` and leave `label` empty. Map each `meanings[]` item to one sense: `partOfSpeech`, glosses from `definitions[].definition`, and `example` from the first definition that has one. Collect meaning and definition synonyms and antonyms. Map `origin` to `etymology` when it is non-empty.
-  - Apply the caps in Assumptions. Cut etymology on a character boundary and append `…`.
+  - Use the first array object. Map every `phonetics[].text` to `ipa`. Map every `meanings[]` definition to a sense gloss. Keep the first example on that sense. Collect every synonym and antonym from the meaning and its definitions.
+  - Map `origin` to `etymology` when it is non-empty. Keep `license` and `sourceUrls` on the entry.
   - Return `not_found` when the mapped entry has no senses.
   - Honor `input.timeoutMs` with `AbortSignal.timeout`. If that signal aborts and the caller signal did not, throw `timeout`.
+  - Do not cap the v2 arrays. v2 responses are small.
 
 **Validation:**
 
@@ -130,14 +132,15 @@
 - Run (green): `mise run test -- tests/integrations/dictionary/dictionary-api.test.ts`
 - Expected: Task 1 and Task 2 tests pass.
 
-### Task 3: Look up a word with v3 and reject non-English input
+### Task 3: Keep the full v3 document
 
 **Seam:** `dictionaryApiChannel.execute`
 
-**Outcome:** v3 returns the richer entry. A non-English term or source language never leaves the machine.
+**Outcome:** v3 returns every etymology, pronunciation, audio record, rhyme, homophone, hyphenation, Wikipedia title, part of speech, form, sense, example, quotation, relation, and translation the two routes return. A non-English term or source language never leaves the machine.
 
 **Files:**
 
+- Create: `src/integrations/dictionary/api-document.ts`
 - Modify: `src/integrations/dictionary/types.ts`
 - Modify: `src/integrations/dictionary/channels/dictionary-api.tsx`
 - Test: `tests/integrations/dictionary/dictionary-api.test.ts`
@@ -145,25 +148,31 @@
 **Steps:**
 
 - [ ] **Red:** Add failing tests:
-  - Config `{ api: "v3" }` requests `GET https://api.opendictionary.dev/api/v3/entries/en/hello` and no URL contains `/translations/`.
-  - The v3 `hello` fixture returns etymology text that starts `First attested in 1826`, phonetic label `US` for `/hɛˈloʊ/`, form label containing `UK` and value `hullo`, synonym `ciao`, and antonym `goodbye`.
-  - Input term `don’t` requests `/api/v2/entries/en/don't`.
+  - Config `{ api: "v3" }` requests both `GET /api/v3/entries/en/hello` and `GET /api/v3/translations/en/hello`.
+  - A fixture with two `entries`, two pronunciations (`ipa` and `enpr`), one audio object, rhymes, homophones, hyphenation, Wikipedia titles, two parts of speech, forms with tags, a sense with tags, topics, qualifier, one `example`, one `quotation` with `reference` and `translation`, `parentDefinitions`, `formOf`, and relations `synonyms`, `antonyms`, `hypernyms`, `hyponyms`, `meronyms`, `holonyms`, `troponyms`, `coordinateTerms`, `related`, and `derived` is copied onto `entry.apiDocument` without losing a word.
+  - The translations fixture, including `roman`, `tags`, and `note`, is copied in full. A list of 30 translations stays 30.
+  - The summary `DictionaryEntry` still has the term, the first IPA pronunciations, the sense glosses, and the license name, so the toolbar and Anki note have data.
+  - Entries HTTP 200 and translations HTTP 404 still return the entry. `apiDocument.translations` is empty.
+  - Entries HTTP 404 returns `not_found` and does not require the translations body.
+  - Input term `don’t` requests `/api/v3/entries/en/don't` when the binding is v3.
   - Term `你好` with `sourceLanguage: "auto"` throws `unsupported` and does not call `fetchImpl`.
   - Term `hello` with `sourceLanguage: "zh-CN"` throws `unsupported` and does not call `fetchImpl`.
-  - Term `hello` with `sourceLanguage: "en-GB"` still requests v2.
-  - A v3 payload with eight senses returns six senses.
-- [ ] **Green:** Add optional `etymology?: string`, `antonyms?: string[]`, and `attribution?: string` to `DictionaryEntry`. Implement the v3 mapper and the rejection rules in Assumptions.
-  - Read `entries[].pronunciations[]`. Prefer `ipa`. Use the first accent as `label`.
-  - Read `entries[].partsOfSpeech[]`. One sense per sense object. Use `examples` whose `type` is `example`; ignore `quotation`.
-  - Read `forms[].form` and join `forms[].tags` into the form label.
-  - Read `relations.synonyms` and `relations.antonyms` as word strings.
-  - Use the first non-empty `etymology`.
-  - Replace U+2019 and U+2018 with `'` and lower-case the path term after `normalizeLookupTerm` has already run. This channel still normalizes so a direct `execute` call is safe.
+  - Term `hello` with `sourceLanguage: "en-GB"` still requests the selected route.
+- [ ] **Green:** Add `DictionaryApiDocument` in `api-document.ts` and `apiDocument?: DictionaryApiDocument` on `DictionaryEntry`. Parse only the documented fields:
+  - Entry: `word`, `etymologyNumber`, `etymology`, `pronunciations` (`ipa`, `enpr`, `accents`, `tags`, `note`), `audio` (`file`, `mp3Url`, `oggUrl`, `accents`, `tags`, `sourceUrl`, `license`, `author`), `rhymes`, `homophones`, `hyphenation`, `wikipedia`.
+  - Part of speech: `partOfSpeech`, `headword`, `forms` (`form`, `tags`), `relations`, `senses`.
+  - Sense: `definition`, `parentDefinitions`, `tags`, `topics`, `qualifier`, `examples` (`text`, `type`, `reference`, `translation`), `relations`, `formOf` (`word`, `sense`), `altOf` (`word`, `sense`).
+  - Relation item: `word`, `tags`, `sense`. Kinds: `synonyms`, `antonyms`, `hypernyms`, `hyponyms`, `meronyms`, `holonyms`, `troponyms`, `coordinateTerms`, `related`, `derived`.
+  - Translation: `word`, `partOfSpeech`, `language`, `languageCode`, `translation`, `sense`, `roman`, `tags`, `note`.
+  - Document: `license`, `sourceUrls`.
+  - Keep every etymology group, in order. Do not cap strings or arrays.
+  - Replace U+2019 and U+2018 with `'` and lower-case the path term. This channel still normalizes so a direct `execute` call is safe.
+  - Request entries and translations together. Abort both from `input.signal` and `input.timeoutMs`.
 
 **Validation:**
 
 - Run (red): `mise run test -- tests/integrations/dictionary/dictionary-api.test.ts`
-- Expected: the v3 and rejection tests fail.
+- Expected: the v3 tests fail because the document is missing.
 - Run (green): `mise run test -- tests/integrations/dictionary/dictionary-api.test.ts`
 - Expected: all tests in that file pass.
 
@@ -203,50 +212,56 @@
 - Run (green): `mise run test -- tests/integrations/dictionary/dictionary-api-settings.test.tsx`
 - Expected: the test passes.
 
-### Task 5: Show the extra entry fields
+### Task 5: Show the full v3 entry in quick translate
 
-**Seam:** `DictionaryEntryView` and `formatDictionaryAnkiNote`
+**Seam:** `DictionaryApiEntryView` and `formatDictionaryAnkiNote`
 
-**Outcome:** Quick translate shows etymology, antonyms, and attribution when the entry has them, and keeps today's layout when it does not. An Anki note includes the attribution line only when the entry has one.
+**Outcome:** When the entry has `apiDocument`, the drawer shows the full document and does not use the summary card. v2 and the other channels keep `DictionaryEntryView`. The Anki note stays short and includes the license line.
 
 **Files:**
 
-- Modify: `src/features/quick-translate/dictionary-entry.tsx`
+- Create: `src/features/quick-translate/dictionary-api-entry.tsx`
+- Modify: `src/features/quick-translate/dictionary-drawer.tsx`
 - Modify: `src/features/dictionary/anki-format.ts`
 - Modify: `locales/en.yml`
 - Modify: `locales/zh-CN.yml`
-- Create: `tests/features/quick-translate/__tests__/dictionary-entry-app.tsx`
-- Test: `tests/features/quick-translate/dictionary-entry.test.tsx`
+- Create: `tests/features/quick-translate/__tests__/dictionary-api-entry-app.tsx`
+- Test: `tests/features/quick-translate/dictionary-api-entry.test.tsx`
 - Test: `tests/integrations/dictionary/dictionary-api.test.ts`
 
 **Steps:**
 
-- [ ] **Red:** Add a harness with two `DictionaryEntryView` instances. One entry has etymology, one antonym, and attribution. The other has only term, one phonetic, and one sense. The test expects `dictionary-rich-etymology`, `dictionary-rich-antonyms`, and `dictionary-rich-attribution` on the first, and expects those three ids to be absent on `dictionary-plain`. Add a `formatDictionaryAnkiNote` assertion in `dictionary-api.test.ts`: the translated text ends with `Wiktionary · CC BY-SA 4.0` when `attribution` is set, and a fixture without that field does not contain `Wiktionary`.
-- [ ] **Green:** Render the blocks with the existing type scale. Do not add a card around them.
-  - Etymology: testID `${testIdPrefix}-etymology`, label `dictionary.etymology`, then the text, placed after phonetics and before the context block. `text-xs text-muted-foreground`.
-  - Antonyms: testID `${testIdPrefix}-antonyms`, the same chip row as synonyms, label `dictionary.antonyms`. A pressable chip calls `onLookupSynonym` with that word. A non-pressable chip is text.
-  - Attribution: testID `${testIdPrefix}-attribution`, after synonyms, `text-xs text-muted-foreground`. The text is the entry value, not a second translation.
-  - Locale: `dictionary.etymology` = `Etymology` / `词源`; `dictionary.antonyms` = `Antonyms` / `反义词`.
-  - In `formatDictionaryAnkiNote`, push `entry.attribution` as the last translated line when it is non-empty.
-- [ ] Do not render a play button for Wikimedia audio. The drawer speaker stays the existing TTS control.
+- [ ] **Red:** Add a harness that renders `DictionaryApiEntryView` with a document that has two etymologies and one of every documented field, plus a second view whose optional sections are empty. The test expects the populated view to show both etymology numbers, both pronunciation spellings, the audio author and license, rhyme, homophone, hyphenation, Wikipedia title, headword, form and its tags, sense tags, topics, qualifier, parent definition, example, quotation reference, every relation kind, and every translation, including roman text. The empty view does not show those section labels. Pressing the audio control calls `onPlayAudio` with the `mp3Url`. Pressing a relation word calls `onLookup`. Add a `formatDictionaryAnkiNote` assertion: the note ends with the license name and does not contain a translation from `apiDocument`.
+- [ ] **Green:** Render one stacked section per etymology, in API order. Inside it, use the existing drawer type scale. Do not put the document in a new card.
+  - Pronunciations list every `ipa` and `enpr` with accents and tags. The drawer header speaker stays the TTS control.
+  - Each audio object is a play button labeled with its accent. The row also shows author and license name. `onPlayAudio` receives the clip. The drawer fetches `mp3Url` through `createHttpFetch` and plays the bytes with `createDictionaryAudio`. A failure uses `dictionary.fullEntry.audioFailed`.
+  - Show rhymes, homophones, hyphenation, and Wikipedia titles when their arrays are non-empty.
+  - For each part of speech, show `headword`, then every form as label (tags) plus value. Show every sense: qualifier, tags, topics, definition, parent definitions, then each example. A `quotation` shows its reference under the text. Show `formOf` and `altOf` as lookup words.
+  - Relation groups use one label per kind and one lookup chip per word. A long group is a `List`, not a slice. The chip press calls the existing drawer drill-down.
+  - Translations are one `List` grouped by `language`. Each row shows the translation, `roman` when present, part of speech, sense, tags, and note. Do not limit the language count.
+  - The license name and each `sourceUrls` value close the document. Source URLs open with `openUrl`.
+  - Section labels: `dictionary.etymology`, `dictionary.api.pronunciation`, `dictionary.api.audio`, `dictionary.api.rhymes`, `dictionary.api.homophones`, `dictionary.api.hyphenation`, `dictionary.api.wikipedia`, `dictionary.forms`, `dictionary.api.quotation`, `dictionary.api.translations`, and one key per relation kind under `dictionary.api.relation.*`. English labels stay the usual dictionary words (`Etymology`, `Rhymes`, `Translations`). Chinese uses `词源`, `发音`, `录音`, `押韵`, `同音词`, `分节`, `维基百科`, `引文`, `译文`, and the usual relation names (`近义词`, `反义词`, `上位词`, `下位词`, `部分词`, `整体词`, `方式词`, `并列词`, `相关词`, `派生词`).
+- [ ] In `dictionary-drawer.tsx`, when the visible entry has `apiDocument`, render `DictionaryApiEntryView` instead of `DictionaryEntryView`. Leave the header, back, promote, and close controls unchanged.
 
 **Motion inventory:**
 
 | Change | Motion | Reduced motion |
 |---|---|---|
-| Entry content arrives | Existing drawer body. No new entrance. | Instant |
-| Synonym or antonym chip hover and press | Existing `Button` `secondary` `xs` | Instant, no scale |
-| Phonetic, gloss, etymology, attribution text | No motion. The text is static content. | None |
-| Loading, not found, and error | Existing drawer skeleton, copy, and Retry button. This task does not change them. | Existing |
+| Document arrives | Existing drawer body. No new entrance. | Instant |
+| Audio play and stop | Existing speaker glyph swap, `motion` base 150ms | Instant swap |
+| Relation chip and translation row hover or press | Existing `Button` `secondary` `xs` | Instant, no scale |
+| Long relation or translation list | `List` scroll. No row entrance. | None |
+| Section text | No motion. | None |
+| Loading, not found, and error | Existing drawer skeleton, copy, and Retry button. | Existing |
 
 **Validation:**
 
-- Run (red): `mise run test -- tests/features/quick-translate/dictionary-entry.test.tsx`
-- Expected: the test fails because the new testIDs are absent.
-- Run (green): `mise run test -- tests/features/quick-translate/dictionary-entry.test.tsx`
+- Run (red): `mise run test -- tests/features/quick-translate/dictionary-api-entry.test.tsx`
+- Expected: the test fails because the full sections are absent.
+- Run (green): `mise run test -- tests/features/quick-translate/dictionary-api-entry.test.tsx`
 - Expected: the test passes.
 - Run (green): `mise run test -- tests/integrations/dictionary/dictionary-api.test.ts`
-- Expected: the Anki attribution assertion passes.
+- Expected: the Anki assertion passes.
 
 ## Final Validation
 
@@ -254,24 +269,27 @@
 - Expected: oxlint reports no new errors.
 - Run: `mise run check`
 - Expected: NSH type check passes.
-- Run: `mise run test -- tests/integrations/dictionary/dictionary-api.test.ts tests/integrations/dictionary/dictionary-api-settings.test.tsx tests/features/quick-translate/dictionary-entry.test.tsx`
+- Run: `mise run test -- tests/integrations/dictionary/dictionary-api.test.ts tests/integrations/dictionary/dictionary-api-settings.test.tsx tests/features/quick-translate/dictionary-api-entry.test.tsx`
 - Expected: all three test files pass.
 - Visual check of the two prototypes against the running settings detail and quick-translate drawer is still required after implementation. These tests do not verify light and dark layout.
 
 ## Failure Behavior
 
 - Non-English term or source language — `DictionaryChannelError("unsupported")`, no request. The drawer shows `dictionary.error.englishOnly`. The lookup chain continues to the next enabled dictionary.
-- Unknown word, HTTP 404 — `{ kind: "not_found" }`. The body is not parsed. The drawer shows `dictionary.notFound`.
+- Unknown word, entries HTTP 404 — `{ kind: "not_found" }`. The body is not parsed. The drawer shows `dictionary.notFound`.
+- Entries HTTP 200 and translations HTTP 404 — the entry document is shown and the translations section is absent.
 - HTTP 429 — `rate_limit`. The chain continues.
-- Timeout, HTTP 500, or a thrown network error — `timeout` or `network`. The chain continues.
-- HTTP 200 that is not the expected entry shape, or an entry with no senses — `invalid_response` for a bad body, `not_found` for an entry with no senses.
+- Timeout, HTTP 500, or a thrown network error on the entries request — `timeout` or `network`. The chain continues.
+- Entries HTTP 200 that is not the documented object — `invalid_response`.
 - Caller abort — `cancelled`. It is not cached.
+- Audio clip fetch or playback failure — the entry stays visible and the drawer shows `dictionary.fullEntry.audioFailed`.
 - A later API-version change — the existing cache key includes the config JSON, so the next lookup does not reuse the other version.
 
 ## Privacy and Security
 
 - The channel sends the normalized English term only. It does not send the context sentence, the explanation language, or a credential.
-- The term is part of the URL. `createHttpFetch` records that URL in the normal request log. Do not add an info log of the glosses, etymology, or response body. The transport already logs a read body at debug.
+- The term is part of the URL. `createHttpFetch` records that URL in the normal request log. Do not add an info log of the glosses, etymology, translations, or response body. The transport already logs a read body at debug.
+- Audio bytes are fetched from the `mp3Url` in the response. Do not log the clip.
 - There is no key to store. `credential` stays null.
 
 ## Rollout Notes
@@ -284,9 +302,10 @@
 ## Risks and Mitigations
 
 - Users can expect Chinese glosses because the AI dictionary writes them. The settings hint states that these definitions stay in English.
-- Open Dictionary is a new static host. Any `rate_limit`, `timeout`, or `network` failure already falls through to the next enabled dictionary.
+- A v3 word such as `bank` has hundreds of derived terms and `hello` has hundreds of translations. The drawer uses `List` for those groups so the full set scrolls instead of being cut off.
+- Open Dictionary is a new static host. Any `rate_limit`, `timeout`, or `network` failure on the entries request already falls through to the next enabled dictionary.
 - A 404 body is HTML. The mapper checks the status before it reads or parses the body.
-- CC BY-SA 4.0 requires credit. The entry and the Anki note show `Wiktionary · CC BY-SA 4.0` when this channel produced the entry.
+- CC BY-SA 4.0 applies to the entry, and each audio clip has its own license. The document shows both. The Anki note shows the dictionary license line only.
 
 ## Open Questions
 
@@ -295,6 +314,6 @@ None.
 ## Out of Scope
 
 - `dictionaryapi.dev` as a second host, or a user-entered base URL.
-- The translations route, audio-file playback, rhymes, homophones, and Wikipedia links.
 - Translating Wiktionary glosses into the explanation language.
-- Changes to channel order, the lookup cache, or the quick-translate drawer chrome.
+- Copying the full v3 document into the Anki note.
+- Changes to channel order, the lookup cache, or the quick-translate drawer header.
