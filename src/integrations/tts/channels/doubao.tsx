@@ -2,7 +2,7 @@ import { signal } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import doubaoIcon from "../../../../assets/icons/volcengine-color.svg";
 import { CredentialInput } from "../../../components/ui/credential-input";
-import { Input } from "../../../components/ui/input";
+import { Select } from "../../../components/ui/select";
 import type {
   CapabilityChannelDefinition,
   ChannelBinding,
@@ -18,6 +18,7 @@ import {
   createDoubaoTtsClient,
   parseDoubaoVoiceId,
 } from "../vendor/doubao-tts";
+import { DOUBAO_TTS_VOICES, doubaoTtsVoice } from "../vendor/doubao-voices";
 import { TTS_SAMPLE_TEXT } from "../vendor/google-cloud";
 import { TtsSamplePreview } from "./sample-preview";
 
@@ -33,7 +34,7 @@ export const doubaoTtsConfig: ConfigSchema<DoubaoTtsConfig> = {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
     const voiceId = (raw as { voiceId?: unknown }).voiceId;
     if (typeof voiceId !== "string") return null;
-    const parsed = parseDoubaoVoiceId(voiceId);
+    const parsed = catalogVoiceId(voiceId);
     if (parsed !== null) return { voiceId: parsed };
     return voiceId.trim().length === 0 ? { voiceId: "" } : null;
   },
@@ -71,10 +72,10 @@ export const doubaoTtsDefinition: CapabilityChannelDefinition<
   configurable: true,
   config: doubaoTtsConfig,
   credential: [{ key: "apiKey", labelKey: "settings.tts.apiKey", masked: true }],
-  describe: (binding) => binding.config.voiceId,
+  describe: (binding) => doubaoTtsVoice(binding.config.voiceId)?.name ?? binding.config.voiceId,
   signature: (binding) => binding.config.voiceId,
   validate: ({ config, credentialDraft, savedCredential }) => {
-    if (parseDoubaoVoiceId(config.voiceId) === null) {
+    if (catalogVoiceId(config.voiceId) === null) {
       return { ok: false, key: "settings.tts.error.invalidDoubaoVoice", field: "voiceId" };
     }
     const draft = (credentialDraft.apiKey ?? "").trim();
@@ -84,9 +85,9 @@ export const doubaoTtsDefinition: CapabilityChannelDefinition<
     return { ok: true };
   },
   saveAvailable: ({ config, credentialDraft }) =>
-    (credentialDraft.apiKey ?? "").trim().length > 0 && parseDoubaoVoiceId(config.voiceId) !== null,
+    (credentialDraft.apiKey ?? "").trim().length > 0 && catalogVoiceId(config.voiceId) !== null,
   prepare: (binding, input) => {
-    const voiceId = parseDoubaoVoiceId(binding.config.voiceId);
+    const voiceId = catalogVoiceId(binding.config.voiceId);
     if (voiceId === null) {
       return { ok: false, message: t("settings.tts.error.invalidDoubaoVoice") };
     }
@@ -123,6 +124,12 @@ export const doubaoTtsDefinition: CapabilityChannelDefinition<
   Settings: DoubaoTtsSettings,
 };
 
+function catalogVoiceId(value: string): string | null {
+  const parsed = parseDoubaoVoiceId(value);
+  if (parsed === null || doubaoTtsVoice(parsed) === null) return null;
+  return parsed;
+}
+
 function DoubaoTtsSettings(props: ChannelSettingsProps<DoubaoTtsConfig>) {
   const draft = signal<DoubaoTtsConfig>({ voiceId: props.binding.config.voiceId });
   const voiceId = () => draft().voiceId;
@@ -136,8 +143,13 @@ function DoubaoTtsSettings(props: ChannelSettingsProps<DoubaoTtsConfig>) {
   const draftKeyPresent = () => apiKeyDraft().trim().length > 0;
   const savedVoiceId = () => props.savedBinding.config.voiceId.trim();
   const voiceDirty = () => voiceId().trim() !== savedVoiceId();
-  const voiceProblem = () => parseDoubaoVoiceId(voiceId()) === null;
-  const savedVoiceProblem = () => parseDoubaoVoiceId(savedVoiceId()) === null;
+  const voiceProblem = () => catalogVoiceId(voiceId()) === null;
+  const savedVoiceProblem = () => catalogVoiceId(savedVoiceId()) === null;
+  const voiceItems = () =>
+    DOUBAO_TTS_VOICES.map((voice) => ({
+      value: voice.id,
+      title: `${voice.name} · ${t(voice.languageKey)}`,
+    }));
   const savedKeyReadable = () => props.savedCredential && props.credentialState === "readable";
   const previewBinding = (): ChannelBinding<DoubaoTtsConfig> => ({
     enabled: props.binding.enabled,
@@ -148,14 +160,16 @@ function DoubaoTtsSettings(props: ChannelSettingsProps<DoubaoTtsConfig>) {
 
   return (
     <>
-      <FormField label={t("settings.tts.doubao.voiceId")}>
-        <Input
+      <FormField label={t("settings.tts.doubao.voice")}>
+        <Select
           testID="settings-tts-doubao-voice"
-          value={voiceId()}
-          placeholder={t("settings.tts.doubao.voiceIdExample")}
+          items={voiceItems()}
+          value={voiceId() || null}
           disabled={controlsLocked()}
-          accessibilityLabel={t("settings.tts.doubao.voiceId")}
-          onChange={(value) => updateVoiceId(value)}
+          accessibilityLabel={t("settings.tts.doubao.voice")}
+          onChange={(value) => {
+            if (value !== null) updateVoiceId(value);
+          }}
         />
       </FormField>
 

@@ -434,7 +434,9 @@ function deepseekBinding(voice = "stella"): ChannelBinding<DeepSeekTtsConfig> {
   return { enabled: true, configured: true, config: { voice }, credentialRef: "deepseek-ref" };
 }
 
-function doubaoBinding(voiceId = "voice_1"): ChannelBinding<DoubaoTtsConfig> {
+function doubaoBinding(
+  voiceId = "multi_female_tuanzi_v3_uranus_bigtts",
+): ChannelBinding<DoubaoTtsConfig> {
   return {
     enabled: true,
     configured: true,
@@ -456,6 +458,23 @@ test("tts channel: deepseek refuses an unsupported language before fetch", () =>
 
 test("tts channel: doubao refuses a voice id that can change the path", () => {
   const preparedSpeech = doubaoTtsDefinition.prepare!(doubaoBinding("a/b"), {
+    text: "Hello",
+    language: "en",
+  });
+  expect(preparedSpeech).toEqual({
+    ok: false,
+    message: t("settings.tts.error.invalidDoubaoVoice"),
+  });
+});
+
+test("tts channel: doubao only accepts a preset voice", () => {
+  expect(doubaoTtsDefinition.config.parse({ voiceId: "voice_1" })).toBeNull();
+  expect(
+    doubaoTtsDefinition.config.parse({
+      voiceId: "multi_male_motivational-coach_v3_uranus_bigtts",
+    }),
+  ).toEqual({ voiceId: "multi_male_motivational-coach_v3_uranus_bigtts" });
+  const preparedSpeech = doubaoTtsDefinition.prepare!(doubaoBinding("voice_1"), {
     text: "Hello",
     language: "en",
   });
@@ -523,7 +542,7 @@ test("tts channel: deepseek and doubao execute through the host fetch", async ()
     ),
   ).toEqual({ status: "synthesized", audio: Uint8Array.from([7]) });
   expect(requests[1]?.url).toBe(
-    "https://voice.cn-beijing.volces.com/api/v3/text-to-speech/voice_1/streaming",
+    "https://voice.cn-beijing.volces.com/api/v3/text-to-speech/multi_female_tuanzi_v3_uranus_bigtts/streaming",
   );
   expect(requests[1]?.headers["X-Api-Key"]).toBe("doubao-key");
   expect(requests[1]?.url.includes("doubao-key")).toBe(false);

@@ -488,8 +488,15 @@ settings:
       tide: Tide
     doubao:
       channel: Doubao Speech
-      voiceId: Voice ID
-      voiceIdExample: multi_female_tuanzi_v3_uranus_bigtts
+      voice: Voice
+      lang:
+        zh: Chinese
+        enUS: English (US)
+        enGB: English (UK)
+        changsha: Changsha
+        yueHK: Cantonese (Hong Kong)
+        henan: Henan
+        sichuan: Sichuan
     priorityHint: Enabled channels are used top to bottom. The first enabled channel is used; later ones take over when it is off.
     notConfigured: Not configured
     configured: Configured
@@ -542,7 +549,7 @@ settings:
       apiKeyRequired: Enter an API key the first time you configure this channel.
       invalidRegion: Enter a public Azure Speech region, such as eastus.
       invalidDeepSeekVoice: Choose Stella or Tide.
-      invalidDoubaoVoice: Enter a Doubao voice ID without spaces or slashes.
+      invalidDoubaoVoice: Select a Doubao voice.
       invalidVoiceTier: Choose an approved Google voice family.
       invalidVoiceGender: Choose Any, Female, or Male.
       invalidVoiceOverride: Choose a voice for this language from the list.
