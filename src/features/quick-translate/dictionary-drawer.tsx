@@ -28,6 +28,8 @@ import type {
 import { readBoundedBody, trackAbort } from "../../integrations/tts/vendor/read-response-body";
 import type { LocalDictionaryRuntime } from "../../platform/dictionary-native";
 import { createHttpFetch, type FetchLike } from "../../services/http";
+import { httpLogTarget } from "../../services/http-log";
+import { createLogger } from "../../services/log";
 import { AnkiAddButton, type CardAnkiState } from "./anki-control";
 import { DictionaryApiEntryView } from "./dictionary-api-entry";
 import { createDictionaryAudio } from "./dictionary-audio";
@@ -49,6 +51,8 @@ import type {
 import { SpeakerButton } from "./speaker-button";
 import type { QuickSpeechCoordinator } from "./speech";
 import { MIN_DICTIONARY_ASIDE_HEIGHT, resolveDrawerNaturalHeight } from "./split-layout";
+
+const log = createLogger("dictionary/audio");
 
 const INITIAL_DRAWER_TOP_HEIGHT = 34;
 const INITIAL_DRAWER_BODY_HEIGHT = 54;
@@ -356,6 +360,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     apiAudioError.set(null);
     const isCurrent = () => requestSeq === apiAudioSeq && !controller.signal.aborted;
     const abortWait = trackAbort(controller.signal);
+    const target = httpLogTarget(url);
     try {
       const httpFetch = createHttpFetch({
         scope: "dictionary/audio",
@@ -364,11 +369,15 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       });
       const response = await httpFetch(url, {
         method: "GET",
-        headers: { "User-Agent": "Langnext Dictionary API" },
+        headers: {
+          "User-Agent": "Langnext/0.5.0 (https://github.com/pzyyll/langnext-app)",
+          Accept: "audio/*,*/*;q=0.8",
+        },
         signal: controller.signal,
       });
       if (!isCurrent()) return;
       if (!response.ok) {
+        log.warn("remote audio fetch returned error status", { target, status: response.status });
         apiAudioError.set(t("dictionary.fullEntry.audioFailed"));
         return;
       }
@@ -380,15 +389,23 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
       );
       if (!isCurrent()) return;
       if (!(bytes instanceof Uint8Array)) {
+        log.warn("remote audio body unusable", { target, reason: bytes });
         apiAudioError.set(t("dictionary.fullEntry.audioFailed"));
         return;
       }
       const outcome = await apiAudio.play(bytes, isCurrent);
       if (outcome === "failed" && isCurrent()) {
+        log.warn("remote audio playback failed", { target, outcome });
         apiAudioError.set(t("dictionary.fullEntry.audioFailed"));
       }
-    } catch {
-      if (isCurrent()) apiAudioError.set(t("dictionary.fullEntry.audioFailed"));
+    } catch (error) {
+      if (isCurrent()) {
+        log.warn("remote audio playback threw", {
+          target,
+          error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+        });
+        apiAudioError.set(t("dictionary.fullEntry.audioFailed"));
+      }
     } finally {
       abortWait.stop();
       if (requestSeq === apiAudioSeq) {

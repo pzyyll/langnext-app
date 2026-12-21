@@ -5,9 +5,24 @@ import {
   playLocalAudioBytes,
   type LocalAudioPlaybackHandle,
 } from "../../services/local-audio-playback";
+import { createLogger } from "../../services/log";
+
+const log = createLogger("dictionary/audio");
 
 const DICTIONARY_PLAYBACK_DIRECTORY = "dictionary-playback";
-const SOUND_QUOTA_ERROR = "ERR_NSH_QUOTA_EXCEEDED";
+const ACCESS_DENIED_ERROR = "ERR_ACCESS_DENIED";
+const PLATFORM_UNAVAILABLE_ERROR = "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM";
+
+interface RecordingFormat {
+  extension: string;
+  mimeType: string;
+}
+
+export interface DictionaryAudioHooks {
+  onPlaying?: () => void;
+  /** Test seam for replacing the `AudioPlayer` fallback when `Sound.load` rejects. */
+  playRecording?: (bytes: Uint8Array, format: RecordingFormat) => LocalAudioPlaybackHandle | null;
+}
 
 export type DictionaryAudioClip = Pick<
   Awaited<ReturnType<typeof Sound.load>>,
@@ -34,7 +49,7 @@ export interface DictionaryAudio {
 /** A single-clip player: loading a new clip stops and frees the previous one. */
 export function createDictionaryAudio(
   loader: DictionaryAudioLoader = nativeDictionaryAudioLoader,
-  hooks?: { onPlaying?: () => void },
+  hooks?: DictionaryAudioHooks,
 ): DictionaryAudio {
   let clip: DictionaryAudioClip | null = null;
   let recording: LocalAudioPlaybackHandle | null = null;
@@ -73,14 +88,30 @@ export function createDictionaryAudio(
         loaded = await loader.load(bytes);
       } catch (error) {
         if (!active()) return "stale";
-        if (!isSoundQuotaError(error)) return "failed";
-        const pending = playRecording(bytes, hooks);
+        const code = readErrorCode(error);
+        const message = error instanceof Error ? error.message : String(error);
+        const format = recordingType(bytes);
+        const allowFallback = shouldFallbackToPlayer(code) && format !== null;
+        log.warn("sound load failed", {
+          code,
+          message,
+          format: format?.extension ?? null,
+          fallback: allowFallback,
+        });
+        if (!allowFallback) return "failed";
+        const pending = hooks?.playRecording
+          ? hooks.playRecording(bytes, format)
+          : playRecording(bytes, format, hooks);
         if (!pending) return "failed";
         recording = pending;
         const outcome = await pending.result;
         if (!active()) return "stale";
         recording = null;
-        return outcome.status === "ended" ? "played" : "failed";
+        if (outcome.status === "ended") return "played";
+        if (outcome.status === "failed") {
+          log.warn("audio player fallback failed", { failure: outcome.failure });
+        }
+        return "failed";
       }
       if (!active()) {
         release(loaded);
@@ -91,9 +122,13 @@ export function createDictionaryAudio(
         loaded.play();
         hooks?.onPlaying?.();
         return "played";
-      } catch {
+      } catch (error) {
         clip = null;
         release(loaded);
+        log.warn("sound play failed", {
+          code: readErrorCode(error),
+          message: error instanceof Error ? error.message : String(error),
+        });
         return "failed";
       }
     },
@@ -104,19 +139,24 @@ export function createDictionaryAudio(
   };
 }
 
-function isSoundQuotaError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === SOUND_QUOTA_ERROR
-  );
+function readErrorCode(error: unknown): string | null {
+  if (typeof error === "object" && error !== null && "code" in error) {
+    return typeof error.code === "string" ? error.code : null;
+  }
+  return null;
 }
 
-function recordingType(bytes: Uint8Array) {
+function shouldFallbackToPlayer(code: string | null): boolean {
+  return code !== ACCESS_DENIED_ERROR && code !== PLATFORM_UNAVAILABLE_ERROR;
+}
+
+function recordingType(bytes: Uint8Array): RecordingFormat | null {
   const head = new TextDecoder().decode(bytes.subarray(0, 12));
   if (head.startsWith("RIFF") && head.slice(8) === "WAVE") {
     return { extension: "wav", mimeType: "audio/wav" };
+  }
+  if (head.startsWith("OggS")) {
+    return { extension: "ogg", mimeType: "audio/ogg" };
   }
   const second = bytes[1] ?? 0;
   if (head.startsWith("ID3") || (bytes[0] === 0xff && (second & 0xe0) === 0xe0)) {
@@ -127,10 +167,9 @@ function recordingType(bytes: Uint8Array) {
 
 function playRecording(
   bytes: Uint8Array,
+  format: RecordingFormat,
   hooks?: { onPlaying?: () => void },
 ): LocalAudioPlaybackHandle | null {
-  const format = recordingType(bytes);
-  if (!format) return null;
   const root = appDataDirectory();
   return playLocalAudioBytes(
     bytes,
