@@ -487,7 +487,7 @@ settings:
       stella: 海星
       tide: 暗潮
     doubao:
-      channel: 豆包语音
+      channel: 豆包语音 3.0
       voice: 音色
       lang:
         zh: 中文
