@@ -2,12 +2,14 @@
 
 **Goal:** Add a Dictionary API dictionary channel that looks up English words on Open Dictionary, uses v2 by default, and lets the user switch to v3 in settings.
 
-**Inputs:** Request to add a Dictionary API channel, default to Open Dictionary v2, switch to v3 with a dropdown, and show the entry in quick translate. The v3 result must keep every field the v3 entry and translations routes return. Prototypes: `docs/drafts/prototypes/dictionary-api-settings.html` and `docs/drafts/prototypes/dictionary-api-entry.html`.
+**Inputs:** Request to add a Dictionary API channel. The API dropdown defaults to Dictionary API v2, which speaks the dictionaryapi.dev response, and can switch to Open Dictionary v3. The base URL is editable and defaults to `https://api.opendictionary.dev`; `https://api.dictionaryapi.dev` is the other documented v2 origin. The v3 result must keep every field the v3 entry and translations routes return. Prototypes: `docs/drafts/prototypes/dictionary-api-settings.html` and `docs/drafts/prototypes/dictionary-api-entry.html`.
 
 **Assumptions:**
 
-- The channel id is `dictionary-api`. The host is fixed at `https://api.opendictionary.dev`. There is no API key and no custom URL field.
-- The saved config is `{ api: "v2" | "v3" }`. The default is `v2`. The control saves immediately (`settingsSave: "automatic"`).
+- The channel id is `dictionary-api`. There is no API key. The saved config is `{ api: "v2" | "v3", baseUrl: string }`.
+- `api` defaults to `v2`. Its label is `Dictionary API v2`. `v3` is labeled `Open Dictionary v3` because that route is not part of dictionaryapi.dev.
+- `baseUrl` defaults to `https://api.opendictionary.dev`. It is an HTTP or HTTPS origin with no user info, path, query, or fragment. A trailing slash is removed before save. `https://api.dictionaryapi.dev` is valid for v2. The field does not accept a full entry path.
+- The API dropdown saves immediately. The base URL saves on blur when the value is valid. An invalid value shows `settings.dictionary.api.error.baseUrl` and does not replace the saved origin.
 - Definitions stay in English. This channel does not translate glosses into `explanationLanguage`, and it does not send the context sentence.
 - v2 maps onto the existing `DictionaryEntry` card. That route's fields are word, phonetics (text, audio, source, license), meanings, definitions, examples, synonyms, antonyms, origin, license, and source URLs. A phonetic with a non-empty `audio` URL gets a play control on that card.
 - Both versions play the dictionary's own recording. The drawer header speaker stays the app TTS control and does not play these files. Empty `audio` strings add no control.
@@ -17,7 +19,7 @@
 - The request path uses a lower-case term and a straight apostrophe. `don’t` is requested as `don't`.
 - The Anki note stays a short projection: term, phonetics, senses, and the dictionary license line. It does not copy every derived word or translation.
 
-**Architecture:** The channel is another `dictionary` capability next to `ai` and `local`. Settings store only the API version. v2 `execute` sends one GET and returns a `DictionaryEntry`. v3 `execute` sends the entry and translations requests, stores the parsed documents on `DictionaryEntry.apiDocument`, and also fills the summary fields the toolbar and Anki note already read. The drawer renders `DictionaryApiEntryView` when `apiDocument` is present, and the existing `DictionaryEntryView` otherwise. The lookup cache key already includes the channel config, so v2 and v3 do not share a cached entry. `lookup.ts` does not change.
+**Architecture:** The channel is another `dictionary` capability next to `ai` and `local`. Settings store the API version and the base origin. v2 `execute` sends one GET to `{baseUrl}/api/v2/entries/en/{word}` and returns a `DictionaryEntry`. v3 `execute` sends `{baseUrl}/api/v3/entries/en/{word}` and `{baseUrl}/api/v3/translations/en/{word}`, stores the parsed documents on `DictionaryEntry.apiDocument`, and also fills the summary fields the toolbar and Anki note already read. The drawer renders `DictionaryApiEntryView` when `apiDocument` is present, and the existing `DictionaryEntryView` otherwise. The lookup cache key already includes the channel config, so a base URL or version change does not reuse the previous entry. `lookup.ts` does not change.
 
 **Tech Stack:** Existing NSH channel collection, `Select`, `FormField`, `DictionaryEntryView`, `List`, `createDictionaryAudio`, `createHttpFetch`, `locales/en.yml`, `locales/zh-CN.yml`.
 
@@ -68,10 +70,12 @@
 **Steps:**
 
 - [ ] **Red:** Write failing tests for these results:
-  - `config.defaults()` returns `{ api: "v2" }`.
-  - `config.parse({ api: "v2" })` and `config.parse({ api: "v3" })` return that value.
-  - `config.parse({ api: "v1" })`, `config.parse({})`, and `config.parse(null)` return null.
-  - `describe` returns the v2 label for the default and the v3 label when `api` is `v3`.
+  - `config.defaults()` returns `{ api: "v2", baseUrl: "https://api.opendictionary.dev" }`.
+  - `config.parse({ api: "v2", baseUrl: "https://api.opendictionary.dev/" })` returns the default origin with no trailing slash.
+  - `config.parse({ api: "v3", baseUrl: "https://api.dictionaryapi.dev" })` returns that pair.
+  - `config.parse({ api: "v2" })` fills the default origin.
+  - `config.parse({ api: "v1" })`, `config.parse({ api: "v2", baseUrl: "https://api.dictionaryapi.dev/api/v2/entries/en" })`, `config.parse({ api: "v2", baseUrl: "file:///tmp" })`, `config.parse({})`, and `config.parse(null)` return null.
+  - `describe` returns `Dictionary API v2` for the default. It returns `Dictionary API v2 · api.dictionaryapi.dev` when that host is saved. It returns `Open Dictionary v3` when `api` is `v3` and the origin is the default.
   - `failureKey("unsupported")` is `dictionary.error.englishOnly`.
   - `failureKey("network")` is `dictionary.error.network`.
   - `failureKey("mystery")` is null.
@@ -82,9 +86,11 @@
 
 - `settings.dictionary.api.title`: `Dictionary API` / `Dictionary API`
 - `settings.dictionary.api.version`: `API` / `API`
-- `settings.dictionary.api.v2`: `Open Dictionary v2` / `Open Dictionary v2`
+- `settings.dictionary.api.v2`: `Dictionary API v2` / `Dictionary API v2`
 - `settings.dictionary.api.v3`: `Open Dictionary v3` / `Open Dictionary v3`
-- `settings.dictionary.api.disclosure`: `Looks up English words only. Definitions stay in English and come from Wiktionary. No API key. The next lookup uses the selected API.` / `只查询英文单词。释义保持英文，来自 Wiktionary。不需要 API Key。下次查词使用所选 API。`
+- `settings.dictionary.api.baseUrl`: `Base URL` / `Base URL`
+- `settings.dictionary.api.disclosure`: `Dictionary API v2 uses the dictionaryapi.dev response. The default base URL also serves it, and https://api.dictionaryapi.dev works too. Open Dictionary v3 is only provided by https://api.opendictionary.dev.` / `Dictionary API v2 使用 dictionaryapi.dev 的返回格式。默认 Base URL 可用，也可填 https://api.dictionaryapi.dev。Open Dictionary v3 仅由 https://api.opendictionary.dev 提供。`
+- `settings.dictionary.api.error.baseUrl`: `Enter an HTTP or HTTPS origin, such as https://api.opendictionary.dev.` / `请输入 HTTP 或 HTTPS 源，例如 https://api.opendictionary.dev。`
 - `dictionary.error.englishOnly`: `This dictionary lists English words only.` / `此词典只收录英文单词。`
 
 **Validation:**
@@ -109,7 +115,8 @@
 **Steps:**
 
 - [ ] **Red:** Add failing `execute` tests. Pass a host whose `fetchImpl` records the URL, method, and headers. Use binding config `{ api: "v2" }` and input `{ term: "Hello", explanationLanguage: "zh-CN", sourceLanguage: "en" }`.
-  - The request is `GET https://api.opendictionary.dev/api/v2/entries/en/hello`.
+  - The default config requests `GET https://api.opendictionary.dev/api/v2/entries/en/hello`.
+  - Config `{ api: "v2", baseUrl: "https://api.dictionaryapi.dev" }` requests `GET https://api.dictionaryapi.dev/api/v2/entries/en/hello`.
   - The `User-Agent` header is `Langnext Dictionary API`.
   - The URL does not contain the context sentence when the input has one.
   - A 200 body shaped like the Open Dictionary v2 `hello` example returns `kind: "entry"` with term `hello`, at least one phonetic, an interjection sense whose gloss is the greeting definition, synonym `hi`, and license name `CC BY-SA 4.0`. A phonetic whose `audio` is a Wikimedia URL keeps that URL on `audioUrl`. A phonetic with `audio: ""` has no `audioUrl`.
@@ -151,7 +158,7 @@
 **Steps:**
 
 - [ ] **Red:** Add failing tests:
-  - Config `{ api: "v3" }` requests both `GET /api/v3/entries/en/hello` and `GET /api/v3/translations/en/hello`.
+  - Config `{ api: "v3", baseUrl: "https://api.opendictionary.dev" }` requests both `GET https://api.opendictionary.dev/api/v3/entries/en/hello` and `GET https://api.opendictionary.dev/api/v3/translations/en/hello`.
   - A fixture with two `entries`, two pronunciations (`ipa` and `enpr`), one audio object, rhymes, homophones, hyphenation, Wikipedia titles, two parts of speech, forms with tags, a sense with tags, topics, qualifier, one `example`, one `quotation` with `reference` and `translation`, `parentDefinitions`, `formOf`, and relations `synonyms`, `antonyms`, `hypernyms`, `hyponyms`, `meronyms`, `holonyms`, `troponyms`, `coordinateTerms`, `related`, and `derived` is copied onto `entry.apiDocument` without losing a word.
   - The translations fixture, including `roman`, `tags`, and `note`, is copied in full. A list of 30 translations stays 30.
   - The summary `DictionaryEntry` still has the term, the first IPA pronunciations, the sense glosses, and the license name, so the toolbar and Anki note have data.
@@ -183,7 +190,7 @@
 
 **Seam:** `dictionaryApiChannel.Settings`
 
-**Outcome:** The dictionary detail shows one API dropdown. v2 is selected by default. Choosing v3 updates the draft. The hint states the English-only limit. There is no Save button on this channel because the host saves an automatic, credential-free patch.
+**Outcome:** The dictionary detail shows the API dropdown and a Base URL field. Dictionary API v2 and `https://api.opendictionary.dev` are selected by default. Choosing Open Dictionary v3 updates the draft. Blurring a valid origin updates `baseUrl`. An invalid origin shows the field error and leaves the saved origin unchanged. There is no Save button.
 
 **Files:**
 
@@ -193,8 +200,8 @@
 
 **Steps:**
 
-- [ ] **Red:** Add a harness that renders `dictionaryApiChannel.Settings` with config `{ api: "v2" }` and writes the latest `onChange` value into a text node `draft:<api>`. The test opens the harness, checks that the trigger shows `Open Dictionary v2` and the disclosure is visible, chooses `Open Dictionary v3`, and expects `draft:v3`.
-- [ ] **Green:** Render `FormField` with label `settings.dictionary.api.version` and hint `settings.dictionary.api.disclosure`. Render the app `Select` (`variant="default"`, `size="md"`) with testID `settings-dictionary-api-version` and the two version items. `onChange` calls `props.onChange({ api })` only for `v2` or `v3`.
+- [ ] **Red:** Add a harness that renders `dictionaryApiChannel.Settings` with the default config and writes the latest `onChange` value into `draft:<api>|<baseUrl>`. The test checks that the trigger shows `Dictionary API v2`, the base field shows `https://api.opendictionary.dev`, and the disclosure is visible. Choosing `Open Dictionary v3` expects `draft:v3|https://api.opendictionary.dev`. Blurring `https://api.dictionaryapi.dev/` expects `draft:v3|https://api.dictionaryapi.dev`. Blurring `https://api.dictionaryapi.dev/api/v2/entries/en` shows the base URL error and does not change the draft.
+- [ ] **Green:** Render two `FormField`s. The API field uses the app `Select` (`variant="default"`, `size="md"`, testID `settings-dictionary-api-version`) with `Dictionary API v2` and `Open Dictionary v3`. The base field uses `Input` (testID `settings-dictionary-api-base-url`) and commits the normalized origin on blur. The disclosure is the API field hint. `onChange` receives the whole config.
 
 **Motion inventory:**
 
@@ -206,7 +213,9 @@
 | API menu closes | Existing popup leave | Instant |
 | Selected option check | Check icon appears with the existing selected row; no extra motion | Instant |
 | Page enter | Existing settings `motion.pageEnter` | Instant |
-| Glyph, layout drag, loading, live playback | None. The choice is one value and the page is already loaded. | None |
+| Base URL focus | Existing input focus ring. No other motion. | Instant |
+| Invalid base URL | Error text appears under the field. No motion. | None |
+| Glyph, layout drag, loading, live playback | None. The page is already loaded. | None |
 
 **Validation:**
 
@@ -292,7 +301,7 @@
 
 ## Privacy and Security
 
-- The channel sends the normalized English term only. It does not send the context sentence, the explanation language, or a credential.
+- The channel sends the normalized English term only, to the saved origin. It does not send the context sentence, the explanation language, or a credential.
 - The term is part of the URL. `createHttpFetch` records that URL in the normal request log. Do not add an info log of the glosses, etymology, translations, or response body. The transport already logs a read body at debug.
 - Audio bytes are fetched from the `mp3Url` in the response. Do not log the clip.
 - There is no key to store. `credential` stays null.
@@ -318,7 +327,7 @@ None.
 
 ## Out of Scope
 
-- `dictionaryapi.dev` as a second host, or a user-entered base URL.
+- An API key field, or a base URL that includes a path.
 - Translating Wiktionary glosses into the explanation language.
 - Copying the full v3 document into the Anki note.
 - Changes to channel order, the lookup cache, or the quick-translate drawer header.
