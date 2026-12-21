@@ -84,7 +84,7 @@ test("settings sync section: a stored account shows masked identity, device alia
     await app.waitFor("id:settings-sync-account");
     const text = app.texts().join(" ");
     expect(text).toContain(`••••${account.slice(-4)}`);
-    expect(text).toContain(`Device ${writer.slice(0, 8)}`);
+    expect(text).toContain(`Computer ${writer.slice(0, 8)}`);
     await app.waitFor("id:settings-sync-now");
     expect(app.shows("id:settings-sync-now")).toBe(true);
     expect(app.shows("id:settings-sync-password")).toBe(false);
@@ -338,7 +338,7 @@ test("settings sync section: auto-joins a keys-on remote dataset and publishes l
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-sync-publish-local-first");
-    expect(app.texts().join(" ")).toContain("Includes credentials");
+    expect(app.texts().join(" ")).toContain("Includes keys");
     expect(app.shows("id:settings-sync-policy-review")).toBe(false);
     const saved = await loadSyncLedger(account);
     expect(saved?.includeCredentials).toBe(true);
@@ -472,13 +472,13 @@ test("settings sync section: joining a keys-off dataset auto-accepts policy and 
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
     await app.waitFor("id:settings-sync-use-drive-head-off");
-    expect(app.texts().join(" ")).toContain("Does not include credentials");
+    expect(app.texts().join(" ")).toContain("No keys");
     expect(app.shows("id:settings-sync-policy-review")).toBe(false);
     const joined = await loadSyncLedger(account);
     expect(joined?.includeCredentials).toBe(false);
     expect(joined?.acceptedDigest).toBeNull();
     expect(secretReads).toEqual([]);
-    expect(app.texts().join(" ")).toContain("1 removals");
+    expect(app.texts().join(" ")).toContain("Saved keys deleted: 1.");
     expect(app.texts().join(" ")).toContain("B OpenAI");
     expect(app.texts().join(" ")).not.toContain("sk-b-secret");
 
@@ -639,7 +639,7 @@ test("settings sync section: create first copy with keys enabled publishes witho
     await app.waitUntil(
       () =>
         uploadCalls === 1 &&
-        app.texts().join(" ").includes("Published this device's configuration."),
+        app.texts().join(" ").includes("Replaced the cloud copy with this computer's configuration."),
     );
     expect(reserveCalls).toBe(1);
     expect(app.shows("id:settings-sync-create-first")).toBe(false);
@@ -650,7 +650,7 @@ test("settings sync section: create first copy with keys enabled publishes witho
     disk["models.v2.credentials.ch-a"] = "sk-a-rotated-secret";
     await app.press("id:settings-sync-now");
     await app.waitFor("id:settings-sync-credential-review");
-    expect(app.texts().join(" ")).toContain("1 changed");
+    expect(app.texts().join(" ")).toContain("Keys replaced: 1.");
     expect(app.texts().join(" ")).toContain("provider:ch-a");
     expect(app.texts().join(" ")).not.toContain("sk-a-rotated-secret");
 
@@ -883,7 +883,7 @@ test("settings sync section: remote conflict winner across restart requires sepa
     await app.waitFor("id:settings-sync-credential-review");
     expect(app.shows("id:settings-sync-pending")).toBe(false);
     expect(writes).toBe(0);
-    expect(app.texts().join(" ")).toContain("修改 1");
+    expect(app.texts().join(" ")).toContain("将换掉 1 个密钥");
     expect(app.texts().join(" ")).toContain("provider:ch-a");
     expect(app.texts().join(" ")).not.toContain("sk-remote-after-restart");
 

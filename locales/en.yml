@@ -180,7 +180,7 @@ settings:
     connect: Connect Google Drive
     connecting: Connecting…
     account: "Account %{suffix}"
-    device: "Device %{id}"
+    device: "Computer %{id}"
     disconnect: Disconnect
     disconnectTitle: Disconnect Google Drive?
     disconnectNote: Local configuration and Drive files stay in place. You can reconnect at any time.
@@ -200,8 +200,8 @@ settings:
       noDataset: Not synced
       invalid: Inspection failed
       syncing: Syncing
-      pendingRestart: Restart pending
-      reviewNeeded: Review required
+      pendingRestart: Restart to apply
+      reviewNeeded: Choose a copy
       paused: Paused
       noRemoteCopy: Not uploaded yet
       active: Active
@@ -216,21 +216,22 @@ settings:
     lastConfirmed: "Last synced: %{time}"
     neverConfirmed: "Last synced: Never"
     upToDate: Already up to date.
-    published: Published this device's configuration.
-    uploadUncertain: The upload result is uncertain. Sync will verify the stored file by reading it back.
-    firstUseExisting: Existing sync data is ready for review.
-    publishLocalFirst: Publish this device's configuration after review
-    reviewTitle: Review remote versions
-    reviewNote: Choose which version should win. Other devices receive a new sync only when you publish the resolution.
-    useVersion: Use this version
-    useLocalVersion: Publish this device's version after review
-    cancelReview: Cancel review
-    acceptReview: I reviewed these changes and consent to them
-    acceptReviewNote: A changed destination, automatic sending, enabled service or credential requires this confirmation.
-    thisDevice: This device
-    credentialsIncluded: Includes credentials
-    credentialsExcluded: Does not include credentials
-    digest: "Digest %{digest}"
+    published: Replaced the cloud copy with this computer's configuration.
+    uploadUncertain: The upload result is uncertain. Sync reads the stored file back to check it.
+    firstUseExisting: The cloud already has a configuration, and it differs from this computer.
+    publishLocalFirst: Replace the cloud copy with this computer
+    reviewTitle: The cloud copy differs from this computer
+    reviewNote: The list shows what this computer becomes if you take the cloud copy. The app applies it the next time it starts. The cloud copy stays unchanged.
+    useVersion: Replace this computer with the cloud copy
+    useLocalVersion: Keep this computer's configuration and upload it
+    cancelReview: Cancel
+    acceptReview: I understand this replaces the current configuration
+    acceptReviewNote: The request address, automatic translation, an enabled service, or a saved key can change.
+    thisDevice: This computer
+    credentialsIncluded: Includes keys
+    credentialsExcluded: No keys
+    digest: "ID %{digest}"
+    sentenceSeparator: " "
     syncPaused: "Sync paused: %{reason}"
     sections:
       general: General
@@ -238,28 +239,35 @@ settings:
       presets: Presets
       channels: Channels
       translation: Translation
-    sectionChange: "%{section}: +%{added} ~%{changed} −%{removed}"
-    flagNotice: This version changes destinations, automatic sending or credentials.
-    pendingCredentials: "%{count} credentials need a separate local binding"
-    credentialReview: "Credential changes need approval before publishing: %{additions} added, %{replacements} changed, %{removals} removed, %{missing} missing keys."
-    credentialReviewUnknownBaseline: "This device's verified credential baseline is unknown; review before publishing."
-    credentialReviewDestinations: "Affected owners: %{destinations}"
-    credentialReviewConsent: "I approve publishing these credential changes"
-    approveCredentials: "Approve and publish"
-    noConfigurationChange: No portable configuration differences.
-    pendingTitle: Configuration change waiting for restart
-    pendingBody: The reviewed version is staged locally. It will not be used until Langnext starts again. You can cancel it before restarting.
-    cancelPending: Cancel pending change
+    sectionAdded: "%{section}: %{count} added"
+    sectionChanged: "%{section}: %{count} changed"
+    sectionRemoved: "%{section}: %{count} removed"
+    flagNotice: This copy uses a custom service address, automatic translation, or an enabled service.
+    pendingCredentials: "%{count} keys must be saved again on this computer"
+    keysAdded: "New keys: %{count}."
+    keysReplaced: "Keys replaced: %{count}."
+    keysRemoved: "Saved keys deleted: %{count}."
+    keysMissing: "Keys missing from the cloud copy: %{count}."
+    listSeparator: ", "
+    credentialReviewIntro: "Confirm the key changes before upload."
+    credentialReviewUnknownBaseline: The saved keys on this computer could not be checked. Review them before upload.
+    credentialReviewDestinations: "Affects: %{destinations}"
+    credentialReviewConsent: I approve these key changes
+    approveCredentials: Upload
+    noConfigurationChange: This copy matches this computer.
+    pendingTitle: Restart to replace the configuration
+    pendingBody: The cloud copy is downloaded. Langnext uses it the next time it starts. You can cancel before then.
+    cancelPending: Cancel replacement
     notice:
-      appliedRemote: The reviewed version was applied locally. Next launch will use it.
-      pendingActivation: A configuration is waiting for next-launch activation.
-      pendingCancelled: The pending configuration change was cancelled.
-      unchanged: The reviewed version matches local configuration.
+      appliedRemote: This computer uses the cloud copy the next time it starts.
+      pendingActivation: The cloud copy is downloaded. It replaces this computer's configuration the next time the app starts.
+      pendingCancelled: Cancelled the downloaded configuration.
+      unchanged: The cloud copy matches this computer.
     errors:
       reconnectRequired: Google Drive needs to be reconnected.
       captureFailed: The current configuration could not be read. Nothing was uploaded.
-      staleReview: The reviewed versions changed. Compare them again.
-      consentRequired: Confirm the consequences of this version before using it.
+      staleReview: The cloud copy changed. Compare again.
+      consentRequired: Turn on the confirmation before you continue.
       pendingTransfer: Finish or cancel the pending configuration transfer before disconnecting.
       autoSyncUnavailable: Send your configuration once before enabling automatic sync.
       autoSyncFailed: The automatic sync preference could not be saved. Check available storage and try again.

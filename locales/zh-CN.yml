@@ -180,7 +180,7 @@ settings:
     connect: 连接 Google 云端硬盘
     connecting: 连接中…
     account: "账号 %{suffix}"
-    device: "设备 %{id}"
+    device: "电脑 %{id}"
     disconnect: 断开连接
     disconnectTitle: 要断开 Google 云端硬盘连接吗？
     disconnectNote: 本地配置和云端硬盘文件会保留，之后可随时重新连接。
@@ -200,10 +200,10 @@ settings:
       noDataset: 未同步
       invalid: 检查失败
       syncing: 同步中
-      pendingRestart: 等待重启生效
-      reviewNeeded: 需要审查
+      pendingRestart: 等待重启
+      reviewNeeded: 请选择保留哪份
       paused: 已暂停
-      noRemoteCopy: 尚未上传配置
+      noRemoteCopy: 尚未上传
       active: 已启用
     checking: 正在检查 Google 云端硬盘…
     existing: 此 Google 账号已有同步数据。确认其凭据策略后即可进行比较。
@@ -216,21 +216,22 @@ settings:
     lastConfirmed: "上次同步：%{time}"
     neverConfirmed: 上次同步：从未
     upToDate: 已是最新状态。
-    published: 已发布此设备的配置。
-    uploadUncertain: 上传结果不确定。同步会通过读回已存文件来验证。
-    firstUseExisting: 已有同步数据可供审查。
-    publishLocalFirst: 审查后发布此设备的配置
-    reviewTitle: 审查远端版本
-    reviewNote: 选择哪个版本生效。只有发布解决结果后，其他设备才会收到新的同步。
-    useVersion: 使用此版本
-    useLocalVersion: 审核后发布此设备的版本
-    cancelReview: 取消审查
-    acceptReview: 我已审查这些更改并同意
-    acceptReviewNote: 目的地、自动发送、启用的服务或凭据发生变化时，需要此确认。
-    thisDevice: 此设备
-    credentialsIncluded: 包含凭据
-    credentialsExcluded: 不包含凭据
-    digest: "摘要 %{digest}"
+    published: 已用这台电脑的配置替换云端。
+    uploadUncertain: 上传结果还不确定。同步会读回云端文件来核对。
+    firstUseExisting: 云端已有一份配置，和这台电脑不一样。
+    publishLocalFirst: 用这台电脑的配置替换云端
+    reviewTitle: 云端和这台电脑不一样
+    reviewNote: 下面是改用云端配置后，这台电脑会变成什么样。下次启动才生效，云端不会变。
+    useVersion: 用云端配置替换这台电脑
+    useLocalVersion: 保留这台电脑的配置并上传
+    cancelReview: 取消
+    acceptReview: 我知道这会替换现有配置
+    acceptReviewNote: 请求地址、自动翻译、已开启的服务或已保存的密钥可能变化。
+    thisDevice: 这台电脑
+    credentialsIncluded: 包含密钥
+    credentialsExcluded: 不含密钥
+    digest: "编号 %{digest}"
+    sentenceSeparator: ""
     syncPaused: "同步已暂停：%{reason}"
     sections:
       general: 通用
@@ -238,28 +239,35 @@ settings:
       presets: 预设
       channels: 渠道
       translation: 翻译
-    sectionChange: "%{section}：+%{added} ~%{changed} −%{removed}"
-    flagNotice: 此版本会改变数据发送目的地、自动发送或凭据。
-    pendingCredentials: "%{count} 个凭据需要单独在本机绑定"
-    credentialReview: "发布前需要批准凭据变更：新增 %{additions}，修改 %{replacements}，移除 %{removals}，缺失 %{missing}。"
-    credentialReviewUnknownBaseline: "此设备已验证的凭据基线尚未知；发布前请先审查。"
-    credentialReviewDestinations: "受影响的属主：%{destinations}"
-    credentialReviewConsent: "我批准发布这些凭据变更"
-    approveCredentials: "批准并发布"
-    noConfigurationChange: 可移植配置没有差异。
-    pendingTitle: 配置更改等待重启
-    pendingBody: 所选版本已在本地暂存。在 Langnext 再次启动之前不会生效。你可以在重启前取消它。
-    cancelPending: 取消待应用的更改
+    sectionAdded: "%{section}多了 %{count} 项"
+    sectionChanged: "%{section}改了 %{count} 项"
+    sectionRemoved: "%{section}少了 %{count} 项"
+    flagNotice: 这份配置包含自定义服务地址、自动翻译或已开启的服务。
+    pendingCredentials: "还有 %{count} 个密钥要在这台电脑上重新保存"
+    keysAdded: "将新保存 %{count} 个密钥。"
+    keysReplaced: "将换掉 %{count} 个密钥。"
+    keysRemoved: "将删掉 %{count} 个已保存的密钥。"
+    keysMissing: "云端少了 %{count} 个密钥。"
+    listSeparator: "、"
+    credentialReviewIntro: "上传前请确认密钥变化。"
+    credentialReviewUnknownBaseline: "还不能核对这台电脑上的密钥。上传前请先看一遍。"
+    credentialReviewDestinations: "涉及：%{destinations}"
+    credentialReviewConsent: 我确认这些密钥变化
+    approveCredentials: 确认并上传
+    noConfigurationChange: 和这台电脑相同。
+    pendingTitle: 替换配置需要重新启动
+    pendingBody: 云端配置已下载。下次启动 Langnext 才会替换这台电脑上的配置，启动前可以取消。
+    cancelPending: 取消这次替换
     notice:
-      appliedRemote: 已在本机应用所选版本。下次启动将使用它。
-      pendingActivation: 已下载的配置正在等待下次启动激活。
-      pendingCancelled: 已取消待应用的配置更改。
-      unchanged: 所选版本与本地配置相同。
+      appliedRemote: 已改用云端配置。下次启动后生效。
+      pendingActivation: 云端配置已下载，下次启动后才会替换这台电脑上的配置。
+      pendingCancelled: 已取消这次替换。
+      unchanged: 云端配置和这台电脑相同。
     errors:
       reconnectRequired: 需要重新连接 Google 云端硬盘。
       captureFailed: 无法读取当前配置。未上传任何内容。
-      staleReview: 审查的版本已变化。请重新比较。
-      consentRequired: 使用此版本前，请先确认其影响。
+      staleReview: 云端配置已经变了。请再比较一次。
+      consentRequired: 请先打开确认开关。
       pendingTransfer: 断开连接前，请先完成或取消待处理的配置传输。
       autoSyncUnavailable: 请先同步一次配置，再启用自动同步。
       autoSyncFailed: 无法保存自动同步偏好设置。请检查可用存储后重试。

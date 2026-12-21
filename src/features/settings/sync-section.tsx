@@ -351,6 +351,46 @@ type SyncStage =
   | "invalid"
   | "ready";
 
+function keyChangeLines(changes: {
+  additions: number;
+  replacements: number;
+  removals: number;
+  missing: number;
+}): string[] {
+  const lines: string[] = [];
+  if (changes.additions > 0) {
+    lines.push(t("settings.sync.keysAdded", { count: changes.additions }));
+  }
+  if (changes.replacements > 0) {
+    lines.push(t("settings.sync.keysReplaced", { count: changes.replacements }));
+  }
+  if (changes.removals > 0) {
+    lines.push(t("settings.sync.keysRemoved", { count: changes.removals }));
+  }
+  if (changes.missing > 0) {
+    lines.push(t("settings.sync.keysMissing", { count: changes.missing }));
+  }
+  return lines;
+}
+
+function keyChangeSummary(
+  changes:
+    | {
+        additions: number;
+        replacements: number;
+        removals: number;
+        missing: number;
+      }
+    | undefined,
+): string {
+  if (changes === undefined) return "";
+  const lines = keyChangeLines(changes);
+  if (lines.length === 0) return "";
+  return [t("settings.sync.credentialReviewIntro"), ...lines].join(
+    t("settings.sync.sentenceSeparator"),
+  );
+}
+
 export function SyncSection(props: { compact: boolean }) {
   const loading = signal(true);
   const account = signal<string | null>(null);
@@ -1013,7 +1053,6 @@ export function SyncSection(props: { compact: boolean }) {
     if (current.status === "busy") return t("settings.sync.syncing");
     if (current.status === "paused")
       return t("settings.sync.syncPaused", { reason: current.reason });
-    if (current.status === "review_required") return t("settings.sync.reviewNote");
     return "";
   };
 
@@ -1036,15 +1075,15 @@ export function SyncSection(props: { compact: boolean }) {
     ] as const;
     for (const [key, label] of sections) {
       const counts = preview.counts[key];
-      if (counts.added + counts.changed + counts.removed === 0) continue;
-      lines.push(
-        t("settings.sync.sectionChange", {
-          section: label,
-          added: counts.added,
-          changed: counts.changed,
-          removed: counts.removed,
-        }),
-      );
+      if (counts.added > 0) {
+        lines.push(t("settings.sync.sectionAdded", { section: label, count: counts.added }));
+      }
+      if (counts.changed > 0) {
+        lines.push(t("settings.sync.sectionChanged", { section: label, count: counts.changed }));
+      }
+      if (counts.removed > 0) {
+        lines.push(t("settings.sync.sectionRemoved", { section: label, count: counts.removed }));
+      }
     }
     if (preview.flags.length > 0) lines.push(t("settings.sync.flagNotice"));
     if (preview.pendingCredentials > 0) {
@@ -1058,18 +1097,11 @@ export function SyncSection(props: { compact: boolean }) {
         credentialChanges.missing >
       0
     ) {
-      lines.push(
-        t("settings.backup.credentialChanges", {
-          additions: credentialChanges.additions,
-          replacements: credentialChanges.replacements,
-          removals: credentialChanges.removals,
-          missing: credentialChanges.missing,
-        }),
-      );
+      lines.push(...keyChangeLines(credentialChanges));
       if (credentialChanges.destinations.length > 0) {
         lines.push(
           t("settings.sync.credentialReviewDestinations", {
-            destinations: credentialChanges.destinations.join(", "),
+            destinations: credentialChanges.destinations.join(t("settings.sync.listSeparator")),
           }),
         );
       }
@@ -1355,12 +1387,7 @@ export function SyncSection(props: { compact: boolean }) {
                       testID="settings-sync-credential-review"
                       class="text-sm font-medium text-card-foreground"
                     >
-                      {t("settings.sync.credentialReview", {
-                        additions: credentialReview()?.credentialChanges.additions ?? 0,
-                        replacements: credentialReview()?.credentialChanges.replacements ?? 0,
-                        removals: credentialReview()?.credentialChanges.removals ?? 0,
-                        missing: credentialReview()?.credentialChanges.missing ?? 0,
-                      })}
+                      {keyChangeSummary(credentialReview()?.credentialChanges)}
                     </Text>
                     <If when={(credentialReview()?.credentialChanges.destinations.length ?? 0) > 0}>
                       <Text
@@ -1369,7 +1396,9 @@ export function SyncSection(props: { compact: boolean }) {
                       >
                         {t("settings.sync.credentialReviewDestinations", {
                           destinations:
-                            credentialReview()?.credentialChanges.destinations.join(", ") ?? "",
+                            credentialReview()?.credentialChanges.destinations.join(
+                              t("settings.sync.listSeparator"),
+                            ) ?? "",
                         })}
                       </Text>
                     </If>
