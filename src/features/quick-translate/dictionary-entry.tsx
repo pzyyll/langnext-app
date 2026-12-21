@@ -3,8 +3,11 @@ import { t, type TranslationKey } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
+import { buildTooltip } from "../../components/ui/tooltip";
 import type { DictionaryEntry } from "../../integrations/dictionary";
+import { formatAudioSourceLabel, formatSourceLinkLabel } from "./dictionary-source-label";
 import type { QuickTranslateSelectionMenu, TextSelectionEventPayload } from "./selection-types";
+import { SpeakerButton } from "./speaker-button";
 
 export interface DictionaryEntryViewProps {
   testIdPrefix: string;
@@ -73,7 +76,20 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
   const sourceUrls = () => props.entry.sourceUrls ?? [];
   const hasRichPhonetics = () =>
     phoneticsToShow().some((p) => Boolean(p.audioUrl || p.audioLicense || p.audioSourceUrl));
-  const hasAttribution = () => Boolean(props.entry.licenseName || sourceUrls().length > 0);
+  const playablePhonetics = () =>
+    phoneticsToShow()
+      .map((phonetic, index) => ({ phonetic, index }))
+      .filter(({ phonetic }) => Boolean(phonetic.audioUrl));
+  const plainPhonetics = () =>
+    phoneticsToShow()
+      .map((phonetic, index) => ({ phonetic, index }))
+      .filter(({ phonetic }) => !phonetic.audioUrl);
+  const audioCredits = () =>
+    phoneticsToShow()
+      .map((phonetic, index) => ({ phonetic, index }))
+      .filter(({ phonetic }) => Boolean(phonetic.audioLicense || phonetic.audioSourceUrl));
+  const hasAttribution = () =>
+    Boolean(props.entry.licenseName || sourceUrls().length > 0 || audioCredits().length > 0);
   const isV2Structured = () =>
     Boolean(
       props.entry.etymology || hasRichPhonetics() || antonyms().length > 0 || hasAttribution(),
@@ -106,68 +122,86 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
       </If>
 
       <If when={phoneticsToShow().length > 0}>
-        <View
-          testID={`${props.testIdPrefix}-phonetics`}
-          class={
-            hasRichPhonetics()
-              ? "flex-row flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border bg-secondary/70 px-3 py-2"
-              : "flex-row flex-wrap items-center gap-x-3 gap-y-1"
+        <If
+          when={hasRichPhonetics()}
+          else={
+            <View
+              testID={`${props.testIdPrefix}-phonetics`}
+              class="flex-row flex-wrap items-center gap-x-3 gap-y-1"
+            >
+              {phoneticsToShow().map((phonetic) => (
+                <View class="flex-row items-center gap-1">
+                  <If when={Boolean(phonetic.label)}>
+                    <Text class="text-xs font-medium text-muted-foreground">
+                      {formatPhoneticLabel(phonetic.label)}
+                    </Text>
+                  </If>
+                  <Text class="text-xs text-foreground">{phonetic.ipa}</Text>
+                </View>
+              ))}
+            </View>
           }
         >
-          {phoneticsToShow().map((phonetic, index) => {
-            const playing = Boolean(
-              phonetic.audioUrl && props.playingAudioUrl === phonetic.audioUrl,
-            );
-            return (
-              <View class="min-w-0 max-w-full flex-row flex-wrap items-center gap-1.5">
-                <If when={Boolean(phonetic.label)}>
-                  <Text class="text-xs font-medium text-muted-foreground">
-                    {formatPhoneticLabel(phonetic.label)}
-                  </Text>
-                </If>
-                <If when={Boolean(phonetic.ipa)}>
-                  <Text class="text-xs text-foreground">{phonetic.ipa}</Text>
-                </If>
-                <If when={Boolean(phonetic.audioUrl)}>
-                  <Button
+          <View
+            testID={`${props.testIdPrefix}-phonetics`}
+            class="flex-row flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-border bg-secondary/70 px-2.5 py-2"
+          >
+            {playablePhonetics().map(({ phonetic, index }) => {
+              const playing = Boolean(
+                phonetic.audioUrl && props.playingAudioUrl === phonetic.audioUrl,
+              );
+              const label = playing
+                ? t("dictionary.api.stopAudio")
+                : [t("dictionary.api.playAudio"), phonetic.audioLicense]
+                    .filter(Boolean)
+                    .join(" · ");
+              return (
+                <View class="flex-row items-center gap-0.5">
+                  <If when={Boolean(phonetic.label)}>
+                    <Text class="text-xs font-medium text-muted-foreground">
+                      {formatPhoneticLabel(phonetic.label)}
+                    </Text>
+                  </If>
+                  <If when={Boolean(phonetic.ipa)}>
+                    <Text class="text-xs text-foreground">{phonetic.ipa}</Text>
+                  </If>
+                  <SpeakerButton
                     testID={`${props.testIdPrefix}-phonetic-play-${index}`}
-                    variant="outline"
-                    size="xs"
-                    accessibilityLabel={
-                      playing ? t("dictionary.api.stopAudio") : t("dictionary.api.playAudio")
-                    }
+                    control={{
+                      disabled: false,
+                      tooltip: label,
+                      label,
+                      icon: playing ? "mdi:stop-circle-outline" : "mdi:volume-high",
+                      busy: playing,
+                    }}
                     onPress={() => props.onPlayAudio?.(phonetic.audioUrl!)}
-                  >
-                    <Icon
-                      name={playing ? "mdi:stop-circle-outline" : "mdi:volume-high"}
-                      tone="foreground"
-                      class={`size-3 shrink-0 ${motion.navigationFeedback}`}
-                    />
-                    <Text class="text-xs font-medium text-foreground">
-                      {t("dictionary.api.pronunciation")}
-                    </Text>
-                  </Button>
-                </If>
-                <If when={Boolean(phonetic.audioLicense)}>
-                  <Text class="text-xs text-muted-foreground">{phonetic.audioLicense ?? ""}</Text>
-                </If>
-                <If when={Boolean(phonetic.audioSourceUrl && props.onOpenUrl)}>
-                  <View
-                    role="link"
-                    focusable
-                    accessibilityLabel={phonetic.audioSourceUrl ?? ""}
-                    onPress={() => props.onOpenUrl?.(phonetic.audioSourceUrl!)}
-                    class={`min-w-0 max-w-full shrink rounded hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
-                  >
-                    <Text class="min-w-0 text-xs text-muted-foreground underline">
-                      {phonetic.audioSourceUrl ?? ""}
-                    </Text>
+                  />
+                </View>
+              );
+            })}
+            <If when={plainPhonetics().length > 0}>
+              <View class="min-w-0 flex-row flex-wrap items-center gap-x-1.5 gap-y-1">
+                {plainPhonetics().map(({ phonetic }, plainIndex) => (
+                  <View class="flex-row items-center gap-1.5">
+                    <If when={plainIndex > 0}>
+                      <Text class="text-xs text-muted-foreground/50">·</Text>
+                    </If>
+                    <View class="flex-row items-center gap-1">
+                      <If when={Boolean(phonetic.label)}>
+                        <Text class="text-xs font-medium text-muted-foreground">
+                          {formatPhoneticLabel(phonetic.label)}
+                        </Text>
+                      </If>
+                      <If when={Boolean(phonetic.ipa)}>
+                        <Text class="text-xs text-muted-foreground">{phonetic.ipa}</Text>
+                      </If>
+                    </View>
                   </View>
-                </If>
+                ))}
               </View>
-            );
-          })}
-        </View>
+            </If>
+          </View>
+        </If>
       </If>
 
       <If when={hasContextBlock()}>
@@ -373,34 +407,120 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
       <If when={hasAttribution()}>
         <View class="gap-2.5">
           <View class="h-px w-full bg-border" />
-          <View
-            testID={`${props.testIdPrefix}-attribution`}
-            class="flex-row flex-wrap items-baseline gap-x-2 gap-y-1"
-          >
-            <If when={Boolean(props.entry.licenseName)}>
-              <Text class="text-xs text-muted-foreground">{props.entry.licenseName ?? ""}</Text>
-            </If>
-            {sourceUrls().map((url, index) =>
-              props.onOpenUrl ? (
-                <View
-                  role="link"
-                  focusable
-                  testID={`${props.testIdPrefix}-source-${index}`}
-                  accessibilityLabel={url}
-                  onPress={() => props.onOpenUrl?.(url)}
-                  class={`min-w-0 max-w-full shrink rounded hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
-                >
-                  <Text class="min-w-0 text-xs text-muted-foreground underline">{url}</Text>
-                </View>
-              ) : (
-                <Text
-                  testID={`${props.testIdPrefix}-source-${index}`}
-                  class="min-w-0 text-xs text-muted-foreground"
-                >
-                  {url}
+          <View testID={`${props.testIdPrefix}-attribution`} class="gap-1.5">
+            <If when={audioCredits().length > 0}>
+              <View class="flex-row items-baseline gap-2">
+                <Text class="w-10 shrink-0 text-xs font-medium text-muted-foreground">
+                  {t("dictionary.api.audio")}
                 </Text>
-              ),
-            )}
+                <View class="min-w-0 flex-1 gap-1">
+                  {audioCredits().map(({ phonetic, index }) => {
+                    const sourceUrl = phonetic.audioSourceUrl;
+                    const textParts = [phonetic.ipa, phonetic.audioLicense].filter(Boolean);
+                    return (
+                      <View class="flex-row flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                        {textParts.map((part, partIndex) => (
+                          <View class="flex-row items-baseline gap-1.5">
+                            <If when={partIndex > 0}>
+                              <Text class="text-xs text-muted-foreground/50">·</Text>
+                            </If>
+                            <Text class="text-xs text-muted-foreground">{part}</Text>
+                          </View>
+                        ))}
+                        <If when={Boolean(sourceUrl)}>
+                          <If when={textParts.length > 0}>
+                            <Text class="text-xs text-muted-foreground/50">·</Text>
+                          </If>
+                          <If
+                            when={Boolean(props.onOpenUrl)}
+                            else={
+                              <Text
+                                testID={`${props.testIdPrefix}-audio-source-${index}`}
+                                class="min-w-0 text-xs text-muted-foreground"
+                              >
+                                {formatAudioSourceLabel(sourceUrl!)}
+                              </Text>
+                            }
+                          >
+                            <View
+                              role="link"
+                              focusable
+                              testID={`${props.testIdPrefix}-audio-source-${index}`}
+                              accessibilityLabel={sourceUrl!}
+                              tooltip={buildTooltip(sourceUrl!, "top")}
+                              onPress={() => props.onOpenUrl?.(sourceUrl!)}
+                              class={`min-w-0 max-w-full shrink flex-row items-center gap-0.5 rounded hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
+                            >
+                              <Text class="min-w-0 shrink text-xs text-muted-foreground underline">
+                                {formatAudioSourceLabel(sourceUrl!)}
+                              </Text>
+                              <Icon
+                                name="mdi:open-in-new"
+                                tone="muted-foreground"
+                                class="size-2.5 shrink-0"
+                              />
+                            </View>
+                          </If>
+                        </If>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            </If>
+            <If when={Boolean(props.entry.licenseName || sourceUrls().length > 0)}>
+              <View class="flex-row items-baseline gap-2">
+                <If when={audioCredits().length > 0}>
+                  <Text class="w-10 shrink-0 text-xs font-medium text-muted-foreground">
+                    {t("dictionary.api.entry")}
+                  </Text>
+                </If>
+                <View class="min-w-0 flex-1 flex-row flex-wrap items-baseline gap-x-1.5 gap-y-1">
+                  <If when={Boolean(props.entry.licenseName)}>
+                    <Text class="text-xs text-muted-foreground">
+                      {props.entry.licenseName ?? ""}
+                    </Text>
+                  </If>
+                  {sourceUrls().map((url, index) => (
+                    <View class="min-w-0 max-w-full shrink flex-row items-center gap-1.5">
+                      <If when={Boolean(props.entry.licenseName) || index > 0}>
+                        <Text class="text-xs text-muted-foreground/50">·</Text>
+                      </If>
+                      <If
+                        when={Boolean(props.onOpenUrl)}
+                        else={
+                          <Text
+                            testID={`${props.testIdPrefix}-source-${index}`}
+                            class="min-w-0 text-xs text-muted-foreground"
+                          >
+                            {formatSourceLinkLabel(url)}
+                          </Text>
+                        }
+                      >
+                        <View
+                          role="link"
+                          focusable
+                          testID={`${props.testIdPrefix}-source-${index}`}
+                          accessibilityLabel={url}
+                          tooltip={buildTooltip(url, "top")}
+                          onPress={() => props.onOpenUrl?.(url)}
+                          class={`min-w-0 max-w-full shrink flex-row items-center gap-0.5 rounded hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
+                        >
+                          <Text class="min-w-0 shrink text-xs text-muted-foreground underline">
+                            {formatSourceLinkLabel(url)}
+                          </Text>
+                          <Icon
+                            name="mdi:open-in-new"
+                            tone="muted-foreground"
+                            class="size-2.5 shrink-0"
+                          />
+                        </View>
+                      </If>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </If>
           </View>
         </View>
       </If>

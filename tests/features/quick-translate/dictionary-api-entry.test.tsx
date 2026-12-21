@@ -57,12 +57,16 @@ test("dictionary-api entry: renders every populated v3 and v2 field, hides empty
     "daytime greeting",
     "early 19th century: variant of hollo",
     "BY-SA 3.0",
+    "En-uk-hello.ogg",
+    "En-au-hello.ogg",
     "Hello? Who is speaking?",
     "CC BY-SA 4.0",
-    "https://en.wiktionary.org/wiki/hello",
+    "en.wiktionary.org/wiki/hello",
   ]) {
     expect(fullText).toContain(expected);
   }
+
+  expect(app.layout("id:v2-full-phonetics")!.height).toBeLessThan(90);
 
   // Empty v3 view omits optional section headers.
   expect(app.shows("id:v3-empty-etymology-0")).toBe(false);
@@ -87,6 +91,11 @@ test("dictionary-api entry: renders every populated v3 and v2 field, hides empty
   await app.press("id:v2-full-phonetic-play-0");
   await app.waitUntil(() => app.texts().includes("v2-audio:https://example.org/v2-hello.mp3"));
 
+  await app.press("id:v2-full-audio-source-0");
+  await app.waitUntil(() =>
+    app.texts().includes("v2-url:https://commons.wikimedia.org/wiki/File:En-uk-hello.ogg"),
+  );
+
   await app.press("id:v2-full-source-0");
   await app.waitUntil(() => app.texts().includes("v2-url:https://en.wiktionary.org/wiki/hello"));
 
@@ -109,8 +118,8 @@ test("dictionary-api entry: renders dark mode Chinese layout cleanly", async () 
   const fullText = app.texts().join(" ");
   for (const expected of [
     "词源 1",
-    "发音",
     "录音",
+    "词条",
     "押韵",
     "同音词",
     "分节",

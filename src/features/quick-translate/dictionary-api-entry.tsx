@@ -3,6 +3,7 @@ import { t, type TranslationKey } from "nsh/i18n";
 import { motion } from "../../components/motion";
 import { Button } from "../../components/ui/button";
 import { Icon } from "../../components/ui/icon";
+import { buildTooltip } from "../../components/ui/tooltip";
 import {
   DICTIONARY_API_RELATION_KINDS,
   type DictionaryApiAudio,
@@ -19,7 +20,9 @@ import {
   type DictionaryApiTranslation,
   type DictionaryApiWordRef,
 } from "../../integrations/dictionary";
+import { formatAudioSourceLabel, formatSourceLinkLabel } from "./dictionary-source-label";
 import type { QuickTranslateSelectionMenu, TextSelectionEventPayload } from "./selection-types";
+import { SpeakerButton } from "./speaker-button";
 
 export interface DictionaryApiEntryViewProps {
   testIdPrefix: string;
@@ -100,18 +103,12 @@ function audioPlaybackUrl(clip: DictionaryApiAudio): string | undefined {
   return clip.mp3Url ?? clip.oggUrl;
 }
 
-function audioCredits(clip: DictionaryApiAudio): string {
-  const parts: string[] = [];
-  if (clip.author) parts.push(clip.author);
-  if (clip.license?.name) parts.push(clip.license.name);
-  if (clip.tags && clip.tags.length > 0) parts.push(clip.tags.join(", "));
-  return parts.join(" · ");
-}
-
 function LinkText(props: {
   testID?: string;
   label: string;
   url: string;
+  tooltip?: string;
+  showExternalIcon?: boolean;
   onOpenUrl?: (url: string) => void;
 }) {
   return (
@@ -123,11 +120,15 @@ function LinkText(props: {
         role="link"
         focusable
         testID={props.testID}
-        accessibilityLabel={props.label}
+        accessibilityLabel={props.tooltip ?? props.label}
+        tooltip={props.tooltip ? buildTooltip(props.tooltip, "top") : undefined}
         onPress={() => props.onOpenUrl?.(props.url)}
-        class={`min-w-0 max-w-full shrink rounded focus-visible:ring-2 focus-visible:ring-ring hover:opacity-80 ${motion.navigationFeedback}`}
+        class={`min-w-0 max-w-full shrink flex-row items-center gap-0.5 rounded focus-visible:ring-2 focus-visible:ring-ring hover:opacity-80 ${motion.navigationFeedback}`}
       >
-        <Text class="min-w-0 text-xs text-muted-foreground underline">{props.label}</Text>
+        <Text class="min-w-0 shrink text-xs text-muted-foreground underline">{props.label}</Text>
+        <If when={Boolean(props.showExternalIcon)}>
+          <Icon name="mdi:open-in-new" tone="muted-foreground" class="size-2.5 shrink-0" />
+        </If>
       </View>
     </If>
   );
@@ -482,8 +483,13 @@ function EtymologyInfoPanel(props: {
   const hasOrigin = () =>
     props.entry.etymologyNumber !== undefined || Boolean(props.entry.etymology);
   const hasPronunciations = () => (props.entry.pronunciations?.length ?? 0) > 0;
-  const hasAudio = () => (props.entry.audio?.length ?? 0) > 0;
-  const hasMediaRow = () => hasPronunciations() || hasAudio();
+  const playableAudio = () =>
+    (props.entry.audio ?? [])
+      .map((clip, clipIndex) => ({ clip, clipIndex, url: audioPlaybackUrl(clip) }))
+      .filter((item): item is { clip: DictionaryApiAudio; clipIndex: number; url: string } =>
+        Boolean(item.url),
+      );
+  const hasMediaRow = () => hasPronunciations() || playableAudio().length > 0;
   const hasLexicalRow = () =>
     (props.entry.rhymes?.length ?? 0) > 0 ||
     (props.entry.homophones?.length ?? 0) > 0 ||
@@ -527,84 +533,55 @@ function EtymologyInfoPanel(props: {
         </If>
 
         <If when={hasMediaRow()}>
-          <View class="gap-2">
-            <If when={hasPronunciations()}>
-              <View class="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
-                <Text class="text-xs font-medium text-muted-foreground">
-                  {t("dictionary.api.pronunciation")}
-                </Text>
-                {(props.entry.pronunciations ?? []).map((item) => {
-                  const meta = formatPronunciationMeta(item);
-                  return (
-                    <View class="flex-row flex-wrap items-baseline gap-1.5">
-                      <If when={(item.accents?.length ?? 0) > 0}>
-                        <Text class="text-xs font-medium text-muted-foreground">
-                          {(item.accents ?? []).join(", ")}
-                        </Text>
-                      </If>
-                      <If when={Boolean(item.ipa)}>
-                        <Text class="text-xs text-foreground">{item.ipa ?? ""}</Text>
-                      </If>
-                      <If when={Boolean(item.enpr)}>
-                        <Text class="text-xs text-muted-foreground">{item.enpr ?? ""}</Text>
-                      </If>
-                      <If when={Boolean(meta)}>
-                        <Text class="text-xs text-muted-foreground">{meta}</Text>
-                      </If>
-                    </View>
-                  );
-                })}
-              </View>
-            </If>
-
-            <If when={hasAudio()}>
-              <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1.5">
-                <Text class="shrink-0 text-xs font-medium text-muted-foreground">
-                  {t("dictionary.api.audio")}
-                </Text>
-                {(props.entry.audio ?? []).map((clip, clipIndex) => {
-                  const url = audioPlaybackUrl(clip);
-                  const playing = Boolean(url && props.playingAudioUrl === url);
-                  const accentLabel =
-                    clip.accents && clip.accents.length > 0
-                      ? clip.accents.join(", ")
-                      : t("dictionary.api.audio");
-                  const credits = audioCredits(clip);
-                  return (
-                    <View class="min-w-0 shrink flex-row flex-wrap items-center gap-1.5">
-                      <If when={Boolean(url)}>
-                        <Button
-                          testID={`${props.testIdPrefix}-audio-${props.entryIndex}-${clipIndex}`}
-                          variant="outline"
-                          size="xs"
-                          accessibilityLabel={
-                            playing ? t("dictionary.api.stopAudio") : t("dictionary.api.playAudio")
-                          }
-                          onPress={() => props.onPlayAudio?.(clip)}
-                        >
-                          <Icon
-                            name={playing ? "mdi:stop-circle-outline" : "mdi:volume-high"}
-                            tone="foreground"
-                            class={`size-3 shrink-0 ${motion.navigationFeedback}`}
-                          />
-                          <Text class="text-xs font-medium text-foreground">{accentLabel}</Text>
-                        </Button>
-                      </If>
-                      <If when={Boolean(credits)}>
-                        <Text class="text-xs text-muted-foreground">{credits}</Text>
-                      </If>
-                      <If when={Boolean(clip.sourceUrl)}>
-                        <LinkText
-                          label={clip.file ?? clip.sourceUrl ?? ""}
-                          url={clip.sourceUrl ?? ""}
-                          onOpenUrl={props.onOpenUrl}
-                        />
-                      </If>
-                    </View>
-                  );
-                })}
-              </View>
-            </If>
+          <View class="flex-row flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            {(props.entry.pronunciations ?? []).map((item) => {
+              const meta = formatPronunciationMeta(item);
+              return (
+                <View class="flex-row flex-wrap items-baseline gap-1.5">
+                  <If when={(item.accents?.length ?? 0) > 0}>
+                    <Text class="text-xs font-medium text-muted-foreground">
+                      {(item.accents ?? []).join(", ")}
+                    </Text>
+                  </If>
+                  <If when={Boolean(item.ipa)}>
+                    <Text class="text-xs text-foreground">{item.ipa ?? ""}</Text>
+                  </If>
+                  <If when={Boolean(item.enpr)}>
+                    <Text class="text-xs text-muted-foreground">{item.enpr ?? ""}</Text>
+                  </If>
+                  <If when={Boolean(meta)}>
+                    <Text class="text-xs text-muted-foreground">{meta}</Text>
+                  </If>
+                </View>
+              );
+            })}
+            {playableAudio().map(({ clip, clipIndex, url }) => {
+              const playing = props.playingAudioUrl === url;
+              const accentLabel = clip.accents?.length ? clip.accents.join(", ") : "";
+              const label = playing
+                ? t("dictionary.api.stopAudio")
+                : [t("dictionary.api.playAudio"), clip.author, clip.license?.name]
+                    .filter(Boolean)
+                    .join(" · ");
+              return (
+                <View class="flex-row items-center gap-0.5">
+                  <If when={Boolean(accentLabel)}>
+                    <Text class="text-xs font-medium text-muted-foreground">{accentLabel}</Text>
+                  </If>
+                  <SpeakerButton
+                    testID={`${props.testIdPrefix}-audio-${props.entryIndex}-${clipIndex}`}
+                    control={{
+                      disabled: false,
+                      tooltip: label,
+                      label,
+                      icon: playing ? "mdi:stop-circle-outline" : "mdi:volume-high",
+                      busy: playing,
+                    }}
+                    onPress={() => props.onPlayAudio?.(clip)}
+                  />
+                </View>
+              );
+            })}
           </View>
         </If>
 
@@ -664,8 +641,23 @@ export function DictionaryApiEntryView(props: DictionaryApiEntryViewProps) {
     const rowCount = Math.max(translationGroups().length, props.document.translations.length);
     return Math.min(200, Math.max(56, rowCount * 56));
   };
-  const hasAttribution = () =>
+  const audioCredits = () =>
+    props.document.entries.flatMap((entry, entryIndex) =>
+      (entry.audio ?? [])
+        .map((clip, clipIndex) => ({ clip, entryIndex, clipIndex }))
+        .filter(({ clip }) =>
+          Boolean(
+            clip.author ||
+            clip.license?.name ||
+            clip.sourceUrl ||
+            clip.file ||
+            (clip.tags?.length ?? 0) > 0,
+          ),
+        ),
+    );
+  const hasEntryAttribution = () =>
     Boolean(props.document.license?.name || (props.document.sourceUrls?.length ?? 0) > 0);
+  const hasAttribution = () => hasEntryAttribution() || audioCredits().length > 0;
 
   return (
     <View
@@ -744,25 +736,111 @@ export function DictionaryApiEntryView(props: DictionaryApiEntryViewProps) {
       <If when={hasAttribution()}>
         <View class="gap-3">
           <View class="h-px w-full bg-border" />
-          <View
-            testID={`${props.testIdPrefix}-attribution`}
-            class="flex-row flex-wrap items-baseline gap-x-2 gap-y-1"
-          >
-            <If when={Boolean(props.document.license?.name)}>
-              <LinkText
-                label={props.document.license?.name ?? ""}
-                url={props.document.license?.url ?? ""}
-                onOpenUrl={props.document.license?.url ? props.onOpenUrl : undefined}
-              />
+          <View testID={`${props.testIdPrefix}-attribution`} class="gap-1.5">
+            <If when={audioCredits().length > 0}>
+              <View class="flex-row items-baseline gap-2">
+                <Text class="w-10 shrink-0 text-xs font-medium text-muted-foreground">
+                  {t("dictionary.api.audio")}
+                </Text>
+                <View class="min-w-0 flex-1 gap-1">
+                  {audioCredits().map(({ clip, entryIndex, clipIndex }) => {
+                    const textParts = [
+                      clip.accents?.length ? clip.accents.join(", ") : "",
+                      clip.author ?? "",
+                    ].filter(Boolean);
+                    const tagsText = clip.tags?.length ? clip.tags.join(", ") : "";
+                    const hasLicense = Boolean(clip.license?.name);
+                    const hasPrefixBeforeTags = textParts.length > 0 || hasLicense;
+                    const hasPrefixBeforeSource = hasPrefixBeforeTags || Boolean(tagsText);
+                    return (
+                      <View class="flex-row flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                        {textParts.map((part, partIndex) => (
+                          <View class="flex-row items-baseline gap-1.5">
+                            <If when={partIndex > 0}>
+                              <Text class="text-xs text-muted-foreground/50">·</Text>
+                            </If>
+                            <Text class="text-xs text-muted-foreground">{part}</Text>
+                          </View>
+                        ))}
+                        <If when={hasLicense}>
+                          <If when={textParts.length > 0}>
+                            <Text class="text-xs text-muted-foreground/50">·</Text>
+                          </If>
+                          <LinkText
+                            label={clip.license?.name ?? ""}
+                            url={clip.license?.url ?? ""}
+                            tooltip={clip.license?.url}
+                            onOpenUrl={clip.license?.url ? props.onOpenUrl : undefined}
+                          />
+                        </If>
+                        <If when={Boolean(tagsText)}>
+                          <If when={hasPrefixBeforeTags}>
+                            <Text class="text-xs text-muted-foreground/50">·</Text>
+                          </If>
+                          <Text class="text-xs text-muted-foreground">{tagsText}</Text>
+                        </If>
+                        <If when={Boolean(clip.sourceUrl || clip.file)}>
+                          <If when={hasPrefixBeforeSource}>
+                            <Text class="text-xs text-muted-foreground/50">·</Text>
+                          </If>
+                          <If
+                            when={Boolean(clip.sourceUrl)}
+                            else={
+                              <Text class="min-w-0 text-xs text-muted-foreground">
+                                {clip.file ?? ""}
+                              </Text>
+                            }
+                          >
+                            <LinkText
+                              testID={`${props.testIdPrefix}-audio-source-${entryIndex}-${clipIndex}`}
+                              label={formatAudioSourceLabel(clip.sourceUrl!, clip.file)}
+                              url={clip.sourceUrl!}
+                              tooltip={clip.sourceUrl!}
+                              showExternalIcon
+                              onOpenUrl={props.onOpenUrl}
+                            />
+                          </If>
+                        </If>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
             </If>
-            {(props.document.sourceUrls ?? []).map((url, index) => (
-              <LinkText
-                testID={`${props.testIdPrefix}-source-${index}`}
-                label={url}
-                url={url}
-                onOpenUrl={props.onOpenUrl}
-              />
-            ))}
+            <If when={hasEntryAttribution()}>
+              <View class="flex-row items-baseline gap-2">
+                <If when={audioCredits().length > 0}>
+                  <Text class="w-10 shrink-0 text-xs font-medium text-muted-foreground">
+                    {t("dictionary.api.entry")}
+                  </Text>
+                </If>
+                <View class="min-w-0 flex-1 flex-row flex-wrap items-baseline gap-x-1.5 gap-y-1">
+                  <If when={Boolean(props.document.license?.name)}>
+                    <LinkText
+                      label={props.document.license?.name ?? ""}
+                      url={props.document.license?.url ?? ""}
+                      tooltip={props.document.license?.url}
+                      onOpenUrl={props.document.license?.url ? props.onOpenUrl : undefined}
+                    />
+                  </If>
+                  {(props.document.sourceUrls ?? []).map((url, index) => (
+                    <View class="min-w-0 max-w-full shrink flex-row items-center gap-1.5">
+                      <If when={Boolean(props.document.license?.name) || index > 0}>
+                        <Text class="text-xs text-muted-foreground/50">·</Text>
+                      </If>
+                      <LinkText
+                        testID={`${props.testIdPrefix}-source-${index}`}
+                        label={formatSourceLinkLabel(url)}
+                        url={url}
+                        tooltip={url}
+                        showExternalIcon
+                        onOpenUrl={props.onOpenUrl}
+                      />
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </If>
           </View>
         </View>
       </If>

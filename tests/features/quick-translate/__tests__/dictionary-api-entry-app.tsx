@@ -133,10 +133,19 @@ const POPULATED_V2_ENTRY: DictionaryEntry = {
       label: "",
       ipa: "/həˈləʊ/",
       audioUrl: "https://example.org/v2-hello.mp3",
-      audioSourceUrl: "https://commons.wikimedia.org/w/index.php?curid=9021983",
+      audioSourceUrl: "https://commons.wikimedia.org/wiki/File:En-uk-hello.ogg",
       audioLicense: "BY-SA 3.0",
     },
+    {
+      label: "",
+      ipa: "/həˈləʉ/",
+      audioUrl: "https://example.org/v2-au-hello.mp3",
+      audioSourceUrl: "https://commons.wikimedia.org/wiki/File:En-au-hello.ogg",
+      audioLicense: "CC BY-SA 4.0",
+    },
     { label: "", ipa: "/hɛˈloʊ/" },
+    { label: "", ipa: "/hɛˈloː/" },
+    { label: "", ipa: "/həˈlo(w)/" },
   ],
   senses: [
     {
