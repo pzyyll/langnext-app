@@ -142,7 +142,10 @@ test("doubao tts: a stream without a closed final event returns no audio", async
       JSON.stringify({ event: "audio", audio: Buffer.from(FIRST).toString("base64") }),
     ]),
   );
-  expect(await missing.client.synthesize(SPEECH)).toEqual({ status: "failed", failure: "malformed" });
+  expect(await missing.client.synthesize(SPEECH)).toEqual({
+    status: "failed",
+    failure: "malformed",
+  });
 
   const errored = createHarness(() =>
     jsonlResponse([

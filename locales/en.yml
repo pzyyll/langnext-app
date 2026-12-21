@@ -481,6 +481,15 @@ settings:
       channel: Azure Speech
       region: Region
       regionExample: eastus
+    deepseek:
+      channel: DeepSeek
+      voice: Voice
+      stella: Stella
+      tide: Tide
+    doubao:
+      channel: Doubao Speech
+      voiceId: Voice ID
+      voiceIdExample: multi_female_tuanzi_v3_uranus_bigtts
     priorityHint: Enabled channels are used top to bottom. The first enabled channel is used; later ones take over when it is off.
     notConfigured: Not configured
     configured: Configured
@@ -512,12 +521,17 @@ settings:
     previewUnavailable: Playback is unavailable on this device.
     previewUnsaved: Save or clear the API key before playing the sample.
     previewUnsavedRegion: Save or clear the region before playing the sample.
+    previewUnsavedVoice: Save or clear the voice before playing the sample.
     previewNeedsKey: Save an API key before playing the sample.
     failure:
       auth: Check the API key, Cloud Text-to-Speech access, and project billing.
       azureAuth: Check the Speech resource key and region.
+      deepseekAuth: Check the DeepSeek API key.
+      doubaoAuth: Check the Doubao Speech API key.
       quota: Google Cloud TTS is rate limited. Try again.
       azureRateLimited: Azure is limiting requests. Try again later.
+      deepseekRateLimited: DeepSeek is limiting requests. Try again later.
+      doubaoRateLimited: Doubao Speech is limiting requests. Try again later.
       playback: Could not play the sample. Try again.
     error:
       storageReadFailed: Could not read the saved text-to-speech settings.
@@ -527,6 +541,8 @@ settings:
       apiKeyBlank: Enter an API key.
       apiKeyRequired: Enter an API key the first time you configure this channel.
       invalidRegion: Enter a public Azure Speech region, such as eastus.
+      invalidDeepSeekVoice: Choose Stella or Tide.
+      invalidDoubaoVoice: Enter a Doubao voice ID without spaces or slashes.
       invalidVoiceTier: Choose an approved Google voice family.
       invalidVoiceGender: Choose Any, Female, or Male.
       invalidVoiceOverride: Choose a voice for this language from the list.
@@ -1337,6 +1353,9 @@ quickTranslate:
   speakOff: Turn on text-to-speech in Integrations.
   speakUnsupportedAzure: This language has no Azure Speech voice.
   speakTooLongAzure: Shorten the text. This app sends at most 5,000 bytes to Azure.
+  speakUnsupportedDeepSeek: This language has no DeepSeek speech voice.
+  speakTooLongDeepSeek: Shorten the text. DeepSeek accepts at most 10,000 billing characters.
+  speakTooLongDoubao: Shorten the text. Doubao accepts at most 10,000 characters.
   speakInvalidText: This text contains characters Azure Speech cannot read.
   speakChooseSource: Choose a source language.
   speakUnsupported: This language has no Google Cloud TTS voice.

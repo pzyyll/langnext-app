@@ -8,9 +8,13 @@ import type {
 } from "../../../../src/framework/integrations";
 import {
   azureTtsDefinition,
+  deepseekTtsDefinition,
+  doubaoTtsDefinition,
   googleCloudTtsDefinition,
   ttsChannelDefinitions,
   type AzureTtsConfig,
+  type DeepSeekTtsConfig,
+  type DoubaoTtsConfig,
   type GoogleCloudTtsConfig,
   type TtsChannelInput,
   type TtsFailure,
@@ -126,10 +130,12 @@ function prepared(
   return result.input;
 }
 
-test("tts channel: registers Google Cloud and Azure in priority order", () => {
+test("tts channel: registers speech channels in priority order", () => {
   expect(ttsChannelDefinitions.map((definition) => definition.id)).toEqual([
     "google-cloud",
     "azure",
+    "deepseek",
+    "doubao",
   ]);
   for (const definition of ttsChannelDefinitions) {
     expect(definition.capability).toBe("tts");
@@ -422,4 +428,103 @@ test("tts channel: readiness reports whether the call receives a credential", as
     ready: false,
     reason: "credential",
   });
+});
+
+function deepseekBinding(voice = "stella"): ChannelBinding<DeepSeekTtsConfig> {
+  return { enabled: true, configured: true, config: { voice }, credentialRef: "deepseek-ref" };
+}
+
+function doubaoBinding(voiceId = "voice_1"): ChannelBinding<DoubaoTtsConfig> {
+  return {
+    enabled: true,
+    configured: true,
+    config: { voiceId },
+    credentialRef: "doubao-ref",
+  };
+}
+
+test("tts channel: deepseek refuses an unsupported language before fetch", () => {
+  const preparedSpeech = deepseekTtsDefinition.prepare!(deepseekBinding(), {
+    text: "Hello",
+    language: "de",
+  });
+  expect(preparedSpeech).toEqual({
+    ok: false,
+    message: t("quickTranslate.speakUnsupportedDeepSeek"),
+  });
+});
+
+test("tts channel: doubao refuses a voice id that can change the path", () => {
+  const preparedSpeech = doubaoTtsDefinition.prepare!(doubaoBinding("a/b"), {
+    text: "Hello",
+    language: "en",
+  });
+  expect(preparedSpeech).toEqual({
+    ok: false,
+    message: t("settings.tts.error.invalidDoubaoVoice"),
+  });
+});
+
+test("tts channel: deepseek and doubao execute through the host fetch", async () => {
+  const requests: Array<{ url: string; headers: Record<string, string> }> = [];
+  const fetchImpl: FetchLike = async (url, init) => {
+    requests.push({ url, headers: init.headers });
+    if (url.includes("deepseek.com")) return audioResponse(Uint8Array.from([9, 9]));
+    const lines = [
+      JSON.stringify({ event: "ready", session_id: "s" }),
+      JSON.stringify({ event: "audio", audio: Buffer.from([7]).toString("base64") }),
+      JSON.stringify({
+        event: "final",
+        is_final: true,
+        reason: "TTS_STREAM_FINAL_REASON_CLOSED",
+      }),
+    ];
+    const bytes = new TextEncoder().encode(`${lines.join("\n")}\n`);
+    return {
+      ok: true,
+      status: 200,
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      }),
+      json: async () => {
+        throw new Error("jsonl");
+      },
+    };
+  };
+
+  const deepseekInput = deepseekTtsDefinition.prepare!(deepseekBinding(), {
+    text: "Hello",
+    language: "en",
+  });
+  if (!deepseekInput.ok) throw new Error(deepseekInput.message);
+  expect(
+    await deepseekTtsDefinition.execute(
+      deepseekBinding(),
+      deepseekInput.input,
+      host({ apiKey: "deepseek-key" }, fetchImpl),
+    ),
+  ).toEqual({ status: "synthesized", audio: Uint8Array.from([9, 9]), container: "wav" });
+  expect(requests[0]?.url).toBe("https://api.deepseek.com/v1/tools/tts");
+  expect(requests[0]?.headers.Authorization).toBe("Bearer deepseek-key");
+
+  const doubaoInput = doubaoTtsDefinition.prepare!(doubaoBinding(), {
+    text: "Hello",
+    language: "zh",
+  });
+  if (!doubaoInput.ok) throw new Error(doubaoInput.message);
+  expect(
+    await doubaoTtsDefinition.execute(
+      doubaoBinding(),
+      doubaoInput.input,
+      host({ apiKey: "doubao-key" }, fetchImpl),
+    ),
+  ).toEqual({ status: "synthesized", audio: Uint8Array.from([7]) });
+  expect(requests[1]?.url).toBe(
+    "https://voice.cn-beijing.volces.com/api/v3/text-to-speech/voice_1/streaming",
+  );
+  expect(requests[1]?.headers["X-Api-Key"]).toBe("doubao-key");
+  expect(requests[1]?.url.includes("doubao-key")).toBe(false);
 });

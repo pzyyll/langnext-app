@@ -481,6 +481,15 @@ settings:
       channel: Azure Speech
       region: 区域
       regionExample: eastus
+    deepseek:
+      channel: DeepSeek
+      voice: 音色
+      stella: 海星
+      tide: 暗潮
+    doubao:
+      channel: 豆包语音
+      voiceId: 音色 ID
+      voiceIdExample: multi_female_tuanzi_v3_uranus_bigtts
     priorityHint: 已启用的渠道按从上到下的顺序使用。排在最前面的渠道用于朗读，关闭它后由下一条已启用的渠道接手。
     notConfigured: 未配置
     configured: 已配置
@@ -512,12 +521,17 @@ settings:
     previewUnavailable: 此设备无法播放音频。
     previewUnsaved: 请先保存或清除 API Key，再播放示例。
     previewUnsavedRegion: 播放示例前请先保存或清除区域。
+    previewUnsavedVoice: 播放示例前请先保存或清除音色。
     previewNeedsKey: 请先保存 API Key，再播放示例。
     failure:
       auth: 请检查 API Key、Cloud Text-to-Speech 权限和项目结算。
       azureAuth: 请检查语音资源密钥和区域。
+      deepseekAuth: 请检查 DeepSeek API Key。
+      doubaoAuth: 请检查豆包语音 API Key。
       quota: Google Cloud TTS 已达到配额或速率限制。请重试。
       azureRateLimited: Azure 正在限制请求。请稍后再试。
+      deepseekRateLimited: DeepSeek 正在限制请求。请稍后再试。
+      doubaoRateLimited: 豆包语音正在限制请求。请稍后再试。
       playback: 无法播放示例。请重试。
     error:
       storageReadFailed: 无法读取已保存的语音合成设置。
@@ -527,6 +541,8 @@ settings:
       apiKeyBlank: 请填写 API Key。
       apiKeyRequired: 首次配置此渠道时请填写 API Key。
       invalidRegion: 请填写公开的 Azure Speech 区域，例如 eastus。
+      invalidDeepSeekVoice: 请选择海星或暗潮。
+      invalidDoubaoVoice: 请填写不含空格或斜杠的豆包音色 ID。
       invalidVoiceTier: 请选择受支持的 Google 语音家族。
       invalidVoiceGender: 请选择「任意」「女声」或「男声」。
       invalidVoiceOverride: 请从列表中选择该语言的语音。
@@ -1337,6 +1353,9 @@ quickTranslate:
   speakOff: 请在集成中打开语音合成。
   speakUnsupportedAzure: 此语言没有 Azure 语音。
   speakTooLongAzure: 请缩短文字。本应用发给 Azure 的文本最多 5000 字节。
+  speakUnsupportedDeepSeek: 此语言没有 DeepSeek 语音。
+  speakTooLongDeepSeek: 请缩短文字。DeepSeek 最多接受 10000 个计费字符。
+  speakTooLongDoubao: 请缩短文字。豆包语音最多接受 10000 个字符。
   speakInvalidText: 这段文字含有 Azure 语音无法朗读的字符。
   speakChooseSource: 请先选择源语言。
   speakUnsupported: 此语言没有 Google Cloud 语音合成的语音。

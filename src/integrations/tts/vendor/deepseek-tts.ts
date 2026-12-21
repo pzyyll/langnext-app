@@ -1,4 +1,5 @@
 import { createHttpFetch, type FetchLike } from "../../../services/http";
+import type { LanguageId } from "../../../framework/languages";
 import type { TtsFailure, TtsSynthesis } from "../types";
 import { discardBody, readBoundedBody, trackAbort } from "./read-response-body";
 
@@ -15,6 +16,18 @@ export const DEEPSEEK_TTS_RESPONSE_BYTE_LIMIT = 96 * 1024 * 1024;
 export const DEEPSEEK_TTS_TIMEOUT_MS = 60_000;
 
 const DEEPSEEK_VOICES = ["stella", "tide"] as const;
+
+const DEEPSEEK_LANGUAGES = new Set<LanguageId>([
+  "ar",
+  "en",
+  "id",
+  "ja",
+  "ko",
+  "ms",
+  "th",
+  "vi",
+  "zh",
+]);
 
 export type DeepSeekTtsVoice = (typeof DEEPSEEK_VOICES)[number];
 
@@ -68,6 +81,11 @@ export function deepSeekBillingCharacters(text: string): number {
 export function parseDeepSeekTtsVoice(value: string): DeepSeekTtsVoice | null {
   const voice = value.trim().toLowerCase();
   return voice === "stella" || voice === "tide" ? voice : null;
+}
+
+/** DeepSeek speaks these app languages. It detects the language from the text. */
+export function deepSeekTtsSupports(language: LanguageId): boolean {
+  return DEEPSEEK_LANGUAGES.has(language);
 }
 
 function failureForStatus(status: number): TtsFailure {

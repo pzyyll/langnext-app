@@ -7,6 +7,9 @@ export const DOUBAO_TTS_ORIGIN = "https://voice.cn-beijing.volces.com";
 
 export const DOUBAO_TTS_MODEL = "doubao-seed-tts-3.0";
 
+/** Voice used when a new channel has no saved id. It is the documented 3.0 example. */
+export const DOUBAO_TTS_DEFAULT_VOICE_ID = "multi_female_tuanzi_v3_uranus_bigtts";
+
 /** The HTTP text field accepts at most this many Unicode scalar values. */
 export const DOUBAO_TTS_MAX_CHARACTERS = 10_000;
 

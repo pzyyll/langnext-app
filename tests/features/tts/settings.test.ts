@@ -66,7 +66,7 @@ test("tts store: starts empty and offers both channels", async () => {
   await collection.load();
 
   expect(collection.order()).toEqual([]);
-  expect(collection.available()).toEqual(["google-cloud", "azure"]);
+  expect(collection.available()).toEqual(["google-cloud", "azure", "deepseek", "doubao"]);
   expect(collection.activeChannel()).toBeNull();
   expect(collection.loadError()).toBeNull();
   expect(collection.skippedCount()).toBe(0);
@@ -79,7 +79,7 @@ test("tts store: adding a channel keeps it disabled and persists defaults", asyn
 
   expect(await collection.add("azure")).toEqual({ ok: true });
   expect(collection.order()).toEqual(["azure"]);
-  expect(collection.available()).toEqual(["google-cloud"]);
+  expect(collection.available()).toEqual(["google-cloud", "deepseek", "doubao"]);
   expect(collection.isEnabled("azure")).toBe(false);
   expect(collection.binding("azure")).toEqual({
     enabled: false,
