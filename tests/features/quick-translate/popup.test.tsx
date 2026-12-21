@@ -1265,6 +1265,43 @@ test("preset cards: manual translation skips collapsed cards and translates them
   expect(app.requests()).toHaveLength(2);
 });
 
+test("preset cards: adding a preset translates existing input while auto-translate is off", async () => {
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    storage: seedWithPresets([
+      makePreset({
+        id: "preset-1",
+        name: "Preset Alpha",
+      }),
+      makePreset({
+        id: "preset-2",
+        name: "Preset Beta",
+      }),
+    ]),
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        status: 200,
+        body: { choices: [{ message: { content: "Bonjour" } }] },
+      },
+    },
+  });
+
+  await app.waitFor("id:quick-translate-card-card-1");
+  await app.type("id:quick-translate-source", "Hello");
+  await app.submit("id:quick-translate-source");
+  await app.waitFor("id:quick-translate-card-card-1 >> id:quick-translate-copy");
+  expect(app.requests()).toHaveLength(1);
+
+  // The new card opens expanded, so it translates the current input without a collapse cycle.
+  await app.press("id:quick-translate-add-preset");
+  await app.waitFor("role:menuitem[Preset Beta]");
+  await app.press("role:menuitem[Preset Beta]");
+  await app.waitFor("id:quick-translate-card-card-2 >> id:quick-translate-copy");
+  expect(app.requests()).toHaveLength(2);
+  expect(app.shows("id:quick-translate-card-card-2 >> label:Collapse card")).toBe(true);
+  expect(app.shows("id:quick-translate-card-card-1 >> id:quick-translate-copy")).toBe(true);
+});
+
 test("quick reopen: restores valid cards, fallback template, languages, and auto mode without stale text or requests, and handles corrupt or failing storage", async () => {
   const presetKeep = makePreset({
     id: "preset-keep",

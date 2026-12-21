@@ -1536,11 +1536,8 @@ export function createQuickTranslateSession(
       },
     ]);
     persistPreferencesState();
-    if (
-      isAutoTranslate() &&
-      store.status().kind === "ready" &&
-      options.sourceText().trim().length > 0
-    ) {
+    // The card opens expanded, so translate the current input the same way expanding does.
+    if (store.status().kind === "ready" && options.sourceText().trim().length > 0) {
       void executeCard(id, "auto");
     }
   };
