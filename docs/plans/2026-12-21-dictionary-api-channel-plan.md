@@ -9,7 +9,8 @@
 - The channel id is `dictionary-api`. The host is fixed at `https://api.opendictionary.dev`. There is no API key and no custom URL field.
 - The saved config is `{ api: "v2" | "v3" }`. The default is `v2`. The control saves immediately (`settingsSave: "automatic"`).
 - Definitions stay in English. This channel does not translate glosses into `explanationLanguage`, and it does not send the context sentence.
-- v2 maps onto the existing `DictionaryEntry` card. That route's fields are word, phonetics (text, audio, source, license), meanings, definitions, examples, synonyms, antonyms, origin, license, and source URLs.
+- v2 maps onto the existing `DictionaryEntry` card. That route's fields are word, phonetics (text, audio, source, license), meanings, definitions, examples, synonyms, antonyms, origin, license, and source URLs. A phonetic with a non-empty `audio` URL gets a play control on that card.
+- Both versions play the dictionary's own recording. The drawer header speaker stays the app TTS control and does not play these files. Empty `audio` strings add no control.
 - v3 keeps the full documents from `GET /api/v3/entries/en/{word}` and `GET /api/v3/translations/en/{word}`. The drawer renders that document. It does not merge etymologies, drop relation kinds, or cap lists.
 - An empty array or an omitted optional field is not shown. That is absence, not a limit.
 - A term that contains Han, Hiragana, Katakana, or Hangul, or a `sourceLanguage` other than `en`, `en-US`, or `en-GB`, fails as `unsupported` before any request. `auto` and a missing source language still request.
@@ -33,7 +34,8 @@
 - Create: `tests/features/quick-translate/__tests__/dictionary-api-entry-app.tsx` — full-entry harness.
 - Create: `tests/features/quick-translate/dictionary-api-entry.test.tsx` — full-entry rendering test.
 - Modify: `src/integrations/dictionary/index.ts` — export and register the channel.
-- Modify: `src/integrations/dictionary/types.ts` — optional `apiDocument` on `DictionaryEntry`.
+- Modify: `src/integrations/dictionary/types.ts` — optional `audioUrl` on `DictionaryPhonetic`, and optional `apiDocument` on `DictionaryEntry`.
+- Modify: `src/features/quick-translate/dictionary-entry.tsx` — play a v2 phonetic when it has `audioUrl`.
 - Modify: `src/features/quick-translate/dictionary-drawer.tsx` — render the full view when `apiDocument` is present.
 - Modify: `src/features/dictionary/anki-format.ts` — append the dictionary license line when present.
 - Modify: `locales/en.yml` — new keys.
@@ -101,6 +103,7 @@
 **Files:**
 
 - Modify: `src/integrations/dictionary/channels/dictionary-api.tsx`
+- Modify: `src/integrations/dictionary/types.ts`
 - Test: `tests/integrations/dictionary/dictionary-api.test.ts`
 
 **Steps:**
@@ -109,7 +112,7 @@
   - The request is `GET https://api.opendictionary.dev/api/v2/entries/en/hello`.
   - The `User-Agent` header is `Langnext Dictionary API`.
   - The URL does not contain the context sentence when the input has one.
-  - A 200 body shaped like the Open Dictionary v2 `hello` example returns `kind: "entry"` with term `hello`, at least one phonetic, an interjection sense whose gloss is the greeting definition, synonym `hi`, and license name `CC BY-SA 4.0`.
+  - A 200 body shaped like the Open Dictionary v2 `hello` example returns `kind: "entry"` with term `hello`, at least one phonetic, an interjection sense whose gloss is the greeting definition, synonym `hi`, and license name `CC BY-SA 4.0`. A phonetic whose `audio` is a Wikimedia URL keeps that URL on `audioUrl`. A phonetic with `audio: ""` has no `audioUrl`.
   - A 404 whose `text()` rejects still returns `{ kind: "not_found", term: "hello" }`.
   - Status 429 throws `DictionaryChannelError` `rate_limit`.
   - Status 500 throws `network`.
@@ -119,7 +122,7 @@
 - [ ] **Green:** Implement the v2 request and mapper.
   - Call `createHttpFetch({ scope: "dictionary/dictionary-api" })`. Do not call `fetch` directly.
   - Read the body only when `response.ok` is true.
-  - Use the first array object. Map every `phonetics[].text` to `ipa`. Map every `meanings[]` definition to a sense gloss. Keep the first example on that sense. Collect every synonym and antonym from the meaning and its definitions.
+  - Use the first array object. Map every `phonetics[].text` to `ipa`. Copy a non-empty `phonetics[].audio` to `DictionaryPhonetic.audioUrl`. Map every `meanings[]` definition to a sense gloss. Keep the first example on that sense. Collect every synonym and antonym from the meaning and its definitions.
   - Map `origin` to `etymology` when it is non-empty. Keep `license` and `sourceUrls` on the entry.
   - Return `not_found` when the mapped entry has no senses.
   - Honor `input.timeoutMs` with `AbortSignal.timeout`. If that signal aborts and the caller signal did not, throw `timeout`.
@@ -221,6 +224,7 @@
 **Files:**
 
 - Create: `src/features/quick-translate/dictionary-api-entry.tsx`
+- Modify: `src/features/quick-translate/dictionary-entry.tsx`
 - Modify: `src/features/quick-translate/dictionary-drawer.tsx`
 - Modify: `src/features/dictionary/anki-format.ts`
 - Modify: `locales/en.yml`
@@ -231,8 +235,9 @@
 
 **Steps:**
 
-- [ ] **Red:** Add a harness that renders `DictionaryApiEntryView` with a document that has two etymologies and one of every documented field, plus a second view whose optional sections are empty. The test expects the populated view to show both etymology numbers, both pronunciation spellings, the audio author and license, rhyme, homophone, hyphenation, Wikipedia title, headword, form and its tags, sense tags, topics, qualifier, parent definition, example, quotation reference, every relation kind, and every translation, including roman text. The empty view does not show those section labels. Pressing the audio control calls `onPlayAudio` with the `mp3Url`. Pressing a relation word calls `onLookup`. Add a `formatDictionaryAnkiNote` assertion: the note ends with the license name and does not contain a translation from `apiDocument`.
+- [ ] **Red:** Add a harness that renders `DictionaryApiEntryView` with a document that has two etymologies and one of every documented field, plus a second view whose optional sections are empty. The test expects the populated view to show both etymology numbers, both pronunciation spellings, the audio author and license, rhyme, homophone, hyphenation, Wikipedia title, headword, form and its tags, sense tags, topics, qualifier, parent definition, example, quotation reference, every relation kind, and every translation, including roman text. The empty view does not show those section labels. Pressing the audio control calls `onPlayAudio` with the `mp3Url`. Pressing a relation word calls `onLookup`. The same harness renders `DictionaryEntryView` twice: one phonetic has `audioUrl`, and the other does not. Only the first shows a play control, and pressing it calls `onPlayAudio` with that URL. Add a `formatDictionaryAnkiNote` assertion: the note ends with the license name and does not contain a translation from `apiDocument`.
 - [ ] **Green:** Render one stacked section per etymology, in API order. Inside it, use the existing drawer type scale. Do not put the document in a new card.
+  - Add optional `audioUrl` on `DictionaryPhonetic`. In `DictionaryEntryView`, a phonetic with `audioUrl` shows a play button beside its IPA. Pressing it calls `onPlayAudio`. A phonetic without `audioUrl` has no button. The v2 and v3 drawers share one playback path: fetch the URL through `createHttpFetch` and play the bytes with `createDictionaryAudio`.
   - Pronunciations list every `ipa` and `enpr` with accents and tags. The drawer header speaker stays the TTS control.
   - Each audio object is a play button labeled with its accent. The row also shows author and license name. `onPlayAudio` receives the clip. The drawer fetches `mp3Url` through `createHttpFetch` and plays the bytes with `createDictionaryAudio`. A failure uses `dictionary.fullEntry.audioFailed`.
   - Show rhymes, homophones, hyphenation, and Wikipedia titles when their arrays are non-empty.
