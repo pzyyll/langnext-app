@@ -16,7 +16,14 @@ const SECTION = "channels" as const;
 
 type ChannelCapability = "detect" | "ocr" | "tts" | "dictionary";
 
-type ChannelProjectionKind = "chain" | "operation" | "region" | "google-tts-preferences" | "empty";
+type ChannelProjectionKind =
+  | "chain"
+  | "operation"
+  | "region"
+  | "voice"
+  | "voice-id"
+  | "google-tts-preferences"
+  | "empty";
 
 export interface PortableChainConfig {
   modelIds: string[];
@@ -47,7 +54,12 @@ const STORAGE_KEYS: Record<ChannelCapability, string> = {
 const PORTABLE_CHANNELS: Record<ChannelCapability, Record<string, ChannelProjectionKind>> = {
   detect: { ai: "chain", google: "empty", "google-cloud": "empty" },
   ocr: { ai: "chain", baidu: "operation", "google-cloud": "empty" },
-  tts: { azure: "region", "google-cloud": "google-tts-preferences" },
+  tts: {
+    azure: "region",
+    "google-cloud": "google-tts-preferences",
+    deepseek: "voice",
+    doubao: "voice-id",
+  },
   dictionary: { ai: "chain" },
 };
 
@@ -98,6 +110,16 @@ function projectConfiguredChannel(
     const region = parsed.region;
     if (typeof region !== "string") return invalid();
     return { ok: true, value: { region } };
+  }
+  if (kind === "voice") {
+    const voice = parsed.voice;
+    if (typeof voice !== "string") return invalid();
+    return { ok: true, value: { voice } };
+  }
+  if (kind === "voice-id") {
+    const voiceId = parsed.voiceId;
+    if (typeof voiceId !== "string") return invalid();
+    return { ok: true, value: { voiceId } };
   }
 
   const preferences = parsed.preferences;

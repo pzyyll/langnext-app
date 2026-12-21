@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { readChannelConfiguration } from "../../../src/features/configuration/channels";
+import { DOUBAO_TTS_DEFAULT_VOICE_ID } from "../../../src/integrations/tts/vendor/doubao-tts";
 import { DICTIONARY_CHANNELS_STORAGE_KEY } from "../../../src/features/dictionary/store";
 import { DETECT_COLLECTION_STORAGE_KEY } from "../../../src/features/language-detection/store";
 import { OCR_CHANNELS_STORAGE_KEY } from "../../../src/features/ocr/store";
@@ -143,6 +144,35 @@ test("channel configuration: projects all four capabilities by type and keeps or
   expect(JSON.stringify(result.value)).not.toContain(marker);
 });
 
+test("channel configuration: projects DeepSeek and Doubao speech voices", async () => {
+  const storage = {
+    [TTS_CHANNELS_STORAGE_KEY]: collection(["azure", "deepseek", "doubao"], {
+      azure: channel({ region: "eastasia" }),
+      deepseek: channel(
+        { voice: "tide", note: "drop-me" },
+        { enabled: false, credentialRef: "secret.tts.deepseek" },
+      ),
+      doubao: channel(
+        { voiceId: DOUBAO_TTS_DEFAULT_VOICE_ID },
+        { enabled: false, configured: false },
+      ),
+    }),
+  };
+  const { reader } = readerOf(storage);
+
+  const result = await readChannelConfiguration(reader, registry);
+
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.value.tts).toEqual([
+    { id: "azure", enabled: true, config: { region: "eastasia" } },
+    { id: "deepseek", enabled: false, config: { voice: "tide" } },
+    { id: "doubao", enabled: false, config: null },
+  ]);
+  expect(JSON.stringify(result.value)).not.toContain("drop-me");
+  expect(JSON.stringify(result.value)).not.toContain("secret.tts");
+});
+
 test("channel configuration: unconfigured choices become disabled placeholders with null config", async () => {
   const storage = {
     [DETECT_COLLECTION_STORAGE_KEY]: collection(["ai"], {
@@ -216,6 +246,8 @@ test("channel configuration: invalid configured payloads fail capture instead of
     [OCR_CHANNELS_STORAGE_KEY, "ai", { modelIds: ["m-1", "m-1"] }],
     [OCR_CHANNELS_STORAGE_KEY, "baidu", { operation: "bogus" }],
     [TTS_CHANNELS_STORAGE_KEY, "azure", { region: 5 }],
+    [TTS_CHANNELS_STORAGE_KEY, "deepseek", { voice: "nope" }],
+    [TTS_CHANNELS_STORAGE_KEY, "doubao", { voiceId: "voice_1" }],
     [
       TTS_CHANNELS_STORAGE_KEY,
       "google-cloud",

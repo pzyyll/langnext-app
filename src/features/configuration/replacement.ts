@@ -224,7 +224,7 @@ function countsFor(previous: ConfigurationV1, next: ConfigurationV1): Replacemen
 const DEFAULT_CREDENTIAL_CHANNELS: Record<"detect" | "ocr" | "tts", ReadonlySet<string>> = {
   detect: new Set(["google-cloud"]),
   ocr: new Set(["baidu", "google-cloud"]),
-  tts: new Set(["azure", "google-cloud"]),
+  tts: new Set(["azure", "google-cloud", "deepseek", "doubao"]),
 };
 
 function channelAcceptsCredential(
