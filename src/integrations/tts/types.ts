@@ -2,7 +2,10 @@ import type { LanguageId } from "../../framework/languages";
 import type { GoogleAudioOptions } from "./vendor/google-preferences";
 
 /** Saved speech channel. Quick Translate uses only the active one. */
-export type TtsChannelId = "google-cloud" | "azure";
+export type TtsChannelId = "google-cloud" | "azure" | "deepseek" | "doubao";
+
+/** Audio container returned by a speech channel. An omitted value means MP3. */
+export type TtsAudioContainer = "mp3" | "wav";
 
 /** Concrete voice selected for one synthesis request. */
 export interface TtsVoice {
@@ -25,10 +28,11 @@ export type TtsFailure =
   | "timeout"
   | "network"
   | "rejected"
+  | "invalid_voice"
   | "malformed";
 
 export type TtsResult<Failure extends TtsFailure = TtsFailure> =
-  | { status: "synthesized"; audio: Uint8Array }
+  | { status: "synthesized"; audio: Uint8Array; container?: TtsAudioContainer }
   | { status: "cancelled" }
   | { status: "failed"; failure: Failure };
 
@@ -37,7 +41,7 @@ export type TtsSynthesis = TtsResult;
 /** Google's returned codes. Azure-only codes stay out of this subset. */
 export type GoogleTtsFailure = Exclude<
   TtsFailure,
-  "invalid_text" | "invalid_region" | "rate_limited"
+  "invalid_text" | "invalid_region" | "rate_limited" | "invalid_voice"
 >;
 
 /**
