@@ -703,6 +703,15 @@ settings:
     addChannel: Add Channel
     ai: AI Dictionary
     online: Online
+    api:
+      title: Dictionary API
+      version: API
+      v2: Dictionary API v2
+      v3: Open Dictionary v3
+      baseUrl: Base URL
+      disclosure: Dictionary API v2 uses the dictionaryapi.dev response. The default base URL also serves it, and https://api.dictionaryapi.dev works too. Open Dictionary v3 is only provided by https://api.opendictionary.dev.
+      error:
+        baseUrl: Enter an HTTP or HTTPS origin, such as https://api.opendictionary.dev.
     notConfigured: Not configured
     saved: Dictionary channel saved
     breadcrumbLabel: Dictionary navigation
@@ -876,6 +885,32 @@ dictionary:
     us: US
     uk: UK
   forms: Forms
+  etymology: Etymology
+  api:
+    pronunciation: Pronunciation
+    audio: Audio
+    rhymes: Rhymes
+    homophones: Homophones
+    hyphenation: Hyphenation
+    wikipedia: Wikipedia
+    quotation: Quotation
+    translations: Translations
+    playAudio: Play audio
+    stopAudio: Stop audio
+    usage: Usage
+    formOf: Form of
+    altOf: Alternative of
+    relation:
+      synonyms: Synonyms
+      antonyms: Antonyms
+      hypernyms: Hypernyms
+      hyponyms: Hyponyms
+      meronyms: Meronyms
+      holonyms: Holonyms
+      troponyms: Troponyms
+      coordinateTerms: Coordinate terms
+      related: Related
+      derived: Derived
   form:
     plural: plural
     singular: singular
@@ -898,6 +933,7 @@ dictionary:
   error:
     unconfigured: Configure a dictionary model in Integrations.
     unsupported: This dictionary channel does not support the request.
+    englishOnly: This dictionary lists English words only.
     auth: Check the dictionary model's API key.
     rate_limit: Dictionary requests hit a rate limit.
     timeout: Dictionary lookup timed out.

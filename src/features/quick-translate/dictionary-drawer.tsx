@@ -1,5 +1,7 @@
 import {
+  cleanup,
   effect,
+  openUrl,
   platform,
   Scroll,
   signal,
@@ -18,9 +20,17 @@ import { Icon } from "../../components/ui/icon";
 import { InlineNotice } from "../../components/ui/inline-notice";
 import { Skeleton } from "../../components/ui/skeleton";
 import type { LanguageId } from "../../framework/languages";
-import type { DictionaryEntry, DictionaryFullEntryReference } from "../../integrations/dictionary";
+import type {
+  DictionaryApiAudio,
+  DictionaryEntry,
+  DictionaryFullEntryReference,
+} from "../../integrations/dictionary";
+import { readBoundedBody, trackAbort } from "../../integrations/tts/vendor/read-response-body";
 import type { LocalDictionaryRuntime } from "../../platform/dictionary-native";
+import { createHttpFetch, type FetchLike } from "../../services/http";
 import { AnkiAddButton, type CardAnkiState } from "./anki-control";
+import { DictionaryApiEntryView } from "./dictionary-api-entry";
+import { createDictionaryAudio } from "./dictionary-audio";
 import { DictionaryEntryView } from "./dictionary-entry";
 import { DictionarySourceTabs } from "./dictionary-source-tabs";
 import { resolveFullEntryAvailability } from "./dictionary-full-entry-policy";
@@ -42,6 +52,7 @@ import { MIN_DICTIONARY_ASIDE_HEIGHT, resolveDrawerNaturalHeight } from "./split
 
 const INITIAL_DRAWER_TOP_HEIGHT = 34;
 const INITIAL_DRAWER_BODY_HEIGHT = 54;
+const MAX_REMOTE_AUDIO_BYTES = 8 * 1024 * 1024;
 
 export interface DictionaryDrawerQuery {
   term: string;
@@ -128,6 +139,8 @@ export interface DockedDictionaryDrawerProps {
   onLinkBack?: () => void;
   onOverlayOpenChange?: (open: boolean) => void;
   windowVisible?: Accessor<boolean>;
+  fetchImpl?: FetchLike;
+  onOpenUrl?: (url: string) => void;
 }
 
 function dictionaryTitle(entry: DictionaryEntry): string {
@@ -149,6 +162,9 @@ function DictionaryHitTabs(props: {
   onContentTop: (top: number) => void;
   onReady: () => void;
   onTabsTop: (top: number) => void;
+  onPlayAudio?: (url: string) => void;
+  playingAudioUrl?: string | null;
+  onOpenUrl?: (url: string) => void;
   windowVisible?: Accessor<boolean>;
 }) {
   // A component body runs once, so the selected hit is read where it changes: in
@@ -173,12 +189,32 @@ function DictionaryHitTabs(props: {
         />
       </If>
       <If when={hit() !== undefined && hit()!.fullEntry === undefined}>
-        <DictionaryEntryView
-          testIdPrefix="quick-translate-dictionary-drawer"
-          entry={hit()!}
-          contextSentence={props.contextSentence}
-          onLookupSynonym={props.onDrillDown}
-        />
+        <If
+          when={hit()!.apiDocument !== undefined}
+          else={
+            <DictionaryEntryView
+              testIdPrefix="quick-translate-dictionary-drawer"
+              entry={hit()!}
+              contextSentence={props.contextSentence}
+              onLookupSynonym={props.onDrillDown}
+              onPlayAudio={props.onPlayAudio}
+              playingAudioUrl={props.playingAudioUrl}
+              onOpenUrl={props.onOpenUrl}
+            />
+          }
+        >
+          <DictionaryApiEntryView
+            testIdPrefix="quick-translate-dictionary-drawer"
+            document={hit()!.apiDocument!}
+            onLookup={props.onDrillDown}
+            onPlayAudio={(clip) => {
+              const url = clip.mp3Url ?? clip.oggUrl;
+              if (url) props.onPlayAudio?.(url);
+            }}
+            playingAudioUrl={props.playingAudioUrl}
+            onOpenUrl={props.onOpenUrl}
+          />
+        </If>
       </If>
     </View>
   );
@@ -291,7 +327,100 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     return anki.status === "error" && keepsDrawerActions() ? anki.message : null;
   };
   const speechErrorMessage = () => props.speech.drawerDictionaryError();
-  const hasTopNotice = () => ankiErrorMessage() !== null || speechErrorMessage() !== null;
+  const apiAudio = createDictionaryAudio();
+  const playingAudioUrl = signal<string | null>(null);
+  const apiAudioError = signal<string | null>(null);
+  let apiAudioSeq = 0;
+  let apiAudioAbort: AbortController | null = null;
+  const hasTopNotice = () =>
+    ankiErrorMessage() !== null || speechErrorMessage() !== null || apiAudioError() !== null;
+
+  const stopRemoteAudio = () => {
+    apiAudioSeq += 1;
+    apiAudioAbort?.abort();
+    apiAudioAbort = null;
+    apiAudio.stop();
+    playingAudioUrl.set(null);
+  };
+
+  const playRemoteAudio = async (url: string) => {
+    if (playingAudioUrl() === url) {
+      stopRemoteAudio();
+      return;
+    }
+    stopRemoteAudio();
+    const requestSeq = apiAudioSeq;
+    const controller = new AbortController();
+    apiAudioAbort = controller;
+    playingAudioUrl.set(url);
+    apiAudioError.set(null);
+    const isCurrent = () => requestSeq === apiAudioSeq && !controller.signal.aborted;
+    const abortWait = trackAbort(controller.signal);
+    try {
+      const httpFetch = createHttpFetch({
+        scope: "dictionary/audio",
+        logBodies: false,
+        fetchImpl: props.fetchImpl,
+      });
+      const response = await httpFetch(url, {
+        method: "GET",
+        headers: { "User-Agent": "Langnext Dictionary API" },
+        signal: controller.signal,
+      });
+      if (!isCurrent()) return;
+      if (!response.ok) {
+        apiAudioError.set(t("dictionary.fullEntry.audioFailed"));
+        return;
+      }
+      const bytes = await readBoundedBody(
+        response,
+        MAX_REMOTE_AUDIO_BYTES,
+        abortWait.promise,
+        controller.signal,
+      );
+      if (!isCurrent()) return;
+      if (!(bytes instanceof Uint8Array)) {
+        apiAudioError.set(t("dictionary.fullEntry.audioFailed"));
+        return;
+      }
+      const outcome = await apiAudio.play(bytes, isCurrent);
+      if (outcome === "failed" && isCurrent()) {
+        apiAudioError.set(t("dictionary.fullEntry.audioFailed"));
+      }
+    } catch {
+      if (isCurrent()) apiAudioError.set(t("dictionary.fullEntry.audioFailed"));
+    } finally {
+      abortWait.stop();
+      if (requestSeq === apiAudioSeq) {
+        apiAudioAbort = null;
+        playingAudioUrl.set(null);
+      }
+    }
+  };
+
+  const playAudioClip = (clip: DictionaryApiAudio) => {
+    const url = clip.mp3Url ?? clip.oggUrl;
+    if (url) void playRemoteAudio(url);
+  };
+
+  const openExternalUrl = (url: string) => {
+    if (props.onOpenUrl) {
+      props.onOpenUrl(url);
+      return;
+    }
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:") return;
+    } catch {
+      return;
+    }
+    void openUrl(url).catch(() => {});
+  };
+
+  cleanup(() => {
+    stopRemoteAudio();
+    apiAudio.dispose();
+  });
   let fullEntryOpener: ViewRef | null = null;
   let hasResolvedOpenEntry = false;
   let summaryKey = "";
@@ -419,6 +548,8 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
     summaryKey = key;
     untracked(() => {
       autoEntryRevision++;
+      stopRemoteAudio();
+      apiAudioError.set(null);
       fullEntryReadOnly.set(false);
       fullEntryContentHeight.set(null);
       htmlList.set(false);
@@ -450,6 +581,8 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
   effect(() => {
     if (props.state.open) return;
     untracked(() => {
+      stopRemoteAudio();
+      apiAudioError.set(null);
       summaryKey = "";
       autoEntryRevision++;
       fullEntryReadOnly.set(false);
@@ -685,6 +818,13 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                 onDismiss={props.speech.dismissDrawerDictionaryError}
               />
             </If>
+            <If when={apiAudioError() !== null}>
+              <InlineNotice
+                testID="quick-translate-dictionary-drawer-audio-error"
+                message={apiAudioError() ?? ""}
+                onDismiss={() => apiAudioError.set(null)}
+              />
+            </If>
           </View>
         </If>
 
@@ -836,18 +976,40 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                             onContentTop={webTop.set}
                             onReady={handleFullEntryReady}
                             onTabsTop={tabsTop.set}
+                            onPlayAudio={(url) => void playRemoteAudio(url)}
+                            playingAudioUrl={playingAudioUrl()}
+                            onOpenUrl={openExternalUrl}
                             windowVisible={props.windowVisible}
                           />
                         </If>
                         <If when={compareStructuredEntry(tab()) !== null}>
-                          <DictionaryEntryView
-                            testIdPrefix="quick-translate-dictionary-drawer"
-                            entry={compareStructuredEntry(tab())!}
-                            contextSentence={entryState()?.query.contextSentence}
-                            onLookupSynonym={props.onDrillDown}
-                            onSelectionChange={props.onSelectionChange}
-                            selectionMenu={props.selectionMenu}
-                          />
+                          <If
+                            when={compareStructuredEntry(tab())!.apiDocument !== undefined}
+                            else={
+                              <DictionaryEntryView
+                                testIdPrefix="quick-translate-dictionary-drawer"
+                                entry={compareStructuredEntry(tab())!}
+                                contextSentence={entryState()?.query.contextSentence}
+                                onLookupSynonym={props.onDrillDown}
+                                onPlayAudio={(url) => void playRemoteAudio(url)}
+                                playingAudioUrl={playingAudioUrl()}
+                                onOpenUrl={openExternalUrl}
+                                onSelectionChange={props.onSelectionChange}
+                                selectionMenu={props.selectionMenu}
+                              />
+                            }
+                          >
+                            <DictionaryApiEntryView
+                              testIdPrefix="quick-translate-dictionary-drawer"
+                              document={compareStructuredEntry(tab())!.apiDocument!}
+                              onLookup={props.onDrillDown}
+                              onPlayAudio={playAudioClip}
+                              playingAudioUrl={playingAudioUrl()}
+                              onOpenUrl={openExternalUrl}
+                              onSelectionChange={props.onSelectionChange}
+                              selectionMenu={props.selectionMenu}
+                            />
+                          </If>
                         </If>
                       </View>
                     )}
@@ -874,6 +1036,9 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                     onContentTop={webTop.set}
                     onReady={handleFullEntryReady}
                     onTabsTop={tabsTop.set}
+                    onPlayAudio={(url) => void playRemoteAudio(url)}
+                    playingAudioUrl={playingAudioUrl()}
+                    onOpenUrl={openExternalUrl}
                     windowVisible={props.windowVisible}
                   />
                 </If>
@@ -889,22 +1054,41 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
                     effectiveEntries().length <= 1
                   }
                 >
-                  <DictionaryEntryView
-                    testIdPrefix="quick-translate-dictionary-drawer"
-                    entry={entryState()!.entry}
-                    contextSentence={entryState()!.query.contextSentence}
-                    onLookupSynonym={props.onDrillDown}
-                    onOpenFullEntry={
-                      fullEntryOffered() && entryState()?.entry.fullEntry
-                        ? openFullEntry
-                        : undefined
+                  <If
+                    when={entryState()!.entry.apiDocument !== undefined}
+                    else={
+                      <DictionaryEntryView
+                        testIdPrefix="quick-translate-dictionary-drawer"
+                        entry={entryState()!.entry}
+                        contextSentence={entryState()!.query.contextSentence}
+                        onLookupSynonym={props.onDrillDown}
+                        onPlayAudio={(url) => void playRemoteAudio(url)}
+                        playingAudioUrl={playingAudioUrl()}
+                        onOpenUrl={openExternalUrl}
+                        onOpenFullEntry={
+                          fullEntryOffered() && entryState()?.entry.fullEntry
+                            ? openFullEntry
+                            : undefined
+                        }
+                        fullEntryOpenerRef={(node) => {
+                          fullEntryOpener = node;
+                        }}
+                        onSelectionChange={props.onSelectionChange}
+                        selectionMenu={props.selectionMenu}
+                      />
                     }
-                    fullEntryOpenerRef={(node) => {
-                      fullEntryOpener = node;
-                    }}
-                    onSelectionChange={props.onSelectionChange}
-                    selectionMenu={props.selectionMenu}
-                  />
+                  >
+                    <DictionaryApiEntryView
+                      testIdPrefix="quick-translate-dictionary-drawer"
+                      document={entryState()!.entry.apiDocument!}
+                      onLookup={props.onDrillDown}
+                      onPlayAudio={playAudioClip}
+                      playingAudioUrl={playingAudioUrl()}
+                      onOpenUrl={openExternalUrl}
+                      onSelectionChange={props.onSelectionChange}
+                      selectionMenu={props.selectionMenu}
+                    />
+                  </If>
                 </If>
               </View>
             </Scroll>

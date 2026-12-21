@@ -39,6 +39,11 @@ export function formatDictionaryAnkiNote(
     }
   }
 
+  const license = entry.licenseName?.trim() || entry.apiDocument?.license?.name?.trim();
+  if (license) {
+    lines.push(license);
+  }
+
   return {
     sourceText,
     translatedText: lines.join("\n"),

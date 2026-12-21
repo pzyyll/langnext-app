@@ -703,6 +703,15 @@ settings:
     addChannel: 添加渠道
     ai: AI 词典
     online: 在线
+    api:
+      title: Dictionary API
+      version: API
+      v2: Dictionary API v2
+      v3: Open Dictionary v3
+      baseUrl: Base URL
+      disclosure: Dictionary API v2 使用 dictionaryapi.dev 的返回格式。默认 Base URL 可用，也可填 https://api.dictionaryapi.dev。Open Dictionary v3 仅由 https://api.opendictionary.dev 提供。
+      error:
+        baseUrl: 请输入 HTTP 或 HTTPS 源，例如 https://api.opendictionary.dev。
     notConfigured: 未配置
     saved: 词典渠道已保存
     breadcrumbLabel: 词典导航
@@ -876,6 +885,32 @@ dictionary:
     us: 美
     uk: 英
   forms: 词形变化
+  etymology: 词源
+  api:
+    pronunciation: 发音
+    audio: 录音
+    rhymes: 押韵
+    homophones: 同音词
+    hyphenation: 分节
+    wikipedia: 维基百科
+    quotation: 引文
+    translations: 译文
+    playAudio: 播放发音
+    stopAudio: 停止播放
+    usage: 用法
+    formOf: 词形来源
+    altOf: 异体来源
+    relation:
+      synonyms: 近义词
+      antonyms: 反义词
+      hypernyms: 上位词
+      hyponyms: 下位词
+      meronyms: 部分词
+      holonyms: 整体词
+      troponyms: 方式词
+      coordinateTerms: 并列词
+      related: 相关词
+      derived: 派生词
   form:
     plural: 复数
     singular: 单数
@@ -898,6 +933,7 @@ dictionary:
   error:
     unconfigured: 请先在集成中配置词典模型。
     unsupported: 当前词典渠道不支持该请求。
+    englishOnly: 此词典只收录英文单词。
     auth: 请检查词典模型的 API Key。
     rate_limit: 词典请求触发频率限制。
     timeout: 词典查询超时。

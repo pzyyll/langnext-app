@@ -3,6 +3,7 @@ import type {
   IntegrationRegistry,
 } from "../../framework/integrations";
 import { aiDictionaryChannel } from "./channels/ai";
+import { dictionaryApiChannel } from "./channels/dictionary-api";
 import { localDictionaryChannel } from "./channels/local";
 import type { DictionaryLookupInput, DictionaryLookupResult } from "./types";
 
@@ -28,7 +29,32 @@ export {
   type DictionaryPhonetic,
   type DictionarySense,
 } from "./types";
+export {
+  DICTIONARY_API_RELATION_KINDS,
+  parseDictionaryApiEntries,
+  parseDictionaryApiTranslations,
+  summarizeDictionaryApiDocument,
+  type DictionaryApiAudio,
+  type DictionaryApiDocument,
+  type DictionaryApiEtymologyEntry,
+  type DictionaryApiExample,
+  type DictionaryApiForm,
+  type DictionaryApiLicense,
+  type DictionaryApiPartOfSpeech,
+  type DictionaryApiPronunciation,
+  type DictionaryApiRelationItem,
+  type DictionaryApiRelationKind,
+  type DictionaryApiRelations,
+  type DictionaryApiSense,
+  type DictionaryApiTranslation,
+  type DictionaryApiWordRef,
+} from "./api-document";
 export { aiDictionaryChannel, type AiDictionaryConfig } from "./channels/ai";
+export {
+  dictionaryApiChannel,
+  type DictionaryApiConfig,
+  type DictionaryApiVersion,
+} from "./channels/dictionary-api";
 export {
   createLocalDictionaryChannel,
   localDictionaryChannel,
@@ -45,6 +71,7 @@ export type DictionaryChannelDefinition = CapabilityChannelDefinition<
 export const dictionaryChannelDefinitions = [
   aiDictionaryChannel,
   localDictionaryChannel,
+  dictionaryApiChannel,
 ] as unknown as readonly DictionaryChannelDefinition[];
 
 export function registerDictionaryIntegrations(registry: IntegrationRegistry): void {

@@ -57,6 +57,7 @@ import mdiFlashIcon from "../../../assets/icons/mdi--flash.svg";
 import mdiFlashOutlineIcon from "../../../assets/icons/mdi--flash-outline.svg";
 import mdiFolderOutlineIcon from "../../../assets/icons/mdi--folder-outline.svg";
 import mdiFormatListBulletedIcon from "../../../assets/icons/mdi--format-list-bulleted.svg";
+import mdiFormatQuoteCloseIcon from "../../../assets/icons/mdi--format-quote-close.svg";
 import mdiHistoryIcon from "../../../assets/icons/mdi--history.svg";
 import mdiImageOutlineIcon from "../../../assets/icons/mdi--image-outline.svg";
 import mdiImagePlusIcon from "../../../assets/icons/mdi--image-plus.svg";
@@ -164,6 +165,7 @@ const ICONS = {
   "mdi:flash-outline": mdiFlashOutlineIcon,
   "mdi:folder-outline": mdiFolderOutlineIcon,
   "mdi:format-list-bulleted": mdiFormatListBulletedIcon,
+  "mdi:format-quote-close": mdiFormatQuoteCloseIcon,
   "mdi:history": mdiHistoryIcon,
   "mdi:image-outline": mdiImageOutlineIcon,
   "mdi:image-plus": mdiImagePlusIcon,

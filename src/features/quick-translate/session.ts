@@ -6,6 +6,7 @@ import type { SelectItem } from "../../components/ui/select";
 import { formatDictionaryAnkiNote } from "../dictionary/anki-format";
 import {
   dictionaryFailureKey,
+  type DictionaryChannelFailure,
   type DictionaryEntry,
   type DictionaryFullEntryReference,
   type LocalDictionaryConfig,
@@ -485,7 +486,7 @@ export function createQuickTranslateSession(
     drawerActiveSignal.set(
       patchCompareSource(latest, tab.key, {
         status: "error",
-        message: t(dictionaryFailureKey(outcome.failure)),
+        message: failureMessageForChannel(tab.channelId, outcome.failure),
       }),
     );
     return "error";
@@ -572,7 +573,7 @@ export function createQuickTranslateSession(
           title: channelTitle(source),
           channelId: source.id,
           status: "error",
-          message: t(dictionaryFailureKey(outcome.failure)),
+          message: failureMessageForChannel(source.id, outcome.failure),
         });
       }
     }
@@ -609,14 +610,26 @@ export function createQuickTranslateSession(
     }
   };
 
+  const failureMessageForChannel = (
+    channelId: string | undefined,
+    failure: DictionaryChannelFailure,
+  ): string => {
+    const key =
+      (channelId ? dictionaryChannels.definition(channelId)?.failureKey(failure) : null) ??
+      dictionaryFailureKey(failure);
+    return t(key);
+  };
+
   const executeDrawerQuery = async (query: DictionaryDrawerQuery) => {
     if (disposed || !isDictionaryConfigured(dictionaryChannels)) {
       return;
     }
-    if (listDictionaryChannels().length > 1) {
+    const channels = listDictionaryChannels();
+    if (channels.length > 1) {
       await executeCompareDrawerQuery(query);
       return;
     }
+    const soleChannelId = channels[0]?.id;
     cancelDrawerLookup();
     const epoch = drawerEpoch;
     drawerOpenSignal.set(true);
@@ -657,7 +670,7 @@ export function createQuickTranslateSession(
       drawerActiveSignal.set({
         status: "error",
         query,
-        message: t(dictionaryFailureKey(outcome.failure)),
+        message: failureMessageForChannel(soleChannelId, outcome.failure),
       });
       return;
     }

@@ -1,11 +1,18 @@
 import type { TranslationKey } from "nsh/i18n";
 import type { LanguageId } from "../../framework/languages";
+import type { DictionaryApiDocument } from "./api-document";
 import validateDictionaryEntry from "./schema-validator.js";
 
 export interface DictionaryPhonetic {
   /** Regional label such as `US` or `UK`; empty when the transcription has no label. */
   label: string;
   ipa: string;
+  /** Audio clip URL returned by an online dictionary API, when present. */
+  audioUrl?: string;
+  /** Attribution page for the pronunciation clip, when present. */
+  audioSourceUrl?: string;
+  /** License name for the pronunciation clip, when present. */
+  audioLicense?: string;
 }
 
 export interface DictionarySense {
@@ -39,10 +46,16 @@ export interface DictionaryEntry {
   notes?: string[];
   forms?: DictionaryForm[];
   synonyms?: string[];
+  antonyms?: string[];
+  etymology?: string;
+  licenseName?: string;
+  sourceUrls?: string[];
   contextSenseSummary?: string;
   contextNote?: string;
   /** Present only for a local hit whose record can be rendered in the full-entry view. */
   fullEntry?: DictionaryFullEntryReference;
+  /** Present only for an Open Dictionary v3 hit rendered in the full API document view. */
+  apiDocument?: DictionaryApiDocument;
   /** Process-scoped local book identity. Absent for an AI entry. */
   sourceId?: string;
   /** Local book title, independent of the HTML reference. Absent for an AI entry. */
