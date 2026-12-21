@@ -166,7 +166,8 @@ export function TtsSamplePreview<C>(props: TtsSamplePreviewProps<C>) {
       fail(t("settings.tts.previewUnavailable"));
       return;
     }
-    const playback = audio.playMp3(synthesized.audio, {
+    const play = synthesized.container === "wav" ? audio.playWav : audio.playMp3;
+    const playback = play(synthesized.audio, {
       onPlaying: () => {
         if (!mounted || current !== token) {
           playback.stop();

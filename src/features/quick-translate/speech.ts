@@ -6,7 +6,7 @@ import { detectLanguage } from "../language-detection/detect";
 import { languageResolutionErrorMessage } from "../language-detection/messages";
 import { languageDetectionPreferences } from "../language-detection/preferences";
 import { synthesizeSpeech } from "../tts/channels";
-import { playMp3Bytes } from "../tts/playback";
+import { playTtsBytes } from "../tts/playback";
 import { prepareQuickSpeech, quickSpeechFailureMessage } from "../tts/quick-speech";
 import { ttsChannels } from "../tts/store";
 import { visibleDictionaryEntry } from "./dictionary-drawer";
@@ -272,7 +272,7 @@ export function createQuickSpeechCoordinator(options: {
       return;
     }
 
-    const playback = playMp3Bytes(synthesized.audio, {
+    const playback = playTtsBytes(synthesized.audio, synthesized.container ?? "mp3", {
       onPlaying: () => {
         if (!mountedSpeech(token)) {
           playback.stop();

@@ -4,7 +4,7 @@ import {
   resolveModelBindingInfo,
   resolveModelThinkingLevelInfo,
 } from "../presets/model-choices";
-import { canPlayTts, playMp3Bytes } from "../tts/playback";
+import { canPlayTts, playMp3Bytes, playWavBytes } from "../tts/playback";
 import type { CapabilitySectionHostServices } from "./capability-section";
 
 export function modelHostServices(
@@ -36,4 +36,5 @@ export function modelHostServices(
 export const ttsAudioHost: ChannelAudioHost = {
   canPlay: canPlayTts,
   playMp3: (bytes, hooks) => playMp3Bytes(bytes, hooks),
+  playWav: (bytes, hooks) => playWavBytes(bytes, hooks),
 };

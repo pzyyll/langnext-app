@@ -12,7 +12,19 @@ export const TTS_PLAYBACK_DIRECTORY = "tts-playback";
 
 /** Generated clip names. Startup cleanup deletes these and nothing else. */
 export const TTS_PLAYBACK_FILE_NAME =
-  /^tts-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.mp3$/i;
+  /^tts-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:mp3|wav)$/i;
+
+export type TtsPlaybackContainer = "mp3" | "wav";
+
+/** File type for one generated clip. An omitted speech container stays MP3. */
+export function ttsPlaybackMedia(container: TtsPlaybackContainer): {
+  extension: TtsPlaybackContainer;
+  mimeType: "audio/mpeg" | "audio/wav";
+} {
+  return container === "wav"
+    ? { extension: "wav", mimeType: "audio/wav" }
+    : { extension: "mp3", mimeType: "audio/mpeg" };
+}
 
 export function ttsPlaybackDirectory(): string | null {
   const root = appDataDirectory();
@@ -44,18 +56,34 @@ export async function cleanupTtsPlaybackFiles(): Promise<void> {
   await removeGeneratedPlaybackFiles(directory);
 }
 
-export function playMp3Bytes(
+export function playTtsBytes(
   bytes: Uint8Array,
+  container: TtsPlaybackContainer,
   hooks?: { onPlaying?: () => void },
 ): LocalAudioPlaybackHandle {
+  const media = ttsPlaybackMedia(container);
   return playLocalAudioBytes(
     bytes,
     {
       directory: ttsPlaybackDirectory(),
-      name: `tts-${crypto.randomUUID()}.mp3`,
+      name: `tts-${crypto.randomUUID()}.${media.extension}`,
       label: TTS_PLAYBACK_DIRECTORY,
-      mimeType: "audio/mpeg",
+      mimeType: media.mimeType,
     },
     hooks,
   );
+}
+
+export function playMp3Bytes(
+  bytes: Uint8Array,
+  hooks?: { onPlaying?: () => void },
+): LocalAudioPlaybackHandle {
+  return playTtsBytes(bytes, "mp3", hooks);
+}
+
+export function playWavBytes(
+  bytes: Uint8Array,
+  hooks?: { onPlaying?: () => void },
+): LocalAudioPlaybackHandle {
+  return playTtsBytes(bytes, "wav", hooks);
 }

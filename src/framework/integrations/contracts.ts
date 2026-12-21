@@ -165,6 +165,10 @@ export interface ChannelAudioHost {
     bytes: Uint8Array,
     hooks?: { onPlaying?: () => void },
   ): { stop(): void; result: Promise<{ status: "ended" | "stopped" | "failed" }> };
+  playWav(
+    bytes: Uint8Array,
+    hooks?: { onPlaying?: () => void },
+  ): { stop(): void; result: Promise<{ status: "ended" | "stopped" | "failed" }> };
 }
 
 /** A secondary control a definition adds to the host's action row, before the primary action. */
