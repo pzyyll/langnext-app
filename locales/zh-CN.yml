@@ -180,7 +180,7 @@ settings:
     connect: 连接 Google 云端硬盘
     connecting: 连接中…
     account: "账号 %{suffix}"
-    device: "电脑 %{id}"
+    cloudCopy: 云端配置
     disconnect: 断开连接
     disconnectTitle: 要断开 Google 云端硬盘连接吗？
     disconnectNote: 本地配置和云端硬盘文件会保留，之后可随时重新连接。
@@ -227,8 +227,6 @@ settings:
     choiceKeepCloud: 保留云端配置
     choiceKeepLocal: 保留这台电脑的配置
     choiceOverwriteCloud: 覆盖云端
-    choiceCloudMeta: "来源：电脑 %{id} · %{digest}"
-    choiceLocalMeta: "本机 %{id} · 当前生效"
     choiceCloudApply: 下次启动后才会替换这台电脑。云端不会变。
     choiceCloudKeys: "将删掉本机 %{count} 个已保存的密钥。"
     choiceCloudKeysNamed: "将删掉本机 %{count} 个已保存的密钥（涉及：%{names}）"
@@ -236,7 +234,7 @@ settings:
     choiceLocalKeys: "保留 %{count} 个已存密钥"
     choiceLocalBody: 完整保留本机当前的模型、预设、渠道和翻译设置。
     choiceLocalBodyKeys: "完整保留本机当前的模型、预设、渠道、翻译设置以及 %{names} 密钥。"
-    choiceLocalReplace: "将替换云端来自电脑 %{id} 的配置，其他设备下次同步将拉取此版本"
+    choiceLocalReplace: 将替换云端上的现有配置，其他设备下次同步将使用这一份
     choiceLocalReplaceMany: 将用这台电脑的配置替换云端上的其他版本，其他设备下次同步将拉取此版本
     choiceConsent: 我已知晓未选中的一端配置（含请求地址、自动翻译及已保存密钥）将被替换
     choiceDefer: 暂不处理
@@ -252,7 +250,6 @@ settings:
     thisDevice: 这台电脑
     credentialsIncluded: 包含密钥
     credentialsExcluded: 不含密钥
-    digest: "编号 %{digest}"
     sentenceSeparator: ""
     syncPaused: "同步已暂停：%{reason}"
     sections:

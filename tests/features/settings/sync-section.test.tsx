@@ -84,7 +84,7 @@ test("settings sync section: a stored account shows masked identity, device alia
     await app.waitFor("id:settings-sync-account");
     const text = app.texts().join(" ");
     expect(text).toContain(`••••${account.slice(-4)}`);
-    expect(text).toContain(`Computer ${writer.slice(0, 8)}`);
+    expect(text).not.toContain(writer.slice(0, 8));
     await app.waitFor("id:settings-sync-now");
     expect(app.shows("id:settings-sync-now")).toBe(true);
     expect(app.shows("id:settings-sync-password")).toBe(false);

@@ -73,10 +73,6 @@ export function maskSyncAccount(account: string): string {
   return `••••${account.slice(-4)}`;
 }
 
-export function syncDeviceAlias(writer: string | null): string {
-  return writer === null ? "" : `Device ${writer.slice(0, 8)}`;
-}
-
 function errorCode(error: unknown): string {
   if (error instanceof GoogleDriveAuthError) return error.code;
   if (error instanceof SyncProviderError) return error.code;
@@ -227,7 +223,6 @@ function SyncProviderBanner(props: {
   loading: boolean;
   account: string | null;
   email: string | null;
-  writer: string | null;
   busy: boolean;
   onDisconnect: () => void;
 }) {
@@ -262,14 +257,6 @@ function SyncProviderBanner(props: {
                   suffix: props.email ?? maskSyncAccount(props.account ?? ""),
                 })}
               </Text>
-              <If when={props.writer !== null}>
-                <Text class="text-xs text-muted-foreground">·</Text>
-                <Text testID="settings-sync-device" class="text-xs text-muted-foreground">
-                  {t("settings.sync.device", {
-                    id: (props.writer ?? "").slice(0, 8),
-                  })}
-                </Text>
-              </If>
             </View>
           </If>
         </View>
@@ -1241,7 +1228,6 @@ export function SyncSection(props: { compact: boolean }) {
           loading={loading()}
           account={account()}
           email={accountEmail()}
-          writer={ledger()?.writer ?? null}
           busy={busy()}
           onDisconnect={openDisconnect}
         />
@@ -1575,12 +1561,6 @@ export function SyncSection(props: { compact: boolean }) {
                                 }
                               />
                             </View>
-                            <Text class="text-xs text-muted-foreground">
-                              {t("settings.sync.choiceCloudMeta", {
-                                id: (head.writer ?? "").slice(0, 8),
-                                digest: head.payloadDigest.slice(0, 12),
-                              })}
-                            </Text>
                           </View>
                         </View>
                         <If when={chips.length > 0}>
@@ -1637,11 +1617,6 @@ export function SyncSection(props: { compact: boolean }) {
                           </Text>
                           <Badge pill label={t("settings.sync.choiceOverwriteCloud")} />
                         </View>
-                        <Text class="text-xs text-muted-foreground">
-                          {t("settings.sync.choiceLocalMeta", {
-                            id: (ledger()?.writer ?? "").slice(0, 8),
-                          })}
-                        </Text>
                       </View>
                     </View>
                     <View class="flex-row flex-wrap gap-1.5">
@@ -1684,9 +1659,7 @@ export function SyncSection(props: { compact: boolean }) {
                       <Text class="min-w-0 flex-1 text-sm text-warning">
                         {reviewedHeads().length > 1
                           ? t("settings.sync.choiceLocalReplaceMany")
-                          : t("settings.sync.choiceLocalReplace", {
-                              id: (reviewedHeads()[0]?.writer ?? "").slice(0, 8),
-                            })}
+                          : t("settings.sync.choiceLocalReplace")}
                       </Text>
                     </View>
                   </View>
@@ -1768,9 +1741,7 @@ export function SyncSection(props: { compact: boolean }) {
                           <Text class="text-sm font-medium text-card-foreground">
                             {head.writer === ledger()?.writer
                               ? t("settings.sync.thisDevice")
-                              : head.writer === null
-                                ? ""
-                                : t("settings.sync.device", { id: head.writer.slice(0, 8) })}
+                              : t("settings.sync.cloudCopy")}
                           </Text>
                           <Badge
                             pill
@@ -1782,13 +1753,6 @@ export function SyncSection(props: { compact: boolean }) {
                             }
                           />
                         </View>
-                        <Badge
-                          mono
-                          tone="neutral"
-                          label={t("settings.sync.digest", {
-                            digest: head.payloadDigest.slice(0, 12),
-                          })}
-                        />
                       </View>
                       <View class="gap-1">
                         {previewLines(head.fileId).map((line: string) => (

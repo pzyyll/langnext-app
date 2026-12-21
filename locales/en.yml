@@ -180,7 +180,7 @@ settings:
     connect: Connect Google Drive
     connecting: Connecting…
     account: "Account %{suffix}"
-    device: "Computer %{id}"
+    cloudCopy: Cloud copy
     disconnect: Disconnect
     disconnectTitle: Disconnect Google Drive?
     disconnectNote: Local configuration and Drive files stay in place. You can reconnect at any time.
@@ -227,8 +227,6 @@ settings:
     choiceKeepCloud: Keep the cloud copy
     choiceKeepLocal: Keep this computer
     choiceOverwriteCloud: Replaces the cloud copy
-    choiceCloudMeta: "From computer %{id} · %{digest}"
-    choiceLocalMeta: "This computer %{id} · In use"
     choiceCloudApply: This computer changes the next time the app starts. The cloud copy stays as it is.
     choiceCloudKeys: "Saved keys removed from this computer: %{count}."
     choiceCloudKeysNamed: "Saved keys removed from this computer: %{count} (%{names})."
@@ -236,7 +234,7 @@ settings:
     choiceLocalKeys: "Saved keys kept: %{count}"
     choiceLocalBody: Keeps this computer's models, presets, channels, and translation settings.
     choiceLocalBodyKeys: "Keeps this computer's models, presets, channels, translation settings, and these keys: %{names}."
-    choiceLocalReplace: "Replaces the cloud copy from computer %{id}. Other devices receive it the next time they sync."
+    choiceLocalReplace: Replaces the current cloud copy. Other devices receive it the next time they sync.
     choiceLocalReplaceMany: Replaces the other cloud copies. Other devices receive this computer's configuration the next time they sync.
     choiceConsent: I understand the copy I do not choose will be replaced, including its request address, automatic translation, and saved keys
     choiceDefer: Not now
@@ -252,7 +250,6 @@ settings:
     thisDevice: This computer
     credentialsIncluded: Includes keys
     credentialsExcluded: No keys
-    digest: "ID %{digest}"
     sentenceSeparator: " "
     syncPaused: "Sync paused: %{reason}"
     sections:
