@@ -222,6 +222,28 @@ settings:
     publishLocalFirst: Replace the cloud copy with this computer
     reviewTitle: The cloud copy differs from this computer
     reviewNote: The list shows what this computer becomes if you take the cloud copy. The app applies it the next time it starts. The cloud copy stays unchanged.
+    choiceTitle: The cloud copy differs from this computer
+    choiceNote: Choose which copy to keep. The other copy is replaced.
+    choiceKeepCloud: Keep the cloud copy
+    choiceKeepLocal: Keep this computer
+    choiceOverwriteCloud: Replaces the cloud copy
+    choiceCloudMeta: "From computer %{id} · %{digest}"
+    choiceLocalMeta: "This computer %{id} · In use"
+    choiceCloudApply: This computer changes the next time the app starts. The cloud copy stays as it is.
+    choiceCloudKeys: "Saved keys removed from this computer: %{count}."
+    choiceCloudKeysNamed: "Saved keys removed from this computer: %{count} (%{names})."
+    choiceKeepAll: Keeps this computer's configuration
+    choiceLocalKeys: "Saved keys kept: %{count}"
+    choiceLocalBody: Keeps this computer's models, presets, channels, and translation settings.
+    choiceLocalBodyKeys: "Keeps this computer's models, presets, channels, translation settings, and these keys: %{names}."
+    choiceLocalReplace: "Replaces the cloud copy from computer %{id}. Other devices receive it the next time they sync."
+    choiceLocalReplaceMany: Replaces the other cloud copies. Other devices receive this computer's configuration the next time they sync.
+    choiceConsent: I understand the copy I do not choose will be replaced, including its request address, automatic translation, and saved keys
+    choiceDefer: Not now
+    choiceAfter: Auto sync can be turned on after this choice
+    chipAdded: "%{section} +%{count}"
+    chipChanged: "%{section} ~%{count}"
+    chipRemoved: "%{section} -%{count}"
     useVersion: Replace this computer with the cloud copy
     useLocalVersion: Keep this computer's configuration and upload it
     cancelReview: Cancel

@@ -24,6 +24,7 @@ import {
   refreshDrive,
 } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
+import type { ReplacementCounts } from "../configuration/replacement";
 import type { SyncHeadSummary } from "../sync/head";
 import {
   cancelSyncReplacement,
@@ -391,6 +392,41 @@ function keyChangeSummary(
   );
 }
 
+const CHOICE_SECTIONS = [
+  ["general", "settings.sync.sections.general"],
+  ["models", "settings.sync.sections.models"],
+  ["presets", "settings.sync.sections.presets"],
+  ["channels", "settings.sync.sections.channels"],
+  ["translation", "settings.sync.sections.translation"],
+] as const;
+
+function choiceCountChips(counts: ReplacementCounts): string[] {
+  const chips: string[] = [];
+  for (const [key, labelKey] of CHOICE_SECTIONS) {
+    const section = t(labelKey);
+    const count = counts[key];
+    if (count.added > 0) {
+      chips.push(t("settings.sync.chipAdded", { section, count: count.added }));
+    }
+    if (count.changed > 0) {
+      chips.push(t("settings.sync.chipChanged", { section, count: count.changed }));
+    }
+    if (count.removed > 0) {
+      chips.push(t("settings.sync.chipRemoved", { section, count: count.removed }));
+    }
+  }
+  return chips;
+}
+
+function cloudKeyWarning(removals: number, destinations: readonly string[]): string {
+  if (removals <= 0) return "";
+  if (destinations.length === 0) return t("settings.sync.choiceCloudKeys", { count: removals });
+  return t("settings.sync.choiceCloudKeysNamed", {
+    count: removals,
+    names: destinations.join(t("settings.sync.listSeparator")),
+  });
+}
+
 export function SyncSection(props: { compact: boolean }) {
   const loading = signal(true);
   const account = signal<string | null>(null);
@@ -406,6 +442,7 @@ export function SyncSection(props: { compact: boolean }) {
   const disconnectOpen = signal(false);
   const revoke = signal(false);
   const acceptReview = signal(false);
+  const chosenSide = signal("");
   const autoSync = signal(false);
   const configured = OAuthCallbackNative.oauthClient() !== null;
   let uiController = new AbortController();
@@ -1049,7 +1086,7 @@ export function SyncSection(props: { compact: boolean }) {
     if (current.status === "up_to_date") return t("settings.sync.upToDate");
     if (current.status === "published") return t("settings.sync.published");
     if (current.status === "upload_uncertain") return t("settings.sync.uploadUncertain");
-    if (current.status === "first_use_existing") return t("settings.sync.firstUseExisting");
+    if (current.status === "first_use_existing") return "";
     if (current.status === "busy") return t("settings.sync.syncing");
     if (current.status === "paused")
       return t("settings.sync.syncPaused", { reason: current.reason });
@@ -1148,6 +1185,38 @@ export function SyncSection(props: { compact: boolean }) {
   const credentialReview = () => {
     const current = result();
     return current !== null && current.status === "credential_review_required" ? current : null;
+  };
+
+  const isChoiceReview = (): boolean =>
+    isConflictReview() || result()?.status === "first_use_existing";
+
+  const previewFor = (fileId: string) => {
+    const current = result();
+    if (
+      current === null ||
+      (current.status !== "review_required" && current.status !== "first_use_existing")
+    ) {
+      return null;
+    }
+    return current.previews[fileId] ?? null;
+  };
+
+  const selectedSide = (): string => {
+    const heads = reviewedHeads();
+    if (!isChoiceReview()) return "";
+    const current = chosenSide();
+    if (current === "local" || heads.some((head) => head.fileId === current)) return current;
+    return heads[0]?.fileId ?? "";
+  };
+
+  const confirmChoice = () => {
+    const side = selectedSide();
+    if (side === "local") {
+      if (isConflictReview()) void chooseLocalConflict();
+      else void publishLocal();
+      return;
+    }
+    if (side !== "") void chooseReviewed(side);
   };
 
   const statusBadge = () => resolveStatusBadge(stage(), busy(), ledger(), result());
@@ -1452,7 +1521,236 @@ export function SyncSection(props: { compact: boolean }) {
               </View>
             </If>
 
-            <If when={reviewedHeads().length > 0}>
+            <If when={isChoiceReview() && reviewedHeads().length > 0}>
+              <View class="gap-3.5">
+                <View class="gap-1">
+                  <Text class="text-sm font-semibold text-card-foreground">
+                    {t("settings.sync.choiceTitle")}
+                  </Text>
+                  <Text class="text-xs text-muted-foreground">{t("settings.sync.choiceNote")}</Text>
+                </View>
+                <View class="flex-row flex-wrap gap-3">
+                  {reviewedHeads().map((head: SyncHeadSummary) => {
+                    const selected = selectedSide() === head.fileId;
+                    const preview = previewFor(head.fileId);
+                    const chips = preview === null ? [] : choiceCountChips(preview.counts);
+                    const keyWarning =
+                      preview === null
+                        ? ""
+                        : cloudKeyWarning(
+                            preview.credentialChanges.removals,
+                            preview.credentialChanges.destinations,
+                          );
+                    return (
+                      <View
+                        testID={`settings-sync-choice-${head.fileId}`}
+                        role="button"
+                        focusable
+                        accessibilityLabel={t("settings.sync.choiceKeepCloud")}
+                        accessibilityState={{ selected }}
+                        onPress={() => chosenSide.set(head.fileId)}
+                        class={`min-w-72 flex-1 gap-3 rounded-xl border-2 p-4 ${selected ? "border-foreground bg-card" : "border-transparent bg-surface-subtle"}`}
+                      >
+                        <View class="flex-row items-start gap-2.5">
+                          <View
+                            class={`mt-0.5 size-4 shrink-0 items-center justify-center rounded-full border-2 ${selected ? "border-foreground" : "border-muted-foreground/40"}`}
+                          >
+                            <If when={selected}>
+                              <View class="size-2 rounded-full bg-foreground" />
+                            </If>
+                          </View>
+                          <View class="min-w-0 flex-1 gap-1">
+                            <View class="flex-row flex-wrap items-center gap-2">
+                              <Text class="text-sm font-semibold text-card-foreground">
+                                {t("settings.sync.choiceKeepCloud")}
+                              </Text>
+                              <Badge
+                                pill
+                                tone={head.includeCredentials ? "warning" : "neutral"}
+                                label={
+                                  head.includeCredentials
+                                    ? t("settings.sync.credentialsIncluded")
+                                    : t("settings.sync.credentialsExcluded")
+                                }
+                              />
+                            </View>
+                            <Text class="text-xs text-muted-foreground">
+                              {t("settings.sync.choiceCloudMeta", {
+                                id: (head.writer ?? "").slice(0, 8),
+                                digest: head.payloadDigest.slice(0, 12),
+                              })}
+                            </Text>
+                          </View>
+                        </View>
+                        <If when={chips.length > 0}>
+                          <View class="flex-row flex-wrap gap-1.5">
+                            {chips.map((chip: string) => (
+                              <Badge label={chip} />
+                            ))}
+                          </View>
+                        </If>
+                        <If when={preview !== null && preview.flags.length > 0}>
+                          <Text class="text-xs text-muted-foreground">
+                            {t("settings.sync.flagNotice")}
+                          </Text>
+                        </If>
+                        <Text class="text-xs text-muted-foreground">
+                          {t("settings.sync.choiceCloudApply")}
+                        </Text>
+                        <If when={keyWarning.length > 0}>
+                          <View class="mt-auto flex-row items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2.5">
+                            <Icon
+                              name="alert-circle"
+                              tone="destructive"
+                              class="mt-0.5 size-4 shrink-0"
+                            />
+                            <Text class="min-w-0 flex-1 text-sm text-destructive">
+                              {keyWarning}
+                            </Text>
+                          </View>
+                        </If>
+                      </View>
+                    );
+                  })}
+                  <View
+                    testID="settings-sync-choice-local"
+                    role="button"
+                    focusable
+                    accessibilityLabel={t("settings.sync.choiceKeepLocal")}
+                    accessibilityState={{ selected: selectedSide() === "local" }}
+                    onPress={() => chosenSide.set("local")}
+                    class={`min-w-72 flex-1 gap-3 rounded-xl border-2 p-4 ${selectedSide() === "local" ? "border-foreground bg-card" : "border-transparent bg-surface-subtle"}`}
+                  >
+                    <View class="flex-row items-start gap-2.5">
+                      <View
+                        class={`mt-0.5 size-4 shrink-0 items-center justify-center rounded-full border-2 ${selectedSide() === "local" ? "border-foreground" : "border-muted-foreground/40"}`}
+                      >
+                        <If when={selectedSide() === "local"}>
+                          <View class="size-2 rounded-full bg-foreground" />
+                        </If>
+                      </View>
+                      <View class="min-w-0 flex-1 gap-1">
+                        <View class="flex-row flex-wrap items-center gap-2">
+                          <Text class="text-sm font-semibold text-card-foreground">
+                            {t("settings.sync.choiceKeepLocal")}
+                          </Text>
+                          <Badge pill label={t("settings.sync.choiceOverwriteCloud")} />
+                        </View>
+                        <Text class="text-xs text-muted-foreground">
+                          {t("settings.sync.choiceLocalMeta", {
+                            id: (ledger()?.writer ?? "").slice(0, 8),
+                          })}
+                        </Text>
+                      </View>
+                    </View>
+                    <View class="flex-row flex-wrap gap-1.5">
+                      <Badge tone="success" label={t("settings.sync.choiceKeepAll")} />
+                      <If
+                        when={
+                          (previewFor(reviewedHeads()[0]?.fileId ?? "")?.credentialChanges
+                            .removals ?? 0) > 0
+                        }
+                      >
+                        <Badge
+                          tone="success"
+                          label={t("settings.sync.choiceLocalKeys", {
+                            count:
+                              previewFor(reviewedHeads()[0]?.fileId ?? "")?.credentialChanges
+                                .removals ?? 0,
+                          })}
+                        />
+                      </If>
+                    </View>
+                    <Text class="text-xs text-muted-foreground">
+                      {(previewFor(reviewedHeads()[0]?.fileId ?? "")?.credentialChanges.destinations
+                        .length ?? 0) > 0
+                        ? t("settings.sync.choiceLocalBodyKeys", {
+                            names:
+                              previewFor(
+                                reviewedHeads()[0]?.fileId ?? "",
+                              )?.credentialChanges.destinations.join(
+                                t("settings.sync.listSeparator"),
+                              ) ?? "",
+                          })
+                        : t("settings.sync.choiceLocalBody")}
+                    </Text>
+                    <View class="mt-auto flex-row items-start gap-2 rounded-lg bg-warning/15 px-3 py-2.5">
+                      <Icon
+                        name="mdi:cloud-sync-outline"
+                        tone="warning"
+                        class="mt-0.5 size-4 shrink-0"
+                      />
+                      <Text class="min-w-0 flex-1 text-sm text-warning">
+                        {reviewedHeads().length > 1
+                          ? t("settings.sync.choiceLocalReplaceMany")
+                          : t("settings.sync.choiceLocalReplace", {
+                              id: (reviewedHeads()[0]?.writer ?? "").slice(0, 8),
+                            })}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+                <View class="rounded-xl bg-surface-subtle p-1">
+                  <Switch
+                    testID="settings-sync-accept-review"
+                    label={t("settings.sync.choiceConsent")}
+                    checked={acceptReview()}
+                    onChange={(checked: boolean) => acceptReview.set(checked)}
+                    class="rounded-lg px-3 py-2"
+                  />
+                </View>
+                <View class="flex-row flex-wrap items-center gap-3 border-t border-border pt-3">
+                  <If when={ledger()?.acceptedDigest === null}>
+                    <Text class="mr-auto text-xs text-muted-foreground">
+                      {t("settings.sync.choiceAfter")}
+                    </Text>
+                  </If>
+                  <Button
+                    testID="settings-sync-cancel-review"
+                    variant="ghost"
+                    size="sm"
+                    label={t("settings.sync.choiceDefer")}
+                    disabled={busy()}
+                    onPress={() => {
+                      chosenSide.set("");
+                      result.set(null);
+                      acceptReview.set(false);
+                      notice.set("");
+                      error.set("");
+                    }}
+                  />
+                  <Button
+                    testID="settings-sync-confirm-choice"
+                    variant="primary"
+                    size="sm"
+                    disabled={busy() || !acceptReview() || selectedSide() === ""}
+                    accessibilityLabel={
+                      selectedSide() === "local"
+                        ? t("settings.sync.publishLocalFirst")
+                        : t("settings.sync.useVersion")
+                    }
+                    onPress={confirmChoice}
+                  >
+                    <Icon
+                      name={
+                        selectedSide() === "local"
+                          ? "mdi:file-upload-outline"
+                          : "mdi:download-outline"
+                      }
+                      tone="primary-foreground"
+                      class="size-4 shrink-0"
+                    />
+                    <Text class="text-sm font-medium text-primary-foreground">
+                      {selectedSide() === "local"
+                        ? t("settings.sync.publishLocalFirst")
+                        : t("settings.sync.useVersion")}
+                    </Text>
+                  </Button>
+                </View>
+              </View>
+            </If>
+
+            <If when={!isChoiceReview() && reviewedHeads().length > 0}>
               <View class="gap-3 rounded-xl border border-border bg-surface-subtle p-4">
                 <View class="gap-1">
                   <Text class="text-sm font-semibold text-card-foreground">

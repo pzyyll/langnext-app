@@ -222,6 +222,28 @@ settings:
     publishLocalFirst: 用这台电脑的配置替换云端
     reviewTitle: 云端和这台电脑不一样
     reviewNote: 下面是改用云端配置后，这台电脑会变成什么样。下次启动才生效，云端不会变。
+    choiceTitle: 云端配置与这台电脑不一致
+    choiceNote: 请选择要保留的配置版本。确认后将仅保留所选版本，另一端配置会被替换。
+    choiceKeepCloud: 保留云端配置
+    choiceKeepLocal: 保留这台电脑的配置
+    choiceOverwriteCloud: 覆盖云端
+    choiceCloudMeta: "来源：电脑 %{id} · %{digest}"
+    choiceLocalMeta: "本机 %{id} · 当前生效"
+    choiceCloudApply: 下次启动后才会替换这台电脑。云端不会变。
+    choiceCloudKeys: "将删掉本机 %{count} 个已保存的密钥。"
+    choiceCloudKeysNamed: "将删掉本机 %{count} 个已保存的密钥（涉及：%{names}）"
+    choiceKeepAll: 保留全部本机配置
+    choiceLocalKeys: "保留 %{count} 个已存密钥"
+    choiceLocalBody: 完整保留本机当前的模型、预设、渠道和翻译设置。
+    choiceLocalBodyKeys: "完整保留本机当前的模型、预设、渠道、翻译设置以及 %{names} 密钥。"
+    choiceLocalReplace: "将替换云端来自电脑 %{id} 的配置，其他设备下次同步将拉取此版本"
+    choiceLocalReplaceMany: 将用这台电脑的配置替换云端上的其他版本，其他设备下次同步将拉取此版本
+    choiceConsent: 我已知晓未选中的一端配置（含请求地址、自动翻译及已保存密钥）将被替换
+    choiceDefer: 暂不处理
+    choiceAfter: 解决冲突后可开启自动同步
+    chipAdded: "%{section} +%{count} 项"
+    chipChanged: "%{section} ~%{count} 项"
+    chipRemoved: "%{section} -%{count} 项"
     useVersion: 用云端配置替换这台电脑
     useLocalVersion: 保留这台电脑的配置并上传
     cancelReview: 取消

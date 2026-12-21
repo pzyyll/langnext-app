@@ -337,7 +337,7 @@ test("settings sync section: auto-joins a keys-on remote dataset and publishes l
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
-    await app.waitFor("id:settings-sync-publish-local-first");
+    await app.waitFor("id:settings-sync-choice-local");
     expect(app.texts().join(" ")).toContain("Includes keys");
     expect(app.shows("id:settings-sync-policy-review")).toBe(false);
     const saved = await loadSyncLedger(account);
@@ -346,8 +346,9 @@ test("settings sync section: auto-joins a keys-on remote dataset and publishes l
     expect(uploads).toEqual([]);
     expect(secretReads).not.toEqual([]);
 
+    await app.press("id:settings-sync-choice-local");
     await app.press("id:settings-sync-accept-review");
-    await app.press("id:settings-sync-publish-local-first");
+    await app.press("id:settings-sync-confirm-choice");
     await app.waitUntil(() => uploads.length > 0);
     expect(app.shows("id:settings-sync-credential-review")).toBe(false);
   } finally {
@@ -471,20 +472,20 @@ test("settings sync section: joining a keys-off dataset auto-accepts policy and 
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
-    await app.waitFor("id:settings-sync-use-drive-head-off");
+    await app.waitFor("id:settings-sync-choice-drive-head-off");
     expect(app.texts().join(" ")).toContain("No keys");
     expect(app.shows("id:settings-sync-policy-review")).toBe(false);
     const joined = await loadSyncLedger(account);
     expect(joined?.includeCredentials).toBe(false);
     expect(joined?.acceptedDigest).toBeNull();
     expect(secretReads).toEqual([]);
-    expect(app.texts().join(" ")).toContain("Saved keys deleted: 1.");
+    expect(app.texts().join(" ")).toContain("Saved keys removed from this computer: 1");
     expect(app.texts().join(" ")).toContain("B OpenAI");
     expect(app.texts().join(" ")).not.toContain("sk-b-secret");
 
-    expect(app.enabled("id:settings-sync-use-drive-head-off")).toBe(false);
+    expect(app.enabled("id:settings-sync-confirm-choice")).toBe(false);
     await app.press("id:settings-sync-accept-review");
-    expect(app.enabled("id:settings-sync-use-drive-head-off")).toBe(true);
+    expect(app.enabled("id:settings-sync-confirm-choice")).toBe(true);
     expect(secretReads).toEqual([]);
   } finally {
     await clearSyncLedger(account);
@@ -639,7 +640,10 @@ test("settings sync section: create first copy with keys enabled publishes witho
     await app.waitUntil(
       () =>
         uploadCalls === 1 &&
-        app.texts().join(" ").includes("Replaced the cloud copy with this computer's configuration."),
+        app
+          .texts()
+          .join(" ")
+          .includes("Replaced the cloud copy with this computer's configuration."),
     );
     expect(reserveCalls).toBe(1);
     expect(app.shows("id:settings-sync-create-first")).toBe(false);
@@ -1054,14 +1058,15 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
     await app.press("id:settings-sync-now");
 
     // Dominated file is filtered out of UI choices; only frontier forks are shown.
-    await app.waitFor("id:settings-sync-use-fork-match");
-    expect(app.shows("id:settings-sync-use-fork-other")).toBe(true);
-    expect(app.shows("id:settings-sync-use-old-dominated")).toBe(false);
+    await app.waitFor("id:settings-sync-choice-fork-match");
+    expect(app.shows("id:settings-sync-choice-fork-other")).toBe(true);
+    expect(app.shows("id:settings-sync-choice-old-dominated")).toBe(false);
 
     // Accepting matching divergent remote choice skips restart and publishes joined clock once.
+    await app.press("id:settings-sync-choice-fork-match");
     await app.press("id:settings-sync-accept-review");
-    await app.press("id:settings-sync-use-fork-match");
-    await app.waitUntil(() => writes === 1 && !app.shows("id:settings-sync-use-fork-match"));
+    await app.press("id:settings-sync-confirm-choice");
+    await app.waitUntil(() => writes === 1 && !app.shows("id:settings-sync-choice-fork-match"));
     const joined = await loadSyncLedger(account);
     expect(joined?.acceptedClock).toEqual({
       [writerOld]: 1,
