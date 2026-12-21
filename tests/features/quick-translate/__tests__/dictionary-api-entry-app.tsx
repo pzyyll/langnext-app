@@ -172,6 +172,24 @@ const PLAIN_V2_ENTRY: DictionaryEntry = {
   senses: [{ partOfSpeech: "adjective", glosses: ["Not decorated or elaborate."] }],
 };
 
+const NARROW_V2_ENTRY: DictionaryEntry = {
+  found: true,
+  term: "origin",
+  phonetics: [
+    {
+      label: "",
+      ipa: "/ˈɒɹ.ɪ.dʒɪn/",
+      audioUrl: "https://example.org/v2-origin.mp3",
+    },
+    { label: "", ipa: "/ˈɒɹ.ɪ.dʒɪn/" },
+    { label: "", ipa: "/ˈoɹ.ə.dʒɪn/" },
+    { label: "", ipa: "/ˈɑɹ.ɪ.dʒɪn/" },
+    { label: "", ipa: "/ˈɔɹ.ɪ.dʒɪn/" },
+    { label: "", ipa: "/ˈɑɹ.ə.dʒɪn/" },
+  ],
+  senses: [{ partOfSpeech: "noun", glosses: ["The beginning of something."] }],
+};
+
 const LONG_DERIVED_DOCUMENT: DictionaryApiDocument = {
   word: "bank",
   entries: [
@@ -288,6 +306,14 @@ function DictionaryApiEntryHarness() {
                   testIdPrefix="v2-plain"
                   entry={PLAIN_V2_ENTRY}
                   onLookupSynonym={(word) => eventLog.set(`v2-plain-lookup:${word}`)}
+                />
+              </View>
+
+              <View testID="pane-v2-narrow" class="w-80 rounded-xl border border-border p-4">
+                <DictionaryEntryView
+                  testIdPrefix="v2-narrow"
+                  entry={NARROW_V2_ENTRY}
+                  onPlayAudio={(url) => eventLog.set(`v2-narrow-audio:${url}`)}
                 />
               </View>
             </View>

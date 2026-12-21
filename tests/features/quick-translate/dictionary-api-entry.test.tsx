@@ -68,6 +68,17 @@ test("dictionary-api entry: renders every populated v3 and v2 field, hides empty
 
   expect(app.layout("id:v2-full-phonetics")!.height).toBeLessThan(90);
 
+  const narrowPane = app.layout("id:pane-v2-narrow")!;
+  const narrowPhonetics = app.layout("id:v2-narrow-phonetics")!;
+  const narrowPlain = app.layout("id:v2-narrow-phonetics-plain")!;
+  expect(narrowPhonetics.x + narrowPhonetics.width).toBeLessThanOrEqual(
+    narrowPane.x + narrowPane.width,
+  );
+  expect(narrowPlain.x + narrowPlain.width).toBeLessThanOrEqual(
+    narrowPhonetics.x + narrowPhonetics.width,
+  );
+  expect(narrowPlain.height).toBeGreaterThan(20);
+
   // Empty v3 view omits optional section headers.
   expect(app.shows("id:v3-empty-etymology-0")).toBe(false);
   expect(app.shows("id:v3-empty-rhymes-0")).toBe(false);

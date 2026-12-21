@@ -144,45 +144,52 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
         >
           <View
             testID={`${props.testIdPrefix}-phonetics`}
-            class="flex-row flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-border bg-secondary/70 px-2.5 py-2"
+            class="gap-1 rounded-lg border border-border bg-secondary/70 px-2.5 py-2"
           >
-            {playablePhonetics().map(({ phonetic, index }) => {
-              const playing = Boolean(
-                phonetic.audioUrl && props.playingAudioUrl === phonetic.audioUrl,
-              );
-              const label = playing
-                ? t("dictionary.api.stopAudio")
-                : [t("dictionary.api.playAudio"), phonetic.audioLicense]
-                    .filter(Boolean)
-                    .join(" · ");
-              return (
-                <View class="flex-row items-center gap-0.5">
-                  <If when={Boolean(phonetic.label)}>
-                    <Text class="text-xs font-medium text-muted-foreground">
-                      {formatPhoneticLabel(phonetic.label)}
-                    </Text>
-                  </If>
-                  <If when={Boolean(phonetic.ipa)}>
-                    <Text class="text-xs text-foreground">{phonetic.ipa}</Text>
-                  </If>
-                  <SpeakerButton
-                    testID={`${props.testIdPrefix}-phonetic-play-${index}`}
-                    control={{
-                      disabled: false,
-                      tooltip: label,
-                      label,
-                      icon: playing ? "mdi:stop-circle-outline" : "mdi:volume-high",
-                      busy: playing,
-                    }}
-                    onPress={() => props.onPlayAudio?.(phonetic.audioUrl!)}
-                  />
-                </View>
-              );
-            })}
+            <If when={playablePhonetics().length > 0}>
+              <View class="flex-row flex-wrap items-center gap-x-2.5 gap-y-1">
+                {playablePhonetics().map(({ phonetic, index }) => {
+                  const playing = Boolean(
+                    phonetic.audioUrl && props.playingAudioUrl === phonetic.audioUrl,
+                  );
+                  const label = playing
+                    ? t("dictionary.api.stopAudio")
+                    : [t("dictionary.api.playAudio"), phonetic.audioLicense]
+                        .filter(Boolean)
+                        .join(" · ");
+                  return (
+                    <View class="max-w-full flex-row items-center gap-0.5">
+                      <If when={Boolean(phonetic.label)}>
+                        <Text class="text-xs font-medium text-muted-foreground">
+                          {formatPhoneticLabel(phonetic.label)}
+                        </Text>
+                      </If>
+                      <If when={Boolean(phonetic.ipa)}>
+                        <Text class="text-xs text-foreground">{phonetic.ipa}</Text>
+                      </If>
+                      <SpeakerButton
+                        testID={`${props.testIdPrefix}-phonetic-play-${index}`}
+                        control={{
+                          disabled: false,
+                          tooltip: label,
+                          label,
+                          icon: playing ? "mdi:stop-circle-outline" : "mdi:volume-high",
+                          busy: playing,
+                        }}
+                        onPress={() => props.onPlayAudio?.(phonetic.audioUrl!)}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            </If>
             <If when={plainPhonetics().length > 0}>
-              <View class="min-w-0 flex-row flex-wrap items-center gap-x-1.5 gap-y-1">
+              <View
+                testID={`${props.testIdPrefix}-phonetics-plain`}
+                class="flex-row flex-wrap items-center gap-x-1.5 gap-y-1"
+              >
                 {plainPhonetics().map(({ phonetic }, plainIndex) => (
-                  <View class="flex-row items-center gap-1.5">
+                  <View class="max-w-full flex-row items-center gap-1.5">
                     <If when={plainIndex > 0}>
                       <Text class="text-xs text-muted-foreground/50">·</Text>
                     </If>

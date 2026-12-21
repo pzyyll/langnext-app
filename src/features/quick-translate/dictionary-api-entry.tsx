@@ -239,7 +239,7 @@ function WordRefRow(props: {
     <View class="flex-row flex-wrap items-center gap-1.5">
       <Text class="text-xs text-muted-foreground">{props.label}</Text>
       {props.refs.map((ref) => (
-        <View class="flex-row flex-wrap items-center gap-1">
+        <View class="max-w-full flex-row flex-wrap items-center gap-1">
           <If
             when={Boolean(props.onLookup)}
             else={
@@ -537,7 +537,7 @@ function EtymologyInfoPanel(props: {
             {(props.entry.pronunciations ?? []).map((item) => {
               const meta = formatPronunciationMeta(item);
               return (
-                <View class="flex-row flex-wrap items-baseline gap-1.5">
+                <View class="max-w-full flex-row flex-wrap items-baseline gap-1.5">
                   <If when={(item.accents?.length ?? 0) > 0}>
                     <Text class="text-xs font-medium text-muted-foreground">
                       {(item.accents ?? []).join(", ")}
@@ -564,7 +564,7 @@ function EtymologyInfoPanel(props: {
                     .filter(Boolean)
                     .join(" · ");
               return (
-                <View class="flex-row items-center gap-0.5">
+                <View class="max-w-full flex-row items-center gap-0.5">
                   <If when={Boolean(accentLabel)}>
                     <Text class="text-xs font-medium text-muted-foreground">{accentLabel}</Text>
                   </If>
@@ -618,7 +618,7 @@ function EtymologyInfoPanel(props: {
             <If when={(props.entry.wikipedia?.length ?? 0) > 0}>
               <View
                 testID={`${props.testIdPrefix}-wikipedia-${props.entryIndex}`}
-                class="flex-row flex-wrap items-baseline gap-1.5"
+                class="max-w-full flex-row flex-wrap items-baseline gap-1.5"
               >
                 <Text class="text-xs text-muted-foreground">{t("dictionary.api.wikipedia")}</Text>
                 {(props.entry.wikipedia ?? []).map((title) => (
