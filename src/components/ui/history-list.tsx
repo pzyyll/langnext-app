@@ -56,7 +56,7 @@ export function HistoryCard(props: HistoryCardProps) {
       testID={props.testID}
       class="flex-row items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-control"
     >
-      <View class="size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft">
+      <View class="size-10 shrink-0 items-center justify-center rounded-xl bg-secondary">
         <Icon name={props.icon} tone="brand" class="size-5 shrink-0" />
       </View>
       <View class="min-w-0 flex-1 gap-0.5" tooltip={props.tooltip}>
