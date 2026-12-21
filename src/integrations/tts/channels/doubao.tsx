@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
-import doubaoIcon from "../../../../assets/icons/mdi--tts.svg";
+import doubaoIcon from "../../../../assets/icons/volcengine-color.svg";
 import { CredentialInput } from "../../../components/ui/credential-input";
 import { Input } from "../../../components/ui/input";
 import type {
@@ -67,6 +67,7 @@ export const doubaoTtsDefinition: CapabilityChannelDefinition<
   capability: "tts",
   labelKey: "settings.tts.doubao.channel",
   icon: doubaoIcon,
+  iconTone: "brand",
   configurable: true,
   config: doubaoTtsConfig,
   credential: [{ key: "apiKey", labelKey: "settings.tts.apiKey", masked: true }],
