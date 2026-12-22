@@ -52,7 +52,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   ghost:
     "hover:bg-accent active:bg-border selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
   "brand-ghost":
-    "hover:bg-accent active:bg-border selected:bg-brand-soft selected:hover:bg-brand-soft selected:active:bg-brand/20 focus-visible:ring-2 focus-visible:ring-ring",
+    "hover:bg-accent active:bg-border selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
   nav: "group border border-transparent hover:bg-accent/70 active:bg-accent selected:border-border selected:bg-card selected:shadow-card dark:selected:shadow-card-dark selected:hover:bg-card focus-visible:ring-2 focus-visible:ring-ring",
   destructive:
     "border border-destructive bg-destructive shadow-control hover:bg-destructive/90 active:bg-destructive/80 focus-visible:ring-2 focus-visible:ring-ring",

@@ -6046,3 +6046,32 @@ test("quick keep-alive: closing via button returns focus to source editor on reo
   expect(app.texts()).toContain("Focused submit");
   expect(app.window("quick-translate").state()?.visible).toBe(true);
 });
+
+test("quick window: active toolbar toggles use the neutral accent background in light and dark", async () => {
+  const accents: Record<string, string | null | undefined> = {};
+  for (const scheme of ["light", "dark"] as const) {
+    const app = await open(HARNESS_ENTRY, {
+      ...viewport,
+      colorScheme: scheme,
+      storage: { "settings.language": "en", "settings.appearance": scheme },
+    });
+
+    await app.press("id:harness-tray-quick-translate");
+    await app.waitFor("id:quick-translate-markdown-toggle");
+    const auto = "id:quick-translate-auto-toggle";
+    const markdown = "id:quick-translate-markdown-toggle";
+    const pin = "id:quick-translate-pin";
+    expect(app.viewStyle(markdown)?.backgroundColor ?? null).toBeNull();
+
+    // The neutral accent wash is the same quiet gray hover and selected controls share.
+    await app.hover(auto);
+    const accent = app.viewStyle(auto)?.backgroundColor;
+    expect(accent).toBeTruthy();
+    await app.press(markdown);
+    expect(app.viewStyle(markdown)?.backgroundColor).toBe(accent);
+    await app.press(pin);
+    expect(app.viewStyle(pin)?.backgroundColor).toBe(accent);
+    accents[scheme] = accent;
+  }
+  expect(accents.light).not.toBe(accents.dark);
+});
