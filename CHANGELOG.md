@@ -2,34 +2,24 @@
 
 ## [0.6.0](https://github.com/pzyyll/langnext-app/compare/v0.5.0...v0.6.0) (2026-12-22)
 
-
 ### Features
 
-* **dictionary:** add Dictionary API v2/v3 channel and full entry view ([01de6d9](https://github.com/pzyyll/langnext-app/commit/01de6d90530065ff87c162800d536808d14a76b8))
-* **tts:** add DeepSeek and Doubao speech channels ([9e4cc8d](https://github.com/pzyyll/langnext-app/commit/9e4cc8d62972bf3478552e916d9689034acdf7b9))
-* **tts:** add the DeepSeek speech client ([572af7f](https://github.com/pzyyll/langnext-app/commit/572af7f3a0a73915678a95118dfbccf084f26c52))
-* **tts:** add the Doubao Seed TTS client ([36024cc](https://github.com/pzyyll/langnext-app/commit/36024cc7227befce7172c74d6d767465188e5975))
-* **tts:** play wav speech clips ([3a3fb8c](https://github.com/pzyyll/langnext-app/commit/3a3fb8c73adf000aafeca9a79af5999627389995))
+* **Dictionary API:** Add Dictionary API as a dictionary channel, with no API key needed. Choose Dictionary API v2 or Open Dictionary v3 and, if you want, a different base URL. Quick Translate shows the full entry, including etymology, pronunciations with recorded audio you can play, examples, translations, synonyms, antonyms and other related words. This dictionary lists English words only.
+* **DeepSeek and Doubao speech:** Add DeepSeek and Doubao Speech 3.0 as text-to-speech channels. Choose Stella or Tide for DeepSeek, or pick a Doubao voice from the preset list. Backups and Google Drive sync include these channels and their saved keys.
 
+### Improvements
+
+* **Google Drive sync:** When the cloud copy differs from this computer, choose which copy to keep and see what each choice replaces. The wording now says which copy replaces the other, and device IDs and digests no longer appear. The note shown while Google Drive is disconnected is gone.
+* **Sync and backup results:** Dismiss a finished sync or backup result when you no longer need it.
+* **Reordering:** While you drag a row in Quick Translate or another vertical list, the other rows slide aside to show where it will land. The order is saved when you release.
+* **History:** History icons in Document translation and Image translation now sit on a neutral background, so they look clearer.
 
 ### Bug Fixes
 
-* **dictionary:** harden remote audio playback and log failures ([0ef997a](https://github.com/pzyyll/langnext-app/commit/0ef997a387c3e0338b138652cfdfd574d6581f2c))
-* **dictionary:** wrap narrow phonetics rows inside card bounds ([8161fa9](https://github.com/pzyyll/langnext-app/commit/8161fa97f4387d4ec22a3eb0cbd3fdc9a5a93ea6))
-* **quick-translate:** keep the rich editor mounted when clearing text ([759c4ca](https://github.com/pzyyll/langnext-app/commit/759c4ca6f8ec893e7e3cc413ad78b750f97e57dd))
-* **quick-translate:** translate existing input when adding a preset ([4c773d4](https://github.com/pzyyll/langnext-app/commit/4c773d4a71df5932512728965d833ce3ac9d34b6))
-* **reorder:** slide other rows aside while a drag crosses a slot ([148051f](https://github.com/pzyyll/langnext-app/commit/148051f5ad1db67f85bc092849693c379256bab3))
-* **settings:** dismiss finished sync and backup results ([71a7e1e](https://github.com/pzyyll/langnext-app/commit/71a7e1ea0d45b397433bb5d9e1cf3a6cefe74f88))
-* **settings:** remove disconnected cloud sync hint ([9f38379](https://github.com/pzyyll/langnext-app/commit/9f3837979f3fd1e7d43b0895d2c542d818af4cb1))
-* **sync:** choose which copy to keep when they differ ([cba13ab](https://github.com/pzyyll/langnext-app/commit/cba13ab9c2ff7203d364ea57b0f7e739f174e451))
-* **sync:** export DeepSeek and Doubao speech channels ([a933ae8](https://github.com/pzyyll/langnext-app/commit/a933ae8f2eb1a7e7ebdf7e8aad38333e09aae2cd))
-* **sync:** hide device ids from the sync screen ([827f868](https://github.com/pzyyll/langnext-app/commit/827f868cb12cf367fd07e318f1bf2e44d41df379))
-* **sync:** say which copy replaces the other ([4a4d405](https://github.com/pzyyll/langnext-app/commit/4a4d40531142bceb1c17a44aae97ecaca5d35347))
-* **tts:** choose Doubao voices from the preset list ([cdb7d08](https://github.com/pzyyll/langnext-app/commit/cdb7d08c08801fee28ab5ced0aff5d4d82136a08))
-* **tts:** show the Doubao Speech 3.0 version in the channel name ([51b9857](https://github.com/pzyyll/langnext-app/commit/51b9857e8d16be34f1f0dee5cf6f23cf187d22c4))
-* **tts:** use the Volcengine mark for Doubao speech ([a72a593](https://github.com/pzyyll/langnext-app/commit/a72a59396b0b4b07e602b834292d2cd4a6ea6237))
-* **ui:** rest history icons on a neutral fill ([f93454d](https://github.com/pzyyll/langnext-app/commit/f93454d59dbb3fc3782917d2a168e8af7018c5c0))
-* **ui:** wrap long switch labels inside rows ([d2df35c](https://github.com/pzyyll/langnext-app/commit/d2df35ccde2d9026dfc8b8fcd4ab42d919eb6c1c))
+* **Quick Translate presets:** When automatic translation was off, adding a preset left the new card without a translation. The new card now translates the text already in the input.
+* **Quick Translate input:** After you cleared the input on Windows or macOS, the caret could disappear. The caret now stays visible, and you can keep typing right away.
+* **Switch labels:** A long switch label, such as the revoke option in the Google Drive disconnect dialog, could run past the edge of its row. Long labels now wrap inside the row.
+* **Dictionary audio:** Some recorded dictionary pronunciations failed to play. More clips now play, including OGG files, and a failure still shows a message.
 
 ## [0.5.0](https://github.com/pzyyll/langnext-app/compare/v0.4.0...v0.5.0) (2026-12-20)
 
