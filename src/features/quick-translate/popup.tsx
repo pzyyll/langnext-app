@@ -2252,7 +2252,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                       frameless
                       class="w-full"
                       inputClass="min-h-10"
-                      autoFocus
+                      autoFocus={!props.onAttachSourceInput}
                       editable={!ocrRecognizing()}
                       initialFontStep={sourceFontStep()}
                       onFontStepChange={(step) => {

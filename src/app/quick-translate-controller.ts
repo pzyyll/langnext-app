@@ -315,7 +315,9 @@ export function createQuickTranslateController(
 
   const handleWindowFocusChange = (focused: boolean) => {
     if (focused) {
+      if (hasFocusedSinceOpen) return;
       hasFocusedSinceOpen = true;
+      sourceInputRef?.focus();
       return;
     }
     if (
@@ -1097,7 +1099,8 @@ export function createQuickTranslateController(
     },
     attachSourceInput: (input: SourceInputHandle | null) => {
       sourceInputRef = input;
-      input?.focus();
+      // A Windows panel mounts before activation. Wait for both the input and window focus.
+      if (hasFocusedSinceOpen) input?.focus();
     },
     verifyInitialBounds,
     fitContentHeight,

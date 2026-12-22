@@ -99,6 +99,24 @@ const quickPreset: TranslationPreset = {
   },
 };
 
+test("desktop: quick window shows the caret on first activation", async () => {
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+
+  await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
+  await app.waitUntil(() => app.window("quick-translate").state()?.focused === true);
+  const caret = "id:quick-translate-source >> id:rich-editor-caret";
+  await app.waitFor(caret);
+  await app.waitUntil(() => app.viewStyle(caret)?.opacity === 1);
+  await app.keyboard.press("a");
+  expect(hasQuickSource(app, "a")).toBe(true);
+  await app.waitUntil(() => app.viewStyle(caret)?.opacity === 1);
+  await app.waitUntil(() => app.viewStyle(caret)?.opacity === 0);
+  await app.waitUntil(() => app.viewStyle(caret)?.opacity === 1);
+});
+
 test("desktop: quick window opens from production tray action, reuses existing window, and preserves active source", async () => {
   const app = await open(HARNESS_ENTRY, {
     ...viewport,
@@ -1770,6 +1788,23 @@ test("quick width fit: leaves height alone and retries if a move-only drag clobb
   currentState = makeState(1100, 800, 760, 346);
   controller.handleBoundsChange(currentState.bounds);
   expect(setBoundsCalls).toHaveLength(2);
+});
+
+test("quick window: focus the source on activation, not before the window is active", () => {
+  const controller = createQuickTranslateController();
+  let focused = false;
+  controller.attachSourceInput({
+    focus: () => {
+      focused = true;
+    },
+    blur: () => {
+      focused = false;
+    },
+    setSelection: () => {},
+  });
+  expect(focused).toBe(false);
+  controller.handleWindowFocusChange(true);
+  expect(focused).toBe(true);
 });
 
 test("quick overlays: reporting a popover change does not subscribe to the overlay registry", () => {
