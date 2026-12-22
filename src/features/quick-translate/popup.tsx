@@ -1095,6 +1095,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   const sourceFontStep = signal(LARGEST_FONT_STEP);
   const focusSourceAfterExpand = signal(false);
   // A fresh native field after an edit empties it, so the next text starts from the initial line box.
+  const useRichEditor = canUseLocalAlignment(platform.os);
   const editorAlive = signal(true);
   let lastDeliverySeq = delivery()?.seq ?? 0;
   let popupAlive = true;
@@ -1787,8 +1788,8 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     if (current?.kind === "ocr") untracked(() => focusSourceAfterExpand.set(true));
   });
 
-  // Any edit that empties the field (Select All and Delete included) must drop the previous
-  // line box. Rebuild the native field between two frames: blur first, then replace it, so
+  // Only Textarea needs a fresh line box after clearing. Keep RichEditor mounted so its
+  // caret and input session survive. Blur the native field before replacing it, so
   // nothing is disposed while the control still owns the keyboard. An input method composes
   // the first character of a replacement with the field already empty, so the rebuild waits
   // until it commits or gives up: dropping the field there loses the composition.
@@ -1830,6 +1831,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
       const composing = isComposing();
       untracked(() => {
         sourceFontStep.set(LARGEST_FONT_STEP);
+        if (useRichEditor) return;
         if (composing) pendingEmptyRebuild = true;
         else rebuildEmptyField();
       });
@@ -2032,7 +2034,8 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
           accessibilityLabel={t("common.clearInput")}
           onPress={() => {
             props.session.handleClearSource();
-            // Return the caret to the empty field's start so the next keystroke starts clean.
+            // Textarea restores its own focus after the rebuild.
+            if (!useRichEditor) return;
             queueMicrotask(() => {
               const input = sourceInputRef();
               input?.focus();
@@ -2203,7 +2206,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
               <View class="relative min-w-0 flex-1">
                 <If when={editorAlive()} else={<View class="h-10 w-full" />}>
                   <If
-                    when={canUseLocalAlignment(platform.os)}
+                    when={useRichEditor}
                     else={
                       <Textarea
                         testID="quick-translate-source"

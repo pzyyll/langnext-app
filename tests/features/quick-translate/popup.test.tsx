@@ -202,9 +202,7 @@ test("desktop: quick popup translates on Enter, preserves Shift+Enter newline, a
   expect(app.clipboard()).toBe("Bonjour");
   expect(app.shows(`role:button[${t("quickTranslate.copied")}]`)).toBe(true);
 
-  // Shift+Enter inserts a newline without submitting. Emptying the field rebuilds the
-  // native editor between two frames to drop the old line box, so wait for the rebuilt
-  // one before typing into it.
+  // Shift+Enter inserts a newline without submitting.
   await app.clear("id:quick-translate-source");
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "Line 1");
@@ -266,6 +264,24 @@ test("quick popup: collapses a non-empty source into a one-line preview and retu
   await app.waitFor("id:quick-translate-source");
   expect(app.texts()).not.toContain("First line");
   expect(app.shows("id:quick-translate-collapse-source")).toBe(false);
+});
+
+test("quick popup: keeps the source caret visible after Clear", async () => {
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    clock: {},
+    storage: seedWithPresets([makePreset()]),
+  });
+
+  const caret = "id:quick-translate-source >> id:rich-editor-caret";
+  await app.type("id:quick-translate-source", "test");
+  await app.press("id:quick-translate-clear");
+  await app.clock!.runFor(100);
+  expect(app.shows("id:harness-source-detached")).toBe(false);
+  expect(app.viewStyle(caret)?.opacity).toBe(1);
+  await app.keyboard.press("a");
+  expect(app.texts()).toContain("a");
+  expect(app.viewStyle(caret)?.opacity).toBe(1);
 });
 
 test("quick popup: shows the source character count in the input's bottom toolbar", async () => {
@@ -357,8 +373,6 @@ test("quick popup: renders streamed text while translating and keeps partial tex
   expect(app.texts()).not.toContain(t("quickTranslate.translating"));
 
   // A stream that stops after partial text keeps that text beside the error.
-  // Clearing empties the field, and the popup rebuilds its native editor between two frames
-  // to drop the old line box: wait for it before typing into the gap.
   await app.clear("id:quick-translate-source");
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "Hello again");
