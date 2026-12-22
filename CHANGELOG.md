@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.6.0](https://github.com/pzyyll/langnext-app/compare/v0.5.0...v0.6.0) (2026-12-22)
+
+### Features
+
+* **Dictionary API:** Add Dictionary API as a dictionary channel, with no API key needed. Choose Dictionary API v2 or Open Dictionary v3 and, if you want, a different base URL. Quick Translate shows the full entry, including etymology, pronunciations with recorded audio you can play, examples, translations, synonyms, antonyms and other related words. This dictionary lists English words only.
+* **DeepSeek and Doubao speech:** Add DeepSeek and Doubao Speech 3.0 as text-to-speech channels. Choose Stella or Tide for DeepSeek, or pick a Doubao voice from the preset list. Backups and Google Drive sync include these channels and their saved keys.
+
+### Improvements
+
+* **Google Drive sync:** When the cloud copy differs from this computer, choose which copy to keep and see what each choice replaces. The wording now says which copy replaces the other, and device IDs and digests no longer appear. The note shown while Google Drive is disconnected is gone.
+* **Sync and backup results:** Dismiss a finished sync or backup result when you no longer need it.
+* **Reordering:** While you drag a row in Quick Translate or another vertical list, the other rows slide aside to show where it will land. The order is saved when you release.
+* **History:** History icons in Document translation and Image translation now sit on a neutral background, so they look clearer.
+
+### Bug Fixes
+
+* **Quick Translate presets:** When automatic translation was off, adding a preset left the new card without a translation. The new card now translates the text already in the input.
+* **Quick Translate input:** After you cleared the input on Windows or macOS, the caret could disappear. The caret now stays visible, and you can keep typing right away.
+* **Switch labels:** A long switch label, such as the revoke option in the Google Drive disconnect dialog, could run past the edge of its row. Long labels now wrap inside the row.
+* **Dictionary audio:** Some recorded dictionary pronunciations failed to play. More clips now play, including OGG files, and a failure still shows a message.
+
 ## [0.5.0](https://github.com/pzyyll/langnext-app/compare/v0.4.0...v0.5.0) (2026-12-20)
 
 ### Features
