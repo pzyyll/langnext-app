@@ -41,11 +41,11 @@ export function Switch(props: SwitchProps) {
       onChange={({ checked }) => props.onChange(checked)}
       class={
         mode() === "row"
-          ? `flex-row-reverse items-center justify-between gap-4 rounded-xl px-3 py-2 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${motion.navigationFeedback} ${props.class ?? ""}`
-          : `flex-row-reverse items-center gap-2 rounded-xl focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${props.class ?? ""}`
+          ? `flex-row-reverse items-center justify-between gap-4 rounded px-3 py-2 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${motion.navigationFeedback} ${props.class ?? ""}`
+          : `flex-row-reverse items-center gap-2 rounded focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${props.class ?? ""}`
       }
-      trackClass={`${isSmall() ? "w-8" : "w-10"} shrink-0 rounded-full bg-input p-0.5 checked:bg-primary ${motion.navigationFeedback}`}
-      thumbClass={`${isSmall() ? "size-3.5 checked:translate-x-3.5" : "size-4 checked:translate-x-5"} rounded-full bg-background shadow-sm ${motion.switchThumb}`}
+      trackClass={`${isSmall() ? "w-8" : "w-10"} shrink-0 rounded-full border border-input bg-background p-0.5 checked:border-primary checked:bg-primary ${motion.navigationFeedback}`}
+      thumbClass={`${isSmall() ? "size-3 checked:translate-x-3.5" : "size-3.5 checked:translate-x-5"} rounded-full bg-primary checked:bg-primary-foreground ${motion.switchThumb}`}
     >
       <If when={props.label !== undefined}>
         <If

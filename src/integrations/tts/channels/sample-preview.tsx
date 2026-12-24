@@ -187,7 +187,7 @@ export function TtsSamplePreview<C>(props: TtsSamplePreviewProps<C>) {
   return (
     <>
       <If when={error() !== null}>
-        <Text testID="settings-tts-preview-error" role="alert" class="text-sm text-destructive">
+        <Text testID="settings-tts-preview-error" role="alert" class="text-sm text-destructive-ink">
           {error()}
         </Text>
       </If>

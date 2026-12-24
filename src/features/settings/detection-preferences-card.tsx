@@ -80,13 +80,13 @@ export function DetectionPreferencesCard(props: { compact: boolean }) {
         <Text
           testID="settings-detection-preferences-error"
           role="alert"
-          class="text-sm text-destructive"
+          class="text-sm text-destructive-ink"
         >
           {loadError()!.message}
         </Text>
       </If>
       <If when={loadError() === null && error() !== null}>
-        <Text testID="settings-detection-error" role="alert" class="text-sm text-destructive">
+        <Text testID="settings-detection-error" role="alert" class="text-sm text-destructive-ink">
           {error()}
         </Text>
       </If>

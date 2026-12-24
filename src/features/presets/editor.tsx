@@ -358,7 +358,7 @@ export function PresetEditor(props: PresetEditorProps) {
               testID="preset-error-banner"
               class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3"
             >
-              <Text role="alert" class="text-sm text-destructive">
+              <Text role="alert" class="text-sm text-destructive-ink">
                 {props.errorMessage}
               </Text>
             </View>

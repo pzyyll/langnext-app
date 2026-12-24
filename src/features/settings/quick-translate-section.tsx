@@ -107,7 +107,7 @@ export function QuickTranslateWindowCard(props: { compact: boolean; platformOs: 
           <Text
             testID="settings-translation-preferences-error"
             role="alert"
-            class="px-3 pb-1 text-sm text-destructive"
+            class="px-3 pb-1 text-sm text-destructive-ink"
           >
             {quickTranslatePreferencesError() ?? ""}
           </Text>
@@ -151,13 +151,13 @@ export function QuickTranslateWindowCard(props: { compact: boolean; platformOs: 
               <Text
                 testID="settings-alignment-prepare-error"
                 role="alert"
-                class="px-3 pb-1 text-sm text-destructive"
+                class="px-3 pb-1 text-sm text-destructive-ink"
               >
                 {t("settings.quickTranslate.alignmentPrepareFailed")}
               </Text>
             </If>
             <If when={sentenceAlignmentSaveFailed()}>
-              <Text role="alert" class="px-3 pb-1 text-sm text-destructive">
+              <Text role="alert" class="px-3 pb-1 text-sm text-destructive-ink">
                 {t("settings.quickTranslate.alignmentSaveError")}
               </Text>
             </If>
@@ -233,7 +233,7 @@ export function QuickTranslateWindowCard(props: { compact: boolean; platformOs: 
                 <Text
                   testID="settings-alignment-download-error"
                   role="alert"
-                  class="min-w-0 flex-1 text-sm text-destructive"
+                  class="min-w-0 flex-1 text-sm text-destructive-ink"
                 >
                   {t("settings.quickTranslate.alignmentModelDownloadFailed")}
                 </Text>

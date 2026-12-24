@@ -71,7 +71,7 @@ export function AnkiStatusText(props: {
       <Text
         testID={props.testID}
         role={props.anki.status === "error" ? "alert" : undefined}
-        class={`text-xs ${props.anki.status === "error" ? "text-destructive" : "text-muted-foreground"} ${props.class ?? ""}`}
+        class={`text-xs ${props.anki.status === "error" ? "text-destructive-ink" : "text-muted-foreground"} ${props.class ?? ""}`}
       >
         {message()}
       </Text>

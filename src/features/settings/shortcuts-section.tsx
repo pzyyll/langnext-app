@@ -172,7 +172,7 @@ function ShortcutRow(props: {
         <Text class="text-xs text-muted-foreground">{t("settings.shortcuts.recordingHint")}</Text>
       </If>
       <If when={alertMessage() !== null}>
-        <Text testID={`${testID()}-error`} role="alert" class="text-sm text-destructive">
+        <Text testID={`${testID()}-error`} role="alert" class="text-sm text-destructive-ink">
           {alertMessage()}
         </Text>
       </If>

@@ -316,7 +316,7 @@ function PresetsListView(props: {
                   }
                 >
                   <Card class={props.compact ? "gap-3 p-4" : "gap-3 p-6"}>
-                    <Text role="alert" class="text-sm text-destructive">
+                    <Text role="alert" class="text-sm text-destructive-ink">
                       {props.loadError}
                     </Text>
                     <View class="flex-row">
@@ -338,7 +338,7 @@ function PresetsListView(props: {
             </If>
 
             <If when={props.toggleError !== null}>
-              <Text role="alert" class="px-1 text-sm text-destructive">
+              <Text role="alert" class="px-1 text-sm text-destructive-ink">
                 {props.toggleError}
               </Text>
             </If>

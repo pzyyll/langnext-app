@@ -44,22 +44,22 @@ interface ButtonProps {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "border border-primary bg-primary shadow-control hover:bg-primary/90 active:bg-primary/80 focus-visible:ring-2 focus-visible:ring-ring",
+    "border border-primary bg-primary hover:bg-primary/90 active:bg-primary/80 focus-visible:ring-2 focus-visible:ring-ring",
   secondary:
-    "border border-border bg-secondary shadow-control hover:bg-accent active:bg-border focus-visible:ring-2 focus-visible:ring-ring",
+    "border border-border bg-secondary hover:bg-accent active:bg-border focus-visible:ring-2 focus-visible:ring-ring",
   outline:
-    "border border-input bg-card shadow-control hover:bg-accent active:bg-border selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+    "border border-input bg-card hover:bg-accent active:bg-border selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
   ghost:
     "hover:bg-accent active:bg-border selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
   "brand-ghost":
     "hover:bg-accent active:bg-border selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-  nav: "group border border-transparent hover:bg-accent/70 active:bg-accent selected:border-border selected:bg-card selected:shadow-card dark:selected:shadow-card-dark selected:hover:bg-card focus-visible:ring-2 focus-visible:ring-ring",
+  nav: "group border border-transparent hover:bg-accent/70 active:bg-accent selected:border-border selected:bg-card selected:hover:bg-card focus-visible:ring-2 focus-visible:ring-ring",
   destructive:
-    "border border-destructive bg-destructive shadow-control hover:bg-destructive/90 active:bg-destructive/80 focus-visible:ring-2 focus-visible:ring-ring",
+    "border border-destructive bg-destructive hover:bg-destructive/90 active:bg-destructive/80 focus-visible:ring-2 focus-visible:ring-ring",
   "destructive-outline":
-    "border border-destructive/40 bg-card shadow-control hover:bg-destructive/10 active:bg-destructive/20 focus-visible:ring-2 focus-visible:ring-ring",
+    "border border-destructive bg-destructive/15 hover:bg-destructive/30 active:bg-destructive/40 focus-visible:ring-2 focus-visible:ring-ring",
   "destructive-ghost":
-    "hover:bg-destructive/10 active:bg-destructive/20 focus-visible:ring-2 focus-visible:ring-ring",
+    "hover:bg-destructive/20 active:bg-destructive/30 focus-visible:ring-2 focus-visible:ring-ring",
 };
 
 const TEXT_COLOR_CLASSES: Record<ButtonVariant, string> = {
@@ -70,21 +70,21 @@ const TEXT_COLOR_CLASSES: Record<ButtonVariant, string> = {
   "brand-ghost": "font-medium text-brand",
   nav: "min-w-0 flex-1 truncate font-normal text-foreground/80 group-hover:text-foreground group-selected:font-semibold group-selected:text-foreground",
   destructive: "font-medium text-destructive-foreground",
-  "destructive-outline": "font-medium text-destructive",
-  "destructive-ghost": "font-medium text-destructive",
+  "destructive-outline": "font-medium text-destructive-ink",
+  "destructive-ghost": "font-medium text-destructive-ink",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  md: "h-9 flex-row items-center justify-center gap-2 rounded-xl px-4",
-  sm: "h-8 flex-row items-center justify-center gap-1.5 rounded-xl px-3",
-  xs: "h-6 flex-row items-center justify-center gap-1 rounded-lg px-2",
-  icon: "size-8 items-center justify-center rounded-xl",
-  "icon-sm": "size-7 items-center justify-center rounded-lg",
-  "icon-xs": "size-6 items-center justify-center rounded-lg",
+  md: "h-9 flex-row items-center justify-center gap-2 rounded px-4",
+  sm: "h-8 flex-row items-center justify-center gap-1.5 rounded px-3",
+  xs: "h-6 flex-row items-center justify-center gap-1 rounded px-2",
+  icon: "size-8 items-center justify-center rounded",
+  "icon-sm": "size-7 items-center justify-center rounded",
+  "icon-xs": "size-6 items-center justify-center rounded",
   step: "h-4 w-7 items-center justify-center rounded-sm",
-  nav: "min-h-8 flex-row items-center justify-start gap-2 rounded-xl px-2.5 py-1.5",
-  row: "min-h-11 flex-row items-center justify-start gap-2.5 rounded-xl px-2.5 py-1.5",
-  card: "min-h-14 flex-row items-center justify-start gap-3 rounded-xl px-4 py-3",
+  nav: "min-h-8 flex-row items-center justify-start gap-2 rounded px-2.5 py-1.5",
+  row: "min-h-11 flex-row items-center justify-start gap-2.5 rounded px-2.5 py-1.5",
+  card: "min-h-14 flex-row items-center justify-start gap-3 rounded-lg px-4 py-3",
 };
 
 function resolveButtonClass(

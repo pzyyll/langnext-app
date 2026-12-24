@@ -239,7 +239,7 @@ export function createPaddleOcrChannel(
         </If>
 
         <If when={windows() && status() === "missing" && configured()}>
-          <Text testID="settings-paddle-recovery" role="alert" class="text-sm text-destructive">
+          <Text testID="settings-paddle-recovery" role="alert" class="text-sm text-destructive-ink">
             {t("settings.ocr.paddleRecovery")}
           </Text>
         </If>
@@ -249,7 +249,7 @@ export function createPaddleOcrChannel(
             <Text
               testID="settings-paddle-download-error"
               role="alert"
-              class="min-w-0 flex-1 text-sm text-destructive"
+              class="min-w-0 flex-1 text-sm text-destructive-ink"
             >
               {t("settings.ocr.paddleDownloadError")}
             </Text>

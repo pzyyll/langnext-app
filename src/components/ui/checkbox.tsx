@@ -19,7 +19,7 @@ interface CheckboxProps {
 
 /** Styled checkbox supporting checked and indeterminate states. */
 export function Checkbox(props: CheckboxProps) {
-  const indicatorSize = () => (props.size === "md" ? "size-5 rounded-md" : "size-4 rounded");
+  const indicatorSize = () => (props.size === "md" ? "size-5 rounded-full" : "size-4 rounded-full");
   const markSize = () => (props.size === "md" ? "size-3.5" : "size-3");
   return (
     <BaseCheckbox

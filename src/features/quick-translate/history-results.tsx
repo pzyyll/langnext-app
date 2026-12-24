@@ -73,7 +73,7 @@ function HistoryResultCard(props: {
         selectionMenu={props.selectionMenu}
       />
       <If when={copyStatus() === "failed"}>
-        <Text role="alert" class="text-xs text-destructive">
+        <Text role="alert" class="text-xs text-destructive-ink">
           {t("quickTranslate.error.copyFailed")}
         </Text>
       </If>

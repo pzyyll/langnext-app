@@ -62,7 +62,7 @@ export function WordbookSection(props: {
               <Text
                 testID="settings-wordbook-enable-error"
                 role="alert"
-                class="px-1 text-sm text-destructive"
+                class="px-1 text-sm text-destructive-ink"
               >
                 {enableError()}
               </Text>
@@ -71,7 +71,7 @@ export function WordbookSection(props: {
               <Text
                 testID="settings-wordbook-store-error"
                 role="alert"
-                class="px-1 text-sm text-destructive"
+                class="px-1 text-sm text-destructive-ink"
               >
                 {wordbookDestinations.error(id)?.message}
               </Text>

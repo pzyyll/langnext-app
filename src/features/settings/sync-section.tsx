@@ -105,14 +105,14 @@ const CALLOUT_STYLE: Record<CalloutTone, { container: string; iconTone: IconTone
       title: "text-sm font-medium text-brand",
     },
     warning: {
-      container: "border-warning/40 bg-warning/15",
-      iconTone: "warning",
+      container: "border-warning bg-warning/25",
+      iconTone: "warning-ink",
       title: "text-sm font-medium text-foreground",
     },
     destructive: {
-      container: "border-destructive/40 bg-destructive/15",
-      iconTone: "destructive",
-      title: "text-sm font-medium text-destructive",
+      container: "border-destructive bg-destructive/20",
+      iconTone: "destructive-ink",
+      title: "text-sm font-medium text-destructive-ink",
     },
   };
 
@@ -227,9 +227,9 @@ function SyncProviderBanner(props: {
   onDisconnect: () => void;
 }) {
   return (
-    <View class="flex-row flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-subtle px-4 py-3">
+    <View class="flex-row flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-subtle px-4 py-3">
       <View class="min-w-0 flex-1 flex-row items-center gap-3">
-        <View class="size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-card shadow-control">
+        <View class="size-10 shrink-0 items-center justify-center rounded border border-border bg-card">
           <Image src={googleDriveIcon} accessibilityElementsHidden={true} class="size-6" />
         </View>
         <View class="min-w-0 flex-1 gap-0.5">
@@ -271,7 +271,9 @@ function SyncProviderBanner(props: {
           onPress={props.onDisconnect}
         >
           <Icon name="mdi:link-variant-off" tone="destructive" class="size-3.5 shrink-0" />
-          <Text class="text-sm font-medium text-destructive">{t("settings.sync.disconnect")}</Text>
+          <Text class="text-sm font-medium text-destructive-ink">
+            {t("settings.sync.disconnect")}
+          </Text>
         </Button>
       </If>
     </View>
@@ -1585,7 +1587,7 @@ export function SyncSection(props: { compact: boolean }) {
                               tone="destructive"
                               class="mt-0.5 size-4 shrink-0"
                             />
-                            <Text class="min-w-0 flex-1 text-sm text-destructive">
+                            <Text class="min-w-0 flex-1 text-sm text-destructive-ink">
                               {keyWarning}
                             </Text>
                           </View>
@@ -1656,7 +1658,7 @@ export function SyncSection(props: { compact: boolean }) {
                         tone="warning"
                         class="mt-0.5 size-4 shrink-0"
                       />
-                      <Text class="min-w-0 flex-1 text-sm text-warning">
+                      <Text class="min-w-0 flex-1 text-sm text-warning-ink">
                         {reviewedHeads().length > 1
                           ? t("settings.sync.choiceLocalReplaceMany")
                           : t("settings.sync.choiceLocalReplace")}

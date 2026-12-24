@@ -203,7 +203,7 @@ function GoogleOverrideRow(props: GoogleOverrideRowProps) {
             {getLanguageLabel(props.language)}
           </Text>
           <Text
-            class={`min-w-0 truncate text-xs ${missing() ? "text-destructive" : "text-muted-foreground"}`}
+            class={`min-w-0 truncate text-xs ${missing() ? "text-destructive-ink" : "text-muted-foreground"}`}
           >
             {summary()}
           </Text>
@@ -876,7 +876,7 @@ function GoogleCloudTtsSettings(props: ChannelSettingsProps<GoogleCloudTtsConfig
         }}
         label={() => problem() ?? googlePreviewVoiceLabel(preferences(), sampleLanguage())}
         labelClass={() =>
-          problem() !== null ? "text-xs text-destructive" : "text-xs text-muted-foreground"
+          problem() !== null ? "text-xs text-destructive-ink" : "text-xs text-muted-foreground"
         }
         labelTestID="settings-tts-google-preview-voice"
       />

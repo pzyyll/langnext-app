@@ -22,38 +22,38 @@ interface BadgeProps {
 
 const CONTAINER_CLASSES: Record<BadgeTone, string> = {
   neutral: "border border-border bg-secondary",
-  primary: "border border-primary/30 bg-primary/10",
-  brand: "border border-brand/30 bg-brand-soft",
-  success: "border border-success/40 bg-success/15",
-  warning: "border border-warning/40 bg-warning/15",
-  destructive: "border border-destructive/40 bg-destructive/15",
+  primary: "border border-primary bg-primary",
+  brand: "border border-border bg-brand-soft",
+  success: "border border-success bg-success",
+  warning: "border border-warning bg-warning",
+  destructive: "border border-destructive bg-destructive",
 };
 
 const TEXT_CLASSES: Record<BadgeTone, string> = {
   neutral: "text-xs font-medium text-secondary-foreground",
-  primary: "text-xs font-medium text-foreground",
-  brand: "text-xs font-medium text-brand",
-  success: "text-xs font-medium text-success",
-  warning: "text-xs font-medium text-warning",
-  destructive: "text-xs font-medium text-destructive",
+  primary: "text-xs font-medium text-primary-foreground",
+  brand: "text-xs font-medium text-foreground",
+  success: "text-xs font-medium text-success-foreground",
+  warning: "text-xs font-medium text-warning-foreground",
+  destructive: "text-xs font-medium text-destructive-foreground",
 };
 
 const ICON_TONES: Record<BadgeTone, IconTone> = {
   neutral: "secondary-foreground",
-  primary: "foreground",
-  brand: "brand",
-  success: "success",
-  warning: "warning",
-  destructive: "destructive",
+  primary: "primary-foreground",
+  brand: "foreground",
+  success: "success-foreground",
+  warning: "warning-foreground",
+  destructive: "destructive-foreground",
 };
 
 const DOT_CLASSES: Record<BadgeTone, string> = {
   neutral: "bg-muted-foreground",
-  primary: "bg-primary",
-  brand: "bg-brand",
-  success: "bg-success",
-  warning: "bg-warning",
-  destructive: "bg-destructive",
+  primary: "bg-primary-foreground",
+  brand: "bg-primary",
+  success: "bg-success-foreground",
+  warning: "bg-warning-foreground",
+  destructive: "bg-destructive-foreground",
 };
 
 /** Compact status pill. */
@@ -63,7 +63,7 @@ export function Badge(props: BadgeProps) {
     <View
       testID={props.testID}
       tooltip={props.tooltip ? buildTooltip(props.tooltip, "top") : undefined}
-      class={`${props.truncate ? "min-w-0 shrink" : "shrink-0"} flex-row items-center gap-1.5 ${props.pill ? "rounded-full px-2" : "rounded-md px-1.5"} py-0.5 ${CONTAINER_CLASSES[tone()]} ${props.class ?? ""}`}
+      class={`${props.truncate ? "min-w-0 shrink" : "shrink-0"} flex-row items-center gap-1.5 rounded-full px-2 py-0.5 ${CONTAINER_CLASSES[tone()]} ${props.class ?? ""}`}
     >
       <If when={props.dot || props.icon !== undefined}>
         <If

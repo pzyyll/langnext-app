@@ -322,7 +322,7 @@ export function ThinkingLevelsField(props: ThinkingLevelsFieldProps) {
                     <Text
                       role="alert"
                       testID={`edit-model-thinking-level-error-${key()}`}
-                      class="text-xs text-destructive"
+                      class="text-xs text-destructive-ink"
                     >
                       {props.rowErrors()[row().id]}
                     </Text>
@@ -360,7 +360,7 @@ export function ThinkingLevelsField(props: ThinkingLevelsFieldProps) {
       </If>
 
       <If when={props.summaryError !== null}>
-        <Text role="alert" class="text-xs text-destructive">
+        <Text role="alert" class="text-xs text-destructive-ink">
           {props.summaryError}
         </Text>
       </If>

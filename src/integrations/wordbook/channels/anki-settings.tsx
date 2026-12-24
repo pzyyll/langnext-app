@@ -174,7 +174,7 @@ export function AnkiSettings(props: ChannelSettingsProps<AnkiDestinationConfig>)
           role={status() === "failed" ? "alert" : undefined}
           testID="settings-wordbook-status"
           class={
-            status() === "failed" ? "text-sm text-destructive" : "text-sm text-muted-foreground"
+            status() === "failed" ? "text-sm text-destructive-ink" : "text-sm text-muted-foreground"
           }
         >
           {message()}

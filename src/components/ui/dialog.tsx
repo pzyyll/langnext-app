@@ -45,7 +45,7 @@ export function AppDialog(props: AppDialogProps) {
       closeOnEscape={props.closeOnEscape ?? true}
       closeOnBackdropPress={props.closeOnBackdropPress ?? true}
       backdropClass="bg-overlay"
-      class={`m-auto max-w-full overflow-hidden rounded-2xl border border-border bg-background shadow-xl ${SIZE_CLASSES[props.size ?? "sm"]}`}
+      class={`m-auto max-w-full overflow-hidden rounded-lg border border-input bg-background ${SIZE_CLASSES[props.size ?? "sm"]}`}
     >
       <View
         testID={props.testID ? `${props.testID}-header` : undefined}
@@ -131,7 +131,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
       }
     >
       <If when={Boolean(props.error)}>
-        <Text role="alert" class="text-xs text-destructive">
+        <Text role="alert" class="text-xs text-destructive-ink">
           {props.error}
         </Text>
       </If>

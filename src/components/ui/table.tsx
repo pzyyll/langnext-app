@@ -14,7 +14,7 @@ export function Table(props: {
   children?: JSX.Element;
 }) {
   return (
-    <View class={`overflow-hidden rounded-xl border border-border bg-card ${props.class ?? ""}`}>
+    <View class={`overflow-hidden rounded-lg border border-border bg-card ${props.class ?? ""}`}>
       <BaseTable accessibilityLabel={props.accessibilityLabel}>{props.children}</BaseTable>
     </View>
   );

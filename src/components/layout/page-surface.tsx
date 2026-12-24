@@ -52,7 +52,7 @@ export function PageSurface(props: PageSurfaceProps) {
     <View class="min-w-0 flex-1 pb-2 pr-2">
       <View
         testID={props.testID}
-        class="min-w-0 flex-1 overflow-hidden rounded-2xl border border-border bg-background shadow-card dark:shadow-card-dark"
+        class="min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-background"
       >
         <View
           class={`min-w-0 flex-1 ${props.layout === "split" ? "flex-row" : ""}`}

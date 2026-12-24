@@ -183,7 +183,7 @@ export function DeepLSetupDialog(props: DeepLSetupDialogProps) {
       }
     >
       <If when={errorMessage() !== null && errorField() === null}>
-        <Text testID="document-setup-error" role="alert" class="text-xs text-destructive">
+        <Text testID="document-setup-error" role="alert" class="text-xs text-destructive-ink">
           {errorMessage()}
         </Text>
       </If>

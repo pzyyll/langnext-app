@@ -54,7 +54,7 @@ export function TranslatingPreview(props: {
           class="absolute inset-0"
         />
       </If>
-      <View class="relative z-10 w-full max-w-xs gap-2.5 rounded-xl border border-border bg-card/90 px-4 py-3.5 shadow-control">
+      <View class="relative z-10 w-full max-w-xs gap-2.5 rounded-lg border border-border bg-card/90 px-4 py-3.5">
         <View class="w-full flex-row items-center justify-between gap-2">
           <Text class="text-xs font-medium text-foreground">{props.label}</Text>
           <If when={props.percent !== null}>

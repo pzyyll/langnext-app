@@ -107,7 +107,7 @@ export function ModelsSection(props: ModelsSectionProps) {
             role="alert"
             class={
               props.modelsError !== null
-                ? "text-xs text-destructive"
+                ? "text-xs text-destructive-ink"
                 : "text-xs text-muted-foreground"
             }
           >

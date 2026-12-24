@@ -29,7 +29,7 @@ export function ChannelEmptyState(props: ChannelEmptyStateProps) {
   return (
     <Card testID={props.testID} class={props.compact ? "gap-4 p-5" : "gap-6 p-8"}>
       <View class="items-center gap-4">
-        <View class="size-16 items-center justify-center rounded-2xl bg-muted">
+        <View class="size-16 items-center justify-center rounded-lg bg-muted">
           <Icon name={props.icon} tone="muted-foreground" class="size-7" />
         </View>
         <Text role="header" class="text-center text-lg font-semibold text-card-foreground">

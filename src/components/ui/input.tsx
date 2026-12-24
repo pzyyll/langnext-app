@@ -49,7 +49,7 @@ export function Input(props: InputProps) {
 
   return (
     <View
-      class={`flex-row items-center rounded-xl border border-input bg-surface-control pl-3 focus-within:border-ring focus-within:bg-card focus-within:ring-2 focus-within:ring-ring ${heightClass()} ${motion.navigationFeedback} ${props.class ?? ""}`}
+      class={`flex-row items-center rounded border border-input bg-surface-control pl-3 focus-within:border-ring focus-within:bg-card focus-within:ring-2 focus-within:ring-ring ${heightClass()} ${motion.navigationFeedback} ${props.class ?? ""}`}
       classList={{
         "opacity-60": Boolean(props.disabled || props.readonly),
         "pr-1": props.trailing !== undefined,

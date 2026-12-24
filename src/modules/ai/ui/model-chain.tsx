@@ -460,8 +460,8 @@ export function ModelChainFields(props: ModelChainFieldsProps) {
                 onLayout={({ bounds }) => reorder.setSlot(key, bounds.origin.y, bounds.size.height)}
                 // Native pan and settle translate the row without JS frames.
                 style={{ translate: [0, reorder.offset(key)] }}
-                class={`rounded-xl border border-border bg-card ${motion.navigationFeedback} ${
-                  isDragging() ? "z-10 shadow-md" : ""
+                class={`rounded-lg border bg-card ${motion.navigationFeedback} ${
+                  isDragging() ? "z-10 border-primary" : "border-border"
                 }`}
               >
                 <Collapsible
@@ -610,7 +610,7 @@ export function ModelChainFields(props: ModelChainFieldsProps) {
                     <If when={unavailableReason() !== null}>
                       <Text
                         testID={`${props.testID}-model-unavailable-${row()}`}
-                        class="text-xs text-warning"
+                        class="text-xs text-warning-ink"
                       >
                         {unavailableReason()}
                       </Text>

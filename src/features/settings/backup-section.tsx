@@ -505,7 +505,7 @@ export function BackupSection(props: { compact: boolean }) {
             />
           </If>
           <If when={errorText(actionError()).length > 0}>
-            <Text testID="settings-backup-error" role="alert" class="text-sm text-destructive">
+            <Text testID="settings-backup-error" role="alert" class="text-sm text-destructive-ink">
               {errorText(actionError())}
             </Text>
           </If>
@@ -679,7 +679,7 @@ export function BackupSection(props: { compact: boolean }) {
             <Text
               testID="settings-backup-export-error"
               role="alert"
-              class="text-xs text-destructive"
+              class="text-xs text-destructive-ink"
             >
               {errorText(error())}
             </Text>
@@ -929,7 +929,7 @@ export function BackupSection(props: { compact: boolean }) {
             <Text
               testID="settings-backup-import-error"
               role="alert"
-              class="text-xs text-destructive"
+              class="text-xs text-destructive-ink"
             >
               {errorText(error())}
             </Text>

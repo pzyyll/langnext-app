@@ -28,7 +28,7 @@ export function Slider(props: SliderProps) {
       trackClass="group h-6 justify-center"
       indicatorClass="h-1.5 rounded-full bg-muted"
       rangeClass="rounded-full bg-primary"
-      thumbClass={`size-4 rounded-full border border-border bg-background shadow-sm hover:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${motion.navigationFeedback}`}
+      thumbClass={`size-4 rounded-full border border-primary bg-background hover:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${motion.navigationFeedback}`}
       onChange={({ value }) => {
         if (typeof value === "number") props.onChange(value);
       }}

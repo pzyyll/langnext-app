@@ -41,17 +41,17 @@ interface SelectProps {
 
 const TRIGGER_VARIANT_CLASSES: Record<SelectVariant, string> = {
   default:
-    "justify-between gap-2 rounded-xl border border-input bg-surface-control px-3 hover:bg-accent/50",
+    "justify-between gap-2 rounded border border-input bg-surface-control px-3 hover:bg-accent/50",
   // The compact toolbar chip beside an icon button: same height and border, tighter radius.
   outline:
-    "h-8 justify-between gap-2 rounded-lg border border-border bg-surface-subtle px-2.5 hover:bg-accent/50",
-  chip: "h-6 justify-between gap-1 rounded-md border border-border bg-surface-control px-2 hover:bg-accent/60 active:bg-accent",
+    "h-8 justify-between gap-2 rounded border border-border bg-surface-subtle px-2.5 hover:bg-accent/50",
+  chip: "h-6 justify-between gap-1 rounded border border-border bg-surface-control px-2 hover:bg-accent/60 active:bg-accent",
   inline:
     "h-6 justify-between gap-1 rounded-full bg-transparent px-2 hover:bg-accent active:bg-border",
   "pill-muted":
-    "h-6 justify-between gap-1 rounded-md bg-muted/80 px-2 hover:bg-accent active:bg-border",
+    "h-6 justify-between gap-1 rounded bg-muted/80 px-2 hover:bg-accent active:bg-border",
   "ghost-chip":
-    "h-6 justify-between gap-1 rounded-md bg-transparent px-1.5 hover:bg-accent/60 active:bg-accent",
+    "h-6 justify-between gap-1 rounded bg-transparent px-1.5 hover:bg-accent/60 active:bg-accent",
 };
 
 /** Single-choice dropdown built over nsh/base Select with theme tokens. */
@@ -107,7 +107,7 @@ export function Select(props: SelectProps) {
       class={props.class}
       popupClass={`${props.popupClass ?? "min-w-44"} ${DROPDOWN_POPUP_SURFACE}`}
       listClass="max-h-60"
-      itemClass={`group justify-center ${DROPDOWN_ITEM_GEOMETRY} focus:bg-selection/50 selected:bg-selection/70 selected:shadow-control disabled:opacity-50`}
+      itemClass={`group justify-center ${DROPDOWN_ITEM_GEOMETRY} focus:bg-selection/50 selected:bg-selection/70 disabled:opacity-50`}
       renderItem={(entry) => (
         <View class="flex-row items-center justify-between gap-2">
           <View class="min-w-0 flex-1 flex-row items-center gap-1.5">

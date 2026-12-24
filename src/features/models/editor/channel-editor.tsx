@@ -222,7 +222,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
       <If when={!isDraftMode() && conflictDetected()}>
         <View class={`mx-auto w-full max-w-4xl pt-3 ${compactLayout() ? "px-4" : "px-6"}`}>
           <View class="flex-row items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/15 px-4 py-2.5">
-            <Text class="text-xs font-medium text-warning">{t("models.channel.conflict")}</Text>
+            <Text class="text-xs font-medium text-warning-ink">{t("models.channel.conflict")}</Text>
             <Button
               size="sm"
               variant="outline"
@@ -241,7 +241,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
             testID="unsupported-configuration-alert"
             class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-2.5"
           >
-            <Text role="alert" class="text-xs font-medium text-destructive">
+            <Text role="alert" class="text-xs font-medium text-destructive-ink">
               {t("ai.error.unsupportedConfiguration")}
             </Text>
           </View>
@@ -394,7 +394,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
             </If>
 
             <If when={saveError() !== null}>
-              <Text role="alert" class="text-xs text-destructive">
+              <Text role="alert" class="text-xs text-destructive-ink">
                 {saveError()}
               </Text>
             </If>

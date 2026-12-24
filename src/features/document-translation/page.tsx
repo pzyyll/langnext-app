@@ -458,14 +458,14 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
 
   const quotaChipClass = () => {
     if (quotaState().kind === "error" || isLowQuota()) {
-      return "rounded-full border-warning/40 bg-warning/15 px-3 hover:bg-warning/20";
+      return "rounded-full border-warning bg-warning px-3 hover:bg-warning/85";
     }
     return "rounded-full bg-surface-subtle px-3";
   };
 
   const quotaTextClass = () => {
     if (quotaState().kind === "error" || isLowQuota()) {
-      return "text-xs font-medium tabular-nums text-warning";
+      return "text-xs font-medium tabular-nums text-warning-foreground";
     }
     return "text-xs font-medium tabular-nums text-muted-foreground";
   };
@@ -906,7 +906,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
 
                   <View
                     testID="document-language-bar"
-                    class="flex-row items-center rounded-xl border border-border bg-card px-1.5 py-0.5 shadow-control"
+                    class="flex-row items-center rounded border border-border bg-card px-1.5 py-0.5"
                   >
                     <Select
                       testID="document-source"
@@ -1003,7 +1003,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     class={
                       aiTimelineMode()
                         ? "w-full min-w-0 gap-4 rounded-xl bg-card"
-                        : `${compact() ? "min-h-40 gap-3 px-5 py-5" : "min-h-56 gap-4 px-6 py-8"} items-center justify-center rounded-xl border border-dashed ${motion.navigationFeedback} ${
+                        : `${compact() ? "min-h-40 gap-3 px-5 py-5" : "min-h-56 gap-4 px-6 py-8"} items-center justify-center rounded-lg border border-dashed ${motion.navigationFeedback} ${
                             dragging() && !locked()
                               ? "border-brand bg-brand-soft"
                               : "border-border bg-surface-subtle"
@@ -1014,7 +1014,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                       when={hasFile()}
                       else={
                         <>
-                          <View class="size-12 items-center justify-center rounded-xl border border-border bg-card shadow-control">
+                          <View class="size-12 items-center justify-center rounded border border-border bg-card">
                             <Icon name="mdi:file-upload-outline" tone="brand" class="size-6" />
                           </View>
                           <View class="items-center gap-1">

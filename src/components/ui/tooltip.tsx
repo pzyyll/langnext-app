@@ -32,7 +32,7 @@ export function buildTooltip(
       placement={placement}
       align={options.align}
       disabled={options.disabled}
-      class={`rounded-xl border border-border bg-sidebar-primary px-3 py-1.5 ${motion.tooltip}`}
+      class={`rounded-lg border border-border bg-sidebar-primary px-3 py-1.5 ${motion.tooltip}`}
       startingClass="opacity-0"
       endingClass="opacity-0"
     >
@@ -54,7 +54,7 @@ export function buildHoverTooltip(options: HoverTooltipOptions) {
       align={options.align}
       delay={Infinity}
       open={options.open()}
-      class={`rounded-xl border border-border bg-sidebar-primary px-3 py-1.5 ${motion.tooltip}`}
+      class={`rounded-lg border border-border bg-sidebar-primary px-3 py-1.5 ${motion.tooltip}`}
       startingClass="opacity-0"
       endingClass="opacity-0"
     >

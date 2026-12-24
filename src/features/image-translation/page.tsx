@@ -460,12 +460,12 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                       <OcrChannelIcon
                         icon={selectedOcr()?.icon}
                         iconTone={selectedOcr()?.iconTone}
-                        fallbackTone={hasOcr() ? "brand" : "warning"}
+                        fallbackTone={hasOcr() ? "brand" : "warning-ink"}
                         testID="image-ocr-icon"
                         class="size-4 shrink-0"
                       />
                       <Text
-                        class={`truncate text-xs font-medium ${hasOcr() ? "text-foreground" : "text-warning"}`}
+                        class={`truncate text-xs font-medium ${hasOcr() ? "text-foreground" : "text-warning-ink"}`}
                       >
                         {ocrTriggerLabel()}
                       </Text>
@@ -520,8 +520,8 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                       accessibilityLabel={t("imageTranslation.setup.openPresets")}
                       onPress={() => props.onOpenPresets()}
                     >
-                      <Icon name="mdi:tune-variant" tone="warning" class="size-4 shrink-0" />
-                      <Text class="text-xs font-medium text-warning">
+                      <Icon name="mdi:tune-variant" tone="warning-ink" class="size-4 shrink-0" />
+                      <Text class="text-xs font-medium text-warning-ink">
                         {t("imageTranslation.setup.openPresets")}
                       </Text>
                     </Button>
@@ -560,7 +560,7 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
 
               <View
                 testID="image-language-bar"
-                class="flex-row items-center gap-1 rounded-xl border border-border bg-card px-1.5 py-0.5 shadow-control"
+                class="flex-row items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5"
               >
                 <Select
                   testID="image-source"
@@ -614,13 +614,13 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
                       dragging.set(false);
                       void handleDrop(event);
                     }}
-                    class={`${motion.navigationFeedback} flex-col items-center justify-center rounded-xl border border-dashed ${
+                    class={`${motion.navigationFeedback} flex-col items-center justify-center rounded-lg border border-dashed ${
                       compact() ? "min-h-44 gap-3 px-5 py-6" : "min-h-60 gap-4 px-6 py-8"
                     } ${
                       dragging() ? "border-brand bg-brand-soft" : "border-border bg-surface-subtle"
                     }`}
                   >
-                    <View class="size-12 items-center justify-center rounded-xl border border-border bg-card shadow-control">
+                    <View class="size-12 items-center justify-center rounded border border-border bg-card">
                       <Icon name="mdi:image-plus" tone="brand" class="size-6 shrink-0" />
                     </View>
                     <View class="max-w-md items-center gap-1">
@@ -890,10 +890,14 @@ export function ImageTranslationPage(props: ImageTranslationPageProps) {
               <If when={phase() === "failed" && hasImage()}>
                 <View
                   testID="image-failure"
-                  class="gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3"
+                  class="gap-2 rounded-lg border border-destructive bg-destructive/20 p-3"
                 >
                   <View class="flex-row items-start gap-2">
-                    <Icon name="alert-circle" tone="destructive" class="mt-0.5 size-4 shrink-0" />
+                    <Icon
+                      name="alert-circle"
+                      tone="destructive-ink"
+                      class="mt-0.5 size-4 shrink-0"
+                    />
                     <View class="min-w-0 flex-1 items-start gap-1">
                       <If when={stageLabel(props.view.stage) !== null}>
                         <Badge label={stageLabel(props.view.stage) ?? ""} tone="destructive" pill />

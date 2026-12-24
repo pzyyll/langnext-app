@@ -31,7 +31,7 @@ export function FormField(props: FormFieldProps) {
       </View>
       {props.children}
       <If when={Boolean(props.error)}>
-        <Text role="alert" class="text-xs text-destructive">
+        <Text role="alert" class="text-xs text-destructive-ink">
           {props.error}
         </Text>
       </If>

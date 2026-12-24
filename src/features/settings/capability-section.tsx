@@ -255,7 +255,7 @@ function CapabilityList(props: CapabilityListProps) {
     if (props.credentialStates[id] === "missing") {
       return {
         text: t("settings.capabilities.error.credentialUnreadable"),
-        toneClass: "text-destructive",
+        toneClass: "text-destructive-ink",
       };
     }
     const described = props.describeChannel(id);
@@ -348,7 +348,7 @@ function CapabilityList(props: CapabilityListProps) {
         <Text
           testID={`${props.testIdPrefix}-load-error`}
           role="alert"
-          class="text-sm text-destructive"
+          class="text-sm text-destructive-ink"
         >
           {props.collection.loadError()!.message}
         </Text>
@@ -442,10 +442,10 @@ function CapabilityList(props: CapabilityListProps) {
                     }
                     // Native pan and settle translate the row without JS frames.
                     style={{ translate: [0, reorder.offset(id())] }}
-                    class={`group flex-row items-center gap-1.5 rounded-xl pr-2 ${motion.navigationFeedback} ${
+                    class={`group flex-row items-center gap-1.5 rounded-lg border pr-2 ${motion.navigationFeedback} ${
                       reorder.dragging() === id()
-                        ? "z-10 cursor-grabbing bg-card shadow-md"
-                        : "hover:bg-accent/60 active:bg-accent"
+                        ? "z-10 cursor-grabbing border-primary bg-card"
+                        : "border-transparent hover:bg-accent/60 active:bg-accent"
                     }`}
                   >
                     <If
@@ -572,7 +572,7 @@ function CapabilityList(props: CapabilityListProps) {
         <Text
           testID={`${props.testIdPrefix}-list-error`}
           role="alert"
-          class="px-1 text-sm text-destructive"
+          class="px-1 text-sm text-destructive-ink"
         >
           {props.listError}
         </Text>
@@ -837,7 +837,7 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
           <Text
             testID={`${props.testIdPrefix}-key-missing`}
             role="alert"
-            class="text-sm text-destructive"
+            class="text-sm text-destructive-ink"
           >
             {t(
               props.definition.credentialUnreadableKey ??
@@ -873,7 +873,7 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
           <Text
             testID={`${props.testIdPrefix}-error`}
             role="alert"
-            class="text-sm text-destructive"
+            class="text-sm text-destructive-ink"
           >
             {error()}
           </Text>

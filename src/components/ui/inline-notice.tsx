@@ -17,9 +17,15 @@ export interface InlineNoticeProps {
 }
 
 const TONE_ICON: Record<InlineNoticeTone, { name: IconName; tone: IconTone }> = {
-  destructive: { name: "alert-circle", tone: "destructive" },
-  warning: { name: "alert-circle", tone: "warning" },
+  destructive: { name: "alert-circle", tone: "destructive-ink" },
+  warning: { name: "alert-circle", tone: "warning-ink" },
   neutral: { name: "info", tone: "muted-foreground" },
+};
+
+const TONE_CONTAINER: Record<InlineNoticeTone, string> = {
+  destructive: "border-destructive bg-destructive/20",
+  warning: "border-warning bg-warning/25",
+  neutral: "border-border bg-muted",
 };
 
 /** Compact inline notice surface for non-blocking contextual errors and warnings. */
@@ -34,7 +40,7 @@ export function InlineNotice(props: InlineNoticeProps) {
       testID={props.testID}
       // Runtime entrance animation from shared motion tokens.
       style={enterMotion.style}
-      class={`flex-row items-start gap-2 rounded-xl border border-border bg-muted py-2 pl-3 ${
+      class={`flex-row items-start gap-2 rounded-lg border py-2 pl-3 ${TONE_CONTAINER[tone()]} ${
         props.onDismiss ? "pr-2" : "pr-3"
       } ${props.class ?? ""}`}
     >

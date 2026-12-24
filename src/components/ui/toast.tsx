@@ -79,7 +79,7 @@ export const toast = {
 function ToastIcon(props: { tone: ToastTone }) {
   return (
     <If when={props.tone === "success"}>
-      <Icon name="check-circle" tone="success" class="mt-0.5 size-4 shrink-0" />
+      <Icon name="check-circle" tone="success-ink" class="mt-0.5 size-4 shrink-0" />
     </If>
   );
 }
@@ -114,7 +114,7 @@ export function ToastViewport() {
                   testID={`toast-${payload().tone}`}
                   transitionStatus={entry().status}
                   accessibilityLabel={payload().title}
-                  class={`flex-row items-start gap-2.5 rounded-xl border border-border bg-popover p-3.5 shadow-lg pointer-events-none ${motion.toastTransition}`}
+                  class={`flex-row items-start gap-2.5 rounded-lg border border-input bg-popover p-3.5 pointer-events-none ${motion.toastTransition}`}
                   startingClass={motion.toastHidden}
                   endingClass={motion.toastHidden}
                   onDismissRequest={() => toast.dismiss(entry().id)}
@@ -123,7 +123,7 @@ export function ToastViewport() {
                   <If when={payload().tone === "destructive" || payload().tone === "warning"}>
                     <Icon
                       name="alert-circle"
-                      tone={payload().tone === "destructive" ? "destructive" : "warning"}
+                      tone={payload().tone === "destructive" ? "destructive-ink" : "warning-ink"}
                       class="mt-0.5 size-4 shrink-0"
                     />
                   </If>

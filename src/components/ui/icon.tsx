@@ -226,10 +226,18 @@ export type IconTone =
   | "secondary-foreground"
   | "accent-foreground"
   | "brand"
+  | "info"
+  | "info-foreground"
+  | "info-ink"
   | "destructive"
   | "destructive-foreground"
+  | "destructive-ink"
   | "success"
-  | "warning";
+  | "success-foreground"
+  | "success-ink"
+  | "warning"
+  | "warning-foreground"
+  | "warning-ink";
 
 interface IconProps {
   name: IconName;

@@ -495,16 +495,16 @@ export function AiDocumentProgressCard(props: AiDocumentProgressCardProps) {
     switch (rowState(step)) {
       case "complete":
       case "recovered":
-        return "text-success";
+        return "text-success-ink";
       case "active":
       case "correcting":
       case "retrying":
         return "text-brand";
       case "issue":
       case "paused":
-        return "text-warning";
+        return "text-warning-ink";
       case "failed":
-        return "text-destructive";
+        return "text-destructive-ink";
       default:
         return "text-muted-foreground";
     }

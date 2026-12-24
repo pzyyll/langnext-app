@@ -78,7 +78,7 @@ export function PromptTemplates(props: PromptTemplatesProps) {
 
       <If when={sectionError() !== null}>
         <View class={`border-b border-border ${compact() ? "px-4 py-2" : "px-6 py-2"}`}>
-          <Text role="alert" class="text-xs text-destructive">
+          <Text role="alert" class="text-xs text-destructive-ink">
             {sectionError()}
           </Text>
         </View>
@@ -100,9 +100,9 @@ export function PromptTemplates(props: PromptTemplatesProps) {
                 tpl().name.trim() || t("presets.prompt.numberedName", { index: index() + 1 });
               return (
                 <View
-                  class={`rounded-xl border ${motion.navigationFeedback}`}
+                  class={`rounded-lg border ${motion.navigationFeedback}`}
                   classList={{
-                    "border-brand/40 bg-card shadow-control": isSelected(),
+                    "border-brand bg-card": isSelected(),
                     "border-transparent hover:bg-accent/70 active:bg-accent": !isSelected(),
                   }}
                 >
@@ -191,7 +191,7 @@ export function PromptTemplates(props: PromptTemplatesProps) {
                       </View>
                     </View>
                     <If when={Boolean(nameError())}>
-                      <Text role="alert" class="text-xs text-destructive">
+                      <Text role="alert" class="text-xs text-destructive-ink">
                         {nameError()}
                       </Text>
                     </If>

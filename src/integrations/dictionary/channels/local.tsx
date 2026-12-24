@@ -812,7 +812,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
           </Text>
         </If>
         <If when={preview().status === "failed"}>
-          <Text role="alert" class="text-sm text-destructive">
+          <Text role="alert" class="text-sm text-destructive-ink">
             {t("settings.dictionary.local.preview.failed")}
           </Text>
         </If>
@@ -863,8 +863,10 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
                         }
                         // The row tracks the native pointer and settle motion.
                         style={{ translate: [0, reorder.offset(path)] }}
-                        class={`min-w-0 flex-row items-center gap-3 rounded-xl border border-border bg-card p-3 ${motion.navigationFeedback} ${
-                          reorder.dragging() === path ? "z-10 cursor-grabbing shadow-md" : ""
+                        class={`min-w-0 flex-row items-center gap-3 rounded-lg border bg-card p-3 ${motion.navigationFeedback} ${
+                          reorder.dragging() === path
+                            ? "z-10 cursor-grabbing border-primary"
+                            : "border-border"
                         }`}
                       >
                         <If when={showGrip()}>
@@ -949,7 +951,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
                     >
                       <Icon name="alert-circle" tone="destructive" class="size-5 shrink-0" />
                       <View class="min-w-0 flex-1 gap-1">
-                        <Text class="text-sm text-destructive">
+                        <Text class="text-sm text-destructive-ink">
                           {t(previewErrorKey(error().code))}
                         </Text>
                         <Text
@@ -987,7 +989,7 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
         <Text
           testID="settings-dictionary-local-index-failed"
           role="alert"
-          class="text-xs text-destructive"
+          class="text-xs text-destructive-ink"
         >
           {t("settings.dictionary.local.indexFailed")}
         </Text>

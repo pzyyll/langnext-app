@@ -63,7 +63,7 @@ function ChoiceOption(props: ChoiceOptionProps) {
       testID={props.testID}
       checked={props.checked}
       onChange={() => props.onSelect()}
-      class={`flex-1 rounded-xl border border-border bg-surface-control p-4 checked:border-primary checked:bg-card checked:shadow-card dark:checked:shadow-card-dark hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
+      class={`flex-1 rounded-lg border border-border bg-surface-subtle p-4 checked:border-primary checked:bg-card hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
     >
       <Text class="text-sm font-medium text-card-foreground">{props.label}</Text>
     </Radio>
@@ -122,7 +122,7 @@ function GeneralSection(props: { compact: boolean; os: string }) {
           <LanguageOption value="zh-CN" label={t("settings.language.zh-CN")} />
         </RadioGroup>
         <If when={languageError() !== null}>
-          <Text role="alert" class="text-sm text-destructive">
+          <Text role="alert" class="text-sm text-destructive-ink">
             {languageError()}
           </Text>
         </If>
@@ -143,7 +143,7 @@ function GeneralSection(props: { compact: boolean; os: string }) {
             <Text
               testID="settings-silent-launch-error"
               role="alert"
-              class="px-3 pb-1 text-sm text-destructive"
+              class="px-3 pb-1 text-sm text-destructive-ink"
             >
               {silentLaunchError()}
             </Text>
@@ -178,7 +178,7 @@ function GeneralSection(props: { compact: boolean; os: string }) {
             <Text
               testID="settings-log-level-error"
               role="alert"
-              class="px-3 pb-1 text-sm text-destructive"
+              class="px-3 pb-1 text-sm text-destructive-ink"
             >
               {logLevelError()}
             </Text>
@@ -206,7 +206,7 @@ function GeneralSection(props: { compact: boolean; os: string }) {
                 <Text
                   testID="settings-logs-error"
                   role="alert"
-                  class="px-3 pb-1 text-sm text-destructive"
+                  class="px-3 pb-1 text-sm text-destructive-ink"
                 >
                   {t("settings.logs.error")}
                 </Text>
@@ -230,7 +230,7 @@ function AppearanceSection(props: { compact: boolean }) {
           <ThemeOption value="dark" label={t("settings.appearance.dark")} />
         </RadioGroup>
         <If when={appearanceError() !== null}>
-          <Text role="alert" class="text-sm text-destructive">
+          <Text role="alert" class="text-sm text-destructive-ink">
             {appearanceError()}
           </Text>
         </If>
@@ -250,7 +250,7 @@ function AppearanceSection(props: { compact: boolean }) {
           }}
         />
         <If when={fontError() !== null}>
-          <Text testID="settings-font-error" role="alert" class="text-sm text-destructive">
+          <Text testID="settings-font-error" role="alert" class="text-sm text-destructive-ink">
             {fontError()}
           </Text>
         </If>
@@ -263,7 +263,7 @@ function AppearanceSection(props: { compact: boolean }) {
           onChange={(checked) => void selectTransparency(checked)}
         />
         <If when={transparencyError() !== null}>
-          <Text role="alert" class="px-3 pb-1 text-sm text-destructive">
+          <Text role="alert" class="px-3 pb-1 text-sm text-destructive-ink">
             {transparencyError()}
           </Text>
         </If>

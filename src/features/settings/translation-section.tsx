@@ -55,7 +55,7 @@ function TranslationCaptureCard(props: { compact: boolean; platformOs: string })
           <Text
             testID="settings-double-copy-error"
             role="alert"
-            class="px-3 pb-1 text-sm text-destructive"
+            class="px-3 pb-1 text-sm text-destructive-ink"
           >
             {doubleCopyError()}
           </Text>
@@ -76,7 +76,7 @@ function TranslationCaptureCard(props: { compact: boolean; platformOs: string })
           <Text
             testID="settings-selection-copy-error"
             role="alert"
-            class="px-3 text-sm text-destructive"
+            class="px-3 text-sm text-destructive-ink"
           >
             {t("settings.selectionCopy.saveError")}
           </Text>
@@ -97,7 +97,7 @@ function TranslationCaptureCard(props: { compact: boolean; platformOs: string })
           <Text
             testID="settings-selection-hint-error"
             role="alert"
-            class="px-3 text-sm text-destructive"
+            class="px-3 text-sm text-destructive-ink"
           >
             {selectionHintError() ?? ""}
           </Text>

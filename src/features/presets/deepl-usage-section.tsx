@@ -89,7 +89,7 @@ export function DeepLUsageSection(props: DeepLUsageSectionProps) {
       </If>
 
       <If when={errorText() !== null}>
-        <Text testID="preset-deepl-usage-error" role="alert" class="text-sm text-destructive">
+        <Text testID="preset-deepl-usage-error" role="alert" class="text-sm text-destructive-ink">
           {errorText() ?? ""}
         </Text>
       </If>

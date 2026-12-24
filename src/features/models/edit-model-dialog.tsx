@@ -402,7 +402,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
             </View>
 
             <If when={submitError() !== null}>
-              <Text role="alert" class="text-xs text-destructive">
+              <Text role="alert" class="text-xs text-destructive-ink">
                 {submitError()}
               </Text>
             </If>

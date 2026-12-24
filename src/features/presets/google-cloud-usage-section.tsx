@@ -76,7 +76,7 @@ export function GoogleCloudUsageSection(props: GoogleCloudUsageSectionProps) {
         <Text
           testID="preset-google-cloud-usage-error"
           role="alert"
-          class="text-sm text-destructive"
+          class="text-sm text-destructive-ink"
         >
           {errorText() ?? ""}
         </Text>

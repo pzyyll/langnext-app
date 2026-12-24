@@ -230,7 +230,7 @@ export function LocalImportCard(props: LocalImportCardProps) {
               <Text
                 testID="settings-dictionary-local-error"
                 role="alert"
-                class="text-xs text-destructive"
+                class="text-xs text-destructive-ink"
               >
                 {props.error}
               </Text>

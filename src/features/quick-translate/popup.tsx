@@ -773,7 +773,11 @@ function PresetCardRow(props: PresetCardRowProps) {
               />
             </If>
             <If when={failed()}>
-              <Text testID="quick-translate-error" role="alert" class="text-xs text-destructive">
+              <Text
+                testID="quick-translate-error"
+                role="alert"
+                class="text-xs text-destructive-ink"
+              >
                 {(() => {
                   const res = result();
                   return res.status === "error" ? res.message : "";
@@ -924,7 +928,7 @@ function PresetCardRow(props: PresetCardRowProps) {
                     <Text
                       testID="quick-translate-back-translation-error"
                       role="alert"
-                      class="text-xs text-destructive"
+                      class="text-xs text-destructive-ink"
                     >
                       {(() => {
                         const bt = backTranslation();
@@ -936,7 +940,7 @@ function PresetCardRow(props: PresetCardRowProps) {
                     <Text
                       testID="quick-translate-speak-back-translation-error"
                       role="alert"
-                      class="text-xs text-destructive"
+                      class="text-xs text-destructive-ink"
                     >
                       {props.backTranslationSpeakError() ?? ""}
                     </Text>
@@ -950,7 +954,7 @@ function PresetCardRow(props: PresetCardRowProps) {
                     <Text
                       testID="quick-translate-copy-back-translation-error"
                       role="alert"
-                      class="text-xs text-destructive"
+                      class="text-xs text-destructive-ink"
                     >
                       {(() => {
                         const bt = backTranslation();
@@ -1046,7 +1050,7 @@ function PresetCardRow(props: PresetCardRowProps) {
                 <Text
                   testID="quick-translate-speak-result-error"
                   role="alert"
-                  class="text-xs text-destructive"
+                  class="text-xs text-destructive-ink"
                 >
                   {props.speakError() ?? ""}
                 </Text>
@@ -1066,7 +1070,7 @@ function PresetCardRow(props: PresetCardRowProps) {
                 <Text
                   testID="quick-translate-copy-error"
                   role="alert"
-                  class="text-xs text-destructive"
+                  class="text-xs text-destructive-ink"
                 >
                   {props.card().copyError ?? ""}
                 </Text>
@@ -2065,7 +2069,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
             <Text
               testID="quick-translate-speak-source-error"
               role="alert"
-              class="min-w-0 flex-1 text-xs text-destructive"
+              class="min-w-0 flex-1 text-xs text-destructive-ink"
             >
               {sourceSpeechError() ?? ""}
             </Text>
@@ -2103,7 +2107,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
           <Text
             testID="quick-translate-ocr-status"
             role="alert"
-            class="min-w-0 flex-1 text-xs text-destructive"
+            class="min-w-0 flex-1 text-xs text-destructive-ink"
           >
             {ocrMessage() ?? ""}
           </Text>
@@ -2130,7 +2134,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
             role={selectionFeedback() === "unavailable" ? "alert" : undefined}
             class={`min-w-0 flex-1 text-xs ${
               selectionFeedback() === "unavailable"
-                ? "text-destructive"
+                ? "text-destructive-ink"
                 : "truncate text-muted-foreground"
             }`}
           >
@@ -2355,7 +2359,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
           testID="quick-translate-presets-error"
           class="flex-row items-center justify-between gap-2 border-t border-destructive/30 bg-destructive/5 py-2 pr-3 pl-4"
         >
-          <Text role="alert" class="min-w-0 flex-1 text-xs text-destructive">
+          <Text role="alert" class="min-w-0 flex-1 text-xs text-destructive-ink">
             {(() => {
               const s = props.session.presetsStatus();
               return s.kind === "error" ? s.message : "";
@@ -2388,7 +2392,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
           <Text
             testID="quick-translate-preferences-error"
             role="alert"
-            class="text-xs text-destructive"
+            class="text-xs text-destructive-ink"
           >
             {props.session.prefsSaveError() ?? ""}
           </Text>
@@ -2428,7 +2432,8 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                   style={{ translate: [0, cardReorder.offset(cardId())] }}
                   class="border-b border-border/70 bg-surface-subtle"
                   classList={{
-                    "z-10 cursor-grabbing bg-card! shadow-md": cardReorder.dragging() === cardId(),
+                    "z-10 cursor-grabbing bg-card! border-primary":
+                      cardReorder.dragging() === cardId(),
                   }}
                 >
                   <PresetCardRow

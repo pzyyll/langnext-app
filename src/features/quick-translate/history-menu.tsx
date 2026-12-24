@@ -109,7 +109,7 @@ export function QuickTranslateHistoryMenu(props: {
         </Text>
       </If>
       <If when={status() === "list-error" || status() === "restore-error"}>
-        <Text role="alert" class="px-3 py-2 text-sm text-destructive">
+        <Text role="alert" class="px-3 py-2 text-sm text-destructive-ink">
           {t(
             status() === "list-error"
               ? "quickTranslate.historyLoadError"

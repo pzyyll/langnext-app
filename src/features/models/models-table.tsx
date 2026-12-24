@@ -205,7 +205,7 @@ export function ModelsTable(props: ModelsTableProps) {
             <Text
               class={
                 props.channel.modelsLastSyncError
-                  ? "text-xs text-destructive"
+                  ? "text-xs text-destructive-ink"
                   : "text-xs text-muted-foreground"
               }
             >

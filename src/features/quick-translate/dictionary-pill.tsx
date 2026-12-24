@@ -36,7 +36,7 @@ function DictionarySelectionPillSurface(
           role="button"
           focusable={false}
           accessibilityLabel={t("dictionary.lookUp")}
-          class={`h-7 cursor-pointer flex-row items-center gap-1 rounded-full border border-border bg-popover px-2.5 shadow-card dark:shadow-card-dark hover:bg-accent active:bg-border ${motion.pressScale}`}
+          class={`h-7 cursor-pointer flex-row items-center gap-1 rounded-full border border-input bg-popover px-2.5 hover:bg-accent active:bg-border ${motion.pressScale}`}
           onPressDown={props.onPressDown}
           onMouseLeave={props.onEndPress}
           onPress={props.onPress}

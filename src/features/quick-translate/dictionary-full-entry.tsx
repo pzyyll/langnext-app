@@ -481,7 +481,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         <Text
           testID="quick-translate-dictionary-full-entry-error"
           role="alert"
-          class="px-2 pb-1 text-xs text-destructive"
+          class="px-2 pb-1 text-xs text-destructive-ink"
         >
           {inlineError() ?? ""}
         </Text>

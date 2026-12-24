@@ -239,10 +239,10 @@ function ChannelsList(props: {
                                   }
                                   // Native pan and settle translate the row without JS frames.
                                   style={{ translate: [0, reorder.offset(id())] }}
-                                  class={`group flex-row items-center gap-1.5 rounded-xl pr-2 ${motion.navigationFeedback} ${
+                                  class={`group flex-row items-center gap-1.5 rounded-lg border pr-2 ${motion.navigationFeedback} ${
                                     reorder.dragging() === id()
-                                      ? "z-10 cursor-grabbing bg-card shadow-md"
-                                      : "hover:bg-accent/60 active:bg-accent"
+                                      ? "z-10 cursor-grabbing border-primary bg-card"
+                                      : "border-transparent hover:bg-accent/60 active:bg-accent"
                                   }`}
                                 >
                                   <Button
@@ -350,7 +350,7 @@ function ChannelsList(props: {
                   }
                 >
                   <Card class={props.compact ? "gap-3 p-4" : "gap-3 p-6"}>
-                    <Text role="alert" class="text-sm text-destructive">
+                    <Text role="alert" class="text-sm text-destructive-ink">
                       {props.error}
                     </Text>
                     <View class="flex-row">
@@ -374,7 +374,7 @@ function ChannelsList(props: {
               <Text
                 testID="channels-reorder-error"
                 role="alert"
-                class="px-1 text-sm text-destructive"
+                class="px-1 text-sm text-destructive-ink"
               >
                 {listError()}
               </Text>

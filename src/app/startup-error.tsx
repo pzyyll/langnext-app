@@ -120,7 +120,7 @@ export function StartupError(props: {
           <Text
             testID="startup-error-cancel-error"
             role="alert"
-            class="text-center text-sm text-destructive"
+            class="text-center text-sm text-destructive-ink"
           >
             {t("startup.failed.cancelFailed")}
           </Text>
