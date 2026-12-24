@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.1](https://github.com/pzyyll/langnext-app/compare/v0.6.0...v0.6.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **buttons:** use neutral accent for brand-ghost selected state ([f57dab9](https://github.com/pzyyll/langnext-app/commit/f57dab9fecd6096e85e162741f68c19b387a5326))
+* **icons:** restore the original LN app and tray icons ([2be64ec](https://github.com/pzyyll/langnext-app/commit/2be64ece456e3ba85f646e0bae03ee39472c29ef))
+* **quick-translate:** defer initial editor focus until window activation ([bf58090](https://github.com/pzyyll/langnext-app/commit/bf58090655e6d5b6f061d90deffa2f124e6b91ce))
+* **sidebar:** avoid black border flash on destination switch ([7ea68cd](https://github.com/pzyyll/langnext-app/commit/7ea68cddb8d2522e28e3196447cfe51620715dc4))
+
 ## [0.6.0](https://github.com/pzyyll/langnext-app/compare/v0.5.0...v0.6.0) (2026-12-22)
 
 ### Features
