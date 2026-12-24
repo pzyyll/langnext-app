@@ -23,6 +23,12 @@ import {
   SYNC_AUTO_STORAGE_KEY,
 } from "../../../src/features/sync/preferences";
 import {
+  cancelPreparedConfigurationJournal,
+  stageConfigurationJournal,
+} from "../../../src/features/configuration/recovery";
+import { SyncLedgerNative } from "langnext-native";
+import { removeLedgerKey } from "../../../src/platform/configuration-crypto";
+import {
   clearSyncLedger,
   emptySyncLedger,
   loadSyncLedger,
@@ -1615,5 +1621,255 @@ test("settings sync section: renders create and ready states cleanly across ligh
   } finally {
     await clearSyncLedger(createAccount);
     await clearSyncLedger(readyAccount);
+  }
+});
+
+test("settings sync section: missing ledger key lets user rebuild and create a new dataset after confirmation", async () => {
+  const account = `sync-ui-reset-${crypto.randomUUID()}`;
+  const writer = crypto.randomUUID();
+  const createdFileId = "rebuilt-head-1";
+  const remoteFiles = new Map<string, { version: string; bytes: string }>();
+  let uploadCalls = 0;
+
+  await clearSyncLedger(account);
+  await saveSyncLedger(account, {
+    ...emptySyncLedger(account),
+    writer,
+    includeCredentials: false,
+  });
+  // Simulate a missing OS ledger key (e.g. debug/release namespace mismatch).
+  await removeLedgerKey(account);
+  const brokenEnvelope = await SyncLedgerNative.loadSyncLedger(account);
+  expect(brokenEnvelope).not.toBeNull();
+
+  try {
+    const app = await open(APP_ENTRY, {
+      ...viewport,
+      storage: {
+        "settings.language": "en",
+        [SYNC_ACCOUNT_STORAGE_KEY]: account,
+        [SYNC_ACCOUNT_EMAIL_STORAGE_KEY]: "person@example.com",
+      },
+      modules: {
+        "langnext-native": {
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
+          "SecureStoreNative.protectedStoreAvailable": () => true,
+          "SecureStoreNative.googleRefreshToken": (requested: string) =>
+            requested === account ? "rt-reset" : null,
+        },
+      },
+      network: {
+        "POST https://oauth2.googleapis.com/token": {
+          status: 200,
+          body: { access_token: "at-reset", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+        },
+        "https://www.googleapis.com/drive/v3/files/generateIds*": {
+          status: 200,
+          body: { ids: [createdFileId] },
+        },
+        "POST https://www.googleapis.com/upload/drive/v3/files*": (req) => {
+          uploadCalls += 1;
+          const part = (req.body ?? "").split("\r\n\r\n")[2] ?? "";
+          const endIdx = part.lastIndexOf("\r\n--");
+          remoteFiles.set(createdFileId, {
+            version: "1",
+            bytes: endIdx >= 0 ? part.slice(0, endIdx) : part,
+          });
+          return { status: 200, body: { id: createdFileId, version: "1" } };
+        },
+        "https://www.googleapis.com/drive/v3/files*": (req) => {
+          if (req.url.includes("alt=media")) {
+            const file = remoteFiles.get(createdFileId);
+            return file ? { status: 200, body: file.bytes } : { status: 404, body: {} };
+          }
+          if (req.url.includes(`/drive/v3/files/${createdFileId}`)) {
+            const file = remoteFiles.get(createdFileId);
+            return file
+              ? {
+                  status: 200,
+                  body: {
+                    id: createdFileId,
+                    version: file.version,
+                    size: file.bytes.length,
+                    appProperties: { langnextProtocol: "config-v1" },
+                  },
+                }
+              : { status: 404, body: {} };
+          }
+          return {
+            status: 200,
+            body: {
+              files: [...remoteFiles.entries()].map(([id, file]) => ({
+                id,
+                version: file.version,
+                size: file.bytes.length,
+                appProperties: { langnextProtocol: "config-v1" },
+              })),
+            },
+          };
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-sync-ledger-error");
+    expect(app.shows("id:settings-sync-reset-ledger")).toBe(true);
+    expect(app.shows("id:settings-sync-retry-ledger")).toBe(false);
+
+    // Cancelling the dialog leaves the unreadable ledger untouched.
+    await app.press("id:settings-sync-reset-ledger");
+    await app.waitFor("id:settings-sync-reset-ledger-dialog");
+    await app.press("id:settings-sync-cancel-reset-ledger");
+    await app.waitUntil(() => !app.shows("id:settings-sync-reset-ledger-dialog"));
+    expect(await SyncLedgerNative.loadSyncLedger(account)).toBe(brokenEnvelope);
+
+    // Confirming clears the unreadable ledger and lets the user create a fresh backup dataset.
+    await app.press("id:settings-sync-reset-ledger");
+    await app.waitFor("id:settings-sync-confirm-reset-ledger");
+    await app.press("id:settings-sync-confirm-reset-ledger");
+    await app.waitFor("id:settings-sync-submit-setup");
+    expect(await SyncLedgerNative.loadSyncLedger(account)).toBeNull();
+
+    await app.press("id:settings-sync-submit-setup");
+    await app.waitUntil(
+      () =>
+        uploadCalls === 1 &&
+        app.shows("id:settings-sync-now") &&
+        app.enabled("id:settings-sync-now"),
+    );
+    const rebuilt = await loadSyncLedger(account);
+    expect(rebuilt).not.toBeNull();
+    expect(rebuilt?.ownedFileId).toBe(createdFileId);
+    expect(rebuilt?.acceptedDigest).not.toBeNull();
+  } finally {
+    await clearSyncLedger(account);
+  }
+});
+
+test("settings sync section: rebuilding a missing-key ledger without a refresh token prompts to reconnect instead of inspection failure", async () => {
+  const account = `sync-ui-reset-reauth-${crypto.randomUUID()}`;
+  const writer = crypto.randomUUID();
+  await clearSyncLedger(account);
+  await saveSyncLedger(account, {
+    ...emptySyncLedger(account),
+    writer,
+    includeCredentials: false,
+  });
+  await removeLedgerKey(account);
+
+  try {
+    const app = await open(APP_ENTRY, {
+      ...viewport,
+      storage: {
+        "settings.language": "en",
+        [SYNC_ACCOUNT_STORAGE_KEY]: account,
+        [SYNC_ACCOUNT_EMAIL_STORAGE_KEY]: "person@example.com",
+      },
+      modules: {
+        "langnext-native": {
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
+          "SecureStoreNative.protectedStoreAvailable": () => true,
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-sync-reset-ledger");
+    await app.press("id:settings-sync-reset-ledger");
+    await app.waitFor("id:settings-sync-confirm-reset-ledger");
+    await app.press("id:settings-sync-confirm-reset-ledger");
+    await app.waitFor("id:settings-sync-reconnect");
+    expect(app.enabled("id:settings-sync-reconnect")).toBe(true);
+    expect(app.shows("id:settings-sync-invalid")).toBe(false);
+    expect(app.texts().join(" ")).toContain("Google Drive needs to be reconnected.");
+    expect(await SyncLedgerNative.loadSyncLedger(account)).toBeNull();
+  } finally {
+    await clearSyncLedger(account);
+  }
+});
+
+test("settings sync section: transient ledger store error offers retry without reset, and pending sync journal blocks rebuild", async () => {
+  const account = `sync-ui-ledger-transient-${crypto.randomUUID()}`;
+  const writer = crypto.randomUUID();
+  await clearSyncLedger(account);
+  await saveSyncLedger(account, {
+    ...emptySyncLedger(account),
+    writer,
+    includeCredentials: false,
+  });
+
+  try {
+    let locked = true;
+    const savedEnvelope = await SyncLedgerNative.loadSyncLedger(account);
+    expect(savedEnvelope).not.toBeNull();
+    const lockedApp = await open(APP_ENTRY, {
+      ...viewport,
+      storage: {
+        "settings.language": "en",
+        [SYNC_ACCOUNT_STORAGE_KEY]: account,
+      },
+      modules: {
+        "langnext-native": {
+          "SyncLedgerNative.loadSyncLedger": () => {
+            if (locked) throw new Error("protected_store_unavailable");
+            return savedEnvelope;
+          },
+        },
+      },
+    });
+    await lockedApp.press("id:nav-settings");
+    await lockedApp.waitFor("id:settings-page");
+    await lockedApp.press("id:settings-nav-backup");
+    await lockedApp.waitFor("id:settings-sync-retry-ledger");
+    expect(lockedApp.shows("id:settings-sync-reset-ledger")).toBe(false);
+    expect(lockedApp.texts().join(" ")).toContain("temporarily unavailable");
+    locked = false;
+    await lockedApp.press("id:settings-sync-retry-ledger");
+    await lockedApp.waitFor("id:settings-sync-now");
+
+    await removeLedgerKey(account);
+    const brokenEnvelope = await SyncLedgerNative.loadSyncLedger(account);
+    const txId = "11111111-1111-4111-8111-111111111111";
+    const defaults = await readConfiguration(
+      { getItem: async () => null },
+      getIntegrationRegistry(),
+    );
+    expect(defaults.ok).toBe(true);
+    if (!defaults.ok) return;
+    try {
+      const blockedApp = await open(APP_ENTRY, {
+        ...viewport,
+        storage: {
+          "settings.language": "en",
+          [SYNC_ACCOUNT_STORAGE_KEY]: account,
+        },
+      });
+      await blockedApp.press("id:nav-settings");
+      await blockedApp.waitFor("id:settings-page");
+      await blockedApp.press("id:settings-nav-backup");
+      await blockedApp.waitFor("id:settings-sync-reset-ledger");
+      // Stage after startup so boot recovery does not roll back the empty prepared fixture.
+      await stageConfigurationJournal({
+        version: 1,
+        transactionId: txId,
+        origin: "sync",
+        entries: [],
+        expected: defaults.value,
+      });
+      await blockedApp.press("id:settings-sync-reset-ledger");
+      await blockedApp.waitFor("id:settings-sync-confirm-reset-ledger");
+      await blockedApp.press("id:settings-sync-confirm-reset-ledger");
+      await blockedApp.waitFor("id:settings-sync-error");
+      expect(blockedApp.texts().join(" ")).toContain(
+        "Finish or cancel the pending sync replacement before rebuilding the ledger.",
+      );
+      expect(await SyncLedgerNative.loadSyncLedger(account)).toBe(brokenEnvelope);
+    } finally {
+      await cancelPreparedConfigurationJournal(txId, { expectedOrigin: "sync" });
+    }
+  } finally {
+    await clearSyncLedger(account);
   }
 });

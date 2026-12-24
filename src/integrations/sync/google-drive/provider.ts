@@ -140,6 +140,16 @@ async function readBounded(
   throw new SyncProviderError("invalid_response");
 }
 
+function isReconnectError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.name === "GoogleDriveAuthError" &&
+    (error.message === "reconnect_required" ||
+      error.message === "invalid_grant" ||
+      error.message === "not_configured")
+  );
+}
+
 function parseJson(bytes: Uint8Array): Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
@@ -197,7 +207,8 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
         { method: "GET" },
         "google-drive/metadata",
       );
-    } catch {
+    } catch (error) {
+      if (isReconnectError(error)) throw error;
       throw new SyncProviderError("http_error");
     }
     if (!response.ok) throw statusError(response.status);
@@ -256,7 +267,8 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
         let response: HttpResponseLike;
         try {
           response = await request(url.toString(), { method: "GET" }, "google-drive/list");
-        } catch {
+        } catch (error) {
+          if (isReconnectError(error)) throw error;
           throw new SyncProviderError("http_error");
         }
         if (!response.ok) throw statusError(response.status);
@@ -285,7 +297,8 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
       let response: HttpResponseLike;
       try {
         response = await request(url, { method: "GET" }, "google-drive/generate-ids");
-      } catch {
+      } catch (error) {
+        if (isReconnectError(error)) throw error;
         throw new SyncProviderError("http_error");
       }
       if (!response.ok) throw statusError(response.status);
@@ -311,7 +324,8 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions): 
           { method: "GET" },
           "google-drive/read-head",
         );
-      } catch {
+      } catch (error) {
+        if (isReconnectError(error)) throw error;
         throw new SyncProviderError("http_error");
       }
       if (!response.ok) throw statusError(response.status);

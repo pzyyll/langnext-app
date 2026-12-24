@@ -997,6 +997,19 @@ async function publishLocalFirstUseInner(
   });
 }
 
+function authRequiredReason(error: unknown): string | null {
+  if (
+    error instanceof Error &&
+    error.name === "GoogleDriveAuthError" &&
+    (error.message === "reconnect_required" ||
+      error.message === "invalid_grant" ||
+      error.message === "not_configured")
+  ) {
+    return error.message;
+  }
+  return null;
+}
+
 /** Validates every existing head and reports the dataset's credential policy from it. */
 export async function inspectRemoteSyncDataset(
   provider: SyncProvider,
@@ -1005,8 +1018,8 @@ export async function inspectRemoteSyncDataset(
   let files;
   try {
     files = await provider.listFiles();
-  } catch {
-    return { status: "invalid", reason: "listing_failed" };
+  } catch (caught) {
+    return { status: "invalid", reason: authRequiredReason(caught) ?? "listing_failed" };
   }
   if (files.length === 0) return { status: "empty" };
   let firstFileId = "";
@@ -1017,8 +1030,8 @@ export async function inspectRemoteSyncDataset(
     let contents;
     try {
       contents = await provider.readFile(entry.id, entry.version);
-    } catch {
-      return { status: "invalid", reason: "head_unreadable" };
+    } catch (caught) {
+      return { status: "invalid", reason: authRequiredReason(caught) ?? "head_unreadable" };
     }
     if (contents.version !== entry.version) {
       return { status: "invalid", reason: "version_changed" };

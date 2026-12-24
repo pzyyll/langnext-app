@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { HttpResponseLike, HttpRequestInit, FetchLike } from "../../../../src/services/http";
+import { GoogleDriveAuthError } from "../../../../src/integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../../../src/integrations/sync/google-drive/provider";
 
 interface Call {
@@ -288,4 +289,33 @@ test("drive provider: AbortSignal propagates into read/upload calls and aborted 
     reason: "aborted",
   });
   expect(calledWhenPreAborted).toBe(false);
+});
+
+test("drive provider: propagates reconnect auth errors on reads while keeping writes uncertain", async () => {
+  for (const code of ["reconnect_required", "invalid_grant"] as const) {
+    const authProvider = createGoogleDriveProvider({
+      account: "permission-auth",
+      accessToken: async () => {
+        throw new GoogleDriveAuthError(code);
+      },
+      fetchImpl: async () => response(200, {}),
+    });
+    await expect(authProvider.listFiles()).rejects.toMatchObject({
+      name: "GoogleDriveAuthError",
+      code,
+    });
+    await expect(authProvider.reserveFileId()).rejects.toMatchObject({
+      name: "GoogleDriveAuthError",
+      code,
+    });
+    await expect(authProvider.readFile("head-1")).rejects.toMatchObject({
+      name: "GoogleDriveAuthError",
+      code,
+    });
+    await expect(authProvider.updateFile("owned-1", new Uint8Array([1]))).resolves.toEqual({
+      status: "uncertain",
+      fileId: "owned-1",
+      reason: "network",
+    });
+  }
 });

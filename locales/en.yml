@@ -209,7 +209,13 @@ settings:
     existing: Sync data exists for this Google account. Review its credential policy to compare it.
     invalidRemote: Sync data could not be inspected. Check the connection and try again.
     retry: Check again
+    reconnect: Reconnect
     ledgerError: The local sync ledger could not be opened. It is not treated as empty.
+    ledgerUnavailable: The local sync ledger is temporarily unavailable. Check system credential storage and try again.
+    resetLedger: Rebuild sync ledger
+    resetLedgerTitle: Rebuild the local sync ledger?
+    resetLedgerNote: Removes the unreadable local sync ledger and checks Google Drive again. Local configuration and Drive files stay in place.
+    confirmResetLedger: Rebuild ledger
     syncNow: Sync now
     autoSync: Auto sync
     syncing: Syncing…
@@ -288,6 +294,8 @@ settings:
       staleReview: The cloud copy changed. Compare again.
       consentRequired: Turn on the confirmation before you continue.
       pendingTransfer: Finish or cancel the pending configuration transfer before disconnecting.
+      pendingTransferReset: Finish or cancel the pending sync replacement before rebuilding the ledger.
+      journalUnreadable: Could not verify pending configuration recovery. Try again later.
       autoSyncUnavailable: Send your configuration once before enabling automatic sync.
       autoSyncFailed: The automatic sync preference could not be saved. Check available storage and try again.
       policyChanged: The dataset credential policy does not match this device's accepted policy.

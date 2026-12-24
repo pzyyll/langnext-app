@@ -339,6 +339,28 @@ function ledgerError(error: unknown): SyncLedgerError {
   return new SyncLedgerError("ledger_unavailable");
 }
 
+const RESETTABLE_LEDGER_ERROR_CODES: ReadonlySet<string> = new Set([
+  "missing_key",
+  "authentication_failed",
+  "ledger_invalid",
+  "invalid_envelope",
+  "wrong_purpose",
+  "wrong_profile",
+  "wrong_dataset",
+  "unsupported_version",
+  "invalid_digest",
+  "oversized",
+]);
+
+/**
+ * True when the local ledger cannot be decrypted or validated and can only be recovered
+ * by clearing the broken entry and reconciling from Google Drive again. Transient store
+ * lock or I/O errors return false so callers retry instead of discarding state.
+ */
+export function isResettableSyncLedgerError(code: string): boolean {
+  return RESETTABLE_LEDGER_ERROR_CODES.has(code);
+}
+
 /**
  * Reads and authenticates one account's ledger. Absence returns null; an authentication
  * failure or an invalid plaintext is an error, never an empty ledger.
@@ -354,8 +376,12 @@ export async function loadSyncLedger(account: string): Promise<SyncLedgerState |
   let text: string;
   try {
     const bytes = await openLedger(account, envelope);
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    ConfigurationJsonNative.validateStrictJson(text);
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      ConfigurationJsonNative.validateStrictJson(text);
+    } catch {
+      throw new SyncLedgerError("ledger_invalid");
+    }
   } catch (error) {
     throw ledgerError(error);
   }

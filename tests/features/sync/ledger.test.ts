@@ -3,11 +3,13 @@ import { SyncLedgerNative } from "langnext-native";
 import {
   clearSyncLedger,
   emptySyncLedger,
+  isResettableSyncLedgerError,
   loadOrCreateSyncLedger,
   loadSyncLedger,
   saveSyncLedger,
   type SyncLedgerState,
 } from "../../../src/features/sync/ledger";
+import { sealLedger } from "../../../src/platform/configuration-crypto";
 
 const ACCOUNT = `ledger-test-${crypto.randomUUID()}`;
 const OTHER = `ledger-other-${crypto.randomUUID()}`;
@@ -219,6 +221,49 @@ test("sync ledger: validates credentialSummary invariants and round-trips safely
         },
       }),
     ).rejects.toMatchObject({ code: "ledger_invalid" });
+  } finally {
+    await cleanup();
+  }
+});
+
+test("sync ledger: classifies resettable vs transient error codes and rejects invalid UTF-8 or duplicate JSON as ledger_invalid", async () => {
+  await cleanup();
+  try {
+    for (const code of [
+      "missing_key",
+      "authentication_failed",
+      "ledger_invalid",
+      "invalid_envelope",
+      "wrong_purpose",
+      "wrong_profile",
+      "wrong_dataset",
+      "unsupported_version",
+      "invalid_digest",
+      "oversized",
+    ]) {
+      expect(isResettableSyncLedgerError(code)).toBe(true);
+    }
+    for (const code of [
+      "protected_store_unavailable",
+      "protected_store_denied",
+      "ledger_unavailable",
+      "crypto_unavailable",
+      "crypto_failed",
+      "invalid_account",
+    ]) {
+      expect(isResettableSyncLedgerError(code)).toBe(false);
+    }
+
+    const badUtf8 = await sealLedger(ACCOUNT, new Uint8Array([0xff, 0xfe]));
+    await SyncLedgerNative.saveSyncLedger(ACCOUNT, badUtf8);
+    await expect(loadSyncLedger(ACCOUNT)).rejects.toMatchObject({ code: "ledger_invalid" });
+
+    const duplicateJson = await sealLedger(
+      ACCOUNT,
+      new TextEncoder().encode('{"version":1,"version":1}'),
+    );
+    await SyncLedgerNative.saveSyncLedger(ACCOUNT, duplicateJson);
+    await expect(loadSyncLedger(ACCOUNT)).rejects.toMatchObject({ code: "ledger_invalid" });
   } finally {
     await cleanup();
   }

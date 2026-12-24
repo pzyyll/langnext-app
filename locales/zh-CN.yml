@@ -209,7 +209,13 @@ settings:
     existing: 此 Google 账号已有同步数据。确认其凭据策略后即可进行比较。
     invalidRemote: 无法检查同步数据。请检查连接并重试。
     retry: 重新检查
+    reconnect: 重新连接
     ledgerError: 无法打开本地同步账本。它不会被当作空账本处理。
+    ledgerUnavailable: 本地同步账本暂时不可用。请检查系统凭据存储后重试。
+    resetLedger: 重建同步账本
+    resetLedgerTitle: 要重建本地同步账本吗？
+    resetLedgerNote: 会清除无法打开的本地同步账本，并重新检查 Google 云端硬盘。本地配置和云端文件会保留。
+    confirmResetLedger: 重建账本
     syncNow: 立即同步
     autoSync: 自动同步
     syncing: 正在同步…
@@ -288,6 +294,8 @@ settings:
       staleReview: 云端配置已经变了。请再比较一次。
       consentRequired: 请先打开确认开关。
       pendingTransfer: 断开连接前，请先完成或取消待处理的配置传输。
+      pendingTransferReset: 重建账本前，请先完成或取消待处理的同步替换。
+      journalUnreadable: 无法检查待处理的配置恢复记录，请稍后再试。
       autoSyncUnavailable: 请先同步一次配置，再启用自动同步。
       autoSyncFailed: 无法保存自动同步偏好设置。请检查可用存储后重试。
       policyChanged: 数据集的凭据策略与本机已接受的策略不一致。

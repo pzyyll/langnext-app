@@ -4,7 +4,7 @@ import { OAuthCallbackNative } from "langnext-native";
 import { Badge, type BadgeTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
-import { AppDialog } from "../../components/ui/dialog";
+import { AppDialog, ConfirmDialog } from "../../components/ui/dialog";
 import { Icon, type IconName, type IconTone } from "../../components/ui/icon";
 import { InlineNotice } from "../../components/ui/inline-notice";
 import { Progress } from "../../components/ui/progress";
@@ -24,6 +24,8 @@ import {
   refreshDrive,
 } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
+import { createLogger } from "../../services/log";
+import { readConfigurationJournalPayload } from "../configuration/recovery";
 import type { ReplacementCounts } from "../configuration/replacement";
 import type { SyncHeadSummary } from "../sync/head";
 import {
@@ -43,7 +45,9 @@ import {
   type SyncNowResult,
 } from "../sync/engine";
 import {
+  clearSyncLedger,
   emptySyncLedger,
+  isResettableSyncLedgerError,
   loadSyncLedger,
   saveSyncLedger,
   SyncLedgerError,
@@ -61,6 +65,8 @@ import {
   SYNC_AUTO_STORAGE_KEY,
 } from "../sync/preferences";
 import { SettingsOptionGroup, SETTINGS_OPTION_ROW_CLASS } from "./option-group";
+
+const log = createLogger("settings/sync");
 
 export {
   SYNC_ACCOUNT_EMAIL_STORAGE_KEY,
@@ -290,6 +296,7 @@ function resolveStatusBadge(
   isBusy: boolean,
   currentLedger: SyncLedgerState | null,
   currentResult: SyncNowResult | null,
+  currentRemote: RemoteSyncDatasetInspection | null,
 ): SyncStatusBadgeInfo {
   switch (currentStage) {
     case "loading":
@@ -303,6 +310,12 @@ function resolveStatusBadge(
     case "create":
       return { tone: "neutral", label: t("settings.sync.status.noDataset") };
     case "invalid":
+      if (
+        currentRemote?.status === "invalid" &&
+        (currentRemote.reason === "reconnect_required" || currentRemote.reason === "invalid_grant")
+      ) {
+        return { tone: "warning", label: t("settings.sync.status.paused") };
+      }
       return { tone: "destructive", label: t("settings.sync.status.invalid") };
     case "ready": {
       if (isBusy || currentResult?.status === "busy") {
@@ -429,6 +442,7 @@ export function SyncSection(props: { compact: boolean }) {
   const notice = signal("");
   const includeCredentials = signal(true);
   const disconnectOpen = signal(false);
+  const resetLedgerOpen = signal(false);
   const revoke = signal(false);
   const acceptReview = signal(false);
   const chosenSide = signal("");
@@ -465,6 +479,9 @@ export function SyncSection(props: { compact: boolean }) {
         getIntegrationRegistry(),
       );
       if (!alive) return;
+      if (inspected.status === "invalid") {
+        log.warn("Failed to inspect remote sync dataset", { reason: inspected.reason });
+      }
       remote.set(inspected);
       if (inspected.status === "existing" && ledger() === null && account() === accountValue) {
         await joinExistingDataset(accountValue, inspected.includeCredentials);
@@ -495,7 +512,9 @@ export function SyncSection(props: { compact: boolean }) {
             if (loaded === null) await refreshRemote(stored);
             else ledger.set(loaded);
           } catch (caught) {
-            if (alive) ledgerError.set(errorCode(caught));
+            const code = errorCode(caught);
+            log.warn("Failed to load local sync ledger", { code });
+            if (alive) ledgerError.set(code);
           }
         }
       } catch (caught) {
@@ -805,13 +824,90 @@ export function SyncSection(props: { compact: boolean }) {
       accountEmail.set(connected.email);
       autoSync.set(await isAutomaticSyncEnabledForAccount(Storage, connected.account));
       remote.set(null);
-      const loaded = await loadSyncLedger(connected.account);
-      if (loaded === null) await refreshRemote(connected.account);
-      else ledger.set(loaded);
+      ledger.set(null);
+      ledgerError.set("");
+      try {
+        const loaded = await loadSyncLedger(connected.account);
+        if (!alive) return;
+        if (loaded === null) await refreshRemote(connected.account);
+        else ledger.set(loaded);
+      } catch (caught) {
+        const code = errorCode(caught);
+        log.warn("Failed to load local sync ledger", { code });
+        if (alive) ledgerError.set(code);
+      }
     } catch (caught) {
       if (alive) error.set(errorCode(caught));
     } finally {
       busy.set(false);
+    }
+  };
+
+  const retryLedgerLoad = async () => {
+    const accountValue = account();
+    if (accountValue === null || busy()) return;
+    busy.set(true);
+    error.set("");
+    notice.set("");
+    try {
+      const loaded = await loadSyncLedger(accountValue);
+      if (!alive || account() !== accountValue) return;
+      ledgerError.set("");
+      if (loaded === null) await refreshRemote(accountValue);
+      else ledger.set(loaded);
+    } catch (caught) {
+      const code = errorCode(caught);
+      log.warn("Failed to reload local sync ledger", { code });
+      if (alive) ledgerError.set(code);
+    } finally {
+      if (alive) busy.set(false);
+    }
+  };
+
+  const resetUnreadableLedger = async () => {
+    const accountValue = account();
+    if (accountValue === null || busy() || !isResettableSyncLedgerError(ledgerError())) return;
+    stopAutomaticSync();
+    resetUiSignal();
+    busy.set(true);
+    error.set("");
+    notice.set("");
+    try {
+      const blocked = await withSyncAccountLock(accountValue, async () => {
+        let loaded = null;
+        try {
+          loaded = await readConfigurationJournalPayload();
+        } catch {
+          return "journal_unreadable" as const;
+        }
+        if (loaded !== null && loaded.payload.origin === "sync") {
+          return "pending_transfer_reset" as const;
+        }
+        await clearSyncLedger(accountValue);
+        await clearAutomaticSyncPreference(Storage);
+        return null;
+      });
+      if (!alive || account() !== accountValue) return;
+      if (blocked !== null) {
+        error.set(blocked);
+        resetLedgerOpen.set(false);
+        return;
+      }
+      log.info("Cleared unreadable local sync ledger");
+      autoSync.set(false);
+      ledger.set(null);
+      ledgerError.set("");
+      result.set(null);
+      remote.set(null);
+      resetLedgerOpen.set(false);
+      await refreshRemote(accountValue);
+    } catch (caught) {
+      if (alive) {
+        error.set(errorCode(caught));
+        resetLedgerOpen.set(false);
+      }
+    } finally {
+      if (alive) busy.set(false);
     }
   };
 
@@ -1029,6 +1125,7 @@ export function SyncSection(props: { compact: boolean }) {
       await Storage.removeItem(SYNC_ACCOUNT_EMAIL_STORAGE_KEY).catch(() => {});
       autoSync.set(false);
       disconnectOpen.set(false);
+      resetLedgerOpen.set(false);
       account.set(null);
       accountEmail.set(null);
       ledger.set(null);
@@ -1050,6 +1147,8 @@ export function SyncSection(props: { compact: boolean }) {
     if (code === "stale_review") return t("settings.sync.errors.staleReview");
     if (code === "consent_required") return t("settings.sync.errors.consentRequired");
     if (code === "pending_transfer") return t("settings.sync.errors.pendingTransfer");
+    if (code === "pending_transfer_reset") return t("settings.sync.errors.pendingTransferReset");
+    if (code === "journal_unreadable") return t("settings.sync.errors.journalUnreadable");
     if (code === "auto_sync_unavailable") return t("settings.sync.errors.autoSyncUnavailable");
     if (code === "auto_sync_failed") return t("settings.sync.errors.autoSyncFailed");
     if (code === "policy_changed") return t("settings.sync.errors.policyChanged");
@@ -1209,7 +1308,14 @@ export function SyncSection(props: { compact: boolean }) {
     if (side !== "") void chooseReviewed(side);
   };
 
-  const statusBadge = () => resolveStatusBadge(stage(), busy(), ledger(), result());
+  const remoteNeedsReconnect = () => {
+    const current = remote();
+    return (
+      current?.status === "invalid" &&
+      (current.reason === "reconnect_required" || current.reason === "invalid_grant")
+    );
+  };
+  const statusBadge = () => resolveStatusBadge(stage(), busy(), ledger(), result(), remote());
   const setupSubmitLabel = () => (busy() ? t("settings.sync.creating") : t("settings.sync.create"));
 
   return (
@@ -1265,28 +1371,76 @@ export function SyncSection(props: { compact: boolean }) {
             icon="alert-circle"
             role="alert"
             bodyTestID="settings-sync-ledger-error"
-            body={t("settings.sync.ledgerError")}
+            body={
+              isResettableSyncLedgerError(ledgerError())
+                ? t("settings.sync.ledgerError")
+                : t("settings.sync.ledgerUnavailable")
+            }
+            action={
+              isResettableSyncLedgerError(ledgerError()) ? (
+                <Button
+                  testID="settings-sync-reset-ledger"
+                  variant="outline"
+                  size="sm"
+                  label={t("settings.sync.resetLedger")}
+                  disabled={busy()}
+                  onPress={() => resetLedgerOpen.set(true)}
+                />
+              ) : (
+                <Button
+                  testID="settings-sync-retry-ledger"
+                  variant="outline"
+                  size="sm"
+                  label={t("settings.sync.retry")}
+                  disabled={busy()}
+                  onPress={() => void retryLedgerLoad()}
+                />
+              )
+            }
           />
         </If>
 
         <If when={stage() === "invalid"}>
-          <SyncCallout
-            tone="destructive"
-            icon="alert-circle"
-            role="alert"
-            bodyTestID="settings-sync-invalid"
-            body={t("settings.sync.invalidRemote")}
-            action={
-              <Button
-                testID="settings-sync-recheck"
-                variant="outline"
-                size="sm"
-                label={t("settings.sync.retry")}
-                disabled={busy()}
-                onPress={() => void refreshRemote(account() ?? "")}
+          <If
+            when={remoteNeedsReconnect()}
+            else={
+              <SyncCallout
+                tone="destructive"
+                icon="alert-circle"
+                role="alert"
+                bodyTestID="settings-sync-invalid"
+                body={t("settings.sync.invalidRemote")}
+                action={
+                  <Button
+                    testID="settings-sync-recheck"
+                    variant="outline"
+                    size="sm"
+                    label={t("settings.sync.retry")}
+                    disabled={busy()}
+                    onPress={() => void refreshRemote(account() ?? "")}
+                  />
+                }
               />
             }
-          />
+          >
+            <SyncCallout
+              tone="warning"
+              icon="alert-circle"
+              role="alert"
+              bodyTestID="settings-sync-reconnect-required"
+              body={t("settings.sync.errors.reconnectRequired")}
+              action={
+                <Button
+                  testID="settings-sync-reconnect"
+                  variant="primary"
+                  size="sm"
+                  label={busy() ? t("settings.sync.connecting") : t("settings.sync.reconnect")}
+                  disabled={busy() || !configured}
+                  onPress={() => void connectAccount()}
+                />
+              }
+            />
+          </If>
         </If>
 
         <If when={stage() === "disconnected"}>
@@ -1915,6 +2069,23 @@ export function SyncSection(props: { compact: boolean }) {
           />
         </If>
       </Card>
+
+      <ConfirmDialog
+        testID="settings-sync-reset-ledger-dialog"
+        cancelTestID="settings-sync-cancel-reset-ledger"
+        confirmTestID="settings-sync-confirm-reset-ledger"
+        open={resetLedgerOpen()}
+        title={t("settings.sync.resetLedgerTitle")}
+        description={t("settings.sync.resetLedgerNote")}
+        cancelLabel={t("settings.sync.cancel")}
+        confirmLabel={t("settings.sync.confirmResetLedger")}
+        confirmVariant="destructive"
+        busy={busy()}
+        onConfirm={() => void resetUnreadableLedger()}
+        onOpenChange={(open) => {
+          if (!open && !busy()) resetLedgerOpen.set(false);
+        }}
+      />
 
       <AppDialog
         open={disconnectOpen()}
