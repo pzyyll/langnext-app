@@ -27,7 +27,7 @@ All project commands are in `.mise/tasks/`.
 
 | Command | Action |
 | --- | --- |
-| `mise run dev` | Start the desktop app with TSX hot updates. |
+| `mise run dev` | Start the desktop app (`com.langnext.dev`, isolated from installed `com.langnext`) with TSX hot updates. |
 | `mise run build` | Build the release bundle in `.nsh/out/`. |
 | `mise run check` | Check Rust and TypeScript with NSH. |
 | `mise run lint` | Run oxlint and Rust Clippy. |
@@ -78,7 +78,7 @@ Credentials never go into the repository: the Keychain profile holds them, and t
 
 App code logs through `createLogger` in `services/log.ts`. Native code logs through the `log` crate. A packaged build writes the kept lines to the app's rolling log and to the platform log. A development host prints them to the terminal.
 
-- **File**: `logs/app.log` in the app data directory (`%APPDATA%\com.langnext\logs\app.log` on Windows). It rolls over at 5 MiB and keeps three older files, `app.1.log` through `app.3.log`.
+- **File**: `logs/app.log` in the app data directory (`%APPDATA%\com.langnext\logs\app.log` on Windows for release builds, or `%APPDATA%\com.langnext.dev\logs\app.log` for `mise run dev`). It rolls over at 5 MiB and keeps three older files, `app.1.log` through `app.3.log`.
 - **Levels**: **Settings → General → Log level** sets the lowest level that the app's TypeScript log calls write: **Error**, **Warning**, or **Info** (**Warning** by default). `debug` lines stay outside that setting. NSH keeps them only with `RUST_LOG=debug`, in a packaged build.
 - **Native lines**: Rust lines follow NSH's own filter, not the setting. NSH uses `RUST_LOG` where it reads that variable. Otherwise a packaged build keeps `warn` and `error`.
 - **Development**: `nsh run` (`mise run dev`) prints the kept lines to the terminal. The Windows development host caps its log at `info` and does not read `RUST_LOG`, so `debug` lines do not appear there.

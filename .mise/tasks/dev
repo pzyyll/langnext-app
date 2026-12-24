@@ -2,4 +2,4 @@
 #MISE description="Run the desktop application."
 set -euo pipefail
 
-nsh run . "$@"
+node .mise/scripts/prepare-dev.mjs --run "$@"
