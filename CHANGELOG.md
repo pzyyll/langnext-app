@@ -2,13 +2,17 @@
 
 ## [0.6.1](https://github.com/pzyyll/langnext-app/compare/v0.6.0...v0.6.1) (2026-12-24)
 
+### Improvements
+
+* **Main window layout:** The main window is now a flat frame around an inset, rounded work sheet set 8px in from the right and bottom edges, with a slightly shorter 40px title bar. The title bar shows the current page, or "Integrations > section" and "Settings > section" for those pages, so page headings no longer take space inside the work area. Document translation and Image translation now keep their controls in a toolbar at the top of one workspace card. The selected sidebar destination is also marked by a short bar at the left edge of the rail. (2d97781)
+* **Themes:** Light mode now uses the DaisyUI lofi theme and dark mode uses the DaisyUI dracula theme. Surfaces are flat, with 1px borders instead of drop shadows and smaller corner radii. (cebf089,7ea68cd)
+* **Integrations actions:** On the Models, Presets, Language Detection, Dictionary, OCR and Text-to-Speech lists in Integrations, the add button now sits at the right of the title bar. Language Detection, Dictionary, OCR and Text-to-Speech also show an info icon next to the title with the priority hint. These controls are hidden while you view an item's details. (efaf4fa)
+* **Selected toggle buttons:** A selected brand-style toggle button, such as an active toolbar toggle in Quick Translate, now uses a neutral highlight instead of a brand-colored tint. (f57dab9)
 
 ### Bug Fixes
 
-* **buttons:** use neutral accent for brand-ghost selected state ([f57dab9](https://github.com/pzyyll/langnext-app/commit/f57dab9fecd6096e85e162741f68c19b387a5326))
-* **icons:** restore the original LN app and tray icons ([2be64ec](https://github.com/pzyyll/langnext-app/commit/2be64ece456e3ba85f646e0bae03ee39472c29ef))
-* **quick-translate:** defer initial editor focus until window activation ([bf58090](https://github.com/pzyyll/langnext-app/commit/bf58090655e6d5b6f061d90deffa2f124e6b91ce))
-* **sidebar:** avoid black border flash on destination switch ([7ea68cd](https://github.com/pzyyll/langnext-app/commit/7ea68cddb8d2522e28e3196447cfe51620715dc4))
+* **Quick Translate focus:** When the Quick Translate window opened, the input could be focused before the window was active, so the caret could be missing. The input now gets focus once the window is active, and the caret shows so you can type right away. (bf58090)
+* **App and tray icons:** The app and tray icons show the original LN artwork again. (2be64ec)
 
 ## [0.6.0](https://github.com/pzyyll/langnext-app/compare/v0.5.0...v0.6.0) (2026-12-22)
 
