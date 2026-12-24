@@ -123,7 +123,8 @@ test("document page: without an account, start is absent and presets opens", asy
     },
   });
   // Launch opens the first rail destination, document translation itself.
-  expect(app.shows("id:document-page-header")).toBe(true);
+  expect(app.shows("id:document-translation-page")).toBe(true);
+  expect(app.shows("id:title-bar-title")).toBe(true);
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-open-presets");
   expect(app.texts()).toContain("Set up a DeepL account");
@@ -199,7 +200,8 @@ test("document page: start is explicit, one job survives navigation, and save ca
     },
   });
 
-  expect(app.shows("id:document-page-header")).toBe(true);
+  expect(app.shows("id:document-translation-page")).toBe(true);
+  expect(app.shows("id:title-bar-title")).toBe(true);
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-preset");
   expect(app.texts()).toContain("Drop or choose a document");
@@ -630,9 +632,9 @@ test("document page: onboarding and workspace align cleanly across light and dar
     await onboarding.press("id:nav-document-translation");
     await onboarding.waitFor("id:document-onboarding-card");
 
-    const header = onboarding.layout("id:document-page-header")!;
+    const titleBar = onboarding.layout("id:title-bar")!;
     const onboardingCard = onboarding.layout("id:document-onboarding-card")!;
-    expect(onboardingCard.y).toBeGreaterThanOrEqual(header.y + header.height);
+    expect(onboardingCard.y).toBeGreaterThanOrEqual(titleBar.y + titleBar.height);
     expect(onboardingCard.width).toBeLessThanOrEqual(viewport.width);
     if (screenshotDir) {
       await onboarding.screenshot(`${screenshotDir}/doc-onboarding-${theme}.png`);
@@ -691,13 +693,13 @@ test("document page: onboarding and workspace align cleanly across light and dar
     const card = workspace.layout("id:document-card")!;
     const drop = workspace.layout("id:document-drop")!;
     const history = workspace.layout("id:document-history-section")!;
-    expect(preset.x - pageBounds.x).toBe(24);
-    expect(card.x - pageBounds.x).toBe(24);
+    expect(Math.abs(card.x - pageBounds.x - 25)).toBeLessThanOrEqual(1);
+    expect(preset.x).toBeGreaterThanOrEqual(card.x);
     expect(route.x).toBeGreaterThanOrEqual(preset.x + preset.width);
     expect(quota.x).toBeGreaterThanOrEqual(route.x + route.width);
     expect(langs.x).toBeGreaterThanOrEqual(quota.x + quota.width);
-    expect(card.y).toBeGreaterThanOrEqual(langs.y + langs.height);
-    expect(drop.y).toBeGreaterThanOrEqual(card.y);
+    expect(langs.y).toBeGreaterThanOrEqual(card.y);
+    expect(drop.y).toBeGreaterThanOrEqual(langs.y + langs.height);
     expect(history.y).toBeGreaterThanOrEqual(card.y + card.height);
     if (screenshotDir) {
       await workspace.screenshot(`${screenshotDir}/doc-workspace-${theme}.png`);

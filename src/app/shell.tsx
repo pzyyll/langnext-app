@@ -1,4 +1,4 @@
-import { appInfo, cleanup, computed, effect, platform, signal, untracked, View } from "nsh";
+import { appInfo, cleanup, computed, effect, platform, signal, Text, untracked, View } from "nsh";
 import {
   Application,
   Menu,
@@ -15,6 +15,7 @@ import { AppMenu } from "../components/app-menu";
 import { PageSurface } from "../components/layout/page-surface";
 import type { NavigationLeaveGuard } from "../components/layout/navigation-leave-guard";
 import { Sidebar, startPage, type SidebarPage } from "../components/sidebar";
+import { Icon } from "../components/ui/icon";
 import { toast, ToastViewport } from "../components/ui/toast";
 import { DocumentTranslationPage } from "../features/document-translation/page";
 import { createPlatformDocumentSession } from "../features/document-translation/platform";
@@ -24,9 +25,13 @@ import { ImageTranslationPage } from "../features/image-translation/page";
 import { createPlatformImageSession, imageHistory } from "../features/image-translation/platform";
 import { imagePreferences } from "../features/image-translation/preferences";
 import type { ImageSessionView } from "../features/image-translation/session";
-import { IntegrationsPage, selectIntegrationSection } from "../features/integrations/page";
+import {
+  activeIntegrationSectionLabelKey,
+  IntegrationsPage,
+  selectIntegrationSection,
+} from "../features/integrations/page";
 import { presetsStore } from "../features/presets/store";
-import { SettingsPage } from "../features/settings/page";
+import { activeSettingsSectionLabelKey, SettingsPage } from "../features/settings/page";
 import type {
   TranslationShortcutBinding,
   TranslationShortcutSettings,
@@ -70,7 +75,7 @@ import {
 
 /** The app bar's height, which the platform centers the system's window
  * controls in: the same value as `window.titleBar.height` in nsh.json. */
-const TITLE_BAR_HEIGHT = 42;
+const TITLE_BAR_HEIGHT = 40;
 
 /** The main window's content size: the same value as `window.defaultSize` in
  * nsh.json, which a hot reload that opens the window again does not read. */
@@ -375,6 +380,58 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
       >
         <View class="w-14 shrink-0 items-center">
           <AppMenu />
+        </View>
+        <View testID="title-bar-context" class="min-w-0 flex-1 flex-row items-center gap-1.5">
+          <If when={page() === "document-translation"}>
+            <Text
+              testID="title-bar-title"
+              role="header"
+              class="min-w-0 truncate text-sm font-semibold text-foreground"
+            >
+              {t("documentTranslation.title")}
+            </Text>
+          </If>
+          <If when={page() === "image-translation"}>
+            <Text
+              testID="title-bar-title"
+              role="header"
+              class="min-w-0 truncate text-sm font-semibold text-foreground"
+            >
+              {t("imageTranslation.title")}
+            </Text>
+          </If>
+          <If when={page() === "integrations"}>
+            <Text
+              testID="title-bar-parent"
+              class="shrink-0 text-sm font-medium text-sidebar-foreground"
+            >
+              {t("integrations.title")}
+            </Text>
+            <Icon name="chevron-right" tone="muted-foreground" class="size-3.5 shrink-0" />
+            <Text
+              testID="title-bar-title"
+              role="header"
+              class="min-w-0 truncate text-sm font-semibold text-foreground"
+            >
+              {t(activeIntegrationSectionLabelKey())}
+            </Text>
+          </If>
+          <If when={page() === "settings"}>
+            <Text
+              testID="title-bar-parent"
+              class="shrink-0 text-sm font-medium text-sidebar-foreground"
+            >
+              {t("settings.title")}
+            </Text>
+            <Icon name="chevron-right" tone="muted-foreground" class="size-3.5 shrink-0" />
+            <Text
+              testID="title-bar-title"
+              role="header"
+              class="min-w-0 truncate text-sm font-semibold text-foreground"
+            >
+              {t(activeSettingsSectionLabelKey())}
+            </Text>
+          </If>
         </View>
       </View>
       <View class="flex-1 flex-row">

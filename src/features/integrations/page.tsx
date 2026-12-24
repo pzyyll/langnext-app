@@ -122,6 +122,13 @@ function sectionLabelKey(
 }
 
 const selectedSection = signal<IntegrationSection>("models");
+
+/** Reactive label key for the active Integrations section, shown in the window title bar. */
+export function activeIntegrationSectionLabelKey(): TranslationKey {
+  const section = selectedSection();
+  if (section === "wordbook") return WORD_BOOK_SECTION.labelKey;
+  return sectionLabelKey(INTEGRATION_GROUPS, section);
+}
 const resetSubDetailNonce = signal(0);
 
 /** Opens Integrations at `section` and resets any nested sub-detail view. */
@@ -421,11 +428,6 @@ export function IntegrationsPage(props: {
         handleAccessibilityLabel={t("integrations.resizeLabel")}
         rail={
           <View testID="integrations-rail" class="min-w-0 flex-1 bg-surface-rail">
-            <View class="h-14 shrink-0 flex-row items-center justify-between gap-2 px-4">
-              <Text role="header" class="min-w-0 truncate text-sm font-semibold text-foreground">
-                {t("integrations.title")}
-              </Text>
-            </View>
             <Scroll class="min-h-0 flex-1">
               <View
                 role="navigation"

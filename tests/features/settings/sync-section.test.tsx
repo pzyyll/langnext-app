@@ -1435,7 +1435,6 @@ test("settings sync section: renders create and ready states cleanly across ligh
       await createApp.waitFor(createSwitch);
       expect(createApp.texts()).toContain("创建后不可更改");
       expect(createApp.texts()).toContain("其他设备需接受此设置。");
-      await createApp.scroll("id:settings-detail", 320);
 
       const createCardBox = createApp.layout("id:settings-sync-card");
       expect(createCardBox).not.toBeNull();

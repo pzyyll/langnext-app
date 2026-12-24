@@ -1,10 +1,6 @@
 import { platform, Scroll, signal, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
-import {
-  contentBodyClass,
-  contentHeaderClass,
-  isCompactPageLayout,
-} from "../../components/layout/page-surface";
+import { contentBodyClass, isCompactPageLayout } from "../../components/layout/page-surface";
 import { Radio, RadioGroup } from "nsh/base";
 import { SplitPane } from "../../components/layout/split-pane";
 import { motion } from "../../components/motion";
@@ -48,6 +44,11 @@ function sectionLabelKey(section: SettingsSection): TranslationKey {
 }
 
 const selectedSection = signal<SettingsSection>("general");
+
+/** Reactive label key for the active Settings section, shown in the window title bar. */
+export function activeSettingsSectionLabelKey(): TranslationKey {
+  return sectionLabelKey(selectedSection());
+}
 
 interface ChoiceOptionProps {
   testID: string;
@@ -284,11 +285,6 @@ export function SettingsPage(props: {
       handleAccessibilityLabel={t("settings.resizeLabel")}
       rail={
         <View testID="settings-rail" class="min-w-0 flex-1 bg-surface-rail">
-          <View class="h-14 shrink-0 flex-row items-center justify-between gap-2 px-4">
-            <Text role="header" class="min-w-0 truncate text-sm font-semibold text-foreground">
-              {t("settings.title")}
-            </Text>
-          </View>
           <Scroll class="min-h-0 flex-1">
             <View
               role="navigation"
@@ -317,18 +313,8 @@ export function SettingsPage(props: {
       }
       detail={
         <View testID="settings-detail" class="min-w-0 flex-1 bg-background">
-          <View class="shrink-0">
-            <View class={contentHeaderClass(compact())}>
-              <Text
-                role="header"
-                class="min-w-0 shrink truncate text-lg font-semibold text-foreground"
-              >
-                {t(sectionLabelKey(selectedSection()))}
-              </Text>
-            </View>
-          </View>
           <Scroll class="min-h-0 flex-1">
-            <View class={contentBodyClass(compact())}>
+            <View class={contentBodyClass(compact(), "gap-5", "max-w-4xl", "standalone")}>
               <If when={selectedSection() === "general"}>
                 <GeneralSection compact={compact()} os={currentOs()} />
               </If>

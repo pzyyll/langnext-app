@@ -1223,3 +1223,63 @@ test("final validation: tray minimize never applies prepared import, undo works 
     await cleanupRecoveryJournal();
   }
 });
+
+test("refined inset canvas: uses 40px contextual title bar, 8px sheet inset, and fits minimum viewport", async () => {
+  const app = await open("../App.tsx", {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: "work",
+            name: "Work",
+            enabled: true,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            engine: {
+              kind: "deepl",
+              credentialRef: "work-ref",
+              documentTranslationEnabled: true,
+            },
+          },
+        ],
+      }),
+      [deepLCredentialStorageKey("work-ref")]: "test-key:fx",
+    },
+  });
+
+  await app.waitFor("id:document-translation-page");
+  const titleBar = app.layout("id:title-bar")!;
+  const context = app.layout("id:title-bar-context")!;
+  const docSurface = app.layout("id:document-translation-page")!;
+  expect(titleBar.height).toBe(40);
+  expect(context.x).toBe(docSurface.x);
+  expect(1040 - (docSurface.x + docSurface.width)).toBe(8);
+  expect(720 - (docSurface.y + docSurface.height)).toBe(8);
+  expect(app.texts()).toContain("Document translation");
+
+  await app.press("id:nav-image-translation");
+  await app.waitFor("id:image-translation-page");
+  expect(app.texts()).toContain("Images");
+
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-page");
+  expect(app.shows("id:title-bar-parent")).toBe(true);
+  expect(app.texts()).toContain("Integrations");
+  expect(app.texts()).toContain("Models");
+
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings-page");
+  expect(app.shows("id:title-bar-parent")).toBe(true);
+  expect(app.texts()).toContain("Settings");
+  expect(app.texts()).toContain("General");
+
+  await app.press("id:nav-document-translation");
+  await app.waitFor("id:document-start");
+  await app.setViewport(720, 520);
+  await app.waitFor("id:document-start");
+  const start = app.layout("id:document-start")!;
+  expect(start.y + start.height).toBeLessThanOrEqual(520);
+});

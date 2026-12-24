@@ -106,26 +106,37 @@ function SidebarItem(props: SidebarItemProps) {
   // full while pressed, and held for the current destination. The states belong
   // to the button, so `selected` restyles it without rebuilding the item.
   return (
-    <Button
-      testID={`nav-${props.destination}`}
-      accessibilityLabel={props.label}
-      selected={props.selected}
-      onPress={() => props.onPress()}
-      class={`group size-9 items-center justify-center rounded-sidebar focus-visible:ring-2 focus-visible:ring-sidebar-ring ${motion.navigationFeedback} hover:bg-sidebar-foreground/10 active:bg-sidebar-foreground/15 selected:bg-sidebar-accent selected:shadow-control selected:hover:bg-sidebar-accent`}
-      tooltip={
-        <Tooltip
-          testID={`${props.destination}-tooltip`}
-          placement="right"
-          class={`flex-row h-8 items-center rounded-xl border border-border bg-sidebar-primary px-3 py-2 ${motion.tooltip}`}
-          startingClass="opacity-0"
-          endingClass="opacity-0"
+    <View class="w-full flex-row items-center">
+      <View
+        testID={`nav-${props.destination}-indicator`}
+        accessibilityElementsHidden
+        class={`h-5 w-1 shrink-0 rounded-r-full ${motion.navigationFeedback}`}
+        classList={{ "bg-brand": props.selected }}
+      />
+      <View class="flex-1 items-center">
+        <Button
+          testID={`nav-${props.destination}`}
+          accessibilityLabel={props.label}
+          selected={props.selected}
+          onPress={() => props.onPress()}
+          class={`group size-9 items-center justify-center rounded-sidebar focus-visible:ring-2 focus-visible:ring-sidebar-ring ${motion.navigationFeedback} hover:bg-sidebar-foreground/10 active:bg-sidebar-foreground/15 selected:bg-sidebar-accent selected:shadow-control selected:hover:bg-sidebar-accent`}
+          tooltip={
+            <Tooltip
+              testID={`${props.destination}-tooltip`}
+              placement="right"
+              class={`flex-row h-8 items-center rounded-xl border border-border bg-sidebar-primary px-3 py-2 ${motion.tooltip}`}
+              startingClass="opacity-0"
+              endingClass="opacity-0"
+            >
+              <Text class="text-xs text-sidebar-primary-foreground">{props.label}</Text>
+            </Tooltip>
+          }
         >
-          <Text class="text-xs text-sidebar-primary-foreground">{props.label}</Text>
-        </Tooltip>
-      }
-    >
-      {props.children}
-    </Button>
+          {props.children}
+        </Button>
+      </View>
+      <View accessibilityElementsHidden class="w-1 shrink-0" />
+    </View>
   );
 }
 
@@ -135,9 +146,9 @@ export function Sidebar(props: SidebarProps) {
       testID="sidebar"
       role="navigation"
       accessibilityLabel={t("nav.label")}
-      class="w-14 items-center py-3.5"
+      class="w-14 items-center py-3"
     >
-      <View class="items-center gap-2">
+      <View class="w-full items-center gap-2">
         <Each of={workspaceDestinations} key={(destination) => destination}>
           {(destination) => {
             const id = destination();

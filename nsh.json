@@ -80,7 +80,7 @@
     },
     "titleBar": {
       "style": "hidden",
-      "height": 42
+      "height": 40
     }
   }
 }

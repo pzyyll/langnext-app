@@ -4,7 +4,7 @@
 
 ## 1. Visual Theme & Atmosphere
 
-A quiet, cool-slate desktop translator for people reading and writing across languages. The window is a slate chrome frame around a paper-white work surface: a 42px hidden title bar, a narrow icon rail, and one rounded work area holding elevated cards. Surfaces step from the frame (`#E6ECF4`) through the master rail (`#F3F7FA`) to pure white cards, separated by 1px hairlines and soft layered shadows. Density is compact but breathable: 36px controls, 14px interface text, 24px card padding. Color carries state, never decoration: slate ink for primary actions, one signal blue for the active source, and emerald, amber, and red only on status. Both themes are first-class; dark mode steps the same hierarchy through `#080C12`, `#0C111A`, and `#171E27`.
+A quiet, cool-slate desktop translator for people reading and writing across languages. The window is a slate chrome frame around an inset floating paper-white work sheet: a 40px context-aware hidden title bar, a narrow icon rail with a leading brand active indicator, and one rounded-2xl work sheet inset 8px from the right and bottom window edges holding elevated cards. Surfaces step from the frame (`#E6ECF4`) through the master rail (`#F3F7FA`) to pure white cards, separated by 1px hairlines and soft layered shadows. Density is compact but breathable: 36px controls, 14px interface text, 24px card padding. Color carries state, never decoration: slate ink for primary actions, one signal blue for the active source and rail indicator, and emerald, amber, and red only on status. Both themes are first-class; dark mode steps the same hierarchy through `#080C12`, `#0C111A`, and `#171E27`.
 
 ## 2. Color Palette & Roles
 
@@ -60,15 +60,16 @@ Every color is an OKLCH token in `theme.json`; the hex values below are sRGB ref
 - **Switches**: a 40×20 track (32×18 small) in the input fill with a 16px thumb; the checked track uses `primary`, and the thumb slides in 150ms.
 - **Badges**: 12px medium text in a 6px-radius chip or a full pill, with a 1px 40% tone border over a 15% tone fill and an optional 6px dot.
 - **Progress**: an 8px (`md`) or 6px (`sm`) `muted` track with a `primary` indicator; indeterminate sweeps a third-width bar continuously across the track (resting under reduced motion), and status text is 12px tabular.
-- **Navigation rail**: 56px wide, with 36px square icon buttons at a 12px radius and 20px icons; hover is `sidebar-foreground` at 10%, press at 15%, and the selected destination becomes a `sidebar-accent` card with a control shadow. Labels appear in right-side tooltips.
+- **Navigation rail**: 56px wide, with 36px square icon buttons at a 12px radius and 20px icons; hover is `sidebar-foreground` at 10%, press at 15%, and the selected destination pairs a leading 4px `brand` pill indicator with a `sidebar-accent` card and control shadow. Labels appear in right-side tooltips.
 - **Shared interaction states**: hover `accent`, press `border` or a 90% fill, focus the 2px `ring`, selection `selection` or `brand-soft`, disabled 50%; color and opacity transitions run 150ms ease-out, page content fades in over 200ms, and reduced motion makes all of it instant.
 
 ## 5. Layout Principles
 
-- **Desktop canvas**: 1040×720 default and 720×520 minimum; a 42px hidden title bar with the app icon menu at the left, and system window controls inset by the native caption metrics.
-- **Frame**: slate chrome holds a 56px icon rail and one rounded work surface (12px radius) for the current destination; switching destinations fades the content in place without moving the leading edge.
-- **Split pages** (Models, Presets, Settings): a draggable master rail of 180–360px (default 240px, compact 192px below an 860px window width) beside a detail pane of at least 400px; each page remembers its rail width.
-- **Content column**: centered, `max-w-5xl` (1024px), with 32px page padding and 32px section gaps; settings detail narrows to `max-w-4xl` (896px) under a 56px header.
+- **Desktop canvas**: 1040×720 default and 720×520 minimum; a 40px context-aware hidden title bar with the app icon menu at the left, the active page or section breadcrumb aligned to the work sheet's leading edge, and system window controls inset by the native caption metrics.
+- **Frame**: slate chrome holds a 56px icon rail and one floating work sheet inset 8px from the right and bottom window edges (`16px` radius, `1px` `border`, card shadow); switching destinations fades the content in place without moving the leading edge.
+- **Unified workspace cards** (Document Translation, Images): each page opens directly inside the floating sheet with a single `rounded-2xl` card integrating a `surface-subtle` toolbar band (preset/route/OCR selectors and a harmonized `rounded-xl` language bar), a concentric dashed dropzone or comparison body, and an action footer.
+- **Split pages** (Integrations, Settings): a draggable master rail of 180–360px (default 240px, compact 192px below an 860px window width) beside a detail pane of at least 400px; each page remembers its rail width. Duplicate top titles are omitted from both rails and from Settings detail because the window title bar carries the section breadcrumb.
+- **Content column**: centered, `max-w-5xl` (1024px) for Document Translation and Images or `max-w-4xl` (896px) for Integrations and Settings, with 24px horizontal padding (16px compact); Integrations detail headers sit at 48px (`h-12`) to hold primary add actions, count badges, and sub-detail breadcrumbs.
 - **Spacing**: a 4px grid with 4, 8, 12, 16, 20, 24, 32, and 40px steps; cards pad 24px, dialogs 20px, and controls 8–16px horizontally. Arbitrary pixel values stay out of the styles.
 - **Radii**: 8px for small controls, 12px for default controls and surfaces, 16px for cards and dialogs, and full for pills, switch tracks, and thumbs.
 - **Quick Translate popup**: 420×360 at open with a 340×120 minimum; one flat vertical stream of source field, result cards, and footer toolbar, and a dictionary drawer that docks below while the window resizes to fit and keeps the source field in place.
@@ -77,7 +78,7 @@ Every color is an OKLCH token in `theme.json`; the hex values below are sRGB ref
 
 - **Atmosphere keywords**: cool slate desktop utility, paper-white work surface over slate chrome, crisp 1px hairlines, soft layered shadows, quiet precision, flat surfaces with only a surface-colored fade mask on overflowing tab strips, no decorative color.
 - **Canonical colors**: background `#FFFFFF`/`#0C111A`, card `#FFFFFF`/`#171E27`, sidebar `#E6ECF4`/`#080C12`, surface-rail `#F3F7FA`/`#121720`, primary `#0F172B`/`#E5EAF0`, brand `#2563EB`/`#348BFF`, muted text `#5A697E`/`#9BA6B5`, hairline `#DDE4ED`/white 11%, ring `#8493AA`/`#6E7B8E`.
-- **Component prompts**: a 1040×720 translator window with a 42px slate title bar, a 56px icon rail, a 240px list rail, and white 16px-radius cards behind 1px hairlines; 36px slate-primary buttons with 12px radius and 14px medium labels; a 420×360 popup that streams source text into result cards above a compact footer toolbar.
+- **Component prompts**: a 1040×720 translator window with a 40px slate title bar showing the active page or breadcrumb, a 56px icon rail with a leading blue active bar, an 8px-inset 16px-radius floating white work sheet behind a 1px hairline and soft card shadow, and a unified workspace card whose subtle toolbar band sits above the dropzone; 36px slate-primary buttons with 12px radius and 14px medium labels; a 420×360 popup that streams source text into result cards above a compact footer toolbar.
 
 ## 7. Motion Inventory
 
@@ -153,3 +154,11 @@ The active segment follows the translation-progress prototype with 6px alternati
 | An active Timeline step is running                        | One oversize stripe layer translates horizontally by one stripe period (13.24px) over 900ms with linear timing, repeating natively on the UI thread via `AnimatedValue.keyframes`; no layout changes. | The stripe layer rests at offset 0 and keeps the static slanted pattern. |
 | Active step changes or the run completes, stops, or fails | The old stripe layer disappears; a new active step starts its sweep at offset 0. No cross-fade is added.                                                                                              | Static slanted pattern while active; otherwise absent.                   |
 | An issue state repairs the active step                    | The warning-tinted stripes use the same linear 900ms sweep and stop or switch back with the step state.                                                                                               | Warning-tinted static stripes; no sweep.                                 |
+
+### Main Window — Refined Inset Canvas
+
+| Change                                                | Motion                                                                                                                          | Reduced motion                       |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| Active rail destination changes                       | Leading 4px `brand` indicator pill and tile background transition through `motion.navigationFeedback` (150ms ease-out).         | Instant color change (`duration-0`). |
+| Floating work sheet swaps destination                 | Inner content fades in through `motion.pageEnter` (200ms ease-out) while the opaque sheet frame, border, and shadow stay fixed. | Instant swap.                        |
+| Unified workspace toolbar controls hovered or focused | Existing shared `Select`, `Menu`, and `Button` transitions (`motion.navigationFeedback`, `motion.pressScale`).                  | Instant.                             |

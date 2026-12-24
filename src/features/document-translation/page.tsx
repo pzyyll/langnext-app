@@ -1,10 +1,6 @@
 import { cleanup, effect, platform, Scroll, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import {
-  contentBodyClass,
-  contentHeaderClass,
-  isCompactPageLayout,
-} from "../../components/layout/page-surface";
+import { contentBodyClass, isCompactPageLayout } from "../../components/layout/page-surface";
 import { motion } from "../../components/motion";
 import { Badge, type BadgeTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -725,19 +721,8 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
 
   return (
     <View class="min-w-0 flex-1 bg-background">
-      <View class="shrink-0">
-        <View
-          testID="document-page-header"
-          class={contentHeaderClass(compact(), undefined, "max-w-5xl")}
-        >
-          <Text role="header" class="truncate text-lg font-semibold text-foreground">
-            {t("documentTranslation.title")}
-          </Text>
-        </View>
-      </View>
-
       <Scroll testID="document-scroll" class="min-h-0 flex-1">
-        <View class={contentBodyClass(compact(), "gap-5", "max-w-5xl")}>
+        <View class={contentBodyClass(compact(), "gap-5", "max-w-5xl", "standalone")}>
           <If
             when={phase() !== "no-preset" && enabledPresets().length > 0}
             else={
@@ -804,201 +789,207 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
             }
           >
             <View testID="document-workspace" class={compact() ? "gap-4" : "gap-5"}>
-              <View class="flex-row flex-wrap items-center justify-between gap-3">
-                <View class="flex-row flex-wrap items-center gap-2.5">
-                  <Select
-                    testID="document-preset"
-                    size="sm"
-                    accessibilityLabel={t("documentTranslation.preset")}
-                    placeholder={t("documentTranslation.preset")}
-                    leading={
-                      <DocumentPresetMark preset={activePreset()} testID="document-preset-mark" />
-                    }
-                    itemLeading={(value) => (
-                      <DocumentPresetMark
-                        preset={enabledPresets().find((preset) => preset.id === value) ?? null}
-                        testID={`document-preset-option-mark-${value}`}
-                      />
-                    )}
-                    items={enabledPresets().map((preset) => ({
-                      value: preset.id,
-                      title: preset.name,
-                    }))}
-                    value={activePresetId()}
-                    disabled={locked()}
-                    labelTooltip
-                    onChange={(value) => {
-                      if (!value) return;
-                      const previous = activePresetId();
-                      props.session.setPreset(value);
-                      const nextPreset = enabledPresets().find((item) => item.id === value);
-                      if (
-                        nextPreset?.engine.kind === "deepl" &&
-                        previous &&
-                        deepLUsageStore.state(previous) !== null
-                      ) {
-                        void deepLUsageStore.load(value);
+              <Card testID="document-card" class="gap-0 overflow-hidden p-0">
+                <View
+                  testID="document-toolbar"
+                  class={`flex-row flex-wrap items-center justify-between border-b border-border bg-surface-subtle ${
+                    compact() ? "gap-2 px-3 py-2" : "gap-3 px-4 py-2.5"
+                  }`}
+                >
+                  <View class="flex-row flex-wrap items-center gap-2.5">
+                    <Select
+                      testID="document-preset"
+                      size="sm"
+                      accessibilityLabel={t("documentTranslation.preset")}
+                      placeholder={t("documentTranslation.preset")}
+                      leading={
+                        <DocumentPresetMark preset={activePreset()} testID="document-preset-mark" />
                       }
-                      rememberChoices();
-                    }}
-                  />
-                  <Select
-                    testID="document-route"
-                    size="sm"
-                    accessibilityLabel={t("documentTranslation.route")}
-                    placeholder={t("documentTranslation.route")}
-                    leading={
-                      <Icon
-                        name={documentRouteIconName(route())}
-                        tone="muted-foreground"
-                        class="size-4 shrink-0"
-                      />
-                    }
-                    itemLeading={(value) => (
-                      <View
-                        testID={`document-route-option-icon-${value}`}
-                        class="shrink-0 flex-row items-center justify-center"
-                      >
+                      itemLeading={(value) => (
+                        <DocumentPresetMark
+                          preset={enabledPresets().find((preset) => preset.id === value) ?? null}
+                          testID={`document-preset-option-mark-${value}`}
+                        />
+                      )}
+                      items={enabledPresets().map((preset) => ({
+                        value: preset.id,
+                        title: preset.name,
+                      }))}
+                      value={activePresetId()}
+                      disabled={locked()}
+                      labelTooltip
+                      onChange={(value) => {
+                        if (!value) return;
+                        const previous = activePresetId();
+                        props.session.setPreset(value);
+                        const nextPreset = enabledPresets().find((item) => item.id === value);
+                        if (
+                          nextPreset?.engine.kind === "deepl" &&
+                          previous &&
+                          deepLUsageStore.state(previous) !== null
+                        ) {
+                          void deepLUsageStore.load(value);
+                        }
+                        rememberChoices();
+                      }}
+                    />
+                    <Select
+                      testID="document-route"
+                      size="sm"
+                      accessibilityLabel={t("documentTranslation.route")}
+                      placeholder={t("documentTranslation.route")}
+                      leading={
                         <Icon
-                          name={documentRouteIconName(value)}
+                          name={documentRouteIconName(route())}
                           tone="muted-foreground"
                           class="size-4 shrink-0"
                         />
-                      </View>
-                    )}
-                    items={routeItems()}
-                    value={route()}
-                    disabled={locked()}
-                    labelTooltip
-                    onChange={(value) => {
-                      if (value === "local" || value === "deepl" || value === "ai") {
-                        props.session.setRoute(value);
-                        rememberChoices();
                       }
-                    }}
-                  />
-                  <If when={route() === "deepl"}>
-                    <Button
-                      testID="document-quota"
-                      variant="outline"
-                      size="sm"
-                      class={quotaChipClass()}
-                      disabled={activePresetId() === null || quotaState().kind === "loading"}
-                      tooltip={quotaTooltip()}
-                      accessibilityLabel={quotaLabel()}
-                      onPress={handleQuotaPress}
+                      itemLeading={(value) => (
+                        <View
+                          testID={`document-route-option-icon-${value}`}
+                          class="shrink-0 flex-row items-center justify-center"
+                        >
+                          <Icon
+                            name={documentRouteIconName(value)}
+                            tone="muted-foreground"
+                            class="size-4 shrink-0"
+                          />
+                        </View>
+                      )}
+                      items={routeItems()}
+                      value={route()}
+                      disabled={locked()}
+                      labelTooltip
+                      onChange={(value) => {
+                        if (value === "local" || value === "deepl" || value === "ai") {
+                          props.session.setRoute(value);
+                          rememberChoices();
+                        }
+                      }}
+                    />
+                    <If when={route() === "deepl"}>
+                      <Button
+                        testID="document-quota"
+                        variant="outline"
+                        size="sm"
+                        class={quotaChipClass()}
+                        disabled={activePresetId() === null || quotaState().kind === "loading"}
+                        tooltip={quotaTooltip()}
+                        accessibilityLabel={quotaLabel()}
+                        onPress={handleQuotaPress}
+                      >
+                        <Text class={quotaTextClass()}>{quotaLabel()}</Text>
+                      </Button>
+                    </If>
+                    <If
+                      when={
+                        activePreset()?.engine.kind === "deepl" &&
+                        !supportsNativeRoute() &&
+                        documentTranslationAvailable()
+                      }
                     >
-                      <Text class={quotaTextClass()}>{quotaLabel()}</Text>
+                      <Button
+                        testID="document-setup-deepl"
+                        variant="outline"
+                        size="sm"
+                        accessibilityLabel={t("documentTranslation.enableDocumentTranslation")}
+                        onPress={() => setupOpen.set(true)}
+                      >
+                        <Icon name="mdi:key-outline" tone="foreground" class="size-4 shrink-0" />
+                        <Text class="text-sm font-medium text-foreground">
+                          {t("documentTranslation.enableDocumentTranslation")}
+                        </Text>
+                      </Button>
+                    </If>
+                  </View>
+
+                  <View
+                    testID="document-language-bar"
+                    class="flex-row items-center rounded-xl border border-border bg-card px-1.5 py-0.5 shadow-control"
+                  >
+                    <Select
+                      testID="document-source"
+                      variant="ghost-chip"
+                      size="sm"
+                      labelTooltip
+                      accessibilityLabel={t("documentTranslation.source")}
+                      items={sourceLanguageItems()}
+                      value={props.view.sourceLanguage}
+                      displayLabel={sourceDisplayLabel()}
+                      labelClass="font-medium text-foreground"
+                      disabled={locked()}
+                      onChange={(value) => {
+                        if (
+                          value === AUTO_LANGUAGE ||
+                          (value !== null &&
+                            (route() === "local" || route() === "ai"
+                              ? isLanguageId(value)
+                              : SOURCE_IDS.has(value)))
+                        ) {
+                          props.session.setSource(value as SourceLanguageId);
+                          rememberChoices();
+                        }
+                      }}
+                    />
+                    <Button
+                      testID="document-swap-languages"
+                      variant="ghost"
+                      size="icon-xs"
+                      disabled={!canSwap()}
+                      tooltip={canSwap() ? t("documentTranslation.swapLanguages") : undefined}
+                      accessibilityLabel={t("documentTranslation.swapLanguages")}
+                      onPress={() => {
+                        props.session.swapLanguages();
+                        rememberChoices();
+                      }}
+                    >
+                      <Icon
+                        name="mdi:swap-horizontal"
+                        tone={canSwap() ? "foreground" : "muted-foreground"}
+                        class="size-3.5 shrink-0"
+                      />
                     </Button>
-                  </If>
+                    <Select
+                      testID="document-target"
+                      variant="ghost-chip"
+                      size="sm"
+                      align="end"
+                      labelTooltip
+                      accessibilityLabel={t("documentTranslation.target")}
+                      items={targetLanguageItems()}
+                      value={props.view.targetLanguage}
+                      disabled={locked()}
+                      labelClass="font-medium text-foreground"
+                      onChange={(value) => {
+                        if (
+                          value === AUTO_LANGUAGE ||
+                          (value !== null &&
+                            (route() === "local" || route() === "ai"
+                              ? isLanguageId(value)
+                              : TARGET_IDS.has(value)))
+                        ) {
+                          props.session.setTarget(value as TargetLanguageId);
+                          rememberChoices();
+                        }
+                      }}
+                    />
+                  </View>
+                </View>
+
+                <View class={compact() ? "gap-2.5 p-3" : "gap-3 p-4"}>
                   <If
                     when={
-                      activePreset()?.engine.kind === "deepl" &&
-                      !supportsNativeRoute() &&
-                      documentTranslationAvailable()
+                      route() === "local" &&
+                      (props.view.fileName ?? "").toLowerCase().endsWith(".docx")
                     }
                   >
-                    <Button
-                      testID="document-setup-deepl"
-                      variant="outline"
-                      size="sm"
-                      accessibilityLabel={t("documentTranslation.enableDocumentTranslation")}
-                      onPress={() => setupOpen.set(true)}
-                    >
-                      <Icon name="mdi:key-outline" tone="foreground" class="size-4 shrink-0" />
-                      <Text class="text-sm font-medium text-foreground">
-                        {t("documentTranslation.enableDocumentTranslation")}
-                      </Text>
-                    </Button>
-                  </If>
-                </View>
-
-                <View
-                  testID="document-language-bar"
-                  class="flex-row items-center rounded-lg border border-border bg-card px-1.5 py-1 shadow-control"
-                >
-                  <Select
-                    testID="document-source"
-                    variant="ghost-chip"
-                    size="sm"
-                    labelTooltip
-                    accessibilityLabel={t("documentTranslation.source")}
-                    items={sourceLanguageItems()}
-                    value={props.view.sourceLanguage}
-                    displayLabel={sourceDisplayLabel()}
-                    labelClass="font-medium text-foreground"
-                    disabled={locked()}
-                    onChange={(value) => {
-                      if (
-                        value === AUTO_LANGUAGE ||
-                        (value !== null &&
-                          (route() === "local" || route() === "ai"
-                            ? isLanguageId(value)
-                            : SOURCE_IDS.has(value)))
-                      ) {
-                        props.session.setSource(value as SourceLanguageId);
-                        rememberChoices();
-                      }
-                    }}
-                  />
-                  <Button
-                    testID="document-swap-languages"
-                    variant="ghost"
-                    size="icon-xs"
-                    disabled={!canSwap()}
-                    tooltip={canSwap() ? t("documentTranslation.swapLanguages") : undefined}
-                    accessibilityLabel={t("documentTranslation.swapLanguages")}
-                    onPress={() => {
-                      props.session.swapLanguages();
-                      rememberChoices();
-                    }}
-                  >
-                    <Icon
-                      name="mdi:swap-horizontal"
-                      tone={canSwap() ? "foreground" : "muted-foreground"}
-                      class="size-3.5 shrink-0"
+                    <InlineNotice
+                      testID="document-scope-note"
+                      tone="neutral"
+                      message={t("documentTranslation.scopeDocx")}
                     />
-                  </Button>
-                  <Select
-                    testID="document-target"
-                    variant="ghost-chip"
-                    size="sm"
-                    align="end"
-                    labelTooltip
-                    accessibilityLabel={t("documentTranslation.target")}
-                    items={targetLanguageItems()}
-                    value={props.view.targetLanguage}
-                    disabled={locked()}
-                    labelClass="font-medium text-foreground"
-                    onChange={(value) => {
-                      if (
-                        value === AUTO_LANGUAGE ||
-                        (value !== null &&
-                          (route() === "local" || route() === "ai"
-                            ? isLanguageId(value)
-                            : TARGET_IDS.has(value)))
-                      ) {
-                        props.session.setTarget(value as TargetLanguageId);
-                        rememberChoices();
-                      }
-                    }}
-                  />
-                </View>
-              </View>
-
-              <If
-                when={
-                  route() === "local" && (props.view.fileName ?? "").toLowerCase().endsWith(".docx")
-                }
-              >
-                <InlineNotice
-                  testID="document-scope-note"
-                  tone="neutral"
-                  message={t("documentTranslation.scopeDocx")}
-                />
-              </If>
-              <Card testID="document-card" class="gap-0 overflow-hidden p-0">
-                <View class="gap-3 p-4">
+                  </If>
                   <View
                     testID="document-drop"
                     onFileDragEnter={() => {
@@ -1012,7 +1003,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                     class={
                       aiTimelineMode()
                         ? "w-full min-w-0 gap-4 rounded-xl bg-card"
-                        : `min-h-60 items-center justify-center gap-4 rounded-xl border border-dashed px-6 py-8 ${motion.navigationFeedback} ${
+                        : `${compact() ? "min-h-40 gap-3 px-5 py-5" : "min-h-56 gap-4 px-6 py-8"} items-center justify-center rounded-xl border border-dashed ${motion.navigationFeedback} ${
                             dragging() && !locked()
                               ? "border-brand bg-brand-soft"
                               : "border-border bg-surface-subtle"
@@ -1429,7 +1420,11 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
                   </If>
                 </View>
 
-                <View class="flex-row flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3.5">
+                <View
+                  class={`flex-row flex-wrap items-center justify-between border-t border-border bg-card ${
+                    compact() ? "gap-2 px-4 py-2.5" : "gap-3 px-5 py-3.5"
+                  }`}
+                >
                   <View class="min-w-0 flex-1 flex-row items-center gap-2">
                     <If when={footerHint() !== null}>
                       <Icon name="info" tone="muted-foreground" class="size-4 shrink-0" />
