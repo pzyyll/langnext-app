@@ -93,6 +93,32 @@ test("keeps a transparent hairline on unselected sidebar tiles so selection neve
   ]);
 });
 
+test("renders one active sidebar indicator bar aligned to the rail edge", async () => {
+  const app = await open("../App.tsx", viewport);
+  await app.waitUntil(() => app.viewStyle("id:nav-active-indicator")?.opacity === 1);
+  expect(app.count("id:nav-active-indicator")).toBe(1);
+  expect(app.accessibility("id:nav-active-indicator")).toBeNull();
+  for (const id of [
+    "nav-document-translation-indicator",
+    "nav-image-translation-indicator",
+    "nav-integrations-indicator",
+    "nav-settings-indicator",
+  ]) {
+    expect(app.shows(`id:${id}`)).toBe(false);
+  }
+  const sidebar = app.layout("id:sidebar")!;
+  const indicator = app.layout("id:nav-active-indicator")!;
+  expect(indicator.x).toBe(sidebar.x);
+  expect(indicator.width).toBe(4);
+  expect(indicator.height).toBe(20);
+  expect(app.viewStyle("id:nav-active-indicator")?.backgroundColor).toBe("#0d0d0dff");
+
+  await app.press("id:nav-settings");
+  await app.waitUntil(() => app.shows("id:settings-page"));
+  expect(app.count("id:nav-active-indicator")).toBe(1);
+  expect(app.viewStyle("id:nav-active-indicator")?.opacity).toBe(1);
+});
+
 test("opens the first sidebar destination and switches between destinations", async () => {
   const app = await open("../App.tsx", viewport);
   expect(app.shows("id:document-translation-page")).toBe(true);

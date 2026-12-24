@@ -1,4 +1,18 @@
-import { Image, Text, token, View, type ImageAsset, type JSX } from "nsh";
+import {
+  cleanup,
+  createAnimatedValue,
+  effect,
+  Image,
+  reduceMotion,
+  signal,
+  Text,
+  token,
+  untracked,
+  View,
+  type ImageAsset,
+  type JSX,
+  type ViewProps,
+} from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { t } from "nsh/i18n";
 import documentOutlineIcon from "../../assets/icons/mdi--file-document-outline.svg";
@@ -97,6 +111,8 @@ interface SidebarItemProps {
   destination: SidebarPage;
   label: string;
   selected: boolean;
+  class?: string;
+  onLayout?: ViewProps["onLayout"];
   onPress: () => void;
   children?: JSX.Element;
 }
@@ -106,74 +122,126 @@ function SidebarItem(props: SidebarItemProps) {
   // full while pressed, and held for the current destination. The states belong
   // to the button, so `selected` restyles it without rebuilding the item.
   return (
-    <View class="w-full flex-row items-center">
-      <View
-        testID={`nav-${props.destination}-indicator`}
-        accessibilityElementsHidden
-        class={`h-5 w-1 shrink-0 rounded-r-full ${motion.navigationFeedback}`}
-        classList={{ "bg-brand": props.selected }}
-      />
-      <View class="flex-1 items-center">
-        <Button
-          testID={`nav-${props.destination}`}
-          accessibilityLabel={props.label}
-          selected={props.selected}
-          onPress={() => props.onPress()}
-          // A transparent 1px border keeps the tile's width stable and gives the
-          // selected hairline a transparent color to fade in from, instead of
-          // NSH's default black border flashing while `transition-colors` runs.
-          class={`group size-9 items-center justify-center rounded-sidebar border border-transparent focus-visible:ring-2 focus-visible:ring-sidebar-ring ${motion.navigationFeedback} hover:bg-sidebar-foreground/10 active:bg-sidebar-foreground/15 selected:border-border selected:bg-sidebar-accent selected:hover:bg-sidebar-accent`}
-          tooltip={
-            <Tooltip
-              testID={`${props.destination}-tooltip`}
-              placement="right"
-              class={`flex-row h-8 items-center rounded-lg border border-border bg-sidebar-primary px-3 py-2 ${motion.tooltip}`}
-              startingClass="opacity-0"
-              endingClass="opacity-0"
-            >
-              <Text class="text-xs text-sidebar-primary-foreground">{props.label}</Text>
-            </Tooltip>
-          }
-        >
-          {props.children}
-        </Button>
-      </View>
-      <View accessibilityElementsHidden class="w-1 shrink-0" />
+    <View class={`w-full items-center ${props.class ?? ""}`} onLayout={props.onLayout}>
+      <Button
+        testID={`nav-${props.destination}`}
+        accessibilityLabel={props.label}
+        selected={props.selected}
+        onPress={() => props.onPress()}
+        // A transparent 1px border keeps the tile's width stable and gives the
+        // selected hairline a transparent color to fade in from, instead of
+        // NSH's default black border flashing while `transition-colors` runs.
+        class={`group size-9 items-center justify-center rounded-sidebar border border-transparent focus-visible:ring-2 focus-visible:ring-sidebar-ring ${motion.navigationFeedback} hover:bg-sidebar-foreground/10 active:bg-sidebar-foreground/15 selected:border-border selected:bg-sidebar-accent selected:hover:bg-sidebar-accent`}
+        tooltip={
+          <Tooltip
+            testID={`${props.destination}-tooltip`}
+            placement="right"
+            class={`flex-row h-8 items-center rounded-lg border border-border bg-sidebar-primary px-3 py-2 ${motion.tooltip}`}
+            startingClass="opacity-0"
+            endingClass="opacity-0"
+          >
+            <Text class="text-xs text-sidebar-primary-foreground">{props.label}</Text>
+          </Tooltip>
+        }
+      >
+        {props.children}
+      </Button>
     </View>
   );
 }
 
 export function Sidebar(props: SidebarProps) {
+  const indicatorY = createAnimatedValue(0);
+  const indicatorReady = signal(false);
+  const slots = new Map<SidebarPage, { y: number; height: number }>();
+  let indicatorHeight = 0;
+  let placedPage: SidebarPage | null = null;
+  let lastTargetY: number | null = null;
+
+  const syncIndicator = () => {
+    const current = props.page;
+    const slot = slots.get(current);
+    if (!slot || indicatorHeight <= 0) return;
+    const nextY = slot.y + (slot.height - indicatorHeight) / 2;
+    if (placedPage === null) {
+      placedPage = current;
+      lastTargetY = nextY;
+      indicatorY.set(nextY);
+      indicatorReady.set(true);
+      return;
+    }
+    if (placedPage === current && lastTargetY === nextY) return;
+    const pageChanged = placedPage !== current;
+    placedPage = current;
+    lastTargetY = nextY;
+    // Snap when the same destination shifts (e.g. window resize) or under reduced motion.
+    if (!pageChanged || reduceMotion()) {
+      indicatorY.set(nextY);
+      return;
+    }
+    void indicatorY.timing(nextY, motion.navigationIndicator);
+  };
+
+  const updateSlot = (destination: SidebarPage, y: number, height: number) => {
+    slots.set(destination, { y, height });
+    if (destination === props.page) syncIndicator();
+  };
+
+  const updateIndicatorHeight = (height: number) => {
+    if (height <= 0 || height === indicatorHeight) return;
+    indicatorHeight = height;
+    syncIndicator();
+  };
+
+  effect(() => {
+    void props.page;
+    untracked(() => syncIndicator());
+  });
+
+  cleanup(() => {
+    void indicatorY.stop();
+  });
+
   return (
     <View
       testID="sidebar"
       role="navigation"
       accessibilityLabel={t("nav.label")}
-      class="w-14 items-center py-3"
+      class="relative w-14 items-center py-3"
     >
-      <View class="w-full items-center gap-2">
-        <Each of={workspaceDestinations} key={(destination) => destination}>
-          {(destination) => {
-            const id = destination();
-            const icons = railIcons[id];
-            return (
-              <SidebarItem
-                destination={id}
-                label={railLabel(id)}
-                selected={props.page === id}
-                onPress={() => selectRail(props, id)}
-              >
-                <NavIcon outline={icons.outline} solid={icons.solid} selected={props.page === id} />
-              </SidebarItem>
-            );
-          }}
-        </Each>
-      </View>
+      <View
+        testID="nav-active-indicator"
+        accessibilityElementsHidden
+        onLayout={({ bounds }) => updateIndicatorHeight(bounds.size.height)}
+        class="pointer-events-none absolute top-0 left-0 h-5 w-1 rounded-r-full bg-brand"
+        classList={{ "opacity-0": !indicatorReady() }}
+        // Runtime animated value slides the single active indicator bar natively on the UI thread.
+        style={{ transform: [{ translateY: indicatorY }] }}
+      />
+      <Each of={workspaceDestinations} key={(destination) => destination}>
+        {(destination, index) => {
+          const id = destination();
+          const icons = railIcons[id];
+          return (
+            <SidebarItem
+              destination={id}
+              label={railLabel(id)}
+              selected={props.page === id}
+              class={index() > 0 ? "mt-2" : undefined}
+              onLayout={({ bounds }) => updateSlot(id, bounds.origin.y, bounds.size.height)}
+              onPress={() => selectRail(props, id)}
+            >
+              <NavIcon outline={icons.outline} solid={icons.solid} selected={props.page === id} />
+            </SidebarItem>
+          );
+        }}
+      </Each>
       <View class="my-2.5 h-px w-6 bg-sidebar-border" />
       <SidebarItem
         destination="integrations"
         label={railLabel("integrations")}
         selected={props.page === "integrations"}
+        onLayout={({ bounds }) => updateSlot("integrations", bounds.origin.y, bounds.size.height)}
         onPress={() => selectRail(props, "integrations")}
       >
         <NavIcon
@@ -187,6 +255,7 @@ export function Sidebar(props: SidebarProps) {
         destination="settings"
         label={t("nav.settings")}
         selected={props.page === "settings"}
+        onLayout={({ bounds }) => updateSlot("settings", bounds.origin.y, bounds.size.height)}
         onPress={() => props.onSelectSettings()}
       >
         <NavIcon

@@ -4,6 +4,7 @@ import type { ToastMotion } from "nsh/base";
 /** Shared native motion for navigation, controls, and overlays. Honors reduced motion. */
 export const motion = {
   navigationFeedback: "transition-colors duration-150 ease-out motion-reduce:duration-0",
+  navigationIndicator: { duration: 240, easing: "easeInOut" as const },
   pressScale:
     "transition duration-150 ease-out active:scale-95 motion-reduce:duration-0 motion-reduce:scale-100",
   switchThumb: "transition-transform duration-150 ease-out motion-reduce:duration-0",
