@@ -12,12 +12,10 @@ import { previewReplacement } from "../../../src/features/configuration/replacem
 import {
   ConfigurationReplacementError,
   activatePreparedConfigurationReplacement,
+  applyConfigurationReplacementNow,
   applyPreparedConfigurationReplacement,
-  previewUndoConfigurationReplacement,
   stageConfigurationReplacement,
-  stageUndoConfigurationReplacement,
 } from "../../../src/features/configuration/replacement-application";
-import { readConfigurationJournalPayload } from "../../../src/features/configuration/recovery";
 import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
 import {
   confirmSyncReplacement,
@@ -114,12 +112,13 @@ test("replacement application: staging leaves live storage untouched and apply u
   }
 });
 
-test("replacement undo: preview and confirm stage origin undo only, preserving unrelated edits", async () => {
+test("replacement application: applyConfigurationReplacementNow applies immediately, clears journal, and skips unchanged writes", async () => {
   await cleanupJournal();
   try {
     const { previous, next } = await nextConfiguration();
+    await Storage.setItem("unrelated.test.key", "kept");
     const preview = previewReplacement({ current: previous, next, registry });
-    const staged = await stageConfigurationReplacement({
+    const applied = await applyConfigurationReplacementNow({
       previous,
       next,
       reader,
@@ -127,70 +126,78 @@ test("replacement undo: preview and confirm stage origin undo only, preserving u
       approvalDigest: preview.digest,
       now: NOW,
     });
-    expect(staged.status).toBe("staged");
-    await applyPreparedConfigurationReplacement();
-    await Storage.setItem("unrelated.test.key", "kept");
-
-    const undo = await previewUndoConfigurationReplacement(reader, registry);
-    expect(undo.status).toBe("available");
-    if (undo.status !== "available") return;
+    expect(applied.status).toBe("applied");
     expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBe("zh-CN");
-    const stagedUndo = await stageUndoConfigurationReplacement({
-      reader,
-      registry,
-      approvalDigest: undo.preview.digest,
-    });
-    expect(stagedUndo.status).toBe("staged");
-    expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBe("zh-CN");
-    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
-    const loaded = await readConfigurationJournalPayload();
-    expect(loaded?.payload.origin).toBe("undo");
-    const applied = await activatePreparedConfigurationReplacement({ reader, registry });
-    expect(applied.status).toBe("committed");
+    expect(await Storage.getItem("unrelated.test.key")).toBe("kept");
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
     const after = await readConfiguration(reader, registry);
     expect(after.ok).toBe(true);
-    if (after.ok) {
-      expect(after.value.general.language).toBe(previous.general.language);
-      expect(await Storage.getItem("unrelated.test.key")).toBe("kept");
-      expect(after.value.translation.quick.autoTranslate).toBe(
-        previous.translation.quick.autoTranslate,
-      );
-      expect(after.value.presets.items.some((item) => item.id === "p-web")).toBe(false);
-    }
+    if (after.ok) expect(after.value).toEqual(next);
+
+    const samePreview = previewReplacement({ current: next, next, registry });
+    const unchanged = await applyConfigurationReplacementNow({
+      previous: next,
+      next,
+      reader,
+      registry,
+      approvalDigest: samePreview.digest,
+      now: NOW,
+    });
+    expect(unchanged).toEqual({ status: "unchanged" });
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
   } finally {
     await cleanupJournal();
     await Storage.clear();
   }
 });
 
-test("replacement undo: an affected edit after commit makes undo stale without writes or loss of receipt", async () => {
+test("replacement application: applyConfigurationReplacementNow rejects stale preview and rolls back failed writes", async () => {
   await cleanupJournal();
   try {
     const { previous, next } = await nextConfiguration();
     const preview = previewReplacement({ current: previous, next, registry });
-    const staged = await stageConfigurationReplacement({
-      previous,
-      next,
-      reader,
-      registry,
-      approvalDigest: preview.digest,
-      now: NOW,
-    });
-    expect(staged.status).toBe("staged");
-    await applyPreparedConfigurationReplacement();
-    const record = await ConfigurationJournalNative.loadConfigurationJournal();
-    expect(record?.state).toBe("committed");
     await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
-    expect(await previewUndoConfigurationReplacement(reader, registry)).toEqual({
-      status: "stale",
-    });
-    await expect(stageUndoConfigurationReplacement({ reader, registry })).rejects.toMatchObject({
-      code: "stale_preview",
-    });
+    await expect(
+      applyConfigurationReplacementNow({
+        previous,
+        next,
+        reader,
+        registry,
+        approvalDigest: preview.digest,
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "stale_preview" });
     expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBe("en");
-    const same = await ConfigurationJournalNative.loadConfigurationJournal();
-    expect(same?.transactionId).toBe(record?.transactionId);
-    expect(same?.state).toBe("committed");
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+
+    await Storage.clear();
+    const fresh = await readConfiguration(reader, registry);
+    expect(fresh.ok).toBe(true);
+    if (!fresh.ok) return;
+    const freshPreview = previewReplacement({ current: fresh.value, next, registry });
+    const originalSet = Storage.setItem;
+    let writes = 0;
+    Storage.setItem = async (key: string, value: string) => {
+      writes += 1;
+      if (writes === 2) throw new Error("disk_full");
+      return originalSet(key, value);
+    };
+    try {
+      await expect(
+        applyConfigurationReplacementNow({
+          previous: fresh.value,
+          next,
+          reader,
+          registry,
+          approvalDigest: freshPreview.digest,
+          now: NOW,
+        }),
+      ).rejects.toMatchObject({ code: "apply_failed" });
+    } finally {
+      Storage.setItem = originalSet;
+    }
+    expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBeNull();
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
   } finally {
     await cleanupJournal();
     await Storage.clear();

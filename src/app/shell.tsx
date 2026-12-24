@@ -44,6 +44,7 @@ import {
   IntegrationsPage,
   selectIntegrationSection,
 } from "../features/integrations/page";
+import { onConfigurationReloaded } from "../framework/configuration-access";
 import { createIntegrationsTitleBar } from "../features/integrations/title-bar";
 import { presetsStore } from "../features/presets/store";
 import { activeSettingsSectionLabelKey, SettingsPage } from "../features/settings/page";
@@ -358,12 +359,13 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
     publishImage(images.session.view());
   });
   // Startup loaded the saved choices before this shell mounted.
-  const savedImagePreferences = imagePreferences.snapshot();
-  if (savedImagePreferences.presetId !== null) {
-    images.session.setPreset(savedImagePreferences.presetId);
-  }
-  images.session.setSource(savedImagePreferences.sourceLanguage);
-  images.session.setTarget(savedImagePreferences.targetLanguage);
+  images.session.restorePreferences(imagePreferences.snapshot());
+  const stopConfigReload = onConfigurationReloaded(() => {
+    documents.session.restorePreferences(documentPreferences.snapshot());
+    documents.session.refresh();
+    images.session.restorePreferences(imagePreferences.snapshot());
+  });
+  cleanup(stopConfigReload);
   const imageView = signal(images.session.view());
   publishImage = (view) => imageView.set(view);
   let activeLeaveGuard: NavigationLeaveGuard | null = null;

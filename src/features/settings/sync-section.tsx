@@ -9,6 +9,7 @@ import { Icon, type IconName, type IconTone } from "../../components/ui/icon";
 import { InlineNotice } from "../../components/ui/inline-notice";
 import { Progress } from "../../components/ui/progress";
 import { Switch } from "../../components/ui/switch";
+import { toast } from "../../components/ui/toast";
 import googleDriveIcon from "../../../assets/icons/google-drive.svg";
 import {
   acknowledgeConfigurationReview,
@@ -25,10 +26,12 @@ import {
 } from "../../integrations/sync/google-drive/auth";
 import { createGoogleDriveProvider } from "../../integrations/sync/google-drive/provider";
 import { createLogger } from "../../services/log";
+import { reloadPortableConfigurationStores } from "../configuration/reload";
 import { readConfigurationJournalPayload } from "../configuration/recovery";
 import type { ReplacementCounts } from "../configuration/replacement";
 import type { SyncHeadSummary } from "../sync/head";
 import {
+  applySyncReplacement,
   cancelSyncReplacement,
   confirmSyncReplacement,
   createFirstSyncCopy,
@@ -36,7 +39,6 @@ import {
   publishLocalFirstUse,
   resolveConflictWithLocal,
   resolveSyncConflict,
-  stageSyncReplacement,
   syncNow,
   withSyncAccountLock,
   type RemoteSyncDatasetInspection,
@@ -977,7 +979,7 @@ export function SyncSection(props: { compact: boolean }) {
           : current.decision.kind === "stage_remote" || current.decision.kind === "conflict"
             ? current.decision.kind
             : undefined;
-      const staged = await stageSyncReplacement({
+      const applied = await applySyncReplacement({
         context,
         ledger: ledgerValue,
         reviewed: current.reviewed,
@@ -986,23 +988,36 @@ export function SyncSection(props: { compact: boolean }) {
         localDigest: current.localDigest,
         consentConfirmed: !requiresReviewConsent(chosenFileId) || acceptReview(),
       });
-      if (staged.status === "paused") {
-        error.set(staged.reason);
-        ledger.set(staged.ledger);
+      if (applied.status === "paused") {
+        error.set(applied.reason);
+        ledger.set(applied.ledger);
         return;
       }
-      ledger.set(staged.ledger);
-      if (staged.status === "unchanged") {
-        if (staged.ledger.pendingTransfer?.resolution === "ready") {
-          acceptOutcome(await syncNow(context, staged.ledger));
+      ledger.set(applied.ledger);
+      if (applied.status === "unchanged") {
+        if (applied.ledger.pendingTransfer?.resolution === "ready") {
+          acceptOutcome(await syncNow(context, applied.ledger));
           return;
         }
-        notice.set("unchanged");
+        toast.info(t("settings.sync.notice.unchanged"));
         return;
       }
+      await reloadPortableConfigurationStores();
+      if (applied.resolution === "ready") {
+        chosenSide.set("");
+        acceptReview.set(false);
+        acceptOutcome(await syncNow(context, applied.ledger));
+        return;
+      }
+      chosenSide.set("");
       result.set(null);
       acceptReview.set(false);
-      notice.set("pending_activation");
+      for (const owner of configurationAccessState().reviewRequired) {
+        acknowledgeConfigurationReview(owner);
+      }
+      resumeAutomaticSync();
+      if (autoSync()) void startAutomaticSync();
+      toast.success(t("settings.sync.notice.appliedRemote"));
     } catch (caught) {
       error.set(errorCode(caught));
     } finally {
@@ -1156,10 +1171,8 @@ export function SyncSection(props: { compact: boolean }) {
   };
 
   const noticeText = () => {
-    if (notice() === "applied_remote") return t("settings.sync.notice.appliedRemote");
     if (notice() === "pending_activation") return t("settings.sync.notice.pendingActivation");
     if (notice() === "pending_cancelled") return t("settings.sync.notice.pendingCancelled");
-    if (notice() === "unchanged") return t("settings.sync.notice.unchanged");
     return "";
   };
 

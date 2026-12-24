@@ -1,12 +1,12 @@
-import { effect, signal, Storage, Text, View } from "nsh";
+import { signal, Storage, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { HistoryMergePreview, HistoryMergeResult, HistorySnapshot } from "langnext-native";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
 import { AppDialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
-import { InlineNotice } from "../../components/ui/inline-notice";
 import { Switch } from "../../components/ui/switch";
+import { toast } from "../../components/ui/toast";
 import { getIntegrationRegistry } from "../../framework/integrations";
 import { collectCredentials, type PortableCredential } from "../configuration/credentials";
 import {
@@ -17,17 +17,13 @@ import {
   type PickedConfigurationFile,
 } from "../configuration/files";
 import type { ConfigurationPayload } from "../configuration/payload";
-import { previewReplacement, type ReplacementPreview } from "../configuration/replacement";
+import { reloadPortableConfigurationStores } from "../configuration/reload";
 import {
-  previewUndoConfigurationReplacement,
-  stageConfigurationReplacement,
-  stageUndoConfigurationReplacement,
-  type UndoConfigurationPreview,
-} from "../configuration/replacement-application";
-import {
-  cancelPreparedConfigurationJournal,
-  readConfigurationJournalPayload,
-} from "../configuration/recovery";
+  previewReplacement,
+  type CredentialChangeCounts,
+  type ReplacementPreview,
+} from "../configuration/replacement";
+import { applyConfigurationReplacementNow } from "../configuration/replacement-application";
 import { readConfiguration, type ConfigurationV1 } from "../configuration/snapshot";
 import { mergeQuickHistory, previewHistoryMerge } from "../quick-translate/history-transfer";
 import { createLogger } from "../../services/log";
@@ -51,7 +47,6 @@ interface PendingImport {
   localCredentials: readonly PortableCredential[];
   incomingCredentials?: readonly PortableCredential[];
   history: { actions: HistorySnapshot[]; preview: HistoryMergePreview } | null;
-  historyMissing: boolean;
 }
 
 type BackupDialog = "export" | "import" | null;
@@ -87,64 +82,61 @@ function totalChanges(preview: ReplacementPreview): number {
   return total;
 }
 
+function credentialSummaryParts(changes: CredentialChangeCounts): string[] {
+  const parts: string[] = [];
+  if (changes.additions > 0) {
+    parts.push(t("settings.backup.credentialAdded", { count: changes.additions }));
+  }
+  if (changes.replacements > 0) {
+    parts.push(t("settings.backup.credentialReplaced", { count: changes.replacements }));
+  }
+  if (changes.removals > 0) {
+    parts.push(t("settings.backup.credentialRemoved", { count: changes.removals }));
+  }
+  if (changes.missing > 0) {
+    parts.push(t("settings.backup.credentialMissing", { count: changes.missing }));
+  }
+  return parts;
+}
+
+function historySummaryParts(counts: {
+  added: number;
+  identical: number;
+  conflicts: number;
+  displaced: number;
+}): string[] {
+  const parts: string[] = [];
+  if (counts.added > 0) {
+    parts.push(t("settings.backup.historyAdded", { count: counts.added }));
+  }
+  if (counts.identical > 0) {
+    parts.push(t("settings.backup.historyIdentical", { count: counts.identical }));
+  }
+  if (counts.conflicts > 0) {
+    parts.push(t("settings.backup.historyConflicts", { count: counts.conflicts }));
+  }
+  if (counts.displaced > 0) {
+    parts.push(t("settings.backup.historyDisplaced", { count: counts.displaced }));
+  }
+  return parts;
+}
+
 /** Backup data and cloud sync, grouped under one settings destination. */
 export function BackupSection(props: { compact: boolean }) {
   const dialog = signal<BackupDialog>(null);
   const busy = signal(false);
   const error = signal("");
-  const notice = signal("");
-  const actionError = signal("");
   const pending = signal<PendingImport | null>(null);
   const pickedFile = signal<PickedConfigurationFile | null>(null);
   const includeCredentials = () => backupIncludesCredentials();
   const includeHistory = () => backupIncludesHistory();
-  const credentialConsent = signal(false);
   const acceptConflicts = signal(false);
   const acceptDisplacement = signal(false);
-  const pendingJournal = signal<{ transactionId: string; origin: "file" | "undo" } | null>(null);
-  const undoPreview = signal<UndoConfigurationPreview | null>(null);
-  const undoAvailable = signal(false);
-  const lastHistoryResult = signal<HistoryMergeResult | null>(null);
-  let alive = true;
-
-  const refreshRecoveryState = async () => {
-    let loaded = null;
-    try {
-      loaded = await readConfigurationJournalPayload();
-    } catch {
-      loaded = null;
-    }
-    if (!alive) return;
-    if (loaded !== null && loaded.record.state === "prepared" && loaded.payload.origin !== "sync") {
-      pendingJournal.set({
-        transactionId: loaded.record.transactionId,
-        origin: loaded.payload.origin,
-      });
-      undoAvailable.set(false);
-      return;
-    }
-    pendingJournal.set(null);
-    try {
-      const result = await previewUndoConfigurationReplacement(reader, registry());
-      if (alive) undoAvailable.set(result.status === "available");
-    } catch {
-      if (alive) undoAvailable.set(false);
-    }
-  };
-
-  effect(() => {
-    alive = true;
-    void refreshRecoveryState();
-    return () => {
-      alive = false;
-    };
-  });
 
   const resetDialog = () => {
     dialog.set(null);
     pending.set(null);
     pickedFile.set(null);
-    credentialConsent.set(false);
     acceptConflicts.set(false);
     acceptDisplacement.set(false);
     error.set("");
@@ -155,16 +147,7 @@ export function BackupSection(props: { compact: boolean }) {
 
   const openExport = () => {
     resetDialog();
-    notice.set("");
-    actionError.set("");
     dialog.set("export");
-  };
-
-  const openImport = () => {
-    resetDialog();
-    notice.set("");
-    actionError.set("");
-    dialog.set("import");
   };
 
   const doExport = async () => {
@@ -180,7 +163,7 @@ export function BackupSection(props: { compact: boolean }) {
         suggestedName: "langnext-backup",
       });
       resetDialog();
-      notice.set("exported");
+      toast.success(t("settings.backup.notice.exported"));
     } catch (caught) {
       fail("export", caught);
     } finally {
@@ -188,100 +171,146 @@ export function BackupSection(props: { compact: boolean }) {
     }
   };
 
-  const prepareImport = async (sourceOverride?: PickedConfigurationFile) => {
-    if (busy()) return;
-    const source = sourceOverride ?? pickedFile();
-    if (source === null) return;
-    busy.set(true);
-    error.set("");
-    try {
-      const inspected = await inspectPickedConfigurationFile({
-        source,
-        registry: registry(),
-      });
-      const current = await readConfiguration(reader, registry());
-      if (!current.ok) {
-        error.set(current.issue.code);
-        return;
-      }
-      const localCredentials = await collectCredentials(current.value, {
-        include: true,
-        registry: registry(),
-      });
-      if (!localCredentials.ok) {
-        error.set(localCredentials.issue.code);
-        return;
-      }
-      const withCredentials = includeCredentials();
-      const withHistory = includeHistory();
-      const incomingCredentials = withCredentials ? inspected.payload.credentials : undefined;
-      const preview = previewReplacement({
-        current: current.value,
-        next: inspected.payload.configuration,
-        ...(incomingCredentials === undefined ? {} : { credentials: incomingCredentials }),
-        localCredentials: localCredentials.value,
-        registry: registry(),
-      });
-      const incomingHistory = withHistory ? inspected.payload.history : undefined;
-      let history: { actions: HistorySnapshot[]; preview: HistoryMergePreview } | null = null;
-      if (incomingHistory !== undefined && incomingHistory.length > 0) {
-        history = {
-          actions: incomingHistory,
-          preview: await previewHistoryMerge(incomingHistory),
-        };
-      }
-      credentialConsent.set(false);
-      acceptConflicts.set(false);
-      acceptDisplacement.set(false);
-      pending.set({
+  const loadImportPreview = async (
+    source: PickedConfigurationFile,
+  ): Promise<{ ok: true; value: PendingImport } | { ok: false; code: string }> => {
+    const inspected = await inspectPickedConfigurationFile({
+      source,
+      registry: registry(),
+    });
+    const current = await readConfiguration(reader, registry());
+    if (!current.ok) {
+      return { ok: false, code: current.issue.code };
+    }
+    const localCredentials = await collectCredentials(current.value, {
+      include: true,
+      registry: registry(),
+    });
+    if (!localCredentials.ok) {
+      return { ok: false, code: localCredentials.issue.code };
+    }
+    const withCredentials = includeCredentials();
+    const withHistory = includeHistory();
+    const incomingCredentials = withCredentials ? inspected.payload.credentials : undefined;
+    const preview = previewReplacement({
+      current: current.value,
+      next: inspected.payload.configuration,
+      ...(incomingCredentials === undefined ? {} : { credentials: incomingCredentials }),
+      localCredentials: localCredentials.value,
+      registry: registry(),
+    });
+    const incomingHistory = withHistory ? inspected.payload.history : undefined;
+    let history: { actions: HistorySnapshot[]; preview: HistoryMergePreview } | null = null;
+    if (incomingHistory !== undefined && incomingHistory.length > 0) {
+      history = {
+        actions: incomingHistory,
+        preview: await previewHistoryMerge(incomingHistory),
+      };
+    }
+    return {
+      ok: true,
+      value: {
         payload: inspected.payload,
         baseline: current.value,
         preview,
         localCredentials: localCredentials.value,
         ...(incomingCredentials === undefined ? {} : { incomingCredentials }),
         history,
-        historyMissing: withHistory && history === null,
-      });
+      },
+    };
+  };
+
+  const errorText = (code: string) => {
+    if (code === "") return "";
+    if (code === "malformed") return t("settings.backup.error.malformed");
+    if (code === "unsupported") return t("settings.backup.error.unsupported");
+    if (code === "unsupported_kind") return t("settings.backup.error.unsupportedKind");
+    if (code === "stale_preview") return t("settings.backup.error.stalePreview");
+    if (code === "conflict_consent_required") return t("settings.backup.error.conflictConsent");
+    if (code === "displacement_consent_required") {
+      return t("settings.backup.error.displacementConsent");
+    }
+    if (code === "history_failed_after_config") return t("settings.backup.notice.historyFailed");
+    return t("settings.backup.error.failed");
+  };
+
+  const historyResultText = (result: HistoryMergeResult) => {
+    const parts = historySummaryParts({
+      added: result.addedCount,
+      identical: result.identicalCount,
+      conflicts: result.conflictCount,
+      displaced: result.displacedCount,
+    });
+    return t("settings.backup.historyMerged", {
+      detail: parts.join(t("settings.backup.listSeparator")),
+    });
+  };
+
+  const startImport = async () => {
+    if (busy()) return;
+    resetDialog();
+    busy.set(true);
+    try {
+      const source = await pickConfigurationFile();
+      if (source === null) return;
+      const loaded = await loadImportPreview(source);
+      if (!loaded.ok) {
+        toast.error(errorText(loaded.code));
+        return;
+      }
+      pickedFile.set(source);
+      pending.set(loaded.value);
+      acceptConflicts.set(false);
+      acceptDisplacement.set(false);
+      dialog.set("import");
     } catch (caught) {
-      fail("prepare_import", caught);
+      const code = logBackupFailure("start_import", caught);
+      if (code !== "cancelled") toast.error(errorText(code));
     } finally {
       busy.set(false);
     }
   };
 
-  const chooseFile = async () => {
+  const changeFile = async () => {
     if (busy()) return;
     error.set("");
-    actionError.set("");
     busy.set(true);
-    let source: PickedConfigurationFile | null = null;
     try {
-      source = await pickConfigurationFile();
+      const source = await pickConfigurationFile();
+      if (source === null) return;
+      const loaded = await loadImportPreview(source);
+      if (!loaded.ok) {
+        error.set(loaded.code);
+        return;
+      }
+      pickedFile.set(source);
+      pending.set(loaded.value);
+      acceptConflicts.set(false);
+      acceptDisplacement.set(false);
     } catch (caught) {
-      const code = logBackupFailure("pick", caught);
+      const code = logBackupFailure("change_import_file", caught);
       if (code !== "cancelled") error.set(code);
     } finally {
       busy.set(false);
     }
-    if (source === null) return;
-    pickedFile.set(source);
-    pending.set(null);
-    credentialConsent.set(false);
-    acceptConflicts.set(false);
-    acceptDisplacement.set(false);
-    notice.set("");
-    await prepareImport(source);
   };
 
   const hasCredentialChanges = (current: PendingImport | null = pending()) => {
     if (current === null) return false;
-    const changes = current.preview.credentialChanges;
-    return changes.additions + changes.replacements + changes.removals + changes.missing > 0;
+    return credentialSummaryParts(current.preview.credentialChanges).length > 0;
+  };
+
+  const showCredentialSummary = () => {
+    const current = pending();
+    if (current === null) return false;
+    return (
+      (includeCredentials() && current.payload.credentials !== undefined) ||
+      hasCredentialChanges(current)
+    );
   };
 
   const historyPreview = () => pending()?.history?.preview ?? null;
 
-  const needsCredentialConsent = () => hasCredentialChanges() && !credentialConsent();
   const needsHistoryConsent = () => {
     const preview = historyPreview();
     if (preview === null) return false;
@@ -289,21 +318,17 @@ export function BackupSection(props: { compact: boolean }) {
     if (preview.displaced.length > 0 && !acceptDisplacement()) return true;
     return false;
   };
-  const canConfirmImport = () =>
-    pending() !== null && !busy() && !needsCredentialConsent() && !needsHistoryConsent();
+
+  const canConfirmImport = () => pending() !== null && !busy() && !needsHistoryConsent();
 
   const confirmImport = async () => {
     const current = pending();
-    if (current === null || busy()) return;
-    if (needsCredentialConsent() || needsHistoryConsent()) return;
+    if (current === null || busy() || needsHistoryConsent()) return;
     busy.set(true);
     error.set("");
-    actionError.set("");
-    notice.set("");
-    lastHistoryResult.set(null);
-    let configStaged = false;
+    let configApplied = false;
     try {
-      const staged = await stageConfigurationReplacement({
+      const applied = await applyConfigurationReplacementNow({
         previous: current.baseline,
         next: current.payload.configuration,
         reader,
@@ -314,11 +339,9 @@ export function BackupSection(props: { compact: boolean }) {
         localCredentials: current.localCredentials,
         approvalDigest: current.preview.digest,
       });
-      if (staged.status === "staged") {
-        configStaged = true;
-        pendingJournal.set({ transactionId: staged.transactionId, origin: "file" });
-        undoAvailable.set(false);
-        undoPreview.set(null);
+      if (applied.status === "applied") {
+        configApplied = true;
+        await reloadPortableConfigurationStores();
       }
       let mergedHistory: HistoryMergeResult | null = null;
       if (current.history !== null) {
@@ -330,13 +353,20 @@ export function BackupSection(props: { compact: boolean }) {
           });
         } catch {
           resetDialog();
-          actionError.set("history_failed_after_config");
+          toast.error(errorText("history_failed_after_config"));
           return;
         }
       }
-      lastHistoryResult.set(mergedHistory);
       resetDialog();
-      if (!configStaged && mergedHistory === null) notice.set("unchanged");
+      if (configApplied && mergedHistory !== null) {
+        toast.success(t("settings.backup.notice.imported"), historyResultText(mergedHistory));
+      } else if (configApplied) {
+        toast.success(t("settings.backup.notice.imported"));
+      } else if (mergedHistory !== null) {
+        toast.success(historyResultText(mergedHistory));
+      } else {
+        toast.info(t("settings.backup.notice.unchanged"));
+      }
     } catch (caught) {
       fail("confirm_import", caught);
     } finally {
@@ -344,112 +374,24 @@ export function BackupSection(props: { compact: boolean }) {
     }
   };
 
-  const cancelPending = async () => {
-    const current = pendingJournal();
-    if (current === null || busy()) return;
-    busy.set(true);
-    notice.set("");
-    actionError.set("");
-    try {
-      const cancelled = await cancelPreparedConfigurationJournal(current.transactionId);
-      pendingJournal.set(null);
-      notice.set(cancelled ? "cancelled_pending" : "pending_unavailable");
-      await refreshRecoveryState();
-    } catch (caught) {
-      actionError.set(logBackupFailure("cancel_pending", caught));
-    } finally {
-      busy.set(false);
-    }
+  const historySummaryLabel = (preview: HistoryMergePreview) => {
+    const parts = historySummaryParts({
+      added: preview.addedIds.length,
+      identical: preview.identicalIds.length,
+      conflicts: preview.conflictIds.length,
+      displaced: preview.displaced.length,
+    });
+    if (parts.length === 0) return t("settings.backup.summaryHistory");
+    return t("settings.backup.summaryHistoryChanges", {
+      detail: parts.join(t("settings.backup.listSeparator")),
+    });
   };
 
-  const undo = async () => {
-    if (busy()) return;
-    busy.set(true);
-    notice.set("");
-    actionError.set("");
-    undoPreview.set(null);
-    try {
-      const result = await previewUndoConfigurationReplacement(reader, registry());
-      if (result.status === "available") {
-        undoPreview.set(result.preview);
-      } else if (result.status === "stale") {
-        actionError.set("stale_preview");
-      } else if (result.status === "blocked") {
-        if (result.code === "no_committed_transaction") notice.set("undo_unavailable");
-        else actionError.set(result.code);
-      } else {
-        notice.set("undo_unavailable");
-      }
-    } catch (caught) {
-      actionError.set(logBackupFailure("preview_undo", caught));
-    } finally {
-      busy.set(false);
-    }
-  };
-
-  const confirmUndo = async () => {
-    const current = undoPreview();
-    if (current === null || busy()) return;
-    busy.set(true);
-    actionError.set("");
-    try {
-      const staged = await stageUndoConfigurationReplacement({
-        reader,
-        registry: registry(),
-        approvalDigest: current.digest,
-      });
-      undoPreview.set(null);
-      undoAvailable.set(false);
-      notice.set("undone");
-      pendingJournal.set({ transactionId: staged.transactionId, origin: "undo" });
-    } catch (caught) {
-      actionError.set(logBackupFailure("confirm_undo", caught));
-      undoPreview.set(null);
-    } finally {
-      busy.set(false);
-    }
-  };
-
-  const noticeText = () => {
-    switch (notice()) {
-      case "exported":
-        return t("settings.backup.notice.exported");
-      case "unchanged":
-        return t("settings.backup.notice.unchanged");
-      case "cancelled_pending":
-        return t("settings.backup.notice.cancelledPending");
-      case "pending_unavailable":
-        return t("settings.backup.notice.pendingUnavailable");
-      case "undone":
-        return t("settings.backup.notice.undone");
-      case "undo_unavailable":
-        return t("settings.backup.notice.undoUnavailable");
-      default:
-        return "";
-    }
-  };
-
-  const errorText = (code: string) => {
-    if (code === "") return "";
-    if (code === "malformed") return t("settings.backup.error.malformed");
-    if (code === "unsupported") return t("settings.backup.error.unsupported");
-    if (code === "unsupported_kind") return t("settings.backup.error.unsupportedKind");
-    if (code === "stale_preview") return t("settings.backup.error.stalePreview");
-    if (code === "conflict_consent_required") return t("settings.backup.error.conflictConsent");
-    if (code === "displacement_consent_required")
-      return t("settings.backup.error.displacementConsent");
-    if (code === "history_failed_after_config") return t("settings.backup.notice.historyFailed");
-    return t("settings.backup.error.failed");
-  };
-
-  const historyResultText = () => {
-    const result = lastHistoryResult();
-    if (result === null) return "";
-    return t("settings.backup.historyMerged", {
-      added: result.addedCount,
-      identical: result.identicalCount,
-      conflicts: result.conflictCount,
-      displaced: result.displacedCount,
+  const credentialSummaryText = (current: PendingImport) => {
+    const parts = credentialSummaryParts(current.preview.credentialChanges);
+    if (parts.length === 0) return t("settings.backup.summaryCredentialsUnchanged");
+    return t("settings.backup.summaryCredentialsChanges", {
+      detail: parts.join(t("settings.backup.listSeparator")),
     });
   };
 
@@ -511,113 +453,9 @@ export function BackupSection(props: { compact: boolean }) {
               variant="outline"
               label={t("settings.backup.importConfiguration")}
               disabled={busy()}
-              onPress={openImport}
+              onPress={() => void startImport()}
             />
           </View>
-
-          <If when={noticeText().length > 0}>
-            <InlineNotice
-              testID="settings-backup-notice"
-              tone="neutral"
-              message={noticeText()}
-              onDismiss={() => notice.set("")}
-            />
-          </If>
-          <If when={errorText(actionError()).length > 0}>
-            <Text testID="settings-backup-error" role="alert" class="text-sm text-destructive-ink">
-              {errorText(actionError())}
-            </Text>
-          </If>
-
-          <If when={pendingJournal() !== null || lastHistoryResult() !== null}>
-            <View
-              testID="settings-backup-result"
-              class="flex-row items-start gap-2.5 rounded-xl border border-border bg-surface-subtle p-3"
-            >
-              <Icon name="info" tone="muted-foreground" class="mt-0.5 size-4 shrink-0" />
-              <View class="min-w-0 flex-1 gap-1">
-                <If when={pendingJournal() !== null}>
-                  <Text testID="settings-backup-pending" class="text-sm text-card-foreground">
-                    {t("settings.backup.pendingLocal")}
-                  </Text>
-                </If>
-                <If when={lastHistoryResult() !== null}>
-                  <Text
-                    testID="settings-backup-history-result"
-                    class="text-xs text-muted-foreground"
-                  >
-                    {historyResultText()}
-                  </Text>
-                </If>
-              </View>
-              <If
-                when={pendingJournal() !== null}
-                else={
-                  <Button
-                    testID="settings-backup-history-dismiss"
-                    variant="ghost"
-                    size="icon-xs"
-                    tooltip={t("common.dismiss")}
-                    accessibilityLabel={t("common.dismiss")}
-                    onPress={() => lastHistoryResult.set(null)}
-                  >
-                    <Icon name="mdi:close" tone="muted-foreground" class="size-3.5" />
-                  </Button>
-                }
-              >
-                <Button
-                  testID="settings-backup-cancel-pending"
-                  variant="ghost"
-                  size="sm"
-                  label={t("settings.backup.cancelPending")}
-                  disabled={busy()}
-                  onPress={() => void cancelPending()}
-                />
-              </If>
-            </View>
-          </If>
-
-          <If when={undoAvailable() && pendingJournal() === null}>
-            <View
-              testID="settings-backup-undo-row"
-              class="flex-row items-center justify-between gap-3 rounded-xl border border-border bg-surface-subtle px-4 py-3"
-            >
-              <Text class="min-w-0 flex-1 text-sm text-card-foreground">
-                {t("settings.backup.undoAvailable")}
-              </Text>
-              <Button
-                testID="settings-backup-undo"
-                variant="outline"
-                size="sm"
-                label={t("settings.backup.undo")}
-                disabled={busy()}
-                onPress={() => void undo()}
-              />
-            </View>
-          </If>
-          <If when={undoPreview() !== null}>
-            <View class="gap-2">
-              <Text testID="settings-backup-undo-preview" class="text-sm text-foreground">
-                {t("settings.backup.undoPreview", { count: undoPreview()!.changes })}
-              </Text>
-              <View class="flex-row flex-wrap justify-end gap-2">
-                <Button
-                  testID="settings-backup-undo-confirm"
-                  variant="primary"
-                  label={t("settings.backup.confirmUndo")}
-                  disabled={busy()}
-                  onPress={() => void confirmUndo()}
-                />
-                <Button
-                  testID="settings-backup-undo-cancel"
-                  variant="ghost"
-                  label={t("settings.backup.cancel")}
-                  disabled={busy()}
-                  onPress={() => undoPreview.set(null)}
-                />
-              </View>
-            </View>
-          </If>
         </Card>
 
         <SyncSection compact={props.compact} />
@@ -735,25 +573,6 @@ export function BackupSection(props: { compact: boolean }) {
         }
       >
         <View class="gap-4">
-          <If when={selectedFile() === null}>
-            <View class="items-center gap-2.5 rounded-xl border border-input bg-surface-subtle p-5">
-              <View class="size-10 items-center justify-center rounded-xl bg-secondary">
-                <Icon name="mdi:file-upload-outline" tone="muted-foreground" class="size-5" />
-              </View>
-              <Text class="text-sm font-medium text-foreground">
-                {t("settings.backup.chooseFile")}
-              </Text>
-              <Text class="text-xs text-muted-foreground">{t("settings.backup.fileHint")}</Text>
-              <Button
-                testID="settings-backup-import-choose"
-                variant="outline"
-                label={t("settings.backup.chooseFile")}
-                disabled={busy()}
-                onPress={() => void chooseFile()}
-              />
-            </View>
-          </If>
-
           <If when={selectedFile() !== null}>
             <View
               testID="settings-backup-import-file"
@@ -762,142 +581,102 @@ export function BackupSection(props: { compact: boolean }) {
               <View class="size-8 shrink-0 items-center justify-center rounded-lg bg-secondary">
                 <Icon name="mdi:file-document-outline" tone="muted-foreground" class="size-4" />
               </View>
-              <View class="min-w-0 flex-1 gap-0.5">
-                <Text class="truncate text-sm font-medium text-foreground">
-                  {selectedFile()!.name}
-                </Text>
-                <Text class="text-xs text-muted-foreground">
-                  {t("settings.backup.plainBackup")}
-                </Text>
-              </View>
+              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                {selectedFile()!.name}
+              </Text>
               <Button
                 testID="settings-backup-import-change"
                 variant="ghost"
                 size="sm"
                 label={t("settings.backup.changeFile")}
                 disabled={busy()}
-                onPress={() => void chooseFile()}
+                onPress={() => void changeFile()}
               />
             </View>
           </If>
 
-          <If when={selectedFile() !== null && pendingImport() === null}>
-            <View class="gap-4">
-              <View class="flex-row gap-2">
-                <Button
-                  testID="settings-backup-import-preview"
-                  variant="outline"
-                  label={t("settings.backup.previewFile")}
-                  disabled={busy()}
-                  onPress={() => void prepareImport()}
-                />
-              </View>
-            </View>
-          </If>
-
           <If when={pendingImport() !== null}>
-            <View testID="settings-backup-import-preview" class="gap-4">
+            <View testID="settings-backup-import-preview" class="gap-3">
               <View class="gap-2.5 rounded-xl border border-border bg-surface-subtle p-4">
                 <Text class="text-xs font-medium text-muted-foreground">
                   {t("settings.backup.importSummaryTitle")}
                 </Text>
                 <View class="gap-2">
                   <View class="flex-row items-center gap-2">
-                    <Icon name="check-circle" tone="success" class="size-4" />
-                    <Text class="text-sm text-card-foreground">
-                      {t("settings.backup.summaryConfig")}
+                    <Icon name="check-circle" tone="success" class="size-4 shrink-0" />
+                    <Text
+                      testID="settings-backup-import-preview-counts"
+                      class="min-w-0 flex-1 text-sm text-card-foreground"
+                    >
+                      {previewTotal() > 0
+                        ? t("settings.backup.summaryConfigChanges", { count: previewTotal() })
+                        : t("settings.backup.summaryConfigUnchanged")}
                     </Text>
                   </View>
-                  <If
-                    when={
-                      includeCredentials() && pendingImport()!.payload.credentials !== undefined
-                    }
-                  >
+                  <If when={showCredentialSummary()}>
                     <View class="flex-row items-center gap-2">
-                      <Icon name="check-circle" tone="success" class="size-4" />
-                      <Text class="text-sm text-card-foreground">
-                        {t("settings.backup.summaryCredentials")}
+                      <Icon name="check-circle" tone="success" class="size-4 shrink-0" />
+                      <Text
+                        testID={
+                          hasCredentialChanges()
+                            ? "settings-backup-import-credential-counts"
+                            : undefined
+                        }
+                        class="min-w-0 flex-1 text-sm text-card-foreground"
+                      >
+                        {credentialSummaryText(pendingImport()!)}
                       </Text>
                     </View>
                   </If>
                   <If when={pendingImport()!.history !== null}>
                     <View class="flex-row items-center gap-2">
-                      <Icon name="check-circle" tone="success" class="size-4" />
-                      <Text class="text-sm text-card-foreground">
-                        {t("settings.backup.summaryHistory")}
+                      <Icon name="check-circle" tone="success" class="size-4 shrink-0" />
+                      <Text
+                        testID="settings-backup-import-history-counts"
+                        class="min-w-0 flex-1 text-sm text-card-foreground"
+                      >
+                        {historySummaryLabel(history()!)}
                       </Text>
                     </View>
                   </If>
                 </View>
               </View>
 
-              <Text testID="settings-backup-import-preview-counts" class="text-sm text-foreground">
-                {t("settings.backup.previewChanges", { count: previewTotal() })}
-              </Text>
-              <If when={pendingImport()!.preview.pendingCredentials > 0}>
-                <Text class="text-xs text-muted-foreground">
-                  {t("settings.backup.pendingCredentials", {
-                    count: pendingImport()!.preview.pendingCredentials,
-                  })}
-                </Text>
-              </If>
-
-              <If when={hasCredentialChanges()}>
-                <View class="gap-2 rounded-xl border border-warning/40 bg-warning/15 p-3">
-                  <View class="flex-row items-start gap-2">
-                    <Icon name="mdi:key-outline" tone="warning" class="mt-0.5 size-4 shrink-0" />
-                    <Text
-                      testID="settings-backup-import-credential-counts"
-                      class="min-w-0 flex-1 text-xs text-foreground"
-                    >
-                      {t("settings.backup.credentialChanges", {
-                        additions: pendingImport()!.preview.credentialChanges.additions,
-                        replacements: pendingImport()!.preview.credentialChanges.replacements,
-                        removals: pendingImport()!.preview.credentialChanges.removals,
-                        missing: pendingImport()!.preview.credentialChanges.missing,
-                      })}
-                    </Text>
-                  </View>
-                  <If when={pendingImport()!.preview.credentialChanges.destinations.length > 0}>
-                    <Text
-                      testID="settings-backup-import-credential-destinations"
-                      class="text-xs text-muted-foreground"
-                    >
-                      {t("settings.backup.credentialDestinations", {
-                        destinations:
-                          pendingImport()!.preview.credentialChanges.destinations.join(", "),
-                      })}
-                    </Text>
-                  </If>
-                  <Switch
-                    testID="settings-backup-import-credential-consent"
-                    label={t("settings.backup.credentialConsent")}
-                    checked={credentialConsent()}
-                    onChange={(checked: boolean) => credentialConsent.set(checked)}
-                  />
+              <If
+                when={
+                  hasCredentialChanges() &&
+                  pendingImport()!.preview.credentialChanges.destinations.length > 0
+                }
+              >
+                <View class="flex-row items-start gap-2 rounded-xl border border-warning/40 bg-warning/15 p-3">
+                  <Icon name="mdi:key-outline" tone="warning" class="mt-0.5 size-4 shrink-0" />
+                  <Text
+                    testID="settings-backup-import-credential-destinations"
+                    class="min-w-0 flex-1 text-xs text-foreground"
+                  >
+                    {t("settings.backup.credentialDestinations", {
+                      destinations: pendingImport()!.preview.credentialChanges.destinations.join(
+                        t("settings.backup.listSeparator"),
+                      ),
+                    })}
+                  </Text>
                 </View>
               </If>
 
-              <If when={pendingImport()!.history !== null}>
+              <If
+                when={
+                  history() !== null &&
+                  (history()!.conflictIds.length > 0 || history()!.displaced.length > 0)
+                }
+              >
                 <View class="gap-2 rounded-xl border border-border bg-surface-subtle p-3">
-                  <Text
-                    testID="settings-backup-import-history-counts"
-                    class="text-sm text-card-foreground"
-                  >
-                    {t("settings.backup.historyPreviewCounts", {
-                      added: history()!.addedIds.length,
-                      identical: history()!.identicalIds.length,
-                      conflicts: history()!.conflictIds.length,
-                      displaced: history()!.displaced.length,
-                    })}
-                  </Text>
                   <If when={history()!.conflictIds.length > 0}>
                     <Text
                       testID="settings-backup-import-history-conflicts"
                       class="text-xs text-muted-foreground"
                     >
                       {t("settings.backup.conflictList", {
-                        ids: history()!.conflictIds.join(", "),
+                        ids: history()!.conflictIds.join(t("settings.backup.listSeparator")),
                       })}
                     </Text>
                     <Switch
@@ -915,7 +694,7 @@ export function BackupSection(props: { compact: boolean }) {
                       {t("settings.backup.displacedList", {
                         items: history()!
                           .displaced.map((item) => item.preview)
-                          .join(", "),
+                          .join(t("settings.backup.listSeparator")),
                       })}
                     </Text>
                     <Switch
@@ -925,22 +704,8 @@ export function BackupSection(props: { compact: boolean }) {
                       onChange={(checked: boolean) => acceptDisplacement.set(checked)}
                     />
                   </If>
-                  <Text class="text-xs text-muted-foreground">
-                    {t("settings.backup.historyMergeNote")}
-                  </Text>
                 </View>
               </If>
-
-              <If when={pendingImport()!.historyMissing}>
-                <Text
-                  testID="settings-backup-import-history-missing"
-                  class="text-xs text-muted-foreground"
-                >
-                  {t("settings.backup.historyMissing")}
-                </Text>
-              </If>
-
-              <Text class="text-xs text-muted-foreground">{t("settings.backup.confirmNote")}</Text>
             </View>
           </If>
 

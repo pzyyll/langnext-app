@@ -1873,3 +1873,117 @@ test("settings sync section: transient ledger store error offers retry without r
     await clearSyncLedger(account);
   }
 });
+
+test("settings sync section: choosing a remote cloud copy applies immediately without restart", async () => {
+  const account = `sync-ui-immediate-${crypto.randomUUID()}`;
+  const writerLocal = crypto.randomUUID();
+  const writerRemote = crypto.randomUUID();
+  const registry = getIntegrationRegistry();
+  const defaults = await readConfiguration({ getItem: async () => null }, registry);
+  expect(defaults.ok).toBe(true);
+  if (!defaults.ok) return;
+
+  const baseConfig = JSON.parse(JSON.stringify(defaults.value)) as typeof defaults.value;
+  baseConfig.general.language = "en";
+  const baseHead: SyncHead = {
+    version: 1,
+    writer: writerLocal,
+    clock: { [writerLocal]: 1 },
+    includeCredentials: false,
+    payload: { configuration: baseConfig },
+  };
+  const remoteConfig = JSON.parse(JSON.stringify(baseConfig)) as typeof baseConfig;
+  remoteConfig.general.language = "zh-CN";
+  const remoteHead: SyncHead = {
+    version: 1,
+    writer: writerRemote,
+    clock: { [writerLocal]: 1, [writerRemote]: 1 },
+    includeCredentials: false,
+    payload: { configuration: remoteConfig },
+  };
+  const baseBytes = encodeSyncHead(baseHead);
+  const remoteBytes = encodeSyncHead(remoteHead);
+  const baseSummary = summarizeSyncHead("base-head", baseHead);
+  const files = new Map<string, { version: string; bytes: string }>([
+    ["base-head", { version: "1", bytes: baseBytes }],
+    ["remote-head", { version: "1", bytes: remoteBytes }],
+  ]);
+
+  await clearSyncLedger(account);
+  await saveSyncLedger(account, {
+    ...emptySyncLedger(account),
+    writer: writerLocal,
+    ownedFileId: "base-head",
+    includeCredentials: false,
+    acceptedClock: { [writerLocal]: 1 },
+    acceptedDigest: baseSummary.payloadDigest,
+    knownHeads: [{ ...baseSummary, version: "1" }],
+  });
+  try {
+    const app = await open(APP_ENTRY, {
+      ...viewport,
+      storage: { "settings.language": "en", [SYNC_ACCOUNT_STORAGE_KEY]: account },
+      modules: {
+        "langnext-native": {
+          "OAuthCallbackNative.oauthClient": testOAuthClient,
+          "SecureStoreNative.protectedStoreAvailable": () => true,
+          "SecureStoreNative.googleRefreshToken": (acc: string) =>
+            acc === account ? "rt-immediate" : null,
+        },
+      },
+      network: {
+        "POST https://oauth2.googleapis.com/token": {
+          status: 200,
+          body: { access_token: "at-immediate", expires_in: 3600, scope: GOOGLE_DRIVE_SCOPE },
+        },
+        "https://www.googleapis.com/drive/v3/files*": (req) => {
+          for (const [id, file] of files.entries()) {
+            if (req.url.includes(`/drive/v3/files/${id}`) && req.url.includes("alt=media")) {
+              return { status: 200, body: file.bytes };
+            }
+            if (req.url.includes(`/drive/v3/files/${id}`)) {
+              return {
+                status: 200,
+                body: {
+                  id,
+                  version: file.version,
+                  size: file.bytes.length,
+                  appProperties: { langnextProtocol: "config-v1" },
+                },
+              };
+            }
+          }
+          return {
+            status: 200,
+            body: {
+              files: [...files.entries()].map(([id, file]) => ({
+                id,
+                version: file.version,
+                size: file.bytes.length,
+                appProperties: { langnextProtocol: "config-v1" },
+              })),
+            },
+          };
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-sync-now");
+    await app.press("id:settings-sync-now");
+    await app.waitFor("id:settings-sync-use-remote-head");
+    await app.press("id:settings-sync-use-remote-head");
+    await app.waitFor("id:toast-success");
+    expect(app.shows("id:settings-sync-notice")).toBe(false);
+    expect(app.storage()["settings.language"]).toBe("zh-CN");
+    expect(app.texts()).toContain("备份数据");
+    expect(app.texts()).toContain("已应用云端配置。");
+    expect(app.shows("id:settings-sync-pending")).toBe(false);
+    const updated = await loadSyncLedger(account);
+    expect(updated?.pendingTransfer).toBeNull();
+    expect(updated?.acceptedClock).toEqual({ [writerLocal]: 1, [writerRemote]: 1 });
+  } finally {
+    await clearSyncLedger(account);
+  }
+});

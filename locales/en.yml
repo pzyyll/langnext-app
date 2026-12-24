@@ -118,50 +118,43 @@ settings:
     includeHistory: Quick Translate history
     exportConfiguration: Export configuration
     importConfiguration: Import configuration
-    pendingLocal: Configuration changes take effect on the next launch.
-    cancelPending: Cancel pending replacement
-    historyMerged: "Quick Translate history merged: %{added} added, %{identical} identical, %{conflicts} conflicting, %{displaced} displaced."
-    undoAvailable: The last configuration change is active.
-    undo: Undo last configuration change
-    undoPreview: Undo will restore %{count} affected values. Unrelated edits will be kept.
-    confirmUndo: Confirm undo
+    listSeparator: ", "
+    historyMerged: "Quick Translate history merged (%{detail})."
     cancel: Cancel
     exportDialogTitle: Export configuration
     importDialogTitle: Import configuration
     exportSummaryTitle: Includes
     importSummaryTitle: Includes
     summaryConfig: Configuration
+    summaryConfigChanges: "Configuration (%{count} changes)"
+    summaryConfigUnchanged: Configuration (no changes)
     summaryCredentials: API keys and credentials
+    summaryCredentialsChanges: "API keys and credentials (%{detail})"
+    summaryCredentialsUnchanged: API keys and credentials (no changes)
     summaryHistory: Quick Translate history (all)
+    summaryHistoryChanges: "Quick Translate history (%{detail})"
+    credentialAdded: "%{count} added"
+    credentialReplaced: "%{count} replaced"
+    credentialRemoved: "%{count} removed"
+    credentialMissing: "%{count} missing"
+    credentialDestinations: "Updates credentials for: %{destinations}"
+    historyAdded: "%{count} added"
+    historyIdentical: "%{count} identical"
+    historyConflicts: "%{count} conflicting"
+    historyDisplaced: "%{count} displaced"
     exportCredentialsWarning: This backup will include API keys and credentials in plain text. Keep the file safe.
     export: Export configuration
     confirm: Import
-    chooseFile: Choose backup file
     changeFile: Change
-    fileHint: Supports .json
-    plainBackup: JSON backup
-    previewFile: Preview import
-    historyMissing: This backup contains no Quick Translate history.
-    previewChanges: "%{count} effective changes in this configuration"
-    pendingCredentials: "%{count} credentials will be bound after confirmation"
-    credentialChanges: "Credential changes: %{additions} additions, %{replacements} replacements, %{removals} removals, %{missing} missing keys"
-    credentialDestinations: "Credential destinations: %{destinations}"
-    credentialConsent: "I consent to these credential changes"
-    confirmNote: Confirming writes a sealed prepared journal record. Nothing is changed until the next launch.
-    historyPreviewCounts: "Quick Translate history: %{added} added, %{identical} identical, %{conflicts} conflicting, %{displaced} displaced"
-    conflictList: "Same-ID conflicts (kept locally): %{ids}"
-    displacedList: "Oldest local actions that would be removed: %{items}"
-    acceptConflicts: Skip conflicting incoming actions and keep the local actions
-    acceptDisplacement: Remove the listed oldest local actions to make room
-    historyMergeNote: Quick Translate history merges immediately and cannot be undone.
+    conflictList: "Conflicting IDs (kept locally): %{ids}"
+    displacedList: "Oldest local entries removed: %{items}"
+    acceptConflicts: Keep local entries on conflict
+    acceptDisplacement: Remove oldest local entries
     notice:
       exported: Configuration backup exported.
-      unchanged: The incoming configuration is already active.
-      cancelledPending: The pending configuration replacement was cancelled.
-      pendingUnavailable: The pending configuration replacement was already applied or cancelled.
-      undone: The previous configuration will be restored on the next launch.
-      undoUnavailable: There is no committed configuration change to undo.
-      historyFailed: Configuration changes are ready for the next launch, but Quick Translate history could not be imported. Import the backup again to merge history.
+      imported: Configuration imported.
+      unchanged: Configuration already matches current settings.
+      historyFailed: Configuration imported, but Quick Translate history could not be merged. Import again to retry.
     error:
       unsupported: This file is not a JSON configuration backup.
       unsupportedKind: The backup or current configuration includes an unsupported setting or channel.
@@ -228,13 +221,13 @@ settings:
     firstUseExisting: The cloud already has a configuration, and it differs from this computer.
     publishLocalFirst: Replace the cloud copy with this computer
     reviewTitle: The cloud copy differs from this computer
-    reviewNote: The list shows what this computer becomes if you take the cloud copy. The app applies it the next time it starts. The cloud copy stays unchanged.
+    reviewNote: Taking the cloud copy replaces this computer's settings immediately. The cloud copy stays unchanged.
     choiceTitle: The cloud copy differs from this computer
     choiceNote: Choose which copy to keep. The other copy is replaced.
     choiceKeepCloud: Keep the cloud copy
     choiceKeepLocal: Keep this computer
     choiceOverwriteCloud: Replaces the cloud copy
-    choiceCloudApply: This computer changes the next time the app starts. The cloud copy stays as it is.
+    choiceCloudApply: Replaces this computer's configuration immediately. The cloud copy stays unchanged.
     choiceCloudKeys: "Saved keys removed from this computer: %{count}."
     choiceCloudKeysNamed: "Saved keys removed from this computer: %{count} (%{names})."
     choiceKeepAll: Keeps this computer's configuration
@@ -285,7 +278,7 @@ settings:
     pendingBody: The cloud copy is downloaded. Langnext uses it the next time it starts. You can cancel before then.
     cancelPending: Cancel replacement
     notice:
-      appliedRemote: This computer uses the cloud copy the next time it starts.
+      appliedRemote: Cloud configuration applied.
       pendingActivation: The cloud copy is downloaded. It replaces this computer's configuration the next time the app starts.
       pendingCancelled: Cancelled the downloaded configuration.
       unchanged: The cloud copy matches this computer.

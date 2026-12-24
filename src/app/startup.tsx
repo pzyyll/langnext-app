@@ -31,6 +31,7 @@ import { createLogger, logFile } from "../services/log";
 import {
   ConfigurationRecoveryError,
   recoverConfigurationJournal,
+  releaseCommittedConfigurationJournal,
 } from "../features/configuration/recovery";
 import {
   activatePreparedConfigurationReplacement,
@@ -80,6 +81,9 @@ async function startWork(options: StartAppOptions) {
     if (recovery.status === "blocked") {
       throw new ConfigurationRecoveryError(recovery.code);
     }
+    if (recovery.status === "committed" && recovery.origin === "file") {
+      await releaseCommittedConfigurationJournal(recovery.transactionId, "file").catch(() => {});
+    }
     if (recovery.status === "prepared") {
       const activated = await activatePreparedConfigurationReplacement({
         reader: { getItem: (key) => Storage.getItem(key) },
@@ -90,6 +94,9 @@ async function startWork(options: StartAppOptions) {
       }
       if (activated.status === "review_required") {
         throw new ConfigurationRecoveryError("review_required", activated.transactionId);
+      }
+      if (activated.status === "committed" && activated.origin === "file") {
+        await releaseCommittedConfigurationJournal(activated.transactionId, "file").catch(() => {});
       }
     }
     try {

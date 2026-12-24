@@ -1131,7 +1131,7 @@ test("startup recovery: read failure hides cancel, failed cancel stays retryable
   }
 });
 
-test("final validation: tray minimize never applies prepared import, undo works across zh-CN full restart, history stays unchanged, and secrets never reach logs", async () => {
+test("final validation: immediate import applies locale and secret live without restart or undo, preserves history, and never logs secrets", async () => {
   await cleanupRecoveryJournal();
   initializeIntegrations();
   const registry = getIntegrationRegistry();
@@ -1222,55 +1222,30 @@ test("final validation: tray minimize never applies prepared import, undo works 
   };
 
   try {
-    // 1. Open in zh-CN locale, import change, minimize/hide to tray -> must NOT apply prepared change!
+    // 1. Open in zh-CN locale, import change directly (Option A), verify immediate live reload & no undo/journal.
     const app1 = await open("../App.tsx", { ...viewport, storage: baseStorage, modules });
     await app1.press("id:nav-settings");
     await app1.waitFor("id:settings-page");
     await app1.press("id:settings-nav-backup");
     await app1.waitFor("id:settings-backup-import");
     await app1.press("id:settings-backup-import");
-    await app1.press("id:settings-backup-import-choose");
-    await app1.waitFor("id:settings-backup-import-credential-consent");
+    await app1.waitFor("id:settings-backup-import-preview-counts");
+    expect(app1.shows("id:settings-backup-import-credential-consent")).toBe(false);
     expect(app1.texts().join(" ")).not.toContain(secretOld);
     expect(app1.texts().join(" ")).not.toContain(secretNew);
-    await app1.press("id:settings-backup-import-credential-consent");
     await app1.press("id:settings-backup-import-confirm");
-    await app1.waitFor("id:settings-backup-pending");
-
-    const main1 = app1.window("main");
-    await main1.pressClose();
-    await app1.waitUntil(() => main1.state()?.visible === false);
-    expect(app1.quit()).toBe(false);
-    expect((await ConfigurationJournalNative.loadConfigurationJournal())?.state).toBe("prepared");
-    expect(app1.storage()[LANGUAGE_STORAGE_KEY]).toBe("zh-CN");
-    expect(app1.storage()[providerCredentialStorageKey("ch-final")]).toBe(secretOld);
-
-    // 2. Full relaunch activates the import cleanly ("en" + new secret) while preserving history.
-    const app2 = await open("../App.tsx", { ...viewport, storage: app1.storage(), modules });
-    await app2.waitFor("id:document-translation-page");
-    expect(app2.storage()[LANGUAGE_STORAGE_KEY]).toBe("en");
-    expect(app2.storage()[providerCredentialStorageKey("ch-final")]).toBe(secretNew);
-    expect(app2.storage()[IMAGE_HISTORY_STORAGE_KEY]).toBe(imageHistoryJson);
+    await app1.waitFor("id:toast-success");
+    expect(app1.shows("id:settings-backup-notice")).toBe(false);
+    expect(app1.storage()[LANGUAGE_STORAGE_KEY]).toBe("en");
+    expect(app1.storage()[providerCredentialStorageKey("ch-final")]).toBe(secretNew);
+    expect(app1.storage()[IMAGE_HISTORY_STORAGE_KEY]).toBe(imageHistoryJson);
     expect((await TranslationHistoryNative.read(qtHistoryId))?.sourceText).toBe(quickMarker);
+    expect(app1.texts()).toContain("Backup data");
+    expect(app1.shows("id:settings-backup-pending")).toBe(false);
+    expect(app1.shows("id:settings-backup-undo-row")).toBe(false);
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
 
-    // 3. Stage Undo in Transfer Settings, full relaunch -> restores zh-CN + original secret + keeps history intact.
-    await app2.press("id:nav-settings");
-    await app2.waitFor("id:settings-page");
-    await app2.press("id:settings-nav-backup");
-    await app2.waitFor("id:settings-backup-undo");
-    await app2.press("id:settings-backup-undo");
-    await app2.waitFor("id:settings-backup-undo-confirm");
-    await app2.press("id:settings-backup-undo-confirm");
-    await app2.waitFor("id:settings-backup-pending");
-
-    const app3 = await open("../App.tsx", { ...viewport, storage: app2.storage(), modules });
-    await app3.waitFor("id:document-translation-page");
-    expect(app3.storage()[LANGUAGE_STORAGE_KEY]).toBe("zh-CN");
-    expect(app3.storage()[providerCredentialStorageKey("ch-final")]).toBe(secretOld);
-    expect(app3.storage()[IMAGE_HISTORY_STORAGE_KEY]).toBe(imageHistoryJson);
-    expect((await TranslationHistoryNative.read(qtHistoryId))?.sourceText).toBe(quickMarker);
-
-    // 4. Verify neither synthetic secret nor history marker leaked into runtime logs or logFile().
+    // 2. Verify neither synthetic secret nor history marker leaked into runtime logs or logFile().
     const joinedConsole = capturedLogs.join("\n");
     expect(joinedConsole).not.toContain(secretOld);
     expect(joinedConsole).not.toContain(secretNew);

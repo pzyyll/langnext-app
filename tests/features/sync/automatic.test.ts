@@ -11,11 +11,7 @@ import {
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
 import { createChannelCollection } from "../../../src/framework/integrations/channel-collection";
 import { createCredentialVault } from "../../../src/framework/integrations/credential-vault";
-import {
-  applyPreparedConfigurationReplacement,
-  stageConfigurationReplacement,
-  stageUndoConfigurationReplacement,
-} from "../../../src/features/configuration/replacement-application";
+import { applyConfigurationReplacementNow } from "../../../src/features/configuration/replacement-application";
 import { previewReplacement } from "../../../src/features/configuration/replacement";
 import { loadModelsState, updateChannel } from "../../../src/features/models/store";
 import {
@@ -261,7 +257,7 @@ async function waitUntil(check: () => boolean | Promise<boolean>, timeoutMs = 20
   throw new Error("condition timed out");
 }
 
-test("automatic sync: live edits publish with reloaded ledger, while partial failures, imports and undo stay paused", async () => {
+test("automatic sync: live edits publish with reloaded ledger, while partial failures and local imports stay paused", async () => {
   stopAutomaticSync();
   await cleanupJournal();
   await Storage.clear();
@@ -400,71 +396,31 @@ test("automatic sync: live edits publish with reloaded ledger, while partial fai
     });
     const writesClean = provider.writes;
 
-    // 4. Local file import (`origin: "file"`) and undo (`origin: "undo"`) must NEVER auto-publish.
+    // 4. Local file import (`origin: "file"`) must NEVER auto-publish,
+    // nor may a subsequent live edit auto-publish the unreviewed import!
     const cur = await readConfiguration(reader, registry);
     expect(cur.ok).toBe(true);
     if (!cur.ok) return;
     const importedCfg = JSON.parse(JSON.stringify(cur.value)) as typeof cur.value;
     importedCfg.general.language = "system";
     const importPreview = previewReplacement({ current: cur.value, next: importedCfg, registry });
-    const stagedImport = await stageConfigurationReplacement({
+    const appliedImport = await applyConfigurationReplacementNow({
       previous: cur.value,
       next: importedCfg,
       reader,
       registry,
       approvalDigest: importPreview.digest,
-      origin: "file",
     });
-    expect(stagedImport.status).toBe("staged");
-    const appliedImport = await applyPreparedConfigurationReplacement();
-    expect(appliedImport.status).toBe("committed");
+    expect(appliedImport.status).toBe("applied");
 
     fakeNow += 100;
     notifyAutomaticSyncForeground();
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(provider.writes).toBe(writesClean);
 
-    // Manually reconcile the imported state so Undo can revert from a synced baseline.
-    stopAutomaticSync();
-    const manualImportSync = await syncNow(
-      {
-        account,
-        writer,
-
-        provider,
-        registry,
-        reader,
-        now: () => 1700000003000,
-      },
-      (await loadSyncLedger(account))!,
-    );
-    expect(manualImportSync.status).toBe("published");
-    const writesAfterImportManual = provider.writes;
-    expect(writesAfterImportManual).toBe(writesClean + 1);
-
-    await startAutomaticSync({
-      debounceMs: 10,
-      foregroundMinMs: 10,
-      providerFactory: () => provider,
-      refresh: async () => {},
-      reader,
-      now: () => (fakeNow += 100),
-    });
-
-    // Undo (`origin: "undo"`) reverts from "system" to "en" and must NEVER auto-publish,
-    // nor may a subsequent live edit auto-publish the unreviewed rollback!
-    const stagedUndo = await stageUndoConfigurationReplacement({ reader, registry });
-    expect(stagedUndo.status).toBe("staged");
-    const appliedUndo = await applyPreparedConfigurationReplacement();
-    expect(appliedUndo.status).toBe("committed");
-    fakeNow += 100;
-    notifyAutomaticSyncForeground();
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(provider.writes).toBe(writesAfterImportManual);
-
     await selectLanguage("zh-CN");
     await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(provider.writes).toBe(writesAfterImportManual);
+    expect(provider.writes).toBe(writesClean);
   } finally {
     stopAutomaticSync();
     acknowledgeConfigurationReview("models");

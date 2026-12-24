@@ -11,7 +11,7 @@ import {
 import type { ConfigurationV1 } from "./snapshot";
 
 export type ConfigurationJournalState = "prepared" | "applying" | "committed";
-export type ConfigurationJournalOrigin = "file" | "undo" | "sync";
+export type ConfigurationJournalOrigin = "file" | "sync";
 
 /** One owner-generated write. A null value means the key was or will be absent. */
 export interface ConfigurationJournalEntry {
@@ -65,7 +65,7 @@ function validPayload(value: unknown): value is ConfigurationJournalPayload {
   if (typeof value.transactionId !== "string" || !validTransactionId(value.transactionId)) {
     return false;
   }
-  if (value.origin !== "file" && value.origin !== "undo" && value.origin !== "sync") return false;
+  if (value.origin !== "file" && value.origin !== "sync") return false;
   if (!Array.isArray(value.entries) || !isRecord(value.expected)) return false;
   const keys = new Set<string>();
   for (const entry of value.entries) {
@@ -286,8 +286,8 @@ export async function applyConfigurationJournal(
   } catch {
     return { status: "blocked", code: "journal_unavailable" };
   }
-  if (payload.origin === "file" || payload.origin === "undo") {
-    recordExternalConfigurationChange(payload.origin);
+  if (payload.origin === "file") {
+    recordExternalConfigurationChange("file");
   }
   return { status: "committed", transactionId: payload.transactionId, origin: payload.origin };
 }

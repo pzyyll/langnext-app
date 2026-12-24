@@ -10,6 +10,7 @@ import {
 import type { ConfigurationPayload } from "../configuration/payload";
 import { previewReplacement, type ReplacementPreview } from "../configuration/replacement";
 import {
+  activatePreparedConfigurationReplacement,
   ConfigurationReplacementError,
   stageConfigurationReplacement,
 } from "../configuration/replacement-application";
@@ -1648,6 +1649,51 @@ async function stageSyncReplacementInner(
     }
     return { status: "paused", reason, ledger: pendingLedger };
   }
+}
+
+export type ApplySyncReplacementResult =
+  | { status: "applied"; ledger: SyncLedgerState; resolution: "committed" | "ready" }
+  | { status: "unchanged"; ledger: SyncLedgerState }
+  | { status: "paused"; reason: string; ledger: SyncLedgerState };
+
+/**
+ * Stages a validated remote sync replacement, applies and verifies it immediately, and confirms
+ * the committed receipt into the ledger without waiting for a restart.
+ */
+export async function applySyncReplacement(
+  input: StageSyncReplacementInput,
+): Promise<ApplySyncReplacementResult> {
+  const staged = await stageSyncReplacement(input);
+  if (staged.status !== "staged") return staged;
+  const activated = await activatePreparedConfigurationReplacement({
+    reader: input.context.reader,
+    registry: input.context.registry,
+  });
+  if (activated.status === "rolled_back") {
+    const cancelled = await cancelSyncReplacement(staged.ledger);
+    return { status: "paused", reason: "apply_failed", ledger: cancelled.ledger };
+  }
+  if (activated.status === "review_required") {
+    const cancelled = await cancelSyncReplacement(staged.ledger);
+    return { status: "paused", reason: "stale_review", ledger: cancelled.ledger };
+  }
+  if (activated.status === "blocked") {
+    return { status: "paused", reason: activated.code, ledger: staged.ledger };
+  }
+  if (activated.status !== "committed") {
+    return { status: "paused", reason: "apply_failed", ledger: staged.ledger };
+  }
+  const confirmed = await confirmSyncReplacement(input.context, staged.ledger);
+  if (confirmed.status === "committed") {
+    const resolution =
+      confirmed.ledger.pendingTransfer?.resolution === "ready" ? "ready" : "committed";
+    return { status: "applied", ledger: confirmed.ledger, resolution };
+  }
+  return {
+    status: "paused",
+    reason: confirmed.status === "paused" ? confirmed.reason : "confirm_failed",
+    ledger: confirmed.ledger,
+  };
 }
 
 export type SyncReplacementConfirmation =

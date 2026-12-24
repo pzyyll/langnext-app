@@ -607,6 +607,17 @@ export function createImageSession(ports: ImageSessionPorts) {
       touch();
     },
 
+    restorePreferences(saved: {
+      presetId: string | null;
+      sourceLanguage: SourceLanguageId;
+      targetLanguage: TargetLanguageId;
+    }) {
+      presetId = saved.presetId;
+      source = saved.sourceLanguage;
+      target = saved.targetLanguage;
+      touch();
+    },
+
     setPreset(id: string) {
       presetId = id;
       touch();

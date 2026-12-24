@@ -118,50 +118,43 @@ settings:
     includeHistory: 快捷翻译历史
     exportConfiguration: 导出配置
     importConfiguration: 导入配置
-    pendingLocal: 配置更改将在下次启动时生效。
-    cancelPending: 取消待应用的替换
-    historyMerged: "快捷翻译历史已合并：新增 %{added}，相同 %{identical}，冲突 %{conflicts}，被替换 %{displaced}。"
-    undoAvailable: 上次配置更改已生效。
-    undo: 撤销上次配置更改
-    undoPreview: 撤销将恢复 %{count} 项受影响的设置。无关的修改会保留。
-    confirmUndo: 确认撤销
+    listSeparator: "、"
+    historyMerged: "快捷翻译历史已合并（%{detail}）。"
     cancel: 取消
     exportDialogTitle: 导出配置
     importDialogTitle: 导入配置
     exportSummaryTitle: 将导出
     importSummaryTitle: 将导入
     summaryConfig: 配置
+    summaryConfigChanges: "配置（%{count} 项变更）"
+    summaryConfigUnchanged: 配置（无变更）
     summaryCredentials: API 密钥 / 凭据
+    summaryCredentialsChanges: "API 密钥与凭据（%{detail}）"
+    summaryCredentialsUnchanged: API 密钥与凭据（无变更）
     summaryHistory: 快捷翻译历史（全部）
+    summaryHistoryChanges: "快捷翻译历史（%{detail}）"
+    credentialAdded: "新增 %{count}"
+    credentialReplaced: "替换 %{count}"
+    credentialRemoved: "移除 %{count}"
+    credentialMissing: "缺失 %{count}"
+    credentialDestinations: "将更新凭据：%{destinations}"
+    historyAdded: "新增 %{count}"
+    historyIdentical: "相同 %{count}"
+    historyConflicts: "冲突 %{count}"
+    historyDisplaced: "移除旧记录 %{count}"
     exportCredentialsWarning: 此备份将以明文包含 API 密钥与凭据。请妥善保管备份文件。
     export: 导出配置
-    confirm: 确认导入
-    chooseFile: 选择备份文件
+    confirm: 导入
     changeFile: 更换
-    fileHint: 支持 .json
-    plainBackup: JSON 备份
-    previewFile: 预览导入内容
-    historyMissing: 备份中未包含快捷翻译历史。
-    previewChanges: "此配置共有 %{count} 项有效更改"
-    pendingCredentials: "确认后将绑定 %{count} 个凭据"
-    credentialChanges: "凭据变更：新增 %{additions}，替换 %{replacements}，移除 %{removals}，缺失 %{missing}"
-    credentialDestinations: "凭据目的地：%{destinations}"
-    credentialConsent: "我同意这些凭据变更"
-    confirmNote: 确认后只会写入一个密封的待应用日志记录，直到下次启动才会更改。
-    historyPreviewCounts: "快捷翻译历史：新增 %{added}，相同 %{identical}，冲突 %{conflicts}，被替换 %{displaced}"
-    conflictList: "同 ID 冲突（保留本地）：%{ids}"
-    displacedList: "将移除的最早本地记录：%{items}"
-    acceptConflicts: 跳过冲突的传入记录并保留本地记录
-    acceptDisplacement: 移除列出的最早本地记录以腾出空间
-    historyMergeNote: 快捷翻译历史会立即合并，且无法撤销。
+    conflictList: "跳过同 ID 冲突：%{ids}"
+    displacedList: "将移除的最早记录：%{items}"
+    acceptConflicts: 跳过冲突记录并保留本地
+    acceptDisplacement: 移除最早的本地记录
     notice:
       exported: 已导出配置备份。
-      unchanged: 传入的配置已经生效。
-      cancelledPending: 已取消待应用的配置替换。
-      pendingUnavailable: 待应用的配置替换已被应用或取消。
-      undone: 将在下次启动时恢复上一份配置。
-      undoUnavailable: 没有可撤销的已提交配置更改。
-      historyFailed: 配置更改已准备在下次启动时生效，但快捷翻译历史未能导入。请重新导入以合并历史。
+      imported: 配置已导入。
+      unchanged: 配置与当前一致，无需更新。
+      historyFailed: 配置已导入，但快捷翻译历史未能合并，请重试。
     error:
       unsupported: 此文件不是 JSON 配置备份。
       unsupportedKind: 备份或当前配置包含不受支持的设置或渠道。
@@ -228,13 +221,13 @@ settings:
     firstUseExisting: 云端已有一份配置，和这台电脑不一样。
     publishLocalFirst: 用这台电脑的配置替换云端
     reviewTitle: 云端和这台电脑不一样
-    reviewNote: 下面是改用云端配置后，这台电脑会变成什么样。下次启动才生效，云端不会变。
+    reviewNote: 改用云端配置将立即替换这台电脑上的设置，云端不会变。
     choiceTitle: 云端配置与这台电脑不一致
     choiceNote: 请选择要保留的配置版本。确认后将仅保留所选版本，另一端配置会被替换。
     choiceKeepCloud: 保留云端配置
     choiceKeepLocal: 保留这台电脑的配置
     choiceOverwriteCloud: 覆盖云端
-    choiceCloudApply: 下次启动后才会替换这台电脑。云端不会变。
+    choiceCloudApply: 确认后立即替换这台电脑的配置，云端不会变。
     choiceCloudKeys: "将删掉本机 %{count} 个已保存的密钥。"
     choiceCloudKeysNamed: "将删掉本机 %{count} 个已保存的密钥（涉及：%{names}）"
     choiceKeepAll: 保留全部本机配置
@@ -285,7 +278,7 @@ settings:
     pendingBody: 云端配置已下载。下次启动 Langnext 才会替换这台电脑上的配置，启动前可以取消。
     cancelPending: 取消这次替换
     notice:
-      appliedRemote: 已改用云端配置。下次启动后生效。
+      appliedRemote: 已应用云端配置。
       pendingActivation: 云端配置已下载，下次启动后才会替换这台电脑上的配置。
       pendingCancelled: 已取消这次替换。
       unchanged: 云端配置和这台电脑相同。

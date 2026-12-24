@@ -31,6 +31,7 @@ import {
 } from "../../../src/features/configuration/replacement-application";
 import { previewReplacement } from "../../../src/features/configuration/replacement";
 import {
+  applySyncReplacement,
   cancelSyncReplacement,
   confirmSyncReplacement,
   createFirstSyncCopy,
@@ -63,6 +64,7 @@ import {
   clearSyncLedger,
   emptySyncLedger,
   loadSyncLedger,
+  saveSyncLedger,
   type SyncLedgerState,
 } from "../../../src/features/sync/ledger";
 import {
@@ -2519,6 +2521,145 @@ test("sync engine: serializes all mutating engine operations per account while i
     await cleanupJournal();
     await Storage.clear();
 
+    await cleanup();
+  }
+});
+
+test("sync engine: applySyncReplacement applies non-conflict immediately, marks conflicts ready, and rolls back failed writes", async () => {
+  await cleanup();
+  await cleanupJournal();
+  await Storage.clear();
+  try {
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    const provider = new MemorySyncProvider();
+    const local = { getItem: (key: string) => Storage.getItem(key) };
+    const ctx: SyncEngineContext = {
+      account: ACCOUNT,
+      writer: WRITER,
+      provider,
+      registry,
+      reader: local,
+      now: () => 1700000000000,
+    };
+    const baseCfg = await readConfiguration(local, registry);
+    expect(baseCfg.ok).toBe(true);
+    if (!baseCfg.ok) return;
+    const baseHead: SyncHead = {
+      version: 1,
+      writer: WRITER,
+      clock: { [WRITER]: 1 },
+      includeCredentials: false,
+      payload: { configuration: baseCfg.value },
+    };
+    const baseBytes = new TextEncoder().encode(encodeSyncHead(baseHead));
+    provider.files.set("base", { version: "1", bytes: baseBytes });
+    const baseSummary = summarizeSyncHead("base", baseHead);
+    const ledger: SyncLedgerState = {
+      ...emptySyncLedger(ACCOUNT),
+      writer: WRITER,
+      ownedFileId: "base",
+      includeCredentials: false,
+      acceptedClock: { [WRITER]: 1 },
+      acceptedDigest: baseSummary.payloadDigest,
+      knownHeads: [{ ...baseSummary, version: "1" }],
+    };
+    await saveSyncLedger(ACCOUNT, ledger);
+
+    // 1. Non-conflict remote update applies immediately and clears the journal.
+    const remoteWriter = crypto.randomUUID();
+    const remoteCfg = JSON.parse(JSON.stringify(baseCfg.value)) as typeof baseCfg.value;
+    remoteCfg.general.language = "zh-CN";
+    const remoteHead: SyncHead = {
+      version: 1,
+      writer: remoteWriter,
+      clock: { [WRITER]: 1, [remoteWriter]: 1 },
+      includeCredentials: false,
+      payload: { configuration: remoteCfg },
+    };
+    provider.files.set("remote", {
+      version: "1",
+      bytes: new TextEncoder().encode(encodeSyncHead(remoteHead)),
+    });
+    const review = await syncNow(ctx, ledger);
+    expect(review.status).toBe("review_required");
+    if (review.status !== "review_required") return;
+    const applied = await applySyncReplacement({
+      context: ctx,
+      ledger: review.ledger,
+      reviewed: review.reviewed,
+      chosenFileId: "remote",
+      localDigest: review.localDigest,
+    });
+    expect(applied.status).toBe("applied");
+    if (applied.status !== "applied") return;
+    expect(applied.resolution).toBe("committed");
+    expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBe("zh-CN");
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+    expect(applied.ledger.pendingTransfer).toBeNull();
+    expect(applied.ledger.acceptedClock).toEqual({ [WRITER]: 1, [remoteWriter]: 1 });
+
+    // 2. Write failure rolls back Storage and cancels pendingTransfer.
+    const failCfg = JSON.parse(JSON.stringify(remoteCfg)) as typeof remoteCfg;
+    failCfg.general.language = "system";
+    const failHead: SyncHead = {
+      version: 1,
+      writer: remoteWriter,
+      clock: { [WRITER]: 1, [remoteWriter]: 2 },
+      includeCredentials: false,
+      payload: { configuration: failCfg },
+    };
+    provider.files.set("remote", {
+      version: "2",
+      bytes: new TextEncoder().encode(encodeSyncHead(failHead)),
+    });
+    const reviewFail = await syncNow(ctx, applied.ledger);
+    expect(reviewFail.status).toBe("review_required");
+    if (reviewFail.status !== "review_required") return;
+    const originalSet = Storage.setItem;
+    Storage.setItem = async (key: string, value: string) => {
+      if (key === LANGUAGE_STORAGE_KEY) throw new Error("disk_full");
+      return originalSet(key, value);
+    };
+    try {
+      const failed = await applySyncReplacement({
+        context: ctx,
+        ledger: reviewFail.ledger,
+        reviewed: reviewFail.reviewed,
+        chosenFileId: "remote",
+        localDigest: reviewFail.localDigest,
+      });
+      expect(failed.status).toBe("paused");
+      if (failed.status === "paused") {
+        expect(failed.reason).toBe("apply_failed");
+        expect(failed.ledger.pendingTransfer).toBeNull();
+      }
+    } finally {
+      Storage.setItem = originalSet;
+    }
+    expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBe("zh-CN");
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+
+    // 3. Conflict remote replacement applies immediately and returns resolution: "ready".
+    await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    const conflictReview = await syncNow(ctx, applied.ledger);
+    expect(conflictReview.status).toBe("review_required");
+    if (conflictReview.status !== "review_required") return;
+    const conflictApplied = await applySyncReplacement({
+      context: ctx,
+      ledger: conflictReview.ledger,
+      reviewed: conflictReview.reviewed,
+      chosenFileId: "remote",
+      localDigest: conflictReview.localDigest,
+    });
+    expect(conflictApplied.status).toBe("applied");
+    if (conflictApplied.status !== "applied") return;
+    expect(conflictApplied.resolution).toBe("ready");
+    expect(conflictApplied.ledger.pendingTransfer?.resolution).toBe("ready");
+    expect(await Storage.getItem(LANGUAGE_STORAGE_KEY)).toBe("system");
+    expect(await ConfigurationJournalNative.loadConfigurationJournal()).toBeNull();
+  } finally {
+    await cleanupJournal();
+    await Storage.clear();
     await cleanup();
   }
 });

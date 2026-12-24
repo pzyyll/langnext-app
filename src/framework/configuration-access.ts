@@ -27,7 +27,8 @@ interface ConfigurationAccessRuntime {
   liveCommitGeneration: number;
   externalChangeGeneration: number;
   listeners: Set<ConfigurationCommittedListener>;
-  externalListeners: Set<(origin: "file" | "undo") => void>;
+  externalListeners: Set<(origin: "file") => void>;
+  reloadListeners: Set<() => void>;
   reviewRequiredOwners: Set<ConfigurationOwner>;
 }
 
@@ -49,6 +50,7 @@ function runtime(): ConfigurationAccessRuntime {
       externalChangeGeneration: 0,
       listeners: new Set(),
       externalListeners: new Set(),
+      reloadListeners: new Set(),
       reviewRequiredOwners: new Set(),
     };
     host[RUNTIME_KEY] = state;
@@ -56,6 +58,7 @@ function runtime(): ConfigurationAccessRuntime {
     state.liveCommitGeneration ??= 0;
     state.externalChangeGeneration ??= 0;
     state.externalListeners ??= new Set();
+    state.reloadListeners ??= new Set();
   }
   return state;
 }
@@ -125,10 +128,8 @@ export function onConfigurationCommitted(listener: ConfigurationCommittedListene
   };
 }
 
-/** Subscribes to external file/undo configuration replacements. Returns an unsubscribe callback. */
-export function onExternalConfigurationChange(
-  listener: (origin: "file" | "undo") => void,
-): () => void {
+/** Subscribes to external file configuration replacements. Returns an unsubscribe callback. */
+export function onExternalConfigurationChange(listener: (origin: "file") => void): () => void {
   const state = runtime();
   state.externalListeners.add(listener);
   return () => {
@@ -136,8 +137,8 @@ export function onExternalConfigurationChange(
   };
 }
 
-/** Records a committed file import or undo replacement that bypassed live store edits. */
-export function recordExternalConfigurationChange(origin: "file" | "undo"): void {
+/** Records a committed file import that bypassed live store edits. */
+export function recordExternalConfigurationChange(origin: "file"): void {
   const state = runtime();
   state.externalChangeGeneration += 1;
   for (const listener of state.externalListeners) {
@@ -145,6 +146,27 @@ export function recordExternalConfigurationChange(origin: "file" | "undo"): void
       listener(origin);
     } catch {
       // A listener must never break recovery settlement.
+    }
+  }
+}
+
+/** Subscribes to live reloads of portable configuration stores. Returns an unsubscribe callback. */
+export function onConfigurationReloaded(listener: () => void): () => void {
+  const state = runtime();
+  state.reloadListeners.add(listener);
+  return () => {
+    state.reloadListeners.delete(listener);
+  };
+}
+
+/** Notifies live UI sessions after portable configuration stores have reloaded from storage. */
+export function notifyConfigurationReloaded(): void {
+  const state = runtime();
+  for (const listener of state.reloadListeners) {
+    try {
+      listener();
+    } catch {
+      // A listener must never break store reload settlement.
     }
   }
 }

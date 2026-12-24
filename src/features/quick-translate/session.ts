@@ -4,6 +4,7 @@ import type { WordbookEntryInput, WordbookResult } from "../../integrations/word
 import { t, type TranslationKey } from "nsh/i18n";
 import type { SelectItem } from "../../components/ui/select";
 import { formatDictionaryAnkiNote } from "../dictionary/anki-format";
+import { onConfigurationReloaded } from "../../framework/configuration-access";
 import {
   dictionaryFailureKey,
   type DictionaryChannelFailure,
@@ -351,6 +352,13 @@ export function createQuickTranslateSession(
   let needsCardRestore = true;
   let hasRestoredCards = false;
   let hasRestoredLanguages = false;
+  const reloadSeq = signal(0);
+  const stopConfigReload = onConfigurationReloaded(() => {
+    hasRestoredLanguages = false;
+    hasRestoredCards = false;
+    needsCardRestore = true;
+    reloadSeq.set(untracked(reloadSeq) + 1);
+  });
   let nextCardOrdinal = 1;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let lastHandledDeliverySeq = 0;
@@ -1149,8 +1157,9 @@ export function createQuickTranslateSession(
     });
   };
 
-  // Restore the card layout on open, keeping results for cards that are still valid.
+  // Restore the card layout on open or live configuration reload, keeping results for cards that are still valid.
   effect(() => {
+    reloadSeq();
     if (options.windowOpen?.() === false) {
       needsCardRestore = true;
       return;
@@ -1234,6 +1243,7 @@ export function createQuickTranslateSession(
 
   cleanup(() => {
     disposed = true;
+    stopConfigReload();
     languageDetection.dispose();
     clearSharedDebounce();
     cancelInlineLookup(true);
