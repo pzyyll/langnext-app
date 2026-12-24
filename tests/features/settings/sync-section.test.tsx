@@ -1863,7 +1863,7 @@ test("settings sync section: transient ledger store error offers retry without r
       await blockedApp.press("id:settings-sync-confirm-reset-ledger");
       await blockedApp.waitFor("id:settings-sync-error");
       expect(blockedApp.texts().join(" ")).toContain(
-        "Finish or cancel the pending sync replacement before rebuilding the ledger.",
+        "Finish or cancel the pending sync replacement before rebuilding data.",
       );
       expect(await SyncLedgerNative.loadSyncLedger(account)).toBe(brokenEnvelope);
     } finally {

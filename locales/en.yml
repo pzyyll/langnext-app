@@ -196,7 +196,7 @@ settings:
     status:
       loading: Loading
       disconnected: Not connected
-      ledgerError: Ledger error
+      ledgerError: Data error
       checking: Checking
       noDataset: Not synced
       invalid: Inspection failed
@@ -211,12 +211,12 @@ settings:
     invalidRemote: Sync data could not be inspected. Check the connection and try again.
     retry: Check again
     reconnect: Reconnect
-    ledgerError: The local sync ledger could not be opened. It is not treated as empty.
-    ledgerUnavailable: The local sync ledger is temporarily unavailable. Check system credential storage and try again.
-    resetLedger: Rebuild sync ledger
-    resetLedgerTitle: Rebuild the local sync ledger?
-    resetLedgerNote: Removes the unreadable local sync ledger and checks Google Drive again. Local configuration and Drive files stay in place.
-    confirmResetLedger: Rebuild ledger
+    ledgerError: Sync data is corrupted and cannot be opened.
+    ledgerUnavailable: Sync data is temporarily unavailable. Check system credential storage and try again.
+    resetLedger: Rebuild data
+    resetLedgerTitle: Rebuild sync data?
+    resetLedgerNote: Removes the corrupted local sync data and checks Google Drive again. Local configuration and Drive files stay in place.
+    confirmResetLedger: Rebuild data
     syncNow: Sync now
     autoSync: Auto sync
     syncing: Syncing…
@@ -295,7 +295,7 @@ settings:
       staleReview: The cloud copy changed. Compare again.
       consentRequired: Turn on the confirmation before you continue.
       pendingTransfer: Finish or cancel the pending configuration transfer before disconnecting.
-      pendingTransferReset: Finish or cancel the pending sync replacement before rebuilding the ledger.
+      pendingTransferReset: Finish or cancel the pending sync replacement before rebuilding data.
       journalUnreadable: Could not verify pending configuration recovery. Try again later.
       autoSyncUnavailable: Send your configuration once before enabling automatic sync.
       autoSyncFailed: The automatic sync preference could not be saved. Check available storage and try again.
