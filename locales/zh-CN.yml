@@ -1163,6 +1163,7 @@ framework:
     missingPresentation: "提供方“%{id}”缺少提供方展示。"
     unknownProvider: "提供方展示“%{id}”引用了未注册的提供方。"
     invalidCapability: "能力渠道“%{id}”声明了未知能力“%{capability}”。"
+    invalidPortability: "能力“%{capability}”中的渠道“%{id}”缺少有效的可导出性声明。"
 ai:
   api:
     openaiCompletions: OpenAI Chat Completions

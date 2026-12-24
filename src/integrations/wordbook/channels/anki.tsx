@@ -101,6 +101,7 @@ export const ankiDestination: CapabilityChannelDefinition<
   labelKey: "settings.wordbook.provider",
   icon: bookIcon,
   configurable: true,
+  portability: { kind: "local-only" },
   config: {
     parse: (raw) => (isConfig(raw) ? { ...raw } : null),
     defaults: () => ({ ...EMPTY_ANKI_CONFIG }),

@@ -60,7 +60,8 @@ export type DiagnosticCode =
   | "invalid_provider"
   | "missing_presentation"
   | "unknown_provider"
-  | "invalid_capability";
+  | "invalid_capability"
+  | "invalid_portability";
 
 export interface Diagnostic {
   code: DiagnosticCode;
@@ -248,17 +249,38 @@ export function createIntegrationRegistry(): IntegrationRegistry {
     }
 
     for (const entry of capabilityEntries) {
-      if (CAPABILITY_IDS.includes(entry.capability)) continue;
       const id = entry.definition.id;
-      found.push({
-        code: "invalid_capability",
-        axis: "capability",
-        id,
-        message: t("framework.integration.invalidCapability", {
+      if (!CAPABILITY_IDS.includes(entry.capability)) {
+        found.push({
+          code: "invalid_capability",
+          axis: "capability",
           id,
-          capability: entry.capability,
-        }),
-      });
+          message: t("framework.integration.invalidCapability", {
+            id,
+            capability: entry.capability,
+          }),
+        });
+      }
+      const portability = entry.definition.portability as
+        | { kind?: unknown; project?: unknown }
+        | undefined;
+      const validPortability =
+        portability !== undefined &&
+        portability !== null &&
+        typeof portability === "object" &&
+        (portability.kind === "local-only" ||
+          (portability.kind === "portable" && typeof portability.project === "function"));
+      if (!validPortability) {
+        found.push({
+          code: "invalid_portability",
+          axis: "capability",
+          id,
+          message: t("framework.integration.invalidPortability", {
+            id,
+            capability: entry.capability,
+          }),
+        });
+      }
     }
 
     return found;

@@ -929,7 +929,7 @@ test("sync engine: committed sync receipts survive interruptions on both sides o
     expect(provider.writes).toBe(writesBeforeRetry);
 
     // Once released, normal local file import and committed file exchange work again.
-    const filePreview = previewReplacement({ current: nextCfg2, next: nextCfg1 });
+    const filePreview = previewReplacement({ current: nextCfg2, next: nextCfg1, registry });
     const fileStaged = await stageConfigurationReplacement({
       previous: nextCfg2,
       next: nextCfg1,
@@ -939,7 +939,7 @@ test("sync engine: committed sync receipts survive interruptions on both sides o
     });
     expect(fileStaged.status).toBe("staged");
     await applyPreparedConfigurationReplacement();
-    const secondFilePreview = previewReplacement({ current: nextCfg1, next: nextCfg2 });
+    const secondFilePreview = previewReplacement({ current: nextCfg1, next: nextCfg2, registry });
     const exchangedFile = await stageConfigurationReplacement({
       previous: nextCfg1,
       next: nextCfg2,

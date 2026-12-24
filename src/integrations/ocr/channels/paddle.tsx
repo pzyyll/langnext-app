@@ -283,6 +283,7 @@ export function createPaddleOcrChannel(
     icon: paddleIcon,
     iconTone: "brand",
     configurable: true,
+    portability: { kind: "local-only" },
     settingsSave: "automatic",
     config: {
       parse: parsePaddleOcrConfig,

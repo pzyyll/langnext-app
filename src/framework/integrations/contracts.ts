@@ -255,6 +255,11 @@ export type CredentialInput =
   | { mode: "replace"; value: CredentialRecord }
   | { mode: "clear" };
 
+/** Declares whether a capability channel stays device-local or projects into backups and sync. */
+export type ChannelPortability<C = unknown> =
+  | { kind: "local-only" }
+  | { kind: "portable"; project(config: C, raw: unknown): unknown | null };
+
 export interface CapabilityChannelDefinition<
   C = unknown,
   In = unknown,
@@ -262,6 +267,8 @@ export interface CapabilityChannelDefinition<
 > extends IntegrationMeta {
   capability: CapabilityId;
   configurable: boolean;
+  /** Required backup/sync classification so every registered channel declares its portability. */
+  portability: ChannelPortability<C>;
   /** Present on a configuration-free channel to open a read-only detail page with this copy. */
   detailsKey?: TranslationKey;
   /** Credential-free settings can commit each config patch without a Save action. */

@@ -1,6 +1,10 @@
 import { t } from "nsh/i18n";
 import googleMark from "../../../../assets/icons/google.svg";
-import type { CapabilityChannelDefinition, ConfigSchema } from "../../../framework/integrations";
+import {
+  EMPTY_CHANNEL_PORTABILITY,
+  type CapabilityChannelDefinition,
+  type ConfigSchema,
+} from "../../../framework/integrations";
 import type { LanguageId } from "../../../framework/languages";
 import { DetectionChannelError, detectionFailureKey, type DetectionRequest } from "../types";
 import { requestGoogleFreeDetection } from "../vendor/google-free";
@@ -27,6 +31,7 @@ export const googleDetectionDefinition: CapabilityChannelDefinition<
   icon: googleMark,
   iconTone: "brand",
   configurable: false,
+  portability: EMPTY_CHANNEL_PORTABILITY,
   detailsKey: "settings.languageDetection.googleDisclosure",
   config: googleDetectionConfig,
   credential: null,

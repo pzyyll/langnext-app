@@ -99,6 +99,7 @@ export const baiduOcrChannel: CapabilityChannelDefinition<
   icon: baiduCloudIcon,
   iconTone: "brand",
   configurable: true,
+  portability: { kind: "portable", project: (config) => ({ operation: config.operation }) },
   config: {
     parse: (raw) => {
       if (!isJsonObject(raw) || !isBaiduOcrOperation(raw.operation)) return null;

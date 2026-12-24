@@ -961,7 +961,7 @@ test("startup recovery: read failure hides cancel, failed cancel stays retryable
     if (!current.ok) return;
     const next = JSON.parse(JSON.stringify(current.value)) as typeof current.value;
     next.general.language = "system";
-    const preview = previewReplacement({ current: current.value, next });
+    const preview = previewReplacement({ current: current.value, next, registry });
     const staged = await stageConfigurationReplacement({
       previous: current.value,
       next,

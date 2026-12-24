@@ -33,6 +33,7 @@ function channel(
     labelKey: `settings.test.${id}` as TranslationKey,
     icon: cubeIcon,
     configurable,
+    portability: { kind: "local-only" },
     config: testConfig,
     credential: configurable
       ? [{ key: "apiKey", labelKey: "settings.test.apiKey" as TranslationKey, masked: true }]

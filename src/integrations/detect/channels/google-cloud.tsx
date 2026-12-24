@@ -4,10 +4,11 @@ import { CredentialInput } from "../../../components/ui/credential-input";
 import { FormField } from "../../../modules/ai/ui/form-field";
 import { ProviderProtocolError } from "../../../modules/ai/contracts/errors";
 import { createGoogleCloudTranslateClient } from "../../../modules/google-cloud-translation/client";
-import type {
-  CapabilityChannelDefinition,
-  ChannelSettingsProps,
-  ConfigSchema,
+import {
+  EMPTY_CHANNEL_PORTABILITY,
+  type CapabilityChannelDefinition,
+  type ChannelSettingsProps,
+  type ConfigSchema,
 } from "../../../framework/integrations";
 import type { LanguageId } from "../../../framework/languages";
 import { DetectionChannelError, detectionFailureKey, type DetectionRequest } from "../types";
@@ -57,6 +58,7 @@ export const googleCloudDetectionDefinition: CapabilityChannelDefinition<
   icon: googleCloudMark,
   iconTone: "brand",
   configurable: true,
+  portability: EMPTY_CHANNEL_PORTABILITY,
   config: googleCloudDetectionConfig,
   credential: [{ key: "apiKey", labelKey: "settings.languageDetection.apiKey", masked: true }],
   credentialUnreadableKey: "settings.languageDetection.googleCloudKeyUnreadable",

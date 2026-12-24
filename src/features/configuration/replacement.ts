@@ -79,7 +79,7 @@ export interface PreviewReplacementOptions {
   localCredentials?: readonly PortableCredential[];
   /** Metadata-only local bindings used when secret values must not be read. */
   localBindings?: readonly LocalCredentialBinding[];
-  registry?: IntegrationRegistry;
+  registry: IntegrationRegistry;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -221,22 +221,13 @@ function countsFor(previous: ConfigurationV1, next: ConfigurationV1): Replacemen
   };
 }
 
-const DEFAULT_CREDENTIAL_CHANNELS: Record<"detect" | "ocr" | "tts", ReadonlySet<string>> = {
-  detect: new Set(["google-cloud"]),
-  ocr: new Set(["baidu", "google-cloud"]),
-  tts: new Set(["azure", "google-cloud", "deepseek", "doubao"]),
-};
-
 function channelAcceptsCredential(
   capability: "detect" | "ocr" | "tts",
   id: string,
-  registry?: IntegrationRegistry,
+  registry: IntegrationRegistry,
 ): boolean {
-  if (registry !== undefined) {
-    const definition = registry.findCapability(capability, id);
-    return definition !== null && definition.credential !== null;
-  }
-  return DEFAULT_CREDENTIAL_CHANNELS[capability].has(id);
+  const definition = registry.findCapability(capability, id);
+  return definition !== null && definition.credential !== null;
 }
 
 function sameCredentialValue(left: PortableCredential, right: PortableCredential): boolean {
@@ -267,7 +258,7 @@ function credentialOwnerKey(credential: BindingTarget): string {
 
 function credentialOwners(
   configuration: ConfigurationV1,
-  registry?: IntegrationRegistry,
+  registry: IntegrationRegistry,
 ): Map<string, string> {
   const owners = new Map<string, string>();
   for (const provider of configuration.models.providers) {
@@ -296,7 +287,7 @@ function credentialChangeCounts(
   credentials: readonly PortableCredential[] | undefined,
   localCredentials: readonly PortableCredential[] | undefined,
   localBindings: readonly LocalCredentialBinding[] | undefined,
-  registry?: IntegrationRegistry,
+  registry: IntegrationRegistry,
 ): CredentialChangeCounts {
   const counts: CredentialChangeCounts = {
     additions: 0,

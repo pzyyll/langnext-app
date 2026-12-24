@@ -2,9 +2,10 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import googleCloudIcon from "../../../../assets/icons/google-cloud.svg";
 import { CredentialInput } from "../../../components/ui/credential-input";
-import type {
-  CapabilityChannelDefinition,
-  ChannelSettingsProps,
+import {
+  EMPTY_CHANNEL_PORTABILITY,
+  type CapabilityChannelDefinition,
+  type ChannelSettingsProps,
 } from "../../../framework/integrations";
 import { FormField } from "../../../modules/ai/ui/form-field";
 import { createGoogleCloudOcrClient } from "../vendor/google-cloud";
@@ -56,6 +57,7 @@ export const googleCloudOcrChannel: CapabilityChannelDefinition<
   icon: googleCloudIcon,
   iconTone: "brand",
   configurable: true,
+  portability: EMPTY_CHANNEL_PORTABILITY,
   config: {
     parse: (raw) => (isJsonObject(raw) ? {} : null),
     defaults: () => ({}),

@@ -1,9 +1,15 @@
 import { expect, test } from "nsh/test";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { readChannelConfiguration } from "../../../src/features/configuration/channels";
+import { decodePayload, encodePayload } from "../../../src/features/configuration/payload";
+import { readConfiguration } from "../../../src/features/configuration/snapshot";
 import { DOUBAO_TTS_DEFAULT_VOICE_ID } from "../../../src/integrations/tts/vendor/doubao-tts";
 import { DICTIONARY_CHANNELS_STORAGE_KEY } from "../../../src/features/dictionary/store";
 import { DETECT_COLLECTION_STORAGE_KEY } from "../../../src/features/language-detection/store";
+import {
+  MODELS_STORAGE_KEY,
+  PROVIDERS_STORAGE_KEY,
+} from "../../../src/features/models/persistence";
 import { OCR_CHANNELS_STORAGE_KEY } from "../../../src/features/ocr/store";
 import { TTS_CHANNELS_STORAGE_KEY } from "../../../src/features/tts/store";
 import {
@@ -321,5 +327,136 @@ test("channel configuration: empty storage is complete defaults and thrown reads
       ok: false,
       issue: { section: "channels", code: "read_failed" },
     });
+  }
+});
+
+test("channel configuration: every registered capability channel satisfies its portability and payload round-trip contract", async () => {
+  expect(registry.diagnostics()).toEqual([]);
+  const EPOCH = "2026-01-01T00:00:00.000Z";
+  const storageKeys = {
+    detect: DETECT_COLLECTION_STORAGE_KEY,
+    ocr: OCR_CHANNELS_STORAGE_KEY,
+    tts: TTS_CHANNELS_STORAGE_KEY,
+    dictionary: DICTIONARY_CHANNELS_STORAGE_KEY,
+  } as const;
+  const sentinel = "__PRIVATE_SENTINEL_DROP_ME__";
+  const modelStorage = {
+    [PROVIDERS_STORAGE_KEY]: JSON.stringify([
+      {
+        id: "p-contract",
+        presetId: "openai",
+        displayName: "Contract Provider",
+        defaultApi: "openai-completions",
+        baseUrl: "https://api.example.test/v1",
+        hasCredential: false,
+        enabled: true,
+        sortOrder: 0,
+        revision: 0,
+        insecureHttpConfirmedAt: null,
+        modelsLastSyncedAt: null,
+        modelsLastSyncError: null,
+        createdAt: EPOCH,
+        updatedAt: EPOCH,
+      },
+    ]),
+    [MODELS_STORAGE_KEY]: JSON.stringify([
+      {
+        id: "m-contract",
+        providerId: "p-contract",
+        modelKey: "gpt-4.1-mini",
+        origin: "manual",
+        syncStatus: "active",
+        enabled: true,
+        keepWhenUnused: true,
+        displayName: null,
+        displayNameOverride: null,
+        apiOverride: null,
+        capabilities: { text: true, image: true, pdf: false, video: false },
+        contextLimit: null,
+        maxTokens: null,
+        reasoning: false,
+        thinkingLevels: [],
+        thinkingLevelMap: null,
+        thinkingLevelsCustomized: false,
+        customThinkingLevelMap: null,
+        lastSeenAt: null,
+        createdAt: EPOCH,
+        updatedAt: EPOCH,
+      },
+    ]),
+  };
+
+  for (const capability of ["detect", "ocr", "tts", "dictionary"] as const) {
+    const definitions = registry.capabilities(capability);
+    expect(definitions.length).toBeGreaterThan(0);
+    for (const definition of definitions) {
+      if (definition.portability.kind === "local-only") {
+        const storage = {
+          [storageKeys[capability]]: collection([definition.id], {
+            [definition.id]: channel(
+              { localPath: sentinel },
+              { credentialRef: `secret.${capability}.${definition.id}` },
+            ),
+          }),
+        };
+        const result = await readChannelConfiguration(readerOf(storage).reader, registry);
+        expect(result.ok).toBe(true);
+        if (!result.ok) continue;
+        expect(result.value[capability]).toEqual([]);
+        expect(JSON.stringify(result.value)).not.toContain(sentinel);
+        continue;
+      }
+
+      const unconfigured = {
+        [storageKeys[capability]]: collection([definition.id], {
+          [definition.id]: channel(
+            { garbage: sentinel },
+            { enabled: true, configured: false, credentialRef: "secret.unconfigured" },
+          ),
+        }),
+      };
+      const unconfiguredResult = await readChannelConfiguration(
+        readerOf(unconfigured).reader,
+        registry,
+      );
+      expect(unconfiguredResult.ok).toBe(true);
+      if (unconfiguredResult.ok) {
+        expect(unconfiguredResult.value[capability]).toEqual([
+          { id: definition.id, enabled: false, config: null },
+        ]);
+      }
+
+      const defaults = definition.config.defaults();
+      const validConfig =
+        typeof defaults === "object" &&
+        defaults !== null &&
+        !Array.isArray(defaults) &&
+        Array.isArray((defaults as { modelIds?: unknown }).modelIds)
+          ? { ...(defaults as Record<string, unknown>), modelIds: ["m-contract"] }
+          : (defaults as Record<string, unknown>);
+      const storage = {
+        ...modelStorage,
+        [storageKeys[capability]]: collection([definition.id], {
+          [definition.id]: channel(
+            { ...validConfig, __localOnlySentinel: sentinel },
+            { enabled: true, configured: true, credentialRef: "secret.contract" },
+          ),
+        }),
+      };
+      const snapshot = await readConfiguration(readerOf(storage).reader, registry);
+      expect(snapshot.ok).toBe(true);
+      if (!snapshot.ok) continue;
+      expect(snapshot.value.channels[capability].map((item) => item.id)).toEqual([definition.id]);
+      const encoded = encodePayload(snapshot.value);
+      expect(encoded).not.toContain(sentinel);
+      expect(encoded).not.toContain("secret.contract");
+      expect(encoded).not.toContain("credentialRef");
+      const decoded = await decodePayload(encoded, registry);
+      expect(decoded.ok).toBe(true);
+      if (!decoded.ok) continue;
+      expect(decoded.value.configuration.channels[capability]).toEqual(
+        snapshot.value.channels[capability],
+      );
+    }
   }
 });

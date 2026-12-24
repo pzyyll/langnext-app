@@ -4,6 +4,7 @@ import cubeMark from "../../../../assets/icons/cube-outline.svg";
 import {
   aiModelChainConfig,
   aiModelChainIds,
+  aiModelChainPortability,
   describeAiModelChain,
   isAiModelChainSavable,
   modelMaxOutputTokensOption,
@@ -45,6 +46,7 @@ export const aiDictionaryChannel: CapabilityChannelDefinition<
   labelKey: "settings.dictionary.ai",
   icon: cubeMark,
   configurable: true,
+  portability: aiModelChainPortability,
   config: aiModelChainConfig,
   credential: null,
   describe: (binding, host) =>

@@ -47,6 +47,7 @@ function exampleChannel(
     labelKey: `settings.example.${id}` as TranslationKey,
     icon: cubeIcon,
     configurable: true,
+    portability: { kind: "local-only" },
     config: {
       parse: (raw) =>
         typeof raw === "object" && raw !== null && "voice" in raw
@@ -182,6 +183,15 @@ test("integration registry: consistent assembly reports no diagnostics", () => {
   registry.registerCapability(exampleChannel("google-cloud"));
 
   expect(registry.diagnostics()).toEqual([]);
+
+  const badPortability = {
+    ...exampleChannel("bad-portability"),
+    portability: { kind: "portable" },
+  } as unknown as CapabilityChannelDefinition<{ voice: string }, string, string>;
+  registry.registerCapability(badPortability);
+  expect(registry.diagnostics()).toMatchObject([
+    { code: "invalid_portability", axis: "capability", id: "bad-portability" },
+  ]);
 });
 test("integration registry: capability lookup is scoped to one capability", () => {
   const registry = createIntegrationRegistry();

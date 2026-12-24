@@ -71,6 +71,7 @@ function testChannel(
     labelKey,
     icon: cubeIcon,
     configurable,
+    portability: { kind: "local-only" },
     config: testConfig,
     credential: configurable
       ? [{ key: "apiKey", labelKey: "settings.tts.apiKey", masked: true }]

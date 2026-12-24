@@ -1061,6 +1061,7 @@ export function createLocalDictionaryChannel(
     labelKey: "settings.dictionary.local.title",
     icon: localMark,
     configurable: true,
+    portability: { kind: "local-only" },
     settingsSave: "automatic",
     isConfigured: (config) => sourceCount(config) > 0,
     config: {

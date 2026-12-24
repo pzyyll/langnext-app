@@ -701,6 +701,7 @@ function fakeDictionaryChannel(
     labelKey: "settings.dictionary.ai",
     icon: aiDictionaryChannel.icon,
     configurable: false,
+    portability: { kind: "local-only" },
     config: {
       parse: (raw) =>
         raw && typeof raw === "object" && !Array.isArray(raw)
@@ -952,6 +953,7 @@ test("dictionary lookup: falls back along enabled channel priority and never cac
     labelKey: "settings.dictionary.ai",
     icon: aiDictionaryChannel.icon,
     configurable: false,
+    portability: { kind: "local-only" },
     config: { parse: () => ({ fail: true }), defaults: () => ({ fail: true }) },
     credential: null,
     describe: () => "Primary",
@@ -979,6 +981,7 @@ test("dictionary lookup: falls back along enabled channel priority and never cac
     labelKey: "settings.dictionary.ai",
     icon: aiDictionaryChannel.icon,
     configurable: false,
+    portability: { kind: "local-only" },
     config: { parse: () => ({}), defaults: () => ({}) },
     credential: null,
     describe: () => "Backup",
@@ -1238,6 +1241,7 @@ test("dictionary lookup: invalid output advances to the next channel without a r
     labelKey: "settings.dictionary.ai",
     icon: aiDictionaryChannel.icon,
     configurable: false,
+    portability: { kind: "local-only" },
     config: { parse: () => ({}), defaults: () => ({}) },
     credential: null,
     describe: () => "Backup",

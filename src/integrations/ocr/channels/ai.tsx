@@ -3,6 +3,7 @@ import cubeIcon from "../../../../assets/icons/cube-outline.svg";
 import {
   aiModelChainConfig,
   aiModelChainIds,
+  aiModelChainPortability,
   describeAiModelChain,
   isAiModelChainSavable,
   modelMaxOutputTokensOption,
@@ -68,6 +69,7 @@ export const aiOcrChannel: CapabilityChannelDefinition<
   labelKey: "settings.ocr.ai",
   icon: cubeIcon,
   configurable: true,
+  portability: aiModelChainPortability,
   config: aiModelChainConfig,
   credential: null,
   describe: (binding, host) =>

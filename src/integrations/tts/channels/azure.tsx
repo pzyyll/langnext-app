@@ -66,6 +66,7 @@ export const azureTtsDefinition: CapabilityChannelDefinition<
   labelKey: "settings.tts.azure.channel",
   icon: microsoftAzureIcon,
   configurable: true,
+  portability: { kind: "portable", project: (config) => ({ region: config.region }) },
   config: azureTtsConfig,
   credential: [{ key: "apiKey", labelKey: "settings.tts.apiKey", masked: true }],
   describe: (binding) => binding.config.region,

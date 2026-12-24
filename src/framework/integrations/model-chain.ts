@@ -8,6 +8,7 @@ import {
 import { runChain, type ChainStepOutcome } from "./chain";
 import type {
   ChannelDescribeHost,
+  ChannelPortability,
   ConfigSchema,
   HostServices,
   ModelPurpose,
@@ -70,6 +71,15 @@ export function parseStrictAiModelChain(raw: unknown): StrictAiModelChainResult 
     ? { ok: true, value: { modelIds, thinkingLevelsByModelId } }
     : { ok: true, value: { modelIds } };
 }
+
+/** Strict backup/sync projection shared by every AI model-chain capability channel. */
+export const aiModelChainPortability: ChannelPortability<AiModelChainConfig> = {
+  kind: "portable",
+  project: (_config, raw) => {
+    const chain = parseStrictAiModelChain(raw);
+    return chain.ok ? chain.value : null;
+  },
+};
 
 /** Parses the ordered model list and optional thinking levels every AI capability channel stores. */
 export const aiModelChainConfig: ConfigSchema<AiModelChainConfig> = {

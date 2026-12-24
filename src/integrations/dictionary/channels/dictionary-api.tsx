@@ -458,6 +458,10 @@ export const dictionaryApiChannel: CapabilityChannelDefinition<
   labelKey: "settings.dictionary.api.title",
   icon: bookOpenIcon,
   configurable: true,
+  portability: {
+    kind: "portable",
+    project: (config) => ({ api: config.api, baseUrl: config.baseUrl }),
+  },
   settingsSave: "automatic",
   config: {
     parse: parseDictionaryApiConfig,

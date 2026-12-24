@@ -46,6 +46,7 @@ export function createTestWordbookDestination(): CapabilityChannelDefinition<
     labelKey: "settings.sections.wordbook",
     icon: cubeIcon,
     configurable: true,
+    portability: { kind: "local-only" },
     config: {
       parse: (raw) =>
         typeof raw === "object" &&

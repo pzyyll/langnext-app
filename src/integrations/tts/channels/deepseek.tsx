@@ -63,6 +63,7 @@ export const deepseekTtsDefinition: CapabilityChannelDefinition<
   labelKey: "settings.tts.deepseek.channel",
   icon: deepseekIcon,
   configurable: true,
+  portability: { kind: "portable", project: (config) => ({ voice: config.voice }) },
   config: deepseekTtsConfig,
   credential: [{ key: "apiKey", labelKey: "settings.tts.apiKey", masked: true }],
   describe: (binding) => binding.config.voice,

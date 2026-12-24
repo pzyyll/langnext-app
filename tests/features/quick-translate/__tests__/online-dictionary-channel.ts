@@ -28,6 +28,7 @@ export const onlineDictionaryChannel: CapabilityChannelDefinition<
   labelKey: "settings.dictionary.online",
   icon: cubeMark,
   configurable: true,
+  portability: { kind: "local-only" },
   config: {
     parse: (raw) => {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;

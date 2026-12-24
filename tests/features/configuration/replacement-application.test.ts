@@ -80,7 +80,7 @@ test("replacement application: staging leaves live storage untouched and apply u
   await cleanupJournal();
   try {
     const { previous, next } = await nextConfiguration();
-    const preview = previewReplacement({ current: previous, next });
+    const preview = previewReplacement({ current: previous, next, registry });
     const staged = await stageConfigurationReplacement({
       previous,
       next,
@@ -118,7 +118,7 @@ test("replacement undo: preview and confirm stage origin undo only, preserving u
   await cleanupJournal();
   try {
     const { previous, next } = await nextConfiguration();
-    const preview = previewReplacement({ current: previous, next });
+    const preview = previewReplacement({ current: previous, next, registry });
     const staged = await stageConfigurationReplacement({
       previous,
       next,
@@ -167,7 +167,7 @@ test("replacement undo: an affected edit after commit makes undo stale without w
   await cleanupJournal();
   try {
     const { previous, next } = await nextConfiguration();
-    const preview = previewReplacement({ current: previous, next });
+    const preview = previewReplacement({ current: previous, next, registry });
     const staged = await stageConfigurationReplacement({
       previous,
       next,
@@ -201,7 +201,7 @@ test("replacement application: changed baseline is rejected without staging, and
   await cleanupJournal();
   try {
     const { previous, next } = await nextConfiguration();
-    const preview = previewReplacement({ current: previous, next });
+    const preview = previewReplacement({ current: previous, next, registry });
     await Storage.setItem(LANGUAGE_STORAGE_KEY, "en");
     let error: unknown;
     try {

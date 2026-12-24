@@ -31,6 +31,7 @@ export const deeplDocumentDefinition: CapabilityChannelDefinition<
   icon: deeplMark,
   iconTone: "brand",
   configurable: false,
+  portability: { kind: "local-only" },
   config,
   credential: null,
   describe: () => t("presets.engine.deepl"),

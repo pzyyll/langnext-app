@@ -3,6 +3,7 @@ import cubeMark from "../../../../assets/icons/cube-outline.svg";
 import {
   aiModelChainConfig,
   aiModelChainIds,
+  aiModelChainPortability,
   describeAiModelChain,
   isAiModelChainSavable,
   modelMaxOutputTokensOption,
@@ -37,6 +38,7 @@ export const aiDetectionDefinition: CapabilityChannelDefinition<
   labelKey: "settings.languageDetection.ai",
   icon: cubeMark,
   configurable: true,
+  portability: aiModelChainPortability,
   config: aiModelChainConfig,
   credential: null,
   describe: (binding, host) =>

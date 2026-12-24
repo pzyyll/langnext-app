@@ -60,6 +60,7 @@ function fakeChannel(options: FakeOptions): FakeDestination {
       labelKey: "settings.wordbook.provider",
       icon: cubeIcon,
       configurable: true,
+      portability: { kind: "local-only" },
       config: {
         parse: (raw) => (typeof raw === "object" && raw !== null ? raw : null),
         defaults: () => ({ ready: true }),

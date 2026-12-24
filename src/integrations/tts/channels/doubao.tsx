@@ -70,6 +70,7 @@ export const doubaoTtsDefinition: CapabilityChannelDefinition<
   icon: doubaoIcon,
   iconTone: "brand",
   configurable: true,
+  portability: { kind: "portable", project: (config) => ({ voiceId: config.voiceId }) },
   config: doubaoTtsConfig,
   credential: [{ key: "apiKey", labelKey: "settings.tts.apiKey", masked: true }],
   describe: (binding) => doubaoTtsVoice(binding.config.voiceId)?.name ?? binding.config.voiceId,

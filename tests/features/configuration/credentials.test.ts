@@ -253,6 +253,7 @@ test("configuration credentials: a key-only local edit after preview is rejected
       next: source,
       credentials: collected.value,
       localCredentials: collected.value,
+      registry,
     });
     expect(preview.credentialChanges.replacements).toBe(0);
     await Storage.setItem("models.v2.credentials.ch-openai", "sk-changed-locally");
@@ -264,6 +265,7 @@ test("configuration credentials: a key-only local edit after preview is rejected
       next: source,
       credentials: collected.value,
       localCredentials: changed.value,
+      registry,
     });
     expect(afterEdit.credentialChanges.replacements).toBe(1);
     await expect(
@@ -288,7 +290,12 @@ test("configuration credentials: a key-only local edit after preview is rejected
 test("configuration credentials: an explicit empty set clears local credential bindings", async () => {
   try {
     const source = await seed();
-    const preview = previewReplacement({ current: source, next: source, credentials: [] });
+    const preview = previewReplacement({
+      current: source,
+      next: source,
+      credentials: [],
+      registry,
+    });
     const staged = await stageConfigurationReplacement({
       previous: source,
       next: source,
@@ -484,6 +491,7 @@ test("configuration credentials: approved export restores provider, preset and c
       current: empty.value,
       next: source,
       credentials: collected.value,
+      registry,
     });
     const staged = await stageConfigurationReplacement({
       previous: empty.value,

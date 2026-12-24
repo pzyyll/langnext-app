@@ -4,6 +4,7 @@ import { runConfigurationWrite } from "../configuration-access";
 import type {
   CapabilityChannelDefinition,
   ChannelBinding,
+  ChannelPortability,
   CredentialInput,
   CredentialRecord,
   Result,
@@ -12,6 +13,17 @@ import { createLogger } from "../../services/log";
 import type { CredentialVault, VaultStorage } from "./credential-vault";
 
 const log = createLogger("framework/channel-collection");
+
+/** Marks a channel whose stored config stays on the current device. */
+export const LOCAL_ONLY_CHANNEL_PORTABILITY: ChannelPortability<unknown> = {
+  kind: "local-only",
+};
+
+/** Projects a configuration-free channel to an empty portable object. */
+export const EMPTY_CHANNEL_PORTABILITY: ChannelPortability<Record<string, never>> = {
+  kind: "portable",
+  project: () => ({}),
+};
 
 /** Storage version written by this framework. */
 export const CHANNEL_COLLECTION_VERSION = 1;

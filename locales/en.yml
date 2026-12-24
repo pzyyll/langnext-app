@@ -1163,6 +1163,7 @@ framework:
     missingPresentation: 'Provider "%{id}" has no provider presentation.'
     unknownProvider: 'Presentation "%{id}" references an unregistered provider.'
     invalidCapability: 'Capability channel "%{id}" declares an unknown capability "%{capability}".'
+    invalidPortability: 'Capability channel "%{id}" in "%{capability}" has an invalid portability declaration.'
 ai:
   api:
     openaiCompletions: OpenAI Chat Completions

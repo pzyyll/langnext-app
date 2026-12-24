@@ -716,6 +716,29 @@ function voiceFailureMessage(
   return t("quickTranslate.speakUnsupported");
 }
 
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function projectGoogleCloudTtsConfig(config: GoogleCloudTtsConfig): unknown {
+  const { voiceTier, voiceGender, voiceOverrides, speakingRate, pitch } = config.preferences;
+  const overrides = voiceOverrides as Readonly<Record<string, string | undefined>>;
+  const sortedOverrides: Record<string, string> = {};
+  for (const language of Object.keys(overrides).sort(compareCodeUnits)) {
+    const voice = overrides[language];
+    if (typeof voice === "string") sortedOverrides[language] = voice;
+  }
+  return {
+    preferences: {
+      voiceTier,
+      voiceGender,
+      voiceOverrides: sortedOverrides,
+      speakingRate,
+      pitch,
+    },
+  };
+}
+
 export const googleCloudTtsDefinition: CapabilityChannelDefinition<
   GoogleCloudTtsConfig,
   TtsChannelInput,
@@ -726,6 +749,7 @@ export const googleCloudTtsDefinition: CapabilityChannelDefinition<
   labelKey: "settings.tts.channel",
   icon: googleCloudIcon,
   configurable: true,
+  portability: { kind: "portable", project: projectGoogleCloudTtsConfig },
   config: googleCloudTtsConfig,
   credential: [{ key: "apiKey", labelKey: "settings.tts.apiKey", masked: true }],
   describe: (binding) => googleFamilyLabel(binding.config.preferences.voiceTier),

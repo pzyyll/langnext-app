@@ -156,11 +156,14 @@ test("replacement preview: counts changes, flags risky routes and binds the dige
   next.translation.quick.autoTranslate = true;
 
   const credential = { kind: "provider", id: "ch-local", key: "sk-local" } as const;
+  initializeIntegrations();
+  const registry = getIntegrationRegistry();
   const preview = previewReplacement({
     current,
     next,
     credentials: [credential],
     localExclusions: 4,
+    registry,
   });
   expect(preview.counts.general).toEqual({ added: 0, changed: 1, removed: 0 });
   expect(preview.counts.models).toEqual({ added: 1, changed: 0, removed: 0 });
@@ -180,11 +183,14 @@ test("replacement preview: counts changes, flags risky routes and binds the dige
     next,
     credentials: [credential],
     localExclusions: 4,
+    registry,
   });
   expect(again.digest).toBe(preview.digest);
   const changedBaseline = emptyConfiguration();
   changedBaseline.general.appearance = "dark";
-  expect(previewReplacement({ current: changedBaseline, next }).digest).not.toBe(preview.digest);
+  expect(previewReplacement({ current: changedBaseline, next, registry }).digest).not.toBe(
+    preview.digest,
+  );
 });
 
 test("replacement preview: duplicate ids and another pending restore never preview", () => {
@@ -208,9 +214,11 @@ test("replacement preview: duplicate ids and another pending restore never previ
       enabled: true,
     },
   );
+  initializeIntegrations();
+  const registry = getIntegrationRegistry();
   let error: unknown;
   try {
-    previewReplacement({ current, next });
+    previewReplacement({ current, next, registry });
   } catch (caught) {
     error = caught;
   }
@@ -218,7 +226,7 @@ test("replacement preview: duplicate ids and another pending restore never previ
   expect(error instanceof ReplacementPreviewError).toBe(true);
   error = null;
   try {
-    previewReplacement({ current, next: current, pendingRestore: true });
+    previewReplacement({ current, next: current, pendingRestore: true, registry });
   } catch (caught) {
     error = caught;
   }
@@ -236,15 +244,18 @@ test("replacement preview: omitted credentials differ from an explicit empty set
     baseUrl: "https://api.example.test/v1",
     enabled: true,
   });
+  initializeIntegrations();
+  const registry = getIntegrationRegistry();
   const credential = { kind: "provider", id: "ch-local", key: "sk-a" } as const;
-  const omitted = previewReplacement({ current, next });
-  const explicitEmpty = previewReplacement({ current, next, credentials: [] });
+  const omitted = previewReplacement({ current, next, registry });
+  const explicitEmpty = previewReplacement({ current, next, credentials: [], registry });
   expect(omitted.digest).not.toBe(explicitEmpty.digest);
-  const before = previewReplacement({ current, next, credentials: [credential] });
+  const before = previewReplacement({ current, next, credentials: [credential], registry });
   const keyOnly = previewReplacement({
     current,
     next,
     credentials: [{ ...credential, key: "sk-b" }],
+    registry,
   });
   expect(before.digest).not.toBe(keyOnly.digest);
   expect(explicitEmpty.flags).toContain("credential_change");
