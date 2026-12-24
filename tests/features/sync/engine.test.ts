@@ -2616,8 +2616,12 @@ test("sync engine: applySyncReplacement applies non-conflict immediately, marks 
     expect(reviewFail.status).toBe("review_required");
     if (reviewFail.status !== "review_required") return;
     const originalSet = Storage.setItem;
+    let failedOnce = false;
     Storage.setItem = async (key: string, value: string) => {
-      if (key === LANGUAGE_STORAGE_KEY) throw new Error("disk_full");
+      if (key === LANGUAGE_STORAGE_KEY && !failedOnce) {
+        failedOnce = true;
+        throw new Error("disk_full");
+      }
       return originalSet(key, value);
     };
     try {
