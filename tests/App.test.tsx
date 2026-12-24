@@ -1322,3 +1322,95 @@ test("refined inset canvas: uses 40px contextual title bar, 8px sheet inset, and
   const start = app.layout("id:document-start")!;
   expect(start.y + start.height).toBeLessThanOrEqual(520);
 });
+
+test("integrations title bar: hosts list actions, count badge, and priority info until entering a detail editor", async () => {
+  const app = await open("../App.tsx", {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PROVIDERS_STORAGE_KEY]: JSON.stringify([
+        {
+          id: "ch-1",
+          presetId: "openai",
+          displayName: "OpenAI Main",
+          defaultApi: "openai-responses",
+          baseUrl: "https://api.openai.com/v1",
+          hasCredential: false,
+          enabled: true,
+          sortOrder: 0,
+          revision: 1,
+          insecureHttpConfirmedAt: null,
+          modelsLastSyncedAt: null,
+          modelsLastSyncError: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ]),
+      [MODELS_STORAGE_KEY]: JSON.stringify([]),
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: "preset-1",
+            name: "Google Web",
+            enabled: true,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            engine: { kind: "google-web" },
+          },
+        ],
+      }),
+    },
+  });
+
+  await app.press("id:nav-integrations");
+  await app.waitFor("id:integrations-page");
+  await app.waitFor("id:add-channel-button");
+  await app.waitFor("id:integrations-nav-count-models");
+  await app.waitFor("id:integrations-nav-count-presets");
+
+  const titleBar = app.layout("id:title-bar")!;
+  const rail = app.layout("id:integrations-rail")!;
+  const expectInTitleBar = (selector: string) => {
+    const box = app.layout(selector)!;
+    expect(box.y).toBeGreaterThanOrEqual(titleBar.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(titleBar.y + titleBar.height);
+  };
+  const expectInRail = (selector: string) => {
+    const box = app.layout(selector)!;
+    expect(box.x).toBeGreaterThanOrEqual(rail.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(rail.x + rail.width);
+    expect(box.y).toBeGreaterThanOrEqual(rail.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(rail.y + rail.height);
+  };
+
+  expect(app.shows("id:title-bar-count")).toBe(false);
+  expectInTitleBar("id:add-channel-button");
+  expectInRail("id:integrations-nav-count-models");
+  expectInRail("id:integrations-nav-count-presets");
+
+  await app.press("id:channel-item-ch-1");
+  await app.waitFor("id:models-breadcrumb-root");
+  expect(app.shows("id:add-channel-button")).toBe(false);
+  expect(app.shows("id:title-bar-count")).toBe(false);
+  expectInRail("id:integrations-nav-count-models");
+
+  await app.press("id:models-breadcrumb-root");
+  await app.waitFor("id:add-channel-button");
+  expectInTitleBar("id:add-channel-button");
+  expectInRail("id:integrations-nav-count-models");
+
+  await app.press("id:integrations-nav-presets");
+  await app.waitFor("id:add-preset-button");
+  expect(app.count("id:add-preset-button")).toBe(1);
+  expect(app.shows("id:title-bar-count")).toBe(false);
+  expectInTitleBar("id:add-preset-button");
+  expectInRail("id:integrations-nav-count-presets");
+  expect(app.texts().filter((text) => text === "Presets")).toHaveLength(2);
+
+  await app.press("id:integrations-nav-ocr");
+  await app.waitFor("id:settings-ocr-priority-info");
+  await app.waitFor("id:settings-ocr-add");
+  expectInTitleBar("id:settings-ocr-priority-info");
+  expectInTitleBar("id:settings-ocr-add");
+});

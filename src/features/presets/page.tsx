@@ -12,11 +12,8 @@ import {
 } from "nsh";
 import { t } from "nsh/i18n";
 import type { NavigationLeaveGuard } from "../../components/layout/navigation-leave-guard";
-import {
-  contentBodyClass,
-  contentHeaderClass,
-  isCompactPageLayout,
-} from "../../components/layout/page-surface";
+import { contentBodyClass, isCompactPageLayout } from "../../components/layout/page-surface";
+import type { IntegrationsTitleBar } from "../integrations/title-bar";
 import { motion } from "../../components/motion";
 import { Avatar } from "../../components/ui/avatar";
 import { Badge } from "../../components/ui/badge";
@@ -51,6 +48,7 @@ import {
 } from "./types";
 
 export interface PresetsSectionProps {
+  titleBar?: IntegrationsTitleBar;
   onRegisterLeaveGuard?: (guard: NavigationLeaveGuard) => () => void;
   onRegisterResetToList?: (reset: () => void) => () => void;
   onNavigateToModels?: () => void;
@@ -85,59 +83,20 @@ function PresetsListView(props: {
   onTogglePreset: (id: string, checked: boolean) => void;
   onDismissSkipped: () => void;
   onRetry: () => void;
-  onHeaderAddRef: (node: ViewRef | null) => void;
   onEmptyAddRef: (node: ViewRef | null) => void;
   onRowRef: (id: string, node: ViewRef | null) => void;
 }) {
   const entrance = createMotion({ enter: motion.pageEnter });
-  let headerAddRef: ViewRef | null = null;
   let emptyAddRef: ViewRef | null = null;
 
   cleanup(() => {
-    props.onHeaderAddRef(null);
     props.onEmptyAddRef(null);
   });
 
   return (
     <View class="min-w-0 flex-1 bg-background">
-      <View class="shrink-0">
-        <View class={contentHeaderClass(props.compact)}>
-          <View class="min-w-0 flex-1 flex-row items-center gap-2">
-            <Text
-              role="header"
-              class="min-w-0 shrink truncate text-lg font-semibold text-foreground"
-            >
-              {t("integrations.sections.presets")}
-            </Text>
-            <If when={props.records.length > 0}>
-              <Badge label={String(props.records.length)} tone="neutral" pill />
-            </If>
-          </View>
-          <If when={props.isReady && props.records.length > 0}>
-            <Button
-              testID="add-preset-button"
-              ref={(node) => {
-                headerAddRef = node;
-                props.onHeaderAddRef(node);
-              }}
-              variant="primary"
-              size="sm"
-              disabled={props.mutating}
-              accessibilityLabel={t("presets.action.add")}
-              onPress={() => props.onAdd(headerAddRef)}
-              class="shrink-0"
-            >
-              <Icon name="plus" tone="primary-foreground" class="size-3.5" />
-              <Text class="text-sm font-medium text-primary-foreground">
-                {t("presets.action.add")}
-              </Text>
-            </Button>
-          </If>
-        </View>
-      </View>
-
       <Scroll class="min-h-0 flex-1">
-        <View class={contentBodyClass(props.compact)}>
+        <View class={contentBodyClass(props.compact, "gap-5", "max-w-4xl", "standalone")}>
           <View style={entrance.style} class="gap-4">
             <If when={props.skippedNotice !== null}>
               <View class="flex-row items-start gap-2 rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5">
@@ -490,6 +449,7 @@ export function PresetsSection(props: PresetsSectionProps) {
       baselineSignal.set(null);
       draftSignal.set(null);
       autoFocusNameSignal.set(false);
+      props.titleBar?.setPresetsDetailOpen(false);
       clearErrors();
     });
   };
@@ -570,6 +530,7 @@ export function PresetsSection(props: PresetsSectionProps) {
       baselineSignal.set(cloneDraft(nextDraft));
       draftSignal.set(nextDraft);
       autoFocusNameSignal.set(false);
+      props.titleBar?.setPresetsDetailOpen(true);
       clearErrors();
     });
   };
@@ -607,6 +568,7 @@ export function PresetsSection(props: PresetsSectionProps) {
       baselineSignal.set(cloneDraft(empty));
       draftSignal.set(empty);
       autoFocusNameSignal.set(true);
+      props.titleBar?.setPresetsDetailOpen(true);
       clearErrors();
     });
     queueMicrotask(() => nameInputRef?.focus());
@@ -619,6 +581,17 @@ export function PresetsSection(props: PresetsSectionProps) {
     restoreAddDialogFocus = true;
     addDialogOpenSignal.set(true);
   };
+
+  if (props.titleBar) {
+    cleanup(
+      props.titleBar.registerPresetsActions({
+        onAdd: () => openAddDialog(headerAddButtonRef),
+        onAddRef: (node) => {
+          headerAddButtonRef = node;
+        },
+      }),
+    );
+  }
 
   const closeAddDialog = () => {
     if (restoreAddDialogFocus) {
@@ -858,9 +831,6 @@ export function PresetsSection(props: PresetsSectionProps) {
             onTogglePreset={(id, checked) => void handleTogglePreset(id, checked)}
             onDismissSkipped={() => void closeSkippedNotice()}
             onRetry={() => void presetsStore.load()}
-            onHeaderAddRef={(node) => {
-              headerAddButtonRef = node;
-            }}
             onEmptyAddRef={(node) => {
               emptyAddButtonRef = node;
             }}

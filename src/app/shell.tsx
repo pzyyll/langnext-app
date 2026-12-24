@@ -1,4 +1,15 @@
-import { appInfo, cleanup, computed, effect, platform, signal, Text, untracked, View } from "nsh";
+import {
+  appInfo,
+  cleanup,
+  computed,
+  effect,
+  platform,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ViewRef,
+} from "nsh";
 import {
   Application,
   Menu,
@@ -15,8 +26,10 @@ import { AppMenu } from "../components/app-menu";
 import { PageSurface } from "../components/layout/page-surface";
 import type { NavigationLeaveGuard } from "../components/layout/navigation-leave-guard";
 import { Sidebar, startPage, type SidebarPage } from "../components/sidebar";
+import { Button } from "../components/ui/button";
 import { Icon } from "../components/ui/icon";
 import { toast, ToastViewport } from "../components/ui/toast";
+import { buildTooltip } from "../components/ui/tooltip";
 import { DocumentTranslationPage } from "../features/document-translation/page";
 import { createPlatformDocumentSession } from "../features/document-translation/platform";
 import { documentPreferences } from "../features/document-translation/preferences";
@@ -26,10 +39,12 @@ import { createPlatformImageSession, imageHistory } from "../features/image-tran
 import { imagePreferences } from "../features/image-translation/preferences";
 import type { ImageSessionView } from "../features/image-translation/session";
 import {
+  activeIntegrationSection,
   activeIntegrationSectionLabelKey,
   IntegrationsPage,
   selectIntegrationSection,
 } from "../features/integrations/page";
+import { createIntegrationsTitleBar } from "../features/integrations/title-bar";
 import { presetsStore } from "../features/presets/store";
 import { activeSettingsSectionLabelKey, SettingsPage } from "../features/settings/page";
 import type {
@@ -280,6 +295,32 @@ export function AppShell(props: AppShellProps) {
   ];
 }
 
+function TitleBarActionButton(props: {
+  testID: string;
+  label: string;
+  disabled: boolean;
+  onRef: (node: ViewRef | null) => void;
+  onPress: () => void;
+}) {
+  cleanup(() => props.onRef(null));
+
+  return (
+    <Button
+      testID={props.testID}
+      ref={(node) => props.onRef(node)}
+      variant="primary"
+      size="xs"
+      disabled={props.disabled}
+      accessibilityLabel={props.label}
+      onPress={() => props.onPress()}
+      class="shrink-0 px-2.5"
+    >
+      <Icon name="plus" tone="primary-foreground" class="size-3.5" />
+      <Text class="text-xs font-medium text-primary-foreground">{props.label}</Text>
+    </Button>
+  );
+}
+
 function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcutSettings }) {
   const win = currentWindow();
   const caption = computed(() => win.titleBar());
@@ -326,6 +367,7 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
   const imageView = signal(images.session.view());
   publishImage = (view) => imageView.set(view);
   let activeLeaveGuard: NavigationLeaveGuard | null = null;
+  const integrationsTitleBar = createIntegrationsTitleBar();
 
   const registerLeaveGuard = (guard: NavigationLeaveGuard) => {
     activeLeaveGuard = guard;
@@ -338,7 +380,11 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
 
   const navigateTo = (nextPage: SidebarPage, afterProceed?: () => void) => {
     const proceed = () => {
+      const shouldResetIntegrations = page() !== nextPage || afterProceed !== undefined;
       afterProceed?.();
+      if (shouldResetIntegrations) {
+        integrationsTitleBar.resetSubDetail();
+      }
       if (page() !== nextPage) page.set(nextPage);
     };
     if (page() === nextPage) {
@@ -350,6 +396,9 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
     }
     proceed();
   };
+
+  const integrationTitleExtras = () =>
+    page() === "integrations" ? integrationsTitleBar.view(activeIntegrationSection()) : null;
 
   const selectDocuments = () => {
     documents.session.refresh();
@@ -375,7 +424,7 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
         style={{
           height: Math.max(TITLE_BAR_HEIGHT, caption().height),
           paddingLeft: caption().left,
-          paddingRight: caption().right + 16,
+          paddingRight: caption().right + 8,
         }}
       >
         <View class="w-14 shrink-0 items-center">
@@ -415,6 +464,25 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
             >
               {t(activeIntegrationSectionLabelKey())}
             </Text>
+            <Each
+              of={integrationTitleExtras()?.info ? [integrationTitleExtras()!.info!] : []}
+              key={(item) => item.testID}
+            >
+              {(info) => (
+                <View
+                  desktop={{ windowDrag: false }}
+                  testID={info().testID}
+                  accessibilityLabel={info().hint}
+                  tooltip={buildTooltip(info().hint, "bottom", {
+                    align: "start",
+                    disabled: info().disabled,
+                  })}
+                  class="shrink-0 items-center justify-center p-1"
+                >
+                  <Icon name="info" tone="muted-foreground" class="size-4" />
+                </View>
+              )}
+            </Each>
           </If>
           <If when={page() === "settings"}>
             <Text
@@ -433,6 +501,22 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
             </Text>
           </If>
         </View>
+        <Each
+          of={integrationTitleExtras()?.action ? [integrationTitleExtras()!.action!] : []}
+          key={(item) => item.testID}
+        >
+          {(action) => (
+            <View desktop={{ windowDrag: false }} class="ml-2 shrink-0">
+              <TitleBarActionButton
+                testID={action().testID}
+                label={action().label}
+                disabled={action().disabled}
+                onRef={action().onRef}
+                onPress={action().onPress}
+              />
+            </View>
+          )}
+        </Each>
       </View>
       <View class="flex-1 flex-row">
         <Sidebar
@@ -467,6 +551,7 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
           <PageSurface testID="integrations-page" layout="split">
             <IntegrationsPage
               platformOs={props.platformOs}
+              titleBar={integrationsTitleBar}
               onRegisterLeaveGuard={registerLeaveGuard}
             />
           </PageSurface>

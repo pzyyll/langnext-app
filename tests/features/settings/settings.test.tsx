@@ -4512,6 +4512,10 @@ test("wordbook page: keeps a masked key out of the binding and can remove it", a
   expect(JSON.stringify(binding)).not.toContain("test-key");
   expect(app.storage()["settings.wordbook.anki.credentials." + ref]).toBe("test-key");
   expect(app.texts()).not.toContain("test-key");
+  if (app.shows("id:toast-success")) {
+    await app.press("role:button[Dismiss]");
+    await app.waitUntil(() => !app.shows("id:toast-success"));
+  }
   await app.press("id:integrations-nav-models");
   await app.press("id:integrations-nav-wordbook");
   expect(app.texts()).not.toContain("test-key");

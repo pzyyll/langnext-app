@@ -10,11 +10,8 @@ import {
 } from "nsh";
 import { t } from "nsh/i18n";
 import type { NavigationLeaveGuard } from "../../components/layout/navigation-leave-guard";
-import {
-  contentBodyClass,
-  contentHeaderClass,
-  isCompactPageLayout,
-} from "../../components/layout/page-surface";
+import { contentBodyClass, isCompactPageLayout } from "../../components/layout/page-surface";
+import type { IntegrationsTitleBar } from "../integrations/title-bar";
 import { motion } from "../../components/motion";
 import { Avatar } from "../../components/ui/avatar";
 import { Badge } from "../../components/ui/badge";
@@ -43,6 +40,7 @@ import {
 } from "./store";
 
 export interface ModelsSectionProps {
+  titleBar?: IntegrationsTitleBar;
   onRegisterLeaveGuard?: (guard: NavigationLeaveGuard) => () => void;
   onRegisterResetToList?: (reset: () => void) => () => void;
 }
@@ -61,7 +59,6 @@ function ChannelsList(props: {
   onOpenChannel: (id: string) => void;
   onAddChannel: (source: "header" | "empty") => void;
   onRetry: () => void;
-  onHeaderAddRef: (node: ViewRef | null) => void;
   onEmptyAddRef: (node: ViewRef | null) => void;
   onChannelItemRef: (id: string, node: ViewRef | null) => void;
 }) {
@@ -71,7 +68,6 @@ function ChannelsList(props: {
   const gripNodes = new Map<string, ViewRef>();
 
   cleanup(() => {
-    props.onHeaderAddRef(null);
     props.onEmptyAddRef(null);
   });
 
@@ -129,40 +125,8 @@ function ChannelsList(props: {
 
   return (
     <View class="min-w-0 flex-1 bg-background">
-      <View class="shrink-0">
-        <View class={contentHeaderClass(props.compact)}>
-          <View class="min-w-0 flex-1 flex-row items-center gap-2">
-            <Text
-              role="header"
-              class="min-w-0 shrink truncate text-lg font-semibold text-foreground"
-            >
-              {t("integrations.sections.models")}
-            </Text>
-            <If when={props.channels.length > 0}>
-              <Badge label={String(props.channels.length)} tone="neutral" pill />
-            </If>
-          </View>
-          <If when={!props.loading && !props.error && props.channels.length > 0}>
-            <Button
-              testID="add-channel-button"
-              ref={(node) => props.onHeaderAddRef(node)}
-              variant="primary"
-              size="sm"
-              accessibilityLabel={t("models.channel.add")}
-              onPress={() => props.onAddChannel("header")}
-              class="shrink-0"
-            >
-              <Icon name="plus" tone="primary-foreground" class="size-3.5" />
-              <Text class="text-sm font-medium text-primary-foreground">
-                {t("models.channel.add")}
-              </Text>
-            </Button>
-          </If>
-        </View>
-      </View>
-
       <Scroll class="min-h-0 flex-1">
-        <View class={contentBodyClass(props.compact)}>
+        <View class={contentBodyClass(props.compact, "gap-5", "max-w-4xl", "standalone")}>
           <View style={entrance.style} class="gap-4">
             <If
               when={props.loading && props.channels.length === 0}
@@ -443,6 +407,7 @@ export function ModelsSection(props: ModelsSectionProps) {
     guardDraftLeave(
       () => {
         openedChannelId.set(null);
+        props.titleBar?.setModelsDetailOpen(false);
         focusListAfterReturn(returnId);
       },
       () => focusListAfterReturn(returnId),
@@ -483,6 +448,7 @@ export function ModelsSection(props: ModelsSectionProps) {
     pickerReturnTarget = null;
     pendingDiscardAction.set(null);
     draft.set(createChannelDraft(providerTypeId));
+    props.titleBar?.setModelsDetailOpen(true);
     addChannelOpen.set(false);
   };
 
@@ -490,6 +456,7 @@ export function ModelsSection(props: ModelsSectionProps) {
     lastOpenedChannelId = id;
     selectChannel(id);
     openedChannelId.set(id);
+    props.titleBar?.setModelsDetailOpen(true);
   };
 
   const handleCancelDraft = () => {
@@ -497,6 +464,7 @@ export function ModelsSection(props: ModelsSectionProps) {
     guardDraftLeave(
       () => {
         openedChannelId.set(null);
+        props.titleBar?.setModelsDetailOpen(false);
         focusListAfterReturn(returnId);
       },
       () => focusListAfterReturn(returnId),
@@ -508,6 +476,7 @@ export function ModelsSection(props: ModelsSectionProps) {
     const nextId = remaining[0]?.id ?? null;
     lastOpenedChannelId = nextId;
     openedChannelId.set(null);
+    props.titleBar?.setModelsDetailOpen(false);
     focusListAfterReturn(nextId);
   };
 
@@ -518,6 +487,17 @@ export function ModelsSection(props: ModelsSectionProps) {
       addChannelOpen.set(true);
     });
   };
+
+  if (props.titleBar) {
+    cleanup(
+      props.titleBar.registerModelsActions({
+        onAdd: () => handleOpenAddChannel("header"),
+        onAddRef: (node) => {
+          headerAddNode = node;
+        },
+      }),
+    );
+  }
 
   const breadcrumbRoot = () => ({
     label: t("integrations.sections.models"),
@@ -539,9 +519,6 @@ export function ModelsSection(props: ModelsSectionProps) {
             onOpenChannel={handleOpenChannel}
             onAddChannel={handleOpenAddChannel}
             onRetry={() => void loadModelsState()}
-            onHeaderAddRef={(node) => {
-              headerAddNode = node;
-            }}
             onEmptyAddRef={(node) => {
               emptyAddNode = node;
             }}

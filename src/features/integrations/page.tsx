@@ -17,27 +17,26 @@ import {
   isCompactPageLayout,
 } from "../../components/layout/page-surface";
 import { SplitPane } from "../../components/layout/split-pane";
+import { Badge } from "../../components/ui/badge";
 import { Breadcrumb, type BreadcrumbItem } from "../../components/ui/breadcrumb";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/dialog";
 import { Icon, type IconName } from "../../components/ui/icon";
-import { buildTooltip } from "../../components/ui/tooltip";
-import {
-  getIntegrationRegistry,
-  type CapabilityId,
-  type ChannelCollection,
-} from "../../framework/integrations";
+import { getIntegrationRegistry, type CapabilityId } from "../../framework/integrations";
 import { canCaptureScreen } from "../../platform/screen-capture";
 import { dictionaryChannels } from "../dictionary/store";
 import { detectChannels } from "../language-detection/store";
 import { ModelsSection } from "../models/page";
+import { modelsStore } from "../models/store";
 import { ocrChannels } from "../ocr/store";
 import { PresetsSection } from "../presets/page";
+import { presetsStore } from "../presets/store";
 import { modelHostServices, ttsAudioHost } from "../settings/capability-host-services";
 import { CapabilitySection } from "../settings/capability-section";
 import { DetectionPreferencesCard } from "../settings/detection-preferences-card";
 import { WordbookSection } from "../settings/wordbook-section";
 import { ttsChannels } from "../tts/store";
+import { createIntegrationsTitleBar, type IntegrationsTitleBar } from "./title-bar";
 
 export type IntegrationSection =
   | "models"
@@ -123,6 +122,11 @@ function sectionLabelKey(
 
 const selectedSection = signal<IntegrationSection>("models");
 
+/** Active Integrations section for window title-bar controls. */
+export function activeIntegrationSection(): IntegrationSection {
+  return selectedSection();
+}
+
 /** Reactive label key for the active Integrations section, shown in the window title bar. */
 export function activeIntegrationSectionLabelKey(): TranslationKey {
   const section = selectedSection();
@@ -197,13 +201,6 @@ function isCapabilitySection(section: IntegrationSection): section is Capability
   );
 }
 
-function collectionFor(capability: CapabilityId): ChannelCollection {
-  if (capability === "tts") return ttsChannels;
-  if (capability === "ocr") return ocrChannels;
-  if (capability === "dictionary") return dictionaryChannels;
-  return detectChannels;
-}
-
 function capabilityLabels(section: CapabilitySectionId) {
   const meta = CAPABILITY_SECTIONS[section];
   return {
@@ -222,48 +219,19 @@ interface HeaderBreadcrumb {
   items: readonly BreadcrumbItem[];
 }
 
-function AddChannelHeaderButton(props: {
-  testID: string;
-  label: string;
-  disabled: boolean;
-  onRef: (node: ViewRef | null) => void;
-  onPress: () => void;
-}) {
-  cleanup(() => props.onRef(null));
-
-  return (
-    <Button
-      testID={props.testID}
-      ref={(node) => props.onRef(node)}
-      variant="primary"
-      size="sm"
-      disabled={props.disabled}
-      accessibilityLabel={props.label}
-      onPress={() => props.onPress()}
-      class="shrink-0"
-    >
-      <Icon name="plus" tone="primary-foreground" class="size-3.5" />
-      <Text class="text-sm font-medium text-primary-foreground">{props.label}</Text>
-    </Button>
-  );
-}
-
 export function IntegrationsPage(props: {
   platformOs?: string;
+  titleBar?: IntegrationsTitleBar;
   onRegisterLeaveGuard?: (guard: NavigationLeaveGuard) => () => void;
 }) {
   const compact = isCompactPageLayout;
   const currentOs = () => props.platformOs ?? platform.os;
   const wordbook = getIntegrationRegistry().capabilities("wordbook").length > 0;
   const groups = integrationGroups(wordbook);
-  const activeSectionLabelKey = () => sectionLabelKey(groups, selectedSection());
+  const titleBar = props.titleBar ?? createIntegrationsTitleBar();
 
-  const selectedChannel = signal<string | null>(null);
-  const detectionAddBusy = signal(false);
-  const dictionaryAddBusy = signal(false);
-  const ocrAddBusy = signal(false);
-  const ttsAddBusy = signal(false);
-  const sectionDialogOpen = signal(false);
+  const selectedChannel = titleBar.selectedCapabilityChannel;
+  const sectionDialogOpen = titleBar.sectionDialogOpen;
   const sectionDirty = signal(false);
   const leavePrompt = signal<{
     id: string;
@@ -298,8 +266,7 @@ export function IntegrationsPage(props: {
     if (nonce === lastResetNonce) return;
     lastResetNonce = nonce;
     untracked(() => {
-      selectedChannel.set(null);
-      sectionDialogOpen.set(false);
+      titleBar.resetSubDetail();
       activeSectionReset?.();
     });
   });
@@ -336,15 +303,13 @@ export function IntegrationsPage(props: {
 
   const switchSection = (nextSection: IntegrationSection) => {
     if (nextSection === selectedSection()) {
-      selectedChannel.set(null);
-      sectionDialogOpen.set(false);
+      titleBar.resetSubDetail();
       activeSectionReset?.();
       return;
     }
     const apply = () => {
       selectedSection.set(nextSection);
-      selectedChannel.set(null);
-      sectionDialogOpen.set(false);
+      titleBar.resetSubDetail();
     };
     if (!requestLeave(apply)) return;
     apply();
@@ -358,6 +323,39 @@ export function IntegrationsPage(props: {
   let openDictionaryAddDialog: (() => void) | null = null;
   let openOcrAddDialog: (() => void) | null = null;
   let openTtsAddDialog: (() => void) | null = null;
+
+  cleanup(
+    titleBar.registerCapabilityActions("language-detection", {
+      onAdd: () => openDetectionAddDialog?.(),
+      onAddRef: (node) => {
+        detectionAddButtonNode = node;
+      },
+    }),
+  );
+  cleanup(
+    titleBar.registerCapabilityActions("dictionary", {
+      onAdd: () => openDictionaryAddDialog?.(),
+      onAddRef: (node) => {
+        dictionaryAddButtonNode = node;
+      },
+    }),
+  );
+  cleanup(
+    titleBar.registerCapabilityActions("ocr", {
+      onAdd: () => openOcrAddDialog?.(),
+      onAddRef: (node) => {
+        ocrAddButtonNode = node;
+      },
+    }),
+  );
+  cleanup(
+    titleBar.registerCapabilityActions("tts", {
+      onAdd: () => openTtsAddDialog?.(),
+      onAddRef: (node) => {
+        ttsAddButtonNode = node;
+      },
+    }),
+  );
 
   const activeCapabilitySection = (): CapabilitySectionMeta | null => {
     const section = selectedSection();
@@ -397,27 +395,19 @@ export function IntegrationsPage(props: {
   };
 
   const showingBreadcrumb = () => headerBreadcrumb() !== null;
-  const showAddButton = (section: CapabilitySectionId) => {
-    const collection = collectionFor(CAPABILITY_SECTIONS[section].capability);
-    return (
-      selectedSection() === section &&
-      !showingBreadcrumb() &&
-      collection.loadError() === null &&
-      collection.available().length > 0
-    );
+  const headerPaddingClass = () => (compact() ? "pl-2 pr-4" : "pl-4 pr-6");
+
+  const navCount = (section: IntegrationSection): number | null => {
+    if (section === "models") {
+      const count = modelsStore.channels().length;
+      return count > 0 ? count : null;
+    }
+    if (section === "presets") {
+      const count = presetsStore.records().length;
+      return count > 0 ? count : null;
+    }
+    return null;
   };
-  const showDetectionAddButton = () => showAddButton("language-detection");
-  const showDictionaryAddButton = () => showAddButton("dictionary");
-  const showOcrAddButton = () => showAddButton("ocr");
-  const showTtsAddButton = () => showAddButton("tts");
-  const headerPaddingClass = () =>
-    compact()
-      ? showingBreadcrumb()
-        ? "pl-2 pr-4"
-        : "px-4"
-      : showingBreadcrumb()
-        ? "pl-4 pr-6"
-        : "px-6";
 
   const isOwnedSection = () => selectedSection() === "models" || selectedSection() === "presets";
 
@@ -466,6 +456,14 @@ export function IntegrationsPage(props: {
                                 <Text class="min-w-0 flex-1 truncate text-sm font-normal text-foreground/80 group-hover:text-foreground group-selected:font-semibold group-selected:text-foreground">
                                   {t(item().labelKey)}
                                 </Text>
+                                <If when={navCount(item().id) !== null}>
+                                  <Badge
+                                    testID={`integrations-nav-count-${item().id}`}
+                                    label={String(navCount(item().id))}
+                                    tone="neutral"
+                                    pill
+                                  />
+                                </If>
                               </Button>
                             );
                           }}
@@ -483,6 +481,7 @@ export function IntegrationsPage(props: {
             <If when={selectedSection() === "models"}>
               <View testID="models-section" class="min-h-0 min-w-0 flex-1">
                 <ModelsSection
+                  titleBar={titleBar}
                   onRegisterLeaveGuard={registerSectionLeaveGuard}
                   onRegisterResetToList={registerSectionReset}
                 />
@@ -492,6 +491,7 @@ export function IntegrationsPage(props: {
             <If when={selectedSection() === "presets"}>
               <View testID="presets-section" class="min-h-0 min-w-0 flex-1">
                 <PresetsSection
+                  titleBar={titleBar}
                   onRegisterLeaveGuard={registerSectionLeaveGuard}
                   onRegisterResetToList={registerSectionReset}
                   onNavigateToModels={() => switchSection("models")}
@@ -500,131 +500,26 @@ export function IntegrationsPage(props: {
             </If>
 
             <If when={!isOwnedSection()}>
-              <View class="shrink-0">
-                <View class={contentHeaderClass(compact(), headerPaddingClass())}>
-                  <If
-                    when={headerBreadcrumb() !== null}
-                    else={
-                      <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                        <Text
-                          role="header"
-                          class="min-w-0 shrink truncate text-lg font-semibold text-foreground"
-                        >
-                          {t(activeSectionLabelKey())}
-                        </Text>
-                        <If when={selectedSection() === "ocr"}>
-                          <View
-                            testID="settings-ocr-priority-info"
-                            accessibilityLabel={t("settings.ocr.priorityHint")}
-                            tooltip={buildTooltip(t("settings.ocr.priorityHint"), "top", {
-                              align: "start",
-                              disabled: sectionDialogOpen(),
-                            })}
-                            class="shrink-0 items-center justify-center p-1"
-                          >
-                            <Icon name="info" tone="muted-foreground" class="size-4" />
-                          </View>
-                        </If>
-                        <If when={selectedSection() === "tts"}>
-                          <View
-                            testID="settings-tts-priority-info"
-                            accessibilityLabel={t("settings.tts.priorityHint")}
-                            tooltip={buildTooltip(t("settings.tts.priorityHint"), "top", {
-                              align: "start",
-                              disabled: sectionDialogOpen(),
-                            })}
-                            class="shrink-0 items-center justify-center p-1"
-                          >
-                            <Icon name="info" tone="muted-foreground" class="size-4" />
-                          </View>
-                        </If>
-                        <If when={selectedSection() === "language-detection"}>
-                          <View
-                            testID="settings-detection-priority-info"
-                            accessibilityLabel={t("settings.languageDetection.priorityHint")}
-                            tooltip={buildTooltip(
-                              t("settings.languageDetection.priorityHint"),
-                              "top",
-                              {
-                                align: "start",
-                                disabled: sectionDialogOpen(),
-                              },
-                            )}
-                            class="shrink-0 items-center justify-center p-1"
-                          >
-                            <Icon name="info" tone="muted-foreground" class="size-4" />
-                          </View>
-                        </If>
-                        <If when={selectedSection() === "dictionary"}>
-                          <View
-                            testID="settings-dictionary-priority-info"
-                            accessibilityLabel={t("settings.dictionary.priorityHint")}
-                            tooltip={buildTooltip(t("settings.dictionary.priorityHint"), "top", {
-                              align: "start",
-                              disabled: sectionDialogOpen(),
-                            })}
-                            class="shrink-0 items-center justify-center p-1"
-                          >
-                            <Icon name="info" tone="muted-foreground" class="size-4" />
-                          </View>
-                        </If>
-                      </View>
-                    }
-                  >
+              <If when={showingBreadcrumb()}>
+                <View class="shrink-0">
+                  <View class={contentHeaderClass(compact(), headerPaddingClass())}>
                     <Breadcrumb
                       testID={headerBreadcrumb()!.testID}
                       accessibilityLabel={headerBreadcrumb()!.accessibilityLabel}
                       items={headerBreadcrumb()!.items}
                     />
-                  </If>
-                  <If when={showDetectionAddButton()}>
-                    <AddChannelHeaderButton
-                      testID="settings-detection-add"
-                      label={t("settings.languageDetection.addChannel")}
-                      disabled={detectionAddBusy()}
-                      onRef={(node) => {
-                        detectionAddButtonNode = node;
-                      }}
-                      onPress={() => openDetectionAddDialog?.()}
-                    />
-                  </If>
-                  <If when={showDictionaryAddButton()}>
-                    <AddChannelHeaderButton
-                      testID="settings-dictionary-add"
-                      label={t("settings.dictionary.addChannel")}
-                      disabled={dictionaryAddBusy()}
-                      onRef={(node) => {
-                        dictionaryAddButtonNode = node;
-                      }}
-                      onPress={() => openDictionaryAddDialog?.()}
-                    />
-                  </If>
-                  <If when={showOcrAddButton()}>
-                    <AddChannelHeaderButton
-                      testID="settings-ocr-add"
-                      label={t("settings.ocr.addChannel")}
-                      disabled={ocrAddBusy()}
-                      onRef={(node) => {
-                        ocrAddButtonNode = node;
-                      }}
-                      onPress={() => openOcrAddDialog?.()}
-                    />
-                  </If>
-                  <If when={showTtsAddButton()}>
-                    <AddChannelHeaderButton
-                      testID="settings-tts-add"
-                      label={t("settings.tts.addChannel")}
-                      disabled={ttsAddBusy()}
-                      onRef={(node) => {
-                        ttsAddButtonNode = node;
-                      }}
-                      onPress={() => openTtsAddDialog?.()}
-                    />
-                  </If>
+                  </View>
                 </View>
-              </View>
+              </If>
               <Scroll class="min-h-0 flex-1">
-                <View class={contentBodyClass(compact())}>
+                <View
+                  class={contentBodyClass(
+                    compact(),
+                    "gap-5",
+                    "max-w-4xl",
+                    showingBreadcrumb() ? "under-header" : "standalone",
+                  )}
+                >
                   <If when={selectedSection() === "language-detection"}>
                     <CapabilitySection
                       capability="detect"
@@ -644,7 +539,9 @@ export function IntegrationsPage(props: {
                           if (openDetectionAddDialog === open) openDetectionAddDialog = null;
                         };
                       }}
-                      onAddBusyChange={(busy) => detectionAddBusy.set(busy)}
+                      onAddBusyChange={(busy) =>
+                        titleBar.setCapabilityAddBusy("language-detection", busy)
+                      }
                       onDialogOpenChange={(open) => sectionDialogOpen.set(open)}
                     />
                   </If>
@@ -666,7 +563,7 @@ export function IntegrationsPage(props: {
                           if (openDictionaryAddDialog === open) openDictionaryAddDialog = null;
                         };
                       }}
-                      onAddBusyChange={(busy) => dictionaryAddBusy.set(busy)}
+                      onAddBusyChange={(busy) => titleBar.setCapabilityAddBusy("dictionary", busy)}
                       onDialogOpenChange={(open) => sectionDialogOpen.set(open)}
                     />
                   </If>
@@ -698,7 +595,7 @@ export function IntegrationsPage(props: {
                           if (openOcrAddDialog === open) openOcrAddDialog = null;
                         };
                       }}
-                      onAddBusyChange={(busy) => ocrAddBusy.set(busy)}
+                      onAddBusyChange={(busy) => titleBar.setCapabilityAddBusy("ocr", busy)}
                       onDialogOpenChange={(open) => sectionDialogOpen.set(open)}
                     />
                   </If>
@@ -720,7 +617,7 @@ export function IntegrationsPage(props: {
                           if (openTtsAddDialog === open) openTtsAddDialog = null;
                         };
                       }}
-                      onAddBusyChange={(busy) => ttsAddBusy.set(busy)}
+                      onAddBusyChange={(busy) => titleBar.setCapabilityAddBusy("tts", busy)}
                       onDialogOpenChange={(open) => sectionDialogOpen.set(open)}
                     />
                   </If>
