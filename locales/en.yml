@@ -164,6 +164,7 @@ settings:
       historyFailed: Configuration changes are ready for the next launch, but Quick Translate history could not be imported. Import the backup again to merge history.
     error:
       unsupported: This file is not a JSON configuration backup.
+      unsupportedKind: The backup or current configuration includes an unsupported setting or channel.
       stalePreview: An affected setting changed after the review. Review the configuration again before continuing.
       conflictConsent: Acknowledge the same-ID conflicts before merging.
       displacementConsent: Acknowledge the displaced actions before merging.

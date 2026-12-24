@@ -23,6 +23,7 @@ type ChannelProjectionKind =
   | "voice"
   | "voice-id"
   | "google-tts-preferences"
+  | "dictionary-api"
   | "empty";
 
 export interface PortableChainConfig {
@@ -60,7 +61,7 @@ const PORTABLE_CHANNELS: Record<ChannelCapability, Record<string, ChannelProject
     deepseek: "voice",
     doubao: "voice-id",
   },
-  dictionary: { ai: "chain" },
+  dictionary: { ai: "chain", "dictionary-api": "dictionary-api" },
 };
 
 /** Device-only channels that are excluded before their payloads are inspected. */
@@ -120,6 +121,12 @@ function projectConfiguredChannel(
     const voiceId = parsed.voiceId;
     if (typeof voiceId !== "string") return invalid();
     return { ok: true, value: { voiceId } };
+  }
+  if (kind === "dictionary-api") {
+    const api = parsed.api;
+    const baseUrl = parsed.baseUrl;
+    if (typeof api !== "string" || typeof baseUrl !== "string") return invalid();
+    return { ok: true, value: { api, baseUrl } };
   }
 
   const preferences = parsed.preferences;

@@ -256,6 +256,42 @@ test("configuration files: backup preserves Google Cloud TTS without credentials
   ]);
 });
 
+test("configuration files: backup preserves Dictionary API channel settings", async () => {
+  const storage: Record<string, string> = {
+    ...baseStorage(),
+    [DICTIONARY_CHANNELS_STORAGE_KEY]: collection(["local", "dictionary-api"], {
+      local: {
+        enabled: true,
+        configured: true,
+        config: { filePath: "C:\\private\\dict.mdx" },
+        credentialRef: null,
+      },
+      "dictionary-api": {
+        enabled: true,
+        configured: true,
+        config: { api: "v3", baseUrl: "https://api.opendictionary.dev" },
+        credentialRef: null,
+      },
+    }),
+  };
+  const saved: SavedFile[] = [];
+  await exportConfiguration({
+    reader: { getItem: async (key) => storage[key] ?? null },
+    registry,
+    includeCredentials: false,
+    ports: savePorts("saved", saved),
+  });
+  expect(saved[0]!.kind).toBe("json");
+  const { payload } = await inspectFile({ registry, ports: filePorts(saved[0]!) });
+  expect(payload.configuration.channels.dictionary).toEqual([
+    {
+      id: "dictionary-api",
+      enabled: true,
+      config: { api: "v3", baseUrl: "https://api.opendictionary.dev" },
+    },
+  ]);
+});
+
 test("configuration files: exports plain JSON by default and respects cancel and exists", async () => {
   try {
     const { reader } = await seed();

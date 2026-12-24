@@ -30,6 +30,7 @@ import {
 } from "../configuration/recovery";
 import { readConfiguration, type ConfigurationV1 } from "../configuration/snapshot";
 import { mergeQuickHistory, previewHistoryMerge } from "../quick-translate/history-transfer";
+import { createLogger } from "../../services/log";
 import {
   backupIncludesCredentials,
   backupIncludesHistory,
@@ -39,6 +40,7 @@ import {
 import { SettingsOptionGroup, SETTINGS_OPTION_ROW_CLASS } from "./option-group";
 import { SyncSection } from "./sync-section";
 
+const log = createLogger("settings/backup");
 const reader = { getItem: (key: string) => Storage.getItem(key) };
 const registry = () => getIntegrationRegistry();
 
@@ -60,6 +62,21 @@ function errorCode(error: unknown): string {
     return error.message;
   }
   return "failed";
+}
+
+function logBackupFailure(operation: string, caught: unknown): string {
+  const code = errorCode(caught);
+  if (code === "cancelled") return code;
+  if (caught instanceof ConfigurationFileError) {
+    log.warn("Backup operation failed", {
+      operation,
+      code: caught.code,
+      ...(caught.section === undefined ? {} : { section: caught.section }),
+    });
+  } else {
+    log.warn("Backup operation failed", { operation, code });
+  }
+  return code;
 }
 
 function totalChanges(preview: ReplacementPreview): number {
@@ -133,7 +150,8 @@ export function BackupSection(props: { compact: boolean }) {
     error.set("");
   };
 
-  const fail = (caught: unknown) => error.set(errorCode(caught));
+  const fail = (operation: string, caught: unknown) =>
+    error.set(logBackupFailure(operation, caught));
 
   const openExport = () => {
     resetDialog();
@@ -164,7 +182,7 @@ export function BackupSection(props: { compact: boolean }) {
       resetDialog();
       notice.set("exported");
     } catch (caught) {
-      fail(caught);
+      fail("export", caught);
     } finally {
       busy.set(false);
     }
@@ -225,7 +243,7 @@ export function BackupSection(props: { compact: boolean }) {
         historyMissing: withHistory && history === null,
       });
     } catch (caught) {
-      fail(caught);
+      fail("prepare_import", caught);
     } finally {
       busy.set(false);
     }
@@ -240,7 +258,7 @@ export function BackupSection(props: { compact: boolean }) {
     try {
       source = await pickConfigurationFile();
     } catch (caught) {
-      const code = errorCode(caught);
+      const code = logBackupFailure("pick", caught);
       if (code !== "cancelled") error.set(code);
     } finally {
       busy.set(false);
@@ -320,7 +338,7 @@ export function BackupSection(props: { compact: boolean }) {
       resetDialog();
       if (!configStaged && mergedHistory === null) notice.set("unchanged");
     } catch (caught) {
-      fail(caught);
+      fail("confirm_import", caught);
     } finally {
       busy.set(false);
     }
@@ -338,7 +356,7 @@ export function BackupSection(props: { compact: boolean }) {
       notice.set(cancelled ? "cancelled_pending" : "pending_unavailable");
       await refreshRecoveryState();
     } catch (caught) {
-      actionError.set(errorCode(caught));
+      actionError.set(logBackupFailure("cancel_pending", caught));
     } finally {
       busy.set(false);
     }
@@ -363,7 +381,7 @@ export function BackupSection(props: { compact: boolean }) {
         notice.set("undo_unavailable");
       }
     } catch (caught) {
-      actionError.set(errorCode(caught));
+      actionError.set(logBackupFailure("preview_undo", caught));
     } finally {
       busy.set(false);
     }
@@ -385,7 +403,7 @@ export function BackupSection(props: { compact: boolean }) {
       notice.set("undone");
       pendingJournal.set({ transactionId: staged.transactionId, origin: "undo" });
     } catch (caught) {
-      actionError.set(errorCode(caught));
+      actionError.set(logBackupFailure("confirm_undo", caught));
       undoPreview.set(null);
     } finally {
       busy.set(false);
@@ -415,6 +433,7 @@ export function BackupSection(props: { compact: boolean }) {
     if (code === "") return "";
     if (code === "malformed") return t("settings.backup.error.malformed");
     if (code === "unsupported") return t("settings.backup.error.unsupported");
+    if (code === "unsupported_kind") return t("settings.backup.error.unsupportedKind");
     if (code === "stale_preview") return t("settings.backup.error.stalePreview");
     if (code === "conflict_consent_required") return t("settings.backup.error.conflictConsent");
     if (code === "displacement_consent_required")

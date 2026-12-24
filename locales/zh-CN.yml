@@ -164,6 +164,7 @@ settings:
       historyFailed: 配置更改已准备在下次启动时生效，但快捷翻译历史未能导入。请重新导入以合并历史。
     error:
       unsupported: 此文件不是 JSON 配置备份。
+      unsupportedKind: 备份或当前配置包含不受支持的设置或渠道。
       stalePreview: 审查后有受影响的设置发生变化。请重新检查配置后再继续。
       conflictConsent: 合并前请确认同 ID 冲突的处理方式。
       displacementConsent: 合并前请确认被移除的记录。

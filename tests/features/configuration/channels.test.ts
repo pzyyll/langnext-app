@@ -173,6 +173,35 @@ test("channel configuration: projects DeepSeek and Doubao speech voices", async 
   expect(JSON.stringify(result.value)).not.toContain("secret.tts");
 });
 
+test("channel configuration: projects Dictionary API settings and strips extra fields", async () => {
+  const storage = {
+    [DICTIONARY_CHANNELS_STORAGE_KEY]: collection(["local", "ai", "dictionary-api"], {
+      local: channel({ filePath: "C:\\private\\dict.mdx" }),
+      ai: channel({ modelIds: ["m-1"] }),
+      "dictionary-api": channel({
+        api: "v3",
+        baseUrl: "https://api.opendictionary.dev/",
+        extra: "drop-me",
+      }),
+    }),
+  };
+  const { reader } = readerOf(storage);
+
+  const result = await readChannelConfiguration(reader, registry);
+
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.value.dictionary).toEqual([
+    { id: "ai", enabled: true, config: { modelIds: ["m-1"] } },
+    {
+      id: "dictionary-api",
+      enabled: true,
+      config: { api: "v3", baseUrl: "https://api.opendictionary.dev" },
+    },
+  ]);
+  expect(JSON.stringify(result.value)).not.toContain("drop-me");
+});
+
 test("channel configuration: unconfigured choices become disabled placeholders with null config", async () => {
   const storage = {
     [DETECT_COLLECTION_STORAGE_KEY]: collection(["ai"], {
@@ -248,6 +277,17 @@ test("channel configuration: invalid configured payloads fail capture instead of
     [TTS_CHANNELS_STORAGE_KEY, "azure", { region: 5 }],
     [TTS_CHANNELS_STORAGE_KEY, "deepseek", { voice: "nope" }],
     [TTS_CHANNELS_STORAGE_KEY, "doubao", { voiceId: "voice_1" }],
+    [DICTIONARY_CHANNELS_STORAGE_KEY, "dictionary-api", { api: "v4" }],
+    [
+      DICTIONARY_CHANNELS_STORAGE_KEY,
+      "dictionary-api",
+      { api: "v3", baseUrl: "https://user:pass@api.opendictionary.dev" },
+    ],
+    [
+      DICTIONARY_CHANNELS_STORAGE_KEY,
+      "dictionary-api",
+      { api: "v3", baseUrl: "https://api.opendictionary.dev/api" },
+    ],
     [
       TTS_CHANNELS_STORAGE_KEY,
       "google-cloud",

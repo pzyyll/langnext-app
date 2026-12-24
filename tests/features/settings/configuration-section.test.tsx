@@ -854,3 +854,40 @@ test("settings backup: imports all packaged history together with a staged confi
     await cleanupJournal();
   }
 });
+
+test("settings backup: reports unsupported integration channels clearly on export failure", async () => {
+  await cleanupJournal();
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      "integrations.dictionary.v1": JSON.stringify({
+        version: 1,
+        order: ["unknown-dictionary"],
+        channels: {
+          "unknown-dictionary": {
+            enabled: true,
+            configured: true,
+            config: {},
+            credentialRef: null,
+          },
+        },
+      }),
+    },
+  });
+  try {
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-export");
+    await app.press("id:settings-backup-export");
+    await app.waitFor("id:settings-backup-export-dialog");
+    await app.press("id:settings-backup-export-confirm");
+    await app.waitFor("id:settings-backup-export-error");
+    expect(app.texts().join(" ")).toContain(
+      "The backup or current configuration includes an unsupported setting or channel.",
+    );
+  } finally {
+    await cleanupJournal();
+  }
+});
